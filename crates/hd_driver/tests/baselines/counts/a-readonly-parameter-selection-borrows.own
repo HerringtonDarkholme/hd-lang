@@ -10,17 +10,15 @@ use std.meta.inline
 >   local $0 s: string [param read]
 >   local $1 $ref: List[string] [read assigned mutated]
 >   local $5 index: usize [read]
->   local $7 capacity: usize [read]
->   local $8 capacity: usize [read]
 >   local $13 block: usize [:= read assigned]
 >   %0 = Retain %86 Entry local $0 #0 : ()
 fn keep(s: string) -> List[string]:
     [s]
 >   %1 = Block - : ()
 >   %2 = Block - : ()
->   %3 = Store [$7] 1:usize : ()
->   %4 = Read copy [$7] : usize
->   %5 = Store [$8] %4 : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
+>   %5 = Block - : ()
 >   %6 = Block - : ()
 >   %8 = Block - : ()
 >   %9 = Block - : ()
@@ -63,8 +61,8 @@ fn keep(s: string) -> List[string]:
 >   %49 = Block - : usize
 >   %50 = Scope %49 [] : usize
 >   %51 = NewStruct [%50] : Ptr[string]
->   %52 = Read copy [$8] : usize
->   %53 = NewStruct [%51 %52] : Buffer[string]
+>   %52 = Block - : ()
+>   %53 = NewStruct [%51 1:usize] : Buffer[string]
 >   %54 = Break L3 %53 : never
 >   %55 = Block - : Buffer[string]
 >   %56 = Scope %55 [] : Buffer[string]
@@ -232,7 +230,6 @@ fn connected(c: bool, a: string, b: string, d: string) -> usize:
 >   local $7 self: &string [read]
 >   local $10 key: usize [:= read assigned]
 >   local $12 index: usize [read]
->   local $14 self: usize [read]
 >   %0 = Retain %82 Entry local $1 #0 : ()
 >   %1 = Retain %82 Entry local $2 #0 : ()
 >   %2 = Retain %82 Entry local $3 #0 : ()
@@ -280,9 +277,9 @@ fn connected(c: bool, a: string, b: string, d: string) -> usize:
 >   %39 = Prim Add wraps [%31 %37] : usize
 >   %40 = Block - : ()
 >   %41 = Block - : ()
->   %42 = Store [$14] 0:usize : ()
->   %43 = Read copy [$14] : usize
->   %44 = Break L3 %43 : never
+>   %42 = Block - : ()
+>   %43 = Block - : ()
+>   %44 = Break L3 0:usize : never
 >   %45 = Block - : usize
 >   %46 = Scope %45 [] : usize
 >   %47 = Store [$10] %46 : ()

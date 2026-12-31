@@ -601,7 +601,8 @@ struct Lives:
 #
 # The argument borrows a local that nothing changes: a parameter, held for
 # the whole frame, or a local held from its one store until a drop. Then no
-# drop of it may run between the call and the result's end. Failing that,
+# drop of it may run between the call and the result's end. A constant is static
+# data, which no drop ends. Failing that,
 # an owned temporary whose drop comes right after the call hands its count
 # on, when the result certainly holds the argument's block: a view may be
 # the empty value, which holds none.
@@ -637,6 +638,9 @@ fn shared_ends(
     ends.sort_by_key(fn(e: &(u32, u32)) -> (u32, u32): (e._0, entry[usize(e._1)]))
     for (i, k, _) in &shared:
         let .Some(arg) = b.call_args(i).get(k) else:
+            continue
+        if is_const(arg):
+            answer[i] = life_end(&mut lives, &holds, found, word(i))
             continue
         if !is_borrow(b, arg):
             continue
@@ -979,6 +983,19 @@ tests:
                 end = d.drop_value(v)
                 _ := d.drop_local(l)
             let want: (List[u32], List[u32]) = if local_first: ([v], []) else: ([], [end])
+            assert_equal(planned(d, facts(false)), want)
+
+    it("a part of a literal takes no count, while no way out ends it"):
+        for returned in [false, true]:
+            let mut d = draft()
+            lent := d.b.const_str("text")
+            v := d.call(VIEW, [lent], TEXT)
+            d.look(v)
+            let want: (List[u32], List[u32]) = ([v], [])
+            if returned:
+                d.eat(v)
+            else:
+                want = ([], [d.drop_value(v)])
             assert_equal(planned(d, facts(false)), want)
 
     it("a result that outlives its round of a loop counts"):

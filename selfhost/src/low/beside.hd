@@ -234,7 +234,7 @@ fn hold(l: &mut Lower, r: &Referents, at: u32, vs: &List[u32]) -> Result[void, s
     let mut on: List[u32] = []
     for g in &r.guards:
         v := l.tag_of(&.Values(vs.clone()), &g.discr)?
-        is_ := variant.holds(&mut l.f, v, &g.discr.enc.is_of(g.variant))
+        is_ := variant.holds(&mut l.f, v, &variant.is_of(&g.discr, g.variants, g.variant))
         on.push(
             match g.parent:
                 .Some(p) => l.two(.And, .I32, on[p], is_)

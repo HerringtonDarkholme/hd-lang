@@ -184,7 +184,8 @@ fn drop_part(l: &mut Lower, p: &Place, of: u8, last: bool, at_start: bool) -> Re
                             l.jump(after)
                     .Cell(d) =>
                         cell := l.tag_of(&at, &d)?
-                        on := variant.holds(&mut l.f, cell, &d.enc.is_of(v))
+                        says := variant.is_of(&d, flat.positions.len(), v)
+                        on := variant.holds(&mut l.f, cell, &says)
                         go := l.label()
                         l.branch(on, go, after)
                         l.place(go)

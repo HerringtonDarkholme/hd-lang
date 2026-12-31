@@ -405,18 +405,14 @@ pub fn main() -> void $ Console:
     println(mixed(["a", "bb"])) # prints: 12
 > app/main/main
 >   local $0 $ref: List[string] [read assigned mutated]
->   local $2 item: string [read]
 >   local $4 index: usize [read]
->   local $6 item: string [read]
 >   local $8 index: usize [read]
->   local $10 capacity: usize [read]
->   local $11 capacity: usize [read]
 >   local $16 block: usize [:= read assigned]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$10] 2:usize : ()
->   %3 = Read copy [$10] : usize
->   %4 = Store [$11] %3 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %7 = Block - : ()
 >   %8 = Block - : ()
@@ -459,8 +455,8 @@ pub fn main() -> void $ Console:
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
 >   %50 = NewStruct [%49] : Ptr[string]
->   %51 = Read copy [$11] : usize
->   %52 = NewStruct [%50 %51] : Buffer[string]
+>   %51 = Block - : ()
+>   %52 = NewStruct [%50 2:usize] : Buffer[string]
 >   %53 = Break L5 %52 : never
 >   %54 = Block - : Buffer[string]
 >   %55 = Scope %54 [] : Buffer[string]
@@ -472,7 +468,7 @@ pub fn main() -> void $ Console:
 >   %61 = Block - : List[string]
 >   %62 = Scope %61 [] : List[string]
 >   %63 = Store [$0] %62 : ()
->   %64 = Store [$6] "a" : ()
+>   %64 = Block - : ()
 >   %65 = Block - : ()
 >   %66 = Read copy [$0 .len] : usize
 >   %67 = Store [$8] %66 : ()
@@ -482,39 +478,37 @@ pub fn main() -> void $ Console:
 >   %71 = Break L2 %70 : never
 >   %72 = Block - : Ptr[string]
 >   %73 = Scope %72 [] : Ptr[string]
->   %74 = Read move [$6] : string
->   %75 = Intrinsic Empty [] : ()
->   %76 = Store [ptr %73] %74 : ()
->   %77 = Release %76 Operation #3 : ()
->   %78 = Read copy [$0 .len] : usize
->   %79 = Prim Add wraps [%78 1:usize] : usize
->   %80 = Store [$0 .len] %79 : ()
->   %81 = Break L3 - : never
->   %82 = Block - : ()
->   %83 = Scope %82 [] : ()
->   %84 = Store [$2] "bb" : ()
->   %85 = Block - : ()
->   %86 = Read copy [$0 .len] : usize
->   %87 = Store [$4] %86 : ()
->   %88 = Read copy [$0 .buffer .ptr] : Ptr[string]
->   %89 = Read copy [$4] : usize
->   %90 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%88, %89) : Ptr[string]
->   %91 = Break L0 %90 : never
->   %92 = Block - : Ptr[string]
->   %93 = Scope %92 [] : Ptr[string]
->   %94 = Read move [$2] : string
->   %95 = Intrinsic Empty [] : ()
->   %96 = Store [ptr %93] %94 : ()
->   %97 = Release %96 Operation #3 : ()
->   %98 = Read copy [$0 .len] : usize
->   %99 = Prim Add wraps [%98 1:usize] : usize
->   %100 = Store [$0 .len] %99 : ()
->   %101 = Break L1 - : never
->   %102 = Block - : ()
->   %103 = Scope %102 [] : ()
->   %104 = Read move [$0] : List[string]
->   %105 = Intrinsic Empty [] : ()
->   %106 = Call app/main/mixed[] (%104) : usize
->   %107 = Call std/console/println[usize] (%106) tail : ()
->   %108 = Block - : ()
+>   %74 = Block - : ()
+>   %75 = Store [ptr %73] "a" : ()
+>   %76 = Release %75 Operation #3 : ()
+>   %77 = Read copy [$0 .len] : usize
+>   %78 = Prim Add wraps [%77 1:usize] : usize
+>   %79 = Store [$0 .len] %78 : ()
+>   %80 = Break L3 - : never
+>   %81 = Block - : ()
+>   %82 = Scope %81 [] : ()
+>   %83 = Block - : ()
+>   %84 = Block - : ()
+>   %85 = Read copy [$0 .len] : usize
+>   %86 = Store [$4] %85 : ()
+>   %87 = Read copy [$0 .buffer .ptr] : Ptr[string]
+>   %88 = Read copy [$4] : usize
+>   %89 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%87, %88) : Ptr[string]
+>   %90 = Break L0 %89 : never
+>   %91 = Block - : Ptr[string]
+>   %92 = Scope %91 [] : Ptr[string]
+>   %93 = Block - : ()
+>   %94 = Store [ptr %92] "bb" : ()
+>   %95 = Release %94 Operation #3 : ()
+>   %96 = Read copy [$0 .len] : usize
+>   %97 = Prim Add wraps [%96 1:usize] : usize
+>   %98 = Store [$0 .len] %97 : ()
+>   %99 = Break L1 - : never
+>   %100 = Block - : ()
+>   %101 = Scope %100 [] : ()
+>   %102 = Read move [$0] : List[string]
+>   %103 = Intrinsic Empty [] : ()
+>   %104 = Call app/main/mixed[] (%102) : usize
+>   %105 = Call std/console/println[usize] (%104) tail : ()
+>   %106 = Block - : ()
 >   summary kept [] writes

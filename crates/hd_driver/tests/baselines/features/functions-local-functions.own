@@ -83,7 +83,6 @@ fn local_plain(xs: List[string]) -> usize:
 >   local $2 self: &string [read]
 >   local $5 key: usize [:= read assigned]
 >   local $7 index: usize [read]
->   local $9 self: usize [read]
 >   %51 = Intrinsic ParamOwned [0:i32] : bool
 >   %52 = Drop [$0] : ()
 >   %53 = Block - : ()
@@ -99,9 +98,9 @@ fn local_plain(xs: List[string]) -> usize:
 >   %4 = Prim Gt [%3 0:usize] : bool
 >   %5 = Block - : ()
 >   %6 = Block - : ()
->   %7 = Store [$9] 0:usize : ()
->   %8 = Read copy [$9] : usize
->   %9 = Break L4 %8 : never
+>   %7 = Block - : ()
+>   %8 = Block - : ()
+>   %9 = Break L4 0:usize : never
 >   %10 = Block - : usize
 >   %11 = Scope %10 [] : usize
 >   %12 = Store [$5] %11 : ()

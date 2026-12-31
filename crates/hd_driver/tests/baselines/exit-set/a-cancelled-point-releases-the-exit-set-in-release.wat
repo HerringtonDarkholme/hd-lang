@@ -389,7 +389,7 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $at i32) (local $t5 i32) (local $capacity i32) (local $t4 i32) (local $item i32) (local $value i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $at i32) (local $t5 i32) (local $block i32) (local $t4 i32) (local $item i32) (local $value i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 20 |     println("${race!(slow("x"), quick())}")
     global.get $stack
     global.get $stack_limit
@@ -474,32 +474,32 @@
             local.set $t4
             i32.const 16
             call $alloc
-            local.tee $provider0
+            local.tee $block
             i32.const 1
             i32.store $heap
-            local.get $provider0
+            local.get $block
             i32.const 0
             i32.store $heap offset=4
-            local.get $provider0
+            local.get $block
             i32.const 8
             i32.add
-            local.tee $provider0.vtable
-            local.set $provider0
+            local.tee $provider0
+            local.set $provider0.vtable
             local.set $item
-            local.get $provider0
+            local.get $provider0.vtable
             local.get $item
             i32.store $heap
             local.get $t4
-            local.get $provider0.vtable
+            local.get $provider0
             i32.const 4
             i32.add
-            local.set $capacity
+            local.set $block
             local.set $t4
-            local.get $capacity
+            local.get $block
             local.get $t4
             i32.store $heap
-            local.get $provider0.vtable
-            local.set $capacity
+            local.get $provider0
+            local.set $block
             i32.const 2
             local.set $item
             i32.const 2
@@ -528,7 +528,7 @@
                 local.set $provider0
               end
               local.get $provider0
-              local.get $capacity
+              local.get $block
               local.get $t4
               local.get $item
               call $"race[usize]"

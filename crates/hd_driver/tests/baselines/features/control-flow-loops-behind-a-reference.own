@@ -351,15 +351,13 @@ impl Parser:
 >   local $18 self: usize [read]
 >   local $21 value: usize [:= read assigned]
 >   local $23 self: Range[usize] [read]
->   local $26 capacity: usize [read]
->   local $27 capacity: usize [read]
 >   local $30 alignment: usize [read]
 >   local $33 $temporary_owner: bool [read assigned]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$26] 0:usize : ()
->   %3 = Read copy [$26] : usize
->   %4 = Store [$27] %3 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %6 = Block - : ()
 >   %7 = Block - : ()
@@ -403,8 +401,8 @@ impl Parser:
 >   %45 = Block - : usize
 >   %46 = Scope %45 [] : usize
 >   %47 = NewStruct [%46] : Ptr[usize]
->   %48 = Read copy [$27] : usize
->   %49 = NewStruct [%47 %48] : Buffer[usize]
+>   %48 = Block - : ()
+>   %49 = NewStruct [%47 0:usize] : Buffer[usize]
 >   %50 = Break L11 %49 : never
 >   %51 = Block - : Buffer[usize]
 >   %52 = Scope %51 [] : Buffer[usize]
@@ -582,7 +580,6 @@ pub fn main() -> void $ Console:
 >   local $14 at: usize [read assigned mutated]
 >   local $15 at: usize [read]
 >   local $16 offset: usize [read]
->   local $17 text: string [read]
 >   local $18 at: usize [read]
 >   local $20 value: u64 [read]
 >   local $21 width: usize [read]
@@ -597,17 +594,13 @@ pub fn main() -> void $ Console:
 >   local $33 index: usize [read]
 >   local $37 value: usize [:= read assigned]
 >   local $39 self: Range[usize] [read]
->   local $42 capacity: usize [read]
->   local $43 capacity: usize [read]
 >   local $46 alignment: usize [read]
->   local $50 capacity: usize [read]
->   local $51 capacity: usize [read]
 >   local $54 alignment: usize [read]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$50] 0:usize : ()
->   %3 = Read copy [$50] : usize
->   %4 = Store [$51] %3 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %6 = Block - : ()
 >   %7 = Block - : ()
@@ -651,8 +644,8 @@ pub fn main() -> void $ Console:
 >   %45 = Block - : usize
 >   %46 = Scope %45 [] : usize
 >   %47 = NewStruct [%46] : Ptr[usize]
->   %48 = Read copy [$51] : usize
->   %49 = NewStruct [%47 %48] : Buffer[usize]
+>   %48 = Block - : ()
+>   %49 = NewStruct [%47 0:usize] : Buffer[usize]
 >   %50 = Break L22 %49 : never
 >   %51 = Block - : Buffer[usize]
 >   %52 = Scope %51 [] : Buffer[usize]
@@ -665,9 +658,9 @@ pub fn main() -> void $ Console:
 >   %59 = Scope %58 [] : List[usize]
 >   %60 = Block - : ()
 >   %61 = Block - : ()
->   %62 = Store [$42] 0:usize : ()
->   %63 = Read copy [$42] : usize
->   %64 = Store [$43] %63 : ()
+>   %62 = Block - : ()
+>   %63 = Block - : ()
+>   %64 = Block - : ()
 >   %65 = Block - : ()
 >   %66 = Block - : ()
 >   %67 = Block - : ()
@@ -711,8 +704,8 @@ pub fn main() -> void $ Console:
 >   %105 = Block - : usize
 >   %106 = Scope %105 [] : usize
 >   %107 = NewStruct [%106] : Ptr[usize]
->   %108 = Read copy [$43] : usize
->   %109 = NewStruct [%107 %108] : Buffer[usize]
+>   %108 = Block - : ()
+>   %109 = NewStruct [%107 0:usize] : Buffer[usize]
 >   %110 = Break L17 %109 : never
 >   %111 = Block - : Buffer[usize]
 >   %112 = Scope %111 [] : Buffer[usize]
@@ -726,7 +719,7 @@ pub fn main() -> void $ Console:
 >   %120 = NewStruct [%59 %119 0:usize] : Parser
 >   %121 = Box #2 #0 : ()
 >   %122 = Store [$2] %120 : ()
->   %380 = Block - : ()
+>   %379 = Block - : ()
     for i in 0..4:
 >   %123 = NewStruct [0:usize 4:usize 0:bool] : Range[usize]
 >   %124 = Store [$39] %123 : ()
@@ -919,70 +912,69 @@ pub fn main() -> void $ Console:
 >   %312 = Scope %311 [] : ()
 >   %313 = Store [$15] %264 : ()
 >   %314 = Store [$16] %253 : ()
->   %315 = Store [$17] " " : ()
+>   %315 = Block - : ()
 >   %316 = Read copy [$15] : usize
 >   %317 = Read copy [$16] : usize
 >   %318 = Prim Add wraps [%316 %317] : usize
->   %319 = Read borrow [$17] : string
->   %320 = Call std/rt.memory/string_bytes[] (%319) : Ptr[u8]
+>   %319 = Block - : ()
+>   %320 = Call std/rt.memory/string_bytes[] (" ") : Ptr[u8]
 >   %321 = Read copy [%320 .address] : usize
->   %322 = Read borrow [$17] : string
->   %323 = Call std/core/bytes_len[] (%322) : usize
+>   %322 = Block - : ()
+>   %323 = Call std/core/bytes_len[] (" ") : usize
 >   %324 = Call std/rt.memory/copy[] (%318, %321, %323) : ()
 >   %325 = Break L4 - : never
 >   %326 = Block - : ()
 >   %327 = Scope %326 [] : ()
->   %328 = Drop [$17] : ()
->   %329 = Store [$6] %264 : ()
->   %330 = Store [$7] %254 : ()
->   %331 = Store [$8] %251 : ()
->   %332 = Store [$9] %252 : ()
->   %333 = Read copy [$8] : u64
->   %334 = Read copy [$6] : usize
->   %335 = Read copy [$7] : usize
->   %336 = Prim Add wraps [%334 %335] : usize
->   %337 = NewStruct [%336] : Ptr[u8]
->   %338 = Read copy [$9] : usize
->   %339 = Store [$10] %333 : ()
->   %340 = Store [$11] %337 : ()
->   %341 = Store [$12] %338 : ()
->   %342 = Read copy [$10] : u64
->   %343 = Store [$13] %342 : ()
->   %344 = Read copy [$11 .address] : usize
->   %345 = Read copy [$12] : usize
->   %346 = Prim Add wraps [%344 %345] : usize
->   %347 = Store [$14] %346 : ()
->   %348 = Read copy [$14] : usize
->   %349 = Prim Sub wraps [%348 1:usize] : usize
->   %350 = Store [$14] %349 : ()
->   %351 = Read copy [$14] : usize
->   %352 = Read copy [$13] : u64
->   %353 = Prim Rem proven [%352 10:u64] : u64
->   %354 = Prim Conv [%353] : u8
->   %355 = Prim Add wraps [%354 48:u8] : u8
->   %356 = Call std/rt.memory/store_u8[] (%351, %355) : ()
->   %357 = Read copy [$13] : u64
->   %358 = Prim Div proven [%357 10:u64] : u64
->   %359 = Store [$13] %358 : ()
->   %360 = Read copy [$13] : u64
->   %361 = Prim Eq [%360 0:u64] : bool
->   %362 = Break L1 - : never
->   %363 = Block - : never
->   %364 = If %361 [%363 -] : ()
->   %365 = Block - : ()
->   %366 = Break L1 - : never
->   %367 = Block - : ()
->   %368 = If 1:bool [%365 %367] : ()
->   %369 = Block - : ()
->   %370 = Loop %369 - : ()
->   %371 = Break L2 - : never
->   %372 = Block - : ()
->   %373 = Scope %372 [] : ()
->   %374 = Break L3 - : never
->   %375 = Block - : ()
->   %376 = Scope %375 [] : ()
->   %377 = Call std/console/println[string] (%256) : ()
->   %378 = Retain %377 Operation operand 0 #0 : ()
->   %379 = Drop [%256] start : ()
+>   %328 = Store [$6] %264 : ()
+>   %329 = Store [$7] %254 : ()
+>   %330 = Store [$8] %251 : ()
+>   %331 = Store [$9] %252 : ()
+>   %332 = Read copy [$8] : u64
+>   %333 = Read copy [$6] : usize
+>   %334 = Read copy [$7] : usize
+>   %335 = Prim Add wraps [%333 %334] : usize
+>   %336 = NewStruct [%335] : Ptr[u8]
+>   %337 = Read copy [$9] : usize
+>   %338 = Store [$10] %332 : ()
+>   %339 = Store [$11] %336 : ()
+>   %340 = Store [$12] %337 : ()
+>   %341 = Read copy [$10] : u64
+>   %342 = Store [$13] %341 : ()
+>   %343 = Read copy [$11 .address] : usize
+>   %344 = Read copy [$12] : usize
+>   %345 = Prim Add wraps [%343 %344] : usize
+>   %346 = Store [$14] %345 : ()
+>   %347 = Read copy [$14] : usize
+>   %348 = Prim Sub wraps [%347 1:usize] : usize
+>   %349 = Store [$14] %348 : ()
+>   %350 = Read copy [$14] : usize
+>   %351 = Read copy [$13] : u64
+>   %352 = Prim Rem proven [%351 10:u64] : u64
+>   %353 = Prim Conv [%352] : u8
+>   %354 = Prim Add wraps [%353 48:u8] : u8
+>   %355 = Call std/rt.memory/store_u8[] (%350, %354) : ()
+>   %356 = Read copy [$13] : u64
+>   %357 = Prim Div proven [%356 10:u64] : u64
+>   %358 = Store [$13] %357 : ()
+>   %359 = Read copy [$13] : u64
+>   %360 = Prim Eq [%359 0:u64] : bool
+>   %361 = Break L1 - : never
+>   %362 = Block - : never
+>   %363 = If %360 [%362 -] : ()
+>   %364 = Block - : ()
+>   %365 = Break L1 - : never
+>   %366 = Block - : ()
+>   %367 = If 1:bool [%364 %366] : ()
+>   %368 = Block - : ()
+>   %369 = Loop %368 - : ()
+>   %370 = Break L2 - : never
+>   %371 = Block - : ()
+>   %372 = Scope %371 [] : ()
+>   %373 = Break L3 - : never
+>   %374 = Block - : ()
+>   %375 = Scope %374 [] : ()
+>   %376 = Call std/console/println[string] (%256) : ()
+>   %377 = Retain %376 Operation operand 0 #0 : ()
+>   %378 = Drop [%256] start : ()
 >   storage sub 0: $2 slot
 >   summary kept [] writes

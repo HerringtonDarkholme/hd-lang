@@ -71,8 +71,6 @@ fn three(a: string, b: string, c: string) -> usize:
 >   local $15 index: usize [read]
 >   local $19 index: usize [read]
 >   local $23 index: usize [read]
->   local $25 capacity: usize [read]
->   local $26 capacity: usize [read]
 >   local $31 block: usize [:= read assigned]
 >   %0 = Retain %170 Entry local $0 #0 : ()
 >   %1 = Retain %170 Entry local $1 #0 : ()
@@ -80,9 +78,9 @@ fn three(a: string, b: string, c: string) -> usize:
     total(a, b, c)
 >   %3 = Block - : ()
 >   %4 = Block - : ()
->   %5 = Store [$25] 3:usize : ()
->   %6 = Read copy [$25] : usize
->   %7 = Store [$26] %6 : ()
+>   %5 = Block - : ()
+>   %6 = Block - : ()
+>   %7 = Block - : ()
 >   %8 = Block - : ()
 >   %10 = Block - : ()
 >   %11 = Block - : ()
@@ -125,8 +123,8 @@ fn three(a: string, b: string, c: string) -> usize:
 >   %51 = Block - : usize
 >   %52 = Scope %51 [] : usize
 >   %53 = NewStruct [%52] : Ptr[string]
->   %54 = Read copy [$26] : usize
->   %55 = NewStruct [%53 %54] : Buffer[string]
+>   %54 = Block - : ()
+>   %55 = NewStruct [%53 3:usize] : Buffer[string]
 >   %56 = Break L11 %55 : never
 >   %57 = Block - : Buffer[string]
 >   %58 = Scope %57 [] : Buffer[string]
@@ -300,14 +298,12 @@ fn none() -> usize:
 >   local $3 $ref: ListIntoIter[string] [read assigned captured captured-assigned]
 >   local $4 $iter: &mut ListIntoIter[string] [assigned]
 >   local $5 p: string [read assigned]
->   local $10 capacity: usize [read]
->   local $11 capacity: usize [read]
 >   local $14 alignment: usize [read]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$10] 0:usize : ()
->   %3 = Read copy [$10] : usize
->   %4 = Store [$11] %3 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %7 = Block - : ()
 >   %8 = Block - : ()
@@ -351,8 +347,8 @@ fn none() -> usize:
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
 >   %50 = NewStruct [%49] : Ptr[string]
->   %51 = Read copy [$11] : usize
->   %52 = NewStruct [%50 %51] : Buffer[string]
+>   %51 = Block - : ()
+>   %52 = NewStruct [%50 0:usize] : Buffer[string]
 >   %53 = Break L6 %52 : never
 >   %54 = Block - : Buffer[string]
 >   %55 = Scope %54 [] : Buffer[string]
@@ -418,8 +414,6 @@ fn through_value(a: string, b: string) -> usize:
 >   local $8 p: string [read assigned]
 >   local $15 index: usize [read]
 >   local $19 index: usize [read]
->   local $21 capacity: usize [read]
->   local $22 capacity: usize [read]
 >   local $27 block: usize [:= read assigned]
 >   %0 = Retain %153 Entry local $0 #0 : ()
 >   %1 = Retain %153 Entry local $1 #0 : ()
@@ -431,9 +425,9 @@ fn through_value(a: string, b: string) -> usize:
 >   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %6 = Block - : ()
->   %7 = Store [$21] 2:usize : ()
->   %8 = Read copy [$21] : usize
->   %9 = Store [$22] %8 : ()
+>   %7 = Block - : ()
+>   %8 = Block - : ()
+>   %9 = Block - : ()
 >   %10 = Block - : ()
 >   %12 = Block - : ()
 >   %13 = Block - : ()
@@ -476,8 +470,8 @@ fn through_value(a: string, b: string) -> usize:
 >   %53 = Block - : usize
 >   %54 = Scope %53 [] : usize
 >   %55 = NewStruct [%54] : Ptr[string]
->   %56 = Read copy [$22] : usize
->   %57 = NewStruct [%55 %56] : Buffer[string]
+>   %56 = Block - : ()
+>   %57 = NewStruct [%55 2:usize] : Buffer[string]
 >   %58 = Break L9 %57 : never
 >   %59 = Block - : Buffer[string]
 >   %60 = Scope %59 [] : Buffer[string]

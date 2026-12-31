@@ -90,8 +90,6 @@ fn rest_collect(a: string, b: string, c: string) -> (string, List[string]...):
 >   local $3 $ref: List[string] [read assigned mutated]
 >   local $7 index: usize [read]
 >   local $11 index: usize [read]
->   local $13 capacity: usize [read]
->   local $14 capacity: usize [read]
 >   local $19 block: usize [:= read assigned]
 >   %0 = Retain %110 Entry local $0 #0 : ()
 >   %1 = Retain %110 Entry local $1 #0 : ()
@@ -101,9 +99,9 @@ fn rest_collect(a: string, b: string, c: string) -> (string, List[string]...):
 >   %4 = Intrinsic Empty [] : ()
 >   %5 = Block - : ()
 >   %6 = Block - : ()
->   %7 = Store [$13] 2:usize : ()
->   %8 = Read copy [$13] : usize
->   %9 = Store [$14] %8 : ()
+>   %7 = Block - : ()
+>   %8 = Block - : ()
+>   %9 = Block - : ()
 >   %10 = Block - : ()
 >   %12 = Block - : ()
 >   %13 = Block - : ()
@@ -146,8 +144,8 @@ fn rest_collect(a: string, b: string, c: string) -> (string, List[string]...):
 >   %53 = Block - : usize
 >   %54 = Scope %53 [] : usize
 >   %55 = NewStruct [%54] : Ptr[string]
->   %56 = Read copy [$14] : usize
->   %57 = NewStruct [%55 %56] : Buffer[string]
+>   %56 = Block - : ()
+>   %57 = NewStruct [%55 2:usize] : Buffer[string]
 >   %58 = Break L5 %57 : never
 >   %59 = Block - : Buffer[string]
 >   %60 = Scope %59 [] : Buffer[string]

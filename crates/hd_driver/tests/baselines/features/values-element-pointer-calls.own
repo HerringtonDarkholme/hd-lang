@@ -303,8 +303,6 @@ pub fn run(root: *Node) -> i64:
 >   local $2 $ref: &mut Total [read assigned captured]
 >   local $3 $ref: List[*Node] [assigned]
 >   local $4 keeper: Keeper [read assigned captured captured-assigned]
->   local $7 capacity: usize [read]
->   local $8 capacity: usize [read]
 >   local $11 alignment: usize [read]
 >   %0 = NewStruct [0:i64] : Total
 >   %1 = Box #1 #0 : ()
@@ -335,9 +333,9 @@ pub fn run(root: *Node) -> i64:
     let mut keeper = Keeper { saved: [] }
 >   %18 = Block - : ()
 >   %19 = Block - : ()
->   %20 = Store [$7] 0:usize : ()
->   %21 = Read copy [$7] : usize
->   %22 = Store [$8] %21 : ()
+>   %20 = Block - : ()
+>   %21 = Block - : ()
+>   %22 = Block - : ()
 >   %23 = Block - : ()
 >   %25 = Block - : ()
 >   %26 = Block - : ()
@@ -381,8 +379,8 @@ pub fn run(root: *Node) -> i64:
 >   %66 = Block - : usize
 >   %67 = Scope %66 [] : usize
 >   %68 = NewStruct [%67] : Ptr[*Node]
->   %69 = Read copy [$8] : usize
->   %70 = NewStruct [%68 %69] : Buffer[*Node]
+>   %69 = Block - : ()
+>   %70 = NewStruct [%68 0:usize] : Buffer[*Node]
 >   %71 = Break L3 %70 : never
 >   %72 = Block - : Buffer[*Node]
 >   %73 = Scope %72 [] : Buffer[*Node]

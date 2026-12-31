@@ -331,7 +331,7 @@
       end
     end
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $rounds i64) (local $fallback i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $rounds i64) (local $t3 i64)
     ;; 73 |     rounds := args().get(0).and_then(fn(value): value.parse::[i64]().ok()).unwrap_or(10)
     local.get $provider1
     local.get $provider1.vtable
@@ -365,7 +365,7 @@
         i64.const -9223372036854775808
         i64.const 9223372036854775807
         call $parse_integer
-        local.set $fallback
+        local.set $t3
         drop
         drop
         local.set $provider1
@@ -374,9 +374,9 @@
             local.get $provider1
             br_if 0
             i32.const 1
-            local.get $fallback
+            local.get $t3
             local.set $rounds
-            local.set $t3
+            local.set $t4
             br 1
           end
         end
@@ -390,16 +390,14 @@
       local.get $t2
       call $rt:release_ref
     end
-    i64.const 10
-    local.set $fallback
     block
       block
-        local.get $t3
+        local.get $t4
         i32.eqz
         br_if 0
         br 1
       end
-      local.get $fallback
+      i64.const 10
       local.set $rounds
     end
     local.get $rounds

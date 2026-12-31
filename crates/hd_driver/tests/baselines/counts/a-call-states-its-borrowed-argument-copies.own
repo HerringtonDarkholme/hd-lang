@@ -13,15 +13,13 @@ fn store[T](value: T, into: &mut List[T] = &mut []) -> usize:
 > app/main/store.into
 >   local $0 value: T [param]
 >   local $4 $room: &mut (List[T]?) [param read]
->   local $6 capacity: usize [read]
->   local $7 capacity: usize [read]
 >   local $9 size: usize [read]
 >   local $10 alignment: usize [read]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$6] 0:usize : ()
->   %3 = Read copy [$6] : usize
->   %4 = Store [$7] %3 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %6 = Call std/rt.memory/size_of[T] () : usize
 >   %7 = Call std/rt.memory/align_of[T] () : usize
@@ -62,8 +60,8 @@ fn store[T](value: T, into: &mut List[T] = &mut []) -> usize:
 >   %44 = Block - : usize
 >   %45 = Scope %44 [] : usize
 >   %46 = NewStruct [%45] : Ptr[T]
->   %47 = Read copy [$7] : usize
->   %48 = NewStruct [%46 %47] : Buffer[T]
+>   %47 = Block - : ()
+>   %48 = NewStruct [%46 0:usize] : Buffer[T]
 >   %49 = Break L1 %48 : never
 >   %50 = Block - : Buffer[T]
 >   %51 = Scope %50 [] : Buffer[T]
@@ -118,14 +116,12 @@ fn store_pair(first: string, second: string, into: &mut List[string] = &mut []) 
 >   local $0 first: string [param]
 >   local $1 second: string [param]
 >   local $5 $room: &mut (List[string]?) [param read]
->   local $7 capacity: usize [read]
->   local $8 capacity: usize [read]
 >   local $11 alignment: usize [read]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$7] 0:usize : ()
->   %3 = Read copy [$7] : usize
->   %4 = Store [$8] %3 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %7 = Block - : ()
 >   %8 = Block - : ()
@@ -169,8 +165,8 @@ fn store_pair(first: string, second: string, into: &mut List[string] = &mut []) 
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
 >   %50 = NewStruct [%49] : Ptr[string]
->   %51 = Read copy [$8] : usize
->   %52 = NewStruct [%50 %51] : Buffer[string]
+>   %51 = Block - : ()
+>   %52 = NewStruct [%50 0:usize] : Buffer[string]
 >   %53 = Break L2 %52 : never
 >   %54 = Block - : Buffer[string]
 >   %55 = Scope %54 [] : Buffer[string]

@@ -5,7 +5,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $build (param $n i64) (result i32 i32 i32) (local $capacity i32) (local $alignment i32) (local $xs.len i32) (local $i i64) (local $xs i32)
+  (func $build (param $n i64) (result i32 i32 i32) (local $alignment i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $i i64) (local $xs i32)
     ;; 8 |     let mut xs: List[i64] = List::[i64].new()
     global.get $stack
     global.get $stack_limit
@@ -37,7 +37,7 @@
         i32.eqz
         br_if 1
     ;; 11 |         xs.push(i)
-        local.get $capacity
+        local.get $xs.buffer.capacity
         local.get $xs.len
         i32.le_u
         if
@@ -45,7 +45,7 @@
           local.get $alignment
           i32.store $heap
           local.get $xs
-          local.get $capacity
+          local.get $xs.buffer.capacity
           i32.store $heap offset=4
           local.get $xs
           i32.const 0
@@ -54,7 +54,7 @@
           i32.load $heap
           local.get $xs
           i32.load $heap offset=4
-          local.set $capacity
+          local.set $xs.buffer.capacity
           local.set $alignment
         end
         local.get $alignment
@@ -79,7 +79,7 @@
     end
     ;; 13 |     xs
     local.get $alignment
-    local.get $capacity
+    local.get $xs.buffer.capacity
     local.get $xs.len
     ;; 8 |     let mut xs: List[i64] = List::[i64].new()
     local.get $xs

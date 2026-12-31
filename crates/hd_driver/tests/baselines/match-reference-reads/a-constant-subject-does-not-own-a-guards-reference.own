@@ -127,7 +127,6 @@ fn choose(value: &Guard) -> usize:
     match 7usize:
 > app/main/choose
 >   local $0 value: &Guard [param read]
->   local $1 number: usize [read assigned]
 >   local $2 self: &string [read]
 >   local $3 value: &Guard [read]
 >   %25 = Block - : never
@@ -150,9 +149,9 @@ fn choose(value: &Guard) -> usize:
 >   %13 = Drop [$2] : ()
 >   %14 = Prim Gt [%12 0:usize] : bool
 >   %15 = Block %14 : bool
->   %16 = Read copy [$1] : usize
->   %17 = Block %16 : usize
->   %19 = Store [$1] 7:usize : ()
+>   %16 = Block - : ()
+>   %17 = Block 7:usize : usize
+>   %19 = Block - : ()
         _ => 0
 >   %18 = Block 0:usize : usize
 >   summary kept []
@@ -162,7 +161,6 @@ pub fn main() -> void $ Console:
 > app/main/main
 >   local $0 guard: Guard [:= read assigned captured]
 >   local $1 value: &Guard [read]
->   local $2 number: usize [read assigned]
 >   local $3 self: &string [read]
 >   local $4 value: &Guard [read]
 >   %0 = NewStruct ["guard"] : Guard
@@ -188,10 +186,10 @@ pub fn main() -> void $ Console:
 >   %18 = Drop [$3] : ()
 >   %19 = Prim Gt [%17 0:usize] : bool
 >   %20 = Block %19 : bool
->   %21 = Read copy [$2] : usize
->   %22 = Block %21 : usize
+>   %21 = Block - : ()
+>   %22 = Block 7:usize : usize
 >   %23 = Block 0:usize : usize
->   %24 = Store [$2] 7:usize : ()
+>   %24 = Block - : ()
 >   %30 = Block - : never
 >   %31 = Match 7:usize [%30 %22 %23] : usize
 >   %32 = Break L2 %31 : never

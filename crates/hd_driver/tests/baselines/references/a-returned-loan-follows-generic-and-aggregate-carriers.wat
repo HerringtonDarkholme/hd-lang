@@ -792,11 +792,12 @@
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $through_struct (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $size i32) (local $t1 i32)
     ;; 43 |     held := unwrap(Carrier { padding: 42, value: p.get_ref().expect("slot") })
     local.get $p
@@ -852,10 +853,7 @@
         br_if 0
         br 1
       end
-      i32.const 592 ;; &"slot"
-      i32.const 4
-      i32.const 0
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'3
       unreachable
     end
     i32.const 42
@@ -881,7 +879,7 @@
       i32.const 4128768
       i32.and
       if
-        call $rt:panic'3
+        call $rt:panic'4
         unreachable
       end
     end
@@ -894,7 +892,7 @@
     i32.le_u
     if
       local.get $alias
-      i32.const 1
+      i32.const 0
       call_indirect $table0 (param i32)
     end
     local.get $alias
@@ -904,7 +902,7 @@
     i32.mul
     i32.add
     local.tee $t1
-    i32.const 596 ;; &"grown"
+    i32.const 600 ;; &"grown"
     i32.store $heap
     local.get $t1
     i32.const 5
@@ -1010,10 +1008,7 @@
         br_if 0
         br 1
       end
-      i32.const 592 ;; &"slot"
-      i32.const 4
-      i32.const 0
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'3
       unreachable
     end
     local.get $q
@@ -1069,10 +1064,7 @@
         br_if 0
         br 1
       end
-      i32.const 592 ;; &"slot"
-      i32.const 4
-      i32.const 0
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'3
       unreachable
     end
     local.get $p
@@ -1098,7 +1090,7 @@
       i32.const 4128768
       i32.and
       if
-        call $rt:panic'3
+        call $rt:panic'4
         unreachable
       end
     end
@@ -1111,7 +1103,7 @@
     i32.le_u
     if
       local.get $alias
-      i32.const 1
+      i32.const 0
       call_indirect $table0 (param i32)
     end
     local.get $alias
@@ -1121,7 +1113,7 @@
     i32.mul
     i32.add
     local.tee $t2
-    i32.const 596 ;; &"grown"
+    i32.const 600 ;; &"grown"
     i32.store $heap
     local.get $t2
     i32.const 5
@@ -1257,10 +1249,7 @@
         br_if 0
         br 1
       end
-      i32.const 592 ;; &"slot"
-      i32.const 4
-      i32.const 0
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'3
       unreachable
     end
     i32.const 42
@@ -1287,7 +1276,7 @@
       i32.const 4128768
       i32.and
       if
-        call $rt:panic'3
+        call $rt:panic'4
         unreachable
       end
     end
@@ -1300,7 +1289,7 @@
     i32.le_u
     if
       local.get $alias
-      i32.const 1
+      i32.const 0
       call_indirect $table0 (param i32)
     end
     local.get $alias
@@ -1310,7 +1299,7 @@
     i32.mul
     i32.add
     local.tee $t1
-    i32.const 596 ;; &"grown"
+    i32.const 600 ;; &"grown"
     i32.store $heap
     local.get $t1
     i32.const 5

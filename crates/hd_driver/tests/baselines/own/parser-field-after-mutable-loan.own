@@ -266,7 +266,6 @@ fn length_across_write(text: string) -> usize:
 >   local $0 text: string [param read]
 >   local $1 parser: Parser [read assigned captured captured-assigned]
 >   local $2 chars: List[char] [:= read assigned]
->   local $5 value: char [read]
 >   local $6 size: usize [:= read assigned]
 >   local $8 index: usize [read]
 >   local $12 self: Chars [read]
@@ -305,7 +304,7 @@ fn length_across_write(text: string) -> usize:
 >   %25 = LoanEnd [%17] : ()
 >   %26 = Store [$2] %24 : ()
     parser.chars.push('x')
->   %27 = Store [$5] 120:char : ()
+>   %27 = Block - : ()
 >   %28 = Block - : ()
 >   %29 = Block - : ()
 >   %30 = Read copy [$1 .chars .len] : usize
@@ -334,7 +333,7 @@ fn length_across_write(text: string) -> usize:
 >   %53 = Break L1 %52 : never
 >   %54 = Block - : Ptr[char]
 >   %55 = Scope %54 [] : Ptr[char]
->   %56 = Read copy [$5] : char
+>   %56 = Block - : ()
 >   %57 = Store [ptr %55] 120:char : ()
 >   %58 = Read copy [$6] : usize
 >   %59 = Prim Add wraps [%58 1:usize] : usize

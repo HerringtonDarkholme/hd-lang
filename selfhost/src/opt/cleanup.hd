@@ -17,6 +17,7 @@ use pkg.mono.folds.{fold, fold_or_known, known_values, specialize}
 use pkg.mono.lanes.Shape
 use pkg.hash.stable.{ZERO, stable}
 use pkg.mono.value.Value
+use pkg.opt.constant_locals
 use pkg.opt.control.forward as control
 use pkg.opt.known_ctor.mapping
 use pkg.opt.known_ctor.thread
@@ -25,6 +26,7 @@ use pkg.opt.known_variant.state.Check
 use pkg.opt.pipeline.pipeline
 use pkg.opt.sroa.run as split
 use pkg.opt.steps.{
+    CONSTANT_LOCALS,
     CONTROL,
     DISCARD_DEAD,
     DROP_UNREAD_RECORDS,
@@ -510,6 +512,8 @@ impl Cleaner:
                     .Some(values) => values
                     .None => known_values(x, bits)
             _ := control.run(b, solve)?
+        if optimizes() && gates.runs_on(CONSTANT_LOCALS, facts):
+            _ := constant_locals.run(b)
         .Ok(hash)
 
     ## Scalar replacement of a derived copy at its site. One the pass refuses
