@@ -48,17 +48,29 @@ canelim(Fn *fn, Ins *i)
 	|| (!fn->traps && isdivwl(i));
 }
 
+/* instructions with an effect, or that cannot be dropped when unused */
+static int
+isroot(Fn *fn, Ins *i)
+{
+	if (i->op == Onop)
+		return 0;
+	if (rtype(i->to) != RTmp || i->to.val < Tmp0)
+		return 1;
+	return pinned_fn(fn, i) && !canelim(fn, i);
+}
+
 typedef struct {
 	uint tid;
 	uchar stage;
 } EarlyFrame;
 
 static uint
-schedearly(Fn *fn, Ref r, EarlyFrame *stk)
+schedearly(Fn *fn, Ref r, EarlyFrame *stk, Phi **phidef, Phi **phiwl, uint *nphiwl)
 {
 	Tmp *t, *ct;
 	Blk *b;
 	Ins *i;
+	Phi *p;
 	Ref arg;
 	uint nstk, b0, b1;
 
@@ -70,8 +82,10 @@ schedearly(Fn *fn, Ref r, EarlyFrame *stk)
 		return t->gcmbid;
 
 	if (!t->def) {
-		/* phis do not move */
+		/* phis do not move; queue onto phiwl so non-phi DAG finishes first */
 		t->gcmbid = t->bid;
+		if (phidef && (p = phidef[r.val]))
+			phiwl[(*nphiwl)++] = p;
 		return t->gcmbid;
 	}
 
@@ -89,6 +103,8 @@ schedearly(Fn *fn, Ref r, EarlyFrame *stk)
 				if (ct->gcmbid == NOBID) {
 					if (!ct->def) {
 						ct->gcmbid = ct->bid;
+						if (phidef && (p = phidef[arg.val]))
+							phiwl[(*nphiwl)++] = p;
 					} else {
 						ct->gcmbid = 0;
 						stk[nstk++] = (EarlyFrame){arg.val, 0};
@@ -114,23 +130,18 @@ schedearly(Fn *fn, Ref r, EarlyFrame *stk)
 }
 
 static void
-earlyblk(Fn *fn, uint bid, EarlyFrame *stk)
+earlyblk(Fn *fn, uint bid, EarlyFrame *stk, Phi **phidef, Phi **phiwl, uint *nphiwl)
 {
 	Blk *b;
-	Phi *p;
 	Ins *i;
-	uint n;
 
 	b = fn->rpo[bid];
-	for (p=b->phi; p; p=p->link)
-		for (n=0; n<p->narg; n++)
-			schedearly(fn, p->arg[n], stk);
 	for (i=b->ins; i<&b->ins[b->nins]; i++)
-		if (pinned_fn(fn, i)) {
-			schedearly(fn, i->arg[0], stk);
-			schedearly(fn, i->arg[1], stk);
+		if (isroot(fn, i)) {
+			schedearly(fn, i->arg[0], stk, phidef, phiwl, nphiwl);
+			schedearly(fn, i->arg[1], stk, phidef, phiwl, nphiwl);
 		}
-	schedearly(fn, b->jmp.arg, stk);
+	schedearly(fn, b->jmp.arg, stk, phidef, phiwl, nphiwl);
 }
 
 /* The least common ancestor in the dominator tree of a set of blocks is
@@ -912,7 +923,8 @@ void
 gcm(Fn *fn)
 {
 	Tmp *t;
-	uint bid;
+	Phi *p, **pp, **phidef, **phiwl;
+	uint bid, n, nphi, nphiwl, pi;
 
 	EarlyFrame *estk;
 	LateFrame *lstk;
@@ -925,9 +937,38 @@ gcm(Fn *fn)
 		t->visit = 0;
 		t->gcmbid = NOBID;
 	}
+	phidef = 0;
+	phiwl = 0;
+	nphi = nphiwl = 0;
+	for (bid=0; bid<fn->nblk; bid++)
+		for (p=fn->rpo[bid]->phi; p; p=p->link) {
+			if (!phidef)
+				phidef = alloc(fn->ntmp * sizeof phidef[0]);
+			phidef[p->to.val] = p;
+			nphi++;
+		}
+	if (nphi)
+		phiwl = alloc(nphi * sizeof phiwl[0]);
 	estk = alloc(fn->ntmp * sizeof estk[0]);
 	for (bid=0; bid<fn->nblk; bid++)
-		earlyblk(fn, bid, estk);
+		earlyblk(fn, bid, estk, phidef, phiwl, &nphiwl);
+	/* ADCE: propagate liveness from effectful roots through phis on a
+	 * worklist, then drop unreached phis (including dead loop rings) before
+	 * late scheduling so dead rings neither survive nor constrain live LCAs. */
+	for (pi=0; pi<nphiwl; pi++) {
+		p = phiwl[pi];
+		for (n=0; n<p->narg; n++)
+			schedearly(fn, p->arg[n], estk, phidef, phiwl, &nphiwl);
+	}
+	if (nphiwl < nphi) {
+		for (bid=0; bid<fn->nblk; bid++)
+			for (pp=&fn->rpo[bid]->phi; *pp;)
+				if (fn->tmp[(*pp)->to.val].gcmbid == NOBID) {
+					(*pp)->narg = 0;
+					*pp = (*pp)->link;
+				} else
+					pp = &(*pp)->link;
+	}
 	lstk = alloc(fn->ntmp * sizeof lstk[0]);
 	for (bid=0; bid<fn->nblk; bid++)
 		lateblk(fn, bid, lstk);
