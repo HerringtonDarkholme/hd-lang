@@ -195,3 +195,9 @@ function w $rows(l %h, w %a) {
 # 	return 0;
 # }
 # <<<
+# >>> code amd64
+# sort 1 ^lea -0x4
+# <<<
+# >>> code arm64
+# sort 1 ^sub .*#0x4$
+# <<<

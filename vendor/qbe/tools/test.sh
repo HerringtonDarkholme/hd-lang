@@ -195,7 +195,15 @@ code() {
 		;;
 	esac
 	test -s $want || return 0
-	${cc%%gcc*}objdump -drw --no-show-raw-insn $asm | awk '
+	case "$cc" in
+	*-gcc*)
+		objdump=${cc%%-gcc*}-objdump
+		;;
+	*)
+		objdump=objdump
+		;;
+	esac
+	$objdump -drw --no-show-raw-insn $asm | awk '
 		NR == FNR {
 			if (NF < 3)
 				next
@@ -224,8 +232,11 @@ code() {
 				if (seen[fn[i]] && (count[i] == "+" ? got[i] > 0 : got[i]+0 == count[i]))
 					continue
 				bad = 1
-				printf "%s: %d of /%s/, not %s\n%s", fn[i], got[i], regex[i], count[i], text[fn[i]]
+				printf "%s: %d of /%s/, not %s\n", fn[i], got[i], regex[i], count[i]
+				show[fn[i]] = 1
 			}
+			for (name in show)
+				printf "%s:\n%s", name, text[name]
 			exit bad
 		}
 	' $want -

@@ -1,0 +1,107 @@
+# jumps past a block that only tests a phi, which has a constant on some of
+# the ways in: after the variables became values, so the phis below it, and
+# what it computes from the constant, follow
+
+# a phi beside the tested one is used on both sides, and after them
+export
+function w $state(w %n, w %x) {
+@start
+	jmp @loop
+@loop
+	%i =w phi @start 0, @back %i1
+	%s =w phi @start 0, @back %s1
+	%h =w phi @start %x, @back %h1
+	%c =w cultw %i, %n
+	jnz %c, @body, @end
+@body
+	%i1 =w add %i, 1
+	%b =w and %h, 1
+	jnz %b, @odd, @even
+@odd
+	%h2 =w mul %h, 3
+	%o =w cugtw %h2, 100
+	jnz %o, @big, @join
+@big
+	%h3 =w shr %h2, 3
+	jmp @join
+@even
+	%h4 =w add %h, %i
+	%h5 =w add %h4, 7
+	jmp @join
+@join
+	%t =w phi @odd 1, @big 2, @even 0
+	%g =w phi @odd %h2, @big %h3, @even %h5
+	%t1 =w add %t, 1
+	%z =w ceqw %t1, 1
+	jnz %z, @zero, @other
+@zero
+	%s2 =w add %s, %g
+	jmp @back
+@other
+	%s3 =w xor %s, %g
+	%s4 =w add %s3, %t
+	jmp @back
+@back
+	%s1 =w phi @zero %s2, @other %s4
+	%h1 =w add %g, 1
+	jmp @loop
+@end
+	%r =w add %s, %h
+	ret %r
+}
+
+# the way in that decides nothing keeps the test
+export
+function w $half(w %a, w %b) {
+@start
+	jnz %a, @one, @two
+@one
+	%u =w call $note(w %a)
+	jmp @join
+@two
+	%v =w call $note(w %b)
+	jmp @join
+@join
+	%t =w phi @one 0, @two %v
+	%k =w phi @one %u, @two 5
+	jnz %t, @yes, @no
+@yes
+	%y =w mul %k, 7
+	ret %y
+@no
+	%m =w sub %k, 3
+	%w =w call $note(w %m)
+	ret %w
+}
+
+# >>> driver
+# #include <assert.h>
+# extern unsigned state(unsigned, unsigned), half(unsigned, unsigned);
+# static unsigned sum;
+# unsigned note(unsigned x) { sum = sum*31 + x; return x*2; }
+# int main(void) {
+# 	unsigned n, x, i, s, h, t;
+# 	for (n=0; n<20; n++)
+# 		for (x=0; x<20; x++) {
+# 			for (s=0, h=x, i=0; i<n; i++) {
+# 				t = 0;
+# 				if (h & 1) {
+# 					t = 1, h *= 3;
+# 					if (h > 100)
+# 						t = 2, h >>= 3;
+# 				} else
+# 					h += i + 7;
+# 				s = t ? (s ^ h) + t : s + h;
+# 				h++;
+# 			}
+# 			assert(state(n, x) == s + h);
+# 		}
+# 	assert(half(4, 1) == 10 && half(0, 1) == 35 && half(0, 0) == 4);
+# 	assert(sum == (((4*31 + 5)*31 + 1)*31 + 0)*31 + 2);
+# 	return 0;
+# }
+# <<<
+
+# >>> code amd64
+# half 2 ^test
+# <<<

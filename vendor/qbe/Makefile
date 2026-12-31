@@ -114,6 +114,11 @@ check-vectors: qbe qbe-arm64
 	case `./qbe '-t?'` in arm64) q=./qbe-arm64;; *) q=./qbe;; esac; \
 	$(HD) --release tools/vectest.hd -- --object --qbe $$q
 
+# random functions, the same ones each time, against the same ones in C
+check-random: qbe qbe-arm64
+	case `./qbe '-t?'` in arm64) q=./qbe-arm64;; *) q=./qbe;; esac; \
+	$(HD) --release tools/progtest.hd -- --count 800 --qbe $$q
+
 # an x86-64 object holds what the assembler makes of the text
 check-same: qbe
 	tools/objcmp.py ./qbe `grep -LE '^# skip.* obj( |$$)' test/[!_]*.ssa`
@@ -147,4 +152,5 @@ wc:
 	@wc -l $(SRCALL)
 
 .PHONY: clean clean-gen forms check check-modes check-text check-text-1 check-obj \
-	check-words check-obj-1 check-obj-2 check-obj-3 check-vectors check-same check-arm64 check-rv64 check-amd64_win src 80 wc install uninstall
+	check-words check-obj-1 check-obj-2 check-obj-3 check-vectors check-random \
+	check-same check-arm64 check-rv64 check-amd64_win src 80 wc install uninstall

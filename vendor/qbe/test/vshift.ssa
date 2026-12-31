@@ -962,3 +962,11 @@ function $vshr64v(l %p, w %n) {
 # 	return bad;
 # }
 # <<<
+# >>> code amd64
+# c1 1 ^psllw \$
+# <<<
+# >>> code arm64
+# c1 1 ^shl .*#1$
+# c1 0 ^dup
+# c5 1 ^shl .*#3$
+# <<<

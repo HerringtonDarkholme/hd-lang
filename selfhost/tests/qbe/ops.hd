@@ -1,0 +1,814 @@
+## Runs each operation of `pkg.low.func.Op` that an hd program can ask for on
+## hd's own engine and on Node, over the values at the edges of each type, and
+## compares what they give. From `selfhost`, with the `hd` to test:
+##
+##     hd --release tests/qbe/ops.hd [-- --hd PATH] [--only NAME]
+##
+## A case is one expression in a function of its own: of two variables, and of a
+## variable and a constant on either side, because QBE chooses other
+## instructions for a constant. `crates/hd_engine/tests/instructions.rs` does
+## the same for the instructions of a Wasm file, which reach QBE by other code.
+use std.cli.{Args, Cli}
+use std.console.{Console, eprintln}
+use std.fs.{FsRead, FsWrite, temp_dir, write_text}
+use std.path.Path
+use std.process.{Command, ExitCode, Process}
+use std.task.join
+use std.text.StringBuilder
+
+## Compare hd's operations on its own engine and on Node
+@derive(Cli)
+struct Options:
+    ## the `hd` that builds and runs the programs
+    hd: string = "hd"
+    ## only the cases whose name has this text, with each value that they give
+    only: string?
+
+## A function of the values `a` and `b` of type `ty`.
+struct Case:
+    name: string
+    ty: string
+    ## Whether `b` is a variable too, so that the case is over pairs.
+    pairs: bool
+    ## What it works out, each when the first is so. Empty for always.
+    values: List[(string, string)]
+
+## The programs. Each is one process for each build.
+let PARTS: usize = 4
+
+struct Int:
+    name: string
+    bits: usize
+    signed: bool
+
+let INTS: List[Int] = [
+    Int { name: "i8", bits: 8, signed: true },
+    Int { name: "u8", bits: 8, signed: false },
+    Int { name: "i16", bits: 16, signed: true },
+    Int { name: "u16", bits: 16, signed: false },
+    Int { name: "i32", bits: 32, signed: true },
+    Int { name: "u32", bits: 32, signed: false },
+    Int { name: "i64", bits: 64, signed: true },
+    Int { name: "u64", bits: 64, signed: false },
+]
+
+## Bits whose low part is an edge of some type or of some instruction: the
+## signs, the immediates of 8, 12, 13, 16 and 32 bits, and what is one past them.
+let EDGES: List[u64] = [
+    0,
+    1,
+    2,
+    3,
+    5,
+    7,
+    8,
+    10,
+    31,
+    32,
+    63,
+    64,
+    100,
+    0x7F,
+    0x80,
+    0xFF,
+    0x100,
+    0xFFF,
+    0x1000,
+    0x1001,
+    0x7FFF,
+    0x8000,
+    0xFFFF,
+    0x10000,
+    0x12345678,
+    0x7FFFFFFF,
+    0x80000000,
+    0xFFFFFFFF,
+    0x100000000,
+    0x123456789ABCDEF0,
+    0x5555555555555555,
+    0x7FFFFFFFFFFFFFFF,
+    0x8000000000000000,
+    0xFFFFFFFF80000000,
+    0xFFFFFFFFFFFF8000,
+    0xFFFFFFFFFFFFFF80,
+    0xFFFFFFFFFFFFFFF6,
+    0xFFFFFFFFFFFFFFFD,
+    0xFFFFFFFFFFFFFFFE,
+    0xFFFFFFFFFFFFFFFF,
+]
+
+## The bits of floats: zeros, ones, halves, what rounds to even, the least and
+## the greatest ones, infinities, a number that is none, and the edges of the
+## integers.
+let FLOATS: List[u64] = [
+    0x0000000000000000,
+    0x8000000000000000,
+    0x3FF0000000000000,
+    0xBFF0000000000000,
+    0x3FE0000000000000,
+    0xBFE0000000000000,
+    0x3FF8000000000000,
+    0x4004000000000000,
+    0xC004000000000000,
+    0x3FDFFFFFFFFFFFFF,
+    0x0000000000000001,
+    0x000FFFFFFFFFFFFF,
+    0x0010000000000000,
+    0x7FEFFFFFFFFFFFFF,
+    0x7FF0000000000000,
+    0xFFF0000000000000,
+    0x7FF8000000000000,
+    0x400921FB54442D18,
+    0x3FB999999999999A,
+    0xC05EDD2F1A9FBE77,
+    0x405FC00000000000,
+    0x406FE00000000000,
+    0x40DFFFC000000000,
+    0x41DFFFFFFFC00000,
+    0x41E0000000000000,
+    0xC1E0000000000000,
+    0xC1E0000000200000,
+    0x41EFFFFFFFE00000,
+    0x41F0000000000000,
+    0x4330000000000001,
+    0x43E0000000000000,
+    0xC3E0000000000000,
+    0x43F0000000000000,
+    0x43EFFFFFFFFFFFFF,
+    0x47EFFFFFE0000000,
+    0x47EFFFFFF0000000,
+    0x36A0000000000000,
+]
+
+## The low bits of `x` that type `ty` has, as its literal.
+fn literal(ty: Int, x: u64) -> string:
+    cut := if ty.bits == 64: x else: x & ((u64(1) << ty.bits) - 1)
+    if ty.signed && cut >> (ty.bits - 1) != 0:
+        size := (if ty.bits == 64: ~cut else: ~cut & ((u64(1) << ty.bits) - 1)) + 1
+        return "(-$size${ty.name})"
+    "$cut${ty.name}"
+
+## The edges as literals of type `ty`, each once.
+fn literals(ty: Int) -> List[string]:
+    let mut out: List[string] = []
+    for x in EDGES.clone():
+        text := literal(ty, x)
+        if !out.contains(&text):
+            out.push(text)
+    out
+
+## Operations of two integers: the name, when it has a value, and the value.
+## `BITS` and `T` are the type's, and `LEAST` its least value.
+let BINARY: List[(string, string, string)] = [
+    ("add", "", "a.wrapping_add(b)"),
+    ("sub", "", "a.wrapping_sub(b)"),
+    ("mul", "", "a.wrapping_mul(b)"),
+    # What a build for development stops for when it has no value.
+    ("exact add", "a.checked_add(b).is_some()", "a + b"),
+    ("exact sub", "a.checked_sub(b).is_some()", "a - b"),
+    ("exact mul", "a.checked_mul(b).is_some()", "a * b"),
+    ("div", "a.checked_div(b).is_some()", "a / b"),
+    ("rem", "a.checked_div(b).is_some()", "a % b"),
+    ("rem of any", "", "a.checked_rem(b)"),
+    ("and", "", "a & b"),
+    ("or", "", "a | b"),
+    ("xor", "", "a ^ b"),
+    ("and not", "", "a & ~b"),
+    ("or not", "", "a | ~b"),
+    ("xor not", "", "a ^ ~b"),
+    ("shl", "", "a << (u32(b) & (BITS - 1))"),
+    ("shr", "", "a >> (u32(b) & (BITS - 1))"),
+    ("rotate left", "", "a.rotate_left(u32(b))"),
+    ("rotate right", "", "a.rotate_right(u32(b))"),
+    ("eq", "", "a == b"),
+    ("ne", "", "a != b"),
+    ("lt", "", "a < b"),
+    ("le", "", "a <= b"),
+    ("gt", "", "a > b"),
+    ("ge", "", "a >= b"),
+    ("cmp", "", "a.cmp(&b)"),
+    ("lt choice", "", "if a < b: b.wrapping_sub(a) else: a"),
+    ("eq choice", "", "if a == b: 7u32 else: 9"),
+    ("le jump", "", "if a <= b: a.checked_mul(b) else: b.checked_add(a)"),
+    ("mask eq", "", "a & b == 0"),
+    ("mask ne", "", "if a & b != 0: a else: b"),
+    ("min", "", "min(a, b)"),
+    ("max", "", "max(a, b)"),
+    ("checked add", "", "a.checked_add(b)"),
+    ("checked sub", "", "a.checked_sub(b)"),
+    ("checked mul", "", "a.checked_mul(b)"),
+    ("saturating add", "", "a.saturating_add(b)"),
+    ("saturating sub", "", "a.saturating_sub(b)"),
+    ("abs diff", "", "a.abs_diff(b)"),
+]
+
+## Those that are of more use with a constant on the left.
+let LEFT: List[string] = [
+    "sub",
+    "div",
+    "rem",
+    "shl",
+    "shr",
+    "lt",
+    "le",
+    "and not",
+    "or not",
+    "rotate left",
+    "lt choice",
+]
+
+## What a shift, a sum and a mask by constants become together: an address, a
+## field of bits, or an operand that is shifted.
+let SHIFTED: List[(string, string)] = [
+    ("add shl", "a.wrapping_add(b << K)"),
+    ("sub shl", "a.wrapping_sub(b << K)"),
+    ("add shr", "a.wrapping_add(b >> K)"),
+    ("and shl", "a & (b << K)"),
+    ("and not shl", "a & ~(b << K)"),
+    ("or shr", "a | (b >> K)"),
+    ("xor shl", "a ^ (b << K)"),
+    ("xor shr", "a ^ (b >> K)"),
+    ("eq shl", "a == b << K"),
+    ("lt shr", "a < b >> K"),
+    ("mul add", "a.wrapping_add(b.wrapping_mul(K + 1))"),
+    ("field", "(a >> K) & 7 | b"),
+    ("insert", "((a & 7) << K).wrapping_add(b)"),
+    ("up and down", "((a << K) >> K) ^ b"),
+    ("turn by or", "(a << K) | (b >> (BITS - K))"),
+    ("bit", "if a & (1 << K) != 0: b else: a"),
+]
+
+let UNARY: List[(string, string)] = [
+    ("not", "~a"),
+    ("neg", "T::zero().wrapping_sub(a)"),
+    ("leading zeros", "a.leading_zeros()"),
+    ("trailing zeros", "a.trailing_zeros()"),
+    ("ones", "a.count_ones()"),
+    ("swap bytes", "a.swap_bytes()"),
+    ("reverse bits", "a.reverse_bits()"),
+    ("lowest bit", "a & T::zero().wrapping_sub(a)"),
+    ("without lowest bit", "a & a.wrapping_sub(1)"),
+    ("isqrt", "if a > 0: a.isqrt() else: a"),
+    ("decimal", "u64(a.to_string().len())"),
+]
+
+let FLOAT_BINARY: List[(string, string)] = [
+    ("add", "a + b"),
+    ("sub", "a - b"),
+    ("mul", "a * b"),
+    ("div", "a / b"),
+    ("rem", "a % b"),
+    ("copysign", "a.copysign(b)"),
+    ("eq", "a == b"),
+    ("ne", "a != b"),
+    ("lt", "a < b"),
+    ("le", "a <= b"),
+    ("gt", "a > b"),
+    ("ge", "a >= b"),
+    ("not lt", "!(a < b)"),
+    ("lt choice", "if a < b: a else: b"),
+    ("not ge choice", "if !(a >= b): 7u32 else: 9"),
+    ("order", "a.partial_cmp(&b)"),
+    ("total order", "a.total_cmp(b)"),
+    ("min", "a.min(b)"),
+    ("max", "a.max(b)"),
+    ("sum of products", "a * b + a"),
+]
+
+let FLOAT_UNARY: List[(string, string)] = [
+    ("neg", "-a"),
+    ("abs", "a.abs()"),
+    ("neg abs", "-a.abs()"),
+    ("sqrt", "a.sqrt()"),
+    ("floor", "a.floor()"),
+    ("ceil", "a.ceil()"),
+    ("trunc", "a.trunc()"),
+    ("nearest", "a.round_ties_even()"),
+    ("round", "a.round()"),
+    ("bits", "a.to_bits()"),
+    ("is nan", "a.is_nan()"),
+]
+
+## Atomic operations: what each gives, and what is there after it.
+let ATOMIC: List[string] = [
+    "swap(b, .SeqCst)",
+    "fetch_and(b, .SeqCst)",
+    "fetch_or(b, .SeqCst)",
+    "fetch_xor(b, .SeqCst)",
+    "fetch_add(b, .SeqCst)",
+    "fetch_sub(b, .SeqCst)",
+    "fetch_max(b, .SeqCst)",
+    "fetch_min(b, .SeqCst)",
+]
+
+## Operations of two vectors `a` and `b`: which lanes have it, and the value.
+let VECTOR: List[(string, string, string)] = [
+    ("", "add", "a + b"),
+    ("", "sub", "a - b"),
+    ("", "mul", "a * b"),
+    ("float", "div", "a / b"),
+    ("float", "neg", "-a"),
+    ("signed", "neg", "-a"),
+    ("int", "and", "a & b"),
+    ("int", "or", "a | b"),
+    ("int", "xor", "a ^ b"),
+    ("int", "saturating add", "a.saturating_add(b)"),
+    ("int", "saturating sub", "a.saturating_sub(b)"),
+    ("", "eq", "a.simd_eq(b)"),
+    ("", "ne", "a.simd_ne(b)"),
+    ("", "lt", "a.simd_lt(b)"),
+    ("", "le", "a.simd_le(b)"),
+    ("", "gt", "a.simd_gt(b)"),
+    ("", "ge", "a.simd_ge(b)"),
+    ("", "min", "a.simd_min(b)"),
+    ("", "max", "a.simd_max(b)"),
+    ("", "select", "a.simd_lt(b).select(b, a)"),
+    ("", "any", "a.simd_eq(b).any()"),
+    ("", "all", "a.simd_le(b).all()"),
+    ("", "reverse", "a.reverse()"),
+    ("", "interleave", "a.interleave(b)"),
+    ("int", "reduce sum", "a.reduce_sum()"),
+    ("", "reduce min", "a.reduce_min()"),
+    ("", "with lane", "a.with_lane(1, b.lane(0))"),
+    ("", "with one", "a + b.lane(1)"),
+    ("int", "shl", "a << 3"),
+    ("int", "shr", "a >> 3"),
+    ("int", "shl by a lane", "a << u32(b.lane(0)) % BITS"),
+    ("int", "shr by a lane", "a >> u32(b.lane(0)) % BITS"),
+]
+
+## What the generated programs have in common. Of a float that is no number,
+## only that it is none is compared: Wasm leaves its bits open.
+let PRELUDE: string = """use std.cmp.{max, min}
+use std.meta.inline
+use std.num.{Integer, Num}
+use std.simd.{Lane, Mask, Simd}
+use std.sync.{Atomic, AtomicInt}
+use std.thread.scope
+
+trait Word:
+    fn word(self) -> u64
+
+impl Word for bool:
+    fn word(self) -> u64:
+        if self: 1 else: 0
+
+impl Word for f64:
+    fn word(self) -> u64:
+        if self.is_nan(): 0x7FF8000000000000 else: self.to_bits()
+
+impl Word for f32:
+    fn word(self) -> u64:
+        if self.is_nan(): 0x7FC00000 else: u64(self.to_bits())
+
+impl Word for Ordering:
+    fn word(self) -> u64:
+        match self:
+            .Less => 1
+            .Equal => 2
+            .Greater => 3
+
+impl[T < Lane, N < const usize] Word for Mask[T, N]:
+    fn word(self) -> u64: self.to_bitmask()
+
+impl[T < Lane & Word, N < const usize] Word for Simd[T, N]:
+    fn word(self) -> u64:
+        let h: u64 = 0
+        for k in 0..Simd::[T, N]::lanes():
+            h = mix(h, self.lane(k).word())
+        h
+
+impl[T < Word] Word for Option[T]:
+    fn word(self) -> u64:
+        match self:
+            .Some(x) => mix(1, x.word())
+            .None => 0
+
+impl[A < Word, B < Word] Word for (A, B):
+    fn word(self) -> u64: mix(self._0.word(), self._1.word())
+
+fn mix(h: u64, x: u64) -> u64:
+    (h.rotate_left(5) ^ x).wrapping_mul(0x9E3779B97F4A7C15)
+
+fn some[T < Lane, N < const usize](xs: &List[T], from: usize) -> Simd[T, N]:
+    let out = Simd::[T, N]::splat(xs[from])
+    for k in 0..Simd::[T, N]::lanes():
+        out = out.with_lane(k, xs[(from + k * 3) % xs.len()])
+    out
+
+fn over[T < Lane, N < const usize, R < Word](
+    a: Simd[T, N],
+    b: Simd[T, N],
+    run: fn(Simd[T, N], Simd[T, N]) -> R,
+) -> u64:
+    run(a, b).word()
+
+fn atomically[T < AtomicInt & Word, R < Word](a: T, run: fn(&Atomic[T]) -> R) -> u64:
+    at := Atomic::new(a)
+    r := run(&at)
+    mix(r.word(), at.load(.SeqCst).word())
+
+fn stored[T < AtomicInt & Word](a: T, b: T) -> u64:
+    at := Atomic::new(a)
+    at.store(b, .SeqCst)
+    at.load(.SeqCst).word()
+
+# From here on the program has had a second thread, so that an atomic operation
+# is the machine's.
+fn threaded() -> void:
+    scope(fn(s):
+        _ := s.spawn(fn() -> void: pass)
+    )
+
+"""
+
+## The rest of it, for each type of integer.
+fn prelude() -> string:
+    let out = PRELUDE
+    for ty in INTS.clone():
+        out += "impl Word for ${ty.name}:\n    fn word(self) -> u64: u64(self)\n\n"
+    out
+
+## `text` with each name that `names` has as what it says.
+fn put(text: string, names: &Map[string, string]) -> string:
+    let out = ""
+    let name = ""
+    for c in text.chars():
+        if c.is_alphanumeric() || c == '_':
+            name += c.to_string()
+            continue
+        out += names.get(&name).copied().unwrap_or(name) + c.to_string()
+        name = ""
+    out + names.get(&name).copied().unwrap_or(name)
+
+# `names` and what `more` says.
+fn with(names: &Map[string, string], more: List[(string, string)]) -> Map[string, string]:
+    let mut out = names.clone()
+    for (name, value) in more:
+        _ := out.insert(name, value)
+    out
+
+fn case(ty: string, name: string, value: string, names: &Map[string, string]) -> Case:
+    Case { name: "$ty $name", ty, pairs: true, values: [("", put(value, names))] }
+
+fn alone(ty: string, name: string, value: string, names: &Map[string, string]) -> Case:
+    Case { name: "$ty $name", ty, pairs: false, values: [("", put(value, names))] }
+
+fn integers(ty: Int) -> List[Case]:
+    names := { "BITS": "${ty.bits}", "T": ty.name }
+    zero := "0${ty.name}"
+    let mut out: List[Case] = []
+    for (name, when, value) in BINARY.clone():
+        whole := Case {
+            name: "${ty.name} $name",
+            ty: ty.name,
+            pairs: true,
+            values: [(when, put(value, &names))],
+        }
+        out.push(whole)
+        let mut right: List[(string, string)] = []
+        let mut left: List[(string, string)] = []
+        for k in &literals(ty):
+            by := with(&names, [("b", *k)])
+            # A constant 0 divides nothing, and the compiler says so.
+            if *k != zero || (name != "div" && name != "rem"):
+                right.push((put(when, &by), put(value, &by)))
+            of := with(&names, [("a", *k), ("b", "a")])
+            left.push((put(when, &of), put(value, &of)))
+        out.push(Case { name: "${ty.name} $name with", ty: ty.name, pairs: false, values: right })
+        if LEFT.contains(&name):
+            out.push(Case { name: "${ty.name} $name of", ty: ty.name, pairs: false, values: left })
+    for (name, value) in SHIFTED.clone():
+        counts := [1usize, 2, 3, 4, ty.bits / 2, ty.bits - 1]
+        values := [for k in counts => ("", put(value, &with(&names, [("K", "$k")])))]
+        out.push(Case { name: "${ty.name} $name", ty: ty.name, pairs: true, values })
+    for (name, value) in UNARY.clone():
+        out.push(alone(ty.name, name, value, &names))
+    for to in INTS.clone():
+        if to.name != ty.name:
+            out.push(alone(ty.name, "to ${to.name}", "${to.name}(a)", &names))
+    for to in ["f32", "f64"]:
+        out.push(alone(ty.name, "to $to", "$to(a)", &names))
+    if !ty.signed:
+        out.push(case(ty.name, "widening mul", "a.widening_mul(b)", &names))
+    if ty.bits >= 32:
+        for value in ATOMIC.clone():
+            both := "atomically(a, fn(at): at.$value)"
+            out.push(case(ty.name, "atomic $value", both, &names))
+        exchange := "at.compare_exchange(b, 5, .SeqCst, .SeqCst).ok()"
+        out.push(case(ty.name, "atomic exchange", "atomically(a, fn(at): $exchange)", &names))
+        out.push(case(ty.name, "atomic store", "stored(a, b)", &names))
+    out
+
+fn floats(ty: string) -> List[Case]:
+    names := { "T": ty }
+    let mut out: List[Case] = []
+    for (name, value) in FLOAT_BINARY.clone():
+        out.push(case(ty, name, value, &names))
+        let mut values: List[(string, string)] = []
+        for k in ["0.0", "1.0", "2.0", "-1.0", "0.1", "1e30"]:
+            constant := "$ty($k)"
+            values.push(("", put(value, &{ "b": constant })))
+            values.push(("", put(value, &{ "a": constant, "b": "a" })))
+        out.push(Case { name: "$ty $name with", ty, pairs: false, values })
+    for (name, value) in FLOAT_UNARY.clone():
+        out.push(alone(ty, name, value, &names))
+    for to in INTS.clone():
+        out.push(alone(ty, "to ${to.name}", "${to.name}(a)", &names))
+    other := if ty == "f32": "f64" else: "f32"
+    out.push(alone(ty, "to $other", "$other(a)", &names))
+    out
+
+## Case `number` as a function that gives a hash of its values, or that prints
+## each if `each`.
+fn function(case: &Case, number: usize, each: bool) -> string:
+    let mut lines = ["fn c$number(xs: &List[${case.ty}]) -> u64 $ Console:", "    let h: u64 = 0"]
+    lines.push("    for i in 0..xs.len():")
+    lines.push("        a := xs[i]")
+    let indent = "        "
+    if case.pairs:
+        lines.push("        for j in 0..xs.len():")
+        lines.push("            b := xs[j]")
+        indent = "            "
+    for (at, (when, value)) in case.values.enumerate():
+        let inner = indent
+        if when != "":
+            lines.push("${indent}if $when:")
+            inner += "    "
+        lines.push("${inner}v$at := $value")
+        lines.push("${inner}x$at := v$at.word()")
+        if each:
+            b := if case.pairs: ", \$b" else: ""
+            lines.push("${inner}println(\"  a = \$a$b, value $at: \$x$at\")")
+        lines.push("${inner}h = mix(h, x$at)")
+    lines.push("    h\n")
+    lines.join("\n") + "\n"
+
+# Vectors of type `ty`, of as many lanes as 16 bytes have. Each is as many edges
+# in a row, so that lanes differ.
+fn vectors(ty: string, bits: usize, kind: string) -> List[Case]:
+    lanes := 128 / bits
+    let mut out: List[Case] = []
+    vector := "some::[$ty, $lanes](xs, AT)"
+    of_two := fn(name: string, value: string) -> Case:
+        given := "over(${put(vector, &{ "AT": "i" })}, ${put(vector, &{ "AT": "j" })}, fn(a, b): $value)"
+        Case { name: "$ty x $lanes $name", ty, pairs: true, values: [("", given)] }
+    for (of, name, value) in VECTOR.clone():
+        fits := of == "" || of == kind || (of == "int" && kind == "signed")
+        if fits:
+            out.push(of_two(name, put(value, &{ "BITS": "$bits" })))
+    for to in ["i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "f32", "f64"]:
+        if to != ty:
+            out.push(of_two("to $to", "a.cast::[$to]()"))
+    out
+
+## Memory of every length that has a way of its own, and calls of many values.
+let REST: string = """struct Mixed:
+    a: u8
+    b: i16
+    c: u32
+    d: i64
+    e: f32
+    f: f64
+    g: bool
+    h: i8
+    i: u16
+
+fn mixed(x: u64) -> Mixed:
+    Mixed {
+        a: u8(x),
+        b: i16(x >> 3),
+        c: u32(x >> 5),
+        d: i64(x),
+        e: f32(x),
+        f: f64(x),
+        g: x & 4 != 0,
+        h: i8(x >> 2),
+        i: u16(x >> 7),
+    }
+
+impl Word for Mixed:
+    fn word(self) -> u64:
+        let h = mix(self.a.word(), self.b.word())
+        h = mix(mix(h, self.c.word()), self.d.word())
+        h = mix(mix(h, self.e.word()), self.f.word())
+        h = mix(mix(h, self.g.word()), self.h.word())
+        mix(h, self.i.word())
+
+# The fields of structs that move from one place to another.
+fn structs(xs: &List[u64]) -> u64:
+    let mut all = [for x in xs => mixed(*x)]
+    for i in 0..all.len():
+        j := (i * 7 + 3) % all.len()
+        if all[i].g:
+            all.swap(i, j)
+        else:
+            all[j].h = all[i].h.wrapping_add(1)
+            all[j].e = all[i].e
+    let h: u64 = 0
+    for x in all:
+        h = mix(h, x.word())
+    h
+
+fn bytes_word(xs: &List[u8]) -> u64:
+    let h = u64(xs.len())
+    for x in xs:
+        h = mix(h, u64(*x))
+    h
+
+# Bytes that move within a list, from it, and between lists, and that become
+# one value, for each length up to two vectors past a word and some longer.
+fn moves(more: usize) -> u64:
+    let h: u64 = 0
+    for size in 0..72 + more:
+        n := if size < 72: size else: size * size
+        let mut xs = [for k in 0..n => u8(k * 7 + size)]
+        xs.insert(n / 2, 200)
+        h = mix(h, bytes_word(&xs))
+        _ := xs.remove(n / 3)
+        h = mix(h, bytes_word(&xs))
+        xs.extend(xs.slice(n / 4, n / 2))
+        h = mix(h, bytes_word(&xs))
+        xs.fill(u8(size))
+        xs.push(1)
+        xs.resize(n + n / 2 + 1, u8(size + 1))
+        h = mix(h, bytes_word(&xs))
+        zeros := List::[u8]::filled(n, 0)
+        h = mix(h, bytes_word(&zeros))
+        xs.extend(zeros)
+        h = mix(h, bytes_word(&xs))
+    h
+
+# A list that outgrows the memory a program starts with.
+fn grown(count: usize) -> u64:
+    let mut xs: List[u64] = []
+    for k in 0..count:
+        xs.push(u64(k).wrapping_mul(0x9E3779B97F4A7C15))
+    let h: u64 = 0
+    for k in 0..count / 511:
+        h = mix(h, xs[k * 511])
+    h
+
+@inline(.Never)
+fn many(
+    a: i32,
+    b: f64,
+    c: i64,
+    d: f32,
+    e: u8,
+    f: i32,
+    g: f64,
+    h: i64,
+    i: f32,
+    j: bool,
+    k: i64,
+    l: f64,
+    m: i32,
+    n: f64,
+    o: i64,
+    p: f64,
+    q: u16,
+    r: f64,
+    s: i64,
+    t: f64,
+) -> (i64, f64, i32, u64):
+    whole := i64(a) + c + i64(e) + i64(f) + h + k + i64(m) + o + i64(q) + s
+    part := b + f64(d) + g + f64(i) + l + n + p + r + t
+    (whole, part, a - m, if j: mix(u64(c), u64(k)) else: 3)
+
+@inline(.Never)
+fn call(code: &List[fn(i64, f64) -> i64], at: usize, x: i64, y: f64) -> i64:
+    code[at % code.len()](x, y)
+
+fn depth(n: i64, x: f64) -> f64:
+    if n == 0: x else: depth(n - 1, x * 0.5 + 1.0) + 1.0
+
+fn calls(count: usize) -> u64:
+    let code: List[fn(i64, f64) -> i64] = [
+        fn(x: i64, y: f64) -> i64: x + i64(y),
+        fn(x: i64, y: f64) -> i64: x * 3 - i64(y * 2.0),
+        fn(x: i64, y: f64) -> i64: i64(depth(x & 15, y)),
+    ]
+    let h: u64 = 0
+    for v in 0..count:
+        let (x, y) = (i64(v) - 5, f64(v) * 0.25)
+        w := i32(x)
+        let (whole, part, less, last) = many(
+            w,
+            y,
+            x * 5,
+            f32(y),
+            u8(v),
+            w * 3,
+            y + 1.0,
+            x - 9,
+            1.5,
+            v % 3 == 0,
+            x * x,
+            y * 2.0,
+            w + 1,
+            y - 7.0,
+            x << 20,
+            0.125,
+            u16(v * 999),
+            y * y,
+            x >> 1,
+            4.0,
+        )
+        h = mix(mix(h, whole.word()), part.word())
+        h = mix(mix(h, less.word()), last)
+        h = mix(h, call(&code, v, x, y).word())
+    h
+
+"""
+
+fn cases() -> List[Case]:
+    let mut out: List[Case] = []
+    for ty in INTS.clone():
+        out.extend(integers(ty))
+        out.extend(vectors(ty.name, ty.bits, if ty.signed: "signed" else: "int"))
+    for ty in ["f32", "f64"]:
+        out.extend(floats(ty))
+        out.extend(vectors(ty, if ty == "f32": 32 else: 64, "float"))
+    out
+
+## The programs of the cases whose name has `only`, or of all, and how many
+## these are.
+fn programs(only: string?) -> (List[string], usize):
+    let mut functions = [for _ in 0..PARTS => ""]
+    let mut calls = [for _ in 0..PARTS => ""]
+    let count: usize = 0
+    for case in cases():
+        if !case.name.contains(only.unwrap_or("")):
+            continue
+        part := count % PARTS
+        functions[part] += function(&case, count, only.is_some())
+        calls[part] += "    println(\"${case.name}: \${c$count(&${case.ty}s)}\")\n"
+        count += 1
+    let inputs = ""
+    for ty in INTS.clone():
+        xs := literals(ty)
+        inputs += "    let ${ty.name}s: List[${ty.name}] = [${xs.join(", ")}]\n"
+    inputs += "    f64s := [for x in [${[for x in FLOATS.clone() => "$x"].join(", ")}] => f64::from_bits(x)]\n"
+    inputs += "    f32s := [for x in &f64s => f32(*x)]\n"
+    let mut out = [for part in 0..PARTS => "${prelude()}${functions[part]}pub fn main() -> void $ Console:\n    threaded()\n$inputs${calls[part]}"]
+    # Memory and calls.
+    if only.unwrap_or("rest") == "rest":
+        out.push(
+            "${prelude()}${REST}pub fn main() -> void $ Console:\n$inputs    println(structs(&u64s))\n    println(moves(40))\n    println(grown(3000000))\n    println(calls(200))\n",
+        )
+    (out, count)
+
+## What program `file` prints, built by `hd` with `flags`.
+fn output!(hd: string, flags: List[string], file: Path) -> Result[string, string] $ Process:
+    # cost: a child for each program and build, which is the test.
+    out := Command::new(hd).args([flags.clone()..., "$file"]).run!().map_err(fn(e): "$e")?
+    if out.status != 0:
+        return .Err(
+            "$hd ${flags.join(" ")} $file: status ${out.status}\n${out.stdout}${out.stderr}",
+        )
+    .Ok(out.stdout)
+
+## The builds whose programs must print what Node's does.
+let BUILDS: List[List[string]] = [["--release", "--engine", "native"], ["--engine", "native"]]
+
+## Runs one program in each build, and gives the lines that differ.
+fn compare!(hd: string, file: Path) -> Result[List[string], string] $ Process:
+    let expected: List[string] = output!(hd, ["--release", "--engine", "node"], file)?
+        .lines()
+        .collect()
+    let mut wrong: List[string] = []
+    for flags in BUILDS.clone():
+        let given: List[string] = output!(hd, flags.clone(), file)?.lines().collect()
+        if given.len() != expected.len():
+            wrong.push("${flags.join(" ")}: ${given.len()} lines, and Node gives ${expected.len()}")
+        for (a, b) in given.zip(&expected):
+            if a != b:
+                wrong.push("${flags.join(" ")}: $a, and Node gives $b")
+    .Ok(wrong)
+
+fn run!(options: Options) -> Result[void, string] $ Console + Process + FsRead + FsWrite:
+    let (texts, count) = programs(options.only)
+    using! dir = temp_dir!("ops").map_err(fn(e): "$e")?
+    let mut files: List[Path] = []
+    for (part, text) in texts.enumerate():
+        file := dir.path.join("ops$part.hd")
+        write_text!(file, *text).map_err(fn(e): "$e")?
+        files.push(file)
+    let mut wrong: List[string] = []
+    for result in join!([for file in files => compare(options.hd, file)]...):
+        wrong.extend(result?)
+    if !wrong.is_empty():
+        return .Err("${wrong.len()} results differ\n${wrong.join("\n")}")
+    println("$count operations, on native and on Node: ok")
+    .Ok(())
+
+pub fn main!() -> ExitCode $ Args + Console + Process + FsRead + FsWrite:
+    options := match Options::parse_args():
+        .Ok(options) => options
+        .Err(error) => return error.exit()
+    match run!(options):
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            eprintln("ops: $error")
+            ExitCode(1)

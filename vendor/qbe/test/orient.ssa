@@ -1,0 +1,62 @@
+# a loop that is left from its middle, or whose test comes first, takes one
+# jump each time round: the conditional one goes back, or falls through
+
+export
+function w $find(l %p, w %x) {
+@start
+@loop
+	%i =l phi @start 0, @next %i1
+	%a =l shl %i, 2
+	%q =l add %p, %a
+	%v =w loadw %q
+	%e =w ceqw %v, %x
+	jnz %e, @found, @next
+@next
+	%i1 =l add %i, 1
+	%c =w cultl %i1, 6
+	jnz %c, @loop, @none
+@none
+	ret 99
+@found
+	%r =w copy %i
+	ret %r
+}
+
+export
+function w $until(w %x, w %n) {
+@start
+@head
+	%a =w phi @start %x, @tail %b
+	%k =w phi @start %n, @tail %k1
+	jnz %k, @tail, @end
+@tail
+	%m =w mul %a, 5
+	%b =w xor %m, 9
+	%k1 =w sub %k, 1
+	jmp @head
+@end
+	ret %a
+}
+
+# >>> driver
+# #include <assert.h>
+# extern unsigned find(int *, int), until(unsigned, unsigned);
+# int main(void) {
+# 	int a[] = {5, 6, 7, 8, 9, 6};
+# 	unsigned x = 3, n;
+# 	assert(find(a, 5) == 0 && find(a, 6) == 1 && find(a, 9) == 4 && find(a, 1) == 99);
+# 	for (n=0; n<9; n++, x = x*5 ^ 9)
+# 		assert(until(3, n) == x);
+# 	return 0;
+# }
+# <<<
+
+# >>> code amd64
+# find 0 ^jmp
+# until 1 ^jmp
+# <<<
+
+# >>> code arm64
+# find 0 ^b [0-9a-f]
+# until 1 ^b [0-9a-f]
+# <<<

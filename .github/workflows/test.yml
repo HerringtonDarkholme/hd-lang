@@ -1763,6 +1763,20 @@ jobs:
           export HD
           cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_host --features testing
 
+      # What the engine makes for arm64 from hd's own source, whose operations
+      # reach QBE by other code than a Wasm file's instructions do: each on the
+      # edges of its types, against Node.
+      # cost: `hd` itself, whose crates but for a few the step before built,
+      # and 20 s of the programs (4 cores, 2026-12-31).
+      - name: Test hd's operations on the engine
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        timeout-minutes: 8
+        run: |
+          HD="$(bash scripts/stage0.sh)"
+          cargo --config .github/cargo-host-tests.toml build --release --locked -p hd_command --features native
+          cd selfhost
+          timeout 200 "$HD" --release tests/qbe/ops.hd -- --hd ../target/release/hd
+
   # QBE's own tests (vendor/qbe/test), which run the code of functions written
   # in QBE's language, so a wrong rewrite of QBE fails here by its own name.
   # As text and as objects, which are what hd makes, without weights of blocks
@@ -1800,6 +1814,11 @@ jobs:
       - name: Test the operations on vectors
         if: ${{ !cancelled() }}
         run: timeout 100 make check-vectors HD="$(bash ../../scripts/stage0.sh)"
+
+      # The same 800 functions each time, against the same ones in C.
+      - name: Test random functions
+        if: ${{ !cancelled() }}
+        run: timeout 100 make check-random HD="$(bash ../../scripts/stage0.sh)"
 
       # `make forms` wants llvm-mc, which is beside the real clang.
       - name: Compare with the assembler

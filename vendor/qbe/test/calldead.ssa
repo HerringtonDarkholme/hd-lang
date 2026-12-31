@@ -86,3 +86,7 @@ export function $tail_taken(w %a, w %x) {
 # 	return 0;
 # }
 # <<<
+# >>> code arm64
+# not_taken 1 ^ubfx
+# taken_by_call 0 ^ubfx
+# <<<

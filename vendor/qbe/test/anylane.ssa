@@ -58,3 +58,14 @@ function w $zero(l %p) {
 # 		&& zero(a) && zero(b) && !zero(c));
 # }
 # <<<
+# >>> code amd64
+# any8 1 ^pmovmskb
+# not1 1 ^pmovmskb
+# zero 1 ^pmovmskb
+# any64 1 ^pmovmskb
+# <<<
+# >>> code arm64
+# any8 1 ^umaxp
+# any64 1 ^umaxp
+# not1 1 ^umaxp
+# <<<
