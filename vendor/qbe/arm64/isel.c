@@ -724,19 +724,109 @@ arm64_single_imm(uint64_t u, int cls)
 		|| arm64_logimm(u, Kl);
 }
 
-/* Classify an integer multiply by constant u under AArch64's <=2-op cost
+/* Whether ui (an Oadd Kl) will be folded into a single load/store addressing
+ * mode [base, idx] or [base, idx, lsl #s] by seladdr(), so madd cannot form. */
+static int
+arm64_add_folded_into_mem(Fn *fn, Ins *ui, Ref other)
+{
+	Tmp *at;
+	Use *au;
+	Ins *mi;
+
+	if (ui->cls != Kl || (!iskltmp(other, fn) && !req(other, TMP(R28))))
+		return 0;
+	if (rtype(ui->to) != RTmp || isreg(ui->to))
+		return 0;
+	at = &fn->tmp[ui->to.val];
+	if (at->nuse != 1)
+		return 0;
+	au = &at->use[0];
+	if (au->type != UIns || au->bid != at->bid)
+		return 0;
+	mi = au->u.ins;
+	if (isload(mi->op) && req(mi->arg[0], ui->to))
+		return loadsz(mi) > 0;
+	if (isstore(mi->op) && req(mi->arg[1], ui->to) && !req(mi->arg[0], ui->to))
+		return storesz(mi) > 0;
+	return 0;
+}
+
+/* Whether res has a single same-block Oadd/Osub user that arm64/enc.c can
+ * fuse with mul into madd/msub (base + prod or base - prod). */
+static int
+arm64_mul_feeds_madd(Fn *fn, Ref res, int cls)
+{
+	Tmp *t;
+	Use *u;
+	Ins *ui;
+	Ref other;
+
+	if (rtype(res) != RTmp || isreg(res))
+		return 0;
+	t = &fn->tmp[res.val];
+	if (t->nuse != 1)
+		return 0;
+	u = &t->use[0];
+	if (u->type != UIns || u->bid != t->bid)
+		return 0;
+	ui = u->u.ins;
+	if (ui->cls != cls)
+		return 0;
+	if (ui->op == Oadd) {
+		if (req(ui->arg[0], res))
+			other = ui->arg[1];
+		else if (req(ui->arg[1], res))
+			other = ui->arg[0];
+		else
+			return 0;
+		if (rtype(other) != RTmp || req(other, res))
+			return 0;
+		return !arm64_add_folded_into_mem(fn, ui, other);
+	}
+	if (ui->op == Osub)
+		return req(ui->arg[1], res)
+			&& rtype(ui->arg[0]) == RTmp
+			&& !req(ui->arg[0], res);
+	return 0;
+}
+
+/* Whether mul(x, u) has a 32->64 sign/zero-extended operand and 32-bit
+ * constant that AArch64 smull/umull can take directly. */
+static int
+arm64_mul_is_ext(Fn *fn, Ref x, int cls, uint64_t u)
+{
+	Ins *d;
+
+	if (cls != Kl)
+		return 0;
+	if (rtype(x) == RTmp && !isreg(x) && fn->tmp[x.val].wide)
+		return u <= UINT32_MAX;
+	d = ssadef(x, fn);
+	if (!d)
+		return 0;
+	if (d->op == Oextuw)
+		return u <= UINT32_MAX;
+	if (d->op == Oextsw)
+		return (int64_t)u >= INT32_MIN && (int64_t)u <= INT32_MAX;
+	return 0;
+}
+
+/* Classify an integer multiply res = mul(x, u) under AArch64's <=2-op cost
  * model (mirrors LLVM's AArch64ISelLowering::performMulCombine against a
  * single 3-cycle, 1/cycle-throughput mul):
  *   1: u = 2^tz               -> 1 op  (lsl #tz)
  *   2: u = (2^k + 1) << tz    -> 1 op (tz==0) or 2 ops (add lsl #k; lsl #tz)
  *   3: u = (2^k - 1), tz == 0 -> 2 ops (lsl #k; sub)
- *   0: > 2 ops (incl. (2^k - 1) << tz with tz > 0 like 56 = 7<<3, 112, 120)
- *      -> keep as one mul.
+ *   0: > 2 ops (incl. (2^k - 1) << tz with tz > 0 like 56 = 7<<3, 112, 120),
+ *      or a 2-op decomposition whose sole use feeds madd/msub or whose
+ *      operand is a sign/zero extension for smull/umull -> keep as one mul.
  * Zero UB on all 32/64-bit constants (including UINT64_MAX). */
 static int
-arm64_mul_plan(uint64_t u, int maxsh, uint64_t *odd_out, int *tz_out, int *k_out)
+arm64_mul_plan(Fn *fn, Ref res, Ref x, int cls, uint64_t u,
+	uint64_t *odd_out, int *tz_out, int *k_out)
 {
 	uint64_t odd, p2, t;
+	int maxsh = KWIDE(cls) ? 64 : 32;
 	int tz = 0, k;
 
 	if (maxsh == 32)
@@ -762,6 +852,9 @@ arm64_mul_plan(uint64_t u, int maxsh, uint64_t *odd_out, int *tz_out, int *k_out
 		for (t = p2; t > 1; t >>= 1)
 			k++;
 		if (k >= 1 && k < maxsh) {
+			if (tz > 0 && (arm64_mul_feeds_madd(fn, res, cls)
+			|| arm64_mul_is_ext(fn, x, cls, u)))
+				return 0;
 			if (odd_out) *odd_out = odd;
 			if (tz_out) *tz_out = tz;
 			if (k_out) *k_out = k;
@@ -775,6 +868,9 @@ arm64_mul_plan(uint64_t u, int maxsh, uint64_t *odd_out, int *tz_out, int *k_out
 			for (t = p2; t > 1; t >>= 1)
 				k++;
 			if (k >= 2 && k < maxsh) {
+				if (arm64_mul_feeds_madd(fn, res, cls)
+				|| arm64_mul_is_ext(fn, x, cls, u))
+					return 0;
 				if (odd_out) *odd_out = odd;
 				if (tz_out) *tz_out = 0;
 				if (k_out) *k_out = k;
@@ -798,7 +894,7 @@ lower_const_muls(Fn *fn)
 	Ref x;
 	uint64_t u, odd;
 	uint nins;
-	int maxsh, tz, k, plan, expanded = 0;
+	int tz, k, plan, expanded = 0;
 
 	for (b = fn->start; b; b = b->link) {
 		ni = 0;
@@ -825,9 +921,8 @@ lower_const_muls(Fn *fn)
 					addins(&ni, &nins, i);
 				continue;
 			}
-			maxsh = KWIDE(i->cls) ? 64 : 32;
 			u = KWIDE(i->cls) ? (uint64_t)c->bits.i : (uint64_t)(uint32_t)c->bits.i;
-			plan = arm64_mul_plan(u, maxsh, &odd, &tz, &k);
+			plan = arm64_mul_plan(fn, i->to, x, i->cls, u, &odd, &tz, &k);
 			if (plan == 1) {
 				Ins sh = {.op = Oshl, .cls = i->cls, .to = i->to,
 					.arg = {x, getcon(tz, fn)}};
@@ -1219,10 +1314,9 @@ sel(Ins i, Blk *b, Ins *cur, Fn *fn, const uchar *fold_shift,
 			if (rtype(i.arg[1]) == RCon) {
 				c = &fn->con[i.arg[1].val];
 				if (c->type == CBits) {
-					int maxsh = KWIDE(i.cls) ? 64 : 32;
 					uint64_t u = KWIDE(i.cls) ? (uint64_t)c->bits.i : (uint64_t)(uint32_t)c->bits.i;
 					uint64_t odd;
-					int tz, sh, plan = arm64_mul_plan(u, maxsh, &odd, &tz, &sh);
+					int tz, sh, plan = arm64_mul_plan(fn, i.to, i.arg[0], i.cls, u, &odd, &tz, &sh);
 					if (plan == 1) {
 						i.op = Oshl;
 						i.arg[1] = getcon(tz, fn);
@@ -1750,7 +1844,7 @@ combine_mul_chain(Fn *fn, Ins *i, Ref *x_out, int *plan_out,
 	u = maxsh == 64 ? u1 * u2 : (uint64_t)(uint32_t)(u1 * u2);
 	if (u < 2)
 		return 0;
-	plan = arm64_mul_plan(u, maxsh, &odd, &tz, &k);
+	plan = arm64_mul_plan(fn, i->to, x, i->cls, u, &odd, &tz, &k);
 	if (plan == 2 && tz > 0) {
 		/* Already in optimal (2^k + 1) * (1 << tz) split (e.g. 24=3*8, 40=5*8). */
 		if (u1 == odd && u2 == (1ULL << tz))
