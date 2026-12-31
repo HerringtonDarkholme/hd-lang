@@ -1,0 +1,14 @@
+# @dump: low
+# @build: native release
+# expected: `adder` makes one object with the closure's function and the two captured
+# values. `applied` reads the function from it and calls it with the closure first. The
+# closure's own code reads each captured value once and changes no count.
+use std.meta.inline
+
+@inline(.Never)
+fn adder(a: i64, b: i32) -> fn(i64) -> i64:
+    fn(x) -> i64: x.wrapping_mul(a).wrapping_add(i64(b))
+
+@inline(.Never)
+fn applied(f: fn(i64) -> i64, x: i64) -> i64:
+    f(x)

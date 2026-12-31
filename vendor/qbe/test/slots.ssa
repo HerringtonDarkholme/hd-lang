@@ -244,3 +244,11 @@ function w $read(w %r) {
 # int main(void) { return 0; }
 # #endif
 # <<<
+# >>> code amd64
+# sum 0 ,\(%r15\)$
+# sum 1 \(%r15\)
+# two 3 \(%r15,%r
+# <<<
+# >>> code arm64
+# sum 0 ^str
+# <<<

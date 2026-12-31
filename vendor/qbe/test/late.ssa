@@ -138,3 +138,23 @@ function w $keep(w %n) {
 # 	return 0;
 # }
 # <<<
+# >>> code amd64
+# drop 1 ^sub .*%rsp$
+# drop 2 ^ret
+# drop 1 ^add .*%rsp$
+# late 1 ^push %rbx
+# late 1 ^test [^;]*; jl [^;]*; push
+# <<<
+# >>> code arm64
+# drop 2 ^ret
+# drop 1 ^stp x29
+# late 1 ^tbnz [^;]*; stp
+# <<<
+
+# >>> code amd64 3
+# keep 0 ^push
+# <<<
+
+# >>> code arm64 3
+# keep 0 ^stp
+# <<<

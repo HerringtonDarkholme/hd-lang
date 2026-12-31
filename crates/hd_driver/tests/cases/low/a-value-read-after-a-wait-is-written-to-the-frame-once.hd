@@ -1,0 +1,17 @@
+# @dump: low
+# @build: native release
+# expected: one store, where `kept` is computed: `read` below may wait, and `kept` is
+# read after it.
+use std.meta.inline
+use std.time.{Clock, ms, sleep}
+
+@inline(.Never)
+fn read!(n: i64) -> i64 $ Clock:
+    sleep!(ms(n))
+    n
+
+fn after!(seed: i64) -> i64 $ Clock:
+    kept := seed.wrapping_mul(3)
+    #^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    got := read!(seed)
+    kept.wrapping_sub(got)

@@ -1,0 +1,500 @@
+## The `low` view: the low-level IR of the functions that a native build of the case
+## has (`pkg.low`), which the machine code backend compiles, below the lines of the
+## source that it comes from.
+##
+## - `pkg.low.show` says how an instruction reads.
+## - The functions are those of the `wat` view, and have its names: those that the case
+##   defines and those that a selector names, which print whole.
+## - A function with an instruction of the subject also shows, below `# (no span)`,
+##   those that come from no place in the source: the release of a temporary, a step
+##   of the entry. `# ...` stands for instructions of other places.
+## - It is the code before the backend puts small bodies in place of their calls.
+##
+## Cost: a step for each function of the program and what it names, and two passes over
+## the instructions of those that the view shows.
+use pkg.cases.build.{Asked, Built, Code, Static}
+use pkg.cases.case.Program
+use pkg.cases.selectors.selected
+use pkg.cases.text.{Lines, quoted}
+use pkg.cases.wat.{Names, function_names, short_name}
+use pkg.low.program.{
+    CODE,
+    CODES,
+    CODE_ROW,
+    ELEMENTS,
+    FUNCTION,
+    IMPORTS,
+    IMPORT_ROW,
+    ITEMS,
+    ITEM_ROW,
+    NUMBER,
+    Program as Tables,
+    REFERS,
+    REFER_ROW,
+    SIGNATURE,
+    SIGNATURES,
+    SIGNATURE_ROW,
+    TEXT,
+    program_at,
+}
+use pkg.low.show.{Known, Line, Name, show, ty}
+use pkg.low.func.{Func, Ty}
+use pkg.low.stored.opened
+use pkg.types.intern.NONE
+use std.text.StringBuilder
+
+# The section of a module with the program (`pkg.link.write.PROGRAM`).
+let SECTION: string = "hd.program"
+
+# The fields of an object's descriptor (`pkg.emit.rt.program`): one more than the slot
+# of the function that releases it, whether a mask is there instead, and whether it
+# takes part in cycle collection.
+let SLOTS: u32 = 0x7FFF
+let MASKED: u32 = 0x8000
+let CYCLIC: u32 = 0x8000_0000
+
+# What the view reads of the linked program.
+struct Linked:
+    bytes: List[u8]
+    at: Tables
+    # The names of the imports, which are the first functions.
+    imports: List[string] = []
+    codes: List[u32]
+    refers: List[u32]
+    # The row of each function's first name, and one more.
+    first: List[usize]
+    signatures: List[u32]
+    # The function of each slot of the first table, from slot `table`.
+    table: u32
+    slots: List[u32]
+
+# What a number of the link's stands for, by where the code takes it.
+enum Stands:
+    # An address, or what the view does not know.
+    Bits
+    # The function in this slot of the table.
+    Slot
+    # What the descriptor of a new object says.
+    Object
+
+# A function of the view.
+struct Excerpt:
+    index: u32
+    f: Func
+    code: Code
+    keep: List[bool]
+    names: (usize, usize)
+
+## The view of `program`: `codes` are what the tools know of the functions `asked`,
+## `module` has their code, and `missed` are the selectors that this build optimized
+## away. A build without a module shows what it reports.
+pub fn low(
+    program: &Program,
+    built: &Built,
+    missed: &List[string],
+    asked: &List[Asked],
+    codes: List[Code],
+    module: List[u8],
+) -> Result[string, string]:
+    out := StringBuilder::new()
+    for name in missed:
+        out.push("# @helper $name: inlined or removed by this build\n")
+    if built.module:
+        linked := linked(module)?
+        functions(out, program, built, &linked, asked, codes)
+    for line in built.render().lines():
+        out.push("# $line\n")
+    .Ok(out.build())
+
+fn functions(
+    out: *mut StringBuilder,
+    program: &Program,
+    built: &Built,
+    linked: &Linked,
+    asked: &List[Asked],
+    codes: List[Code],
+) -> void:
+    whole := selected(&program.helpers)
+    let mut excerpts: List[Excerpt] = []
+    for (one, code) in asked.iter().zip(codes):
+        of := &built.functions[one.place]
+        k := usize(of.index) - linked.imports.len()
+        f := linked.function(k)
+        let mut code = code
+        # A function of the runtime's has no places.
+        if code.instructions.len() != f.op.len() + 1:
+            let nowhere: (string, (usize, usize)?) = ("", .None)
+            code.instructions = List::filled(f.op.len() + 1, nowhere)
+        keep := kept(program, &code, f.op.len(), whole.has(of))
+        if keep.any(fn(k): *k):
+            names := (linked.first[k], linked.first[k + 1])
+            excerpts.push(Excerpt { index: of.index, f, code, keep, names })
+    # Two functions of one name are told apart, whichever the view names.
+    let mut called = Names::new()
+    let mut known: Map[u32, List[string]] = {}
+    for (k, name) in linked.imports.iter().enumerate():
+        known[u32(k)] = [*name]
+    for f in &built.functions:
+        known[f.index] = function_names(f.name, &f.type_args)
+    for one in &excerpts:
+        called.see(one.index, known[&one.index].clone())
+        for (k, stand) in stands(one, linked, &known).iter().enumerate():
+            let (kind, a, _) = linked.refer(one.names._0 + k)
+            let named: u32? = match stand:
+                .Slot => linked.slot(a)
+                .Object => linked.released(a)
+                .Bits =>
+                    if kind == FUNCTION: .Some(a) else: .None
+            for at in named:
+                called.see(at, known.get(&at).map(fn(n): n.clone()).unwrap_or(["#$at"]))
+    called.settle()
+    lines := Lines::of(program.text)
+    let any = false
+    for one in &excerpts:
+        any = excerpt(out, one, linked, &called, &known, &lines) || any
+    if !any:
+        out.push("# no code from the subject\n")
+        for note in &built.notes:
+            out.push("# ${note.replace("app.main.", "")}\n")
+
+# What the names of `one` that are numbers stand for: the word that a new object gets as
+# its descriptor, and a slot that the code stores or calls.
+fn stands(one: &Excerpt, linked: &Linked, known: &Map[u32, List[string]]) -> List[Stands]:
+    f := &one.f
+    row := one.names._0
+    let mut out = [for _ in row..one.names._1 => Stands.Bits]
+    for i in 0..f.op.len():
+        let (from, to) = f.operands(i)
+        let (stand, at): (Stands, usize) = match f.op[i]:
+            .Store => (.Slot, to - 1)
+            .CallValue => (.Slot, from)
+            # The function that an allocation calls has the size and the descriptor.
+            .Call =>
+                maker := linked.refer(row + usize(f.imm[i]))._1
+                if !known.get(&maker).is_some_and(fn(n): n[0].starts_with("rt:new")):
+                    continue
+                (.Object, to - 1)
+            _ => continue
+        v := usize(f.args[at])
+        if f.op[v] == .Named && linked.refer(row + usize(f.imm[v]))._0 == NUMBER:
+            out[usize(f.imm[v])] = stand
+    out
+
+# Which of the `count` instructions are shown: those of the subject, and in a function
+# that has one, those of no place. A `whole` function shows all.
+fn kept(program: &Program, code: &Code, count: usize, whole: bool) -> List[bool]:
+    subject := [for (_, at) in &code.instructions => at.is_some_and(
+        fn(at): program.inside(at._0, at._1)
+    )]
+    any := subject.slice(0, count).any(fn(k): *k)
+    [for k in 0..count => whole || subject[k] || any && code.instructions[k]._1.is_none()]
+
+# Writes the function `one`, and says whether it had a line of code.
+fn excerpt(
+    out: *mut StringBuilder,
+    one: &Excerpt,
+    linked: &Linked,
+    called: &Names,
+    known: &Map[u32, List[string]],
+    lines: &Lines,
+) -> bool:
+    let mut statics: Map[u32, string] = {}
+    for (at, data) in &one.code.statics:
+        _ := statics.get_or_insert(at, label(data, known))
+    let mut variables: Map[u32, string] = {}
+    for (at, name) in &one.code.globals:
+        variables[at] = "@${short_name(name)}"
+    let mut names: List[Name] = []
+    for (k, stand) in stands(one, linked, known).into_iter().enumerate():
+        let (kind, a, b) = linked.refer(one.names._0 + k)
+        names.push(
+            if kind == FUNCTION:
+                Name.Fixed(called.name(a))
+            else if kind == SIGNATURE:
+                .Fixed(linked.signature(a))
+            else if kind == NUMBER:
+                .Fixed(
+                    match (stand, statics.get(&a).copied(), statics.get(&b).copied()):
+                        (_, .Some(low), _) if b == 0 => "&$low"
+                        (_, .Some(low), .Some(high)) => "(&$low, &$high)"
+                        (.Slot, _, _) if linked.slot(a).is_some() =>
+                            "slot(${called.name(linked.slot(a).unwrap())})"
+                        (.Object, _, _) if linked.released(a).is_some() =>
+                            cyclic := if a & CYCLIC == 0: "" else: ", cyclic"
+                            "releases(${called.name(linked.released(a).unwrap())}$cyclic)"
+                        _ => "${i64(u64(a) | (u64(b) << 32))}"
+                )
+            else:
+                name := variables.get(&a).copied().unwrap_or("@global$a")
+                .Variable(if b == 0: name else: "$name + $b")
+        )
+    let locals: List[string?] = []
+    shown := show(&one.f, &Known { name: called.name(one.index), names, locals }, &one.keep)
+    if !shown.lines.any(fn(l): is_code(l)):
+        return false
+    out.push("${shown.head}\n")
+    let source: usize? = .None
+    let unspanned = false
+    for line in &shown.lines:
+        match line:
+            .Block(name) =>
+                out.push("$name:\n")
+                unspanned = false
+            .Omitted => out.push("  # ...\n")
+            .Code(at, text) =>
+                match one.code.instructions[at]._1:
+                    .Some((lo, _)) if one.keep[at] =>
+                        here := lines.of_byte(lo)
+                        if source != .Some(here):
+                            out.push("  # ${here + 1} | ${lines.text(here)}\n")
+                            source = .Some(here)
+                        unspanned = false
+                    .None if one.keep[at] =>
+                        if !unspanned:
+                            out.push("  # (no span)\n")
+                            unspanned = true
+                        source = .None
+                    # How a block ends, which is of another place.
+                    _ => pass
+                out.push("  $text\n")
+    true
+
+fn is_code(line: &Line) -> bool:
+    match line:
+        .Code(_, _) => true
+        _ => false
+
+# What static data holds.
+fn label(data: &Static, known: &Map[u32, List[string]]) -> string:
+    match data:
+        .Bytes(bytes) =>
+            match string::from_utf8(bytes.clone()):
+                .Ok(text) if !text.contains("\0") => quoted(text)
+                _ => "bytes[${bytes.len()}]"
+        .Named(name) => short_name(name)
+        .Vtable(slots) =>
+            let names = [for at in slots => if *at == NONE:
+                "_"
+            else:
+                known.get(at).and_then(fn(n): n.last()).unwrap_or("#${*at}")]
+            "vtable[${names.join(", ")}]"
+
+# The program in the module `bytes`.
+fn linked(bytes: List[u8]) -> Result[Linked, string]:
+    let .Some(start) = section(&bytes) else:
+        return .Err("the build has no native code: the `low` view is of a `native` build")
+    at := program_at(&bytes, start)
+    codes := at.words(&bytes, CODES)
+    let mut first: List[usize] = [0]
+    for k in 0..codes.len() / CODE_ROW:
+        first.push(first[k] + usize(codes[CODE_ROW * k + 3]))
+    # The first row is of the first table: whose, where from and which functions.
+    elements := at.words(&bytes, ELEMENTS)
+    items := at.words(&bytes, ITEMS)
+    let mut out = Linked {
+        table: elements.get(2).unwrap_or(0),
+        slots: [for k in 0..items.len() / ITEM_ROW => items[ITEM_ROW * k]],
+        codes,
+        refers: at.words(&bytes, REFERS),
+        first,
+        signatures: at.words(&bytes, SIGNATURES),
+        at,
+        bytes,
+    }
+    rows := out.at.words(&out.bytes, IMPORTS)
+    for k in 0..rows.len() / IMPORT_ROW:
+        r := IMPORT_ROW * k
+        if rows[r + 4] == FUNCTION:
+            out.imports.push(
+                "${out.text(rows[r], rows[r + 1])}/${out.text(rows[r + 2], rows[r + 3])}",
+            )
+    .Ok(out)
+
+# Where the program starts in the Wasm file `bytes`.
+#
+# Cost: a step for each section.
+fn section(bytes: &List[u8]) -> usize?:
+    let at: usize = 8
+    while at < bytes.len():
+        let (size, from) = number(bytes, at + 1)
+        if bytes[at] == 0:
+            let (count, name) = number(bytes, from)
+            if string::from_utf8_lossy(bytes.slice(name, name + count)) == SECTION:
+                return .Some(name + count)
+        at = from + size
+    .None
+
+# The number at `at`, seven bits a byte, and where what follows it is.
+fn number(bytes: &List[u8], at: usize) -> (usize, usize):
+    let (value, shift, next) = (0usize, 0u32, at)
+    while bytes[next] >= 0x80:
+        value |= usize(bytes[next] & 0x7F) << shift
+        shift += 7
+        next += 1
+    (value | (usize(bytes[next]) << shift), next + 1)
+
+impl Linked:
+    # The kind of what row `row` of the names says, and its two words.
+    fn refer(&self, row: usize) -> (u32, u32, u32):
+        at := REFER_ROW * row
+        (self.refers[at], self.refers[at + 1], self.refers[at + 2])
+
+    # The function in slot `slot` of the table.
+    fn slot(&self, slot: u32) -> u32?:
+        self.slots.get(usize(slot.checked_sub(self.table)?))
+
+    # The function that an object with the descriptor `word` is released with. One that
+    # has a mask of its owned words has none.
+    fn released(&self, word: u32) -> u32?:
+        if word & MASKED == 0: self.slot((word & SLOTS).checked_sub(1)?) else: .None
+
+    fn function(&self, k: usize) -> Func:
+        row := CODE_ROW * k
+        start := self.at.part(CODE)._0 + usize(self.codes[row])
+        opened(&self.bytes.slice(start, start + usize(self.codes[row + 1])))._0
+
+    fn text(&self, at: u32, size: u32) -> string:
+        start := self.at.part(TEXT)._0 + usize(at)
+        string::from_utf8_lossy(self.bytes.slice(start, start + usize(size)))
+
+    # The type of a function that is called through the table: `(i32, i64) -> i32`.
+    fn signature(&self, number: u32) -> string:
+        row := SIGNATURE_ROW * usize(number)
+        start := self.at.part(TEXT)._0 + usize(self.signatures[row])
+        middle := start + usize(self.signatures[row + 1])
+        end := middle + usize(self.signatures[row + 2])
+        params := [for k in start..middle => class(self.bytes[k])]
+        results := [for k in middle..end => class(self.bytes[k])]
+        given := if results.len() == 1: results[0] else: "(${results.join(", ")})"
+        "(${params.join(", ")})${(if results.is_empty(): "" else: " -> $given")}"
+
+# A type by its number in a Wasm file.
+fn class(number: u8) -> string:
+    ty(
+        match number:
+            0x7F => Ty.I32
+            0x7E => .I64
+            0x7D => .F32
+            0x7C => .F64
+            _ => .V128
+    )
+
+tests:
+    use pkg.cases.build.Function
+    use pkg.cases.case.parse
+    use pkg.low.program.{HELD, Making, making}
+    use pkg.low.stored.closed
+    use std.testing.{assert, assert_equal}
+
+    # The Wasm file with the program `made` in its last section, below another.
+    fn file(made: Making) -> List[u8]:
+        let mut held = [u8(SECTION.len())]
+        held.extend(SECTION.to_utf8())
+        held.extend(made.done())
+        let mut out: List[u8] = [0, 0x61, 0x73, 0x6D, 1, 0, 0, 0, 1, 2, 9, 9, 0]
+        let size = held.len()
+        while size >= 0x80:
+            out.push(u8(size & 0x7F) | 0x80)
+            size >>= 7
+        out.push(u8(size))
+        out.extend(held)
+        out
+
+    # Adds the function `f`, whose names are `refers`.
+    fn add(to: &mut Making, f: &Func, refers: &List[u32]) -> void:
+        code := closed(f, 0)
+        at := to.bytes(CODE, &code, 0, code.len())
+        to.row(CODES, &[at, u32(code.len()), 0, u32(refers.len() / REFER_ROW)])
+        to.row(REFERS, refers)
+
+    fn code(places: List[(usize, usize)?]) -> Code:
+        Code {
+            own_locals: "",
+            instructions: [for at in places => ("", at)],
+            locals: [],
+            statics: [(1024, .Bytes([104, 105]))],
+            globals: [(0, "main.total")],
+            counts: [],
+            own: "",
+        }
+
+    fn built(names: List[string]) -> Built:
+        Built {
+            module: true,
+            functions: [for (k, name) in names.into_iter().enumerate() => Function {
+                index: u32(k) + 1,
+                name,
+                item: if name.starts_with("rt:"): .None else: .Some(name)
+            }]
+        }
+
+    fn source() -> Program:
+        text := "# @dump: low\n# @build: native\nfn f():\n    g()\n    h()\n"
+        parse(text).expect("a case").program
+
+    it("names what a function's numbers stand for, below the lines of the source"):
+        program := source()
+        let mut f = Func { params: [], results: [] }
+        _ := f.block()
+        size := f.number(.I32, 8)
+        glue := f.add(.Named, .Some(.I32), &[], imm=1)
+        object := f.add(.Call, .Some(.I32), &[size, glue], imm=0)
+        heap := f.add(.Heap, .Some(.Ptr), &[])
+        wide := f.add(.WidenU, .Some(.I64), &[object])
+        to := f.add(.Offset, .Some(.Ptr), &[heap, wide])
+        slot := f.add(.Named, .Some(.I32), &[], imm=2)
+        _ := f.add(.Store, .None, &[to, slot], size=4)
+        hi := f.add(.Named, .Some(.I32), &[], imm=3)
+        total := f.add(.Named, .Some(.I32), &[], imm=4)
+        _ := f.add(.Call, .None, &[hi, total], imm=5)
+        _ := f.add(.Return, .None, &[])
+        let mut made = making()
+        module := made.bytes(TEXT, &"envprint".to_utf8(), 0, 8)
+        made.row(IMPORTS, &[module, 3, module + 3, 5, FUNCTION])
+        made.row(ELEMENTS, &[1, 0, 2, 0, 0, 2])
+        made.row(ITEMS, &[3, 0, 3, 0])
+        rows := [
+            (FUNCTION, 2),
+            (NUMBER, CYCLIC + 3),
+            (NUMBER, 3),
+            (NUMBER, 1024),
+            (HELD, 0),
+            (FUNCTION, 0),
+        ]
+        let mut refers: List[u32] = []
+        for (kind, a) in rows:
+            refers.extend([kind, a, 0])
+        add(&mut made, &f, &refers)
+        g := program.text.find("g()").unwrap()
+        h := program.text.find("h()").unwrap()
+        let places: List[(usize, usize)?] = [for k in 0..f.op.len() + 1 => match k:
+            7 => .Some((g, g + 3))
+            10 => .Some((h, h + 3))
+            _ => .None]
+        built := built(["app/main/f", "rt:new/class-1", "app/main/g"])
+        asked := [Asked { place: 0, bodies: [] }]
+        view := low(&program, &built, &["gone"], &asked, [code(places)], file(made)).unwrap()
+        assert_equal(
+            [for line in view.split("\n") => line],
+            [
+                "# @helper gone: inlined or removed by this build",
+                "function f()",
+                "b0:",
+                "  # (no span)",
+                "  %0 = call rt:new/class-1(8, releases(g, cyclic))",
+                "  # 4 |     g()",
+                "  store.i32 heap[%0], slot(g)",
+                "  # (no span)",
+                "  %1 = get.i32 @main.total",
+                "  # 5 |     h()",
+                "  call env/print(&\"hi\", %1)",
+                "  # (no span)",
+                "  return",
+                "",
+            ],
+        )
+
+    it("says that the build has no such code"):
+        program := source()
+        assert(low(&program, &built([]), &[], &[], [], List::filled(8, 0)).is_err())
+        assert_equal(low(&program, &Built {}, &[], &[], [], []).expect("a view"), "")

@@ -1,3 +1,4 @@
+# skip arm64-text (hd writes objects there, and only those have it)
 # more than one result: in registers, some unused, through phis, vectors,
 # and in a recursion
 

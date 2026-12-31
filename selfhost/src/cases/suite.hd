@@ -25,6 +25,8 @@ pub trait Suite:
         program: Program,
         asked: List[Asked],
     ) -> Result[Module, string]
+    ## The module of a build that has one, as a host takes it.
+    fn code!(&mut self, goal: Goal, build: Build, program: Program) -> Result[List[u8], string]
     ## The bodies of the case's package in a build, by path.
     fn bodies!(&mut self, goal: Goal, build: Build, program: Program) -> Result[List[Body], string]
     ## Runs the program of a build of `goal` on the default host, or the test

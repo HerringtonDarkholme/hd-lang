@@ -98,3 +98,11 @@ function l $wide(w %a, w %b, l %p) {
 # >>> output
 # 747 7125 747 7718 16 86 1156 2226 6 4264902520940
 # <<<
+
+# >>> code amd64 2
+# loop 0 ^push
+# <<<
+
+# >>> code arm64 2
+# loop 0 ^stp
+# <<<
