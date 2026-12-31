@@ -98,6 +98,7 @@ pub struct BuildRequest:
     pub section_by_mod: Map[Hash128, u32]
     pub program: ProgramTable
     pub arm_prices: bool
+    pub trace_on: bool
 
 pub fn read_build_request(r: &mut Reader) -> BuildRequest?:
     goal_kind := r.u8()
@@ -113,7 +114,9 @@ pub fn read_build_request(r: &mut Reader) -> BuildRequest?:
     map_instructions := bits & 32 != 0
     audits := bits & 64 != 0
     allow_stores_units := bits & 128 != 0
-    arm_prices := r.u8() != 0
+    extra_bits := r.u8()
+    arm_prices := extra_bits & 1 != 0
+    trace_on := extra_bits & 2 != 0
     features_native := [r.u8() != 0, r.u8() != 0, r.u8() != 0]
     link_settings := r.blob()
     toolchain := r.hash()
@@ -296,6 +299,7 @@ pub fn read_build_request(r: &mut Reader) -> BuildRequest?:
             section_by_mod,
             program,
             arm_prices,
+            trace_on,
         },
     )
 
@@ -588,7 +592,6 @@ pub fn build_link_job(
     else:
         w.len(0)
 
-    w.blob(&collected.file)
     w.bytes
 
 ## Encodes a declaration span request payload (`[0u32, tables_blob, row]`) for

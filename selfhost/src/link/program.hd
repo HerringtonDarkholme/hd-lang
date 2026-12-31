@@ -149,7 +149,26 @@ pub fn answer(
     inner: *mut dyn Asker,
     crew: *mut dyn Crew,
 ) -> List[u8]:
-    match module(request, host, asker, inner, crew):
+    let (wasm, mut meta, _) = answer_split(request, host, asker, inner, crew, 0, fn(): pass)
+    if !meta.is_empty() && meta[0] == 1:
+        meta.append(&mut wasm.clone())
+    meta
+
+## Links `request` returning `(wasm, meta, origins_bytes)` separately so the
+## finished Wasm module is never copied onto the metadata buffer.
+##
+## `meta` begins with `0` on refusal (`[0, why, code, row, words]`) or `1` on
+## success (`[1, reused, emitted..., shims, worked, form]`).
+pub fn answer_split(
+    request: List[u8],
+    host: *mut dyn Host,
+    asker: *mut dyn Asker,
+    inner: *mut dyn Asker,
+    crew: *mut dyn Crew,
+    pool_cap: usize,
+    on_prepared: fn() -> void,
+) -> (List[u8], List[u8], List[u8]):
+    match module_split(request, host, asker, inner, crew, pool_cap, on_prepared):
         .Ok(out) => out
         .Err(refused) =>
             let (why, code): (u8, string) = match &refused.why:
@@ -163,21 +182,32 @@ pub fn answer(
             out.str(code)
             out.u32(refused.row)
             out.str(refused.message)
-            out.bytes
+            ([], out.bytes, [])
 
-fn module(
+fn module_split(
     request: List[u8],
     host: *mut dyn Host,
     asker: *mut dyn Asker,
     inner: *mut dyn Asker,
     crew: *mut dyn Crew,
-) -> Gives[List[u8]]:
+    pool_cap: usize,
+    on_prepared: fn() -> void,
+) -> Gives[(List[u8], List[u8], List[u8])]:
     let (input, mut out) = match prepared(request, host, asker, inner)?:
-        .Patched(out) => return .Ok(out)
+        .Patched(out, linked) =>
+            on_prepared()
+            let (wasm, meta_tail, origins) = finished_split(linked, false)
+            let mut out = out
+            out.w.append(meta_tail)
+            return .Ok((wasm, out.w.bytes, origins))
         .Units(input, out) => (input, out)
+    on_prepared()
     let mut input = input
+    tools := input.tools
+    if pool_cap > 0 && input.workers > pool_cap:
+        input.workers = pool_cap
     patched := replace(&mut input.patched, .None)
-    if input.workers > 1:
+    if optimizes() && input.workers > 1:
         input.crew = .Some(crew)
     match link(input):
         .Ok(linked) =>
@@ -186,8 +216,9 @@ fn module(
                     return fault("the patched module differs from one linked from the units")
                 _ => pass
             store(host, &linked.entries)
-            out.w.append(finished(linked))
-            .Ok(out.w.bytes)
+            let (wasm, meta_tail, origins) = finished_split(linked, tools)
+            out.w.append(meta_tail)
+            .Ok((wasm, out.w.bytes, origins))
         .Err(message) => .Err(Refused { why: .Linker, message })
 
 # Gives the store what the link made of the units that its passes ran on.
@@ -201,22 +232,26 @@ fn store(host: *mut dyn Host, entries: &List[(Hash128, List[u8])]) -> void:
     let mut host = host
     _ := host.ask(KEEP_MADE, &mut question.bytes)
 
-# What `answer` gives of the module after what it says of the units.
-fn finished(linked: Linked) -> List[u8]:
+# Returns `(wasm, meta_tail, origins_bytes)` separately (zero `wasm` copy).
+fn finished_split(linked: Linked, tools: bool) -> (List[u8], List[u8], List[u8]):
     let mut out = new_out()
     out.w.len(linked.worked)
-    linked.functions.put(&mut out)
     let mut form = new_out()
     match linked.session:
         .Some(session) => session.put(&mut form)
         .None => pass
     out.w.take_blob(form.w.bytes)
-    out.w.append(linked.wasm)
-    out.w.bytes
+    let origins = if verifies() && tools:
+        let mut orig = new_out()
+        linked.functions.put(&mut orig)
+        orig.w.bytes
+    else:
+        []
+    (linked.wasm, out.w.bytes, origins)
 
 enum Prepared:
-    # The answer, of the last link's module with what changed since.
-    Patched(answer: List[u8])
+    # The last link's module with what changed since, plus the unit header.
+    Patched(out: Out, linked: Linked)
     # All that the module is linked from, and the answer up to it.
     Units(input: Input, out: Out)
 
@@ -320,8 +355,7 @@ fn prepared(
     match &mut patched:
         .Some(linked) if !job.on(COMPARES) =>
             begin(&mut out, &units, merged.len(), &emitted)
-            out.w.append(finished(replace(linked, Linked { wasm: [] })))
-            return .Ok(.Patched(out.w.bytes))
+            return .Ok(.Patched(out, replace(linked, Linked { wasm: [] })))
         _ => pass
     queue.extend(&program.shims)
     let mut found = units.shims(queue.waits.clone())?
@@ -458,7 +492,12 @@ impl Job:
         # The passes of a build for tools or for a check of its counts read more
         # than an entry says.
         # Those of a native one do not run.
-        if !self.on(STORES) || !self.has(F_EMIT_OPTIMIZED) || self.on(NATIVE | TOOLS | AUDITS):
+        if (
+            !optimizes()
+            || !self.on(STORES)
+            || !self.has(F_EMIT_OPTIMIZED)
+            || self.on(NATIVE | TOOLS | AUDITS)
+        ):
             return
         let mut keys: List[Hash128] = []
         let mut of: List[usize] = []

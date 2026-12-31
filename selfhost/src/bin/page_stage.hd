@@ -15,12 +15,12 @@
 use pkg.diag.settled.settled
 use pkg.front.new_front
 use pkg.host.{Compiler, Page}
-use pkg.link.host.{ASKED, INNER, Outside}
-use pkg.link.program
+use pkg.link.host.link_chunk
 use pkg.lsp.page.answer_page
 use pkg.modules.job.answer_modules
 use pkg.program.asker.Host
 use pkg.program.job.new_stage
+use pkg.program.protocol.{CODE_LINK, CODE_TRACE}
 use pkg.syntax.parser.PAGE_CHAIN_LINKS
 
 ## The first byte of an instance's first job (`crates/hd_web/src/stage.rs`).
@@ -36,10 +36,6 @@ let TEXTS: u8 = 4
 let MODULES: u8 = 0x6D
 let REPORTS: u8 = 0x72
 let WEB: u8 = 0x77
-
-## What a job of the code stage asks for here, its last byte
-## (`hd_driver::selfhost`).
-let LINK: u8 = 1
 
 pub fn main!() -> void $ Compiler + Page:
     let compiler: *mut dyn Compiler = $.use(Compiler)
@@ -61,19 +57,25 @@ fn front_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
             return
         front.run(job)
 
+fn pop_u32_tail(job: &mut List[u8]) -> u32:
+    b3 := job.pop().unwrap_or(0)
+    b2 := job.pop().unwrap_or(0)
+    b1 := job.pop().unwrap_or(0)
+    b0 := job.pop().unwrap_or(0)
+    u32(b0) | (u32(b1) << 8) | (u32(b2) << 16) | (u32(b3) << 24)
+
 # Each link is done here whole: a page has one thread, so the compiler asks for
 # no other instance.
 fn code_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
     while true:
         let mut job = $.use(Page).next!()
-        let .Some(asked) = job.pop() else:
+        let .Some(raw_tag) = job.pop() else:
             return
-        if asked != LINK:
+        asked := raw_tag & ~CODE_TRACE
+        if asked != CODE_LINK:
             panic("the page asks for job $asked of a link")
-        outside := box(Outside { compiler })
-        asker := box(Host { compiler, mark: .Some(ASKED) })
-        inner := box(Host { compiler, mark: .Some(INNER) })
-        compiler.bytes(1, &program.answer(job, outside, asker, inner, outside))
+        chunk_id := pop_u32_tail(&mut job)
+        compiler.bytes(1, &link_chunk(compiler, chunk_id, job))
 
 fn opt_jobs!(compiler: *mut dyn Compiler, settings: List[u8]) -> void $ Page:
     stage := new_stage(box(Host { compiler }), settings)

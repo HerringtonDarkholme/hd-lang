@@ -59,6 +59,7 @@ use pkg.low.suspend.Cold
 use pkg.low.variant.class_of
 use pkg.low.wasm
 use pkg.low.wide
+use pkg.opt.builds.optimizes
 use pkg.tir.body.{Body, KIND_INIT}
 use pkg.types.intern.NONE
 use std.mem.replace
@@ -78,7 +79,7 @@ struct Names['a]:
 
 ## Whether the functions of the link are written for the machine.
 pub fn native(em: &Em) -> bool:
-    em.link.on(NATIVE)
+    optimizes() && em.link.on(NATIVE)
 
 ## Writes the function that [`Em.function`] started, which never waits.
 pub fn write(em: &mut Em) -> Result[void, string]:

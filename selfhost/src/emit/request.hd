@@ -21,6 +21,7 @@ use pkg.emit.signed.{DynCall, Row, Signed, signed}
 use pkg.emit.sym.Helper
 use pkg.emit.unit.{Address, ShimRequest}
 use pkg.hash.xxh3.Hash128
+use pkg.opt.builds.verifies as build_verifies
 use pkg.layout.shown.{Shown, shown}
 use pkg.mono.bindings.{Bindings, Held, Several, held}
 use pkg.mono.env.ProgramEnv
@@ -318,7 +319,7 @@ impl Link:
 
     ## Whether the build checks the code that it writes.
     pub fn verifies(&self) -> bool:
-        self.asking.as_ref().is_some_and(fn(a): a.verify)
+        build_verifies() && self.asking.as_ref().is_some_and(fn(a): a.verify)
 
     ## The place among the callees of the function that instance `key` is.
     pub fn callee_at(&mut self, key: Hash128) -> u32?:

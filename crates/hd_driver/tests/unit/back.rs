@@ -96,7 +96,8 @@ fn protocol_constants_match_selfhost_back_protocol_hd() {
 
     // No duplicate values within each u8 namespace.
     for prefix in [
-        "JOB_", "EXT_", "NS_", "KIND_", "GOAL_", "BUILD_", "STOP_", "SPAN_", "LH_", "WHY_",
+        "JOB_", "EXT_", "SLOT_", "CODE_", "NS_", "KIND_", "WORK_", "GOAL_", "BUILD_", "STOP_",
+        "SPAN_", "WHY_",
     ] {
         let mut seen = BTreeSet::new();
         for &(name, val) in back_op::ALL_U8 {
@@ -109,24 +110,6 @@ fn protocol_constants_match_selfhost_back_protocol_hd() {
         }
         assert!(!seen.is_empty(), "missing constants for prefix `{prefix}`");
     }
-
-    // Cross-check `LH_*` against `selfhost/src/link/host.hd`.
-    let link_host_src = include_str!("../../../../selfhost/src/link/host.hd");
-    let link_host = parse_lets(link_host_src, true);
-    let expected_lh: Vec<(String, u8)> = link_host
-        .u8s
-        .iter()
-        .map(|&(name, val)| (format!("LH_{name}"), val))
-        .collect();
-    let actual_lh: Vec<(String, u8)> = back_op::ALL_U8
-        .iter()
-        .filter(|&&(name, _)| name.starts_with("LH_"))
-        .map(|&(name, val)| (name.to_owned(), val))
-        .collect();
-    assert_eq!(
-        expected_lh, actual_lh,
-        "selfhost/src/link/host.hd and back_op::LH_* drifted"
-    );
 
     // Cross-check `LINK_JOB_VERSION` and `LINK_*` flags against `selfhost/src/link/program.hd`.
     let link_prog_src = include_str!("../../../../selfhost/src/link/program.hd");
