@@ -14,7 +14,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 13 funcref))
   (func $ordinary (param $work.0 i32) (param $work.1 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 12 |     work.run()
     local.get $work.0

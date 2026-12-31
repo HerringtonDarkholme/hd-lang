@@ -21,7 +21,7 @@
       i32.const 1
       call $rt:new/class-2
       local.tee $t0
-      i32.const 2
+      i32.const 4
       i32.store $heap
       local.get $t0
       local.get $p.x

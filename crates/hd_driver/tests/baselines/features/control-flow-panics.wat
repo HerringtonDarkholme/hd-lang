@@ -12,7 +12,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $"impl Disposable for Res.dispose" (param $self'1 i32) (local $self'2 i32) (local $value.0 i32) (local $size i32) (local $t0 i32)
     ;; 15 |         self.log.push(self.name)
     local.get $self'1
@@ -129,7 +129,7 @@
       call $rt:memory_copy/0/0
       local.get $n
       local.get $s.1
-      i32.const 1
+      i32.const 4
       call_indirect $table0 (param i32 i32)
       unreachable
     ;; 19 |     if n < 0:

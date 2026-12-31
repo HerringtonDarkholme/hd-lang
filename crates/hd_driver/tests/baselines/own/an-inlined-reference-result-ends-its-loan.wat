@@ -30,12 +30,11 @@
   (import "fixture" "impl Slots.get_ref" (func $"impl Slots.get_ref" (param i32) (result i32)))
   (import "fixture" "impl[T] T?.expect[&string]" (func $"impl[T] T?.expect[&string]" (param i32 i32 i32) (result i32)))
   (import "fixture" "read" (func $read (param i32) (result i32 i32)))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $seen.0 i32) (local $t1 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
     block
@@ -99,7 +98,8 @@
           i32.eq
           if
             local.get $t2
-            call $loan_unshare
+            i32.const 4
+            call_indirect $table0 (param i32)
           else
             local.get $t2
             local.get $t3
@@ -125,7 +125,8 @@
       i32.eq
       if
         local.get $t2
-        call $loan_share
+        i32.const 5
+        call_indirect $table0 (param i32)
       else
         local.get $t2
         local.get $t0
@@ -158,7 +159,8 @@
         i32.eq
         if
           local.get $t2
-          call $loan_unshare
+          i32.const 4
+          call_indirect $table0 (param i32)
         else
           local.get $t2
           local.get $t3
@@ -207,7 +209,8 @@
           i32.eq
           if
             local.get $t2
-            call $loan_unshare
+            i32.const 4
+            call_indirect $table0 (param i32)
           else
             local.get $t2
             local.get $t3
@@ -250,7 +253,7 @@
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 5 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
     local.get $p
@@ -280,7 +283,7 @@
       end
       i32.const 547 ;; &"slot"
       i32.const 4
-      i32.const 2
+      i32.const 4
       call_indirect $table0 (param i32 i32)
       unreachable
     end

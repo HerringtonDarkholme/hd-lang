@@ -26,7 +26,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $posix_sample (param $path.0 i32) (param $path.1 i32) (result i32 i32)
     ;; 13 |     posix.normalize(path)
     local.get $path.0
@@ -958,7 +958,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $posix_sample (param $path.0 i32) (param $path.1 i32) (result i32 i32)
     ;; 13 |     posix.normalize(path)
     local.get $path.0

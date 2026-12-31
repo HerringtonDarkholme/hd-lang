@@ -1120,11 +1120,11 @@
     i64.const 1
     i64.store $heap offset=8
     ;; 43 |     alternate(fn(x: i64): count += x, fn(x: i64): count *= 2, 3)
-    i32.const 4
+    i32.const 7
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 5
+    i32.const 8
     local.get $t0
     i32.const 8
     i32.add
@@ -1192,7 +1192,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 6
+    i32.const 9
     local.get $seen
     call $"total_of[sum_bumped#closure1]"
     local.get $seen

@@ -344,7 +344,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 13 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 13 |     _ := $.use(TransportFactory).open()
     local.get $provider0

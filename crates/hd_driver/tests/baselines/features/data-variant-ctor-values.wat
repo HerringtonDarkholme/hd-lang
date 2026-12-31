@@ -13,7 +13,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $wrap_all (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (result i32 i32 i32) (local $t0 i32) (local $bytes i64) (local $t1 i32) (local $item.1 i32) (local $t2 i32)
     ;; 15 |     [for e in errors => SyncError.Fs(e)]
     global.get $stack

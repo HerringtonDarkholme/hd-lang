@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $apply (param $f i32) (param $n i64) (result i64)
     ;; 8 |     f(n)
     local.get $f
@@ -18,7 +18,7 @@
     i32.const 0
     call $rt:new/class-2
     local.tee $t0
-    i32.const 0
+    i32.const 2
     i32.store $heap
     local.get $t0
     local.get $k

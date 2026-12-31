@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl JsonObject.get" (func $"impl JsonObject.get" (param i32 i32 i32) (result i32 i32 i32 i32 i32 i64 f64)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 60 funcref))
+  (import "fixture" "table0" (table $table0 63 funcref))
   (func $$test0 (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 f64) (local $value i32) (local $t7 i32) (local $t8 i32) (local $t9 i32)
     ;; ...
     block
@@ -222,7 +222,7 @@
   (import "fixture" "release_value[std.encoding.json.Json]" (func $"release_value[std.encoding.json.Json]" (param i32)))
   (import "fixture" "impl JsonObject.get" (func $"impl JsonObject.get" (param i32 i32 i32) (result i32 i32 i32 i32 i32 i64 f64)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 36 funcref))
+  (import "fixture" "table0" (table $table0 39 funcref))
   (func $$test0 (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i64) (local $t6 i32)
     ;; ...
     ;; 20 |         assert(read("[1]").get("a").is_none())
@@ -342,7 +342,7 @@
       i32.const 16 ;; &""
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 34
+      i32.const 37
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end

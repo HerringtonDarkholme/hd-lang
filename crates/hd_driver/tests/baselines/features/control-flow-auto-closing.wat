@@ -7,7 +7,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $guard (param $log i32) (param $label.0 i32) (param $label.1 i32) (result i32 i32 i32)
     ;; 21 |     Guard { log: log, label: label }
     local.get $log

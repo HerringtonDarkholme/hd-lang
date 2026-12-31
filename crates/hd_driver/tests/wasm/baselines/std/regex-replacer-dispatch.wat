@@ -9,7 +9,6 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "impl Vm.groups" (func $"impl Vm.groups" (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
@@ -27,7 +26,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 24 funcref))
+  (import "fixture" "table0" (table $table0 30 funcref))
   (func $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]" (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t1 i32) (param $t7 i32) (result i32 i32) (local $t0 i32) (local $t5 i64) (local $t12 i32) (local $t6 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t16 i32) (local $t15 i32) (local $t17 i32) (local $t13 i32) (local $t14 i32)
     ;; (no span)
     global.get $stack
@@ -260,7 +259,8 @@
               if
                 local.get $t10
                 local.get $t11
-                call $"impl TextBuffer #2.grow_bytes"
+                i32.const 9
+                call_indirect $table0 (param i32 i32)
               end
               local.get $t10
               i32.load $heap offset=8
@@ -305,7 +305,8 @@
                   if
                     local.get $t10
                     local.get $t1
-                    call $"impl TextBuffer #2.grow_bytes"
+                    i32.const 9
+                    call_indirect $table0 (param i32 i32)
                   end
                   local.get $t10
                   i32.load $heap offset=8
@@ -393,7 +394,7 @@
                   local.get $t0
                   i32.const 56
                   i32.add
-                  i32.const 9
+                  i32.const 10
                   call_indirect $table0 (param i32)
                 end
                 local.get $t0
@@ -1022,7 +1023,8 @@
                 if
                   local.get $t11
                   local.get $t12
-                  call $"impl TextBuffer #2.grow_bytes"
+                  i32.const 9
+                  call_indirect $table0 (param i32 i32)
                 end
                 local.get $t11
                 i32.load $heap offset=8
@@ -1067,7 +1069,8 @@
                     if
                       local.get $t11
                       local.get $t1
-                      call $"impl TextBuffer #2.grow_bytes"
+                      i32.const 9
+                      call_indirect $table0 (param i32 i32)
                     end
                     local.get $t11
                     i32.load $heap offset=8
@@ -1155,7 +1158,7 @@
                     local.get $t0
                     i32.const 56
                     i32.add
-                    i32.const 9
+                    i32.const 10
                     call_indirect $table0 (param i32)
                   end
                   local.get $t0
@@ -1556,7 +1559,7 @@
     local.get $regex
     local.get $text.0
     local.get $text.1
-    i32.const 12
+    i32.const 17
     i32.const 0
     return_call $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]"
   )
@@ -1588,7 +1591,7 @@
       end
       i32.const 1394 ;; &"whole"
       i32.const 5
-      i32.const 18
+      i32.const 24
       call_indirect $table0 (param i32 i32)
       unreachable
     end

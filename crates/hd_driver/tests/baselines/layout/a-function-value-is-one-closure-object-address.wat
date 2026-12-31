@@ -7,7 +7,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $double (param $x i32) (result i32)
     ;; 16 |     x * 2
     local.get $x
@@ -342,7 +342,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $t0
-    i32.const 1
+    i32.const 4
     i32.store $heap
     local.get $t0
     local.get $k

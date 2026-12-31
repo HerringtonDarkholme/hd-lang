@@ -118,7 +118,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $total f64) (local $t1 i32) (local $value'1 i32) (local $x f64) (local $t2 i32) (local $t0 i32) (local $value'2 f64) (local $v.buffer.ptr i32) (local $v.buffer.capacity i32)
     ;; 13 |     let total = 0.0
     global.get $stack

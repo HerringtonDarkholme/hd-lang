@@ -17,7 +17,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 15 funcref))
+  (import "fixture" "table0" (table $table0 18 funcref))
   (func $plain (param $value i32) (result i32)
     ;; 9 |     *value
     local.get $value
@@ -217,7 +217,7 @@
           if
     ;; 14 |     step!()
             local.get $t1
-            i32.const 6
+            i32.const 8
             i32.store $heap
             global.get $stack
             global.get $stack_limit

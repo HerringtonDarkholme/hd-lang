@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $keys (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (result i32 i32 i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32)
     ;; 19 |     let mut out: List[string] = []
     global.get $stack

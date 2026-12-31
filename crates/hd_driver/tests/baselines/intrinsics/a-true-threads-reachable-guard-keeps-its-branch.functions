@@ -105,6 +105,7 @@ std/rt.thread/new_block#0 [u32]
 std/rt.thread/end#0
 std/rt.thread/run#0 [u32]
 std/rt.cycle/defer_candidates#0
+std/rt.alloc/full#0
 std/rt.alloc/adopted#0
 std/rt_tests.stage_case/main#1
 std/rt.cycle/detach#0
@@ -125,6 +126,7 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [usize]
 std/rt.thread/exit#adapter
 std/rt.alloc/alloc_large#0
 std/rt.thread/run#adapter
+std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/collections.list/growth_capacity#0
 std/rt.cycle/adopt#0

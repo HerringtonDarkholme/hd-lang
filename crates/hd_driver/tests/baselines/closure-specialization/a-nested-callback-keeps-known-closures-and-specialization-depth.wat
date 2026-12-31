@@ -7,7 +7,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 14 funcref))
   (func $outer (param $callback i32) (result i32) (local $t0 i64)
     ;; 21 |     callback() + middle(callback)
     block
@@ -53,7 +53,7 @@
   (func $middle (param $callback i32) (result i32) (local $work.0 i32) (local $t1 i32) (local $t0 i32)
     ;; 16 |     work := fn() -> i32: callback() + leaf(callback)
     block
-      i32.const 5
+      i32.const 7
       local.get $callback
       i32.const 0
       local.set $callback
@@ -155,7 +155,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 13 funcref))
   (func $outer (param $callback i32) (result i32) (local $t0 i64)
     ;; 21 |     callback() + middle(callback)
     block
@@ -304,7 +304,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 5 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $outer'1 (param $callback i32) (result i32)
     ;; 21 |     callback() + middle(callback)
     local.get $callback
@@ -462,7 +462,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 2
+    i32.const 5
     i32.store $heap offset=8
     local.get $t0
     local.get $callback
@@ -524,7 +524,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 5 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $outer'1 (param $callback i32) (result i32)
     ;; 21 |     callback() + middle(callback)
     local.get $callback
@@ -705,7 +705,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 3
+    i32.const 6
     i32.store $heap offset=8
     local.get $t0
     local.get $callback

@@ -42,7 +42,7 @@
 # listed block back to its page, so a page whose blocks are all free
 # returns to the pool.
 use std.rt.cycle.{keep, suspect}
-use std.rt.hint.{allocator, inline}
+use std.rt.hint.{allocator, cold, inline}
 use std.rt.memory.{
     atomic_compare_exchange_usize,
     atomic_load_usize,
@@ -200,12 +200,12 @@ pub fn alloc_class(size: usize, class: usize) -> usize:
         return freed
     alloc_from_span(class)
 
-@inline(.Never)
+@cold
 fn init_table() -> void:
     if !(threaded() && adopted()):
         start()
 
-@inline(.Never)
+@cold
 fn alloc_large(size: usize) -> usize:
     count := allocation_pages(size)
     reclaim()
@@ -248,7 +248,7 @@ fn alloc_small(t: usize, class: usize) -> usize:
                 return page + bump
     alloc_from_span(class)
 
-@inline(.Never)
+@cold
 fn alloc_from_span(class: usize) -> usize:
     let page = head(class)
     if page == 0:

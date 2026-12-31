@@ -13,7 +13,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $block i32) (local $t1 i32) (local $t3 i32) (local $value i32) (local $t0 i32) (local $n'1 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $s i32) (local $t7 i32) (local $n'2 i32)
     ;; 28 |     println(count([for i in 0..10 => i % 3 == 0]))
     global.get $stack

@@ -29,7 +29,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 32 funcref))
+  (import "fixture" "table0" (table $table0 35 funcref))
   (func $local#1'1 (param $frame i32) (param $env i32) (param $ctx i32) (result i64 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 16 |     run := fn!() -> i64:
     global.get $stack
@@ -944,7 +944,7 @@
             i64.store $heap offset=16
             local.get $t1
     ;; 30 |     run := fn!() -> i64: read!(&tally)
-            i32.const 14
+            i32.const 16
     ;; 31 |     run!()
             i32.store $heap offset=8
             global.get $stack
@@ -2069,7 +2069,7 @@
           if
     ;; 37 |     step!()
             local.get $t1
-            i32.const 15
+            i32.const 17
             i32.store $heap
             global.get $stack
             global.get $stack_limit
@@ -3681,7 +3681,7 @@
             i32.store $heap offset=8
             local.get $t1
     ;; 24 |     let mut run = fn!() -> void: bump!(&mut tally)
-            i32.const 17
+            i32.const 20
     ;; 25 |     run!()
             i32.store $heap offset=4
             global.get $stack

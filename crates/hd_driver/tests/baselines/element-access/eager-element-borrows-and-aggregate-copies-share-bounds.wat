@@ -11,7 +11,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $value.right i64) (local $value.left i64) (local $previous.right i64)
     ;; 19 |     let mut items = values
     global.get $stack
@@ -184,7 +184,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $value.right i64) (local $value.left i64) (local $previous.right i64)
     ;; 19 |     let mut items = values
     global.get $stack

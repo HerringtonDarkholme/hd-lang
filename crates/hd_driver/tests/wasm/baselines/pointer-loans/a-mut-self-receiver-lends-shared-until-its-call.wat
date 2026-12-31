@@ -4,10 +4,9 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $"impl Counter.add" (param $self i32) (param $k i32) (param $other i32) (local $t0 i64) (local $t1 i32)
     ;; 12 |         self.n += k
     block
@@ -146,7 +145,8 @@
           i32.eq
           if
             local.get $t3
-            call $loan_unshare
+            i32.const 4
+            call_indirect $table0 (param i32)
           else
             local.get $t3
             local.get $t4
@@ -172,7 +172,8 @@
       i32.eq
       if
         local.get $t3
-        call $loan_share
+        i32.const 5
+        call_indirect $table0 (param i32)
       else
         local.get $t3
         local.get $other
@@ -205,7 +206,8 @@
         i32.eq
         if
           local.get $t3
-          call $loan_unshare
+          i32.const 4
+          call_indirect $table0 (param i32)
         else
           local.get $t3
           local.get $t4
@@ -256,7 +258,8 @@
           i32.eq
           if
             local.get $t3
-            call $loan_unshare
+            i32.const 4
+            call_indirect $table0 (param i32)
           else
             local.get $t3
             local.get $t4

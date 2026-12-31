@@ -31,7 +31,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 21 funcref))
+  (import "fixture" "table0" (table $table0 24 funcref))
   (func $main (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t3 i32) (local $t9 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t10 i32) (local $t11 i64) (local $t14 i64) (local $t15 i64) (local $t16 i32) (local $t18 i32) (local $t19 i64) (local $t20 i32) (local $t21 i64) (local $t22 i64) (local $t23 i32) (local $t24 i32) (local $t25 i32) (local $t26 i32) (local $t27 i32) (local $t28 i32) (local $t29 i32) (local $t31 i32) (local $t30 i32) (local $t32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $t12 i64) (local $t13 i64) (local $t17 i32)
     ;; 18 |     disk := $.use(Disk)
     global.get $stack
@@ -900,7 +900,7 @@
                 i32.const 19
                 i32.const 212 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 12
+                i32.const 14
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -1818,10 +1818,10 @@
       i32.const 36
       memory.fill $heap
       local.get $t2
-      i32.const 14
+      i32.const 17
       i32.store $heap
       local.get $t2
-      i32.const 15
+      i32.const 18
       i32.store $heap offset=4
       local.get $t2
       i32.const -1

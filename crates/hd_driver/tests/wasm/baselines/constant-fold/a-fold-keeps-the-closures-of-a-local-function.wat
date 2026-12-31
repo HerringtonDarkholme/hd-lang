@@ -415,7 +415,7 @@
     i32.const 2
     call $rt:new/class-2
     local.tee $env
-    i32.const 5
+    i32.const 9
     i32.store $heap
     local.get $env
     local.get $v.0
@@ -526,7 +526,7 @@
     i32.const 3
     call $rt:new/class-2
     local.tee $env
-    i32.const 6
+    i32.const 10
     i32.store $heap
     local.get $env
     local.get $w

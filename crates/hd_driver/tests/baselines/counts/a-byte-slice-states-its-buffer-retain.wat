@@ -5,7 +5,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $through_function (param $text.0 i32) (param $text.1 i32) (result i32 i32) (local $t0 i32)
     ;; 14 |     slice_fn := bytes_slice
     i32.const 320 ;; &vtable[std/rt.bytes/bytes_slice#adapter]

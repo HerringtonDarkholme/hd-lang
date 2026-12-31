@@ -330,6 +330,7 @@ std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, st
 std/path_posix_internal/parent#0
 std/fs/memory_key#0
 std/rt.cycle/scan#0
+std/rt.memory/impl[T] Buffer[T].new#0 [u8]
 std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [string]
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T < Clone] List[T].last#0 [string]
@@ -368,6 +369,7 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [(usize, usize)]
 std/path_windows_internal/relative_text#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_checked#0 [u64, *std.fs.StoredFile]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_uninit#0 [string, string]
+std/rt.alloc/full#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_checked#0 [string, std.fs.FileId]
 std/meta/Structure.build#0 [std.fs.StoredFile, std.core.CloneSource[std.fs.StoredFile, &()]]
 std/rt.alloc/move_table#0
@@ -458,6 +460,7 @@ std/fs/impl MemoryFs.resolve#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [string]
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [std.meta.Member, usize]
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, u32]
+std/rt.alloc/allocation_pages#0
 std/fs/impl MemoryFs.file_above#0
 std/rt.alloc/alloc_from_span#0
 std/collections.list/growth_capacity#0

@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $reference_default.into (param $source i32) (param $fresh i32) (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 27 |     into: &'a mut List[string] = &mut [],
     i32.const 4
@@ -219,7 +219,7 @@
     i32.le_u
     if
       local.get $into
-      i32.const 0
+      i32.const 3
       call_indirect $table0 (param i32)
     end
     local.get $into
@@ -298,7 +298,7 @@
     i32.le_u
     if
       local.get $fresh
-      i32.const 0
+      i32.const 3
       call_indirect $table0 (param i32)
     end
     local.get $fresh

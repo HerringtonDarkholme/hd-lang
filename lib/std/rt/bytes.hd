@@ -9,7 +9,7 @@ use std.collections.{List, Map}
 use std.core.{Copy}
 pub use std.core.{bytes_len, bytes_mismatch, char_scalar}
 use std.rt.alloc.small_class_of
-use std.rt.hint.inline
+use std.rt.hint.{cold, inline}
 use std.rt.memory.{
     Buffer,
     Ptr,
@@ -206,7 +206,7 @@ impl TextBuffer:
         write_char_sized(value, start.offset(index))
         self.advance(width)
 
-    @inline(.Never)
+    @cold
     fn grow_bytes(&mut self, additional: usize) -> void:
         minimum := collection_capacity_sum(self.len, additional)
         let capacity = self.buffer.capacity()
@@ -249,7 +249,7 @@ impl TextRoom:
             address = string_bytes(self.room).address
         Ptr::[u8] { address: address + self.len }
 
-    @inline(.Never)
+    @cold
     fn grow(&mut self, additional: usize) -> void:
         minimum := collection_capacity_sum(self.len, additional)
         let capacity = bytes_len(self.room)

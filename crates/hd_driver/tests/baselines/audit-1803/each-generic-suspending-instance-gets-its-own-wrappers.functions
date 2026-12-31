@@ -20,6 +20,7 @@ std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.alloc/release#0
 app/main/main#0
+std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
@@ -37,6 +38,7 @@ app/main/relay#0 [u64]
 app/main/relay#0.poll
 std/rt.cycle/mark#0
 std/rt.alloc/alloc_large#0
+std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/rt.cycle/visit#0
 app/main/relay#0 [usize]

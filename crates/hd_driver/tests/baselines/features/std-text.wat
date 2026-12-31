@@ -6,7 +6,6 @@
   (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
@@ -14,6 +13,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $fields (param $line.0 i32) (param $line.1 i32) (result i32) (local $n i32) (local $t1 i32) (local $t0 i32)
     ;; 18 |     let mut n = 0
     global.get $stack
@@ -228,7 +228,8 @@
                 if
                   local.get $t0
                   local.get $front
-                  call $"impl TextBuffer #2.grow_bytes"
+                  i32.const 4
+                  call_indirect $table0 (param i32 i32)
                 end
                 local.get $t0
                 i32.load $heap offset=8
@@ -267,7 +268,8 @@
             if
               local.get $t0
               i32.const 1
-              call $"impl TextBuffer #2.grow_bytes"
+              i32.const 4
+              call_indirect $table0 (param i32 i32)
             end
             local.get $t0
             i32.load $heap offset=8

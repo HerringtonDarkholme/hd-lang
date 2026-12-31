@@ -24,7 +24,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 28 funcref))
+  (import "fixture" "table0" (table $table0 31 funcref))
   (func $construct (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32)
     ;; 12 |     _ := fetch(key)
     local.get $key.0
@@ -988,7 +988,7 @@
             i32.const 1
             call $rt:new/class-2
             local.tee $t4
-            i32.const 12
+            i32.const 14
             i32.store $heap
             local.get $t4
             local.get $t1
@@ -2207,7 +2207,7 @@
           if
     ;; 24 |     loader!(key).len()
             local.get $t1
-            i32.const 13
+            i32.const 15
             i32.store $heap offset=8
             local.get $t1
             i32.load $heap
@@ -2690,7 +2690,7 @@
           if
     ;; 30 |     step!()
             local.get $t1
-            i32.const 14
+            i32.const 16
             i32.store $heap
             global.get $stack
             global.get $stack_limit

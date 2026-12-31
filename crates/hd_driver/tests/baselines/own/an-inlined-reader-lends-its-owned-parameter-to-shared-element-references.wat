@@ -28,7 +28,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $t5 i64) (local $t6 i32) (local $t7 i64) (local $t8 i32) (local $t9 i64) (local $t10 i64) (local $t11 i32) (local $t12 i64) (local $t14 i32) (local $t13 i32) (local $t15 i32)
     ;; 78 |     println("${indexed([7, 8]).unwrap_or(9)} ${twice(["ab", "c"])} ${after_call([5], nothing)}")
     global.get $stack
@@ -1459,7 +1459,7 @@
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $block'2 i32) (local $fallback i32) (local $remaining'1 i64) (local $remaining'2 i64) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $at i32)
     ;; 78 |     println("${indexed([7, 8]).unwrap_or(9)} ${twice(["ab", "c"])} ${after_call([5], nothing)}")
     i32.const 16
@@ -1974,7 +1974,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $block'2 i32) (local $fallback i32) (local $remaining'1 i64) (local $remaining'2 i64) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $at i32)
     ;; 78 |     println("${indexed([7, 8]).unwrap_or(9)} ${twice(["ab", "c"])} ${after_call([5], nothing)}")
     i32.const 16

@@ -7,7 +7,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $sum_row (param $t.buffer.ptr i32) (param $t.buffer.capacity i32) (param $t.len i32) (param $j i32) (param $n i32) (result f64) (local $t0 i32) (local $total f64) (local $t1 i32)
     ;; 12 |     let mut t = t
     global.get $stack
@@ -125,7 +125,7 @@
     i32.le_u
     if
       local.get $t
-      i32.const 0
+      i32.const 3
       call_indirect $table0 (param i32)
     end
     local.get $t

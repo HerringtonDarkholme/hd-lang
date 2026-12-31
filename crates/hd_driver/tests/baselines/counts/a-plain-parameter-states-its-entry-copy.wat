@@ -19,7 +19,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 25 funcref))
+  (import "fixture" "table0" (table $table0 28 funcref))
   (func $"same[i32]" (param $value i32) (result i32)
     ;; 19 |     value
     local.get $value
@@ -76,13 +76,13 @@
     local.tee $t0
     global.set $stack
     i32.const 7
-    i32.const 6
+    i32.const 8
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $original.1
     local.tee $original.0
     ;; 39 |     println(same(original))
     local.get $original.1
-    i32.const 7
+    i32.const 9
     call_indirect $table0 (param i32 i32) (result i32 i32)
     local.set $t1
     local.tee $items.buffer.ptr
@@ -106,7 +106,7 @@
     end
     ;; 40 |     println(same(+7))
     i32.const 7
-    i32.const 8
+    i32.const 10
     call_indirect $table0 (param i32) (result i32)
     local.get $provider0
     local.get $provider0.vtable
@@ -121,7 +121,7 @@
     end
     local.get $original.0
     local.get $original.1
-    i32.const 9
+    i32.const 11
     call_indirect $table0 (param i32 i32) (result i32)
     local.tee $t1
     i32.const 0
@@ -155,7 +155,7 @@
       call $rt:release_ref
     end
     ;; 42 |     call := make()
-    i32.const 10
+    i32.const 12
     call_indirect $table0 (result i32)
     ;; 43 |     println(call(original))
     local.tee $t1
@@ -194,7 +194,7 @@
     ;; 44 |     println(read(&original))
     local.get $original.0
     local.get $original.1
-    i32.const 11
+    i32.const 13
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $provider0
     local.get $provider0.vtable
@@ -221,7 +221,7 @@
     local.get $t1
     ;; 46 |     println(same(shared).text)
     local.tee $items.buffer.ptr
-    i32.const 12
+    i32.const 14
     call_indirect $table0 (param i32) (result i32)
     drop
     local.get $items.buffer.ptr
@@ -261,7 +261,7 @@
       end
     end
     local.get $t1
-    i32.const 13
+    i32.const 15
     call_indirect $table0 (param i32) (result i32)
     local.tee $items.buffer.ptr
     i32.const 0
@@ -321,7 +321,7 @@
     end
     ;; 48 |     println(keep(+7)())
     i32.const 7
-    i32.const 14
+    i32.const 16
     call_indirect $table0 (param i32) (result i32)
     local.tee $items.buffer.ptr
     i32.const 0
@@ -405,7 +405,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 15
+    i32.const 17
     call_indirect $table0 (param i32)
     local.get $t0
     i32.load $heap offset=8
@@ -419,7 +419,7 @@
     local.get $items.buffer.ptr
     local.get $t1
     i32.const 1
-    i32.const 16
+    i32.const 18
     call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32)
     local.set $t1
     local.set $items.buffer.ptr
@@ -467,7 +467,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $t0
-    i32.const 17
+    i32.const 19
     i32.store $heap
     local.get $t0
     local.get $value
@@ -510,7 +510,7 @@
     i32.const 2
     call $rt:new/class-2
     local.tee $t0
-    i32.const 19
+    i32.const 22
     i32.store $heap
     local.get $t0
     local.get $value.0
@@ -526,7 +526,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $t0
-    i32.const 20
+    i32.const 23
     i32.store $heap
     local.get $t0
     local.get $value

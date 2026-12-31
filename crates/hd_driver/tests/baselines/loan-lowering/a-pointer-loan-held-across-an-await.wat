@@ -24,8 +24,6 @@
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "impl Duration.milliseconds" (func $"impl Duration.milliseconds" (param i64) (result i64)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
@@ -33,7 +31,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 17 funcref))
+  (import "fixture" "table0" (table $table0 22 funcref))
   (func $maybe_change (param $alias i32) (param $change i32) (local $value.0 i32) (local $value.1 i32) (local $size i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 18 |     if change:
     block
@@ -83,7 +81,7 @@
             i32.le_u
             if
               local.get $change
-              i32.const 9
+              i32.const 11
               call_indirect $table0 (param i32)
               i32.const 0
               local.set $t0
@@ -507,7 +505,7 @@
               if
                 local.get $provider0
                 local.tee $provider1.vtable
-                i32.const 9
+                i32.const 11
                 call_indirect $table0 (param i32)
                 i32.const 0
                 local.set $provider1.vtable
@@ -927,7 +925,8 @@
               if
                 local.get $t1
                 i32.load $heap offset=16
-                call $loan_unshare
+                i32.const 12
+                call_indirect $table0 (param i32)
               else
                 local.get $t1
                 i32.load $heap offset=16
@@ -961,7 +960,8 @@
             if
               local.get $t1
               i32.load $heap offset=16
-              call $loan_share
+              i32.const 13
+              call_indirect $table0 (param i32)
             else
               local.get $t1
               i32.load $heap offset=16
@@ -1113,7 +1113,8 @@
               if
                 local.get $t1
                 i32.load $heap offset=16
-                call $loan_unshare
+                i32.const 12
+                call_indirect $table0 (param i32)
               else
                 local.get $t1
                 i32.load $heap offset=16
@@ -1171,7 +1172,8 @@
             if
               local.get $t1
               i32.load $heap offset=16
-              call $loan_unshare
+              i32.const 12
+              call_indirect $table0 (param i32)
             else
               local.get $t1
               i32.load $heap offset=16
@@ -1599,8 +1601,6 @@
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
@@ -1610,7 +1610,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 16 funcref))
+  (import "fixture" "table0" (table $table0 21 funcref))
   (func $maybe_change (param $alias i32) (param $change i32) (local $t0 i32)
     ;; 18 |     if change:
     local.get $change
@@ -1647,7 +1647,7 @@
       i32.le_u
       if
         local.get $alias
-        i32.const 7
+        i32.const 9
         call_indirect $table0 (param i32)
       end
       local.get $alias
@@ -2000,7 +2000,7 @@
           i32.le_u
           if
             local.get $provider0
-            i32.const 7
+            i32.const 9
             call_indirect $table0 (param i32)
           end
           local.get $provider0
@@ -2362,7 +2362,8 @@
               if
                 local.get $t1
                 i32.load $heap offset=16
-                call $loan_unshare
+                i32.const 10
+                call_indirect $table0 (param i32)
               else
                 local.get $t1
                 i32.load $heap offset=16
@@ -2394,7 +2395,8 @@
             if
               local.get $t1
               i32.load $heap offset=16
-              call $loan_share
+              i32.const 11
+              call_indirect $table0 (param i32)
             else
               local.get $t1
               i32.load $heap offset=16
@@ -2558,7 +2560,8 @@
               if
                 local.get $t1
                 i32.load $heap offset=16
-                call $loan_unshare
+                i32.const 10
+                call_indirect $table0 (param i32)
               else
                 local.get $t1
                 i32.load $heap offset=16
@@ -2631,7 +2634,8 @@
             if
               local.get $t1
               i32.load $heap offset=16
-              call $loan_unshare
+              i32.const 10
+              call_indirect $table0 (param i32)
             else
               local.get $t1
               i32.load $heap offset=16

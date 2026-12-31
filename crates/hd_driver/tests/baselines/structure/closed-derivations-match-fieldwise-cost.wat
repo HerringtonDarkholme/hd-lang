@@ -16,7 +16,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 14 funcref))
   (func $"derive Hash for Pair.hash[Sink]" (param $self i32) (param $state i32) (local $t0 i64)
     block
       block
@@ -178,7 +178,7 @@
       local.get $expected'1
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 2
+      i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -209,7 +209,7 @@
       local.get $expected'1
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 2
+      i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -233,7 +233,7 @@
       local.get $expected'2
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 3
+      i32.const 5
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -251,7 +251,7 @@
       i64.const 98
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 3
+      i32.const 5
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -418,7 +418,7 @@
       local.get $alignment'1
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 4
+      i32.const 6
       call_indirect $table0 (param i32 i32 i32 i32 i32 i32)
       unreachable
     end

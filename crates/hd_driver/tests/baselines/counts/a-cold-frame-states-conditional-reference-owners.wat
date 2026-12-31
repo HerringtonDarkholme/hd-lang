@@ -18,7 +18,7 @@
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 17 funcref))
+  (import "fixture" "table0" (table $table0 20 funcref))
   (func $tagged'1 (param $frame i32) (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 15 |     pause!()
     global.get $stack
@@ -723,7 +723,7 @@
           if
     ;; 23 |     step!()
             local.get $t1
-            i32.const 7
+            i32.const 9
             i32.store $heap
             global.get $stack
             global.get $stack_limit

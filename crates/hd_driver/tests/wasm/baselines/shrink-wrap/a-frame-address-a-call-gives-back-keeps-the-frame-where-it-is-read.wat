@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $apply (param $f i32) (param $x i64) (result i64)
     ;; 11 |     f(x)
     local.get $f
@@ -44,7 +44,7 @@
       i32.const 1
       call $rt:new/class-2
       local.tee $t0
-      i32.const 2
+      i32.const 4
       i32.store $heap
       local.get $t0
       local.get $k
@@ -114,7 +114,7 @@
       i32.const 1
       call $rt:new/class-2
       local.tee $t0
-      i32.const 3
+      i32.const 6
       i32.store $heap
       local.get $t0
       local.get $k

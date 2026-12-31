@@ -2,13 +2,12 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "argument" (func $argument (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $probe (param $target i32) (param $alias i32) (local $t1 i32) (local $t2 i32) (local $self i32) (local $t0 i32) (local $t3 i32)
     ;; 23 |     target.set(argument(alias))
     block
@@ -52,7 +51,8 @@
           i32.eq
           if
             local.get $t1
-            call $loan_unshare
+            i32.const 5
+            call_indirect $table0 (param i32)
           else
             local.get $t1
             local.get $t2
@@ -78,7 +78,8 @@
       i32.eq
       if
         local.get $t1
-        call $loan_share
+        i32.const 6
+        call_indirect $table0 (param i32)
       else
         local.get $t1
         local.get $self
@@ -116,7 +117,8 @@
         i32.eq
         if
           local.get $t1
-          call $loan_unshare
+          i32.const 5
+          call_indirect $table0 (param i32)
         else
           local.get $t1
           local.get $t2
@@ -190,7 +192,8 @@
           i32.eq
           if
             local.get $t1
-            call $loan_unshare
+            i32.const 5
+            call_indirect $table0 (param i32)
           else
             local.get $t1
             local.get $t2
@@ -216,13 +219,12 @@
 == @build: checked
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "argument" (func $argument (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $probe (param $target i32) (param $alias i32) (local $t1 i32) (local $t2 i32) (local $self i32) (local $t0 i32) (local $t3 i32)
     ;; 23 |     target.set(argument(alias))
     block
@@ -266,7 +268,8 @@
           i32.eq
           if
             local.get $t1
-            call $loan_unshare
+            i32.const 5
+            call_indirect $table0 (param i32)
           else
             local.get $t1
             local.get $t2
@@ -292,7 +295,8 @@
       i32.eq
       if
         local.get $t1
-        call $loan_share
+        i32.const 6
+        call_indirect $table0 (param i32)
       else
         local.get $t1
         local.get $self
@@ -330,7 +334,8 @@
         i32.eq
         if
           local.get $t1
-          call $loan_unshare
+          i32.const 5
+          call_indirect $table0 (param i32)
         else
           local.get $t1
           local.get $t2
@@ -404,7 +409,8 @@
           i32.eq
           if
             local.get $t1
-            call $loan_unshare
+            i32.const 5
+            call_indirect $table0 (param i32)
           else
             local.get $t1
             local.get $t2
@@ -430,12 +436,11 @@
 == @build: release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "argument" (func $argument (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $probe (param $target i32) (param $alias i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 23 |     target.set(argument(alias))
     local.get $target
@@ -458,7 +463,8 @@
     i32.eq
     if
       local.get $t0
-      call $loan_share
+      i32.const 3
+      call_indirect $table0 (param i32)
     else
       local.get $t0
       local.get $t1
@@ -492,7 +498,8 @@
       i32.eq
       if
         local.get $t0
-        call $loan_unshare
+        i32.const 4
+        call_indirect $table0 (param i32)
       else
         local.get $t0
         local.get $t1
@@ -546,7 +553,8 @@
         i32.eq
         if
           local.get $t0
-          call $loan_unshare
+          i32.const 4
+          call_indirect $table0 (param i32)
         else
           local.get $t0
           local.get $target
@@ -561,12 +569,11 @@
 == @build: native release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "argument" (func $argument (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $probe (param $target i32) (param $alias i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 23 |     target.set(argument(alias))
     local.get $target
@@ -589,7 +596,8 @@
     i32.eq
     if
       local.get $t0
-      call $loan_share
+      i32.const 3
+      call_indirect $table0 (param i32)
     else
       local.get $t0
       local.get $t1
@@ -623,7 +631,8 @@
       i32.eq
       if
         local.get $t0
-        call $loan_unshare
+        i32.const 4
+        call_indirect $table0 (param i32)
       else
         local.get $t0
         local.get $t1
@@ -677,7 +686,8 @@
         i32.eq
         if
           local.get $t0
-          call $loan_unshare
+          i32.const 4
+          call_indirect $table0 (param i32)
         else
           local.get $t0
           local.get $target

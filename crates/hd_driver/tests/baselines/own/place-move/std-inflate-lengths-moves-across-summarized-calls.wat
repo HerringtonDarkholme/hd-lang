@@ -15,7 +15,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "std/compress.inflate/NEED_INPUT" (global $std/compress.inflate/NEED_INPUT (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $main (local $block i32) (local $t1 i32) (local $t3 i32) (local $t2 i32) (local $t0 i64)
     ;; 14 |     packed := compress.compress([1u8, 2u8, 3u8], .Deflate)
     i32.const 11

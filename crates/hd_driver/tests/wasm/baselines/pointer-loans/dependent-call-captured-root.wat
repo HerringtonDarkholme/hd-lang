@@ -6,8 +6,6 @@
   (import "fixture" "push_in_room[*P]" (func $"push_in_room[*P]" (param i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[*mut P, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[*mut P, usize]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -18,7 +16,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 16 funcref))
   (func $name_of (param $p i32) (result i32)
     ;; 7 |     &p.name
     local.get $p
@@ -121,7 +119,7 @@
     ;; 11 |     let mut change = fn() -> void:
       local.get $t2
       call $retain_known
-      i32.const 6
+      i32.const 8
       local.get $t2
       local.set $change.1
       local.set $change.0
@@ -142,7 +140,8 @@
         i32.eq
         if
           local.get $t3
-          call $loan_unshare
+          i32.const 9
+          call_indirect $table0 (param i32)
         else
           local.get $t3
           local.get $t4
@@ -164,7 +163,8 @@
       i32.eq
       if
         local.get $t3
-        call $loan_share
+        i32.const 10
+        call_indirect $table0 (param i32)
       else
         local.get $t3
         local.get $t4
@@ -229,7 +229,8 @@
         i32.eq
         if
           local.get $t3
-          call $loan_unshare
+          i32.const 9
+          call_indirect $table0 (param i32)
         else
           local.get $t3
           local.get $t1

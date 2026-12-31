@@ -620,6 +620,7 @@ std/text/decimal_error#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].new#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/text/word_error#0
 std/float_text_internal/big_shl#0
+std/rt.alloc/full#0
 std/float_text_internal/fp_mul#0
 std/encoding.json/impl Parser.word#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.Json]
@@ -720,6 +721,7 @@ std/rt.tail/text_after#0
 std/rt.alloc/alloc_large#0
 app/main/derive Serialize for Row.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_list#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
+std/rt.alloc/allocation_pages#0
 std/encoding.json/float_number#0
 std/rt.alloc/alloc_from_span#0
 std/float_text_internal/approximate#0

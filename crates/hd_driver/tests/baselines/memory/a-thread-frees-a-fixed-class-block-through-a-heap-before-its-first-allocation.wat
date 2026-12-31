@@ -9,7 +9,7 @@
   (import "fixture" "heap" (memory $heap 1 65536 shared))
   (func $run (param $n i32) (result i32)
     ;; 14 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: n > 0).join())
-    i32.const 3
+    i32.const 5
     local.get $n
     call $"scope[bool, std.rt_tests.stage_case.run#closure1]"
   )
@@ -38,7 +38,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $ctx
-    i32.const 4
+    i32.const 7
     i32.store $heap
     local.get $ctx
     local.get $env

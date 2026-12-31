@@ -22,7 +22,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 5 funcref))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $alignment i32) (local $text.0 i32) (local $t2 i32) (local $t3 i32) (local $destination i32) (local $at'1 i32) (local $remaining'1 i64) (local $remaining'2 i64) (local $remaining'3 i64) (local $at'2 i32) (local $value i64)
     ;; 52 |     println("${dot(&[1.0, 2.0, 3.0], &[4.0, 5.0], 2)} ${dot(&[], &[1.0], 0)}")
     global.get $stack
@@ -290,7 +290,7 @@
           local.get $t0
           i32.const 264
           i32.add
-          i32.const 1
+          i32.const 3
           call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap offset=264

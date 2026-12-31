@@ -4,8 +4,6 @@
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (param i32) (result i32 i32 i32)))
   (import "fixture" "push_in_room[i32]" (func $"push_in_room[i32]" (param i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter[i32]" (func $"impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter[i32]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next[i32]" (func $"impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next[i32]" (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -19,7 +17,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $alias_push (local $t3 i32) (local $t1 i32) (local $b i32) (local $a i32) (local $t2 i32) (local $t0 i32) (local $t4 i32) (local $self i32) (local $c i32) (local $size i32) (local $t6 i32) (local $t5 i32)
     ;; 5 |     a := box([+1, 2])
     global.get $stack
@@ -126,7 +124,8 @@
         i32.eq
         if
           local.get $t3
-          call $loan_unshare
+          i32.const 1
+          call_indirect $table0 (param i32)
         else
           local.get $t3
           local.get $t2
@@ -148,7 +147,8 @@
       i32.eq
       if
         local.get $t3
-        call $loan_share
+        i32.const 2
+        call_indirect $table0 (param i32)
       else
         local.get $t3
         local.get $t2
@@ -209,7 +209,8 @@
                     i32.eq
                     if
                       local.get $t3
-                      call $loan_unshare
+                      i32.const 1
+                      call_indirect $table0 (param i32)
                     else
                       local.get $t3
                       local.get $b
@@ -281,7 +282,7 @@
                       unreachable
                     end
                     local.get $self
-                    i32.const 1
+                    i32.const 3
                     call_indirect $table0 (param i32)
                     i32.const 0
                     local.set $t5
@@ -339,7 +340,8 @@
               i32.eq
               if
                 local.get $t3
-                call $loan_unshare
+                i32.const 1
+                call_indirect $table0 (param i32)
               else
                 local.get $t3
                 local.get $b
@@ -373,7 +375,8 @@
         i32.eq
         if
           local.get $t3
-          call $loan_unshare
+          i32.const 1
+          call_indirect $table0 (param i32)
         else
           local.get $t3
           local.get $t2

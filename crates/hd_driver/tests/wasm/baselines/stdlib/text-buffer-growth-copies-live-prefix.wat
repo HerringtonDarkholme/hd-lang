@@ -11,6 +11,7 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "impl[T] Buffer[T].new[u8]" (func $"impl[T] Buffer[T].new[u8]" (param i32) (result i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $grow_text (result i32 i32) (local $block i32) (local $t0 i32)
     ;; 10 |     out := StringBuilder::with_capacity(64)
@@ -174,95 +175,65 @@
       call $free_room
     end
   )
-  (func $"impl TextBuffer #2.grow_bytes" (param $t0 i32) (param $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i64)
+  (func $"impl TextBuffer #2.grow_bytes" (param $t0 i32) (param $t3 i32) (local $t1 i32) (local $t2 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap offset=8
-    local.set $t1
-    local.get $t2
+    local.tee $t1
+    local.set $t2
+    local.get $t3
     i32.const -1
-    local.get $t1
+    local.get $t2
     i32.sub
     i32.gt_u
     if
       call $rt:panic'2
       unreachable
     end
-    local.get $t1
     local.get $t2
+    local.get $t3
     i32.add
-    local.set $t2
+    local.set $t3
     local.get $t0
     i32.load $heap offset=4
-    local.tee $t1
+    local.tee $t2
     i32.eqz
     if
       i32.const 4
-      local.set $t1
+      local.set $t2
     end
     block
       loop
-        local.get $t1
         local.get $t2
+        local.get $t3
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t1
+        local.get $t2
         i32.const 2147418112
         i32.gt_u
         if
-          local.get $t2
-          local.set $t1
+          local.get $t3
+          local.set $t2
           br 2
         end
-        local.get $t1
+        local.get $t2
         i32.const 2
         i32.mul
-        local.set $t1
+        local.set $t2
         br 0
       end
     end
-    local.get $t1
-    local.set $t2
-    i32.const 1
+    local.get $t2
+    call $"impl[T] Buffer[T].new[u8]"
     local.set $t3
-    block
-      local.get $t2
-      i64.extend_i32_u
-      local.tee $t4
-      i64.eqz
-      br_if 0
-      local.get $t4
-      i64.const 4294836224
-      i64.gt_u
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $t4
-      i32.wrap_i64
-      i32.const 8
-      i32.add
-      call $alloc
-      local.tee $t3
-      i32.const 1
-      i32.store $heap
-      local.get $t3
-      i32.const 0
-      i32.store $heap offset=4
-      local.get $t3
-      i32.const 8
-      i32.add
-      local.set $t3
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $t2
+    local.set $t2
+    local.get $t1
     if
-      local.get $t3
+      local.get $t2
       local.get $t0
       i32.load $heap
-      local.get $t2
+      local.get $t1
       call $rt:memory_copy/0/0
     end
     local.get $t0
@@ -270,16 +241,16 @@
     local.get $t0
     i32.load $heap offset=4
     local.get $t0
-    local.get $t3
+    local.get $t2
     i32.store $heap
     local.get $t0
-    local.get $t1
+    local.get $t3
     i32.store $heap offset=4
     local.set $t0
-    local.set $t2
+    local.set $t3
     local.get $t0
     if
-      local.get $t2
+      local.get $t3
       local.get $t0
       call $free_room
     end

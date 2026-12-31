@@ -7,7 +7,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $"impl Shelf.by_self" (param $self.books.buffer.ptr i32) (param $self.books.buffer.capacity i32) (param $self.books.len i32) (result i32)
     ;; 11 |         (self.books.len() + 1) * (self.books.len() + 2) * (self.books.len() + 3) / 7
     local.get $self.books.len

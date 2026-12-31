@@ -20,7 +20,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 2 funcref))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $replaced (param $d i32) (result i32) (local $k i32) (local $t0 i32) (local $self i32) (local $p i32) (local $q i32) (local $at i32) (local $t1 i32) (local $value i32) (local $previous i32) (local $t2 i64) (local $t3 i64) (local $t4 i64)
     ;; 14 |     p := make(k)
     global.get $stack

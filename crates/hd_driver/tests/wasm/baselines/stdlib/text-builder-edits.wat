@@ -8,16 +8,14 @@
   ;; @helper std/text/impl StringBuilder.truncate: inlined or removed by this build
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "rt:panic'6" (func $rt:panic'6))
   (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $"impl TextBuffer #2.pop" (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; (no span)
     local.get $t0
@@ -226,7 +224,8 @@
     if
       local.get $t1
       local.get $t2
-      call $"impl TextBuffer #2.grow_bytes"
+      i32.const 0
+      call_indirect $table0 (param i32 i32)
     end
     local.get $t1
     i32.load $heap
@@ -277,7 +276,8 @@
     i32.eq
     if
       local.get $t0
-      call $loan_share
+      i32.const 4
+      call_indirect $table0 (param i32)
     else
       local.get $t0
       local.get $t1
@@ -308,7 +308,8 @@
       i32.eq
       if
         local.get $t0
-        call $loan_unshare
+        i32.const 5
+        call_indirect $table0 (param i32)
       else
         local.get $t0
         local.get $t1
@@ -438,7 +439,8 @@
         i32.eq
         if
           local.get $t0
-          call $loan_unshare
+          i32.const 5
+          call_indirect $table0 (param i32)
         else
           local.get $t0
           local.get $builder

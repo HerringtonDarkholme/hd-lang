@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $before (param $xs i32) (param $n i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 28 |     for i in 0..n:
     local.get $xs
@@ -246,7 +246,7 @@
         i32.le_u
         if
           local.get $xs
-          i32.const 0
+          i32.const 3
           call_indirect $table0 (param i32)
         end
         local.get $xs

@@ -6,7 +6,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $reserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $capacity i32) (local $alignment i32) (local $bytes i64) (local $output.len i32) (local $t0 i32) (local $value i32) (local $output i32)
     ;; 19 |     let mut output = List::[usize].with_capacity(count)
     global.get $stack

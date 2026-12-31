@@ -21,7 +21,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $escaped i32) (local $t0 i32) (local $short i32) (local $plain i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i64) (local $t9 i32) (local $t10 i32)
     ;; 33 |     escaped := "ab%01"
     global.get $stack
@@ -626,7 +626,7 @@
                   i32.le_u
                   if
                     local.get $self
-                    i32.const 2
+                    i32.const 6
                     call_indirect $table0 (param i32)
                     i32.const 0
                     local.set $t1
@@ -694,7 +694,7 @@
                   i32.le_u
                   if
                     local.get $self
-                    i32.const 2
+                    i32.const 6
                     call_indirect $table0 (param i32)
                     i32.const 0
                     local.set $t1
@@ -801,7 +801,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $escaped i32) (local $t0 i32) (local $short i32) (local $plain i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i64) (local $t9 i32) (local $t10 i32)
     ;; 33 |     escaped := "ab%01"
     global.get $stack
@@ -1406,7 +1406,7 @@
                   i32.le_u
                   if
                     local.get $self
-                    i32.const 2
+                    i32.const 6
                     call_indirect $table0 (param i32)
                     i32.const 0
                     local.set $t1
@@ -1474,7 +1474,7 @@
                   i32.le_u
                   if
                     local.get $self
-                    i32.const 2
+                    i32.const 6
                     call_indirect $table0 (param i32)
                     i32.const 0
                     local.set $t1
@@ -1573,7 +1573,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $bytes.buffer.capacity i32) (local $decoded.len i32) (local $decoded.buffer.ptr i32) (local $remaining'1 i64) (local $t0 i32) (local $remaining'2 i64) (local $t1 i32) (local $at'1 i32) (local $at'2 i32)
     ;; 36 |     decoded := decode(&escaped)
     i32.const 562 ;; &"ab%01"
@@ -2010,7 +2010,7 @@
                 local.get $capacity
                 i32.store $heap offset=4
                 local.get $out
-                i32.const 0
+                i32.const 1
                 call_indirect $table0 (param i32)
                 local.get $out
                 i32.load $heap
@@ -2052,7 +2052,7 @@
             local.get $out
             i32.const 8
             i32.add
-            i32.const 0
+            i32.const 1
             call_indirect $table0 (param i32)
             local.get $out
             i32.load $heap offset=8
@@ -2199,7 +2199,7 @@
                 local.get $capacity
                 i32.store $heap offset=4
                 local.get $out
-                i32.const 0
+                i32.const 1
                 call_indirect $table0 (param i32)
                 local.get $out
                 i32.load $heap
@@ -2241,7 +2241,7 @@
             local.get $out
             i32.const 8
             i32.add
-            i32.const 0
+            i32.const 1
             call_indirect $table0 (param i32)
             local.get $out
             i32.load $heap offset=8
@@ -2304,7 +2304,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $capacity i32) (local $alignment i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $out i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
@@ -2405,7 +2405,7 @@
                 local.get $capacity
                 i32.store $heap offset=4
                 local.get $out
-                i32.const 0
+                i32.const 1
                 call_indirect $table0 (param i32)
                 local.get $out
                 i32.load $heap
@@ -2447,7 +2447,7 @@
             local.get $out
             i32.const 8
             i32.add
-            i32.const 0
+            i32.const 1
             call_indirect $table0 (param i32)
             local.get $out
             i32.load $heap offset=8
@@ -2968,7 +2968,7 @@
                 local.get $out.buffer.capacity
                 i32.store $heap offset=4
                 local.get $out
-                i32.const 0
+                i32.const 1
                 call_indirect $table0 (param i32)
                 local.get $out
                 i32.load $heap
@@ -3010,7 +3010,7 @@
             local.get $out
             i32.const 8
             i32.add
-            i32.const 0
+            i32.const 1
             call_indirect $table0 (param i32)
             local.get $out
             i32.load $heap offset=8

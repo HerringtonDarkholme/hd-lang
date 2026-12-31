@@ -13,7 +13,7 @@
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 14 funcref))
   (func $fetch'1 (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 11 |     key + "?"
     local.get $key.0
@@ -172,7 +172,7 @@
     i32.le_u
     if
       local.get $log
-      i32.const 4
+      i32.const 6
       call_indirect $table0 (param i32)
     end
     local.get $log

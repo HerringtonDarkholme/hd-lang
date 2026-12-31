@@ -12,7 +12,7 @@
   (import "fixture" "rt:memory_copy/1/0" (func $rt:memory_copy/1/0 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "buf" (memory $buf 1))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t5 i32) (local $t4 i64) (local $t6 i32)
     ;; 13 |     _ := $.use(Vault).keep(._1(7i64))
     block

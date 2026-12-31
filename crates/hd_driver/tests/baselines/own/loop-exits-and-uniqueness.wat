@@ -2,7 +2,7 @@
 (module
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $for_list (param $xs i32) (param $source.buffer.ptr i32) (param $source.buffer.capacity i32) (param $source.len i32) (local $t0 i32) (local $i i32) (local $size i32)
     ;; 19 |     for i in source:
     block

@@ -4,13 +4,13 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "next_non_ascii" (func $next_non_ascii (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "impl List[u8].grow_bytes" (func $"impl List[u8].grow_bytes" (param i32 i32)))
   (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
   (import "fixture" "impl ByteBuffer for List[u8].take_text" (func $"impl ByteBuffer for List[u8].take_text" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[u8]" (func $"impl[T] Drop for Buffer[T].drop[u8]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $"impl FromIterator[char] for string.from_iter[std.text.Chars]" (param $t5 i32) (param $t4 i32) (param $t2 i32) (param $t3 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t6 i32) (local $t7 i32)
     ;; (no span)
     global.get $stack
@@ -159,7 +159,8 @@
               i32.const 8
               i32.add
               local.get $t7
-              call $"impl List[u8].grow_bytes"
+              i32.const 0
+              call_indirect $table0 (param i32 i32)
             end
             local.get $t0
             i32.load $heap offset=16
@@ -214,13 +215,13 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "next_non_ascii" (func $next_non_ascii (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "impl List[u8].grow_bytes" (func $"impl List[u8].grow_bytes" (param i32 i32)))
   (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
   (import "fixture" "impl ByteBuffer for List[u8].take_text" (func $"impl ByteBuffer for List[u8].take_text" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.rt.memory.Buffer[u8]]" (func $"release_value[std.rt.memory.Buffer[u8]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $"impl FromIterator[char] for string.from_iter[std.text.Chars]" (param $t5 i32) (param $t4 i32) (param $t2 i32) (param $t3 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t6 i32) (local $t7 i32)
     ;; (no span)
     global.get $stack
@@ -369,7 +370,8 @@
               i32.const 8
               i32.add
               local.get $t7
-              call $"impl List[u8].grow_bytes"
+              i32.const 1
+              call_indirect $table0 (param i32 i32)
             end
             local.get $t0
             i32.load $heap offset=16

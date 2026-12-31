@@ -10,13 +10,11 @@
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "push_in_room[*P]" (func $"push_in_room[*P]" (param i32 i32)))
   (import "fixture" "rt:alloc_class/3" (func $rt:alloc_class/3 (result i32)))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 14 funcref))
+  (import "fixture" "table0" (table $table0 19 funcref))
   (func $"repeat[element#closure1]" (param $n i32) (param $f.0 i32) (param $f.1 i32) (local $self.end i32) (local $self.start i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64)
     ;; 20 |     for _ in 0..n:
     global.get $stack
@@ -298,7 +296,7 @@
             i32.const 19
             i32.const 82 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 7
+            i32.const 9
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -744,7 +742,7 @@
           i32.store $heap
         end
       end
-      i32.const 9
+      i32.const 12
       local.get $t4
       local.set $change.1
       local.set $change.0
@@ -765,7 +763,8 @@
         i32.eq
         if
           local.get $t5
-          call $loan_unshare
+          i32.const 13
+          call_indirect $table0 (param i32)
         else
           local.get $t5
           local.get $t6
@@ -787,7 +786,8 @@
       i32.eq
       if
         local.get $t5
-        call $loan_share
+        i32.const 14
+        call_indirect $table0 (param i32)
       else
         local.get $t5
         local.get $t6
@@ -812,7 +812,7 @@
         i32.const 19
         i32.const 82 ;; &"list index out of bounds"
         i32.const 24
-        i32.const 7
+        i32.const 9
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -864,7 +864,8 @@
         i32.eq
         if
           local.get $t5
-          call $loan_unshare
+          i32.const 13
+          call_indirect $table0 (param i32)
         else
           local.get $t5
           local.get $t3
@@ -952,7 +953,7 @@
       local.get $change.1
       i32.store $heap
     ;; 32 |     change := fn() -> void: h.p = box(P { name: "f" })
-      i32.const 10
+      i32.const 15
       local.get $h
       local.set $change.1
       local.set $t3
@@ -974,7 +975,8 @@
         i32.eq
         if
           local.get $t4
-          call $loan_unshare
+          i32.const 13
+          call_indirect $table0 (param i32)
         else
           local.get $t4
           local.get $t5
@@ -996,7 +998,8 @@
       i32.eq
       if
         local.get $t4
-        call $loan_share
+        i32.const 14
+        call_indirect $table0 (param i32)
       else
         local.get $t4
         local.get $t5
@@ -1044,7 +1047,8 @@
         i32.eq
         if
           local.get $t4
-          call $loan_unshare
+          i32.const 13
+          call_indirect $table0 (param i32)
         else
           local.get $t4
           local.get $d

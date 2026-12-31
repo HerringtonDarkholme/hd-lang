@@ -14,7 +14,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $marks (param $n i32) (param $step i32) (result i32) (local $t2 i32) (local $capacity i32) (local $jumps i64) (local $alignment i32) (local $t1 i32) (local $t0 i32) (local $j i32) (local $count i32) (local $k i32)
     ;; 9 |     let mut flags = [for _ in 0..n => false]
     global.get $stack

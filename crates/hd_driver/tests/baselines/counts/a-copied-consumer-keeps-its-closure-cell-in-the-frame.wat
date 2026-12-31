@@ -22,7 +22,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 12 funcref))
+  (import "fixture" "table0" (table $table0 15 funcref))
   (func $written (param $rounds i64) (param $provider0 i32) (param $provider0.vtable i32) (local $seen i32) (local $total i64) (local $t1 i64) (local $value i64) (local $t2 i32) (local $stepper i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $destination i32)
     ;; 46 |     let seen: usize = 0
     global.get $stack
@@ -481,7 +481,7 @@
         i32.const -2147450878
         call $rt:new/class-2
         local.tee $alignment
-        i32.const 5
+        i32.const 7
         i32.store $heap
         local.get $alignment
         local.get $seen
@@ -503,7 +503,7 @@
           local.get $t0
           i32.const 8
           i32.add
-          i32.const 6
+          i32.const 8
           call_indirect $table0 (param i32)
         end
         local.get $t0

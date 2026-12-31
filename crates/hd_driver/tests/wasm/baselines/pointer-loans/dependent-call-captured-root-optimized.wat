@@ -3,16 +3,15 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 15 funcref))
   (func $name_of (param $p i32) (result i32)
     ;; 8 |     &p.name
     local.get $p
@@ -82,7 +81,8 @@
     i32.eq
     if
       local.get $block
-      call $loan_share
+      i32.const 7
+      call_indirect $table0 (param i32)
     else
       local.get $block
       local.get $d
@@ -186,7 +186,8 @@
       i32.eq
       if
         local.get $block
-        call $loan_unshare
+        i32.const 8
+        call_indirect $table0 (param i32)
       else
         local.get $block
         local.get $t2

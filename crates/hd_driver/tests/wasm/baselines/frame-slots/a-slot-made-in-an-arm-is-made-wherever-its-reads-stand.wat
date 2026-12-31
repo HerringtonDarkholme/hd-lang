@@ -7,7 +7,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $maybe (param $n i32) (result i32) (local $s i32) (local $xs i32) (local $t0 i32)
     ;; 10 |     let s: usize = 0
     global.get $stack
@@ -94,7 +94,7 @@
     i32.le_u
     if
       local.get $xs
-      i32.const 0
+      i32.const 3
       call_indirect $table0 (param i32)
     end
     local.get $xs

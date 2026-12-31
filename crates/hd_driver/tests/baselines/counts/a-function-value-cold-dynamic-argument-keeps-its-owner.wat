@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 13 funcref))
   (func $reader_adapter#1 (param $env i32) (param $value.buffer.ptr i32) (param $value.buffer.capacity i32) (param $value.len i32) (param $ctx i32) (result i32)
     ;; 25 |     fn(value: List[string]) -> usize: dynamic.read(value)
     local.get $env
@@ -39,7 +39,7 @@
     i32.const -2147483647
     call $rt:new/class-2
     local.tee $t0
-    i32.const 5
+    i32.const 7
     i32.store $heap
     local.get $t0
     local.get $dynamic.0

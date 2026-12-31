@@ -16,8 +16,6 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "impl[T] T?.expect[&string]" (func $"impl[T] T?.expect[&string]" (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -25,7 +23,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 5 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $"impl Slots.push" (param $self i32) (local $self.end i32) (local $self.inclusive i32) (local $self.start i32) (local $value.0 i32) (local $t1 i32) (local $t0 i32) (local $t2 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 14 |         for round in 0..64:
     global.get $stack
@@ -521,7 +519,8 @@
         i32.eq
         if
           local.get $r
-          call $loan_unshare
+          i32.const 7
+          call_indirect $table0 (param i32)
         else
           local.get $r
           local.get $t1
@@ -544,7 +543,8 @@
       i32.eq
       if
         local.get $r
-        call $loan_share
+        i32.const 8
+        call_indirect $table0 (param i32)
       else
         local.get $r
         local.get $value
@@ -603,7 +603,8 @@
         i32.eq
         if
           local.get $r
-          call $loan_unshare
+          i32.const 7
+          call_indirect $table0 (param i32)
         else
           local.get $r
           local.get $t2
@@ -659,7 +660,8 @@
         i32.eq
         if
           local.get $r
-          call $loan_unshare
+          i32.const 7
+          call_indirect $table0 (param i32)
         else
           local.get $r
           local.get $t2
@@ -682,7 +684,8 @@
       i32.eq
       if
         local.get $r
-        call $loan_share
+        i32.const 8
+        call_indirect $table0 (param i32)
       else
         local.get $r
         local.get $t0
@@ -733,7 +736,8 @@
         i32.eq
         if
           local.get $r
-          call $loan_unshare
+          i32.const 7
+          call_indirect $table0 (param i32)
         else
           local.get $r
           local.get $t3

@@ -2,7 +2,7 @@
 == @build: std
 (module
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 11 |     println(collection_capacity_sum(0, ~usize(0)))
     i32.const 0
@@ -60,7 +60,7 @@
 == @build: std,checked
 (module
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 11 |     println(collection_capacity_sum(0, ~usize(0)))
     i32.const 0

@@ -19,7 +19,7 @@
   (import "fixture" "wake_bit" (global $wake_bit (mut i32)))
   (import "fixture" "all_polls" (global $all_polls (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 17 funcref))
+  (import "fixture" "table0" (table $table0 20 funcref))
   (func $later (result i32) (local $t0 i32) (local $t1 i32)
     ;; 9 |     join(ready())
     call $ready

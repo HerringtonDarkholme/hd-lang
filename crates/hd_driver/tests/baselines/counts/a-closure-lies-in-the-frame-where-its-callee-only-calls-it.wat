@@ -11,7 +11,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 17 funcref))
+  (import "fixture" "table0" (table $table0 20 funcref))
   (func $wrap#1'1 (param $env i32) (param $n i32) (param $ctx i32) (result i32)
     ;; 29 |     fn(n: i32): f(n) + 1
     local.get $env
@@ -59,7 +59,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $t0
-    i32.const 4
+    i32.const 6
     i32.store $heap
     local.get $t0
     local.get $f
@@ -216,7 +216,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $alignment
-    i32.const 5
+    i32.const 7
     i32.store $heap
     local.get $alignment
     local.get $n
@@ -235,7 +235,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      i32.const 6
+      i32.const 8
       call_indirect $table0 (param i32)
     end
     local.get $t0
@@ -256,7 +256,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $alignment
-    i32.const 7
+    i32.const 9
     i32.store $heap
     local.get $alignment
     local.get $n
@@ -275,7 +275,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      i32.const 6
+      i32.const 8
       call_indirect $table0 (param i32)
     end
     local.get $t0
@@ -296,7 +296,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $alignment
-    i32.const 8
+    i32.const 10
     i32.store $heap
     local.get $alignment
     local.get $n
@@ -311,7 +311,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $alignment
-    i32.const 9
+    i32.const 11
     i32.store $heap
     local.get $alignment
     local.get $n
@@ -330,7 +330,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      i32.const 6
+      i32.const 8
       call_indirect $table0 (param i32)
     end
     local.get $t0
@@ -394,7 +394,7 @@
     i32.le_u
     if
       local.get $into
-      i32.const 6
+      i32.const 8
       call_indirect $table0 (param i32)
     end
     local.get $into
@@ -432,7 +432,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 10
+    i32.const 12
     i32.store $heap offset=8
     local.get $t0
     ;; 33 |     g := fn(x: i32): x + n
@@ -448,7 +448,7 @@
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    i32.const 11
+    i32.const 13
     i32.store $heap offset=24
     local.get $t0
     local.get $n

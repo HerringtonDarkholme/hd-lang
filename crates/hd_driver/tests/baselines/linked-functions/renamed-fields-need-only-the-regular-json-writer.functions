@@ -37,6 +37,7 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].matching
 app/main/Row.structure handle 0 0#0
 app/main/main#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].new#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
+std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/rt.scan/bytes_index#0
 std/collections.list/grow_one#0 [string]
@@ -96,6 +97,7 @@ std/rt.cycle/mark#0
 std/rt.tail/text_after#0
 std/rt.alloc/alloc_large#0
 app/main/derive Serialize for Row.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
+std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
 std/encoding.serde/impl[S, W < Serializer, 'a] SerializeWalker[S, W, 'a].annotated_member#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout], i32]

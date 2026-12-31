@@ -16,7 +16,7 @@
 # doubles at three quarters full and frees when its last entry goes, so
 # only memory limits it. Each thread's instance has a map of its own.
 use std.rt.alloc.{alloc, free_block}
-use std.rt.hint.inline
+use std.rt.hint.{cold, inline}
 use std.rt.memory.{fill, load_u32, load_usize, store_u32, store_usize, word}
 
 # One shared loan in the descriptor word, and the full inline count.
@@ -37,6 +37,7 @@ fn entry_bytes() -> usize:
     2 * word()
 
 ## Begins a shared loan on the object whose descriptor word is at `header`, whose inline count is full.
+@cold
 pub fn loan_share(header: usize) -> void:
     # Room for one more at three quarters full.
     if 4 * (used + 1) > 3 * capacity:
@@ -50,6 +51,7 @@ pub fn loan_share(header: usize) -> void:
         store_u32(entry + word(), load_u32(entry + word()) + 1)
 
 ## Ends a shared loan on the object whose descriptor word is at `header`, whose inline count is full: from its spill entry first.
+@cold
 pub fn loan_unshare(header: usize) -> void:
     if table != 0:
         at := find(header)

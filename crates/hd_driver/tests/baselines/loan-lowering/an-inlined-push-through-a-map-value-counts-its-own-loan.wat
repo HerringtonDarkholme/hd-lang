@@ -13,7 +13,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $main (local $hash i32) (local $base i32) (local $t1 i32) (local $alignment i32) (local $x i64) (local $t0 i32) (local $lx i64) (local $ll i64) (local $g i32) (local $at i32) (local $index i32) (local $found_hash i32) (local $found i32) (local $t3 i32) (local $t2 i32)
     ;; 11 |     let mut children: Map[u32, *mut List[u32]] = {}
     global.get $stack
@@ -402,7 +402,7 @@
     i32.le_u
     if
       local.get $children
-      i32.const 1
+      i32.const 4
       call_indirect $table0 (param i32)
     end
     local.get $children

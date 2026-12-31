@@ -23,7 +23,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 14 funcref))
+  (import "fixture" "table0" (table $table0 17 funcref))
   (func $"nested[usize]" (param $x i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 29 |     a(a(x))
     i32.const 460 ;; &vtable[nested#1]
@@ -111,7 +111,7 @@
       i32.const 1
       call $rt:new/class-2
       local.tee $a.1
-      i32.const 11
+      i32.const 13
       i32.store $heap
       local.get $a.1
       local.get $captured.0
@@ -154,7 +154,7 @@
       i32.const 1
       call $rt:new/class-2
       local.tee $m
-      i32.const 11
+      i32.const 13
       i32.store $heap
       local.get $m
       local.get $captured.0
@@ -197,7 +197,7 @@
       i32.const 1
       call $rt:new/class-2
       local.tee $s.1
-      i32.const 12
+      i32.const 14
       i32.store $heap
       local.get $s.1
       local.get $captured.0

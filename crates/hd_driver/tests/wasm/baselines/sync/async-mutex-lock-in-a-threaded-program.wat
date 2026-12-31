@@ -27,7 +27,7 @@
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
-  (import "fixture" "table0" (table $table0 37 funcref))
+  (import "fixture" "table0" (table $table0 40 funcref))
   (func $"impl[T] AsyncMutex[T].lock[u64, u64, {open row}]" (param $frame i32) (param $t3 i32) (param $t4 i32) (param $ctx i32) (result i64 i32) (local $t5 i32) (local $t7 i32) (local $t8 i64) (local $t6 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; (no span)
     global.get $stack
@@ -1330,7 +1330,7 @@
             i32.const 0
             call $rt:new/class-2
             local.tee $t5
-            i32.const 14
+            i32.const 16 ;; &TOTAL
             i32.store $heap
             local.get $t5
             local.get $t1

@@ -177,7 +177,7 @@ impl ByteBuffer for List[u8]:
         out
 
 impl List[u8]:
-    @inline(.Never)
+    @cold
     fn grow_bytes(&mut self, additional: usize) -> void:
         minimum := collection_capacity_sum(self.len, additional)
         let capacity = self.buffer.capacity()

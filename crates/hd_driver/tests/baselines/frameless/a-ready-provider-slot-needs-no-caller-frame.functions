@@ -170,6 +170,7 @@ std/rt.alloc/grown#0
 std/rt.alloc/alloc_class#0
 std/rt.alloc/release_acyclic#0
 app/main/main#0
+std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/rt.alloc/retain#0
 std/rt.alloc/reclaim#0
@@ -181,6 +182,7 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/console/println#0 [i32]
 std/rt.alloc/alloc_large#0
+std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/rt.alloc/take#0
 rt:dyn_trap
@@ -226,6 +228,7 @@ std/rt.checked/retain#0
 std/rt.checked/allocate#0
 std/rt.checked/quarantine#0
 app/main/main#0
+std/rt.alloc/full#0
 app/main/impl Read for Other.read#0
 app/main/impl Read for Ready.read#0
 std/rt.alloc/move_table#0
@@ -252,6 +255,7 @@ std/console/println#0 [i32]
 std/rt.checked/release_known_acyclic#0
 std/rt.tail/text_after#0
 std/rt.alloc/alloc_large#0
+std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/rt.checked/evict#0
 std/rt.alloc/take#0

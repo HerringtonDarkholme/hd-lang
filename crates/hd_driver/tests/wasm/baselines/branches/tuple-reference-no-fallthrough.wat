@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 19 funcref))
+  (import "fixture" "table0" (table $table0 22 funcref))
   (func $main_like (result i32) (local $t0 i32)
     ;; 26 |     invoke(read, box(+7)) == 10
     i32.const 496 ;; &vtable[read#adapter]
@@ -13,7 +13,7 @@
     i32.const 7
     i32.store $heap
     local.get $t0
-    i32.const 12
+    i32.const 15
     call_indirect $table0 (param i32 i32) (result i32)
     i32.const 10
     i32.eq

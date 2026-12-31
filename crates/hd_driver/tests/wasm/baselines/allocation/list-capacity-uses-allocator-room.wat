@@ -11,7 +11,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] Buffer[T].at[i32]" (func $"impl[T] Buffer[T].at[i32]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $"impl[T] Buffer[T].grow[()]" (param $t1 i32) (param $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     block
     ;; (no span)
@@ -251,7 +251,7 @@
           i32.le_u
           if
             local.get $values
-            i32.const 2
+            i32.const 5
             call_indirect $table0 (param i32)
             i32.const 0
             local.set $t0

@@ -22,7 +22,7 @@
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 27 funcref))
+  (import "fixture" "table0" (table $table0 30 funcref))
   (func $fetch'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 10 |     pause!()
     global.get $stack
@@ -682,7 +682,7 @@
           if
     ;; 27 |     step!()
             local.get $t1
-            i32.const 9
+            i32.const 11
             i32.store $heap
             global.get $stack
             global.get $stack_limit

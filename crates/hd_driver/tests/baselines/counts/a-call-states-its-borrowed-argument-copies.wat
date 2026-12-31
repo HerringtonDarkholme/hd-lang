@@ -14,7 +14,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 13 funcref))
   (func $"store.into[List[string]]" (param $value.buffer.ptr i32) (param $value.buffer.capacity i32) (param $value.len i32) (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32)
     ;; 7 | fn store[T](value: T, into: &mut List[T] = &mut []) -> usize:
     i32.const 4
@@ -542,7 +542,7 @@
     local.get $values.len
     ;; (no span)
     local.get $t1
-    i32.const 7
+    i32.const 10
     call_indirect $table0 (param i32 i32 i32 i32) (result i32)
     local.set $values.buffer.ptr
     local.get $t0

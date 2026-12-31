@@ -15,7 +15,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 5 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $names (param $users.buffer.ptr i32) (param $users.buffer.capacity i32) (param $users.len i32) (result i32 i32 i32) (local $alignment i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32)
     ;; 16 |     [for u in users if u.active => u.name]
     global.get $stack
@@ -362,7 +362,7 @@
                 local.get $t0
                 i32.const 24
                 i32.add
-                i32.const 1
+                i32.const 4
                 call_indirect $table0 (param i32)
                 local.get $t0
                 i32.load $heap offset=24
@@ -550,7 +550,7 @@
                         local.get $t0
                         i32.const 48
                         i32.add
-                        i32.const 2
+                        i32.const 5
                         call_indirect $table0 (param i32)
                         local.get $t0
                         i32.load $heap offset=48

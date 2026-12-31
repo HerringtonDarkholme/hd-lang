@@ -45,7 +45,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 38 funcref))
+  (import "fixture" "table0" (table $table0 42 funcref))
   (func $checked_point_add (param $t4 i64) (param $t0 i32) (param $t1 i64) (result i32 i64 i32) (local $t2 i64) (local $t3 i64)
     ;; (no span)
     local.get $t0
@@ -523,7 +523,7 @@
         if
           i32.const 3418 ;; &"Duration::from_secs_f64 with NaN"
           i32.const 32
-          i32.const 29
+          i32.const 31
           call_indirect $table0 (param i32 i32)
           unreachable
         end
@@ -603,7 +603,7 @@
           call $"impl StringBuilder.room_text"
           local.get $t8
           local.get $t7
-          i32.const 29
+          i32.const 31
           call_indirect $table0 (param i32 i32)
           unreachable
         end
@@ -1425,7 +1425,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 38 funcref))
+  (import "fixture" "table0" (table $table0 44 funcref))
   (func $checked_point_add (param $t4 i64) (param $t0 i32) (param $t1 i64) (result i32 i64 i32) (local $t2 i64) (local $t3 i64)
     ;; (no span)
     local.get $t0
@@ -1903,7 +1903,7 @@
         if
           i32.const 3850 ;; &"Duration::from_secs_f64 with NaN"
           i32.const 32
-          i32.const 29
+          i32.const 31
           call_indirect $table0 (param i32 i32)
           unreachable
         end
@@ -1983,7 +1983,7 @@
           call $"impl StringBuilder.room_text"
           local.get $t8
           local.get $t7
-          i32.const 29
+          i32.const 31
           call_indirect $table0 (param i32 i32)
           unreachable
         end
@@ -2781,7 +2781,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 12 funcref))
+  (import "fixture" "table0" (table $table0 16 funcref))
   (func $main (local $t1 f64) (local $actual i64) (local $actual.nanos i32) (local $self.seconds i64) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t0 i32)
     ;; 19 |     value := Duration::from_nanos(3123456789)
     global.get $stack
@@ -2820,7 +2820,7 @@
       i64.const 1500000000
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 5
+      i32.const 7
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -2844,7 +2844,7 @@
       i64.const 1750000000
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 5
+      i32.const 7
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -2872,7 +2872,7 @@
       i32.const 1000000
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 6
+      i32.const 8
       call_indirect $table0 (param i64 i32 i64 i32 i32 i32)
       unreachable
     end
@@ -2938,7 +2938,7 @@
       end
       local.get $t3
       local.get $t2
-      i32.const 7
+      i32.const 9
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -2951,7 +2951,7 @@
       i64.const 9
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 5
+      i32.const 7
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -3038,7 +3038,7 @@
       end
       local.get $t1
       local.get $text.1
-      i32.const 7
+      i32.const 9
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -3190,7 +3190,7 @@
         end
         local.get $t7
         local.get $t6
-        i32.const 7
+        i32.const 9
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -3317,7 +3317,7 @@
         i32.const 16
         local.get $t7
         local.get $t6
-        i32.const 9
+        i32.const 13
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -3536,7 +3536,7 @@
       i32.const 16
       local.get $t7
       local.get $t6
-      i32.const 9
+      i32.const 13
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end

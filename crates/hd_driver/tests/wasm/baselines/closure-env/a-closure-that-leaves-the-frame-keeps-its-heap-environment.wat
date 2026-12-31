@@ -3,14 +3,14 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $stored (param $label.0 i32) (param $label.1 i32) (param $fs i32) (local $t0 i32)
     ;; 17 |     keep(fn() -> i64: i64(label.len()), fs)
     i32.const 12
     i32.const 1
     call $rt:new/class-2
     local.tee $t0
-    i32.const 1
+    i32.const 3
     i32.store $heap
     local.get $t0
     local.get $label.0
@@ -43,7 +43,7 @@
     i32.le_u
     if
       local.get $fs
-      i32.const 2
+      i32.const 4
       call_indirect $table0 (param i32)
     end
     local.get $fs
@@ -66,7 +66,7 @@
     i32.const 1
     call $rt:new/class-2
     local.tee $t0
-    i32.const 3
+    i32.const 6
     i32.store $heap
     local.get $t0
     local.get $label.0

@@ -19,13 +19,12 @@
   (import "fixture" "impl[T < Hash] Hash for &T.hash[string, std.rt.hash.FoldHasher]" (func $"impl[T < Hash] Hash for &T.hash[string, std.rt.hash.FoldHasher]" (param i32 i32)))
   (import "fixture" "impl Eq for string.eq" (func $"impl Eq for string.eq" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $initial.slots.ptr i32) (local $initial.slots.capacity i32) (local $initial.entry_capacity i32) (local $initial.size i32) (local $initial.used i32) (local $initial.seed i64) (local $t1 i32) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t6 i32) (local $t7 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i64)
     ;; 38 |     let initial: Map[string, i64] = { "present": 3 }
     global.get $stack
@@ -2085,7 +2084,8 @@
           i32.eq
           if
             local.get $t2
-            call $loan_unshare
+            i32.const 6
+            call_indirect $table0 (param i32)
           else
             local.get $t2
             local.get $t3
@@ -2111,7 +2111,8 @@
       i32.eq
       if
         local.get $t2
-        call $loan_share
+        i32.const 7
+        call_indirect $table0 (param i32)
       else
         local.get $t2
         local.get $self'2
@@ -2147,7 +2148,8 @@
         i32.eq
         if
           local.get $t2
-          call $loan_unshare
+          i32.const 6
+          call_indirect $table0 (param i32)
         else
           local.get $t2
           local.get $t3
@@ -3160,7 +3162,8 @@
           i32.eq
           if
             local.get $t2
-            call $loan_unshare
+            i32.const 6
+            call_indirect $table0 (param i32)
           else
             local.get $t2
             local.get $t3
@@ -4035,14 +4038,13 @@
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $initial.slots.capacity i32) (local $initial.entry_capacity i32) (local $initial.size i32) (local $initial.used i32) (local $initial.seed i64) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t7 i32) (local $t8 i32)
     ;; 38 |     let initial: Map[string, i64] = { "present": 3 }
     global.get $stack
@@ -5565,7 +5567,8 @@
     i32.eq
     if
       local.get $t1
-      call $loan_share
+      i32.const 5
+      call_indirect $table0 (param i32)
     else
       local.get $t1
       local.get $t2
@@ -5599,7 +5602,8 @@
       i32.eq
       if
         local.get $t1
-        call $loan_unshare
+        i32.const 6
+        call_indirect $table0 (param i32)
       else
         local.get $t1
         local.get $t2
@@ -6434,7 +6438,8 @@
         i32.eq
         if
           local.get $t1
-          call $loan_unshare
+          i32.const 6
+          call_indirect $table0 (param i32)
         else
           local.get $t1
           local.get $self'1

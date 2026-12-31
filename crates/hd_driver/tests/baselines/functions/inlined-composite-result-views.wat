@@ -2,7 +2,7 @@
 (module
   (import "fixture" "read#adapter" (func $read#adapter (param i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 13 funcref))
   (func $exercise (param $first i32) (param $value i32) (result i32) (local $t0 i32)
     ;; 27 |     (holder().value)(value) + (tuple(first)._0)(value)
     i32.const 1104 ;; &vtable[read#adapter]

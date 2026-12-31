@@ -13,7 +13,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $escaping (param $count i32) (result i32 i32 i32) (local $block i32) (local $t0 i32)
     ;; 17 |     let mut xs: List[usize] = [count]
     global.get $stack

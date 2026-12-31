@@ -694,6 +694,7 @@ std/rt.checked/free#0
 std/process/impl Command.env#0
 std/rt.cycle/scan#0
 std/process/error Display for ProcessError.to_string#0
+std/rt.memory/impl[T] Buffer[T].new#0 [u8]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [(string, string?)]
 std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [string]
 std/format/impl DebugTuple.field#0 [&std.process.ProcessError]
@@ -713,6 +714,7 @@ std/format/dbg_nested#adapter
 std/rt.checked/retained#0
 std/format/dbg_nested#0 [&std.process.ProcessError]
 std/process/impl Command.stderr#0
+std/rt.loan/find#0
 std/process/impl Command.new#0
 std/rt.scan/bytes_index_pair#0
 std/format/impl[T < Debug] Debug for T?.debug#0 [std.path.Path]
@@ -740,6 +742,7 @@ std/format/impl DebugWriter.end_item#0
 std/format/impl DebugStruct.finish#0
 std/format/impl DebugTuple.finish#0
 std/text/impl Iterator[string] for Lines.next#0
+std/rt.alloc/full#0
 std/format/debug#0 [Result[std.path.Path?, std.process.ProcessError]]
 std/text/next_non_ascii#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Member]
@@ -870,6 +873,7 @@ std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [std.met
 std/format/impl DebugTuple.named_part#0 [&string]
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.KeyRecord[std.process.Command]]
 std/core/impl[T < Eq, E < Eq] Eq for Result[T, E].eq#0 [std.path.Path?, std.process.ProcessError]
+std/rt.alloc/allocation_pages#0
 std/format/impl DebugTuple.field#0 [&std.path.Path]
 std/format/impl DebugWriter.debug_tuple#0
 std/rt.entry/host_provider#0 [std.process.ChildProcess]

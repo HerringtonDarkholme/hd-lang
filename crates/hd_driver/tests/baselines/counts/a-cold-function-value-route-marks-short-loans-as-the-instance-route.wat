@@ -25,7 +25,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 26 funcref))
+  (import "fixture" "table0" (table $table0 29 funcref))
   (func $main'1 (param $frame i32) (result i32) (local $t4 i32) (local $t12 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $f i32) (local $t5 i64) (local $t11 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 30 |     values := box({ "key": "payload" })
     global.get $stack
@@ -275,7 +275,7 @@
               local.set $f
               i32.const 728 ;; &"key"
               i32.const 3
-              i32.const 12
+              i32.const 14
               call_indirect $table0 (param i32 i32 i32) (result i32)
               local.set $f
               local.get $t1
@@ -418,7 +418,7 @@
             local.get $f
             i32.store $heap offset=4
     ;; 32 |     f := viewed()
-            i32.const 13
+            i32.const 15
             call_indirect $table0 (result i32)
             local.tee $t6
             local.set $f
@@ -1532,7 +1532,7 @@
           local.get $t3
           i32.eqz
           if
-            i32.const 14
+            i32.const 16
             local.set $step
     ;; 38 |     step!()
             local.get $t1
@@ -1898,7 +1898,7 @@
     local.get $values
     local.get $key.0
     local.get $key.1
-    i32.const 15
+    i32.const 18
     call_indirect $table0 (param i32 i32 i32) (result i32)
   )
   (func $lookup_viewed'2 (param $frame i32) (param $values i32) (param $t5 i32) (param $t6 i32) (result i32 i32) (local $t4 i32) (local $t7 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
