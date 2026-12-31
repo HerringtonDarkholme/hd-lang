@@ -1,3 +1,4 @@
+# skip arm64-text (hd writes objects there, and only those have it)
 # the atomic operations of each width and class, and two threads at once
 
 export function w $load8w(l %p) {

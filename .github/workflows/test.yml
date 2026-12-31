@@ -1763,6 +1763,51 @@ jobs:
           export HD
           cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_host --features testing
 
+  # QBE's own tests (vendor/qbe/test), which run the code of functions written
+  # in QBE's language, so a wrong rewrite of QBE fails here by its own name.
+  # As text and as objects, which are what hd makes, without weights of blocks
+  # and with random ones; then each operation on vectors against C. x86-64 also
+  # compares its objects with the assembler's, and gives the writers of both
+  # machines every instruction with every kind of operand.
+  # cost: under a minute of work a machine (4 cores, 2026-12-31). No Rust, no
+  # stages, so it waits for no other job. scripts/ci-todo.sh takes it for a
+  # part of the family `engine` by its name.
+  qbe:
+    name: Engine tests on ${{ matrix.os }} (QBE's own)
+    needs: dedupe
+    if: contains(fromJSON(needs.dedupe.outputs.todo), 'engine')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: bash
+        working-directory: vendor/qbe
+    steps:
+      - *checkout
+
+      # With QBE's asserts, which a release of hd leaves out.
+      - name: Build QBE
+        run: make -j4 CFLAGS="-std=c11 -O1 -g -w" qbe qbe-arm64
+
+      - name: Test QBE
+        run: timeout 200 make -j4 -k --output-sync=target check-modes
+
+      # `hd` is the pinned release: Ubuntu's own `hd` is hexdump.
+      - name: Test the operations on vectors
+        if: ${{ !cancelled() }}
+        run: timeout 100 make check-vectors HD="$(bash ../../scripts/stage0.sh)"
+
+      # `make forms` wants llvm-mc, which is beside the real clang.
+      - name: Compare with the assembler
+        if: ${{ !cancelled() && runner.arch == 'X64' }}
+        run: |
+          clang="$(realpath "$(command -v clang)")"
+          PATH="${clang%/*}:$PATH" timeout 150 make -j2 -k --output-sync=target check-same forms
+
   # Split from the tests so the longest suite overlaps with the rest. Each
   # mode runs the Build job's conformance binary.
   conformance:

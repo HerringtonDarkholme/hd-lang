@@ -10,16 +10,19 @@ fi
 
 tmp=/tmp/qbe.$$
 
-# OBJ=1 tests the object output, and SEED=n random weights of blocks
+# OBJ=1 tests the object output, and SEED=n random weights of blocks.  The
+# first line of a test names the targets that it is not for (`skip arm64`), and
+# with `-text` or `-obj` the output (`skip arm64-text`, or `skip obj`).
 drv=$tmp.c
 asm=$tmp.s
 def=
+form=text
 asmref=$tmp.ref.s
 exe=$tmp.exe
 out=$tmp.out
 if [ -n "${OBJ:-}" ]; then
 	asm=$tmp.o
-	bin="$bin -c"
+	form=obj
 	# a driver can look at the code, but not where weights are random
 	def=${SEED:--DOBJ}
 	def=${def##[0-9]*}
@@ -179,9 +182,10 @@ once() {
 
 	if
 		sed -e 1q $t |
-		grep "skip.* $TARGET\( .*\)\?$" \
+		grep -E "skip.* ($TARGET(-$form)?|$form)( |$)" \
 		>/dev/null
 	then
+		printf "%-45s[skip]\n" "$(basename $t)..."
 		return 0
 	fi
 
@@ -220,9 +224,19 @@ once() {
 		ret=$?
 		reason="output"
 	else
-		$qemu $exe a b c
+		# a test that has no output section prints nothing
+		$qemu $exe a b c > $out
 		ret=$?
 		reason="returned $ret"
+		if test -s $out
+		then
+			cat $out
+			if test $ret -eq 0
+			then
+				ret=1
+				reason="unexpected output"
+			fi
+		fi
 	fi
 
 	if test $ret -ne 0
@@ -245,6 +259,14 @@ once() {
 trap cleanup EXIT
 
 init
+
+if [ $form = obj ]; then
+	if [ "$TARGET" = arm64 ]; then
+		# `make qbe-arm64`: qbe itself writes objects for x86-64 only
+		bin="$dir/../qbe-arm64${bin#$dir/../qbe}"
+	fi
+	bin="$bin -c"
+fi
 
 if test -z "$1"
 then
