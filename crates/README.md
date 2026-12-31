@@ -329,6 +329,17 @@ source or of `lib/std`, run:
 bash scripts/build-stages.sh --hd   # what `hd` holds; without --hd, the website's too
 ```
 
+To see a few cases after an edit in `selfhost/`, build only the stages that
+their suite loads, and run them, with one command:
+
+```sh
+scripts/test-cases.sh stages own/x.hd           # HD_STAGE_ONLY
+scripts/test-cases.sh conformance lang/x/y.hd   # HD_CONFORMANCE_ONLY
+```
+
+The others may then stay old. `hd-stages.manifest` leaves them out, so a test
+that loads one stops and names it. Build them all before a commit.
+
 - [`selfhost/STAGES`](../selfhost/STAGES) lists the stages and their sources.
   To add one, add its line and register it in `hd_stages::Program`.
 - The `std` line names no stage: that release also lexes `lib/std`, and writes

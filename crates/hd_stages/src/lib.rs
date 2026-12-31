@@ -412,6 +412,11 @@ mod tests {
         std::fs::write(root.join(MANIFEST), format_manifest("", &entries)).unwrap();
         let opened = StageDir::open(&root, None, "r").unwrap();
         assert_eq!(opened.read(Program::Front).unwrap(), wasm);
+        // `build-stages.sh front` leaves an old stage out of the manifest, and
+        // its file in place.
+        std::fs::write(root.join("opt.wasm"), wasm).unwrap();
+        let old = opened.read(Program::Opt).unwrap_err();
+        assert!(old.contains("stage `opt` is not listed"), "{old}");
         std::fs::write(root.join("front.wasm"), b"\0asm\x02\0\0\0").unwrap();
         assert!(
             opened
