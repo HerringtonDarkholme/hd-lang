@@ -2,6 +2,7 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "hd:Vault/open" (func $hd:Vault/open (result i32)))
   (import "fixture" "rt:dec'1" (func $rt:dec'1 (param i32) (result i32 i32 i32)))
   (import "fixture" "hd:Handle/close" (func $hd:Handle/close (param i32) (result i32)))
@@ -57,7 +58,7 @@
       i32.const 0
       local.set $t0
       local.get $provider0.vtable
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $provider0.vtable
       i32.const 0

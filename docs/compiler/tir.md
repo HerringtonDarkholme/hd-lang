@@ -1058,9 +1058,7 @@ impl TirBuilder {
 ```
 
 - The builder is the only writer of TIR. An open block's instruction list
-  lives on a scratch stack until the block closes. The Rust `TirBuilder`
-  (`src/ir/builder.rs`) makes the bodies of Rust tests alone, and verifies
-  none.
+  lives on a scratch stack until the block closes.
 - The checker holds a concrete `TirBuilder` (`Ck::b`); there is no
   builder trait and no discarding sink.
 - **Open literals.** Literal width is decided per connected literal

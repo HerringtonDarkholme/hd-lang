@@ -164,11 +164,22 @@ fn crossing(em: &mut Em, i: u32, k: usize) -> Result[void, string]:
         em.code.addr_nonzero()
         em.code.block(op.IF)
     conflict(em, header, mask, c.key, 0)?
+    if c.activation != NONE:
+        # Which loan it met says whether the read of the receiver stops, or the
+        # call would have.
+        em.code.block(op.IF)
+        conflict(em, header, EXCLUSIVE, c.key, 0)?
     name := em.link.printed(c.object)
     done := if c.writes: "written" else: "read"
     em.code.trap_if(
         "borrow-conflict: a `$name` a live reference borrows was $done through another `*T`",
     )
+    if c.activation != NONE:
+        was := em.here()
+        em.anchor_at(c.activation)
+        em.code.panic(WRITTEN_AS_SELF)
+        em.back_to(was)
+        em.code.op(op.END)
     if erased:
         em.code.op(op.END)
     .Ok(())

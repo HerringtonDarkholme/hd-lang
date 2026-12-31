@@ -348,8 +348,6 @@ struct Blk {
 
 	Blk *idom;
 	Blk *dom, *dlink;
-	Blk **fron;
-	uint nfron;
 	int depth;
 
 	Blk **pred;
@@ -1083,7 +1081,6 @@ void fillcfg(Fn *);
 void filldom(Fn *);
 int sdom(Blk *, Blk *);
 int dom(Blk *, Blk *);
-void fillfron(Fn *);
 void loopiter(Fn *, void (*)(Blk *, Blk *));
 void filldepth(Fn *);
 Blk *lca(Blk *, Blk *);

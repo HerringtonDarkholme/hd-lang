@@ -48,7 +48,7 @@ fn save!(shop: &Place) -> void $ FsRead + FsWrite:
         shop.write!([(path, shop.read!(path))])
 
 it("reports every counter and repeats the counts of a serial run", timeout=5minutes):
-    unix()
+    unix("equal runs differ by a few allocations")
     shop := shop!("report")
     # The first run fills the cache. Each compared run follows a save of the
     # same text, so both start from the same cache.
@@ -72,7 +72,7 @@ it("reports every counter and repeats the counts of a serial run", timeout=5minu
 # the process id, is not counted. A counted stage hashes with one seed, so its
 # instructions are compared too.
 it("counts the same work from copies of one warm cache", timeout=5minutes):
-    unix()
+    unix("equal runs differ by a few allocations")
     warm := shop!("warm")
     _ := report!(&warm)
     nested := "${"(".repeat(40)}1${")".repeat(40)}"
@@ -153,7 +153,7 @@ it("documents a std name for a warm check and the page", timeout=5minutes):
 # check of the dependent now allocates as much with 300 test files in the
 # dependency as with none.
 it("does not list a dependency's tests", timeout=5minutes):
-    unix()
+    unix("equal runs differ by a few allocations")
     files := [
         ("hd.toml", prints("shop") + "\n[dependencies]\ndep = { path = \"dep\" }\n"),
         ("src/main.hd", program!("work_report/main.hd")),

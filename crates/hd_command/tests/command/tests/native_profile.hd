@@ -1,7 +1,7 @@
 ## `HD_PROFILE` builds add native symbol names while ordinary release bytes stay
 ## unchanged, including when both modes reuse the same stored artifacts.
 use pkg.wasm.{Section, function_names, sections}
-use pkg.{Place, exits, native, place, prints, program, unix}
+use pkg.{UNTRIED, Place, exits, native, place, prints, program, unix}
 use std.encoding.json.parse
 use std.fs.{FsRead, FsWrite, list_dir, write_bytes}
 use std.host.{Env, Sys}
@@ -43,7 +43,7 @@ it("names the functions of a profiled module, and no others"):
     )
 
 it("names the functions of a profiled image, and no others"):
-    unix()
+    unix(UNTRIED)
     native()
     root := shop!()
     plain := build!(&root, .None, ["--engine", "native"], "shop.native")

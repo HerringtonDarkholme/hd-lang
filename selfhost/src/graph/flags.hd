@@ -1,0 +1,47 @@
+## Zero-dependency wire flags and goal tags shared between `pkg.driver.run`,
+## `pkg.graph.project`, and `pkg.graph.about` (#3384).
+
+## The settings of a run, in the bits of `Project.flags`.
+##
+## `hd check`, with or without tests: only findings are asked for.
+pub let ANALYZE: u32 = 1
+## Only the interfaces are asked for.
+pub let INTERFACES: u32 = 2
+## Checked bodies are verified.
+pub let VERIFY: u32 = 4
+## The run is a fixture's.
+pub let FIXTURE: u32 = 8
+## The root package's modules are checked with their tests.
+pub let TESTS: u32 = 16
+## The run is of one entry, whose reach is all it checks.
+pub let PROGRAM: u32 = 32
+## A check of some files, and of what they reach.
+pub let NARROWED: u32 = 64
+## The std in the last package is the toolchain's, which always parses.
+pub let SUPPLIED_STD: u32 = 128
+## The modules of the root package are linted.
+pub let LINTS: u32 = 512
+## `usize` has 64 bits (`types.usize.behavior`).
+pub let WASM64: u32 = 1024
+## The build profile is release (`BuildProfile::Release`).
+pub let RELEASE: u32 = 2048
+
+## What an editor asks about its modules (`Project.asks`).
+pub let ASKS_NOTHING: u8 = 0
+## What may be written at `Project.offset`.
+pub let ASKS_COMPLETION: u8 = 1
+## The names that the modules write.
+pub let ASKS_NAMES: u8 = 2
+## Those, and the names that each module of the root package writes.
+pub let ASKS_USES: u8 = 3
+## What every identifier of every queried module refers to (`hd doc` examples).
+pub let ASKS_ANNOTATE: u8 = 4
+
+## Goal wire tags written by `pkg.driver.run` and read by `pkg.graph.about.read_goal`.
+pub let GOAL_PROGRAM: u8 = 0
+pub let GOAL_ENGINE: u8 = 1
+pub let GOAL_FIXTURE: u8 = 2
+pub let GOAL_TESTS: u8 = 3
+pub let GOAL_CHECK_TESTS: u8 = 4
+pub let GOAL_CHECK: u8 = 5
+pub let GOAL_INPUT: u8 = 6

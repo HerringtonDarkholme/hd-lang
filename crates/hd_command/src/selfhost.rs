@@ -25,11 +25,11 @@
 //! ([`remove_unused`]).
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use hd_base::Hash128;
-use hd_driver::selfhost::{Front, Ported};
+use hd_driver::selfhost::{Front, Ported, StageRunner};
 #[cfg(not(feature = "native"))]
 use hd_stages::host_abi::HostAbi;
 use hd_stages::{Program, StageDir};
@@ -101,6 +101,10 @@ pub(crate) fn stage_hash(program: Program) -> Result<Hash128, String> {
     stages()?.hash(program)
 }
 
+/// Shared runner installed for the driver & text stages so `driver.native` is
+/// compiled and mapped at most once per process.
+static DRIVER_RUNNER: OnceLock<Arc<dyn StageRunner>> = OnceLock::new();
+
 /// Has the driver run the stages.
 pub(crate) fn install() -> Result<(), String> {
     hd_base::syntax::install_lexer(hd_base::syntax::Lexer {
@@ -112,14 +116,16 @@ pub(crate) fn install() -> Result<(), String> {
     let (key, keys) = (
         dir.hash(Program::Front)?,
         [
+            (Ported::Driver, dir.hash(Program::Driver)?),
             (Ported::Opt, dir.hash(Program::Opt)?),
             (Ported::Code, dir.hash(Program::Code)?),
         ],
     );
     let runner = crate::engine::stage_runner(
-        &[Program::Front, Program::Opt, Program::Code],
+        &[Program::Driver, Program::Front, Program::Opt, Program::Code],
         exit_unusable,
     )?;
+    let _ = DRIVER_RUNNER.set(Arc::clone(&runner));
     hd_driver::selfhost::install(runner, key, &keys)
 }
 
@@ -334,8 +340,14 @@ pub(crate) fn start_cache() -> Result<Box<dyn Front>, String> {
     load_tool(Program::Cache, |_| ())
 }
 
-/// The lexer of texts outside a file's parse. The first such text starts it.
-static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| load_tool(Program::Lex, exit_unusable));
+/// The driver/text stage for jobs outside a build. Reuses `DRIVER_RUNNER` when
+/// installed so `driver.native` is loaded once per process.
+static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| {
+    if let Some(runner) = DRIVER_RUNNER.get() {
+        return runner.tool(Program::Driver);
+    }
+    load_tool(Program::Driver, exit_unusable)
+});
 
 /// The image of `program` in this `hd`, which its first use makes.
 ///
@@ -667,30 +679,32 @@ mod tests {
         let root = std::env::temp_dir();
         let dir = hd_testkit::Scratch::new(&root.to_string_lossy(), "hd-node-stage-copy");
         let stages = dir.join("stages");
-        StageDir::dev()?.copy_to(&stages, &[Program::Lex], "")?;
+        StageDir::dev()?.copy_to(&stages, &[Program::Driver], "")?;
         let opened = StageDir::open(&stages, None, "test")?;
-        let hash = opened.hash(Program::Lex)?;
-        let path = images_dir().join(Program::Lex.wasm_file(hash));
+        let hash = opened.hash(Program::Driver)?;
+        let path = images_dir().join(Program::Driver.wasm_file(hash));
         let copied = published(
             &opened,
-            Program::Lex,
+            Program::Driver,
             crate::engine::stage_image,
             hash,
             &path,
         )?;
-        assert_ne!(copied, stages.join("lex.wasm"));
+        assert_ne!(copied, stages.join("driver.wasm"));
         // Replace the original stage file after verification and before Node opens it.
-        std::fs::write(stages.join("lex.wasm"), b"corrupted").map_err(|e| e.to_string())?;
+        std::fs::write(stages.join("driver.wasm"), b"corrupted").map_err(|e| e.to_string())?;
         let host = keep(hd_stages::node::keep_host)?;
         let runner = hd_stages::node::NodeStages::new(
-            &[(Program::Lex, copied.as_path())],
+            &[(Program::Driver, copied.as_path())],
             &host,
             crate::node::node_program(),
             |_| (),
         );
         let mut job = vec![0u8; 16];
         job.push(b'r');
-        let [answer, ..] = runner.tool(Program::Lex)?.run(job, &mut |_| Vec::new())?;
+        let [answer, ..] = runner
+            .tool(Program::Driver)?
+            .run(job, &mut |_| Vec::new())?;
         assert!(answer.is_some());
         Ok(())
     }

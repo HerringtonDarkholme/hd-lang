@@ -407,12 +407,12 @@ fn pointer_loans(link: &Link, b: &mut Body, asks: &List[Ask]) -> Result[void, st
     let mut enforced: List[*Enforced] = List::filled(facts.subs.len(), none)
     checks := verifies() && link.verifies()
     let mut topo = Topology {}
-    if checks:
+    if checks || facts.subs.any(fn(found): !found.activations.is_empty()):
         topo.build(b)
     for a in asks:
         found := &facts.subs[usize(a.inst.sub)]
         answers := Answers { kept: a.inst.kept.clone(), lent: a.inst.lent.clone(), returned }
-        rows := enforce(b, found, &answers, fn(def): is_object(link, def))
+        rows := enforce(b, &topo, found, &answers, fn(def): is_object(link, def))
         if checks:
             errs := verify_enforced(b, &topo, found, &answers, fn(def): is_object(link, def), &rows)
             match errs.first():

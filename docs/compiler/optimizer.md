@@ -15,7 +15,7 @@ Every build knows its target engine.
 | `selfhost/src/mono` | Collection: the worklist, instance keys (`known_key` included), selection, vtables, witnesses, `Collected`. `pkg.mono.plan` holds what collection reads: `BodyPlan`, `Source` and the `Planner` trait (§2.2). Applying a plan is generic | Deciding *whether* to specialize or devirtualize; pass names; size or depth policy beyond its own instantiation limits |
 | `selfhost/src/opt` | The pipelines (`pipeline.hd`: `Pipeline`, its flags and `Knobs`, and `pipeline`, which picks one). `pkg.opt.pipeline.plan`, which runs the body passes, and `ValueFlow` (`pkg.opt.value_flow`). The inliner's policy is `selfhost/src/inline/policy.hd` | Creating instances, emitting Wasm, choosing layouts |
 | `selfhost/src/emit`, `selfhost/src/link` | Emission and link with shared scalar lowering (§4). It reads `Collected` targets (`KnownClosure` and the rest) | Reading pass names or the pipeline |
-| `hd_driver` | Wiring: it tells the stage the engine, the level and the profile, and keys bodies by them (`Gates`, `opt.rs`), a dev build's without the engine, which changes only its link | Policy |
+| `selfhost/src/driver`, `selfhost/src/program` | Wiring: they tell the stage the engine, the level and the profile, and key bodies by them (`Gates`), a dev build's without the engine, which changes only its link | Policy |
 | `hd_base` | `EngineTarget { V8, Native, Browser }` and `OptLevel { Dev, Optimized }`, next to `BuildProfile` | Tables |
 
 `EngineTarget` is not the output format (scalar Wasm), which stays in the
@@ -276,8 +276,7 @@ Interprocedural facts run only in the optimized pipelines (the
 caller which arguments it may lend. Trait-method meets and escape facts
 for frame slots measured no gain.
 
-- **What a summary says** (`pkg.program.owning`, `Summed`; the
-  driver keeps it as bytes, `own/recorded.rs`): facts of a body's
+- **What a summary says** (`pkg.program.owning`, `Summed`): facts of a body's
   code, never of its signature, which type checking never reads. `kept`
   marks the parameters the body may keep past the call, and every
   parameter that holds a `Drop` value, whose hooks then run at the

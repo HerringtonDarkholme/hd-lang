@@ -114,6 +114,20 @@ pub let HELD: u32 = 6
 pub let BOUNDED: u32 = 1
 pub let SHARED: u32 = 2
 pub let WIDE: u32 = 4
+## The flag of a table that only typed code calls through: a call's number is one
+## that the link gave a function of the type that the call names. It is the
+## program's only table and no one else's, it stays as long as it is, and one row
+## of [`ELEMENTS`] fills all of it. So no call looks whether it may.
+##
+## A number of a function comes from three places, and `pkg.link.number` gives it
+## in each: the start of a closure and a frame's functions, which code writes; the
+## vtables and function objects in the static data, where a method that nobody
+## calls has a function that stops the program; and the glue in an object's
+## header. Code reads it back by the type of what holds it. A host has none, and a
+## durable run goes on in Wasm, whose calls check. A session has no such table: its
+## later modules make it longer, and a checkpoint puts back a heap that another
+## instance wrote. Nor has a checked build, whose calls look for mistakes here.
+pub let TYPED: u32 = 8
 
 ## The flag of a variable that changes, which no type has.
 pub let CHANGES: u32 = 0x100

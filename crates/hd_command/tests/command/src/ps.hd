@@ -1,6 +1,8 @@
 ## The processes of this computer, as `ps` lists them.
+use std.host.Sys
 use std.path.Path
 use std.process.{Command, Process}
+use std.testing.assert
 use std.time.{Clock, Duration, elapsed, minutes, monotonic, ms, sleep}
 
 ## The arguments that make `ps` list every process.
@@ -17,8 +19,9 @@ fn listed!(ps: *mut Command) -> List[(u32, u32, string, string)] $ Process:
             all.push((words[0].parse().unwrap(), words[1].parse().unwrap(), words[2], words[3]))
     all
 
-## The process `name` below the process `root`, waited for up to a minute.
-pub fn below!(root: u32, name: string) -> u32 $ Clock + Process:
+## The process `name` below the process `root`, and its parent, waited for up to
+## a minute.
+pub fn below!(root: u32, name: string) -> (u32, u32) $ Clock + Process:
     started := monotonic()
     while elapsed(started) < 1minutes:
         all := listed!(Command::new("ps").args(ALL.clone()))
@@ -29,11 +32,32 @@ pub fn below!(root: u32, name: string) -> u32 $ Clock + Process:
             for (id, parent, _, command) in &all:
                 if parent == tree[at]:
                     if Path(command).file_name() == .Some(name):
-                        return id
+                        return (id, parent)
                     tree.push(id)
             at += 1
         sleep!(20ms)
     panic("no $name started below $root")
+
+## The arguments that make `ps` show the state of each thread of `id`. Without
+## `-L`, the `ps` of Linux shows the first thread alone; that of macOS shows
+## the state of the busiest one.
+pub fn threads!(id: u32) -> List[string] $ Sys:
+    more := if $.use(Sys).os() == .Ok("linux"): ["-L"] else: []
+    [more..., "-o", "stat=", "-p", "$id"]
+
+## Returns once no thread of a process runs or is ready to: each waits for
+## something outside it. One that a busy computer holds back still counts as
+## ready. `ps` lists [`threads`]: a test has to go through `start`.
+pub fn rests!(ps: *mut Command) -> void $ Clock + Process:
+    started := monotonic()
+    while elapsed(started) < 1minutes:
+        shown := ps.run!().expect("ps").stdout
+        states := [for line in shown.lines() => line.trim()]
+        assert(!states.is_empty(), "the process has ended")
+        if states.iter().all(fn(state): state.starts_with("S") || state.starts_with("I")):
+            return
+        sleep!(10ms)
+    panic("the process never rests")
 
 ## Whether `id` ends within `limit`: it is gone, or only waits to be reaped.
 ## `ps` is the command that lists them: a test has to go through `start`.

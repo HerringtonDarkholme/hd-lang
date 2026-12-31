@@ -15,6 +15,7 @@
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "push_in_room[Tree]" (func $"push_in_room[Tree]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -449,7 +450,7 @@
       local.tee $provider0.vtable
       call $retain
       local.get $t3
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t3
       i32.const 0

@@ -31,7 +31,7 @@ fn free_port!() -> u16 $ Net:
     listener.local_address().unwrap()._1
 
 fn serves!(engine: string) -> void $ Env + FsRead + FsWrite + Net + Process + Sys + TestRunner:
-    unix()
+    unix("SIGTERM stops the server")
     at := place!(
         "serve",
         [
@@ -72,7 +72,7 @@ it("serves on the granted port and refuses another on `native`", timeout=2minute
 # What a client on a raw socket sees of a server with small limits: how answers
 # are framed, what is refused before a handler, and what frees its place.
 fn wire!(engine: string) -> void $ Env + FsRead + FsWrite + Net + Process + Sys + TestRunner:
-    unix()
+    unix("SIGTERM stops the server")
     at := place!(
         "wire",
         [

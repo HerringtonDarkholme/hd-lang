@@ -327,7 +327,7 @@
               end
             end
             local.get $t12
-            call $rt:release_ref
+            call $rt:release_known
             i32.const 0
             local.set $t12
             i32.const 0

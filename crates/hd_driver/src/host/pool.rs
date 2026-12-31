@@ -227,6 +227,7 @@ pub(crate) fn op_par_map(
         return Err("a malformed OP_PAR_MAP request".to_owned());
     }
     let session = driver.keep.slot_session(slot)?;
+    let stage_label = session.label();
     let default_stage = (driver.stage_of)("");
     let next_depth = coord.depth + 1;
     let run_one = |spec: &JobSpec<'_>| -> Option<Vec<u8>> {
@@ -240,7 +241,7 @@ pub(crate) fn op_par_map(
                     default_stage,
                     NotImplemented::bug(
                         default_stage,
-                        format!("the {} stage sent {why}", driver.stage_label),
+                        format!("the {stage_label} stage sent {why}"),
                     ),
                 );
                 return None;
@@ -263,13 +264,17 @@ pub(crate) fn op_par_map(
                 return None;
             }
         };
-        let mut job = JobCtx::default();
+        let mut job = JobCtx {
+            depth: next_depth,
+            ..JobCtx::default()
+        };
         driver.run_stage_job(
             &mut held,
             &mut job,
             payload,
             default_stage,
             "a parallel job",
+            stage_label,
         )
     };
 
@@ -438,6 +443,7 @@ mod threaded {
         pub(crate) fn op_start(
             &mut self,
             scope: Option<&'scope Scope<'scope, 's>>,
+            depth: u8,
             r: &mut Reader<'_>,
         ) -> Result<Vec<u8>, String> {
             let (slot, requested) = (r.u8(), r.u32() as usize);
@@ -463,7 +469,7 @@ mod threaded {
                     match std::thread::Builder::new()
                         .name(format!("hd-worker-{w}"))
                         .stack_size(crate::sched::pool::WORKER_STACK)
-                        .spawn_scoped(scope, move || worker_loop(d, &b, &s, w))
+                        .spawn_scoped(scope, move || worker_loop(d, &b, &s, w, depth))
                     {
                         Ok(h) => handles.push(h),
                         Err(_) => break,
@@ -568,9 +574,11 @@ mod threaded {
         board: &PoolBoard,
         session: &selfhost::Session,
         worker: usize,
+        depth: u8,
     ) {
         let run = std::panic::AssertUnwindSafe(|| {
             let mut inst = None;
+            let stage_label = session.label();
             let default_stage = (driver.stage_of)("");
             while let Some(mail) = board.next(worker) {
                 let stage = (driver.stage_of)(&mail.task_kind);
@@ -581,7 +589,7 @@ mod threaded {
                             stage,
                             NotImplemented::bug(
                                 stage,
-                                format!("the {} stage sent {why}", driver.stage_label),
+                                format!("the {stage_label} stage sent {why}"),
                             ),
                         );
                         board.answer(mail.key, None);
@@ -600,13 +608,15 @@ mod threaded {
                 }
                 let ans = inst.as_mut().and_then(|held| {
                     let started = driver.host.clock.now_ns();
-                    let mut job = JobCtx::named(mail.task_kind.clone(), mail.name.clone(), started);
+                    let mut job =
+                        JobCtx::named(mail.task_kind.clone(), mail.name.clone(), started, depth);
                     let res = driver.run_stage_job(
                         held,
                         &mut job,
                         payload,
                         stage,
                         &format!("the job `{}`", mail.name),
+                        stage_label,
                     );
                     if res.is_some() {
                         driver.count_task(&mail.task_kind, started);
@@ -633,6 +643,7 @@ mod serial {
 
     pub(crate) struct PoolBoard;
     impl PoolBoard {
+        #[allow(clippy::unused_self)]
         pub(crate) fn abort(&self) {}
     }
 
@@ -652,6 +663,7 @@ mod serial {
         pub(crate) fn op_start(
             &mut self,
             _: Option<&'scope ()>,
+            _depth: u8,
             r: &mut Reader<'_>,
         ) -> Result<Vec<u8>, String> {
             let (slot, _) = (r.u8(), r.u32());
@@ -664,6 +676,7 @@ mod serial {
             Ok(w.bytes)
         }
 
+        #[allow(clippy::unused_self)]
         pub(crate) fn op_send(&self, r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
             let (w, _, kind, _) = (r.u32(), r.u32(), r.str(), r.str());
             let _ = read_job_spec(r)?;
@@ -676,6 +689,7 @@ mod serial {
             Err(format!("an out-of-range worker index {w} in OP_POOL_SEND"))
         }
 
+        #[allow(clippy::unused_self)]
         pub(crate) fn op_wait(&self, r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
             if !r.at_end() {
                 return Err("a malformed OP_POOL_WAIT request".to_owned());
@@ -683,6 +697,7 @@ mod serial {
             Ok(Vec::new())
         }
 
+        #[allow(clippy::unused_self)]
         pub(crate) fn op_end(&mut self, r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
             if !r.at_end() {
                 return Err("a malformed OP_POOL_END request".to_owned());

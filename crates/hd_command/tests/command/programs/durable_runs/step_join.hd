@@ -1,22 +1,37 @@
 use std.durable.step_do
+use std.fs.{FsRead, FsWrite, read_text, write_text}
+use std.path.Path
 use std.task.join
 use std.time.{Clock, ms, sleep}
 
-# One branch of the join: a step that waits `wait` ms, then the branch
-# logs its name, so the log keeps the order the steps' results came.
-fn branch!(name: string, wait: i64, value: i32, log: *mut List[string]) -> i32 $ Console + Clock:
-    got := step_do!(name, fn!() -> i32:
-        sleep!(ms(wait))
-        value
+# Each step ends once a file is read, so a pipe holds it. After `fast` has
+# logged, it writes the file that ends `slow`, so the steps' results always come
+# in this order.
+fn fast!(log: *mut List[string]) -> i32 $ Console + FsRead + FsWrite:
+    got := step_do!("fast", fn!() -> i32:
+        _ := read_text!(Path("one"))
+        1
     )
-    log.push(name)
-    println("${name} ${got}")
+    log.push("fast")
+    println("fast ${got}")
+    write_text!(Path("logged"), "").unwrap()
     got
 
-pub fn main!() -> void $ Console + Clock:
+fn slow!(log: *mut List[string]) -> i32 $ Console + Clock + FsRead:
+    got := step_do!("slow", fn!() -> i32:
+        _ := read_text!(Path("two"))
+        while read_text!(Path("logged")).is_err():
+            sleep!(ms(5))
+        2
+    )
+    log.push("slow")
+    println("slow ${got}")
+    got
+
+pub fn main!() -> void $ Console + Clock + FsRead + FsWrite:
     println("start")
     log := box::[List[string]]([])
-    both := join!(branch("fast", 1000, 1, log), branch("slow", 3000, 2, log))
+    both := join!(fast(log), slow(log))
     println("joined ${both._0 + both._1}")
-    sleep!(ms(2000))
+    _ := read_text!(Path("three"))
     println("order ${log.join(",")}")

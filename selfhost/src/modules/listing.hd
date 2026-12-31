@@ -1,5 +1,5 @@
-## The packages of a build as the compiler writes them for the jobs about their
-## modules (`crates/hd_driver/src/front/wire.rs`).
+## The packages of a build as the driver writes them for the jobs about their
+## modules (`selfhost/src/driver/run.hd`).
 use pkg.modules.skims.Listed
 use pkg.modules.table.Package
 use pkg.types.wire.Reader

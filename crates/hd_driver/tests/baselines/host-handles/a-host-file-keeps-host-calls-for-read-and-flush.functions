@@ -193,6 +193,7 @@ std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [u8]
 std/rt.entry/host_provider#0 [std.fs.File]
+std/rt.alloc/retain_known#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0

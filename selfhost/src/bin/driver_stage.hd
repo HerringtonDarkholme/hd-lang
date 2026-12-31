@@ -1,32 +1,30 @@
-# The lexer's stage (#3384), for what reads tokens and no file's parse. One
-# instance serves every text of a process, since starting one costs more than
-# lexing a short text.
+# The unified driver & text-tool stage (#3384), replacing `lex_stage.hd` 1-for-1.
 #
-# It asks for its next job: a text, then one byte that says what to give of
-# it. `m` is about the files of one package (`pkg.modules.job`): the text is a
-# job of its own, during which the stage asks more, and column 1 the answer.
-# `r` is the diagnostics of a run (`pkg.diag.settled`), whose order and reports
-# are column 1. `p` is a linked module, of which the stage says where its code
-# stands in the sources (`pkg.diag.frames`). `l` words reports as text or JSON
-# lines (`pkg.diag.render.lines`), `u` words a JSON summary
-# (`pkg.diag.render.summary_line`), `f` words panic frames, `n` builds a
-# module's `name` section, and `s` names a profile's functions. An empty job
-# ends it.
+# Serves both:
+# - `d`: top-level compilation driver (`pkg.driver.run.run_driver`), sequencing
+#   `front_stage` -> fast-path exit / cached `Link` -> `opt_stage` -> `code_stage`
+#   over the single domain-agnostic `DriverHost`.
+# - `m`, `r`, `p`, `l`, `u`, `f`, `n`, `s`: lightweight module discovery,
+#   diagnostics ordering/rendering, source frame placement, and Wasm name
+#   sections (`pkg.modules.job`, `pkg.diag.*`).
 #
-# Cost: one lex of each text, one pass over the files of a package, and one
-# call per answer. Nothing stays between jobs.
+# Imports ONLY lightweight `pkg.driver.*`, `pkg.diag.*`, `pkg.modules.*`, and
+# `pkg.syntax.*` (never `pkg.check`, `pkg.opt`, `pkg.emit`, `pkg.link`,
+# `pkg.low`, or `pkg.qbe`) so `driver.wasm` stays small and instantiates fast.
 use pkg.diag.frames.placed
 use pkg.diag.function_names.{name_profile, name_section}
 use pkg.diag.line_table.{RawFrame, defined_names, line_table}
 use pkg.diag.record.read_reports
 use pkg.diag.render.{Summary, Tests, lines, summary_line}
 use pkg.diag.settled.settled
+use pkg.driver.run.run_driver
 use pkg.host.Compiler
 use pkg.host_abi.sections.{Section, read_section}
 use pkg.modules.job.answer_modules
 use pkg.types.wire.{Reader, reader}
 
-# The bytes `m`, `r`, `p`, `l`, `u`, `f`, `n`, `s`.
+# The bytes `d`, `m`, `r`, `p`, `l`, `u`, `f`, `n`, `s`.
+let DRIVER: u8 = 0x64
 let MODULES: u8 = 0x6D
 let REPORTS: u8 = 0x72
 let PLACES: u8 = 0x70
@@ -43,6 +41,7 @@ pub fn main() -> void $ Compiler:
         ask := fn(request: &List[u8]) -> List[u8]: asked(compiler, request)
         answer := match job.pop():
             .None => return
+            .Some(what) if what == DRIVER => run_driver(compiler, job)
             .Some(what) if what == MODULES =>
                 answer_modules(job, fn(request): asked(compiler, &request.to_utf8()))
             .Some(what) if what == REPORTS => settled(job, ask)

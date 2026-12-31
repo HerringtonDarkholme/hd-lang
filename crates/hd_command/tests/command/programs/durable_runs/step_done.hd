@@ -1,9 +1,9 @@
+use std.console.{ConsoleInput, read_line}
 use std.durable.step_do
-use std.time.{Clock, ms, sleep}
 
-pub fn main!() -> void $ Console + Clock:
+pub fn main!() -> void $ Console + ConsoleInput:
     n := 4
     got := step_do!("quick", fn!() -> i32: n * 10)
     println("ready ${got}")
-    sleep!(ms(6000))
+    _ := read_line!()
     println("after")

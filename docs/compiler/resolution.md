@@ -8,9 +8,9 @@ result as bytes and reads none of it.
 
 ### 4.7 Discovery, Module Identity And Units
 
-The `lex` stage (`selfhost/src/modules/`) maps the file list to modules from
-paths only. `hd_driver`'s `src/front.rs` lists the files, answers what the
-stage asks, and keeps its answers under their jobs; `hd_project` holds the
+The `driver` stage (`selfhost/src/modules/`) maps the file list to modules from
+paths only. `crates/hd_driver/src/host/` lists the files and answers what the
+stage asks, while `selfhost/src/driver/run.hd` drives the front half; `hd_project` holds the
 tables as data. The stage's work:
 
 1. Take the files under the source root, the test root and `tasks`, which
@@ -605,9 +605,9 @@ for the jobs after it:
   interface the cache held, or another instance built, crosses in once,
   when a unit first opens it.
 
-What crosses out is what the Rust stages after it read: a file's columns
+What crosses out is what other instances and the store take: a file's columns
 ([docs/compiler/syntax.md §4.7](syntax.md#47-the-stage-frame)),
-and a unit's entry. The ported checker reads both in place, in the same
+and a unit's entry. The checker reads both in place, in the same
 program; the boundary stays per file and per unit.
 
 The driver's jobs:
@@ -676,7 +676,7 @@ resolver's tables. `goal scope` gives the names a module binds to the documentat
   the run ends, since a later check may read any interface. So an interface
   lies in each instance that opens it, and a file's tree in the driver, as
   bytes, and in the instances that work on its unit now. The files of an
-  instance are in two generations (`Files` in `selfhost/src/driver.hd`): a
+  instance are in two generations (`Files` in `selfhost/src/front/driver.hd`): a
   job's are young, and once the young ones hold 512 KiB of text, the old ones
   go and the young ones are old. The build of a unit lets go of them too, and
   takes them again when a job reads it. A file that went twice stays, so a

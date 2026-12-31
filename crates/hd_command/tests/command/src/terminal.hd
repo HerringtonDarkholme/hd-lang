@@ -1,9 +1,11 @@
 ## A session of `hd` on a terminal, which a test types at and reads: the
 ## system's `script` runs it on a terminal of its own, and `src/relay.hd` passes
 ## each key and each piece of the screen on as it comes.
-use pkg.{Place, tested}
-use std.fs.{FsRead, FsWrite}
+use pkg.ps.{rests, threads}
+use pkg.{Place, start, tested}
+use std.fs.{FsRead, FsWrite, read_text}
 use std.host.{Env, Sys}
+use std.path.Path
 use std.process.{Child, ChildOutput, ChildStdin, Process, Stdio}
 use std.regex.Regex
 use std.testing.assert_equal
@@ -18,6 +20,8 @@ pub struct Terminal:
     output: *mut dyn ChildOutput
     # What moves the cursor or clears a line; a color stays, and the bell.
     escapes: Regex
+    # The file that holds the number of `hd`'s process.
+    process: Path
     # What the screen got since the last text a test waited for.
     left: string = ""
 
@@ -29,19 +33,22 @@ pub fn terminal!(
 ) -> Terminal $ Env + FsRead + FsWrite + Process + Sys:
     command := at.command!([]).env("TERM", "xterm")
     _ := if color: command.env_remove("NO_COLOR") else: command.env("NO_COLOR", "1")
-    hd := tested!()
+    process := Path("${at.root}.process")
+    # The shell becomes `hd`.
+    script := "echo \$\$ > '$process'; exec '${tested!()}'"
     command.program = "relay"
     # The `script` of the BSDs takes the command's words, that of Linux a text.
     command.args = if $.use(Sys).os() == .Ok("linux"):
-        ["script", "-qec", "'$hd'", "/dev/null"]
+        ["script", "-qec", script, "/dev/null"]
     else:
-        ["script", "-q", "/dev/null", hd]
+        ["script", "-q", "/dev/null", "/bin/sh", "-c", script]
     let mut child = command.input(.Piped).stdout(.Piped).stderr(.Piped).spawn!().expect("relay")
     Terminal {
         input: child.take_stdin().expect("standard input"),
         output: child.take_stdout().expect("standard output"),
         escapes: Regex::new(r"\x1b\[[0-9;?]*[A-Za-ln-z]|\r").unwrap(),
         child,
+        process,
     }
 
 # The next piece of the screen.
@@ -72,6 +79,14 @@ impl Terminal:
                 panic("the session ended before it showed $text: ${self.left}")
             # A piece ends between two writes of `hd`, never in an escape.
             self.left += self.escapes.replace_all(string::from_utf8_lossy(piece), fn(_found): "")
+
+    ## Presses Ctrl-C once the input that runs waits on the host: until then it
+    ## computes, and the key stops it instead (`cli.repl.cancel`,
+    ## `cli.repl.stop`). The input has shown something, so it does run.
+    pub fn cancel!(&mut self) -> void $ Clock + FsRead + Process + Sys:
+        id := read_text!(self.process).expect("its number").trim().parse().expect("a number")
+        rests!(start("ps", threads!(id)))
+        self.press!("\u{3}")
 
     ## Presses each key of `text` once the last one is shown: the editor holds
     ## back the keys that arrive together until another one comes.

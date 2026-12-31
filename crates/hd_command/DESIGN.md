@@ -166,7 +166,7 @@ in parallel, as they are checked.
 format diagnostics and JSON summaries directly in `hd`
 (`selfhost/src/diag/render.hd`). After `hd` hands off a user program to the
 engine (`asked/run.rs`), `Reporter` formats any final error or `--format json`
-summary through the shared `lex` stage (`selfhost/src/bin/lex_stage.hd`, which
+summary through the shared `driver` stage (`selfhost/src/bin/driver_stage.hd`, which
 also serves `frame_lines`, `name_functions`, and `name_profile`), so a normal
 text run with no error never starts it, and every diagnostic and summary shares
 one wording. When the stage cannot run, the messages go to standard error
@@ -234,11 +234,11 @@ public constant is ([`fn.crossing.global`](../../spec/lang/07-functions.md#r-fn.
 1.6 s with one job, 0.88 s with two and 0.54 s with four, on 4 cores.
 
 **What it asks of the compiler** (`asked.rs`, `asked/`,
-`selfhost/src/command/compile.hd`). The driver is in Rust until pieces 15 to
-17 of #3384 are done, so a command that compiles sends it a job through
-`Launcher.compile!` and gets bytes back. A job is a whole compile, such as all
+`selfhost/src/command/compile.hd`). A command that compiles sends the driver
+a job through `Launcher.compile!` and gets bytes back, until the command calls
+the driver itself (#3384). A job is a whole compile, such as all
 that `hd check` checks, and never one part of it: each kind of job needs a
-form of its own on both sides, and all of them go with the Rust driver. The
+form of its own on both sides, and all of them go then. The
 program reads the command line, words the report and picks the exit status.
 The compiler runs on a thread with a pool worker's stack, and the program's
 other tasks run on. Its new cache entries reach the disk when the program has

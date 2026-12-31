@@ -379,8 +379,8 @@ impl Opened:
             out.push(Diag { code: p.code, span, message: p.message })
         out
 
-    ## What the compiler reads of it, whose other side is
-    ## `crates/hd_driver/src/front/wire.rs`: the packages and the modules, what is
+    ## What the coordinator reads of it, whose other side is
+    ## `selfhost/src/front/coordinator.hd`: the packages and the modules, what is
     ## wrong with them, the graph, the hashes that keys hold, and the skims, with
     ## the records of these to write.
     pub fn write(&self, w: &mut Writer) -> void:

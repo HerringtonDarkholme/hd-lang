@@ -10,8 +10,7 @@ use std.testing.{TestRunner, assert_equal}
 use std.time.minutes
 
 it("runs commands and ends them", timeout=2minutes):
-    # The commands are shell scripts.
-    unix()
+    unix("the commands are shell scripts")
     # cost: two runs for each engine.
     for engine in engines():
         at := place!(

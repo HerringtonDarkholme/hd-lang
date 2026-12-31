@@ -1,4 +1,4 @@
-//! The Node runner on the real `lex` stage and on processes that fail.
+//! The Node runner on the real `driver` stage and on processes that fail.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -17,19 +17,19 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
-/// The `lex` stage from `StageDir::dev()`.
+/// The `driver` stage from `StageDir::dev()`.
 fn module() -> &'static Path {
     static MODULE: OnceLock<PathBuf> = OnceLock::new();
     MODULE.get_or_init(|| {
         let dir = crate::StageDir::dev().unwrap();
-        let _ = dir.read(Program::Lex).unwrap();
-        dir.path(Program::Lex)
+        let _ = dir.read(Program::Driver).unwrap();
+        dir.path(Program::Driver)
     })
 }
 
 fn runner(module: &Path, dir: &Path) -> NodeStages {
     NodeStages::new(
-        &[(Program::Lex, module)],
+        &[(Program::Driver, module)],
         dir,
         std::ffi::OsStr::new("node"),
         |_| (),
@@ -48,7 +48,7 @@ fn running(name: &str, script: &str) -> NodeStages {
 
 /// What the stage gives for `job`, on an instance of its own.
 fn given(stages: &NodeStages, job: &str) -> Result<UnitColumns, String> {
-    let mut stage = stages.tool(Program::Lex)?;
+    let mut stage = stages.tool(Program::Driver)?;
     stage.run(job.into(), &mut |_| Vec::new())
 }
 
@@ -67,7 +67,7 @@ fn reported(stages: &NodeStages, text: &str) -> Result<String, String> {
     // No labels and no fixes.
     job.bytes.resize(job.bytes.len() + 8, 0);
     job.u8(b'r');
-    let mut stage = stages.tool(Program::Lex)?;
+    let mut stage = stages.tool(Program::Driver)?;
     let [answer, ..] = stage.run(job.bytes, &mut |_| Vec::new())?;
     let answer = answer.ok_or("no answer")?;
     // One place, which is 0, then one report: its code and its severity.
@@ -194,7 +194,7 @@ fn a_process_that_ends_is_an_error_that_names_the_stage() {
         // More than a pipe holds, so the write meets the end as well.
         for text in ["", &"x".repeat(1 << 20)] {
             let why = given(&stages, text).unwrap_err();
-            assert!(why.starts_with("the `lex` stage on Node: "), "{why}");
+            assert!(why.starts_with("the `driver` stage on Node: "), "{why}");
             assert!(cfg!(windows) || why.contains(says), "{name}: {why}");
         }
         assert!(lock(&stages.idle).is_empty());
@@ -252,7 +252,7 @@ fn a_stage_that_never_ends_dies_with_its_runner() {
     let path = dir.join("endless.wasm");
     std::fs::write(&path, endless).unwrap();
     let stages = runner(&path, &dir);
-    let process = stages.begin(Program::Lex).unwrap();
+    let process = stages.begin(Program::Driver).unwrap();
     let pid = rustix::process::Pid::from_child(&process.child);
     drop(process);
     assert!(rustix::process::test_kill_process(pid).is_err());

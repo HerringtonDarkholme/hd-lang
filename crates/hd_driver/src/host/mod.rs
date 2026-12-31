@@ -33,7 +33,7 @@ use kv::{ClaimGuard, KvBoard};
 use pool::{PoolBoard, PoolGuard};
 use sources::SourceState;
 
-use crate::{Counters, Host, Texts, lock, selfhost, u32_of};
+use crate::{Counters, Host, lock, selfhost, u32_of};
 
 /// Maximum synchronous cross-stage coordinator nesting depth (`OP_STAGE_CALL`
 /// and `OP_PAR_MAP(PAR_COORD)`).
@@ -109,7 +109,7 @@ macro_rules! host_protocol_ops {
 
 host_protocol_ops! {
     u8 {
-        // Request opcodes (1..=26, disjoint from ASCII text commands `>= 0x20`).
+        // Request opcodes (1..=31, disjoint from ASCII text commands `>= 0x20`).
         OP_BLOB_PUT = 1,
         OP_BLOB_READ = 2,
         OP_BLOB_GATHER = 3,
@@ -135,7 +135,6 @@ host_protocol_ops! {
         OP_POOL_WAIT = 23,
         OP_POOL_END = 24,
         OP_RUNTIME = 25,
-        OP_EXT = 26,
         OP_BLOB_HASH = 27,
         OP_BLOB_SCAN = 28,
         OP_HKV_GET = 29,
@@ -201,16 +200,14 @@ host_protocol_ops! {
         RESULT_BYTES = 0,
         RESULT_BLOBS = 1,
         PAR_COORD = 2,
+        STAGE_LEAF = 4,
+        STAGE_POOL = 8,
     }
     u32 {
         READ_ALL = u32::MAX,
         READ_LEN_PREFIXED = u32::MAX - 1,
     }
 }
-
-/// Optional stage-specific extension callback for `OP_EXT` (opaque to `DriverHost`).
-pub(crate) type ExtHandler<'a> =
-    dyn Fn(&DriverHost<'a>, &mut Reader<'_>) -> Result<Vec<u8>, String> + Send + Sync + 'a;
 
 /// Per-job RAII state so cache misses and KV claims release cleanly on exit,
 /// abort, or trap.
@@ -221,17 +218,19 @@ pub(crate) struct JobCtx<'s> {
     _span: Option<hd_base::trace::Span>,
     spans: Vec<hd_base::trace::Span>,
     pub(crate) started: u64,
+    pub(crate) depth: u8,
     claims: Vec<ClaimGuard>,
     owed: Vec<Owed<'s>>,
     pub(crate) failed: Option<NotImplemented>,
 }
 
 impl JobCtx<'_> {
-    pub(crate) fn named(task_kind: String, name: String, started: u64) -> Self {
+    pub(crate) fn named(task_kind: String, name: String, started: u64, depth: u8) -> Self {
         Self {
             task_kind,
             _span: Some(hd_base::trace::span("task", || name.clone())),
             started,
+            depth,
             name,
             ..Self::default()
         }
@@ -248,9 +247,8 @@ struct StageSlot {
     session: Option<Arc<selfhost::Session>>,
 }
 
-/// Lifetime-free host resources kept on `Run` for lazy post-run calls.
-/// `text_blobs` is allocated once per run in `OP_SRC_BIND` and reused across
-/// all post-run jobs so `post_job` never allocates per module.
+/// Lifetime-free host resources shared across every stage slot of a run.
+/// `text_blobs` is allocated once per run in `OP_SRC_BIND`.
 pub(crate) struct HostKeep {
     threads: usize,
     slots: RwLock<Vec<StageSlot>>,
@@ -260,29 +258,28 @@ pub(crate) struct HostKeep {
 }
 
 impl HostKeep {
-    pub(crate) fn new(threads: usize) -> Self {
-        Self::with_blobs(
-            selfhost::Session::holding(threads),
-            threads,
-            Arc::new(BlobArena::default()),
-        )
-    }
-
-    pub(crate) fn with_blobs(
-        stages: selfhost::Session,
-        threads: usize,
-        blobs: Arc<BlobArena>,
-    ) -> Self {
+    pub(crate) fn new(stages: selfhost::Session, threads: usize) -> Self {
         Self {
             threads: threads.max(1),
             slots: RwLock::new(vec![StageSlot {
                 factory: None,
                 session: Some(Arc::new(stages)),
             }]),
-            blobs,
+            blobs: Arc::new(BlobArena::default()),
             kv: KvBoard::default(),
             text_blobs: OnceLock::new(),
         }
+    }
+
+    /// Pre-registers a ready stage session in `slot` (instantiated lazily on
+    /// first job).
+    pub(crate) fn register_session(&self, slot: u8, session: selfhost::Session) {
+        let idx = usize::from(slot);
+        let mut g = wlock(&self.slots);
+        if g.len() <= idx {
+            g.resize_with(idx + 1, StageSlot::default);
+        }
+        g[idx].session = Some(Arc::new(session));
     }
 
     /// Registers an opaque stage-slot factory (unconfigured until
@@ -348,43 +345,16 @@ impl HostKeep {
     }
 
     pub(crate) fn ended_by(&self, e: &NotImplemented) -> Option<bool> {
-        let s = self.slot_session(0).ok()?;
-        s.ended_by(e)
-    }
-
-    /// Runs one post-coordinator stage job against this `HostKeep`'s blobs,
-    /// KV board, and once-allocated `text_blobs`.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn post_job<'a, R>(
-        self: &Arc<Self>,
-        host: &'a Host<'a>,
-        toolchain: Hash128,
-        texts: &Texts<'a>,
-        stage_label: &'static str,
-        stage_of: fn(&str) -> Stage,
-        ext: Option<Box<ExtHandler<'a>>>,
-        f: impl FnOnce(
-            &mut selfhost::Held<'_>,
-            &mut dyn FnMut(&[u8]) -> Vec<u8>,
-        ) -> Result<R, NotImplemented>,
-    ) -> Result<R, NotImplemented> {
-        let session = self.slot_session(0).map_err(|why| {
-            NotImplemented::bug(stage_of(""), format!("the {stage_label} stage: {why}"))
-        })?;
-        let driver = DriverHost::with_sources(
-            host,
-            toolchain,
-            Arc::clone(self),
-            SourceState::from_texts(texts.clone()),
-            stage_label,
-            stage_of,
-            ext,
-        );
-        let (mut inst, mut job) = (session.hold()?, JobCtx::default());
-        let ran = f(&mut inst, &mut |req| {
-            driver.serve_or_abort(None, &mut job, req)
-        });
-        job.failed.take().map_or(ran, Err)
+        let all: Vec<Arc<selfhost::Session>> = rlock(&self.slots)
+            .iter()
+            .filter_map(|s| s.session.clone())
+            .collect();
+        for s in all {
+            if let Some(first) = s.ended_by(e) {
+                return Some(first);
+            }
+        }
+        None
     }
 }
 
@@ -399,16 +369,13 @@ pub(crate) struct CoordCtx<'s, 'a, 'scope> {
     pub(crate) depth: u8,
 }
 
-/// Unified per-run host serving coordinator, parallel workers, and post-front
-/// stage jobs.
+/// Unified per-run host serving coordinator and worker stages across all slots.
 pub(crate) struct DriverHost<'a> {
     pub(crate) host: &'a Host<'a>,
     pub(crate) toolchain: Hash128,
     pub(crate) keep: Arc<HostKeep>,
     pub(crate) sources: SourceState<'a>,
-    pub(crate) stage_label: &'static str,
     pub(crate) stage_of: fn(&str) -> Stage,
-    ext: Option<Box<ExtHandler<'a>>>,
     pub(crate) stage_stop: Mutex<Option<(Stage, NotImplemented)>>,
     aborted: AtomicBool,
     pub(crate) active_pool: Mutex<Option<Arc<PoolBoard>>>,
@@ -416,45 +383,20 @@ pub(crate) struct DriverHost<'a> {
 }
 
 impl<'a> DriverHost<'a> {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         host: &'a Host<'a>,
         toolchain: Hash128,
         keep: Arc<HostKeep>,
         sets: Vec<&'a dyn SourceSet>,
         listed: Vec<Vec<SourceEntry>>,
-        stage_label: &'static str,
         stage_of: fn(&str) -> Stage,
-        ext: Option<Box<ExtHandler<'a>>>,
-    ) -> Self {
-        Self::with_sources(
-            host,
-            toolchain,
-            keep,
-            SourceState::new(sets, listed),
-            stage_label,
-            stage_of,
-            ext,
-        )
-    }
-
-    fn with_sources(
-        host: &'a Host<'a>,
-        toolchain: Hash128,
-        keep: Arc<HostKeep>,
-        sources: SourceState<'a>,
-        stage_label: &'static str,
-        stage_of: fn(&str) -> Stage,
-        ext: Option<Box<ExtHandler<'a>>>,
     ) -> Self {
         Self {
             host,
             toolchain,
             keep,
-            sources,
-            stage_label,
+            sources: SourceState::new(sets, listed),
             stage_of,
-            ext,
             stage_stop: Mutex::default(),
             aborted: AtomicBool::new(false),
             active_pool: Mutex::default(),
@@ -502,15 +444,16 @@ impl<'a> DriverHost<'a> {
         payload: Vec<u8>,
         stage: Stage,
         label: &str,
+        stage_label: &'static str,
     ) -> Option<Vec<u8>> {
         let res = hd_cache::task(|| {
             held.does(
                 payload,
-                &mut |req| self.serve_or_abort(None, job, req),
+                &mut |req| self.serve_or_abort(None, job, stage_label, req),
                 |why| {
                     NotImplemented::bug(
                         stage,
-                        format!("the {} stage failed on {label}: {why}", self.stage_label),
+                        format!("the {stage_label} stage failed on {label}: {why}"),
                     )
                 },
             )
@@ -534,7 +477,7 @@ impl<'a> DriverHost<'a> {
     pub(crate) fn run_coordinator(&self, start: Vec<u8>) -> Result<Vec<u8>, NotImplemented> {
         let session = self.keep.slot_session(0).map_err(|why| {
             let stage = (self.stage_of)("");
-            NotImplemented::bug(stage, format!("the {} stage: {why}", self.stage_label))
+            NotImplemented::bug(stage, format!("the stage: {why}"))
         })?;
         self.run_coord_nested(&session, 0, true, start)
     }
@@ -595,8 +538,10 @@ impl<'a> DriverHost<'a> {
         start: Vec<u8>,
         coord: &CoordCtx<'s, 'a, 'scope>,
     ) -> Result<Vec<u8>, NotImplemented> {
+        let stage_label = stages.label();
         let _span = hd_base::trace::span("phase", || "coordinator".to_owned());
         let (mut inst, mut rest) = (stages.hold()?, JobCtx::default());
+        rest.depth = coord.depth;
         let res = hd_cache::task(|| {
             inst.does(
                 start,
@@ -607,11 +552,11 @@ impl<'a> DriverHost<'a> {
                             Some(op::RT_TASK_BEGIN | op::RT_TASK_END)
                         );
                     if is_lifecycle {
-                        return self.serve_or_abort(Some(coord), &mut rest, req);
+                        return self.serve_or_abort(Some(coord), &mut rest, stage_label, req);
                     }
                     let mut cur = coord.own.borrow_mut();
                     let job = cur.as_mut().unwrap_or(&mut rest);
-                    self.serve_or_abort(Some(coord), job, req)
+                    self.serve_or_abort(Some(coord), job, stage_label, req)
                 },
                 |why| {
                     let cur = coord.own.borrow();
@@ -621,10 +566,7 @@ impl<'a> DriverHost<'a> {
                     };
                     NotImplemented::bug(
                         stage,
-                        format!(
-                            "the {} stage failed on the job `{name}`: {why}",
-                            self.stage_label
-                        ),
+                        format!("the {stage_label} stage failed on the job `{name}`: {why}"),
                     )
                 },
             )
@@ -649,16 +591,15 @@ impl<'a> DriverHost<'a> {
         &'s self,
         coord: Option<&CoordCtx<'s, 'a, '_>>,
         job: &mut JobCtx<'a>,
+        stage_label: &'static str,
         req: &[u8],
     ) -> Vec<u8> {
         match self.serve(coord, job, req) {
             Ok(bytes) => bytes,
             Err(what) => {
                 let stage = (self.stage_of)("");
-                let bug = NotImplemented::bug(
-                    stage,
-                    format!("the {} stage sent {what}", self.stage_label),
-                );
+                let bug =
+                    NotImplemented::bug(stage, format!("the {stage_label} stage sent {what}"));
                 job.failed.get_or_insert_with(|| bug.clone());
                 self.record_stop(bug.stage, bug);
                 Vec::new()
@@ -739,7 +680,7 @@ impl<'a> DriverHost<'a> {
             }
             op::OP_POOL_START => {
                 let co = coord.ok_or_else(need_coord)?;
-                co.pool.borrow_mut().op_start(co.scope, &mut r)
+                co.pool.borrow_mut().op_start(co.scope, co.depth, &mut r)
             }
             op::OP_POOL_SEND => coord.ok_or_else(need_coord)?.pool.borrow().op_send(&mut r),
             op::OP_POOL_WAIT => coord.ok_or_else(need_coord)?.pool.borrow().op_wait(&mut r),
@@ -766,54 +707,93 @@ impl<'a> DriverHost<'a> {
                 self.keep.end_slot(slot);
                 Ok(Vec::new())
             }
-            op::OP_STAGE_CALL => {
-                let co = coord.ok_or_else(need_coord)?;
-                self.op_stage_call(co, &mut r)
-            }
+            op::OP_STAGE_CALL => self.op_stage_call(coord, job.depth, &mut r),
             op::OP_RUNTIME => self.op_runtime(coord, job, &mut r),
-            op::OP_EXT => self
-                .ext
-                .as_deref()
-                .ok_or_else(|| "OP_EXT with no extension handler installed".to_owned())?(
-                self, &mut r,
-            ),
             other => Err(format!("an unknown host request opcode {other}")),
         }
     }
 
-    fn op_stage_call(
-        &self,
-        coord: &CoordCtx<'_, 'a, '_>,
+    fn op_stage_call<'s>(
+        &'s self,
+        coord: Option<&CoordCtx<'s, 'a, '_>>,
+        job_depth: u8,
         r: &mut Reader<'_>,
     ) -> Result<Vec<u8>, String> {
         let (slot, result_mode) = (r.u8(), r.u8());
-        if !matches!(result_mode, op::RESULT_BYTES | op::RESULT_BLOBS) {
+        if result_mode & !(op::RESULT_BLOBS | op::STAGE_LEAF | op::STAGE_POOL) != 0 {
             return Err(format!(
                 "an unknown OP_STAGE_CALL result mode {result_mode}"
+            ));
+        }
+        let is_leaf = result_mode & op::STAGE_LEAF != 0;
+        let use_pool = result_mode & op::STAGE_POOL != 0;
+        if !is_leaf && coord.is_none() {
+            return Err(format!(
+                "coordinator-only request opcode {} outside coordinator",
+                op::OP_STAGE_CALL
             ));
         }
         let spec = pool::read_job_spec(r)?;
         if !r.ok() || !r.at_end() {
             return Err("a malformed OP_STAGE_CALL request".to_owned());
         }
-        if coord.depth >= MAX_STAGE_DEPTH {
+        let depth = coord.map_or(job_depth, |c| c.depth);
+        if depth >= MAX_STAGE_DEPTH {
             return Err(format!(
                 "OP_STAGE_CALL nesting depth limit ({MAX_STAGE_DEPTH}) exceeded"
             ));
         }
         let session = self.keep.slot_session(slot)?;
         let payload = spec.materialize(&self.keep.blobs)?;
-        let reply = match self.run_coord_nested(&session, coord.depth + 1, true, payload) {
-            Ok(bytes) => bytes,
-            Err(bug) => {
-                self.record_stop(bug.stage, bug);
+        let reply = if is_leaf {
+            let mut held = match session.hold() {
+                Ok(h) => h,
+                Err(bug) => {
+                    self.record_stop(bug.stage, bug);
+                    return Ok(vec![0]);
+                }
+            };
+            let mut leaf_job = JobCtx {
+                depth: depth + 1,
+                ..JobCtx::default()
+            };
+            let default_stage = (self.stage_of)("");
+            let Some(bytes) = self.run_stage_job(
+                &mut held,
+                &mut leaf_job,
+                payload,
+                default_stage,
+                "a stage call",
+                session.label(),
+            ) else {
                 return Ok(vec![0]);
+            };
+            bytes
+        } else {
+            let run = || self.run_coord_nested(&session, depth + 1, true, payload);
+            #[cfg(feature = "threads")]
+            let res = if use_pool && self.host.executor.threads() > 1 {
+                crate::sched::pool::run(self.host.executor.threads(), |_| run())
+            } else {
+                run()
+            };
+            #[cfg(not(feature = "threads"))]
+            let res = {
+                let _ = use_pool;
+                run()
+            };
+            match res {
+                Ok(bytes) => bytes,
+                Err(bug) => {
+                    self.record_stop(bug.stage, bug);
+                    return Ok(vec![0]);
+                }
             }
         };
         if self.should_stop() {
             return Ok(vec![0]);
         }
-        if result_mode == op::RESULT_BLOBS {
+        if result_mode & op::RESULT_BLOBS != op::RESULT_BYTES {
             let len = u32_of(reply.len());
             let id = self.keep.blobs.push_owned(reply);
             let mut w = Writer::default();
@@ -859,8 +839,12 @@ impl<'a> DriverHost<'a> {
                 if task_kind.is_empty() {
                     return Err("an empty task kind in RT_TASK_BEGIN".to_owned());
                 }
-                *co.own.borrow_mut() =
-                    Some(JobCtx::named(task_kind, name, self.host.clock.now_ns()));
+                *co.own.borrow_mut() = Some(JobCtx::named(
+                    task_kind,
+                    name,
+                    self.host.clock.now_ns(),
+                    co.depth,
+                ));
                 Ok(Vec::new())
             }
             op::RT_TASK_END => {
@@ -950,17 +934,11 @@ pub struct TestHost<'a> {
 impl<'a> TestHost<'a> {
     #[must_use]
     pub fn new(host: &'a Host<'a>) -> Self {
-        let keep = Arc::new(HostKeep::new(host.executor.threads().max(1)));
-        let driver = DriverHost::new(
-            host,
-            Hash128(1),
-            keep,
-            Vec::new(),
-            Vec::new(),
-            "test",
-            |_| Stage::UnitGraph,
-            None,
-        );
+        let threads = host.executor.threads().max(1);
+        let keep = Arc::new(HostKeep::new(selfhost::Session::holding(threads), threads));
+        let driver = DriverHost::new(host, Hash128(1), keep, Vec::new(), Vec::new(), |_| {
+            Stage::UnitGraph
+        });
         Self {
             driver,
             job: JobCtx::default(),
@@ -1031,42 +1009,4 @@ impl<'a> TestHost<'a> {
     pub fn reset_job(&mut self) {
         self.job = JobCtx::default();
     }
-}
-
-/// Test-only probe sending one raw request `req` to [`DriverHost`].
-#[cfg(feature = "testing")]
-#[must_use]
-pub(crate) fn probe_request<'a>(
-    host: &'a Host<'a>,
-    req: &[u8],
-    with_coord: bool,
-    stage_label: &'static str,
-    stage_of: fn(&str) -> Stage,
-    ext: Option<Box<ExtHandler<'a>>>,
-) -> (Option<String>, bool) {
-    let keep = Arc::new(HostKeep::new(1));
-    let driver = DriverHost::new(
-        host,
-        Hash128(1),
-        keep,
-        Vec::new(),
-        Vec::new(),
-        stage_label,
-        stage_of,
-        ext,
-    );
-    let coord = CoordCtx {
-        pool: RefCell::new(PoolGuard::new(&driver)),
-        scope: None,
-        own: RefCell::new(None),
-        depth: 0,
-    };
-    let mut job = JobCtx::default();
-    let _ = driver.serve_or_abort(with_coord.then_some(&coord), &mut job, req);
-    let status =
-        driver.serve_or_abort(with_coord.then_some(&coord), &mut job, &[op::OP_SRC_STATUS]);
-    let bug = lock(&driver.stage_stop)
-        .as_ref()
-        .map(|(_, stop)| stop.what.clone());
-    (bug, !status.is_empty())
 }

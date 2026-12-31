@@ -115,7 +115,7 @@ check ─► decode ─► per instance (selfhost/src/program/job.hd):
 Each stage is a TIR-to-TIR pass; there is no second IR. The ownership
 passes are in `selfhost/src/own/` (`values.hd` and `storage.hd`
 for the first two). The driver sends each inlined body to the optimizer
-stage as one job (`crates/hd_driver/src/back.rs`, `selfhost/src/program/back_host.hd`). `pkg.opt.prove` and
+stage as one job (`selfhost/src/driver/run.hd`, `selfhost/src/program/back_host.hd`). `pkg.opt.prove` and
 `pkg.opt.select` run on the owned body there and only remove or
 move counts; a checked build compares the counts before and after them.
 
@@ -392,7 +392,7 @@ places, and no word of a target.
 | --- | --- |
 | `Crossing` | an object that an access goes through or lends: how the place reaches it, and what it needs: no loan, no exclusive loan, or nothing with the reason (`Why`) |
 | `Loan`, `Hold` | what a `LoanBegin` takes: a crossing's object, shared, exclusive or two-phase, or the loans that a call hands on; the `LoanClose`s of that begin end it |
-| `Activation` | a `LoanBegin` that makes a two-phase loan exclusive, or that only checks for a receiver whose loan the program does not need |
+| `Activation` | a `LoanBegin` that makes a two-phase loan exclusive, or that only checks for a receiver whose loan the program does not need; one whose loan is exclusive from its start has no row, and that loan's crossing names it |
 | `cancels` | the loans that end where the cancelled way out of a suspension starts, on which no `LoanClose` is |
 | `Key` | a pointer whose own loans are counted: in a local or in a counter that closures share, and whether the count has to be exact |
 
@@ -402,7 +402,8 @@ loan lends and where it may be held, and which pointer each goes through
 the link has: which loans are kept, which types they may hold, and which
 top-level bindings are objects. So it runs there, among the passes over the
 link's own copy of a body (`emit/linked.hd`), and leaves the rows in it
-(`Body.enforced`, one a sub-body). A stored body has none, since another
+(`Body.enforced`, one a sub-body). Which two-phase loans may be exclusive
+from their start is a question over these rows (`own/pointer/at_once.hd`). A stored body has none, since another
 program may answer otherwise. A body that the link left without rows takes
 no loan and checks no access.
 
@@ -412,7 +413,9 @@ The verifier has two parts. Of the body (`tir/owned/loans.hd`): a loan that
 a path begins has ended on every way out, and an activation's loan is held.
 Of the rows (`own/pointer/verify.hd`): every crossing has a row, a row that
 checks nothing has a reason that holds, every kept loan is taken as strong
-as it is, and a suspension ends what the body's walk finds held there.
+as it is, a receiver's loan is exclusive before its call only where nothing
+in between can tell, and a suspension ends what the body's walk finds held
+there.
 
 ## Pointer Loans (Model A)
 
@@ -489,6 +492,14 @@ shared loan on `o1 … o(n-1)` and, on `on`, a shared loan for `&` or an
 exclusive one for `&mut`. An argument's loans run from its evaluation to
 the return; a `&mut self` receiver is shared until the call starts. A
 loan ends after the last use of every value holding the reference.
+
+A receiver's loan is exclusive from its start where nothing up to the call
+can tell: no access that needs a check, no other loan taken or ended, no
+call, release or suspension, no panic, and no other way out. Then one check
+of the state and one write of it do, as rustc's `allow_two_phase_borrow`
+leaves a borrow that needs no reservation mutable. An object that is lent
+shared fails that one check, and panics at the call as the second step
+does; one that is lent exclusively panics at the receiver.
 
 **Checks.** Taking a shared loan checks the exclusive bit, an
 exclusive one the whole state. A write through a `*T` checks the whole

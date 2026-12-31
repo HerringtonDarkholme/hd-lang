@@ -4,7 +4,6 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -120,7 +119,7 @@
       i32.const 0
       local.set $t3
       local.get $mutable.0
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $mutable.0
       i32.const 0
@@ -204,7 +203,7 @@
       call $main#1
       local.set $t2
       local.get $t5
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t1
       i32.const 0
@@ -221,7 +220,7 @@
       call $"println[i32]"
     ;; 42 |     println(read(&S {}))
       local.get $boxed.0
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
     i32.const 48
@@ -354,7 +353,6 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -470,7 +468,7 @@
       i32.const 0
       local.set $t3
       local.get $mutable.0
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $mutable.0
       i32.const 0
@@ -554,7 +552,7 @@
       call $main#1
       local.set $t2
       local.get $t5
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t1
       i32.const 0
@@ -571,7 +569,7 @@
       call $"println[i32]"
     ;; 42 |     println(read(&S {}))
       local.get $boxed.0
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
     i32.const 48
@@ -703,8 +701,8 @@
 (module
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "heap" (memory $heap 1))
   (func $left (param $x.0 i32) (param $x.1 i32) (result i32)
     ;; 33 |     x.d()
     i32.const 1
@@ -737,11 +735,15 @@
     i32.const 420 ;; &vtable[]
     call $read
     local.get $mutable.0
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $mutable.0
-      call $rt:release_ref
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $mutable.0
+        call $rt:release_known
+      end
     end
     local.get $provider0
     local.get $provider0.vtable
@@ -761,11 +763,15 @@
     ;; 49 |     callback := fn() -> i32: read(boxed)
     local.get $boxed.0
     ;; 42 |     println(read(&S {}))
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $boxed.0
-      call $rt:release_ref
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $boxed.0
+        call $rt:release_known
+      end
     end
     ;; (no span)
     local.get $provider0
@@ -790,11 +796,10 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $left (param $x.0 i32) (param $x.1 i32) (result i32)
     ;; 33 |     x.d()
@@ -852,11 +857,17 @@
     i32.const 900 ;; &vtable[]
     call $read
     local.get $mutable.0
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $mutable.0
-      call $rt:release_ref
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $mutable.0
+        call $rt:release_known
+      else
+        call $skipped_test
+      end
     else
       call $skipped_test
     end
@@ -878,11 +889,17 @@
     ;; 49 |     callback := fn() -> i32: read(boxed)
     local.get $boxed.0
     ;; 42 |     println(read(&S {}))
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $boxed.0
-      call $rt:release_ref
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $boxed.0
+        call $rt:release_known
+      else
+        call $skipped_test
+      end
     else
       call $skipped_test
     end
