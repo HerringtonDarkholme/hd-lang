@@ -1,6 +1,7 @@
 mod tests {
-    use crate::fs::test_support::{assert_time_limit, error, limited, temp_dir, text_path};
-    use hd_host::internals::fs::api::Failure;
+    use crate::fs::test_support::{assert_time_limit, error, key, limited, temp_dir, text_path};
+    use hd_host::internals::codec::Enc;
+    use hd_host::internals::fs::api::{Failure, call_until};
     use hd_run::Grants;
     use std::fs;
     use std::time::Instant;
@@ -200,5 +201,30 @@ mod tests {
                 error(&format!("{syscall} {paths}: native failure"), 7).done()
             );
         }
+    }
+
+    // `std-fs.entry.readonly-access`: whether a write to a read-only file is
+    // refused is up to the user's privileges, so the system's own answer is
+    // the measure. CI's user has none, and is refused.
+    #[test]
+    fn a_write_to_a_read_only_file_is_refused_as_the_system_refuses_it() {
+        let dir = temp_dir();
+        let path = text_path(&dir, "file");
+        fs::write(&path, b"seed").unwrap();
+        let writable = fs::metadata(&path).unwrap().permissions();
+        let mut readonly = writable.clone();
+        readonly.set_readonly(true);
+        fs::set_permissions(&path, readonly).unwrap();
+        let refused = fs::OpenOptions::new().write(true).open(&path).is_err();
+        let mut args = Enc::default();
+        args.str(&path).bytes(b"x");
+        let bytes = args.done();
+        let grants = Grants::default();
+        let wrote = call_until(key("write_text"), "write_text", bytes, &grants, None).unwrap();
+        assert_eq!(wrote.done() == error(&path, 1).done(), refused);
+        let left: &[u8] = if refused { b"seed" } else { b"x" };
+        assert_eq!(fs::read(&path).unwrap(), left);
+        // Windows removes no read-only file.
+        fs::set_permissions(&path, writable).unwrap();
     }
 }
