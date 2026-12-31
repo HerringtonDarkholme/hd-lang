@@ -1,6 +1,6 @@
+use std.console.{ConsoleInput, read_line}
 use std.durable.step_do
 use std.remote.{Call, CrossError, action}
-use std.time.{Clock, ms, sleep}
 
 fn show(result: Result[i32, string | CrossError]) -> string:
     match result:
@@ -8,10 +8,10 @@ fn show(result: Result[i32, string | CrossError]) -> string:
         .Err(._1(.Unreachable)) => "unreachable"
         .Err(_) => "other"
 
-pub fn main!() -> void $ Console + Clock:
+pub fn main!() -> void $ Console + ConsoleInput:
     let mut made = step_do!("make", fn!() -> *mut dyn Call[i32, i32, string]:
         action(fn!(arg: i32) -> Result[i32, string]: .Ok(arg + 1))
     )
     println("live ${show(made.call!(1))}")
-    sleep!(ms(6000))
+    _ := read_line!()
     println("after ${show(made.call!(2))}")

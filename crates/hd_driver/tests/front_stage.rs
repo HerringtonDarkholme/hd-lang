@@ -16,10 +16,15 @@ use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_cache::{CacheStore as _, MemoryStore};
 use hd_driver::selfhost::{self, Front, StageRunner, UnitColumns};
-use hd_driver::testing::{front_op, host_op};
+use hd_driver::testing::host_op;
 use hd_driver::{Executor, Goal, Host, Packages, build_packages};
 use hd_project::MemorySources;
 use hd_stages::Program;
+
+const NS_PROJECT: u8 = 0;
+const NS_PARSE: u8 = 6;
+const WORK_STAGE_PARSES: u8 = 18;
+const WORK_STAGE_INTERFACES: u8 = 19;
 
 /// What the front stage does wrong.
 #[derive(Clone, Copy)]
@@ -89,8 +94,8 @@ impl StageRunner for Buggy {
 
     fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
         match program {
-            // What finds the build's modules.
-            Program::Lex => hd_stages::testing::embedded().runner.tool(program),
+            // The unified driver and text-tool stage.
+            Program::Driver => hd_driver::selfhost::embedded().runner.tool(program),
             _ => unreachable!("the driver runs no `{}` program", program.name()),
         }
     }
@@ -126,7 +131,7 @@ impl Front for BuggyFront {
                 let ran = self.0.run(job, &mut |request| {
                     let answer = serve(request);
                     done.asked(request, &answer, true);
-                    trapped |= request.starts_with(&[host_op::OP_CLAIM_FINISH, front_op::NS_PARSE]);
+                    trapped |= request.starts_with(&[host_op::OP_CLAIM_FINISH, NS_PARSE]);
                     answer
                 });
                 locked(&DONE).push(done);
@@ -158,11 +163,7 @@ impl Front for BuggyFront {
 impl Done {
     /// Counts what the job asked for.
     fn asked(&mut self, request: &[u8], answer: &[u8], worker: bool) {
-        if request.starts_with(&[
-            host_op::OP_RUNTIME,
-            host_op::RT_WORK_ADD,
-            front_op::WORK_STAGE_PARSES,
-        ]) {
+        if request.starts_with(&[host_op::OP_RUNTIME, host_op::RT_WORK_ADD, WORK_STAGE_PARSES]) {
             self.parses += 1;
         } else if request.starts_with(b"source ") {
             self.parses += usize::from(answer.last().is_some_and(|form| *form < 2));
@@ -171,10 +172,10 @@ impl Done {
             self.interfaces += usize::from(request.starts_with(&[
                 host_op::OP_RUNTIME,
                 host_op::RT_WORK_ADD,
-                front_op::WORK_STAGE_INTERFACES,
+                WORK_STAGE_INTERFACES,
             ]));
         }
-        self.project |= request.starts_with(&[host_op::OP_KV_GET, front_op::NS_PROJECT]);
+        self.project |= request.starts_with(&[host_op::OP_KV_GET, NS_PROJECT]);
     }
 }
 
@@ -252,7 +253,7 @@ impl BuggyFront {
                 && request.starts_with(&[
                     host_op::OP_RUNTIME,
                     host_op::RT_WORK_ADD,
-                    front_op::WORK_STAGE_PARSES,
+                    WORK_STAGE_PARSES,
                 ])
             {
                 opening_parses += 1;

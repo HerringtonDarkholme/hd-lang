@@ -8,9 +8,9 @@ result as bytes and reads none of it.
 
 ### 4.7 Discovery, Module Identity And Units
 
-The `lex` stage (`selfhost/src/modules/`) maps the file list to modules from
-paths only. `hd_driver`'s `src/front.rs` lists the files, answers what the
-stage asks, and keeps its answers under their jobs; `hd_project` holds the
+The `driver` stage (`selfhost/src/modules/`) maps the file list to modules from
+paths only. `crates/hd_driver/src/host/` lists the files and answers what the
+stage asks, while `selfhost/src/driver/run.hd` drives the front half; `hd_project` holds the
 tables as data. The stage's work:
 
 1. Take the files under the source root, the test root and `tasks`, which

@@ -14,7 +14,7 @@ let STAGES: List[string] = [
     "front.wasm",
     "hd.wasm",
     "host_abi.wasm",
-    "lex.wasm",
+    "driver.wasm",
     "opt.wasm",
 ]
 

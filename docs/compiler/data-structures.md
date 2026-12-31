@@ -502,8 +502,8 @@ alone. `selfhost/src/syntax/file_skim.hd` makes it and
 `selfhost/src/modules/skims.hd` reads it, and Rust hands its bytes on. It
 holds the hashes of the source, the API text, the template text, the code
 lines without plain comments (so a comment edit keeps it) and the
-documentation; the code lines, first and apart, since Rust reads them
-(`crates/hd_driver/src/front/wire.rs`) and they grow with the text; the `use` lines with their paths and shapes; the paths of a `tests:` block's uses, and flags such as whether the
+documentation; the code lines, first and apart, since the driver reads them
+(`selfhost/src/driver/run.hd`, `crates/hd_driver/src/lib.rs`) and they grow with the text; the `use` lines with their paths and shapes; the paths of a `tests:` block's uses, and flags such as whether the
 file may declare a host trait.
 
 **The item index** comes from the full parse (`Parse.items`): the

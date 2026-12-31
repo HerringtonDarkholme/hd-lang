@@ -1,11 +1,12 @@
 use std.durable.{step_do, step_key}
-use std.time.{Clock, ms, sleep}
+use std.fs.{FsRead, read_text}
+use std.path.Path
 
-pub fn main!() -> void $ Console + Clock:
+pub fn main!() -> void $ Console + FsRead:
     println("outside ${step_key().is_some()}")
     first := step_do!("charge", fn!() -> string: step_key().unwrap_or("none"))
     second := step_do!("charge", fn!() -> string:
-        sleep!(ms(6000))
+        _ := read_text!(Path("go"))
         step_key().unwrap_or("none")
     )
     println(first)

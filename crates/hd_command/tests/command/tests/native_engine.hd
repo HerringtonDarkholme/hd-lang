@@ -92,12 +92,7 @@ it("runs tests and durable steps", timeout=5minutes):
 it("stops a durable run that goes on with hd resume", timeout=5minutes):
     native()
     at := place!("waits", [("main.hd", program!("native_engine/waits.hd"))])
-    let mut run = held!(
-        &at,
-        ["--engine", "native", "--durable", "main.hd"],
-        ["before"],
-        rows=.Some(3),
-    )
+    let mut run = held!(&at, ["--engine", "native", "--durable", "main.hd"], ["before"], rows=3)
     run.stop!()
     # Which engine goes on shows only here: both do the same.
     config := ".hd/runs/${run.id}/run.json"

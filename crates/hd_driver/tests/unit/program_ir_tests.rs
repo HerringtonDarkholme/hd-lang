@@ -1,6 +1,5 @@
 //! Exercise IR record transformations on bodies emitted by the checker.
 use hd_base::SliceSort;
-use hd_driver::testing::checked_bodies;
 use hd_driver::*;
 use hd_project::MemorySources;
 
@@ -75,8 +74,12 @@ fn a_body_of_more_statements_gives_the_driver_no_more_to_decode() {
         let step = "    total += total * 2\n";
         let source = include_str!("programs/longer_body.hd").replace(step, &step.repeat(n));
         let (out, module) = checked_output(&source);
-        let bodies = checked_bodies(&out, module).expect("checked program entry");
-        let bytes = bodies.into_iter().max_by_key(Vec::len).expect("a body");
+        let bodies = out.bodies(module);
+        let bytes = bodies
+            .into_iter()
+            .map(|(_, b)| b)
+            .max_by_key(|b| b.len())
+            .expect("a body");
         let block = u32::from_le_bytes(bytes[4..8].try_into().expect("the header"));
         (block, bytes.len())
     };

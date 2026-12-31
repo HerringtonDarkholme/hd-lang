@@ -2,9 +2,10 @@
 ## `--time-limit` (`cli.limit.time`) while the program computes or waits on a
 ## host operation (#161).
 use pkg.wasm.spinning
-use pkg.{Place, checkout, exits, place, program, start, unix}
+use pkg.{UNTRIED, Place, checkout, exits, place, program, start, unix}
 use std.fs.{FsRead, FsWrite, canonicalize, write_bytes}
 use std.host.{Env, Sys}
+use std.io.read_to_string
 use std.process.{Command, Process, ProcessOutput}
 use std.testing.{TestRunner, temp_dir}
 use std.time.{Clock, Instant, elapsed, minutes, monotonic, s}
@@ -57,7 +58,7 @@ it("cuts a start that never ends"):
 # Supervision must work while Wasm computes as well as while the host waits.
 # Killing only the launcher cannot rely on a destructor or a guest callback.
 it("does not outlive the hd that started it", timeout=5minutes):
-    unix()
+    unix("signals and process groups end the runs")
     at := place!(
         "lifetime",
         [("lifetime.hd", program!("node_host_exit/parent_lifetime.hd")), ("tmp/none", "")],
@@ -82,42 +83,39 @@ it("cuts a wait for a socket once the output is out"):
 
 # The pipe stays open and empty: the process must still exit.
 it("cuts a read of input that never comes"):
-    unix()
+    unix(UNTRIED)
     at := built!("node_time_limit_ends_a_read_of_input_that_never_comes")
-    script := [
-        "mkfifo open",
-        "sleep 30 > open 2> errors & silent=\$!",
-        "\"\$0\" \"\$@\" < open",
-        "status=\$?",
-        # The shell may say that it ended, while it waits for it.
-        "{ kill \$silent; wait \$silent; } 2> errors",
-        "exit \$status",
-    ].join("\n")
-    cut(&at.shell!(script, [WASM, "--engine=node", "--time-limit=1s"]).run!().unwrap(), "prompt\n")
+    command := at.command!([WASM, "--engine=node", "--time-limit=1s"])
+    # It passes each piece on as it comes.
+    command.program = "relay"
+    let mut run = command.input(.Piped).stdout(.Piped).stderr(.Piped).spawn!().expect("hd")
+    let mut errors = run.take_stderr().expect("standard error")
+    # `wait!` closes the input, so the program has to end before.
+    said := read_to_string!(&mut errors).expect("standard error")
+    ran := run.wait!().expect("its end")
+    assert_equal((ran.status, ran.stdout, said), (3, "prompt\n", PAST))
 
 it("leaves the lines of the input to a limited program"):
-    unix()
+    unix(UNTRIED)
     at := built!("node_time_limit_leaves_input_lines_to_the_program")
-    ran := at.shell!(
-        "printf 'one\\r\\ntwo' | \"\$0\" \"\$@\"",
-        [WASM, "--engine=node", "--time-limit=60s"],
-    )
+    ran := at.command!([WASM, "--engine=node", "--time-limit=60s"])
+        .stdin("one\r\ntwo")
         .run!()
         .unwrap()
     assert_equal((ran.status, ran.stdout, ran.stderr), (0, "[one]\n[two]\nend\n", ""))
 
 it("cuts a wait for a child process"):
-    unix()
+    unix(UNTRIED)
     at := built!("node_time_limit_ends_a_child_process_wait")
     started := monotonic()
-    ran := at.hd!([WASM, "--engine=node", "--cap", "Process=sleep", "--time-limit=1s"])
+    ran := at.hd!([WASM, "--engine=node", "--cap", "Process=node", "--time-limit=1s"])
     cut(&ran, "started\n")
     assert(elapsed(started) < 20s, "it waited for its child")
 
 # A read of a FIFO with no writer blocks a host worker thread in a system call
 # that the time limit cannot cut (#229): the run still ends.
 it("cuts a read of a file that never ends"):
-    unix()
+    unix("a named pipe is a file only on Unix")
     at := built!("node_time_limit_ends_a_run_blocked_in_a_file_read")
     at.write!([("pipe/none", "")])
     exits(&at.through!("mkfifo", ["pipe/ff"]).run!().unwrap(), 0)
@@ -197,7 +195,7 @@ it("gives each case the whole limit"):
 # `hd test` ends too once a case blocked in a FIFO read is cut (#229). The FIFO
 # is outside the package, whose files `hd test` reads.
 it("cuts a case that reads a file that never ends"):
-    unix()
+    unix("a named pipe is a file only on Unix")
     exits(&start("mkfifo", [temp_dir().join("ff").to_string()]).run!().unwrap(), 0)
     ran := tested!(
         "node_test_time_limit_ends_a_run_blocked_in_a_file_read",

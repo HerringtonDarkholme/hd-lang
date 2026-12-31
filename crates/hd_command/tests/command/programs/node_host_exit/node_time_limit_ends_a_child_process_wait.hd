@@ -2,6 +2,6 @@ use std.process.{Command, Process}
 
 pub fn main!() -> void $ Console + Process:
     println("started")
-    match Command::new("sleep").arg("30").run!():
+    match Command::new("node").args(["-e", "setTimeout(() => {}, 30_000)"]).run!():
         .Ok(_) => println("ran")
         .Err(e) => println("${e}")

@@ -33,16 +33,16 @@ use pkg.driver.protocol.{
     OP_PAR_MAP,
     PUT_INLINE,
     PUT_MIXED,
+    READ_ALL,
     READ_LEN_PREFIXED,
     RESULT_BYTES,
 }
+use pkg.driver.slots.{NS_OWN_TEXT, NS_TUPLE_PLANS, SLOT_FRONT, SLOT_TIR_VIEW, matches_tir_pat}
 use pkg.hash.le.{u32_at, u64_at}
 use pkg.hash.stable.{ZERO, stable}
 use pkg.hash.xxh3.{Hash128, hash_order, xxh3_128}
 use pkg.opt.builds.{optimizes, verifies}
 use pkg.program.protocol.{
-    EXT_RENDER_OWN,
-    EXT_TUPLE_PLANS,
     KIND_COLLECTED,
     KIND_DECLS,
     KIND_DEEP,
@@ -370,6 +370,7 @@ pub struct ProgramTable:
     pub checked_sec: Map[u32, u32]
     pub iface_sec: Map[u32, u32]
     pub init_steps: List[InitStepRow]
+    pub render_tir_pats: List[string]
 
 # Tiny fixed-size build metadata (`NS_CONFIG[CFG_META]`), read once per worker
 # instead of decoding the full `ProgramTable`.
@@ -480,6 +481,7 @@ pub fn build_program_table(
     modules: List[ModTableRow],
     units: List[UnitTableRow],
     init_steps: List[InitStepRow],
+    render_tir_pats: List[string] = [],
 ) -> ProgramTable:
     let mut mod_by_hash: Map[Hash128, u32] = {}
     let mut by_module: Map[Hash128, u32] = {}
@@ -559,6 +561,7 @@ pub fn build_program_table(
         checked_sec,
         iface_sec,
         init_steps,
+        render_tir_pats,
     }
 
 pub fn encode_program_table(p: &ProgramTable) -> List[u8]:
@@ -618,6 +621,9 @@ pub fn encode_program_table(p: &ProgramTable) -> List[u8]:
         w.u32(s.start)
         w.u32(s.insts_start)
         w.u32(s.insts_end)
+    w.len(p.render_tir_pats.len())
+    for pat in &p.render_tir_pats:
+        w.str(*pat)
     w.bytes
 
 fn decode_program_table_in(bytes: &List[u8]) -> ProgramTable?:
@@ -679,6 +685,7 @@ fn decode_program_table_in(bytes: &List[u8]) -> ProgramTable?:
                 insts_end: c.u32(bytes),
             },
         )
+    render_tir_pats := if !c.at_end(): [for _ in 0..c.count(bytes) => c.str(bytes)] else: []
     if !c.ok() || !c.at_end():
         return .None
     .Some(
@@ -697,6 +704,7 @@ fn decode_program_table_in(bytes: &List[u8]) -> ProgramTable?:
             modules,
             units,
             init_steps,
+            render_tir_pats,
         ),
     )
 
@@ -915,6 +923,8 @@ pub struct BackHost:
     link_instances: List[u32] = []
     link_read_sent: Set[u32] = Set::new()
     link_outlines: Map[u32, List[u8]] = {}
+    plans_cache: Map[u32, Map[Hash128, List[u8]]] = {}
+    rendered_own: Set[string] = Set::new()
 
 pub fn new_back_host(host: DriverHost) -> *mut BackHost:
     box(BackHost { host })
@@ -3174,16 +3184,8 @@ impl BackHost:
                 w.str(*mp)
             return w.bytes
         if verifies() && kind == "render_own":
-            let mut w = writer()
-            w.raw(req)
-            match self.program():
-                .Some(p) =>
-                    w.len(p.by_module.len())
-                    for (mh, sec_idx) in &p.by_module:
-                        w.hash(*mh)
-                        w.u32(p.sections[usize(*sec_idx)].items_blob)
-                .None => w.len(0)
-            return self.host.ext_call(EXT_RENDER_OWN, &w.bytes)
+            self.handle_render_own(req, &mut c)
+            return []
         if kind == "section":
             self.ensure_sec_blobs()
             sec_idx := usize(c.u32(req))
@@ -3258,43 +3260,7 @@ impl BackHost:
         if kind == "impls":
             return self.handle_impls(req, &mut c)
         if kind == "plans":
-            n := c.count(req)
-            let mut raw_pairs: List[(Hash128, Hash128)] = List::with_capacity(n)
-            let mut mod_hashes: List[Hash128] = List::with_capacity(n)
-            for _ in 0..n:
-                th := c.hash(req)
-                mh := c.hash(req)
-                raw_pairs.push((th, mh))
-                mod_hashes.push(mh)
-            self.resolve_mod_metas(&mod_hashes)
-            let mut resolved: List[u32?] = List::with_capacity(n)
-            let mut ext_pairs: List[(Hash128, u32)] = []
-            for (th, mh) in &raw_pairs:
-                match self.mod_meta_cache.get(&mh).and_then(fn(x): x.clone()):
-                    .Some(mm) =>
-                        resolved.push(.Some(mm.mod_idx))
-                        ext_pairs.push((th, mm.mod_idx))
-                    .None => resolved.push(.None)
-            let mut ext_w = writer()
-            ext_w.len(ext_pairs.len())
-            for (th, m_idx) in &ext_pairs:
-                ext_w.hash(th)
-                ext_w.u32(m_idx)
-            let mut er = if !ext_pairs.is_empty():
-                reader(self.host.ext_call(EXT_TUPLE_PLANS, &ext_w.bytes))
-            else:
-                reader([])
-            let mut w = writer()
-            for slot in &resolved:
-                match slot:
-                    .Some(_) =>
-                        if !er.at_end() && er.u8() != 0:
-                            w.u8(1)
-                            w.take_blob(er.blob())
-                        else:
-                            w.u8(0)
-                    .None => w.u8(0)
-            return w.bytes
+            return self.handle_plans(req, &mut c)
         if kind == "c_owned":
             let .Some(hashes) = read_path_hashes(req, &mut c) else:
                 return [0, 0, 0, 0, 0, 0, 0, 0]
@@ -3345,8 +3311,154 @@ impl BackHost:
         self.host.abort("Collect", "an unknown back-half host request `$kind`")
         []
 
+    # Fetches and caches per-module tuple-template member plans directly from
+    # `SLOT_FRONT` (`goal plans <unit> 0 <mod>`), deduplicated across workers
+    # via `OP_CLAIM(NS_TUPLE_PLANS, mod_idx)` (zero `OP_EXT`).
+    fn handle_plans(&mut self, req: &List[u8], c: &mut Cursor) -> List[u8]:
+        n := c.count(req)
+        let mut raw_pairs: List[(Hash128, Hash128)] = List::with_capacity(n)
+        let mut mod_hashes: List[Hash128] = List::with_capacity(n)
+        for _ in 0..n:
+            th := c.hash(req)
+            mh := c.hash(req)
+            raw_pairs.push((th, mh))
+            mod_hashes.push(mh)
+        self.resolve_mod_metas(&mod_hashes)
+        let mut w = writer()
+        for (th, mh) in &raw_pairs:
+            let .Some(mm) = self.mod_meta_cache.get(&mh).and_then(fn(x): x.clone()) else:
+                w.u8(0)
+                continue
+            self.ensure_mod_plans(mm.mod_idx, mm.unit)
+            match self.plans_cache.get(&mm.mod_idx).and_then(fn(pm): pm.get(&th)):
+                .Some(plan) =>
+                    w.u8(1)
+                    w.blob(plan)
+                .None => w.u8(0)
+        w.bytes
+
+    fn ensure_mod_plans(&mut self, mod_idx: u32, unit_idx: u32) -> void:
+        if self.plans_cache.contains_key(&mod_idx):
+            return
+        bytes := match self.host.claim(NS_TUPLE_PLANS, mod_idx):
+            .Some(hit) => hit
+            .None =>
+                job := "goal plans $unit_idx 0 $mod_idx".to_utf8()
+                let .Some(ans) = self.host.stage_call_leaf(SLOT_FRONT, &job) else:
+                    return
+                let .Some(encoded) = repack_plans(&ans) else:
+                    self.host.abort(
+                        "Body",
+                        "the front stage failed on the bodies: its answer does not read",
+                    )
+                    return
+                self.host.claim_finish(NS_TUPLE_PLANS, mod_idx, &encoded)
+                encoded
+        self.plans_cache[mod_idx] = decode_plans_map(bytes)
+
+    # Renders an owned body directly via `SLOT_TIR_VIEW` and appends the
+    # `(path, text, syn)` record to `NS_OWN_TEXT` (test-only; guarded by
+    # `verifies()` so `page.wasm` dead-code-eliminates it).
+    fn handle_render_own(&mut self, req: &List[u8], c: &mut Cursor) -> void:
+        item := c.str(req)
+        sub := c.u32(req)
+        blob_id := c.u32(req)
+        summary_view := c.str(req)
+        kept := [for _ in 0..c.count(req) => (c.u32(req), c.u32(req))]
+        syn := [for _ in 0..c.count(req) => c.u32(req)]
+        if !c.ok():
+            return
+        let .Some(p) = self.program() else:
+            return
+        if !matches_tir_pat(&p.render_tir_pats, item):
+            return
+        path := if sub == 0: item else: "$item#$sub"
+        if !self.rendered_own.insert(path):
+            return
+        let mut tv = writer()
+        tv.u8(NS_DEEP)
+        tv.u8(KIND_DEEP)
+        tv.len(p.by_module.len())
+        for (mh, sec_idx) in &p.by_module:
+            tv.hash(*mh)
+            tv.u32(p.sections[usize(*sec_idx)].items_blob)
+        tv.u32(blob_id)
+        tv.u32(0)
+        tv.u32(READ_ALL)
+        tv.u8(0)
+        tv.len(kept.len())
+        for (call_i, val_i) in &kept:
+            tv.u32(call_i)
+            tv.u32(val_i)
+        let mut text = match self.host.stage_call_leaf(SLOT_TIR_VIEW, &tv.bytes):
+            .Some(ans) => string::from_utf8_lossy(ans)
+            .None => "no view of this body: stage failed\n"
+        text = "$text$summary_view"
+        let mut rec = writer()
+        rec.str(path)
+        rec.str(text)
+        rec.len(syn.len())
+        rec.words(&syn)
+        self.host.kv_append(NS_OWN_TEXT, &rec.bytes)
+
+# Decodes `front_stage`'s `goal plans` reply (path table + `(def_row, blob)*`)
+# into a flat `(template_hash, plan_blob)*` table for `NS_TUPLE_PLANS`.
+# Returns `.None` on any empty, truncated, out-of-range parent/index, or
+# trailing-bytes reply so the caller aborts the build instead of silently
+# omitting tuple plans.
+fn repack_plans(answer: &List[u8]) -> List[u8]?:
+    if answer.is_empty():
+        return .None
+    let mut r = reader(answer.clone())
+    count := r.count()
+    let mut hashes: List[Hash128] = List::with_capacity(count)
+    for _ in 0..count:
+        parent := r.u32()
+        kind := r.u8()
+        seg := r.str()
+        if kind >= 8:
+            return .None
+        ph := if parent == NONE: ZERO else: hashes.get(usize(parent))?
+        hashes.push(child_path_hash(ph, kind, seg))
+    for _ in 0..r.count():
+        r.skip_blob()
+    for _ in 0..r.count():
+        _ := r.u8()
+        words := r.count()
+        r.skip(words * 4)
+    n_plans := r.count()
+    let mut out = writer()
+    out.len(n_plans)
+    for _ in 0..n_plans:
+        idx := usize(r.u32())
+        blob := r.blob()
+        h := hashes.get(idx)?
+        out.hash(h)
+        out.take_blob(blob)
+    if r.ok() && r.at_end(): .Some(out.bytes) else: .None
+
+fn decode_plans_map(bytes: List[u8]) -> Map[Hash128, List[u8]]:
+    let mut out: Map[Hash128, List[u8]] = {}
+    if bytes.len() < 4:
+        return out
+    let mut r = reader(bytes)
+    for _ in 0..r.count():
+        h := r.hash()
+        plan := r.blob()
+        out[h] = plan
+    out
+
 tests:
     use std.testing.{assert, assert_equal}
+    use pkg.driver.protocol.{
+        CLAIM_WON,
+        OP_CLAIM,
+        OP_CLAIM_FINISH,
+        OP_RUNTIME,
+        OP_STAGE_CALL,
+        RT_ABORT,
+    }
+    use pkg.host.Compiler
     use pkg.types.wire.TAG_HASHED
 
     fn deep_row_linking(child: Hash128?) -> List[u8]:
@@ -3410,3 +3522,110 @@ tests:
             [for h in frontier => mixed_rows.get(h).map(fn(r): r.clone())]
         )
         assert_equal(mixed_res, [true, false, false, false])
+
+    struct PlansMockCompiler:
+        reply: List[u8]
+        reply_buf: List[u8] = []
+        aborts: List[(string, string)] = []
+        finished_claims: usize = 0
+
+    impl Compiler for PlansMockCompiler:
+        fn ask(&mut self, request: &List[u8]) -> usize:
+            if request.is_empty():
+                self.reply_buf = []
+                return 0
+            op := request[0]
+            if op == OP_CLAIM:
+                self.reply_buf = [CLAIM_WON]
+                return 1
+            if op == OP_STAGE_CALL:
+                let mut ans: List[u8] = [1u8]
+                ans.extend(self.reply.clone())
+                self.reply_buf = ans
+                return self.reply_buf.len()
+            if op == OP_CLAIM_FINISH:
+                self.finished_claims += 1
+                self.reply_buf = []
+                return 0
+            if op == OP_RUNTIME && request.len() >= 2 && request[1] == RT_ABORT:
+                let mut r = reader(request.slice(2, request.len()))
+                self.aborts.push((r.str(), r.str()))
+                self.reply_buf = []
+                return 0
+            self.reply_buf = []
+            0
+
+        fn answer(&mut self, into: &mut List[u8]) -> void:
+            for i in 0..self.reply_buf.len():
+                into[i] = self.reply_buf[i]
+
+        fn bytes(&mut self, _tag: u32, _column: &List[u8]) -> void:
+            pass
+
+    fn valid_plans_reply() -> List[u8]:
+        let mut w = writer()
+        w.u32(1)
+        w.u32(NONE)
+        w.u8(0)
+        w.str("app")
+        w.u32(0)
+        w.u32(0)
+        w.u32(1)
+        w.u32(0)
+        w.blob(&[1u8, 2, 3])
+        w.bytes
+
+    it("rejects malformed or unknown-parent goal plans answers"):
+        # Valid reply decodes and round-trips.
+        ok := repack_plans(&valid_plans_reply()).expect("valid plans")
+        decoded := decode_plans_map(ok)
+        assert_equal(decoded.len(), 1)
+        # Empty reply is rejected.
+        assert(repack_plans(&[]).is_none())
+        # Truncated reply is rejected.
+        assert(repack_plans(&[1u8, 0, 0, 0, 0xFF]).is_none())
+        # Unknown parent index in path table is rejected.
+        let mut bad_parent = writer()
+        bad_parent.u32(1)
+        bad_parent.u32(7)
+        bad_parent.u8(1)
+        bad_parent.str("bad")
+        bad_parent.u32(0)
+        bad_parent.u32(0)
+        bad_parent.u32(0)
+        assert(repack_plans(&bad_parent.bytes).is_none())
+        # Out-of-range plan def index is rejected.
+        let mut bad_idx = writer()
+        bad_idx.u32(1)
+        bad_idx.u32(NONE)
+        bad_idx.u8(0)
+        bad_idx.str("app")
+        bad_idx.u32(0)
+        bad_idx.u32(0)
+        bad_idx.u32(1)
+        bad_idx.u32(9)
+        bad_idx.blob(&[1u8])
+        assert(repack_plans(&bad_idx.bytes).is_none())
+        # Trailing bytes are rejected.
+        let mut trailing = valid_plans_reply()
+        trailing.push(0xAA)
+        assert(repack_plans(&trailing).is_none())
+
+    it("aborts the build when goal plans returns an unreadable answer"):
+        # Unknown parent index triggers `host.abort("Body", ...)` and never finishes the claim.
+        let mut bad_parent = writer()
+        bad_parent.u32(1)
+        bad_parent.u32(42)
+        bad_parent.u8(1)
+        bad_parent.str("orphan")
+        bad_parent.u32(0)
+        bad_parent.u32(0)
+        bad_parent.u32(0)
+        for bad_reply in [[], [1u8, 0, 0, 0], bad_parent.bytes]:
+            let mock = box(PlansMockCompiler { reply: bad_reply })
+            let mut bh = new_back_host(DriverHost { compiler: mock })
+            bh.ensure_mod_plans(3, 1)
+            assert_equal(mock.aborts.len(), 1)
+            assert_equal(mock.aborts[0]._0, "Body")
+            assert(mock.aborts[0]._1.contains("its answer does not read"))
+            assert_equal(mock.finished_claims, 0)
