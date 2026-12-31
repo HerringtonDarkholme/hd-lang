@@ -145,8 +145,7 @@ fn names_of(ck: &mut Ck, t: u32, valued: bool) -> List[string]:
     syms.extend(ck.m.bounds.method_names(t))
     for sym in ck.m.by_method.keys():
         syms.push(*sym)
-    for sym in ck.m.local_methods.keys():
-        syms.push(*sym)
+    syms.extend(ck.m.local_methods.names_at(ck.m.bounds.seen_from()))
     syms.extend([for (sym, _) in value_methods(ck, t) => sym])
     [for s in syms => ck.names.text(s)]
 

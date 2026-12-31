@@ -1632,6 +1632,7 @@ impl Stage:
                     build.paths,
                     build.deep,
                     fn(t): env.closure_repr(pool, t),
+                    build.usize_bits,
                     tables,
                     &mut out,
                 ):

@@ -76,6 +76,14 @@ pub struct Site:
     ## The location of the call.
     pub caller: u32
 
+# What a body has on the program's stack: how much, or a slot of it.
+enum Frame:
+    ## The temporary that is the number of bytes.
+    All(to: u32)
+    ## The one that is how far the slot is from their start, that number, and how
+    ## many bytes it has.
+    Slot(to: u32, of: u32, size: u32)
+
 ## Some functions, as words.
 pub struct Il:
     out: BytesOut
@@ -86,9 +94,9 @@ pub struct Il:
     # Where the function's record starts, and the code of its first block.
     record: usize
     first: usize
-    # The temporaries that hold the addresses of its frame's bytes, and how many
-    # there are.
-    slots: List[(u32, u32)]
+    # What its first block starts with: how many bytes each body takes on the
+    # program's stack, and where in them each of its slots is.
+    frames: List[Frame]
     # The symbols of the entries and the requests, after those of functions.
     entries: u32
     requests: u32
@@ -106,7 +114,7 @@ pub fn il(functions: usize, known: usize) -> Il:
         known: List::filled(functions + known + REQUESTS.len(), 0),
         record: 0,
         first: 0,
-        slots: [],
+        frames: [],
         entries,
         requests: entries + u32(known),
         weight: 0,
@@ -183,23 +191,29 @@ impl Il:
 
     ## Ends the function, which has so many temporaries and blocks.
     ##
-    ## Cost: the function's words move once if its frame has bytes.
+    ## Cost: the function's words move once if a body has slots.
     pub fn end(&mut self, temporaries: usize, blocks: u32) -> void:
-        if !self.slots.is_empty():
+        if !self.frames.is_empty():
             code := self.out.cut(self.first)
-            for (to, size) in replace(&mut self.slots, []):
-                by := if size <= 4: ops.ALLOC4 else if size <= 8: ops.ALLOC8 else: ops.ALLOC16
-                self.one(to, I64, by, .Const(i64(size)))
+            for frame in replace(&mut self.frames, []):
+                match frame:
+                    .All(to) => self.none(to, I32, ops.FRAME)
+                    .Slot(to, of, size) => self.two(to, I64, ops.SLOT, .Tmp(of), .Const(i64(size)))
             self.out.bytes(&code, 0, code.len())
         length := (self.out.written() - self.record) / 4
         self.out.set_u32(self.record + 4, u32(length))
         self.out.set_u32(self.record + 16, u32(temporaries))
         self.out.set_u32(self.record + 20, blocks)
 
-    ## `to` is the address of `size` bytes of the function's frame, the same ones
-    ## each time: QBE has them where the first block asks, wherever this is.
-    pub fn slot(&mut self, to: u32, size: u32) -> void:
-        self.slots.push((to, size))
+    ## `to` is how many bytes a body takes on the program's stack: those of its
+    ## slots that stay there (`slots` in `vendor/qbe/slots.c`).
+    pub fn frame(&mut self, to: u32) -> void:
+        self.frames.push(.All(to))
+
+    ## `to` is how far a slot of `size` bytes is from the start of those that
+    ## `of` counts. It is only added to where that is.
+    pub fn slot(&mut self, to: u32, of: u32, size: u32) -> void:
+        self.frames.push(.Slot(to, of, size))
 
     ## Says after a function's end where its body is in the module, which its
     ## symbols are, and which bodies are in it in place of calls, whose

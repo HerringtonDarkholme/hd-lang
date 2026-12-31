@@ -1,0 +1,16 @@
+# @dump: stdout
+# @build: dev | release | native release
+# The index is one more than the counter, and there is no place before the
+# first of an empty list for the loop to stop at.
+use std.meta.inline
+
+@inline(.Never)
+fn next(a: &List[i64], n: usize) -> i64:
+    let total: i64 = 0
+    for i in 0..n:
+        total += a[i + 1]
+    total
+
+pub fn main() -> void $ Console:
+    println("${next(&[], 0)} ${next(&[5], 0)} ${next(&[5, 6], 1)}")
+    println("${next(&[], 1)}")

@@ -117,6 +117,10 @@ compile(Fn *fn, FILE *outf)
 		jtguard(fn);
 	fillcfg(fn);
 	filluse(fn);
+	if (slots(fn)) {
+		fillcfg(fn);
+		filluse(fn);
+	}
 	n = promote(fn);
 	if (threadvars(fn)) {
 		fillcfg(fn);
@@ -128,7 +132,7 @@ compile(Fn *fn, FILE *outf)
 		filluse(fn);
 	check(fn);
 	fillalias(fn);
-	if (loadopt(fn)) {
+	if (loadopt(fn, 1)) {
 		filluse(fn);
 		fillalias(fn);
 	}
@@ -142,12 +146,18 @@ compile(Fn *fn, FILE *outf)
 	filldom(fn);
 	check(fn);
 	gvn(fn);
+	fieldaddrs(fn);
 	simplcfg(fn);
 	movebytes(fn);
 	filluse(fn);
 	filldom(fn);
 	gcm(fn);
 	filluse(fn);
+	/* two reads at an address that was computed twice are now two reads
+	 * of one address */
+	fillalias(fn);
+	if (loadopt(fn, 0))
+		filluse(fn);
 	check(fn);
 	threadjmp(fn);
 	if (T.cansel && ifconvert(fn)) {
@@ -166,6 +176,8 @@ compile(Fn *fn, FILE *outf)
 		check(fn);
 	}
 	if (fuse_rotate(fn))
+		filluse(fn);
+	if (loopaddrs(fn))
 		filluse(fn);
 	hdopt(fn);
 	if (T.gpr0 == 1 && !T.arm64) {

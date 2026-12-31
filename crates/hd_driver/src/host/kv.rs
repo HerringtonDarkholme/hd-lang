@@ -361,6 +361,8 @@ impl KvBoard {
                 });
                 Ok(vec![op::CLAIM_WON])
             }
+            // ruled out: `wait_while` above returns, with the lock held, only once
+            // the state is no longer `Running`.
             ClaimState::Running => unreachable!("wait_while exited while Running"),
         }
     }

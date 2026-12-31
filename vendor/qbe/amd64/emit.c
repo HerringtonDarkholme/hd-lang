@@ -101,8 +101,8 @@ static struct {
 	{ Otruncd,  Ks, "cvtsd2ss %0, %=" },
 	{ Ostosi,   Ki, "cvttss2si%k %0, %=" },
 	{ Odtosi,   Ki, "cvttsd2si%k %0, %=" },
-	{ Oswtof,   Ka, "xorps %D=, %D=\n\tcvtsi2%k %W0, %=" },
-	{ Osltof,   Ka, "xorps %D=, %D=\n\tcvtsi2%k %L0, %=" },
+	{ Oswtof,   Ka, "xorps %D=, %D=\n\tcvtsi2%kl %W0, %=" },
+	{ Osltof,   Ka, "xorps %D=, %D=\n\tcvtsi2%kq %L0, %=" },
 	{ Ocast,    Ki, "movq %D0, %L=" },
 	{ Ocast,    Ka, "movq %L0, %D=" },
 
@@ -685,7 +685,7 @@ Nolea:
 		/* copies are used for many things; see my note
 		 * to understand how to load big constants:
 		 * https://c9x.me/notes/2015-09-19.html */
-		assert(rtype(i.to) != RMem);
+		must(rtype(i.to) != RMem);
 		if (req(i.to, R) || req(i.arg[0], R))
 			break;
 		if (req(i.to, i.arg[0]))
@@ -764,7 +764,7 @@ Nolea:
 		if (rtype(i.arg[0]) != RCon)
 			goto Table;
 		con = &e->fn->con[i.arg[0].val];
-		assert(isreg(i.to) && con->type == CAddr);
+		must(isreg(i.to) && con->type == CAddr);
 		sym = objmode ? 0 : str(con->sym.id);
 		if (T.apple && (con->sym.type & SThr)) {
 			fprintf(e->f,
@@ -798,14 +798,14 @@ Nolea:
 		case SExtThr:
 			/* initial-exec TLS: load offset from
 			 * GOT, add to thread-base register */
-			assert(!con->bits.i);
+			must(!con->bits.i);
 			emitf("movq %%fs:0, %L=", &i, e);
 			emitgot("addq", 0x03, "@gottpoff", QBE_GOTTPOFF,
 				con->sym, i.to, e);
 			break;
 		case SExt:
 			/* load address from the GOT */
-			assert(!con->bits.i);
+			must(!con->bits.i);
 			emitgot("movq", 0x8b, "@gotpcrel", QBE_GOTPCREL,
 				con->sym, i.to, e);
 			break;
@@ -843,7 +843,7 @@ Nolea:
 		 * maybe we should split Osalloc in 2 different
 		 * instructions depending on the result
 		 */
-		assert(e->fp == RBP);
+		must(e->fp == RBP);
 		if (T.windows) {
 			Ins p;
 			if (rtype(i.arg[0]) == RCon
@@ -942,10 +942,10 @@ emitlbl(Blk *b, E *e)
 }
 
 static void
-emitalign(E *e)
+emitalign(Blk *b, E *e)
 {
 	if (objmode)
-		codealign();
+		codealign(b->id);
 	else
 		fprintf(e->f, ".p2align 4\n");
 }
@@ -1175,6 +1175,8 @@ emitblks(E *e, int *rclob, int nclr)
 				emits(".section .text.unlikely,\"ax\",@progbits", e);
 			apart = 1;
 		}
+		if (objmode)
+			codeloop(b->loop > 1 && !apart);
 		/* where the code goes on without a jump */
 		next = b->link;
 		if (next && next->cold && !b->cold && fn->apart)
@@ -1188,7 +1190,7 @@ emitblks(E *e, int *rclob, int nclr)
 				 || 4 * b->pred[p]->weight >= b->weight))
 					break;
 			if (p != b->npred)
-				emitalign(e);
+				emitalign(b, e);
 			emitlbl(b, e);
 		}
 		if (fn->late) {

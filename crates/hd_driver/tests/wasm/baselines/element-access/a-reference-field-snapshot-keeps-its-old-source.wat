@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $replaced (param $header i32) (param $next i32) (param $n i32) (result i32) (local $old i32) (local $total i32) (local $value i32)
+  (func $replaced (param $header i32) (param $next i32) (param $n i32) (result i32) (local $old i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 v128) (local $t4 v128)
     ;; 8 |     old := header.items
     local.get $header
     i32.load $heap
@@ -39,67 +39,120 @@
       i32.load $heap
       local.set $total
     ;; 11 |     for i in 0..n:
+      local.get $header
       local.get $n
-      local.get $next
-      i32.le_u
+      i32.lt_u
+      local.set $t0
+      local.get $n
+      local.get $header
+      local.get $t0
+      select
+      local.get $header
+      i32.sub
+      local.tee $t0
+      i32.const 4
+      i32.ge_u
       if
-        block
-          loop
-            local.get $header
-            local.get $n
-            i32.ge_u
-            br_if 1
-            local.get $header
-            local.tee $value
-            i32.const 1
-            i32.add
-            local.set $header
-    ;; 12 |         total += old[i]
-            local.get $total
-            local.get $old
-            local.get $value
-            i32.const 4
-            i32.mul
-            i32.add
-            i32.load $heap
-            i32.add
-            local.set $total
-    ;; 11 |     for i in 0..n:
-            br 0
-          end
-        end
-      else
-        block
-          loop
-            local.get $header
-            local.get $n
-            i32.ge_u
-            br_if 1
-            local.get $header
-            local.tee $value
-            i32.const 1
-            i32.add
-            local.set $header
-    ;; 12 |         total += old[i]
-            local.get $value
-            local.get $next
-            i32.ge_u
-            if
-              call $rt:panic
-              unreachable
+        local.get $header
+        local.get $next
+        i32.lt_u
+        local.set $t1
+        local.get $next
+        local.get $header
+        local.get $t1
+        select
+        local.get $header
+        i32.sub
+        local.tee $t1
+        i32.const 4
+        i32.ge_u
+        if
+          local.get $t1
+          local.get $t0
+          i32.lt_u
+          local.set $t2
+          local.get $t1
+          local.get $t0
+          local.get $t2
+          select
+          local.set $t0
+          v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+          local.set $t3
+          block
+            loop
+              local.get $t3
+              local.get $old
+              local.get $header
+              i32.const 4
+              i32.mul
+              i32.add
+              v128.load $heap
+              local.get $header
+              i32.const 4
+              i32.add
+              local.set $header
+              i32x4.add
+              local.set $t3
+              local.get $t0
+              i32.const 4
+              i32.sub
+              local.tee $t1
+              local.set $t0
+              local.get $t1
+              i32.const 4
+              i32.lt_u
+              br_if 1
+              br 0
             end
-            local.get $total
-            local.get $old
-            local.get $value
-            i32.const 4
-            i32.mul
-            i32.add
-            i32.load $heap
-            i32.add
-            local.set $total
-    ;; 11 |     for i in 0..n:
-            br 0
           end
+          local.get $t3
+          local.get $t3
+          v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
+          i8x16.swizzle
+          i32x4.add
+          local.tee $t3
+          local.set $t4
+          local.get $total
+          local.get $t3
+          local.get $t4
+          v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
+          i8x16.swizzle
+          i32x4.add
+          i32x4.extract_lane 0
+          i32.add
+          local.set $total
+        end
+      end
+      block
+        loop
+          local.get $header
+          local.get $n
+          i32.ge_u
+          br_if 1
+          local.get $header
+          local.tee $t0
+          i32.const 1
+          i32.add
+          local.set $header
+    ;; 12 |         total += old[i]
+          local.get $t0
+          local.get $next
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $total
+          local.get $old
+          local.get $t0
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          i32.add
+          local.set $total
+    ;; 11 |     for i in 0..n:
+          br 0
         end
       end
     end

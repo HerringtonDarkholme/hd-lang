@@ -3,99 +3,70 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 1))
-  (func $lanes (param $v.0 v128) (param $v.1 v128) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t2 i32)
+  (func $lanes (param $v.0 v128) (param $v.1 v128) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 39 |     for k in 0..8:
-    block
-      i32.const 0
-      i32.const 8
-      local.set $t0
-      local.set $t1
-      br 0
-    end
     block
       loop
-        block
-          block
-            block
-              block
-                local.get $t1
-                local.get $t0
-                i32.ge_u
-                br_if 5
-                local.get $t1
-                local.tee $value
-                i32.const 1
-                i32.add
-                local.set $t1
-                br 1
-              end
-            end
+        local.get $t0
+        i32.const 8
+        i32.ge_u
+        br_if 1
+        local.get $t0
+        local.tee $value
+        i32.const 1
+        i32.add
+        local.set $t0
     ;; 40 |         total += v.lane(k)
-            local.get $v.0
-            local.get $value
-            i32.const 2
-            i32.shl
-            i32.const 0
-            i32.sub
-            local.set $t2
-            i32.const 128
-            local.get $t2
-            local.get $t2
-            i32.const 16
-            i32.ge_u
-            select
-            i8x16.splat
-            v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
-            i8x16.add
-            i8x16.swizzle
-            local.get $v.1
-            local.get $value
-            i32.const 2
-            i32.shl
-            i32.const 16
-            i32.sub
-            local.set $value
-            i32.const 128
-            local.get $value
-            local.get $value
-            i32.const 16
-            i32.ge_u
-            select
-            i8x16.splat
-            v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
-            i8x16.add
-            i8x16.swizzle
-            v128.or
-            i32x4.extract_lane 0
-            local.set $value
-            local.get $total
-            local.get $value
-            i32.add
-            local.set $total
+        local.get $total
+        local.get $v.0
+        local.get $value
+        i32.const 2
+        i32.shl
+        i32.const 0
+        i32.sub
+        local.set $total
+        i32.const 128
+        local.get $total
+        local.get $total
+        i32.const 16
+        i32.ge_u
+        select
+        i8x16.splat
+        v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
+        i8x16.add
+        i8x16.swizzle
+        local.get $v.1
+        local.get $value
+        i32.const 2
+        i32.shl
+        i32.const 16
+        i32.sub
+        local.set $total
+        i32.const 128
+        local.get $total
+        local.get $total
+        i32.const 16
+        i32.ge_u
+        select
+        i8x16.splat
+        v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
+        i8x16.add
+        i8x16.swizzle
+        v128.or
+        i32x4.extract_lane 0
+        i32.add
+        local.set $total
     ;; 39 |     for k in 0..8:
-            br 1
-          end
-        end
         br 0
       end
     end
     ;; 41 |     total
     local.get $total
   )
-  (func $from_start (param $text.0 i32) (param $text.1 i32) (result i32) (local $lines i32) (local $at i32) (local $t0 v128) (local $t1 v128) (local $t2 i32)
-    ;; 13 |     let (at, lines) = (0usize, 0usize)
-    block
-      block
-        br 0
-      end
-      br 0
-    end
+  (func $from_start (param $text.0 i32) (param $text.1 i32) (result i32) (local $at i32) (local $lines i32)
     ;; 14 |     while text.len() - at >= 16:
     block
       loop
-        block
-          br 0
-        end
         local.get $text.1
         local.get $at
         i32.sub
@@ -104,24 +75,18 @@
         i32.eqz
         br_if 1
     ;; 15 |         lines += Simd::[u8, 16]::load_str(text, at).simd_eq(Simd::[u8, 16]::splat(10)).count()
+        local.get $lines
         local.get $text.0
         local.get $at
         i32.add
         v128.load $heap align=1
-        local.set $t0
         i32.const 10
         i8x16.splat
-        local.set $t1
-        local.get $t0
-        local.get $t1
         i8x16.eq
         i8x16.bitmask
         i64.extend_i32_u
         i64.popcnt
         i32.wrap_i64
-        local.set $t2
-        local.get $lines
-        local.get $t2
         i32.add
         local.set $lines
     ;; 16 |         at += 16
@@ -136,95 +101,74 @@
     ;; 17 |     lines
     local.get $lines
   )
-  (func $unchecked_lanes (param $v.0 v128) (param $v.1 v128) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $t1 i32)
+  (func $unchecked_lanes (param $v.0 v128) (param $v.1 v128) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 45 |     for k in 0..n:
-    block
-      i32.const 0
-      local.set $t0
-      br 0
-    end
     block
       loop
-        block
-          block
-            block
-              block
-                local.get $t0
-                local.get $n
-                i32.ge_u
-                br_if 5
-                local.get $t0
-                local.tee $value
-                i32.const 1
-                i32.add
-                local.set $t0
-                br 1
-              end
-            end
+        local.get $t0
+        local.get $n
+        i32.ge_u
+        br_if 1
+        local.get $t0
+        local.tee $value
+        i32.const 1
+        i32.add
+        local.set $t0
     ;; 46 |         total += v.lane(k)
-            local.get $value
-            i32.const 8
-            i32.ge_u
-            if
-              call $rt:panic'1
-              unreachable
-            end
-            local.get $v.0
-            local.get $value
-            i32.const 2
-            i32.shl
-            i32.const 0
-            i32.sub
-            local.set $t1
-            i32.const 128
-            local.get $t1
-            local.get $t1
-            i32.const 16
-            i32.ge_u
-            select
-            i8x16.splat
-            v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
-            i8x16.add
-            i8x16.swizzle
-            local.get $v.1
-            local.get $value
-            i32.const 2
-            i32.shl
-            i32.const 16
-            i32.sub
-            local.set $value
-            i32.const 128
-            local.get $value
-            local.get $value
-            i32.const 16
-            i32.ge_u
-            select
-            i8x16.splat
-            v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
-            i8x16.add
-            i8x16.swizzle
-            v128.or
-            i32x4.extract_lane 0
-            local.set $value
-            local.get $total
-            local.get $value
-            i32.add
-            local.set $total
-    ;; 45 |     for k in 0..n:
-            br 1
-          end
+        local.get $value
+        i32.const 8
+        i32.ge_u
+        if
+          call $rt:panic'1
+          unreachable
         end
+        local.get $total
+        local.get $v.0
+        local.get $value
+        i32.const 2
+        i32.shl
+        i32.const 0
+        i32.sub
+        local.set $total
+        i32.const 128
+        local.get $total
+        local.get $total
+        i32.const 16
+        i32.ge_u
+        select
+        i8x16.splat
+        v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
+        i8x16.add
+        i8x16.swizzle
+        local.get $v.1
+        local.get $value
+        i32.const 2
+        i32.shl
+        i32.const 16
+        i32.sub
+        local.set $total
+        i32.const 128
+        local.get $total
+        local.get $total
+        i32.const 16
+        i32.ge_u
+        select
+        i8x16.splat
+        v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
+        i8x16.add
+        i8x16.swizzle
+        v128.or
+        i32x4.extract_lane 0
+        i32.add
+        local.set $total
+    ;; 45 |     for k in 0..n:
         br 0
       end
     end
     ;; 47 |     total
     local.get $total
   )
-  (func $from_inside (param $text.0 i32) (param $text.1 i32) (param $from i32) (result i32) (local $lines i32) (local $t0 v128) (local $t1 v128) (local $t2 i32)
-    ;; 20 |     size := text.len()
-    block
-      br 0
-    end
+  (func $from_inside (param $text.0 i32) (param $text.1 i32) (param $from i32) (result i32) (local $lines i32)
     ;; 21 |     if from >= size:
     local.get $from
     local.get $text.1
@@ -234,13 +178,6 @@
       i32.const 0
       return
     ;; 21 |     if from >= size:
-    end
-    ;; 23 |     let (at, lines) = (from, 0usize)
-    block
-      block
-        br 0
-      end
-      br 0
     end
     ;; 24 |     while size - at >= 16:
     block
@@ -253,24 +190,18 @@
         i32.eqz
         br_if 1
     ;; 25 |         lines += Simd::[u8, 16]::load_str(text, at).simd_eq(Simd::[u8, 16]::splat(10)).count()
+        local.get $lines
         local.get $text.0
         local.get $from
         i32.add
         v128.load $heap align=1
-        local.set $t0
         i32.const 10
         i8x16.splat
-        local.set $t1
-        local.get $t0
-        local.get $t1
         i8x16.eq
         i8x16.bitmask
         i64.extend_i32_u
         i64.popcnt
         i32.wrap_i64
-        local.set $t2
-        local.get $lines
-        local.get $t2
         i32.add
         local.set $lines
     ;; 26 |         at += 16
@@ -285,18 +216,7 @@
     ;; 27 |     lines
     local.get $lines
   )
-  (func $unchecked_start (param $text.0 i32) (param $text.1 i32) (param $from i32) (result i32) (local $lines i32) (local $t0 v128) (local $t1 v128) (local $t2 i32)
-    ;; 30 |     size := text.len()
-    block
-      br 0
-    end
-    ;; 31 |     let (at, lines) = (from, 0usize)
-    block
-      block
-        br 0
-      end
-      br 0
-    end
+  (func $unchecked_start (param $text.0 i32) (param $text.1 i32) (param $from i32) (result i32) (local $lines i32)
     ;; 32 |     while size - at >= 16:
     block
       loop
@@ -321,24 +241,18 @@
           call $rt:panic'2
           unreachable
         end
+        local.get $lines
         local.get $text.0
         local.get $from
         i32.add
         v128.load $heap align=1
-        local.set $t0
         i32.const 10
         i8x16.splat
-        local.set $t1
-        local.get $t0
-        local.get $t1
         i8x16.eq
         i8x16.bitmask
         i64.extend_i32_u
         i64.popcnt
         i32.wrap_i64
-        local.set $t2
-        local.get $lines
-        local.get $t2
         i32.add
         local.set $lines
     ;; 34 |         at += 16

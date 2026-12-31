@@ -59,7 +59,8 @@ pub let LOAN_CLOSE: u8 = 61
 pub let OWN_LOANS: u8 = 62
 pub let VECTOR: u8 = 63
 ## The tags from here to the last are of a link's own copy of a body alone
-## (`pkg.evidence`, `pkg.memory.environments`), and no stored body has one.
+## (`pkg.evidence`, `pkg.memory.environments`, `pkg.memory.shared_cell`), and no stored
+## body has one.
 pub let GIVEN: u8 = 64
 pub let CONTEXT_FIND: u8 = 65
 pub let CONTEXT_ENTRY: u8 = 66
@@ -68,6 +69,10 @@ pub let ENV_NEW: u8 = 68
 pub let ENV_OF: u8 = 69
 pub let CAPTURE: u8 = 70
 pub let ENV_TAKEN: u8 = 71
+## The cell that says which variant enum value `a` is, as a `u32` (rustc's
+## `Discriminant`): a value of `a`'s cell that no variant names is one of its
+## untagged variant. Only a `SwitchInt` asks it.
+pub let CELL_OF: u8 = 72
 
 ## What a data word means (`Op`). `VALUES`, `BLOCKS` and `RECORD` point at a
 ## record in `extra`: a length word, then that many words. `PLACE` is a
@@ -158,20 +163,21 @@ pub let TAG_NAMES: List[string] = [
     "EnvOf",
     "Capture",
     "EnvTaken",
+    "CellOf",
 ]
 
 ## The operand kind of data word `a`, by tag.
 pub let OPS_A: List[u8] = [
     5, 5, 5, 0, 5, 1, 1, 8, 1, 0, 1, 0, 5, 8, 1, 8, 1, 0, 0, 0, 0, 1, 5, 1, 0, 0, 5, 3, 1, 9, 9, 9,
     9, 0, 9, 9, 5, 8, 8, 0, 8, 3, 5, 1, 3, 4, 4, 1, 0, 1, 1, 1, 0, 0, 3, 5, 9, 2, 2, 0, 2, 2, 9, 5,
-    5, 1, 1, 1, 5, 1, 5, 0,
+    5, 1, 1, 1, 5, 1, 5, 0, 1,
 ]
 
 ## The operand kind of data word `b`, by tag.
 pub let OPS_B: List[u8] = [
     8, 0, 0, 0, 6, 3, 3, 6, 6, 0, 1, 0, 8, 6, 8, 6, 6, 6, 0, 0, 6, 8, 6, 6, 0, 0, 8, 0, 0, 5, 1, 5,
     0, 0, 5, 5, 5, 3, 0, 0, 1, 7, 0, 7, 3, 1, 0, 5, 0, 7, 8, 8, 0, 0, 7, 0, 0, 8, 8, 0, 5, 5, 0, 6,
-    0, 5, 5, 8, 8, 5, 5, 0,
+    0, 5, 5, 8, 8, 5, 5, 0, 0,
 ]
 
 ## A `Prim`'s operator (`PrimOp`).
