@@ -16,7 +16,6 @@ pub use pkg.graph.flags.{
     ASKS_NAMES,
     ASKS_NOTHING,
     ASKS_USES,
-    FIXTURE,
     INTERFACES,
     LINTS,
     NARROWED,

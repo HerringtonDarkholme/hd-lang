@@ -204,7 +204,7 @@ struct Shell {
     /// Where the session started, which `:reload` loads its scope from.
     cwd: PathBuf,
     program: disk::Program,
-    store: crate::kept::Store,
+    store: hd_cache::packed::Store,
     /// Source/check entries and initialized code ABI of completed inputs.
     metadata: hd_driver::Session,
     /// The text of each input that the program keeps, by number; each one's file

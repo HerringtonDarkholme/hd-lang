@@ -8,9 +8,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use hd_base::Hash128;
-use hd_cache::{CacheStore, EntryKind, encode_entry};
 
 use super::{LOOKUPS_PER_READER, Settings, Store, WAITING_BYTES, locked, read_locked};
+use crate::{CacheStore, EntryKind, encode_entry};
 
 fn scratch(name: &str) -> hd_testkit::Scratch {
     let target = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/kept-tests");
@@ -24,7 +24,7 @@ fn settings(root: &Path) -> Settings {
         record: Some(Hash128(1)),
         maker: None,
         files: 64,
-        start: crate::selfhost::start_cache,
+        start: hd_stages::testing::cache,
         valid: || true,
         warn: |root, why| panic!("{}: {why}", root.display()),
         collect: |_| (),

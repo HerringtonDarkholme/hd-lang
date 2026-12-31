@@ -33,7 +33,6 @@ use pkg.graph.project.{
     ENTERED,
     ENTRY,
     EXECUTABLE,
-    FIXTURE,
     HAS_TESTS,
     INTEGRATION,
     Input,
@@ -253,13 +252,9 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
     if analyze:
         for roots in roots.as_ref():
             narrowed.extend(roots.clone())
-    fixture := match &goal:
-        .Fixture(_) => true
-        _ => false
     flags = (
         flags
         | flag(ANALYZE, analyze)
-        | flag(FIXTURE, fixture)
         | flag(TESTS, goal == .Tests || goal == .CheckTests)
         | flag(PROGRAM, entry.is_some())
         | flag(NARROWED, analyze && roots.is_some())

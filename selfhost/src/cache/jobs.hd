@@ -1,6 +1,6 @@
 ## The jobs of the `cache` stage (`src/bin/cache_stage.hd`), which has one
 ## command's use of the compile cache (`pkg.cache.run`). Its host
-## (`crates/hd_command/src/kept.rs`) reads and writes the bytes of the entries
+## (`crates/hd_cache/src/packed.rs`) reads and writes the bytes of the entries
 ## itself, outside of the stage and by as many threads as ask at once.
 ##
 ## A job starts with its number; the first is [`START`], [`DUE`] or [`READER`].

@@ -44,3 +44,16 @@ pub trait Front: Send {
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<UnitColumns, String>;
 }
+
+/// A tool as a function of its jobs, for a crate below this one
+/// (`hd_cache::packed`).
+pub type Answering =
+    Box<dyn FnMut(Vec<u8>, &mut dyn FnMut(&[u8]) -> Vec<u8>) -> Result<Vec<u8>, String> + Send>;
+
+/// `tool`, whose jobs give one answer each.
+pub fn answering(mut tool: Box<dyn Front>) -> Answering {
+    Box::new(move |job, serve| {
+        let [answer, ..] = tool.run(job, serve)?;
+        answer.ok_or_else(|| "the stage gave no answer".to_owned())
+    })
+}

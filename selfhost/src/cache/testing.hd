@@ -490,7 +490,7 @@ impl OpenFile:
         _ := self.handle.file.set_modified!(self.handle.process.world.clock.now())
 
     # Writes what waits to the disk, as `Data` of
-    # `crates/hd_command/src/kept/machine.rs` does before each other operation on
+    # `crates/hd_cache/src/packed/machine.rs` does before each other operation on
     # the file. A crash in the middle leaves the first half of it.
     fn drain!(&self) -> Result[void, IoError]:
         if self.handle.waiting.is_empty():

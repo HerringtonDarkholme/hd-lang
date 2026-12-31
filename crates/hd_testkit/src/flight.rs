@@ -107,6 +107,11 @@ impl<S: CacheStore> SingleFlight<S> {
         }
     }
 
+    /// The store below.
+    pub fn inner(&self) -> &S {
+        &self.inner
+    }
+
     fn lock(&self) -> MutexGuard<'_, Flights> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
