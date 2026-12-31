@@ -187,6 +187,33 @@ fn only_tests(f: &Func, b: usize) -> bool:
 fn most(t: &Test) -> u64:
     if t.long: 0xFFFF_FFFF_FFFF_FFFF else: 0xFFFF_FFFF
 
+# Which of the values from `from` to `to` pass test `t`, and which do not: those of
+# the first and the last that may, or none.
+fn split(t: &Test, from: u64, to: u64) -> ((u64, u64)?, (u64, u64)?):
+    c := t.than
+    if t.less:
+        (
+            if c > from: .Some((from, min(to, c - 1))) else: .None,
+            if c <= to: .Some((max(from, c), to)) else: .None
+        )
+    else if c < from || c > to:
+        (.None, .Some((from, to)))
+    else if from == to:
+        (.Some((c, c)), .None)
+    else:
+        start := if c == from: c + 1 else: from
+        end := if c == to: c - 1 else: to
+        (.Some((c, c)), .Some((start, end)))
+
+# The first and the last value that may come to block `b`, of those from `from` to
+# `to` that come to the one before it, whose test is `t` and which goes to `next`.
+fn come(t: &Test, next: (u32, u32), b: u32, from: u64, to: u64) -> (u64, u64)?:
+    let (yes, no) = next
+    if yes == no || yes == NO_VALUE || no == NO_VALUE:
+        return .Some((from, to))
+    let (these, others) = split(t, from, to)
+    if yes == b: these else: others
+
 # Has a table answer each of the largest parts of `tree` that one can.
 fn choose(
     asked: &List[Test?],
@@ -221,11 +248,22 @@ fn choose(
         all.high = max(all.high, s.high)
         all.below = min(all.below, s.below)
         all.above = max(all.above, s.above)
-    # The tests that a table answers, or that one was not made for.
-    let mut done: List[bool] = List::filled(tree.len(), false)
+    # The values that come to each test that no table answers yet, if any do.
+    let mut values: List[(u64, u64)?] = []
     for k in 0..tree.len():
-        if k > 0 && done[usize(over[k])]:
-            done[k] = true
+        let here: (u64, u64)? = .None
+        if k == 0:
+            match &asked[usize(tree[0])]:
+                .Some(t) => here = .Some((0, most(&t)))
+                .None => pass
+        else:
+            above := usize(over[k])
+            match (&values[above], &asked[usize(tree[above])]):
+                (.Some((from, to)), .Some(t)) =>
+                    here = come(&t, next[usize(tree[above])], tree[k], from, to)
+                _ => pass
+        values.push(here)
+        let .Some(range) = here else:
             continue
         s := sums[k]
         count := max(s.less, s.equal)
@@ -246,16 +284,29 @@ fn choose(
         entries := (high.wrapping_sub(low) & most(&t)) + 1
         if entries < FEWEST || entries > MOST:
             continue
-        done[k] = true
-        if !make(asked, tree[k], low, usize(entries), inner, next, out) && dense(count, 0, high):
-            _ := make(asked, tree[k], 0, usize(high) + 1, inner, next, out)
+        if (
+            make(asked, tree[k], range, low, usize(entries), inner, next, out)
+            || high < MOST && dense(count, 0, high) && make(
+                asked,
+                tree[k],
+                range,
+                0,
+                usize(high) + 1,
+                inner,
+                next,
+                out,
+            )
+        ):
+            values[k] = .None
 
 # Has a table of `entries` values from `low` on answer the tests from block `root`
-# on, which tell none of the others apart. Gives false where they do: those below
-# `low` go to another block than those above.
+# on, to which the values from `range._0` to `range._1` come and which tell none of
+# the others apart. Gives false where they do: those below `low` go to another block
+# than those above.
 fn make(
     asked: &List[Test?],
     root: u32,
+    range: (u64, u64),
     low: u64,
     entries: usize,
     inner: &List[bool],
@@ -270,7 +321,7 @@ fn make(
     # The ways of each test: what it goes to, or no block where no value does.
     let mut ways: List[(u32, u32, u32)] = []
     # A block that values from one to another go to, and whether it is a test.
-    let mut work: List[(u32, bool, u64, u64)] = [(root, true, 0, most)]
+    let mut work: List[(u32, bool, u64, u64)] = [(root, true, range._0, range._1)]
     while true:
         let .Some((b, asks, from, to)) = work.pop() else:
             break
@@ -279,22 +330,8 @@ fn make(
             continue
         let .Some(t) = &asked[usize(b)] else:
             continue
-        c := t.than
         let (yes, no) = next[usize(b)]
-        # The values that go each way, if there are any.
-        let (these, others): ((u64, u64)?, (u64, u64)?) = if t.less:
-            (
-                if c > from: .Some((from, min(to, c - 1))) else: .None,
-                if c <= to: .Some((max(from, c), to)) else: .None
-            )
-        else if c < from || c > to:
-            (.None, .Some((from, to)))
-        else if from == to:
-            (.Some((c, c)), .None)
-        else:
-            start := if c == from: c + 1 else: from
-            end := if c == to: c - 1 else: to
-            (.Some((c, c)), .Some((start, end)))
+        let (these, others) = split(&t, from, to)
         let mut goes = [NO_VALUE, NO_VALUE]
         # What the first way leads to comes before what the other does, which may
         # have its value among others.
@@ -472,6 +509,11 @@ tests:
     it("two runs of cases are two tables"):
         cases := [for k in 0u64..16 => if k < 8: 50 + k else: 5000 + k]
         assert_equal(tables_of(.I32, &cases), [8, 8])
+
+    it("a run of cases longer than a table may be is two, each of the values that come to it"):
+        assert_equal(tables_of(.I32, &[for k in 0u64..65520 => k]), [65520])
+        assert_equal(tables_of(.I32, &[for k in 0u64..65521 => k]), [32759, 32761])
+        assert_equal(tables_of(.I64, &[for k in 0u64..65521 => k.wrapping_sub(5)]), [32759, 32761])
 
     it("tests one after another are a table too, and the first of two for one value wins"):
         let (b, v) = building(.I32)
