@@ -56,7 +56,7 @@ selects one. The playground steps are in [`e2e.ts`](e2e.ts). The browser needs W
 - Hovering a name shows what it refers to: an item's signature and doc, or
   a local's type. Typing `.` offers the receiver's fields and methods, and
   a begun name (or Ctrl+Space) the names in scope. The answers come from
-  `hd lsp`'s server inside the compiler wasm ([`crates/hd_web/src/lsp.rs`](../../crates/hd_web/src/lsp.rs),
+  `hd lsp`'s server inside the compiler wasm ([`selfhost/src/lsp/web_session.hd`](../../selfhost/src/lsp/web_session.hd),
   [`src/lsp-host.ts`](src/lsp-host.ts)).
 - **Test** runs the test cases, as `hd test` does, whether or not the entry
   module declares `main`: the `tests:` blocks, `*_test.hd` test modules, and

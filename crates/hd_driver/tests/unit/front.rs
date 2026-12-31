@@ -251,6 +251,30 @@ fn unknown_front_requests_record_stage_bug_and_stop() {
             "coordinator-only request opcode",
         ),
         (
+            "coordinator-only OP_SRC_MEM outside coordinator",
+            vec![host_op::OP_SRC_MEM],
+            false,
+            "coordinator-only request opcode",
+        ),
+        (
+            "coordinator-only OP_RUN_BEGIN outside coordinator",
+            vec![host_op::OP_RUN_BEGIN],
+            false,
+            "coordinator-only request opcode",
+        ),
+        (
+            "coordinator-only OP_RUN_END outside coordinator",
+            vec![host_op::OP_RUN_END],
+            false,
+            "coordinator-only request opcode",
+        ),
+        (
+            "OP_RUN_END without matching OP_RUN_BEGIN",
+            vec![host_op::OP_RUN_END, 0, 0, 0, 0],
+            true,
+            "without matching OP_RUN_BEGIN",
+        ),
+        (
             "unknown OP_BLOB_GATHER mode",
             vec![host_op::OP_BLOB_GATHER, 99],
             true,
@@ -666,5 +690,181 @@ fn one_failed_front_instance_reports_once_across_callers() {
         probe_session_ended_by(3),
         Some((1, 3)),
         "expected one report and three silenced follow-up callers"
+    );
+}
+
+/// Scoped sub-runs (`OP_RUN_BEGIN` / `OP_RUN_END`) isolate `KvBoard` claims and
+/// source bindings, and free every unkept blob and dynamic `OP_SRC_MEM` set on
+/// exit while promoting kept blobs to the parent scope. Over 100 sub-runs, live
+/// blobs grow strictly with what is kept and slot capacity stays constant.
+#[test]
+fn scoped_subruns_isolate_claims_and_reclaim_unkept_blobs_over_100_runs() {
+    let sources = MemorySources::default();
+    let store = MemoryStore::default();
+    let host = hd_testkit::serial_host(&sources, &store);
+
+    let begin_req = |sets: &[u32]| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_RUN_BEGIN);
+        w.len_of(sets);
+        for &s in sets {
+            w.u32(s);
+        }
+        w.bytes
+    };
+    let end_req = |keep: &[u32]| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_RUN_END);
+        w.len_of(keep);
+        for &id in keep {
+            w.u32(id);
+        }
+        w.bytes
+    };
+    let put_blob_req = |payload: &[u8]| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_BLOB_PUT);
+        w.u8(0);
+        w.u32(1);
+        w.blob(payload);
+        w.bytes
+    };
+    let src_mem_req = |base: u32, path: &str, text: &str| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_SRC_MEM);
+        w.u32(base);
+        w.u8(0);
+        w.u32(1);
+        w.str(path);
+        w.str(text);
+        w.bytes
+    };
+    let claim_req = |ns: u8, key: u32| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_CLAIM);
+        w.u8(ns);
+        w.u32(key);
+        w.bytes
+    };
+    let finish_claim_req = |ns: u8, key: u32, val: &[u8]| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_CLAIM_FINISH);
+        w.u8(ns);
+        w.u32(key);
+        w.u32(1);
+        w.u8(host_op::CLAIM_PART_INLINE);
+        w.blob(val);
+        w.bytes
+    };
+
+    let ((), live_bytes_after, _) = with_host_blob_bytes(|| {
+        let mut th = TestHost::new(&host);
+        let mut kept_ids = Vec::new();
+        let mut slots_at_10 = 0usize;
+
+        for run in 1..=100u32 {
+            th.serve_coord(&begin_req(&[])).unwrap();
+
+            // Register a scoped in-memory source set and overlay it.
+            let m_reply = th
+                .serve_coord(&src_mem_req(
+                    u32::MAX,
+                    "src/main.hd",
+                    &format!("x := {run}\n"),
+                ))
+                .unwrap();
+            let mut mr = Reader::new(&m_reply);
+            let set_id = mr.u32();
+            assert_eq!(mr.u8(), 0);
+            assert_eq!(mr.count(), 1);
+            assert_eq!(mr.str(), "src/main.hd");
+            let _ = mr.hash();
+            assert!(mr.ok() && mr.at_end());
+
+            let ov_reply = th
+                .serve_coord(&src_mem_req(
+                    set_id,
+                    "src/main.hd",
+                    &format!("x := {}\n", run + 1000),
+                ))
+                .unwrap();
+            let mut or = Reader::new(&ov_reply);
+            let ov_id = or.u32();
+            assert_ne!(ov_id, set_id);
+
+            // Claim (ns=1, key=7) MUST win fresh in EVERY sub-run (never answered
+            // by the previous sub-run's completed claim!).
+            assert_eq!(
+                th.serve_coord(&claim_req(1, 7)).unwrap(),
+                [host_op::CLAIM_WON],
+                "sub-run {run} saw a leaked claim from an earlier sub-run"
+            );
+            th.serve_coord(&finish_claim_req(1, 7, &run.to_le_bytes()))
+                .unwrap();
+            // Inside the same sub-run, the claim hits with THIS run's value.
+            let hit = th.serve_coord(&claim_req(1, 7)).unwrap();
+            assert_eq!(&hit[1..], &run.to_le_bytes());
+
+            // Allocate 3 temp blobs and 1 optionally-kept blob inside the sub-run.
+            let mut temp_id = 0u32;
+            for k in 0..3u32 {
+                let r = th
+                    .serve_coord(&put_blob_req(&vec![u8::try_from(k).unwrap(); 256]))
+                    .unwrap();
+                let mut pr = Reader::new(&r);
+                let _ = (pr.u32(), pr.u32(), pr.count());
+                temp_id = pr.u32();
+            }
+
+            let keep_this_run = run % 10 == 0;
+            let mut keep_slice = Vec::new();
+            if keep_this_run {
+                let r = th
+                    .serve_coord(&put_blob_req(format!("kept-{run}").as_bytes()))
+                    .unwrap();
+                let mut pr = Reader::new(&r);
+                let _ = (pr.u32(), pr.u32(), pr.count());
+                let kid = pr.u32();
+                keep_slice.push(kid);
+                kept_ids.push((run, kid));
+            }
+
+            th.serve_coord(&end_req(&keep_slice)).unwrap();
+
+            // Unkept temp blob from the ended sub-run is freed and rejected.
+            assert!(
+                th.blob_bytes(temp_id).is_err(),
+                "unkept temp blob survived OP_RUN_END in run {run}"
+            );
+            // Live blob count equals EXACTLY the kept count, and all scoped sets freed.
+            assert_eq!(th.live_blob_count(), kept_ids.len(), "run {run}");
+            assert_eq!(
+                th.live_set_count(),
+                0,
+                "scoped OP_SRC_MEM sets leaked in run {run}"
+            );
+
+            if run == 10 {
+                slots_at_10 = th.blob_slot_count();
+            }
+        }
+
+        // Verify all 10 kept blobs survived intact and slot capacity grew only with kept blobs.
+        assert_eq!(kept_ids.len(), 10);
+        for &(run, kid) in &kept_ids {
+            assert_eq!(
+                th.blob_bytes(kid).unwrap(),
+                format!("kept-{run}").as_bytes()
+            );
+        }
+        assert!(
+            th.blob_slot_count() <= slots_at_10 + kept_ids.len(),
+            "BlobArena slots grew with run count instead of kept count: at_10={slots_at_10}, at_100={}",
+            th.blob_slot_count()
+        );
+    });
+    assert_eq!(
+        live_bytes_after, 0,
+        "BlobArena leaked bytes after TestHost drop"
     );
 }

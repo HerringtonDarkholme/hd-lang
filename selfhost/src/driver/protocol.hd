@@ -35,6 +35,7 @@ pub let OP_POOL_SEND: u8 = 22
 pub let OP_POOL_WAIT: u8 = 23
 pub let OP_POOL_END: u8 = 24
 pub let OP_RUNTIME: u8 = 25
+pub let OP_SRC_MEM: u8 = 26
 pub let OP_BLOB_HASH: u8 = 27
 pub let OP_BLOB_SCAN: u8 = 28
 pub let OP_HKV_GET: u8 = 29
@@ -43,6 +44,8 @@ pub let OP_KV_SLOT: u8 = 31
 pub let OP_STAGE_CONFIG: u8 = 128
 pub let OP_STAGE_CALL: u8 = 129
 pub let OP_STAGE_END: u8 = 130
+pub let OP_RUN_BEGIN: u8 = 131
+pub let OP_RUN_END: u8 = 132
 
 # `OP_BLOB_GATHER` output modes.
 pub let GATHER_BYTES: u8 = 0

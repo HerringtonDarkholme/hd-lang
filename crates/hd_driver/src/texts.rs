@@ -11,9 +11,11 @@ use hd_project::SourceSet;
 
 /// Where one package's texts come from.
 #[derive(Clone)]
-enum Origin<'a> {
+pub(crate) enum TextOrigin<'a> {
     /// The set the run was given.
     Set(&'a dyn SourceSet),
+    /// An owned or overlaid set registered for this run (`OP_SRC_MEM`).
+    Owned(Arc<dyn SourceSet + Send + Sync + 'a>),
     /// A handle that outlives the run (`SourceSet::detach`).
     Detached(Arc<dyn SourceSet + Send>),
     /// None: the text of a module the run did not read is unknown.
@@ -28,7 +30,7 @@ pub struct Texts<'a> {
     /// Per module, its package and its path in that package's set.
     sources: Arc<[(u16, String)]>,
     /// Per package, where its texts come from.
-    from: Arc<[Origin<'a>]>,
+    from: Arc<[TextOrigin<'a>]>,
     /// What a set says of the first text that is not the one it listed.
     changed: Arc<OnceLock<String>>,
 }
@@ -40,13 +42,12 @@ pub(crate) fn empty() -> &'static Arc<str> {
 }
 
 impl<'a> Texts<'a> {
-    /// Texts read lazily through their supplied package source sets.
-    pub(crate) fn lazy(sources: &[(u16, String)], sets: &[&'a dyn SourceSet]) -> Self {
-        let from = sets.iter().map(|s| Origin::Set(*s)).collect();
+    /// Texts read lazily through their supplied package source origins.
+    pub(crate) fn lazy_origins(sources: &[(u16, String)], from: Vec<TextOrigin<'a>>) -> Self {
         Texts {
             cells: sources.iter().map(|_| OnceLock::new()).collect(),
             sources: sources.into(),
-            from,
+            from: from.into(),
             changed: Arc::default(),
         }
     }
@@ -58,9 +59,10 @@ impl<'a> Texts<'a> {
             .from
             .iter()
             .map(|f| match f {
-                Origin::Set(s) => s.detach().map_or(Origin::Gone, Origin::Detached),
-                Origin::Detached(s) => Origin::Detached(Arc::clone(s)),
-                Origin::Gone => Origin::Gone,
+                TextOrigin::Set(s) => s.detach().map_or(TextOrigin::Gone, TextOrigin::Detached),
+                TextOrigin::Owned(s) => s.detach().map_or(TextOrigin::Gone, TextOrigin::Detached),
+                TextOrigin::Detached(s) => TextOrigin::Detached(Arc::clone(s)),
+                TextOrigin::Gone => TextOrigin::Gone,
             })
             .collect();
         Texts {
@@ -110,9 +112,10 @@ impl<'a> Texts<'a> {
             text
         };
         let text = match self.from.get(usize::from(*package))? {
-            Origin::Set(s) => read(*s),
-            Origin::Detached(s) => read(&**s),
-            Origin::Gone => return None,
+            TextOrigin::Set(s) => read(*s),
+            TextOrigin::Owned(s) => read(&**s),
+            TextOrigin::Detached(s) => read(&**s),
+            TextOrigin::Gone => return None,
         };
         Some(cell.get_or_init(|| text))
     }

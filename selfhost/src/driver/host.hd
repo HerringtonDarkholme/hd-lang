@@ -44,7 +44,10 @@ use pkg.driver.protocol.{
     OP_POOL_START,
     OP_POOL_WAIT,
     OP_RUNTIME,
+    OP_RUN_BEGIN,
+    OP_RUN_END,
     OP_SRC_LIST,
+    OP_SRC_MEM,
     OP_SRC_READ,
     OP_SRC_STATUS,
     OP_STAGE_CALL,
@@ -710,6 +713,32 @@ impl DriverHost:
 
     # ---- Sources ----
 
+    ## Registers an in-memory source set (`base_set = .None`) or an overlay over
+    ## an existing `base_set`, returning `(set_id, identity?, [(path, stamp)])`.
+    pub fn src_mem(
+        &self,
+        base_set: u32?,
+        name: string?,
+        files: &List[(string, string)],
+    ) -> (u32, Hash128?, List[(string, Hash128)]):
+        let mut w = writer()
+        w.u8(OP_SRC_MEM)
+        w.u32(base_set.unwrap_or(0xFFFF_FFFF))
+        match name:
+            .Some(n) =>
+                w.u8(1)
+                w.str(n)
+            .None => w.u8(0)
+        w.len(files.len())
+        for (path, text) in files:
+            w.str(path)
+            w.str(text)
+        let mut r = reader(self.call(&w.bytes))
+        set_id := r.u32()
+        let id: Hash128? = if r.u8() != 0: .Some(r.hash()) else: .None
+        entries := [for _ in 0..r.count() => (r.str(), r.hash())]
+        (set_id, id, entries)
+
     ## Lists `(identity?, paths)` for source set `set_id`.
     pub fn src_list_raw(&self, set_id: usize) -> List[u8]:
         let mut w = writer()
@@ -780,6 +809,26 @@ impl DriverHost:
     ## Drops idle instances of stage `slot` when a phase finishes.
     pub fn stage_end(&self, slot: u8) -> void:
         self.send(&[OP_STAGE_END, slot])
+
+    ## Begins an isolated sub-run scope with its own `KvBoard`, text bindings,
+    ## and optional logical-to-physical source-set mapping `sets`.
+    pub fn run_begin(&self, sets: &List[u32]) -> void:
+        let mut w = writer()
+        w.u8(OP_RUN_BEGIN)
+        w.len(sets.len())
+        for s in sets:
+            w.u32(*s)
+        self.send(&w.bytes)
+
+    ## Ends the current sub-run scope, promoting `keep_blobs` to the parent
+    ## scope and freeing all other blobs and dynamic source sets created in it.
+    pub fn run_end(&self, keep_blobs: &List[u32]) -> void:
+        let mut w = writer()
+        w.u8(OP_RUN_END)
+        w.len(keep_blobs.len())
+        for b in keep_blobs:
+            w.u32(*b)
+        self.send(&w.bytes)
 
     ## Runs a synchronous nested call on stage `slot` with a hole-spliced job
     ## (`JOB_HOLES`), storing its output straight into `BlobArena` (`RESULT_BLOBS`).

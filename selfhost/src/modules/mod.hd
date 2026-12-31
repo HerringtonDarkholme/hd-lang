@@ -15,4 +15,5 @@ pub use self.{
     skims,
     spelled,
     table,
+    test_programs,
 }

@@ -2,39 +2,46 @@
 //! initialized input modules are imported by later extensions. The host
 //! reports an outcome before the compiler commits an extension's ABI.
 
-use hd_driver::diagnostics::Diag;
-use hd_web::{ReplBuild, ReplError, ReplOutcome, Session};
+use hd_web::{Response, STATUS_ERRORS, STATUS_MALFORMED, STATUS_OK, Session};
 
-fn errors(b: &ReplBuild) -> Vec<String> {
-    b.diagnostics
-        .iter()
-        .filter(|d| d.is_error())
-        .map(|d| d.message.clone())
-        .collect()
-}
+use crate::{repl_input, repl_outcome, repl_rebuild_as, repl_start};
+
+const OUTCOME_JOINED: u8 = 0;
+const OUTCOME_DROPPED: u8 = 1;
+const OUTCOME_FAILED: u8 = 2;
 
 /// The names of a module's exports.
 fn exports(wasm: &[u8]) -> Result<Vec<String>, String> {
     hd_run::module_exports(wasm)
 }
 
+fn input_num(r: &Response) -> u32 {
+    let rest = r.json.split("\"input\":").nth(1).expect("input field");
+    let end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    rest[..end].parse().expect("u32 input")
+}
+
 /// A started session.
 fn started(files: &[(&str, &str)]) -> Session {
     let mut s = Session::new(crate::std_fixture::std().clone());
-    let start = s.repl_start(files.iter().copied()).expect("start");
-    assert!(errors(&start).is_empty(), "{:?}", errors(&start));
-    assert_eq!((start.input, start.wasm.is_none()), (0, true));
+    let start = s.respond(&repl_start(files));
+    assert_eq!(start.status, STATUS_OK, "{}", start.json);
+    assert_eq!(start.json, "{\"diagnostics\":[],\"input\":0}");
+    assert!(start.wasm.is_empty());
     s
 }
 
 /// Builds `text` as the next input, which must build, and reports that it
 /// ran with status 0.
-fn joined(s: &mut Session, text: &str) -> ReplBuild {
-    let b = s.repl_input(text).expect("input");
-    assert!(errors(&b).is_empty(), "{text}: {:?}", errors(&b));
-    assert!(b.wasm.is_some(), "{text}");
-    s.repl_outcome(b.input, ReplOutcome::Joined)
-        .expect("outcome");
+fn joined(s: &mut Session, text: &str) -> Response {
+    let b = s.respond(&repl_input(text));
+    assert_eq!(b.status, STATUS_OK, "{text}: {}", b.json);
+    assert!(!b.wasm.is_empty(), "{text}");
+    let n = input_num(&b);
+    let out = s.respond(&repl_outcome(n, OUTCOME_JOINED));
+    assert_eq!(out.status, STATUS_OK, "{}", out.json);
     b
 }
 
@@ -57,38 +64,33 @@ fn doc_examples_build_as_one_repl_input() {
 fn a_session_returns_one_program_per_input() -> Result<(), String> {
     let mut s = started(&[]);
     let rate = joined(&mut s, "rate := +3\n");
-    assert_eq!(rate.input, 1);
+    assert_eq!(input_num(&rate), 1);
     joined(&mut s, "fn price(n: i32) -> i32: n * rate\n");
     joined(&mut s, "fn total() -> i32: price(+2)\n");
     let call = joined(&mut s, "total()\n");
-    assert_eq!(call.input, 4);
-    let names = exports(call.wasm.as_deref().expect("a module"))?;
+    assert_eq!(input_num(&call), 4);
+    let names = exports(&call.wasm)?;
     assert!(names.contains(&"hd.init.4".to_owned()), "{names:?}");
     assert!(names.contains(&"hd.poll.4".to_owned()), "{names:?}");
     for n in 1..4 {
         assert!(!names.contains(&format!("hd.init.{n}")), "{names:?}");
         assert!(!names.contains(&format!("hd.poll.{n}")), "{names:?}");
     }
-    let base_names = exports(rate.wasm.as_deref().expect("base module"))?;
+    let base_names = exports(&rate.wasm)?;
     assert!(base_names.iter().any(|n| n == "hd.reset"), "{base_names:?}");
-    let wat = wasmprinter::print_bytes(call.wasm.as_deref().unwrap()).unwrap();
+    let wat = wasmprinter::print_bytes(&call.wasm).unwrap();
     assert!(wat.contains("\"hd:session:"), "{wat}");
 
-    let redeclared = s
-        .repl_input("fn price(n: i32) -> i32: n * rate + 1\n")
-        .expect("input");
-    assert!(redeclared.wasm.is_none());
-    let codes: Vec<_> = redeclared
-        .diagnostics
-        .iter()
-        .map(|d| {
-            (
-                d.code.as_ref().map(hd_base::diag::Code::as_str),
-                d.file.as_deref(),
-            )
-        })
-        .collect();
-    assert_eq!(codes, [(Some("duplicate-binding"), Some("repl#5"))]);
+    let redeclared = s.respond(&repl_input("fn price(n: i32) -> i32: n * rate + 1\n"));
+    assert_eq!(redeclared.status, STATUS_ERRORS, "{}", redeclared.json);
+    assert!(redeclared.wasm.is_empty());
+    assert!(
+        redeclared
+            .json
+            .contains("\"path\":\"repl#5\",\"code\":\"duplicate-binding\""),
+        "{}",
+        redeclared.json
+    );
     // A `let` binding is assigned, not declared again.
     joined(&mut s, "let count = +1\n");
     joined(&mut s, "count = count + 1\n");
@@ -101,37 +103,42 @@ fn a_session_returns_one_program_per_input() -> Result<(), String> {
 #[test]
 fn a_failed_input_does_not_join() -> Result<(), String> {
     let mut s = started(&[]);
-    let panicked = s.repl_input("x := 1\n").expect("input");
-    assert!(panicked.wasm.is_some(), "{:?}", errors(&panicked));
-    s.repl_outcome(panicked.input, ReplOutcome::Failed)
-        .expect("outcome");
-    let unknown = s.repl_input("x + 1\n").expect("input");
-    assert!(unknown.wasm.is_none());
+    let panicked = s.respond(&repl_input("x := 1\n"));
+    assert_eq!(panicked.status, STATUS_OK, "{}", panicked.json);
+    assert!(!panicked.wasm.is_empty());
+    assert_eq!(
+        s.respond(&repl_outcome(input_num(&panicked), OUTCOME_FAILED))
+            .status,
+        STATUS_OK
+    );
+    let unknown = s.respond(&repl_input("x + 1\n"));
+    assert_eq!(unknown.status, STATUS_ERRORS, "{}", unknown.json);
+    assert!(unknown.wasm.is_empty());
     assert!(
-        unknown
-            .diagnostics
-            .iter()
-            .any(|d| d.code.as_ref().map(hd_base::diag::Code::as_str) == Some("unknown-name")),
-        "{:?}",
-        errors(&unknown)
+        unknown.json.contains("\"code\":\"unknown-name\""),
+        "{}",
+        unknown.json
     );
     let x = joined(&mut s, "x := 2\n");
-    assert_eq!(x.input, 3);
+    assert_eq!(input_num(&x), 3);
     // Failed input code remains in its initialized epoch, although the
     // compiler hides its declarations from subsequent source inputs.
-    let bytes = x.wasm.as_deref().expect("a module");
-    let names = exports(bytes)?;
+    let names = exports(&x.wasm)?;
     assert!(!names.iter().any(|n| n == "hd.init.1"), "{names:?}");
-    let wat = wasmprinter::print_bytes(bytes).unwrap();
+    let wat = wasmprinter::print_bytes(&x.wasm).unwrap();
     assert!(wat.contains("\"hd:session:0\""), "{wat}");
 
-    let stopped = s.repl_input("z := 3\n").expect("input");
-    s.repl_outcome(stopped.input, ReplOutcome::Dropped)
-        .expect("outcome");
-    let broken = s.repl_input("y := missing\n").expect("input");
-    assert!(broken.wasm.is_none());
+    let stopped = s.respond(&repl_input("z := 3\n"));
+    assert_eq!(
+        s.respond(&repl_outcome(input_num(&stopped), OUTCOME_DROPPED))
+            .status,
+        STATUS_OK
+    );
+    let broken = s.respond(&repl_input("y := missing\n"));
+    assert_eq!(broken.status, STATUS_ERRORS);
+    assert!(broken.wasm.is_empty());
     let y = joined(&mut s, "y := x\nz := 4\n");
-    let names = exports(y.wasm.as_deref().expect("a module"))?;
+    let names = exports(&y.wasm)?;
     assert!(!names.iter().any(|n| n == "hd.init.4"), "{names:?}");
     Ok(())
 }
@@ -161,13 +168,23 @@ fn a_broken_package_file_stops_only_the_inputs_that_reach_it() {
     ]);
     joined(&mut s, "1 + 2\n");
     joined(&mut s, "n := +3\n");
-    let named = s.repl_input("n + secret()\n").expect("input");
-    assert!(named.wasm.is_none());
-    let found = &named.diagnostics;
-    let own = |d: &Diag| d.file.as_deref() == Some("src/lib.hd");
+    let named = s.respond(&repl_input("n + secret()\n"));
+    assert_eq!(named.status, STATUS_ERRORS, "{}", named.json);
+    assert!(named.wasm.is_empty());
     assert!(
-        found.iter().any(Diag::is_error) && found.iter().all(own),
-        "{found:?}"
+        named.json.contains("\"path\":\"src/lib.hd\""),
+        "{}",
+        named.json
+    );
+    assert!(
+        !named.json.contains("\"path\":\"src/main.hd\""),
+        "{}",
+        named.json
+    );
+    assert!(
+        !named.json.contains("\"path\":\"src/junk.hd\""),
+        "{}",
+        named.json
     );
     let fixed = "fn secret() -> i32: +7\n";
     let mut s = started(&[
@@ -182,20 +199,40 @@ fn a_broken_package_file_stops_only_the_inputs_that_reach_it() {
 #[test]
 fn a_request_out_of_turn_is_refused() {
     let mut s = Session::new(crate::std_fixture::std().clone());
-    assert!(s.repl_input("1\n").is_err());
-    assert!(s.repl_outcome(0, ReplOutcome::Joined).is_err());
-    s.repl_start(Vec::<(&str, &str)>::new()).expect("start");
-    let one = s.repl_input("1\n").expect("input");
+    assert_eq!(s.respond(&repl_input("1\n")).status, STATUS_MALFORMED);
     assert_eq!(
-        s.repl_input("2\n").err(),
-        Some(ReplError("input 1 has no outcome yet".into()))
+        s.respond(&repl_outcome(0, OUTCOME_JOINED)).status,
+        STATUS_MALFORMED
     );
-    assert!(s.repl_outcome(2, ReplOutcome::Joined).is_err());
-    s.repl_outcome(one.input, ReplOutcome::Joined)
-        .expect("outcome");
+    assert_eq!(s.respond(&repl_start(&[])).status, STATUS_OK);
+    let one = s.respond(&repl_input("1\n"));
+    assert_eq!(one.status, STATUS_OK);
+    let blocked = s.respond(&repl_input("2\n"));
+    assert_eq!(
+        (blocked.status, blocked.json.as_str()),
+        (
+            STATUS_MALFORMED,
+            "{\"error\":\"input 1 has no outcome yet\"}"
+        )
+    );
+    assert_eq!(
+        s.respond(&repl_outcome(2, OUTCOME_JOINED)).status,
+        STATUS_MALFORMED
+    );
+    assert_eq!(
+        s.respond(&repl_outcome(input_num(&one), OUTCOME_JOINED))
+            .status,
+        STATUS_OK
+    );
     // An outcome is taken once.
-    assert!(s.repl_outcome(1, ReplOutcome::Joined).is_err());
-    assert!(s.repl_start([("repl#1", "x := 1\n")]).is_err());
+    assert_eq!(
+        s.respond(&repl_outcome(1, OUTCOME_JOINED)).status,
+        STATUS_MALFORMED
+    );
+    assert_eq!(
+        s.respond(&repl_start(&[("repl#1", "x := 1\n")])).status,
+        STATUS_MALFORMED
+    );
 }
 
 /// A compiled but unexecuted/stopped input never consumes a linking epoch.
@@ -203,21 +240,24 @@ fn a_request_out_of_turn_is_refused() {
 fn dropped_inputs_do_not_commit_their_initialized_module_abi() {
     let mut s = started(&[]);
     joined(&mut s, "let count = +1\n");
-    let dropped = s.repl_input("ghost := count + 10\n").expect("input");
-    assert!(errors(&dropped).is_empty(), "{:?}", errors(&dropped));
-    s.repl_outcome(dropped.input, ReplOutcome::Dropped)
-        .expect("drop");
+    let dropped = s.respond(&repl_input("ghost := count + 10\n"));
+    assert_eq!(dropped.status, STATUS_OK, "{}", dropped.json);
+    assert_eq!(
+        s.respond(&repl_outcome(input_num(&dropped), OUTCOME_DROPPED))
+            .status,
+        STATUS_OK
+    );
     let next = joined(&mut s, "count = count + 1\ncount\n");
-    let wat = wasmprinter::print_bytes(next.wasm.as_deref().unwrap()).unwrap();
+    let wat = wasmprinter::print_bytes(&next.wasm).unwrap();
     assert!(wat.contains("\"hd:session:0\""), "{wat}");
     assert!(!wat.contains("\"hd:session:1\""), "{wat}");
-    let missing = s.repl_input("ghost\n").expect("input");
-    assert!(missing.wasm.is_none());
+    let missing = s.respond(&repl_input("ghost\n"));
+    assert_eq!(missing.status, STATUS_ERRORS);
+    assert!(missing.wasm.is_empty());
     assert!(
-        missing
-            .diagnostics
-            .iter()
-            .any(|d| d.code.as_ref().map(hd_base::diag::Code::as_str) == Some("unknown-name"))
+        missing.json.contains("\"code\":\"unknown-name\""),
+        "{}",
+        missing.json
     );
 }
 
@@ -226,23 +266,25 @@ fn dropped_inputs_do_not_commit_their_initialized_module_abi() {
 #[test]
 fn rebuilding_sources_publishes_one_initialized_base_abi() -> Result<(), String> {
     let mut session = started(&[]);
-    let one = session
-        .repl_rebuild_input_as(1, "let count = +1\n")
-        .unwrap();
-    assert!(errors(&one).is_empty(), "{:?}", errors(&one));
-    session.repl_outcome(1, ReplOutcome::Joined).unwrap();
-    let two = session
-        .repl_rebuild_input_as(2, "count = count + 1\n")
-        .unwrap();
-    assert!(errors(&two).is_empty(), "{:?}", errors(&two));
-    let names = exports(two.wasm.as_deref().unwrap())?;
+    let one = session.respond(&repl_rebuild_as(1, "let count = +1\n"));
+    assert_eq!(one.status, STATUS_OK, "{}", one.json);
+    assert_eq!(
+        session.respond(&repl_outcome(1, OUTCOME_JOINED)).status,
+        STATUS_OK
+    );
+    let two = session.respond(&repl_rebuild_as(2, "count = count + 1\n"));
+    assert_eq!(two.status, STATUS_OK, "{}", two.json);
+    let names = exports(&two.wasm)?;
     assert!(names.iter().any(|name| name == "hd.init.1"));
     assert!(names.iter().any(|name| name == "hd.init.2"));
-    let base = wasmprinter::print_bytes(two.wasm.as_deref().unwrap()).unwrap();
+    let base = wasmprinter::print_bytes(&two.wasm).unwrap();
     assert!(!base.contains("\"hd:session:0\""));
-    session.repl_outcome(2, ReplOutcome::Joined).unwrap();
+    assert_eq!(
+        session.respond(&repl_outcome(2, OUTCOME_JOINED)).status,
+        STATUS_OK
+    );
     let three = joined(&mut session, "count\n");
-    let tail = wasmprinter::print_bytes(three.wasm.as_deref().unwrap()).unwrap();
+    let tail = wasmprinter::print_bytes(&three.wasm).unwrap();
     assert!(tail.contains("\"hd:session:0\""), "{tail}");
     assert!(!tail.contains("\"hd:session:1\""), "{tail}");
     Ok(())

@@ -92,70 +92,70 @@ use pkg.types.intern.NONE
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
 # Top-level `DriverRequest` goal tags (mirroring `crates/hd_driver/src/lib.rs`).
-let REQ_GOAL_PROGRAM: u8 = 0
-let REQ_GOAL_TESTS: u8 = 1
-let REQ_GOAL_SCENARIO: u8 = 2
-let REQ_GOAL_FIXTURE: u8 = 3
-let REQ_GOAL_ANALYZE: u8 = 4
-let REQ_GOAL_CHECK_TESTS: u8 = 5
-let REQ_GOAL_REPL_INPUT: u8 = 6
-let REQ_GOAL_ENGINE: u8 = 7
+pub let REQ_GOAL_PROGRAM: u8 = 0
+pub let REQ_GOAL_TESTS: u8 = 1
+pub let REQ_GOAL_SCENARIO: u8 = 2
+pub let REQ_GOAL_FIXTURE: u8 = 3
+pub let REQ_GOAL_ANALYZE: u8 = 4
+pub let REQ_GOAL_CHECK_TESTS: u8 = 5
+pub let REQ_GOAL_REPL_INPUT: u8 = 6
+pub let REQ_GOAL_ENGINE: u8 = 7
 
 # `DriverRequest` flag bits.
-let F_SINGLE_FILE: u32 = 1 << 0
-let F_METADATA_ONLY: u32 = 1 << 1
-let F_WANTS_POSITIONS: u32 = 1 << 2
-let F_DOC_SCOPES: u32 = 1 << 3
-let F_C_TABLES: u32 = 1 << 4
-let F_LINTS: u32 = 1 << 5
-let F_WASM64: u32 = 1 << 6
-let F_RELEASE_PROFILE: u32 = 1 << 7
-let F_CHECKED: u32 = 1 << 8
-let F_REPORT: u32 = 1 << 9
-let F_VERIFY_TIR: u32 = 1 << 10
-let F_VERIFY_OWN: u32 = 1 << 11
-let F_VERIFY_HITS: u32 = 1 << 12
-let F_VERIFY_STORED: u32 = 1 << 13
-let F_ARM_PRICES: u32 = 1 << 14
-let F_TRACE_ON: u32 = 1 << 15
-let F_HAS_FIXTURES_FEAT: u32 = 1 << 16
-let F_HAS_CHECKED_FEAT: u32 = 1 << 17
-let F_WANTS_CHECKED_OR_VERIFY: u32 = 1 << 18
-let F_MAP_INSTRUCTIONS: u32 = 1 << 19
-let F_HAS_SESSION: u32 = 1 << 20
-let F_SESSION_LINKED: u32 = 1 << 21
-let F_HAS_GRANTS: u32 = 1 << 22
-let F_HAS_QUERY: u32 = 1 << 23
-let F_HAS_HOSTS: u32 = 1 << 24
-let F_NATIVE_TARGET: u32 = 1 << 25
-let F_OPTIMIZED: u32 = 1 << 26
-let F_RENDER_TIR: u32 = 1 << 27
+pub let F_SINGLE_FILE: u32 = 1 << 0
+pub let F_METADATA_ONLY: u32 = 1 << 1
+pub let F_WANTS_POSITIONS: u32 = 1 << 2
+pub let F_DOC_SCOPES: u32 = 1 << 3
+pub let F_C_TABLES: u32 = 1 << 4
+pub let F_LINTS: u32 = 1 << 5
+pub let F_WASM64: u32 = 1 << 6
+pub let F_RELEASE_PROFILE: u32 = 1 << 7
+pub let F_CHECKED: u32 = 1 << 8
+pub let F_REPORT: u32 = 1 << 9
+pub let F_VERIFY_TIR: u32 = 1 << 10
+pub let F_VERIFY_OWN: u32 = 1 << 11
+pub let F_VERIFY_HITS: u32 = 1 << 12
+pub let F_VERIFY_STORED: u32 = 1 << 13
+pub let F_ARM_PRICES: u32 = 1 << 14
+pub let F_TRACE_ON: u32 = 1 << 15
+pub let F_HAS_FIXTURES_FEAT: u32 = 1 << 16
+pub let F_HAS_CHECKED_FEAT: u32 = 1 << 17
+pub let F_WANTS_CHECKED_OR_VERIFY: u32 = 1 << 18
+pub let F_MAP_INSTRUCTIONS: u32 = 1 << 19
+pub let F_HAS_SESSION: u32 = 1 << 20
+pub let F_SESSION_LINKED: u32 = 1 << 21
+pub let F_HAS_GRANTS: u32 = 1 << 22
+pub let F_HAS_QUERY: u32 = 1 << 23
+pub let F_HAS_HOSTS: u32 = 1 << 24
+pub let F_NATIVE_TARGET: u32 = 1 << 25
+pub let F_OPTIMIZED: u32 = 1 << 26
+pub let F_RENDER_TIR: u32 = 1 << 27
 
 # `FrontDone` fixed-width fast-path header length in bytes.
 let FRONT_HEADER_LEN: usize = 63
 
 # `DriverDone` top-level status tags.
-let DRIVER_STOPPED: u8 = 0
-let DRIVER_OK: u8 = 1
+pub let DRIVER_STOPPED: u8 = 0
+pub let DRIVER_OK: u8 = 1
 
 # `DriverDone` back-half disposition tags.
-let BACK_NONE: u8 = 0
-let BACK_CACHED_LINK: u8 = 1
-let BACK_TIR_ONLY: u8 = 2
-let BACK_OK: u8 = 3
-let BACK_REFUSED: u8 = 4
-let BACK_STOP: u8 = 5
+pub let BACK_NONE: u8 = 0
+pub let BACK_CACHED_LINK: u8 = 1
+pub let BACK_TIR_ONLY: u8 = 2
+pub let BACK_OK: u8 = 3
+pub let BACK_REFUSED: u8 = 4
+pub let BACK_STOP: u8 = 5
 
 # `DriverDone` stop stage tags.
-let STAGE_COLLECT: u8 = 0
-let STAGE_EMIT: u8 = 1
-let STAGE_LINK: u8 = 2
-let STAGE_PACKAGE_RESULT: u8 = 3
+pub let STAGE_COLLECT: u8 = 0
+pub let STAGE_EMIT: u8 = 1
+pub let STAGE_LINK: u8 = 2
+pub let STAGE_PACKAGE_RESULT: u8 = 3
 
 # `DriverDone` stop kind tags.
-let STOP_KIND_BUG: u8 = 0
-let STOP_KIND_UNSUPPORTED: u8 = 1
-let STOP_KIND_LIMIT: u8 = 2
+pub let STOP_KIND_BUG: u8 = 0
+pub let STOP_KIND_UNSUPPORTED: u8 = 1
+pub let STOP_KIND_LIMIT: u8 = 2
 
 struct SetInfo:
     id: Hash128?

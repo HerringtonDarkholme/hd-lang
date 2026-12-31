@@ -29,7 +29,7 @@ pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 mod chunks;
 pub use chunks::ChunkPrice;
 pub mod diagnostics;
-mod host;
+pub mod host;
 mod host_declarations;
 pub mod ide;
 #[cfg(feature = "fixtures")]
@@ -139,6 +139,12 @@ pub fn build_identity() -> Hash128 {
 /// output is shared between targets, and a Wasm32 key is the one it always was.
 fn toolchain(target: WasmTarget, options: &str) -> Hash128 {
     toolchain_key(&compiler(), target.name(), options)
+}
+
+/// The standard compilation toolchain key for `target` and `std_hash`.
+#[must_use]
+pub fn toolchain_for(target: WasmTarget, std_hash: Hash128) -> Hash128 {
+    toolchain(target, &format!("a1=bounded;std={:032x}", std_hash.0))
 }
 
 /// What names this compiler among those that share a cache: its version, and
@@ -1234,7 +1240,7 @@ fn build_packages_inner(
         std_source_error(host.std, &mut diags);
         return (failed_output(diags, packages, toolchain), Vec::new());
     }
-    if let Some(why) = driver.sources.changed() {
+    if let Some(why) = driver.changed() {
         let mut diags = DiagBuf::default();
         diags.internal_error(NOWHERE, why);
         return (failed_output(diags, packages, toolchain), Vec::new());
@@ -1274,7 +1280,7 @@ fn build_packages_inner(
         return (failed_output(diags, packages, toolchain), Vec::new());
     };
     out.texts = driver
-        .sources
+        .root_scope
         .texts
         .get()
         .cloned()
