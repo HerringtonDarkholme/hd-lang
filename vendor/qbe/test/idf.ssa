@@ -1,0 +1,140 @@
+# SSA phi placement (Sreedhar & Gao IDFCalculator) and dominators
+# (bounded CHK + iterative Lengauer-Tarjan): single-reaching-def with
+# dead entry init, multi-def live across branches, irreducible 2-entry
+# loop, and self-loop.
+
+export
+function w $tier1(w %a, w %b) {
+@start
+	%x =w copy 0
+	%y =w copy 0
+	jnz %a, @d1, @d1
+@d1
+	%x =w add %a, 10
+	%c1 =w ceqw %b, 999
+	jnz %c1, @trap, @d2
+@d2
+	%y =w add %b, 20
+	%c2 =w ceqw %a, 999
+	jnz %c2, @trap, @u1
+@u1
+	%s =w add %x, %y
+	ret %s
+@trap
+	hlt
+}
+
+export
+function w $tier2(w %c, w %a, w %b) {
+@start
+	%v =w copy 0
+	jnz %c, @ta, @tb
+@ta
+	%v =w add %a, 1
+	jmp @m0
+@tb
+	%v =w add %b, 2
+	jmp @m0
+@m0
+	%z0 =w ceqw %a, 777
+	jnz %z0, @trap, @m1
+@m1
+	%z1 =w ceqw %b, 777
+	jnz %z1, @trap, @m2
+@m2
+	%r =w mul %v, 3
+	ret %r
+@trap
+	hlt
+}
+
+export
+function w $irred(w %c, w %n) {
+@start
+	%x =w copy 1
+	%y =w copy 2
+	jnz %c, @l1, @l2
+@l1
+	%x =w add %x, %y
+	%n =w sub %n, 1
+	%z1 =w csgtw %n, 0
+	jnz %z1, @l2, @exit
+@l2
+	%y =w add %y, 3
+	%n =w sub %n, 1
+	%z2 =w csgtw %n, 0
+	jnz %z2, @l1, @exit
+@exit
+	%r =w add %x, %y
+	ret %r
+}
+
+export
+function w $selfloop(w %n) {
+@start
+	%x =w copy 0
+	jmp @loop
+@loop
+	%x =w add %x, %n
+	%n =w sub %n, 1
+	jnz %n, @loop, @done
+@done
+	ret %x
+}
+
+export
+function w $staircase(w %k) {
+@start
+	%res =w copy 0
+	jmp @c0
+@c0
+	%e0 =w ceqw %k, 0
+	jnz %e0, @a0, @c1
+@a0
+	%res =w copy 11
+	jmp @merge
+@c1
+	%e1 =w ceqw %k, 1
+	jnz %e1, @a1, @c2
+@a1
+	%res =w copy 22
+	jmp @merge
+@c2
+	%e2 =w ceqw %k, 2
+	jnz %e2, @a2, @c3
+@a2
+	%res =w copy 33
+	jmp @merge
+@c3
+	%e3 =w ceqw %k, 3
+	jnz %e3, @a3, @c4
+@a3
+	%res =w copy 44
+	jmp @merge
+@c4
+	%res =w copy 55
+	jmp @merge
+@merge
+	%out =w add %res, 1
+	ret %out
+}
+
+# >>> driver
+# extern int tier1(int, int);
+# extern int tier2(int, int, int);
+# extern int irred(int, int);
+# extern int selfloop(int);
+# extern int staircase(int);
+# int main(void) {
+# 	if (tier1(3, 4) != 37) return 1;
+# 	if (tier2(1, 5, 8) != 18) return 2;
+# 	if (tier2(0, 5, 8) != 30) return 3;
+# 	if (irred(1, 4) != 16) return 4;
+# 	if (irred(0, 4) != 22) return 5;
+# 	if (selfloop(5) != 15) return 6;
+# 	if (staircase(0) != 12) return 7;
+# 	if (staircase(2) != 34) return 8;
+# 	if (staircase(9) != 56) return 9;
+# 	return 0;
+# }
+# <<<

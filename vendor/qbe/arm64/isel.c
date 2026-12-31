@@ -1472,21 +1472,144 @@ divides(Fn *fn, Ins *i)
 	return ((uint64_t)d & (0 - (uint64_t)d)) != (uint64_t)(d < 0 ? 0 - (uint64_t)d : (uint64_t)d);
 }
 
-/* Expands divisions by constants before GVN and GCM, as amd64_legal() does, so
- * that a quotient and a remainder share the division, and constants leave
- * loops. */
+/* Whether r is a 64-bit left shift by 1..63 (or power-of-two multiply that
+ * lower_pow2_muls turns into one), which arm64 folds into scaled-index
+ * load/store addressing and shifted add. */
+static int
+is_scaled_idx(Ref r, Fn *fn)
+{
+	Ins *d = ssadef(r, fn);
+	int64_t v;
+	uint64_t u;
+
+	if (!d || d->cls != Kl)
+		return 0;
+	if (d->op == Oshl)
+		return iskltmp(d->arg[0], fn)
+			&& isconbits(fn, d->arg[1], &v)
+			&& v >= 1 && v <= 63;
+	if (d->op == Omul) {
+		int side = rtype(d->arg[0]) == RCon;
+		if (!iskltmp(d->arg[side], fn) || !isconbits(fn, d->arg[!side], &v))
+			return 0;
+		u = (uint64_t)v;
+		return u >= 2 && (u & (u - 1)) == 0;
+	}
+	return 0;
+}
+
+/* Unwrap shl/mul and extuw/extsw to find the index operand whose block
+ * determines whether (scaled +/- C) is already loop-invariant before GCM. */
+static Ref
+scaled_root(Ref r, Fn *fn)
+{
+	Ins *d = ssadef(r, fn);
+
+	if (!d)
+		return r;
+	if (d->op == Oshl)
+		r = d->arg[0];
+	else if (d->op == Omul)
+		r = d->arg[rtype(d->arg[0]) == RCon];
+	d = ssadef(r, fn);
+	if (d && (d->op == Oextuw || d->op == Oextsw)
+	&& rtype(d->arg[0]) == RTmp && !isreg(d->arg[0]))
+		r = d->arg[0];
+	return r;
+}
+
+/* Reassociate base + (scaled +/- C) -> (base +/- C) + scaled before GVN/GCM.
+ *
+ * ARM64 cannot encode both a scaled register index and a constant displacement
+ * in one load/store or shifted add. Keeping C on the scaled side blocks both
+ * seladdr Mode B ([base, idx, lsl/uxtw/sxtw #s]) and selshiftalu, leaving an
+ * explicit lsl + add/sub on the index critical path. Moving C onto base frees
+ * the scaled index to fold, removes the offset add from the index path, and
+ * lets GVN/GCM share and hoist (base +/- C) out of loops.
+ *
+ * Mirrors LLVM's rank-based reassociation: skip when base is deeper in a loop
+ * than the index root, where (scaled +/- C) is already loop-invariant.
+ * O(1) per add (with at most one O(V+E) filldom+fillloop per function). */
+static int
+reassoc_scaled(Fn *fn, Ins *i, int *has_loop,
+	int *op_out, Ref *base_out, Ref *con_out, Ref *scaled_out)
+{
+	int side;
+
+	if (i->op != Oadd || i->cls != Kl)
+		return 0;
+	for (side = 0; side < 2; side++) {
+		Ref base = i->arg[side];
+		Ref rhs = i->arg[1 - side];
+		Ins *off;
+		Ref scaled, con;
+		int op;
+
+		if (!iskltmp(base, fn) || is_scaled_idx(base, fn))
+			continue;
+		if (!iskltmp(rhs, fn) || fn->tmp[rhs.val].nuse != 1)
+			continue;
+		off = ssadef(rhs, fn);
+		if (!off || off->cls != Kl)
+			continue;
+		if (off->op == Oadd) {
+			int cside = rtype(off->arg[0]) == RCon;
+			if (rtype(off->arg[!cside]) != RCon
+			|| fn->con[off->arg[!cside].val].type != CBits)
+				continue;
+			scaled = off->arg[cside];
+			con = off->arg[!cside];
+			op = Oadd;
+		} else if (off->op == Osub) {
+			if (rtype(off->arg[1]) != RCon
+			|| fn->con[off->arg[1].val].type != CBits)
+				continue;
+			scaled = off->arg[0];
+			con = off->arg[1];
+			op = Osub;
+		} else
+			continue;
+		if (!is_scaled_idx(scaled, fn))
+			continue;
+		Ref root = scaled_root(scaled, fn);
+		uint b_base = fn->tmp[base.val].bid;
+		uint b_sc = fn->tmp[root.val].bid;
+		if (b_base != 0 && b_base != b_sc) {
+			if (!*has_loop) {
+				filldom(fn);
+				fillloop(fn);
+				*has_loop = 1;
+			}
+			if (fn->rpo[b_base]->loop > fn->rpo[b_sc]->loop)
+				continue;
+		}
+		*op_out = op;
+		*base_out = base;
+		*con_out = con;
+		*scaled_out = scaled;
+		return 1;
+	}
+	return 0;
+}
+
+/* Expands divisions by constants and reassociates base + (scaled +/- C)
+ * before GVN and GCM, as amd64_legal() does for divisions, so that shared
+ * base offsets merge and leave loops. */
 int
 arm64_legal(Fn *fn)
 {
 	Blk *b;
 	Ins *i, *ins;
 	uint n, nins, any;
+	int has_loop = 0, rop;
+	Ref rbase, rcon, rscaled;
 
 	any = 0;
 	for (n=0; n<fn->nblk; n++) {
 		b = fn->rpo[n];
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
-			if (divides(fn, i))
+			if (divides(fn, i)
+			|| reassoc_scaled(fn, i, &has_loop, &rop, &rbase, &rcon, &rscaled))
 				break;
 		if (i == &b->ins[b->nins])
 			continue;
@@ -1497,10 +1620,17 @@ arm64_legal(Fn *fn)
 			if (divides(fn, i)) {
 				divcon(fn, i, &ins, &nins);
 				ins[nins-1].to = i->to;
+			} else if (reassoc_scaled(fn, i, &has_loop, &rop, &rbase, &rcon, &rscaled)) {
+				Ref bc = newtmp("leg", Kl, fn);
+				Ins t0 = {.op = rop, .cls = Kl, .to = bc, .arg = {rbase, rcon}};
+				Ins t1 = {.op = Oadd, .cls = Kl, .to = i->to, .arg = {bc, rscaled}};
+				addins(&ins, &nins, &t0);
+				addins(&ins, &nins, &t1);
 			} else
 				addins(&ins, &nins, i);
 		idup(b, ins, nins);
 		vfree(ins);
+		refreshdefs(fn, b->ins, &b->ins[b->nins]);
 	}
 	return any;
 }
