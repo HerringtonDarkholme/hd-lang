@@ -594,6 +594,7 @@ fn lowers(t: u8) -> bool:
         || t == tag.MATCH
         || t == tag.SWITCH_TAG
         || t == tag.SWITCH_INT
+        || t == tag.CELL_OF
         || t == tag.TO_ARM
         || t == tag.LOOP
         || t == tag.BREAK
@@ -1616,6 +1617,9 @@ impl Em:
             return .Ok(())
         if t == tag.SWITCH_TAG || t == tag.SWITCH_INT:
             return decide.switch(self, i, a)
+        # The switch on a cell reads it where it asks.
+        if t == tag.CELL_OF:
+            return .Ok(())
         if t == tag.LOOP:
             _ := self.slot(i)?
             self.code.block(op.BLOCK)

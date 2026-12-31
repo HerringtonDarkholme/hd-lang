@@ -753,12 +753,12 @@ lowers their instructions.
   mask of the tags; more are `c + tag * d` or a shift of a 64-bit bitmap
   of the tags' values. A match of more values than that keeps its
   `br_table`.
-- **Nested matches on one cell** (rustc's `SwitchInt` on the
-  niche). An enum and the enums nested in its untagged payload share the
-  niche cell, so the decision's `SwitchTag`s on them are grouped: each
-  target gets the raw cell values that select it, targets whose code is
-  the same (a value switch's constant `else`s) are one, and the cell is
-  branched on once (`selfhost/src/emit/decide.hd`). A `br_table` on `cell - min`, as
+- **Nested matches on one cell** (rustc's `SwitchInt` of a `Discriminant`).
+  An enum and the enums nested in its untagged payload share the niche cell,
+  so in the link's copy of a body the decision's `SwitchTag`s on them are one
+  `SwitchInt` of that cell (`selfhost/src/memory/shared_cell.hd`). Values
+  whose code is the same (a value switch's constant `else`s) are its default.
+  The emitter (`selfhost/src/emit/decide.hd`) writes a `br_table` on `cell - min`, as
   LLVM lowers a dense switch to a jump table, where it is no larger than
   a compare chain; else the chain, the target most values select last.
   The three entries for `i32??` on value 0, `[Some(None), Some(Some x),
