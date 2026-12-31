@@ -245,11 +245,14 @@ pub enum Goal {
     Program { entry: String },
     /// The package's unit-test program (`docs/compiler/engines-and-test-runner.md`
     /// §19.1): every selected `it` case of its `tests:` blocks, each a
-    /// root. `module` limits the cases to one module (`hd test FILE`),
-    /// `filter` to the names that contain it (`cli.test.filter`).
+    /// root. `modules` limits the cases to those modules (`hd test FILE`, `hd
+    /// test --affected`), `filter` to the names that contain it
+    /// (`cli.test.filter`). Without `link` the run only lists the cases, none
+    /// of which has [`TestCase::run`], and collects and links nothing.
     Tests {
-        module: Option<String>,
+        modules: Option<Vec<String>>,
         filter: Option<String>,
+        link: bool,
     },
     /// A scenario program: the package's entry `main` or `main!` built
     /// with the scenario exports (`hd.cancel`), which drives a runtime
@@ -1404,9 +1407,17 @@ fn encode_driver_request(
     ));
     match goal {
         Goal::Program { entry } => w.str(entry),
-        Goal::Tests { module, filter } => {
-            w_opt(&mut w, module.as_deref());
+        Goal::Tests {
+            modules,
+            filter,
+            link,
+        } => {
+            w.u8(u8::from(modules.is_some()));
+            if let Some(modules) = modules {
+                w_strs(&mut w, modules);
+            }
             w_opt(&mut w, filter.as_deref());
+            w.u8(u8::from(*link));
         }
         Goal::Scenario { entry, hold } => {
             w.str(entry);

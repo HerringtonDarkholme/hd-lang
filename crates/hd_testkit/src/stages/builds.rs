@@ -149,8 +149,9 @@ fn entry(at: Build) -> String {
 /// selects (`cli.test.filter`).
 fn tests(filter: Option<String>) -> hd_driver::Goal {
     hd_driver::Goal::Tests {
-        module: None,
+        modules: None,
         filter,
+        link: true,
     }
 }
 

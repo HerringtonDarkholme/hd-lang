@@ -55,8 +55,9 @@ mod cache_section_tests {
             &partial,
             &tests,
             super::Goal::Tests {
-                module: None,
+                modules: None,
                 filter: None,
+                link: true,
             },
         );
     }

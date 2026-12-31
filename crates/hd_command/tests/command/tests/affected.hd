@@ -10,7 +10,8 @@
 ## `src/billing.hd`, of `src/invoice.hd`, which uses billing, and of
 ## `src/stock.hd`, and the integration test files `tests/bill.hd`, which uses
 ## billing, and `tests/count.hd`, which uses stock.
-use pkg.{Place, exits, manifest, native, place, program, set_modified}
+use pkg.report.{counted, counter}
+use pkg.{Place, exits, manifest, native, place, program, reported, set_modified}
 use std.fs.{FsRead, FsWrite, list_dir, stat}
 use std.host.Env
 use std.process.Process
@@ -223,3 +224,83 @@ it("reruns the programs whose test code reaches an edit"):
     )
     world.write!([("fixtures/src/lib.hd", program!(REACHES + "_8.hd"))])
     assert(cases!(&shop, ["--affected"]).contains(&"samples"))
+
+# A package of `n` modules that use nothing of each other, each with a test of
+# its own function.
+fn wide(n: usize) -> List[(string, string)]:
+    [for k in 0..n => (
+        "src/m$k.hd",
+        "pub fn add$k(x: i32) -> i32:\n    x + $k\n\ntests:\n    it(\"adds $k\"):\n        assert_equal(add$k(1), ${k + 1})\n",
+    )]
+
+# How many functions `hd test --affected` links after an edit of one of the `n`
+# modules of a package, all of whose tests passed.
+fn linked!(n: usize) -> u64 $ Env + FsRead + FsWrite + Process + TestRunner:
+    shop := place!("wide$n", [("hd.toml", manifest("wide")), wide(n)...])
+    assert_equal(
+        summary!(&shop, ["--engine", "native"]),
+        "test result: ok. $n passed; 0 failed; 0 ignored\n",
+    )
+    shop.write!([("src/m1.hd", shop.read!("src/m1.hd").replace("x + 1", "1 + x"))])
+    let (ran, work) = counted!(&shop, ["test", "--engine", "native", "--affected"])
+    exits(&ran, 0)
+    assert_equal(
+        ran.stdout,
+        "test result: ok. 1 passed; 0 failed; 0 ignored; ${n - 1} programs skipped\n",
+    )
+    counter(work, "linked_functions")
+
+# Cost Model: the collection, the link and the machine code of an affected run
+# are of the test programs that the edit reaches, and of no other.
+it("links the programs that reach an edit, in a package of any size"):
+    reported()
+    few := linked!(4)
+    assert(few > 0)
+    assert_equal(linked!(40), few)
+
+# `cli.test.fingerprint`: an integration test whose row names `Env` may read any
+# variable, and one whose row does not reads none.
+it("reruns the tests that read the environment when it changes"):
+    shop := place!(
+        "variables",
+        [
+            ("hd.toml", manifest("variables") + "\n[dev-capabilities]\nEnv = true\n"),
+            (
+                "tests/reads.hd",
+                "use std.host.env\n\nit(\"reads\"):\n    assert(env(\"SHOP\") != .Some(\"shut\"))\n",
+            ),
+            ("tests/still.hd", "it(\"still\"):\n    assert(true)\n"),
+        ],
+    )
+    run := fn!(value: string) -> string $ Env + FsRead + FsWrite + Process:
+        shop.command!(["test", "--affected"]).env("SHOP", value).run!().expect("hd").stdout
+    assert_equal(run!("open"), "test result: ok. 2 passed; 0 failed; 0 ignored\n")
+    assert_equal(
+        run!("open"),
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 2 programs skipped\n",
+    )
+    assert_equal(
+        run!("wide open"),
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 1 program skipped\n",
+    )
+    assert(run!("shut").contains("0 passed; 1 failed; 0 ignored; 1 program skipped"))
+
+# `cli.test.fingerprint`: an integration test that can read files may read every
+# source of the package, those that it does not use too.
+it("reruns the tests that read files after an edit of any source"):
+    shop := place!(
+        "readers",
+        [
+            ("hd.toml", manifest("readers") + "\n[dev-capabilities]\nFsRead = [\".\"]\n"),
+            ("src/lib.hd", "pub fn one() -> i32: 1\n"),
+            (
+                "tests/reads.hd",
+                "use std.fs.read_text\nuse std.path.Path\n\nit(\"reads\"):\n    assert(read_text!(Path(\"src/lib.hd\")).unwrap().contains(\"1\"))\n",
+            ),
+            ("tests/still.hd", "it(\"still\"):\n    assert(true)\n"),
+        ],
+    )
+    assert_equal(cases!(&shop, []), ["reads", "still"])
+    shop.write!([("src/lib.hd", "pub fn one() -> i32: 2\n")])
+    ran := shop.hd!(["test", "--affected"])
+    assert(ran.stdout.contains("0 passed; 1 failed; 0 ignored; 1 program skipped"), ran.stdout)

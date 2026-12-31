@@ -804,11 +804,11 @@ pub fn damage_sweep(from: u32, count: u32, size: usize, ways: u32) -> Damage:
         for lent in [false, true]:
             for way in 0..ways:
                 pick := way.wrapping_mul(40_503)
-                match run_path(&b, world.cx, lent, pick).ran.get(&x):
-                    .Some(acted) =>
+                # Each path runs until one has the answer.
+                if !ran:
+                    for acted in run_path(&b, world.cx, lent, pick).ran.get(&x):
                         reached = true
-                        ran = ran || *acted
-                    .None => pass
+                        ran = *acted
                 caught = caught || run_path(&less, world.cx, lent, pick).fault().is_some()
         let said: usize = 1
         if caught:
