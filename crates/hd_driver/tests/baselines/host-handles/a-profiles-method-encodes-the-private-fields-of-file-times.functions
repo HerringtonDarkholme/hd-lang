@@ -488,6 +488,7 @@ rt:cycle_free
 rt:alloc_class/3
 rt:alloc_class/5
 rt:alloc_class/7
+rt:entry_poll
 rt:free_class_loaded
 rt:memory_fill/0/0
 rt:memory_copy/0/0

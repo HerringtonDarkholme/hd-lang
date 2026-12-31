@@ -760,7 +760,9 @@ impl Cx:
                 if self.flag(t, CLASS_REF): .Some((false, false)) else: .None
             .Ref(inner, _, counted) =>
                 thin := !self.is_trait_value(self.strip(inner))
-                if counted: .Some((thin, thin)) else: .None
+                # It refers to a whole object (`ref.box.object`), a trait value
+                # too: that is made of a counted reference.
+                if counted: .Some((true, thin)) else: .None
             .Adt(.Declared(_), _) =>
                 if self.std_kind_other(t): .None else: .Some((true, false))
             _ => .None

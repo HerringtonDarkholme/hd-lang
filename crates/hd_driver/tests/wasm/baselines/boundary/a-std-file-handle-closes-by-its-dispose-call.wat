@@ -2,6 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
@@ -241,7 +242,7 @@
                 end
                 local.get $t1
                 i32.load $heap
-                call $rt:release_ref
+                call $rt:release_known
                 i32.const 1
                 local.set $t7
                 br 3
@@ -250,7 +251,7 @@
           end
           local.get $t1
           i32.load $heap
-          call $rt:release_ref
+          call $rt:release_known
           i32.const 0
           local.set $file.1
           local.get $t1
@@ -428,7 +429,7 @@
       local.get $t0
       i32.load $heap offset=28
       local.set $t1
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t1
       i32.const 0
