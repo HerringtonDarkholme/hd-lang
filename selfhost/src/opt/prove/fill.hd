@@ -25,7 +25,7 @@
 ## times, and gains at most 40 instructions. One pass over the body finds the
 ## locals that live inside one loop.
 use pkg.opt.prove.facts.{Facts, prim_op}
-use pkg.opt.prove.memory.is_pure
+use pkg.opt.prove.memory.{is_pure, only_computes}
 use pkg.opt.prove.trip.{ON, Trip, lead, private, put_before, trip}
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -54,16 +54,11 @@ use pkg.tir.tag.{
     P_ADD,
     P_AND,
     P_CONV,
-    P_DIV,
     P_GE,
     P_GT,
     P_LE,
     P_LT,
     P_MUL,
-    P_POW,
-    P_REM,
-    P_SHL,
-    P_SHR,
     P_SUB,
     READ,
     SCOPE,
@@ -255,7 +250,7 @@ impl Path:
             else if tag == READ:
                 b.b[i] == READ_COPY || b.b[i] == READ_BORROW
             else if tag == PRIM:
-                quiet(prim_op(b, i))
+                only_computes(b, i)
             else if tag == COERCE:
                 b.same_value_coercion(i)
             else if tag == SCOPE:
@@ -350,12 +345,8 @@ impl Path:
                 return false
         !self.own.contains(&l) && apart(b, b.a[i], len) && apart(b, b.a[i], b.a[usize(step)])
 
-# Whether operator `op` gives a value and does nothing else in a build that
-# checks no arithmetic.
-fn quiet(op: u32) -> bool:
-    op != P_DIV && op != P_REM && op != P_SHL && op != P_SHR && op != P_POW
-
-fn same(b: &Body, x: u32, y: u32) -> bool:
+## Whether places `x` and `y` are one.
+pub fn same(b: &Body, x: u32, y: u32) -> bool:
     let (v, w) = (view(b, x), view(b, y))
     v.root == w.root && b.extra.slice(v.from, v.to) == b.extra.slice(w.from, w.to)
 

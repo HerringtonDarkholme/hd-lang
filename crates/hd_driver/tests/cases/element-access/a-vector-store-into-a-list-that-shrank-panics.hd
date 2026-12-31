@@ -1,0 +1,25 @@
+# @dump: stdout
+# @build: dev | checked | release | native release
+# The length was read before the list lost items, so the store past its end
+# panics, and the lanes before it are stored.
+use std.meta.inline
+use std.simd.Simd
+
+@inline(.Never)
+fn shorten(items: &mut List[u32], times: usize) -> void:
+    for _ in 0..times:
+        _ := items.pop()
+
+@inline(.Never)
+fn fill(items: &mut List[u32]) -> void $ Console:
+    size := items.len()
+    let at: usize = 0
+    while size - at >= 4:
+        Simd::[u32, 4]::splat(7).store(items, at)
+        println("stored at $at")
+        shorten(items, 1)
+        at += 4
+
+pub fn main() -> void $ Console:
+    let mut items = [for i in 0..18 => u32(i)]
+    fill(&mut items)

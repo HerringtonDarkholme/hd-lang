@@ -72,8 +72,8 @@ impl Defs:
             self.roots[usize(l)] = self.node(NONE, NONE, l, 0)
         self.roots[usize(l)]
 
-    # The key of projection word `step` from the place `k` names.
-    fn child(&mut self, k: u32, step: u32) -> u32:
+    ## The key of projection word `step` from the place `k` names.
+    pub fn child(&mut self, k: u32, step: u32) -> u32:
         match self.children.get(&(k, step)):
             .Some(c) => return *c
             .None => pass
@@ -100,6 +100,11 @@ impl Defs:
         out.reverse()
         out
 
+    ## The key before key `k`'s last projection word, and that; both `NONE` for a
+    ## local.
+    pub fn last_step(&self, k: u32) -> (u32, u32):
+        (self.parent[usize(k)], self.step[usize(k)])
+
     ## Key `k`'s first projection word, or `NONE`.
     pub fn first_step(&self, k: u32) -> u32:
         let at = k
@@ -108,6 +113,14 @@ impl Defs:
             step = self.step[usize(at)]
             at = self.parent[usize(at)]
         step
+
+    ## The definition of what reference value `v` refers to.
+    pub fn referent(&mut self, p: &Facts, v: u32) -> Def?:
+        if is_const(v):
+            return .None
+        if !self.done[usize(v)]:
+            self.resolve(p, v)
+        self.memo[usize(v)]
 
     ## The definition of place `v`, which instruction `at` names.
     pub fn place(&mut self, p: &Facts, v: &PlaceView, at: u32) -> Def?:

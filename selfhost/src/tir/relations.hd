@@ -30,6 +30,8 @@ use pkg.tir.tag_map.{TagTest, preview}
 use pkg.types.intern.NONE
 use pkg.types.pool.NEVER
 
+## `==` on two values of a primitive type (`hd_base::BuiltinOp`).
+pub let B_EQ: u8 = 12
 ## `cmp` in the order of `hd_base::BuiltinOp`.
 pub let B_CMP: u8 = 13
 

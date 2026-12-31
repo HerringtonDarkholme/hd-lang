@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: native release
-# Neighbours of a byte search that keep their loop and call no byte scan
+# Neighbours of a byte search that keep their loop and get no vector loop
 # (#2921): a body with another effect, a needle the loop changes, and a
 # stride other than 1.
 fn counts(xs: &List[u8], seen: &mut List[u8]) -> usize:

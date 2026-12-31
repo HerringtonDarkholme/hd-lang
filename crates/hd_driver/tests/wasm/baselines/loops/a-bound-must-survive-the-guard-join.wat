@@ -35,76 +35,131 @@
     ;; 25 |         item := self.at
     local.get $t0
   )
-  (func $fixed (param $xs i32) (param $stop i32) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $item i32)
+  (func $fixed (param $xs i32) (param $stop i32) (result i32) (local $total i32) (local $t5 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 v128)
     ;; 31 |     for item in Window { stop: stop }:
+    local.get $stop
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
+    local.tee $t0
+    local.set $t1
     local.get $xs
     i32.load $heap
-    local.set $xs
-    local.get $stop
+    local.tee $xs
+    local.set $t2
+    local.tee $t3
     local.get $t0
-    i32.le_u
+    i32.ge_u
     if
-      block
-        loop
+      local.get $t0
+      local.set $t3
+    end
+    local.get $stop
+    i32.const 4
+    i32.ge_u
+    if
+      local.get $t3
+      i32.const 4
+      i32.ge_u
+      if
+        local.get $t3
+        local.get $stop
+        i32.lt_u
+        local.set $t0
+        local.get $t3
+        local.get $stop
+        local.get $t0
+        select
+        local.set $t0
+        local.get $t1
+        i32.const 4
+        i32.ge_u
+        if
           local.get $t1
-          local.get $stop
-          i32.ge_u
-          br_if 1
-          local.get $t1
-          local.tee $item
-          i32.const 1
-          i32.add
-          local.set $t1
-    ;; 32 |         total += xs[item]
-          local.get $total
-          local.get $xs
-          local.get $item
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          i32.add
-          local.set $total
-    ;; 31 |     for item in Window { stop: stop }:
-          br 0
-        end
-      end
-    else
-      block
-        loop
-          local.get $t1
-          local.get $stop
-          i32.ge_u
-          br_if 1
-          local.get $t1
-          local.tee $item
-          i32.const 1
-          i32.add
-          local.set $t1
-    ;; 32 |         total += xs[item]
-          local.get $item
           local.get $t0
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $total
-          local.get $xs
-          local.get $item
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          i32.add
+          i32.lt_u
           local.set $total
-    ;; 31 |     for item in Window { stop: stop }:
-          br 0
+          local.get $t1
+          local.get $t0
+          local.get $total
+          select
+          local.set $total
+          v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+          local.set $t4
+          block
+            loop
+              local.get $t4
+              local.get $xs
+              local.get $t5
+              i32.const 4
+              i32.mul
+              i32.add
+              v128.load $heap
+              local.get $t5
+              i32.const 4
+              i32.add
+              local.set $t5
+              i32x4.add
+              local.set $t4
+              local.get $total
+              i32.const 4
+              i32.sub
+              local.tee $t0
+              local.set $total
+              local.get $t0
+              i32.const 4
+              i32.lt_u
+              br_if 1
+              br 0
+            end
+          end
+          local.get $t4
+          local.get $t4
+          v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
+          i8x16.swizzle
+          i32x4.add
+          local.tee $t4
+          local.get $t4
+          v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
+          i8x16.swizzle
+          i32x4.add
+          i32x4.extract_lane 0
+          local.set $total
         end
       end
+    end
+    block
+      loop
+        local.get $t5
+        local.get $t3
+        i32.ge_u
+        br_if 1
+        local.get $t5
+        local.tee $xs
+        i32.const 1
+        i32.add
+        local.set $t5
+    ;; 32 |         total += xs[item]
+        local.get $total
+        local.get $t2
+        local.get $xs
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        i32.add
+        local.set $total
+    ;; 31 |     for item in Window { stop: stop }:
+        br 0
+      end
+    end
+    local.get $t5
+    local.get $stop
+    i32.lt_u
+    if
+    ;; 32 |         total += xs[item]
+      call $rt:panic
+      unreachable
+    ;; 31 |     for item in Window { stop: stop }:
     end
     ;; 33 |     total
     local.get $total

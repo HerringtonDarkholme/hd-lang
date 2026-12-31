@@ -1,0 +1,55 @@
+# @dump: stdout
+# @build: dev | checked | release | native release
+# A list set anew in the loop, one that another name shortens, the length of
+# another list, and an offset that a second loop takes on.
+use std.meta.inline
+use std.simd.Simd
+
+struct Held:
+    long: List[u32]
+    short: List[u32]
+
+@inline(.Never)
+fn set_anew(short: &List[u32]) -> u32:
+    let mut items = [for i in 0..12 => u32(i)]
+    size := items.len()
+    let (at, total) = (0usize, 0u32)
+    while size - at >= 4:
+        if items.len() >= at + 4:
+            total += Simd::[u32, 4]::load(&items, at).reduce_sum()
+        items = short.clone()
+        at += 4
+    total
+
+@inline(.Never)
+fn other_length(held: &Held) -> u32:
+    let (at, total) = (0usize, 0u32)
+    while held.long.len() - at >= 4:
+        if held.short.len() >= at + 4:
+            total += Simd::[u32, 4]::load(&held.short, at).reduce_sum()
+        total += Simd::[u32, 4]::load(&held.long, at).reduce_sum()
+        at += 4
+    total
+
+@inline(.Never)
+fn taken_on(all: &List[List[u32]]) -> u32:
+    let total: u32 = 0
+    for items in all:
+        size := items.len()
+        let at: usize = 0
+        while size - at >= 8:
+            total += Simd::[u32, 8]::load(items, at).reduce_sum()
+            at += 8
+        while size - at >= 4:
+            total += Simd::[u32, 4]::load(items, at).reduce_sum()
+            at += 4
+        while at < size:
+            total += items[at]
+            at += 1
+    total
+
+pub fn main() -> void $ Console:
+    counted := fn(n: usize) -> List[u32]: [for i in 0..n => u32(i)]
+    println(set_anew(&counted(4)))
+    println(other_length(&Held { long: counted(17), short: counted(6) }))
+    println(taken_on(&[for n in 0..30 => counted(n)]))

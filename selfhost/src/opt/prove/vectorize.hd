@@ -1,0 +1,569 @@
+## A loop over the elements of lists or the bytes of a text, run a register at a
+## time while a whole one is left:
+##
+##     left = min(n - i, ..)
+##     if left >= 16:
+##         sums = [0, ..]
+##         loop:
+##             x = the 16 elements from room + i
+##             if any(x == needle): break
+##             sums += x
+##             i += 16
+##             left -= 16
+##             if left < 16: break
+##         sum += reduce(sums)
+##     loop: ..
+##
+## As LLVM's `LoopVectorize`, whose scalar remainder is the loop itself here. It
+## stays behind the vector loop as it was, and finishes: the last trips, the one
+## that finds its element, and the one that fails a check. So no way out of the
+## loop changes, and a loop that is short runs as before.
+##
+## `pkg.opt.prove.lanes` reads what the trips do, and says which may run at once.
+## A chunk computes from what the lists had before it, stores nothing if one of
+## its trips leaves the loop, and then steps each number by all of its trips.
+##
+## The lanes are a register's of the narrowest element, so that a loop that
+## widens has more registers of the wide one; `pkg.opt.simd_legalize` splits them.
+##
+## Cost: that of the reading; a loop gains at most 12 instructions for each
+## value that it computes, and two for each lane of a `&`, `|` or `^` over it.
+use pkg.opt.prove.facts.{Facts, new_local}
+use pkg.opt.prove.kept.{Kept, kept}
+use pkg.opt.prove.lanes.{Carried, Limit, Node, ONES, Reader, Val, may_read, read, width}
+use pkg.opt.prove.table.UNCHECKED
+use pkg.opt.prove.trip.{any_trip, lead, put_before}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CONST_BIT,
+    PROJ_FIELD,
+    PROJ_VARIANT,
+    READ_COPY,
+    ROOT_PTR,
+    ROOT_VALUE,
+    is_const,
+    word,
+}
+use pkg.tir.splice.{add_inst, push_record}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    CLOSURE,
+    EXACT,
+    IF,
+    INTRINSIC,
+    IN_RANGE,
+    I_STR_INDEX,
+    LOOP,
+    PRIM,
+    P_ADD,
+    P_BIT_AND,
+    P_BIT_OR,
+    P_CONV,
+    P_GE,
+    P_LT,
+    P_MUL,
+    P_SELECT,
+    P_SHL,
+    P_SHR,
+    P_SUB,
+    READ,
+    STORE,
+    VECTOR,
+    V_ANY,
+    V_CAST_MASK,
+    V_CONST,
+    V_FIRST_SET,
+    V_LANE,
+    V_LOAD_STR,
+    V_REDUCE_SUM,
+    V_SPLAT,
+}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, U32, U8, USIZE, VOID}
+use std.mem.replace
+
+# A loop to run by lanes.
+struct Plan:
+    r: Reader
+    # The nodes that something of the loop needs, and per node its type.
+    needed: List[bool]
+    types: List[u32]
+    lanes: u32
+    # What says where a chunk ends the loop, `NONE` if the loop itself finds it.
+    found: u32
+    # The type of a sum over the loop, by its variable, or `NONE`.
+    sums: List[u32]
+    # The loop's instructions to repeat in front, ascending, and what each of
+    # the loop's values that they or the lanes name is there.
+    ahead: List[u32]
+    same: Map[u32, u32]
+
+# What of `r` a vector loop needs, for a loop that gains by it.
+fn plan(p: &Facts, r: Reader) -> Plan?:
+    let mut needed: List[bool] = List::filled(r.nodes.len(), false)
+    if r.exit != NONE:
+        needed[usize(r.exit)] = true
+    for w in &r.writes:
+        needed[usize(w.node)] = true
+    for c in &r.vars:
+        match c.end:
+            .Sum(_, _, node) => needed[usize(node)] = true
+            _ => pass
+    # A node's operands come before it.
+    let n = r.nodes.len()
+    let narrowest: u32 = 16
+    let loads = !r.writes.is_empty()
+    while n > 0:
+        n -= 1
+        if !needed[n]:
+            continue
+        match r.nodes[n]:
+            .Op(op, x, y, z) =>
+                shift := op == P_SHL || op == P_SHR
+                for m in [x, if shift: NONE else: y, z]:
+                    if m != NONE:
+                        needed[usize(m)] = true
+            .Load(_) => loads = true
+            _ => pass
+        size := width(r.node_ty[n]._0)
+        narrowest = if size < narrowest: size else: narrowest
+    if !loads:
+        return .None
+    lanes := 16 / narrowest
+    let mut types: List[u32] = []
+    for k in 0..r.nodes.len():
+        let (lane, mask) = r.node_ty[k]
+        types.push(if needed[k]: p.cx.vector_ty(lane, lanes, mask) else: NONE)
+        if needed[k] && types[k] == NONE:
+            return .None
+    # A sum up to the element that ends the loop, or a store, is the loop's.
+    jumps := r.writes.is_empty() && !r.vars.any(fn(c): sum(c.end))
+    found := if jumps: p.cx.some_index_ty() else: NONE
+    let mut out = Plan { needed, types, lanes, found, sums: [], ahead: [], same: {}, r }
+    for c in &out.r.vars:
+        out.sums.push(
+            match c.end:
+                .Sum(_, _, node) => out.types[usize(node)]
+                _ => NONE
+        )
+    out.front(p)
+    .Some(out)
+
+fn sum(end: Val) -> bool:
+    match end:
+        .Sum(_, _, _) => true
+        _ => false
+
+impl Plan:
+    # Finds what the loop's instructions name that a vector loop needs in front.
+    fn front(&mut self, p: &Facts) -> void:
+        r := &self.r
+        let mut work: List[u32] = [for limit in &r.limits => limit.bound]
+        for k in 0..r.nodes.len():
+            if self.needed[k]:
+                match r.nodes[k]:
+                    .Splat(v) => work.push(v)
+                    .Load(stream) => work.push(r.streams[usize(stream)].base)
+                    _ => pass
+        for w in &r.writes:
+            work.push(r.streams[usize(w.stream)].base)
+        let mut seen: Map[u32, bool] = {}
+        while true:
+            let .Some(v) = work.pop() else:
+                break
+            x := r.same(p, v)
+            self.same[v] = x
+            if is_const(x) || x < r.first || seen.contains_key(&x):
+                continue
+            seen[x] = true
+            self.ahead.push(x)
+            work.extend(operands(&p.b, x))
+        self.ahead.sort()
+
+# The operands of instruction `x`, one that the vector loop has in front.
+fn operands(b: &Body, x: u32) -> List[u32]:
+    i := usize(x)
+    if b.tags[i] == PRIM: b.record(b.b[i]) else if b.tags[i] == CALL: b.call_args(i) else: []
+
+# Whether loop `l`, of instructions `rows`, names an element at all.
+fn may_apply(p: &Facts, rows: &List[u32]) -> bool:
+    let found = false
+    for x in rows:
+        i := usize(*x)
+        tag := p.b.tags[i]
+        if tag == LOOP || tag == CLOSURE || tag == VECTOR:
+            return false
+        if !found:
+            found = if tag == INTRINSIC:
+                p.b.a[i] & ~IN_RANGE == I_STR_INDEX
+            else:
+                tag == CALL && ["ptr_offset", "bytes_at"].contains(&p.intrinsic(*x))
+    found
+
+## Puts a vector loop in front of each loop of `p` that can have one. Its facts
+## are stale then. Whether there are any; an error is a malformed body.
+pub fn run(p: &mut Facts) -> Result[bool, string]:
+    n := p.b.len()
+    let mut stores: Kept? = .None
+    let mut found: List[Plan] = []
+    for i in 0..n:
+        if p.b.tags[i] != LOOP || p.waits[i]:
+            continue
+        rows := p.nest.own(word(i))
+        p.scan(rows.len())
+        if !may_apply(p, &rows):
+            continue
+        let .Some(t) = any_trip(p, word(i), &rows) else:
+            continue
+        if !may_read(p, &t, &rows):
+            continue
+        if stores.is_none():
+            p.scan(n)
+            stores = .Some(kept(&p.b))
+        let .Some(known) = &mut stores else:
+            continue
+        match read(p, known, &t, &rows):
+            .Some(r) =>
+                match plan(p, r):
+                    .Some(mine) => found.push(mine)
+                    .None => pass
+            .None => pass
+    if found.is_empty():
+        return .Ok(false)
+    name := p.cx.load_name()
+    checked := p.cx.checked_arithmetic(&p.b)
+    let mut before: Map[u32, List[u32]] = {}
+    for f in &found:
+        at := usize(f.r.l)
+        body := p.b.a[at]
+        let mut code = Code {
+            b: &mut p.b,
+            f,
+            name,
+            exact: if checked: EXACT else: 0,
+            nodes: List::filled(f.r.nodes.len(), NONE),
+        }
+        code.write()
+        let (rows, members) = (code.rows, code.members)
+        before[f.r.first] = rows
+        before[body] = lead(&mut p.b, p.topo.label_of[at], f.r.l, &members)
+    put_before(&mut p.b, n, &mut before)?
+    .Ok(true)
+
+# How many trips a loop that stores needs for a vector loop. It gains the least
+# by a trip, and pays the most for the first ones: a chunk that loads what the
+# program just stored one by one waits for those stores.
+let ENOUGH: u64 = 16
+
+# The instructions to go in front of loop `f`: all in their order, and the
+# statements of the block being written.
+struct Code['a]:
+    b: &'a mut Body
+    f: &'a Plan
+    name: u32
+    # What says that a number's sum is in range.
+    exact: u32
+    rows: List[u32] = []
+    members: List[u32] = []
+    # What the loop's values are in front of it, and the nodes.
+    front: Map[u32, u32] = {}
+    nodes: List[u32]
+    # What each variable, and more, is where the code is.
+    numbers: Map[(u32, u64), u32] = {}
+
+impl['a] Code['a]:
+    fn put(&mut self, tag: u8, words: (u32, u32), ty: u32) -> u32:
+        x := add_inst(self.b, self.f.r.l, tag, words, ty)
+        self.rows.push(x)
+        self.members.push(x)
+        x
+
+    fn op(&mut self, tag: u8, op: u32, args: &List[u32], ty: u32) -> u32:
+        record := push_record(self.b, args)
+        self.put(tag, (op, record), ty)
+
+    fn prim(&mut self, op: u32, args: &List[u32], ty: u32) -> u32:
+        self.op(PRIM, op, args, ty)
+
+    fn number(&mut self, ty: u32, bits: u64) -> u32:
+        self.b.consts.push((ty, bits))
+        word(self.b.consts.len() - 1) | CONST_BIT
+
+    fn local(&mut self, ty: u32, value: u32) -> u32:
+        l := new_local(self.b, ty, self.name, self.b.syn[usize(self.f.r.l)]) | BARE_LOCAL
+        _ := self.put(STORE, (l, value), VOID)
+        l
+
+    fn get(&mut self, l: u32) -> u32:
+        self.put(READ, (l, READ_COPY), self.b.local_ty[usize(l & ~BARE_LOCAL)])
+
+    # A second word for place `w`.
+    fn place(&mut self, w: u32) -> u32:
+        if w & BARE_LOCAL != 0: w else: push_record(self.b, &self.b.record(w))
+
+    # A block of the statements since `outer`.
+    fn close(&mut self, outer: List[u32], ty: u32) -> u32:
+        members := replace(&mut self.members, outer)
+        list := push_record(self.b, &members)
+        self.put(BLOCK, (list, NONE), ty)
+
+    # `if cond: ..; break`, out of what `label` names, after the statements
+    # `outer`.
+    fn leave(&mut self, cond: u32, label: u32, outer: List[u32]) -> void:
+        _ := self.put(BREAK, (label, NONE), NEVER)
+        arm := self.close(outer, NEVER)
+        _ := self.op(IF, cond, &[arm, NONE], VOID)
+
+    # Pointer `from`, `by` elements on, as call `x` of the loop does it.
+    fn offset(&mut self, x: u32, from: u32, by: u32) -> u32:
+        callee := push_record(self.b, &self.b.record(self.b.a[usize(x)]))
+        args := push_record(self.b, &[from, by, 0, 0, 0])
+        self.put(CALL, (callee, args), self.b.ty[usize(x)])
+
+    # Variable `var` of the loop, `k` on.
+    fn at(&mut self, var: u32, k: u64) -> u32:
+        match self.numbers.get(&(var, k)):
+            .Some(known) => return *known
+            .None => pass
+        f := self.f
+        c := &f.r.vars[usize(var)]
+        v := if k == 0:
+            self.put(READ, (self.place(c.place), READ_COPY), c.ty)
+        else:
+            self.moved(c, self.at(var, 0), k)
+        self.numbers[(var, k)] = v
+        v
+
+    # Value `v` of variable `c`, `k` on.
+    fn moved(&mut self, c: &Carried, v: u32, k: u64) -> u32:
+        if c.call != NONE:
+            return self.offset(c.call, v, self.number(u32(USIZE), k))
+        back := k > ONES / 2
+        by := self.number(c.ty, if back: 0u64.wrapping_sub(k) else: k)
+        self.prim((if back: P_SUB else: P_ADD) | self.exact, &[v, by], c.ty)
+
+    # What the loop's value `v` is in front of it.
+    fn value(&self, v: u32) -> u32:
+        x := self.f.same.get(&v).copied().unwrap_or(v)
+        self.front.get(&x).copied().unwrap_or(x)
+
+    # Repeats instruction `x` of the loop in front of it.
+    fn repeat(&mut self, x: u32) -> void:
+        i := usize(x)
+        let (tag, a, b) = (self.b.tags[i], self.b.a[i], self.b.b[i])
+        words := if tag == READ:
+            (self.place(a), b)
+        else:
+            args := operands(self.b, x)
+            let mut record = [for v in &args => self.value(*v)]
+            record.extend(self.b.record(b).slice(args.len(), self.b.record_len(b)))
+            head := if tag == CALL: push_record(self.b, &self.b.record(a)) else: a
+            (head, push_record(self.b, &record))
+        self.front[x] = self.put(tag, words, self.b.ty[i])
+
+    # How many trips pass limit `t` from here on.
+    fn trips(&mut self, t: &Limit) -> u32:
+        c := &self.f.r.vars[usize(t.var)]
+        up := c.end == .At(t.var, 1)
+        bound := self.value(t.bound)
+        if c.fresh && t.k == 0 && up:
+            return bound
+        at := self.at(t.var, t.k)
+        if t.until:
+            return self.prim(
+                P_SUB | self.exact,
+                &(if up: [bound, at] else: [at, bound]),
+                u32(USIZE),
+            )
+        # A number that starts past its bound passes none.
+        some := self.prim(P_LT, &[at, bound], u32(BOOL))
+        end := self.prim(P_SELECT, &[some, bound, at], u32(USIZE))
+        self.prim(P_SUB | self.exact, &[end, at], u32(USIZE))
+
+    fn write(&mut self) -> void:
+        f := self.f
+        r := &f.r
+        for x in &f.ahead:
+            self.repeat(*x)
+        n := self.number(u32(USIZE), u64(self.f.lanes))
+        enough := if r.writes.is_empty(): n else: self.number(u32(USIZE), ENOUGH)
+        # Each bound is asked for only behind one that leaves a chunk: a short
+        # loop, by its first, which is its own, goes on as it was.
+        let mut left = NONE
+        let mut around: List[(u32, List[u32])] = []
+        for limit in &r.limits:
+            trips := self.trips(limit)
+            runs := self.prim(P_GE, &[trips, enough], u32(BOOL))
+            around.push((runs, replace(&mut self.members, [])))
+            if left == NONE:
+                left = trips
+            else:
+                fewer := self.prim(P_LT, &[trips, left], u32(BOOL))
+                left = self.prim(P_SELECT, &[fewer, trips, left], u32(USIZE))
+        count := self.local(u32(USIZE), left)
+        let mut sums: List[u32] = []
+        for var in 0..r.vars.len():
+            ty := self.f.sums[var]
+            sums.push(
+                match r.vars[var].end:
+                    .Sum(_, op, node) =>
+                        zero := self.constant(
+                            r.node_ty[usize(node)]._0,
+                            if op == P_BIT_AND: ONES else: 0,
+                            ty,
+                        )
+                        self.local(ty, zero)
+                    _ => NONE
+            )
+        for k in 0..r.nodes.len():
+            if self.f.needed[k]:
+                match r.nodes[k]:
+                    .Splat(v) =>
+                        self.nodes[k] = self.op(VECTOR, V_SPLAT, &[self.value(v)], self.f.types[k])
+                    .Number(bits) =>
+                        self.nodes[k] = self.constant(r.node_ty[k]._0, bits, self.f.types[k])
+                    _ => pass
+        self.chunks(count, &sums, n)
+        for var in 0..r.vars.len():
+            match r.vars[var].end:
+                .Sum(_, op, _) => self.reduce(&r.vars[var], op, sums[var])
+                _ => pass
+        while true:
+            let .Some((runs, outer)) = around.pop() else:
+                return
+            arm := self.close(outer, VOID)
+            _ := self.op(IF, runs, &[arm, NONE], VOID)
+
+    # The vector loop: `count` trips are left, `n` or more.
+    fn chunks(&mut self, count: u32, sums: &List[u32], n: u32) -> void:
+        f := self.f
+        r := &f.r
+        label := word(self.b.label_inst.len())
+        self.b.label_inst.push(NONE)
+        let outer = replace(&mut self.members, [])
+        self.numbers = {}
+        for k in 0..r.nodes.len():
+            if self.f.needed[k]:
+                self.node(k)
+        if r.exit != NONE:
+            mask := self.nodes[usize(r.exit)]
+            any := self.op(VECTOR, V_ANY, &[mask], u32(BOOL))
+            # What both ways step is read before they part.
+            for var in 0..r.vars.len():
+                if r.vars[var].end != .At(word(var), 0) && !sum(r.vars[var].end):
+                    _ := self.at(word(var), 0)
+            let outer = replace(&mut self.members, [])
+            if f.found != NONE:
+                self.jump(mask)
+            self.leave(any, label, outer)
+        for w in &r.writes:
+            to := push_record(self.b, &[ROOT_PTR, self.address(w.stream)])
+            _ := self.put(STORE, (to, self.nodes[usize(w.node)]), VOID)
+        for var in 0..r.vars.len():
+            match r.vars[var].end:
+                .Sum(_, op, node) =>
+                    so_far := self.get(sums[var])
+                    all := self.prim(op, &[so_far, self.nodes[usize(node)]], self.f.sums[var])
+                    _ := self.put(STORE, (sums[var], all), VOID)
+                .At(_, k) if k != 0 =>
+                    c := &r.vars[var]
+                    was := self.at(word(var), 0)
+                    next := self.moved(c, was, k.wrapping_mul(u64(self.f.lanes)))
+                    _ := self.put(STORE, (self.place(c.place), next), VOID)
+                _ => pass
+        left := self.prim(P_SUB | self.exact, &[self.get(count), n], u32(USIZE))
+        _ := self.put(STORE, (count, left), VOID)
+        few := self.prim(P_LT, &[left, n], u32(BOOL))
+        self.leave(few, label, replace(&mut self.members, []))
+        body := self.close(outer, VOID)
+        self.b.label_inst[usize(label)] = self.put(LOOP, (body, NONE), VOID)
+
+    # Steps each number to the trip of the first lane that `mask` has.
+    fn jump(&mut self, mask: u32) -> void:
+        first := self.op(VECTOR, V_FIRST_SET, &[mask], self.f.found)
+        place := push_record(self.b, &[ROOT_VALUE, first, PROJ_VARIANT | 1, PROJ_FIELD])
+        lane := self.put(READ, (place, READ_COPY), u32(USIZE))
+        f := self.f
+        for var in 0..f.r.vars.len():
+            c := &f.r.vars[var]
+            let .At(_, k) = c.end else:
+                continue
+            if k == 0:
+                continue
+            was := self.at(word(var), 0)
+            back := k > ONES / 2
+            size := if back: 0u64.wrapping_sub(k) else: k
+            let by = lane
+            if c.ty != u32(USIZE) && c.call == NONE:
+                by = self.prim(P_CONV, &[lane], c.ty)
+            if size != 1:
+                ty := if c.call == NONE: c.ty else: u32(USIZE)
+                by = self.prim(P_MUL | self.exact, &[by, self.number(ty, size)], ty)
+            next := if c.call != NONE:
+                self.offset(c.call, was, by)
+            else:
+                self.prim((if back: P_SUB else: P_ADD) | self.exact, &[was, by], c.ty)
+            _ := self.put(STORE, (self.place(c.place), next), VOID)
+
+    # Where stream `s` is.
+    fn address(&mut self, s: u32) -> u32:
+        f := self.f
+        stream := &f.r.streams[usize(s)]
+        at := self.at(stream.var, stream.k)
+        if stream.base == NONE:
+            return at
+        self.offset(self.f.r.offsets[usize(s)], self.value(stream.base), at)
+
+    # Node `k` in the vector loop.
+    fn node(&mut self, k: usize) -> void:
+        f := self.f
+        r := &f.r
+        ty := self.f.types[k]
+        self.nodes[k] = match r.nodes[k]:
+            .Load(s) =>
+                stream := &r.streams[usize(s)]
+                if stream.text:
+                    at := self.at(stream.var, stream.k)
+                    self.op(VECTOR, V_LOAD_STR | UNCHECKED, &[self.value(stream.base), at], ty)
+                else:
+                    from := push_record(self.b, &[ROOT_PTR, self.address(s)])
+                    self.put(READ, (from, READ_COPY), ty)
+            .Op(op, x, y, z) =>
+                if op == P_CONV && r.node_ty[k]._1:
+                    self.op(VECTOR, V_CAST_MASK, &[self.nodes[usize(x)]], ty)
+                else:
+                    let mut args = [self.nodes[usize(x)]]
+                    if op == P_SHL || op == P_SHR:
+                        args.push(self.number(u32(U32), u64(y)))
+                    else if y != NONE:
+                        args.push(self.nodes[usize(y)])
+                    if z != NONE:
+                        args.push(self.nodes[usize(z)])
+                    self.prim(op, &args, ty)
+            _ => return
+
+    # Number `bits` in each lane.
+    fn constant(&mut self, lane: u8, bits: u64, ty: u32) -> u32:
+        one := self.number(u32(lane), bits)
+        self.op(VECTOR, V_CONST, &List::filled(usize(self.f.lanes), one), ty)
+
+    # Puts what the lanes of `sum` have to variable `c`.
+    fn reduce(&mut self, c: &Carried, op: u32, sum: u32) -> void:
+        lanes := self.get(sum)
+        let mut all = self.put(READ, (self.place(c.place), READ_COPY), c.ty)
+        if op == P_ADD:
+            more := self.op(VECTOR, V_REDUCE_SUM, &[lanes], c.ty)
+            all = self.prim(op | self.exact, &[all, more], c.ty)
+        else:
+            for k in 0..self.f.lanes:
+                lane := self.op(
+                    VECTOR,
+                    V_LANE | UNCHECKED,
+                    &[lanes, self.number(u32(USIZE), u64(k))],
+                    c.ty,
+                )
+                all = self.prim(op, &[all, lane], c.ty)
+        _ := self.put(STORE, (self.place(c.place), all), VOID)

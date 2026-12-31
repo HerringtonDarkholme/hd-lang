@@ -1,0 +1,66 @@
+# @dump: wat stdout
+# @build: release
+# Each loop tests its index against the least of its bound and the lengths of
+# the lists it reads, and has no check in it. A loop that leaves early never
+# reads past a shorter list, which is no reason to panic. So `sum_while` keeps
+# its check: the second half of its test may end it first.
+use std.meta.inline
+
+@inline(.Never)
+fn dot(a: &List[f64], b: &List[f64], n: usize) -> f64:
+    let total = 0.0
+    for i in 0..n:
+        total += a[i] * b[i]
+    total
+
+@inline(.Never)
+fn clear(flags: &mut List[bool], from: usize, step: usize, n: usize) -> void:
+    let i = from
+    while i < n:
+        flags[i] = false
+        i += step
+
+@inline(.Never)
+fn shift(a: &mut List[i64], n: usize) -> void:
+    for i in 0..n:
+        a[i] = a[i + 1]
+
+@inline(.Never)
+fn find(a: &List[i64], x: i64, n: usize) -> usize:
+    for i in 0..n:
+        if a[i] == x:
+            return i
+    n
+
+@inline(.Never)
+fn skip(a: &List[i64], n: usize) -> usize:
+    let i: usize = 0
+    while i < n && a[i] < 5:
+        i += 1
+    i
+
+@inline(.Never)
+fn sum_while(a: &List[i64], stop: usize, n: usize) -> i64:
+    let i: usize = 0
+    let total: i64 = 0
+    while i < n && i != stop:
+        total += a[i]
+        i += 1
+    total
+
+pub fn main() -> void $ Console:
+    println("${dot(&[1.0, 2.0, 3.0], &[4.0, 5.0], 2)} ${dot(&[], &[1.0], 0)}")
+    let mut flags = [for _ in 0..7 => true]
+    clear(&mut flags, 1, 3, 7)
+    clear(&mut flags, 9, 1, 8)
+    println(debug(flags))
+    a := [1, 4, 7, 2]
+    println("${find(&a, 7, 9)} ${find(&a, 8, 4)} ${find(&[], 8, 0)}")
+    println("${skip(&a, 9)} ${skip(&a, 2)}")
+    println("${sum_while(&a, 4, 9)} ${sum_while(&a, 9, 3)}")
+    let mut b = a.clone()
+    shift(&mut b, 3)
+    println(debug(b))
+    let mut none: List[i64] = []
+    shift(&mut none, 0)
+    println("${find(&a, 8, 5)}")

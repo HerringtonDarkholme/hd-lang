@@ -3,101 +3,61 @@
 (module
   (func $multiply_left (param $scalar f32) (param $vector v128) (result v128)
     ;; 7 |     scalar * vector
-    block
-      local.get $scalar
-      f32x4.splat
-      local.get $vector
-      f32x4.mul
-      return
-    end
-    unreachable
+    local.get $scalar
+    f32x4.splat
+    local.get $vector
+    f32x4.mul
   )
   (func $subtract_left (param $scalar f32) (param $vector v128) (result v128)
     ;; 13 |     scalar - vector
-    block
-      local.get $scalar
-      f32x4.splat
-      local.get $vector
-      f32x4.sub
-      return
-    end
-    unreachable
+    local.get $scalar
+    f32x4.splat
+    local.get $vector
+    f32x4.sub
   )
-  (func $multiply_right (param $vector v128) (param $scalar f32) (result v128) (local $t0 v128)
+  (func $multiply_right (param $vector v128) (param $scalar f32) (result v128)
     ;; 10 |     vector * scalar
-    block
-      local.get $scalar
-      f32x4.splat
-      local.set $t0
-      local.get $vector
-      local.get $t0
-      f32x4.mul
-      return
-    end
-    unreachable
+    local.get $vector
+    local.get $scalar
+    f32x4.splat
+    f32x4.mul
   )
-  (func $subtract_right (param $vector v128) (param $scalar f32) (result v128) (local $t0 v128)
+  (func $subtract_right (param $vector v128) (param $scalar f32) (result v128)
     ;; 16 |     vector - scalar
-    block
-      local.get $scalar
-      f32x4.splat
-      local.set $t0
-      local.get $vector
-      local.get $t0
-      f32x4.sub
-      return
-    end
-    unreachable
+    local.get $vector
+    local.get $scalar
+    f32x4.splat
+    f32x4.sub
   )
 )
 == @build: release checked
 (module
   (func $multiply_left (param $scalar f32) (param $vector v128) (result v128)
     ;; 7 |     scalar * vector
-    block
-      local.get $scalar
-      f32x4.splat
-      local.get $vector
-      f32x4.mul
-      return
-    end
-    unreachable
+    local.get $scalar
+    f32x4.splat
+    local.get $vector
+    f32x4.mul
   )
   (func $subtract_left (param $scalar f32) (param $vector v128) (result v128)
     ;; 13 |     scalar - vector
-    block
-      local.get $scalar
-      f32x4.splat
-      local.get $vector
-      f32x4.sub
-      return
-    end
-    unreachable
+    local.get $scalar
+    f32x4.splat
+    local.get $vector
+    f32x4.sub
   )
-  (func $multiply_right (param $vector v128) (param $scalar f32) (result v128) (local $t0 v128)
+  (func $multiply_right (param $vector v128) (param $scalar f32) (result v128)
     ;; 10 |     vector * scalar
-    block
-      local.get $scalar
-      f32x4.splat
-      local.set $t0
-      local.get $vector
-      local.get $t0
-      f32x4.mul
-      return
-    end
-    unreachable
+    local.get $vector
+    local.get $scalar
+    f32x4.splat
+    f32x4.mul
   )
-  (func $subtract_right (param $vector v128) (param $scalar f32) (result v128) (local $t0 v128)
+  (func $subtract_right (param $vector v128) (param $scalar f32) (result v128)
     ;; 16 |     vector - scalar
-    block
-      local.get $scalar
-      f32x4.splat
-      local.set $t0
-      local.get $vector
-      local.get $t0
-      f32x4.sub
-      return
-    end
-    unreachable
+    local.get $vector
+    local.get $scalar
+    f32x4.splat
+    f32x4.sub
   )
 )

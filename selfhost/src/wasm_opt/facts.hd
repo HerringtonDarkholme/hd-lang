@@ -5,11 +5,9 @@
 ## Binaryen's `EffectAnalyzer` and Cranelift's opcode flags answer theirs from
 ## one table.
 ##
-## Two policies are no fact of Wasm. Emitted code loads and stores only at a
+## One policy is no fact of Wasm. Emitted code loads and stores only at a
 ## place it holds or an index it checked, so no access traps
-## (`ACCESSES_IN_BOUNDS`). The straight-line rules read no stack effect of a
-## SIMD128 instruction (`VECTORS_OPAQUE`), whose rewrites made vector code
-## slower.
+## (`ACCESSES_IN_BOUNDS`).
 ##
 ## Cost: a query is one table row.
 use pkg.emit.codec.{Coded, In, Out, read}
@@ -439,11 +437,6 @@ impl Facts:
             && !self.has(WRITES_MEMORY | SYNC | VECTOR)
         )
 
-    ## Whether it is a SIMD128 instruction, which the straight-line rules
-    ## leave as written.
-    pub fn opaque(self) -> bool:
-        self.has(VECTOR)
-
     ## Whether it pushes an `i32` that is 0 or 1: a comparison or a zero
     ## check.
     pub fn pushes_bool(self) -> bool:
@@ -488,8 +481,7 @@ impl Coded for Env:
         )
 
 ## What straight-line instruction `i` pops and pushes, a call's by its
-## callee; `.None` for control, for a callee of no known arity, and for a
-## SIMD128 instruction.
+## callee; `.None` for control and for a callee of no known arity.
 pub fn stack(i: &Ins, env: &Env) -> (usize, usize)?:
     c := code(i)
     if c == ins.CALL || c == ins.COUNT:
@@ -502,8 +494,7 @@ pub fn stack(i: &Ins, env: &Env) -> (usize, usize)?:
     if c == ins.CALL_INDIRECT:
         let (pops, pushes) = env.signatures[index_of(arg(i))]
         return .Some((usize(pops) + 1, usize(pushes)))
-    f := facts(i)
-    if f.opaque(): .None else: f.pops_pushes()
+    facts(i).pops_pushes()
 
 tests:
     use pkg.emit.op.{Op, mem}
@@ -513,7 +504,7 @@ tests:
         facts(&Ins.Op(mem(c, 0, align, 0)))
 
     # A load is rule 15's to take back, under the named policy, but no
-    # retain and release pair across it (rule 25): it reads what a count
+    # retain and release pair across it (rule 24): it reads what a count
     # writes. A division may trap, so neither takes it.
     it("a load is removable but holds its counts"):
         load := access(op.I32_LOAD, 2)
@@ -548,7 +539,7 @@ tests:
         assert(facts(&plain(op.BR)).frame_only())
         assert(facts(&plain(op.I32_LT_U)).pushes_bool())
 
-    it("a guard calls through the table and vectors stay opaque"):
+    it("a guard calls through the table and a vector's operands are known"):
         let slot: Ins = .TableSlot(0)
         assert(facts(&slot).in_guard() && facts(&slot).pure_push())
         assert(!facts(&get(0)).in_guard())
@@ -558,7 +549,6 @@ tests:
         let rmw: Ins = .Op(mem(op.I32_ATOMIC_RMW_ADD, 0, 2, 0))
         assert_equal(stack(&rmw, &env), .Some((2, 1)))
         vector := ins1(op.SIMD, 0x6E)
-        assert_equal(facts(&vector).pops_pushes(), .Some((2, 1)))
-        assert_equal(stack(&vector, &env), .None)
+        assert_equal(stack(&vector, &env), .Some((2, 1)))
         assert(!facts(&plain(op.SIMD_MEM)).loads())
         assert(access(op.I64_LOAD, 3).loads())
