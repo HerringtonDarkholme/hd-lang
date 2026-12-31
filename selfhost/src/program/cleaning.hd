@@ -10,6 +10,7 @@ use pkg.program.passes.Layouts
 use pkg.opt.cleanup.Questions
 use pkg.opt.three_way.Order
 use pkg.program.build.Build
+use pkg.program.calls.item_of
 use pkg.program.effects.Effects
 use pkg.tir.body.{
     Body,
@@ -138,6 +139,9 @@ impl Questions for Cleaning:
                 .Builtin(by) => .TraitMethod(ord, method, self_ty, targs, CHOICE_BUILTIN, by)
         ordering := if partial: self.build.part(t, 1, 0) else: t
         .Some(Order { cmp, ordering, self_ty, partial, float })
+
+    fn scalar(&self, callee: &Callee) -> bool:
+        self.build.item(item_of(callee)).intrinsic == .Some("char_from_scalar")
 
 impl Cleaning:
     fn data(&self, t: u32) -> TyData:

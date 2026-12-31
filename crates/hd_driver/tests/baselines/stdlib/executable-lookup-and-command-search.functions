@@ -384,7 +384,6 @@ std/text/slice_inside_character#0
 std/core/impl['a, S] Walker[S] for EqualWalker[S, 'a].member#0 [std.process.ProcessOutput, i32?]
 std/meta/impl[HdS] MembersRecord[HdS].find_position#0 [(string, string?)]
 std/rt.checked/release_text#0
-std/text/impl Iterator[(usize, char)] for CharIndices.next#0
 std/rt.cycle/clear#0
 std/process/ProcessError.structure handle 0 0#1
 std/rt.cycle/collection_due#0
@@ -846,7 +845,6 @@ std/format/dbg_nested#0 [string]
 std/format/impl DebugTuple.part#0 [&std.process.ProcessError]
 std/rt.memory/impl[T] Buffer[T].take#0 [string]
 std/text/slice_inside_character#0
-std/text/impl Iterator[(usize, char)] for CharIndices.next#0
 std/format/impl DebugWriter.tuple_item#0
 std/rt.checked/freeable#0
 std/text/search_from#0
@@ -1002,6 +1000,7 @@ rt:panic#22
 rt:panic#23
 rt:panic#24
 rt:panic#25
+rt:panic#26
 rt:frame_ensure#3
 rt:release_spilled#2
 rt:frame#3
@@ -1010,14 +1009,14 @@ rt:frame#4
 rt:frame_ensure#5
 rt:release_spilled#3
 rt:frame#5
-rt:panic#26
-rt:release_spilled#4
 rt:panic#27
+rt:release_spilled#4
+rt:panic#28
 rt:release_spilled#5
 rt:release_spilled#6
 rt:release_spilled#7
-rt:panic#28
 rt:panic#29
+rt:panic#30
 rt:entry_init
 rt:checked_poll
 rt:wake_mark
@@ -1028,22 +1027,22 @@ rt:hd:Process/spawn
 rt:wake_register
 rt:dec#0
 rt:to_buf
-rt:panic#30
+rt:panic#31
 rt:release_drain
 rt:collect
-rt:panic#31
+rt:panic#32
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
 rt:leb_get
-rt:panic#32
+rt:panic#33
 rt:dec#1
 rt:dec#2
 rt:dec#3
 rt:dec#4
 rt:dec#5
 rt:dec#6
-rt:panic#33
+rt:panic#34
 rt:wake_slot
 rt:drop#2
 rt:hd:Process/spawn.poll
@@ -1063,8 +1062,8 @@ rt:enc#9
 rt:enc#10
 rt:enc#11
 rt:enc#12
-rt:panic#34
 rt:panic#35
+rt:panic#36
 rt:hd:Process/which
 rt:dec#7
 rt:dec#8
@@ -1089,7 +1088,7 @@ rt:dec#16
 rt:entry_poll
 rt:teardown
 rt:root_start
-rt:panic#36
+rt:panic#37
 rt:opaque
 rt:host_cancel
 rt:memory_copy/0/0

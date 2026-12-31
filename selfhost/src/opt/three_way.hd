@@ -35,8 +35,8 @@
 ## each and no fixpoint. A body that tests no outcome costs one pass over its
 ## tags, and one that calls no comparison one more over its calls.
 use std.testing.{assert, assert_equal}
+use pkg.opt.always_some
 use pkg.opt.known_ctor.mapping.mapped_bits
-use pkg.opt.known_variant.run.unreached_arms
 use pkg.tir.body.{
     Body,
     CONST_BIT,
@@ -227,9 +227,9 @@ fn relation(test: &TagTest) -> (u32, bool)?:
                     return .Some((v, true))
             .None
 
-# The cases that `SwitchTag` `i` tests for, on one of `variants`, and the block
-# it runs otherwise: its default, or its last case where no variant is left.
-fn cases_of(b: &Body, i: usize, variants: u32) -> (List[(u32, u32)], u32):
+## The cases that `SwitchTag` `i` tests for, on one of `variants`, and the block
+## it runs otherwise: its default, or its last case where no variant is left.
+pub fn cases_of(b: &Body, i: usize, variants: u32) -> (List[(u32, u32)], u32):
     r := b.record(b.b[i])
     let mut cases = [for k in 0..r.len() / 2 => (r[2 * k], r[2 * k + 1])]
     let other = if r.len() % 2 == 1: r[r.len() - 1] else: NONE
@@ -280,19 +280,22 @@ fn tested_types(b: &Body) -> List[u32]:
     out.dedup()
     out
 
-# What goes in front of an instruction, and what goes away. New instructions
-# have the numbers after the body's own, which its order needs put right once.
-struct Rebuild:
+## What goes in front of an instruction, and what goes away. New instructions
+## have the numbers after the body's own, which its order needs put right once.
+pub struct Rebuild:
     # In front of each: a new one, and whether its block lists it too.
     front: Map[u32, List[(u32, bool)]] = {}
-    gone: Map[u32, bool] = {}
+    pub gone: Map[u32, bool] = {}
     # The blocks that a new block lists in place of the one that did.
     moved: Map[u32, bool] = {}
     # What a list has in place of a block that is gone.
     instead: Map[u32, List[u32]] = {}
 
 impl Rebuild:
-    fn add(&mut self, at: u32, new: u32, listed: bool) -> void:
+    pub fn new() -> Rebuild:
+        Rebuild {}
+
+    pub fn add(&mut self, at: u32, new: u32, listed: bool) -> void:
         list := self.front.get_or_insert(at, [])
         list.push((new, listed))
 
@@ -331,8 +334,8 @@ impl Rebuild:
         if !self.gone.contains_key(&x):
             order.push(x)
 
-    # Puts `b`, of `n` instructions before the new ones, in order.
-    fn finish(self, b: &mut Body, n: usize) -> Result[void, string]:
+    ## Puts `b`, of `n` instructions before the new ones, in order.
+    pub fn finish(self, b: &mut Body, n: usize) -> Result[void, string]:
         if self.front.is_empty() && self.gone.is_empty():
             return .Ok(())
         for i in 0..n:
@@ -498,8 +501,8 @@ fn becomes(b: &mut Body, i: usize, v: u32, not: bool) -> void:
 fn relations(mask: u32) -> List[u32]:
     [for k in 0..VARIANTS if mask >> k & 1 != 0 => k]
 
-# Whether `Read` `i` reads the outcome of `partial_cmp`'s result `p`.
-fn reads_payload(b: &Body, i: usize) -> u32?:
+## Whether `Read` `i` reads the outcome of `partial_cmp`'s result `p`.
+pub fn reads_payload(b: &Body, i: usize) -> u32?:
     if b.tags[i] != READ:
         return .None
     p := view(b, b.a[i])
@@ -508,8 +511,8 @@ fn reads_payload(b: &Body, i: usize) -> u32?:
         return .None
     p.value()
 
-# Makes switch `i` run block `blk`, whatever the outcome.
-fn only(b: &mut Body, i: usize, blk: u32, decision: bool) -> void:
+## Makes switch `i` run block `blk`, whatever the outcome.
+pub fn only(b: &mut Body, i: usize, blk: u32, decision: bool) -> void:
     if decision:
         unused := constant(b, u32(BOOL), 0)
         b.tags[i] = SWITCH_INT
@@ -522,79 +525,12 @@ fn only(b: &mut Body, i: usize, blk: u32, decision: bool) -> void:
         if b.ty[usize(blk)] == NEVER:
             b.ty[i] = NEVER
 
-# Leaves `SwitchTag` `i` the one block it runs on `.Some`, unless a value it
-# makes would then have no block to come from; whether it did.
-fn decide(b: &mut Body, i: usize, decision: bool) -> bool:
-    let (cases, other) = cases_of(b, i, 2)
-    blk := cases.find(fn(c: &(u32, u32)) -> bool: c._0 == 1).map(fn(c): c._1).unwrap_or(other)
-    if b.ty[usize(blk)] == NEVER && b.ty[i] != VOID && b.ty[i] != NEVER:
-        return false
-    only(b, i, blk, decision)
-    true
-
-# Gives each match on what is gone a constant in its place: only its decision
-# reads what it matches.
-fn unmatched(b: &mut Body, n: usize, out: &Rebuild) -> void:
+## Gives each match on what is gone a constant in its place: only its decision
+## reads what it matches.
+pub fn unmatched(b: &mut Body, n: usize, out: &Rebuild) -> void:
     for i in 0..n:
         if b.tags[i] == MATCH && out.gone.contains_key(&b.a[i]):
             b.a[i] = constant(b, u32(BOOL), 0)
-
-## Makes each `partial_cmp` of a type whose every pair has an order `.Some` of
-## its `cmp`; whether there was one. `order` says what a call that gives a type
-## says of the order of two numbers.
-pub fn total(b: &mut Body, order: fn(&Callee, u32) -> Order?) -> Result[bool, string]:
-    n := b.len()
-    let mut whole: Map[u32, u32] = {}
-    let mut out = Rebuild {}
-    for i in 0..n:
-        if b.tags[i] != CALL:
-            continue
-        ty := b.ty[i]
-        let .Some(o) = b.callee(i).and_then(fn(c: Callee) -> Order?: order(&c, ty)) else:
-            continue
-        if !o.partial || o.float:
-            continue
-        callee := push_record(b, &o.cmp.words())
-        c := add_inst(b, word(i), CALL, (callee, b.b[i]), o.ordering)
-        out.add(word(i), c, true)
-        b.tags[i] = NEW_VARIANT
-        b.a[i] = 1
-        b.b[i] = push_record(b, &[c])
-        whole[word(i)] = c
-    if whole.is_empty():
-        return .Ok(false)
-    # A test of it is decided, and what it holds is read from where it was made.
-    decisions := in_decisions(b, n)
-    let mut needed: Map[u32, bool] = {}
-    let mut matches: List[u32] = []
-    let mut words: List[Operand] = []
-    for i in 0..n:
-        slots(b, i, &mut words)
-        for w in &words:
-            let .Some(c) = whole.get(&w.value).copied() else:
-                continue
-            if !w.slot.uses_value() || b.tags[i] == MATCH && b.a[i] == w.value:
-                continue
-            if reads_payload(b, i) == .Some(w.value):
-                b.tags[i] = COERCE
-                b.a[i] = c
-                b.b[i] = push_record(b, &[C_IDENTITY, NONE])
-            else if b.tags[i] == SWITCH_TAG && decide(b, i, decisions[i] != NONE):
-                if decisions[i] != NONE:
-                    matches.push(decisions[i])
-            else:
-                needed[w.value] = true
-    matches.dedup()
-    let mut work: usize = 0
-    for m in &matches:
-        unreached_arms(b, *m, &mut work)
-    for (p, _) in whole.clone():
-        if !needed.contains_key(&p):
-            out.gone[p] = true
-    unmatched(b, n, &out)
-    b.loan_slots.retain(fn(r: &LoanSlot) -> bool: !whole.contains_key(&r.call))
-    out.finish(b, n)?
-    .Ok(true)
 
 ## Makes each comparison whose outcome is only tested the relations asked of
 ## it; whether there was one.
@@ -1274,9 +1210,9 @@ fn says(b: &Body, blk: u32) -> bool?:
     let (ty, bits) = b.const_of(b.b[usize(blk)])?
     if ty == u32(BOOL): .Some(bits != 0) else: .None
 
-# The match whose decision each of the first `n` instructions is a switch of,
-# or `NONE`.
-fn in_decisions(b: &Body, n: usize) -> List[u32]:
+## The match whose decision each of the first `n` instructions is a switch of,
+## or `NONE`.
+pub fn in_decisions(b: &Body, n: usize) -> List[u32]:
     let mut out: List[u32] = List::filled(n, NONE)
     for i in 0..n:
         if b.tags[i] != MATCH || b.record_len(b.b[i]) == 0:
@@ -1358,7 +1294,7 @@ fn pick(b: &mut TirBuilder, v: u32, cases: &List[(u32, u64)], rest: u64, ty: u32
 
 # The operations and the calls of `b` after both steps, which it must verify.
 fn after(b: &mut Body) -> (List[u32], usize):
-    _ := total(b, fn(c, t): answers(c, t)).unwrap()
+    _ := always_some.run(b, fn(c, t): answers(c, t), fn(_c): false).unwrap()
     _ := run(b, fn(c, t): answers(c, t), 64).unwrap()
     # Which instruction a new one stands for, as the inliner leaves it too.
     b.anchors.clear()

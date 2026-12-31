@@ -1,0 +1,201 @@
+## A call that always gives `.Some` is that constructor, so that a match on what
+## it gives is no test: `Chars.next` gives a byte below 128 as a character, and
+## a `for` that reads it goes straight to its body.
+##
+## - `partial_cmp` of a type whose every pair has an order is `.Some(cmp)`.
+## - The `char?` of a number that its type or its operator keeps below the
+##   surrogates is `.Some(char)`. LLVM decides the same test from the value's
+##   range (`InstSimplify`'s `simplifyICmpWithConstant`), and rustc's
+##   `char::from(u8)` makes none.
+##
+## It runs before scalar replacement, which would take the `Option` apart, and
+## before known constructors are sent to their arms.
+##
+## Cost: one pass over the calls, and one over the operands where there is such
+## a call.
+use std.testing.{assert, assert_equal}
+use pkg.opt.known_variant.run.unreached_arms
+use pkg.opt.three_way.{Order, Rebuild, cases_of, in_decisions, only, reads_payload, unmatched}
+use pkg.tir.body.{Body, Callee, L_PARAM, L_READ, LoanSlot, READ_COPY, is_const, word}
+use pkg.tir.builder.builder
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.splice.{add_inst, push_record}
+use pkg.tir.tag.{CALL, COERCE, C_IDENTITY, MATCH, NEW_VARIANT, PRIM, P_CONV, SWITCH_TAG}
+use pkg.tir.verify.verify_checked
+use pkg.types.intern.NONE
+use pkg.types.pool.{CHAR, EMPTY_LIST, NEVER, U16, U32, U8, VOID}
+
+# The first scalar value that is no character.
+let SURROGATES: u64 = 0xD800
+
+# The most that unsigned integer `v` may be, by its constant or by the narrower
+# type that it is made of.
+fn most(b: &Body, v: u32) -> u64:
+    if is_const(v):
+        return b.int_case(v)
+    i := usize(v)
+    if b.tags[i] == PRIM && b.a[i] == P_CONV:
+        match b.value_ty(b.record_first(b.b[i]).unwrap_or(NONE)):
+            .Some(t) if t == u32(U8) => return 0xFF
+            .Some(t) if t == u32(U16) => return 0xFFFF
+            _ => pass
+    0xFFFF_FFFF_FFFF_FFFF
+
+# Leaves `SwitchTag` `i` the one block it runs on `.Some`, unless a value it
+# makes would then have no block to come from; whether it did.
+fn decide(b: &mut Body, i: usize, decision: bool) -> bool:
+    let (cases, other) = cases_of(b, i, 2)
+    blk := cases.find(fn(c: &(u32, u32)) -> bool: c._0 == 1).map(fn(c): c._1).unwrap_or(other)
+    if b.ty[usize(blk)] == NEVER && b.ty[i] != VOID && b.ty[i] != NEVER:
+        return false
+    only(b, i, blk, decision)
+    true
+
+## Makes each call that always gives `.Some` that constructor; whether there
+## was one. `order` says what a call that gives a type says of the order of two
+## numbers, and `scalar` whether a call gives the `char?` of a number.
+pub fn run(
+    b: &mut Body,
+    order: fn(&Callee, u32) -> Order?,
+    scalar: fn(&Callee) -> bool,
+) -> Result[bool, string]:
+    let mut work: usize = 0
+    counted(b, order, scalar, &mut work)
+
+# [`run`], adding what it visits to `work`.
+fn counted(
+    b: &mut Body,
+    order: fn(&Callee, u32) -> Order?,
+    scalar: fn(&Callee) -> bool,
+    work: &mut usize,
+) -> Result[bool, string]:
+    n := b.len()
+    *work += n
+    let mut whole: Map[u32, u32] = {}
+    let mut out = Rebuild::new()
+    for i in 0..n:
+        if b.tags[i] != CALL:
+            continue
+        let .Some(callee) = b.callee(i) else:
+            continue
+        let c = NONE
+        match order(&callee, b.ty[i]):
+            .Some(o) if o.partial && !o.float =>
+                words := push_record(b, &o.cmp.words())
+                c = add_inst(b, word(i), CALL, (words, b.b[i]), o.ordering)
+            _ => pass
+        if c == NONE && scalar(&callee):
+            point := b.call_args(i)[0]
+            if most(b, point) < SURROGATES:
+                args := push_record(b, &[point])
+                c = add_inst(b, word(i), PRIM, (P_CONV, args), u32(CHAR))
+        if c == NONE:
+            continue
+        out.add(word(i), c, true)
+        b.tags[i] = NEW_VARIANT
+        b.a[i] = 1
+        b.b[i] = push_record(b, &[c])
+        whole[word(i)] = c
+    if whole.is_empty():
+        return .Ok(false)
+    # A test of it is decided, and what it holds is read from where it was made.
+    decisions := in_decisions(b, n)
+    let mut needed: Map[u32, bool] = {}
+    let mut matches: List[u32] = []
+    let mut words: List[Operand] = []
+    for i in 0..n:
+        slots(b, i, &mut words)
+        *work += 1 + words.len()
+        for w in &words:
+            let .Some(c) = whole.get(&w.value).copied() else:
+                continue
+            if !w.slot.uses_value() || b.tags[i] == MATCH && b.a[i] == w.value:
+                continue
+            if reads_payload(b, i) == .Some(w.value):
+                b.tags[i] = COERCE
+                b.a[i] = c
+                b.b[i] = push_record(b, &[C_IDENTITY, NONE])
+            else if b.tags[i] == SWITCH_TAG && decide(b, i, decisions[i] != NONE):
+                if decisions[i] != NONE:
+                    matches.push(decisions[i])
+            else:
+                needed[w.value] = true
+    matches.sort()
+    matches.dedup()
+    for m in &matches:
+        unreached_arms(b, *m, work)
+    for (p, _) in whole.clone():
+        if !needed.contains_key(&p):
+            out.gone[p] = true
+    unmatched(b, n, &out)
+    b.loan_slots.retain(fn(r: &LoanSlot) -> bool: !whole.contains_key(&r.call))
+    out.finish(b, n)?
+    .Ok(true)
+
+# The type that the tests' `char?` is.
+let OPTION: u32 = 101
+
+# A body that gives `char_from_scalar` of `u32(p0)`, a number of type `t`, or
+# of `known`: the `char?` itself, or `n` tests of it.
+fn body_of(t: u8, known: u64?, n: usize?) -> Body:
+    let mut b = builder(1, 0)
+    p := b.local(u32(t), 0, L_PARAM | L_READ, 0)
+    root := b.open_block()
+    point := match known:
+        .Some(bits) => b.const_value(u32(U32), bits)
+        .None =>
+            x := b.get(p, READ_COPY, u32(t), 0)
+            b.prim(P_CONV, &[x], u32(U32), 0)
+    let given = NONE
+    for _ in 0..n.unwrap_or(1):
+        given = b.call(&.Item(1, EMPTY_LIST), &[point], &.None, OPTION, 0)
+        if n.is_none():
+            break
+        mark := b.open_block()
+        c := b.payload(given, 1, 0, READ_COPY, u32(CHAR), 0)
+        yes := b.close_block(mark, c, u32(CHAR), 0)
+        no := b.open_block()
+        other := b.const_value(u32(CHAR), 65)
+        blk := b.close_block(no, other, u32(CHAR), 0)
+        list := b.record(&[1, yes, blk])
+        given = b.emit(SWITCH_TAG, given, list, u32(CHAR), 0)
+    block := b.close_block(root, given, if n.is_none(): OPTION else: u32(CHAR), 0)
+    b.body.sub_params[0] = (0, 1)
+    b.finish(block, &[], &[]).unwrap()
+
+fn visited(b: &mut Body) -> (bool, usize):
+    let mut work: usize = 0
+    changed := counted(b, fn(_c, _t): .None, fn(_c): true, &mut work).unwrap()
+    b.anchors.clear()
+    assert_equal([for e in verify_checked(b) => (e.invariant, e.what)], [])
+    (changed, work)
+
+tests:
+    it("makes the `char?` of a small number a character"):
+        # Between the surrogates and the last character only the call says.
+        let cases: List[(u8, u64?, bool)] = [
+            (U8, .None, true),
+            (U16, .None, false),
+            (U32, .None, false),
+            (U32, .Some(0xD7FF), true),
+            (U32, .Some(0xD800), false),
+            (U32, .Some(0xE000), false),
+        ]
+        for (t, known, sure) in cases:
+            let mut b = body_of(t, known, .Some(1))
+            assert_equal(visited(&mut b)._0, sure)
+            for tag in [CALL, SWITCH_TAG]:
+                assert_equal(b.tags.contains(&tag), !sure)
+
+    it("keeps a `.Some` that the body gives"):
+        let mut b = body_of(U8, .None, .None)
+        assert(visited(&mut b)._0)
+        assert(b.tags.contains(&NEW_VARIANT) && !b.tags.contains(&CALL))
+
+    it("visits each instruction and operand once, however many"):
+        let mut last: usize = 0
+        for n in [100usize, 400]:
+            let mut b = body_of(U8, .None, .Some(n))
+            work := visited(&mut b)._1
+            assert(last == 0 || work <= 4 * last)
+            last = work

@@ -60,6 +60,9 @@ the local no slot and its fields are Wasm locals. After it, `known_ctor`
 (`pkg.opt.known_ctor`) sends an inlined body's enum constructors
 straight to the arms of the `match` that reads them (case of known
 constructor), so a `for` over a user iterator keeps no tag;
+`pkg.opt.always_some` makes a call that always gives `.Some` that
+constructor, by the range of its argument: `partial_cmp` of integers, and the
+character of a byte, so a `for` over a text's characters tests none;
 `pkg.opt.three_way` makes a comparison whose `Ordering` is only tested the
 comparisons that the tests ask for (LLVM's fold of `llvm.scmp` with a tested
 result), so the `a < b` of generic code, a call of `partial_cmp` and a test

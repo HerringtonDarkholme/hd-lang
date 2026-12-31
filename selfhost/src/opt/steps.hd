@@ -118,8 +118,8 @@ pub let CLONE_COPY_WALK: usize = 9
 pub let INLINE: usize = 10
 ## Result guards no callee transfers through.
 pub let PRUNE_GUARDS: usize = 11
-## `partial_cmp` of a type whose every pair has an order as `.Some` of `cmp`.
-pub let TOTAL_ORDER: usize = 12
+## Calls that always give `.Some` as that constructor.
+pub let ALWAYS_SOME: usize = 12
 ## Scalar replacement of an instance's inlined references.
 pub let SROA: usize = 13
 ## Three-way comparisons that are only tested, as the comparisons asked for.
@@ -228,7 +228,7 @@ pub let STEPS: List[StepInfo] = [
     },
     StepInfo { name: "PruneGuards", origin: O_CLEANUP, gate: [], reads: [], dirty: .Always },
     StepInfo {
-        name: "TotalOrder",
+        name: "AlwaysSome",
         origin: O_CLEANUP,
         gate: [.Flag(F_CONST_FOLD)],
         reads: [],
