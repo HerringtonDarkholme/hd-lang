@@ -2416,7 +2416,13 @@ impl['a] Lower['a]:
                 return .Some(self.two(.And, n.ty, x, ones))
             places := self.f.number(.I32, u64(by.trailing_zeros()))
             return .Some(self.f.add(.ShrU, .Some(n.ty), &[x, places]))
-        if n.bits > 32 || (n.bits == 32 && !nonneg) || !self.program.on(MUL_DIVIDE):
+        # The machine code backend finds the product itself.
+        if (
+            n.bits > 32
+            || (n.bits == 32 && !nonneg)
+            || self.program.native()
+            || !self.program.on(MUL_DIVIDE)
+        ):
             return .None
         let (m, s) = magic31(by)?
         wide := self.f.add(.WidenU, .Some(.I64), &[x])
