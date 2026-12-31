@@ -86,16 +86,28 @@ fn protocol_constants_match_selfhost_back_protocol_hd() {
     let protocol = parse_lets(protocol_src, true);
 
     // No duplicate values within each u8 namespace.
-    for prefix in [
-        "JOB_", "SLOT_", "CODE_", "NS_", "KIND_", "WORK_", "GOAL_", "BUILD_", "STOP_", "SPAN_",
-        "WHY_",
+    let slots_src = include_str!("../../../../selfhost/src/driver/slots.hd");
+    let slots = parse_lets(slots_src, true);
+    for (lets, prefix) in [
+        (&slots, "SLOT_"),
+        (&slots, "NS_"),
+        (&protocol, "JOB_"),
+        (&protocol, "CODE_"),
+        (&protocol, "NS_"),
+        (&protocol, "KIND_"),
+        (&protocol, "WORK_"),
+        (&protocol, "GOAL_"),
+        (&protocol, "BUILD_"),
+        (&protocol, "STOP_"),
+        (&protocol, "SPAN_"),
+        (&protocol, "WHY_"),
     ] {
         let mut seen = BTreeSet::new();
-        for &(name, val) in &protocol.u8s {
+        for &(name, val) in &lets.u8s {
             if name.starts_with(prefix) {
                 assert!(
                     seen.insert(val),
-                    "duplicate protocol.hd value {val} in namespace {prefix} ({name})"
+                    "duplicate constant value {val} in namespace {prefix} ({name})"
                 );
             }
         }

@@ -3,10 +3,19 @@
 ## the loop, from the modules and their graph (`pkg.graph.open`) and what the
 ## compiler has of the run. That is its goal and settings, which of the modules
 ## are asked about, and what an earlier build of the process left. The other
-## side is `crates/hd_driver/src/front/about.rs`.
+## side is `pkg.driver.run`.
 ##
 ## Cost: linear in the modules and the edges.
 use std.collections.Set
+pub use pkg.graph.flags.{
+    GOAL_CHECK,
+    GOAL_CHECK_TESTS,
+    GOAL_ENGINE,
+    GOAL_FIXTURE,
+    GOAL_INPUT,
+    GOAL_PROGRAM,
+    GOAL_TESTS,
+}
 use pkg.graph.given.{
     Given,
     Kept,
@@ -67,15 +76,6 @@ use pkg.modules.table.{Module as Placed, Package as Placing}
 use pkg.resolve.iface.{finish, tagged}
 use pkg.resolve.use_roots.DevDep
 use pkg.types.wire.{Reader, reader}
-
-## Goal wire tags written by `crates/hd_driver/src/front/wire.rs` and read by `read_goal`.
-pub let GOAL_PROGRAM: u8 = 0
-pub let GOAL_ENGINE: u8 = 1
-pub let GOAL_FIXTURE: u8 = 2
-pub let GOAL_TESTS: u8 = 3
-pub let GOAL_CHECK_TESTS: u8 = 4
-pub let GOAL_CHECK: u8 = 5
-pub let GOAL_INPUT: u8 = 6
 
 # What the run makes.
 @derive(Eq, Debug)

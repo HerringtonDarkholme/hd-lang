@@ -37,7 +37,7 @@ use pkg.driver.protocol.{
     READ_LEN_PREFIXED,
     RESULT_BYTES,
 }
-use pkg.driver.slots.{NS_OWN_TEXT, NS_TUPLE_PLANS, SLOT_FRONT, SLOT_TIR_VIEW}
+use pkg.driver.slots.{NS_OWN_TEXT, NS_TUPLE_PLANS, SLOT_FRONT, SLOT_TIR_VIEW, matches_tir_pat}
 use pkg.hash.le.{u32_at, u64_at}
 use pkg.hash.stable.{ZERO, stable}
 use pkg.hash.xxh3.{Hash128, hash_order, xxh3_128}
@@ -3344,8 +3344,14 @@ impl BackHost:
             .Some(hit) => hit
             .None =>
                 job := "goal plans $unit_idx 0 $mod_idx".to_utf8()
-                ans := self.host.stage_call_leaf(SLOT_FRONT, &job).unwrap_or([])
-                encoded := repack_plans(&ans)
+                let .Some(ans) = self.host.stage_call_leaf(SLOT_FRONT, &job) else:
+                    return
+                let .Some(encoded) = repack_plans(&ans) else:
+                    self.host.abort(
+                        "Body",
+                        "the front stage failed on the bodies: its answer does not read",
+                    )
+                    return
                 self.host.claim_finish(NS_TUPLE_PLANS, mod_idx, &encoded)
                 encoded
         self.plans_cache[mod_idx] = decode_plans_map(bytes)
@@ -3395,21 +3401,14 @@ impl BackHost:
         rec.words(&syn)
         self.host.kv_append(NS_OWN_TEXT, &rec.bytes)
 
-fn matches_tir_pat(pats: &List[string], path: string) -> bool:
-    for p in pats:
-        if p.ends_with("*"):
-            prefix := p.slice(0, p.len() - 1)
-            if path.starts_with(prefix):
-                return true
-        else if *p == path:
-            return true
-    false
-
 # Decodes `front_stage`'s `goal plans` reply (path table + `(def_row, blob)*`)
 # into a flat `(template_hash, plan_blob)*` table for `NS_TUPLE_PLANS`.
-fn repack_plans(answer: &List[u8]) -> List[u8]:
+# Returns `.None` on any empty, truncated, out-of-range parent/index, or
+# trailing-bytes reply so the caller aborts the build instead of silently
+# omitting tuple plans.
+fn repack_plans(answer: &List[u8]) -> List[u8]?:
     if answer.is_empty():
-        return [0u8, 0, 0, 0]
+        return .None
     let mut r = reader(answer.clone())
     count := r.count()
     let mut hashes: List[Hash128] = List::with_capacity(count)
@@ -3418,8 +3417,8 @@ fn repack_plans(answer: &List[u8]) -> List[u8]:
         kind := r.u8()
         seg := r.str()
         if kind >= 8:
-            return [0u8, 0, 0, 0]
-        ph := if parent == NONE: ZERO else: hashes.get(usize(parent)).unwrap_or(ZERO)
+            return .None
+        ph := if parent == NONE: ZERO else: hashes.get(usize(parent))?
         hashes.push(child_path_hash(ph, kind, seg))
     for _ in 0..r.count():
         r.skip_blob()
@@ -3433,10 +3432,10 @@ fn repack_plans(answer: &List[u8]) -> List[u8]:
     for _ in 0..n_plans:
         idx := usize(r.u32())
         blob := r.blob()
-        h := hashes.get(idx).unwrap_or(ZERO)
+        h := hashes.get(idx)?
         out.hash(h)
         out.take_blob(blob)
-    if r.ok() && r.at_end(): out.bytes else: [0u8, 0, 0, 0]
+    if r.ok() && r.at_end(): .Some(out.bytes) else: .None
 
 fn decode_plans_map(bytes: List[u8]) -> Map[Hash128, List[u8]]:
     let mut out: Map[Hash128, List[u8]] = {}
@@ -3451,6 +3450,15 @@ fn decode_plans_map(bytes: List[u8]) -> Map[Hash128, List[u8]]:
 
 tests:
     use std.testing.{assert, assert_equal}
+    use pkg.driver.protocol.{
+        CLAIM_WON,
+        OP_CLAIM,
+        OP_CLAIM_FINISH,
+        OP_RUNTIME,
+        OP_STAGE_CALL,
+        RT_ABORT,
+    }
+    use pkg.host.Compiler
     use pkg.types.wire.TAG_HASHED
 
     fn deep_row_linking(child: Hash128?) -> List[u8]:
@@ -3514,3 +3522,110 @@ tests:
             [for h in frontier => mixed_rows.get(h).map(fn(r): r.clone())]
         )
         assert_equal(mixed_res, [true, false, false, false])
+
+    struct PlansMockCompiler:
+        reply: List[u8]
+        reply_buf: List[u8] = []
+        aborts: List[(string, string)] = []
+        finished_claims: usize = 0
+
+    impl Compiler for PlansMockCompiler:
+        fn ask(&mut self, request: &List[u8]) -> usize:
+            if request.is_empty():
+                self.reply_buf = []
+                return 0
+            op := request[0]
+            if op == OP_CLAIM:
+                self.reply_buf = [CLAIM_WON]
+                return 1
+            if op == OP_STAGE_CALL:
+                let mut ans: List[u8] = [1u8]
+                ans.extend(self.reply.clone())
+                self.reply_buf = ans
+                return self.reply_buf.len()
+            if op == OP_CLAIM_FINISH:
+                self.finished_claims += 1
+                self.reply_buf = []
+                return 0
+            if op == OP_RUNTIME && request.len() >= 2 && request[1] == RT_ABORT:
+                let mut r = reader(request.slice(2, request.len()))
+                self.aborts.push((r.str(), r.str()))
+                self.reply_buf = []
+                return 0
+            self.reply_buf = []
+            0
+
+        fn answer(&mut self, into: &mut List[u8]) -> void:
+            for i in 0..self.reply_buf.len():
+                into[i] = self.reply_buf[i]
+
+        fn bytes(&mut self, _tag: u32, _column: &List[u8]) -> void:
+            pass
+
+    fn valid_plans_reply() -> List[u8]:
+        let mut w = writer()
+        w.u32(1)
+        w.u32(NONE)
+        w.u8(0)
+        w.str("app")
+        w.u32(0)
+        w.u32(0)
+        w.u32(1)
+        w.u32(0)
+        w.blob(&[1u8, 2, 3])
+        w.bytes
+
+    it("rejects malformed or unknown-parent goal plans answers"):
+        # Valid reply decodes and round-trips.
+        ok := repack_plans(&valid_plans_reply()).expect("valid plans")
+        decoded := decode_plans_map(ok)
+        assert_equal(decoded.len(), 1)
+        # Empty reply is rejected.
+        assert(repack_plans(&[]).is_none())
+        # Truncated reply is rejected.
+        assert(repack_plans(&[1u8, 0, 0, 0, 0xFF]).is_none())
+        # Unknown parent index in path table is rejected.
+        let mut bad_parent = writer()
+        bad_parent.u32(1)
+        bad_parent.u32(7)
+        bad_parent.u8(1)
+        bad_parent.str("bad")
+        bad_parent.u32(0)
+        bad_parent.u32(0)
+        bad_parent.u32(0)
+        assert(repack_plans(&bad_parent.bytes).is_none())
+        # Out-of-range plan def index is rejected.
+        let mut bad_idx = writer()
+        bad_idx.u32(1)
+        bad_idx.u32(NONE)
+        bad_idx.u8(0)
+        bad_idx.str("app")
+        bad_idx.u32(0)
+        bad_idx.u32(0)
+        bad_idx.u32(1)
+        bad_idx.u32(9)
+        bad_idx.blob(&[1u8])
+        assert(repack_plans(&bad_idx.bytes).is_none())
+        # Trailing bytes are rejected.
+        let mut trailing = valid_plans_reply()
+        trailing.push(0xAA)
+        assert(repack_plans(&trailing).is_none())
+
+    it("aborts the build when goal plans returns an unreadable answer"):
+        # Unknown parent index triggers `host.abort("Body", ...)` and never finishes the claim.
+        let mut bad_parent = writer()
+        bad_parent.u32(1)
+        bad_parent.u32(42)
+        bad_parent.u8(1)
+        bad_parent.str("orphan")
+        bad_parent.u32(0)
+        bad_parent.u32(0)
+        bad_parent.u32(0)
+        for bad_reply in [[], [1u8, 0, 0, 0], bad_parent.bytes]:
+            let mock = box(PlansMockCompiler { reply: bad_reply })
+            let mut bh = new_back_host(DriverHost { compiler: mock })
+            bh.ensure_mod_plans(3, 1)
+            assert_equal(mock.aborts.len(), 1)
+            assert_equal(mock.aborts[0]._0, "Body")
+            assert(mock.aborts[0]._1.contains("its answer does not read"))
+            assert_equal(mock.finished_claims, 0)

@@ -1,6 +1,7 @@
-## Opaque stage-slot numbers and cross-stage `KvBoard` namespaces shared by
-## `driver_stage`, `front_stage`, `opt_stage`, `code_stage`, and `tir_view_stage`
-## over one unified `DriverHost` (`crates/hd_driver/src/host/`; #3384).
+## Opaque stage-slot numbers, cross-stage `KvBoard` namespaces, and small
+## shared helpers used by `driver_stage`, `front_stage`, `opt_stage`,
+## `code_stage`, and `tir_view_stage` over one unified `DriverHost`
+## (`crates/hd_driver/src/host/`; #3384).
 ##
 ## `crates/hd_driver/src/host/` stays 100% domain-agnostic; `lib.rs` binds
 ## these slot numbers to stage factories and the selfhost stages agree on them
@@ -17,3 +18,24 @@ pub let SLOT_TIR_VIEW: u8 = 4
 pub let NS_SESSION_LINES: u8 = 8
 pub let NS_TUPLE_PLANS: u8 = 50
 pub let NS_OWN_TEXT: u8 = 51
+
+## Matches a body path against `Host::render_tir` patterns (exact match or
+## trailing `*` prefix wildcard).
+pub fn matches_tir_pat(pats: &List[string], path: string) -> bool:
+    for p in pats:
+        if p.ends_with("*"):
+            prefix := p.slice(0, p.len() - 1)
+            if path.starts_with(prefix):
+                return true
+        else if *p == path:
+            return true
+    false
+
+tests:
+    use std.testing.assert
+
+    it("matches exact and wildcard render_tir patterns"):
+        assert(matches_tir_pat(&["app/*"], "app/main/foo"))
+        assert(!matches_tir_pat(&["app/*"], "std/core/id"))
+        assert(matches_tir_pat(&["app/main/foo"], "app/main/foo"))
+        assert(!matches_tir_pat(&["app/main/foo"], "app/main/foobar"))

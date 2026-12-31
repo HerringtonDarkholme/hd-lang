@@ -115,7 +115,7 @@ check ─► decode ─► per instance (selfhost/src/program/job.hd):
 Each stage is a TIR-to-TIR pass; there is no second IR. The ownership
 passes are in `selfhost/src/own/` (`values.hd` and `storage.hd`
 for the first two). The driver sends each inlined body to the optimizer
-stage as one job (`crates/hd_driver/src/back.rs`, `selfhost/src/program/back_host.hd`). `pkg.opt.prove` and
+stage as one job (`selfhost/src/driver/run.hd`, `selfhost/src/program/back_host.hd`). `pkg.opt.prove` and
 `pkg.opt.select` run on the owned body there and only remove or
 move counts; a checked build compares the counts before and after them.
 

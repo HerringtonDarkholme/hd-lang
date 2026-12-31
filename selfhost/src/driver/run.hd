@@ -30,11 +30,65 @@ use pkg.driver.session.{
     read_linked,
     validate_leaves,
 }
-use pkg.driver.slots.{NS_OWN_TEXT, SLOT_FRONT, SLOT_OPT, SLOT_TIR_VIEW}
+use pkg.driver.slots.{NS_OWN_TEXT, SLOT_FRONT, SLOT_OPT, SLOT_TIR_VIEW, matches_tir_pat}
+use pkg.front.protocol.{
+    FOUND_DECLARATION,
+    FOUND_NODE,
+    RUN_C_TABLES,
+    RUN_DOC_SCOPES,
+    RUN_HAS_GRANTS,
+    RUN_HAS_HOSTS,
+    RUN_HAS_QUERY,
+    RUN_HAS_SESSION,
+    RUN_IS_REPL,
+    RUN_METADATA_ONLY,
+    RUN_PROGRAM_GOAL,
+    RUN_RENDER_TIR,
+    RUN_TESTS_GOAL,
+    RUN_WANTS_POSITIONS,
+}
+use pkg.graph.flags.{
+    GOAL_CHECK as FRONT_GOAL_CHECK,
+    GOAL_CHECK_TESTS as FRONT_GOAL_CHECK_TESTS,
+    GOAL_ENGINE as FRONT_GOAL_ENGINE,
+    GOAL_FIXTURE as FRONT_GOAL_FIXTURE,
+    GOAL_INPUT as FRONT_GOAL_INPUT,
+    GOAL_PROGRAM as FRONT_GOAL_PROGRAM,
+    GOAL_TESTS as FRONT_GOAL_TESTS,
+    INTERFACES as PROJ_INTERFACES,
+    LINTS as PROJ_LINTS,
+    RELEASE as PROJ_RELEASE,
+    VERIFY as PROJ_VERIFY,
+    WASM64 as PROJ_WASM64,
+}
 use pkg.hash.le.u32_at
 use pkg.hash.stable.{Stable, ZERO, stable}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Compiler
+use pkg.program.protocol.{
+    BUILD_OK,
+    BUILD_REFUSED,
+    BUILD_STOP,
+    GOAL_ENGINE as BACK_GOAL_ENGINE,
+    GOAL_FIXTURE as BACK_GOAL_FIXTURE,
+    GOAL_PROGRAM as BACK_GOAL_PROGRAM,
+    GOAL_REPL_JOINED as BACK_GOAL_REPL_JOINED,
+    GOAL_REPL_SINGLE as BACK_GOAL_REPL_SINGLE,
+    GOAL_SCENARIO as BACK_GOAL_SCENARIO,
+    GOAL_TESTS as BACK_GOAL_TESTS,
+    JOB_COORDINATOR_BUILD,
+    KIND_DEEP,
+    KIND_LINK,
+    SPAN_DECL,
+    SPAN_NODE,
+    SPAN_NONE,
+    STOP_EMIT_BUG,
+    STOP_EMIT_LIMIT,
+    STOP_EMIT_VECTOR,
+    STOP_LINK_BUG,
+    STOP_UNWRITTEN,
+}
+use pkg.types.intern.NONE
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
 # Top-level `DriverRequest` goal tags (mirroring `crates/hd_driver/src/lib.rs`).
@@ -102,65 +156,6 @@ let STAGE_PACKAGE_RESULT: u8 = 3
 let STOP_KIND_BUG: u8 = 0
 let STOP_KIND_UNSUPPORTED: u8 = 1
 let STOP_KIND_LIMIT: u8 = 2
-
-# Front wire constants (`pkg.front.protocol`, `pkg.graph.project`, `pkg.graph.about`).
-let PROJ_INTERFACES: u32 = 2
-let PROJ_VERIFY: u32 = 4
-let PROJ_LINTS: u32 = 512
-let PROJ_WASM64: u32 = 1024
-let PROJ_RELEASE: u32 = 2048
-
-let FRONT_GOAL_PROGRAM: u8 = 0
-let FRONT_GOAL_ENGINE: u8 = 1
-let FRONT_GOAL_FIXTURE: u8 = 2
-let FRONT_GOAL_TESTS: u8 = 3
-let FRONT_GOAL_CHECK_TESTS: u8 = 4
-let FRONT_GOAL_CHECK: u8 = 5
-let FRONT_GOAL_INPUT: u8 = 6
-
-let RUN_METADATA_ONLY: u32 = 1
-let RUN_WANTS_POSITIONS: u32 = 2
-let RUN_DOC_SCOPES: u32 = 4
-let RUN_C_TABLES: u32 = 8
-let RUN_HAS_SESSION: u32 = 16
-let RUN_HAS_GRANTS: u32 = 32
-let RUN_HAS_QUERY: u32 = 64
-let RUN_PROGRAM_GOAL: u32 = 128
-let RUN_TESTS_GOAL: u32 = 256
-let RUN_HAS_HOSTS: u32 = 512
-let RUN_RENDER_TIR: u32 = 1024
-let RUN_IS_REPL: u32 = 2048
-
-let FOUND_DECLARATION: u8 = 6
-let FOUND_NODE: u8 = 7
-
-# Back wire constants (`pkg.program.protocol`).
-let JOB_COORDINATOR_BUILD: u8 = 22
-let KIND_LINK: u8 = 5
-let KIND_DEEP: u8 = 14
-let BACK_GOAL_FIXTURE: u8 = 0
-let BACK_GOAL_PROGRAM: u8 = 1
-let BACK_GOAL_REPL_SINGLE: u8 = 2
-let BACK_GOAL_SCENARIO: u8 = 3
-let BACK_GOAL_TESTS: u8 = 4
-let BACK_GOAL_REPL_JOINED: u8 = 5
-let BACK_GOAL_ENGINE: u8 = 6
-
-let BUILD_OK: u8 = 0
-let BUILD_REFUSED: u8 = 1
-let BUILD_STOP: u8 = 2
-
-let STOP_UNWRITTEN: u8 = 5
-let STOP_EMIT_BUG: u8 = 6
-let STOP_LINK_BUG: u8 = 7
-let STOP_EMIT_LIMIT: u8 = 8
-let STOP_EMIT_VECTOR: u8 = 9
-
-let SPAN_NONE: u8 = 0
-let SPAN_DECL: u8 = 1
-let SPAN_NODE: u8 = 2
-
-let NONE: u32 = 0xFFFF_FFFF
 
 struct SetInfo:
     id: Hash128?
@@ -940,16 +935,6 @@ fn decode_running_test_cases(
             out.push((modules[usize(m)].path, item, m))
     if r.ok() && r.at_end(): .Some(out) else: .None
 
-fn matches_render_pat(pats: &List[string], path: string) -> bool:
-    for p in pats:
-        if p.ends_with("*"):
-            prefix := p.slice(0, p.len() - 1)
-            if path.starts_with(prefix):
-                return true
-        else if *p == path:
-            return true
-    false
-
 fn runs_in_profile(of: u8, release: bool) -> bool:
     of == 0 || of == (if release: 4u8 else: 2u8)
 
@@ -995,7 +980,7 @@ fn render_checked_tir(
             fr.skip_blob()
             if b_len == 0 || !runs_in_profile(of, release):
                 continue
-            if !matches_render_pat(&req.render_tir, path):
+            if !matches_tir_pat(&req.render_tir, path):
                 continue
             let mut tv = writer()
             tv.u8(0xFF)
@@ -1826,12 +1811,6 @@ fn run_back(
 
 tests:
     use std.testing.{assert, assert_equal}
-
-    it("matches exact and wildcard render_tir patterns"):
-        assert(matches_render_pat(&["app/*"], "app/main/foo"))
-        assert(!matches_render_pat(&["app/*"], "std/core/id"))
-        assert(matches_render_pat(&["app/main/foo"], "app/main/foo"))
-        assert(!matches_render_pat(&["app/main/foo"], "app/main/foobar"))
 
     it("computes deterministic module path hashes"):
         h1 := module_path_hash("app.main")

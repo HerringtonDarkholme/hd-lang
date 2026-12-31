@@ -9,7 +9,7 @@ TIR itself, its columns, catalog and invariants are
 ([selfhost/src/tir/body.hd](../../selfhost/src/tir/body.hd)). The
 ownership passes are hd, in `selfhost/src/own/`; the inliner
 is `selfhost/src/inline/`; the driver runs both
-(`crates/hd_driver/src/back.rs`, and `selfhost/src/program/` for the hd stage).
+(`selfhost/src/driver/run.hd`, and `selfhost/src/program/` for the code stage).
 
 ## Contents
 

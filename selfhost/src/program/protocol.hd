@@ -1,5 +1,6 @@
 ## Shared wire constants and small path helpers for the back half (`opt` +
 ## `code` stages; #3384).
+pub use pkg.driver.slots.{SLOT_CODE, SLOT_OPT}
 use pkg.hash.le.u32_at
 use pkg.types.intern.{HIDDEN, ITEM, MODULE, NONE, PACKAGE, Paths}
 
@@ -14,10 +15,6 @@ pub let JOB_DEEP: u8 = 16
 pub let JOB_REACH: u8 = 18
 pub let JOB_COORDINATOR_BUILD: u8 = 22
 pub let JOB_BLOBS_PATHS: u8 = 23
-
-## Back-half opaque stage slots (`pkg.driver.slots`).
-pub let SLOT_OPT: u8 = 2
-pub let SLOT_CODE: u8 = 3
 
 ## Code-stage job tags (trailing byte of `code_stage` payloads).
 pub let CODE_LINK: u8 = 1

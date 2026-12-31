@@ -78,17 +78,39 @@ fn count_report_label() -> String {
 
 include!(concat!(env!("OUT_DIR"), "/std_manifest.rs"));
 
-/// The virtual file of `std.rt.entry` ([`RT_SOURCE`]).
+/// The virtual file of `std.rt.entry` ([`RT_SOURCE`]): a unit of its own under `rt/`,
+/// so the runtime unit `rt/` uses none of the std modules it uses.
 pub const ENTRY_PATH: &str = "rt/entry/mod.hd";
 
-/// `std.rt.entry`: compiler-supplied entry-point and test-case exit wrapper.
+/// `std.rt.entry`: the hd the compiler roots after an entry point or a test case
+/// returns (module.entry.exit-report, module.testing.passes): the status
+/// `report()` gives, after an `.Err`'s report on standard error
+/// (module.entry.err-sources-to-stderr). The driver picks one by the result type:
+/// `entry_status` for any `Termination`, `entry_status_error` for a
+/// `Result` whose error type implements `Error` and `entry_status_dyn_ref`
+/// for the erased `dyn Error`; the last two print the cause chain
+/// (module.entry.err-render-chain) on standard error and give status 1
+/// (module.entry.termination.err-one). A test case's `Result` goes through
+/// the same functions (module.testing.fail-cases). `host_provider` boxes a host
+/// provider, the reference an entry installs for a key
+/// whose trait has a `&self` or `&mut self` method
+/// (req.ref.host.reference-values); the driver roots one instance per such
+/// key of an entry row. It is compiler-supplied, like `std.core`.
 pub const RT_SOURCE: &str = include_str!("rt_entry.hd");
 
+/// `sources` with the virtual [`ENTRY_PATH`] added when it is missing: a
+/// run whose root package is std itself. The set keeps its name and the facts
+/// that it holds of its files, so the run parses only the files that changed.
+///
+/// cost: one lookup, and one stamp of [`RT_SOURCE`] when it is missing.
 fn with_entry(sources: &dyn SourceSet) -> Overlay<'_> {
     let missing = sources.read(ENTRY_PATH).is_none();
     Overlay::new(sources, missing.then_some((ENTRY_PATH, RT_SOURCE)))
 }
 
+/// The hash of a source set's paths and stamps, which are its texts' hashes
+/// (the std part of the toolchain key, `crates/hd_cache/DESIGN.md` §5.3).
+/// cost: one listing. It reads no text.
 fn sources_hash(sources: &dyn SourceSet, leaf: Option<&str>) -> Hash128 {
     let mut h = StableHasher::new("std-sources");
     for e in sources.list() {
@@ -104,12 +126,17 @@ fn sources_hash(sources: &dyn SourceSet, leaf: Option<&str>) -> Hash128 {
 /// the workspace's lockfile and the build's configuration.
 const COMPILER: &str = concat!("hd 0 ", env!("HD_BUILD_ID"));
 
-/// What every toolchain key of this compiler with its own std holds.
+/// What every toolchain key of this compiler with its own std holds, for
+/// the compilers that a cache keeps (`selfhost/src/cache/retire.hd`).
 #[must_use]
 pub fn build_identity() -> Hash128 {
     hd_base::hash128(format!("{} std={:032x}", compiler(), NATIVE_STD_HASH.0).as_bytes())
 }
 
+/// The toolchain key of a run for Wasm target `target` with `options`
+/// (`hd_cache::toolchain_key`): this compiler's. The target's name is
+/// in it, as rustc puts the target triple in every crate's hash, so no stage's
+/// output is shared between targets, and a Wasm32 key is the one it always was.
 fn toolchain(target: WasmTarget, options: &str) -> Hash128 {
     toolchain_key(&compiler(), target.name(), options)
 }
@@ -140,7 +167,7 @@ impl Clock for NoClock {
     }
 }
 
-/// Which executor runs the graph.
+/// Which executor runs the graph (`docs/compiler/scheduler.md` §6.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Executor {
     Serial(SerialOrder),
@@ -150,6 +177,7 @@ pub enum Executor {
 }
 
 impl Executor {
+    /// How many threads the graph runs on.
     fn threads(self) -> usize {
         match self {
             Executor::Serial(_) => 1,
@@ -161,7 +189,15 @@ impl Executor {
 
 /// What the caller supplies.
 pub struct Host<'a> {
+    /// The installed std source tree or browser bundle, supplied by the host.
     pub std: &'a StandardLibrary,
+    /// Item paths whose checked bodies the output renders (golden tests),
+    /// and, when collection reads them, the bodies after the ownership
+    /// passes ([`Output::own_text`]); a path ending in `*` renders every
+    /// body whose path starts with what precedes it (`app/*`, the stage
+    /// fixtures of `hd_testkit::stages`).
+    /// Only a test build with the `fixtures` feature prints bodies
+    /// (`selfhost/src/bin/tir_view_stage.hd`).
     pub render_tir: &'a [&'a str],
     pub sources: &'a dyn SourceSet,
     pub store: &'a dyn CacheStore,
@@ -170,6 +206,9 @@ pub struct Host<'a> {
 }
 
 impl<'a> Host<'a> {
+    /// A host that renders no bodies, reads no clock and runs the graph
+    /// serially in priority order: what tests and the web compiler
+    /// build on, varying a field with `..`.
     #[must_use]
     pub fn serial(
         std: &'a StandardLibrary,
@@ -187,54 +226,104 @@ impl<'a> Host<'a> {
     }
 }
 
-/// A scenario's held call (issue #56).
+/// A scenario's held call (issue #56): the suspending function whose
+/// polls the build stubs, so the driver owns an unfinished root.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScenarioHold {
+    /// The suspending function to hold, by its top-level name.
     pub func: String,
+    /// Whether the stub leaves the frame flagged active, so the next
+    /// same-driver poll reports `suspension-reentrant-poll` (`reentrant-poll`).
     pub active: bool,
 }
 
 /// What a run is for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Goal {
-    Program {
-        entry: String,
-    },
+    /// A program whose root is `fn main` of this module (its path below
+    /// the package, as `main` or `app.main`).
+    Program { entry: String },
+    /// The package's unit-test program (`docs/compiler/engines-and-test-runner.md`
+    /// §19.1): every selected `it` case of its `tests:` blocks, each a
+    /// root. `module` limits the cases to one module (`hd test FILE`),
+    /// `filter` to the names that contain it (`cli.test.filter`).
     Tests {
         module: Option<String>,
         filter: Option<String>,
     },
+    /// A scenario program: the package's entry `main` or `main!` built
+    /// with the scenario exports (`hd.cancel`), which drives a runtime
+    /// scenario instead of running to completion. The runner builds it,
+    /// never the CLI.
     Scenario {
         entry: String,
+        /// The suspending function a scenario holds: every poll of its
+        /// suspension answers pending without running its body (the
+        /// `fixture-runtime-pending-function` directive, or `main` for
+        /// `competing-drivers`, whose owned-but-unfinished root is the
+        /// whole point, and for `reentrant-poll`, whose frame the next
+        /// same-driver poll must find active).
         hold: Option<ScenarioHold>,
     },
-    Fixture {
-        modules: Vec<String>,
-    },
+    /// Development-only emission of case modules' functions, methods and
+    /// closures, without an executable entry or host exports. Each of
+    /// `modules` is a package-relative dotted path (as `main`); every
+    /// one's definitions are roots, so one link emits many cases (the
+    /// self-host harness's emit inputs, #3384). Uninstantiated generics
+    /// are skipped with notes in [`Output::fixture_notes`].
+    /// Requires the default-enabled `fixtures` crate feature.
+    Fixture { modules: Vec<String> },
+    /// Every stage over a package; "not implemented" is counted.
     Analyze,
+    /// `Analyze`, with each module's `tests:` blocks checked as test code
+    /// into its test-role `check` entry, as a test run checks them
+    /// (`hd check --tests`, `cli.check.tests`).
     CheckTests,
-    ReplInput {
-        input: u32,
-    },
+    /// The `input`th input of a REPL session (docs/compiler/live-execution.md): the root
+    /// package's synthetic file `repl#N` ([`hd_project::repl_file`]), a
+    /// module outside every package unit, polled as a script. The
+    /// sources hold the session's earlier inputs as `repl#K` files, `K`
+    /// below `input`, without the inputs that panicked
+    /// (`cli.repl.panic.binding`). An input sees `src/lib.hd`'s scope with
+    /// each earlier input's top-level names nested in it
+    /// (`cli.repl.package.lib`), from the first input that names one of
+    /// the library's names on. The run reads and builds only what the
+    /// input reaches. With [`Packages::session`], it links as
+    /// one more module of that session, so only it is checked, emitted
+    /// and linked as one whole-history module.
+    ReplInput { input: u32 },
+    /// The property engine (`std.testing.engine`, `std-testing.runner.engine`): a
+    /// program of std alone, whose one case entry, `hd.test(0, ctx)`, is
+    /// the engine's `step` ([`engine_wasm`]).
     Engine,
 }
 
-/// A test case as the test plan lists it, in content order.
+/// A test case as the test plan lists it (§19.2), in content order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TestCase {
+    /// The module path, as `pkg.math`.
     pub module: String,
+    /// The package-relative file and the registration's 1-based line.
     pub file: String,
     pub line: u32,
     pub name: String,
+    /// `it`, `it_each`, `it_prop` or `it_prop_with`.
     pub kind: String,
     pub ignore: Option<String>,
     pub expect_panic: Option<String>,
+    /// For a case that runs: its numbers for `hd.test(i, ctx)` and
+    /// `hd.test.init(j)`, in its chunk's program.
     pub run: Option<(u32, u32)>,
+    /// Its chunk ([`Output::chunks`]); 0 when the cases are one program.
     pub chunk: u32,
 }
 
 impl TestCase {
-    /// A property test case's base seed (`cli.test.seed`).
+    /// A property test case's base seed (`cli.test.seed`): `flag` (`hd
+    /// test --seed N`, `cli.test.seed.flag`) when given, else a hash of the
+    /// case's name (64-bit FNV-1a, kept non-negative), so the same name
+    /// gives the same seed on every run. Other cases draw nothing and have
+    /// none.
     #[must_use]
     pub fn base_seed(&self, flag: Option<i64>) -> Option<i64> {
         if !matches!(self.kind.as_str(), "it_prop" | "it_prop_with") {
@@ -249,24 +338,38 @@ impl TestCase {
     }
 }
 
-/// One program of a test run (`selfhost/src/modules/test_programs.hd`).
+/// One program of a test run (`docs/compiler/engines-and-test-runner.md`
+/// §19.1), built on its own: the unit tests', an integration test file's or a
+/// doc test's (`selfhost/src/modules/test_programs.hd`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TestProgram {
+    /// Its own file; `None` for the unit tests'.
     pub file: Option<String>,
+    /// The files that its build links, in the order of the package's list.
     pub keep: Vec<String>,
+    /// The module whose cases it selects ([`Goal::Tests`]).
     pub module: Option<String>,
+    /// Whether it has integration tests or a doc test, which run in the
+    /// package's directory (`cli.test.env.cwd`).
     pub here: bool,
 }
 
 /// What a test run of a package tests.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Tested<'a> {
+    /// The one file of `hd test FILE`.
     pub only: Option<&'a str>,
+    /// The files that hold a doc test each (`module.test.doc.program`).
     pub docs: &'a [String],
+    /// Whether the integration tests are part of the unit tests' program.
     pub joined: bool,
 }
 
-/// The programs that a test run of `package` builds over `sources`.
+/// The programs that a test run of `package` builds over `sources`, which hd
+/// decides (`selfhost/src/modules/test_programs.hd`). Without a module table
+/// one program has every file, and its build reports why.
+///
+/// cost: one job of the stage, and the skims of the files that it reads.
 #[must_use]
 pub fn test_programs(
     package: &str,
@@ -307,7 +410,10 @@ pub fn test_programs(
     })
 }
 
-/// A body after the ownership passes (`Output::own_text`).
+/// A body as collection reads it, after the ownership passes
+/// (`docs/compiler/tir-v2.md`, "Where and when the passes run"): its
+/// readable text (`selfhost/src/bin/tir_view_stage.hd`) and each instruction's
+/// syntax node, which the `own` fixture view places it by.
 #[derive(Clone, Debug)]
 pub struct OwnText {
     pub text: String,
@@ -322,9 +428,10 @@ pub struct FixtureLayout {
     pub layout: TypeLayout,
 }
 
-/// Opaque REPL session state carried across incremental builds
-/// (`selfhost/src/driver/session.hd`). Each build appends one zero-copy delta
-/// blob containing its index header, linker session form, and packed sections.
+/// What the modules a session built so far hold, for the build of its next
+/// module ([`Packages::session`]), such as the inputs before a REPL input.
+/// Stored as opaque zero-copy delta blobs decoded by
+/// `selfhost/src/driver/session.hd`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Session {
     linked: bool,
@@ -353,43 +460,110 @@ impl Session {
 /// The result of a run.
 #[derive(Default)]
 pub struct Output {
+    /// What the linter found, before any policy ([`Packages::lints`]).
     pub analysis_diags: DiagBuf,
+    /// With [`Packages::grants`]: the report of each capability that an entry
+    /// point needs and the manifest does not list, used by the linked code or
+    /// not (`cli.cap.total.needs`).
     pub ungranted: Vec<diagnostics::Diag>,
+    /// And each need of a test case.
     pub case_needs: Vec<CaseNeed>,
+    /// With [`Packages::c_tables`]: what the packages say of their host
+    /// traits, with the C table of each that a C library provides
+    /// (`selfhost/src/graph/owners.hd`). A trait whose check failed has none.
     pub c_tables: Vec<u8>,
     pub wasm: Option<Vec<u8>>,
+    /// With [`Packages::test_chunks`], a test program split into chunks
+    /// (`docs/compiler/engines-and-test-runner.md` §19.1): each chunk's
+    /// program, which [`TestCase::chunk`] numbers, and `wasm` is `None`.
+    /// Empty when the cases are one program.
     pub chunks: Vec<Vec<u8>>,
+    /// Off-band instruction origins, when `Packages::instruction_origins` is enabled.
     pub instruction_origins: Vec<FunctionOrigins>,
+    /// In content order, each once ([`Output::add`]).
     pub diags: DiagBuf,
+    /// The report of each of `diags`.
     pub reports: Vec<diagnostics::Diag>,
+    /// Package-relative file paths, indexed by a diagnostic's `FileId`.
     pub files: Vec<String>,
+    /// Per file, the text the run read: the text its spans index. A
+    /// dependency's file (`<std>/encoding/serde.hd`) is not in the root package's
+    /// sources, so positions are located in this text.
     pub texts: Texts<'static>,
+    /// Per file, the files of the modules its `use`s reach, its `tests:`
+    /// block's included (from the skims this run made; empty for a file it
+    /// did not skim).
     pub uses: Vec<Vec<usize>>,
+    /// Per file, the hash of its text,
+    /// from the skims this run made or its set's last-run record; `None`
+    /// for a file it did not skim. A caller fingerprints sources with it
+    /// instead of reading every text.
     pub source_hashes: Vec<Option<Hash128>>,
+    /// Per file, its module's path.
     pub modules: Vec<String>,
+    /// Per file, its module's `check` entry, which [`Output::positions`]
+    /// reads.
     checks: Vec<Option<Entry>>,
+    /// Per file, the line of each of its code lines, from its skim, which the
+    /// places in a `check` entry count from.
     code_lines: Vec<Arc<[u8]>>,
+    /// The profile that the run built.
     profile: BuildProfile,
+    /// Per file, its module's path as a panic frame names it
+    /// (`cli.test.report.frame`), which [`Output::positions`] reads.
     printed: Vec<String>,
+    /// Each selected test case's body, by its stable item path
+    /// (`shop/$test0`), with the case's registered name.
     test_bodies: Vec<(String, String)>,
+    /// How user text shows the module roots that differ from their
+    /// package's identifier or share its name (`ModuleTable::shown_roots`).
     pub shown_roots: Vec<ShownRoot>,
     pub counters: Counters,
+    /// Each built unit interface's blob, by unit path.
     pub ifaces: Vec<(String, CacheSection)>,
+    /// Public modules of the package and dependencies, as seen by
+    /// an importer outside the package. Empty without `doc_scopes`.
     pub doc_pages: Vec<String>,
+    /// With [`Packages::doc_scopes`], each module of the root package with
+    /// the names its scope binds: its own declarations and its `use`s.
+    /// Each scope is as `scope_names` of `selfhost/src/front/coordinator.hd`
+    /// writes it.
     pub scopes: Vec<(String, Vec<u8>)>,
+    /// With a [`Packages::query`], the front stage's answer to it, as
+    /// `selfhost/src/ide/wire.hd` reads it.
     pub editor: Option<Vec<u8>>,
+    /// Readable TIR of the bodies a `Host::render_tir` named, by item path.
     pub tir_text: BTreeMap<String, String>,
+    /// The bodies a `Host::render_tir` named that collection read, after
+    /// the ownership passes, by item path.
     pub own_text: BTreeMap<String, OwnText>,
+    /// Deterministic development fixture notes, separate from language diagnostics.
     pub fixture_notes: Vec<String>,
+    /// Actual backend layouts of a development fixture's concrete struct declarations.
     #[cfg(feature = "fixtures")]
     pub fixture_layouts: Vec<FixtureLayout>,
+    /// A test run's selected cases, in content order.
     pub tests: Vec<TestCase>,
+    /// With [`Packages::session`] and a linked module: what the module adds
+    /// to the session, its exports and the inits it runs. Once the module
+    /// has run, the caller adds it ([`Session::add`]) before building the
+    /// next module; a module that failed adds nothing.
     pub session_added: Option<Session>,
+    /// The engine target whose pipeline built this output
+    /// ([`Packages::target`]), as the caller asked for it.
     pub target: EngineTarget,
+    /// Instruction sets by host binding. Omission uses the fixed target.
     pub features: Option<HostTargets<WasmFeatures>>,
+    /// The optimization level whose pipeline built this output
+    /// ([`Packages::level`]).
     pub level: OptLevel,
+    /// Whether allocation/count auditing was enabled.
     pub checked: bool,
+    /// The run's toolchain key (`crates/hd_cache/DESIGN.md` §5.3): the compiler build and the
+    /// std sources it built with.
     pub toolchain: Hash128,
+    /// The content key of the pipeline that built this output
+    /// (`docs/compiler/optimizer.md` (optimization pipelines) §3.2), for its `target` and `level`.
     pub pipeline: Hash128,
 }
 
@@ -426,6 +600,7 @@ impl Output {
         self.settle();
     }
 
+    /// Orders the diagnostics and makes the report of each.
     fn settle(&mut self) {
         let files = diagnostics::Files {
             names: &self.files,
@@ -436,6 +611,9 @@ impl Output {
         self.reports = files.settle(&mut self.diags);
     }
 
+    /// What says where the built program's code stands in its sources
+    /// (`docs/compiler/wasm.md` §15.9), its modules kept in `pool`
+    /// with those of the command's other programs.
     #[must_use]
     pub fn positions(&self, pool: &mut PositionPool) -> Positions {
         Positions::new(pool, self)
@@ -487,32 +665,56 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// A package the root package reaches through its requirements.
+/// A package the root package reaches through its requirements (§4.7).
 pub struct Dependency<'a> {
+    /// Its manifest name; its module paths start with its identifier form,
+    /// unless an earlier package holds it (`ModuleTable::roots`).
     pub name: String,
+    /// What tells it from another package of the same name
+    /// (`module.dep.identity`): a fetched version's host path and
+    /// compatibility line, or a local package's canonical directory. It
+    /// keys the package's cached outputs.
     pub identity: String,
+    /// Its files, package-relative; only its library is built.
     pub sources: &'a dyn SourceSet,
+    /// Its own requirements, as in [`Packages::requires`].
     pub requires: Vec<(String, u16)>,
+    /// Whether it is a package fetched for a version requirement. Every
+    /// other dependency is the user's own code, which a release build
+    /// holds to `module.dbg.release` (`module.dbg.own-code`).
     pub fetched: bool,
 }
 
 /// Rechecking an artifact whose key and dependency validation succeeded.
+/// Fresh work keeps its ordinary verification policy in either mode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CacheVerification {
+    /// Recheck eligible hits whenever ownership verification is enabled,
+    /// in checked builds too: the `hd` command's policy.
     #[default]
     Always,
+    /// Trust validated hits, in checked builds too: the conformance
+    /// harness outside its determinism quarter (#3130, amended by the
+    /// owner on 2026-12-22). A checked build still verifies its fresh
+    /// work and audits its counts at run time.
     TrustValidated,
 }
 
-/// The three outcomes of engine selection.
+/// The three outcomes of engine selection (cli.host.package.native-cli-choice).
+/// The CLI supplies engines for execution and their features for codegen.
+/// Both make the same choice from the root interfaces alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HostTargets<T> {
+    /// No package host roots.
     pub default: T,
+    /// Every package root has a C binding.
     pub native: T,
+    /// At least one package root needs an external provider.
     pub external: T,
 }
 
 impl<T: Copy> HostTargets<T> {
+    /// A fixed target, independent of the host declarations.
     #[must_use]
     pub const fn fixed(target: T) -> Self {
         Self {
@@ -523,10 +725,12 @@ impl<T: Copy> HostTargets<T> {
     }
 }
 
-/// What a check caller needs from freshly checked modules.
+/// What a check caller needs from freshly checked modules. Programs
+/// always keep their entries for collection and linking.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum CheckOutput {
     Diagnostics,
+    /// Include the entries that back lazy instruction positions.
     #[default]
     DiagnosticsAndPositions,
 }
@@ -534,41 +738,146 @@ pub enum CheckOutput {
 /// The packages around a build's root package.
 #[derive(Default)]
 pub struct Packages<'a> {
+    /// The Wasm target the build is for (`types.usize.targets`):
+    /// the width of `usize` and of an address. The
+    /// run's type pool carries it to every stage, and its name is in the
+    /// toolchain key. The default is Wasm32.
     pub wasm_target: WasmTarget,
+    /// Source/manifest host declaration metadata, with no authority implied.
     pub host_packages: Vec<HostPackage>,
+    /// Complete package source trees used only to resolve `[host]` trait
+    /// paths. A test program may otherwise contain only the modules its
+    /// entry reaches.
     pub host_declaration_sources: Vec<&'a dyn SourceSet>,
+    /// The keys of the `[capabilities]` and of the `[dev-capabilities]` of the
+    /// root's manifest, for a run that says what its entry points need beside
+    /// them ([`Output::ungranted`]). No cache key has them.
     pub grants: Option<[Vec<String>; 2]>,
+    /// Expose the C table of each root-package host trait bound to a C
+    /// provider, from its checked signatures (`Output::c_tables`), for the
+    /// header `hd build` writes (`cli.host.c.header`).
     pub c_tables: bool,
+    /// Development tooling: emit instruction origins without changing module bytes.
+    /// Mapped builds bypass the linked-byte cache; checked bodies may still be cached.
     pub instruction_origins: bool,
+    /// The price a `Goal::Tests` build splits its cases into chunks at
+    /// ([`Output::chunks`], `docs/compiler/engines-and-test-runner.md`
+    /// §19.1), or `None` for one program: set by a caller that runs each
+    /// case in its chunk's program, as [`ChunkPrice::MEASURED`].
     pub test_chunks: Option<ChunkPrice>,
+    /// Development tooling: a file of a root std that no other module uses. It
+    /// stays out of the toolchain key, so builds that differ only in this file
+    /// share what they check of the rest of std. Its own entries key on its text.
     pub std_leaf: Option<&'a str>,
+    /// The root's requirements: each dependency key, as `hd.toml` spells
+    /// it (source writes it after `dep.` with each `-` as `_`), and its
+    /// package index: 0 is the root, `i + 1` is `deps[i]`.
     pub requires: Vec<(String, u16)>,
     pub deps: Vec<Dependency<'a>>,
+    /// The root's executable entry modules, by their path below its source
+    /// root (`cli.exe.entry-program`).
     pub entries: Vec<String>,
+    /// The root's dev dependencies, as `requires` (`module.test.dev-dependency`).
     pub dev_requires: Vec<(String, u16)>,
+    /// The host capability traits of the selected runtime profile, by item
+    /// path (`app.Vault`), whose signatures are boundaries
+    /// (`module.profile.definition`, `module.boundary.direction`); `None`
+    /// selects the default profile, whose traits the host ABI table lists
+    /// (`module.profile.default`).
     pub profile: Option<Vec<String>>,
+    /// Whether the root package is a single-file program, whose
+    /// declarations print under the file's stem instead of the package
+    /// name (`trait.typeid.name.single-file`).
     pub single_file: bool,
+    /// The build profile of a `Goal::Program` (`cli.profile.default`,
+    /// `cli.profile.release`), and of a `Goal::Fixture`, whose views may
+    /// show a release build. Every other goal is checked: a test run
+    /// keeps the test profile (`cli.profile.test`, `cli.profile.test.release`).
     pub build_profile: BuildProfile,
+    /// The engine the build is tuned for (`docs/compiler/optimizer.md` (optimization pipelines) §5). With
+    /// `level` it selects the pipeline (`selfhost/src/opt/pipeline.hd`) and the
+    /// code generation, whose content, not the target's
+    /// name, is part of every code key. The default is the default engine's
+    /// target, `V8` (Node).
     pub target: EngineTarget,
+    /// Instruction sets by host binding. Omission uses the fixed target.
     pub features: Option<HostTargets<WasmFeatures>>,
+    /// Whether the optimized pipeline runs instead of the dev one
+    /// (`cli.profile.pipeline.one`). `--release` selects it for a program,
+    /// and `hd test --release` for a test run, whose build profile stays
+    /// checked.
     pub level: OptLevel,
+    /// Whether the output holds each root-package module's scope
+    /// ([`Output::scopes`]), which `hd doc` resolves its links in.
     pub doc_scopes: bool,
+    /// Whether the linter runs over each module of the root package without
+    /// an error, and over what a check says of fetched packages
+    /// ([`Output::analysis_diags`]).
     pub lints: bool,
+    /// Outputs requested for [`Goal::Analyze`] and [`Goal::CheckTests`].
     pub check_output: CheckOutput,
+    /// For `Goal::Analyze` and `Goal::CheckTests`: the files whose modules
+    /// are checked, with every module they use, deeply, and the units of
+    /// those modules' closures (`hd check FILE`, `crates/hd_command/DESIGN.md`
+    /// §7.2). `None` checks the whole package.
     pub check_roots: Option<Vec<String>>,
+    /// A source position whose name the run resolves for an editor
+    /// ([`Output::editor`], `ide.rs`). Its module reads its whole
+    /// `check` entry instead of the compact row a warm check takes.
     pub query: Option<ide::Query>,
+    /// Cached source/check entries and the linking ABI of earlier REPL
+    /// inputs: the build links as one more module of that session.
     pub session: Option<&'a Session>,
+    /// For a `Goal::ReplInput { input }` with a session: build every input
+    /// from this number to `input` as one module, for a rebuild that holds
+    /// many inputs in one instance (`docs/compiler/live-execution.md`
+    /// §5.4). The sources hold each one's `repl#K` file. Input `K`'s top
+    /// level runs from the exports `hd.init.K` and `hd.poll.K`. A session's
+    /// next input passes its own number: the inputs before it are read
+    /// from the session (`selfhost/src/driver/session.hd`), so a build's work
+    /// does not grow with the session (#2841). `None` builds `input` alone,
+    /// whose exports are `hd.init` and `hd.poll`.
     pub inputs_from: Option<u32>,
+    /// For a joined REPL build ([`Packages::inputs_from`]): the inputs that
+    /// ran but did not end with status 0. Each is built and runs again
+    /// when the host replays the session, so its changes to earlier values
+    /// stay (`cli.repl.panic.mutations`), but no later input sees what it
+    /// declares (`cli.repl.panic.binding`, `cli.repl.panic.declarations`),
+    /// and its implementations are not checked against later ones.
     pub failed_inputs: &'a [u32],
+    /// A test-only hook: the fuel of each body of the root package's
+    /// modules, and of each of their items' header goals, smaller than
+    /// `Fuel::BODY_DEFAULT`, so a small program reaches `item-too-complex`
+    /// (`fn.limit.complexity.error`) fast. It is part of those modules'
+    /// check keys and of their units' header-check keys. `None` keeps
+    /// the default; every other package always does.
     pub body_fuel: Option<u64>,
+    /// Enable allocation/count auditing for compiler conformance checks.
+    /// Requires the default-enabled `checked-builds` crate feature.
     pub checked: bool,
+    /// A checked build that also links the checked report's hooks
+    /// (`std.rt.checked_report`: count sites, cycle and pair reports).
+    /// Needs the `checked-report` feature; without it, or with this false,
+    /// a build emits what a compiler without the feature emits (#2308).
     pub report: bool,
+    /// Verify the ownership passes' output (`pkg.tir.owned.verify`)
+    /// in a compiler built without debug assertions too, as debug and
+    /// checked builds always do, so a release-built conformance run
+    /// rejects a body a pass leaves broken. Requires the default-enabled
+    /// `checked-builds` crate feature.
     pub verify_own: bool,
+    /// Reverification of reused std owned bodies and emitted units.
+    /// This policy changes no artifact key or fresh verification.
     pub cache_verification: CacheVerification,
+    /// Verify checker-produced TIR in a compiler without debug assertions.
+    /// Debug compilers and allocation/count-audit builds always verify it.
+    /// Native clients set this for `HD_VERIFY`; the driver reads no environment.
     pub verify_tir: bool,
 }
 
 impl Packages<'_> {
+    /// A native build and a run of that build name the same artifact
+    /// whenever no package provider can change the selected engine.
     #[must_use]
     pub fn wasm_features(&self) -> HostTargets<WasmFeatures> {
         let Some(mut targets) = self.features else {
@@ -610,6 +919,7 @@ impl CacheSection {
         CacheSection { bytes, range }
     }
 
+    /// The `part` of `bytes` that a reader of these gave.
     fn part(bytes: &Arc<[u8]>, part: &[u8]) -> Option<CacheSection> {
         let start = part.as_ptr().addr().checked_sub(bytes.as_ptr().addr())?;
         let range = start..start.checked_add(part.len())?;
@@ -621,6 +931,7 @@ impl CacheSection {
     }
 }
 
+/// The sections of a module's `check` entry.
 pub(crate) type Entry = Arc<[CacheSection]>;
 
 impl std::ops::Deref for CacheSection {
@@ -651,6 +962,7 @@ impl AsRef<[u8]> for CacheSection {
     }
 }
 
+/// Validate the framing once, then retain ranges instead of copying payloads.
 fn cache_sections(
     bytes: &Arc<[u8]>,
     key: Hash128,
@@ -672,8 +984,15 @@ pub fn build(host: &Host<'_>, package: &str, goal: &Goal) -> Output {
     build_packages(host, package, &Packages::default(), goal)
 }
 
-/// The property engine's module (`std.testing.engine`, [`Goal::Engine`]).
+/// The property engine's module (`std.testing.engine`, [`Goal::Engine`]):
+/// std alone, built once per toolchain, std and `level` and kept in
+/// `host.store` under that key, so a later run reads it back. `hd` builds it
+/// optimized; the playground's compiler makes dev builds alone. A failed
+/// build is an error that names its diagnostics.
 pub fn engine_wasm(host: &Host<'_>, level: OptLevel) -> Result<Arc<[u8]>, String> {
+    // The property engine is a module of its own, which talks to the
+    // program under test through the host, so it is Wasm32 for programs of
+    // either target.
     let key = toolchain(
         WasmTarget::Wasm32,
         &format!("engine;std={:032x};{level:?}", host.std.hash.0),
@@ -701,6 +1020,7 @@ pub fn engine_wasm(host: &Host<'_>, level: OptLevel) -> Result<Arc<[u8]>, String
     Ok(Arc::from(wasm))
 }
 
+/// Reports a failed host-supplied std load without using incomplete metadata.
 fn std_source_error(std: &StandardLibrary, diags: &mut DiagBuf) {
     let message = std.read_error().unwrap_or_else(|| {
         "std source could not be loaded; reinstall the release, or rebuild `hd_command` and repackage std".to_owned()
@@ -720,11 +1040,15 @@ pub fn build_packages(
 }
 
 /// Resolves the selected graph's interfaces without checking bodies or emitting.
+/// The bytes are what the packages say of their host traits
+/// (`selfhost/src/graph/owners.hd`), by which the caller knows which it grants.
+/// Existing interface records are reused by the subsequent check/build.
 #[must_use]
 pub fn package_hosts(host: &Host<'_>, package: &str, packages: &Packages<'_>) -> (Output, Vec<u8>) {
     build_packages_inner(host, package, packages, &Goal::Analyze, true)
 }
 
+/// The packages a run lists: the root, its dependencies and std, last.
 fn package_ins<'a>(
     host: &Host<'a>,
     package: &'a str,
@@ -1824,6 +2148,8 @@ fn rechunk(plan: &[Planned], counts: &[u32]) -> Vec<Planned> {
         .collect()
 }
 
+/// The output of a run that stopped before it checked anything: what stopped
+/// it.
 fn failed_output(diags: DiagBuf, packages: &Packages<'_>, toolchain: Hash128) -> Output {
     let mut output = Output {
         diags,
@@ -1839,7 +2165,9 @@ fn failed_output(diags: DiagBuf, packages: &Packages<'_>, toolchain: Hash128) ->
     output
 }
 
-/// What a tool asks of a source file before it builds.
+/// What a tool asks of a source file before it builds: whether the text
+/// has a `tests:` block and whether it holds a fence (`` ``` ``), so may
+/// hold a doc test.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceFlags {
     pub path: String,
@@ -1848,7 +2176,9 @@ pub struct SourceFlags {
     pub doc_includes: bool,
 }
 
-/// Each file's [`SourceFlags`], from its skim.
+/// Each file's [`SourceFlags`], from its skim: an unchanged file's from
+/// its set's last-run record, so only a changed file is read
+/// (`crates/hd_cache/DESIGN.md` §5.5).
 #[must_use]
 pub fn source_flags(
     package: &str,
@@ -1995,6 +2325,7 @@ pub fn messages(o: &Output) -> Vec<String> {
     v
 }
 
+/// Constant-time policy; captured once and passed through every checking context.
 const fn verifies_tir(debug: bool, checked: bool, requested: bool) -> bool {
     debug || checked || requested
 }

@@ -317,7 +317,7 @@ makes (`selfhost/src/opt/dev_builds.hd`).
 
 ## Web Unicode Normalization
 
-The front stage checks identifiers, and the `lex` stage the paths of modules,
+The front stage checks identifiers, and the `driver` stage the paths of modules,
 with their own tables (`selfhost/src/unicode/`). The page's Rust holds no
 Unicode normalization tables and asks JS for none. The module stage folds the
 case of the path parts that are not ASCII with `string.lower` and
