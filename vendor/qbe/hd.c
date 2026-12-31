@@ -2150,7 +2150,7 @@ calls(Blk *b)
 
 	if (b->jmp.type != Jhlt)
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
-			if (i->op == Ocall)
+			if (i->op == Ocall && b->weight != 0)
 				return 1;
 	return 0;
 }
@@ -2511,6 +2511,55 @@ sunkref(Ref *r, int *sunk, char *is, Fn *fn)
 		*r = TMP(sunk[r->val]);
 }
 
+/* is it a call that keepcalls() chose? */
+int
+iskept(Ins *i)
+{
+	return i->op == Ocall && i->imm & KeepCall;
+}
+
+/* the registers that the call i may change */
+bits
+callregs(Ins *i)
+{
+	bits b;
+	int n;
+
+	if (iskept(i))
+		return T.argregs(i->arg[1], 0) | T.retregs(i->arg[1], 0);
+	b = 0;
+	for (n=0; T.rsave[n]>=0; n++)
+		b |= BIT(T.rsave[n]);
+	return b;
+}
+
+/* The calls of blocks that seldom run, and go on to others, are to keep all
+ * registers: rega() has the block save those in use. */
+void
+keepcalls(Fn *fn)
+{
+	Blk *b;
+	Ins *i;
+	char *cold;
+	uint n, a;
+
+	if (fn->vararg || fn->dynalloc || T.windows)
+		return;
+	cold = alloc(fn->nblk);
+	for (n=fn->nblk; n-->1;) {
+		b = fn->rpo[n];
+		cold[n] = b->jmp.type == Jhlt || b->cold || b->weight == 0
+			|| (b->s1 && b->s1->id > n && cold[b->s1->id]
+			&& (!b->s2 || (b->s2->id > n && cold[b->s2->id])));
+		for (a=0; a<b->njtbl; a++)
+			cold[n] &= b->jtbl[a]->id > n && cold[b->jtbl[a]->id];
+		if (cold[n] && b->jmp.type != Jhlt && b->jmp.type != Jtail)
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				if (i->op == Ocall)
+					i->imm |= KeepCall;
+	}
+}
+
 /* A value that lives across a call is in a register that the function saves,
  * or on the stack, from its definition on. On a path that ends before any
  * call that is wasted. So the block that all the calls come after copies the
@@ -2539,7 +2588,7 @@ sinkvalues(Fn *fn)
 		if (b->jmp.type == Jhlt)
 			continue;
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
-			if (i->op == Ocall) {
+			if (i->op == Ocall && !iskept(i)) {
 				s = above(s, b);
 				break;
 			}
@@ -2699,7 +2748,7 @@ freefp(Fn *fn)
 /* does the block use registers that the function saves, its slots or the
  * frame's registers? */
 static int
-framerefs(Fn *fn, Blk *b)
+framerefs(Fn *fn, Blk *b, int slots)
 {
 	Ins *i;
 	Mem *m;
@@ -2733,12 +2782,65 @@ framerefs(Fn *fn, Blk *b)
 				if (!req(m->index, R) && n < 6)
 					r[n++] = m->index;
 			}
-			if (rtype(r[k]) == RSlot
+			if ((slots && rtype(r[k]) == RSlot)
 			|| (isreg(r[k]) && saved & BIT(r[k].val)))
 				return 1;
 		}
 	}
 	return 0;
+}
+
+/* Which blocks need a frame only for calls that keep all registers, and for
+ * slots that are theirs alone? Such a block can make it and undo it. */
+static char *
+keepslots(Fn *fn)
+{
+	Blk *b;
+	Ins *i;
+	Ref r;
+	char *keep;
+	uint n;
+	int *of, k, s, pass;
+
+	keep = alloc(fn->nblk);
+	of = alloc((fn->slot + 1) * sizeof of[0]); /* the block that has it, plus one */
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Ocall) {
+				keep[n] = iskept(i);
+				if (!keep[n])
+					break;
+			}
+		if (keep[n] && framerefs(fn, b, 0))
+			keep[n] = 0;
+	}
+	/* first the slots that some block reads and has not written before */
+	for (pass=0; pass<2; pass++)
+		for (n=0; n<fn->nblk; n++) {
+			b = fn->rpo[n];
+			for (i=b->ins; i<=&b->ins[b->nins]; i++)
+				for (k=0; k<3; k++) {
+					if (i == &b->ins[b->nins])
+						r = b->jmp.arg;
+					else
+						r = k < 2 ? i->arg[k] : i->to;
+					if (rtype(r) == RMem)
+						r = fn->mem[r.val].base;
+					if (rtype(r) != RSlot)
+						continue;
+					s = rsval(r);
+					if (s < 0 || of[s] == -1)
+						keep[n] = 0;
+					else if ((k == 1 && isstore(i->op)
+					&& rtype(i->arg[1]) == RSlot)
+					|| (k == 2 && i->op == Ocopy))
+						of[s] = n + 1;
+					else if (of[s] != (int)n + 1)
+						of[s] = -1;
+				}
+		}
+	return keep;
 }
 
 /* Often a function ends early, before it calls another one.  So the frame is
@@ -2748,19 +2850,20 @@ framerefs(Fn *fn, Blk *b)
 static void
 lateframe(Fn *fn)
 {
-	enum { Need = 1, Trap = 2, Short = 4, Framed = 8, MaxShort = 4 };
+	enum { Need = 1, Trap = 2, Short = 4, Framed = 8, Keep = 16, MaxShort = 4 };
 	Blk *b, *c, *p, **stk;
 	Ins *i, *tail;
-	char *st;
+	char *st, *keep;
 	float *run;
 	uint n, m, nblk, in, call;
 
 	fn->late = 0;
 	if (fn->leaf || fn->vararg || fn->dynalloc || T.windows)
 		return;
-	if (framerefs(fn, fn->start) || fn->start->npred)
+	if (framerefs(fn, fn->start, 1) || fn->start->npred)
 		return;
 	nblk = fn->nblk;
+	keep = keepslots(fn);
 	st = alloc(nblk);
 	stk = alloc(nblk * sizeof stk[0]);
 	run = alloc(nblk * sizeof run[0]);
@@ -2771,7 +2874,9 @@ lateframe(Fn *fn)
 		tail = b->jmp.type == Jtail ? lastcall(b) : 0;
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
 			call |= i->op == Ocall && i != tail;
-		if (framerefs(fn, b) || (call && b->jmp.type != Jhlt))
+		if (keep[n])
+			st[n] = Keep;
+		else if (framerefs(fn, b, 1) || (call && b->jmp.type != Jhlt))
 			st[n] = Need;
 		else if (call)
 			st[n] = Trap;
@@ -2799,7 +2904,8 @@ lateframe(Fn *fn)
 	fn->late = 1;
 	for (n=0; n<nblk; n++) {
 		b = fn->rpo[n];
-		b->frame = st[n] & Framed ? FrOwn : st[n] & Trap ? FrTrap : FrNone;
+		b->frame = st[n] & Framed ? FrOwn : st[n] & Trap ? FrTrap
+			: st[n] & Keep ? FrKeep : FrNone;
 		if (!(st[n] & Framed))
 			continue;
 		in = 0;

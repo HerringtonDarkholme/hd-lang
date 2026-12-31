@@ -600,6 +600,8 @@ simplcfg(Fn *fn)
 				assert(!j->s1->phi);
 				addbins(&b->ins, &b->nins, j->s1);
 				empty[b->id] &= empty[j->s1->id];
+				if (b->weight < 0 && b != fn->start)
+					b->weight = j->s1->weight;
 				jj = &jmp[j->s1->id];
 				pb = (Blk*[]){jj->s1, jj->s2, 0};
 				for (; (bb=*pb); pb++)

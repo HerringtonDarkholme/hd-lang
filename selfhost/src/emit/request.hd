@@ -76,6 +76,8 @@ pub let ROW_PARAMS: u32 = 64
 ## may write its result where the caller says.
 pub let WORKER: u32 = 128
 pub let INIT: u32 = 256
+## It is `@cold`.
+pub let COLD: u32 = 512
 ## Its held poll flags the frame active.
 pub let HELD_ACTIVE: u32 = 1024
 pub let GIVES: u32 = 2048
@@ -524,6 +526,7 @@ impl Reached:
             (works, WORKER),
             (works && gives && !cyclic, GIVES),
             (self.linking.inits.contains(&of.key), INIT),
+            (self.build.item(item).cold(), COLD),
         ]:
             if on:
                 out = out | bit

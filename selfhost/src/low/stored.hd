@@ -5,7 +5,7 @@
 ## operand is how far back its value is, so most take a byte, as in LLVM's bitcode.
 ##
 ## Cost: two passes over the instructions to write, and one to read.
-use pkg.low.func.{Func, Op, Ty}
+use pkg.low.func.{COLD, Func, Op, Ty}
 
 # The number of an operation, its place in `OPS`.
 fn number(op: Op) -> u8:
@@ -249,13 +249,13 @@ fn cost(op: Op) -> u32:
         _ => 1
 
 # Writes what `f` costs in place of a call, and the names of the functions that
-# it calls and goes on after.
+# it calls and goes on after, but for calls that seldom run: those stay calls.
 fn weigh(out: &mut List[u8], f: &Func) -> void:
     let sum: u32 = 0
     let mut calls: List[u64] = []
     for i in 0..f.op.len():
         sum += cost(f.op[i])
-        if f.op[i] == .Call && f.op[i + 1] != .Stop:
+        if f.op[i] == .Call && f.op[i + 1] != .Stop && f.known[i] & COLD == 0:
             calls.push(f.imm[i])
     small(out, u64(sum))
     small(out, u64(calls.len()))
@@ -415,3 +415,12 @@ tests:
         _ := f.add(.Call, .None, &[], imm=8)
         _ := f.add(.Stop, .None, &[])
         assert_equal(weighed(&stored(&f), 0), (6, [7]))
+
+    it("a call that seldom runs is none that its body replaces"):
+        let mut f = Func {}
+        _ := f.block()
+        for name in [7, 8]:
+            _ := f.add(.Call, .None, &[], imm=name)
+        f.known[0] = COLD
+        _ := f.add(.Return, .None, &[])
+        assert_equal(weighed(&stored(&f), 0), (6, [8]))

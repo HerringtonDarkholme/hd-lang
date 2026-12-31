@@ -1,0 +1,125 @@
+# calls that keep all registers, as they are where code seldom runs: the
+# blocks have weights for that (`qbe -r`), and $clob changes all registers
+# that a call may change
+
+# values of each kind that a loop has in registers around a rare call
+export
+function l $mix(l %p, w %n) {
+@start
+	%d0 =d loadd %p
+	%p8 =l add %p, 8
+	%s0 =s loads %p8
+	%l1 =l loadl %p
+	%l2 =l loadl %p8
+@head
+	%i =w phi @start 0, @next %i1
+	%x =l phi @start 1, @next %x1
+	%d =d phi @start %d0, @next %d1
+	%s =s phi @start %s0, @next %s1
+	%c =w csltw %i, %n
+	jnz %c, @body, @end
+@body
+	%a =l mul %x, %l1
+	%b =l xor %a, %l2
+	%m =w and %i, 3
+	jnz %m, @next, @rare
+@rare
+	%r =l call $clob(l %b, d %d, s %s, w %i)
+	jmp @next
+@next
+	%y =l phi @body %b, @rare %r
+	%x1 =l add %y, %a
+	%d1 =d mul %d, d_1.5
+	%s1 =s add %s, s_0.5
+	%i1 =w add %i, 1
+	jmp @head
+@end
+	%di =l dtosi %d
+	%si =l stosi %s
+	%e =l xor %x, %di
+	%f =l add %e, %si
+	ret %f
+}
+
+# the usual path of a function that calls nothing has no frame; the rare one has
+# arguments on the stack, and a result that is a call's through a pointer
+export
+function l $fast(l %p, l %f, l %a, l %b) {
+@start
+	%v =l loadl %p
+	%c =w cultl %v, 100
+	jnz %c, @go, @slow
+@slow
+	%r =l call %f(l %a, l %b, l %v, l %p, l 5, l 6, l 7, l 8, l %b)
+	storel %r, %p
+	jmp @go
+@go
+	%t =l phi @start %v, @slow %r
+	%u =l add %t, %a
+	%w =l mul %u, %b
+	ret %w
+}
+
+# >>> driver
+# #include <stdio.h>
+# #include <stdint.h>
+# #if defined(__x86_64__) && !defined(_WIN32)
+# #define CLOB __asm__ volatile("xor %%eax, %%eax; mov $-1, %%rcx; mov %%rcx, %%rdx; mov %%rcx, %%rsi; mov %%rcx, %%rdi;" \
+# 	"mov %%rcx, %%r8; mov %%rcx, %%r9; mov %%rcx, %%r10; mov %%rcx, %%r11;" \
+# 	"pxor %%xmm0, %%xmm0; pxor %%xmm1, %%xmm1; pxor %%xmm2, %%xmm2; pxor %%xmm3, %%xmm3; pxor %%xmm8, %%xmm8; pxor %%xmm15, %%xmm15" \
+# 	::: "rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11", "xmm0", "xmm1", "xmm2", "xmm3", "xmm8", "xmm15", "cc", "memory")
+# #elif defined(__aarch64__)
+# #define CLOB __asm__ volatile("mov x1, #-1; mov x2, x1; mov x3, x1; mov x4, x1; mov x5, x1; mov x6, x1; mov x7, x1; mov x8, x1;" \
+# 	"mov x9, x1; mov x10, x1; mov x11, x1; mov x12, x1; movi v0.2d, #0; movi v1.2d, #0; movi v2.2d, #0; movi v16.2d, #0; movi v17.2d, #0" \
+# 	::: "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "v0", "v1", "v2", "v16", "v17", "memory")
+# #else
+# #define CLOB
+# #endif
+# extern int64_t mix(void *, int), fast(int64_t *, void *, int64_t, int64_t);
+# int64_t clob(int64_t b, double d, float s, int i)
+# {
+# 	int64_t r = b + (int64_t)d * 3 + (int64_t)s + i;
+# 	CLOB;
+# 	return r;
+# }
+# int64_t nine(int64_t a, int64_t b, int64_t v, int64_t p, int64_t e, int64_t f, int64_t g, int64_t h, int64_t i)
+# {
+# 	int64_t r = a + 2*b + v + (p != 0) + e*f*g*h + i;
+# 	CLOB;
+# 	return r;
+# }
+# int64_t mix1(void *p, int n)
+# {
+# 	double d = *(double *)p;
+# 	float s = *(float *)((char *)p + 8);
+# 	uint64_t x = 1, a, y;
+# 	int i;
+# 	for (i=0; i<n; i++) {
+# 		a = x * ((uint64_t *)p)[0];
+# 		y = a ^ ((uint64_t *)p)[1];
+# 		if (!(i & 3))
+# 			y += (int64_t)d * 3 + (int64_t)s + i;
+# 		x = y + a;
+# 		d *= 1.5;
+# 		s += 0.5f;
+# 	}
+# 	return (x ^ (int64_t)d) + (int64_t)s;
+# }
+# int main(void)
+# {
+# 	struct { double d; float s, z; } m = {3.25, 7.5f, 1};
+# 	int64_t v[] = {7, 1000}, r;
+# 	int n, bad = 0;
+# 	for (n=0; n<40; n++)
+# 		bad += mix(&m, n) != mix1(&m, n);
+# 	bad += fast(&v[0], nine, 3, 4) != (7 + 3) * 4 || v[0] != 7;
+# 	r = 3 + 8 + 1000 + 1 + 5*6*7*8 + 4;
+# 	bad += fast(&v[1], nine, 3, 4) != (r + 3) * 4 || v[1] != r;
+# 	printf("%d\n", bad);
+# 	return 0;
+# }
+# <<<
+
+# >>> output
+# 0
+# <<<

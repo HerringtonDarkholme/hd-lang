@@ -8,7 +8,7 @@
 use pkg.emit.layout.HEADER
 use pkg.emit.sym.{Global, Helper, Sym}
 use pkg.low.cell
-use pkg.low.func.{NO_VALUE, Ty}
+use pkg.low.func.{COLD, NO_VALUE, Ty}
 use pkg.low.lower.Lower
 use pkg.tir.body.{LOAN_TRANSFER, is_const}
 use pkg.tir.count.{AT_OPERATION, PART_PLACE, STORE_CHECKS}
@@ -437,6 +437,7 @@ fn add_state(l: &mut Lower, header: u32, delta: u32, takes: bool) -> void:
         l.place(yes)
         runtime := l.program.runtime()
         l.call(.Inst(if takes: runtime.loan_share else: runtime.loan_unshare), &[header])
+        l.note(l.f.op.len() - 1, COLD)
         l.jump(after)
         l.place(no)
     by := l.f.number(.I32, u64(delta))

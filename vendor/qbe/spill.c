@@ -59,7 +59,7 @@ fillcost(Fn *fn)
 		b->hascall = 0;
 		b->loopcall = 0;
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
-			if (i->op == Ocall) {
+			if (i->op == Ocall && !iskept(i)) {
 				b->hascall = 1;
 				break;
 			}
@@ -526,7 +526,7 @@ regcpy(Ins *i)
 static Ins *
 dopm(Blk *b, Ins *i, BSet *v)
 {
-	int n, t;
+	int t;
 	Ins *i1;
 	bits r;
 	int ev_buf[256];
@@ -550,10 +550,12 @@ dopm(Blk *b, Ins *i, BSet *v)
 		ev = alloc((size_t)ev_cap * sizeof *ev);
 	}
 	if (i != b->ins && (i-1)->op == Ocall) {
+		r = callregs(i-1);
+		if (iskept(i-1))
+			r |= v->t[0] & ~T.rglob;
 		v->t[0] &= ~T.retregs((i-1)->arg[1], 0);
-		limit2_v(v, T.nrsave[0], T.nrsave[1], 0, ev, ev_cap, &nev);
-		for (n=0, r=0; T.rsave[n]>=0; n++)
-			r |= BIT(T.rsave[n]);
+		limit2_v(v, (int)bs_popcnt(r & mask0_w0), (int)bs_popcnt(r & mask1_w0),
+			0, ev, ev_cap, &nev);
 		v->t[0] |= T.argregs((i-1)->arg[1], 0);
 	} else {
 		limit2_v(v, 0, 0, 0, ev, ev_cap, &nev);

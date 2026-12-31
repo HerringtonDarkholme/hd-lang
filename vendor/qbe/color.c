@@ -257,9 +257,9 @@ rangesof(Color *cs, Blk *b)
 		}
 		p = point(b, k);
 		if (i->op == Ocall) {
-			rs = T.retregs(i->arg[1], 0);
+			rs = callregs(i);
 			for (n=0; (r=T.rsave[n])>=0; n++) {
-				if (BIT(r) & rglob)
+				if (BIT(r) & rglob || (!(BIT(r) & rs) && hi[r] == -1))
 					continue;
 				occupy(cs, r, p+1, hi[r] != -1 ? hi[r] : p+1);
 				hi[r] = -1;

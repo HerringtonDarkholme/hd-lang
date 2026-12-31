@@ -408,6 +408,8 @@ impl Func:
                     outside[i] = self.op[i] == .Offset
             if self.known[i] & NEVER != 0 && self.op[i] != .Stop:
                 return .Some("%$i goes on, and no way leads to it")
+            if self.known[i] & COLD != 0 && self.op[i] != .Call:
+                return .Some("%$i seldom runs, and is no call")
             match self.typed(i, from, to - from):
                 .Some(wrong) => return .Some("%$i: $wrong")
                 .None => pass
@@ -938,6 +940,16 @@ tests:
                 _ := f.block()
             _ := f.add(.Stop, .None, &[])
             f.known[f.op.len() - 1] = NEVER
+            assert_equal(f.verify().is_some(), wrong)
+
+    it("only a call is said to seldom run"):
+        for (k, wrong) in [(0, true), (1, false)]:
+            let mut f = Func {}
+            _ := f.block()
+            _ := f.number(.I32, 1)
+            _ := f.add(.Call, .None, &[], imm=7)
+            _ := f.add(.Return, .None, &[])
+            f.known[k] = COLD
             assert_equal(f.verify().is_some(), wrong)
 
     it("refuses a block that goes on into the next"):

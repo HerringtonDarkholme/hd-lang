@@ -39,6 +39,7 @@ struct Rega {
 	bits rsave_mask; /* bitmask of all T.rsave[] registers */
 	bits rglob;     /* cached T.rglob */
 	bits regu;      /* registers used */
+	int keep;       /* the first slot of keepregs() */
 	int loop;       /* current loop level */
 	int hascall;    /* current block contains a call */
 };
@@ -494,7 +495,8 @@ dopm(Rega *rg, Blk *b, Ins *i, RMap *m)
 	} while (i != b->ins && regcpy(i-1));
 	assert(m0.n <= m->n);
 	if (i != b->ins && (i-1)->op == Ocall) {
-		def = T.retregs((i-1)->arg[1], 0) | rg->rglob;
+		def = T.retregs((i-1)->arg[1], 0) | rg->rglob
+			| ~callregs(i-1);
 		bits rs_keep = T.argregs((i-1)->arg[1], 0) | rg->rglob;
 		for (r=0; T.rsave[r]>=0; r++) {
 			int rr = T.rsave[r];
@@ -574,6 +576,54 @@ insert(Tmp *tp, Ref *r, Ref **rs, int p)
 	}
 }
 
+/* A call that keeps all registers: the block stores those that it changes and
+ * that hold values, and loads them behind it.  Vectors have the first slots,
+ * so that each is aligned. */
+static Ins *
+keepregs(Rega *rg, Fn *fn, Ins *i, bits rs, RMap *cur)
+{
+	static const int as[] = {Kl, Kl, Kd, Kd, Kv};
+	Ins call;
+	int k, w, t, r, s, vec, slot[Tmp0];
+
+	call = *i;
+	curi++;
+	s = rg->keep;
+	for (vec=1; vec>=0; vec--)
+		for (k=0; k<cur->n; k++) {
+			t = cur->t[k];
+			slot[k] = vec ? -1 : slot[k];
+			if (t < Tmp0 || !(BIT(cur->r[k]) & rg->rsave_mask)
+			|| (rg->tmp[t].cls == Kv) != vec)
+				continue;
+			slot[k] = s;
+			s += vec ? 4 : 2;
+		}
+	if (fn->slot < s)
+		fn->slot = s;
+	for (k=0, w=0; k<cur->n; k++) {
+		t = cur->t[k];
+		r = cur->r[k];
+		if (t < Tmp0 && !(BIT(r) & rs)) {
+			cur->rmask &= ~BIT(r);
+			continue;
+		}
+		cur->t[w] = t;
+		cur->r[w] = r;
+		slot[w++] = slot[k];
+		if (slot[k] != -1)
+			emit(Oload, as[rg->tmp[t].cls], TMP(r), SLOT(slot[k]), R);
+	}
+	cur->n = w;
+	emiti(call);
+	i = curi;
+	for (k=0; k<cur->n; k++)
+		if (slot[k] != -1)
+			emit(Ostorew + as[rg->tmp[cur->t[k]].cls], 0, R,
+				TMP(cur->r[k]), SLOT(slot[k]));
+	return i;
+}
+
 static void
 doblk(Rega *rg, Fn *fn, Blk *b, RMap *cur)
 {
@@ -597,7 +647,9 @@ doblk(Rega *rg, Fn *fn, Blk *b, RMap *cur)
 		switch (i->op) {
 		case Ocall:
 			rs = T.argregs(i->arg[1], 0) | rglob;
-			{
+			if (iskept(i))
+				i = keepregs(rg, fn, i, rs, cur);
+			else {
 				bits drop = rsave_m & ~rs & cur->rmask;
 				if (drop) {
 					bits dropped = 0;
@@ -701,6 +753,9 @@ carve(const void *a, const void *b)
 	 * better than the simple postorder */
 	ba = *(Blk**)a;
 	bb = *(Blk**)b;
+	/* what seldom runs follows the choices of the rest */
+	if ((ba->freq == 0) != (bb->freq == 0))
+		return ba->freq == 0 ? +1 : -1;
 	if (ba->loop != bb->loop)
 		return ba->loop > bb->loop ? -1 : +1;
 	if ((ba->jmp.type == Jjtbl) != (bb->jmp.type == Jjtbl))
@@ -836,6 +891,7 @@ rega(Fn *fn)
 		.rsave_mask = rsave_mask,
 		.rglob = T.rglob,
 		.regu = 0,
+		.keep = (fn->slot + 3) & -4,
 		.loop = 0,
 		.hascall = 0,
 	};
@@ -1165,6 +1221,8 @@ rega(Fn *fn)
 			b1 = newblk();
 			b1->istramp = 1;
 			b1->loop = (b->loop+s->loop) / 2;
+			if (b->weight == 0 || s->weight == 0)
+				b1->weight = 0;
 			b1->link = blist;
 			blist = b1;
 			b1->id = fn->nblk++;

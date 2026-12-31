@@ -16,7 +16,7 @@
 ## Cost: O(1) an instruction, but for its operands.
 use std.cmp.max
 use pkg.low.lanes.{CONST, SHUFFLE}
-use pkg.low.func.{EXCHANGE, Func as Code, NEVER, NO_VALUE, Op, TAIL, Ty}
+use pkg.low.func.{COLD, EXCHANGE, Func as Code, NEVER, NO_VALUE, Op, TAIL, Ty}
 use pkg.low.stored.restored
 use pkg.qbe.code.{call, call_at, vector}
 use pkg.qbe.func.{Func, Value}
@@ -465,14 +465,17 @@ impl['a] Body['a]:
                 self.take(f, height)
             .Call =>
                 f.at = self.at[usize(imm)]
+                seldom := code.known[i] & COLD != 0
+                if seldom:
+                    f.seldom()
                 self.push(f, from, to)
                 height := f.stack.len() - count
-                # A panic's call is one, not its body.
+                # A panic's call is one, not its body, and so is one that seldom runs.
                 stops := match code.op[i + 1]:
                     .Stop => true
                     _ => false
                 last := code.known[i] & TAIL != 0 && self.slots.size == 0
-                call(f, self.function(imm), last, stops)?
+                call(f, self.function(imm), last, stops || seldom)?
                 self.take(f, height)
             .CallValue =>
                 let .Type(of, table) = self.names[usize(imm)] else:

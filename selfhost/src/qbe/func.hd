@@ -377,6 +377,15 @@ impl Func:
         self.weigh(ran)
         self.il.label(label)
 
+    ## Gives what comes next a block of its own, which seldom runs. In a module
+    ## with counts those say it.
+    pub fn seldom(&mut self) -> void:
+        if self.env.module.counts.is_empty() && !self.dead:
+            next := self.new_label()
+            self.il.jump(next)
+            self.il.weight = weight(0.0)
+            self.il.label(next)
+
     ## Says how often the next block ran.
     pub fn weigh(&mut self, ran: f64) -> void:
         if !self.env.module.counts.is_empty():
