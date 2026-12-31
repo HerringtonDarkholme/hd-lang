@@ -1,0 +1,170 @@
+# Reassociating base + (scaled +/- C) -> (base +/- C) + scaled on arm64
+# (arm64_legal) so scaled loads and shifted adds fold the shift, GVN merges
+# identical base offsets, GCM hoists them out of loops, and a loop-invariant
+# scaled offset is kept out of a loop with a varying base.
+
+export function l $table_load(l %base, l %raw) {
+@start
+	%idx =w copy %raw
+	%w =l extuw %idx
+	%s =l shl %w, 3
+	%o =l add %s, -69632
+	%p =l add %base, %o
+	%v =l loadl %p
+	ret %v
+}
+
+export function l $sub_off_load(l %base, l %idx) {
+@start
+	%s =l shl %idx, 3
+	%o =l sub %s, 4096
+	%p =l add %base, %o
+	%v =l loadl %p
+	ret %v
+}
+
+export function w $mul_load(l %base, l %idx) {
+@start
+	%s =l mul %idx, 4
+	%o =l add %s, 64
+	%p =l add %o, %base
+	%v =w loadw %p
+	ret %v
+}
+
+export function l $shared_two(l %base, l %ra, l %rb) {
+@start
+	%i =w copy %ra
+	%wi =l extuw %i
+	%si =l shl %wi, 3
+	%oi =l add %si, -69632
+	%pi =l add %base, %oi
+	%vi =l loadl %pi
+	%j =w copy %rb
+	%wj =l extuw %j
+	%sj =l shl %wj, 3
+	%oj =l add %sj, -69632
+	%pj =l add %base, %oj
+	%vj =l loadl %pj
+	%r =l add %vi, %vj
+	ret %r
+}
+
+export function l $loop_hoist(l %base, l %idxs, w %n) {
+@start
+	%z =w cslew %n, 0
+	jnz %z, @done, @loop
+@loop
+	%i =w phi @start 0, @loop %i1
+	%acc =l phi @start 0, @loop %acc1
+	%iw =l extuw %i
+	%ip =l shl %iw, 2
+	%ia =l add %idxs, %ip
+	%idx =w loaduw %ia
+	%w =l extuw %idx
+	%s =l shl %w, 3
+	%o =l add %s, -69632
+	%p =l add %base, %o
+	%v =l loadl %p
+	%acc1 =l add %acc, %v
+	%i1 =w add %i, 1
+	%c =w csltw %i1, %n
+	jnz %c, @loop, @done
+@done
+	%res =l phi @start 0, @loop %acc1
+	ret %res
+}
+
+export function l $loop_inv_idx(l %ptrs, w %n, w %idx) {
+@start
+	%z =w cslew %n, 0
+	jnz %z, @done, @loop
+@loop
+	%i =w phi @start 0, @loop %i1
+	%acc =l phi @start 0, @loop %acc1
+	%iw =l extuw %i
+	%ip =l shl %iw, 3
+	%pa =l add %ptrs, %ip
+	%base =l loadl %pa
+	%w =l extuw %idx
+	%s =l shl %w, 3
+	%o =l add %s, 64
+	%p =l add %base, %o
+	%v =l loadl %p
+	%acc1 =l add %acc, %v
+	%i1 =w add %i, 1
+	%c =w csltw %i1, %n
+	jnz %c, @loop, @done
+@done
+	%res =l phi @start 0, @loop %acc1
+	ret %res
+}
+
+export function l $shift_add(l %base, l %idx) {
+@start
+	%s =l shl %idx, 5
+	%o =l add %s, 4096
+	%r =l add %base, %o
+	ret %r
+}
+
+# >>> driver
+# #include <stdint.h>
+# #include <stdlib.h>
+# extern uint64_t table_load(const char *, uint64_t);
+# extern uint64_t sub_off_load(const char *, uint64_t);
+# extern uint32_t mul_load(const char *, uint64_t);
+# extern uint64_t shared_two(const char *, uint64_t, uint64_t);
+# extern uint64_t loop_hoist(const char *, const uint32_t *, int32_t);
+# extern uint64_t loop_inv_idx(const char *const *, int32_t, uint32_t);
+# extern uint64_t shift_add(uint64_t, uint64_t);
+# int main(void) {
+# 	char *buf = calloc(1, 131072);
+# 	if (!buf) return 99;
+# 	char *heap = buf + 69632;
+# 	uint64_t *tbl = (uint64_t *)(heap - 69632);
+# 	tbl[0] = 111;
+# 	tbl[1] = 222;
+# 	tbl[2] = 333;
+# 	tbl[3] = 444;
+# 	if (table_load(heap, 0xdeadbeef00000002ULL) != 333) return 1;
+# 	if (shared_two(heap, 0x1111111100000001ULL, 0x2222222200000003ULL) != 666) return 2;
+# 	uint64_t *sub_tbl = (uint64_t *)(heap - 4096);
+# 	sub_tbl[3] = 777;
+# 	if (sub_off_load(heap, 3) != 777) return 3;
+# 	uint32_t *mul_tbl = (uint32_t *)(heap + 64);
+# 	mul_tbl[5] = 888;
+# 	if (mul_load(heap, 5) != 888) return 4;
+# 	uint32_t idxs[4] = {0, 3, 1, 2};
+# 	if (loop_hoist(heap, idxs, 4) != 1110) return 5;
+# 	uint64_t *inv_tbl = (uint64_t *)(heap + 64);
+# 	inv_tbl[2] = 999;
+# 	const char *ptrs[3] = {heap, heap, heap};
+# 	if (loop_inv_idx(ptrs, 3, 2) != 2997) return 6;
+# 	if (shift_add(1000, 7) != 1000 + (7ULL << 5) + 4096) return 7;
+# 	free(buf);
+# 	return 0;
+# }
+# <<<
+# >>> code arm64
+# table_load 1 ^sub .*lsl #12
+# table_load 1 ^ldr .*uxtw #3
+# table_load 0 ^lsl
+# sub_off_load 1 ^sub
+# sub_off_load 1 ^ldr .*lsl #3
+# sub_off_load 0 ^lsl
+# mul_load 1 ^add
+# mul_load 1 ^ldr .*lsl #2
+# mul_load 0 ^lsl
+# shared_two 1 ^sub .*lsl #12
+# shared_two 2 ^ldr .*uxtw #3
+# shared_two 0 ^lsl
+# loop_hoist 1 ^sub .*lsl #12
+# loop_hoist 1 ^ldr .*(uxtw|lsl) #3
+# loop_hoist 0 ^lsl
+# loop_inv_idx 1 ^lsl 
+# loop_inv_idx 1 ^ldr x[0-9]+, \[x[0-9]+, x[0-9]+\]$
+# shift_add 1 ^add .*lsl #12
+# shift_add 1 ^add .*lsl #5
+# shift_add 0 ^lsl
+# <<<

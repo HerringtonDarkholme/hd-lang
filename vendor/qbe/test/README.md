@@ -41,6 +41,7 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | A jump for each reason (`splitjumps`) | `splitjmp` | `splitjmp` |
 | "Is a lane not 0?" (`anylane`) | `anylane` | `anylane` |
 | Division by a constant multiplies (`arm64_legal`) | `divcon` (QBE's own way) | `divcon` |
+| Scaled-offset reassociation (`arm64_legal`) | - x86-64 folds scaled index and offset into one operand | `reassoc` |
 | Shifts of vectors by a constant | `vshift` | `vshift` |
 | Stubs behind the hot part (`relax`) | all | all |
 | hd's heap (`apart` in `alias.c`) | `heap` | `heap` |
