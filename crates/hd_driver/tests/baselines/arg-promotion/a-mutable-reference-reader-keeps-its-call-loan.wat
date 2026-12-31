@@ -50,22 +50,22 @@
         unreachable
       end
     end
-    block
-      local.get $alias
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 2097152
-      i32.and
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $alias
-      i32.load $heap offset=8
-      local.tee $size
-      i32.eqz
-      br_if 0
+    local.get $alias
+    local.get $alias
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    i32.load $heap offset=8
+    local.tee $size
+    i32.eqz
+    if
+    else
       local.get $alias
       i32.const 4
       i32.sub

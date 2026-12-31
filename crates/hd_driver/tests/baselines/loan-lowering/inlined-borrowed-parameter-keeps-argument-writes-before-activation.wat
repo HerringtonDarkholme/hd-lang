@@ -9,439 +9,12 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe (param $target i32) (param $alias i32) (local $t1 i32) (local $t2 i32) (local $self i32) (local $t0 i32) (local $t3 i32)
-    ;; 23 |     target.set(argument(alias))
-    block
-      local.get $target
-      i32.const 4
-      i32.sub
-      local.tee $self
-      i32.load $heap
-      i32.const 2097152
-      i32.and
-      local.get $t0
-      i32.const 2097152
-      i32.and
-      i32.ne
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $target
-      local.get $t1
-      if
-        local.get $t2
-        if
-          local.get $t1
-          local.get $t1
-          i32.load $heap
-          i32.const 2097152
-          i32.sub
-          i32.store $heap
-          local.get $t0
-          i32.const 2097152
-          i32.sub
-          local.set $t0
-        else
-          local.get $t1
-          i32.load $heap
-          local.tee $t2
-          i32.const 2031616
-          i32.and
-          i32.const 2031616
-          i32.eq
-          if
-            local.get $t1
-            call $loan_unshare
-          else
-            local.get $t1
-            local.get $t2
-            i32.const 65536
-            i32.sub
-            i32.store $heap
-          end
-          local.get $t0
-          i32.const 65536
-          i32.sub
-          local.set $t0
-        end
-        i32.const 0
-        local.set $t2
-      end
-      local.get $self
-      local.tee $t1
-      i32.load $heap
-      local.tee $self
-      i32.const 2031616
-      i32.and
-      i32.const 2031616
-      i32.eq
-      if
-        local.get $t1
-        call $loan_share
-      else
-        local.get $t1
-        local.get $self
-        i32.const 65536
-        i32.add
-        i32.store $heap
-      end
-      local.get $t0
-      i32.const 65536
-      i32.add
-      local.set $t0
-      local.get $alias
-      i32.const 0
-      local.set $alias
-      call $argument
-      local.set $alias
-      local.get $t1
-      if
-        local.get $t1
-        i32.load $heap
-        i32.const 4128768
-        i32.and
-        local.get $t0
-        i32.ne
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $t1
-        i32.load $heap
-        local.tee $t2
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
-        if
-          local.get $t1
-          call $loan_unshare
-        else
-          local.get $t1
-          local.get $t2
-          i32.const 65536
-          i32.sub
-          i32.store $heap
-        end
-        local.get $t0
-        i32.const 65536
-        i32.sub
-        local.tee $t0
-        local.get $t1
-        local.get $t1
-        i32.load $heap
-        i32.const 2097152
-        i32.add
-        i32.store $heap
-        i32.const 2097152
-        i32.add
-        local.set $t0
-        i32.const 1
-        local.set $t2
-      end
-      local.set $self
-      block
-        block
-          local.get $alias
-          local.get $self
-          i32.const 4
-          i32.sub
-          i32.load $heap
-          i32.const 4128768
-          i32.and
-          local.get $t0
-          i32.ne
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.set $alias
-          local.get $self
-          i32.load $heap
-          local.set $t3
-          local.get $self
-          local.get $alias
-          i32.store $heap
-          br 0
-        end
-      end
-      local.get $t1
-      if
-        local.get $t2
-        if
-          local.get $t1
-          local.get $t1
-          i32.load $heap
-          i32.const 2097152
-          i32.sub
-          i32.store $heap
-          local.get $t0
-          i32.const 2097152
-          i32.sub
-          local.set $t0
-        else
-          local.get $t1
-          i32.load $heap
-          local.tee $t2
-          i32.const 2031616
-          i32.and
-          i32.const 2031616
-          i32.eq
-          if
-            local.get $t1
-            call $loan_unshare
-          else
-            local.get $t1
-            local.get $t2
-            i32.const 65536
-            i32.sub
-            i32.store $heap
-          end
-          local.get $t0
-          i32.const 65536
-          i32.sub
-          local.set $t0
-        end
-        i32.const 0
-        local.set $t2
-        i32.const 0
-        local.set $t1
-      end
-      local.get $target
-      call $rt:release_known
-    end
-  )
-)
-== @build: checked
-(module
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
-  (import "fixture" "argument" (func $argument (param i32) (result i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "heap" (memory $heap 129))
-  (func $probe (param $target i32) (param $alias i32) (local $t1 i32) (local $t2 i32) (local $self i32) (local $t0 i32) (local $t3 i32)
-    ;; 23 |     target.set(argument(alias))
-    block
-      local.get $target
-      i32.const 4
-      i32.sub
-      local.tee $self
-      i32.load $heap
-      i32.const 2097152
-      i32.and
-      local.get $t0
-      i32.const 2097152
-      i32.and
-      i32.ne
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $target
-      local.get $t1
-      if
-        local.get $t2
-        if
-          local.get $t1
-          local.get $t1
-          i32.load $heap
-          i32.const 2097152
-          i32.sub
-          i32.store $heap
-          local.get $t0
-          i32.const 2097152
-          i32.sub
-          local.set $t0
-        else
-          local.get $t1
-          i32.load $heap
-          local.tee $t2
-          i32.const 2031616
-          i32.and
-          i32.const 2031616
-          i32.eq
-          if
-            local.get $t1
-            call $loan_unshare
-          else
-            local.get $t1
-            local.get $t2
-            i32.const 65536
-            i32.sub
-            i32.store $heap
-          end
-          local.get $t0
-          i32.const 65536
-          i32.sub
-          local.set $t0
-        end
-        i32.const 0
-        local.set $t2
-      end
-      local.get $self
-      local.tee $t1
-      i32.load $heap
-      local.tee $self
-      i32.const 2031616
-      i32.and
-      i32.const 2031616
-      i32.eq
-      if
-        local.get $t1
-        call $loan_share
-      else
-        local.get $t1
-        local.get $self
-        i32.const 65536
-        i32.add
-        i32.store $heap
-      end
-      local.get $t0
-      i32.const 65536
-      i32.add
-      local.set $t0
-      local.get $alias
-      i32.const 0
-      local.set $alias
-      call $argument
-      local.set $alias
-      local.get $t1
-      if
-        local.get $t1
-        i32.load $heap
-        i32.const 4128768
-        i32.and
-        local.get $t0
-        i32.ne
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $t1
-        i32.load $heap
-        local.tee $t2
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
-        if
-          local.get $t1
-          call $loan_unshare
-        else
-          local.get $t1
-          local.get $t2
-          i32.const 65536
-          i32.sub
-          i32.store $heap
-        end
-        local.get $t0
-        i32.const 65536
-        i32.sub
-        local.tee $t0
-        local.get $t1
-        local.get $t1
-        i32.load $heap
-        i32.const 2097152
-        i32.add
-        i32.store $heap
-        i32.const 2097152
-        i32.add
-        local.set $t0
-        i32.const 1
-        local.set $t2
-      end
-      local.set $self
-      block
-        block
-          local.get $alias
-          local.get $self
-          i32.const 4
-          i32.sub
-          i32.load $heap
-          i32.const 4128768
-          i32.and
-          local.get $t0
-          i32.ne
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.set $alias
-          local.get $self
-          i32.load $heap
-          local.set $t3
-          local.get $self
-          local.get $alias
-          i32.store $heap
-          br 0
-        end
-      end
-      local.get $t1
-      if
-        local.get $t2
-        if
-          local.get $t1
-          local.get $t1
-          i32.load $heap
-          i32.const 2097152
-          i32.sub
-          i32.store $heap
-          local.get $t0
-          i32.const 2097152
-          i32.sub
-          local.set $t0
-        else
-          local.get $t1
-          i32.load $heap
-          local.tee $t2
-          i32.const 2031616
-          i32.and
-          i32.const 2031616
-          i32.eq
-          if
-            local.get $t1
-            call $loan_unshare
-          else
-            local.get $t1
-            local.get $t2
-            i32.const 65536
-            i32.sub
-            i32.store $heap
-          end
-          local.get $t0
-          i32.const 65536
-          i32.sub
-          local.set $t0
-        end
-        i32.const 0
-        local.set $t2
-        i32.const 0
-        local.set $t1
-      end
-      local.get $target
-      call $rt:release_known
-    end
-  )
-)
-== @build: release
-(module
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
-  (import "fixture" "argument" (func $argument (param i32) (result i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "heap" (memory $heap 1))
-  (func $probe (param $target i32) (param $alias i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $probe (param $target i32) (param $alias i32) (local $value i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $self i32) (local $t3 i32)
     ;; 23 |     target.set(argument(alias))
     local.get $target
     i32.const 4
     i32.sub
-    local.tee $t0
+    local.tee $value
     i32.load $heap
     i32.const 2097152
     i32.and
@@ -449,40 +22,94 @@
       call $rt:panic'1
       unreachable
     end
+    local.get $target
+    local.set $self
     local.get $t0
+    if
+      local.get $t1
+      if
+        local.get $t2
+        i32.const 2097152
+        i32.sub
+        local.set $t2
+        local.get $t0
+        local.get $t0
+        i32.load $heap
+        i32.const 2097152
+        i32.sub
+        i32.store $heap
+      else
+        local.get $t2
+        i32.const 65536
+        i32.sub
+        local.set $t2
+        local.get $t0
+        i32.load $heap
+        local.tee $t1
+        i32.const 2031616
+        i32.and
+        i32.const 2031616
+        i32.eq
+        if
+          local.get $t0
+          call $loan_unshare
+        else
+          local.get $t0
+          local.get $t1
+          i32.const 65536
+          i32.sub
+          i32.store $heap
+        end
+      end
+      i32.const 0
+      local.set $t1
+    end
+    local.get $value
+    local.set $t0
+    local.get $t2
+    i32.const 65536
+    i32.add
+    local.set $t2
+    local.get $value
     i32.load $heap
-    local.tee $t1
+    local.tee $t3
     i32.const 2031616
     i32.and
     i32.const 2031616
     i32.eq
     if
-      local.get $t0
+      local.get $value
       call $loan_share
     else
-      local.get $t0
-      local.get $t1
+      local.get $value
+      local.get $t3
       i32.const 65536
       i32.add
       i32.store $heap
     end
-    i32.const 65536
-    local.set $t1
     local.get $alias
-    call $argument
+    local.set $value
+    i32.const 0
     local.set $alias
+    local.get $value
+    call $argument
+    local.set $value
     local.get $t0
     if
       local.get $t0
       i32.load $heap
       i32.const 4128768
       i32.and
-      i32.const 65536
+      local.get $t2
       i32.ne
       if
         call $rt:panic'2
         unreachable
       end
+      local.get $t2
+      i32.const 65536
+      i32.sub
+      local.set $t2
       local.get $t0
       i32.load $heap
       local.tee $t1
@@ -500,36 +127,42 @@
         i32.sub
         i32.store $heap
       end
+      local.get $t2
+      i32.const 2097152
+      i32.add
+      local.set $t2
       local.get $t0
       local.get $t0
       i32.load $heap
       i32.const 2097152
       i32.add
       i32.store $heap
-      i32.const 2097152
-      local.set $t1
       i32.const 1
-      local.set $t2
+      local.set $t1
     end
-    local.get $target
+    local.get $self
     i32.const 4
     i32.sub
     i32.load $heap
     i32.const 4128768
     i32.and
-    local.get $t1
+    local.get $t2
     i32.ne
     if
       call $rt:panic'3
       unreachable
     end
-    local.get $target
-    local.get $alias
+    local.get $self
+    local.get $value
     i32.store $heap
     local.get $t0
     if
-      local.get $t2
+      local.get $t1
       if
+        local.get $t2
+        i32.const 2097152
+        i32.sub
+        local.set $t2
         local.get $t0
         local.get $t0
         i32.load $heap
@@ -537,9 +170,13 @@
         i32.sub
         i32.store $heap
       else
+        local.get $t2
+        i32.const 65536
+        i32.sub
+        local.set $t2
         local.get $t0
         i32.load $heap
-        local.tee $target
+        local.tee $t1
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -549,6 +186,347 @@
           call $loan_unshare
         else
           local.get $t0
+          local.get $t1
+          i32.const 65536
+          i32.sub
+          i32.store $heap
+        end
+      end
+      i32.const 0
+      local.set $t1
+      i32.const 0
+      local.set $t0
+    end
+    local.get $target
+    call $rt:release_known
+  )
+)
+== @build: checked
+(module
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "argument" (func $argument (param i32) (result i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "heap" (memory $heap 129))
+  (func $probe (param $target i32) (param $alias i32) (local $value i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $self i32) (local $t3 i32)
+    ;; 23 |     target.set(argument(alias))
+    local.get $target
+    i32.const 4
+    i32.sub
+    local.tee $value
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    local.get $target
+    local.set $self
+    local.get $t0
+    if
+      local.get $t1
+      if
+        local.get $t2
+        i32.const 2097152
+        i32.sub
+        local.set $t2
+        local.get $t0
+        local.get $t0
+        i32.load $heap
+        i32.const 2097152
+        i32.sub
+        i32.store $heap
+      else
+        local.get $t2
+        i32.const 65536
+        i32.sub
+        local.set $t2
+        local.get $t0
+        i32.load $heap
+        local.tee $t1
+        i32.const 2031616
+        i32.and
+        i32.const 2031616
+        i32.eq
+        if
+          local.get $t0
+          call $loan_unshare
+        else
+          local.get $t0
+          local.get $t1
+          i32.const 65536
+          i32.sub
+          i32.store $heap
+        end
+      end
+      i32.const 0
+      local.set $t1
+    end
+    local.get $value
+    local.set $t0
+    local.get $t2
+    i32.const 65536
+    i32.add
+    local.set $t2
+    local.get $value
+    i32.load $heap
+    local.tee $t3
+    i32.const 2031616
+    i32.and
+    i32.const 2031616
+    i32.eq
+    if
+      local.get $value
+      call $loan_share
+    else
+      local.get $value
+      local.get $t3
+      i32.const 65536
+      i32.add
+      i32.store $heap
+    end
+    local.get $alias
+    local.set $value
+    i32.const 0
+    local.set $alias
+    local.get $value
+    call $argument
+    local.set $value
+    local.get $t0
+    if
+      local.get $t0
+      i32.load $heap
+      i32.const 4128768
+      i32.and
+      local.get $t2
+      i32.ne
+      if
+        call $rt:panic'2
+        unreachable
+      end
+      local.get $t2
+      i32.const 65536
+      i32.sub
+      local.set $t2
+      local.get $t0
+      i32.load $heap
+      local.tee $t1
+      i32.const 2031616
+      i32.and
+      i32.const 2031616
+      i32.eq
+      if
+        local.get $t0
+        call $loan_unshare
+      else
+        local.get $t0
+        local.get $t1
+        i32.const 65536
+        i32.sub
+        i32.store $heap
+      end
+      local.get $t2
+      i32.const 2097152
+      i32.add
+      local.set $t2
+      local.get $t0
+      local.get $t0
+      i32.load $heap
+      i32.const 2097152
+      i32.add
+      i32.store $heap
+      i32.const 1
+      local.set $t1
+    end
+    local.get $self
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    local.get $t2
+    i32.ne
+    if
+      call $rt:panic'3
+      unreachable
+    end
+    local.get $self
+    local.get $value
+    i32.store $heap
+    local.get $t0
+    if
+      local.get $t1
+      if
+        local.get $t2
+        i32.const 2097152
+        i32.sub
+        local.set $t2
+        local.get $t0
+        local.get $t0
+        i32.load $heap
+        i32.const 2097152
+        i32.sub
+        i32.store $heap
+      else
+        local.get $t2
+        i32.const 65536
+        i32.sub
+        local.set $t2
+        local.get $t0
+        i32.load $heap
+        local.tee $t1
+        i32.const 2031616
+        i32.and
+        i32.const 2031616
+        i32.eq
+        if
+          local.get $t0
+          call $loan_unshare
+        else
+          local.get $t0
+          local.get $t1
+          i32.const 65536
+          i32.sub
+          i32.store $heap
+        end
+      end
+      i32.const 0
+      local.set $t1
+      i32.const 0
+      local.set $t0
+    end
+    local.get $target
+    call $rt:release_known
+  )
+)
+== @build: release
+(module
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "argument" (func $argument (param i32) (result i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "heap" (memory $heap 1))
+  (func $probe (param $target i32) (param $alias i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t2 i32) (local $t3 i32)
+    ;; 23 |     target.set(argument(alias))
+    local.get $target
+    i32.const 4
+    i32.sub
+    local.tee $t0
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    local.get $t0
+    local.set $t1
+    i32.const 65536
+    local.set $t2
+    local.get $t0
+    i32.load $heap
+    local.tee $t3
+    i32.const 2031616
+    i32.and
+    i32.const 2031616
+    i32.eq
+    if
+      local.get $t0
+      call $loan_share
+    else
+      local.get $t0
+      local.get $t3
+      i32.const 65536
+      i32.add
+      i32.store $heap
+    end
+    local.get $alias
+    call $argument
+    local.set $alias
+    local.get $t1
+    if
+      local.get $t1
+      i32.load $heap
+      i32.const 4128768
+      i32.and
+      i32.const 65536
+      i32.ne
+      if
+        call $rt:panic'2
+        unreachable
+      end
+      local.get $t1
+      i32.load $heap
+      local.tee $t2
+      i32.const 2031616
+      i32.and
+      i32.const 2031616
+      i32.eq
+      if
+        local.get $t1
+        call $loan_unshare
+      else
+        local.get $t1
+        local.get $t2
+        i32.const 65536
+        i32.sub
+        i32.store $heap
+      end
+      i32.const 2097152
+      local.set $t2
+      local.get $t1
+      local.get $t1
+      i32.load $heap
+      i32.const 2097152
+      i32.add
+      i32.store $heap
+      i32.const 1
+      local.set $t4
+    end
+    local.get $target
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    local.get $t2
+    i32.ne
+    if
+      call $rt:panic'3
+      unreachable
+    end
+    local.get $target
+    local.get $alias
+    i32.store $heap
+    local.get $t1
+    if
+      local.get $t4
+      if
+        local.get $t1
+        local.get $t1
+        i32.load $heap
+        i32.const 2097152
+        i32.sub
+        i32.store $heap
+      else
+        local.get $t1
+        i32.load $heap
+        local.tee $target
+        i32.const 2031616
+        i32.and
+        i32.const 2031616
+        i32.eq
+        if
+          local.get $t1
+          call $loan_unshare
+        else
+          local.get $t1
           local.get $target
           i32.const 65536
           i32.sub
@@ -567,7 +545,7 @@
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "heap" (memory $heap 1))
-  (func $probe (param $target i32) (param $alias i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $probe (param $target i32) (param $alias i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t2 i32) (local $t3 i32)
     ;; 23 |     target.set(argument(alias))
     local.get $target
     i32.const 4
@@ -581,8 +559,12 @@
       unreachable
     end
     local.get $t0
+    local.set $t1
+    i32.const 65536
+    local.set $t2
+    local.get $t0
     i32.load $heap
-    local.tee $t1
+    local.tee $t3
     i32.const 2031616
     i32.and
     i32.const 2031616
@@ -592,19 +574,17 @@
       call $loan_share
     else
       local.get $t0
-      local.get $t1
+      local.get $t3
       i32.const 65536
       i32.add
       i32.store $heap
     end
-    i32.const 65536
-    local.set $t1
     local.get $alias
     call $argument
     local.set $alias
-    local.get $t0
+    local.get $t1
     if
-      local.get $t0
+      local.get $t1
       i32.load $heap
       i32.const 4128768
       i32.and
@@ -614,33 +594,33 @@
         call $rt:panic'2
         unreachable
       end
-      local.get $t0
+      local.get $t1
       i32.load $heap
-      local.tee $t1
+      local.tee $t2
       i32.const 2031616
       i32.and
       i32.const 2031616
       i32.eq
       if
-        local.get $t0
+        local.get $t1
         call $loan_unshare
       else
-        local.get $t0
         local.get $t1
+        local.get $t2
         i32.const 65536
         i32.sub
         i32.store $heap
       end
-      local.get $t0
-      local.get $t0
+      i32.const 2097152
+      local.set $t2
+      local.get $t1
+      local.get $t1
       i32.load $heap
       i32.const 2097152
       i32.add
       i32.store $heap
-      i32.const 2097152
-      local.set $t1
       i32.const 1
-      local.set $t2
+      local.set $t4
     end
     local.get $target
     i32.const 4
@@ -648,7 +628,7 @@
     i32.load $heap
     i32.const 4128768
     i32.and
-    local.get $t1
+    local.get $t2
     i32.ne
     if
       call $rt:panic'3
@@ -657,18 +637,18 @@
     local.get $target
     local.get $alias
     i32.store $heap
-    local.get $t0
+    local.get $t1
     if
-      local.get $t2
+      local.get $t4
       if
-        local.get $t0
-        local.get $t0
+        local.get $t1
+        local.get $t1
         i32.load $heap
         i32.const 2097152
         i32.sub
         i32.store $heap
       else
-        local.get $t0
+        local.get $t1
         i32.load $heap
         local.tee $target
         i32.const 2031616
@@ -676,10 +656,10 @@
         i32.const 2031616
         i32.eq
         if
-          local.get $t0
+          local.get $t1
           call $loan_unshare
         else
-          local.get $t0
+          local.get $t1
           local.get $target
           i32.const 65536
           i32.sub

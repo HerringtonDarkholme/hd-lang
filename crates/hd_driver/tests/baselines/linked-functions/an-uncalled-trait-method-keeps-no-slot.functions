@@ -19,7 +19,6 @@ std/rt.alloc/free_block#0
 std/format/format_int#0 [i32]
 std/console/println#0 [i32]
 std/rt.alloc/alloc_large#0
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/rt.alloc/take#0
 rt:dyn_slot

@@ -13,7 +13,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $text.buffer.ptr i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $text.buffer.capacity i32) (local $text.buffer.ptr i32)
     ;; 13 |     let text: List[u8] = "abcabcabcabd abcabcabcabd".bytes().collect()
     global.get $stack
     global.get $stack_limit
@@ -35,381 +35,392 @@
     i32.const 25
     call $"impl[T] FromIterator[T] for List[T].from_iter[u8, std.text.Bytes]"
     local.set $t1
-    local.set $t2
+    local.set $text.buffer.capacity
     local.set $text.buffer.ptr
     ;; 14 |     println(compress(text, .Deflate, Level::new(6)).len())
     i32.const 0
     i32.const 6
     local.get $t0
-    i32.const 8
+    i32.const 32
     i32.add
     call $"impl Compressor.new"
     local.get $t0
     i64.const 0
+    i64.store $heap offset=24
+    local.get $t0
+    i32.const 32
+    i32.add
+    local.get $text.buffer.ptr
+    local.get $text.buffer.capacity
+    local.get $t1
+    call $"impl Compressor.compress"
+    local.set $t1
+    local.set $text.buffer.capacity
+    local.set $text.buffer.ptr
+    local.get $t0
+    i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $text.buffer.ptr
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $text.buffer.capacity
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 32
+    i32.add
+    call $"impl Compressor.finish"
+    local.set $t1
+    local.set $text.buffer.capacity
+    local.set $text.buffer.ptr
+    local.get $t0
+    i32.const 32
+    i32.add
+    call $"release_value[std.compress.deflate.Deflater]"
     local.get $t0
     i32.const 8
     i32.add
     local.get $text.buffer.ptr
-    ;; 13 |     let text: List[u8] = "abcabcabcabd abcabcabcabd".bytes().collect()
-    local.get $t2
+    local.get $text.buffer.capacity
     local.get $t1
-    ;; 14 |     println(compress(text, .Deflate, Level::new(6)).len())
-    call $"impl Compressor.compress"
-    local.set $t1
-    local.set $t2
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=232
-    i32.store $heap offset=240
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=244
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=248
-    local.get $t0
-    i32.const 240
-    i32.add
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"impl Compressor.finish"
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"release_value[std.compress.deflate.Deflater]"
     call $"impl[T] List[T].extend[u8, List[u8]]"
     local.get $t0
-    i32.load $heap offset=240
-    local.get $t0
-    i32.load $heap offset=244
-    local.get $t0
-    i32.load $heap offset=248
+    i32.load $heap offset=16
     local.set $t1
-    local.set $t2
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.set $text.buffer.capacity
     local.set $text.buffer.ptr
-    local.get $t2
+    local.get $text.buffer.capacity
     if
       local.get $text.buffer.ptr
-      local.get $t2
+      local.get $text.buffer.capacity
       call $free_room
     end
     local.get $t1
     local.get $provider0
     local.get $provider0.vtable
+    call $"println[usize]"
+    ;; 13 |     let text: List[u8] = "abcabcabcabd abcabcabcabd".bytes().collect()
     local.get $t0
     i32.const 256
     i32.add
     global.set $stack
-    return_call $"println[usize]"
   )
-  (func $"impl Deflater.longest_match" (param $t0 i32) (param $t13 i32) (param $t4 i32) (result i32 i32) (local $t19 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t18 i64)
-    block
+  (func $"impl Deflater.longest_match" (param $t0 i32) (param $t13 i32) (param $t4 i32) (result i32 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t19 i32) (local $t8 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t15 i32) (local $t16 i32) (local $t14 i32) (local $t17 i32) (local $t9 i32) (local $t18 i64)
     ;; (no span)
-      local.get $t0
-      i32.load $heap
-      local.set $t1
-      local.get $t0
-      i32.load $heap offset=44
-      local.set $t2
-      local.get $t0
-      i32.load $heap offset=40
-      local.get $t2
-      i32.sub
-      local.tee $t3
+    local.get $t0
+    i32.load $heap
+    local.set $t1
+    local.get $t0
+    i32.load $heap offset=44
+    local.set $t2
+    local.get $t0
+    i32.load $heap offset=40
+    local.get $t2
+    i32.sub
+    local.tee $t3
+    i32.const 258
+    i32.gt_u
+    if
       i32.const 258
-      i32.gt_u
-      if
-        i32.const 258
-        local.set $t3
-      end
-      local.get $t0
-      i32.load $heap offset=36
-      local.get $t4
-      local.get $t0
-      i32.load $heap offset=24
-      i32.ge_u
-      local.set $t5
-      i32.const 2
-      i32.const 0
-      local.get $t5
-      select
-      i32.shr_u
-      local.set $t5
-      local.get $t0
-      i32.load $heap offset=32
-      local.tee $t6
+      local.set $t3
+    end
+    local.get $t0
+    i32.load $heap offset=36
+    i32.const 2
+    i32.const 0
+    local.get $t4
+    local.get $t0
+    i32.load $heap offset=24
+    i32.ge_u
+    select
+    i32.const 31
+    i32.and
+    i32.shr_u
+    local.set $t5
+    local.get $t0
+    i32.load $heap offset=32
+    local.tee $t6
+    local.get $t3
+    i32.gt_u
+    if
       local.get $t3
-      i32.gt_u
-      if
-        local.get $t3
-        local.set $t6
-      end
+      local.set $t6
+    end
+    local.get $t2
+    i32.const 32506
+    i32.gt_u
+    if (result i32)
       local.get $t2
       i32.const 32506
-      i32.gt_u
-      if (result i32)
-        local.get $t2
-        i32.const 32506
-        i32.sub
-      else
-        i32.const 0
-      end
-      local.set $t7
-      local.get $t4
-      local.get $t3
-      i32.ge_u
-      if
-        br 1
-      end
-      local.get $t0
-      i32.load8_u $heap offset=204
-      i32.const 7
-      i32.ge_u
-      local.set $t8
-      global.get $stack
-      global.get $stack_limit
       i32.sub
-      i32.const 16
-      i32.lt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      global.get $stack
-      i32.const 16
-      i32.sub
-      local.tee $t9
-      global.set $stack
-      local.get $t9
-      i64.const 0
-      i64.store $heap
-      local.get $t9
-      i64.const 4
-      i64.store $heap offset=8
-      local.get $t1
-      local.get $t2
-      i32.add
+    else
+      i32.const 0
+    end
+    local.set $t7
+    local.get $t4
+    local.get $t3
+    i32.ge_u
+    if
       local.get $t4
-      i32.add
-      i32.load8_u $heap
-      local.set $t10
-      local.get $t1
-      local.get $t2
-      i32.add
-      i32.load $heap
-      local.set $t11
-      local.get $t0
-      i32.load $heap offset=64
-      local.set $t12
-      block
-        loop
+      i32.const 0
+      return
+    end
+    local.get $t0
+    i32.load8_u $heap offset=204
+    i32.const 7
+    i32.ge_u
+    local.set $t8
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t9
+    global.set $stack
+    local.get $t9
+    i64.const 0
+    i64.store $heap
+    local.get $t9
+    i64.const 4
+    i64.store $heap offset=8
+    local.get $t1
+    local.get $t2
+    i32.add
+    local.get $t4
+    i32.add
+    i32.load8_u $heap
+    local.set $t10
+    local.get $t1
+    local.get $t2
+    i32.add
+    i32.load $heap
+    local.set $t11
+    local.get $t0
+    i32.load $heap offset=64
+    local.set $t12
+    block
+      loop
+        local.get $t1
+        local.get $t13
+        i32.add
+        local.get $t4
+        i32.add
+        i32.load8_u $heap
+        local.get $t10
+        i32.eq
+        if
           local.get $t1
           local.get $t13
           i32.add
-          local.get $t4
-          i32.add
-          i32.load8_u $heap
-          local.get $t10
+          i32.load $heap
+          local.get $t11
           i32.eq
           if
             local.get $t1
+            local.get $t2
+            i32.add
+            i32.const 4
+            i32.add
+            local.get $t3
+            i32.const 4
+            i32.sub
+            local.set $t14
+            local.get $t1
             local.get $t13
             i32.add
-            i32.load $heap
-            local.get $t11
-            i32.eq
-            if
-              local.get $t1
-              local.get $t13
-              i32.add
-              i32.const 4
-              i32.add
-              local.get $t1
-              local.get $t2
-              i32.add
-              i32.const 4
-              i32.add
-              local.set $t14
-              local.get $t3
-              i32.const 4
-              i32.sub
-              local.set $t15
-              local.set $t16
+            i32.const 4
+            i32.add
+            local.set $t15
+            local.set $t16
+            i32.const 0
+            local.set $t17
+            block
               block
-                i32.const 0
-                local.set $t17
-                block
-                  loop
-                    local.get $t17
-                    i32.const 8
-                    i32.add
-                    local.get $t15
-                    i32.le_u
-                    i32.eqz
-                    br_if 1
-                    local.get $t16
-                    local.get $t17
-                    i32.add
-                    i64.load $heap
-                    local.get $t14
-                    local.get $t17
-                    i32.add
-                    i64.load $heap
-                    i64.xor
-                    local.tee $t18
-                    i64.const 0
-                    i64.ne
-                    if
-                      i32.const 0
-                      local.set $t14
-                      local.get $t18
-                      i64.const 4294967295
-                      i64.and
-                      i64.eqz
-                      if
-                        i32.const 4
-                        local.set $t14
-                        local.get $t18
-                        i64.const 32
-                        i64.shr_u
-                        local.set $t18
-                      end
-                      local.get $t18
-                      i64.const 65535
-                      i64.and
-                      i64.eqz
-                      if
-                        local.get $t14
-                        i32.const 2
-                        i32.add
-                        local.set $t14
-                        local.get $t18
-                        i64.const 16
-                        i64.shr_u
-                        local.set $t18
-                      end
-                      local.get $t17
-                      local.get $t14
-                      local.get $t18
-                      i64.const 255
-                      i64.and
-                      i64.eqz
-                      i32.add
-                      i32.add
-                      local.set $t17
-                      br 3
-                    end
+                loop
+                  local.get $t17
+                  i32.const 8
+                  i32.add
+                  local.get $t14
+                  i32.gt_u
+                  br_if 1
+                  local.get $t15
+                  local.get $t17
+                  i32.add
+                  i64.load $heap
+                  local.get $t16
+                  local.get $t17
+                  i32.add
+                  i64.load $heap
+                  i64.xor
+                  local.tee $t18
+                  i64.eqz
+                  if
                     local.get $t17
                     i32.const 8
                     i32.add
                     local.set $t17
-                    br 0
+                    br 1
                   end
                 end
-                block
-                  loop
-                    local.get $t17
-                    local.get $t15
-                    i32.lt_u
-                    i32.eqz
-                    br_if 1
-                    local.get $t16
-                    local.get $t17
-                    i32.add
-                    i32.load8_u $heap
-                    local.get $t14
-                    local.get $t17
-                    i32.add
-                    i32.load8_u $heap
-                    i32.eq
-                    i32.eqz
-                    br_if 1
+                local.get $t17
+                local.set $t14
+                i32.const 0
+                local.set $t17
+                local.get $t18
+                i64.const 4294967295
+                i64.and
+                i64.eqz
+                if
+                  i32.const 4
+                  local.set $t17
+                  local.get $t18
+                  i64.const 32
+                  i64.shr_u
+                  local.set $t18
+                end
+                local.get $t18
+                i64.const 65535
+                i64.and
+                i64.eqz
+                if
+                  local.get $t17
+                  i32.const 2
+                  i32.add
+                  local.set $t17
+                  local.get $t18
+                  i64.const 16
+                  i64.shr_u
+                  local.set $t18
+                end
+                local.get $t17
+                local.get $t18
+                i64.const 255
+                i64.and
+                i64.eqz
+                i32.add
+                local.set $t17
+                local.get $t14
+                local.get $t17
+                i32.add
+                local.set $t17
+                br 1
+              end
+              loop
+                local.get $t17
+                local.get $t14
+                i32.lt_u
+                if
+                  local.get $t15
+                  local.get $t17
+                  i32.add
+                  i32.load8_u $heap
+                  local.get $t16
+                  local.get $t17
+                  i32.add
+                  i32.load8_u $heap
+                  i32.eq
+                  if
                     local.get $t17
                     i32.const 1
                     i32.add
                     local.set $t17
-                    br 0
+                    br 2
                   end
-                end
-              end
-              i32.const 4
-              local.get $t17
-              i32.add
-              local.tee $t14
-              local.get $t4
-              i32.gt_u
-              if
-                block
-                  local.get $t8
-                  if
-                    local.get $t2
-                    local.get $t13
-                    i32.sub
-                    local.set $t15
-                    local.get $t0
-                    local.get $t2
-                    local.get $t14
-                    local.get $t15
-                    local.get $t9
-                    i32.const 8
-                    i32.add
-                    call $"impl Deflater.gains"
-                    i32.eqz
-                    br_if 1
-                  end
-                  local.get $t14
-                  local.set $t4
-                  local.get $t13
-                  local.set $t19
-                  local.get $t14
-                  local.get $t6
-                  i32.ge_u
-                  br_if 5
-                  local.get $t1
-                  local.get $t2
-                  i32.add
-                  local.get $t4
-                  i32.add
-                  i32.load8_u $heap
-                  local.set $t10
                 end
               end
             end
+            i32.const 4
+            local.get $t17
+            i32.add
+            local.tee $t14
+            local.get $t4
+            i32.gt_u
+            if
+              local.get $t8
+              i32.eqz
+              if (result i32)
+                i32.const 1
+              else
+                local.get $t0
+                local.get $t2
+                local.get $t14
+                local.get $t2
+                local.get $t13
+                i32.sub
+                local.get $t9
+                i32.const 8
+                i32.add
+                call $"impl Deflater.gains"
+              end
+              if
+                local.get $t14
+                local.set $t4
+                local.get $t13
+                local.set $t19
+                local.get $t14
+                local.get $t6
+                i32.ge_u
+                br_if 5
+                local.get $t1
+                local.get $t2
+                i32.add
+                local.get $t4
+                i32.add
+                i32.load8_u $heap
+                local.set $t10
+              end
+            end
           end
-          local.get $t5
+        end
+        local.get $t5
+        i32.const 1
+        i32.sub
+        local.tee $t5
+        local.get $t12
+        i32.const 4
+        local.get $t13
+        i32.const 32767
+        i32.and
+        i32.mul
+        i32.add
+        i32.load $heap
+        local.set $t13
+        i32.eqz
+        if (result i32)
           i32.const 1
-          i32.sub
-          local.tee $t5
-          local.get $t12
-          i32.const 4
-          local.get $t13
-          i32.const 32767
-          i32.and
-          i32.mul
-          i32.add
-          i32.load $heap
-          local.set $t13
-          i32.eqz
-          br_if 1
+        else
           local.get $t13
           local.get $t7
           i32.le_u
-          br_if 1
+        end
+        i32.eqz
+        if
           local.get $t13
           i32.const 1
           i32.sub
           local.set $t13
-          br 0
+          br 1
         end
       end
-      local.get $t9
-      i32.const 16
-      i32.add
-      global.set $stack
     end
+    local.get $t9
+    i32.const 16
+    i32.add
+    global.set $stack
     local.get $t4
     local.get $t19
   )

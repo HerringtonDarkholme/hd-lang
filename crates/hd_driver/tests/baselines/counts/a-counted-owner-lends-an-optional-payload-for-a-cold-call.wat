@@ -5,50 +5,40 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $read (param $value i32) (result i32)
-    ;; 9 |     match value:
-    block
-      block
-        block
     ;; 10 |         .Some(item) => *item
-          local.get $value
-          i32.eqz
-          br_if 1
-          br 0
+    local.get $value
+    if
+      local.get $value
+      i32.load $heap
     ;; 9 |     match value:
-          unreachable
-        end
-    ;; 10 |         .Some(item) => *item
-        local.get $value
-        i32.load $heap
-    ;; 9 |     match value:
-        return
-      end
+      local.set $value
+    else
       i32.const -1
       local.set $value
     end
     local.get $value
   )
-  (func $call (result i32) (local $t0 i32) (local $t1 i32)
+  (func $call (result i32) (local $owner i32) (local $t0 i32)
     ;; 14 |     let owner: *i32 = box(+7)
     i32.const 4
     i32.const 0
     call $rt:new/class-1
-    local.tee $t0
+    local.tee $owner
     i32.const 7
     i32.store $heap
-    ;; 15 |     let callback: fn((&i32)?) -> i32 = read
-    i32.const 240 ;; &vtable[read#adapter]
     ;; 16 |     callback(.Some(owner))
-    local.tee $t1
-    local.get $t0
+    i32.const 240 ;; &vtable[read#adapter]
+    local.get $owner
     i32.const 0
-    local.get $t1
+    i32.const 240 ;; &vtable[read#adapter]
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32) (result i32)
+    local.set $t0
     ;; 14 |     let owner: *i32 = box(+7)
-    local.get $t1
+    i32.const 240 ;; &vtable[read#adapter]
+    call $rt:release_known
+    local.get $owner
     call $rt:release_known
     local.get $t0
-    call $rt:release_known
   )
 )

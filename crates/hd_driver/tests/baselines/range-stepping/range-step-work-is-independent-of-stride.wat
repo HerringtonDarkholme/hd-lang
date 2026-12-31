@@ -7,74 +7,77 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl[T < Integer] Iterator[T] for RangeStepBy[T].next[i64]" (param $t0 i32) (result i32 i64) (local $t1 i64) (local $t3 i32) (local $t2 i64) (local $t4 i64)
-    block
+  (func $"impl[T < Integer] Iterator[T] for RangeStepBy[T].next[i64]" (param $t0 i32) (result i32 i64) (local $t2 i32) (local $t1 i64) (local $t3 i64) (local $t4 i64)
     ;; (no span)
+    local.get $t0
+    i32.load8_u $heap offset=16
+    i32.eqz
+    if
       local.get $t0
-      i32.load8_u $heap offset=16
-      i32.eqz
+      i64.load $heap
+      local.tee $t1
+      local.get $t0
+      i64.load $heap offset=8
+      i64.ge_s
       if
-        local.get $t0
-        i64.load $heap
-        local.tee $t1
-        local.get $t0
-        i64.load $heap offset=8
-        i64.ge_s
-        br_if 1
+      else
         local.get $t0
         local.get $t1
         i64.const 1
         i64.add
         i64.store $heap
         i32.const 1
-        local.get $t1
         local.set $t2
+        local.get $t1
         local.set $t3
-        br 1
       end
+    else
       local.get $t0
       i32.load8_u $heap offset=17
-      br_if 0
-      local.get $t0
-      local.get $t0
-      i64.load $heap
-      local.tee $t2
-      local.get $t0
-      i64.load $heap offset=8
-      i64.eq
-      i32.store8 $heap offset=17
-      local.get $t0
-      i32.load8_u $heap offset=17
-      local.set $t3
-      local.get $t0
-      local.get $t2
-      i64.const 0
-      i64.const 1
-      local.get $t3
-      select
-      i64.add
-      i64.store $heap
-      i32.const 1
-      local.set $t3
-    end
-    block
-      local.get $t0
-      i32.load8_u $heap offset=17
-      i32.eqz
       if
+      else
         local.get $t0
-        i32.load8_u $heap offset=16
-        br_if 1
+        i64.load $heap
+        local.set $t3
+        local.get $t0
+        local.get $t3
+        local.get $t0
+        i64.load $heap offset=8
+        i64.eq
+        i32.store8 $heap offset=17
+        local.get $t0
+        local.get $t3
+        local.get $t0
+        i32.load8_u $heap offset=17
+        i32.eqz
+        i64.extend_i32_u
+        i64.add
+        i64.store $heap
+        i32.const 1
+        local.set $t2
+      end
+    end
+    local.get $t0
+    i32.load8_u $heap offset=17
+    if (result i32)
+      i32.const 1
+    else
+      local.get $t0
+      i32.load8_u $heap offset=16
+      i32.eqz
+      if (result i32)
         local.get $t0
         i64.load $heap
         local.get $t0
         i64.load $heap offset=8
         i64.ge_s
-        i32.eqz
-        br_if 1
+      else
+        i32.const 0
       end
-      local.get $t3
+    end
+    if
       local.get $t2
+      local.get $t3
       return
     end
     local.get $t0
@@ -82,38 +85,29 @@
     i32.const 1
     i32.sub
     i64.extend_i32_u
-    local.set $t1
+    local.tee $t1
     local.get $t0
     i64.load $heap offset=8
     local.get $t0
     i64.load $heap
     i64.sub
-    local.set $t4
-    block
+    local.tee $t4
+    i64.gt_u
+    if (result i32)
+      i32.const 1
+    else
       local.get $t1
       local.get $t4
-      i64.gt_u
-      i32.eqz
-      if
-        block
-          local.get $t1
-          local.get $t4
-          i64.eq
-          if
-            local.get $t0
-            i32.load8_u $heap offset=16
-            i32.eqz
-            br_if 1
-          end
-          local.get $t0
-          local.get $t0
-          i64.load $heap
-          local.get $t1
-          i64.add
-          i64.store $heap
-          br 2
-        end
+      i64.eq
+      if (result i32)
+        local.get $t0
+        i32.load8_u $heap offset=16
+        i32.eqz
+      else
+        i32.const 0
       end
+    end
+    if
       local.get $t0
       i32.const 1
       i32.store8 $heap offset=17
@@ -121,9 +115,16 @@
       local.get $t0
       i64.load $heap offset=8
       i64.store $heap
+    else
+      local.get $t0
+      local.get $t0
+      i64.load $heap
+      local.get $t1
+      i64.add
+      i64.store $heap
     end
-    local.get $t3
     local.get $t2
+    local.get $t3
   )
   (func $bounded (param $start i64) (param $end i64) (param $step i32) (result i32 i64) (local $t0 i32)
     ;; 8 |     let mut cursor = (start..end).step_by(step)
@@ -177,9 +178,9 @@
     i32.const 8
     i32.add
     call $"impl[T < Integer] Iterator[T] for RangeStepBy[T].next[i64]"
-    ;; 8 |     let mut cursor = (start..end).step_by(step)
     local.get $t0
     i32.const 40
+    ;; 8 |     let mut cursor = (start..end).step_by(step)
     i32.add
     global.set $stack
   )
@@ -191,9 +192,7 @@
       call $rt:panic'2
       unreachable
     end
-    ;; 15 |     cursor.next()
     i32.const 1
-    ;; 13 |     let mut cursor = (start..).step_by(step)
     local.get $start
     ;; 15 |     cursor.next()
     i64.extend_i32_u

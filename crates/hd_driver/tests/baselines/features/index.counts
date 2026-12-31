@@ -50,5 +50,5 @@ fn uniq_write(xs: &mut List[string], i: usize, s: string) -> void:
     match xs.get_mut(i):
         .Some(r) => *r = s
 > app/main/uniq_write
->   release counted reference (overwritten)
+>   release string (overwritten)
         .None => panic("index")

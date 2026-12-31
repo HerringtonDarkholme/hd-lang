@@ -10,38 +10,36 @@
     local.get $xs
     i32.load $heap
     local.set $xs
-    block
-      loop
-        local.get $i
-        local.get $t0
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $t0
+      i32.lt_u
+      if
         local.get $xs
         local.get $i
         i32.add
         i32.load8_u $heap
         local.get $needle
         i32.ne
-        i32.eqz
-        br_if 1
+        if
     ;; 17 |         needle = needle + 1
-        local.get $needle
-        i32.const 1
-        i32.add
-        i32.const 255
-        i32.and
-        local.set $needle
+          local.get $needle
+          i32.const 1
+          i32.add
+          i32.const 255
+          i32.and
+          local.set $needle
     ;; 18 |         i += 1
-        local.get $i
-        i32.const 1
-        i32.add
-        local.set $i
+          local.get $i
+          i32.const 1
+          i32.add
+          local.set $i
     ;; 16 |     while i < xs.len() && xs[i] != needle:
-        br 0
+          br 2
+        end
       end
+    ;; 14 |     let i: usize = 0
     end
-    ;; 19 |     i
     local.get $i
   )
   (func $counts (param $xs i32) (param $seen i32) (result i32) (local $i i32) (local $t0 i32) (local $value i32) (local $size i32)
@@ -52,60 +50,57 @@
     local.get $xs
     i32.load $heap
     local.set $xs
-    block
-      loop
-        local.get $i
-        local.get $t0
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $t0
+      i32.lt_u
+      if
         local.get $xs
         local.get $i
         i32.add
         i32.load8_u $heap
         i32.const 10
         i32.ne
-        i32.eqz
-        br_if 1
-    ;; 9 |         seen.push(xs[i])
-        local.get $xs
-        local.get $i
-        i32.add
-        i32.load8_u $heap
-        local.set $value
-        local.get $seen
-        i32.load $heap offset=8
-        local.set $size
-        local.get $seen
-        i32.load $heap offset=4
-        local.get $size
-        i32.le_u
         if
+    ;; 9 |         seen.push(xs[i])
+          local.get $xs
+          local.get $i
+          i32.add
+          i32.load8_u $heap
+          local.set $value
           local.get $seen
-          i32.const 0
-          call_indirect $table0 (param i32)
-        end
-        local.get $seen
-        i32.load $heap
-        local.get $size
-        i32.add
-        local.get $value
-        i32.store8 $heap
-        local.get $seen
-        local.get $size
-        i32.const 1
-        i32.add
-        i32.store $heap offset=8
+          i32.load $heap offset=8
+          local.tee $size
+          local.get $seen
+          i32.load $heap offset=4
+          i32.ge_u
+          if
+            local.get $seen
+            i32.const 0
+            call_indirect $table0 (param i32)
+          end
+          local.get $seen
+          i32.load $heap
+          local.get $size
+          i32.add
+          local.get $value
+          i32.store8 $heap
+          local.get $seen
+          local.get $size
+          i32.const 1
+          i32.add
+          i32.store $heap offset=8
     ;; 10 |         i += 1
-        local.get $i
-        i32.const 1
-        i32.add
-        local.set $i
+          local.get $i
+          i32.const 1
+          i32.add
+          local.set $i
     ;; 8 |     while i < xs.len() && xs[i] != 10:
-        br 0
+          br 2
+        end
       end
+    ;; 7 |     let i: usize = 0
     end
-    ;; 11 |     i
     local.get $i
   )
   (func $stride (param $xs i32) (result i32) (local $i i32) (local $t0 i32)
@@ -116,31 +111,29 @@
     local.get $xs
     i32.load $heap
     local.set $xs
-    block
-      loop
-        local.get $i
-        local.get $t0
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $t0
+      i32.lt_u
+      if
         local.get $xs
         local.get $i
         i32.add
         i32.load8_u $heap
         i32.const 10
         i32.ne
-        i32.eqz
-        br_if 1
+        if
     ;; 24 |         i += 2
-        local.get $i
-        i32.const 2
-        i32.add
-        local.set $i
+          local.get $i
+          i32.const 2
+          i32.add
+          local.set $i
     ;; 23 |     while i < xs.len() && xs[i] != 10:
-        br 0
+          br 2
+        end
       end
+    ;; 22 |     let i: usize = 0
     end
-    ;; 25 |     i
     local.get $i
   )
 )

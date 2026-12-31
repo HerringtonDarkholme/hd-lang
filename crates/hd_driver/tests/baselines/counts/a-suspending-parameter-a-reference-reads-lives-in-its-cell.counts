@@ -7,16 +7,16 @@ use std.time.{Clock, ms, sleep}
 fn sized!(u: List[i32]) -> usize $ Clock:
     sleep!(ms(1))
 > std/rt_tests.stage_case/sized
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 > std/rt_tests.stage_case/sized
 >   release counted reference (cancelled)
 >   release counted reference (last use)
 >   release counted reference (last use)
-> std/rt_tests.stage_case/sized
->   retain counted reference (stored)
 > std/rt_tests.stage_case/sized
 >   retain counted reference (stored)
     u.len()
@@ -24,18 +24,19 @@ fn sized!(u: List[i32]) -> usize $ Clock:
 pub fn main!() -> void $ Console + Clock:
     let mut u = List::[i32].new()
 > std/rt_tests.stage_case/main
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
 > std/rt_tests.stage_case/main
->   retain counted reference (stored)
->   retain counted reference (stored)
+>   release counted reference (last use)
+>   release counted reference (last use)
+>   release counted reference (last use)
 > std/rt_tests.stage_case/main
 >   retain counted reference (stored)
 >   retain counted reference (stored)
     u.push(1)
     a := sized!(u)
-> std/rt_tests.stage_case/main
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)

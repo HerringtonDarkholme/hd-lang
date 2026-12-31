@@ -1,0 +1,538 @@
+## The tests of one number against constants that a jump table answers at once.
+##
+## A backend with no jump table takes a switch as the tree of tests that
+## `pkg.low.lower` makes. Here a tree goes back to one branch of many ways, as
+## LLVM's `SimplifyCFG` folds comparisons of one value into a switch: where the
+## constants that a tree or a part of it tests lie close together, the numbers
+## between them are the entries of a table, and all others go one way.
+##
+## Cost: O(blocks) for a function without such a tree, and O(tests) for each tree,
+## with the entries of its tables, which are at most 5/2 of its tests.
+use std.cmp.{max, min}
+use pkg.low.func.{Func, NEVER, NO_VALUE, SELDOM}
+use pkg.tir.int_switch.dense
+
+# The most entries of a table that V8 takes: its `kV8MaxWasmFunctionBrTableSize`.
+let MOST: u64 = 65520
+# The fewest entries that a table is made for, as LLVM's `TargetLoweringBase` has
+# it, and the fewest tests.
+let FEWEST: u64 = 4
+let FEWEST_TESTS: usize = 3
+
+## Goes to block `to[value - low]`, or to `other` for any other value.
+pub struct Table:
+    pub value: u32
+    pub low: u64
+    pub to: List[u32]
+    pub other: u32
+
+pub struct Tables:
+    ## The table that each block ends in, if any does. One whose entries all go one way
+    ## stands for a branch of two ways, to that and to the other.
+    pub of: Map[u32, Table] = {}
+    ## For each block whose test a table answers, the block that ends in it; empty
+    ## with no table.
+    pub at: List[u32] = []
+
+# A test of a value: whether it is less than `than`, or that.
+struct Test:
+    value: u32
+    than: u64
+    less: bool
+    long: bool
+
+# What is known of a test and those below it: how many of each kind there are, and
+# the least and greatest constant, as numbers without a sign and with one, which
+# `turned` puts in the order of the first.
+struct Sum:
+    less: usize
+    equal: usize
+    low: u64
+    high: u64
+    below: u64
+    above: u64
+
+# The values from `low` to `high` go to block `to`.
+struct Span:
+    low: u64
+    high: u64
+    to: u32
+
+## The tables of `f`, whose blocks go to `next`. The ways that no value takes are
+## taken out of `next`.
+pub fn tables(f: &Func, next: &mut List[(u32, u32)]) -> Tables:
+    let mut out = Tables {}
+    n := f.blocks.len()
+    let mut asked: List[Test?] = []
+    let found: usize = 0
+    for b in 0..n:
+        test := test_of(f, b)
+        if test.is_some():
+            found += 1
+        asked.push(test)
+    if found < FEWEST_TESTS:
+        return out
+    let mut ways: List[u32] = List::filled(n, 0)
+    for (yes, no) in &*next:
+        for to in [
+            yes,
+            if no == yes:
+                NO_VALUE
+            else:
+                no
+        ]:
+            if to != NO_VALUE:
+                ways[usize(to)] += 1
+    # The blocks that only test what the one block before them does.
+    let mut inner: List[bool] = List::filled(n, false)
+    for b in 0..n:
+        let .Some(test) = &asked[b] else:
+            continue
+        for to in [next[b]._0, next[b]._1]:
+            if to == NO_VALUE || ways[usize(to)] != 1:
+                continue
+            match &asked[usize(to)]:
+                .Some(t) if t.value == test.value && only_tests(f, usize(to)) =>
+                    inner[usize(to)] = true
+                _ => pass
+    let mut read = false
+    for b in 0..n:
+        if asked[b].is_none() || inner[b]:
+            continue
+        let (tree, over) = grown(u32(b), next, &inner)
+        if tree.len() < FEWEST_TESTS:
+            continue
+        if !read:
+            read = true
+            keep(f, &mut inner)
+            (tree, over) = grown(u32(b), next, &inner)
+        choose(&asked, &tree, &over, &inner, next, &mut out)
+    out
+
+# The tree of tests from block `b` down: its blocks, each after the one before it,
+# and where among them that is.
+fn grown(b: u32, next: &List[(u32, u32)], inner: &List[bool]) -> (List[u32], List[u32]):
+    let mut tree: List[u32] = []
+    let mut over: List[u32] = []
+    let mut work: List[(u32, u32)] = [(b, NO_VALUE)]
+    while true:
+        let .Some((at, from)) = work.pop() else:
+            break
+        here := u32(tree.len())
+        tree.push(at)
+        over.push(from)
+        let (yes, no) = next[usize(at)]
+        for to in [no, yes]:
+            if to != NO_VALUE && inner[usize(to)]:
+                work.push((to, here))
+    (tree, over)
+
+# Leaves the blocks out of `inner` that set what another one reads, which have to
+# run.
+#
+# Cost: O(operands), and O(log blocks) for each read of another block's value.
+fn keep(f: &Func, inner: &mut List[bool]) -> void:
+    for b in 0..f.blocks.len():
+        let (start, end) = (usize(f.blocks[b]), f.block_end(b))
+        for i in start..end:
+            let (from, to) = f.operands(i)
+            for k in from..to:
+                v := usize(f.args[k])
+                if v >= start && v < end:
+                    continue
+                let (low, high) = (0usize, f.blocks.len())
+                while high - low > 1:
+                    half := (low + high) / 2
+                    if usize(f.blocks[half]) <= v:
+                        low = half
+                    else:
+                        high = half
+                inner[low] = false
+
+# The test that block `b` ends in: of a number that has 32 bits or 64, against a
+# constant, whose two ways are about as likely.
+fn test_of(f: &Func, b: usize) -> Test?:
+    last := f.block_end(b) - 1
+    if f.op[last] != .Branch || f.known[last] & SELDOM != 0:
+        return .None
+    i := usize(f.args[usize(f.first[last])])
+    if i < usize(f.blocks[b]):
+        return .None
+    less := match f.op[i]:
+        .LessU => true
+        .Equal => false
+        _ => return .None
+    let (from, _) = f.operands(i)
+    let (value, by) = (f.args[from], usize(f.args[from + 1]))
+    long := match f.ty[usize(value)]:
+        .Some(.I32) => false
+        .Some(.I64) => true
+        _ => return .None
+    match f.op[by]:
+        .Const => .Some(Test { value, than: f.imm[by], less, long })
+        _ => .None
+
+# Whether block `b` does nothing but test.
+fn only_tests(f: &Func, b: usize) -> bool:
+    end := f.block_end(b)
+    test := usize(f.args[usize(f.first[end - 1])])
+    for i in usize(f.blocks[b])..end - 1:
+        match f.op[i]:
+            .Const => pass
+            _ if i == test => pass
+            _ => return false
+    true
+
+# The greatest number that a test may be of.
+fn most(t: &Test) -> u64:
+    if t.long: 0xFFFF_FFFF_FFFF_FFFF else: 0xFFFF_FFFF
+
+# Has a table answer each of the largest parts of `tree` that one can.
+fn choose(
+    asked: &List[Test?],
+    tree: &List[u32],
+    over: &List[u32],
+    inner: &List[bool],
+    next: &mut List[(u32, u32)],
+    out: &mut Tables,
+) -> void:
+    let mut sums: List[Sum] = []
+    for b in tree:
+        let .Some(t) = &asked[usize(*b)] else:
+            panic("a tree has asked")
+        let (yes, no) = next[usize(*b)]
+        if yes == NO_VALUE || no == NO_VALUE:
+            # One that always gives the same tells no values apart.
+            all := 0xFFFF_FFFF_FFFF_FFFF
+            sums.push(Sum { less: 0, equal: 0, low: all, high: 0, below: all, above: 0 })
+            continue
+        turned := t.than ^ (most(&t) / 2 + 1)
+        let less: usize = if t.less: 1 else: 0
+        sums.push(
+            Sum { less, equal: 1 - less, low: t.than, high: t.than, below: turned, above: turned },
+        )
+    for k in 1..tree.len():
+        at := tree.len() - k
+        let (s, to) = (sums[at], usize(over[at]))
+        all := &mut sums[to]
+        all.less += s.less
+        all.equal += s.equal
+        all.low = min(all.low, s.low)
+        all.high = max(all.high, s.high)
+        all.below = min(all.below, s.below)
+        all.above = max(all.above, s.above)
+    # The tests that a table answers, or that one was not made for.
+    let mut done: List[bool] = List::filled(tree.len(), false)
+    for k in 0..tree.len():
+        if k > 0 && done[usize(over[k])]:
+            done[k] = true
+            continue
+        s := sums[k]
+        count := max(s.less, s.equal)
+        if s.less + s.equal < FEWEST_TESTS:
+            continue
+        let .Some(t) = &asked[usize(tree[k])] else:
+            continue
+        # The first few entries are no more bytes than a subtraction.
+        let (low, high) = if s.low < 4 && dense(count, 0, s.high):
+            (0u64, s.high)
+        else if dense(count, s.low, s.high):
+            (s.low, s.high)
+        else if dense(count, s.below, s.above):
+            half := most(&t) / 2 + 1
+            (s.below ^ half, s.above ^ half)
+        else:
+            continue
+        entries := (high.wrapping_sub(low) & most(&t)) + 1
+        if entries < FEWEST || entries > MOST:
+            continue
+        done[k] = true
+        if !make(asked, tree[k], low, usize(entries), inner, next, out) && dense(count, 0, high):
+            _ := make(asked, tree[k], 0, usize(high) + 1, inner, next, out)
+
+# Has a table of `entries` values from `low` on answer the tests from block `root`
+# on, which tell none of the others apart. Gives false where they do: those below
+# `low` go to another block than those above.
+fn make(
+    asked: &List[Test?],
+    root: u32,
+    low: u64,
+    entries: usize,
+    inner: &List[bool],
+    next: &mut List[(u32, u32)],
+    out: &mut Tables,
+) -> bool:
+    let .Some(first) = &asked[usize(root)] else:
+        return false
+    most := most(&first)
+    # Where each value goes: to the first of these that has it.
+    let mut spans: List[Span] = []
+    # The ways of each test: what it goes to, or no block where no value does.
+    let mut ways: List[(u32, u32, u32)] = []
+    # A block that values from one to another go to, and whether it is a test.
+    let mut work: List[(u32, bool, u64, u64)] = [(root, true, 0, most)]
+    while true:
+        let .Some((b, asks, from, to)) = work.pop() else:
+            break
+        if !asks:
+            spans.push(Span { low: from, high: to, to: b })
+            continue
+        let .Some(t) = &asked[usize(b)] else:
+            continue
+        c := t.than
+        let (yes, no) = next[usize(b)]
+        # The values that go each way, if there are any.
+        let (these, others): ((u64, u64)?, (u64, u64)?) = if t.less:
+            (
+                if c > from: .Some((from, min(to, c - 1))) else: .None,
+                if c <= to: .Some((max(from, c), to)) else: .None
+            )
+        else if c < from || c > to:
+            (.None, .Some((from, to)))
+        else if from == to:
+            (.Some((c, c)), .None)
+        else:
+            start := if c == from: c + 1 else: from
+            end := if c == to: c - 1 else: to
+            (.Some((c, c)), .Some((start, end)))
+        let mut goes = [NO_VALUE, NO_VALUE]
+        # What the first way leads to comes before what the other does, which may
+        # have its value among others.
+        for (k, to, values) in [(1usize, no, others), (0usize, yes, these)]:
+            let .Some((from, end)) = values else:
+                continue
+            if to == NO_VALUE:
+                continue
+            goes[k] = to
+            work.push((to, inner[usize(to)], from, end))
+        ways.push((b, goes[0], goes[1]))
+    # Any other value goes where the least and the greatest of them do.
+    past := where(&spans, low.wrapping_add(u64(entries)) & most)
+    before := where(&spans, low.wrapping_sub(1) & most)
+    if past != before && past != NO_VALUE && before != NO_VALUE:
+        return false
+    let mut to: List[u32] = List::filled(entries, NO_VALUE)
+    for k in 0..spans.len():
+        s := &spans[spans.len() - 1 - k]
+        # From `low` on, and from 0, whose place is after those up to the greatest.
+        parts := [(max(s.low, low), s.high), (s.low, min(s.high, max(low, 1) - 1))]
+        for (from, end) in parts.slice(0, if low == 0: 1 else: 2):
+            if from > end:
+                continue
+            first := from.wrapping_sub(low) & most
+            last := min(end.wrapping_sub(low) & most, u64(entries - 1))
+            if first <= last:
+                for at in usize(first)..usize(last) + 1:
+                    to[at] = s.to
+    let other = if past != NO_VALUE: past else: before
+    if other == NO_VALUE:
+        # A value past the last entry goes nowhere.
+        for b in &to:
+            if *b != NO_VALUE:
+                other = *b
+    while to.last() == .Some(other) || to.last() == .Some(NO_VALUE):
+        _ := to.pop()
+    for b in &mut to:
+        if *b == NO_VALUE:
+            *b = other
+    if to.is_empty():
+        next[usize(root)] = (other, NO_VALUE)
+        return true
+    if to.iter().all(fn(b): *b == to[0]):
+        # A branch of two ways is all that is left.
+        next[usize(root)] = (to[0], other)
+        out.of[root] = Table { value: first.value, low, to, other }
+        return true
+    if out.at.is_empty():
+        out.at = List::filled(next.len(), NO_VALUE)
+    for (b, yes, no) in ways:
+        next[usize(b)] = (yes, no)
+        out.at[usize(b)] = root
+    out.of[root] = Table { value: first.value, low, to, other }
+    true
+
+# The block that the first of `spans` with `value` goes to.
+fn where(spans: &List[Span], value: u64) -> u32:
+    for s in spans:
+        if s.low <= value && value <= s.high:
+            return s.to
+    NO_VALUE
+
+## Whether no way leads to block `b` of `f`, which only says so.
+pub fn nowhere(f: &Func, b: u32) -> bool:
+    f.known[usize(f.blocks[usize(b)])] & NEVER != 0
+
+tests:
+    use pkg.low.build.{Build, new_build}
+    use pkg.low.func.Ty
+    use std.testing.{assert, assert_equal}
+
+    # A function of a number of type `ty`, whose ways each give another one.
+    fn building(ty: Ty) -> (Build, u32):
+        let mut b = new_build(false)
+        b.f.params = [ty]
+        b.f.results = [.I32]
+        v := b.f.add(.Param, .Some(ty), &[])
+        (b, v)
+
+    fn gives(b: &mut Build, label: u32, k: u64) -> void:
+        b.place(label)
+        ends(b, k)
+
+    fn ends(b: &mut Build, k: u64) -> void:
+        v := b.f.add(.Const, .Some(.I32), &[], imm=k)
+        _ := b.f.add(.Return, .None, &[v])
+        b.open = false
+
+    # The tests of `v` for each of `cases`, in halves, or one after another.
+    fn halves(b: &mut Build, v: u32, cases: &List[u64], other: u32, ways: &List[u32]) -> void:
+        ty := b.f.ty[usize(v)].unwrap()
+        let mut work: List[(usize, usize, u32?)] = [(0, cases.len(), .None)]
+        while true:
+            let .Some((from, end, at)) = work.pop() else:
+                return
+            match at:
+                .Some(label) => b.place(label)
+                .None => pass
+            half := (from + end) / 2
+            c := b.f.add(.Const, .Some(ty), &[], imm=cases[half])
+            if end - from == 1:
+                on := b.f.add(.Equal, .Some(.I32), &[v, c])
+                b.branch(on, ways[from], other)
+                continue
+            on := b.f.add(.LessU, .Some(.I32), &[v, c])
+            let (yes, no) = (b.label(), b.label())
+            b.branch(on, yes, no)
+            work.push((half, end, .Some(no)))
+            work.push((from, half, .Some(yes)))
+
+    # What the function gives for `value`, by its tests or by its tables.
+    fn result(f: &Func, next: &List[(u32, u32)], t: &Tables, value: u64) -> u64:
+        let mut b: usize = 0
+        while true:
+            last := f.block_end(b) - 1
+            match t.of.get(&u32(b)):
+                .Some(table) =>
+                    most := if f.params[0] == .I64: u64(0xFFFF_FFFF_FFFF_FFFF) else: 0xFFFF_FFFF
+                    k := value.wrapping_sub(table.low) & most
+                    b = usize(if k < u64(table.to.len()): table.to[usize(k)] else: table.other)
+                    continue
+                .None => pass
+            match f.op[last]:
+                .Return => return f.imm[usize(f.args[usize(f.first[last])])]
+                .Branch =>
+                    i := usize(f.args[usize(f.first[last])])
+                    c := f.imm[usize(f.args[usize(f.first[i]) + 1])]
+                    holds := if f.op[i] == .LessU: value < c else: value == c
+                    b = usize(if holds: next[b]._0 else: next[b]._1)
+                _ => panic("no such block here")
+        0
+
+    # How many tables the tests of `cases` make, which do the same.
+    fn tables_of(ty: Ty, cases: &List[u64]) -> List[usize]:
+        let (b, v) = building(ty)
+        let mut b = b
+        other := b.label()
+        ways := [for _ in cases => b.label()]
+        halves(&mut b, v, cases, other, &ways)
+        gives(&mut b, other, 1000)
+        for k in 0..ways.len():
+            gives(&mut b, ways[k], u64(k))
+        b.settle()
+        old := b.f.next.clone()
+        let mut next = old.clone()
+        t := tables(&b.f, &mut next)
+        most := if ty == .I64: u64(0xFFFF_FFFF_FFFF_FFFF) else: 0xFFFF_FFFF
+        let mut values = [0u64, 1, most, most / 2, most / 2 + 1]
+        for c in cases:
+            for near in [c.wrapping_sub(1) & most, *c, c.wrapping_add(1) & most]:
+                values.push(near)
+        for value in &values:
+            assert_equal(
+                result(&b.f, &next, &t, *value),
+                result(&b.f, &old, &Tables {}, *value),
+                "value $value",
+            )
+        [for table in t.of.values() => table.to.len()]
+
+    it("cases that lie close together are one table, from 0 if that is near"):
+        assert_equal(tables_of(.I32, &[0, 1, 2, 3, 4]), [5])
+        assert_equal(tables_of(.I32, &[2, 3, 5, 6, 9]), [10])
+        assert_equal(tables_of(.I32, &[4, 5, 6, 8]), [5])
+        assert_equal(tables_of(.I64, &[100, 101, 103, 104]), [5])
+
+    it("cases on both sides of 0 are one table"):
+        assert_equal(tables_of(.I32, &[0, 1, 2, 0xFFFF_FFFE, 0xFFFF_FFFF]), [5])
+        assert_equal(tables_of(.I64, &[0, 1, 0xFFFF_FFFF_FFFF_FFFE, 0xFFFF_FFFF_FFFF_FFFF]), [4])
+
+    it("few cases, or ones far apart, keep their tests"):
+        assert_equal(tables_of(.I32, &[7, 8]), [])
+        assert_equal(tables_of(.I32, &[0, 100, 200, 300, 400, 500]), [])
+
+    it("two runs of cases are two tables"):
+        cases := [for k in 0u64..16 => if k < 8: 50 + k else: 5000 + k]
+        assert_equal(tables_of(.I32, &cases), [8, 8])
+
+    it("tests one after another are a table too, and the first of two for one value wins"):
+        let (b, v) = building(.I32)
+        let mut b = b
+        let mut ways: List[u32] = []
+        for c in [3u64, 1, 0, 3, 2]:
+            on := b.f.add(.Equal, .Some(.I32), &[v, b.f.add(.Const, .Some(.I32), &[], imm=c)])
+            let (yes, no) = (b.label(), b.label())
+            b.branch(on, yes, no)
+            ways.push(yes)
+            b.place(no)
+        ends(&mut b, 99)
+        for k in 0..ways.len():
+            gives(&mut b, ways[k], u64(k))
+        b.settle()
+        old := b.f.next.clone()
+        let mut next = old.clone()
+        t := tables(&b.f, &mut next)
+        assert_equal(t.of.len(), 1)
+        for value in 0u64..6:
+            assert_equal(result(&b.f, &next, &t, value), result(&b.f, &old, &Tables {}, value))
+
+    it("where the numbers below and above go two ways, the table starts from 0"):
+        let (b, v) = building(.I32)
+        let mut b = b
+        let mut ways: List[u32] = []
+        for c in 5u64..12:
+            on := b.f.add(.LessU, .Some(.I32), &[v, b.f.add(.Const, .Some(.I32), &[], imm=c)])
+            let (yes, no) = (b.label(), b.label())
+            b.branch(on, yes, no)
+            ways.push(yes)
+            b.place(no)
+        ends(&mut b, 99)
+        for k in 0..ways.len():
+            gives(&mut b, ways[k], u64(k))
+        b.settle()
+        old := b.f.next.clone()
+        let mut next = old.clone()
+        t := tables(&b.f, &mut next)
+        assert_equal([for table in t.of.values() => (table.low, table.to.len())], [(0, 11)])
+        for value in 0u64..14:
+            assert_equal(result(&b.f, &next, &t, value), result(&b.f, &old, &Tables {}, value))
+
+    it("a test whose result another block reads keeps its code"):
+        let (b, v) = building(.I32)
+        let mut b = b
+        let mut on: u32 = 0
+        out := b.label()
+        for c in 0u64..6:
+            same := b.f.add(.Equal, .Some(.I32), &[v, b.f.add(.Const, .Some(.I32), &[], imm=c)])
+            if c == 1:
+                on = same
+            no := b.label()
+            b.branch(same, out, no)
+            b.place(no)
+        _ := b.f.add(.Return, .None, &[on])
+        b.open = false
+        gives(&mut b, out, 1)
+        b.settle()
+        let mut next = b.f.next.clone()
+        t := tables(&b.f, &mut next)
+        # The tests from the one that is read on.
+        assert_equal(t.of.keys().copied().collect::[List[u32]](), [1])
+        assert(!t.at.contains(&0))

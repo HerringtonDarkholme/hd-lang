@@ -292,6 +292,18 @@ let B_CMP: u8 = 13
 let B_PARTIAL_CMP: u8 = 14
 let B_COPYSIGN: u8 = 21
 
+# The comparison of `vs` that decisions ask the relations `asked` of, a bit a variant:
+# the one, or two bits, for less and for equal ([`Lower.relates`]).
+fn related(l: &mut Lower, asked: u32, self_ty: u32, n: &Num, vs: &List[u32]) -> Result[u32, string]:
+    if asked.count_ones() == 1:
+        p := if asked == 1: tag.P_LT else if asked == 2: tag.P_EQ else: tag.P_GT
+        return l.operate(p, self_ty, &*n, vs)
+    below := l.operate(tag.P_LT, self_ty, &*n, vs)?
+    same := l.operate(tag.P_EQ, self_ty, &*n, vs)?
+    one := l.f.number(.I32, 1)
+    high := l.two(.Shl, .I32, same, one)
+    .Ok(l.two(.Or, .I32, below, high))
+
 ## The values of call `i` of operation `b` of the primitive type `self_ty`,
 ## whose operands are references where `reads` has a bit.
 pub fn builtin(
@@ -332,6 +344,10 @@ pub fn builtin(
         return .Ok([l.two(.CopySign, n.ty, vs[0], vs[1])])
     if b != B_CMP && b != B_PARTIAL_CMP:
         return .Err("another builtin call")
+    if b == B_CMP:
+        match l.b.relations_of(i):
+            .Some(asked) => return .Ok([related(l, asked, self_ty, &n, &vs)?])
+            .None => pass
     # `>` less `<`, plus 1, is the variant of an `Ordering`.
     less := if n.signed: Op.LessS else: Op.LessU
     let (x, y) = (vs[0], vs[1])

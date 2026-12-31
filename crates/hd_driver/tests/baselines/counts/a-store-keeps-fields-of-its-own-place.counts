@@ -44,7 +44,7 @@ fn replaced(p: &mut Item) -> void:
     *p = Item { ...*p, batches: box([1]) }
 > app/main/replaced
 >   retain *Map[string, i64] (stored)
->   release counted reference (overwritten)
+>   release app.main.Item [batches, depots] (overwritten)
 
 fn used_after(items: &mut List[Item], i: usize) -> usize:
     previous := items[i]
@@ -57,7 +57,7 @@ fn used_after(items: &mut List[Item], i: usize) -> usize:
 fn grow(items: &mut List[Item], i: usize) -> usize:
     items[i].batches = box([9])
 > app/main/grow
->   release counted reference (overwritten)
+>   release *List[i64] (overwritten)
     +7
 
 fn call_between(items: &mut List[Item], i: usize) -> void:

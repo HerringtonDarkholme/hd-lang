@@ -15,14 +15,12 @@
     ;; 37 |     evaluate(fn(a: &i64, b: &i64) -> Ordering: a.cmp(b), &left, &right)
     local.get $a
     i64.load $heap
-    local.set $t0
+    local.tee $t0
     local.get $b
     i64.load $heap
-    local.set $t1
-    i32.const 1
-    local.get $t0
-    local.get $t1
+    local.tee $t1
     i64.gt_s
+    i32.const 1
     i32.add
     local.get $t0
     local.get $t1
@@ -43,10 +41,10 @@
   )
   (func $float_partial (param $left f64) (param $right f64) (result i32)
     ;; 34 |     partial(&left, &right)
-    i32.const 1
-    local.get $left
     local.get $right
-    f64.gt
+    local.get $left
+    f64.lt
+    i32.const 1
     i32.add
     local.get $left
     local.get $right
@@ -62,7 +60,7 @@
     i32.and
     select
   )
-  (func $callback_from_results (param $t1 i64) (param $t2 i64) (result i32) (local $t0 i32) (local $t3 i32)
+  (func $callback_from_results (param $left i64) (param $right i64) (result i32) (local $t0 i32) (local $t1 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -80,30 +78,30 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $t1
-    i64.store $heap offset=8
-    local.get $t0
-    i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    local.get $t2
+    local.get $left
     i64.store $heap offset=24
-    ;; 44 |     a := forwarded(&left)
     local.get $t0
-    i32.const 8
-    i32.add
-    call $forwarded
-    ;; 45 |     b := forwarded(&right)
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $right
+    i64.store $heap offset=8
+    ;; 44 |     a := forwarded(&left)
     local.get $t0
     i32.const 24
     i32.add
     call $forwarded
+    ;; 45 |     b := forwarded(&right)
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $forwarded
     ;; 46 |     evaluate(fn(x: &i64, y: &i64) -> Ordering: x.cmp(y), a, b)
-    local.set $t3
+    local.set $t1
     i64.load $heap
-    local.get $t3
+    local.get $t1
     i64.load $heap
     i64.lt_s
     ;; (no span)
@@ -129,14 +127,12 @@
     ;; 37 |     evaluate(fn(a: &i64, b: &i64) -> Ordering: a.cmp(b), &left, &right)
     local.get $a
     i64.load $heap
-    local.set $t0
+    local.tee $t0
     local.get $b
     i64.load $heap
-    local.set $t1
-    i32.const 1
-    local.get $t0
-    local.get $t1
+    local.tee $t1
     i64.gt_s
+    i32.const 1
     i32.add
     local.get $t0
     local.get $t1
@@ -157,10 +153,10 @@
   )
   (func $float_partial (param $left f64) (param $right f64) (result i32)
     ;; 34 |     partial(&left, &right)
-    i32.const 1
-    local.get $left
     local.get $right
-    f64.gt
+    local.get $left
+    f64.lt
+    i32.const 1
     i32.add
     local.get $left
     local.get $right
@@ -176,7 +172,7 @@
     i32.and
     select
   )
-  (func $callback_from_results (param $t1 i64) (param $t2 i64) (result i32) (local $t0 i32) (local $t3 i32)
+  (func $callback_from_results (param $left i64) (param $right i64) (result i32) (local $t0 i32) (local $t1 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -194,30 +190,30 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $t1
-    i64.store $heap offset=8
-    local.get $t0
-    i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    local.get $t2
+    local.get $left
     i64.store $heap offset=24
-    ;; 44 |     a := forwarded(&left)
     local.get $t0
-    i32.const 8
-    i32.add
-    call $forwarded
-    ;; 45 |     b := forwarded(&right)
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $right
+    i64.store $heap offset=8
+    ;; 44 |     a := forwarded(&left)
     local.get $t0
     i32.const 24
     i32.add
     call $forwarded
+    ;; 45 |     b := forwarded(&right)
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $forwarded
     ;; 46 |     evaluate(fn(x: &i64, y: &i64) -> Ordering: x.cmp(y), a, b)
-    local.set $t3
+    local.set $t1
     i64.load $heap
-    local.get $t3
+    local.get $t1
     i64.load $heap
     i64.lt_s
     ;; (no span)

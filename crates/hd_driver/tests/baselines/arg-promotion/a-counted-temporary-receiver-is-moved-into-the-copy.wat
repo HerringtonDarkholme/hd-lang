@@ -29,7 +29,7 @@
       call $rt:release_ref
     end
   )
-  (func $nums (param $n i64) (result i32) (local $block i32) (local $t0 i32)
+  (func $nums (param $n i64) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 42 |     Nums { xs: [n, n] }.count()
     global.get $stack
     global.get $stack_limit
@@ -47,26 +47,26 @@
     global.set $stack
     i32.const 24
     call $alloc
-    local.tee $block
+    local.tee $t1
     i32.const 1
     i32.store $heap
-    local.get $block
+    local.get $t1
     i32.const 0
     i32.store $heap offset=4
-    local.get $block
+    local.get $t1
     i32.const 8
     i32.add
-    local.tee $block
+    local.tee $t1
     local.get $n
     i64.store $heap
-    local.get $block
+    local.get $t1
     local.get $n
     i64.store $heap offset=8
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $block
+    local.get $t1
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
@@ -87,25 +87,25 @@
     i32.add
     global.set $stack
   )
-  (func $make (param $n i32) (result i32 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
+  (func $make (param $n i32) (result i32 i32) (local $t0 i32) (local $result.1 i32) (local $destination i32) (local $value'2 i64) (local $value'1 i64)
     ;; 16 |     Wrap { name: "x${n}" }
     local.get $n
     i64.extend_i32_s
     local.tee $value'1
-    local.tee $value'2
-    local.tee $value'3
+    local.set $value'2
+    local.get $value'1
     i64.const 0
     i64.lt_s
     if (result i64)
       i64.const 0
-      local.get $value'3
+      local.get $value'1
       i64.const 1
       i64.add
       i64.sub
       i64.const 1
       i64.add
     else
-      local.get $value'3
+      local.get $value'1
     end
     call $unsigned_width
     local.get $value'2
@@ -116,19 +116,19 @@
     i32.const 1
     local.get $n
     i32.add
-    local.tee $t0
+    local.tee $result.1
     i32.const 16
-    local.set $t1
+    local.set $t0
     if
-      local.get $t0
+      local.get $result.1
       i32.const 0
       call $rt:new
-      local.set $t1
+      local.set $t0
     end
-    local.get $t1
+    local.get $t0
     i32.const 120
     i32.store8 $heap
-    local.get $t1
+    local.get $t0
     i32.const 1
     i32.add
     local.set $destination
@@ -151,29 +151,27 @@
     local.get $n
     i32.add
     local.set $n
-    block
-      loop
-        local.get $n
-        i32.const 1
-        i32.sub
-        local.tee $n
-        local.get $value'2
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'2
-        i64.const 10
-        i64.div_u
-        local.tee $value'2
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    loop
+      local.get $n
+      i32.const 1
+      i32.sub
+      local.tee $n
+      local.get $value'2
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $value'2
+      i64.const 10
+      i64.div_u
+      local.tee $value'2
+      i64.const 0
+      i64.ne
+      br_if 0
     end
     local.get $value'1
     i64.const 0
@@ -183,8 +181,8 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t1
     local.get $t0
+    local.get $result.1
   )
   (func $param (param $w.name.0 i32) (param $w.name.1 i32) (result i32)
     ;; 31 |     w.size()

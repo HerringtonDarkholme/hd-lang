@@ -4,10 +4,7 @@
   (func $"Row.structure type facts" (result i32)
     ;; ...
     ;; 34 | @fail()
-    block
-      call $rt:panic
-      unreachable
-    end
-    ;; ...
+    call $rt:panic
+    unreachable
   )
 )

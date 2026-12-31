@@ -32,7 +32,7 @@ pub fn main() -> void $ Console:
 >   release string (last use)
 >   release fn(&mut app.main.Mapper, i32) -> i32 (overwritten)
         s.transform = fn(t, y): y + 100
->   release counted reference (overwritten)
+>   release fn(&mut app.main.Mapper, i32) -> i32 (overwritten)
         x + i32(tag.len())
 >   release string (last use)
     first := m.apply(1)
@@ -72,7 +72,7 @@ pub fn main() -> void $ Console:
 >   release string (last use)
 >   release fn(&mut app.main.Mapper, i32) -> i32 (overwritten)
         s.transform = fn(t, y): y + 100
->   release counted reference (overwritten)
+>   release fn(&mut app.main.Mapper, i32) -> i32 (overwritten)
         x + i32(tag.len())
 >   release string (last use)
     first := m.apply(1)
@@ -110,7 +110,7 @@ pub fn main() -> void $ Console:
 >   release fn(&mut app.main.Mapper, i32) -> i32 (overwritten)
         s.transform = fn(t, y): y + 100
 > app/main/main
->   release counted reference (overwritten)
+>   release fn(&mut app.main.Mapper, i32) -> i32 (overwritten)
         x + i32(tag.len())
     first := m.apply(1)
     println("$first ${m.apply(1)}")

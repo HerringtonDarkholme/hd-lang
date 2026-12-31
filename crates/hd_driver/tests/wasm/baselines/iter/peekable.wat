@@ -14,7 +14,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $next_non_space (param $text.0 i32) (param $text.1 i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $cursor i32) (local $t0 i32)
+  (func $next_non_space (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 10 |     let mut cursor = text.chars().peekable()
     global.get $stack
     global.get $stack_limit
@@ -30,79 +30,46 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $text.0
-      local.get $text.1
-      local.set $t1
-      local.set $t2
-      i32.const 0
-      local.set $text.0
-      i32.const 0
-      local.set $text.1
-      local.get $t2
-      local.get $t1
-      call $"impl string.chars"
-      local.set $text.0
-      local.set $text.1
-      local.set $t1
-      local.get $t1
-      local.get $text.1
-      local.get $text.0
-      call $"Iterator.peekable[std.text.Chars, char]"
-      local.set $text.0
-      local.set $text.1
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $cursor
-      local.get $t3
-      i32.store $heap offset=4
-      local.get $cursor
-      local.get $t2
-      i32.store $heap offset=8
-      local.get $cursor
-      local.get $t1
-      i32.store $heap offset=12
-      local.get $cursor
-      local.get $text.1
-      i32.store $heap offset=16
-      local.get $cursor
-      local.get $text.0
-      i32.store $heap
+    local.get $text.0
+    local.get $text.1
+    call $"impl string.chars"
+    call $"Iterator.peekable[std.text.Chars, char]"
+    local.set $text.0
+    local.set $text.1
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=16
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=20
+    local.get $t0
+    local.get $text.1
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $text.0
+    i32.store $heap offset=8
     ;; 11 |     cursor.next_if(fn(character): character != ' ')
-      local.get $cursor
-      i32.const 0
-      call $"impl[I < Iterator[T], T] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]"
-      local.set $text.0
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 0
+    call $"impl[I < Iterator[T], T] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]"
+    local.set $text.0
     ;; 10 |     let mut cursor = text.chars().peekable()
-      i32.const 0
-      local.set $text.1
-      local.get $cursor
-      if
-        local.get $cursor
-        i32.load $heap offset=4
-        local.get $cursor
-        i32.load $heap offset=8
-        local.set $text.1
-        local.get $cursor
-        i32.load $heap offset=12
-        local.set $text.1
-        local.get $cursor
-        i32.load $heap offset=16
-        local.set $text.1
-        local.get $cursor
-        i32.load $heap
-        local.set $cursor
-        call $rt:release_ref
-      end
-      i32.const 0
-      local.set $cursor
+    i32.const 1
+    if
+      local.get $t0
+      i32.load $heap offset=12
+      call $rt:release_ref
     end
     local.get $text.0
     local.get $t0
@@ -110,7 +77,7 @@
     i32.add
     global.set $stack
   )
-  (func $peek_then_next (param $text.0 i32) (param $text.1 i32) (result i32) (local $t1 i32) (local $lead i32) (local $t2 i32) (local $cursor i32) (local $t0 i32)
+  (func $peek_then_next (param $text.0 i32) (param $text.1 i32) (result i32) (local $t3 i32) (local $self'2 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $self'1 i32)
     ;; 5 |     let mut cursor = text.chars().peekable()
     global.get $stack
     global.get $stack_limit
@@ -126,243 +93,168 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $text.0
-      local.get $text.1
-      local.set $lead
-      local.set $t1
-      i32.const 0
-      local.set $text.0
-      i32.const 0
-      local.set $text.1
-      local.get $t1
-      local.get $lead
-      call $"impl string.chars"
-      local.set $text.0
-      local.set $text.1
-      local.set $lead
-      local.get $lead
-      local.get $text.1
-      local.get $text.0
-      call $"Iterator.peekable[std.text.Chars, char]"
-      local.set $text.0
-      local.set $text.1
-      local.set $lead
-      local.set $t1
-      local.set $t2
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $cursor
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $cursor
-      local.get $t1
-      i32.store $heap offset=8
-      local.get $cursor
-      local.get $lead
-      i32.store $heap offset=12
-      local.get $cursor
-      local.get $text.1
-      i32.store $heap offset=16
-      local.get $cursor
-      local.get $text.0
-      i32.store $heap
+    local.get $text.0
+    local.get $text.1
+    call $"impl string.chars"
+    call $"Iterator.peekable[std.text.Chars, char]"
+    local.set $text.0
+    local.set $text.1
+    local.set $t1
+    local.set $t2
+    local.set $self'1
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    i32.const 1
+    local.set $t3
+    local.get $t0
+    local.get $self'1
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=16
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=20
+    local.get $t0
+    local.get $text.1
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $text.0
+    i32.store $heap offset=8
     ;; 6 |     _ := cursor.peek()
-      local.get $cursor
-      call $"impl[I < Iterator[T], T] Peekable[I, T].peek[std.text.Chars, char]"
-      local.set $text.0
-      i32.const 0
-      local.set $text.0
-      i32.const 0
-      local.set $text.0
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[I < Iterator[T], T] Peekable[I, T].peek[std.text.Chars, char]"
+    drop
     ;; 7 |     cursor.next()
-      local.get $cursor
-      local.set $text.0
-      block
-        block
-          local.get $text.0
-          i32.const 0
-          local.set $text.1
-          local.tee $text.1
-          i32.load $heap
-          local.get $text.1
-          i32.const 1114113
-          local.set $text.1
-          local.get $text.1
-          i32.store $heap
-          local.set $text.1
-          block
-            block
-              block
-                local.get $text.1
-                i32.const 1114113
-                i32.ne
-                if
-                  br 1
-                else
-                  br 2
-                end
-                unreachable
-              end
-              br 1
-            end
-            local.get $text.0
-            i32.const 4
-            i32.add
-            local.set $text.0
-            block
-              block
-                local.get $text.0
-                i32.load $heap offset=8
-                local.get $text.0
-                i32.load $heap offset=12
-                i32.ge_u
-                if
-                  i32.const 1114112
-                  local.set $text.1
-                  br 1
-                end
-                local.get $text.0
-                i32.load $heap
-                local.get $text.0
-                i32.load $heap offset=4
-                local.set $text.1
-                local.get $text.0
-                i32.load $heap offset=8
-                local.tee $lead
-                local.get $text.1
-                i32.ge_u
-                if
-                  call $rt:panic'2
-                  unreachable
-                end
-                local.get $lead
-                i32.add
-                i32.load8_u $heap
-                local.tee $lead
-                i32.const 128
-                i32.lt_u
-                if
-                  local.get $text.0
-                  i32.load $heap offset=8
-                  local.tee $text.1
-                  i32.const -2
-                  i32.gt_u
-                  if
-                    call $rt:panic'3
-                    unreachable
-                  end
-                  local.get $text.1
-                  i32.const 1
-                  i32.add
-                  local.set $text.1
-                  local.get $text.0
-                  i32.load $heap offset=8
-                  local.set $t1
-                  local.get $text.0
-                  local.get $text.1
-                  i32.store $heap offset=8
-                  local.get $lead
-                  i32.const 1114111
-                  i32.le_u
-                  local.get $lead
-                  i32.const 55296
-                  i32.sub
-                  i32.const 2047
-                  i32.gt_u
-                  i32.and
-                  local.set $text.1
-                  local.get $lead
-                  i32.const 1114112
-                  local.get $text.1
-                  select
-                  local.set $text.1
-                  br 1
-                end
-                local.get $text.0
-                i32.load $heap
-                local.get $text.0
-                i32.load $heap offset=4
-                local.set $text.1
-                local.tee $t1
-                call $retain
-                local.get $text.0
-                i32.load $heap offset=8
-                local.set $t2
-                local.get $t1
-                local.get $text.1
-                local.get $t2
-                local.get $lead
-                call $next_non_ascii
-                local.set $text.1
-                local.set $lead
-                block
-                  block
-                    br 0
-                    unreachable
-                  end
-                  br 0
-                end
-                local.get $text.0
-                i32.load $heap offset=8
-                local.set $t1
-                local.get $text.0
-                local.get $lead
-                i32.store $heap offset=8
-                local.get $text.1
-                i32.const 1114111
-                i32.le_u
-                local.get $text.1
-                i32.const 55296
-                i32.sub
-                i32.const 2047
-                i32.gt_u
-                i32.and
-                local.set $text.0
-                local.get $text.1
-                i32.const 1114112
-                local.get $text.0
-                select
-                local.set $text.1
-                br 0
-              end
-            end
-            i32.const 0
-            local.set $text.0
-            br 0
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.set $self'1
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $text.0
+    local.get $t0
+    i32.const 1114113
+    i32.store $heap offset=8
+    local.get $text.0
+    i32.const 1114113
+    i32.ne
+    if
+    else
+      local.get $self'1
+      i32.const 4
+      i32.add
+      local.tee $self'2
+      i32.load $heap offset=8
+      local.get $self'2
+      i32.load $heap offset=12
+      i32.ge_u
+      if
+        i32.const 1114112
+        local.set $text.0
+      else
+        local.get $self'2
+        i32.load $heap
+        local.set $text.1
+        local.get $self'2
+        i32.load $heap offset=8
+        local.set $t1
+        local.get $self'2
+        i32.load $heap offset=4
+        local.get $t1
+        i32.le_u
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $text.1
+        local.get $t1
+        i32.add
+        i32.load8_u $heap
+        local.tee $text.1
+        i32.const 128
+        i32.lt_u
+        if
+          local.get $self'2
+          i32.load $heap offset=8
+          local.tee $t2
+          i32.const -2
+          i32.gt_u
+          if
+            call $rt:panic'3
+            unreachable
           end
-          br 0
+          local.get $self'2
+          local.get $t2
+          i32.const 1
+          i32.add
+          i32.store $heap offset=8
+          local.get $text.1
+          i32.const 1114112
+          local.get $text.1
+          i32.const 1114111
+          i32.le_u
+          local.get $text.1
+          i32.const 55296
+          i32.sub
+          i32.const 2047
+          i32.gt_u
+          i32.and
+          select
+          local.set $text.0
+        else
+          local.get $self'2
+          i32.load $heap
+          local.set $self'1
+          local.get $self'2
+          i32.load $heap offset=4
+          local.set $text.0
+          local.get $self'1
+          call $retain
+          local.get $self'1
+          local.get $text.0
+          local.get $self'2
+          i32.load $heap offset=8
+          local.get $text.1
+          call $next_non_ascii
+          local.set $text.0
+          local.set $self'1
+          local.get $self'2
+          local.get $self'1
+          i32.store $heap offset=8
+          local.get $text.0
+          i32.const 1114112
+          local.get $text.0
+          i32.const 1114111
+          i32.le_u
+          local.get $text.0
+          i32.const 55296
+          i32.sub
+          i32.const 2047
+          i32.gt_u
+          i32.and
+          select
+          local.set $text.0
         end
       end
-    ;; 5 |     let mut cursor = text.chars().peekable()
       i32.const 0
-      local.set $text.0
-      local.get $cursor
-      if
-        local.get $cursor
-        i32.load $heap offset=4
-        local.get $cursor
-        i32.load $heap offset=8
-        local.set $text.0
-        local.get $cursor
-        i32.load $heap offset=12
-        local.set $text.0
-        local.get $cursor
-        i32.load $heap offset=16
-        local.set $text.0
-        local.get $cursor
-        i32.load $heap
-        local.set $cursor
-        call $rt:release_ref
-      end
-      i32.const 0
-      local.set $cursor
+      local.set $self'2
     end
-    local.get $text.1
+    ;; 5 |     let mut cursor = text.chars().peekable()
+    i32.const 0
+    local.set $self'1
+    local.get $t3
+    if
+      local.get $t0
+      i32.load $heap offset=12
+      call $rt:release_ref
+    end
+    i32.const 0
+    local.set $t3
+    local.get $text.0
     local.get $t0
     i32.const 32
     i32.add
@@ -486,45 +378,38 @@
     ;; 7 |     cursor.next()
     local.get $t0
     i32.load $heap offset=8
+    local.tee $text.0
     local.get $t0
     i32.const 1114113
     i32.store $heap offset=8
-    local.set $text.0
-    block
-      block
-        local.get $text.0
-        i32.const 1114113
-        i32.ne
-        i32.eqz
-        br_if 0
-        br 1
-      end
-      block
-        local.get $t0
-        i32.load $heap offset=20
-        local.get $t0
-        i32.load $heap offset=24
-        i32.ge_u
-        if
-          i32.const 1114112
-          local.set $text.0
-          br 1
-        end
+    i32.const 1114113
+    i32.ne
+    if (result i32)
+      local.get $text.0
+    else
+      local.get $t0
+      i32.load $heap offset=20
+      local.get $t0
+      i32.load $heap offset=24
+      i32.ge_u
+      if
+        i32.const 1114112
+        local.set $text.0
+      else
         local.get $t0
         i32.load $heap offset=12
         local.get $t0
-        i32.load $heap offset=16
+        i32.load $heap offset=20
         local.set $text.0
         local.get $t0
-        i32.load $heap offset=20
-        local.tee $text.1
+        i32.load $heap offset=16
         local.get $text.0
-        i32.ge_u
+        i32.le_u
         if
           call $rt:panic'2
           unreachable
         end
-        local.get $text.1
+        local.get $text.0
         i32.add
         i32.load8_u $heap
         local.tee $text.1
@@ -538,6 +423,8 @@
           i32.add
           i32.store $heap offset=20
           local.get $text.1
+          i32.const 1114112
+          local.get $text.1
           i32.const 1114111
           i32.le_u
           local.get $text.1
@@ -546,55 +433,47 @@
           i32.const 2047
           i32.gt_u
           i32.and
-          local.set $text.0
-          local.get $text.1
-          i32.const 1114112
-          local.get $text.0
           select
           local.set $text.0
-          br 1
+        else
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          local.get $t0
+          i32.load $heap offset=16
+          local.get $t0
+          i32.load $heap offset=20
+          local.get $text.1
+          call $next_non_ascii
+          local.set $text.0
+          i32.store $heap offset=20
+          local.get $text.0
+          i32.const 1114112
+          local.get $text.0
+          i32.const 1114111
+          i32.le_u
+          local.get $text.0
+          i32.const 55296
+          i32.sub
+          i32.const 2047
+          i32.gt_u
+          i32.and
+          select
+          local.set $text.0
         end
-        local.get $t0
-        local.get $t0
-        i32.load $heap offset=12
-        local.get $t0
-        i32.load $heap offset=16
-        local.get $t0
-        i32.load $heap offset=20
-        local.get $text.1
-        call $next_non_ascii
-        local.set $text.0
-        i32.store $heap offset=20
-        local.get $text.0
-        i32.const 1114111
-        i32.le_u
-        local.get $text.0
-        i32.const 55296
-        i32.sub
-        i32.const 2047
-        i32.gt_u
-        i32.and
-        local.set $text.1
-        local.get $text.0
-        i32.const 1114112
-        local.get $text.1
-        select
-        local.set $text.0
       end
+      local.get $text.0
     end
     ;; 5 |     let mut cursor = text.chars().peekable()
     local.get $t0
     i32.load $heap offset=12
-    local.tee $text.1
+    local.tee $text.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $text.1
+      local.get $text.0
       call $rt:release_ref
     end
-    ;; 7 |     cursor.next()
-    local.get $text.0
-    ;; 5 |     let mut cursor = text.chars().peekable()
     local.get $t0
     i32.const 32
     i32.add

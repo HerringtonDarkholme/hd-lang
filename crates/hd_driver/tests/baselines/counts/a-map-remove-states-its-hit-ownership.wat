@@ -9,7 +9,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $unused (param $values i32) (param $t1 i32) (param $t2 i32) (local $t0 i32)
+  (func $unused (param $values i32) (param $key.0 i32) (param $key.1 i32) (local $t0 i32)
     ;; 21 |     _ := values.remove(&key)
     global.get $stack
     global.get $stack_limit
@@ -29,10 +29,10 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $key.0
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $key.1
     i32.store $heap offset=12
     local.get $values
     local.get $t0
@@ -41,11 +41,14 @@
     call $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, string]"
     drop
     local.tee $values
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $values
-      call $rt:release_ref
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $values
+        call $rt:release_ref
+      end
     end
     local.get $t0
     i32.load $heap offset=8
@@ -96,7 +99,7 @@
     i32.add
     global.set $stack
   )
-  (func $scalar (param $values i32) (param $t1 i32) (result i32 i32) (local $t0 i32)
+  (func $scalar (param $values i32) (param $key i32) (result i32 i32) (local $t0 i32)
     ;; 15 |     values.remove(&key)
     global.get $stack
     global.get $stack_limit
@@ -116,7 +119,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $key
     i32.store $heap offset=8
     local.get $values
     local.get $t0

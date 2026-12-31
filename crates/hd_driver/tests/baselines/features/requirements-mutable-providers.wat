@@ -4,22 +4,18 @@
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $tick (param $s.0 i32) (param $s.1 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 24 |     rec.note(s)
     local.get $s.0
     call $retain
-    ;; 23 |     rec := $.use(Recorder)
     local.get $provider0
-    ;; 24 |     rec.note(s)
     local.get $s.0
     local.get $s.1
     call $"impl Recorder for Log.note"
-    ;; 23 |     rec := $.use(Recorder)
-    local.get $provider0
     ;; 25 |     rec.total()
+    local.get $provider0
     i32.load $heap offset=8
   )
   (func $"impl Recorder for Log.total" (param $self i32) (result i32)
@@ -27,94 +23,88 @@
     local.get $self
     i32.load $heap offset=8
   )
-  (func $demo (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $alignment i32) (local $t0 i32)
+  (func $demo (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $tally i32)
     ;; 28 |     tally := box(Log { lines: [] })
-    i32.const 4
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
     i32.const 36
     i32.const 1
     call $rt:new/class-3
-    local.tee $t0
-    local.get $alignment
+    local.tee $tally
+    i32.const 4
     i32.store $heap
-    local.get $t0
+    local.get $tally
     i32.const 0
     i32.store $heap offset=4
-    local.get $t0
+    local.get $tally
     i32.const 0
     i32.store $heap offset=8
-    local.get $t0
+    local.get $tally
     i32.const 1
     i32.store $heap offset=12
-    local.get $t0
+    local.get $tally
     i32.const 1
     i32.store $heap offset=16
-    local.get $t0
+    local.get $tally
     i32.const 1
     i32.store $heap offset=20
-    local.get $t0
+    local.get $tally
     i32.const 1
     i32.store $heap offset=24
-    local.get $t0
+    local.get $tally
     i32.const 1
     i32.store $heap offset=28
-    local.get $t0
+    local.get $tally
     i32.const 1
     i32.store $heap offset=32
-    local.get $t0
     ;; 29 |     $.with(Recorder=tally):
-    local.tee $alignment
+    local.get $tally
     if
-      local.get $alignment
+      local.get $tally
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $alignment
+        local.get $tally
         call $retain_known
       end
     end
     ;; 30 |         _ := tick(a)
     local.get $a.0
     call $retain
-    ;; 29 |     $.with(Recorder=tally):
-    local.get $alignment
-    ;; 30 |         _ := tick(a)
+    local.get $tally
     local.get $a.0
     local.get $a.1
     call $"impl Recorder for Log.note"
     ;; 31 |         _ := tick(b)
     local.get $b.0
     call $retain
-    local.get $alignment
+    local.get $tally
     local.get $b.0
     local.get $b.1
     call $"impl Recorder for Log.note"
     ;; 29 |     $.with(Recorder=tally):
-    local.get $alignment
-    global.get $heap_floor
-    i32.ge_u
+    local.get $tally
     if
-      local.get $alignment
-      call $rt:release_known
-    end
-    ;; 32 |     tally.lines.len()
-    local.get $t0
-    i32.load $heap offset=8
-    ;; 28 |     tally := box(Log { lines: [] })
-    local.get $t0
-    if
-      local.get $t0
+      local.get $tally
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t0
+        local.get $tally
+        call $rt:release_known
+      end
+    end
+    ;; 32 |     tally.lines.len()
+    local.get $tally
+    i32.load $heap offset=8
+    ;; 28 |     tally := box(Log { lines: [] })
+    local.get $tally
+    if
+      local.get $tally
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $tally
         call $rt:release_known
       end
     end
@@ -123,11 +113,10 @@
     ;; 17 |         self.lines.push(s)
     local.get $self
     i32.load $heap offset=8
-    local.set $size
+    local.tee $size
     local.get $self
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
       local.get $self
       i32.const 1

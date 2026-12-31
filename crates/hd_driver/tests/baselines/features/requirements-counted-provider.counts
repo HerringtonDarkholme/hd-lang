@@ -25,17 +25,17 @@ fn holder() -> Holder $ Store:
 fn fetch!() -> usize $ Store:
     pause!()
 > app/main/fetch
->   release counted reference (last use)
->   release counted reference (last use)
->   release string (last use)
-> app/main/fetch
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/fetch
 >   retain counted reference (stored)
+>   release counted reference (last use)
+>   release counted reference (last use)
+>   retain counted reference (stored)
+> app/main/fetch
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/fetch
 >   retain counted reference (stored)
     $.use(Store).get().len()
+>   release string (last use)
 
 # Keep the frame path live: the stored closure can wait.
 fn pause!() -> void:
@@ -49,7 +49,7 @@ fn pause!() -> void:
 > app/main/pause
 >   release counted reference (last use)
     step!()
->   retain counted reference (stored)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release Suspend[()] (cancelled)

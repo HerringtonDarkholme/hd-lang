@@ -10,7 +10,7 @@
   (import "fixture" "hd:Node/next" (func $hd:Node/next (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 14 |     _ := $.use(Vault).root().next()
     local.get $provider0
     local.get $provider0.vtable
@@ -18,17 +18,16 @@
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $provider0
     local.tee $provider0.vtable
-    local.tee $t0
     call $retain
     local.get $provider0.vtable
     call $rt:release_ref
-    local.get $t0
+    local.get $provider0.vtable
     local.get $provider0
     i32.load $heap
     call_indirect $table0 (param i32) (result i32 i32)
     drop
     call $rt:release_ref
-    local.get $t0
+    local.get $provider0.vtable
     call $rt:release_ref
   )
   (func $rt:hd:Vault/root (param $t0 i32) (result i32 i32)

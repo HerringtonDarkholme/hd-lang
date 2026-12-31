@@ -3,43 +3,36 @@
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $looped (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $n i32) (result i64) (local $total i64) (local $t0 i32) (local $value i32)
+  (func $looped (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $n i32) (result i64) (local $t0 i32) (local $i i32) (local $total i64)
     ;; 13 |     for i in 0..n:
-    block
-      loop
-        block
-          block
-            local.get $t0
-            local.get $n
-            i32.ge_u
-            br_if 3
-            local.get $t0
-            local.tee $value
-            i32.const 1
-            i32.add
-            local.set $t0
+    loop
+      local.get $t0
+      local.get $n
+      i32.lt_u
+      if
+        local.get $t0
+        local.tee $i
+        i32.const 1
+        i32.add
+        local.set $t0
     ;; 14 |         if i < xs.len():
-            local.get $value
-            local.get $xs.len
-            i32.lt_u
-            if
+        local.get $i
+        local.get $xs.len
+        i32.ge_u
+        br_if 1
     ;; 15 |             total += xs[i]
-              local.get $total
-              local.get $xs.buffer.ptr
-              local.get $value
-              i32.const 8
-              i32.mul
-              i32.add
-              i64.load $heap
-              i64.add
-              local.set $total
+        local.get $total
+        local.get $xs.buffer.ptr
+        local.get $i
+        i32.const 8
+        i32.mul
+        i32.add
+        i64.load $heap
+        i64.add
+        local.set $total
     ;; 14 |         if i < xs.len():
-            end
-    ;; 13 |     for i in 0..n:
-            br 1
-          end
-        end
-        br 0
+        br 1
+    ;; 16 |     total
       end
     end
     ;; 12 |     let total = 0
@@ -113,14 +106,12 @@
     i32.lt_u
     if
     ;; 25 |         xs.clear()
-      i32.const 0
       local.get $xs.len
-      i32.lt_u
       if
         i32.const 0
         local.set $xs.len
-      end
     ;; 26 |         return xs[i]
+      end
       local.get $i
       local.get $xs.len
       i32.ge_u

@@ -2,29 +2,27 @@
 (module
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "alloc_class" (func $alloc_class (param i32 i32) (result i32)))
-  (import "fixture" "std/rt.alloc/table" (global $std/rt.alloc/table (mut i32)))
+  (import "fixture" "binding" (global $binding (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $made (param $x i64) (result i32) (local $t0 i64) (local $t1 i32)
+  (func $made (param $x i64) (result i32) (local $t0 i32)
     ;; 12 |     box(Pair { a: x, b: x + 1 })
-    local.get $x
-    i64.const 1
-    i64.add
-    local.set $t0
     i32.const 16
     i32.const 0
     call $rt:new/class-2
-    local.tee $t1
+    local.tee $t0
     local.get $x
     i64.store $heap
-    local.get $t1
     local.get $t0
+    local.get $x
+    i64.const 1
+    i64.add
     i64.store $heap offset=8
-    local.get $t1
+    local.get $t0
   )
   (func $rt:alloc_class/2 (result i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32)
     block
     ;; (no span)
-      global.get $std/rt.alloc/table
+      global.get $binding
       local.tee $t0
       if
         local.get $t0

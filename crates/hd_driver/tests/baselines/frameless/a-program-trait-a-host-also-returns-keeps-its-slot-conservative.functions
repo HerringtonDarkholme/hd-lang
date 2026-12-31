@@ -27,6 +27,7 @@ std/rt.cycle/sweep#0
 std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/text/impl StringBuilder.room_text#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
 std/rt.alloc/extend#0
@@ -43,7 +44,6 @@ app/main/first#0.poll
 app/main/first#0.drop
 app/main/first#0.cancel
 std/rt.alloc/alloc_large#0
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0
@@ -60,14 +60,12 @@ rt:panic#0
 rt:release_known
 rt:panic#1
 rt:panic_with
-rt:frame_ensure#0
+rt:frame#0
 rt:cancel_child
 rt:panic#2
 rt:poll_check
 rt:cancel_check
 rt:cancel_leave
-rt:frame#0
-rt:frame_ensure#1
 rt:frame#1
 rt:entry_init
 rt:collect_poll
@@ -159,16 +157,14 @@ rt:release_known
 rt:panic#0
 rt:panic#1
 rt:panic#2
+rt:frame#0
 rt:new/class-1
-rt:frame_ensure#0
 rt:release_ref
 rt:cancel_child
 rt:panic#3
 rt:poll_check
 rt:cancel_check
 rt:cancel_leave
-rt:frame#0
-rt:frame_ensure#1
 rt:frame#1
 rt:panic#4
 rt:entry_init

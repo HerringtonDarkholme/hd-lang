@@ -9,60 +9,60 @@
     local.get $needle
     return_call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, ()]"
   )
-  (func $"impl[T < Eq] List[T].contains[string]" (param $t0 i32) (param $t2 i32) (result i32) (local $t4 i32) (local $t1 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32)
-    block
+  (func $"impl[T < Eq] List[T].contains[string]" (param $t0 i32) (param $t2 i32) (result i32) (local $t4 i32) (local $t1 i32) (local $t3 i32) (local $t6 i32) (local $t5 i32)
     ;; (no span)
-      local.get $t0
-      i32.load $heap offset=8
-      local.set $t1
-      local.get $t0
-      i32.load $heap
-      local.set $t0
-      local.get $t2
-      i32.load $heap
-      local.get $t2
-      i32.load $heap offset=4
-      local.set $t2
-      local.set $t3
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $t1
+    local.get $t0
+    i32.load $heap
+    local.set $t0
+    local.get $t2
+    i32.load $heap
+    local.set $t3
+    local.get $t2
+    i32.load $heap offset=4
+    local.set $t2
+    block
       block
         loop
           local.get $t4
           local.get $t1
-          i32.lt_u
-          i32.eqz
+          i32.ge_u
           br_if 1
-          local.get $t0
-          local.get $t4
-          i32.const 8
-          i32.mul
-          i32.add
-          local.tee $t5
-          i32.load $heap offset=4
-          local.get $t2
-          i32.eq
-          if
-            local.get $t5
-            i32.load $heap
-            local.get $t5
+          block
+            local.get $t0
+            local.get $t4
+            i32.const 8
+            i32.mul
+            i32.add
+            local.tee $t5
             i32.load $heap offset=4
-            local.get $t3
             local.get $t2
-            call $bytes_mismatch
-            local.get $t5
-            i32.load $heap offset=4
             i32.eq
             if
-              i32.const 1
-              local.set $t6
-              br 4
+              local.get $t5
+              i32.load $heap
+              local.get $t5
+              i32.load $heap offset=4
+              local.get $t3
+              local.get $t2
+              call $bytes_mismatch
+              local.get $t5
+              i32.load $heap offset=4
+              i32.eq
+              br_if 1
             end
+            local.get $t4
+            i32.const 1
+            i32.add
+            local.set $t4
+            br 1
           end
-          local.get $t4
-          i32.const 1
-          i32.add
-          local.set $t4
-          br 0
         end
+        i32.const 1
+        local.set $t6
+        br 1
       end
     end
     local.get $t6

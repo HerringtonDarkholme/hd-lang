@@ -104,7 +104,7 @@
     i32.store $heap offset=4
     local.get $t0
   )
-  (func $live (param $value i32) (result i32) (local $t0 i32)
+  (func $live (param $value i32) (result i32) (local $step i32)
     ;; 38 |     step := capture(value)
     local.get $value
     if
@@ -120,22 +120,22 @@
     local.get $value
     i32.const 7
     call_indirect $table0 (param i32) (result i32)
+    local.tee $step
     ;; 39 |     step() + value.x
-    local.tee $t0
     i32.const 0
-    local.get $t0
+    local.get $step
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
-    local.get $t0
+    local.get $step
     if
-      local.get $t0
+      local.get $step
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t0
+        local.get $step
         call $rt:release_known
       end
     end

@@ -19,7 +19,6 @@
       local.get $t1
       call $rt:release_ref
     end
-    local.get $t0
     ;; ...
   )
 )

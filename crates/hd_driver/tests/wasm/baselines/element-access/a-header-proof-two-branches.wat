@@ -6,13 +6,11 @@
     local.get $header
     i32.load $heap
     local.set $header
-    block
-      loop
-        local.get $i
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i32.lt_u
+      if
     ;; 15 |         if choose:
         local.get $choose
         if
@@ -21,22 +19,20 @@
           local.get $header
           i32.add
           local.set $total
-    ;; 15 |         if choose:
-        else
     ;; 18 |             total = total + header.length
+        else
           local.get $total
           local.get $header
           i32.add
           local.set $total
-    ;; 15 |         if choose:
-        end
     ;; 19 |         i = i + 1
+        end
         local.get $i
         i32.const 1
         i32.add
         local.set $i
     ;; 14 |     while i < n:
-        br 0
+        br 1
       end
     end
     ;; ...

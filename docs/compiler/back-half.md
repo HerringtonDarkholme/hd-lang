@@ -1170,7 +1170,7 @@ The checked/wrapping choice is selected by the build profile for the
 operator forms (`types.arith.checked` vs `types.arith.release`): each
 operation of an elaborated body states it, or that a proof made the check
 needless, with the panics it tests for (docs/compiler/tir.md, invariant 19),
-and `selfhost/src/emit/arith.hd` only picks the instructions. It is selected
+and `selfhost/src/low/lower.hd` only picks the instructions. It is selected
 by the method name for the explicit `checked_*`/`wrapping_*`/
 `saturating_*` forms (identical in every build,
 `types.arith.always`). Cache entries are per profile: debug-checked

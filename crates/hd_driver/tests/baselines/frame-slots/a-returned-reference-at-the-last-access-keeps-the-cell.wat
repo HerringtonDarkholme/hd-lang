@@ -3,26 +3,27 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $returned (result i64) (local $t0 i32)
+  (func $returned (result i64) (local $r i32)
     ;; 15 |     tally := box(Tally { n: 0 })
     i32.const 8
     i32.const 0
     call $rt:new/class-1
-    local.tee $t0
+    local.tee $r
     i64.const 0
     i64.store $heap
-    local.get $t0
+    ;; 16 |     r := pass_on(tally)
+    local.get $r
     ;; 17 |     r.n
     i64.load $heap
     ;; 15 |     tally := box(Tally { n: 0 })
-    local.get $t0
+    local.get $r
     if
-      local.get $t0
+      local.get $r
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t0
+        local.get $r
         call $rt:release_known
       end
     end

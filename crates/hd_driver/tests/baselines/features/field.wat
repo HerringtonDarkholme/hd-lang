@@ -6,18 +6,17 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $write_field (param $r.name.0 i32) (param $r.name.1 i32) (param $r.tags.buffer.ptr i32) (param $r.tags.buffer.capacity i32) (param $r.tags.len i32) (param $n.0 i32) (param $n.1 i32) (result i32 i32 i32 i32 i32)
-    ;; 17 |     let mut s = r
-    local.get $r.name.0
     ;; 18 |     s.name = n
+    local.get $r.name.0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $r.name.0
       call $rt:release_ref
     end
+    ;; 17 |     let mut s = r
     local.get $n.0
     local.get $n.1
-    ;; 17 |     let mut s = r
     local.get $r.tags.buffer.ptr
     local.get $r.tags.buffer.capacity
     local.get $r.tags.len
@@ -42,11 +41,11 @@
   )
   (func $take_field (param $r.name.0 i32) (param $r.name.1 i32) (param $r.tags.buffer.ptr i32) (param $r.tags.buffer.capacity i32) (param $r.tags.len i32) (result i32 i32)
     ;; 14 |     r.name
-    local.get $r.name.0
     local.get $r.tags.buffer.ptr
     local.get $r.tags.buffer.capacity
     local.get $r.tags.len
     call $rt:release_spilled'1
+    local.get $r.name.0
     local.get $r.name.1
   )
   (func $read_field (param $r.name.0 i32) (param $r.name.1 i32) (param $r.tags.buffer.ptr i32) (param $r.tags.buffer.capacity i32) (param $r.tags.len i32) (result i32)

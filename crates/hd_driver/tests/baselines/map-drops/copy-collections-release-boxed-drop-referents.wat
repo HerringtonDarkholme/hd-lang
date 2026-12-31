@@ -7,98 +7,77 @@
   (import "fixture" "impl[T] Buffer[T].at[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (func $"impl[T] Buffer[T].at[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (func $"release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl[T] Drop for List[T].drop[*std.rt_tests.stage_case.Item]" (param $t1 i32) (local $t0 i32) (local $t2 i32)
-    block
+  (func $"impl[T] Drop for List[T].drop[*std.rt_tests.stage_case.Item]" (param $t1 i32) (local $t0 i32)
     ;; (no span)
-      i32.const 1
-      i32.eqz
+    i32.const 0
+    if
+      return
+    end
+    loop
+      local.get $t0
+      local.get $t1
+      i32.load $heap offset=8
+      i32.lt_u
       if
-        br 1
-      end
-      i32.const 0
-      local.set $t0
-      block
-        loop
-          local.get $t0
-          local.get $t1
-          i32.load $heap offset=8
-          i32.lt_u
-          if
-            local.get $t1
-            local.get $t0
-            call $"impl[T] Buffer[T].at[*std.rt_tests.stage_case.Item]"
-            i32.const 0
-            local.set $t2
-            i32.load $heap
-            call $rt:release_known
-            local.get $t0
-            i32.const -2
-            i32.gt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $t0
-            i32.const 1
-            i32.add
-            local.set $t0
-          else
-            br 2
-          end
-          br 0
+        local.get $t1
+        local.get $t0
+        call $"impl[T] Buffer[T].at[*std.rt_tests.stage_case.Item]"
+        i32.load $heap
+        call $rt:release_known
+        local.get $t0
+        i32.const -2
+        i32.gt_u
+        if
+          call $rt:panic
+          unreachable
         end
+        local.get $t0
+        i32.const 1
+        i32.add
+        local.set $t0
+        br 1
       end
     end
   )
   (func $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]" (param $t1 i32) (local $t0 i32) (local $t2 i32)
-    block
     ;; (no span)
-      i32.const 1
-      i32.eqz
+    i32.const 0
+    if
+      return
+    end
+    loop
+      local.get $t0
+      local.get $t1
+      i32.load $heap offset=24
+      i32.lt_u
       if
-        br 1
-      end
-      i32.const 0
-      local.set $t0
-      block
-        loop
-          local.get $t0
-          local.get $t1
-          i32.load $heap offset=24
-          i32.lt_u
-          if
-            local.get $t1
-            local.get $t0
-            call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]"
-            i32.const 0
-            local.set $t2
-            local.tee $t2
-            i32.load $heap
-            local.get $t2
-            i32.load $heap offset=4
-            local.get $t2
-            i32.load $heap offset=8
-            local.get $t2
-            i32.load $heap offset=12
-            local.get $t2
-            i32.load $heap offset=16
-            call $"release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]"
-            local.get $t0
-            i32.const -2
-            i32.gt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $t0
-            i32.const 1
-            i32.add
-            local.set $t0
-          else
-            br 2
-          end
-          br 0
+        local.get $t1
+        local.get $t0
+        call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]"
+        local.tee $t2
+        i32.load $heap
+        local.get $t2
+        i32.load $heap offset=4
+        local.get $t2
+        i32.load $heap offset=8
+        local.get $t2
+        i32.load $heap offset=12
+        local.get $t2
+        i32.load $heap offset=16
+        call $"release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]"
+        local.get $t0
+        local.tee $t2
+        i32.const -2
+        i32.gt_u
+        if
+          call $rt:panic
+          unreachable
         end
+        local.get $t2
+        i32.const 1
+        i32.add
+        local.set $t0
+        br 1
       end
     end
   )
@@ -111,15 +90,13 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $"impl[T] Drop for List[T].drop[*std.rt_tests.stage_case.Item]" (param $t1 i32) (local $t0 i32) (local $t2 i32)
-    block
-      loop
+    loop
     ;; (no span)
-        local.get $t0
-        local.get $t1
-        i32.load $heap offset=8
-        i32.lt_u
-        i32.eqz
-        br_if 1
+      local.get $t0
+      local.get $t1
+      i32.load $heap offset=8
+      i32.lt_u
+      if
         local.get $t1
         i32.load $heap
         local.get $t0
@@ -148,20 +125,18 @@
         i32.const 1
         i32.add
         local.set $t0
-        br 0
+        br 1
       end
     end
   )
   (func $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]" (param $t1 i32) (local $t0 i32) (local $t2 i32)
-    block
-      loop
+    loop
     ;; (no span)
-        local.get $t0
-        local.get $t1
-        i32.load $heap offset=24
-        i32.lt_u
-        i32.eqz
-        br_if 1
+      local.get $t0
+      local.get $t1
+      i32.load $heap offset=24
+      i32.lt_u
+      if
         local.get $t1
         i32.load $heap
         local.get $t0
@@ -183,7 +158,7 @@
         i32.const 1
         i32.add
         local.set $t0
-        br 0
+        br 1
       end
     end
   )

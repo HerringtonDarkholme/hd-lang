@@ -15,7 +15,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $short (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
+  (func $short (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 6 |     [1.5, 2.5, 3.5]
     global.get $stack
     global.get $stack_limit
@@ -31,61 +31,50 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 3
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $t4
-      local.get $t3
-      i32.store $heap
-      local.get $t4
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $t4
-      local.get $t1
-      i32.store $heap offset=8
-      local.get $t4
-      f64.const 0x1.8p+0
-      call $"push_in_room[f64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      f64.const 0x1.4p+1
-      call $"push_in_room[f64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      f64.const 0x1.cp+1
-      call $"push_in_room[f64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.load $heap
-      local.get $t4
-      i32.load $heap offset=4
-      local.get $t4
-      i32.load $heap offset=8
-      local.set $t1
-      local.set $t2
-      local.set $t3
-    end
+    i32.const 3
+    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
     local.get $t3
+    i32.store $heap offset=8
+    local.get $t0
     local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
     local.get $t1
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    f64.const 0x1.8p+0
+    call $"push_in_room[f64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    f64.const 0x1.4p+1
+    call $"push_in_room[f64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    f64.const 0x1.cp+1
+    call $"push_in_room[f64]"
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $dynamic (param $value i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
+  (func $dynamic (param $value i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 9 |     [0, 1, 2, 3, 4, 5, 6, value]
     global.get $stack
     global.get $stack_limit
@@ -101,86 +90,75 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 8
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $t4
-      local.get $t3
-      i32.store $heap
-      local.get $t4
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $t4
-      local.get $t1
-      i32.store $heap offset=8
-      local.get $t4
-      i32.const 0
-      call $"push_in_room[i32]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.const 1
-      call $"push_in_room[i32]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.const 2
-      call $"push_in_room[i32]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.const 3
-      call $"push_in_room[i32]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.const 4
-      call $"push_in_room[i32]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.const 5
-      call $"push_in_room[i32]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.const 6
-      call $"push_in_room[i32]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      local.get $value
-      call $"push_in_room[i32]"
-      i32.const 0
-      local.set $value
-      local.get $t4
-      i32.load $heap
-      local.get $t4
-      i32.load $heap offset=4
-      local.get $t4
-      i32.load $heap offset=8
-      local.set $value
-      local.set $t1
-      local.set $t2
-    end
+    i32.const 8
+    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=8
+    local.get $t0
     local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
     local.get $t1
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 0
+    call $"push_in_room[i32]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 1
+    call $"push_in_room[i32]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 2
+    call $"push_in_room[i32]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 3
+    call $"push_in_room[i32]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 4
+    call $"push_in_room[i32]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 5
+    call $"push_in_room[i32]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 6
+    call $"push_in_room[i32]"
+    local.get $t0
+    i32.const 8
+    i32.add
     local.get $value
+    call $"push_in_room[i32]"
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $spread (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
+  (func $spread (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 12 |     [0, values..., 1, 2, 3, 4, 5, 6, 7]
     global.get $stack
     global.get $stack_limit
@@ -196,105 +174,82 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 8
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $t4
-      local.get $t3
-      i32.store $heap
-      local.get $t4
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $t4
-      local.get $t1
-      i32.store $heap offset=8
-      local.get $values.buffer.ptr
-      local.get $values.buffer.capacity
-      local.get $values.len
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      i32.const 0
-      local.set $values.buffer.ptr
-      i32.const 0
-      local.set $values.buffer.capacity
-      i32.const 0
-      local.set $values.len
-      local.get $t4
-      i32.const 0
-      call $"push_in_room[i32]"
-      i32.const 0
-      local.set $values.buffer.ptr
-      local.get $t4
-      local.get $t3
-      local.get $t2
-      local.get $t1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_extend[i32, List[i32]]"
-      i32.const 0
-      local.set $values.buffer.ptr
-      local.get $t4
-      i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
-      i32.const 0
-      local.set $values.buffer.ptr
-      local.get $t4
-      i32.const 2
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
-      i32.const 0
-      local.set $values.buffer.ptr
-      local.get $t4
-      i32.const 3
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
-      i32.const 0
-      local.set $values.buffer.ptr
-      local.get $t4
-      i32.const 4
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
-      i32.const 0
-      local.set $values.buffer.ptr
-      local.get $t4
-      i32.const 5
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
-      i32.const 0
-      local.set $values.buffer.ptr
-      local.get $t4
-      i32.const 6
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
-      i32.const 0
-      local.set $values.buffer.ptr
-      local.get $t4
-      i32.const 7
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
-      i32.const 0
-      local.set $values.buffer.ptr
-      local.get $t4
-      i32.load $heap
-      local.get $t4
-      i32.load $heap offset=4
-      local.get $t4
-      i32.load $heap offset=8
-      local.set $values.buffer.ptr
-      local.set $values.buffer.capacity
-      local.set $values.len
-    end
-    local.get $values.len
-    local.get $values.buffer.capacity
+    i32.const 8
+    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 0
+    call $"push_in_room[i32]"
+    local.get $t0
+    i32.const 8
+    i32.add
     local.get $values.buffer.ptr
+    local.get $values.buffer.capacity
+    local.get $values.len
+    call $"impl[T] FromListLiteral[T] for List[T].literal_extend[i32, List[i32]]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 1
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 2
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 3
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 4
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 5
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 6
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 7
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $counted (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
+  (func $counted (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 15 |     ["a", "b", "c", "d", "e", "f", "g", "h"]
     global.get $stack
     global.get $stack_limit
@@ -310,94 +265,83 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 8
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $t4
-      local.get $t3
-      i32.store $heap
-      local.get $t4
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $t4
-      local.get $t1
-      i32.store $heap offset=8
-      local.get $t4
-      i32.const 391 ;; &"a"
-      i32.const 1
-      call $"push_in_room[string]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.const 392 ;; &"b"
-      i32.const 1
-      call $"push_in_room[string]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.const 393 ;; &"c"
-      i32.const 1
-      call $"push_in_room[string]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.const 394 ;; &"d"
-      i32.const 1
-      call $"push_in_room[string]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.const 395 ;; &"e"
-      i32.const 1
-      call $"push_in_room[string]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.const 396 ;; &"f"
-      i32.const 1
-      call $"push_in_room[string]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.const 397 ;; &"g"
-      i32.const 1
-      call $"push_in_room[string]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.const 398 ;; &"h"
-      i32.const 1
-      call $"push_in_room[string]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.load $heap
-      local.get $t4
-      i32.load $heap offset=4
-      local.get $t4
-      i32.load $heap offset=8
-      local.set $t1
-      local.set $t2
-      local.set $t3
-    end
+    i32.const 8
+    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
     local.get $t3
+    i32.store $heap offset=8
+    local.get $t0
     local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
     local.get $t1
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 391 ;; &"a"
+    i32.const 1
+    call $"push_in_room[string]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 392 ;; &"b"
+    i32.const 1
+    call $"push_in_room[string]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 393 ;; &"c"
+    i32.const 1
+    call $"push_in_room[string]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 394 ;; &"d"
+    i32.const 1
+    call $"push_in_room[string]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 395 ;; &"e"
+    i32.const 1
+    call $"push_in_room[string]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 396 ;; &"f"
+    i32.const 1
+    call $"push_in_room[string]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 397 ;; &"g"
+    i32.const 1
+    call $"push_in_room[string]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 398 ;; &"h"
+    i32.const 1
+    call $"push_in_room[string]"
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $short_zero_wide (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
+  (func $short_zero_wide (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 22 |     [0, 0, 0, 0]
     global.get $stack
     global.get $stack_limit
@@ -413,66 +357,55 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 4
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $t4
-      local.get $t3
-      i32.store $heap
-      local.get $t4
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $t4
-      local.get $t1
-      i32.store $heap offset=8
-      local.get $t4
-      i64.const 0
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 0
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 0
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 0
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.load $heap
-      local.get $t4
-      i32.load $heap offset=4
-      local.get $t4
-      i32.load $heap offset=8
-      local.set $t1
-      local.set $t2
-      local.set $t3
-    end
+    i32.const 4
+    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
     local.get $t3
+    i32.store $heap offset=8
+    local.get $t0
     local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
     local.get $t1
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 0
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 0
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 0
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 0
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $below_crossover (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
+  (func $below_crossover (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 29 |     [
     global.get $stack
     global.get $stack_limit
@@ -488,370 +421,359 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 64
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $t4
-      local.get $t3
-      i32.store $heap
-      local.get $t4
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $t4
-      local.get $t1
-      i32.store $heap offset=8
-    ;; 30 |         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-      local.get $t4
-      i64.const 0
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 2
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 3
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 4
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 5
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 6
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 7
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 8
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 9
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 10
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 11
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 12
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 13
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 14
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 15
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 16
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 17
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 18
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 19
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 20
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 21
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 22
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 23
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 24
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-    ;; 31 |         25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
-      local.get $t4
-      i64.const 25
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 26
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 27
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 28
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 29
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 30
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 31
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 32
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 33
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 34
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 35
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 36
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 37
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 38
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 39
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 40
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 41
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 42
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 43
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 44
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 45
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 46
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 47
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-    ;; 32 |         48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63,
-      local.get $t4
-      i64.const 48
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 49
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 50
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 51
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 52
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 53
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 54
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 55
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 56
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 57
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 58
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 59
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 60
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 61
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 62
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 63
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-    ;; 29 |     [
-      local.get $t4
-      i32.load $heap
-      local.get $t4
-      i32.load $heap offset=4
-      local.get $t4
-      i32.load $heap offset=8
-      local.set $t1
-      local.set $t2
-      local.set $t3
-    end
+    i32.const 64
+    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
     local.get $t3
+    i32.store $heap offset=8
+    local.get $t0
     local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
     local.get $t1
+    i32.store $heap offset=16
+    ;; 30 |         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 0
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 2
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 3
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 4
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 5
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 6
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 7
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 8
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 9
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 10
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 11
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 12
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 13
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 14
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 15
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 16
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 17
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 18
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 19
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 20
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 21
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 22
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 23
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 24
+    call $"push_in_room[u64]"
+    ;; 31 |         25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 25
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 26
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 27
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 28
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 29
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 30
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 31
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 32
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 33
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 34
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 35
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 36
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 37
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 38
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 39
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 40
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 41
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 42
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 43
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 44
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 45
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 46
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 47
+    call $"push_in_room[u64]"
+    ;; 32 |         48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63,
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 48
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 49
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 50
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 51
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 52
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 53
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 54
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 55
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 56
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 57
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 58
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 59
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 60
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 61
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 62
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 63
+    call $"push_in_room[u64]"
+    ;; 29 |     [
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $short_mixed_wide (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
+  (func $short_mixed_wide (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 25 |     [1, 2, 3, 4]
     global.get $stack
     global.get $stack_limit
@@ -867,66 +789,55 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 4
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $t4
-      local.get $t3
-      i32.store $heap
-      local.get $t4
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $t4
-      local.get $t1
-      i32.store $heap offset=8
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 2
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 3
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 4
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.load $heap
-      local.get $t4
-      i32.load $heap offset=4
-      local.get $t4
-      i32.load $heap offset=8
-      local.set $t1
-      local.set $t2
-      local.set $t3
-    end
+    i32.const 4
+    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
     local.get $t3
+    i32.store $heap offset=8
+    local.get $t0
     local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
     local.get $t1
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 2
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 3
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 4
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $repeated_word_below_crossover (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
+  (func $repeated_word_below_crossover (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 37 |     [
     global.get $stack
     global.get $stack_limit
@@ -942,692 +853,681 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 128
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $t4
-      local.get $t3
-      i32.store $heap
-      local.get $t4
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $t4
-      local.get $t1
-      i32.store $heap offset=8
-    ;; 38 |         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-    ;; 39 |         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-    ;; 40 |         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-    ;; 41 |         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-    ;; 42 |         1, 1, 1, 1,
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i64.const 1
-      call $"push_in_room[u64]"
-      i32.const 0
-      local.set $t1
-    ;; 37 |     [
-      local.get $t4
-      i32.load $heap
-      local.get $t4
-      i32.load $heap offset=4
-      local.get $t4
-      i32.load $heap offset=8
-      local.set $t1
-      local.set $t2
-      local.set $t3
-    end
+    i32.const 128
+    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
     local.get $t3
+    i32.store $heap offset=8
+    local.get $t0
     local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
     local.get $t1
+    i32.store $heap offset=16
+    ;; 38 |         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    ;; 39 |         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    ;; 40 |         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    ;; 41 |         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    ;; 42 |         1, 1, 1, 1,
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    call $"push_in_room[u64]"
+    ;; 37 |     [
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $aggregate (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $t6 i64) (local $t5 i64) (local $t8 i64) (local $t7 i64) (local $t10 i64) (local $t9 i64) (local $t12 i64) (local $t11 i64)
+  (func $aggregate (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 18 |     [(1, 2), (3, 4), (5, 6), (7, 8)]
     global.get $stack
     global.get $stack_limit
@@ -1643,80 +1543,53 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 4
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[(i64, i64)]"
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $t4
-      local.get $t3
-      i32.store $heap
-      local.get $t4
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $t4
-      local.get $t1
-      i32.store $heap offset=8
-      i64.const 1
-      i64.const 2
-      local.set $t5
-      local.set $t6
-      i64.const 3
-      i64.const 4
-      local.set $t7
-      local.set $t8
-      i64.const 5
-      i64.const 6
-      local.set $t9
-      local.set $t10
-      i64.const 7
-      i64.const 8
-      local.set $t11
-      local.set $t12
-      local.get $t4
-      local.get $t6
-      local.get $t5
-      call $"push_in_room[(i64, i64)]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      local.get $t8
-      local.get $t7
-      call $"push_in_room[(i64, i64)]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      local.get $t10
-      local.get $t9
-      call $"push_in_room[(i64, i64)]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      local.get $t12
-      local.get $t11
-      call $"push_in_room[(i64, i64)]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.load $heap
-      local.get $t4
-      i32.load $heap offset=4
-      local.get $t4
-      i32.load $heap offset=8
-      local.set $t1
-      local.set $t2
-      local.set $t3
-    end
+    i32.const 4
+    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[(i64, i64)]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
     local.get $t3
+    i32.store $heap offset=8
+    local.get $t0
     local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
     local.get $t1
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 1
+    i64.const 2
+    call $"push_in_room[(i64, i64)]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 3
+    i64.const 4
+    call $"push_in_room[(i64, i64)]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 5
+    i64.const 6
+    call $"push_in_room[(i64, i64)]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i64.const 7
+    i64.const 8
+    call $"push_in_room[(i64, i64)]"
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
     local.get $t0
     i32.const 24
     i32.add

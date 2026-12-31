@@ -10,9 +10,8 @@
       i32.const 0
       i32.const 0
       return
-    ;; 7 |     if s.len() > 0:
-    end
     ;; 9 |     .Err(s + "?")
+    end
     local.get $s.1
     i32.const 1
     i32.add
@@ -27,39 +26,36 @@
     i32.add
     i32.const 63
     i32.store8 $heap
+    ;; 7 |     if s.len() > 0:
     local.get $s.0
     local.get $t0
   )
-  (func $report (param $s.0 i32) (param $s.1 i32) (result i32 i32) (local $t0 i32)
+  (func $report (param $s.0 i32) (param $s.1 i32) (result i32 i32) (local $message.0 i32)
     ;; 12 |     match save(s):
-    block
-      block
-        block
-          local.get $s.1
-          br_if 1
-          local.get $s.1
-          i32.const 1
-          i32.add
-          local.set $t0
-          local.get $s.0
-          local.get $s.1
-          local.get $t0
-          i32.const 0
-          call $text_after
-          local.tee $s.0
-          local.get $s.1
-          i32.add
-          i32.const 63
-          i32.store8 $heap
-          local.get $s.0
-          local.get $t0
-          return
-        end
-      end
+    local.get $s.1
+    if (result i32)
       i32.const 266 ;; &"saved"
+      local.set $s.0
       i32.const 5
-      return
+    else
+      local.get $s.1
+      i32.const 1
+      i32.add
+      local.set $message.0
+      local.get $s.0
+      local.get $s.1
+      local.get $message.0
+      i32.const 0
+      call $text_after
+      local.tee $s.0
+      local.get $s.1
+      i32.add
+      i32.const 63
+      i32.store8 $heap
+      local.get $message.0
     end
-    unreachable
+    local.set $s.1
+    local.get $s.0
+    local.get $s.1
   )
 )

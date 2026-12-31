@@ -7,87 +7,71 @@
   (import "fixture" "release_value[std.rt_tests.stage_case.Part]" (func $"release_value[std.rt_tests.stage_case.Part]" (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $moved (param $o i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64)
+  (func $moved (param $o i32) (result i32) (local $t0 i32) (local $t3 i32) (local $t1 i32) (local $t2 i32) (local $t4 i64)
     ;; 68 |     keep(o.big.part) + o.v
-    block
-      i32.const 1
-      local.set $t0
-      i32.const 1
-      local.set $t1
-      i32.const 1
-      local.set $t2
-      local.get $o
-      i32.load $heap offset=8
-      local.get $o
-      i32.load $heap offset=12
-      local.set $t3
-      i32.const 0
-      local.set $t1
+    i32.const 1
+    local.set $t0
+    local.get $o
+    i32.load $heap offset=8
+    local.get $o
+    i32.load $heap offset=12
+    call $keep
+    local.set $t1
+    local.get $o
+    i32.load $heap offset=88
+    local.set $t2
+    i32.const 1
+    if
+      local.get $t0
       local.get $t3
-      call $keep
-      local.set $t3
-      local.get $o
-      i32.load $heap offset=88
-      local.set $t4
-      local.get $t2
+      i32.and
       if
+        local.get $o
+        call $"release_value[std.rt_tests.stage_case.Outer]"
+      else
         local.get $t0
-        local.get $t1
-        i32.and
         if
-          local.get $o
-          call $"release_value[std.rt_tests.stage_case.Outer]"
-        else
-          local.get $t0
+          local.get $t3
           if
-            local.get $t1
+            local.get $o
+            call $"release_value[std.rt_tests.stage_case.Big]"
+          else
+            local.get $o
+            i32.load $heap
+            call $rt:release_ref
+            local.get $t3
             if
               local.get $o
-              call $"release_value[std.rt_tests.stage_case.Big]"
-            else
-              local.get $o
-              i32.load $heap
-              call $rt:release_ref
-              local.get $t1
-              if
-                local.get $o
-                i32.const 8
-                i32.add
-                call $"release_value[std.rt_tests.stage_case.Part]"
-              end
+              i32.const 8
+              i32.add
+              call $"release_value[std.rt_tests.stage_case.Part]"
             end
           end
-          local.get $o
-          i32.const 80
-          i32.add
-          call $"release_value[std.rt_tests.stage_case.Part]"
         end
+        local.get $o
+        i32.const 80
+        i32.add
+        call $"release_value[std.rt_tests.stage_case.Part]"
       end
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t0
-      i32.const 0
-      local.set $t1
-      local.get $t3
-      i64.extend_i32_s
-      local.get $t4
-      i64.extend_i32_s
-      i64.add
-      local.tee $t5
-      i64.const 2147483647
-      i64.gt_s
-      local.get $t5
-      i64.const -2147483648
-      i64.lt_s
-      i32.or
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t5
-      i32.wrap_i64
-      local.set $o
+    end
+    i32.const 0
+    local.set $t0
+    i32.const 0
+    local.set $t3
+    local.get $t1
+    i64.extend_i32_s
+    local.get $t2
+    i64.extend_i32_s
+    i64.add
+    local.tee $t4
+    i32.wrap_i64
+    local.tee $o
+    i64.extend_i32_s
+    local.get $t4
+    i64.ne
+    if
+      call $rt:panic
+      unreachable
     end
     local.get $o
   )

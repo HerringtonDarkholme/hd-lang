@@ -41,7 +41,18 @@ use pkg.low.lower.{At, Lower, Shape}
 use pkg.low.own
 use pkg.low.provider
 use pkg.tir.body.{REF_LENT, is_const}
-use pkg.tir.count.{AT_OPERATION, PART_DYNAMIC_RECEIVER, PART_RESULTS, boundary}
+use pkg.tir.count.{
+    AT_EXIT,
+    AT_MATERIALIZE,
+    AT_OPERATION,
+    PART_CHILD,
+    PART_DYNAMIC_RECEIVER,
+    PART_REFERENT,
+    PART_RESULTS,
+    PART_ROW,
+    PART_WAKER,
+    boundary,
+}
 use pkg.tir.exits.cancel_block
 use pkg.tir.suspend.Waiting
 use pkg.tir.tag
@@ -77,12 +88,16 @@ pub struct Machine:
     state: u32 = 0
     row: List[u32] = []
     counted: List[usize] = []
-    objects: List[(u32, u32?)] = []
+    objects: List[(u32, u32, u32?)] = []
     key: Hash128 = Hash128 { lo: 0, hi: 0 }
     pub plan: *Waiting = box(Waiting {})
     park: u32 = 0
-    # Where a resumed run goes on, by its state.
+    # Where a wait on a cancelled child goes.
+    unwind: u32 = 0
+    # Where a resumed run goes on, by its state, and where a cancelled one does, which
+    # goes on in a cleanup suite.
     lands: List[(u64, u32)] = []
+    ways: List[(u64, u32)] = []
     # The cancelled ways out that are not written yet: the point and its label, and
     # for one that comes after its cleanup the label past that.
     cancels: List[(u32, u32, u32)] = []
@@ -153,12 +168,20 @@ pub fn only_if(l: &mut Lower, on: u32) -> u32:
 pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
     b := l.b
     ref_ := l.reference()
+    l.calls(true, 0, .Word("frame"))
     from := l.param(ref_)
+    if shape.sub != 0:
+        l.calls(true, 1, .Word("env"))
     env := if shape.sub != 0: l.param(ref_) else: NONE
     let mut given: List[(u32, List[u32])] = []
     for p in &shape.params:
         tys := l.tys(b.local_ty[usize(*p)])?
+        l.calls(true, l.f.params.len(), .Local(*p))
         given.push((*p, [for t in &tys => l.param(if *t == .Ptr: ref_ else: *t)]))
+    for k in 0..shape.providers:
+        l.calls_provider(true, l.f.params.len() + 2 * k, k)
+    if shape.context:
+        l.calls(true, l.f.params.len() + 2 * shape.providers, .Word("ctx"))
     passed := [for _ in &fr.row => l.param(ref_)]
     match l.program.once(shape.result)?:
         .Always => pass
@@ -172,7 +195,7 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
     m.counted = fr.counted.clone()
     for r in &fr.referents:
         for off in &r.places:
-            m.objects.push((*off, r.block.map(fn(b): b._0)))
+            m.objects.push((*off, r.of, r.block.map(fn(b): b._0)))
     let mut vars: List[u32] = []
     for ty in [ref_, .I32, .I32, .I32, ref_, .I32]:
         vars.push(l.f.var_(ty))
@@ -185,6 +208,7 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
     m.state = vars[5]
     m.row = [for _ in &fr.row => l.f.var_(ref_)]
     l.machine.park = l.label()
+    l.machine.unwind = l.label()
     l.clear_vars(&vars)
     l.set(l.machine.at, from)
     # A new run makes its frame now, if anything lies there from the start.
@@ -213,6 +237,7 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
         else:
             l.fields[p] = at
     l.open_homes(&[])?
+    l.plan_built()?
     l.clear_locals()?
     closure.plan(l)?
     if block:
@@ -293,7 +318,7 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
         leaves: if waits: l.block_of(leaves) else: NO_VALUE,
         resumes: if waits: l.block_of(resumed) else: NO_VALUE,
         places: if waits: places else: [],
-        zeros: if waits: [for (off, _) in &l.machine.objects => off] else: [],
+        zeros: if waits: [for (off, _, _) in &l.machine.objects => off] else: [],
         bytes,
         fresh: vars,
         given: [l.machine.child],
@@ -335,6 +360,7 @@ fn ensure(l: &mut Lower) -> void:
     make(l)
     l.place(has_)
     after := only_if(l, l.get(l.machine.own))
+    _ := l.states(l.owner(), tag.RETAIN, AT_MATERIALIZE, PART_ROW, 0)
     for k in &l.machine.counted.clone():
         address(l, l.get(l.machine.row[*k]), false, true)
     l.clear_vars(&[l.machine.own])
@@ -362,14 +388,26 @@ fn zeros(l: &mut Lower) -> List[u32]:
     tys := l.f.results.clone()
     [for k in 0..tys.len() - 1 => l.f.number(tys[k], 0)]
 
-# The block that a resumed run starts at.
+# The block that a resumed run starts at, and the one that a wait on a cancelled child
+# goes to. Each point's way out is one of a switch that both reach, so a point holds no
+# code for its cancellation but a test and a jump.
 fn resume(l: &mut Lower, resumed: u32) -> void:
+    let (cancelled, on) = (l.label(), l.label())
+    if l.goes_to(l.machine.unwind):
+        l.place(l.machine.unwind)
+        ensure(l)
+        set_child(l, frame(l), l.get(l.machine.child))
+        mark(l, frame(l), CANCELLED | UNWINDING, true)
+        l.jump(cancelled)
     l.place(resumed)
-    state := field(l, frame(l), F_STATE)
-    let mut to = replace(&mut l.machine.lands, [])
-    to.sort_by_key(fn(c): c._0)
-    n := to.len()
-    l.pick(state, &to, 0, n, .None, 0, .None)
+    l.set(l.machine.state, field(l, frame(l), F_STATE))
+    if l.goes_to(cancelled):
+        l.branch(has(l, frame(l), CANCELLED), cancelled, on)
+        l.place(on)
+    l.pick(l.get(l.machine.state), replace(&mut l.machine.lands, []), .None, .None)
+    if l.goes_to(cancelled):
+        l.place(cancelled)
+        l.pick(l.get(l.machine.state), replace(&mut l.machine.ways, []), .None, .None)
 
 ## The end of the function, past its ends, with the result `vs`.
 pub fn leave(l: &mut Lower, vs: &List[u32]) -> Result[void, string]:
@@ -415,7 +453,8 @@ fn release_all(l: &mut Lower, at: u32) -> Result[void, string]:
     objects := l.machine.objects.clone()
     if l.counting && !objects.is_empty():
         after := only_if(l, l.nonzero(at))
-        for (off, of) in &objects:
+        for (off, p, of) in &objects:
+            _ := l.states(l.owner(), tag.RELEASE, AT_EXIT, PART_REFERENT, p)
             from := l.address(at)
             v := l.f.add(.LoadU, .Some(l.reference()), &[from], imm=u64(off), size=word(l))
             some := only_if(l, l.nonzero(v))
@@ -424,10 +463,11 @@ fn release_all(l: &mut Lower, at: u32) -> Result[void, string]:
                 .None => address(l, v, false, false)
             l.place(some)
         l.place(after)
-    let mut nodes = [for j in l.machine.joins.values() => j.node]
+    let mut nodes = [for (i, j) in &l.machine.joins => (j.node, *i)]
     nodes.sort()
-    for x in nodes:
+    for (x, i) in nodes:
         v := l.get(x)
+        _ := l.states(i, tag.RELEASE, AT_OPERATION, PART_WAKER, 0)
         unless_null(l, v, fn(l): address(l, v, false, false))
     .Ok(())
 
@@ -546,8 +586,10 @@ pub fn await(l: &mut Lower, i: u32, a: u32, w: u32) -> Result[void, string]:
     let cancel = NONE
     if !shielded:
         cancel = l.label()
+        l.reach(cancel)
         l.machine.cancels.push((i, cancel, NONE))
-    p := Point { i, state, land, shielded, cancel }
+    l.machine.ways.push((u64(state), if shielded: land else: cancel))
+    p := Point { i, state, land, shielded }
     if l.b.tags[usize(i)] == tag.AWAIT_ALL:
         return all(l, &p, &l.b.record(w))
     match to:
@@ -563,47 +605,46 @@ enum Reach:
     Method(of: *DynCall)
     Stored
 
-# A point: its instruction and state, where a resumed run goes on, and where its
-# cancellation starts, which one in a cleanup suite has none of.
+# A point: its instruction and state, where a resumed run goes on, and whether it is in
+# a cleanup suite, which a cancellation does not end.
 struct Point:
     i: u32
     state: u32
     land: u32
     shielded: bool
-    cancel: u32
 
-# Starts the code of a resumed run at `p`, which a cancelled one leaves at once: the
-# child that it waits on.
+# Starts the code of a resumed run at `p`: the child that it waits on.
 fn landed(l: &mut Lower, p: &Point) -> u32:
     l.reach(p.land)
     l.place(p.land)
-    if !p.shielded:
-        on := l.label()
-        l.branch(has(l, frame(l), CANCELLED), p.cancel, on)
-        l.place(on)
     child(l, frame(l))
 
 # Waits at `p` for the frame that `s` names.
 fn park(l: &mut Lower, p: &Point, s: u32) -> void:
-    l.set(l.machine.child, s)
-    l.set(l.machine.state, number(l, p.state))
+    waiting(l, p, s)
     l.jump(l.machine.park)
 
 # Waits at `p` on `s`, or cancels this run when `s` is cancelled.
 fn waits(l: &mut Lower, p: &Point, s: u32) -> void:
-    if !p.shielded:
-        after := only_if(l, has(l, s, CANCELLED))
-        ensure(l)
-        set_child(l, frame(l), s)
-        mark(l, frame(l), CANCELLED | UNWINDING, true)
-        l.jump(p.cancel)
-        l.place(after)
-    park(l, p, s)
+    if p.shielded:
+        return park(l, p, s)
+    on := has(l, s, CANCELLED)
+    park_unless(l, p, s, on)
 
-# Ends the count that the frame had of its child, if that is one.
-fn release_child(l: &mut Lower, s: u32) -> void:
+# Waits at `p` for the frame that `s` names, or cancels this run where `on` is not 0.
+fn park_unless(l: &mut Lower, p: &Point, s: u32, on: u32) -> void:
+    waiting(l, p, s)
+    l.branch(on, l.machine.unwind, l.machine.park)
+
+fn waiting(l: &mut Lower, p: &Point, s: u32) -> void:
+    l.set(l.machine.child, s)
+    l.set(l.machine.state, number(l, p.state))
+
+# Ends the count that the frame had of its child at point `i`, if that is one.
+fn release_child(l: &mut Lower, i: u32, s: u32) -> void:
     after := only_if(l, l.nonzero(s))
     set_child(l, frame(l), null(l))
+    _ := l.states(i, tag.RELEASE, AT_OPERATION, PART_CHILD, 0)
     address(l, s, false, false)
     l.place(after)
 
@@ -638,6 +679,7 @@ fn cancels(l: &mut Lower) -> Result[void, string]:
                 if l.counting && !after:
                     for s in &l.b.record(l.b.a[usize(blk)]):
                         if l.b.tags[usize(*s)] == tag.RELEASE && !boundary(&*l.b, usize(*s)):
+                            l.at_inst(*s)
                             release(l, l.b.a[usize(*s)])?
                 l.effects(blk)?
                 if l.open && after: l.jump(on) else if l.open: cancelled(l, i)?
@@ -648,7 +690,7 @@ fn cancels(l: &mut Lower) -> Result[void, string]:
 # it.
 fn cancel(l: &mut Lower, i: u32) -> Result[void, string]:
     state := l.machine.plan.states.get(&i).copied().unwrap_or(0)
-    p := Point { i, state, land: NONE, shielded: true, cancel: NONE }
+    p := Point { i, state, land: NONE, shielded: true }
     join := l.machine.joins.get(&i).map(fn(j): (j.done, j.node, j.parts.clone()))
     let .Some((done, node, parts)) = join else:
         wait := l.given(.Helper(Helper.CancelChild), &[Ty.I32], &[frame(l)])[0]
@@ -656,7 +698,7 @@ fn cancel(l: &mut Lower, i: u32) -> Result[void, string]:
         on := only_if(l, wait)
         park(l, &p, c)
         l.place(on)
-        release_child(l, c)
+        release_child(l, i, c)
         return .Ok(())
     children := l.b.record(l.b.b[usize(i)])
     seen := l.given(.Helper(Helper.CancelEnter), &[Ty.I32], &[])[0]
@@ -680,6 +722,7 @@ fn cancel(l: &mut Lower, i: u32) -> Result[void, string]:
             count(l, g.t, &at, false, false)?
             l.place(on)
     l.clear_vars(&[done])
+    _ := l.states(i, tag.RELEASE, AT_OPERATION, PART_WAKER, 0)
     address(l, l.get(node), false, false)
     l.clear_vars(&[node])
     .Ok(())
@@ -734,7 +777,7 @@ fn direct(l: &mut Lower, p: &Point, c: &Cold) -> Result[void, string]:
     l.set(now, run_body(l, c, null(l), &args, &g)?)
     provider.release(l, p.i)?
     if p.shielded:
-        shield(l, now, true)
+        shield(l, p.i, now, true)
     l.jump(after)
     # A resumed callee reads its arguments in its own frame.
     s := landed(l, p)
@@ -745,13 +788,13 @@ fn direct(l: &mut Lower, p: &Point, c: &Cold) -> Result[void, string]:
     none := [for v in &args => l.f.number(l.f.ty[usize(*v)].unwrap_or(.I32), 0)]
     l.set(now, run_body(l, c, s, &none, &g)?)
     if p.shielded:
-        shield(l, now, false)
+        shield(l, p.i, now, false)
     l.place(after)
     on := only_if(l, l.nonzero(l.get(now)))
     waits(l, p, l.get(now))
     l.place(on)
     l.place(done)
-    release_child(l, l.get(held))
+    release_child(l, p.i, l.get(held))
     ends(l, p, &g)
     .Ok(())
 
@@ -852,6 +895,7 @@ fn stored(l: &mut Lower, p: &Point, to: (*DynCall)?, a: u32) -> Result[void, str
     l.place(pending)
     if to.is_none():
         taken := only_if(l, l.is_zero(l.get(held)))
+        _ := l.states(p.i, tag.RETAIN, AT_OPERATION, PART_CHILD, 0)
         address(l, l.get(s), false, true)
         l.place(taken)
     waits(l, p, l.get(s))
@@ -860,14 +904,15 @@ fn stored(l: &mut Lower, p: &Point, to: (*DynCall)?, a: u32) -> Result[void, str
         let (ours, new, on) = (l.label(), l.label(), l.label())
         l.branch(l.get(held), ours, new)
         l.place(new)
+        _ := l.states(p.i, tag.RELEASE, AT_OPERATION, PART_CHILD, 0)
         address(l, l.get(s), false, false)
         l.jump(on)
         l.place(ours)
-        release_child(l, l.get(s))
+        release_child(l, p.i, l.get(s))
         l.place(on)
     else:
         on := only_if(l, l.get(held))
-        release_child(l, l.get(s))
+        release_child(l, p.i, l.get(s))
         l.place(on)
     ends(l, p, &g)
     .Ok(())
@@ -881,7 +926,7 @@ fn driven(l: &mut Lower, p: &Point, to: &DynCall, slot: u32) -> Result[void, str
     l.clear_vars(&[held])
     l.set(now, drive(l, p.i, to, slot, &g, .None)?)
     if p.shielded:
-        shield(l, now, true)
+        shield(l, p.i, now, true)
     l.jump(after)
     s := landed(l, p)
     l.set(held, s)
@@ -891,13 +936,13 @@ fn driven(l: &mut Lower, p: &Point, to: &DynCall, slot: u32) -> Result[void, str
     ready := poll(l, s, &g)?
     l.set(now, l.f.add(.Select, .Some(l.reference()), &[ready, null(l), s]))
     if p.shielded:
-        shield(l, now, false)
+        shield(l, p.i, now, false)
     l.place(after)
     on := only_if(l, l.nonzero(l.get(now)))
     waits(l, p, l.get(now))
     l.place(on)
     l.place(done)
-    release_child(l, l.get(held))
+    release_child(l, p.i, l.get(held))
     ends(l, p, &g)
     .Ok(())
 
@@ -949,14 +994,12 @@ fn all(l: &mut Lower, p: &Point, children: &List[u32]) -> Result[void, string]:
         l.set(gone, l.two(.Or, .I32, l.get(gone), has(l, s, CANCELLED)))
         l.place(after)
     on := only_if(l, l.two(.Unequal, .I32, l.get(done), number(l, every)))
-    if !p.shielded:
-        goes := only_if(l, l.get(gone))
-        ensure(l)
-        mark(l, frame(l), CANCELLED | UNWINDING, true)
-        l.jump(p.cancel)
-        l.place(goes)
-    park(l, p, null(l))
+    if p.shielded:
+        park(l, p, null(l))
+    else:
+        park_unless(l, p, null(l), l.get(gone))
     l.place(on)
+    _ := l.states(p.i, tag.RELEASE, AT_OPERATION, PART_WAKER, 0)
     address(l, l.get(node), false, false)
     # The results move into the tuple, so the way out must not release them.
     l.clear_vars(&[node, done])
@@ -991,10 +1034,10 @@ fn unless_abandoned(l: &mut Lower, s: u32, g: &Got, done: u32) -> Result[void, s
     l.place(after)
     .Ok(())
 
-# After a step in a cleanup suite left its waiting child, or 0, in `now`: one that
+# After a step of point `i` in a cleanup suite left its waiting child, or 0, in `now`: one that
 # waits under `abandon()`, or was cancelled elsewhere, is abandoned, and so is this
 # cleanup. A child that a `fresh` step made loses its count.
-fn shield(l: &mut Lower, now: u32, fresh: bool) -> void:
+fn shield(l: &mut Lower, i: u32, now: u32, fresh: bool) -> void:
     s := l.get(now)
     after := only_if(l, l.nonzero(s))
     ends_ := l.two(.Or, .I32, l.global(.Aband, .I32), has(l, s, CANCELLED))
@@ -1007,6 +1050,7 @@ fn shield(l: &mut Lower, now: u32, fresh: bool) -> void:
     cancel_task(l, s, wait)
     abandon_by(l, 0xFFFF_FFFF)
     if fresh:
+        _ := l.states(i, tag.RELEASE, AT_OPERATION, PART_CHILD, 0)
         address(l, s, false, false)
     l.clear_vars(&[now])
     l.place(on)

@@ -11,7 +11,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $map_index (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i32) (result i32) (local $t0 i32)
+  (func $map_index (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (param $k.0 i32) (param $k.1 i32) (result i32) (local $t0 i32)
     ;; 7 |     m[&k].len()
     global.get $stack
     global.get $stack_limit
@@ -31,31 +31,31 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $m.slots.ptr
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $m.slots.capacity
     i32.store $heap offset=12
     local.get $t0
-    local.get $t3
+    local.get $m.entry_capacity
     i32.store $heap offset=24
     local.get $t0
-    local.get $t4
+    local.get $m.size
     i32.store $heap offset=28
     local.get $t0
-    local.get $t5
+    local.get $m.used
     i32.store $heap offset=32
     local.get $t0
-    local.get $t6
+    local.get $m.seed
     i64.store $heap offset=16
     local.get $t0
     i64.const 0
     i64.store $heap offset=40
     local.get $t0
-    local.get $t7
+    local.get $k.0
     i32.store $heap offset=48
     local.get $t0
-    local.get $t8
+    local.get $k.1
     i32.store $heap offset=52
     local.get $t0
     i32.const 8
@@ -78,7 +78,7 @@
     i32.add
     global.set $stack
   )
-  (func $map_index_take (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i32) (result i32 i32) (local $t0 i32)
+  (func $map_index_take (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (param $k.0 i32) (param $k.1 i32) (result i32 i32) (local $t0 i32)
     ;; 10 |     m[&k]
     global.get $stack
     global.get $stack_limit
@@ -98,31 +98,31 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $m.slots.ptr
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $m.slots.capacity
     i32.store $heap offset=12
     local.get $t0
-    local.get $t3
+    local.get $m.entry_capacity
     i32.store $heap offset=24
     local.get $t0
-    local.get $t4
+    local.get $m.size
     i32.store $heap offset=28
     local.get $t0
-    local.get $t5
+    local.get $m.used
     i32.store $heap offset=32
     local.get $t0
-    local.get $t6
+    local.get $m.seed
     i64.store $heap offset=16
     local.get $t0
     i64.const 0
     i64.store $heap offset=40
     local.get $t0
-    local.get $t7
+    local.get $k.0
     i32.store $heap offset=48
     local.get $t0
-    local.get $t8
+    local.get $k.1
     i32.store $heap offset=52
     local.get $t0
     i32.const 8
@@ -131,16 +131,17 @@
     i32.const 48
     i32.add
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, string]"
-    local.tee $t1
+    local.tee $m.slots.ptr
     i32.load $heap
-    local.get $t1
+    local.tee $m.slots.capacity
+    local.get $m.slots.ptr
     i32.load $heap offset=4
-    local.set $t1
-    local.tee $t2
+    local.set $m.slots.ptr
+    local.tee $m.entry_capacity
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $m.entry_capacity
       call $retain
     end
     local.get $t0
@@ -151,8 +152,8 @@
     i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]"
-    local.get $t2
-    local.get $t1
+    local.get $m.slots.capacity
+    local.get $m.slots.ptr
     local.get $t0
     i32.const 56
     i32.add
@@ -174,10 +175,10 @@
   )
   (func $ref_list_index (param $xs i32) (param $i i32) (result i32)
     ;; 16 |     xs[i].len()
-    local.get $i
     local.get $xs
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic'3
       unreachable

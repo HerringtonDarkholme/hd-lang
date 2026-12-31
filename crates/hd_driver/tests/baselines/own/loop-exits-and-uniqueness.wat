@@ -3,14 +3,13 @@
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $for_list (param $xs i32) (param $source.buffer.ptr i32) (param $source.buffer.capacity i32) (param $source.len i32) (local $t0 i32) (local $i i32) (local $size i32)
+  (func $for_list (param $xs i32) (param $source.buffer.ptr i32) (param $source.buffer.capacity i32) (param $source.len i32) (local $t0 i32) (local $value i32) (local $size i32)
     ;; 19 |     for i in source:
-    block
-      loop
-        local.get $t0
-        local.get $source.len
-        i32.ge_u
-        br_if 1
+    loop
+      local.get $t0
+      local.get $source.len
+      i32.lt_u
+      if
         local.get $source.buffer.ptr
         local.get $t0
         local.get $t0
@@ -21,15 +20,14 @@
         i32.mul
         i32.add
         i32.load $heap
-        local.set $i
     ;; 20 |         xs.push(i)
+        local.set $value
         local.get $xs
         i32.load $heap offset=8
-        local.set $size
+        local.tee $size
         local.get $xs
         i32.load $heap offset=4
-        local.get $size
-        i32.le_u
+        i32.ge_u
         if
           local.get $xs
           i32.const 0
@@ -41,7 +39,7 @@
         i32.const 4
         i32.mul
         i32.add
-        local.get $i
+        local.get $value
         i32.store $heap
         local.get $xs
         local.get $size
@@ -49,7 +47,7 @@
         i32.add
         i32.store $heap offset=8
     ;; 19 |     for i in source:
-        br 0
+        br 1
       end
     end
     local.get $source.buffer.capacity
@@ -68,9 +66,8 @@
     ;; 26 |     let again = true
     i32.const 1
     local.set $again
-    ;; 27 |     while true:
-    loop
     ;; 28 |         if i < n:
+    loop
       local.get $i
       local.get $n
       i32.lt_u
@@ -78,11 +75,10 @@
     ;; 29 |             xs.push(i)
         local.get $xs
         i32.load $heap offset=8
-        local.set $size
+        local.tee $size
         local.get $xs
         i32.load $heap offset=4
-        local.get $size
-        i32.le_u
+        i32.ge_u
         if
           local.get $xs
           i32.const 0
@@ -107,75 +103,63 @@
         i32.add
         local.set $i
     ;; 28 |         if i < n:
-      else
+        br 1
     ;; 32 |             if again:
-        local.get $again
-        if
-    ;; 33 |                 again = false
-          i32.const 0
-          local.tee $again
-    ;; 34 |                 i = 0
-          local.set $i
-    ;; 35 |                 continue
-          br 2
-    ;; 32 |             if again:
-        end
-    ;; 36 |             break
-        return
-    ;; 28 |         if i < n:
       end
-    ;; 27 |     while true:
-      br 0
+      local.get $again
+      if
+    ;; 33 |                 again = false
+        i32.const 0
+        local.set $again
+    ;; 34 |                 i = 0
+        i32.const 0
+        local.set $i
+    ;; 35 |                 continue
+        br 1
+    ;; 25 |     let i = n
+      end
     end
   )
   (func $for_range (param $xs i32) (param $n i32) (local $t0 i32) (local $value i32) (local $size i32)
     ;; 15 |     for i in 0..n:
     loop
-      block
-        block
-          local.get $t0
-          local.get $n
-          i32.ge_u
-          br_if 0
-          local.get $t0
-          local.tee $value
-          i32.const 1
-          i32.add
-          local.set $t0
+      local.get $t0
+      local.get $n
+      i32.lt_u
+      if
+        local.get $t0
+        local.tee $value
+        i32.const 1
+        i32.add
+        local.set $t0
     ;; 16 |         xs.push(i)
+        local.get $xs
+        i32.load $heap offset=8
+        local.tee $size
+        local.get $xs
+        i32.load $heap offset=4
+        i32.ge_u
+        if
           local.get $xs
-          i32.load $heap offset=8
-          local.set $size
-          local.get $xs
-          i32.load $heap offset=4
-          local.get $size
-          i32.le_u
-          if
-            local.get $xs
-            i32.const 0
-            call_indirect $table0 (param i32)
-          end
-          local.get $xs
-          i32.load $heap
-          local.get $size
-          i32.const 4
-          i32.mul
-          i32.add
-          local.get $value
-          i32.store $heap
-          local.get $xs
-          local.get $size
-          i32.const 1
-          i32.add
-          i32.store $heap offset=8
+          i32.const 0
+          call_indirect $table0 (param i32)
+        end
+        local.get $xs
+        i32.load $heap
+        local.get $size
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $value
+        i32.store $heap
+        local.get $xs
+        local.get $size
+        i32.const 1
+        i32.add
+        i32.store $heap offset=8
     ;; 15 |     for i in 0..n:
-          br 1
-        end
-        block
-          return
-        end
+        br 1
       end
-      br 0
     end
   )
   (func $while_else (param $xs i32) (param $n i32) (result i32) (local $i i32) (local $size i32)
@@ -188,11 +172,10 @@
     ;; 8 |         xs.push(i)
         local.get $xs
         i32.load $heap offset=8
-        local.set $size
+        local.tee $size
         local.get $xs
         i32.load $heap offset=4
-        local.get $size
-        i32.le_u
+        i32.ge_u
         if
           local.get $xs
           i32.const 0
@@ -217,16 +200,12 @@
         i32.add
         local.set $i
     ;; 7 |     while i < n:
-      else
+        br 1
     ;; 11 |         i += 1
-        local.get $i
-        i32.const 1
-        i32.add
-    ;; 7 |     while i < n:
-        return
       end
-      br 0
     end
-    unreachable
+    local.get $i
+    i32.const 1
+    i32.add
   )
 )

@@ -7,7 +7,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32 i32 i64)))
   (import "fixture" "hd:Vault/keep" (func $hd:Vault/keep (param i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, i32]" (func $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, i32]" (param i32)))
-  (import "fixture" "impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, i32]]" (func $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, i32]]" (param i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:leb_put" (func $rt:leb_put (param i32 i64) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V, 'a] Iterator[(&'a K, &'a V)] for MapIter[K, V, 'a].next[string, i32]" (func $"impl[K < Eq & Hash, V, 'a] Iterator[(&'a K, &'a V)] for MapIter[K, V, 'a].next[string, i32]" (param i32) (result i32 i32)))
   (import "fixture" "rt:fit" (func $rt:fit (param i32)))
@@ -23,7 +23,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "buf" (memory $buf 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $m.slots.ptr i32) (local $m.slots.capacity i32) (local $m.entry_capacity i32) (local $m.size i32) (local $m.used i32) (local $m.seed i64) (local $t1 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t1 i64)
     ;; 17 |     let m: Map[string, i32] = {"a": +1}
     global.get $stack
     global.get $stack_limit
@@ -39,141 +39,70 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 1
-      call $map_seed
-      call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]"
-      local.set $m.seed
-      local.set $m.used
-      local.set $m.size
-      local.set $m.entry_capacity
-      local.set $m.slots.capacity
-      local.set $m.slots.ptr
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $t1
-      local.get $m.slots.ptr
-      i32.store $heap
-      local.get $t1
-      local.get $m.slots.capacity
-      i32.store $heap offset=4
-      local.get $t1
-      local.get $m.entry_capacity
-      i32.store $heap offset=16
-      local.get $t1
-      local.get $m.size
-      i32.store $heap offset=20
-      local.get $t1
-      local.get $m.used
-      i32.store $heap offset=24
-      local.get $t1
-      local.get $m.seed
-      i64.store $heap offset=8
-      local.get $t1
-      i32.const 644 ;; &"a"
-      i32.const 1
-      i32.const 1
-      call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]"
-      drop
-      drop
-      i32.const 0
-      local.set $m.used
-      local.get $t1
-      i32.load $heap
-      local.get $t1
-      i32.load $heap offset=4
-      local.get $t1
-      i32.load $heap offset=16
-      local.get $t1
-      i32.load $heap offset=20
-      local.get $t1
-      i32.load $heap offset=24
-      local.get $t1
-      i64.load $heap offset=8
-      local.set $m.seed
-      local.set $m.used
-      local.set $m.size
-      local.set $m.entry_capacity
-      local.set $m.slots.capacity
-      local.set $m.slots.ptr
+    i32.const 1
+    call $map_seed
+    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.set $t4
+    local.set $t5
+    local.set $t6
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t6
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t4
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=28
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $t1
+    i64.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 644 ;; &"a"
+    i32.const 1
+    i32.const 1
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]"
+    drop
+    drop
+    local.get $provider0
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=24
+    local.get $t0
+    i32.load $heap offset=28
+    local.get $t0
+    i32.load $heap offset=32
+    local.get $t0
+    i64.load $heap offset=16
     ;; 18 |     _ := $.use(Vault).keep(m)
-      local.get $provider0
-      local.get $provider0.vtable
-      local.set $provider0
-      local.set $t1
-      i32.const 0
-      local.set $provider0.vtable
-      i32.const 0
-      local.set $provider0.vtable
-      local.get $m.slots.ptr
-      local.get $m.slots.capacity
-      local.get $m.entry_capacity
-      local.get $m.size
-      local.get $m.used
-      local.get $m.seed
-      local.set $t2
-      local.set $provider0.vtable
-      local.set $t3
-      local.set $t4
-      local.set $t5
-      local.set $t6
-      i32.const 0
-      local.set $m.slots.ptr
-      i32.const 0
-      local.set $m.slots.capacity
-      i32.const 0
-      local.set $m.entry_capacity
-      i32.const 0
-      local.set $m.size
-      i32.const 0
-      local.set $m.used
-      i64.const 0
-      local.set $m.seed
-      local.get $t1
-      local.get $t6
-      local.get $t5
-      local.get $t4
-      local.get $t3
-      local.get $provider0.vtable
-      local.get $t2
-      local.get $provider0
-      i32.load $heap
-      call_indirect $table0 (param i32 i32 i32 i32 i32 i32 i64) (result i32 i32 i32 i32 i32 i64)
-      local.set $m.seed
-      local.set $provider0
-      local.set $provider0.vtable
-      local.set $m.used
-      local.set $m.size
+    local.get $provider0.vtable
+    i32.load $heap
+    call_indirect $table0 (param i32 i32 i32 i32 i32 i32 i64) (result i32 i32 i32 i32 i32 i64)
+    call $rt:release_spilled
     ;; 17 |     let m: Map[string, i32] = {"a": +1}
-      local.get $m.size
-      local.get $m.used
-      local.get $provider0.vtable
-      local.get $provider0
-      local.get $m.seed
-      call $rt:release_spilled
-      i32.const 0
-      local.set $m.size
-      i32.const 0
-      local.set $m.size
-      i32.const 0
-      local.set $m.used
-      i32.const 0
-      local.set $provider0.vtable
-      i32.const 0
-      local.set $provider0
-      i64.const 0
-      local.set $m.seed
-    end
     local.get $t0
     i32.const 40
     i32.add
     global.set $stack
   )
-  (func $rt:hd:Vault/keep (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (result i32 i32 i32 i32 i32 i64) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t7 i64) (local $t13 i32)
+  (func $rt:hd:Vault/keep (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (result i32 i32 i32 i32 i32 i64) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t7 i64) (local $t13 i32) (local $t14 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -230,7 +159,20 @@
     local.tee $t13
     call $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, i32]"
     local.get $t13
-    call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, i32]]"
+    local.tee $t14
+    i32.load $heap offset=4
+    if
+      i32.const 1
+      if
+        local.get $t14
+        i32.load $heap
+        local.get $t14
+        i32.load $heap offset=4
+        i32.const 16
+        i32.mul
+        call $free_room
+      end
+    end
     local.get $t12
     local.get $t11
     local.get $t10
@@ -242,7 +184,7 @@
     i32.add
     global.set $stack
   )
-  (func $rt:enc (param $t10 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i64) (result i32) (local $t1 i32) (local $t0 i32) (local $t8 i32) (local $t9 i32) (local $t11 i32) (local $t12 i32) (local $t13 i64)
+  (func $rt:enc (param $t9 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i64) (result i32) (local $t1 i32) (local $t0 i32) (local $t8 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i64)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -260,8 +202,10 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap
+    i64.store $heap offset=24
     local.get $t0
+    i32.const 24
+    i32.add
     i32.const 8
     i32.add
     local.tee $t1
@@ -284,22 +228,16 @@
     i64.store $heap offset=8
     local.get $t1
     local.tee $t8
-    i32.load $heap offset=20
-    local.set $t9
-    local.get $t8
     i32.const 0
-    local.get $t9
+    local.get $t8
+    i32.load $heap offset=20
     local.set $t1
     local.set $t2
     local.set $t3
     local.get $t0
-    i32.const 40
-    i32.add
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 40
-    i32.add
     i32.const 8
     i32.add
     local.tee $t4
@@ -311,7 +249,7 @@
     local.get $t4
     local.get $t1
     i32.store $heap offset=8
-    local.get $t10
+    local.get $t9
     local.get $t4
     i32.load $heap offset=8
     i64.extend_i32_u
@@ -329,7 +267,7 @@
         local.get $t3
         i32.load $heap offset=4
         local.set $t8
-        local.set $t9
+        local.set $t10
         local.tee $t11
         local.get $t8
         i64.extend_i32_u
@@ -340,18 +278,18 @@
         local.tee $t12
         call $rt:fit
         local.get $t11
-        local.get $t9
+        local.get $t10
         local.get $t8
         call $rt:memory_copy/0/1
         local.get $t12
         local.get $t2
         i32.load $heap
         local.set $t8
-        local.set $t9
+        local.set $t10
         local.get $t8
         i64.extend_i32_s
         local.set $t13
-        local.get $t9
+        local.get $t10
         local.get $t13
         i64.const 1
         i64.shl
@@ -398,14 +336,13 @@
     end
     local.get $t2
     i32.wrap_i64
-    local.set $t3
+    local.tee $t3
     memory.size $buf
     i32.const 16
     i32.shl
     local.get $t1
     i32.sub
-    local.get $t3
-    i32.lt_u
+    i32.gt_u
     if
       call $rt:panic'2
       unreachable
@@ -493,7 +430,7 @@
     i32.add
     global.set $stack
   )
-  (func $rt:dec'2 (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t6 i32) (local $t1 i64) (local $t4 i32) (local $t5 i32)
+  (func $rt:dec'2 (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t4 i32) (local $t5 i32)
     ;; (no span)
     local.get $t0
     call $rt:leb_get
@@ -507,14 +444,13 @@
     end
     local.get $t1
     i32.wrap_i64
-    local.set $t2
+    local.tee $t2
     memory.size $buf
     i32.const 16
     i32.shl
     local.get $t0
     i32.sub
-    local.get $t2
-    i32.lt_u
+    i32.gt_u
     if
       call $rt:panic'2
       unreachable
@@ -546,9 +482,7 @@
       local.get $t4
       i32.const 8
       i32.add
-      local.tee $t6
-      local.set $t3
-      local.get $t6
+      local.tee $t3
       local.get $t0
       local.get $t2
       call $rt:memory_copy/1/0

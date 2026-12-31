@@ -7,31 +7,28 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $mixed (param $name.0 i32) (param $name.1 i32) (param $copy i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $mixed (param $name.0 i32) (param $name.1'1 i32) (param $copy i32) (result i32) (local $name.1'2 i32) (local $t0 i32)
     ;; 14 |     text := if copy: "hello " + name else: name
     local.get $copy
     if (result i32)
-      local.get $name.1
-      local.set $copy
       i32.const 6
-      local.get $copy
+      local.get $name.1'1
       i32.add
-      local.tee $name.1
+      local.tee $copy
       i32.const 0
       call $rt:new
+      local.tee $name.1'2
       local.tee $t0
-      local.tee $t1
-      local.tee $t2
       i32.const 8303
       i32.store16 $heap offset=4 align=1
-      local.get $t2
+      local.get $t0
       i32.const 1819043176
       i32.store $heap align=1
-      local.get $t1
+      local.get $name.1'2
       i32.const 6
       i32.add
       local.get $name.0
-      local.get $copy
+      local.get $name.1'1
       call $rt:memory_copy/0/0
       local.get $name.0
       global.get $heap_floor
@@ -40,74 +37,93 @@
         local.get $name.0
         call $rt:release_ref
       end
-      local.get $t0
+      local.get $name.1'2
+      local.set $name.0
+      local.get $copy
     else
-      local.get $name.0
+      local.get $name.1'1
     end
-    local.tee $name.0
+    local.get $name.0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $name.0
       call $rt:release_ref
     end
-    local.get $name.1
   )
-  (func $joined (param $left.0 i32) (param $left.1 i32) (param $right.0 i32) (param $right.1 i32) (result i32) (local $t0 i32)
+  (func $joined (param $left.0 i32) (param $left.1 i32) (param $right.0 i32) (param $right.1 i32) (result i32) (local $result.1 i32)
     ;; 10 |     text := "$left$right"
-    local.get $left.0
     local.get $left.1
     local.get $right.1
     i32.add
-    local.set $left.0
-    local.get $left.1
+    local.set $result.1
     local.get $left.0
+    local.get $left.1
+    local.get $result.1
     i32.const 0
     call $text_after
-    local.tee $t0
+    local.tee $left.0
     local.get $left.1
     i32.add
     local.get $right.0
     local.get $right.1
     call $rt:memory_copy/0/0
-    local.get $t0
+    local.get $left.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $left.0
       call $rt:release_ref
     end
-    local.get $left.0
+    local.get $result.1
   )
-  (func $fresh (param $name.0 i32) (param $name.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $fresh (param $name.0 i32) (param $name.1 i32) (result i32) (local $text.1 i32) (local $text.0 i32) (local $t0 i32)
     ;; 6 |     text := "hello " + name
     i32.const 6
     local.get $name.1
     i32.add
-    local.tee $t0
+    local.tee $text.1
     i32.const 0
     call $rt:new
-    local.tee $t1
-    local.tee $t2
-    local.tee $t3
+    local.tee $text.0
+    local.tee $t0
     i32.const 8303
     i32.store16 $heap offset=4 align=1
-    local.get $t3
+    local.get $t0
     i32.const 1819043176
     i32.store $heap align=1
-    local.get $t2
+    local.get $text.0
     i32.const 6
     i32.add
     local.get $name.0
     local.get $name.1
     call $rt:memory_copy/0/0
-    local.get $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $rt:release_known
+    block
+      local.get $text.0
+      i32.eqz
+      br_if 0
+      local.get $text.0
+      i32.const 8
+      i32.sub
+      local.tee $name.0
+      i32.load $heap
+      local.tee $name.1
+      i32.const 1
+      i32.gt_u
+      if
+        local.get $name.0
+        local.get $name.1
+        i32.const 1
+        i32.sub
+        i32.store $heap
+      else
+        local.get $name.1
+        if
+          local.get $text.0
+          call $rt:release_known
+        end
+      end
     end
-    local.get $t0
+    local.get $text.1
   )
 )

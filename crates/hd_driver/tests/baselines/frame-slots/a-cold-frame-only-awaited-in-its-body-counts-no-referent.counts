@@ -15,8 +15,10 @@ use std.time.{Clock, ms, sleep}
 fn size!(text: &string) -> usize $ Clock:
     sleep!(ms(1))
 > app/main/size
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (by design)
 > app/main/size
 >   release counted reference (last use)
@@ -27,8 +29,6 @@ fn size!(text: &string) -> usize $ Clock:
 > app/main/size
 >   retain counted reference (by design)
 >   retain counted reference (stored)
-> app/main/size
->   retain counted reference (stored)
     text.len()
 
 fn later!(n: usize) -> usize $ Clock:
@@ -37,17 +37,17 @@ fn later!(n: usize) -> usize $ Clock:
 >   release string (last use)
 >   release Suspend[usize] (last use)
 >   release counted reference (last use)
-> app/main/later
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/later
 >   retain counted reference (stored)
+>   retain counted reference (stored)
+> app/main/later
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/later
 >   retain counted reference (stored)
     f := size(&text)
     f!()
->   retain counted reference (stored)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release Suspend[usize] (cancelled)
 >   release counted reference (last use)
@@ -56,24 +56,24 @@ fn both!(n: usize) -> usize $ Clock:
     let a = "a".repeat(n)
 > app/main/both
 >   release string (last use)
->   release counted reference (last use)
-> app/main/both
->   release counted reference (last use)
-> app/main/both
 >   retain counted reference (stored)
+>   retain counted reference (stored)
+>   release counted reference (last use)
+> app/main/both
+>   release counted reference (last use)
 > app/main/both
 >   retain counted reference (stored)
     let b = "b".repeat(n)
 >   release string (last use)
     let (x, y) = join!(size(&a), size(&b))
 >   release counted reference (last use)
+>   release Suspend[usize] (last use)
+>   release Suspend[usize] (last use)
+>   release counted reference (last use)
+>   release counted reference (last use)
 >   release counted reference (last use)
 >   release Suspend[usize] (cancelled)
 >   release Suspend[usize] (cancelled)
->   release counted reference (last use)
->   release counted reference (last use)
->   release Suspend[usize] (last use)
->   release Suspend[usize] (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
     x + y
@@ -82,9 +82,9 @@ fn first!(n: usize) -> usize $ Clock:
     let a = "a".repeat(n)
 > app/main/first
 >   release string (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
-> app/main/first
 >   retain counted reference (stored)
 > app/main/first
 >   retain counted reference (stored)

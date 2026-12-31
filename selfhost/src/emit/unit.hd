@@ -209,15 +209,6 @@ pub struct StoredBinding:
     pub counted: Counted
     pub slot: (Address, List[Leaf])?
 
-@derive(Eq, Hash)
-pub struct FrameSpill:
-    pub start: u32
-    pub size: u32
-    pub row: List[u32]
-    pub reason: Reason?
-    pub origin: (string, u32, u64)?
-    pub names_counts: bool
-
 ## A change to the module's tables beside its functions. The Rust backend
 ## has two more, a package's interface and its C table, which no stored
 ## unit holds.
@@ -226,7 +217,6 @@ pub enum Edit:
     Stored(key: Hash128, binding: StoredBinding)
     StorageName(key: Hash128, name: string, once: bool)
     Frame(key: Hash128, size: u32)
-    FrameSpill(key: Hash128, spill: FrameSpill)
 
 ## A count shim the unit needs: its request's type, kind (`Shim`), portion
 ## (`Portion`), whether it runs a `Drop` hook, so that releasing nothing
@@ -468,12 +458,6 @@ impl Func:
         for k in start..origins.len():
             origins[k] = .Some(at)
         self.origins = .Some(origins)
-
-    ## Names local `l` for development tools, when they ask.
-    pub fn name_local(&mut self, l: u32, name: string) -> void:
-        match &mut self.local_names:
-            .Some(names) => names.push((l, name))
-            .None => pass
 
     ## Notes that the body names static address `at`.
     pub fn mark_static(&mut self, at: DataAddr) -> void:
@@ -973,27 +957,6 @@ impl Coded for StoredBinding:
     fn get(i: &mut In) -> StoredBinding?:
         .Some(StoredBinding { vals: read(i)?, counted: read(i)?, slot: read(i)? })
 
-impl Coded for FrameSpill:
-    fn put(&self, o: &mut Out) -> void:
-        self.start.put(o)
-        self.size.put(o)
-        self.row.put(o)
-        self.reason.put(o)
-        self.origin.put(o)
-        self.names_counts.put(o)
-
-    fn get(i: &mut In) -> FrameSpill?:
-        .Some(
-            FrameSpill {
-                start: read(i)?,
-                size: read(i)?,
-                row: read(i)?,
-                reason: read(i)?,
-                origin: read(i)?,
-                names_counts: read(i)?,
-            },
-        )
-
 impl Coded for Of:
     fn put(&self, o: &mut Out) -> void:
         match self:
@@ -1092,17 +1055,12 @@ impl Coded for Edit:
                 o.w.u8(2)
                 key.put(o)
                 size.put(o)
-            .FrameSpill(key, spill) =>
-                o.w.u8(3)
-                key.put(o)
-                spill.put(o)
 
     fn get(i: &mut In) -> Edit?:
         match i.r.u8():
             0 => .Some(.Stored(read(i)?, read(i)?))
             1 => .Some(.StorageName(read(i)?, read(i)?, read(i)?))
             2 => .Some(.Frame(read(i)?, read(i)?))
-            3 => .Some(.FrameSpill(read(i)?, read(i)?))
             _ => .None
 
 # The first of the numbers that stand for an instruction which names what the

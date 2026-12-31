@@ -22,41 +22,39 @@
     i64.const 0
     i64.gt_s
   )
-  (func $summed (param $x i64) (result i64) (local $block i32) (local $t0 i64) (local $t1 i32)
+  (func $summed (param $x i64) (result i64) (local $xs.buffer.ptr i32) (local $t0 i32)
     ;; 20 |     xs := [x, x + 1]
     i32.const 24
     call $alloc
-    local.tee $block
+    local.tee $xs.buffer.ptr
     i32.const 1
     i32.store $heap
-    local.get $block
+    local.get $xs.buffer.ptr
     i32.const 0
     i32.store $heap offset=4
-    local.get $block
+    local.get $xs.buffer.ptr
     i32.const 8
     i32.add
-    local.tee $block
+    local.tee $xs.buffer.ptr
+    local.get $x
+    i64.store $heap
+    local.get $xs.buffer.ptr
     local.get $x
     i64.const 1
     i64.add
-    local.set $t0
-    local.get $x
-    i64.store $heap
-    local.get $block
-    local.get $t0
     i64.store $heap offset=8
-    local.get $block
+    local.get $xs.buffer.ptr
     ;; 21 |     xs[0] + xs[1]
     i64.load $heap
-    local.get $block
+    local.get $xs.buffer.ptr
     i64.load $heap offset=8
     i64.add
     ;; 20 |     xs := [x, x + 1]
     i32.const 2
-    local.tee $t1
+    local.tee $t0
     if
-      local.get $block
-      local.get $t1
+      local.get $xs.buffer.ptr
+      local.get $t0
       i32.const 8
       i32.mul
       call $free_room

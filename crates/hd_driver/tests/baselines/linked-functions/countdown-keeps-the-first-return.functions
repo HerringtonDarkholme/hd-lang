@@ -22,7 +22,6 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 app/main/scan#0
 std/rt.alloc/alloc_large#0
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/rt.alloc/take#0
 rt:hd:Console/write_sync

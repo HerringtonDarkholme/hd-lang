@@ -34,7 +34,6 @@ std/rt.cycle/collection_due#0
 std/rt.cycle/drop_root#0
 std/rt.cycle/mark#0
 std/rt.alloc/alloc_large#0
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0

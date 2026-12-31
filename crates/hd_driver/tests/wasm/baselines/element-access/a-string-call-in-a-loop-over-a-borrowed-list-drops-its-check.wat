@@ -9,17 +9,15 @@
     local.get $xs
     i32.load $heap
     local.set $xs
-    block
-      local.get $xs
-      i32.const 4
-      i32.add
-      local.set $t1
-      loop
-        local.get $i
-        local.get $t0
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    local.get $xs
+    i32.const 4
+    i32.add
+    local.set $t1
+    loop
+      local.get $i
+      local.get $t0
+      i32.lt_u
+      if
     ;; 11 |         n = n + xs[i].len()
         local.get $n
         local.get $t1
@@ -36,7 +34,7 @@
         i32.add
         local.set $i
     ;; 10 |     while i < xs.len():
-        br 0
+        br 1
       end
     end
     ;; ...

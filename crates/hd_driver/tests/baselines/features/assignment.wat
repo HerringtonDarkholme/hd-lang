@@ -3,10 +3,9 @@
   (import "fixture" "str_append" (func $str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (func $compound (param $a.0 i32) (param $a.1 i32) (result i32 i32)
-    ;; 12 |     let s = a
+    ;; 13 |     s += "x"
     local.get $a.0
     local.get $a.1
-    ;; 13 |     s += "x"
     i32.const 341 ;; &"x"
     i32.const 1
     call $str_append
@@ -18,15 +17,16 @@
     local.get $xs.len
     call $rt:release_spilled
     ;; 18 |     zs = ys
-    local.get $ys.len
     local.get $ys.buffer.ptr
     local.get $ys.buffer.capacity
     local.get $ys.len
     ;; 17 |     let zs = xs
     call $rt:release_spilled
+    ;; 19 |     zs.len()
+    local.get $ys.len
   )
   (func $assign (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
-    ;; 8 |     s = b
+    ;; 7 |     let s = a
     local.get $b.1
   )
 )

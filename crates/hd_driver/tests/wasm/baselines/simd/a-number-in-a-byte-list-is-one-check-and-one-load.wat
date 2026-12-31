@@ -8,15 +8,14 @@
     i32.load $heap
     local.get $bytes
     i32.load $heap offset=8
-    local.set $bytes
+    local.tee $bytes
     local.get $at
-    local.get $bytes
-    i32.gt_u
-    i32.const 8
+    i32.lt_u
     local.get $bytes
     local.get $at
     i32.sub
-    i32.gt_u
+    i32.const 8
+    i32.lt_u
     i32.or
     if
       call $rt:panic
@@ -24,7 +23,8 @@
     end
     local.get $at
     i32.add
-    v128.load64_zero $heap align=1
+    i64.load $heap
+    i64x2.splat
     i64x2.extract_lane 0
   )
   (func $u32_at (param $bytes i32) (param $at i32) (result i32)
@@ -33,15 +33,14 @@
     i32.load $heap
     local.get $bytes
     i32.load $heap offset=8
-    local.set $bytes
+    local.tee $bytes
     local.get $at
-    local.get $bytes
-    i32.gt_u
-    i32.const 4
+    i32.lt_u
     local.get $bytes
     local.get $at
     i32.sub
-    i32.gt_u
+    i32.const 4
+    i32.lt_u
     i32.or
     if
       call $rt:panic
@@ -49,7 +48,9 @@
     end
     local.get $at
     i32.add
-    v128.load32_zero $heap align=1
+    i32.load $heap
+    i64.extend_i32_u
+    i64x2.splat
     i32x4.extract_lane 0
   )
 )

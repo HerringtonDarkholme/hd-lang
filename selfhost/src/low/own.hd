@@ -151,9 +151,8 @@ fn drop_local(l: &mut Lower, p: u32, reason: u32, at_start: bool) -> Result[void
         return count(l, t, &at, false, at_start)
     if !stays && !l.cx().needs_drop(t):
         return .Ok(())
+    # A type of no leaf may have a hook.
     vars := l.local(p)?
-    if vars.is_empty():
-        return .Ok(())
     count(l, t, &.Vars(vars.clone()), false, at_start)?
     if !stays:
         l.clear_vars(&vars)

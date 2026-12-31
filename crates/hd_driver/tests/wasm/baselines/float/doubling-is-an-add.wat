@@ -52,13 +52,12 @@
     f64.const 0x1.8p+1
     f64.add
   )
-  (func $field (param $p i32) (result f64) (local $t0 f64)
+  (func $field (param $p i32) (result f64)
     ;; 27 |     p.x * 2.0
     local.get $p
     f64.load $heap
-    local.tee $t0
-    local.get $t0
-    f64.add
+    f64.const 0x1p+1
+    f64.mul
   )
 )
 == @build: v8 release

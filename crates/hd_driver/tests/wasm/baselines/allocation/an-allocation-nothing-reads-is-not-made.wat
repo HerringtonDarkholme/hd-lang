@@ -3,33 +3,31 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $unread_list (param $x i64) (result i64) (local $block i32) (local $t0 i64) (local $t1 i32)
+  (func $unread_list (param $x i64) (result i64) (local $t0 i32) (local $t1 i32)
     ;; 22 |     ignore([x, x + 1])
     i32.const 24
     call $alloc
-    local.tee $block
+    local.tee $t0
     i32.const 1
     i32.store $heap
-    local.get $block
+    local.get $t0
     i32.const 0
     i32.store $heap offset=4
-    local.get $block
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $block
+    local.tee $t0
+    local.get $x
+    i64.store $heap
+    local.get $t0
     local.get $x
     i64.const 1
     i64.add
-    local.set $t0
-    local.get $x
-    i64.store $heap
-    local.get $block
-    local.get $t0
     i64.store $heap offset=8
     i32.const 2
     local.tee $t1
     if
-      local.get $block
+      local.get $t0
       local.get $t1
       i32.const 8
       i32.mul
@@ -47,7 +45,7 @@
     i64.add
   )
   (func $unread_update (param $p.x i64) (param $p.y i64) (result i64)
-    ;; 27 |     p.y
+    ;; 26 |     ignore(Point { ...p, x: 1 })
     local.get $p.y
   )
 )

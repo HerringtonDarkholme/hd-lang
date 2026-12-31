@@ -5,20 +5,21 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $through_pointers (param $links i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $through_pointers (param $links i32) (result i32) (local $saved.1 i32) (local $saved.0 i32) (local $t0 i32)
     ;; 49 |     saved := links.left.entry.text
     local.get $links
     i32.load $heap
-    local.tee $t0
+    local.tee $saved.1
     i32.load $heap
-    local.get $t0
+    local.tee $saved.0
+    local.get $saved.1
     i32.load $heap offset=4
-    local.set $t0
-    local.tee $t1
+    local.set $saved.1
+    local.tee $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t0
       call $retain
     end
     ;; 50 |     links.right.entry.text = "new"
@@ -40,14 +41,14 @@
       call $rt:release_ref
     end
     ;; 49 |     saved := links.left.entry.text
-    local.get $t1
+    local.get $saved.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $saved.0
       call $rt:release_ref
     end
-    local.get $t0
+    local.get $saved.1
   )
   (func $replace (param $p i32)
     ;; 36 |     p.entry.text = "new"
@@ -67,18 +68,19 @@
       call $rt:release_ref
     end
   )
-  (func $same (param $p i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $same (param $p i32) (result i32) (local $saved.0 i32) (local $saved.1 i32) (local $t0 i32)
     ;; 20 |     saved := p.entry.text
     local.get $p
     i32.load $heap
+    local.tee $saved.0
     local.get $p
     i32.load $heap offset=4
-    local.set $t0
-    local.tee $t1
+    local.set $saved.1
+    local.tee $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t0
       call $retain
     end
     ;; 21 |     p.entry.text = "new"
@@ -98,14 +100,14 @@
       call $rt:release_ref
     end
     ;; 20 |     saved := p.entry.text
-    local.get $t1
+    local.get $saved.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $saved.0
       call $rt:release_ref
     end
-    local.get $t0
+    local.get $saved.1
   )
   (func $sibling (param $p i32) (result i32)
     ;; 15 |     saved := p.entry.text
@@ -119,18 +121,19 @@
     i32.add
     i32.store $heap offset=8
   )
-  (func $parent (param $p i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $parent (param $p i32) (result i32) (local $saved.0 i32) (local $saved.1 i32) (local $t0 i32)
     ;; 25 |     saved := p.entry.text
     local.get $p
     i32.load $heap
+    local.tee $saved.0
     local.get $p
     i32.load $heap offset=4
-    local.set $t0
-    local.tee $t1
+    local.set $saved.1
+    local.tee $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t0
       call $retain
     end
     ;; 26 |     p.entry = Entry { text: "new", cursor: 0 }
@@ -153,19 +156,20 @@
       call $rt:release_ref
     end
     ;; 25 |     saved := p.entry.text
-    local.get $t1
+    local.get $saved.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $saved.0
       call $rt:release_ref
     end
-    local.get $t0
+    local.get $saved.1
   )
-  (func $alias (param $p i32) (param $q i32) (result i32) (local $t0 i32)
+  (func $alias (param $p i32) (param $q i32) (result i32) (local $saved.0 i32) (local $t0 i32)
     ;; 30 |     saved := p.entry.text
     local.get $p
     i32.load $heap
+    local.tee $saved.0
     local.get $p
     i32.load $heap offset=4
     local.set $p
@@ -193,41 +197,42 @@
       call $rt:release_ref
     end
     ;; 30 |     saved := p.entry.text
-    local.get $t0
+    local.get $saved.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $saved.0
       call $rt:release_ref
     end
     local.get $p
   )
-  (func $across_call (param $p i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $across_call (param $p i32) (result i32) (local $saved.0 i32) (local $saved.1 i32) (local $t0 i32)
     ;; 39 |     saved := p.entry.text
     local.get $p
     i32.load $heap
+    local.tee $saved.0
     local.get $p
     i32.load $heap offset=4
-    local.set $t0
-    local.tee $t1
+    local.set $saved.1
+    local.tee $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t0
       call $retain
     end
     ;; 40 |     replace(p)
     local.get $p
     call $replace
     ;; 39 |     saved := p.entry.text
-    local.get $t1
+    local.get $saved.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $saved.0
       call $rt:release_ref
     end
-    local.get $t0
+    local.get $saved.1
   )
 )
 == @build: v8 release
@@ -236,20 +241,21 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $through_pointers (param $links i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $through_pointers (param $links i32) (result i32) (local $saved.1 i32) (local $saved.0 i32) (local $t0 i32)
     ;; 49 |     saved := links.left.entry.text
     local.get $links
     i32.load $heap
-    local.tee $t0
+    local.tee $saved.1
     i32.load $heap
-    local.get $t0
+    local.tee $saved.0
+    local.get $saved.1
     i32.load $heap offset=4
-    local.set $t0
-    local.tee $t1
+    local.set $saved.1
+    local.tee $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t0
       call $retain
     end
     ;; 50 |     links.right.entry.text = "new"
@@ -271,14 +277,14 @@
       call $rt:release_ref
     end
     ;; 49 |     saved := links.left.entry.text
-    local.get $t1
+    local.get $saved.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $saved.0
       call $rt:release_ref
     end
-    local.get $t0
+    local.get $saved.1
   )
   (func $replace (param $p i32)
     ;; 36 |     p.entry.text = "new"
@@ -298,18 +304,19 @@
       call $rt:release_ref
     end
   )
-  (func $same (param $p i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $same (param $p i32) (result i32) (local $saved.0 i32) (local $saved.1 i32) (local $t0 i32)
     ;; 20 |     saved := p.entry.text
     local.get $p
     i32.load $heap
+    local.tee $saved.0
     local.get $p
     i32.load $heap offset=4
-    local.set $t0
-    local.tee $t1
+    local.set $saved.1
+    local.tee $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t0
       call $retain
     end
     ;; 21 |     p.entry.text = "new"
@@ -329,14 +336,14 @@
       call $rt:release_ref
     end
     ;; 20 |     saved := p.entry.text
-    local.get $t1
+    local.get $saved.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $saved.0
       call $rt:release_ref
     end
-    local.get $t0
+    local.get $saved.1
   )
   (func $sibling (param $p i32) (result i32)
     ;; 15 |     saved := p.entry.text
@@ -350,18 +357,19 @@
     i32.add
     i32.store $heap offset=8
   )
-  (func $parent (param $p i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $parent (param $p i32) (result i32) (local $saved.0 i32) (local $saved.1 i32) (local $t0 i32)
     ;; 25 |     saved := p.entry.text
     local.get $p
     i32.load $heap
+    local.tee $saved.0
     local.get $p
     i32.load $heap offset=4
-    local.set $t0
-    local.tee $t1
+    local.set $saved.1
+    local.tee $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t0
       call $retain
     end
     ;; 26 |     p.entry = Entry { text: "new", cursor: 0 }
@@ -384,19 +392,20 @@
       call $rt:release_ref
     end
     ;; 25 |     saved := p.entry.text
-    local.get $t1
+    local.get $saved.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $saved.0
       call $rt:release_ref
     end
-    local.get $t0
+    local.get $saved.1
   )
-  (func $alias (param $p i32) (param $q i32) (result i32) (local $t0 i32)
+  (func $alias (param $p i32) (param $q i32) (result i32) (local $saved.0 i32) (local $t0 i32)
     ;; 30 |     saved := p.entry.text
     local.get $p
     i32.load $heap
+    local.tee $saved.0
     local.get $p
     i32.load $heap offset=4
     local.set $p
@@ -424,40 +433,41 @@
       call $rt:release_ref
     end
     ;; 30 |     saved := p.entry.text
-    local.get $t0
+    local.get $saved.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $saved.0
       call $rt:release_ref
     end
     local.get $p
   )
-  (func $across_call (param $p i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $across_call (param $p i32) (result i32) (local $saved.0 i32) (local $saved.1 i32) (local $t0 i32)
     ;; 39 |     saved := p.entry.text
     local.get $p
     i32.load $heap
+    local.tee $saved.0
     local.get $p
     i32.load $heap offset=4
-    local.set $t0
-    local.tee $t1
+    local.set $saved.1
+    local.tee $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t0
       call $retain
     end
     ;; 40 |     replace(p)
     local.get $p
     call $replace
     ;; 39 |     saved := p.entry.text
-    local.get $t1
+    local.get $saved.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $saved.0
       call $rt:release_ref
     end
-    local.get $t0
+    local.get $saved.1
   )
 )

@@ -12,15 +12,15 @@
     ;; 10 |     &u.name
     local.get $u
   )
-  (func $read (param $t1 i32) (param $t0 i32) (result i32)
+  (func $read (param $u.name.0 i32) (param $u.name.1 i32) (result i32)
     ;; 16 |     name_of(&u).len()
-    local.get $t0
+    local.get $u.name.1
   )
   (func $read_list (param $us.buffer.ptr i32) (param $us.buffer.capacity i32) (param $us.len i32) (result i32)
     ;; 19 |     first_name(&us).len()
-    i32.const 0
     local.get $us.len
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -34,10 +34,10 @@
   )
   (func $first_name (param $us i32) (result i32)
     ;; 13 |     &us[0].name
-    i32.const 0
     local.get $us
     i32.load $heap offset=8
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic
       unreachable

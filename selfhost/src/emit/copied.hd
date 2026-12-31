@@ -15,8 +15,7 @@
 ## Cost: a few passes over a body that has a copy, and a sort of the
 ## statements around each use of what a copy reads.
 use std.cmp.min
-use pkg.emit.census.lends_operand
-use pkg.emit.layout.Cx
+use pkg.emit.layout.{COUNTED, Cx, TRACKED}
 use pkg.emit.sym.Reason
 use pkg.own.shape.{is_borrow, lends_arg, loan_read, owner_takes_tail}
 use pkg.own.values.{PLACE, classify}
@@ -572,6 +571,34 @@ fn exits_of(b: &Body, topo: &Topology) -> Exits:
                 floor = min(floor, leaves)
     out.depth = depth
     out
+
+# Whether coercion `i` lends a counted reference as a local one, or a
+# closure's or a trait value's value as an object made in the frame.
+fn lends_operand(cx: &mut Cx, b: &Body, i: usize) -> bool:
+    if is_const(b.a[i]):
+        return false
+    if b.same_value_coercion(i):
+        match cx.counted_ref(b.ty[usize(b.a[i])]):
+            .Some((_, fat)) if cx.local_ref(b.ty[i], fat) => return true
+            _ => pass
+    b.closure_in_frame(i) || b.dyn_in_frame(i) || views(cx, b, i)
+
+# Whether coercion `i` makes the trait value of a `&dyn`, which counts
+# nothing: it is the tail of the block of a `RefDyn` right after it, with a
+# few statements at most between.
+fn views(cx: &mut Cx, b: &Body, i: usize) -> bool:
+    k := b.coercion(i)
+    if k != tag.C_SUPERTRAIT && k != tag.C_REF_TO_TRAIT_VALUE:
+        return false
+    for x in i + 1..i + 6:
+        if b.tags.get(x) != .Some(tag.BLOCK) || b.b[x] != u32(i):
+            continue
+        by := x + 1
+        if b.tags.get(by) != .Some(tag.REF_DYN) || b.a[by] != u32(x):
+            return false
+        t := b.ty[by]
+        return !cx.holds_drop(t) && cx.holds(t, TRACKED) && !cx.holds(t, COUNTED)
+    false
 
 tests:
     use std.testing.assert_equal

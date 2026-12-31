@@ -22,20 +22,18 @@
     i32.const 13
     call $"dbg[(List[string]...)]"
   )
-  (func $function_value (param $values.0.buffer.ptr i32) (param $values.0.buffer.capacity i32) (param $values.0.len i32) (local $t0 i32)
-    ;; 8 |     let show: fn((List[string]...,)) -> void = dbg
-    i32.const 768 ;; &vtable[function_value#1]
+  (func $function_value (param $values.0.buffer.ptr i32) (param $values.0.buffer.capacity i32) (param $values.0.len i32)
     ;; 9 |     show(values)
-    local.tee $t0
+    i32.const 768 ;; &vtable[function_value#1]
     local.get $values.0.buffer.ptr
     local.get $values.0.buffer.capacity
     local.get $values.0.len
     i32.const 0
-    local.get $t0
+    i32.const 768 ;; &vtable[function_value#1]
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32 i32 i32)
     ;; 8 |     let show: fn((List[string]...,)) -> void = dbg
-    local.get $t0
+    i32.const 768 ;; &vtable[function_value#1]
     call $rt:release_known
   )
 )

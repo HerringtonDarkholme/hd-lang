@@ -4,6 +4,7 @@
 ## Cost: O(1) when it runs, and a table's entries to write.
 use pkg.low.lower.Lower
 use pkg.low.variant
+use pkg.tir.relations.relation
 use pkg.tir.tag_map.{TagTest, decode}
 use pkg.types.intern.NONE
 
@@ -84,6 +85,13 @@ fn entry(l: &mut Lower, s: u32, map: u64, width: u32) -> Result[u32, string]:
 
 # Whether enum value `s` is of the variants that `test` says.
 fn holds(l: &mut Lower, s: u32, test: &TagTest) -> Result[u32, string]:
+    match relation(test):
+        .Some((v, other)) =>
+            match l.relates(s, v)?:
+                .Some(on) =>
+                    return .Ok(if other: l.is_zero(on) else: on)
+                .None => pass
+        .None => pass
     match test:
         .Is(v) =>
             flat := l.flat(l.b.value_ty(s).unwrap_or(NONE))?

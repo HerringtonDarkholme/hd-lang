@@ -2,7 +2,6 @@
 == @build: dev
 std/rt.text/fmt_i64#0
 std/rt.alloc/init_classes#0
-app/total/sides#0
 std/rt.alloc/release_acyclic#0
 app/main/main#0
 std/rt.alloc/full#0
@@ -20,13 +19,12 @@ std/rt.alloc/free_block#0
 std/format/format_int#0 [i32]
 std/console/println#0 [i32]
 std/rt.alloc/alloc_large#0
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/rt.alloc/take#0
 rt:hd:Console/write_sync
 rt:panic#0
-rt:panic#1
 rt:panic_with
+rt:panic#1
 rt:release_ref
 rt:panic#2
 rt:panic_str

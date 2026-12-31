@@ -34,12 +34,10 @@ std/rt.cycle/collection_due#0
 std/rt.cycle/drop_root#0
 std/rt.cycle/mark#0
 std/rt.alloc/alloc_large#0
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.alloc/take#0
-std/rt.alloc/release_value#0 [Result[string, app.main.IoError]]
 rt:dyn_trap
 rt:handle_slot#0
 rt:handle_slot#1
@@ -48,14 +46,13 @@ rt:hd:Files/open.drive
 rt:release_known
 rt:panic#0
 rt:panic_with
-rt:frame_ensure
+rt:frame
 rt:release_ref
 rt:cancel_child
 rt:panic#1
 rt:poll_check
 rt:cancel_check
 rt:cancel_leave
-rt:frame
 rt:entry_init
 rt:collect_poll
 rt:wake_mark
@@ -87,7 +84,7 @@ rt:dec#2
 rt:dec#3
 rt:entry_poll
 rt:panic#7
-rt:alloc_class/5
+rt:alloc_class/4
 rt:host_cancel
 rt:free_class_loaded
 rt:memory_fill/0/0

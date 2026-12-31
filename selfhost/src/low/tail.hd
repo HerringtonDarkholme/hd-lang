@@ -37,7 +37,7 @@ pub fn run(f: &mut Func) -> void:
     if calls.is_empty():
         return
     out := returned(f)
-    can_loop := !f.op.contains(&Op.Slot)
+    can_loop := !f.has_slot()
     let mut loops: Map[u32, Way] = Map::new()
     let sums = false
     for (i, b) in &calls:

@@ -30,7 +30,7 @@ enum Shape:
 fn change(b: &mut Big) -> void:
     b.name = "changed"
 > app/main/change
->   release counted reference (overwritten)
+>   release string (overwritten)
 
 @inline(.Never)
 fn count(h: &mut Holder) -> void:

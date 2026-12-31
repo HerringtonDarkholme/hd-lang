@@ -1,0 +1,304 @@
+## The high word of a product of two `I64`s, of products of their halves, for a machine
+## that has no instruction for it: Wasm's wide arithmetic is a proposal that Node does
+## not run yet. The high word of a signed product is that of the unsigned one, less
+## each number where the other is negative ("Hacker's Delight", 8-3).
+##
+## A checked product asks for it only to see whether the low word is the whole. Most
+## numbers have 32 bits, whose product always is, so the check tests that first.
+## Else the product is divided by a factor that has more, which is neither 0 nor -1,
+## and must give the other one.
+##
+## Cost: a pass over the instructions of a function that has such a product, and
+## nothing for another.
+use pkg.low.func.{Func, NO_VALUE, Op, SELDOM, Ty}
+
+fn high(o: Op) -> bool:
+    o == .MulHighU || o == .MulHighS
+
+## Whether `f` asks for such a word.
+pub fn needed(f: &Func) -> bool:
+    f.op.any(fn(o): high(*o))
+
+## `f` without those instructions.
+pub fn run(f: &Func) -> Func:
+    let mut out = Func {
+        params: f.params.clone(),
+        results: f.results.clone(),
+        vars: f.vars.clone(),
+    }
+    let mut reads: List[u32] = List::filled(f.op.len(), 0)
+    for v in &f.args:
+        reads[usize(*v)] += 1
+    # The new value of each.
+    let mut now: List[u32] = List::with_capacity(f.op.len())
+    let mut checks: List[Check] = []
+    let next: usize = 0
+    # The product that the block's end is a check of.
+    let check: Check? = .None
+    for i in 0..f.op.len():
+        out.follow(f, i)
+        if next < f.blocks.len() && usize(f.blocks[next]) == i:
+            _ := out.block()
+            check = check_of(f, next, &reads)
+            next += 1
+        match &check:
+            .Some(c) if i == c.high || i == c.over =>
+                now.push(NO_VALUE)
+                continue
+            .Some(c) if i == c.branch =>
+                let (x, y) = (now[usize(c.x)], now[usize(c.y)])
+                let (a, b) = (above(&mut out, x, c.signed), above(&mut out, y, c.signed))
+                both := two(&mut out, .Or, a, b)
+                more := upper(&mut out, both)
+                none := out.number(.I64, 0)
+                now.push(out.add(.Branch, .None, &[out.add(.Equal, .Some(.I32), &[more, none])]))
+                checks.push(Check { ...c, x, y, low: now[usize(c.low)] })
+                continue
+            _ => pass
+        let (from, to) = f.operands(i)
+        args := [for k in from..to => now[usize(f.args[k])]]
+        if high(f.op[i]):
+            now.push(word(&mut out, args[0], args[1], f.op[i] == .MulHighS))
+            continue
+        v := out.add(f.op[i], f.ty[i], &args, imm=f.imm[i], size=f.size[i])
+        out.known[usize(v)] = f.known[i]
+        now.push(v)
+    out.next = f.next.clone()
+    for c in &checks:
+        out.follow(f, c.branch)
+        let (stops, goes) = f.next[c.block]
+        divides := out.block()
+        out.next[c.block] = (goes, divides)
+        over := divided(&mut out, c)
+        out.known[usize(out.add(.Branch, .None, &[over]))] = SELDOM
+        out.next[usize(divides)] = (stops, goes)
+    out
+
+# Block `block` ends in `branch` where `over` holds, which says that `low`, the low
+# word of the product of `x` and `y`, is not all of it: `high` is the other word.
+struct Check:
+    block: usize
+    x: u32
+    y: u32
+    low: u32
+    high: usize
+    over: usize
+    branch: usize
+    signed: bool
+
+# The check that block `b` ends in, if it does.
+#
+# Cost: O(1).
+fn check_of(f: &Func, b: usize, reads: &List[u32]) -> Check?:
+    branch := f.block_end(b) - 1
+    if f.op[branch] != .Branch:
+        return .None
+    over := usize(f.args[usize(f.first[branch])])
+    if over < usize(f.blocks[b]) || f.op[over] != .Unequal || reads[over] != 1:
+        return .None
+    let (from, _) = f.operands(over)
+    let (high_, sign) = (usize(f.args[from]), usize(f.args[from + 1]))
+    if high_ < usize(f.blocks[b]) || !high(f.op[high_]) || reads[high_] != 1:
+        return .None
+    signed := f.op[high_] == .MulHighS
+    let (at, _) = f.operands(high_)
+    let (x, y) = (f.args[at], f.args[at + 1])
+    # What the high word is compared with: the low one's sign, or 0.
+    let (word, by) = if signed && f.op[sign] == .ShrS:
+        (usize(f.args[usize(f.first[sign])]), f.args[usize(f.first[sign]) + 1])
+    else if !signed && high_ >= usize(f.blocks[b]) + 2:
+        (high_ - 2, u32(sign))
+    else:
+        return .None
+    k := usize(by)
+    if f.op[k] != .Const || f.imm[k] != (if signed: 63 else: 0) || f.op[word] != .Mul:
+        return .None
+    let (of, _) = f.operands(word)
+    if (f.args[of], f.args[of + 1]) != (x, y):
+        return .None
+    .Some(Check { block: b, x, y, low: u32(word), high: high_, over, branch, signed })
+
+# A number whose high half is 0 where `x` has 32 bits.
+fn above(f: &mut Func, x: u32, signed: bool) -> u32:
+    if !signed:
+        return x
+    half := f.number(.I64, 0x8000_0000)
+    two(&mut *f, .Add, x, half)
+
+# Whether the product of `c` is more than its low word, where a factor has more than
+# 32 bits.
+fn divided(f: &mut Func, c: &Check) -> u32:
+    from := above(&mut *f, c.x, c.signed)
+    more := upper(&mut *f, from)
+    none := f.number(.I64, 0)
+    small := f.add(.Equal, .Some(.I32), &[more, none])
+    by := f.add(.Select, .Some(.I64), &[small, c.y, c.x])
+    other := f.add(.Select, .Some(.I64), &[small, c.x, c.y])
+    got := two(&mut *f, if c.signed: .DivS else: .DivU, c.low, by)
+    f.add(.Unequal, .Some(.I32), &[got, other])
+
+fn two(f: &mut Func, op: Op, x: u32, y: u32) -> u32:
+    f.add(op, .Some(.I64), &[x, y])
+
+# The low and the high half of `v`.
+fn halves(f: &mut Func, v: u32) -> (u32, u32):
+    ones := f.number(.I64, 0xFFFF_FFFF)
+    low := two(&mut *f, .And, v, ones)
+    (low, upper(&mut *f, v))
+
+fn upper(f: &mut Func, v: u32) -> u32:
+    by := f.number(.I32, 32)
+    f.add(.ShrU, .Some(.I64), &[v, by])
+
+# `y` if `x` is negative, else 0.
+fn below(f: &mut Func, x: u32, y: u32) -> u32:
+    last := f.number(.I32, 63)
+    sign := f.add(.ShrS, .Some(.I64), &[x, last])
+    two(&mut *f, .And, sign, y)
+
+fn word(f: &mut Func, x: u32, y: u32, signed: bool) -> u32:
+    let (x0, x1) = halves(&mut *f, x)
+    let (y0, y1) = halves(&mut *f, y)
+    p00 := two(&mut *f, .Mul, x0, y0)
+    p01 := two(&mut *f, .Mul, x0, y1)
+    p10 := two(&mut *f, .Mul, x1, y0)
+    let sum = two(&mut *f, .Mul, x1, y1)
+    # No sum here is above 64 bits.
+    carry := upper(&mut *f, p00)
+    let (low01, high01) = halves(&mut *f, p01)
+    let (low10, high10) = halves(&mut *f, p10)
+    some := two(&mut *f, .Add, carry, low01)
+    middle := two(&mut *f, .Add, some, low10)
+    for part in [high01, high10, upper(&mut *f, middle)]:
+        sum = two(&mut *f, .Add, sum, part)
+    if signed:
+        for (a, b) in [(x, y), (y, x)]:
+            less := below(&mut *f, a, b)
+            sum = two(&mut *f, .Sub, sum, less)
+    sum
+
+tests:
+    use pkg.low.build.new_build
+    use std.testing.{assert, assert_equal}
+
+    # What a function of `x` and `y` gives.
+    fn ran(f: &Func, x: u64, y: u64) -> u64:
+        let mut v: List[u64] = List::filled(f.op.len(), 0)
+        let i: usize = 0
+        while true:
+            let (from, to) = f.operands(i)
+            a := if to > from: v[usize(f.args[from])] else: 0
+            b := if to > from + 1: v[usize(f.args[from + 1])] else: 0
+            v[i] = match f.op[i]:
+                .Param =>
+                    if f.imm[i] == 0: x else: y
+                .Const => f.imm[i]
+                .Add =>
+                    a.checked_add(b).unwrap_or_else(fn(): a.wrapping_add(b))
+                .Sub => a.wrapping_sub(b)
+                .Mul => a.wrapping_mul(b)
+                .And => a & b
+                .ShrU => a >> b
+                .ShrS => u64(i64(a) >> b)
+                .Or => a | b
+                .DivU => a / b
+                .DivS => u64(i64(a) / i64(b))
+                .Equal =>
+                    if a == b: 1 else: 0
+                .Unequal =>
+                    if a != b: 1 else: 0
+                .Select =>
+                    if a != 0: b else: v[usize(f.args[from + 2])]
+                .Return => return a
+                .Branch =>
+                    for k in 0..f.blocks.len():
+                        if f.block_end(k) == i + 1:
+                            let (yes, no) = f.next[k]
+                            i = usize(f.blocks[usize(if a != 0: yes else: no)])
+                            break
+                    continue
+                _ => panic("no other instruction is here")
+            i += 1
+        0
+
+    it("gives the high word of every kind of product"):
+        numbers := [
+            u64(0),
+            1,
+            3,
+            0xFFFF_FFFF,
+            0x1_0000_0000,
+            0x1234_5678_9ABC_DEF0,
+            0x7FFF_FFFF_FFFF_FFFF,
+            0x8000_0000_0000_0000,
+            0xFFFF_FFFF_FFFF_FFFF,
+        ]
+        for signed in [false, true]:
+            let mut f = Func { params: [Ty.I64, Ty.I64], results: [Ty.I64] }
+            _ := f.block()
+            x := f.add(.Param, .Some(.I64), &[], imm=0)
+            y := f.add(.Param, .Some(.I64), &[], imm=1)
+            v := f.add(if signed: .MulHighS else: .MulHighU, .Some(.I64), &[x, y])
+            _ := f.add(.Return, .None, &[v])
+            assert_equal(needed(&f), true)
+            out := run(&f)
+            assert_equal((out.verify(), needed(&out)), (.None, false))
+            for a in numbers.clone():
+                for b in numbers.clone():
+                    let (_, wanted) = a.widening_mul(b)
+                    let high = wanted
+                    if signed && i64(a) < 0:
+                        high = high.wrapping_sub(b)
+                    if signed && i64(b) < 0:
+                        high = high.wrapping_sub(a)
+                    assert_equal(ran(&out, a, b), high)
+            # -1 times itself, and the least number times itself.
+            all := 0xFFFF_FFFF_FFFF_FFFF
+            assert_equal(ran(&out, all, all), if signed: 0 else: all - 1)
+            half := u64(1) << 63
+            assert_equal(ran(&out, half, half), u64(1) << 62)
+
+    it("a checked product stops the program where it has more than one word"):
+        numbers := [
+            u64(0),
+            1,
+            2,
+            0x7FFF_FFFF,
+            0x8000_0000,
+            0xFFFF_FFFF,
+            0x1_0000_0000,
+            0x1_0000_0001,
+            0x7FFF_FFFF_FFFF_FFFF,
+            0x8000_0000_0000_0000,
+            0xFFFF_FFFF_0000_0000,
+            0xFFFF_FFFF_7FFF_FFFF,
+            0xFFFF_FFFF_8000_0000,
+            0xFFFF_FFFF_FFFF_FFFF,
+        ]
+        for signed in [false, true]:
+            let mut b = new_build(false)
+            b.f.params = [Ty.I64, Ty.I64]
+            b.f.results = [Ty.I64]
+            x := b.f.add(.Param, .Some(.I64), &[], imm=0)
+            y := b.f.add(.Param, .Some(.I64), &[], imm=1)
+            low := b.pair(.Mul, x, y)
+            zero := b.f.number(.I64, 0)
+            word := b.pair(if signed: .MulHighS else: .MulHighU, x, y)
+            all := b.pair(.Unequal, word, if signed: b.with(.ShrS, low, 63) else: zero)
+            after := b.then(all)
+            _ := b.f.add(.Return, .None, &[b.f.number(.I64, 77)])
+            b.open = false
+            b.place(after)
+            _ := b.f.add(.Return, .None, &[low])
+            b.open = false
+            b.settle()
+            out := run(&b.f)
+            assert_equal((out.verify(), needed(&out)), (.None, false))
+            assert(out.op.contains(&.Select), "the high word is not asked for")
+            for a in numbers.clone():
+                for c in numbers.clone():
+                    given := if signed:
+                        i64(a).checked_mul(i64(c)).map(fn(v): u64(v))
+                    else:
+                        a.checked_mul(c)
+                    assert_equal(ran(&out, a, c), given.unwrap_or(77), "$a * $c")

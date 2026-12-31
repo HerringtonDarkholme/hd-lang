@@ -4,17 +4,13 @@
   (import "fixture" "copy_clone[i32]" (func $"copy_clone[i32]" (param i32) (result i32)))
   (import "fixture" "impl[T] T?.unwrap_or[i32]" (func $"impl[T] T?.unwrap_or[i32]" (param i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $read (param $values i32) (result i32) (local $index i32) (local $t0 i32)
+  (func $read (param $values i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 11 |     first(values)
     local.get $values
     i32.load $heap offset=8
-    local.set $t0
     i32.const 0
-    local.get $t0
-    i32.ge_u
+    i32.le_u
     if
-      i32.const 0
-      local.set $t0
     else
       local.get $values
       i32.const 0
@@ -22,9 +18,9 @@
       call $"copy_clone[i32]"
       local.set $t0
       i32.const 1
-      local.set $index
+      local.set $t1
     end
-    local.get $index
+    local.get $t1
     local.get $t0
     i32.const 0
     call $"impl[T] T?.unwrap_or[i32]"

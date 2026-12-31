@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $read_after_resize (param $read i32) (param $write i32) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $size i32)
+  (func $read_after_resize (param $read i32) (param $write i32) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $i i32) (local $size i32)
     ;; 7 |     for i in 0..3:
     local.get $read
     i32.load $heap offset=8
@@ -11,25 +11,23 @@
     local.get $read
     i32.load $heap
     local.set $read
-    block
-      loop
+    loop
+      local.get $t1
+      i32.const 3
+      i32.lt_u
+      if
         local.get $t1
-        i32.const 3
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $value
+        local.tee $i
         i32.const 1
         i32.add
         local.set $t1
     ;; 8 |         write.push(i)
         local.get $write
         i32.load $heap offset=8
-        local.set $size
+        local.tee $size
         local.get $write
         i32.load $heap offset=4
-        local.get $size
-        i32.le_u
+        i32.ge_u
         if
           local.get $write
           i32.const 0
@@ -41,7 +39,7 @@
         i32.const 4
         i32.mul
         i32.add
-        local.get $value
+        local.get $i
         i32.store $heap
         local.get $write
         local.get $size
@@ -50,9 +48,9 @@
         i32.store $heap offset=8
     ;; 9 |         total = total + read[3 + i]
         i32.const 3
-        local.get $value
+        local.get $i
         i32.add
-        local.tee $value
+        local.tee $i
         local.get $t0
         i32.ge_u
         if
@@ -61,7 +59,7 @@
         end
         local.get $total
         local.get $read
-        local.get $value
+        local.get $i
         i32.const 4
         i32.mul
         i32.add
@@ -69,7 +67,7 @@
         i32.add
         local.set $total
     ;; 7 |     for i in 0..3:
-        br 0
+        br 1
       end
     end
     ;; ...

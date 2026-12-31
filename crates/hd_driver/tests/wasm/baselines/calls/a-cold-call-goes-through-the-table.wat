@@ -3,9 +3,12 @@
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $check (param $at i32) (param $size i32) (result i32 i32)
     ;; ...
+    if
+      ;; ...
     ;; 13 |     report(at)
+    end
     local.get $at
-    i32.const 1
+    i32.const 0
     call_indirect $table0 (param i32) (result i32 i32)
   )
 )

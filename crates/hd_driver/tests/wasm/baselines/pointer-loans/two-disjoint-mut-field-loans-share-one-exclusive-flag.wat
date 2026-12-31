@@ -3,89 +3,93 @@
   (import "fixture" "loan_shared" (func $loan_shared (param i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $both (param $t i32) (param $other i32) (result i32) (local $t1 i32) (local $x i32) (local $t0 i64) (local $y i32)
-    block
+  (func $both (param $t i32) (param $other i32) (result i32) (local $y'1 i32) (local $y'2 i32) (local $x i32) (local $size i32) (local $self i32) (local $t0 i64)
     ;; 14 |     x := &mut t.a
-      local.get $t
-      i32.const 4
-      i32.sub
-      local.tee $x
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      local.tee $y
-      i32.const 21
-      i32.shr_u
-      local.get $t0
-      i64.const 32
-      i64.shr_u
-      i32.wrap_i64
-      i32.eqz
-      i32.eqz
-      i32.xor
-      local.get $y
-      i32.const 2031616
-      i32.and
-      local.tee $y
-      i32.const 2031616
-      i32.eq
-      if (result i32)
-        local.get $x
-        call $loan_shared
-      else
-        local.get $y
-        i32.const 16
-        i32.shr_u
-      end
-      local.get $t0
-      i32.wrap_i64
-      i32.ne
-      i32.or
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t
-      local.get $t1
-      if
-        local.get $t0
-        i64.const 4294967296
-        i64.sub
-        local.tee $t0
-        i64.const 32
-        i64.shr_u
-        i32.wrap_i64
-        i32.eqz
-        if
-          local.get $t1
-          local.get $t1
-          i32.load $heap
-          i32.const 2097152
-          i32.sub
-          i32.store $heap
-        end
-      end
+    local.get $t
+    i32.const 4
+    i32.sub
+    local.tee $x
+    local.set $y'1
+    local.get $x
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    local.tee $size
+    i32.const 21
+    i32.shr_u
+    i64.const 0
+    i64.const 32
+    i64.shr_u
+    i32.wrap_i64
+    i32.const 0
+    i32.ne
+    i32.ne
+    local.set $self
+    local.get $size
+    i32.const 2031616
+    i32.and
+    local.tee $size
+    i32.const 2031616
+    i32.eq
+    if
       local.get $x
-      local.set $t1
+      call $loan_shared
+      local.set $x
+    else
+      local.get $size
+      i32.const 16
+      i32.shr_u
+      local.set $x
+    end
+    local.get $self
+    local.get $x
+    i64.const 0
+    i32.wrap_i64
+    i32.ne
+    i32.or
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $t
+    local.set $x
+    local.get $y'2
+    if
       local.get $t0
       i64.const 4294967296
-      i64.add
+      i64.sub
       local.tee $t0
       i64.const 32
       i64.shr_u
       i32.wrap_i64
-      i32.const 1
-      i32.eq
+      i32.eqz
       if
-        local.get $t1
-        local.get $t1
+        local.get $y'2
+        local.get $y'2
         i32.load $heap
         i32.const 2097152
-        i32.add
+        i32.sub
         i32.store $heap
       end
-      local.set $x
-      ;; ...
+    end
+    local.get $y'1
+    local.set $y'2
+    local.get $t0
+    i64.const 4294967296
+    i64.add
+    local.tee $t0
+    i64.const 32
+    i64.shr_u
+    i32.wrap_i64
+    i32.const 1
+    i32.eq
+    if
+      local.get $y'1
+      local.get $y'1
+      i32.load $heap
+      i32.const 2097152
+      i32.add
+      i32.store $heap
     end
     ;; ...
   )

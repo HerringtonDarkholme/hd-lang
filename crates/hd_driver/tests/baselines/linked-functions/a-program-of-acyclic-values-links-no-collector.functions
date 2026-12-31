@@ -13,6 +13,7 @@ std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/text/impl StringBuilder.room_text#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
@@ -23,10 +24,7 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.alloc/alloc_large#0
-std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [string]
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
-app/main/main#1
 std/collections.list/push_in_room#0 [string]
 std/rt.bytes/write_unsigned_sized#0
 std/rt.alloc/take#0

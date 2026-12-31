@@ -58,21 +58,21 @@ fn conditional_size(value: Conditional) -> usize:
 fn read_conditional(callback: fn(Conditional) -> usize, value: Conditional) -> usize:
     callback(value)
 > std/rt_tests.stage_case/read_conditional
->   release counted reference (last use)
+>   release std.rt_tests.stage_case.Conditional (last use)
 >   release fn(std.rt_tests.stage_case.Conditional) -> usize (last use)
 
 @inline(.Never)
 fn read(callback: fn(Resource) -> usize, value: Resource) -> usize:
     callback(value)
 > std/rt_tests.stage_case/read
->   release counted reference (last use)
+>   release std.rt_tests.stage_case.Resource [seen] (last use)
 >   release fn(std.rt_tests.stage_case.Resource) -> usize (last use)
 
 @inline(.Never)
 fn identity(callback: fn(Resource) -> Resource, value: Resource) -> Resource:
     callback(value)
 > std/rt_tests.stage_case/identity
->   release counted reference (last use)
+>   release std.rt_tests.stage_case.Resource [seen] (last use)
 >   release fn(std.rt_tests.stage_case.Resource) -> std.rt_tests.stage_case.Resource (last use)
 
 fn keep(value: Resource) -> Resource:
@@ -87,7 +87,7 @@ fn plain_controls() -> void:
     assert_equal(*seen, +1, reason="named callback releases its native owner once")
     inspect := fn(value: Resource) -> usize: value.owned.len()
 > std/rt_tests.stage_case/plain_controls
->   retain counted reference (stored)
+>   retain std.rt_tests.stage_case.Resource [seen] (stored)
 >   release counted reference (last use)
     assert_equal(read(inspect, Resource { seen: seen, owned: List::new() }), 0)
 >   retain *mut i32 (stored)
@@ -146,7 +146,7 @@ fn read_empty(callback: fn(EmptyResource) -> usize, value: EmptyResource) -> usi
 fn read_spread[Args < Tuple](callback: Fn[Args, usize, $()], value: Args) -> usize:
     callback(value...)
 > std/rt_tests.stage_case/read_spread
->   release counted reference (last use)
+>   release std.rt_tests.stage_case.Resource [seen] (last use)
 >   release string (last use)
 >   release fn(std.rt_tests.stage_case.EmptyResource, std.rt_tests.stage_case.Resource, (), string, std.rt_tests.stage_case.EmptyResource) -> usize (last use)
 
@@ -195,9 +195,13 @@ fn empty_controls() -> void:
 fn delayed_size!(value: Resource) -> usize $ Clock:
     cold_starts += 1
 > std/rt_tests.stage_case/delayed_size
->   release counted reference (last use)
-> std/rt_tests.stage_case/delayed_size
 >   retain counted reference (stored)
+>   release counted reference (last use)
+>   retain counted reference (stored)
+> std/rt_tests.stage_case/delayed_size
+>   release counted reference (cancelled)
+>   release counted reference (last use)
+>   release counted reference (last use)
 > std/rt_tests.stage_case/delayed_size
 >   retain counted reference (stored)
     sleep!(ms(1))
@@ -214,8 +218,10 @@ fn prepared_native(literal: bool, seen: *mut i32) -> Suspend[usize] $ Clock:
     if literal:
         constructor = fn!(value: Resource) -> usize $ Clock:
 > std/rt_tests.stage_case/prepared_native
+>   retain std.rt_tests.stage_case.Resource [seen] (stored)
 >   retain counted reference (stored)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 > std/rt_tests.stage_case/prepared_native
 >   release counted reference (cancelled)
 >   release counted reference (last use)
@@ -224,8 +230,6 @@ fn prepared_native(literal: bool, seen: *mut i32) -> Suspend[usize] $ Clock:
 >   retain std.rt_tests.stage_case.Resource [seen] (stored)
 >   retain counted reference (stored)
 >   release fn!(std.rt_tests.stage_case.Resource) -> usize $ std.time.Clock (overwritten)
-> std/rt_tests.stage_case/prepared_native
->   retain counted reference (stored)
             cold_starts += 1
             sleep!(ms(1))
 >   release counted reference (last use)
@@ -237,17 +241,17 @@ fn prepared_native(literal: bool, seen: *mut i32) -> Suspend[usize] $ Clock:
     constructor(Resource { seen: seen, owned: owned })
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
+>   release std.rt_tests.stage_case.Resource [seen] (last use)
 
 pub fn main!() -> void $ Clock:
     plain_controls()
 > std/rt_tests.stage_case/main
->   release *mut i32 (last use)
-> std/rt_tests.stage_case/main
->   release counted reference (last use)
->   release counted reference (last use)
-> std/rt_tests.stage_case/main
 >   retain counted reference (stored)
+>   release *mut i32 (last use)
+>   retain counted reference (stored)
+> std/rt_tests.stage_case/main
+>   release counted reference (last use)
+>   release counted reference (last use)
 > std/rt_tests.stage_case/main
 >   retain counted reference (stored)
     empty_controls()
@@ -264,13 +268,13 @@ pub fn main!() -> void $ Clock:
         assert_equal(cold_starts, started, reason="constructing a native callback does not poll it")
         assert_equal(
             pending!(),
->   retain counted reference (stored)
 >   release counted reference (last use)
+>   release Suspend[usize] (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release Suspend[usize] (cancelled)
 >   release *mut i32 (last use)
 >   release counted reference (last use)
->   release Suspend[usize] (last use)
             1,
             reason="the suspended callback reads its unique input after awaiting",
         )

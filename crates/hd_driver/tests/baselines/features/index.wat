@@ -17,10 +17,10 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $list_write (param $xs i32) (param $i i32) (param $s.0 i32) (param $s.1 i32) (local $t0 i32)
     ;; 16 |     xs[i] = s
-    local.get $i
     local.get $xs
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic'1
       unreachable
@@ -52,7 +52,7 @@
     local.get $s.1
     i32.store $heap offset=4
   )
-  (func $map_write (param $m i32) (param $k.0 i32) (param $k.1 i32) (param $v.0 i32) (param $v.1 i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $index i32) (local $found_hash i32) (local $current i32) (local $other.0 i32) (local $t2 i32) (local $t1 i32)
+  (func $map_write (param $m'1 i32) (param $k.0 i32) (param $k.1 i32) (param $v.0 i32) (param $v.1 i32) (local $found i32) (local $current i32) (local $hasher.bits i32) (local $text.0 i32) (local $at i32) (local $other.0 i32) (local $other.1 i32) (local $t2 i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $low i64) (local $m'2 i64) (local $hy i64) (local $lx i64) (local $ly i64) (local $t1 i32)
     ;; 24 |     m[k] = v
     global.get $stack
     global.get $stack_limit
@@ -77,94 +77,88 @@
     local.get $t0
     local.get $k.1
     i32.store $heap offset=12
-    block
-      local.get $m
-      i32.load $heap offset=24
-      local.get $m
-      i32.load $heap offset=16
-      i32.eq
+    local.get $m'1
+    i32.load $heap offset=24
+    local.get $m'1
+    i32.load $heap offset=16
+    i32.eq
+    if
+      local.get $m'1
+      call $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, string]"
+    end
+    local.get $m'1
+    i32.load $heap offset=16
+    i32.const 2
+    i32.shr_u
+    i32.const 1
+    i32.sub
+    local.set $k.0
+    local.get $m'1
+    i32.load $heap
+    local.get $m'1
+    i32.load $heap offset=16
+    i32.const 20
+    i32.mul
+    i32.add
+    local.set $k.1
+    local.get $m'1
+    i64.load $heap offset=8
+    local.set $hasher.accumulator
+    local.get $t0
+    i64.const 0
+    local.get $t0
+    i32.load $heap offset=12
+    i64.extend_i32_u
+    i64.or
+    local.set $hasher.low
+    i32.const 64
+    local.set $hasher.bits
+    i32.load $heap offset=12
+    local.set $found
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $text.0
+    local.get $found
+    i32.const 8
+    i32.le_u
+    if
+      local.get $found
       if
-        local.get $m
-        call $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, string]"
-      end
-      local.get $m
-      i32.load $heap offset=16
-      i32.const 2
-      i32.shr_u
-      i32.const 1
-      i32.sub
-      local.set $k.0
-      local.get $m
-      i32.load $heap offset=16
-      local.set $k.1
-      local.get $m
-      i32.load $heap
-      local.get $k.1
-      i32.const 20
-      i32.mul
-      i32.add
-      local.set $k.1
-      local.get $m
-      i64.load $heap offset=8
-      i64.const 0
-      local.get $t0
-      i32.load $heap offset=12
-      i64.extend_i32_u
-      i64.or
-      i32.const 64
-      local.set $hasher.bits
-      local.set $hasher.low
-      local.set $hasher.accumulator
-      local.get $t0
-      i32.load $heap offset=8
-      local.get $t0
-      i32.load $heap offset=12
-      local.set $text.1
-      local.set $text.0
-      local.get $text.1
-      i32.const 8
-      i32.le_u
-      if
-        local.get $text.1
+        local.get $found
+        i32.const 8
+        i32.ge_u
         if
-          block
-            local.get $text.1
-            i32.const 8
-            i32.ge_u
-            if
-              local.get $text.0
-              i64.load $heap
-              local.set $low
-              br 1
-            end
-            local.get $text.1
+          local.get $text.0
+          i64.load $heap
+          local.set $low
+        else
+          local.get $found
+          i32.const 4
+          i32.ge_u
+          if
+            local.get $text.0
+            i32.load $heap
+            i64.extend_i32_u
+            local.get $text.0
+            local.get $found
             i32.const 4
-            i32.ge_u
-            if
-              local.get $text.1
-              i32.const 4
-              i32.sub
-              i32.const 8
-              i32.mul
-              local.set $hasher.bits
-              local.get $text.0
-              i32.load $heap
-              i64.extend_i32_u
-              local.get $text.0
-              local.get $text.1
-              i32.const 4
-              i32.sub
-              i32.add
-              i32.load $heap
-              i64.extend_i32_u
-              local.get $hasher.bits
-              i64.extend_i32_u
-              i64.shl
-              i64.or
-              local.set $low
-              br 1
-            end
-            local.get $text.1
+            i32.sub
+            i32.add
+            i32.load $heap
+            i64.extend_i32_u
+            local.get $found
+            i32.const 4
+            i32.sub
+            i32.const 8
+            i32.mul
+            i32.const 63
+            i32.and
+            i64.extend_i32_u
+            i64.shl
+            i64.or
+            local.set $low
+          else
+            local.get $found
             i32.const 2
             i32.ge_u
             if
@@ -172,7 +166,7 @@
               i32.load16_u $heap
               i64.extend_i32_u
               local.set $low
-              local.get $text.1
+              local.get $found
               i32.const 3
               i32.eq
               if (result i64)
@@ -187,430 +181,406 @@
                 local.get $low
               end
               local.set $low
-              br 1
-            end
-            local.get $text.1
-            i32.const 1
-            i32.eq
-            if
-              local.get $text.0
-              i32.load8_u $heap
-              i64.extend_i32_u
-              local.set $low
-              br 1
-            end
-          end
-          i32.const 64
-          local.get $text.1
-          i32.const 8
-          i32.mul
-          i32.add
-          local.tee $text.1
-          local.set $hasher.bits
-          local.get $text.1
-          i32.const 128
-          i32.lt_u
-          if
-            i64.const 0
-            local.get $low
-            i64.or
-            local.set $hasher.high
-          else
-            local.get $hasher.high
-            local.get $low
-            i64.or
-            local.get $hasher.low
-            local.get $hasher.accumulator
-            i64.xor
-            local.set $hasher.accumulator
-            i64.const -4563226453097033507
-            i64.xor
-            local.tee $hasher.low
-            local.get $hasher.accumulator
-            i64.const 4294967295
-            i64.and
-            local.set $lx
-            i64.const 4294967295
-            i64.and
-            local.set $ly
-            local.get $hasher.accumulator
-            i64.const 32
-            i64.shr_u
-            local.tee $hasher.accumulator
-            local.get $hasher.low
-            i64.const 32
-            i64.shr_u
-            local.set $hasher.low
-            local.get $lx
-            local.get $ly
-            i64.mul
-            local.set $ll
-            local.get $lx
-            local.get $hasher.low
-            i64.mul
-            local.set $lx
-            local.get $ly
-            i64.mul
-            local.get $hasher.accumulator
-            local.get $hasher.low
-            i64.mul
-            local.set $hasher.accumulator
-            local.get $lx
-            i64.xor
-            local.tee $hasher.low
-            local.get $hasher.accumulator
-            local.get $ll
-            i64.xor
-            local.set $hasher.accumulator
-            i64.const 32
-            i64.shr_u
-            local.set $lx
-            local.get $hasher.accumulator
-            local.get $lx
-            local.get $hasher.low
-            i64.const 32
-            i64.shl
-            i64.or
-            i64.xor
-            local.set $hasher.accumulator
-            local.get $text.1
-            i32.const 128
-            i32.sub
-            local.tee $hasher.bits
-            i32.eqz
-            if (result i64)
-              i64.const 0
             else
-              local.get $low
-            end
-            local.set $hasher.low
-          end
-        end
-      else
-        local.get $text.0
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $text.0
-          call $retain
-        end
-        local.get $t0
-        i64.const 0
-        i64.store $heap offset=16
-        local.get $t0
-        local.get $hasher.accumulator
-        i64.store $heap offset=24
-        local.get $t0
-        local.get $hasher.low
-        i64.store $heap offset=32
-        local.get $t0
-        local.get $hasher.high
-        i64.store $heap offset=40
-        local.get $t0
-        local.get $hasher.bits
-        i32.store $heap offset=48
-        local.get $t0
-        i32.const 24
-        i32.add
-        local.get $text.0
-        local.get $text.1
-        call $"impl FoldHasher.write_long_str"
-        local.get $text.0
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $text.0
-          call $rt:release_ref
-        end
-        local.get $t0
-        i64.load $heap offset=24
-        local.get $t0
-        i64.load $heap offset=32
-        local.get $t0
-        i64.load $heap offset=40
-        local.get $t0
-        i32.load $heap offset=48
-        local.set $hasher.bits
-        local.set $hasher.high
-        local.set $hasher.low
-        local.set $hasher.accumulator
-      end
-      local.get $hasher.bits
-      i32.eqz
-      if (result i64)
-        local.get $hasher.accumulator
-      else
-        local.get $hasher.low
-        local.get $hasher.accumulator
-        i64.xor
-        local.get $hasher.high
-        i64.const -4563226453097033507
-        i64.xor
-        local.set $hasher.high
-        local.tee $low
-        i64.const 4294967295
-        i64.and
-        local.tee $hasher.low
-        local.get $hasher.high
-        i64.const 4294967295
-        i64.and
-        local.tee $hasher.accumulator
-        local.get $low
-        i64.const 32
-        i64.shr_u
-        local.set $low
-        local.get $hasher.high
-        i64.const 32
-        i64.shr_u
-        local.set $hasher.high
-        i64.mul
-        local.set $lx
-        local.get $hasher.low
-        local.get $hasher.high
-        i64.mul
-        local.set $hasher.low
-        local.get $low
-        local.get $hasher.accumulator
-        i64.mul
-        local.get $low
-        local.get $hasher.high
-        i64.mul
-        local.set $hasher.high
-        local.get $hasher.low
-        i64.xor
-        local.tee $low
-        local.get $hasher.high
-        local.get $lx
-        i64.xor
-        local.set $hasher.high
-        i64.const 32
-        i64.shr_u
-        local.set $hasher.low
-        local.get $hasher.high
-        local.get $hasher.low
-        local.get $low
-        i64.const 32
-        i64.shl
-        i64.or
-        i64.xor
-      end
-      i32.wrap_i64
-      local.tee $hasher.bits
-      i32.const 127
-      i32.and
-      i64.extend_i32_u
-      i64.const 72340172838076673
-      i64.mul
-      local.set $hasher.high
-      local.get $hasher.bits
-      i32.const 7
-      i32.shr_u
-      local.get $k.0
-      i32.and
-      local.set $text.1
-      loop
-        local.get $k.1
-        local.get $text.1
-        i32.const 40
-        i32.mul
-        i32.add
-        local.tee $text.0
-        i64.load $heap
-        local.tee $low
-        local.get $hasher.high
-        i64.xor
-        local.tee $hasher.low
-        i64.const 72340172838076673
-        i64.sub
-        local.get $hasher.low
-        i64.const -1
-        i64.xor
-        i64.and
-        i64.const -9187201950435737472
-        i64.and
-        local.set $hasher.low
-        block
-          local.get $text.0
-          i32.const 8
-          i32.add
-          local.set $t1
-          loop
-            local.get $hasher.low
-            i64.const 0
-            i64.ne
-            i32.eqz
-            br_if 1
-            local.get $t1
-            local.get $hasher.low
-            i64.ctz
-            i32.wrap_i64
-            i32.const 3
-            i32.shr_u
-            i32.const 2
-            i32.shl
-            i32.add
-            i32.load $heap
-            local.set $index
-            local.get $m
-            i32.load $heap
-            local.get $index
-            i32.const 20
-            i32.mul
-            i32.add
-            local.set $index
-            block
-              local.get $index
-              i32.load $heap
-              i32.eqz
-              br_if 0
-              local.get $index
-              i32.const 8
-              i32.add
-              local.get $index
-              i32.load $heap offset=16
-              local.set $found_hash
-              local.set $current
-              local.get $found_hash
-              local.get $hasher.bits
+              local.get $found
+              i32.const 1
               i32.eq
               if
-                local.get $index
-                local.get $t0
-                i32.load $heap offset=8
-                local.get $t0
-                i32.load $heap offset=12
-                local.set $found_hash
-                local.set $other.0
-                i32.load $heap offset=4
-                local.get $found_hash
-                i32.eq
-                if
-                  local.get $index
-                  i32.load $heap
-                  local.get $index
-                  i32.load $heap offset=4
-                  local.get $other.0
-                  local.get $found_hash
-                  call $bytes_mismatch
-                  local.get $index
-                  i32.load $heap offset=4
-                  i32.eq
-                  if
-                    local.get $current
-                    i32.load $heap
-                    local.get $current
-                    local.get $v.0
-                    i32.store $heap
-                    local.get $current
-                    local.get $v.1
-                    i32.store $heap offset=4
-                    local.set $t2
-                    br 7
-                  end
-                end
+                local.get $text.0
+                i32.load8_u $heap
+                i64.extend_i32_u
+                local.set $low
               end
             end
-            local.get $hasher.low
-            local.get $hasher.low
-            i64.const 1
+          end
+        end
+        local.get $found
+        i32.const 8
+        i32.mul
+        local.set $found
+        i32.const 64
+        local.get $found
+        i32.add
+        local.tee $found
+        local.set $hasher.bits
+        local.get $found
+        i32.const 128
+        i32.lt_u
+        if
+          i64.const 0
+          local.get $low
+          i64.or
+          local.set $hasher.high
+        else
+          local.get $hasher.high
+          local.get $low
+          i64.or
+          local.get $hasher.low
+          local.get $hasher.accumulator
+          i64.xor
+          local.set $hasher.low
+          i64.const -4563226453097033507
+          i64.xor
+          local.tee $ly
+          local.get $hasher.low
+          i64.const 4294967295
+          i64.and
+          local.set $lx
+          i64.const 4294967295
+          i64.and
+          local.set $hy
+          local.get $hasher.low
+          i64.const 32
+          i64.shr_u
+          local.tee $hasher.low
+          local.get $ly
+          i64.const 32
+          i64.shr_u
+          local.set $ly
+          local.get $hy
+          i64.mul
+          local.get $lx
+          local.get $ly
+          i64.mul
+          i64.xor
+          local.set $hasher.accumulator
+          local.get $hasher.low
+          local.get $ly
+          i64.mul
+          local.get $lx
+          local.get $hy
+          i64.mul
+          i64.xor
+          local.get $hasher.accumulator
+          i64.const 32
+          i64.shr_u
+          local.get $hasher.accumulator
+          i64.const 32
+          i64.shl
+          i64.or
+          i64.xor
+          local.set $hasher.accumulator
+          local.get $found
+          i32.const 128
+          i32.sub
+          local.tee $hasher.bits
+          i32.eqz
+          if
+          else
+            local.get $low
+            local.set $m'2
+          end
+          local.get $m'2
+          local.set $hasher.low
+        end
+      end
+    else
+      local.get $text.0
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $text.0
+        call $retain
+      end
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=16
+      local.get $t0
+      local.get $hasher.accumulator
+      i64.store $heap offset=24
+      local.get $t0
+      local.get $hasher.low
+      i64.store $heap offset=32
+      local.get $t0
+      local.get $hasher.high
+      i64.store $heap offset=40
+      local.get $t0
+      local.get $hasher.bits
+      i32.store $heap offset=48
+      local.get $t0
+      i32.const 24
+      i32.add
+      local.get $text.0
+      local.get $found
+      call $"impl FoldHasher.write_long_str"
+      local.get $text.0
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $text.0
+        call $rt:release_ref
+      end
+      local.get $t0
+      i64.load $heap offset=24
+      local.set $hasher.accumulator
+      local.get $t0
+      i64.load $heap offset=32
+      local.set $hasher.low
+      local.get $t0
+      i64.load $heap offset=40
+      local.set $hasher.high
+      local.get $t0
+      i32.load $heap offset=48
+      local.set $hasher.bits
+    end
+    local.get $hasher.bits
+    i32.eqz
+    if (result i64)
+      local.get $hasher.accumulator
+    else
+      local.get $hasher.low
+      local.get $hasher.accumulator
+      i64.xor
+      local.tee $hasher.accumulator
+      local.get $hasher.high
+      i64.const -4563226453097033507
+      i64.xor
+      local.set $hy
+      i64.const 4294967295
+      i64.and
+      local.set $lx
+      local.get $hy
+      i64.const 4294967295
+      i64.and
+      local.set $ly
+      local.get $hasher.accumulator
+      i64.const 32
+      i64.shr_u
+      local.tee $hasher.accumulator
+      local.get $hy
+      i64.const 32
+      i64.shr_u
+      local.set $hy
+      local.get $ly
+      i64.mul
+      local.get $lx
+      local.get $hy
+      i64.mul
+      i64.xor
+      local.set $hasher.low
+      local.get $hasher.accumulator
+      local.get $hy
+      i64.mul
+      local.get $lx
+      local.get $ly
+      i64.mul
+      i64.xor
+      local.get $hasher.low
+      i64.const 32
+      i64.shr_u
+      local.get $hasher.low
+      i64.const 32
+      i64.shl
+      i64.or
+      i64.xor
+    end
+    i32.wrap_i64
+    local.tee $hasher.bits
+    i32.const 127
+    i32.and
+    i64.extend_i32_u
+    i64.const 72340172838076673
+    i64.mul
+    local.set $hasher.high
+    local.get $hasher.bits
+    i32.const 7
+    i32.shr_u
+    local.get $k.0
+    i32.and
+    local.set $text.0
+    block
+      block
+        block
+          loop
+            local.get $k.1
+            local.get $text.0
+            i32.const 40
+            i32.mul
+            i32.add
+            local.tee $at
+            i64.load $heap
+            local.tee $low
+            local.get $hasher.high
+            i64.xor
+            local.tee $hasher.low
+            i64.const 72340172838076673
             i64.sub
+            local.get $hasher.low
+            i64.const -1
+            i64.xor
             i64.and
-            local.set $hasher.low
+            i64.const -9187201950435737472
+            i64.and
+            local.set $m'2
+            local.get $at
+            i32.const 8
+            i32.add
+            local.set $t1
+            loop
+              local.get $m'2
+              i64.const 0
+              i64.ne
+              if
+                local.get $m'1
+                i32.load $heap
+                local.get $t1
+                local.get $m'2
+                i64.ctz
+                i32.wrap_i64
+                i32.const 3
+                i32.shr_u
+                i32.const 2
+                i32.shl
+                i32.add
+                i32.load $heap
+                i32.const 20
+                i32.mul
+                i32.add
+                local.tee $found
+                i32.load $heap
+                if
+                  local.get $found
+                  i32.const 8
+                  i32.add
+                  local.set $current
+                  local.get $found
+                  i32.load $heap offset=16
+                  local.get $hasher.bits
+                  i32.eq
+                  if
+                    local.get $found
+                    local.get $t0
+                    i32.load $heap offset=12
+                    local.set $other.1
+                    local.get $t0
+                    i32.load $heap offset=8
+                    local.set $other.0
+                    i32.load $heap offset=4
+                    local.get $other.1
+                    i32.eq
+                    if
+                      local.get $found
+                      i32.load $heap
+                      local.get $found
+                      i32.load $heap offset=4
+                      local.get $other.0
+                      local.get $other.1
+                      call $bytes_mismatch
+                      local.get $found
+                      i32.load $heap offset=4
+                      i32.eq
+                      br_if 6
+                    end
+                  end
+                end
+                local.get $m'2
+                local.get $m'2
+                i64.const 1
+                i64.sub
+                i64.and
+                local.set $m'2
+                br 1
+              end
+            end
+            local.get $low
+            local.get $low
+            i64.const 1
+            i64.shl
+            i64.const -1
+            i64.xor
+            i64.and
+            i64.const -9187201950435737472
+            i64.and
+            i64.const 0
+            i64.ne
+            br_if 2
+            local.get $text.0
+            i32.const 1
+            i32.add
+            local.get $k.0
+            i32.and
+            local.set $text.0
             br 0
           end
         end
-        local.get $low
-        local.get $low
-        i64.const 1
-        i64.shl
-        i64.const -1
-        i64.xor
-        i64.and
-        i64.const -9187201950435737472
-        i64.and
-        i64.const 0
-        i64.ne
-        if
-          local.get $low
-          i64.const -9187201950435737472
-          i64.and
-          i64.ctz
-          i32.wrap_i64
-          i32.const 3
-          i32.shr_u
-          local.set $k.0
-          local.get $m
-          i32.load $heap offset=24
-          local.tee $k.1
-          local.set $text.1
-          local.get $m
-          i32.load $heap
-          local.get $text.1
-          i32.const 20
-          i32.mul
-          i32.add
-          local.get $t0
-          i32.load $heap offset=8
-          local.set $text.1
-          local.get $t0
-          i32.load $heap offset=12
-          local.set $index
-          local.get $t0
-          i32.const 0
-          i32.store $heap offset=8
-          local.get $t0
-          i32.const 0
-          i32.store $heap offset=12
-          local.tee $found_hash
-          local.get $text.1
-          i32.store $heap
-          local.get $found_hash
-          local.get $index
-          i32.store $heap offset=4
-          local.get $found_hash
-          local.get $v.0
-          i32.store $heap offset=8
-          local.get $found_hash
-          local.get $v.1
-          i32.store $heap offset=12
-          local.get $found_hash
-          local.get $hasher.bits
-          i32.store $heap offset=16
-          local.get $m
-          local.get $k.1
-          i32.const 1
-          i32.add
-          i32.store $heap offset=24
-          local.get $text.0
-          local.get $k.0
-          i32.add
-          local.get $hasher.bits
-          i32.const 127
-          i32.and
-          i32.store8 $heap
-          local.get $text.0
-          local.get $k.0
-          i32.const 2
-          i32.shl
-          i32.add
-          local.get $k.1
-          i32.store $heap offset=8
-          local.get $m
-          local.get $m
-          i32.load $heap offset=20
-          i32.const 1
-          i32.add
-          i32.store $heap offset=20
-          br 2
-        end
-        local.get $text.1
-        i32.const 1
-        i32.add
-        local.get $k.0
-        i32.and
-        local.set $text.1
-        br 0
+        local.get $current
+        i32.load $heap
+        local.get $current
+        local.get $v.0
+        i32.store $heap
+        local.get $current
+        local.get $v.1
+        i32.store $heap offset=4
+        local.set $t2
+        br 1
       end
+      local.get $low
+      i64.const -9187201950435737472
+      i64.and
+      i64.ctz
+      i32.wrap_i64
+      i32.const 3
+      i32.shr_u
+      local.set $other.1
+      local.get $m'1
+      i32.load $heap offset=24
+      local.set $k.0
+      local.get $m'1
+      i32.load $heap
+      local.get $k.0
+      i32.const 20
+      i32.mul
+      i32.add
+      local.tee $k.1
+      local.get $t0
+      i32.load $heap offset=8
+      local.get $t0
+      i32.load $heap offset=12
+      local.set $found
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=8
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=12
+      i32.store $heap
+      local.get $k.1
+      local.get $found
+      i32.store $heap offset=4
+      local.get $k.1
+      local.get $v.0
+      i32.store $heap offset=8
+      local.get $k.1
+      local.get $v.1
+      i32.store $heap offset=12
+      local.get $k.1
+      local.get $hasher.bits
+      i32.store $heap offset=16
+      local.get $m'1
+      local.get $k.0
+      i32.const 1
+      i32.add
+      i32.store $heap offset=24
+      local.get $at
+      local.get $other.1
+      i32.add
+      local.get $hasher.bits
+      i32.const 127
+      i32.and
+      i32.store8 $heap
+      local.get $at
+      local.get $other.1
+      i32.const 2
+      i32.shl
+      i32.add
+      local.get $k.0
+      i32.store $heap offset=8
+      local.get $m'1
+      local.get $m'1
+      i32.load $heap offset=20
+      i32.const 1
+      i32.add
+      i32.store $heap offset=20
     end
     local.get $t2
     global.get $heap_floor
@@ -621,11 +591,11 @@
     end
     local.get $t0
     i32.load $heap offset=8
-    local.tee $k.0
+    local.tee $m'1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $k.0
+      local.get $m'1
       call $rt:release_ref
     end
     local.get $t0
@@ -633,14 +603,14 @@
     i32.add
     global.set $stack
   )
-  (func $uniq_read (param $xs i32) (param $i i32) (result i32)
+  (func $uniq_read (param $xs i32) (param $i i32) (result i32) (local $t0 i32)
     ;; 27 |     match xs.get_ref(i):
-    block
-      local.get $i
-      local.get $xs
-      i32.load $heap offset=8
-      i32.ge_u
-      br_if 0
+    local.get $xs
+    i32.load $heap offset=8
+    local.get $i
+    i32.le_u
+    if
+    else
       local.get $xs
       i32.load $heap
       local.get $i
@@ -650,11 +620,11 @@
     ;; 28 |         .Some(s) => s.len()
       i32.load $heap offset=4
     ;; 27 |     match xs.get_ref(i):
-      return
+      local.set $t0
     end
-    i32.const 0
+    local.get $t0
   )
-  (func $map_read (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (param $gmask i32) (param $base i32) (result i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t5 i32) (local $t1 i32)
+  (func $map_read (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (param $k.0 i32) (param $k.1 i32) (result i32) (local $t1 i32) (local $found i32) (local $t3 i32) (local $t4 i32) (local $hasher.bits i32) (local $text.0 i32) (local $at i32) (local $entry i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $low i64) (local $m i64) (local $hx i64) (local $hy i64) (local $lx i64) (local $t2 i32)
     ;; 19 |     match m.get(&k):
     global.get $stack
     global.get $stack_limit
@@ -670,504 +640,477 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $gmask
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $base
-    i32.store $heap offset=12
     block
+      local.get $t0
+      i64.const 0
+      i64.store $heap
+      i32.const 1
+      local.set $t1
+      local.get $t0
+      local.get $k.0
+      i32.store $heap offset=8
+      local.get $t0
+      local.get $k.1
+      i32.store $heap offset=12
       local.get $m.size
       i32.eqz
-      br_if 0
-      local.get $m.entry_capacity
-      i32.const 2
-      i32.shr_u
-      i32.const 1
-      i32.sub
-      local.set $gmask
-      local.get $m.slots.ptr
-      local.get $m.entry_capacity
-      i32.const 20
-      i32.mul
-      i32.add
-      local.set $base
-      local.get $m.seed
-      i64.const 0
-      local.get $t0
-      i32.load $heap offset=12
-      i64.extend_i32_u
-      i64.or
-      local.set $hasher.low
-      local.set $hasher.accumulator
-      i32.const 64
-      local.set $hasher.bits
-      local.get $t0
-      i32.load $heap offset=8
-      local.get $t0
-      i32.load $heap offset=12
-      local.set $text.1
-      local.set $text.0
-      local.get $text.1
-      i32.const 8
-      i32.le_u
       if
-        local.get $text.1
+      else
+        local.get $m.entry_capacity
+        i32.const 2
+        i32.shr_u
+        i32.const 1
+        i32.sub
+        local.set $k.0
+        local.get $m.slots.ptr
+        local.get $m.entry_capacity
+        i32.const 20
+        i32.mul
+        i32.add
+        local.set $k.1
+        local.get $t0
+        i64.const 0
+        local.get $t0
+        i32.load $heap offset=12
+        i64.extend_i32_u
+        i64.or
+        local.get $m.seed
+        local.set $hasher.accumulator
+        local.set $hasher.low
+        i32.const 64
+        local.set $hasher.bits
+        i32.load $heap offset=12
+        local.set $found
+        local.get $t0
+        i32.load $heap offset=8
+        local.set $text.0
+        local.get $found
+        i32.const 8
+        i32.le_u
         if
-          block
-            local.get $text.1
+          local.get $found
+          if
+            local.get $found
             i32.const 8
             i32.ge_u
             if
               local.get $text.0
               i64.load $heap
               local.set $low
-              br 1
-            end
-            local.get $text.1
-            i32.const 4
-            i32.ge_u
-            if
-              local.get $text.1
+            else
+              local.get $found
               i32.const 4
-              i32.sub
-              i32.const 8
-              i32.mul
-              local.set $hasher.bits
-              local.get $text.0
-              i32.load $heap
-              i64.extend_i32_u
-              local.get $text.0
-              local.get $text.1
-              i32.const 4
-              i32.sub
-              i32.add
-              i32.load $heap
-              i64.extend_i32_u
-              local.get $hasher.bits
-              i64.extend_i32_u
-              i64.shl
-              i64.or
-              local.set $low
-              br 1
-            end
-            local.get $text.1
-            i32.const 2
-            i32.ge_u
-            if
-              local.get $text.0
-              i32.load16_u $heap
-              i64.extend_i32_u
-              local.set $low
-              local.get $text.1
-              i32.const 3
-              i32.eq
-              if (result i64)
-                local.get $low
+              i32.ge_u
+              if
                 local.get $text.0
-                i32.load8_u $heap offset=2
+                i32.load $heap
                 i64.extend_i32_u
-                i64.const 16
+                local.get $text.0
+                local.get $found
+                i32.const 4
+                i32.sub
+                i32.add
+                i32.load $heap
+                i64.extend_i32_u
+                local.get $found
+                i32.const 4
+                i32.sub
+                i32.const 8
+                i32.mul
+                i32.const 63
+                i32.and
+                i64.extend_i32_u
                 i64.shl
                 i64.or
+                local.set $low
               else
-                local.get $low
-              end
-              local.set $low
-              br 1
-            end
-            local.get $text.1
-            i32.const 1
-            i32.eq
-            if
-              local.get $text.0
-              i32.load8_u $heap
-              i64.extend_i32_u
-              local.set $low
-              br 1
-            end
-          end
-          i32.const 64
-          local.get $text.1
-          i32.const 8
-          i32.mul
-          i32.add
-          local.tee $text.1
-          local.set $hasher.bits
-          local.get $text.1
-          i32.const 128
-          i32.lt_u
-          if
-            i64.const 0
-            local.get $low
-            i64.or
-            local.set $hasher.high
-          else
-            local.get $hasher.high
-            local.get $low
-            i64.or
-            local.get $hasher.low
-            local.get $hasher.accumulator
-            i64.xor
-            local.set $hasher.accumulator
-            i64.const -4563226453097033507
-            i64.xor
-            local.tee $hasher.low
-            local.get $hasher.accumulator
-            i64.const 4294967295
-            i64.and
-            local.set $lx
-            i64.const 4294967295
-            i64.and
-            local.set $ly
-            local.get $hasher.accumulator
-            i64.const 32
-            i64.shr_u
-            local.tee $hasher.accumulator
-            local.get $hasher.low
-            i64.const 32
-            i64.shr_u
-            local.set $hasher.low
-            local.get $lx
-            local.get $ly
-            i64.mul
-            local.set $ll
-            local.get $lx
-            local.get $hasher.low
-            i64.mul
-            local.set $lx
-            local.get $ly
-            i64.mul
-            local.get $hasher.accumulator
-            local.get $hasher.low
-            i64.mul
-            local.set $hasher.accumulator
-            local.get $lx
-            i64.xor
-            local.tee $hasher.low
-            local.get $hasher.accumulator
-            local.get $ll
-            i64.xor
-            local.set $hasher.accumulator
-            i64.const 32
-            i64.shr_u
-            local.set $lx
-            local.get $hasher.accumulator
-            local.get $lx
-            local.get $hasher.low
-            i64.const 32
-            i64.shl
-            i64.or
-            i64.xor
-            local.set $hasher.accumulator
-            local.get $text.1
-            i32.const 128
-            i32.sub
-            local.tee $hasher.bits
-            i32.eqz
-            if (result i64)
-              i64.const 0
-            else
-              local.get $low
-            end
-            local.set $hasher.low
-          end
-        end
-      else
-        local.get $text.0
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $text.0
-          call $retain
-        end
-        local.get $t0
-        i64.const 0
-        i64.store $heap offset=16
-        local.get $t0
-        local.get $hasher.accumulator
-        i64.store $heap offset=24
-        local.get $t0
-        local.get $hasher.low
-        i64.store $heap offset=32
-        local.get $t0
-        local.get $hasher.high
-        i64.store $heap offset=40
-        local.get $t0
-        local.get $hasher.bits
-        i32.store $heap offset=48
-        local.get $t0
-        i32.const 24
-        i32.add
-        local.get $text.0
-        local.get $text.1
-        call $"impl FoldHasher.write_long_str"
-        local.get $text.0
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $text.0
-          call $rt:release_ref
-        end
-        local.get $t0
-        i64.load $heap offset=24
-        local.get $t0
-        i64.load $heap offset=32
-        local.get $t0
-        i64.load $heap offset=40
-        local.get $t0
-        i32.load $heap offset=48
-        local.set $hasher.bits
-        local.set $hasher.high
-        local.set $hasher.low
-        local.set $hasher.accumulator
-      end
-      local.get $hasher.bits
-      i32.eqz
-      if (result i64)
-        local.get $hasher.accumulator
-      else
-        local.get $hasher.low
-        local.get $hasher.accumulator
-        i64.xor
-        local.get $hasher.high
-        i64.const -4563226453097033507
-        i64.xor
-        local.set $hasher.high
-        local.tee $low
-        i64.const 4294967295
-        i64.and
-        local.tee $hasher.low
-        local.get $hasher.high
-        i64.const 4294967295
-        i64.and
-        local.tee $hasher.accumulator
-        local.get $low
-        i64.const 32
-        i64.shr_u
-        local.set $low
-        local.get $hasher.high
-        i64.const 32
-        i64.shr_u
-        local.set $hasher.high
-        i64.mul
-        local.set $lx
-        local.get $hasher.low
-        local.get $hasher.high
-        i64.mul
-        local.set $hasher.low
-        local.get $low
-        local.get $hasher.accumulator
-        i64.mul
-        local.get $low
-        local.get $hasher.high
-        i64.mul
-        local.set $hasher.high
-        local.get $hasher.low
-        i64.xor
-        local.tee $low
-        local.get $hasher.high
-        local.get $lx
-        i64.xor
-        local.set $hasher.high
-        i64.const 32
-        i64.shr_u
-        local.set $hasher.low
-        local.get $hasher.high
-        local.get $hasher.low
-        local.get $low
-        i64.const 32
-        i64.shl
-        i64.or
-        i64.xor
-      end
-      i32.wrap_i64
-      local.tee $hasher.bits
-      i32.const 127
-      i32.and
-      i64.extend_i32_u
-      i64.const 72340172838076673
-      i64.mul
-      local.set $hasher.high
-      local.get $hasher.bits
-      i32.const 7
-      i32.shr_u
-      local.get $gmask
-      i32.and
-      local.set $text.1
-      loop
-        local.get $base
-        local.get $text.1
-        i32.const 40
-        i32.mul
-        i32.add
-        local.tee $text.0
-        i64.load $heap
-        local.tee $low
-        local.get $hasher.high
-        i64.xor
-        local.tee $hasher.low
-        i64.const 72340172838076673
-        i64.sub
-        local.get $hasher.low
-        i64.const -1
-        i64.xor
-        i64.and
-        i64.const -9187201950435737472
-        i64.and
-        local.set $hasher.low
-        block
-          local.get $text.0
-          i32.const 8
-          i32.add
-          local.set $t1
-          loop
-            local.get $hasher.low
-            i64.const 0
-            i64.ne
-            i32.eqz
-            br_if 1
-            local.get $m.slots.ptr
-            local.get $t1
-            local.get $hasher.low
-            i64.ctz
-            i32.wrap_i64
-            i32.const 3
-            i32.shr_u
-            i32.const 2
-            i32.shl
-            i32.add
-            i32.load $heap
-            local.tee $entry
-            i32.const 20
-            i32.mul
-            i32.add
-            local.set $found
-            block
-              local.get $found
-              i32.load $heap
-              i32.eqz
-              br_if 0
-              local.get $found
-              i32.load $heap offset=16
-              local.set $found_hash
-              local.get $found_hash
-              local.get $hasher.bits
-              i32.eq
-              if
                 local.get $found
-                i32.load $heap offset=4
-                local.get $t0
-                i32.load $heap offset=12
-                i32.eq
+                i32.const 2
+                i32.ge_u
                 if
+                  local.get $text.0
+                  i32.load16_u $heap
+                  i64.extend_i32_u
+                  local.set $low
                   local.get $found
-                  i32.load $heap
+                  i32.const 3
+                  i32.eq
+                  if (result i64)
+                    local.get $low
+                    local.get $text.0
+                    i32.load8_u $heap offset=2
+                    i64.extend_i32_u
+                    i64.const 16
+                    i64.shl
+                    i64.or
+                  else
+                    local.get $low
+                  end
+                  local.set $low
+                else
                   local.get $found
-                  i32.load $heap offset=4
-                  local.get $t0
-                  i32.load $heap offset=8
-                  local.get $t0
-                  i32.load $heap offset=12
-                  call $bytes_mismatch
-                  local.get $found
-                  i32.load $heap offset=4
+                  i32.const 1
                   i32.eq
                   if
-                    i32.const 1
-                    local.get $entry
-                    local.set $t2
-                    local.set $t3
-                    br 7
+                    local.get $text.0
+                    i32.load8_u $heap
+                    i64.extend_i32_u
+                    local.set $low
                   end
                 end
               end
             end
-            local.get $hasher.low
-            local.get $hasher.low
-            i64.const 1
-            i64.sub
-            i64.and
-            local.set $hasher.low
-            br 0
+            local.get $found
+            i32.const 8
+            i32.mul
+            local.set $found
+            i32.const 64
+            local.get $found
+            i32.add
+            local.tee $found
+            local.set $hasher.bits
+            local.get $found
+            i32.const 128
+            i32.lt_u
+            if
+              i64.const 0
+              local.get $low
+              i64.or
+              local.set $hasher.high
+            else
+              local.get $hasher.high
+              local.get $low
+              i64.or
+              local.get $hasher.low
+              local.get $hasher.accumulator
+              i64.xor
+              local.set $hasher.low
+              i64.const -4563226453097033507
+              i64.xor
+              local.tee $hasher.accumulator
+              local.get $hasher.low
+              i64.const 4294967295
+              i64.and
+              local.set $lx
+              i64.const 4294967295
+              i64.and
+              local.set $hy
+              local.get $hasher.low
+              i64.const 32
+              i64.shr_u
+              local.tee $hasher.low
+              local.get $hasher.accumulator
+              i64.const 32
+              i64.shr_u
+              local.set $hasher.accumulator
+              local.get $hy
+              i64.mul
+              local.get $lx
+              local.get $hasher.accumulator
+              i64.mul
+              i64.xor
+              local.set $hx
+              local.get $hasher.low
+              local.get $hasher.accumulator
+              i64.mul
+              local.get $lx
+              local.get $hy
+              i64.mul
+              i64.xor
+              local.get $hx
+              i64.const 32
+              i64.shr_u
+              local.get $hx
+              i64.const 32
+              i64.shl
+              i64.or
+              i64.xor
+              local.set $hasher.accumulator
+              local.get $found
+              i32.const 128
+              i32.sub
+              local.tee $hasher.bits
+              i32.eqz
+              if
+              else
+                local.get $low
+                local.set $m
+              end
+              local.get $m
+              local.set $hasher.low
+            end
           end
+        else
+          local.get $text.0
+          global.get $heap_floor
+          i32.ge_u
+          if
+            local.get $text.0
+            call $retain
+          end
+          local.get $t0
+          i64.const 0
+          i64.store $heap offset=16
+          local.get $t0
+          local.get $hasher.accumulator
+          i64.store $heap offset=24
+          local.get $t0
+          local.get $hasher.low
+          i64.store $heap offset=32
+          local.get $t0
+          local.get $hasher.high
+          i64.store $heap offset=40
+          local.get $t0
+          local.get $hasher.bits
+          i32.store $heap offset=48
+          local.get $t0
+          i32.const 24
+          i32.add
+          local.get $text.0
+          local.get $found
+          call $"impl FoldHasher.write_long_str"
+          local.get $text.0
+          global.get $heap_floor
+          i32.ge_u
+          if
+            local.get $text.0
+            call $rt:release_ref
+          end
+          local.get $t0
+          i64.load $heap offset=24
+          local.set $hasher.accumulator
+          local.get $t0
+          i64.load $heap offset=32
+          local.set $hasher.low
+          local.get $t0
+          i64.load $heap offset=40
+          local.set $hasher.high
+          local.get $t0
+          i32.load $heap offset=48
+          local.set $hasher.bits
         end
-        local.get $low
-        local.get $low
-        i64.const 1
-        i64.shl
-        i64.const -1
-        i64.xor
-        i64.and
-        i64.const -9187201950435737472
-        i64.and
-        i64.const 0
-        i64.ne
-        br_if 1
-        local.get $text.1
-        i32.const 1
-        i32.add
-        local.get $gmask
-        i32.and
-        local.set $text.1
-        br 0
-      end
-    end
-    block
-      block
-        local.get $t3
+        local.get $hasher.bits
         i32.eqz
-        br_if 0
-        local.get $m.slots.ptr
-        local.get $t2
-        i32.const 20
-        i32.mul
-        i32.add
-        local.set $t4
+        if (result i64)
+          local.get $hasher.accumulator
+        else
+          local.get $hasher.low
+          local.get $hasher.accumulator
+          i64.xor
+          local.tee $hx
+          local.get $hasher.high
+          i64.const -4563226453097033507
+          i64.xor
+          local.set $hy
+          i64.const 4294967295
+          i64.and
+          local.set $lx
+          local.get $hy
+          i64.const 4294967295
+          i64.and
+          local.set $hasher.accumulator
+          local.get $hx
+          i64.const 32
+          i64.shr_u
+          local.tee $hx
+          local.get $hy
+          i64.const 32
+          i64.shr_u
+          local.set $hy
+          local.get $hasher.accumulator
+          i64.mul
+          local.get $lx
+          local.get $hy
+          i64.mul
+          i64.xor
+          local.set $hasher.low
+          local.get $hx
+          local.get $hy
+          i64.mul
+          local.get $lx
+          local.get $hasher.accumulator
+          i64.mul
+          i64.xor
+          local.get $hasher.low
+          i64.const 32
+          i64.shr_u
+          local.get $hasher.low
+          i64.const 32
+          i64.shl
+          i64.or
+          i64.xor
+        end
+        i32.wrap_i64
+        local.tee $hasher.bits
+        i32.const 127
+        i32.and
+        i64.extend_i32_u
+        i64.const 72340172838076673
+        i64.mul
+        local.set $hasher.high
+        local.get $hasher.bits
+        i32.const 7
+        i32.shr_u
+        local.get $k.0
+        i32.and
+        local.set $text.0
         block
           block
-            local.get $t4
-            i32.load $heap
-            i32.eqz
-            br_if 0
-            local.get $t4
-            i32.const 8
-            i32.add
-            local.set $t4
-            br 1
+            loop
+              local.get $k.1
+              local.get $text.0
+              i32.const 40
+              i32.mul
+              i32.add
+              local.tee $at
+              i64.load $heap
+              local.tee $low
+              local.get $hasher.high
+              i64.xor
+              local.tee $hasher.low
+              i64.const 72340172838076673
+              i64.sub
+              local.get $hasher.low
+              i64.const -1
+              i64.xor
+              i64.and
+              i64.const -9187201950435737472
+              i64.and
+              local.set $m
+              local.get $at
+              i32.const 8
+              i32.add
+              local.set $t2
+              loop
+                local.get $m
+                i64.const 0
+                i64.ne
+                if
+                  local.get $t2
+                  local.get $m
+                  i64.ctz
+                  i32.wrap_i64
+                  i32.const 3
+                  i32.shr_u
+                  i32.const 2
+                  i32.shl
+                  i32.add
+                  i32.load $heap
+                  local.set $entry
+                  local.get $m.slots.ptr
+                  local.get $entry
+                  i32.const 20
+                  i32.mul
+                  i32.add
+                  local.tee $found
+                  i32.load $heap
+                  if
+                    local.get $found
+                    i32.load $heap offset=16
+                    local.get $hasher.bits
+                    i32.eq
+                    if
+                      local.get $found
+                      i32.load $heap offset=4
+                      local.get $t0
+                      i32.load $heap offset=12
+                      i32.eq
+                      if
+                        local.get $found
+                        i32.load $heap
+                        local.get $found
+                        i32.load $heap offset=4
+                        local.get $t0
+                        i32.load $heap offset=8
+                        local.get $t0
+                        i32.load $heap offset=12
+                        call $bytes_mismatch
+                        local.get $found
+                        i32.load $heap offset=4
+                        i32.eq
+                        br_if 6
+                      end
+                    end
+                  end
+                  local.get $m
+                  local.get $m
+                  i64.const 1
+                  i64.sub
+                  i64.and
+                  local.set $m
+                  br 1
+                end
+              end
+              local.get $low
+              local.get $low
+              i64.const 1
+              i64.shl
+              i64.const -1
+              i64.xor
+              i64.and
+              i64.const -9187201950435737472
+              i64.and
+              i64.const 0
+              i64.ne
+              br_if 2
+              local.get $text.0
+              i32.const 1
+              i32.add
+              local.get $k.0
+              i32.and
+              local.set $text.0
+              br 0
+            end
           end
-          call $rt:panic'3
-          unreachable
+          i32.const 1
+          local.set $t3
+          local.get $entry
+          local.set $t4
+          br 2
         end
-        br 1
       end
     end
+    local.get $t3
+    if (result i32)
+      local.get $m.slots.ptr
+      local.get $t4
+      i32.const 20
+      i32.mul
+      i32.add
+      local.tee $k.0
+      i32.load $heap
+      i32.eqz
+      if
+        call $rt:panic'3
+        unreachable
+      end
+      local.get $k.0
+      i32.const 8
+      i32.add
+    else
+      i32.const 0
+    end
+    local.set $k.0
     ;; 20 |         .Some(v) => v.len()
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $gmask
-    global.get $heap_floor
-    i32.ge_u
+    local.get $t1
     if
-      local.get $gmask
-      call $rt:release_ref
-    end
-    ;; 19 |     match m.get(&k):
-    block
-      block
-    ;; 20 |         .Some(v) => v.len()
-        local.get $t4
-        i32.eqz
-        br_if 0
-        local.get $t4
-        i32.load $heap offset=4
-    ;; 19 |     match m.get(&k):
-        local.set $t5
-        br 1
+      local.get $t0
+      i32.load $heap offset=8
+      local.tee $k.1
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $k.1
+        call $rt:release_ref
       end
+    end
+    local.get $k.0
+    if (result i32)
+      local.get $k.0
+      i32.load $heap offset=4
+    ;; 19 |     match m.get(&k):
+    else
+      i32.const 0
     end
     local.get $m.slots.ptr
     local.get $m.slots.capacity
@@ -1176,7 +1119,6 @@
     local.get $m.used
     local.get $m.seed
     call $rt:release_spilled'1
-    local.get $t5
     local.get $t0
     i32.const 56
     i32.add
@@ -1184,45 +1126,41 @@
   )
   (func $uniq_write (param $xs i32) (param $i i32) (param $s.0 i32) (param $s.1 i32)
     ;; 32 |     match xs.get_mut(i):
-    block
-      local.get $i
-      local.get $xs
-      i32.load $heap offset=8
-      i32.ge_u
-      br_if 0
-      local.get $xs
-      i32.load $heap
-      local.get $i
-      i32.const 8
-      i32.mul
-      i32.add
-    ;; 33 |         .Some(r) => *r = s
-      local.tee $xs
-      i32.load $heap
-      local.get $xs
-      local.get $s.0
-      i32.store $heap
-      local.get $xs
-      local.get $s.1
-      i32.store $heap offset=4
-      local.tee $xs
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $xs
-        call $rt:release_ref
-      end
-    ;; 32 |     match xs.get_mut(i):
-      return
-    end
-    block
+    local.get $xs
+    i32.load $heap offset=8
+    local.get $i
+    i32.le_u
+    if
     ;; 34 |         .None => panic("index")
       call $rt:panic'4
       unreachable
     ;; 32 |     match xs.get_mut(i):
     end
+    local.get $xs
+    i32.load $heap
+    local.get $i
+    i32.const 8
+    i32.mul
+    i32.add
+    local.tee $xs
+    ;; 33 |         .Some(r) => *r = s
+    local.get $s.0
+    local.get $xs
+    i32.load $heap
+    local.set $i
+    i32.store $heap
+    local.get $xs
+    local.get $s.1
+    i32.store $heap offset=4
+    local.get $i
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $i
+      call $rt:release_ref
+    end
   )
-  (func $list_take (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $i i32) (result i32 i32) (local $t0 i32)
+  (func $list_take (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $i i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 13 |     xs[i]
     local.get $i
     local.get $xs.len
@@ -1238,14 +1176,15 @@
     i32.add
     local.tee $i
     i32.load $heap
+    local.tee $t0
     local.get $i
     i32.load $heap offset=4
     local.set $i
-    local.tee $t0
+    local.tee $t1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $t1
       call $retain
     end
     local.get $xs.buffer.ptr

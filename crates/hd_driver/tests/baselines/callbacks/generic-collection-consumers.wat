@@ -14,18 +14,19 @@
     i32.mul
     i32.add
   )
-  (func $projected (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (result i32 i32)
+  (func $projected (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (result i32 i32) (local $t0 i32)
     ;; 17 |     value.map(fn(entry: (i32, i32)) -> i32: entry._0)
-    block
-      local.get $value.0
-      i32.eqz
-      br_if 0
+    local.get $value.0
+    if (result i32)
       i32.const 1
+      local.set $t0
       local.get $value.1
-      return
+    else
+      i32.const 0
     end
-    i32.const 0
-    i32.const 0
+    local.set $value.0
+    local.get $t0
+    local.get $value.0
   )
   (func $"drift_insertion_sort[i32, std.collections.sort.DriftByOrd]" (param $t0 i32) (param $t2 i32) (param $t1 i32) (param $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
     ;; (no span)
@@ -36,13 +37,11 @@
     i32.const 1
     i32.add
     local.set $t2
-    block
-      loop
-        local.get $t2
-        local.get $t3
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $t2
+      local.get $t3
+      i32.lt_u
+      if
         local.get $t0
         local.get $t2
         i32.const 4
@@ -51,13 +50,14 @@
         local.set $t4
         local.get $t2
         local.set $t5
-        block
-          loop
-            local.get $t5
-            local.get $t1
-            i32.gt_u
-            i32.eqz
-            br_if 1
+        loop
+          local.get $t5
+          local.get $t1
+          i32.gt_u
+          if
+            local.get $t4
+            i32.load $heap
+            local.tee $t6
             local.get $t0
             local.get $t5
             i32.const 1
@@ -65,26 +65,23 @@
             i32.const 4
             i32.mul
             i32.add
-            local.get $t4
             i32.load $heap
-            local.set $t6
-            i32.load $heap
-            local.set $t7
-            i32.const 1
-            local.get $t6
-            local.get $t7
+            local.tee $t7
             i32.gt_s
+            i32.const 1
             i32.add
             local.get $t6
             local.get $t7
             i32.lt_s
             i32.sub
-            br_if 1
-            local.get $t5
-            i32.const 1
-            i32.sub
-            local.set $t5
-            br 0
+            i32.eqz
+            if
+              local.get $t5
+              i32.const 1
+              i32.sub
+              local.set $t5
+              br 2
+            end
           end
         end
         local.get $t5
@@ -96,13 +93,11 @@
           local.set $t4
           local.get $t2
           local.set $t6
-          block
-            loop
-              local.get $t6
-              local.get $t5
-              i32.gt_u
-              i32.eqz
-              br_if 1
+          loop
+            local.get $t6
+            local.get $t5
+            i32.gt_u
+            if
               local.get $t0
               local.get $t6
               i32.const 4
@@ -121,7 +116,7 @@
               i32.const 1
               i32.sub
               local.set $t6
-              br 0
+              br 1
             end
           end
           local.get $t0
@@ -136,25 +131,26 @@
         i32.const 1
         i32.add
         local.set $t2
-        br 0
+        br 1
       end
     end
   )
-  (func $folded (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $scale i32) (result i32) (local $cursor.at i32) (local $total i32)
+  (func $folded (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $scale i32) (result i32) (local $cursor.at'1 i32) (local $total i32) (local $cursor.at'2 i32)
     ;; 11 |     values.into_iter().fold(+0, fn(total: i32, value: i32) -> i32: total + value * scale)
-    block
-      loop
-        local.get $cursor.at
-        local.get $values.len
-        i32.ge_u
-        br_if 1
-        local.get $total
-        local.get $values.buffer.ptr
-        local.get $cursor.at
-        local.get $cursor.at
+    loop
+      local.get $cursor.at'1
+      local.get $values.len
+      i32.lt_u
+      if
+        local.get $cursor.at'1
+        local.set $cursor.at'2
+        local.get $cursor.at'1
         i32.const 1
         i32.add
-        local.set $cursor.at
+        local.set $cursor.at'1
+        local.get $total
+        local.get $values.buffer.ptr
+        local.get $cursor.at'2
         i32.const 4
         i32.mul
         i32.add
@@ -163,7 +159,7 @@
         i32.mul
         i32.add
         local.set $total
-        br 0
+        br 1
       end
     end
     local.get $values.buffer.capacity
@@ -178,12 +174,10 @@
   )
   (func $any#1 (param $env i32) (param $value i32) (param $ctx i32) (result i32)
     ;; 8 |     values.any(fn(value: &i32) -> bool: *value == target)
-    local.get $env
-    i32.load $heap offset=4
-    local.set $env
     local.get $value
     i32.load $heap
     local.get $env
+    i32.load $heap offset=4
     i32.eq
   )
   (func $any (param $values i32) (param $target i32) (result i32) (local $index i32) (local $t0 i32)
@@ -198,8 +192,7 @@
       loop
         local.get $index
         local.get $t0
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $values
         local.get $index
@@ -208,23 +201,23 @@
         i32.add
         i32.load $heap
         local.get $target
-        i32.eq
+        i32.ne
         if
+          local.get $index
           i32.const 1
-          return
+          i32.add
+          local.set $index
+          br 1
         end
-        local.get $index
-        i32.const 1
-        i32.add
-        local.set $index
-        br 0
       end
+      i32.const 1
+      return
     end
     i32.const 0
   )
   (func $sorted (param $values i32)
     ;; 14 |     values.sort()
     local.get $values
-    return_call $"impl[T < Ord] List[T].sort[i32]"
+    call $"impl[T < Ord] List[T].sort[i32]"
   )
 )

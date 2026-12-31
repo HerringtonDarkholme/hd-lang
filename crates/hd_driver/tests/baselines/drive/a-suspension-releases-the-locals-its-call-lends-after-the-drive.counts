@@ -16,8 +16,10 @@ struct Holder:
 fn two!(holder: &mut Holder, pair: &mut (List[usize], usize)) -> usize $ Clock:
     sleep!(ms(0))
 > app/main/two
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (by design)
 >   release counted reference (by design)
 > app/main/two
@@ -30,13 +32,11 @@ fn two!(holder: &mut Holder, pair: &mut (List[usize], usize)) -> usize $ Clock:
 > app/main/two
 >   retain counted reference (by design)
 >   retain counted reference (by design)
->   retain counted reference (stored)
-> app/main/two
 >   retain counted reference (stored)
     holder.items = [10, 20]
->   release counted reference (overwritten)
+>   release List[usize] (overwritten)
     pair._0 = [30, 40]
->   release counted reference (overwritten)
+>   release List[usize] (overwritten)
     holder.items[1] + pair._0[1]
 
 fn direct() -> usize $ Clock:
@@ -78,8 +78,10 @@ struct Holder:
 fn two!(holder: &mut Holder, pair: &mut (List[usize], usize)) -> usize $ Clock:
     sleep!(ms(0))
 > app/main/two
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (by design)
 >   release counted reference (by design)
 > app/main/two
@@ -92,13 +94,11 @@ fn two!(holder: &mut Holder, pair: &mut (List[usize], usize)) -> usize $ Clock:
 > app/main/two
 >   retain counted reference (by design)
 >   retain counted reference (by design)
->   retain counted reference (stored)
-> app/main/two
 >   retain counted reference (stored)
     holder.items = [10, 20]
->   release counted reference (overwritten)
+>   release List[usize] (overwritten)
     pair._0 = [30, 40]
->   release counted reference (overwritten)
+>   release List[usize] (overwritten)
     holder.items[1] + pair._0[1]
 
 fn direct() -> usize $ Clock:

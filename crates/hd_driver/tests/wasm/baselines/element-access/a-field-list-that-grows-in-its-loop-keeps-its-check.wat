@@ -3,16 +3,14 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $total (param $b i32) (result i64) (local $s i64) (local $i i32) (local $size i32)
+  (func $total (param $b i32) (result i64) (local $i i32) (local $size i32) (local $s i64)
     ;; 14 |     while i < b.xs.len():
-    block
-      loop
-        local.get $i
-        local.get $b
-        i32.load $heap offset=8
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $b
+      i32.load $heap offset=8
+      i32.lt_u
+      if
     ;; 15 |         if s < 0:
         local.get $s
         i64.const 0
@@ -21,11 +19,10 @@
     ;; 16 |             b.xs.push(1)
           local.get $b
           i32.load $heap offset=8
-          local.set $size
+          local.tee $size
           local.get $b
           i32.load $heap offset=4
-          local.get $size
-          i32.le_u
+          i32.ge_u
           if
             local.get $b
             i32.const 0
@@ -44,9 +41,8 @@
           i32.const 1
           i32.add
           i32.store $heap offset=8
-    ;; 15 |         if s < 0:
-        end
     ;; 17 |         s = s + b.xs[i]
+        end
         local.get $i
         local.get $b
         i32.load $heap offset=8
@@ -71,7 +67,7 @@
         i32.add
         local.set $i
     ;; 14 |     while i < b.xs.len():
-        br 0
+        br 1
       end
     end
     ;; ...

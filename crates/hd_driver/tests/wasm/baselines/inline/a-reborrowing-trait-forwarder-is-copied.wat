@@ -2,20 +2,17 @@
 == @build: dev
 (module
   (import "fixture" "impl[T < Count] Count for &T.weigh[Tally]" (func $"impl[T < Count] Count for &T.weigh[Tally]" (param i32 i32) (result i64)))
-  (func $use_ref (param $state i32) (result i64) (local $t1 i64) (local $held i32) (local $t0 i32)
+  (func $use_ref (param $tally i32) (result i64) (local $t0 i32) (local $t1 i64)
     ;; ...
-    block
-      ;; ...
     ;; 28 |     held.weigh(&mut state)
-      local.set $t0
-      i32.const 0
-      local.set $held
-      local.get $t0
-      local.get $state
-      call $"impl[T < Count] Count for &T.weigh[Tally]"
-      local.set $t1
-      ;; ...
-    end
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $t0
+    i32.const 24
+    i32.add
+    call $"impl[T < Count] Count for &T.weigh[Tally]"
+    local.set $t1
     ;; ...
   )
 )
@@ -27,13 +24,11 @@
     local.get $tally
     i64.load $heap
     local.set $t0
-    block
-      loop
-        local.get $i
-        local.get $t0
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $t0
+      i64.lt_s
+      if
         local.get $state
         local.get $i
         i64.add
@@ -42,9 +37,9 @@
         i64.const 1
         i64.add
         local.set $i
-        br 0
+        br 1
       end
     end
-    local.get $state
+    ;; ...
   )
 )

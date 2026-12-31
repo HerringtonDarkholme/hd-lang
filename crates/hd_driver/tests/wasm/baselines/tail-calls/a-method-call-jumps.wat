@@ -6,25 +6,18 @@
     loop
       local.get $n
       i64.const 0
-      i64.le_s
+      i64.gt_s
       if
-    ;; 10 |             return n
-        local.get $n
-        return
-    ;; 9 |         if n <= 0:
-      end
     ;; 11 |         self.walk(n - self.step)
-      local.get $self
-      local.get $n
-      local.get $self
-      i64.load $heap
-      i64.sub
-      local.set $n
-      local.set $self
-      br 0
-    ;; (no span)
-      return
+        local.get $n
+        local.get $self
+        i64.load $heap
+        i64.sub
+        local.set $n
+        br 1
+    ;; 10 |             return n
+      end
     end
-    unreachable
+    local.get $n
   )
 )

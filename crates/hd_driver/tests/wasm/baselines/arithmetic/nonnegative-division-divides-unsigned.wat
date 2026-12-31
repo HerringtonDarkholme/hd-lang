@@ -3,66 +3,61 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $bucketed (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $value i32)
+  (func $bucketed (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 20 |     for i in 0..n:
-    block
-      loop
+    loop
+      local.get $t0
+      local.get $n
+      i32.lt_s
+      if
         local.get $t0
-        local.get $n
-        i32.ge_s
-        br_if 1
-        local.get $t0
-        local.tee $value
+        local.tee $t1
         i32.const 1
         i32.add
         local.set $t0
-    ;; 22 |         sum = (sum + i / b) % 1000
-        local.get $value
     ;; 21 |         b := i % 64 + 1
-        local.get $value
+        local.get $t1
         i32.const 63
         i32.and
         i32.const 1
         i32.add
+        local.tee $t2
     ;; 22 |         sum = (sum + i / b) % 1000
-        local.tee $value
         i32.eqz
         if
           call $rt:panic
           unreachable
         end
-        local.get $value
-        i32.div_u
-        local.set $value
         local.get $sum
-        local.get $value
+        local.get $t1
+        local.get $t2
+        i32.div_u
         i32.add
         i32.const 1000
         i32.rem_s
         local.set $sum
     ;; 20 |     for i in 0..n:
-        br 0
+        br 1
+    ;; 19 |     let sum = +0
       end
     end
-    ;; 23 |     sum
     local.get $sum
   )
-  (func $checksum (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
+  (func $checksum (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $r i32)
     ;; 13 |     for i in 0..n:
-    block
-      loop
+    loop
+      local.get $t0
+      local.get $n
+      i32.lt_s
+      if
         local.get $t0
-        local.get $n
-        i32.ge_s
-        br_if 1
-        local.get $t0
-        local.tee $value
+        local.tee $r
         i32.const 1
         i32.add
         local.set $t0
     ;; 14 |         r := i % 10007
-        local.get $value
-        local.get $value
+        local.get $r
+        local.get $r
         i64.extend_i32_u
         i64.const 1757988013
         i64.mul
@@ -72,14 +67,14 @@
         i32.const 10007
         i32.mul
         i32.sub
-        local.set $value
+        local.tee $r
     ;; 15 |         total = (total + (r * r) % 10007) % 1000003
-        local.get $total
-        local.get $value
-        local.get $value
+        local.get $r
         i32.mul
-        local.tee $total
+        local.set $r
         local.get $total
+        local.get $r
+        local.get $r
         i64.extend_i32_u
         i64.const 1757988013
         i64.mul
@@ -90,8 +85,8 @@
         i32.mul
         i32.sub
         i32.add
-        local.tee $total
-        local.get $total
+        local.tee $r
+        local.get $r
         i64.extend_i32_u
         i64.const 2251793059
         i64.mul
@@ -103,10 +98,10 @@
         i32.sub
         local.set $total
     ;; 13 |     for i in 0..n:
-        br 0
+        br 1
+    ;; 12 |     let total = +0
       end
     end
-    ;; 16 |     total
     local.get $total
   )
   (func $of_param (param $x i32) (result i32)
@@ -115,148 +110,139 @@
     i32.const 10
     i32.rem_s
   )
-  (func $from_below (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
+  (func $from_below (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32)
     ;; 30 |     for i in -3..n:
     i32.const -3
     local.set $t0
-    block
-      loop
+    loop
+      local.get $t0
+      local.get $n
+      i32.lt_s
+      if
         local.get $t0
-        local.get $n
-        i32.ge_s
-        br_if 1
-        local.get $t0
-        local.tee $value
+        local.tee $t1
         i32.const 1
         i32.add
         local.set $t0
     ;; 31 |         total = total ^ i % 7
         local.get $total
-        local.get $value
+        local.get $t1
         i32.const 7
         i32.rem_s
         i32.xor
         local.set $total
     ;; 30 |     for i in -3..n:
-        br 0
+        br 1
+    ;; 29 |     let total = +0
       end
     end
-    ;; 32 |     total
     local.get $total
   )
   (func $after_step (param $n i32) (result i32) (local $i i32) (local $total i32)
-    ;; 43 |     while true:
-    block
-      loop
     ;; 44 |         i += 1
-        local.get $i
-        i32.const 1
-        i32.add
-        local.set $i
+    loop
+      local.get $i
+      i32.const 1
+      i32.add
+      local.set $i
     ;; 45 |         total = total ^ i % 5
-        local.get $total
-        local.get $i
-        i32.const 5
-        i32.rem_s
-        i32.xor
-        local.set $total
+      local.get $total
+      local.get $i
+      i32.const 5
+      i32.rem_s
+      i32.xor
+      local.set $total
     ;; 46 |         if i >= n:
-        local.get $i
-        local.get $n
-        i32.ge_s
-        br_if 1
-    ;; 43 |     while true:
-        br 0
-      end
+      local.get $i
+      local.get $n
+      i32.lt_s
+      br_if 0
+    ;; 41 |     let i = 0
     end
-    ;; 48 |     total
     local.get $total
   )
-  (func $unreduced (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 v128) (local $t3 v128)
+  (func $unreduced (param $xs i32) (result i32) (local $t0 i32) (local $total i32) (local $t4 i32) (local $t1 v128) (local $t2 v128) (local $t3 v128)
     ;; 36 |     for x in xs:
     local.get $xs
-    i32.load $heap
-    local.get $xs
     i32.load $heap offset=8
-    local.set $xs
     local.set $t0
     local.get $xs
-    i32.const 0
-    i32.sub
-    local.tee $t1
+    i32.load $heap
+    local.set $xs
+    local.get $t0
     i32.const 4
     i32.ge_u
     if
+      local.get $t0
+      local.set $total
       v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
-      local.set $t2
+      local.set $t1
       v128.const i32x4 0x000000ff 0x000000ff 0x000000ff 0x000000ff
-      local.set $t3
-      block
-        loop
-          local.get $t2
-          local.get $t0
-          v128.load $heap
-          local.get $t3
-          v128.and
-          local.get $xs
-          i32.const 4
-          i32.sub
-          local.set $xs
-          local.get $t0
-          i32.const 16
-          i32.add
-          local.set $t0
-          i32x4.add
-          local.set $t2
-          local.get $t1
-          i32.const 4
-          i32.sub
-          local.tee $total
-          local.set $t1
-          local.get $total
-          i32.const 4
-          i32.lt_u
-          br_if 1
-          br 0
-        end
+      local.set $t2
+      loop
+        local.get $xs
+        v128.load $heap
+        local.get $t2
+        v128.and
+        local.set $t3
+        local.get $t0
+        i32.const 4
+        i32.sub
+        local.set $t0
+        local.get $xs
+        i32.const 16
+        i32.add
+        local.set $xs
+        local.get $t1
+        local.get $t3
+        i32x4.add
+        local.set $t1
+        local.get $total
+        i32.const 4
+        i32.sub
+        local.tee $total
+        i32.const 4
+        i32.ge_u
+        br_if 0
       end
-      local.get $t2
-      local.get $t2
+      local.get $t1
+      local.get $t1
       v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
       i8x16.swizzle
       i32x4.add
-      local.tee $t2
-      local.get $t2
+      local.set $t3
+      i32.const 0
+      local.get $t3
+      local.get $t3
       v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
       i8x16.swizzle
       i32x4.add
       i32x4.extract_lane 0
+      i32.add
       local.set $total
     end
-    block
-      loop
+    loop
+      local.get $t0
+      if
         local.get $xs
-        i32.eqz
-        br_if 1
-        local.get $t0
-        local.tee $t1
+        local.tee $t4
         i32.const 4
         i32.add
-        local.set $t0
-        local.get $xs
+        local.set $xs
+        local.get $t0
         i32.const 1
         i32.sub
-        local.set $xs
+        local.set $t0
     ;; 37 |         total = total + (x & 255)
         local.get $total
-        local.get $t1
+        local.get $t4
         i32.load $heap
         i32.const 255
         i32.and
         i32.add
         local.set $total
     ;; 36 |     for x in xs:
-        br 0
+        br 1
       end
     end
     ;; 38 |     total % 10
@@ -269,66 +255,61 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $bucketed (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $value i32)
+  (func $bucketed (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 20 |     for i in 0..n:
-    block
-      loop
+    loop
+      local.get $t0
+      local.get $n
+      i32.lt_s
+      if
         local.get $t0
-        local.get $n
-        i32.ge_s
-        br_if 1
-        local.get $t0
-        local.tee $value
+        local.tee $t1
         i32.const 1
         i32.add
         local.set $t0
-    ;; 22 |         sum = (sum + i / b) % 1000
-        local.get $value
     ;; 21 |         b := i % 64 + 1
-        local.get $value
+        local.get $t1
         i32.const 63
         i32.and
         i32.const 1
         i32.add
+        local.tee $t2
     ;; 22 |         sum = (sum + i / b) % 1000
-        local.tee $value
         i32.eqz
         if
           call $rt:panic
           unreachable
         end
-        local.get $value
-        i32.div_u
-        local.set $value
         local.get $sum
-        local.get $value
+        local.get $t1
+        local.get $t2
+        i32.div_u
         i32.add
         i32.const 1000
         i32.rem_s
         local.set $sum
     ;; 20 |     for i in 0..n:
-        br 0
+        br 1
+    ;; 19 |     let sum = +0
       end
     end
-    ;; 23 |     sum
     local.get $sum
   )
-  (func $checksum (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
+  (func $checksum (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $r i32)
     ;; 13 |     for i in 0..n:
-    block
-      loop
+    loop
+      local.get $t0
+      local.get $n
+      i32.lt_s
+      if
         local.get $t0
-        local.get $n
-        i32.ge_s
-        br_if 1
-        local.get $t0
-        local.tee $value
+        local.tee $r
         i32.const 1
         i32.add
         local.set $t0
     ;; 14 |         r := i % 10007
-        local.get $value
-        local.get $value
+        local.get $r
+        local.get $r
         i64.extend_i32_u
         i64.const 1757988013
         i64.mul
@@ -338,14 +319,14 @@
         i32.const 10007
         i32.mul
         i32.sub
-        local.set $value
+        local.tee $r
     ;; 15 |         total = (total + (r * r) % 10007) % 1000003
-        local.get $total
-        local.get $value
-        local.get $value
+        local.get $r
         i32.mul
-        local.tee $total
+        local.set $r
         local.get $total
+        local.get $r
+        local.get $r
         i64.extend_i32_u
         i64.const 1757988013
         i64.mul
@@ -356,8 +337,8 @@
         i32.mul
         i32.sub
         i32.add
-        local.tee $total
-        local.get $total
+        local.tee $r
+        local.get $r
         i64.extend_i32_u
         i64.const 2251793059
         i64.mul
@@ -369,10 +350,10 @@
         i32.sub
         local.set $total
     ;; 13 |     for i in 0..n:
-        br 0
+        br 1
+    ;; 12 |     let total = +0
       end
     end
-    ;; 16 |     total
     local.get $total
   )
   (func $of_param (param $x i32) (result i32)
@@ -381,148 +362,139 @@
     i32.const 10
     i32.rem_s
   )
-  (func $from_below (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
+  (func $from_below (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32)
     ;; 30 |     for i in -3..n:
     i32.const -3
     local.set $t0
-    block
-      loop
+    loop
+      local.get $t0
+      local.get $n
+      i32.lt_s
+      if
         local.get $t0
-        local.get $n
-        i32.ge_s
-        br_if 1
-        local.get $t0
-        local.tee $value
+        local.tee $t1
         i32.const 1
         i32.add
         local.set $t0
     ;; 31 |         total = total ^ i % 7
         local.get $total
-        local.get $value
+        local.get $t1
         i32.const 7
         i32.rem_s
         i32.xor
         local.set $total
     ;; 30 |     for i in -3..n:
-        br 0
+        br 1
+    ;; 29 |     let total = +0
       end
     end
-    ;; 32 |     total
     local.get $total
   )
   (func $after_step (param $n i32) (result i32) (local $i i32) (local $total i32)
-    ;; 43 |     while true:
-    block
-      loop
     ;; 44 |         i += 1
-        local.get $i
-        i32.const 1
-        i32.add
-        local.set $i
+    loop
+      local.get $i
+      i32.const 1
+      i32.add
+      local.set $i
     ;; 45 |         total = total ^ i % 5
-        local.get $total
-        local.get $i
-        i32.const 5
-        i32.rem_s
-        i32.xor
-        local.set $total
+      local.get $total
+      local.get $i
+      i32.const 5
+      i32.rem_s
+      i32.xor
+      local.set $total
     ;; 46 |         if i >= n:
-        local.get $i
-        local.get $n
-        i32.ge_s
-        br_if 1
-    ;; 43 |     while true:
-        br 0
-      end
+      local.get $i
+      local.get $n
+      i32.lt_s
+      br_if 0
+    ;; 41 |     let i = 0
     end
-    ;; 48 |     total
     local.get $total
   )
-  (func $unreduced (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 v128) (local $t3 v128)
+  (func $unreduced (param $xs i32) (result i32) (local $t0 i32) (local $total i32) (local $t4 i32) (local $t1 v128) (local $t2 v128) (local $t3 v128)
     ;; 36 |     for x in xs:
     local.get $xs
-    i32.load $heap
-    local.get $xs
     i32.load $heap offset=8
-    local.set $xs
     local.set $t0
     local.get $xs
-    i32.const 0
-    i32.sub
-    local.tee $t1
+    i32.load $heap
+    local.set $xs
+    local.get $t0
     i32.const 4
     i32.ge_u
     if
+      local.get $t0
+      local.set $total
       v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
-      local.set $t2
+      local.set $t1
       v128.const i32x4 0x000000ff 0x000000ff 0x000000ff 0x000000ff
-      local.set $t3
-      block
-        loop
-          local.get $t2
-          local.get $t0
-          v128.load $heap
-          local.get $t3
-          v128.and
-          local.get $xs
-          i32.const 4
-          i32.sub
-          local.set $xs
-          local.get $t0
-          i32.const 16
-          i32.add
-          local.set $t0
-          i32x4.add
-          local.set $t2
-          local.get $t1
-          i32.const 4
-          i32.sub
-          local.tee $total
-          local.set $t1
-          local.get $total
-          i32.const 4
-          i32.lt_u
-          br_if 1
-          br 0
-        end
+      local.set $t2
+      loop
+        local.get $xs
+        v128.load $heap
+        local.get $t2
+        v128.and
+        local.set $t3
+        local.get $t0
+        i32.const 4
+        i32.sub
+        local.set $t0
+        local.get $xs
+        i32.const 16
+        i32.add
+        local.set $xs
+        local.get $t1
+        local.get $t3
+        i32x4.add
+        local.set $t1
+        local.get $total
+        i32.const 4
+        i32.sub
+        local.tee $total
+        i32.const 4
+        i32.ge_u
+        br_if 0
       end
-      local.get $t2
-      local.get $t2
+      local.get $t1
+      local.get $t1
       v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
       i8x16.swizzle
       i32x4.add
-      local.tee $t2
-      local.get $t2
+      local.set $t3
+      i32.const 0
+      local.get $t3
+      local.get $t3
       v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
       i8x16.swizzle
       i32x4.add
       i32x4.extract_lane 0
+      i32.add
       local.set $total
     end
-    block
-      loop
+    loop
+      local.get $t0
+      if
         local.get $xs
-        i32.eqz
-        br_if 1
-        local.get $t0
-        local.tee $t1
+        local.tee $t4
         i32.const 4
         i32.add
-        local.set $t0
-        local.get $xs
+        local.set $xs
+        local.get $t0
         i32.const 1
         i32.sub
-        local.set $xs
+        local.set $t0
     ;; 37 |         total = total + (x & 255)
         local.get $total
-        local.get $t1
+        local.get $t4
         i32.load $heap
         i32.const 255
         i32.and
         i32.add
         local.set $total
     ;; 36 |     for x in xs:
-        br 0
+        br 1
       end
     end
     ;; 38 |     total % 10

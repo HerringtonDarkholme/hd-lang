@@ -5,13 +5,11 @@
   (func $global_pointer (param $header i32) (param $n i32) (result i32) (local $raw i32) (local $i i32) (local $total i32)
     ;; ...
     ;; 23 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i32.lt_u
+      if
     ;; 24 |         raw.offset(i).write(i)
         local.get $raw
         local.get $i
@@ -29,9 +27,8 @@
     ;; 26 |             panic_with("index", "index")
           call $rt:panic
           unreachable
-    ;; 25 |         if i >= header.length:
-        end
     ;; 27 |         total = total + i
+        end
         local.get $total
         local.get $i
         i32.add
@@ -42,7 +39,7 @@
         i32.add
         local.set $i
     ;; 23 |     while i < n:
-        br 0
+        br 1
       end
     end
     ;; ...

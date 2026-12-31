@@ -19,7 +19,7 @@
     local.get $value.owner.buffer.ptr
     local.get $value.owner.buffer.capacity
     local.get $value.owner.len
-    return_call $rt:hd:pkg:c1db17f466cb6f485cf018c4c3e1a730/keep
+    call $rt:hd:pkg:c1db17f466cb6f485cf018c4c3e1a730/keep
   )
   (func $rt:enc'1 (param $t8 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; (no span)

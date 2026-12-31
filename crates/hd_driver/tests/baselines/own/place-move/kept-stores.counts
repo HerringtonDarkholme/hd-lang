@@ -21,7 +21,7 @@ struct Big:
 fn touch(xs: &mut List[Big]) -> void:
     xs[0].name = "touched"
 > app/main/touch
->   release counted reference (overwritten)
+>   release string (overwritten)
 
 @inline(.Never)
 fn size(text: string) -> usize:
@@ -47,7 +47,7 @@ fn write_between(xs: &mut List[Big], i: usize) -> void:
 > app/main/write_between
 >   retain app.main.Big [name.0, items] (stored)
     xs[i].name = "new"
->   release counted reference (overwritten)
+>   release string (overwritten)
     xs[i] = c
 >   release app.main.Big [name.0, items] (last use)
 
@@ -128,5 +128,5 @@ fn lent_then_dropped(b: &mut Big) -> usize:
     n := size(b.name)
     b.name = "new"
 > app/main/lent_then_dropped
->   release counted reference (overwritten)
+>   release string (overwritten)
     n

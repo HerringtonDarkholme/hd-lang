@@ -12,10 +12,10 @@ std/rt.alloc/owner#0
 std/rt_tests.stage_case/main#0
 std/rt.memory/free_room#0
 std/rt.alloc/block_bytes#0
+std/rt.thread/exit#0
 std/rt.alloc/orphan_candidates#0
 std/rt.thread/new_block#0 [u32]
 std/rt.alloc/release_acyclic#0
-std/rt.thread/end#0
 std/rt.thread/run#0 [u32]
 std/rt.cycle/defer_candidates#0
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [usize]
@@ -23,7 +23,6 @@ std/rt.alloc/full#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/console/line_of#0
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [usize]
-std/rt.alloc/registry_pages#0
 std/rt.alloc/adopted#0
 std/rt.alloc/unlink#0
 std/rt_tests.stage_case/main#1
@@ -42,18 +41,14 @@ std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
 std/rt.alloc/joined#0
 std/rt.cycle/hold_room_slow#0
-std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [usize]
 std/rt.alloc/foreign_block#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [usize]
 std/rt.thread/exit#adapter
-std/rt.thread/produce#0 [u32]
-std/thread/impl[T < Send] Drop for Handle[T].drop#0 [u32]
 std/rt.alloc/alloc_large#0
 std/rt.thread/run#adapter
-std/rt.alloc/allocation_pages#0
 std/rt.thread/run_here#0 [u32]
 std/rt.alloc/alloc_from_span#0
 std/rt.thread/abandon#0 [u32]
@@ -67,8 +62,8 @@ rt:hd:Console/write_sync
 rt:release_ref
 rt:panic_str
 rt:panic#0
-rt:panic#1
 rt:release_known
+rt:panic#1
 rt:panic_with
 rt:panic#2
 rt:release_spilled

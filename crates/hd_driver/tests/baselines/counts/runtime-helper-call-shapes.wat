@@ -9,7 +9,7 @@
     local.get $value
     i32.load $heap
   )
-  (func $main_like (param $value i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $main_like (param $value i32) (result i32) (local $t0 i32)
     ;; 11 |     let saved = box(value)
     global.get $stack
     global.get $stack_limit
@@ -25,29 +25,18 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $t1
-      local.get $value
-      i32.store $heap
-      local.get $t1
-    ;; 12 |     read(saved)
-      call $read
-      local.set $value
-    ;; 11 |     let saved = box(value)
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t1
-    end
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
     local.get $value
+    i32.store $heap offset=8
+    ;; 12 |     read(saved)
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $read
+    ;; 11 |     let saved = box(value)
     local.get $t0
     i32.const 16
     i32.add

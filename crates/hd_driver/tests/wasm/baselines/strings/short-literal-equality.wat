@@ -18,12 +18,12 @@
     local.set $text.0
     local.get $text.1
     local.get $text.0
-    i32.load $heap align=1
+    i32.load $heap
     i32.const 1684234849
     i32.eq
     i32.and
     local.get $text.0
-    i32.load $heap offset=3 align=1
+    i32.load $heap offset=3
     i32.const 1734763876
     i32.eq
     i32.and
@@ -38,7 +38,7 @@
     i32.const 335 ;; &"abcdefgh"
     local.get $text.1
     select
-    i64.load $heap align=1
+    i64.load $heap
     i64.const 7523094288207667809
     i64.eq
     i32.and
@@ -75,12 +75,12 @@
     local.set $text.0
     local.get $text.1
     local.get $text.0
-    i32.load16_u $heap align=1
+    i32.load16_u $heap
     i32.const 25185
     i32.eq
     i32.and
     local.get $text.0
-    i32.load16_u $heap offset=1 align=1
+    i32.load16_u $heap offset=1
     i32.const 25442
     i32.eq
     i32.and
@@ -106,58 +106,60 @@
     local.set $text.0
     local.get $text.1
     local.get $text.0
-    i64.load $heap align=1
+    i64.load $heap
     i64.const 7523094288207667809
     i64.eq
     i32.and
     local.get $text.0
-    i64.load $heap offset=8 align=1
+    i64.load $heap offset=8
     i64.const 8101815670912281193
     i64.eq
     i32.and
   )
   (func $range (param $text.0 i32) (param $text.1 i32) (param $start i32) (param $end i32) (result i32)
     ;; 46 |     text.slice(start, end) == "a"
-    block
-      local.get $start
+    local.get $end
+    local.get $start
+    i32.lt_u
+    if (result i32)
+      i32.const 1
+    else
       local.get $end
+      local.get $text.1
       i32.gt_u
-      i32.eqz
-      if
-        local.get $end
-        local.get $text.1
-        i32.gt_u
-        i32.eqz
-        br_if 1
-      end
+    end
+    if
       i32.const 0
       call_indirect $table0 
       unreachable
     end
-    block
-      block
+    block (result i32)
+      local.get $start
+      if
         local.get $start
-        if
-          local.get $start
-          local.get $text.1
-          i32.lt_u
-          if
-            local.get $text.0
-            local.get $start
-            i32.add
-            i32.load8_u $heap
-            i32.const 192
-            i32.and
-            i32.const 128
-            i32.eq
-            br_if 2
-          end
-        end
-        local.get $end
         local.get $text.1
         i32.lt_u
-        i32.eqz
-        br_if 1
+        if
+          local.get $text.0
+          local.get $start
+          i32.add
+          i32.load8_u $heap
+          i32.const 192
+          i32.and
+          i32.const 128
+          i32.eq
+          if
+            i32.const 1
+    ;; (no span)
+            br 3
+    ;; 46 |     text.slice(start, end) == "a"
+          end
+        end
+      end
+      local.get $end
+      local.get $text.1
+      i32.lt_u
+      if (result i32)
         local.get $text.0
         local.get $end
         i32.add
@@ -166,13 +168,21 @@
         i32.and
         i32.const 128
         i32.eq
-        i32.eqz
-        br_if 1
+      else
+        i32.const 0
       end
+    end
+    if
       i32.const 1
       call_indirect $table0 
       unreachable
     end
+    local.get $end
+    local.get $start
+    i32.sub
+    i32.const 1
+    i32.eq
+    local.tee $text.1
     local.get $text.0
     local.get $start
     i32.add
@@ -181,18 +191,9 @@
     local.get $end
     i32.ne
     select
-    local.get $end
-    local.get $start
-    i32.sub
-    i32.const 1
-    i32.eq
-    local.set $text.0
     i32.const 343 ;; &"a"
-    local.get $text.0
-    select
-    local.set $text.1
-    local.get $text.0
     local.get $text.1
+    select
     i32.load8_u $heap
     i32.const 97
     i32.eq
@@ -212,22 +213,20 @@
     i32.const 363 ;; &"ab"
     local.get $text.1
     select
-    i32.load16_u $heap align=1
+    i32.load16_u $heap
     i32.const 25185
     i32.eq
     i32.and
   )
   (func $local_unknown (param $value.0 i32) (param $value.1 i32) (param $other.0 i32) (param $other.1 i32) (result i32)
-    ;; 33 |     key = Key(value)
+    ;; 34 |     string(key) == other
     local.get $value.0
     local.get $value.1
-    ;; 34 |     string(key) == other
     local.get $other.0
     local.get $other.1
     call $str_eq
-    ;; 33 |     key = Key(value)
-    local.get $value.0
     ;; 32 |     let key = Key("abc")
+    local.get $value.0
     global.get $heap_floor
     i32.ge_u
     if
@@ -248,12 +247,12 @@
     local.set $text.0
     local.get $text.1
     local.get $text.0
-    i64.load $heap align=1
+    i64.load $heap
     i64.const 7523094288207667809
     i64.eq
     i32.and
     local.get $text.0
-    i64.load $heap offset=7 align=1
+    i64.load $heap offset=7
     i64.const 8029475498074204520
     i64.eq
     i32.and
@@ -276,7 +275,7 @@
     i32.const 401 ;; &"abcd"
     local.get $text.1
     select
-    i32.load $heap align=1
+    i32.load $heap
     i32.const 1684234849
     i32.eq
     i32.and
@@ -299,12 +298,12 @@
     local.set $text.0
     local.get $text.1
     local.get $text.0
-    i32.load $heap align=1
+    i32.load $heap
     i32.const -268391997
     i32.eq
     i32.and
     local.get $text.0
-    i32.load $heap offset=3 align=1
+    i32.load $heap offset=3
     i32.const -2103861264
     i32.eq
     i32.and

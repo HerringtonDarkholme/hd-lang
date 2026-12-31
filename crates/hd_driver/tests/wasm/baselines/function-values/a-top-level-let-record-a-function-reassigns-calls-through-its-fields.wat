@@ -2,19 +2,19 @@
 (module
   (import "fixture" "release_value[Ops]" (func $"release_value[Ops]" (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "OPS" (global $OPS (mut i32)))
-  (import "fixture" "OPS.1" (global $OPS.1 (mut i32)))
+  (import "fixture" "binding" (global $binding (mut i32)))
+  (import "fixture" "binding.1" (global $binding.1 (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $swap
     ;; 18 |     OPS = Ops { add: minus, neg: fn(x): x }
-    global.get $OPS
-    global.get $OPS.1
-    call $"release_value[Ops]"
+    global.get $binding
+    global.get $binding.1
     i32.const 228 ;; &vtable[minus#adapter]
+    global.set $binding
     i32.const 240 ;; &vtable[swap#1]
-    global.set $OPS.1
-    global.set $OPS
+    global.set $binding.1
+    call $"release_value[Ops]"
   )
   (func $minus (param $a i64) (param $b i64) (result i64)
     ;; 13 |     a - b
@@ -29,13 +29,13 @@
   (func $init.init
     ;; 15 | let OPS = Ops { add: plus, neg: fn(x): -x }
     i32.const 252 ;; &vtable[plus#adapter]
+    global.set $binding
     i32.const 264 ;; &vtable[init.init#1]
-    global.set $OPS.1
-    global.set $OPS
+    global.set $binding.1
   )
   (func $run (param $a i64) (param $b i64) (result i64) (local $t0 i32) (local $t4 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 21 |     (OPS.neg)((OPS.add)(a, b))
-    global.get $OPS.1
+    global.get $binding.1
     local.tee $t0
     local.set $t1
     block
@@ -56,7 +56,7 @@
       i32.add
       i32.store $heap
     end
-    global.get $OPS
+    global.get $binding
     local.tee $t4
     local.set $t1
     block

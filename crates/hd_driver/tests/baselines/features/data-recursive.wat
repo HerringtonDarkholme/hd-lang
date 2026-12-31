@@ -5,69 +5,75 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $total (param $head i32) (result i32) (local $n i32) (local $self.1 i32)
-    ;; 17 |     while true:
-    block
-      loop
+  (func $total (param $head i32) (result i32) (local $n i32) (local $c i32)
+    ;; 18 |         match cur:
+    loop
+      local.get $head
+      local.tee $c
     ;; 19 |             .Some(c) =>
-        local.get $head
-        i32.eqz
-        br_if 1
+      if
     ;; 20 |                 n += c.name.len()
-        local.get $head
-        i32.load $heap offset=4
-        local.set $self.1
         local.get $n
-        local.get $self.1
+        local.get $c
+        i32.load $heap offset=4
         i32.add
         local.set $n
     ;; 21 |                 cur = c.next
-        local.get $head
+        local.get $c
         i32.load $heap offset=8
-        local.tee $self.1
+        local.tee $c
         if
-          local.get $self.1
-          i32.const 8
-          i32.sub
-          i32.load $heap
+          local.get $c
           if
-            local.get $self.1
-            call $retain_known
+            local.get $c
+            i32.const 8
+            i32.sub
+            i32.load $heap
+            if
+              local.get $c
+              call $retain_known
+            end
           end
         end
         local.get $head
         if
           local.get $head
-          i32.const 8
-          i32.sub
-          i32.load $heap
-          global.get $tracing
-          i32.or
           if
             local.get $head
-            call $rt:release_known
+            i32.const 8
+            i32.sub
+            i32.load $heap
+            global.get $tracing
+            i32.or
+            if
+              local.get $head
+              call $rt:release_known
+            end
           end
         end
-        local.get $self.1
+        local.get $c
         local.set $head
     ;; 17 |     while true:
-        br 0
+        br 1
       end
     end
     local.get $head
     if
       local.get $head
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
       if
         local.get $head
-        call $rt:release_known
+        i32.const 8
+        i32.sub
+        i32.load $heap
+        global.get $tracing
+        i32.or
+        if
+          local.get $head
+          call $rt:release_known
+        end
       end
     end
-    ;; 23 |     n
+    ;; 15 |     let n: usize = 0
     local.get $n
   )
   (func $push_front (param $head i32) (param $name.0 i32) (param $name.1 i32) (result i32) (local $t0 i32)

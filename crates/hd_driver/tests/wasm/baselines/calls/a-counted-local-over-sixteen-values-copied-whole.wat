@@ -21,7 +21,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $copy_kept (param $x i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $t3 i64) (local $t5 i32) (local $t4 i32)
+  (func $copy_kept (param $x i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t1 i64)
     ;; 62 |     let a = mk(x)
     global.get $stack
     global.get $stack_limit
@@ -37,108 +37,80 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $x
-      local.get $t0
-      i32.const 96
-      i32.add
-      call $mk
-      local.get $t0
-      i32.const 96
-      i32.add
-      local.set $x
+    local.get $x
+    local.get $t0
+    i32.const 96
+    i32.add
+    call $mk
     ;; 63 |     let b = a
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.get $t0
-      i32.const 96
-      i32.add
-      i32.const 88
-      memory.copy $heap $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      call $"retain_value[Outer]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $t0
+    i32.const 96
+    i32.add
+    i32.const 88
+    memory.copy $heap $heap
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"retain_value[Outer]"
     ;; 62 |     let a = mk(x)
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $x
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    i32.const 1
+    local.set $x
     ;; 64 |     let n = take(a)
-      local.get $t0
-      i32.const 96
-      i32.add
-      call $take
-      local.set $t1
+    local.get $t0
+    i32.const 96
+    i32.add
+    call $take
     ;; 65 |     n + b.inner.f3 + i32(b.tag.len())
-      i32.load $heap offset=20
-      local.get $t1
-      i64.extend_i32_s
-      local.set $t2
-      i64.extend_i32_s
-      local.set $t3
-      local.get $t2
-      local.get $t3
-      i64.add
-      local.tee $t2
-      i64.const 2147483647
-      i64.gt_s
-      local.get $t2
-      i64.const -2147483648
-      i64.lt_s
-      i32.or
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t2
-      i32.wrap_i64
-      local.set $t1
-      local.get $x
-      i32.const 76
+    i64.extend_i32_s
+    local.get $t0
+    i32.load $heap offset=28
+    i64.extend_i32_s
+    i64.add
+    local.tee $t1
+    i32.wrap_i64
+    local.tee $t2
+    i64.extend_i32_s
+    local.get $t1
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t0
+    i32.const 84
+    i32.add
+    call $"impl string.len"
+    local.set $t3
+    local.get $x
+    if
+      local.get $t0
+      i32.const 8
       i32.add
-      call $"impl string.len"
-      local.set $t4
-      i32.const 0
-      local.set $t5
-      local.get $x
-      if
-        local.get $x
-        if
-          local.get $x
-          call $"release_value[Outer]"
-        end
-      end
-      i32.const 0
-      local.set $x
-      local.get $t4
-      local.get $t1
-      i64.extend_i32_s
-      local.set $t2
-      i64.extend_i32_s
-      local.set $t3
-      local.get $t2
-      local.get $t3
-      i64.add
-      local.tee $t2
-      i64.const 2147483647
-      i64.gt_s
-      local.get $t2
-      i64.const -2147483648
-      i64.lt_s
-      i32.or
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t2
-      i32.wrap_i64
+      call $"release_value[Outer]"
+    end
+    i32.const 0
+    local.set $x
+    local.get $t2
+    i64.extend_i32_s
+    local.get $t3
+    i64.extend_i32_s
+    i64.add
+    local.tee $t1
+    i32.wrap_i64
+    local.tee $x
+    i64.extend_i32_s
+    local.get $t1
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
     ;; 62 |     let a = mk(x)
-      local.set $x
     end
     local.get $x
     local.get $t0
@@ -146,7 +118,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i64) (local $t4 i32) (local $t5 i64) (local $t6 i32) (local $t7 i64) (local $t8 i32) (local $t9 i64) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i64) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i64) (local $t22 i32) (local $t21 i32) (local $t23 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t4 i32) (local $t6 i32) (local $t8 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t21 i32) (local $t22 i32) (local $t1 i64) (local $t3 i64) (local $t5 i64) (local $t7 i64) (local $t9 i64) (local $t13 i64)
     ;; 73 |     println("${copied(1)} ${moved(2)} ${moved_on(6)} ${copy_kept(3)} ${field_kept(mk(4))}")
     global.get $stack
     global.get $stack_limit
@@ -162,211 +134,206 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 1
-      call $copied
-      i64.extend_i32_s
-      local.tee $t1
-      call $"impl StringBuilder.signed_width"
-      local.set $t2
-      i32.const 2
-      call $moved
-      i64.extend_i32_s
-      local.tee $t3
-      call $"impl StringBuilder.signed_width"
-      local.set $t4
-      i32.const 6
-      call $moved_on
-      i64.extend_i32_s
-      local.tee $t5
-      call $"impl StringBuilder.signed_width"
-      local.set $t6
-      i32.const 3
-      call $copy_kept
-      i64.extend_i32_s
-      local.tee $t7
-      call $"impl StringBuilder.signed_width"
-      local.set $t8
-      i32.const 4
-      local.get $t0
-      call $mk
-      local.get $t0
-      call $field_kept
-      i64.extend_i32_s
-      local.tee $t9
-      call $"impl StringBuilder.signed_width"
-      local.tee $t10
-      i32.const 0
-      local.get $t2
-      i32.add
-      local.tee $t11
-      local.tee $t12
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t12
-      i32.const 1
-      i32.add
-      local.tee $t12
-      i64.extend_i32_u
-      local.get $t4
-      i64.extend_i32_u
-      i64.add
-      local.tee $t13
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t13
-      i32.wrap_i64
-      local.tee $t14
-      local.tee $t15
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t15
-      i32.const 1
-      i32.add
-      local.tee $t15
-      i64.extend_i32_u
-      local.get $t6
-      i64.extend_i32_u
-      i64.add
-      local.tee $t13
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t13
-      i32.wrap_i64
-      local.tee $t16
-      local.tee $t17
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t17
-      i32.const 1
-      i32.add
-      local.tee $t17
-      i64.extend_i32_u
-      local.get $t8
-      i64.extend_i32_u
-      i64.add
-      local.tee $t13
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t13
-      i32.wrap_i64
-      local.tee $t18
-      local.tee $t19
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t19
-      i32.const 1
-      i32.add
-      local.tee $t19
-      i64.extend_i32_u
-      local.set $t13
-      i64.extend_i32_u
-      local.set $t20
-      local.get $t13
-      local.get $t20
-      i64.add
-      local.tee $t13
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t13
-      i32.wrap_i64
-      call $"impl StringBuilder.value_new"
-      local.set $t21
-      local.tee $t22
-      local.tee $t23
-      call $retain
-      local.get $t23
-      local.get $t21
-      call $"impl StringBuilder.value_at"
-      local.tee $t23
-      i32.const 0
-      local.get $t1
-      local.get $t2
-      call $"impl StringBuilder.room_signed"
-      local.get $t23
-      local.get $t11
-      i32.const 451 ;; &" "
-      i32.const 1
-      call $"impl StringBuilder.room_text"
-      local.get $t23
-      local.get $t12
-      local.get $t3
-      local.get $t4
-      call $"impl StringBuilder.room_signed"
-      local.get $t23
-      local.get $t14
-      i32.const 451 ;; &" "
-      i32.const 1
-      call $"impl StringBuilder.room_text"
-      local.get $t23
-      local.get $t15
-      local.get $t5
-      local.get $t6
-      call $"impl StringBuilder.room_signed"
-      local.get $t23
-      local.get $t16
-      i32.const 451 ;; &" "
-      i32.const 1
-      call $"impl StringBuilder.room_text"
-      local.get $t23
-      local.get $t17
-      local.get $t7
-      local.get $t8
-      call $"impl StringBuilder.room_signed"
-      local.get $t23
-      local.get $t18
-      i32.const 451 ;; &" "
-      i32.const 1
-      call $"impl StringBuilder.room_text"
-      local.get $t23
-      local.get $t19
-      local.get $t9
-      local.get $t10
-      call $"impl StringBuilder.room_signed"
-      local.get $t22
-      local.get $t21
-      local.get $provider0
-      local.get $provider0.vtable
-      call $"println[string]"
+    i32.const 1
+    call $copied
+    i64.extend_i32_s
+    local.tee $t1
+    call $"impl StringBuilder.signed_width"
+    local.set $t2
+    i32.const 2
+    call $moved
+    i64.extend_i32_s
+    local.tee $t3
+    call $"impl StringBuilder.signed_width"
+    local.set $t4
+    i32.const 6
+    call $moved_on
+    i64.extend_i32_s
+    local.tee $t5
+    call $"impl StringBuilder.signed_width"
+    local.set $t6
+    i32.const 3
+    call $copy_kept
+    i64.extend_i32_s
+    local.tee $t7
+    call $"impl StringBuilder.signed_width"
+    local.set $t8
+    i32.const 4
+    local.get $t0
+    call $mk
+    local.get $t0
+    call $field_kept
+    i64.extend_i32_s
+    local.tee $t9
+    call $"impl StringBuilder.signed_width"
+    local.set $t10
+    i32.const 0
+    local.get $t2
+    i32.add
+    local.tee $t11
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic'2
+      unreachable
     end
+    local.get $t11
+    i32.const 1
+    i32.add
+    local.tee $t12
+    i64.extend_i32_u
+    local.get $t4
+    i64.extend_i32_u
+    i64.add
+    local.tee $t13
+    i32.wrap_i64
+    local.tee $t14
+    i64.extend_i32_u
+    local.get $t13
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t14
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t14
+    i32.const 1
+    i32.add
+    local.tee $t15
+    i64.extend_i32_u
+    local.get $t6
+    i64.extend_i32_u
+    i64.add
+    local.tee $t13
+    i32.wrap_i64
+    local.tee $t16
+    i64.extend_i32_u
+    local.get $t13
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t16
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t16
+    i32.const 1
+    i32.add
+    local.tee $t17
+    i64.extend_i32_u
+    local.get $t8
+    i64.extend_i32_u
+    i64.add
+    local.tee $t13
+    i32.wrap_i64
+    local.tee $t18
+    i64.extend_i32_u
+    local.get $t13
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t18
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t18
+    i32.const 1
+    i32.add
+    local.tee $t19
+    i64.extend_i32_u
+    local.get $t10
+    i64.extend_i32_u
+    i64.add
+    local.tee $t13
+    i32.wrap_i64
+    local.tee $t20
+    i64.extend_i32_u
+    local.get $t13
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t20
+    call $"impl StringBuilder.value_new"
+    local.set $t20
+    local.tee $t21
+    call $retain
+    local.get $t21
+    local.get $t20
+    call $"impl StringBuilder.value_at"
+    local.tee $t22
+    i32.const 0
+    local.get $t1
+    local.get $t2
+    call $"impl StringBuilder.room_signed"
+    local.get $t22
+    local.get $t11
+    i32.const 451 ;; &" "
+    i32.const 1
+    call $"impl StringBuilder.room_text"
+    local.get $t22
+    local.get $t12
+    local.get $t3
+    local.get $t4
+    call $"impl StringBuilder.room_signed"
+    local.get $t22
+    local.get $t14
+    i32.const 451 ;; &" "
+    i32.const 1
+    call $"impl StringBuilder.room_text"
+    local.get $t22
+    local.get $t15
+    local.get $t5
+    local.get $t6
+    call $"impl StringBuilder.room_signed"
+    local.get $t22
+    local.get $t16
+    i32.const 451 ;; &" "
+    i32.const 1
+    call $"impl StringBuilder.room_text"
+    local.get $t22
+    local.get $t17
+    local.get $t7
+    local.get $t8
+    call $"impl StringBuilder.room_signed"
+    local.get $t22
+    local.get $t18
+    i32.const 451 ;; &" "
+    i32.const 1
+    call $"impl StringBuilder.room_text"
+    local.get $t22
+    local.get $t19
+    local.get $t9
+    local.get $t10
+    call $"impl StringBuilder.room_signed"
+    local.get $t21
+    local.get $t20
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[string]"
     local.get $t0
     i32.const 88
     i32.add
     global.set $stack
   )
-  (func $copied (param $x i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t2 i32) (local $t4 i64) (local $t5 i64)
+  (func $copied (param $x i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i64)
     ;; 45 |     let a = mk(x)
     global.get $stack
     global.get $stack_limit
@@ -382,81 +349,65 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $x
-      local.get $t0
-      i32.const 8
-      i32.add
-      call $mk
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.set $x
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.set $x
+    local.get $x
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $mk
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    i32.const 1
+    local.set $x
     ;; 46 |     let b = a
-      local.get $t0
-      i32.const 96
-      i32.add
-      local.get $x
-      i32.const 88
-      memory.copy $heap $heap
-      local.get $t0
-      i32.const 96
-      i32.add
-      local.tee $t1
-      call $"retain_value[Outer]"
+    local.get $t0
+    i32.const 96
+    i32.add
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 88
+    memory.copy $heap $heap
+    local.get $t0
+    i32.const 96
+    i32.add
+    call $"retain_value[Outer]"
     ;; 47 |     let n = take(b)
-      local.get $t1
-      call $take
-      local.set $t1
+    local.get $t0
+    i32.const 96
+    i32.add
+    call $take
+    local.set $t1
     ;; 48 |     n + i32(a.tag.len())
-      local.get $x
-      i32.const 76
+    local.get $t0
+    i32.const 84
+    i32.add
+    call $"impl string.len"
+    local.set $t2
+    local.get $x
+    if
+      local.get $t0
+      i32.const 8
       i32.add
-      call $"impl string.len"
-      local.set $t2
-      i32.const 0
-      local.set $t3
-      local.get $x
-      if
-        local.get $x
-        if
-          local.get $x
-          call $"release_value[Outer]"
-        end
-      end
-      i32.const 0
-      local.set $x
-      local.get $t2
-      local.get $t1
-      i64.extend_i32_s
-      local.set $t4
-      i64.extend_i32_s
-      local.set $t5
-      local.get $t4
-      local.get $t5
-      i64.add
-      local.tee $t4
-      i64.const 2147483647
-      i64.gt_s
-      local.get $t4
-      i64.const -2147483648
-      i64.lt_s
-      i32.or
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t4
-      i32.wrap_i64
+      call $"release_value[Outer]"
+    end
+    i32.const 0
+    local.set $x
+    local.get $t1
+    i64.extend_i32_s
+    local.get $t2
+    i64.extend_i32_s
+    i64.add
+    local.tee $t3
+    i32.wrap_i64
+    local.tee $x
+    i64.extend_i32_s
+    local.get $t3
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
     ;; 45 |     let a = mk(x)
-      local.set $x
     end
     local.get $x
     local.get $t0
@@ -464,7 +415,7 @@
     i32.add
     global.set $stack
   )
-  (func $moved_on (param $x i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $moved_on (param $x i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 56 |     let a = mk(x)
     global.get $stack
     global.get $stack_limit
@@ -480,53 +431,51 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $x
-      local.get $t0
-      call $mk
-      i32.const 1
-      local.set $t1
+    local.get $x
+    local.get $t0
+    call $mk
+    i32.const 1
+    local.set $t1
     ;; 57 |     if x > 5:
-      local.get $x
-      i32.const 5
-      i32.gt_s
+    local.get $x
+    i32.const 5
+    i32.gt_s
+    if
+      local.get $t1
       if
-        local.get $t1
-        if
-          local.get $t0
-          call $"release_value[Outer]"
-        end
+        local.get $t0
+        call $"release_value[Outer]"
     ;; 58 |         return 0
-        i32.const 0
-        local.set $x
-        br 1
-    ;; 57 |     if x > 5:
       end
-    ;; 59 |     take(a) + 1
-      local.get $t0
       i32.const 0
-      local.set $t1
-      call $take
-      local.tee $x
-      i32.const 2147483646
-      i32.gt_s
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $x
-      i32.const 1
+      local.get $t0
+      i32.const 88
       i32.add
-    ;; 56 |     let a = mk(x)
-      local.set $x
+      global.set $stack
+      return
+    ;; 59 |     take(a) + 1
+    end
+    i32.const 0
+    local.set $t1
+    local.get $t0
+    call $take
+    local.tee $x
+    i32.const 2147483646
+    i32.gt_s
+    if
+      call $rt:panic'2
+      unreachable
     end
     local.get $x
+    i32.const 1
+    i32.add
+    ;; 56 |     let a = mk(x)
     local.get $t0
     i32.const 88
     i32.add
     global.set $stack
   )
-  (func $mk (param $t1 i32) (param $t26 i32) (local $x i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i64) (local $t20 i32) (local $t21 i64) (local $t22 i64) (local $t24 i32) (local $t23 i32) (local $t25 i32)
+  (func $mk (param $x i32) (param $t22 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t21 i32) (local $t17 i64)
     ;; 40 | fn mk(x: i32) -> Outer: Outer { inner: Big { f0: x, f1: x, f2: x, f3: x, f4: x, f5: x, f6: x, f7: x, f8: x, f9: x, f10: x, f11: x, f12: x, f13: x, f14: x, f15: x, f16: x, name: "n${x}" }, tag: "t${x}", xs: box([x]) }
     global.get $stack
     global.get $stack_limit
@@ -544,349 +493,285 @@
     global.set $stack
     local.get $t0
     i64.const 0
+    i64.store $heap offset=24
+    local.get $t0
+    local.get $x
+    i32.store $heap offset=32
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $x
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $t1
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $t2
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $t3
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $t4
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $t5
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $t6
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $t7
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $t8
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $t9
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $t10
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $t11
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $t12
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $t13
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $t14
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $t15
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $t16
+    local.get $t0
+    i32.load $heap offset=32
+    i64.extend_i32_s
+    local.tee $t17
+    call $"impl StringBuilder.signed_width"
+    local.tee $t18
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    i32.const 1
+    local.get $t18
+    i32.add
+    call $"impl StringBuilder.value_new"
+    local.set $t19
+    local.tee $t20
+    call $retain
+    local.get $t20
+    local.get $t19
+    call $"impl StringBuilder.value_at"
+    local.tee $t21
+    i32.const 0
+    i32.const 452 ;; &"n"
+    i32.const 1
+    call $"impl StringBuilder.room_text"
+    local.get $t21
+    i32.const 1
+    local.get $t17
+    local.get $t18
+    call $"impl StringBuilder.room_signed"
+    local.get $t22
+    local.get $x
+    i32.store $heap offset=8
+    local.get $t22
+    local.get $t1
+    i32.store $heap offset=12
+    local.get $t22
+    local.get $t2
+    i32.store $heap offset=16
+    local.get $t22
+    local.get $t3
+    i32.store $heap offset=20
+    local.get $t22
+    local.get $t4
+    i32.store $heap offset=24
+    local.get $t22
+    local.get $t5
+    i32.store $heap offset=28
+    local.get $t22
+    local.get $t6
+    i32.store $heap offset=32
+    local.get $t22
+    local.get $t7
+    i32.store $heap offset=36
+    local.get $t22
+    local.get $t8
+    i32.store $heap offset=40
+    local.get $t22
+    local.get $t9
+    i32.store $heap offset=44
+    local.get $t22
+    local.get $t10
+    i32.store $heap offset=48
+    local.get $t22
+    local.get $t11
+    i32.store $heap offset=52
+    local.get $t22
+    local.get $t12
+    i32.store $heap offset=56
+    local.get $t22
+    local.get $t13
+    i32.store $heap offset=60
+    local.get $t22
+    local.get $t14
+    i32.store $heap offset=64
+    local.get $t22
+    local.get $t15
+    i32.store $heap offset=68
+    local.get $t22
+    local.get $t16
+    i32.store $heap offset=72
+    local.get $t22
+    local.get $t20
+    i32.store $heap
+    local.get $t22
+    local.get $t19
+    i32.store $heap offset=4
+    local.get $t0
+    i32.load $heap offset=32
+    i64.extend_i32_s
+    local.tee $t17
+    call $"impl StringBuilder.signed_width"
+    local.tee $t19
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    i32.const 1
+    local.get $t19
+    i32.add
+    call $"impl StringBuilder.value_new"
+    local.set $t20
+    local.tee $t21
+    call $retain
+    local.get $t21
+    local.get $t20
+    call $"impl StringBuilder.value_at"
+    local.tee $x
+    i32.const 0
+    i32.const 453 ;; &"t"
+    i32.const 1
+    call $"impl StringBuilder.room_text"
+    local.get $x
+    i32.const 1
+    local.get $t17
+    local.get $t19
+    call $"impl StringBuilder.room_signed"
+    i32.const 1
+    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
+    local.set $x
+    local.set $t1
+    local.set $t2
+    local.get $t0
+    i64.const 0
     i64.store $heap
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $x
+    i32.store $heap offset=16
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $x
-    local.get $t1
+    local.get $t0
+    i32.load $heap offset=32
+    call $"push_in_room[i32]"
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $x
+    local.get $t0
+    i32.load $heap offset=12
+    local.set $t1
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $t2
+    i32.const 32
+    i32.const 1
+    call $rt:new/class-3
+    local.tee $t3
+    local.get $x
     i32.store $heap
-    block
-      local.get $x
-      i32.load $heap
-      local.set $t1
-      local.get $x
-      i32.load $heap
-      local.set $t2
-      local.get $x
-      i32.load $heap
-      local.set $t3
-      local.get $x
-      i32.load $heap
-      local.set $t4
-      local.get $x
-      i32.load $heap
-      local.set $t5
-      local.get $x
-      i32.load $heap
-      local.set $t6
-      local.get $x
-      i32.load $heap
-      local.set $t7
-      local.get $x
-      i32.load $heap
-      local.set $t8
-      local.get $x
-      i32.load $heap
-      local.set $t9
-      local.get $x
-      i32.load $heap
-      local.set $t10
-      local.get $x
-      i32.load $heap
-      local.set $t11
-      local.get $x
-      i32.load $heap
-      local.set $t12
-      local.get $x
-      i32.load $heap
-      local.set $t13
-      local.get $x
-      i32.load $heap
-      local.set $t14
-      local.get $x
-      i32.load $heap
-      local.set $t15
-      local.get $x
-      i32.load $heap
-      local.set $t16
-      local.get $x
-      i32.load $heap
-      local.set $t17
-      local.get $x
-      i32.load $heap
-      i32.const 0
-      local.set $t18
-      i64.extend_i32_s
-      local.tee $t19
-      call $"impl StringBuilder.signed_width"
-      local.tee $t18
-      i32.const 0
-      local.tee $t20
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t20
-      i32.const 1
-      i32.add
-      local.tee $t20
-      i64.extend_i32_u
-      local.set $t21
-      i64.extend_i32_u
-      local.set $t22
-      local.get $t21
-      local.get $t22
-      i64.add
-      local.tee $t21
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t21
-      i32.wrap_i64
-      call $"impl StringBuilder.value_new"
-      local.set $t23
-      local.tee $t24
-      local.tee $t25
-      call $retain
-      local.get $t25
-      local.get $t23
-      call $"impl StringBuilder.value_at"
-      local.tee $t25
-      i32.const 0
-      i32.const 452 ;; &"n"
-      i32.const 1
-      call $"impl StringBuilder.room_text"
-      local.get $t25
-      local.get $t20
-      local.get $t19
-      local.get $t18
-      call $"impl StringBuilder.room_signed"
-      local.get $t26
-      local.get $t1
-      i32.store $heap offset=8
-      local.get $t26
-      local.get $t2
-      i32.store $heap offset=12
-      local.get $t26
-      local.get $t3
-      i32.store $heap offset=16
-      local.get $t26
-      local.get $t4
-      i32.store $heap offset=20
-      local.get $t26
-      local.get $t5
-      i32.store $heap offset=24
-      local.get $t26
-      local.get $t6
-      i32.store $heap offset=28
-      local.get $t26
-      local.get $t7
-      i32.store $heap offset=32
-      local.get $t26
-      local.get $t8
-      i32.store $heap offset=36
-      local.get $t26
-      local.get $t9
-      i32.store $heap offset=40
-      local.get $t26
-      local.get $t10
-      i32.store $heap offset=44
-      local.get $t26
-      local.get $t11
-      i32.store $heap offset=48
-      local.get $t26
-      local.get $t12
-      i32.store $heap offset=52
-      local.get $t26
-      local.get $t13
-      i32.store $heap offset=56
-      local.get $t26
-      local.get $t14
-      i32.store $heap offset=60
-      local.get $t26
-      local.get $t15
-      i32.store $heap offset=64
-      local.get $t26
-      local.get $t16
-      i32.store $heap offset=68
-      local.get $t26
-      local.get $t17
-      i32.store $heap offset=72
-      local.get $t26
-      local.get $t24
-      i32.store $heap
-      local.get $t26
-      local.get $t23
-      i32.store $heap offset=4
-      local.get $x
-      i32.load $heap
-      i32.const 0
-      local.set $t1
-      i64.extend_i32_s
-      local.tee $t19
-      call $"impl StringBuilder.signed_width"
-      local.tee $t1
-      i32.const 0
-      local.tee $t2
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t2
-      i32.const 1
-      i32.add
-      local.tee $t2
-      i64.extend_i32_u
-      local.set $t21
-      i64.extend_i32_u
-      local.set $t22
-      local.get $t21
-      local.get $t22
-      i64.add
-      local.tee $t21
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t21
-      i32.wrap_i64
-      call $"impl StringBuilder.value_new"
-      local.set $t3
-      local.tee $t4
-      local.tee $t5
-      call $retain
-      local.get $t5
-      local.get $t3
-      call $"impl StringBuilder.value_at"
-      local.tee $t5
-      i32.const 0
-      i32.const 453 ;; &"t"
-      i32.const 1
-      call $"impl StringBuilder.room_text"
-      local.get $t5
-      local.get $t2
-      local.get $t19
-      local.get $t1
-      call $"impl StringBuilder.room_signed"
-      i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
-      local.set $t1
-      local.set $t2
-      local.set $t5
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=16
-      local.get $t0
-      i32.const 24
-      i32.add
-      local.tee $t6
-      local.get $t5
-      i32.store $heap
-      local.get $t6
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $t6
-      local.get $t1
-      i32.store $heap offset=8
-      local.get $x
-      i32.load $heap
-      local.set $t1
-      local.get $t6
-      local.get $t1
-      call $"push_in_room[i32]"
-      i32.const 0
-      local.set $t1
-      local.get $t6
-      i32.load $heap
-      local.get $t6
-      i32.load $heap offset=4
-      local.get $t6
-      i32.load $heap offset=8
-      local.set $t1
-      local.set $x
-      local.set $t2
-      i32.const 32
-      i32.const 1
-      call $rt:new/class-3
-      local.tee $t5
-      local.get $t2
-      i32.store $heap
-      local.get $t5
-      local.get $x
-      i32.store $heap offset=4
-      local.get $t5
-      local.get $t1
-      i32.store $heap offset=8
-      local.get $t5
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $t5
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $t5
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t5
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t5
-      i32.const 1
-      i32.store $heap offset=28
-      local.get $t5
-      local.set $t1
-      i32.const 0
-      local.set $t5
-      local.get $t26
-      local.get $t4
-      i32.store $heap offset=76
-      local.get $t26
-      local.get $t3
-      i32.store $heap offset=80
-      local.get $t26
-      local.get $t1
-      i32.store $heap offset=84
-    end
+    local.get $t3
+    local.get $t1
+    i32.store $heap offset=4
+    local.get $t3
+    local.get $t2
+    i32.store $heap offset=8
+    local.get $t3
+    i32.const 1
+    i32.store $heap offset=12
+    local.get $t3
+    i32.const 1
+    i32.store $heap offset=16
+    local.get $t3
+    i32.const 1
+    i32.store $heap offset=20
+    local.get $t3
+    i32.const 1
+    i32.store $heap offset=24
+    local.get $t3
+    i32.const 1
+    i32.store $heap offset=28
+    local.get $t22
+    local.get $t21
+    i32.store $heap offset=76
+    local.get $t22
+    local.get $t20
+    i32.store $heap offset=80
+    local.get $t22
+    local.get $t3
+    i32.store $heap offset=84
     local.get $t0
     i32.const 40
     i32.add
     global.set $stack
   )
-  (func $take (param $o i32) (result i32) (local $t0 i32) (local $t1 i64)
+  (func $take (param $o i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t1 i64)
     ;; 42 | fn take(o: Outer) -> i32: o.inner.f3 + i32(o.xs.len())
-    block
-      i32.const 1
-      local.get $o
-      i32.load $heap offset=20
-      local.get $o
-      i32.load $heap offset=84
-      call $"impl[T] List[T].len[i32]"
-      local.set $t0
-      i64.extend_i32_s
-      local.get $t0
-      i64.extend_i32_s
-      i64.add
-      local.tee $t1
-      i64.const 2147483647
-      i64.gt_s
-      local.get $t1
-      i64.const -2147483648
-      i64.lt_s
-      i32.or
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t1
-      i32.wrap_i64
-      local.set $t0
-      if
-        local.get $o
-        call $"release_value[Outer]"
-      end
+    i32.const 1
+    local.set $t0
+    local.get $o
+    i32.load $heap offset=20
+    i64.extend_i32_s
+    local.get $o
+    i32.load $heap offset=84
+    call $"impl[T] List[T].len[i32]"
+    i64.extend_i32_s
+    i64.add
+    local.tee $t1
+    i32.wrap_i64
+    local.tee $t2
+    i64.extend_i32_s
+    local.get $t1
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
     end
     local.get $t0
+    if
+      local.get $o
+      call $"release_value[Outer]"
+    end
+    local.get $t2
   )
-  (func $field_kept (param $o i32) (result i32) (local $t0 i32) (local $b i32) (local $t1 i64) (local $t2 i64) (local $t4 i32) (local $t3 i32)
+  (func $field_kept (param $o i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i64)
     ;; 68 |     let b = o.inner
     global.get $stack
     global.get $stack_limit
@@ -902,91 +787,69 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.get $o
-      i32.const 76
-      memory.copy $heap $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      call $"retain_value[Big]"
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $b
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $o
+    i32.const 76
+    memory.copy $heap $heap
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"retain_value[Big]"
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    i32.const 1
+    local.set $t1
     ;; 69 |     let n = take(o)
-      local.get $o
-      call $take
-      local.set $o
+    local.get $o
+    call $take
     ;; 70 |     n + b.f3 + i32(b.name.len())
-      i32.load $heap offset=20
-      local.get $o
-      i64.extend_i32_s
-      local.set $t1
-      i64.extend_i32_s
-      local.set $t2
-      local.get $t1
-      local.get $t2
-      i64.add
-      local.tee $t1
-      i64.const 2147483647
-      i64.gt_s
-      local.get $t1
-      i64.const -2147483648
-      i64.lt_s
-      i32.or
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t1
-      i32.wrap_i64
-      local.set $o
-      local.get $b
-      call $"impl string.len"
-      local.set $t3
-      i32.const 0
-      local.set $t4
-      local.get $b
-      if
-        local.get $b
-        if
-          local.get $b
-          call $"release_value[Big]"
-        end
-      end
-      i32.const 0
-      local.set $b
-      local.get $t3
-      local.get $o
-      i64.extend_i32_s
-      local.set $t1
-      i64.extend_i32_s
-      local.set $t2
-      local.get $t1
-      local.get $t2
-      i64.add
-      local.tee $t1
-      i64.const 2147483647
-      i64.gt_s
-      local.get $t1
-      i64.const -2147483648
-      i64.lt_s
-      i32.or
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t1
-      i32.wrap_i64
+    i64.extend_i32_s
+    local.get $t0
+    i32.load $heap offset=28
+    i64.extend_i32_s
+    i64.add
+    local.tee $t2
+    i32.wrap_i64
+    local.tee $o
+    i64.extend_i32_s
+    local.get $t2
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl string.len"
+    local.set $t3
+    local.get $t1
+    if
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"release_value[Big]"
+    end
+    i32.const 0
+    local.set $t1
+    local.get $o
+    i64.extend_i32_s
+    local.get $t3
+    i64.extend_i32_s
+    i64.add
+    local.tee $t2
+    i32.wrap_i64
+    local.tee $o
+    i64.extend_i32_s
+    local.get $t2
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
     ;; 68 |     let b = o.inner
-      local.set $o
     end
     local.get $o
     local.get $t0
@@ -994,7 +857,7 @@
     i32.add
     global.set $stack
   )
-  (func $moved (param $x i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $moved (param $x i32) (result i32) (local $t0 i32)
     ;; 51 |     let a = mk(x)
     global.get $stack
     global.get $stack_limit
@@ -1010,43 +873,29 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $x
-      local.get $t0
-      i32.const 8
-      i32.add
-      call $mk
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.set $x
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $x
+    local.get $x
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $mk
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     ;; 53 |     i32(b.tag.len())
-      i32.const 76
+    local.get $t0
+    i32.const 84
+    i32.add
+    call $"impl string.len"
+    local.set $x
+    i32.const 1
+    if
+      local.get $t0
+      i32.const 8
       i32.add
-      call $"impl string.len"
-      local.set $t1
-      i32.const 0
-      local.set $t2
-      local.get $x
-      if
-        local.get $x
-        if
-          local.get $x
-          call $"release_value[Outer]"
-        end
-      end
-      i32.const 0
-      local.set $x
+      call $"release_value[Outer]"
     ;; 51 |     let a = mk(x)
     end
-    local.get $t1
+    local.get $x
     local.get $t0
     i32.const 96
     i32.add

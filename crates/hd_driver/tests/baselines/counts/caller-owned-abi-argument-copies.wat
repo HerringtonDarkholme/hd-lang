@@ -4,7 +4,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl[S] Describer[S] for Layout.member[(string, i32), string]" (param $self i32) (param $h i32) (local $t0 i32)
+  (func $"impl[S] Describer[S] for Layout.member[(string, i32), string]" (param $self i32) (param $h i32) (local $v.0 i32) (local $t0 i32)
     ;; 50 |         match s.member(h, .Some(F::seed(7))):
     i32.const 7
     call $"impl Sample for string.seed"
@@ -16,20 +16,14 @@
     i32.add
     call $"impl Sample for string.seed"
     drop
-    local.set $h
-    global.get $heap_floor
-    i32.ge_u
+    local.set $v.0
     if
       local.get $t0
-      call $rt:release_ref
-    end
-    ;; ...
-  )
-  (func $"impl[S] Describer[S] for Layout.member[(string, i32), i32]" (param $self i32) (param $h i32)
-    block
-    ;; 50 |         match s.member(h, .Some(F::seed(7))):
-      block
-        br 1
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $t0
+        call $rt:release_ref
       end
     end
     ;; ...

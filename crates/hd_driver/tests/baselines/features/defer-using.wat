@@ -13,7 +13,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 10 funcref))
-  (func $"impl Disposable for Res.dispose" (param $self'1 i32) (local $self'2 i32) (local $value.0 i32) (local $size i32) (local $t0 i32)
+  (func $"impl Disposable for Res.dispose" (param $self'1 i32) (local $value.0 i32) (local $size i32) (local $self'2 i32) (local $self'3 i32)
     ;; 16 |         self.log.push(self.name)
     local.get $self'1
     i32.load $heap offset=8
@@ -30,103 +30,102 @@
     end
     local.get $self'1
     i32.load $heap
+    local.tee $value.0
     local.get $self'1
     i32.load $heap offset=4
     local.set $self'1
-    local.tee $value.0
+    local.tee $self'3
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $value.0
+      local.get $self'3
       call $retain
     end
     local.get $self'2
+    local.set $self'3
+    local.get $self'2
     i32.load $heap offset=8
-    local.set $size
+    local.tee $size
     local.get $self'2
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
-      local.get $self'2
+      local.get $self'3
       i32.const 4
       call_indirect $table0 (param i32)
     end
-    local.get $self'2
+    local.get $self'3
     i32.load $heap
     local.get $size
     i32.const 8
     i32.mul
     i32.add
-    local.tee $t0
+    local.tee $self'2
     local.get $value.0
     i32.store $heap
-    local.get $t0
+    local.get $self'2
     local.get $self'1
     i32.store $heap offset=4
-    local.get $self'2
+    local.get $self'3
     local.get $size
     i32.const 1
     i32.add
     i32.store $heap offset=8
-    local.get $self'2
+    local.get $self'3
     if
-      local.get $self'2
+      local.get $self'3
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $self'2
+        local.get $self'3
         call $rt:release_known
       end
     end
   )
-  (func $with_using (param $log i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
+  (func $with_using (param $log i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $r i32)
     ;; 23 |     using r = box(Res { name: s, log: log })
     i32.const 12
     i32.const -2147483647
     call $rt:new/class-2
-    local.tee $t0
+    local.tee $r
     local.get $s.0
     i32.store $heap
-    local.get $t0
+    local.get $r
     local.get $s.1
     i32.store $heap offset=4
-    local.get $t0
+    local.get $r
     local.get $log
     i32.store $heap offset=8
-    local.get $t0
-    ;; 24 |     r.name.len()
-    i32.load $heap offset=4
-    local.set $log
-    ;; 23 |     using r = box(Res { name: s, log: log })
     global.get $forbid
     i32.const 1
     i32.add
     global.set $forbid
-    local.get $t0
+    ;; 24 |     r.name.len()
+    local.get $r
+    i32.load $heap offset=4
+    ;; 23 |     using r = box(Res { name: s, log: log })
+    local.get $r
     call $"impl Disposable for Res.dispose"
     global.get $forbid
     i32.const -1
     i32.add
     global.set $forbid
-    local.get $t0
+    local.get $r
     if
-      local.get $t0
+      local.get $r
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t0
+        local.get $r
         call $rt:release_known
       end
     end
-    ;; 24 |     r.name.len()
-    local.get $log
   )
   (func $with_defer (param $log i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
     ;; 19 |     defer(fn() -> void: log.push(s))
@@ -144,6 +143,9 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     local.get $log
     if
       local.get $log
@@ -162,9 +164,6 @@
       local.get $s.0
       call $retain
     end
-    ;; 20 |     s.len()
-    local.get $s.1
-    ;; 19 |     defer(fn() -> void: log.push(s))
     global.get $forbid
     i32.const 1
     i32.add
@@ -211,18 +210,20 @@
       local.get $s.0
       call $rt:release_ref
     end
+    local.get $s.1
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $with_defer#1 (param $env i32) (param $ctx i32) (local $s.0 i32) (local $t0 i32) (local $size i32)
+  (func $with_defer#1 (param $env i32) (param $ctx i32) (local $s.0 i32) (local $self i32) (local $size i32)
     ;; 19 |     defer(fn() -> void: log.push(s))
     local.get $env
     i32.load $heap offset=4
     local.tee $ctx
     local.get $env
     i32.load $heap offset=8
+    local.tee $self
     local.set $s.0
     local.get $env
     i32.load $heap offset=12
@@ -238,52 +239,53 @@
         call $retain_known
       end
     end
-    local.get $s.0
+    local.get $self
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $s.0
+      local.get $self
       call $retain
     end
     local.get $ctx
+    local.set $self
+    local.get $ctx
     i32.load $heap offset=8
-    local.set $size
+    local.tee $size
     local.get $ctx
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
-      local.get $ctx
+      local.get $self
       i32.const 4
       call_indirect $table0 (param i32)
     end
-    local.get $ctx
+    local.get $self
     i32.load $heap
     local.get $size
     i32.const 8
     i32.mul
     i32.add
-    local.tee $t0
+    local.tee $ctx
+    local.get $env
+    local.get $ctx
     local.get $s.0
     i32.store $heap
-    local.get $t0
-    local.get $env
     i32.store $heap offset=4
-    local.get $ctx
+    local.get $self
     local.get $size
     i32.const 1
     i32.add
     i32.store $heap offset=8
-    local.get $ctx
+    local.get $self
     if
-      local.get $ctx
+      local.get $self
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $ctx
+        local.get $self
         call $rt:release_known
       end
     end

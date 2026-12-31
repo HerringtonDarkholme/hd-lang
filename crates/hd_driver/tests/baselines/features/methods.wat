@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T] Clone for T by Structure.clone[Shelf]" (func $"impl[T] Clone for T by Structure.clone[Shelf]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[string]" (func $"impl[T < Clone] List[T] #2.cloned[string]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -32,11 +32,10 @@
     ;; 17 |         self.books.push(b)
     local.get $self
     i32.load $heap offset=8
-    local.set $size
+    local.tee $size
     local.get $self
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
       local.get $self
       i32.const 0
@@ -84,7 +83,7 @@
     local.get $self.books.buffer.capacity
     local.get $self.books.len
   )
-  (func $use_methods (param $self.books.len i32) (param $self.books.buffer.capacity i32) (param $self.books.buffer.ptr i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32)
+  (func $use_methods (param $s.books.buffer.ptr i32) (param $s.books.buffer.capacity i32) (param $s.books.len i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32)
     ;; 23 |     let mut t = s.clone()
     global.get $stack
     global.get $stack_limit
@@ -102,107 +101,107 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $self.books.len
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $self.books.buffer.capacity
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $self.books.buffer.ptr
-    i32.store $heap offset=16
-    local.get $t0
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"impl[T] Clone for T by Structure.clone[Shelf]"
-    local.set $self.books.len
-    local.set $self.books.buffer.capacity
-    local.get $t0
-    i64.const 0
     i64.store $heap offset=24
+    local.get $t0
+    local.get $s.books.buffer.ptr
     i32.store $heap offset=32
     local.get $t0
-    local.get $self.books.buffer.capacity
+    local.get $s.books.buffer.capacity
     i32.store $heap offset=36
     local.get $t0
-    local.get $self.books.len
+    local.get $s.books.len
     i32.store $heap offset=40
-    ;; 24 |     t.by_mut(b)
     local.get $t0
     i32.const 32
+    i32.add
+    i32.const 0
+    local.get $t0
+    i32.load $heap offset=40
+    call $"impl[T < Clone] List[T] #2.cloned[string]"
+    local.set $s.books.buffer.ptr
+    local.set $s.books.buffer.capacity
+    local.set $s.books.len
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $s.books.len
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $s.books.buffer.capacity
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $s.books.buffer.ptr
+    i32.store $heap offset=16
+    ;; 24 |     t.by_mut(b)
+    local.get $t0
+    i32.const 8
     i32.add
     local.get $b.0
     local.get $b.1
     call $"impl[T] List[T].push[string]"
     ;; 25 |     s.by_ref() + s.by_self() + t.consume().len()
     local.get $t0
-    i32.load $heap offset=16
+    i32.load $heap offset=40
     i32.const 1
     i32.add
     local.get $t0
-    i32.load $heap offset=16
+    i32.load $heap offset=40
     i32.const 2
     i32.add
     i32.mul
     local.get $t0
-    i32.load $heap offset=16
+    i32.load $heap offset=40
     i32.const 3
     i32.add
     i32.mul
     i32.const 7
     i32.div_u
+    local.get $t0
+    i32.load $heap offset=40
+    local.tee $s.books.buffer.ptr
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $s.books.buffer.capacity
+    local.get $t0
+    i32.load $heap offset=36
+    local.set $s.books.len
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=36
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=40
+    i32.const 1
+    i32.add
+    local.get $s.books.buffer.ptr
+    i32.const 2
+    i32.add
+    i32.mul
+    local.get $s.books.buffer.ptr
+    i32.const 3
+    i32.add
+    i32.mul
+    i32.const 7
+    i32.div_u
+    local.get $s.books.buffer.capacity
+    local.get $s.books.len
+    local.get $s.books.buffer.ptr
+    call $rt:release_spilled
+    i32.add
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $s.books.buffer.ptr
     local.get $t0
     i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=16
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.set $self.books.len
-    local.set $self.books.buffer.capacity
-    local.set $self.books.buffer.ptr
-    local.get $self.books.len
-    i32.const 1
-    i32.add
-    local.get $self.books.len
-    i32.const 2
-    i32.add
-    i32.mul
-    local.get $self.books.len
-    i32.const 3
-    i32.add
-    i32.mul
-    i32.const 7
-    i32.div_u
-    local.get $self.books.buffer.ptr
-    local.get $self.books.buffer.capacity
-    local.get $self.books.len
+    local.get $s.books.buffer.ptr
     call $rt:release_spilled
-    i32.add
-    local.get $t0
-    i32.load $heap offset=32
-    local.get $t0
-    i32.load $heap offset=36
-    local.get $t0
-    i32.load $heap offset=40
-    local.set $self.books.len
-    local.set $self.books.buffer.capacity
-    local.set $self.books.buffer.ptr
-    local.get $self.books.len
-    local.get $self.books.buffer.ptr
-    local.get $self.books.buffer.capacity
-    local.get $self.books.len
-    call $rt:release_spilled
+    local.get $s.books.buffer.ptr
     i32.add
     ;; 23 |     let mut t = s.clone()
     local.get $t0

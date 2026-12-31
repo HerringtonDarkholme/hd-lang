@@ -23,11 +23,11 @@ fn read!(value: &i32) -> i32:
 > app/main/read
 >   retain counted reference (stored)
     pause!() + *value
+>   release counted reference (last use)
+>   release Suspend[i32] (last use)
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
 >   release Suspend[i32] (cancelled)
->   release Suspend[i32] (last use)
 
 fn ready!(early: bool) -> (i32, string):
     let value = +40
@@ -51,14 +51,14 @@ pub fn main!() -> void $ Console:
     let (a, first) = ready!(true)
 > app/main/main
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release string (last use)
-> app/main/main
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/main
 >   retain counted reference (stored)
+> app/main/main
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/main
 >   retain counted reference (stored)
     let (b, second) = ready!(false)
@@ -96,11 +96,11 @@ fn read!(value: &i32) -> i32:
 > app/main/read
 >   retain counted reference (stored)
     pause!() + *value
+>   release counted reference (last use)
+>   release Suspend[i32] (last use)
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
 >   release Suspend[i32] (cancelled)
->   release Suspend[i32] (last use)
 
 fn ready!(early: bool) -> (i32, string):
     let value = +40
@@ -124,14 +124,14 @@ pub fn main!() -> void $ Console:
     let (a, first) = ready!(true)
 > app/main/main
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release string (last use)
-> app/main/main
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/main
 >   retain counted reference (stored)
+> app/main/main
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/main
 >   retain counted reference (stored)
     let (b, second) = ready!(false)
@@ -169,11 +169,11 @@ fn read!(value: &i32) -> i32:
 > app/main/read
 >   retain counted reference (stored)
     pause!() + *value
+>   release counted reference (last use)
+>   release Suspend[i32] (last use)
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
 >   release Suspend[i32] (cancelled)
->   release Suspend[i32] (last use)
 
 fn ready!(early: bool) -> (i32, string):
     let value = +40
@@ -197,14 +197,14 @@ pub fn main!() -> void $ Console:
     let (a, first) = ready!(true)
 > app/main/main
 >   release counted reference (last use)
->   release counted reference (last use)
 >   release string (last use)
->   release string (last use)
-> app/main/main
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/main
 >   retain counted reference (stored)
+>   release counted reference (last use)
+>   release string (last use)
+>   retain counted reference (stored)
+> app/main/main
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/main
 >   retain counted reference (stored)
     let (b, second) = ready!(false)
@@ -238,11 +238,11 @@ fn read!(value: &i32) -> i32:
 > app/main/read
 >   retain counted reference (stored)
     pause!() + *value
+>   release counted reference (last use)
+>   release Suspend[i32] (last use)
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
 >   release Suspend[i32] (cancelled)
->   release Suspend[i32] (last use)
 
 fn ready!(early: bool) -> (i32, string):
     let value = +40
@@ -266,14 +266,14 @@ pub fn main!() -> void $ Console:
     let (a, first) = ready!(true)
 > app/main/main
 >   release counted reference (last use)
->   release counted reference (last use)
 >   release string (last use)
->   release string (last use)
-> app/main/main
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/main
 >   retain counted reference (stored)
+>   release counted reference (last use)
+>   release string (last use)
+>   retain counted reference (stored)
+> app/main/main
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/main
 >   retain counted reference (stored)
     let (b, second) = ready!(false)

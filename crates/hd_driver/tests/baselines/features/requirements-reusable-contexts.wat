@@ -20,6 +20,7 @@
       local.get $t0
       call $rt:release_ref
     end
+    ;; 24 |     $.with(ctx...):
     local.get $ctx
   )
   (func $read_tag (param $provider0 i32) (param $provider0.vtable i32) (result i32)
@@ -40,18 +41,16 @@
     ;; 15 |         self.label
     local.get $self
     i32.load $heap
+    local.tee $t0
     local.get $self
     i32.load $heap offset=4
-    local.set $self
-    local.tee $t0
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t0
       call $retain
     end
-    local.get $t0
-    local.get $self
   )
   (func $make (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
     ;; 21 |     $.context(Tag=Named { label: s })

@@ -25,7 +25,6 @@ std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/console/line_of#0
-std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
@@ -34,6 +33,7 @@ std/rt.memory/room_of_run#0 [u8]
 std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/text/impl StringBuilder.room_text#0
 std/rt.memory/impl[T] Drop for Run[T].drop#0 [u8]
 std/rt.memory/room#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [i32]
@@ -46,13 +46,11 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.cycle/trace_resolved#0
-std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [i32]
 std/rt.cycle/collection_due#0
 std/rt.cycle/drop_root#0
 std/collections.list/impl[T] List[T].reserve#0 [u8]
 std/rt.cycle/mark#0
 std/rt.alloc/alloc_large#0
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0
@@ -74,12 +72,11 @@ rt:panic#1
 rt:panic#2
 rt:panic_with
 rt:release_spilled
-rt:frame_ensure
+rt:frame
 rt:cancel_child
 rt:poll_check
 rt:cancel_check
 rt:cancel_leave
-rt:frame
 rt:entry_init
 rt:collect_poll
 rt:wake_mark

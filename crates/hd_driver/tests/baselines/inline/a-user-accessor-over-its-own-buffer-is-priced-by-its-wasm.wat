@@ -21,7 +21,7 @@
     i32.add
     i32.load8_u $heap
   )
-  (func $run (param $tape i32) (param $steps i32) (result i64) (local $sum i64) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $i i32)
+  (func $run (param $tape i32) (param $steps i32) (result i64) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $sum i64)
     ;; 30 |     for _ in 0..steps:
     local.get $tape
     i32.load $heap offset=8
@@ -29,12 +29,11 @@
     local.get $tape
     i32.load $heap
     local.set $t1
-    block
-      loop
-        local.get $t2
-        local.get $steps
-        i32.ge_u
-        br_if 1
+    loop
+      local.get $t2
+      local.get $steps
+      i32.lt_u
+      if
         local.get $t2
         i32.const 1
         i32.add
@@ -62,38 +61,37 @@
         i32.load $heap offset=12
         i32.const 1
         i32.add
+        local.set $i
         local.get $t0
         i32.eqz
         if
           call $rt:panic'2
           unreachable
         end
-        local.get $t0
-        i32.rem_u
-        local.set $i
         local.get $tape
         local.get $i
+        local.get $t0
+        i32.rem_u
         i32.store $heap offset=12
     ;; 30 |     for _ in 0..steps:
-        br 0
+        br 1
+    ;; 29 |     let mut sum = 0u64
       end
     end
-    ;; 33 |     sum
     local.get $sum
   )
   (func $"impl Cells.at" (param $self i32) (param $i i32) (result i32)
     ;; 16 |         if i >= self.items.len():
-    local.get $i
     local.get $self
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
     ;; 17 |             panic("cell out of range")
       call $rt:panic'1
       unreachable
-    ;; 16 |         if i >= self.items.len():
-    end
     ;; 18 |         self.items[i]
+    end
     local.get $self
     i32.load $heap
     local.get $i

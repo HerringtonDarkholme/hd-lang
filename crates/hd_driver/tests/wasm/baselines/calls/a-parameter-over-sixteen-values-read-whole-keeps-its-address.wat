@@ -15,7 +15,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $b i32) (local $t1 i64) (local $t2 i64) (local $t3 i32) (local $t4 i64) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i64) (local $t9 i32) (local $t10 i32) (local $t11 i64) (local $t13 i32) (local $t12 i32) (local $t14 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t1 i64) (local $t3 i64) (local $t5 i64) (local $t9 i64)
     ;; 68 |     let b = keep(make(1))
     global.get $stack
     global.get $stack_limit
@@ -31,192 +31,159 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 1
-      local.get $t0
-      i32.const 232
-      i32.add
-      call $make
-      local.get $t0
-      i32.const 232
-      i32.add
-      local.get $t0
-      i32.const 8
-      i32.add
-      call $"keep[std.rt_tests.stage_case.Big]"
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.set $b
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
+    i32.const 1
+    local.get $t0
+    i32.const 232
+    i32.add
+    call $make
+    local.get $t0
+    i32.const 232
+    i32.add
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"keep[std.rt_tests.stage_case.Big]"
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     ;; 69 |     let n = Named { big: make(2), name: "n" }
-      i32.const 2
-      local.get $t0
-      i32.const 88
-      i32.add
-      call $make
-      local.get $t0
-      i32.const 88
-      i32.add
-      local.set $b
-      local.get $t0
-      i32.const 328 ;; &"n"
-      i32.store $heap offset=80
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=84
-      local.get $t0
-      i32.const 80
-      i32.add
-      local.set $b
+    i32.const 2
+    local.get $t0
+    i32.const 160
+    i32.add
+    call $make
+    local.get $t0
+    i32.const 328 ;; &"n"
+    i32.store $heap offset=152
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=156
     ;; 70 |     let l = Loud { big: make(3), id: 3 }
-      i32.const 3
-      local.get $t0
-      i32.const 160
-      i32.add
-      call $make
-      local.get $t0
-      i32.const 160
-      i32.add
-      local.set $b
-      local.get $t0
-      i32.const 3
-      i32.store $heap offset=228
-      local.get $t0
-      i32.const 160
-      i32.add
-      local.set $b
+    i32.const 3
+    local.get $t0
+    i32.const 80
+    i32.add
+    call $make
+    local.get $t0
+    i32.const 3
+    i32.store $heap offset=148
     ;; 71 |     println("${b.f16} ${moved_on(n, true)} ${loud_on(l, false)}")
-      i32.const 64
-      i32.add
-      i32.load $heap
-      i32.const 0
-      local.set $b
-      i64.extend_i32_s
-      local.tee $t1
-      i32.const 0
-      local.set $b
-      call $"impl StringBuilder.signed_width"
-      local.set $b
-      local.get $t0
-      i32.const 80
-      i32.add
-      i32.const 1
-      call $moved_on
-      i64.extend_i32_s
-      local.tee $t2
-      call $"impl StringBuilder.signed_width"
-      local.set $t3
-      local.get $t0
-      i32.const 160
-      i32.add
-      i32.const 0
-      call $loud_on
-      i64.extend_i32_s
-      local.tee $t4
-      call $"impl StringBuilder.signed_width"
-      local.tee $t5
-      i32.const 0
-      local.get $b
-      i32.add
-      local.tee $t6
-      local.tee $t7
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t7
-      i32.const 1
-      i32.add
-      local.tee $t7
-      i64.extend_i32_u
-      local.get $t3
-      i64.extend_i32_u
-      i64.add
-      local.tee $t8
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t8
-      i32.wrap_i64
-      local.tee $t9
-      local.tee $t10
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t10
-      i32.const 1
-      i32.add
-      local.tee $t10
-      i64.extend_i32_u
-      local.set $t8
-      i64.extend_i32_u
-      local.set $t11
-      local.get $t8
-      local.get $t11
-      i64.add
-      local.tee $t8
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t8
-      i32.wrap_i64
-      call $"impl StringBuilder.value_new"
-      local.set $t12
-      local.tee $t13
-      local.tee $t14
-      call $retain
-      local.get $t14
-      local.get $t12
-      call $"impl StringBuilder.value_at"
-      local.tee $t14
-      i32.const 0
-      local.get $t1
-      local.get $b
-      call $"impl StringBuilder.room_signed"
-      local.get $t14
-      local.get $t6
-      i32.const 329 ;; &" "
-      i32.const 1
-      call $"impl StringBuilder.room_text"
-      local.get $t14
-      local.get $t7
-      local.get $t2
-      local.get $t3
-      call $"impl StringBuilder.room_signed"
-      local.get $t14
-      local.get $t9
-      i32.const 329 ;; &" "
-      i32.const 1
-      call $"impl StringBuilder.room_text"
-      local.get $t14
-      local.get $t10
-      local.get $t4
-      local.get $t5
-      call $"impl StringBuilder.room_signed"
-      local.get $t13
-      local.get $t12
-      local.get $provider0
-      local.get $provider0.vtable
-      call $"println[string]"
-    ;; 68 |     let b = keep(make(1))
+    local.get $t0
+    i32.load $heap offset=72
+    i64.extend_i32_s
+    local.tee $t1
+    call $"impl StringBuilder.signed_width"
+    local.set $t2
+    local.get $t0
+    i32.const 152
+    i32.add
+    i32.const 1
+    call $moved_on
+    i64.extend_i32_s
+    local.tee $t3
+    call $"impl StringBuilder.signed_width"
+    local.set $t4
+    local.get $t0
+    i32.const 80
+    i32.add
+    i32.const 0
+    call $loud_on
+    i64.extend_i32_s
+    local.tee $t5
+    call $"impl StringBuilder.signed_width"
+    local.set $t6
+    i32.const 0
+    local.get $t2
+    i32.add
+    local.tee $t7
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic'2
+      unreachable
     end
+    local.get $t7
+    i32.const 1
+    i32.add
+    local.tee $t8
+    i64.extend_i32_u
+    local.get $t4
+    i64.extend_i32_u
+    i64.add
+    local.tee $t9
+    i32.wrap_i64
+    local.tee $t10
+    i64.extend_i32_u
+    local.get $t9
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t10
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t10
+    i32.const 1
+    i32.add
+    local.tee $t11
+    i64.extend_i32_u
+    local.get $t6
+    i64.extend_i32_u
+    i64.add
+    local.tee $t9
+    i32.wrap_i64
+    local.tee $t12
+    i64.extend_i32_u
+    local.get $t9
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t12
+    call $"impl StringBuilder.value_new"
+    local.set $t12
+    local.tee $t13
+    call $retain
+    local.get $t13
+    local.get $t12
+    call $"impl StringBuilder.value_at"
+    local.tee $t14
+    i32.const 0
+    local.get $t1
+    local.get $t2
+    call $"impl StringBuilder.room_signed"
+    local.get $t14
+    local.get $t7
+    i32.const 329 ;; &" "
+    i32.const 1
+    call $"impl StringBuilder.room_text"
+    local.get $t14
+    local.get $t8
+    local.get $t3
+    local.get $t4
+    call $"impl StringBuilder.room_signed"
+    local.get $t14
+    local.get $t10
+    i32.const 329 ;; &" "
+    i32.const 1
+    call $"impl StringBuilder.room_text"
+    local.get $t14
+    local.get $t11
+    local.get $t5
+    local.get $t6
+    call $"impl StringBuilder.room_signed"
+    local.get $t13
+    local.get $t12
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[string]"
+    ;; 68 |     let b = keep(make(1))
     local.get $t0
     i32.const 304
     i32.add
@@ -224,10 +191,10 @@
   )
   (func $hold (param $l i32) (result i32) (local $t0 i32)
     ;; 60 | fn hold(l: Loud) -> i32: l.id
-    i32.const 1
     local.get $l
     i32.load $heap offset=68
     local.set $t0
+    i32.const 1
     if
       local.get $l
       call $"release_value[std.rt_tests.stage_case.Loud]"
@@ -250,19 +217,20 @@
       local.get $l
       call $hold
       return
-    ;; 63 |     if go:
-    end
     ;; 65 |     l.big.f1
+    end
     local.get $l
     i32.load $heap offset=4
+    local.set $go
     ;; 63 |     if go:
     local.get $t0
     if
       local.get $l
       call $"release_value[std.rt_tests.stage_case.Loud]"
     end
+    local.get $go
   )
-  (func $take (param $t1 i32) (result i32) (local $n i32) (local $t0 i32) (local $t2 i32)
+  (func $take (param $n i32) (result i32) (local $t0 i32)
     ;; 52 | fn take(n: Named) -> i32: i32(n.name.len())
     global.get $stack
     global.get $stack_limit
@@ -284,28 +252,22 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $n
-    local.get $t1
+    local.get $n
     i32.const 76
     memory.copy $heap $heap
-    block
-      local.get $n
-      call $"impl string.len"
-      local.set $t1
-      i32.const 0
-      local.set $t2
-      local.get $n
-      if
-        local.get $n
-        if
-          local.get $n
-          call $"release_value[std.rt_tests.stage_case.Named]"
-        end
-      end
-      i32.const 0
-      local.set $n
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl string.len"
+    local.set $n
+    i32.const 1
+    if
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"release_value[std.rt_tests.stage_case.Named]"
     end
-    local.get $t1
+    local.get $n
     local.get $t0
     i32.const 88
     i32.add
@@ -321,17 +283,18 @@
       local.get $n
       call $take
       return
-    ;; 55 |     if go:
-    end
     ;; 57 |     n.big.f2
+    end
     local.get $n
     i32.load $heap offset=16
+    local.set $go
     ;; 55 |     if go:
     local.get $t0
     if
       local.get $n
       call $"release_value[std.rt_tests.stage_case.Named]"
     end
+    local.get $go
   )
   (func $"keep[std.rt_tests.stage_case.Big]" (param $x i32) (param $t0 i32)
     ;; 49 | fn keep[T](x: T) -> T: x

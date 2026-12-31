@@ -30,10 +30,10 @@
     local.get $t0
     local.get $x
     i64.store $heap offset=8
+    ;; 30 |     measure(m)
     local.get $t0
     i32.const 8
     i32.add
-    ;; 30 |     measure(m)
     i32.const 408 ;; &vtable[_]
     call $measure
     ;; 29 |     let m: *dyn Meter = box(Gauge { n: x })
@@ -50,11 +50,11 @@
     local.tee $t0
     local.get $x
     i64.store $heap
-    local.get $t0
     ;; 45 |     keep_meter(m, out)
+    local.get $t0
     i32.const 408 ;; &vtable[_]
     local.get $out
-    return_call $keep_meter
+    call $keep_meter
   )
   (func $measure (param $m.0 i32) (param $m.1 i32) (result i64)
     ;; 22 |     m.read() + 1
@@ -67,11 +67,10 @@
     ;; 26 |     out.push(m)
     local.get $out
     i32.load $heap offset=8
-    local.set $size
+    local.tee $size
     local.get $out
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
       local.get $out
       i32.const 0
@@ -95,7 +94,7 @@
     i32.add
     i32.store $heap offset=8
   )
-  (func $promoted_in_loop (param $n i64) (result i64) (local $sum i64) (local $t1 i64) (local $value i64) (local $t0 i32)
+  (func $promoted_in_loop (param $n i64) (result i64) (local $t0 i32) (local $sum i64) (local $t1 i64) (local $t2 i64)
     ;; 33 |     let mut sum: i64 = 0
     global.get $stack
     global.get $stack_limit
@@ -112,43 +111,38 @@
     local.tee $t0
     global.set $stack
     ;; 34 |     for i in 0..n:
-    block
-      loop
+    loop
+      local.get $t1
+      local.get $n
+      i64.lt_s
+      if
         local.get $t1
-        local.get $n
-        i64.ge_s
-        br_if 1
-        local.get $t1
-        local.tee $value
+        local.tee $t2
         i64.const 1
         i64.add
         local.set $t1
         local.get $t0
         i64.const 0
         i64.store $heap
-        local.get $t0
     ;; 35 |         let m: *dyn Meter = box(Gauge { n: i })
-        local.get $value
-    ;; 34 |     for i in 0..n:
+        local.get $t0
+        local.get $t2
         i64.store $heap offset=8
     ;; 36 |         sum += measure(m)
         local.get $sum
-    ;; 35 |         let m: *dyn Meter = box(Gauge { n: i })
         local.get $t0
         i32.const 8
         i32.add
-    ;; 36 |         sum += measure(m)
         i32.const 408 ;; &vtable[_]
         call $measure
         i64.add
         local.set $sum
     ;; 34 |     for i in 0..n:
-        br 0
+        br 1
+    ;; 33 |     let mut sum: i64 = 0
       end
     end
-    ;; 37 |     sum
     local.get $sum
-    ;; 33 |     let mut sum: i64 = 0
     local.get $t0
     i32.const 16
     i32.add
@@ -169,7 +163,6 @@
       local.tee $fallback.1
       local.get $x
       i64.store $heap
-      local.get $fallback.1
       local.get $fallback.0
       global.get $heap_floor
       i32.ge_u
@@ -177,18 +170,18 @@
         local.get $fallback.0
         call $rt:release_ref
       end
-      i32.const 408 ;; &vtable[_]
-      local.set $cond
-    else
-      local.get $fallback.0
       local.get $fallback.1
-      local.set $cond
+      local.set $fallback.0
+      i32.const 408 ;; &vtable[_]
+    else
+      local.get $fallback.1
+    ;; 41 |     measure(m)
     end
-    ;; 41 |     measure(m)
-    local.tee $fallback.0
     ;; 40 |     let m: *dyn Meter = if cond: box(Gauge { n: x }) else: fallback
-    local.get $cond
+    local.set $cond
     ;; 41 |     measure(m)
+    local.get $fallback.0
+    local.get $cond
     call $measure
     ;; 40 |     let m: *dyn Meter = if cond: box(Gauge { n: x }) else: fallback
     local.get $fallback.0

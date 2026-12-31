@@ -9,68 +9,61 @@
   (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $show (result i32 i32) (local $call i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $show (result i32 i32) (local $call i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t0 i64)
     ;; ...
-    block
-      ;; ...
     ;; 10 |     "${call()}"
-      local.tee $t0
-      i32.const 0
-      local.set $call
-      i32.const 0
-      local.get $t0
-      i32.load $heap
-      call_indirect $table0 (param i32 i32) (result i64)
-      local.set $t1
-      local.get $t0
-      call $rt:release_known
-      i32.const 0
-      local.set $t0
-      ;; ...
+    i32.const 0
+    local.get $call
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i64)
+    local.set $t0
+    local.get $call
+    call $rt:release_known
+    ;; ...
+    local.get $t1
+    local.get $t0
+    i64.store $heap offset=32
+    call $"impl TextBuffer.new"
+    local.set $call
+    local.set $t2
+    local.set $t3
+    ;; ...
+    local.get $t1
+    local.get $t3
+    i32.store $heap offset=8
+    local.get $t1
+    local.get $t2
+    i32.store $heap offset=12
+    local.get $t1
+    local.get $call
+    i32.store $heap offset=16
+    local.get $t1
+    i32.const 32
+    i32.add
+    local.get $t1
+    i32.const 8
+    i32.add
+    call $"impl Display for i64.write"
+    local.get $t1
+    i32.const 8
+    i32.add
+    call $"impl StringBuilder.build"
+    local.set $call
+    local.tee $t2
+    local.set $t3
+    local.get $t2
+    call $retain
+    i32.const 1
+    if
       local.get $t1
-      i64.store $heap
-      local.get $t0
-      call $"impl TextBuffer.new"
-      local.set $t0
-      local.set $call
-      local.set $t2
-      ;; ...
-      local.get $t2
-      i32.store $heap
-      local.get $t3
-      local.get $call
-      i32.store $heap offset=4
-      local.get $t3
-      local.get $t0
-      i32.store $heap offset=8
-      local.get $t3
-      call $"impl Display for i64.write"
-      i32.const 0
-      local.set $t0
-      i32.const 0
-      local.set $t0
-      i32.const 0
-      local.set $t0
-      local.get $t3
-      call $"impl StringBuilder.build"
-      local.set $t0
-      local.tee $call
-      local.tee $t2
-      call $retain
-      i32.const 0
-      local.set $t4
-      local.get $t3
-      if
-        local.get $t3
-        call $"release_value[std.rt.memory.Buffer[u8]]"
-      end
-      i32.const 0
-      local.set $t3
-      local.get $t2
-      local.get $t0
-      call $"impl StringBuilder.text_width"
-      local.set $t2
+      i32.const 8
+      i32.add
+      call $"release_value[std.rt.memory.Buffer[u8]]"
     end
+    local.get $t2
+    local.get $call
+    call $"impl StringBuilder.text_width"
+    drop
     ;; ...
   )
 )

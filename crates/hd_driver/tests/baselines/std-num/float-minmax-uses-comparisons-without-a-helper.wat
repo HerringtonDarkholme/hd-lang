@@ -6,13 +6,12 @@
     local.get $right
     local.get $right
     f32.ne
-    i32.eqz
     if (result i32)
+      i32.const 1
+    else
       local.get $left
       local.get $right
       f32.lt
-    else
-      i32.const 1
     end
     local.set $t0
     local.get $left
@@ -25,13 +24,12 @@
     local.get $right
     local.get $right
     f32.ne
-    i32.eqz
     if (result i32)
+      i32.const 1
+    else
       local.get $left
       local.get $right
       f32.gt
-    else
-      i32.const 1
     end
     local.set $t0
     local.get $left
@@ -44,13 +42,12 @@
     local.get $right
     local.get $right
     f64.ne
-    i32.eqz
     if (result i32)
+      i32.const 1
+    else
       local.get $left
       local.get $right
       f64.lt
-    else
-      i32.const 1
     end
     local.set $t0
     local.get $left
@@ -63,13 +60,12 @@
     local.get $right
     local.get $right
     f64.ne
-    i32.eqz
     if (result i32)
+      i32.const 1
+    else
       local.get $left
       local.get $right
       f64.gt
-    else
-      i32.const 1
     end
     local.set $t0
     local.get $left
@@ -85,13 +81,12 @@
     local.get $right
     local.get $right
     f32.ne
-    i32.eqz
     if (result i32)
+      i32.const 1
+    else
       local.get $left
       local.get $right
       f32.lt
-    else
-      i32.const 1
     end
     local.set $t0
     local.get $left
@@ -104,13 +99,12 @@
     local.get $right
     local.get $right
     f32.ne
-    i32.eqz
     if (result i32)
+      i32.const 1
+    else
       local.get $left
       local.get $right
       f32.gt
-    else
-      i32.const 1
     end
     local.set $t0
     local.get $left
@@ -123,13 +117,12 @@
     local.get $right
     local.get $right
     f64.ne
-    i32.eqz
     if (result i32)
+      i32.const 1
+    else
       local.get $left
       local.get $right
       f64.lt
-    else
-      i32.const 1
     end
     local.set $t0
     local.get $left
@@ -142,13 +135,12 @@
     local.get $right
     local.get $right
     f64.ne
-    i32.eqz
     if (result i32)
+      i32.const 1
+    else
       local.get $left
       local.get $right
       f64.gt
-    else
-      i32.const 1
     end
     local.set $t0
     local.get $left

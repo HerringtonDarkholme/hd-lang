@@ -26,13 +26,13 @@ fn generic![T < 'static](a: T, b: T) -> (T, T):
     join!(ready(a), ready(b))
 > app/main/generic
 >   release counted reference (last use)
+>   release Suspend[string] (last use)
+>   release Suspend[string] (last use)
 >   release string (last use)
 >   release string (last use)
 >   release counted reference (last use)
 >   release Suspend[string] (cancelled)
 >   release Suspend[string] (cancelled)
->   release Suspend[string] (last use)
->   release Suspend[string] (last use)
 >   release counted reference (last use)
 > app/main/generic
 >   release string (cancelled)
@@ -56,28 +56,31 @@ fn scalar!(a: i32, b: i32) -> (i32, i32):
     join!(ready(a), ready(b))
 > app/main/scalar
 >   release counted reference (last use)
+>   release Suspend[i32] (last use)
+>   release Suspend[i32] (last use)
 >   release counted reference (last use)
 >   release Suspend[i32] (cancelled)
 >   release Suspend[i32] (cancelled)
->   release Suspend[i32] (last use)
->   release Suspend[i32] (last use)
 >   release counted reference (last use)
 
 fn sequential!(a: string, b: string) -> (string, string):
     pair := join!(ready(a), ready(b))
 > app/main/sequential
 >   release counted reference (last use)
+>   release Suspend[string] (last use)
+>   release Suspend[string] (last use)
+>   release Suspend[string] (last use)
+>   release Suspend[string] (last use)
 >   release string (last use)
 >   release string (last use)
 >   release counted reference (last use)
 >   release Suspend[string] (cancelled)
 >   release Suspend[string] (cancelled)
->   release Suspend[string] (last use)
->   release Suspend[string] (last use)
->   release Suspend[string] (last use)
->   release Suspend[string] (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
+> app/main/sequential
+>   release string (cancelled)
+>   release string (cancelled)
 > app/main/sequential
 >   release (string, string) [0.0, 1.0] (cancelled)
     join!(ready(pair._0), ready(pair._1))
@@ -98,7 +101,7 @@ fn pause!() -> void:
 > app/main/pause
 >   release Suspend[()] (last use)
     step!()
->   retain counted reference (stored)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release Suspend[()] (cancelled)

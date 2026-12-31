@@ -2,13 +2,11 @@
 (module
   (func $use_after (param $pair.a i64) (param $pair.b i64) (result i64) (local $out i64) (local $i i64)
     ;; 21 |     after(&pair, &mut out) + out
-    block
-      loop
-        local.get $i
-        local.get $pair.a
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $pair.a
+      i64.lt_s
+      if
         local.get $out
         local.get $pair.b
         i64.add
@@ -17,7 +15,7 @@
         i64.const 1
         i64.add
         local.set $i
-        br 0
+        br 1
       end
     end
     local.get $out

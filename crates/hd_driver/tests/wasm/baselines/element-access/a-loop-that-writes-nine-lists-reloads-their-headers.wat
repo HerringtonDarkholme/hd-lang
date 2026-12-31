@@ -2,9 +2,8 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $clear (param $a i32) (param $b i32) (param $c i32) (param $d i32) (param $e i32) (param $f i32) (param $g i32) (param $h i32) (param $k i32) (param $n i32) (local $t23 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t21 i32) (local $t22 v128)
+  (func $clear (param $a i32) (param $b i32) (param $c i32) (param $d i32) (param $e i32) (param $f i32) (param $g i32) (param $h i32) (param $k i32) (param $n i32) (local $t22 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t0 i32) (local $t20 i32) (local $t21 v128)
     ;; 20 |     for i in 0..n:
-    local.get $n
     local.get $a
     i32.load $heap offset=8
     local.tee $t0
@@ -69,20 +68,20 @@
     i32.load $heap
     local.tee $k
     local.set $t18
-    local.tee $t19
+    local.get $n
+    local.set $t19
     local.get $t0
-    i32.ge_u
+    local.get $n
+    i32.le_u
     if
       local.get $t0
       local.set $t19
     end
-    i32.const 0
-    local.get $n
-    i32.lt_u
-    local.set $t0
     local.get $n
     i32.const 0
-    local.get $t0
+    local.get $n
+    i32.const 0
+    i32.gt_u
     select
     i32.const 0
     i32.sub
@@ -90,13 +89,11 @@
     i32.const 16
     i32.ge_u
     if
-      i32.const 0
-      local.get $t19
-      i32.lt_u
-      local.set $t20
       local.get $t19
       i32.const 0
-      local.get $t20
+      local.get $t19
+      i32.const 0
+      i32.gt_u
       select
       i32.const 0
       i32.sub
@@ -106,20 +103,16 @@
       if
         local.get $t20
         local.get $t0
-        i32.lt_u
-        local.set $t21
-        local.get $t20
         local.get $t0
-        local.get $t21
+        local.get $t20
+        i32.gt_u
         select
         local.set $t0
-        i32.const 0
-        local.get $t1
-        i32.lt_u
-        local.set $t20
         local.get $t1
         i32.const 0
-        local.get $t20
+        local.get $t1
+        i32.const 0
+        i32.gt_u
         select
         i32.const 0
         i32.sub
@@ -129,20 +122,16 @@
         if
           local.get $t1
           local.get $t0
-          i32.lt_u
-          local.set $t20
-          local.get $t1
           local.get $t0
-          local.get $t20
+          local.get $t1
+          i32.gt_u
           select
           local.set $t0
-          i32.const 0
-          local.get $t3
-          i32.lt_u
-          local.set $t1
           local.get $t3
           i32.const 0
-          local.get $t1
+          local.get $t3
+          i32.const 0
+          i32.gt_u
           select
           i32.const 0
           i32.sub
@@ -152,20 +141,16 @@
           if
             local.get $t1
             local.get $t0
-            i32.lt_u
-            local.set $t20
-            local.get $t1
             local.get $t0
-            local.get $t20
+            local.get $t1
+            i32.gt_u
             select
             local.set $t0
-            i32.const 0
-            local.get $t5
-            i32.lt_u
-            local.set $t1
             local.get $t5
             i32.const 0
-            local.get $t1
+            local.get $t5
+            i32.const 0
+            i32.gt_u
             select
             i32.const 0
             i32.sub
@@ -175,20 +160,16 @@
             if
               local.get $t1
               local.get $t0
-              i32.lt_u
-              local.set $t20
-              local.get $t1
               local.get $t0
-              local.get $t20
+              local.get $t1
+              i32.gt_u
               select
               local.set $t0
-              i32.const 0
-              local.get $t7
-              i32.lt_u
-              local.set $t1
               local.get $t7
               i32.const 0
-              local.get $t1
+              local.get $t7
+              i32.const 0
+              i32.gt_u
               select
               i32.const 0
               i32.sub
@@ -198,20 +179,16 @@
               if
                 local.get $t1
                 local.get $t0
-                i32.lt_u
-                local.set $t20
-                local.get $t1
                 local.get $t0
-                local.get $t20
+                local.get $t1
+                i32.gt_u
                 select
                 local.set $t0
-                i32.const 0
-                local.get $t9
-                i32.lt_u
-                local.set $t1
                 local.get $t9
                 i32.const 0
-                local.get $t1
+                local.get $t9
+                i32.const 0
+                i32.gt_u
                 select
                 i32.const 0
                 i32.sub
@@ -221,20 +198,16 @@
                 if
                   local.get $t1
                   local.get $t0
-                  i32.lt_u
-                  local.set $t20
-                  local.get $t1
                   local.get $t0
-                  local.get $t20
+                  local.get $t1
+                  i32.gt_u
                   select
                   local.set $t0
-                  i32.const 0
-                  local.get $t11
-                  i32.lt_u
-                  local.set $t1
                   local.get $t11
                   i32.const 0
-                  local.get $t1
+                  local.get $t11
+                  i32.const 0
+                  i32.gt_u
                   select
                   i32.const 0
                   i32.sub
@@ -244,20 +217,16 @@
                   if
                     local.get $t1
                     local.get $t0
-                    i32.lt_u
-                    local.set $t20
-                    local.get $t1
                     local.get $t0
-                    local.get $t20
+                    local.get $t1
+                    i32.gt_u
                     select
                     local.set $t0
-                    i32.const 0
-                    local.get $t13
-                    i32.lt_u
-                    local.set $t1
                     local.get $t13
                     i32.const 0
-                    local.get $t1
+                    local.get $t13
+                    i32.const 0
+                    i32.gt_u
                     select
                     i32.const 0
                     i32.sub
@@ -267,20 +236,16 @@
                     if
                       local.get $t1
                       local.get $t0
-                      i32.lt_u
-                      local.set $t20
-                      local.get $t1
                       local.get $t0
-                      local.get $t20
+                      local.get $t1
+                      i32.gt_u
                       select
                       local.set $t0
-                      i32.const 0
-                      local.get $t15
-                      i32.lt_u
-                      local.set $t1
                       local.get $t15
                       i32.const 0
-                      local.get $t1
+                      local.get $t15
+                      i32.const 0
+                      i32.gt_u
                       select
                       i32.const 0
                       i32.sub
@@ -290,20 +255,16 @@
                       if
                         local.get $t1
                         local.get $t0
-                        i32.lt_u
-                        local.set $t20
-                        local.get $t1
                         local.get $t0
-                        local.get $t20
+                        local.get $t1
+                        i32.gt_u
                         select
                         local.set $t0
-                        i32.const 0
-                        local.get $t17
-                        i32.lt_u
-                        local.set $t1
                         local.get $t17
                         i32.const 0
-                        local.get $t1
+                        local.get $t17
+                        i32.const 0
+                        i32.gt_u
                         select
                         i32.const 0
                         i32.sub
@@ -313,77 +274,70 @@
                         if
                           local.get $t1
                           local.get $t0
-                          i32.lt_u
-                          local.set $t20
-                          local.get $t1
                           local.get $t0
-                          local.get $t20
+                          local.get $t1
+                          i32.gt_u
                           select
                           local.set $t0
                           v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
-                          local.set $t22
-                          block
-                            loop
-                              local.get $a
-                              local.get $t23
-                              i32.add
-                              local.get $t22
-                              v128.store $heap
-                              local.get $b
-                              local.get $t23
-                              i32.add
-                              local.get $t22
-                              v128.store $heap
-                              local.get $c
-                              local.get $t23
-                              i32.add
-                              local.get $t22
-                              v128.store $heap
-                              local.get $d
-                              local.get $t23
-                              i32.add
-                              local.get $t22
-                              v128.store $heap
-                              local.get $e
-                              local.get $t23
-                              i32.add
-                              local.get $t22
-                              v128.store $heap
-                              local.get $f
-                              local.get $t23
-                              i32.add
-                              local.get $t22
-                              v128.store $heap
-                              local.get $g
-                              local.get $t23
-                              i32.add
-                              local.get $t22
-                              v128.store $heap
-                              local.get $h
-                              local.get $t23
-                              i32.add
-                              local.get $t22
-                              v128.store $heap
-                              local.get $k
-                              local.get $t23
-                              i32.add
-                              local.get $t22
-                              v128.store $heap
-                              local.get $t23
-                              i32.const 16
-                              i32.add
-                              local.set $t23
-                              local.get $t0
-                              i32.const 16
-                              i32.sub
-                              local.tee $t1
-                              local.set $t0
-                              local.get $t1
-                              i32.const 16
-                              i32.lt_u
-                              br_if 1
-                              br 0
-                            end
+                          local.set $t21
+                          loop
+                            local.get $a
+                            local.get $t22
+                            i32.add
+                            local.get $t21
+                            v128.store $heap
+                            local.get $b
+                            local.get $t22
+                            i32.add
+                            local.get $t21
+                            v128.store $heap
+                            local.get $c
+                            local.get $t22
+                            i32.add
+                            local.get $t21
+                            v128.store $heap
+                            local.get $d
+                            local.get $t22
+                            i32.add
+                            local.get $t21
+                            v128.store $heap
+                            local.get $e
+                            local.get $t22
+                            i32.add
+                            local.get $t21
+                            v128.store $heap
+                            local.get $f
+                            local.get $t22
+                            i32.add
+                            local.get $t21
+                            v128.store $heap
+                            local.get $g
+                            local.get $t22
+                            i32.add
+                            local.get $t21
+                            v128.store $heap
+                            local.get $h
+                            local.get $t22
+                            i32.add
+                            local.get $t21
+                            v128.store $heap
+                            local.get $k
+                            local.get $t22
+                            i32.add
+                            local.get $t21
+                            v128.store $heap
+                            local.get $t22
+                            i32.const 16
+                            i32.add
+                            local.set $t22
+                            local.get $t0
+                            i32.const 16
+                            i32.sub
+                            local.tee $t0
+                            i32.const 16
+                            i32.ge_u
+                            br_if 0
                           end
                         end
                       end
@@ -396,17 +350,17 @@
         end
       end
     end
-    block
-      loop
-        local.get $t23
-        local.get $t19
-        i32.ge_u
-        br_if 1
-        local.get $t23
+    loop
+      local.get $t22
+      local.get $t19
+      i32.lt_u
+      if
+        local.get $t22
         local.tee $a
         i32.const 1
         i32.add
-        local.set $t23
+        local.set $t22
+        local.get $a
     ;; 21 |         a[i] = 0
         local.get $t2
         local.get $a
@@ -427,7 +381,6 @@
         i32.const 0
         i32.store8 $heap
     ;; 23 |         c[i] = 0
-        local.get $a
         local.get $t5
         i32.ge_u
         if
@@ -518,10 +471,10 @@
         i32.const 0
         i32.store8 $heap
     ;; 20 |     for i in 0..n:
-        br 0
+        br 1
       end
     end
-    local.get $t23
+    local.get $t22
     local.get $n
     i32.lt_u
     if

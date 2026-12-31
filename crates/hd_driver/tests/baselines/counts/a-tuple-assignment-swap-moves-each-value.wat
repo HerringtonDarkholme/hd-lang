@@ -4,281 +4,162 @@
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
+  (import "fixture" "rt:panic_with" (func $rt:panic_with (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[string]" (func $"impl[T] Buffer[T].at[string]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 2 funcref))
-  (func $swap_elements (param $names i32) (param $i i32) (param $j i32) (local $value.1'2 i32) (local $value.1'1 i32) (local $value.0'1 i32) (local $previous.0 i32) (local $value.0'2 i32) (local $t0 i32) (local $t1 i32)
+  (func $swap_elements (param $names i32) (param $i i32) (param $j i32) (local $value.0'3 i32) (local $value.1'2 i32) (local $value.0'2 i32) (local $value.1'1 i32) (local $previous.0 i32) (local $value.0'1 i32) (local $value.1'3 i32)
     ;; 18 |     (names[i], names[j]) = (names[j], names[i])
-    block
-      local.get $names
-      local.get $j
-      call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
-      local.tee $value.1'1
-      i32.load $heap
-      local.get $value.1'1
-      i32.load $heap offset=4
-      local.set $value.1'1
-      local.tee $value.0'1
-      call $retain
-      i32.const 0
-      local.set $value.1'2
-      local.get $names
-      local.get $i
-      call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
-      local.tee $value.1'2
-      i32.load $heap
-      local.get $value.1'2
-      i32.load $heap offset=4
-      local.set $value.1'2
-      local.tee $value.0'2
-      call $retain
-      i32.const 0
-      local.set $previous.0
-      block
-        block
-          block
-            block
-              br 0
-            end
-          end
-          local.get $i
-          local.get $names
-          call $"impl[T] List[T].len[string]"
-          i32.ge_u
-          if
-            i32.const 95 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 114 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $names
-          local.get $i
-          call $"impl[T] Buffer[T].at[string]"
-          i32.const 0
-          local.set $previous.0
-          local.tee $previous.0
-          i32.load $heap
-          local.get $previous.0
-          i32.load $heap offset=4
-          local.set $previous.0
-          local.set $previous.0
-          local.get $names
-          local.get $i
-          call $"impl[T] Buffer[T].at[string]"
-          local.set $i
-          i32.const 0
-          local.set $t0
-          local.get $value.0'1
-          local.get $value.1'1
-          local.set $t0
-          local.set $t1
-          i32.const 0
-          local.set $value.0'1
-          i32.const 0
-          local.set $value.1'1
-          local.get $i
-          local.get $t1
-          i32.store $heap
-          local.get $i
-          local.get $t0
-          i32.store $heap offset=4
-          local.get $previous.0
-          call $rt:release_ref
-          i32.const 0
-          local.set $previous.0
-          i32.const 0
-          local.set $previous.0
-          br 0
-        end
-      end
-      block
-        block
-          block
-            block
-              br 0
-            end
-          end
-          local.get $j
-          local.get $names
-          call $"impl[T] List[T].len[string]"
-          i32.ge_u
-          if
-            i32.const 95 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 114 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $names
-          local.get $j
-          call $"impl[T] Buffer[T].at[string]"
-          i32.const 0
-          local.set $i
-          local.tee $i
-          i32.load $heap
-          local.get $i
-          i32.load $heap offset=4
-          local.set $i
-          local.set $i
-          local.get $names
-          local.get $j
-          call $"impl[T] Buffer[T].at[string]"
-          local.set $names
-          i32.const 0
-          local.set $j
-          local.get $value.0'2
-          local.get $value.1'2
-          local.set $j
-          local.set $value.1'1
-          i32.const 0
-          local.set $value.0'2
-          i32.const 0
-          local.set $value.1'2
-          local.get $names
-          local.get $value.1'1
-          i32.store $heap
-          local.get $names
-          local.get $j
-          i32.store $heap offset=4
-          local.get $i
-          call $rt:release_ref
-          i32.const 0
-          local.set $i
-          i32.const 0
-          local.set $i
-          br 0
-        end
-      end
+    local.get $names
+    local.get $j
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
+    local.tee $previous.0
+    i32.load $heap
+    local.set $value.0'1
+    local.get $previous.0
+    i32.load $heap offset=4
+    local.set $previous.0
+    local.get $value.0'1
+    call $retain
+    local.get $names
+    local.get $i
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
+    local.tee $value.1'1
+    i32.load $heap
+    local.set $value.0'2
+    local.get $value.1'1
+    i32.load $heap offset=4
+    local.set $value.1'1
+    local.get $value.0'2
+    call $retain
+    local.get $value.0'1
+    local.set $value.0'3
+    local.get $previous.0
+    local.set $value.1'2
+    local.get $names
+    call $"impl[T] List[T].len[string]"
+    local.get $i
+    i32.le_u
+    if
+      i32.const 95 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 114 ;; &"list index out of bounds"
+      i32.const 24
+      call $rt:panic_with
+      unreachable
     end
+    local.get $names
+    local.get $i
+    call $"impl[T] Buffer[T].at[string]"
+    i32.load $heap
+    local.set $previous.0
+    local.get $names
+    local.get $i
+    call $"impl[T] Buffer[T].at[string]"
+    local.set $value.0'1
+    local.get $value.0'3
+    local.set $i
+    local.get $value.1'2
+    local.set $value.1'3
+    i32.const 0
+    local.set $value.0'3
+    i32.const 0
+    local.set $value.1'2
+    local.get $value.0'1
+    local.get $i
+    i32.store $heap
+    local.get $value.0'1
+    local.get $value.1'3
+    i32.store $heap offset=4
+    local.get $previous.0
+    call $rt:release_ref
+    local.get $j
+    local.get $names
+    call $"impl[T] List[T].len[string]"
+    i32.ge_u
+    if
+      i32.const 95 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 114 ;; &"list index out of bounds"
+      i32.const 24
+      call $rt:panic_with
+      unreachable
+    end
+    local.get $names
+    local.get $j
+    call $"impl[T] Buffer[T].at[string]"
+    i32.load $heap
+    local.set $previous.0
+    local.get $names
+    local.get $j
+    call $"impl[T] Buffer[T].at[string]"
+    local.set $value.1'3
+    local.get $value.0'2
+    local.set $value.0'1
+    local.get $value.1'1
+    local.set $i
+    i32.const 0
+    local.set $value.0'2
+    i32.const 0
+    local.set $value.1'1
+    local.get $value.1'3
+    local.get $value.0'1
+    i32.store $heap
+    local.get $value.1'3
+    local.get $i
+    i32.store $heap offset=4
+    local.get $previous.0
+    call $rt:release_ref
   )
-  (func $swap_fields (param $pair i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $swap_fields (param $pair i32) (local $t0 i32) (local $t1 i32)
     ;; 21 |     (pair.left, pair.right) = (pair.right, pair.left)
-    block
-      local.get $pair
-      i32.load $heap offset=8
-      local.get $pair
-      i32.load $heap offset=12
-      local.set $t0
-      local.set $t1
-      local.get $pair
-      i32.load $heap
-      local.get $pair
-      i32.load $heap offset=4
-      local.set $t2
-      local.get $pair
-      i32.load $heap
-      local.set $t3
-      local.get $pair
-      i32.load $heap offset=4
-      local.set $t3
-      local.get $pair
-      local.get $t1
-      i32.store $heap
-      local.get $pair
-      local.get $t0
-      i32.store $heap offset=4
-      local.set $t0
-      local.get $pair
-      i32.load $heap offset=8
-      local.set $t1
-      local.get $pair
-      i32.load $heap offset=12
-      local.set $t1
-      local.get $pair
-      local.get $t0
-      i32.store $heap offset=8
-      local.get $pair
-      local.get $t2
-      i32.store $heap offset=12
-    end
+    local.get $pair
+    local.get $pair
+    i32.load $heap offset=12
+    local.get $pair
+    i32.load $heap
+    local.set $t0
+    local.get $pair
+    i32.load $heap offset=4
+    local.set $t1
+    local.get $pair
+    local.get $pair
+    i32.load $heap offset=8
+    i32.store $heap
+    i32.store $heap offset=4
+    local.get $pair
+    local.get $t0
+    i32.store $heap offset=8
+    local.get $pair
+    local.get $t1
+    i32.store $heap offset=12
   )
-  (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $x.0 i32) (local $x.1 i32)
-    ;; 12 |     let mut x = a
-    block
-      local.get $a.0
-      local.get $a.1
-      local.set $x.1
-      local.set $x.0
-      i32.const 0
-      local.set $a.0
-      i32.const 0
-      local.set $a.1
-    ;; 13 |     let mut y = b
-      local.get $b.0
-      local.get $b.1
-      local.set $a.0
-      local.set $a.1
-      i32.const 0
-      local.set $b.0
-      i32.const 0
-      local.set $b.1
-    ;; 14 |     (x, y) = (y, x)
-      local.get $x.0
-      local.get $x.1
-      local.set $b.0
-      local.set $b.1
-      i32.const 0
-      local.set $x.0
-      i32.const 0
-      local.set $x.1
-      local.get $a.1
-      local.get $a.0
-      local.set $x.1
-      local.tee $x.0
+  (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 15 |     x + y
-      local.get $x.1
-      local.set $a.0
-      local.set $a.1
-      i32.const 0
-      local.set $x.0
-      i32.const 0
-      local.set $x.1
-      i32.const 0
-      local.get $a.0
-      i32.add
-      local.get $b.0
-      i32.add
-      local.set $x.1
-      local.get $a.1
-      local.get $a.0
-      local.get $x.1
-      i32.const 0
-      call $text_after
-      local.tee $x.0
-      local.get $a.0
-      i32.add
-      local.tee $a.0
-      local.get $b.1
-      local.get $b.0
-      call $rt:memory_copy/0/0
-      local.get $a.0
-      local.get $b.0
-      i32.add
-      local.set $a.0
+    local.get $b.1
+    local.get $a.1
+    i32.add
+    local.set $t0
+    local.get $b.0
+    local.get $b.1
+    local.get $t0
+    i32.const 0
+    call $text_after
+    local.tee $t1
+    local.get $b.1
+    i32.add
+    local.get $a.0
+    local.get $a.1
+    call $rt:memory_copy/0/0
     ;; 12 |     let mut x = a
-      local.get $a.1
-      call $rt:release_ref
-      i32.const 0
-      local.set $a.1
-      i32.const 0
-      local.set $a.0
-      local.get $b.1
-      call $rt:release_ref
-      i32.const 0
-      local.set $b.1
-      i32.const 0
-      local.set $b.0
-    end
-    local.get $x.0
-    local.get $x.1
+    local.get $b.0
+    call $rt:release_ref
+    local.get $a.0
+    call $rt:release_ref
+    local.get $t1
+    local.get $t0
   )
 )
 == @build: release
@@ -290,12 +171,12 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $swap_elements (param $names i32) (param $i i32) (param $j i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $swap_elements (param $names i32) (param $i i32) (param $j i32) (local $value.1'1 i32) (local $value.0'1 i32) (local $value.0'2 i32) (local $value.1'2 i32) (local $t0 i32)
     ;; 18 |     (names[i], names[j]) = (names[j], names[i])
-    local.get $j
     local.get $names
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $j
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -306,42 +187,44 @@
     i32.const 8
     i32.mul
     i32.add
+    local.tee $value.1'1
+    i32.load $heap
+    local.tee $value.0'1
+    local.get $value.1'1
+    i32.load $heap offset=4
+    local.set $value.1'1
+    local.tee $value.1'2
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $value.1'2
+      call $retain
+    end
+    local.get $i
+    local.get $names
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $names
+    i32.load $heap
+    local.get $i
+    i32.const 8
+    i32.mul
+    i32.add
+    local.tee $value.1'2
+    i32.load $heap
+    local.tee $value.0'2
+    local.get $value.1'2
+    i32.load $heap offset=4
+    local.set $value.1'2
     local.tee $t0
-    i32.load $heap
-    local.get $t0
-    i32.load $heap offset=4
-    local.set $t0
-    local.tee $t1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
-      call $retain
-    end
-    local.get $i
-    local.get $names
-    i32.load $heap offset=8
-    i32.ge_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    local.get $names
-    i32.load $heap
-    local.get $i
-    i32.const 8
-    i32.mul
-    i32.add
-    local.tee $t2
-    i32.load $heap
-    local.get $t2
-    i32.load $heap offset=4
-    local.set $t2
-    local.tee $t3
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t3
+      local.get $t0
       call $retain
     end
     local.get $names
@@ -351,11 +234,11 @@
     i32.mul
     i32.add
     i32.load $heap
-    local.tee $t4
+    local.tee $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t4
+      local.get $t0
       call $rt:release_ref
     end
     local.get $names
@@ -365,11 +248,12 @@
     i32.mul
     i32.add
     local.tee $i
-    local.get $t1
+    local.get $value.0'1
     i32.store $heap
     local.get $i
-    local.get $t0
+    local.get $value.1'1
     i32.store $heap offset=4
+    local.get $value.1'2
     local.get $j
     local.get $names
     i32.load $heap offset=8
@@ -385,11 +269,11 @@
     i32.mul
     i32.add
     i32.load $heap
-    local.tee $i
+    local.tee $value.1'2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $i
+      local.get $value.1'2
       call $rt:release_ref
     end
     local.get $names
@@ -398,46 +282,45 @@
     i32.const 8
     i32.mul
     i32.add
-    local.tee $names
-    local.get $t3
+    local.set $value.1'2
+    local.set $i
+    local.get $value.1'2
+    local.get $value.0'2
     i32.store $heap
-    local.get $names
-    local.get $t2
+    local.get $value.1'2
+    local.get $i
     i32.store $heap offset=4
   )
-  (func $swap_fields (param $pair i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $swap_fields (param $pair i32) (local $t0 i32) (local $t1 i32)
     ;; 21 |     (pair.left, pair.right) = (pair.right, pair.left)
     local.get $pair
     local.get $pair
-    i32.load $heap offset=8
-    local.get $pair
     i32.load $heap offset=12
-    local.set $t0
     local.get $pair
     i32.load $heap
+    local.set $t0
     local.get $pair
     i32.load $heap offset=4
     local.set $t1
-    local.set $t2
-    i32.store $heap
     local.get $pair
-    local.get $t0
+    local.get $pair
+    i32.load $heap offset=8
+    i32.store $heap
     i32.store $heap offset=4
     local.get $pair
-    local.get $t2
+    local.get $t0
     i32.store $heap offset=8
     local.get $pair
     local.get $t1
     i32.store $heap offset=12
   )
   (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
-    ;; 13 |     let mut y = b
-    local.get $b.0
-    local.get $b.1
     ;; 15 |     x + y
+    local.get $b.1
     local.get $a.1
     i32.add
     local.set $t0
+    local.get $b.0
     local.get $b.1
     local.get $t0
     i32.const 0
@@ -448,9 +331,8 @@
     local.get $a.0
     local.get $a.1
     call $rt:memory_copy/0/0
-    ;; 13 |     let mut y = b
-    local.get $b.0
     ;; 12 |     let mut x = a
+    local.get $b.0
     global.get $heap_floor
     i32.ge_u
     if
@@ -464,7 +346,6 @@
       local.get $a.0
       call $rt:release_ref
     end
-    ;; 15 |     x + y
     local.get $t1
     local.get $t0
   )

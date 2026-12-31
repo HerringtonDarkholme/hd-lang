@@ -12,33 +12,29 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $opt_some (param $t0 i32) (param $t1 i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t2 i32)
+  (func $opt_some (param $o.0 i32) (param $o.1 i32) (param $s.0 i32) (param $s.1 i32) (result i32)
     ;; 24 |     o == .Some(s)
-    block
-      local.get $t0
-      i32.eqz
-      br_if 0
-      local.get $t1
+    local.get $o.0
+    if (result i32)
+      local.get $o.1
       local.get $s.1
       i32.eq
       if (result i32)
-        local.get $t0
-        local.get $t1
+        local.get $o.0
+        local.get $o.1
         local.get $s.0
         local.get $s.1
         call $bytes_mismatch
-        local.get $t1
+        local.get $o.1
         i32.eq
       else
         i32.const 0
       end
-      local.set $t2
-      local.get $t2
-      return
+    else
+      i32.const 0
     end
-    local.get $t2
   )
-  (func $map_eq (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i64) (result i32) (local $t0 i32)
+  (func $map_eq (param $a.slots.ptr i32) (param $a.slots.capacity i32) (param $a.entry_capacity i32) (param $a.size i32) (param $a.used i32) (param $a.seed i64) (param $b.slots.ptr i32) (param $b.slots.capacity i32) (param $b.entry_capacity i32) (param $b.size i32) (param $b.used i32) (param $b.seed i64) (result i32) (local $t0 i32)
     ;; 27 |     a == b
     global.get $stack
     global.get $stack_limit
@@ -56,66 +52,66 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=24
-    local.get $t0
-    local.get $t4
-    i32.store $heap offset=28
-    local.get $t0
-    local.get $t5
-    i32.store $heap offset=32
-    local.get $t0
-    local.get $t6
-    i64.store $heap offset=16
-    local.get $t0
-    i64.const 0
     i64.store $heap offset=40
     local.get $t0
-    local.get $t7
+    local.get $a.slots.ptr
     i32.store $heap offset=48
     local.get $t0
-    local.get $t8
+    local.get $a.slots.capacity
     i32.store $heap offset=52
     local.get $t0
-    local.get $t9
+    local.get $a.entry_capacity
     i32.store $heap offset=64
     local.get $t0
-    local.get $t10
+    local.get $a.size
     i32.store $heap offset=68
     local.get $t0
-    local.get $t11
+    local.get $a.used
     i32.store $heap offset=72
     local.get $t0
-    local.get $t12
+    local.get $a.seed
     i64.store $heap offset=56
     local.get $t0
-    i32.const 8
-    i32.add
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $b.slots.ptr
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $b.slots.capacity
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $b.entry_capacity
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $b.size
+    i32.store $heap offset=28
+    local.get $t0
+    local.get $b.used
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $b.seed
+    i64.store $heap offset=16
     local.get $t0
     i32.const 48
+    i32.add
+    local.get $t0
+    i32.const 8
     i32.add
     call $"impl[K < Eq & Hash, V < Eq] Eq for Map[K, V].eq[string, string]"
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $t1
-    call $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]"
-    local.get $t1
-    call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]"
-    local.get $t0
     i32.const 48
     i32.add
-    local.tee $t1
+    local.tee $a.slots.ptr
     call $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]"
-    local.get $t1
+    local.get $a.slots.ptr
+    call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.tee $a.slots.ptr
+    call $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]"
+    local.get $a.slots.ptr
     call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]"
     local.get $t0
     i32.const 80
@@ -128,55 +124,57 @@
       local.get $a.len
       local.get $b.len
       i32.ne
-      br_if 0
-      block
-        loop
-          local.get $index
-          local.get $a.len
-          i32.lt_u
-          i32.eqz
-          br_if 1
-          local.get $a.buffer.ptr
-          local.get $index
-          i32.const 8
-          i32.mul
-          i32.add
-          local.tee $t0
-          local.get $b.buffer.ptr
-          local.get $index
-          i32.const 8
-          i32.mul
-          i32.add
-          local.set $t1
-          i32.load $heap offset=4
-          local.get $t1
-          i32.load $heap offset=4
-          i32.eq
-          i32.eqz
-          br_if 2
-          local.get $t0
-          i32.load $heap
-          local.get $t0
-          i32.load $heap offset=4
-          local.get $t1
-          i32.load $heap
-          local.get $t1
-          i32.load $heap offset=4
-          call $bytes_mismatch
-          local.get $t0
-          i32.load $heap offset=4
-          i32.eq
-          i32.eqz
-          br_if 2
-          local.get $index
-          i32.const 1
-          i32.add
-          local.set $index
-          br 0
+      if
+      else
+        block
+          loop
+            local.get $index
+            local.get $a.len
+            i32.ge_u
+            br_if 1
+            local.get $a.buffer.ptr
+            local.get $index
+            i32.const 8
+            i32.mul
+            i32.add
+            local.tee $t0
+            local.get $b.buffer.ptr
+            local.get $index
+            i32.const 8
+            i32.mul
+            i32.add
+            local.set $t1
+            i32.load $heap offset=4
+            local.get $t1
+            i32.load $heap offset=4
+            i32.eq
+            if
+              local.get $t0
+              i32.load $heap
+              local.get $t0
+              i32.load $heap offset=4
+              local.get $t1
+              i32.load $heap
+              local.get $t1
+              i32.load $heap offset=4
+              call $bytes_mismatch
+              local.get $t0
+              i32.load $heap offset=4
+              i32.eq
+              if
+                local.get $index
+                i32.const 1
+                i32.add
+                local.set $index
+                br 2
+              end
+            end
+          end
+          br 2
         end
+        i32.const 1
+        local.set $t2
       end
-      i32.const 1
-      local.set $t2
     end
     local.get $t2
     i32.eqz
@@ -197,7 +195,7 @@
     local.get $b.1
     call $std/rt.text/str_eq
   )
-  (func $rec_eq (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (result i32) (local $t0 i32)
+  (func $rec_eq (param $a.name.0 i32) (param $a.name.1 i32) (param $a.tags.buffer.ptr i32) (param $a.tags.buffer.capacity i32) (param $a.tags.len i32) (param $b.name.0 i32) (param $b.name.1 i32) (param $b.tags.buffer.ptr i32) (param $b.tags.buffer.capacity i32) (param $b.tags.len i32) (result i32) (local $t0 i32)
     ;; 18 |     a == b
     global.get $stack
     global.get $stack_limit
@@ -215,53 +213,53 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=16
-    local.get $t0
-    local.get $t4
-    i32.store $heap offset=20
-    local.get $t0
-    local.get $t5
-    i32.store $heap offset=24
-    local.get $t0
-    i64.const 0
     i64.store $heap offset=32
     local.get $t0
-    local.get $t6
+    local.get $a.name.0
     i32.store $heap offset=40
     local.get $t0
-    local.get $t7
+    local.get $a.name.1
     i32.store $heap offset=44
     local.get $t0
-    local.get $t8
+    local.get $a.tags.buffer.ptr
     i32.store $heap offset=48
     local.get $t0
-    local.get $t9
+    local.get $a.tags.buffer.capacity
     i32.store $heap offset=52
     local.get $t0
-    local.get $t10
+    local.get $a.tags.len
     i32.store $heap offset=56
     local.get $t0
-    i32.const 8
-    i32.add
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $b.name.0
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $b.name.1
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $b.tags.buffer.ptr
+    i32.store $heap offset=16
+    local.get $t0
+    local.get $b.tags.buffer.capacity
+    i32.store $heap offset=20
+    local.get $t0
+    local.get $b.tags.len
+    i32.store $heap offset=24
     local.get $t0
     i32.const 40
+    i32.add
+    local.get $t0
+    i32.const 8
     i32.add
     call $"derive Eq for Rec.eq"
     local.get $t0
-    i32.const 8
+    i32.const 40
     i32.add
     call $"release_value[Rec]"
     local.get $t0
-    i32.const 40
+    i32.const 8
     i32.add
     call $"release_value[Rec]"
     local.get $t0
@@ -269,9 +267,9 @@
     i32.add
     global.set $stack
   )
-  (func $opt_none (param $t0 i32) (param $t1 i32) (result i32)
+  (func $opt_none (param $o.0 i32) (param $o.1 i32) (result i32)
     ;; 21 |     o == .None
-    local.get $t0
+    local.get $o.0
     i32.eqz
   )
 )

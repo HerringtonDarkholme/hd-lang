@@ -299,7 +299,6 @@ impl Linker:
                 if once || !self.storage_names.contains_key(&key):
                     self.storage_names[key] = name
             .Frame(key, size) => self.p.frames[key] = size
-            .FrameSpill(key, spill) => self.p.frame_spills[key] = spill
 
     ## Gives the program the stored bindings, in key order.
     pub fn store(&mut self) -> void:
