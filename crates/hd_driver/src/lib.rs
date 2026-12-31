@@ -1221,6 +1221,10 @@ fn build_packages_inner(
         threads,
         &session_deltas,
     );
+    // After the packages' sets: every source of a package that is on disk, by
+    // which the check of `[host]` reads a module that this build leaves out.
+    let mut sets = sets;
+    sets.extend_from_slice(&packages.host_declaration_sources);
     let driver = host::DriverHost::new(host, toolchain, Arc::clone(&keep), sets, listed, stage_of);
     let reply = driver.run_coordinator(req);
     keep.end_stages();
