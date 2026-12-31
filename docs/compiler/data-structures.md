@@ -23,7 +23,7 @@ contract. §3.11 to §3.23 describe each structure.
 | name-resolution tables | §3.15 | `selfhost/src/resolve/scope.hd` |
 | unit interface and blob | §3.16 | `Records` in `selfhost/src/resolve/item.hd` |
 | impl tables | §3.17 | `ImplTable` in `selfhost/src/types/impls.hd` |
-| TIR | §3.18, [§4.13.11](tir.md#41311-the-typed-ir-tir) | `Body` in `selfhost/src/tir/body.hd`; in the driver its bytes, `hd_driver::tir::body::Body` |
+| TIR | §3.18, [§4.13.11](tir.md#41311-the-typed-ir-tir) | `Body` in `selfhost/src/tir/body.hd`; in the driver opaque slices in `hd_driver::host::blobs::BlobArena` |
 | per-body checker state | §3.19 | `Ck` in `selfhost/src/check/body.hd`, `InferTable` in `selfhost/src/types/unify.hd` |
 | cache entries | §3.20 | `hd_cache::store` |
 | jobs of a run | §3.21 | `selfhost/src/graph/turns.hd` |

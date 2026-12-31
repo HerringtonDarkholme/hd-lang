@@ -25,8 +25,10 @@ use hd_project::{ModuleTable, PackageIn, Scope, SourceEntry, SourceSet};
 pub use crate::host::pool::with_front_spawn_limit;
 use crate::host::{DriverHost, ExtHandler, HostKeep};
 #[cfg(feature = "testing")]
+pub(crate) use wire::body_index;
+#[cfg(feature = "testing")]
 pub use wire::probe_corrupt_leaves;
-pub(crate) use wire::{BuiltRepl, body_index, r_strs, rechunk, runs_in, w_u32s};
+pub(crate) use wire::{BuiltRepl, r_strs, rechunk, runs_in, w_u32s};
 use wire::{decode_front_done, encode_start, listing, r_u32s, skim_key, write_packages};
 
 use crate::session::Session;
@@ -218,7 +220,6 @@ pub(crate) struct Planned {
 }
 
 impl CheckOut {
-    pub(crate) const FLOW: usize = 5;
     pub(crate) fn has_errors(&self) -> bool {
         self.found & 2 != 0
     }
@@ -270,6 +271,10 @@ pub(crate) struct FrontBack {
     pub(crate) deps: Vec<Vec<ModuleId>>,
     pub(crate) iface: Vec<Option<HeldIface>>,
     pub(crate) check: Vec<Option<CheckOut>>,
+    /// Per unit: `(items_blob, docs_blob)` in `keep.blobs` for the back half.
+    pub(crate) iface_blobs: Vec<(u32, u32)>,
+    /// Per module: `[items_blob, bodies_blob, flow_blob]` in `keep.blobs` for the back half.
+    pub(crate) check_blobs: Vec<[u32; 3]>,
     pub(crate) init_runs: Vec<Vec<Vec<InitRun>>>,
     pub(crate) repl_sorted: Vec<(u32, usize, bool)>,
     pub(crate) host_owners: Vec<u8>,
@@ -310,7 +315,7 @@ pub(crate) fn run<'a>(
     sets: &[&'a dyn SourceSet],
     toolchain: Hash128,
     build_profile: BuildProfile,
-    gates: &crate::opt::Gates,
+    gates: &crate::Gates,
 ) -> Result<FrontOut<'a>, DiagBuf> {
     let threads = host.executor.threads();
     let listed = listing(ins);
@@ -319,12 +324,10 @@ pub(crate) fn run<'a>(
     let keep = Arc::new(HostKeep::new(threads));
     let session = packages.session;
     let failed_inputs = packages.failed_inputs;
-    let ext: Box<ExtHandler<'a>> = Box::new(
-        move |blobs: &crate::host::blobs::BlobArena, r: &mut Reader<'_>| {
-            Session::serve(session, failed_inputs, blobs, r)
-                .map_err(|sub| format!("an unknown OP_EXT session sub-opcode {sub}"))
-        },
-    );
+    let ext: Box<ExtHandler<'a>> = Box::new(move |driver: &DriverHost<'a>, r: &mut Reader<'_>| {
+        Session::serve(session, failed_inputs, &driver.keep.blobs, r)
+            .map_err(|sub| format!("an unknown OP_EXT session sub-opcode {sub}"))
+    });
     let start = encode_start(
         host,
         package,
@@ -523,14 +526,6 @@ impl Run<'_> {
         self.iface.get(f.idx())?.as_ref()
     }
 
-    pub(crate) fn check_part(&self, m: usize, n: usize) -> &[u8] {
-        self.check
-            .get(m)
-            .and_then(Option::as_ref)
-            .and_then(|c| c.sections.get(n))
-            .map_or(&[], |s| s)
-    }
-
     pub(crate) fn builds_module(&self, m: usize) -> bool {
         self.front.mod_flags.get(m).is_some_and(|f| f & 2 != 0)
     }
@@ -640,12 +635,6 @@ impl Run<'_> {
     }
 }
 
-impl crate::Env<'_> {
-    pub(crate) fn build_id(&self) -> u64 {
-        self.run.front.build_id
-    }
-}
-
 /// Test-only probe exercising `selfhost::Session::ended_by` after a front
 /// stage failure.
 #[cfg(feature = "testing")]
@@ -683,11 +672,9 @@ pub fn probe_front_request(
     req: &[u8],
     with_coord: bool,
 ) -> (Option<String>, bool) {
-    let ext: Box<ExtHandler<'_>> = Box::new(
-        |blobs: &crate::host::blobs::BlobArena, r: &mut Reader<'_>| {
-            Session::serve(None, &[], blobs, r)
-                .map_err(|sub| format!("an unknown OP_EXT session sub-opcode {sub}"))
-        },
-    );
+    let ext: Box<ExtHandler<'_>> = Box::new(|driver: &DriverHost<'_>, r: &mut Reader<'_>| {
+        Session::serve(None, &[], &driver.keep.blobs, r)
+            .map_err(|sub| format!("an unknown OP_EXT session sub-opcode {sub}"))
+    });
     crate::host::probe_request(host, req, with_coord, "front", stage_of, Some(ext))
 }

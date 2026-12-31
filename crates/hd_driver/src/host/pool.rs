@@ -48,6 +48,9 @@ fn par_items<T: Sync, R: Send>(
     if let Executor::Pool(threads) = executor
         && items.len() > 1
     {
+        if crate::sched::map_width() > 1 {
+            return crate::sched::par_map(items, &f);
+        }
         return crate::sched::pool::run(threads, |_| crate::sched::par_map(items, &f));
     }
     let _ = executor;

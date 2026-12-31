@@ -104,7 +104,7 @@ fn protocol_constants_match_selfhost_protocol_hd() {
         "selfhost/src/driver/protocol.hd and hd_driver::host::op u32 constants drifted"
     );
 
-    for prefix in ["OP_", "GATHER_", "PIECE_", "SRC_", "RT_"] {
+    for prefix in ["OP_", "GATHER_", "PIECE_", "SLOT_", "SRC_", "RT_"] {
         let mut seen = BTreeSet::new();
         for &(name, val) in host_op::ALL_U8 {
             if name.starts_with(prefix) {

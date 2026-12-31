@@ -12,10 +12,11 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
 
 use hd_base::wire::{Reader, Writer};
+use hd_base::{Hash128, HashMap};
 
 use super::blobs::{Blob, BlobArena};
 use super::{op, rlock, wlock};
-use crate::lock;
+use crate::{lock, u32_of};
 
 const DENSE_LIMIT: usize = 65_536;
 
@@ -121,10 +122,13 @@ impl Drop for ClaimGuard {
     }
 }
 
-/// Shared namespace-keyed board, append logs, and condvar claim table.
+/// Shared namespace-keyed board, append logs, hash-keyed maps, append-only
+/// indexed slots, and condvar claim table.
 #[derive(Default)]
 pub(crate) struct KvBoard {
     maps: RwLock<Vec<Keyed<Box<[u8]>>>>,
+    hash_maps: RwLock<Vec<HashMap<Hash128, Box<[u8]>>>>,
+    slots: RwLock<Vec<Vec<Box<[u8]>>>>,
     logs: Mutex<Vec<Vec<u8>>>,
     claims: RwLock<Vec<Keyed<Arc<ClaimSlot>>>>,
 }
@@ -195,6 +199,98 @@ impl KvBoard {
         Ok(lock(&self.logs)
             .get(ns)
             .map_or_else(Vec::new, |log| log[from.min(log.len())..].to_vec()))
+    }
+
+    /// Serves batched `OP_HKV_GET`: `[ns: u8, count: u32, key: Hash128 * count]`
+    /// -> `[(found: u8, val: blob?) * count]` under a single read lock.
+    pub(crate) fn op_hget(&self, r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+        let (ns, count) = (r.u8() as usize, r.count());
+        let keys: Vec<Hash128> = (0..count).map(|_| r.hash()).collect();
+        if !r.ok() || !r.at_end() {
+            return Err("a malformed OP_HKV_GET request".to_owned());
+        }
+        let g = rlock(&self.hash_maps);
+        let map = g.get(ns);
+        let mut w = Writer::default();
+        for key in keys {
+            if let Some(val) = map.and_then(|m| m.get(&key)) {
+                w.u8(1);
+                w.blob(val);
+            } else {
+                w.u8(0);
+            }
+        }
+        Ok(w.bytes)
+    }
+
+    /// Serves batched `OP_HKV_PUT`: `[ns: u8, overwrite: u8, count: u32,
+    /// (key: Hash128, val: blob) * count]`, allocating buffers before locking.
+    pub(crate) fn op_hput(&self, r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+        let (ns, overwrite, count) = (r.u8() as usize, r.u8() != 0, r.count());
+        let raw: Vec<(Hash128, &[u8])> = (0..count).map(|_| (r.hash(), r.blob())).collect();
+        if !r.ok() || !r.at_end() {
+            return Err("a malformed OP_HKV_PUT request".to_owned());
+        }
+        if raw.is_empty() {
+            return Ok(Vec::new());
+        }
+        let pairs: Vec<(Hash128, Box<[u8]>)> =
+            raw.into_iter().map(|(k, v)| (k, Box::from(v))).collect();
+        let mut g = wlock(&self.hash_maps);
+        if g.len() <= ns {
+            g.resize_with(ns + 1, HashMap::default);
+        }
+        let map = &mut g[ns];
+        map.reserve(pairs.len());
+        for (k, v) in pairs {
+            if overwrite {
+                map.insert(k, v);
+            } else {
+                map.entry(k).or_insert(v);
+            }
+        }
+        Ok(Vec::new())
+    }
+
+    /// Serves `OP_KV_SLOT` (`SLOT_PUSH` / `SLOT_GET`): append-only `u32`-indexed
+    /// byte slots per namespace.
+    pub(crate) fn op_slot(&self, r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+        match r.u8() {
+            op::SLOT_PUSH => {
+                let (ns, val) = (r.u8() as usize, r.blob());
+                if !r.ok() || !r.at_end() {
+                    return Err("a malformed OP_KV_SLOT SLOT_PUSH request".to_owned());
+                }
+                let owned: Box<[u8]> = Box::from(val);
+                let mut g = wlock(&self.slots);
+                if g.len() <= ns {
+                    g.resize_with(ns + 1, Vec::new);
+                }
+                let idx = u32_of(g[ns].len());
+                g[ns].push(owned);
+                Ok(idx.to_le_bytes().to_vec())
+            }
+            op::SLOT_GET => {
+                let (ns, count) = (r.u8() as usize, r.count());
+                let idxs: Vec<u32> = (0..count).map(|_| r.u32()).collect();
+                if !r.ok() || !r.at_end() {
+                    return Err("a malformed OP_KV_SLOT SLOT_GET request".to_owned());
+                }
+                let g = rlock(&self.slots);
+                let list = g.get(ns);
+                let mut w = Writer::default();
+                for idx in idxs {
+                    if let Some(val) = list.and_then(|l| l.get(idx as usize)) {
+                        w.u8(1);
+                        w.blob(val);
+                    } else {
+                        w.u8(0);
+                    }
+                }
+                Ok(w.bytes)
+            }
+            other => Err(format!("an unknown OP_KV_SLOT sub-opcode {other}")),
+        }
     }
 
     fn claim_slot(&self, ns: u8, key: u32) -> Arc<ClaimSlot> {

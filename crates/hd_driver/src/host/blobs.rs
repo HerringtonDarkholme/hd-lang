@@ -443,6 +443,98 @@ impl BlobArena {
         self.free(&ids)?;
         Ok(Vec::new())
     }
+
+    /// Serves batched `OP_BLOB_HASH`: `[count: u32, (id: u32, off: u32, len: u32)*]`
+    /// -> `[Hash128 * count]`, hashing each slice in place without copying bytes
+    /// and outside the arena lock.
+    pub(crate) fn op_hash(&self, r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+        let items: Vec<(u32, usize, usize)> = (0..r.count())
+            .map(|_| (r.u32(), r.u32() as usize, r.u32() as usize))
+            .collect();
+        if !r.ok() || !r.at_end() {
+            return Err("a malformed OP_BLOB_HASH request".to_owned());
+        }
+        let held: Vec<(Blob, usize, usize)> = {
+            let g = rlock(&self.slots);
+            items
+                .into_iter()
+                .map(|(id, off, len)| Ok((slot_of(&g, id)?, off, len)))
+                .collect::<Result<_, String>>()?
+        };
+        let mut w = Writer {
+            bytes: Vec::with_capacity(held.len() * 16),
+        };
+        for (blob, off, len) in held {
+            let bytes = blob.as_bytes();
+            let slice = if len == op::READ_ALL as usize {
+                bytes.get(off..)
+            } else {
+                off.checked_add(len).and_then(|end| bytes.get(off..end))
+            }
+            .ok_or_else(|| format!("out-of-range slice {off}..+{len} in OP_BLOB_HASH"))?;
+            w.hash(hd_base::hash128(slice));
+        }
+        Ok(w.bytes)
+    }
+
+    /// Serves batched `OP_BLOB_SCAN`: `[count: u32, (id: u32, prefix_len: u8)*]`.
+    /// Scans `[n: u32, (prefix: prefix_len, len: u32, payload: len)*]` in place
+    /// without copying payload bytes, returning `[ok: u8, (n: u32, (prefix, off: u32, len: u32)*)?]`.
+    pub(crate) fn op_scan(&self, r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+        let items: Vec<(u32, usize)> = (0..r.count())
+            .map(|_| (r.u32(), usize::from(r.u8())))
+            .collect();
+        if !r.ok() || !r.at_end() {
+            return Err("a malformed OP_BLOB_SCAN request".to_owned());
+        }
+        let held: Vec<(Blob, usize)> = {
+            let g = rlock(&self.slots);
+            items
+                .into_iter()
+                .map(|(id, pfx)| Ok((slot_of(&g, id)?, pfx)))
+                .collect::<Result<_, String>>()?
+        };
+        let mut w = Writer::default();
+        for (blob, pfx) in held {
+            let bytes = blob.as_bytes();
+            if bytes.is_empty() {
+                w.u8(1);
+                w.u32(0);
+                continue;
+            }
+            let mut sr = Reader::new(bytes);
+            let n = sr.count();
+            let mut rows: Vec<(&[u8], u32, u32)> = Vec::with_capacity(n);
+            let mut ok = sr.ok();
+            for _ in 0..n {
+                let Some(prefix) = bytes.get(sr.pos()..sr.pos().saturating_add(pfx)) else {
+                    ok = false;
+                    break;
+                };
+                sr.skip(pfx);
+                let plen = sr.u32();
+                let poff = u32_of(sr.pos());
+                sr.skip(plen as usize);
+                if !sr.ok() {
+                    ok = false;
+                    break;
+                }
+                rows.push((prefix, poff, plen));
+            }
+            if ok && sr.at_end() {
+                w.u8(1);
+                w.len_of(&rows);
+                for (prefix, poff, plen) in rows {
+                    w.bytes.extend_from_slice(prefix);
+                    w.u32(poff);
+                    w.u32(plen);
+                }
+            } else {
+                w.u8(0);
+            }
+        }
+        Ok(w.bytes)
+    }
 }
 
 /// Registers `sections` zero-copy in `blobs` in one lock, writing `(id, len)`

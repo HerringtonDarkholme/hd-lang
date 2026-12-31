@@ -46,8 +46,7 @@ use pkg.cache.locks.{Lock, Locks, open_lock}
 use pkg.cache.pack.{Source, leased, open_pack, read_footer}
 use pkg.cache.store.{Store, by_shard}
 use pkg.cache.view.{SHARDS, read_page}
-use pkg.hash.xxh3.Hash128
-use pkg.hash.stable.hash_order
+use pkg.hash.xxh3.{Hash128, hash_order}
 use std.cmp.{max, min}
 use std.collections.Set
 use std.fs.{Entry, EntryKind, FsRead, FsWrite, list_dir, lstat, stat}

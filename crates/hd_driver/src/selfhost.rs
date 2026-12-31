@@ -176,7 +176,14 @@ pub(crate) fn opt() -> Result<&'static dyn StageRunner, String> {
 /// that asked for another job is refused, not left to wait for its own.
 ///
 /// [`Run::front_half`]: crate::Run::front_half
+#[derive(Clone)]
+enum StageKind {
+    Front,
+    Opt(Arc<[u8]>),
+}
+
 pub(crate) struct Session {
+    kind: StageKind,
     instances: Mutex<Instances>,
     /// Told when an instance is free again.
     freed: Condvar,
@@ -245,12 +252,25 @@ impl Held<'_> {
     ) -> Result<UnitColumns, NotImplemented> {
         let ran = match &mut self.front {
             Some(front) => front.run(job, serve),
-            none => installed()
-                .ok_or_else(|| NOT_INSTALLED.to_owned())
-                .and_then(|installed| installed.runner.front())
-                .and_then(|front| none.insert(front).run(job, serve)),
+            none => {
+                let fresh = match &self.session.kind {
+                    StageKind::Front => installed()
+                        .ok_or_else(|| NOT_INSTALLED.to_owned())
+                        .and_then(|installed| installed.runner.front()),
+                    StageKind::Opt(settings) => opt().and_then(|r| r.opt(settings.to_vec())),
+                };
+                fresh.and_then(|front| none.insert(front).run(job, serve))
+            }
         };
-        hd_base::work::add(Counter::StageJobs, u64::from(ran.is_ok()));
+        if ran.is_ok() {
+            match &self.session.kind {
+                StageKind::Front => hd_base::work::add(Counter::StageJobs, 1),
+                StageKind::Opt(_) => {
+                    hd_base::work::add(Counter::StageCalls, 1);
+                    hd_base::work::add(Counter::StageOptJobs, 1);
+                }
+            }
+        }
         ran.map_err(|why| {
             let bug = bug(&why);
             self.session.lock().failed.get_or_insert(bug).clone()
@@ -313,29 +333,68 @@ impl Held<'_> {
         };
         let answer = self.does(job, serve, bug)?;
         let mut r = hd_base::wire::Reader::new(&answer);
-        let hashes =
-            crate::own::read_path_hashes(&mut r).ok_or_else(|| bug("its answer does not read"))?;
-        crate::own::skip_syms_and_tys(&mut r).ok_or_else(|| bug("its answer does not read"))?;
+        let read_err = || bug("its answer does not read");
+        let count = r.count();
+        let mut hashes = Vec::with_capacity(count);
+        for _ in 0..count {
+            let (parent, kind, seg) = (r.u32(), r.u8(), r.str());
+            if kind >= 8 {
+                return Err(read_err());
+            }
+            let ph = if parent == crate::tir::NONE {
+                Hash128(0)
+            } else {
+                *hashes.get(parent as usize).ok_or_else(read_err)?
+            };
+            hashes.push(crate::checked::child_path_hash(ph, kind, seg));
+        }
+        for _ in 0..r.count() {
+            r.blob();
+        }
+        for _ in 0..r.count() {
+            r.u8();
+            let words = r.count();
+            r.skip(words.checked_mul(4).ok_or_else(read_err)?);
+        }
         let mut out = Vec::new();
         for _ in 0..r.count() {
             let Some(&h) = hashes.get(r.u32() as usize) else {
-                return Err(bug("its answer does not read"));
+                return Err(read_err());
             };
             out.push((h, r.blob().into()));
         }
-        (r.ok() && r.at_end())
-            .then_some(out)
-            .ok_or_else(|| bug("its answer does not read"))
+        (r.ok() && r.at_end()).then_some(out).ok_or_else(read_err)
     }
 }
 
 impl Session {
-    /// At most `most` instances, for a run on that many threads.
+    /// At most `most` front-stage instances, for a run on that many threads.
     pub(crate) fn holding(most: usize) -> Session {
         Session {
+            kind: StageKind::Front,
             instances: Mutex::default(),
             freed: Condvar::new(),
             most: most.max(1),
+        }
+    }
+
+    /// At most `most` optimizer-stage instances started with `settings`.
+    pub(crate) fn holding_opt(most: usize, settings: Arc<[u8]>) -> Session {
+        Session {
+            kind: StageKind::Opt(settings),
+            instances: Mutex::default(),
+            freed: Condvar::new(),
+            most: most.max(1),
+        }
+    }
+
+    /// A single-instance session of the same stage kind (for a coordinator).
+    pub(crate) fn single(&self) -> Session {
+        Session {
+            kind: self.kind.clone(),
+            instances: Mutex::default(),
+            freed: Condvar::new(),
+            most: 1,
         }
     }
 
