@@ -1464,7 +1464,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $block'2 i32) (local $fallback i32) (local $remaining'1 i64) (local $remaining'2 i64) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $at i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $block'2 i32) (local $remaining'1 i64) (local $block'3 i32) (local $remaining'2 i64) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $at i32)
     ;; 78 |     println("${indexed([7, 8]).unwrap_or(9)} ${twice(["ab", "c"])} ${after_call([5], nothing)}")
     i32.const 16
     call $alloc
@@ -1489,8 +1489,6 @@
     call $indexed
     local.set $block'1
     local.set $block'2
-    i32.const 9
-    local.set $fallback
     block
       block
         local.get $block'2
@@ -1498,7 +1496,7 @@
         br_if 0
         br 1
       end
-      local.get $fallback
+      i32.const 9
       local.set $block'1
     end
     local.get $block'1
@@ -1518,19 +1516,19 @@
     i32.const 8
     i32.add
     local.tee $block'2
-    local.tee $fallback
+    local.tee $block'3
     i32.const 464 ;; &"ab"
     i32.store $heap
-    local.get $fallback
+    local.get $block'3
     i32.const 2
     i32.store $heap offset=4
     local.get $block'2
     i32.const 8
     i32.add
-    local.tee $fallback
+    local.tee $block'3
     i32.const 466 ;; &"c"
     i32.store $heap
-    local.get $fallback
+    local.get $block'3
     i32.const 1
     i32.store $heap offset=4
     local.get $block'2
@@ -1543,19 +1541,19 @@
     local.set $block'2
     i32.const 12
     call $alloc
-    local.tee $fallback
+    local.tee $block'3
     i32.const 1
     i32.store $heap
-    local.get $fallback
+    local.get $block'3
     i32.const 0
     i32.store $heap offset=4
-    local.get $fallback
+    local.get $block'3
     i32.const 8
     i32.add
-    local.tee $fallback
+    local.tee $block'3
     i32.const 5
     i32.store $heap
-    local.get $fallback
+    local.get $block'3
     i32.const 1
     i32.const 1
     i32.const 460 ;; &vtable[nothing#adapter]
@@ -1582,7 +1580,7 @@
     i64.const 0
     i64.lt_s
     i32.add
-    local.set $fallback
+    local.set $block'3
     local.get $block'1
     i32.const 1
     i32.add
@@ -1593,7 +1591,7 @@
     i32.const 1
     i32.add
     local.tee $t2
-    local.get $fallback
+    local.get $block'3
     i32.add
     local.tee $t3
     i32.const 16
@@ -1692,7 +1690,7 @@
     end
     local.set $remaining'1
     local.get $block'1
-    local.get $fallback
+    local.get $block'3
     i32.add
     local.set $block'2
     block
@@ -2038,7 +2036,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $block'2 i32) (local $fallback i32) (local $remaining'1 i64) (local $remaining'2 i64) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $at i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $block'2 i32) (local $remaining'1 i64) (local $block'3 i32) (local $remaining'2 i64) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $at i32)
     ;; 78 |     println("${indexed([7, 8]).unwrap_or(9)} ${twice(["ab", "c"])} ${after_call([5], nothing)}")
     i32.const 16
     call $allocate
@@ -2063,8 +2061,6 @@
     call $indexed
     local.set $block'1
     local.set $block'2
-    i32.const 9
-    local.set $fallback
     block
       block
         local.get $block'2
@@ -2072,7 +2068,7 @@
         br_if 0
         br 1
       end
-      local.get $fallback
+      i32.const 9
       local.set $block'1
     end
     local.get $block'1
@@ -2092,19 +2088,19 @@
     i32.const 8
     i32.add
     local.tee $block'2
-    local.tee $fallback
+    local.tee $block'3
     i32.const 944 ;; &"ab"
     i32.store $heap
-    local.get $fallback
+    local.get $block'3
     i32.const 2
     i32.store $heap offset=4
     local.get $block'2
     i32.const 8
     i32.add
-    local.tee $fallback
+    local.tee $block'3
     i32.const 946 ;; &"c"
     i32.store $heap
-    local.get $fallback
+    local.get $block'3
     i32.const 1
     i32.store $heap offset=4
     local.get $block'2
@@ -2117,19 +2113,19 @@
     local.set $block'2
     i32.const 12
     call $allocate
-    local.tee $fallback
+    local.tee $block'3
     i32.const 1
     i32.store $heap
-    local.get $fallback
+    local.get $block'3
     i32.const 0
     i32.store $heap offset=4
-    local.get $fallback
+    local.get $block'3
     i32.const 8
     i32.add
-    local.tee $fallback
+    local.tee $block'3
     i32.const 5
     i32.store $heap
-    local.get $fallback
+    local.get $block'3
     i32.const 1
     i32.const 1
     i32.const 940 ;; &vtable[nothing#adapter]
@@ -2156,7 +2152,7 @@
     i64.const 0
     i64.lt_s
     i32.add
-    local.set $fallback
+    local.set $block'3
     local.get $block'1
     i32.const 1
     i32.add
@@ -2167,7 +2163,7 @@
     i32.const 1
     i32.add
     local.tee $t2
-    local.get $fallback
+    local.get $block'3
     i32.add
     local.tee $t3
     i32.const 16
@@ -2266,7 +2262,7 @@
     end
     local.set $remaining'1
     local.get $block'1
-    local.get $fallback
+    local.get $block'3
     i32.add
     local.set $block'2
     block

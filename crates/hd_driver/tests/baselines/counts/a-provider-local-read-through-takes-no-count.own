@@ -107,7 +107,6 @@ pub fn go() -> usize:
 >   local $3 second: *mut Count [:= read assigned]
 >   local $4 $ref: *mut Count [read assigned captured]
 >   local $5 $ref: &mut Count [read assigned captured]
->   local $6 text: string [read]
 >   local $7 sink: &mut dyn Sink [read assigned]
 >   %0 = NewStruct [0:usize] : Count
 >   %1 = Box #0 #1 : ()
@@ -115,7 +114,7 @@ pub fn go() -> usize:
 >   %3 = Ref take mut [$0] : *mut Count
 >   %4 = Store [$1] %3 : ()
 >   %6 = Box #2 #1 : ()
->   %62 = Block %59 : usize
+>   %61 = Block %58 : usize
     second := box(Count { n: 0 })
 >   %5 = NewStruct [0:usize] : Count
 >   %7 = Store [$2] %5 : ()
@@ -133,18 +132,18 @@ pub fn go() -> usize:
 >   %18 = RefDyn %17 : *mut dyn Sink
 >   %19 = Coerce %18 [RefAsProvider -] : Sink
 >   %20 = LoanEnd [%18] : ()
->   %55 = With [Sink %19] %54 : ()
->   %56 = Drop [%19] start : ()
+>   %54 = With [Sink %19] %53 : ()
+>   %55 = Drop [%19] start : ()
         line("ab")
->   %21 = Store [$6] "ab" : ()
+>   %21 = Block - : ()
 >   %22 = ProviderGet Sink : Sink
 >   %23 = Coerce %22 [ProviderAsRef -] : &mut dyn Sink
 >   %24 = Store [$7] %23 : ()
 >   %25 = Read borrow [*$7] : Sink
 >   %26 = LoanBegin %25 #0 : ()
->   %27 = Read borrow [$6] : string
+>   %27 = Block - : ()
 >   %28 = LoanBegin %25 #2 : ()
->   %29 = Call app/main/Sink.put for Sink [] via TraitValue (%25, %27) : ()
+>   %29 = Call app/main/Sink.put for Sink [] via TraitValue (%25, "ab") : ()
 >   %30 = LoanClose %26 : ()
 >   %31 = Read borrow [*$7] : Sink
 >   %32 = LoanBegin %31 #0 : ()
@@ -155,27 +154,26 @@ pub fn go() -> usize:
 >   %37 = Break L0 - : never
 >   %38 = Block - : ()
 >   %39 = Scope %38 [] : ()
->   %40 = Drop [$6] : ()
->   %54 = Block - : ()
+>   %53 = Block - : ()
         swapped("c", second)
->   %41 = Ref mut local [*$3] : &mut Count
->   %42 = LoanBegin %41 #1 : ()
->   %43 = Store [$5] %41 : ()
->   %44 = Read copy [$5] : &mut Count
->   %45 = Retain %44 Value #0 : ()
->   %46 = Coerce %44 [RefToTraitValue -] : Sink
->   %47 = LoanEnd [%44] : ()
->   %48 = Block %46 : Sink
->   %49 = RefDyn %48 : &mut dyn Sink
->   %50 = Call app/main/swapped[] ("c", %49) : ()
->   %51 = LoanClose %42 : ()
->   %52 = Drop [%49] : ()
->   %53 = LoanEnd [$5] : ()
+>   %40 = Ref mut local [*$3] : &mut Count
+>   %41 = LoanBegin %40 #1 : ()
+>   %42 = Store [$5] %40 : ()
+>   %43 = Read copy [$5] : &mut Count
+>   %44 = Retain %43 Value #0 : ()
+>   %45 = Coerce %43 [RefToTraitValue -] : Sink
+>   %46 = LoanEnd [%43] : ()
+>   %47 = Block %45 : Sink
+>   %48 = RefDyn %47 : &mut dyn Sink
+>   %49 = Call app/main/swapped[] ("c", %48) : ()
+>   %50 = LoanClose %41 : ()
+>   %51 = Drop [%48] : ()
+>   %52 = LoanEnd [$5] : ()
     first.n + second.n
->   %57 = Read copy [*$1 .n] : usize
->   %58 = Read copy [*$3 .n] : usize
->   %59 = Prim Add wraps [%57 %58] : usize
->   %60 = Drop [$3] : ()
->   %61 = Drop [$1] : ()
+>   %56 = Read copy [*$1 .n] : usize
+>   %57 = Read copy [*$3 .n] : usize
+>   %58 = Prim Add wraps [%56 %57] : usize
+>   %59 = Drop [$3] : ()
+>   %60 = Drop [$1] : ()
 >   storage sub 0: $0 cell, $2 cell
 >   summary kept [] writes

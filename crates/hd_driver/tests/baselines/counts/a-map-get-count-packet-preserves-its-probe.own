@@ -39,7 +39,6 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   local $43 self: FoldHasher [read]
 >   local $44 x: u64 [read]
 >   local $45 y: u64 [read]
->   local $46 mask: u64 [:= read assigned]
 >   local $47 lx: u64 [:= read assigned]
 >   local $48 ly: u64 [:= read assigned]
 >   local $49 hx: u64 [:= read assigned]
@@ -65,7 +64,6 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   local $74 next: usize [read assigned mutated]
 >   local $75 x: u64 [read]
 >   local $76 y: u64 [read]
->   local $77 mask: u64 [:= read assigned]
 >   local $78 lx: u64 [:= read assigned]
 >   local $79 ly: u64 [:= read assigned]
 >   local $80 hx: u64 [:= read assigned]
@@ -81,7 +79,6 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   local $90 low: u64 [:= read assigned]
 >   local $92 value: u64 [read]
 >   local $94 value: u64 [read]
->   local $95 width: usize [read]
 >   local $96 h: FoldHasher [read assigned]
 >   local $97 low: u64 [read assigned mutated]
 >   local $98 high: u64 [read assigned mutated]
@@ -91,7 +88,6 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   local $102 next: usize [read assigned mutated]
 >   local $103 x: u64 [read]
 >   local $104 y: u64 [read]
->   local $105 mask: u64 [:= read assigned]
 >   local $106 lx: u64 [:= read assigned]
 >   local $107 ly: u64 [:= read assigned]
 >   local $108 hx: u64 [:= read assigned]
@@ -128,7 +124,6 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   local $151 self: FoldHasher [read]
 >   local $152 x: u64 [read]
 >   local $153 y: u64 [read]
->   local $154 mask: u64 [:= read assigned]
 >   local $155 lx: u64 [:= read assigned]
 >   local $156 ly: u64 [:= read assigned]
 >   local $157 hx: u64 [:= read assigned]
@@ -154,7 +149,6 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   local $182 next: usize [read assigned mutated]
 >   local $183 x: u64 [read]
 >   local $184 y: u64 [read]
->   local $185 mask: u64 [:= read assigned]
 >   local $186 lx: u64 [:= read assigned]
 >   local $187 ly: u64 [:= read assigned]
 >   local $188 hx: u64 [:= read assigned]
@@ -170,7 +164,6 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   local $198 low: u64 [:= read assigned]
 >   local $200 value: u64 [read]
 >   local $202 value: u64 [read]
->   local $203 width: usize [read]
 >   local $204 h: FoldHasher [read assigned]
 >   local $205 low: u64 [read assigned mutated]
 >   local $206 high: u64 [read assigned mutated]
@@ -180,7 +173,6 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   local $210 next: usize [read assigned mutated]
 >   local $211 x: u64 [read]
 >   local $212 y: u64 [read]
->   local $213 mask: u64 [:= read assigned]
 >   local $214 lx: u64 [:= read assigned]
 >   local $215 ly: u64 [:= read assigned]
 >   local $216 hx: u64 [:= read assigned]
@@ -256,7 +248,7 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %58 = Block - : ()
 >   %59 = Read copy [$200] : u64
 >   %60 = Store [$202] %59 : ()
->   %61 = Store [$203] 64:usize : ()
+>   %61 = Block - : ()
 >   %62 = Read copy [$150] : FoldHasher
 >   %63 = Store [$204] %62 : ()
 >   %64 = Read copy [$204 .low] : u64
@@ -268,8 +260,8 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %70 = Read copy [$204 .bits] : usize
 >   %71 = Store [$208] %70 : ()
 >   %72 = Read copy [$208] : usize
->   %73 = Read copy [$203] : usize
->   %74 = Prim Add wraps [%72 %73] : usize
+>   %73 = Block - : ()
+>   %74 = Prim Add wraps [%72 64:usize] : usize
 >   %75 = Store [$209] %74 : ()
 >   %76 = Read copy [$209] : usize
 >   %77 = Store [$210] %76 : ()
@@ -322,14 +314,14 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %124 = Prim BitXor [%120 %123] : u64
 >   %125 = Store [$211] %119 : ()
 >   %126 = Store [$212] %124 : ()
->   %127 = Store [$213] 4294967295:u64 : ()
+>   %127 = Block - : ()
 >   %128 = Read copy [$211] : u64
->   %129 = Read copy [$213] : u64
->   %130 = Prim BitAnd [%128 %129] : u64
+>   %129 = Block - : ()
+>   %130 = Prim BitAnd [%128 4294967295:u64] : u64
 >   %131 = Store [$214] %130 : ()
 >   %132 = Read copy [$212] : u64
->   %133 = Read copy [$213] : u64
->   %134 = Prim BitAnd [%132 %133] : u64
+>   %133 = Block - : ()
+>   %134 = Prim BitAnd [%132 4294967295:u64] : u64
 >   %135 = Store [$215] %134 : ()
 >   %136 = Read copy [$211] : u64
 >   %137 = Prim Shr proven [%136 32:u32] : u64
@@ -546,14 +538,14 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %348 = Prim BitXor [%344 %347] : u64
 >   %349 = Store [$183] %343 : ()
 >   %350 = Store [$184] %348 : ()
->   %351 = Store [$185] 4294967295:u64 : ()
+>   %351 = Block - : ()
 >   %352 = Read copy [$183] : u64
->   %353 = Read copy [$185] : u64
->   %354 = Prim BitAnd [%352 %353] : u64
+>   %353 = Block - : ()
+>   %354 = Prim BitAnd [%352 4294967295:u64] : u64
 >   %355 = Store [$186] %354 : ()
 >   %356 = Read copy [$184] : u64
->   %357 = Read copy [$185] : u64
->   %358 = Prim BitAnd [%356 %357] : u64
+>   %357 = Block - : ()
+>   %358 = Prim BitAnd [%356 4294967295:u64] : u64
 >   %359 = Store [$187] %358 : ()
 >   %360 = Read copy [$183] : u64
 >   %361 = Prim Shr proven [%360 32:u32] : u64
@@ -664,14 +656,14 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %466 = Prim BitXor [%462 %465] : u64
 >   %467 = Store [$152] %461 : ()
 >   %468 = Store [$153] %466 : ()
->   %469 = Store [$154] 4294967295:u64 : ()
+>   %469 = Block - : ()
 >   %470 = Read copy [$152] : u64
->   %471 = Read copy [$154] : u64
->   %472 = Prim BitAnd [%470 %471] : u64
+>   %471 = Block - : ()
+>   %472 = Prim BitAnd [%470 4294967295:u64] : u64
 >   %473 = Store [$155] %472 : ()
 >   %474 = Read copy [$153] : u64
->   %475 = Read copy [$154] : u64
->   %476 = Prim BitAnd [%474 %475] : u64
+>   %475 = Block - : ()
+>   %476 = Prim BitAnd [%474 4294967295:u64] : u64
 >   %477 = Store [$156] %476 : ()
 >   %478 = Read copy [$152] : u64
 >   %479 = Prim Shr proven [%478 32:u32] : u64
@@ -992,7 +984,7 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %804 = Block - : ()
 >   %805 = Read copy [$92] : u64
 >   %806 = Store [$94] %805 : ()
->   %807 = Store [$95] 64:usize : ()
+>   %807 = Block - : ()
 >   %808 = Read copy [$42] : FoldHasher
 >   %809 = Store [$96] %808 : ()
 >   %810 = Read copy [$96 .low] : u64
@@ -1004,8 +996,8 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %816 = Read copy [$96 .bits] : usize
 >   %817 = Store [$100] %816 : ()
 >   %818 = Read copy [$100] : usize
->   %819 = Read copy [$95] : usize
->   %820 = Prim Add wraps [%818 %819] : usize
+>   %819 = Block - : ()
+>   %820 = Prim Add wraps [%818 64:usize] : usize
 >   %821 = Store [$101] %820 : ()
 >   %822 = Read copy [$101] : usize
 >   %823 = Store [$102] %822 : ()
@@ -1058,14 +1050,14 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %870 = Prim BitXor [%866 %869] : u64
 >   %871 = Store [$103] %865 : ()
 >   %872 = Store [$104] %870 : ()
->   %873 = Store [$105] 4294967295:u64 : ()
+>   %873 = Block - : ()
 >   %874 = Read copy [$103] : u64
->   %875 = Read copy [$105] : u64
->   %876 = Prim BitAnd [%874 %875] : u64
+>   %875 = Block - : ()
+>   %876 = Prim BitAnd [%874 4294967295:u64] : u64
 >   %877 = Store [$106] %876 : ()
 >   %878 = Read copy [$104] : u64
->   %879 = Read copy [$105] : u64
->   %880 = Prim BitAnd [%878 %879] : u64
+>   %879 = Block - : ()
+>   %880 = Prim BitAnd [%878 4294967295:u64] : u64
 >   %881 = Store [$107] %880 : ()
 >   %882 = Read copy [$103] : u64
 >   %883 = Prim Shr proven [%882 32:u32] : u64
@@ -1282,14 +1274,14 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %1094 = Prim BitXor [%1090 %1093] : u64
 >   %1095 = Store [$75] %1089 : ()
 >   %1096 = Store [$76] %1094 : ()
->   %1097 = Store [$77] 4294967295:u64 : ()
+>   %1097 = Block - : ()
 >   %1098 = Read copy [$75] : u64
->   %1099 = Read copy [$77] : u64
->   %1100 = Prim BitAnd [%1098 %1099] : u64
+>   %1099 = Block - : ()
+>   %1100 = Prim BitAnd [%1098 4294967295:u64] : u64
 >   %1101 = Store [$78] %1100 : ()
 >   %1102 = Read copy [$76] : u64
->   %1103 = Read copy [$77] : u64
->   %1104 = Prim BitAnd [%1102 %1103] : u64
+>   %1103 = Block - : ()
+>   %1104 = Prim BitAnd [%1102 4294967295:u64] : u64
 >   %1105 = Store [$79] %1104 : ()
 >   %1106 = Read copy [$75] : u64
 >   %1107 = Prim Shr proven [%1106 32:u32] : u64
@@ -1400,14 +1392,14 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %1212 = Prim BitXor [%1208 %1211] : u64
 >   %1213 = Store [$44] %1207 : ()
 >   %1214 = Store [$45] %1212 : ()
->   %1215 = Store [$46] 4294967295:u64 : ()
+>   %1215 = Block - : ()
 >   %1216 = Read copy [$44] : u64
->   %1217 = Read copy [$46] : u64
->   %1218 = Prim BitAnd [%1216 %1217] : u64
+>   %1217 = Block - : ()
+>   %1218 = Prim BitAnd [%1216 4294967295:u64] : u64
 >   %1219 = Store [$47] %1218 : ()
 >   %1220 = Read copy [$45] : u64
->   %1221 = Read copy [$46] : u64
->   %1222 = Prim BitAnd [%1220 %1221] : u64
+>   %1221 = Block - : ()
+>   %1222 = Prim BitAnd [%1220 4294967295:u64] : u64
 >   %1223 = Store [$48] %1222 : ()
 >   %1224 = Read copy [$44] : u64
 >   %1225 = Prim Shr proven [%1224 32:u32] : u64

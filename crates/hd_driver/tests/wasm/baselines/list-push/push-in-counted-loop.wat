@@ -3,7 +3,7 @@
   (import "fixture" "rt:memory_fill/0/0" (func $rt:memory_fill/0/0 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $fill (param $n i32) (result i32 i32 i32) (local $capacity i32) (local $alignment i32) (local $flags.len i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $flags i32)
+  (func $fill (param $n i32) (result i32 i32 i32) (local $alignment i32) (local $flags.buffer.capacity i32) (local $flags.len i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $flags i32)
     ;; ...
     ;; 6 |     for _ in 0..n:
     i32.const 0
@@ -46,7 +46,7 @@
         i32.add
         local.set $t0
     ;; 7 |         flags.push(true)
-        local.get $capacity
+        local.get $flags.buffer.capacity
         local.get $flags.len
         i32.le_u
         if
@@ -54,7 +54,7 @@
           local.get $alignment
           i32.store $heap
           local.get $flags
-          local.get $capacity
+          local.get $flags.buffer.capacity
           i32.store $heap offset=4
           local.get $flags
           i32.const 0
@@ -63,7 +63,7 @@
           i32.load $heap
           local.get $flags
           i32.load $heap offset=4
-          local.set $capacity
+          local.set $flags.buffer.capacity
           local.set $alignment
         end
         local.get $alignment

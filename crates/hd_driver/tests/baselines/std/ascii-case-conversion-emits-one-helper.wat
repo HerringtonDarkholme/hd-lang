@@ -20,7 +20,6 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    ;; 11 |     println(text.upper())
     local.get $t1
     global.get $heap_floor
     i32.ge_u
@@ -28,6 +27,7 @@
       local.get $t1
       call $rt:release_ref
     end
+    ;; 11 |     println(text.upper())
     i32.const 329 ;; &"AbC_09"
     i32.const 6
     i32.const 1

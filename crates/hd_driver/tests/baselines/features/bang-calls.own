@@ -131,8 +131,6 @@ fn either!(a: string, b: string) -> usize:
 >   local $8 index: usize [read]
 >   local $10 item: Suspend[string] [read]
 >   local $12 index: usize [read]
->   local $14 capacity: usize [read]
->   local $15 capacity: usize [read]
 >   local $20 block: usize [:= read assigned]
 >   %0 = Retain %126 Cold local $0 #0 : ()
 >   %1 = Retain %126 Entry local $0 #0 : ()
@@ -148,9 +146,9 @@ fn either!(a: string, b: string) -> usize:
 >   %10 = Call app/main/label[] (%8) : Suspend[string]
 >   %11 = Block - : ()
 >   %12 = Block - : ()
->   %13 = Store [$14] 2:usize : ()
->   %14 = Read copy [$14] : usize
->   %15 = Store [$15] %14 : ()
+>   %13 = Block - : ()
+>   %14 = Block - : ()
+>   %15 = Block - : ()
 >   %16 = Block - : ()
 >   %18 = Block - : ()
 >   %19 = Block - : ()
@@ -193,8 +191,8 @@ fn either!(a: string, b: string) -> usize:
 >   %59 = Block - : usize
 >   %60 = Scope %59 [] : usize
 >   %61 = NewStruct [%60] : Ptr[Suspend[string]]
->   %62 = Read copy [$15] : usize
->   %63 = NewStruct [%61 %62] : Buffer[Suspend[string]]
+>   %62 = Block - : ()
+>   %63 = NewStruct [%61 2:usize] : Buffer[Suspend[string]]
 >   %64 = Break L6 %63 : never
 >   %65 = Block - : Buffer[Suspend[string]]
 >   %66 = Scope %65 [] : Buffer[Suspend[string]]

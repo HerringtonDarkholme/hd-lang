@@ -297,12 +297,11 @@ fn generic_first(xs: List[string]) -> usize:
 >   local $1 $ref: string [read assigned mutated]
 >   local $6 key: usize [:= read assigned]
 >   local $8 index: usize [read]
->   local $10 self: usize [read]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$10] 0:usize : ()
->   %3 = Read copy [$10] : usize
->   %4 = Break L3 %3 : never
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Break L3 0:usize : never
 >   %5 = Block - : usize
 >   %6 = Scope %5 [] : usize
 >   %7 = Store [$6] %6 : ()

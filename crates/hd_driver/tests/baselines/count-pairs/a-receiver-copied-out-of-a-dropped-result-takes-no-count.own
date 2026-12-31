@@ -2,7 +2,6 @@
 app/main/check
   local $0 s: *dyn Shape [param read]
   local $1 self: *dyn Shape? [read]
-  local $2 message: string [read]
   local $3 value: *dyn Shape [read assigned]
   %0 = Read borrow [*$0] : Shape
   %1 = LoanBegin %0 #0 : ()
@@ -13,13 +12,13 @@ app/main/check
   %6 = LoanClose %4 : ()
   %7 = Drop [%2] : ()
   %8 = Store [$1] %5 : ()
-  %9 = Store [$2] "first" : ()
+  %9 = Block - : ()
   %10 = Read borrow [$1] : *dyn Shape?
   %11 = Read move [$1 as #1 .0] : *dyn Shape
   %12 = Intrinsic Empty [] : ()
   %13 = Block %11 : *dyn Shape
-  %14 = Read borrow [$2] : string
-  %15 = Call std/core/panic[] (%14) : never
+  %14 = Block - : ()
+  %15 = Call std/core/panic[] ("first") : never
   %16 = Block - : never
   %17 = Read borrow [%10 as #1 .0] : *dyn Shape
   %18 = Store [$3] %17 : ()
@@ -30,18 +29,17 @@ app/main/check
   %26 = Break L0 %25 : never
   %27 = Block - : *dyn Shape
   %28 = Scope %27 [] : *dyn Shape
-  %29 = Drop [$2] : ()
-  %30 = Read copy [*%28] : Shape
-  %31 = Retain %30 Value #0 : ()
-  %32 = Drop [%28] : ()
-  %33 = LoanBegin %30 #0 : ()
-  %34 = Call app/main/Shape.is_group for Shape [] via TraitValue (%30) : bool
-  %35 = LoanClose %33 : ()
-  %36 = Drop [%30] : ()
-  %37 = Intrinsic ParamOwned [0:i32] : bool
-  %38 = Drop [$0] : ()
-  %39 = Block - : ()
-  %40 = If %37 [%39 -] : ()
-  %41 = Release %42 Exit local $0 #2 : ()
-  %42 = Block %34 : bool
+  %29 = Read copy [*%28] : Shape
+  %30 = Retain %29 Value #0 : ()
+  %31 = Drop [%28] : ()
+  %32 = LoanBegin %29 #0 : ()
+  %33 = Call app/main/Shape.is_group for Shape [] via TraitValue (%29) : bool
+  %34 = LoanClose %32 : ()
+  %35 = Drop [%29] : ()
+  %36 = Intrinsic ParamOwned [0:i32] : bool
+  %37 = Drop [$0] : ()
+  %38 = Block - : ()
+  %39 = If %36 [%38 -] : ()
+  %40 = Release %41 Exit local $0 #2 : ()
+  %41 = Block %33 : bool
   summary kept [] borrows [$0] writes

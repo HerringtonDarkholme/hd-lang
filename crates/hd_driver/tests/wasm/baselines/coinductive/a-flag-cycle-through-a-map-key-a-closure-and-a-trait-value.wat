@@ -50,8 +50,8 @@
     local.set $seen.slots.capacity
     local.set $seen.slots.ptr
     i32.const 1
-    local.set $t1
     ;; 41 |         seen[Key { id: +1 }] = +2
+    local.set $t1
     local.get $t0
     i64.const 0
     i64.store $heap offset=72

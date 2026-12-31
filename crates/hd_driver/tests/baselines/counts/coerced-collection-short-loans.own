@@ -29,7 +29,6 @@ app/main/lookup_size
   local $35 self: FoldHasher [read]
   local $36 x: u64 [read]
   local $37 y: u64 [read]
-  local $38 mask: u64 [:= read assigned]
   local $39 lx: u64 [:= read assigned]
   local $40 ly: u64 [:= read assigned]
   local $41 hx: u64 [:= read assigned]
@@ -55,7 +54,6 @@ app/main/lookup_size
   local $66 next: usize [read assigned mutated]
   local $67 x: u64 [read]
   local $68 y: u64 [read]
-  local $69 mask: u64 [:= read assigned]
   local $70 lx: u64 [:= read assigned]
   local $71 ly: u64 [:= read assigned]
   local $72 hx: u64 [:= read assigned]
@@ -71,7 +69,6 @@ app/main/lookup_size
   local $82 low: u64 [:= read assigned]
   local $84 value: u64 [read]
   local $86 value: u64 [read]
-  local $87 width: usize [read]
   local $88 h: FoldHasher [read assigned]
   local $89 low: u64 [read assigned mutated]
   local $90 high: u64 [read assigned mutated]
@@ -81,7 +78,6 @@ app/main/lookup_size
   local $94 next: usize [read assigned mutated]
   local $95 x: u64 [read]
   local $96 y: u64 [read]
-  local $97 mask: u64 [:= read assigned]
   local $98 lx: u64 [:= read assigned]
   local $99 ly: u64 [:= read assigned]
   local $100 hx: u64 [:= read assigned]
@@ -158,7 +154,7 @@ app/main/lookup_size
   %62 = Block - : ()
   %63 = Read copy [$84] : u64
   %64 = Store [$86] %63 : ()
-  %65 = Store [$87] 64:usize : ()
+  %65 = Block - : ()
   %66 = Read copy [$34] : FoldHasher
   %67 = Store [$88] %66 : ()
   %68 = Read copy [$88 .low] : u64
@@ -170,8 +166,8 @@ app/main/lookup_size
   %74 = Read copy [$88 .bits] : usize
   %75 = Store [$92] %74 : ()
   %76 = Read copy [$92] : usize
-  %77 = Read copy [$87] : usize
-  %78 = Prim Add wraps [%76 %77] : usize
+  %77 = Block - : ()
+  %78 = Prim Add wraps [%76 64:usize] : usize
   %79 = Store [$93] %78 : ()
   %80 = Read copy [$93] : usize
   %81 = Store [$94] %80 : ()
@@ -224,14 +220,14 @@ app/main/lookup_size
   %128 = Prim BitXor [%124 %127] : u64
   %129 = Store [$95] %123 : ()
   %130 = Store [$96] %128 : ()
-  %131 = Store [$97] 4294967295:u64 : ()
+  %131 = Block - : ()
   %132 = Read copy [$95] : u64
-  %133 = Read copy [$97] : u64
-  %134 = Prim BitAnd [%132 %133] : u64
+  %133 = Block - : ()
+  %134 = Prim BitAnd [%132 4294967295:u64] : u64
   %135 = Store [$98] %134 : ()
   %136 = Read copy [$96] : u64
-  %137 = Read copy [$97] : u64
-  %138 = Prim BitAnd [%136 %137] : u64
+  %137 = Block - : ()
+  %138 = Prim BitAnd [%136 4294967295:u64] : u64
   %139 = Store [$99] %138 : ()
   %140 = Read copy [$95] : u64
   %141 = Prim Shr proven [%140 32:u32] : u64
@@ -448,14 +444,14 @@ app/main/lookup_size
   %352 = Prim BitXor [%348 %351] : u64
   %353 = Store [$67] %347 : ()
   %354 = Store [$68] %352 : ()
-  %355 = Store [$69] 4294967295:u64 : ()
+  %355 = Block - : ()
   %356 = Read copy [$67] : u64
-  %357 = Read copy [$69] : u64
-  %358 = Prim BitAnd [%356 %357] : u64
+  %357 = Block - : ()
+  %358 = Prim BitAnd [%356 4294967295:u64] : u64
   %359 = Store [$70] %358 : ()
   %360 = Read copy [$68] : u64
-  %361 = Read copy [$69] : u64
-  %362 = Prim BitAnd [%360 %361] : u64
+  %361 = Block - : ()
+  %362 = Prim BitAnd [%360 4294967295:u64] : u64
   %363 = Store [$71] %362 : ()
   %364 = Read copy [$67] : u64
   %365 = Prim Shr proven [%364 32:u32] : u64
@@ -566,14 +562,14 @@ app/main/lookup_size
   %470 = Prim BitXor [%466 %469] : u64
   %471 = Store [$36] %465 : ()
   %472 = Store [$37] %470 : ()
-  %473 = Store [$38] 4294967295:u64 : ()
+  %473 = Block - : ()
   %474 = Read copy [$36] : u64
-  %475 = Read copy [$38] : u64
-  %476 = Prim BitAnd [%474 %475] : u64
+  %475 = Block - : ()
+  %476 = Prim BitAnd [%474 4294967295:u64] : u64
   %477 = Store [$39] %476 : ()
   %478 = Read copy [$37] : u64
-  %479 = Read copy [$38] : u64
-  %480 = Prim BitAnd [%478 %479] : u64
+  %479 = Block - : ()
+  %480 = Prim BitAnd [%478 4294967295:u64] : u64
   %481 = Store [$40] %480 : ()
   %482 = Read copy [$36] : u64
   %483 = Prim Shr proven [%482 32:u32] : u64

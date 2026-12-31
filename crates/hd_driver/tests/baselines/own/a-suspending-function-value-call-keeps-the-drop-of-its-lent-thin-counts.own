@@ -120,14 +120,12 @@ struct BS:
 struct R:
     q: List[i32] = []
 > std/rt_tests.stage_case/R.q
->   local $2 capacity: usize [read]
->   local $3 capacity: usize [read]
 >   local $6 alignment: usize [read]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$2] 0:usize : ()
->   %3 = Read copy [$2] : usize
->   %4 = Store [$3] %3 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %7 = Block - : ()
 >   %8 = Block - : ()
@@ -171,8 +169,8 @@ struct R:
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
 >   %50 = NewStruct [%49] : Ptr[i32]
->   %51 = Read copy [$3] : usize
->   %52 = NewStruct [%50 %51] : Buffer[i32]
+>   %51 = Block - : ()
+>   %52 = NewStruct [%50 0:usize] : Buffer[i32]
 >   %53 = Break L2 %52 : never
 >   %54 = Block - : Buffer[i32]
 >   %55 = Scope %54 [] : Buffer[i32]
@@ -243,12 +241,8 @@ pub fn main!() -> void $ Console:
 >   local $17 result: string [read]
 >   local $18 value: i64 [read]
 >   local $19 value: i64 [read]
->   local $21 item: u8 [read]
 >   local $23 index: usize [read]
->   local $25 item: u8 [read]
 >   local $27 index: usize [read]
->   local $29 capacity: usize [read]
->   local $30 capacity: usize [read]
 >   local $35 block: usize [:= read assigned]
 >   %0 = Retain %247 Cold row #0 : ()
 >   %1 = Retain %247 Materialize row #0 : ()
@@ -261,9 +255,9 @@ pub fn main!() -> void $ Console:
     x := R { body: box(BS { xs: [1, 2] }) }
 >   %6 = Block - : ()
 >   %7 = Block - : ()
->   %8 = Store [$29] 2:usize : ()
->   %9 = Read copy [$29] : usize
->   %10 = Store [$30] %9 : ()
+>   %8 = Block - : ()
+>   %9 = Block - : ()
+>   %10 = Block - : ()
 >   %11 = Block - : ()
 >   %13 = Block - : ()
 >   %14 = Block - : ()
@@ -306,8 +300,8 @@ pub fn main!() -> void $ Console:
 >   %54 = Block - : usize
 >   %55 = Scope %54 [] : usize
 >   %56 = NewStruct [%55] : Ptr[u8]
->   %57 = Read copy [$30] : usize
->   %58 = NewStruct [%56 %57] : Buffer[u8]
+>   %57 = Block - : ()
+>   %58 = NewStruct [%56 2:usize] : Buffer[u8]
 >   %59 = Break L13 %58 : never
 >   %60 = Block - : Buffer[u8]
 >   %61 = Scope %60 [] : Buffer[u8]
@@ -319,7 +313,7 @@ pub fn main!() -> void $ Console:
 >   %67 = Block - : List[u8]
 >   %68 = Scope %67 [] : List[u8]
 >   %69 = Store [$1] %68 : ()
->   %70 = Store [$25] 1:u8 : ()
+>   %70 = Block - : ()
 >   %71 = Block - : ()
 >   %72 = Read copy [$1 .len] : usize
 >   %73 = Store [$27] %72 : ()
@@ -329,7 +323,7 @@ pub fn main!() -> void $ Console:
 >   %77 = Break L10 %76 : never
 >   %78 = Block - : Ptr[u8]
 >   %79 = Scope %78 [] : Ptr[u8]
->   %80 = Read copy [$25] : u8
+>   %80 = Block - : ()
 >   %81 = Store [ptr %79] 1:u8 : ()
 >   %82 = Read copy [$1 .len] : usize
 >   %83 = Prim Add wraps [%82 1:usize] : usize
@@ -337,7 +331,7 @@ pub fn main!() -> void $ Console:
 >   %85 = Break L11 - : never
 >   %86 = Block - : ()
 >   %87 = Scope %86 [] : ()
->   %88 = Store [$21] 2:u8 : ()
+>   %88 = Block - : ()
 >   %89 = Block - : ()
 >   %90 = Read copy [$1 .len] : usize
 >   %91 = Store [$23] %90 : ()
@@ -347,7 +341,7 @@ pub fn main!() -> void $ Console:
 >   %95 = Break L8 %94 : never
 >   %96 = Block - : Ptr[u8]
 >   %97 = Scope %96 [] : Ptr[u8]
->   %98 = Read copy [$21] : u8
+>   %98 = Block - : ()
 >   %99 = Store [ptr %97] 2:u8 : ()
 >   %100 = Read copy [$1 .len] : usize
 >   %101 = Prim Add wraps [%100 1:usize] : usize

@@ -103,11 +103,10 @@ fn keep(buf: &mut List[f64]) -> void:
     buf.push(0.0)
 > app/main/keep
 >   local $0 buf: &mut List[f64] [param read]
->   local $2 value: f64 [read]
 >   local $3 size: usize [:= read assigned]
 >   local $5 index: usize [read]
 >   %0 = Block - : ()
->   %1 = Store [$2] 0.0:f64 : ()
+>   %1 = Block - : ()
 >   %2 = Block - : ()
 >   %3 = Block - : ()
 >   %4 = Read copy [*$0 .len] : usize
@@ -136,7 +135,7 @@ fn keep(buf: &mut List[f64]) -> void:
 >   %27 = Break L0 %26 : never
 >   %28 = Block - : Ptr[f64]
 >   %29 = Scope %28 [] : Ptr[f64]
->   %30 = Read copy [$2] : f64
+>   %30 = Block - : ()
 >   %31 = Store [ptr %29] 0.0:f64 : ()
 >   %32 = Read copy [$3] : usize
 >   %33 = Prim Add wraps [%32 1:usize] : usize
@@ -233,15 +232,10 @@ fn reassigned(xs: &mut List[f64], ys: &mut List[f64], f: bool) -> void:
 >   local $2 f: bool [param read]
 >   local $3 r: &mut List[f64] [read assigned mutated]
 >   local $4 buf: &mut List[f64] [read]
->   local $5 i: usize [read]
->   local $6 v: f64 [read]
->   local $8 at: usize [read]
->   local $9 value: f64 [read]
 >   local $10 key: usize [:= read assigned]
 >   local $11 previous: f64 [:= read assigned]
 >   local $13 index: usize [read]
 >   local $15 index: usize [read]
->   local $17 self: usize [read]
 >   %0 = Read copy [$0] : &mut List[f64]
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Store [$3] %0 : ()
@@ -259,17 +253,17 @@ fn reassigned(xs: &mut List[f64], ys: &mut List[f64], f: bool) -> void:
 >   %10 = Read move [$3] : &mut List[f64]
 >   %11 = Intrinsic Empty [] : ()
 >   %12 = Store [$4] %10 : ()
->   %13 = Store [$5] 0:usize : ()
->   %14 = Store [$6] 1.0:f64 : ()
->   %15 = Read copy [$5] : usize
->   %16 = Read copy [$6] : f64
+>   %13 = Block - : ()
+>   %14 = Block - : ()
+>   %15 = Block - : ()
+>   %16 = Block - : ()
 >   %17 = Block - : ()
->   %18 = Store [$8] %15 : ()
->   %19 = Store [$9] %16 : ()
->   %20 = Read copy [$8] : usize
->   %21 = Store [$17] %20 : ()
->   %22 = Read copy [$17] : usize
->   %23 = Break L3 %22 : never
+>   %18 = Block - : ()
+>   %19 = Block - : ()
+>   %20 = Block - : ()
+>   %21 = Block - : ()
+>   %22 = Block - : ()
+>   %23 = Break L3 0:usize : never
 >   %24 = Block - : usize
 >   %25 = Scope %24 [] : usize
 >   %26 = Store [$10] %25 : ()
@@ -304,8 +298,8 @@ fn reassigned(xs: &mut List[f64], ys: &mut List[f64], f: bool) -> void:
 >   %55 = Break L0 %54 : never
 >   %56 = Block - : Ptr[f64]
 >   %57 = Scope %56 [] : Ptr[f64]
->   %58 = Read copy [$9] : f64
->   %59 = Store [ptr %57] %58 : ()
+>   %58 = Block - : ()
+>   %59 = Store [ptr %57] 1.0:f64 : ()
 >   %60 = Block - : ()
 >   %61 = Break L4 - : never
 >   %62 = Block - : ()
@@ -323,31 +317,21 @@ fn shared_local() -> f64:
 >   local $1 list: List[f64] [read assigned captured captured-assigned]
 >   local $2 get: closure fn() -> f64 [read assigned]
 >   local $3 buf: &mut List[f64] [read]
->   local $4 i: usize [read]
->   local $5 v: f64 [read]
->   local $7 at: usize [read]
->   local $8 value: f64 [read]
 >   local $9 key: usize [:= read assigned]
 >   local $10 previous: f64 [:= read assigned]
 >   local $12 index: usize [read]
 >   local $14 index: usize [read]
->   local $16 self: usize [read]
 >   local $17 self: &List[f64] [read]
 >   local $19 key: usize [:= read assigned]
 >   local $21 index: usize [read]
->   local $23 self: usize [read]
->   local $25 item: f64 [read]
 >   local $27 index: usize [read]
->   local $29 item: f64 [read]
 >   local $31 index: usize [read]
->   local $33 capacity: usize [read]
->   local $34 capacity: usize [read]
 >   local $39 block: usize [:= read assigned]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$33] 2:usize : ()
->   %3 = Read copy [$33] : usize
->   %4 = Store [$34] %3 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %7 = Block - : ()
 >   %8 = Block - : ()
@@ -390,8 +374,8 @@ fn shared_local() -> f64:
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
 >   %50 = NewStruct [%49] : Ptr[f64]
->   %51 = Read copy [$34] : usize
->   %52 = NewStruct [%50 %51] : Buffer[f64]
+>   %51 = Block - : ()
+>   %52 = NewStruct [%50 2:usize] : Buffer[f64]
 >   %53 = Break L15 %52 : never
 >   %54 = Block - : Buffer[f64]
 >   %55 = Scope %54 [] : Buffer[f64]
@@ -403,7 +387,7 @@ fn shared_local() -> f64:
 >   %61 = Block - : List[f64]
 >   %62 = Scope %61 [] : List[f64]
 >   %63 = Store [$0] %62 : ()
->   %64 = Store [$29] 1.0:f64 : ()
+>   %64 = Block - : ()
 >   %65 = Block - : ()
 >   %66 = Read copy [$0 .len] : usize
 >   %67 = Store [$31] %66 : ()
@@ -413,7 +397,7 @@ fn shared_local() -> f64:
 >   %71 = Break L12 %70 : never
 >   %72 = Block - : Ptr[f64]
 >   %73 = Scope %72 [] : Ptr[f64]
->   %74 = Read copy [$29] : f64
+>   %74 = Block - : ()
 >   %75 = Store [ptr %73] 1.0:f64 : ()
 >   %76 = Read copy [$0 .len] : usize
 >   %77 = Prim Add wraps [%76 1:usize] : usize
@@ -421,7 +405,7 @@ fn shared_local() -> f64:
 >   %79 = Break L13 - : never
 >   %80 = Block - : ()
 >   %81 = Scope %80 [] : ()
->   %82 = Store [$25] 2.0:f64 : ()
+>   %82 = Block - : ()
 >   %83 = Block - : ()
 >   %84 = Read copy [$0 .len] : usize
 >   %85 = Store [$27] %84 : ()
@@ -431,7 +415,7 @@ fn shared_local() -> f64:
 >   %89 = Break L10 %88 : never
 >   %90 = Block - : Ptr[f64]
 >   %91 = Scope %90 [] : Ptr[f64]
->   %92 = Read copy [$25] : f64
+>   %92 = Block - : ()
 >   %93 = Store [ptr %91] 2.0:f64 : ()
 >   %94 = Read copy [$0 .len] : usize
 >   %95 = Prim Add wraps [%94 1:usize] : usize
@@ -452,9 +436,9 @@ fn shared_local() -> f64:
 >   %107 = Store [$17] %105 : ()
 >   %108 = Block - : ()
 >   %109 = Block - : ()
->   %110 = Store [$23] 0:usize : ()
->   %111 = Read copy [$23] : usize
->   %112 = Break L8 %111 : never
+>   %110 = Block - : ()
+>   %111 = Block - : ()
+>   %112 = Break L8 0:usize : never
 >   %113 = Block - : usize
 >   %114 = Scope %113 [] : usize
 >   %115 = Store [$19] %114 : ()
@@ -495,17 +479,17 @@ fn shared_local() -> f64:
 >   %149 = Ref mut local [$1] : &mut List[f64]
 >   %150 = LoanBegin %149 #1 : ()
 >   %151 = Store [$3] %149 : ()
->   %152 = Store [$4] 0:usize : ()
->   %153 = Store [$5] 3.0:f64 : ()
->   %154 = Read copy [$4] : usize
->   %155 = Read copy [$5] : f64
+>   %152 = Block - : ()
+>   %153 = Block - : ()
+>   %154 = Block - : ()
+>   %155 = Block - : ()
 >   %156 = Block - : ()
->   %157 = Store [$7] %154 : ()
->   %158 = Store [$8] %155 : ()
->   %159 = Read copy [$7] : usize
->   %160 = Store [$16] %159 : ()
->   %161 = Read copy [$16] : usize
->   %162 = Break L3 %161 : never
+>   %157 = Block - : ()
+>   %158 = Block - : ()
+>   %159 = Block - : ()
+>   %160 = Block - : ()
+>   %161 = Block - : ()
+>   %162 = Break L3 0:usize : never
 >   %163 = Block - : usize
 >   %164 = Scope %163 [] : usize
 >   %165 = Store [$9] %164 : ()
@@ -540,8 +524,8 @@ fn shared_local() -> f64:
 >   %194 = Break L0 %193 : never
 >   %195 = Block - : Ptr[f64]
 >   %196 = Scope %195 [] : Ptr[f64]
->   %197 = Read copy [$8] : f64
->   %198 = Store [ptr %196] %197 : ()
+>   %197 = Block - : ()
+>   %198 = Store [ptr %196] 3.0:f64 : ()
 >   %199 = Block - : ()
 >   %200 = Break L4 - : never
 >   %201 = Block - : ()
@@ -573,24 +557,18 @@ fn element(rows: &mut List[List[f64]]) -> void:
 > app/main/element
 >   local $0 rows: &mut List[List[f64]] [param read]
 >   local $1 buf: &mut List[f64] [read]
->   local $2 i: usize [read]
->   local $3 v: f64 [read]
->   local $5 at: usize [read]
->   local $6 value: f64 [read]
 >   local $7 key: usize [:= read assigned]
 >   local $8 previous: f64 [:= read assigned]
 >   local $10 index: usize [read]
 >   local $12 index: usize [read]
->   local $14 self: usize [read]
 >   local $17 key: usize [:= read assigned]
 >   local $19 index: usize [read]
->   local $21 self: usize [read]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
 >   %2 = Block - : ()
->   %3 = Store [$21] 0:usize : ()
->   %4 = Read copy [$21] : usize
->   %5 = Break L8 %4 : never
+>   %3 = Block - : ()
+>   %4 = Block - : ()
+>   %5 = Break L8 0:usize : never
 >   %6 = Block - : usize
 >   %7 = Scope %6 [] : usize
 >   %8 = Store [$17] %7 : ()
@@ -621,17 +599,17 @@ fn element(rows: &mut List[List[f64]]) -> void:
 >   %33 = Ref mut local [*%32] : &mut List[f64]
 >   %34 = Store [$1] %33 : ()
 >   %35 = LoanEnd [%32] : ()
->   %36 = Store [$2] 0:usize : ()
->   %37 = Store [$3] 1.0:f64 : ()
->   %38 = Read copy [$2] : usize
->   %39 = Read copy [$3] : f64
+>   %36 = Block - : ()
+>   %37 = Block - : ()
+>   %38 = Block - : ()
+>   %39 = Block - : ()
 >   %40 = Block - : ()
->   %41 = Store [$5] %38 : ()
->   %42 = Store [$6] %39 : ()
->   %43 = Read copy [$5] : usize
->   %44 = Store [$14] %43 : ()
->   %45 = Read copy [$14] : usize
->   %46 = Break L3 %45 : never
+>   %41 = Block - : ()
+>   %42 = Block - : ()
+>   %43 = Block - : ()
+>   %44 = Block - : ()
+>   %45 = Block - : ()
+>   %46 = Break L3 0:usize : never
 >   %47 = Block - : usize
 >   %48 = Scope %47 [] : usize
 >   %49 = Store [$7] %48 : ()
@@ -666,8 +644,8 @@ fn element(rows: &mut List[List[f64]]) -> void:
 >   %78 = Break L0 %77 : never
 >   %79 = Block - : Ptr[f64]
 >   %80 = Scope %79 [] : Ptr[f64]
->   %81 = Read copy [$6] : f64
->   %82 = Store [ptr %80] %81 : ()
+>   %81 = Block - : ()
+>   %82 = Store [ptr %80] 1.0:f64 : ()
 >   %83 = Block - : ()
 >   %84 = Break L4 - : never
 >   %85 = Block - : ()
@@ -684,28 +662,23 @@ fn passed_on(buf: &mut List[f64]) -> void:
 > app/main/passed_on
 >   local $0 buf: &mut List[f64] [param read]
 >   local $1 buf: &mut List[f64] [read]
->   local $2 i: usize [read]
->   local $3 v: f64 [read]
->   local $5 at: usize [read]
->   local $6 value: f64 [read]
 >   local $7 key: usize [:= read assigned]
 >   local $8 previous: f64 [:= read assigned]
 >   local $10 index: usize [read]
 >   local $12 index: usize [read]
->   local $14 self: usize [read]
 >   %0 = Read borrow [$0] : &mut List[f64]
 >   %1 = Store [$1] %0 : ()
->   %2 = Store [$2] 0:usize : ()
->   %3 = Store [$3] 1.0:f64 : ()
->   %4 = Read copy [$2] : usize
->   %5 = Read copy [$3] : f64
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
+>   %5 = Block - : ()
 >   %6 = Block - : ()
->   %7 = Store [$5] %4 : ()
->   %8 = Store [$6] %5 : ()
->   %9 = Read copy [$5] : usize
->   %10 = Store [$14] %9 : ()
->   %11 = Read copy [$14] : usize
->   %12 = Break L3 %11 : never
+>   %7 = Block - : ()
+>   %8 = Block - : ()
+>   %9 = Block - : ()
+>   %10 = Block - : ()
+>   %11 = Block - : ()
+>   %12 = Break L3 0:usize : never
 >   %13 = Block - : usize
 >   %14 = Scope %13 [] : usize
 >   %15 = Store [$7] %14 : ()
@@ -740,8 +713,8 @@ fn passed_on(buf: &mut List[f64]) -> void:
 >   %44 = Break L0 %43 : never
 >   %45 = Block - : Ptr[f64]
 >   %46 = Scope %45 [] : Ptr[f64]
->   %47 = Read copy [$6] : f64
->   %48 = Store [ptr %46] %47 : ()
+>   %47 = Block - : ()
+>   %48 = Store [ptr %46] 1.0:f64 : ()
 >   %49 = Block - : ()
 >   %50 = Break L4 - : never
 >   %51 = Block - : ()
@@ -759,12 +732,10 @@ fn returned(buf: &mut List[f64]) -> void:
 > app/main/returned
 >   local $0 buf: &mut List[f64] [param read]
 >   local $1 self: &mut List[f64] [read]
->   local $3 value: f64 [read]
 >   local $4 key: usize [:= read assigned]
 >   local $5 previous: f64 [:= read assigned]
 >   local $7 index: usize [read]
 >   local $9 index: usize [read]
->   local $11 self: usize [read]
 >   local $12 buf: &mut List[f64] [read]
 >   %0 = Read borrow [$0] : &mut List[f64]
 >   %1 = Store [$12] %0 : ()
@@ -774,11 +745,11 @@ fn returned(buf: &mut List[f64]) -> void:
 >   %5 = Scope %4 [] : &mut List[f64]
 >   %6 = Store [$1] %5 : ()
 >   %7 = Block - : ()
->   %8 = Store [$3] 1.0:f64 : ()
+>   %8 = Block - : ()
 >   %9 = Block - : ()
->   %10 = Store [$11] 0:usize : ()
->   %11 = Read copy [$11] : usize
->   %12 = Break L3 %11 : never
+>   %10 = Block - : ()
+>   %11 = Block - : ()
+>   %12 = Break L3 0:usize : never
 >   %13 = Block - : usize
 >   %14 = Scope %13 [] : usize
 >   %15 = Store [$4] %14 : ()
@@ -813,7 +784,7 @@ fn returned(buf: &mut List[f64]) -> void:
 >   %44 = Break L0 %43 : never
 >   %45 = Block - : Ptr[f64]
 >   %46 = Scope %45 [] : Ptr[f64]
->   %47 = Read copy [$3] : f64
+>   %47 = Block - : ()
 >   %48 = Store [ptr %46] 1.0:f64 : ()
 >   %49 = Block - : ()
 >   %50 = Break L4 - : never
@@ -830,15 +801,10 @@ fn reassigned_field(xs: &mut Bag, ys: &mut Bag, f: bool) -> void:
 >   local $2 f: bool [param read]
 >   local $3 r: &mut Bag [read assigned mutated]
 >   local $4 buf: &mut List[f64] [read]
->   local $5 i: usize [read]
->   local $6 v: f64 [read]
->   local $8 at: usize [read]
->   local $9 value: f64 [read]
 >   local $10 key: usize [:= read assigned]
 >   local $11 previous: f64 [:= read assigned]
 >   local $13 index: usize [read]
 >   local $15 index: usize [read]
->   local $17 self: usize [read]
 >   %0 = Read copy [$0] : &mut Bag
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Store [$3] %0 : ()
@@ -856,17 +822,17 @@ fn reassigned_field(xs: &mut Bag, ys: &mut Bag, f: bool) -> void:
 >   %10 = Ref mut local [*$3 .items] : &mut List[f64]
 >   %11 = LoanBegin %10 #1 : ()
 >   %12 = Store [$4] %10 : ()
->   %13 = Store [$5] 0:usize : ()
->   %14 = Store [$6] 1.0:f64 : ()
->   %15 = Read copy [$5] : usize
->   %16 = Read copy [$6] : f64
+>   %13 = Block - : ()
+>   %14 = Block - : ()
+>   %15 = Block - : ()
+>   %16 = Block - : ()
 >   %17 = Block - : ()
->   %18 = Store [$8] %15 : ()
->   %19 = Store [$9] %16 : ()
->   %20 = Read copy [$8] : usize
->   %21 = Store [$17] %20 : ()
->   %22 = Read copy [$17] : usize
->   %23 = Break L3 %22 : never
+>   %18 = Block - : ()
+>   %19 = Block - : ()
+>   %20 = Block - : ()
+>   %21 = Block - : ()
+>   %22 = Block - : ()
+>   %23 = Break L3 0:usize : never
 >   %24 = Block - : usize
 >   %25 = Scope %24 [] : usize
 >   %26 = Store [$10] %25 : ()
@@ -901,8 +867,8 @@ fn reassigned_field(xs: &mut Bag, ys: &mut Bag, f: bool) -> void:
 >   %55 = Break L0 %54 : never
 >   %56 = Block - : Ptr[f64]
 >   %57 = Scope %56 [] : Ptr[f64]
->   %58 = Read copy [$9] : f64
->   %59 = Store [ptr %57] %58 : ()
+>   %58 = Block - : ()
+>   %59 = Store [ptr %57] 1.0:f64 : ()
 >   %60 = Block - : ()
 >   %61 = Break L4 - : never
 >   %62 = Block - : ()
@@ -922,31 +888,21 @@ fn shared_struct() -> f64:
 >   local $1 bag: Bag [read assigned captured captured-assigned]
 >   local $2 get: closure fn() -> f64 [read assigned]
 >   local $3 buf: &mut List[f64] [read]
->   local $4 i: usize [read]
->   local $5 v: f64 [read]
->   local $7 at: usize [read]
->   local $8 value: f64 [read]
 >   local $9 key: usize [:= read assigned]
 >   local $10 previous: f64 [:= read assigned]
 >   local $12 index: usize [read]
 >   local $14 index: usize [read]
->   local $16 self: usize [read]
 >   local $17 self: &List[f64] [read]
 >   local $19 key: usize [:= read assigned]
 >   local $21 index: usize [read]
->   local $23 self: usize [read]
->   local $25 item: f64 [read]
 >   local $27 index: usize [read]
->   local $29 item: f64 [read]
 >   local $31 index: usize [read]
->   local $33 capacity: usize [read]
->   local $34 capacity: usize [read]
 >   local $39 block: usize [:= read assigned]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$33] 2:usize : ()
->   %3 = Read copy [$33] : usize
->   %4 = Store [$34] %3 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %7 = Block - : ()
 >   %8 = Block - : ()
@@ -989,8 +945,8 @@ fn shared_struct() -> f64:
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
 >   %50 = NewStruct [%49] : Ptr[f64]
->   %51 = Read copy [$34] : usize
->   %52 = NewStruct [%50 %51] : Buffer[f64]
+>   %51 = Block - : ()
+>   %52 = NewStruct [%50 2:usize] : Buffer[f64]
 >   %53 = Break L15 %52 : never
 >   %54 = Block - : Buffer[f64]
 >   %55 = Scope %54 [] : Buffer[f64]
@@ -1002,7 +958,7 @@ fn shared_struct() -> f64:
 >   %61 = Block - : List[f64]
 >   %62 = Scope %61 [] : List[f64]
 >   %63 = Store [$0] %62 : ()
->   %64 = Store [$29] 1.0:f64 : ()
+>   %64 = Block - : ()
 >   %65 = Block - : ()
 >   %66 = Read copy [$0 .len] : usize
 >   %67 = Store [$31] %66 : ()
@@ -1012,7 +968,7 @@ fn shared_struct() -> f64:
 >   %71 = Break L12 %70 : never
 >   %72 = Block - : Ptr[f64]
 >   %73 = Scope %72 [] : Ptr[f64]
->   %74 = Read copy [$29] : f64
+>   %74 = Block - : ()
 >   %75 = Store [ptr %73] 1.0:f64 : ()
 >   %76 = Read copy [$0 .len] : usize
 >   %77 = Prim Add wraps [%76 1:usize] : usize
@@ -1020,7 +976,7 @@ fn shared_struct() -> f64:
 >   %79 = Break L13 - : never
 >   %80 = Block - : ()
 >   %81 = Scope %80 [] : ()
->   %82 = Store [$25] 2.0:f64 : ()
+>   %82 = Block - : ()
 >   %83 = Block - : ()
 >   %84 = Read copy [$0 .len] : usize
 >   %85 = Store [$27] %84 : ()
@@ -1030,7 +986,7 @@ fn shared_struct() -> f64:
 >   %89 = Break L10 %88 : never
 >   %90 = Block - : Ptr[f64]
 >   %91 = Scope %90 [] : Ptr[f64]
->   %92 = Read copy [$25] : f64
+>   %92 = Block - : ()
 >   %93 = Store [ptr %91] 2.0:f64 : ()
 >   %94 = Read copy [$0 .len] : usize
 >   %95 = Prim Add wraps [%94 1:usize] : usize
@@ -1052,9 +1008,9 @@ fn shared_struct() -> f64:
 >   %108 = Store [$17] %106 : ()
 >   %109 = Block - : ()
 >   %110 = Block - : ()
->   %111 = Store [$23] 0:usize : ()
->   %112 = Read copy [$23] : usize
->   %113 = Break L8 %112 : never
+>   %111 = Block - : ()
+>   %112 = Block - : ()
+>   %113 = Break L8 0:usize : never
 >   %114 = Block - : usize
 >   %115 = Scope %114 [] : usize
 >   %116 = Store [$19] %115 : ()
@@ -1095,17 +1051,17 @@ fn shared_struct() -> f64:
 >   %150 = Ref mut local [$1 .items] : &mut List[f64]
 >   %151 = LoanBegin %150 #1 : ()
 >   %152 = Store [$3] %150 : ()
->   %153 = Store [$4] 0:usize : ()
->   %154 = Store [$5] 3.0:f64 : ()
->   %155 = Read copy [$4] : usize
->   %156 = Read copy [$5] : f64
+>   %153 = Block - : ()
+>   %154 = Block - : ()
+>   %155 = Block - : ()
+>   %156 = Block - : ()
 >   %157 = Block - : ()
->   %158 = Store [$7] %155 : ()
->   %159 = Store [$8] %156 : ()
->   %160 = Read copy [$7] : usize
->   %161 = Store [$16] %160 : ()
->   %162 = Read copy [$16] : usize
->   %163 = Break L3 %162 : never
+>   %158 = Block - : ()
+>   %159 = Block - : ()
+>   %160 = Block - : ()
+>   %161 = Block - : ()
+>   %162 = Block - : ()
+>   %163 = Break L3 0:usize : never
 >   %164 = Block - : usize
 >   %165 = Scope %164 [] : usize
 >   %166 = Store [$9] %165 : ()
@@ -1140,8 +1096,8 @@ fn shared_struct() -> f64:
 >   %195 = Break L0 %194 : never
 >   %196 = Block - : Ptr[f64]
 >   %197 = Scope %196 [] : Ptr[f64]
->   %198 = Read copy [$8] : f64
->   %199 = Store [ptr %197] %198 : ()
+>   %198 = Block - : ()
+>   %199 = Store [ptr %197] 3.0:f64 : ()
 >   %200 = Block - : ()
 >   %201 = Break L4 - : never
 >   %202 = Block - : ()
@@ -1173,29 +1129,24 @@ fn through_pointer(p: *mut Bag) -> void:
 > app/main/through_pointer
 >   local $0 p: *mut Bag [param read]
 >   local $1 buf: &mut List[f64] [read]
->   local $2 i: usize [read]
->   local $3 v: f64 [read]
->   local $5 at: usize [read]
->   local $6 value: f64 [read]
 >   local $7 key: usize [:= read assigned]
 >   local $8 previous: f64 [:= read assigned]
 >   local $10 index: usize [read]
 >   local $12 index: usize [read]
->   local $14 self: usize [read]
 >   %0 = Ref mut local [*$0 .items] : &mut List[f64]
 >   %1 = LoanBegin %0 #1 : ()
 >   %2 = Store [$1] %0 : ()
->   %3 = Store [$2] 0:usize : ()
->   %4 = Store [$3] 1.0:f64 : ()
->   %5 = Read copy [$2] : usize
->   %6 = Read copy [$3] : f64
+>   %3 = Block - : ()
+>   %4 = Block - : ()
+>   %5 = Block - : ()
+>   %6 = Block - : ()
 >   %7 = Block - : ()
->   %8 = Store [$5] %5 : ()
->   %9 = Store [$6] %6 : ()
->   %10 = Read copy [$5] : usize
->   %11 = Store [$14] %10 : ()
->   %12 = Read copy [$14] : usize
->   %13 = Break L3 %12 : never
+>   %8 = Block - : ()
+>   %9 = Block - : ()
+>   %10 = Block - : ()
+>   %11 = Block - : ()
+>   %12 = Block - : ()
+>   %13 = Break L3 0:usize : never
 >   %14 = Block - : usize
 >   %15 = Scope %14 [] : usize
 >   %16 = Store [$7] %15 : ()
@@ -1230,8 +1181,8 @@ fn through_pointer(p: *mut Bag) -> void:
 >   %45 = Break L0 %44 : never
 >   %46 = Block - : Ptr[f64]
 >   %47 = Scope %46 [] : Ptr[f64]
->   %48 = Read copy [$6] : f64
->   %49 = Store [ptr %47] %48 : ()
+>   %48 = Block - : ()
+>   %49 = Store [ptr %47] 1.0:f64 : ()
 >   %50 = Block - : ()
 >   %51 = Break L4 - : never
 >   %52 = Block - : ()

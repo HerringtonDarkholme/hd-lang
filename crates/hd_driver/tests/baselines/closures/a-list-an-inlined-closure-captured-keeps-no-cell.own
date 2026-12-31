@@ -250,7 +250,6 @@ pub fn main() -> void $ Console:
 >   local $6 self: f64 [read]
 >   local $9 key: usize [:= read assigned]
 >   local $11 index: usize [read]
->   local $13 self: usize [read]
 >   local $15 item: f64 [read]
 >   local $17 value: usize [:= read assigned]
 >   local $19 capacity: usize [read]
@@ -536,9 +535,9 @@ pub fn main() -> void $ Console:
 >   %265 = LoanEnd [%261] : ()
 >   %266 = Block - : ()
 >   %267 = Block - : ()
->   %268 = Store [$13] 3:usize : ()
->   %269 = Read copy [$13] : usize
->   %270 = Break L5 %269 : never
+>   %268 = Block - : ()
+>   %269 = Block - : ()
+>   %270 = Break L5 3:usize : never
 >   %271 = Block - : usize
 >   %272 = Scope %271 [] : usize
 >   %273 = Store [$9] %272 : ()

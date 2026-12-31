@@ -19,7 +19,7 @@
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 15 funcref))
-  (func $later'1 (param $frame i32) (param $n i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t4 i32) (local $t5 i32) (local $repeated.0 i32) (local $repeated.1 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $later'1 (param $frame i32) (param $n i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t4 i32) (local $t5 i32) (local $run.0 i32) (local $run.1 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 14 |     let text = "x".repeat(n)
     global.get $stack
     global.get $stack_limit
@@ -95,12 +95,14 @@
             local.get $t1
             i32.load $heap
             local.set $n
-            i32.const 16 ;; &""
-            local.set $repeated.0
-            i32.const 512 ;; &"x"
-            local.set $provider0.vtable
-            i32.const 1
+            i32.const 0
             local.set $provider0
+            i32.const 16 ;; &""
+            local.set $provider0.vtable
+            i32.const 512 ;; &"x"
+            local.set $run.0
+            i32.const 1
+            local.set $run.1
             block
               loop
                 local.get $n
@@ -112,51 +114,53 @@
                 i32.const 1
                 i32.eq
                 if
-                  local.get $repeated.0
-                  local.get $repeated.1
                   local.get $provider0.vtable
                   local.get $provider0
+                  local.get $run.0
+                  local.get $run.1
                   call $str_append
-                  local.set $repeated.1
-                  local.set $repeated.0
+                  local.set $provider0
+                  local.set $provider0.vtable
                 end
                 local.get $n
                 i32.const 1
                 i32.shr_u
                 local.tee $n
                 if
-                  local.get $provider0.vtable
-                  local.get $provider0
-                  local.get $provider0.vtable
-                  local.get $provider0
+                  local.get $run.0
+                  local.get $run.1
+                  local.get $run.0
+                  local.get $run.1
                   call $str_append
-                  local.set $provider0
-                  local.set $provider0.vtable
+                  local.set $run.1
+                  local.set $run.0
                 end
                 br 0
               end
             end
-            local.get $provider0.vtable
+            local.get $run.0
             global.get $heap_floor
             i32.ge_u
             if
-              local.get $provider0.vtable
+              local.get $run.0
               call $rt:release_ref
             end
+            local.get $provider0
+            local.set $n
             i32.const 8
             i32.const 1
             call $rt:new/class-1
-            local.set $provider0.vtable
+            local.set $provider0
             local.get $t1
-            local.get $provider0.vtable
+            local.get $provider0
             i32.store $heap offset=16
             local.get $t1
             i32.load $heap offset=16
-            local.get $repeated.0
+            local.get $provider0.vtable
             i32.store $heap
             local.get $t1
             i32.load $heap offset=16
-            local.get $repeated.1
+            local.get $n
             i32.store $heap offset=4
     ;; 15 |     f := size(&text)
             local.get $t1
@@ -166,10 +170,10 @@
             local.get $t1
             i32.load $heap offset=8
             call $size.lent
-            local.set $provider0.vtable
+            local.set $provider0
     ;; 16 |     f!()
             local.get $t1
-            local.get $provider0.vtable
+            local.get $provider0
             i32.store $heap offset=20
     ;; 14 |     let text = "x".repeat(n)
           end
@@ -206,7 +210,7 @@
               local.get $n
               i32.load $heap
               call_indirect $table0 (param i32) (result i32 i32)
-              local.set $provider0
+              local.set $provider0.vtable
               i32.eqz
               if
                 local.get $t4
@@ -247,7 +251,7 @@
                   br 2
                 end
                 i32.const 1
-                local.set $repeated.1
+                local.set $run.1
                 br 5
               end
               local.get $t4
@@ -275,7 +279,7 @@
             local.set $n
             if
               i32.const 1
-              local.set $repeated.1
+              local.set $run.1
               br 4
             end
             local.get $n
@@ -293,16 +297,16 @@
             end
             local.get $t1
             i32.load $heap offset=20
-            local.tee $provider0
+            local.tee $provider0.vtable
             if
-              local.get $provider0
+              local.get $provider0.vtable
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $provider0
+                local.get $provider0.vtable
                 call $rt:release_known
               end
             end
@@ -311,21 +315,21 @@
             i32.store $heap offset=20
             local.get $t1
             i32.load $heap offset=16
-            local.tee $provider0
+            local.tee $provider0.vtable
             if
-              local.get $provider0
+              local.get $provider0.vtable
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $provider0
+                local.get $provider0.vtable
                 call $rt:release_known
               end
             end
             i32.const 0
-            local.set $provider0
+            local.set $provider0.vtable
             i32.const 1
             local.set $t5
             br 1
@@ -368,7 +372,7 @@
           i32.const 0
           i32.store $heap offset=16
         end
-        local.get $provider0
+        local.get $provider0.vtable
         local.get $frame
         if
           local.get $frame
@@ -418,7 +422,7 @@
     local.get $n
     i32.store $heap offset=16
     local.get $frame
-    local.get $repeated.1
+    local.get $run.1
     i32.store $heap offset=8
     i32.const 0
     local.get $frame
