@@ -272,6 +272,23 @@ fn smoke!(
     for file in ["regex.hd", "hd-std.manifest", "regex/LICENSE-UNICODE.txt"]:
         if stat!(tree.join(file)).map_err(fn(error): ToolError.Host("$error"))?.is_none():
             return .Err(.Host("the installed std tree $tree has no $file"))
+    stage_trees := list_dir!(tree_home.join("stages")).map_err(fn(error): ToolError.Host("$error"))?
+    if (
+        stage_trees.len() != 1
+        || !pattern("^[0-9a-f]{32}\$")?.is_match(stage_trees[0].path.file_name().unwrap_or(""))
+    ):
+        return .Err(.Host("HD_HOME/stages must hold one tree named by its hash"))
+    stage_tree := stage_trees[0].path
+    stage_entries := list_dir!(stage_tree).map_err(fn(error): ToolError.Host("$error"))?
+    let mut native_stages: usize = 0
+    for entry in &stage_entries:
+        name := entry.path.file_name().unwrap_or("")
+        if name.ends_with(".wasm"):
+            return .Err(.Host("the installed stages tree $stage_tree must hold no .wasm: $name"))
+        if name.ends_with(".native"):
+            native_stages += 1
+    if stat!(stage_tree.join("hd-stages.manifest")).map_err(fn(error): ToolError.Host("$error"))?.is_none() || native_stages == 0:
+        return .Err(.Host("the installed stages tree $stage_tree must hold hd-stages.manifest and .native images"))
     using! dirs = Directories::new(false)
     elsewhere := dirs.create!("install")?
     source := """use std.regex.Regex

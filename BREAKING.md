@@ -37,10 +37,14 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   Update scripts and invocations from `NAME.cwasm` to `NAME.native` and rebuild
   with `hd build --release`.
 - The `hd` binary no longer embeds its compiler stage Wasm modules; it loads
-  them from `lib/stages` beside the executable (or from `$HD_HOME/stages/` for
-  `cargo install`), verified against `hd-stages.manifest`, just as it already
-  loads `lib/std` (#3384). A copied `hd` binary now needs `lib/stages` beside
-  it, or `HD_STAGES` pointing at a matching stages directory.
+  its compiler stages from `lib/stages` beside the executable (or from
+  `$HD_HOME/stages/` for `cargo install`), verified against
+  `hd-stages.manifest`, just as it already loads `lib/std` (#3384). Shipped
+  releases and native `cargo install` installs hold only `hd-stages.manifest`
+  and the prebuilt `.native` stage images (no `.wasm` stage files); checkouts
+  keep `.wasm` stages under `target/stages/`. A copied `hd` binary needs
+  `lib/stages` beside it, or `HD_STAGES` pointing at a matching stages
+  directory.
 - On Node, a call that acts on a link itself (`remove!`, `rename!`,
   `hard_link!`, `lstat!`, `read_link!`, `symlink!`) needs a scoped `FsRead` or
   `FsWrite` grant that covers the link, not only the place it leads to, as on
