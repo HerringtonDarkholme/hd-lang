@@ -3,7 +3,7 @@
 ## engine makes the places (`crates/hd_engine/src/layout.rs`, which draws
 ## them), and its numbers are these.
 use std.testing.{assert, assert_equal}
-use std.cmp.max
+use std.cmp.{max, min}
 use pkg.qbe.module.Module
 use pkg.qbe.il.{F32, F64, I32, I64, V128}
 
@@ -56,20 +56,25 @@ pub let TABLE_BOUNDS: i64 = 4
 pub let MEMORY_BOUNDS: i64 = 5
 pub let MISALIGNED: i64 = 6
 
+## The bytes of an entry of a table that only typed code calls through: the
+## function's address.
+pub let TYPED_ENTRY: i64 = 8
+
 ## The offsets of an instance's part, each from the heap's address.
 pub struct Layout:
     ## A global's value, or its address if it is an import.
     pub globals: List[i64]
     ## The address of a memory's length in bytes, then its first byte's.
     pub memories: List[i64]
-    ## A table's first entry's address, then its length.
+    ## A table's first entry's address, then its length. Of the one that only
+    ## typed code calls through, the first entry itself.
     pub tables: List[i64]
     ## An imported function's code address, then the number that the host knows
     ## it by.
     pub functions: List[i64]
-    ## The first byte of the part, which holds the instance's number in its
-    ## store, then the address of the numbers that code which records how often
-    ## it runs counts up, eight bytes each (`pkg.qbe.module.Module.counts`).
+    ## The instance's number in its store, then the address of the numbers that
+    ## code which records how often it runs counts up, eight bytes each
+    ## (`pkg.qbe.module.Module.counts`).
     pub start: i64
 
 ## The layout of `module`, whose part of the heap ends at `end`. The globals
@@ -90,10 +95,18 @@ pub fn layout_of(module: &Module, end: i64) -> Layout:
             at -= 16
             out.push(at)
         out
-    tables := places(module.tables.len())
+    typed := module.tables.len() == 1 && module.tables[0].typed
+    let mut tables = places(if typed: 0 else: module.tables.len())
     memories := places(module.memories.len())
     functions := places(module.imported_functions)
-    Layout { globals, memories, tables, functions, start: at - 16 }
+    start := at - 16
+    # Below the store's part too, so that the globals stay near the heap, where
+    # arm64 reaches them in one instruction. It reaches a multiple of 4096 in one
+    # as well, and an edit that adds a function seldom moves such a place.
+    if typed:
+        length := i64(module.tables[0].fixed.unwrap_or(0))
+        tables.push((min(start, STORE) - TYPED_ENTRY * length) & -4096)
+    Layout { globals, memories, tables, functions, start }
 
 ## Where each result after a function's first is from [`RESULTS`], or none for
 ## one in a register. QBE has registers for 9 integers, and 15 that take the
@@ -122,6 +135,24 @@ pub fn result_places(types: &List[u8]) -> List[i64?]:
     places
 
 tests:
+    use pkg.low.program.{BOUNDED, TABLES, TYPED, making}
+    use pkg.qbe.module.read_module
+    use pkg.qbe.wasm.bytes_of
+
+    # The layout of a program with one table of so many functions and these flags.
+    fn with_table(length: u32, flags: u32) -> Layout:
+        let mut of = making()
+        of.row(TABLES, &[BOUNDED | flags, length, 0, length, 0])
+        layout_of(&read_module(&mut bytes_of(of.done())), 0)
+
+    it("has the functions that typed code calls by number below all else"):
+        checks := with_table(3, 0)
+        assert_equal((checks.tables, checks.start), ([-16], -32))
+        # Another function moves nothing, but for each 512th.
+        for (length, pages) in [(0u32, 0i64), (3, 1), (512, 1), (513, 2)]:
+            typed := with_table(length, TYPED)
+            assert_equal((typed.tables, typed.start), ([STORE - 4096 * pages], -16))
+
     it("keeps results in registers until they are used up"):
         assert(result_places(&[]).is_empty())
         assert_equal(result_places(&[I32, F32, V128, I64]), [.None, .None, .None])

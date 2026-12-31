@@ -4,6 +4,7 @@
 //! ```text
 //! heap - 2 GiB   nothing, which no access may touch
 //! heap - n       modules linked into a store beside its first (`own`)
+//! heap - m       the functions that the first calls by number (`Meta::typed`)
 //! heap - 64 KiB  the store's own part (`ACTIVATION` to `RESULTS`)
 //!                the store's first instance: globals nearest the heap
 //! heap           the first memory
@@ -16,7 +17,7 @@
 
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use crate::compile::meta::{Extern, Meta};
+use crate::compile::meta::Meta;
 
 /// The addresses below the heap that belong to it.
 pub const BELOW: usize = 2 << 30;
@@ -85,6 +86,10 @@ pub const REQUEST: u64 = 1 << 32;
 /// of a cold block, which needs no call and tells the code by the address.
 pub const TRAPS: i64 = -(1 << 30) - 4096;
 
+/// The bytes of an entry of a table that only typed code calls through: the
+/// function's address (`Meta::typed`).
+pub const TYPED_ENTRY: i64 = 8;
+
 /// The offsets of an instance's part, each from the heap's address, as the
 /// translation gives them (`selfhost/src/qbe/layout.hd`).
 #[derive(Clone, Debug, Default)]
@@ -96,6 +101,7 @@ pub struct Layout {
     pub tables: usize,
     pub functions: usize,
     start: usize,
+    pub first: i64,
     pub end: i64,
 }
 
@@ -105,12 +111,20 @@ impl Layout {
         let tables = memories + meta.memories.len();
         let functions = tables + meta.tables.len();
         let start = functions + meta.imported_funcs as usize;
-        (places.len() == start + 2).then_some(Layout {
+        if places.len() != start + 2 {
+            return None;
+        }
+        let first = match meta.typed {
+            Some(_) => places[tables],
+            None => places[start],
+        };
+        Some(Layout {
             places,
             memories,
             tables,
             functions,
             start,
+            first: first.into(),
             end,
         })
     }
@@ -125,7 +139,8 @@ impl Layout {
         self.places[self.memories + k].into()
     }
 
-    /// Of a table's first entry's address, then its length.
+    /// Of a table's first entry's address, then its length, or of the first entry
+    /// itself if only typed code calls through the table.
     pub fn table(&self, k: usize) -> i64 {
         self.places[self.tables + k].into()
     }
@@ -136,8 +151,8 @@ impl Layout {
         self.places[self.functions + k].into()
     }
 
-    /// The first byte of the part, which holds the instance's number in its
-    /// store, then the address of the module's records.
+    /// Of the instance's number in its store, then the address of the module's
+    /// records.
     pub fn start(&self) -> i64 {
         self.places[self.start].into()
     }
@@ -157,30 +172,30 @@ pub fn is_beside(end: i64) -> bool {
 /// Where a store's first instance ends if its part is too large for the room
 /// above the store's.
 const LARGE_END: i64 = STORE;
-/// The first place of the modules beside a first one.
-const BESIDE_END: i64 = -(16 << 20);
+/// The first place of the modules beside a first one, which has room for 32
+/// million functions that it calls by number.
+const BESIDE_END: i64 = -(256 << 20);
 
 /// Where the next module of a store goes that is not its first. Two modules
 /// of a process never share a place, so any two can be in one store.
 static NEXT: AtomicI64 = AtomicI64::new(BESIDE_END);
 
-/// Where a module's part ends. One that imports the memory of another in its
-/// store has a part of its own, as they share the heap's address. A shared
-/// memory has another address in each store (`memory.rs`).
+/// Where a module's part ends.
 pub fn end(meta: &Meta) -> Option<i64> {
-    let beside = meta.imports.iter().any(|import| match import.ty {
-        Extern::Memory(k) => !meta.memories[k as usize].is_shared(),
-        _ => false,
-    });
     // At most 16 bytes for each place.
     let places =
         meta.globals.len() + meta.memories.len() + meta.tables.len() + meta.imported_funcs as usize;
     let size = 16 * i64::try_from(places + 2).ok()?;
-    if !beside {
-        if -size >= STORE_END {
-            return Some(0);
-        }
-        return (LARGE_END - size > BESIDE_END).then_some(LARGE_END);
+    if !meta.is_beside() {
+        let (end, first) = if -size >= STORE_END {
+            (0, STORE)
+        } else {
+            (LARGE_END, LARGE_END - size)
+        };
+        // The table that only typed code calls through is below both parts, from
+        // a multiple of 4096 on.
+        let typed = TYPED_ENTRY * i64::from(meta.typed.unwrap_or(0)) + 4096;
+        return (first - typed > BESIDE_END).then_some(end);
     }
     let end = NEXT.fetch_sub(size, Ordering::Relaxed);
     // The heap's guard must stay large enough to be one.
