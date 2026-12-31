@@ -1130,7 +1130,7 @@ fn encode_build_request(
     open_world := has_session || req.goal_kind == REQ_GOAL_REPL_INPUT
     joined_repl := req.joined_repl()
     audits := req.has(F_REPORT) && !fixture && !has_session && !joined_repl
-    allow_stores_units := !has_session && !fixture && req.package != "std"
+    allow_stores_units := !has_session && req.package != "std"
     let mut bits: u8 = 0
     if stored_link:
         bits |= 1
