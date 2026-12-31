@@ -91,9 +91,8 @@ impl Config {
         self
     }
 
-    /// Takes modules that hd's own link wrote for this engine, whose functions
-    /// may be in hd's low-level IR, which is not checked. No other module may
-    /// go to such an engine.
+    /// Takes modules that hd's own link wrote for this engine, whose program is
+    /// not checked. No module from elsewhere may go to such an engine.
     pub fn linked(&mut self, on: bool) -> &mut Self {
         self.options.linked = on;
         self

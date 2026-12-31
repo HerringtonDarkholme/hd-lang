@@ -1,0 +1,227 @@
+## Tests of `pkg.opt.prove.narrow`.
+use std.testing.{assert, assert_equal}
+use pkg.opt.prove.cx.Cx
+use pkg.opt.prove.run.counted
+use pkg.tir.body.{Body, Callee, L_PARAM, READ_COPY, is_const}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{AND, BREAK, CALL, IF, LOOP, P_ADD, P_DIV, P_GE, P_LE, P_LT}
+use pkg.tir.verify.verify_structure
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, USIZE, VOID}
+
+let US: u32 = 8
+let PANIC: u32 = 1
+let OTHER: u32 = 2
+
+struct Plain:
+    checked: bool = false
+
+impl Cx for Plain:
+    fn usize_bits(&self) -> u32:
+        64
+
+    fn tracked(&self, t: u32) -> bool:
+        false
+
+    fn checked_arithmetic(&self, b: &Body) -> bool:
+        self.checked
+
+    fn intrinsic(&self, callee: &Callee) -> string:
+        match callee:
+            .Item(1, _) => "panic"
+            _ => ""
+
+# What a loop does besides its one check.
+@derive(Eq, Clone, Debug)
+enum But:
+    Nothing
+    # `i += 2`.
+    Steps
+    # The same check of a second length.
+    Twice
+    # `i += 1` before the check, which is of the new `i`.
+    Late
+    # `i += 2` before it.
+    Later
+    # The same check again.
+    Again
+    # The check is in `b` of `while i < n && b`.
+    Joined
+    # `k := i`, and the check is of `k`.
+    Copied
+    # `i <= n`.
+    Last
+    # A call before the check.
+    Calls
+    # `n = i`.
+    Moves
+    # `len = i`.
+    Grows
+    # The check is of another local.
+    Other
+    # The check runs only where a test holds.
+    Sometimes
+    # `if n < i: break` before the check.
+    Leaves
+    # `n / len` before the check, which panics for a `len` of 0.
+    Divides
+    # `while i < n && c`, and the check after it.
+    After
+
+struct Loop:
+    i: u32
+    n: u32
+    len: u32
+
+# `if at >= len: panic`.
+fn check(b: &mut TirBuilder, at: u32, len: u32) -> void:
+    index := b.get(at, READ_COPY, US, 0)
+    end := b.get(len, READ_COPY, US, 0)
+    out := b.prim(P_GE, &[index, end], u32(BOOL), 0)
+    arm := b.open_block()
+    _ := b.call(&.Item(PANIC, 16), &[], &.None, NEVER, 0)
+    then := b.close_block(arm, NONE, NEVER, 0)
+    arms := b.record(&[then, NONE])
+    _ := b.emit(IF, out, arms, VOID, 0)
+
+fn add(b: &mut TirBuilder, i: u32, step: u64) -> void:
+    at := b.get(i, READ_COPY, US, 0)
+    by := b.const_value(US, step)
+    next := b.prim(P_ADD, &[at, by], US, 0)
+    b.set(i, next, 0)
+
+# `while i < n: if i >= len: panic; f(i); i += 1`, `loops` times.
+fn walks(loops: usize, but: But) -> Body:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    n := b.local(US, 0, L_PARAM, 0)
+    len := b.local(US, 0, L_PARAM, 0)
+    more := b.local(US, 0, L_PARAM, 0)
+    zero := b.const_value(US, 0)
+    for _ in 0..loops:
+        i := b.local(US, 0, 0, 0)
+        k := b.local(US, 0, 0, 0)
+        b.set(i, zero, 0)
+        label := b.open_loop()
+        block := b.open_block()
+        at := b.get(i, READ_COPY, US, 0)
+        end := b.get(n, READ_COPY, US, 0)
+        let inside = b.prim(if but == .Last: P_LE else: P_LT, &[at, end], u32(BOOL), 0)
+        if but == .Joined || but == .After:
+            rest := b.open_block()
+            if but == .Joined:
+                check(&mut b, i, len)
+            given := b.call(&.Item(OTHER, 16), &[], &.None, u32(BOOL), 0)
+            second := b.close_block(rest, given, u32(BOOL), 0)
+            inside = b.emit(AND, inside, second, u32(BOOL), 0)
+        out := b.open_block()
+        _ := b.emit(BREAK, label, NONE, NEVER, 0)
+        stop := b.close_block(out, NONE, NEVER, 0)
+        going := b.record(&[NONE, stop])
+        _ := b.emit(IF, inside, going, VOID, 0)
+        if but == .Calls:
+            _ := b.call(&.Item(OTHER, 16), &[], &.None, VOID, 0)
+        if but == .Late || but == .Later:
+            add(&mut b, i, if but == .Late: 1 else: 2)
+        if but == .Divides:
+            size := b.get(len, READ_COPY, US, 0)
+            part := b.prim(P_DIV, &[end, size], US, 0)
+            b.set(k, part, 0)
+        if but == .Copied:
+            b.set(k, at, 0)
+        if but == .Leaves || but == .Sometimes:
+            less := b.prim(P_LT, &[end, at], u32(BOOL), 0)
+            arm := b.open_block()
+            if but == .Leaves:
+                _ := b.emit(BREAK, label, NONE, NEVER, 0)
+            else:
+                check(&mut b, i, len)
+            then := b.close_block(arm, NONE, VOID, 0)
+            arms := b.record(&[then, NONE])
+            _ := b.emit(IF, less, arms, VOID, 0)
+        if but != .Joined && but != .Sometimes:
+            check(&mut b, if but == .Copied: k else if but == .Other: more else: i, len)
+        if but == .Twice || but == .Again:
+            check(&mut b, i, if but == .Twice: more else: len)
+        _ := b.call(&.Item(OTHER, 16), &[at], &.None, VOID, 0)
+        if but == .Moves:
+            b.set(n, at, 0)
+        if but == .Grows:
+            b.set(len, at, 0)
+        add(&mut b, i, if but == .Steps: 2 else: 1)
+        closed := b.close_block(block, NONE, VOID, 0)
+        _ := b.close_loop(label, closed, VOID, 0)
+    block := b.close_block(root, NONE, VOID, 0)
+    b.finish(block, &[], &[]).unwrap()
+
+# How many checks of `b` never fail.
+fn cleared(b: &Body) -> usize:
+    let count: usize = 0
+    for i in 0..b.len():
+        if b.tags[i] == IF && is_const(b.a[i]):
+            assert_equal(b.const_of(b.a[i]), .Some((u32(BOOL), 0)))
+            count += 1
+    count
+
+fn loops(b: &Body) -> usize:
+    [for t in &b.tags if *t == LOOP => t].len()
+
+fn proved(b: &mut Body, cx: Plain) -> usize:
+    work := box(0usize)
+    assert_equal(counted(b, box(cx), true, work), .Ok(()))
+    assert_equal([for e in verify_structure(b) => e.what], [])
+    *work
+
+tests:
+    it("a loop runs only as far as the length that it checks"):
+        for (but, checks) in [
+            (But.Nothing, 1usize),
+            (But.Steps, 1),
+            (But.Twice, 2),
+            (But.Again, 2),
+            (But.Late, 1),
+            (But.Joined, 1),
+            (But.Copied, 1),
+        ]:
+            let mut b = walks(1, but.clone())
+            before := loops(&b)
+            _ := proved(&mut b, Plain {})
+            assert_equal(cleared(&b), checks, reason="${debug(&but)}")
+            assert_equal(loops(&b), before)
+            # Another length is one more to test in front and on the way out.
+            panics := [for i in 0..b.len() if b.tags[i] == CALL && b.ty[i] == u32(NEVER) => i].len()
+            assert_equal(panics - checks, if but == .Twice: 2 else: 1)
+
+    it("a loop whose check may not decide the trip keeps it"):
+        for but in [
+            But.Last,
+            .Calls,
+            .Moves,
+            .Grows,
+            .Other,
+            .Later,
+            .Sometimes,
+            .Leaves,
+            .Divides,
+            .After,
+        ]:
+            let mut b = walks(1, but.clone())
+            _ := proved(&mut b, Plain {})
+            assert_equal(cleared(&b), 0, reason="${debug(&but)}")
+
+    it("a build that checks arithmetic keeps its checks"):
+        let mut b = walks(1, .Nothing)
+        before := b.len()
+        _ := proved(&mut b, Plain { checked: true })
+        assert_equal((b.len(), cleared(&b)), (before, 0))
+
+    it("narrows each loop, in linear work"):
+        let previous: usize = 0
+        for k in [8usize, 16]:
+            let mut b = walks(k, .Twice)
+            before := b.len()
+            work := proved(&mut b, Plain {})
+            assert_equal(cleared(&b), 2 * k)
+            assert(b.len() <= before + 32 * k)
+            assert(previous == 0 || work <= 2 * previous)
+            previous = work

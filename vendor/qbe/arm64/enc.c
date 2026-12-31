@@ -73,9 +73,7 @@ w32(uint32_t insn)
 static inline uint32_t
 gpreg(int r)
 {
-	if (r == SP)
-		return REG_SP;
-	assert(R0 <= r && r <= LR);
+	must(R0 <= r && r <= LR);
 	return (uint32_t)(r - R0);
 }
 
@@ -84,20 +82,40 @@ fpreg(int r)
 {
 	if (r == V31)
 		return REG_V31;
-	assert(V0 <= r && r <= V30);
+	must(V0 <= r && r <= V30);
 	return (uint32_t)(r - V0);
 }
 
+/* The number 31 is the stack pointer in some places of an instruction and
+ * the zero register in the others.  So there are three ways to give it an
+ * operand: a register that is neither, */
 static inline uint32_t
-gpref(Ref r, Fn *fn)
+gpr(Ref r)
 {
-	if (rtype(r) == RCon) {
-		Con *c = &fn->con[r.val];
-		assert(c->type == CBits && c->bits.i == 0);
-		return REG_ZR;
-	}
-	assert(isreg(r));
+	must(rtype(r) == RTmp);
 	return gpreg(r.val);
+}
+
+/* one that may be the stack pointer, */
+static inline uint32_t
+gpsp(Ref r)
+{
+	return req(r, TMP(SP)) ? REG_SP : gpr(r);
+}
+
+/* and one that may be the constant zero. */
+static inline uint32_t
+gpzr(Ref r, Fn *fn)
+{
+	return arm64_is_zcon(fn, r) ? REG_ZR : gpr(r);
+}
+
+/* a number inside of an instruction */
+static inline uint64_t
+immref(Ref r, Fn *fn)
+{
+	must(rtype(r) == RCon && fn->con[r.val].type == CBits);
+	return (uint64_t)fn->con[r.val].bits.i;
 }
 
 static inline uint32_t
@@ -105,7 +123,7 @@ fpref(Ref r)
 {
 	if (req(r, TMP(V31)))
 		return REG_V31;
-	assert(isreg(r));
+	must(isreg(r));
 	return fpreg(r.val);
 }
 
@@ -118,7 +136,7 @@ enc_logimm(uint64_t val, int wide)
 
 	if (!wide)
 		val = (val & 0xffffffffULL) | (val << 32);
-	assert(val != 0 && val != ~0ULL);
+	must(arm64_logimm(val, Kl));
 	esize = 64;
 	while (esize > 2) {
 		uint half = esize / 2;
@@ -133,7 +151,7 @@ enc_logimm(uint64_t val, int wide)
 	ones = bs_popcnt(elem);
 	prev = ((elem << 1) | (elem >> (esize - 1))) & mask;
 	rise = elem & ~prev;
-	assert(rise != 0);
+	must(rise != 0);
 	lsb = (uint)bs_firstbit(rise);
 	immr = (esize - lsb) % esize;
 	n = esize == 64 ? 1u : 0u;
@@ -182,7 +200,7 @@ e_add_imm(uint32_t sf, uint32_t rd, uint32_t rn, uint64_t imm)
 	if (imm <= 0xfff) {
 		w32((sf << 31) | 0x11000000u | ((uint32_t)imm << 10) | (rn << 5) | rd);
 	} else {
-		assert((imm & ~0xfff000ULL) == 0);
+		must((imm & ~0xfff000ULL) == 0);
 		w32((sf << 31) | 0x11400000u | ((uint32_t)(imm >> 12) << 10) | (rn << 5) | rd);
 	}
 }
@@ -195,7 +213,7 @@ e_sub_imm(uint32_t sf, uint32_t rd, uint32_t rn, uint64_t imm)
 	if (imm <= 0xfff) {
 		w32((sf << 31) | 0x51000000u | ((uint32_t)imm << 10) | (rn << 5) | rd);
 	} else {
-		assert((imm & ~0xfff000ULL) == 0);
+		must((imm & ~0xfff000ULL) == 0);
 		w32((sf << 31) | 0x51400000u | ((uint32_t)(imm >> 12) << 10) | (rn << 5) | rd);
 	}
 }
@@ -230,8 +248,8 @@ e_loadaddr(uint32_t rd, const Con *c)
 {
 	uint32_t sym;
 
-	assert(c->type == CAddr);
-	assert(c->sym.type == SGlo || c->sym.type == SPool);
+	must(c->type == CAddr);
+	must(c->sym.type == SGlo || c->sym.type == SPool);
 	sym = objref(c->sym);
 	coderel(0, QBE_AARCH64_ADRP21, sym, c->bits.i);
 	w32(0x90000000u | rd); /* adrp xd, sym@page */
@@ -407,11 +425,11 @@ e_ldst_base_off(LsDesc d, uint32_t rt, uint32_t base, int64_t off)
 	} else if (off >= -256 && off <= 255) {
 		w32(d.simm | (((uint32_t)off & 0x1ffu) << 12) | (base << 5) | rt);
 	} else if (off > 0) {
-		assert(base != REG_IP1);
+		must(base != REG_IP1);
 		e_add_const(REG_IP1, base, (uint64_t)off);
 		w32(d.uimm | (REG_IP1 << 5) | rt);
 	} else {
-		assert(base != REG_IP1);
+		must(base != REG_IP1);
 		e_sub_const(REG_IP1, base, (uint64_t)(-off));
 		w32(d.uimm | (REG_IP1 << 5) | rt);
 	}
@@ -424,26 +442,26 @@ e_ldst(int op, int cls, uint32_t rt, Ref memref, const Enc *e)
 
 	switch (rtype(memref)) {
 	case RTmp:
-		assert(isreg(memref));
-		w32(d.uimm | (gpreg(memref.val) << 5) | rt);
+		must(isreg(memref));
+		w32(d.uimm | (gpsp(memref) << 5) | rt);
 		break;
 	case RSlot:
 		e_ldst_base_off(d, rt, REG_FP, (int64_t)slot_off(memref, e));
 		break;
 	case RMem: {
 		Mem *m = &e->fn->mem[memref.val];
-		uint32_t base = gpreg(m->base.val);
+		uint32_t base = gpsp(m->base);
 		if (req(m->index, R)) {
-			assert(m->offset.type == CBits);
+			must(m->offset.type == CBits);
 			e_ldst_base_off(d, rt, base, m->offset.bits.i);
 		} else {
 			int sxtw = m->scale < 0;
 			int uxtw = m->scale >= 16;
 			int sc = sxtw ? -m->scale : (uxtw ? m->scale - 16 : m->scale);
-			uint32_t idx = gpreg(m->index.val);
+			uint32_t idx = gpr(m->index);
 			uint32_t opt = sxtw ? 6u : (uxtw ? 2u : 3u); /* sxtw : uxtw : lsl */
 			uint32_t sbit = (sc > 1) ? 1u : 0u;
-			assert(sc <= 1 || sc == d.sz);
+			must(sc <= 1 || sc == d.sz);
 			w32(d.rego | (idx << 16) | (opt << 13) | (sbit << 12) | (base << 5) | rt);
 		}
 		break;
@@ -469,9 +487,9 @@ e_pair(int is_load, int cls, uint32_t r1, uint32_t r2, uint32_t base, int64_t of
 	}
 	if (is_load)
 		opc |= 1u << 22;
-	assert((off & ((1LL << shift) - 1)) == 0);
+	must((off & ((1LL << shift) - 1)) == 0);
 	int64_t imm7 = off >> shift;
-	assert(imm7 >= -64 && imm7 <= 63);
+	must(imm7 >= -64 && imm7 <= 63);
 	w32(opc | (((uint32_t)imm7 & 0x7fu) << 15) | (r2 << 10) | (base << 5) | r1);
 }
 
@@ -613,12 +631,12 @@ e_tail(const Ins *i, int framed, const Enc *e)
 		if (framed)
 			e_epilogue(e);
 		c = &e->fn->con[i->arg[0].val];
-		assert(c->type == CAddr && c->sym.type == SGlo && c->bits.i == 0);
+		must(c->type == CAddr && c->sym.type == SGlo && c->bits.i == 0);
 		coderel(0, QBE_AARCH64_CALL26, objref(c->sym), 0);
 		w32(0x14000000u); /* b sym */
 		return;
 	}
-	r = gpreg(i->arg[0].val);
+	r = gpr(i->arg[0]);
 	if (framed) {
 		e_mov_reg(1, REG_IP1, r);
 		e_epilogue(e);
@@ -636,15 +654,15 @@ e_atom(Ins *i)
 
 	if (INRANGE(op, Oatload8, Oatload64)) {
 		sz = (uint32_t)(op - Oatload8);
-		dst = gpreg(i->to.val);
-		addr = gpreg(i->arg[0].val);
+		dst = gpr(i->to);
+		addr = gpr(i->arg[0]);
 		w32((sz << 30) | 0x08dffc00u | (addr << 5) | dst); /* ldar{b,h,w,x} */
 		return;
 	}
 	if (INRANGE(op, Oatstore8, Oatstore64)) {
 		sz = (uint32_t)(op - Oatstore8);
-		val = gpreg(i->arg[0].val);
-		addr = gpreg(i->arg[1].val);
+		val = gpr(i->arg[0]);
+		addr = gpr(i->arg[1]);
 		w32((sz << 30) | 0x089ffc00u | (addr << 5) | val); /* stlr{b,h,w,x} */
 		return;
 	}
@@ -653,8 +671,8 @@ e_atom(Ins *i)
 		 * R1 and IP1 are free; returns loaded old value in R0. */
 		sz = (uint32_t)(op - Oxcas8);
 		uint32_t sf = sz == 3 ? 1u : 0u;
-		val = gpreg(i->arg[0].val);
-		addr = gpreg(i->arg[1].val);
+		val = gpr(i->arg[0]);
+		addr = gpr(i->arg[1]);
 		/* L: ldaxr{b,h,w,x} r1, [addr] */
 		w32((sz << 30) | 0x085ffc00u | (addr << 5) | 1u);
 		/* cmp r1, r0 */
@@ -678,8 +696,8 @@ e_atom(Ins *i)
 	 * arg[0] = val, arg[1] = addr (both disjoint from R0, R1, IP1). */
 	sz = (uint32_t)((op - Oatadd8) % 4);
 	uint32_t sf = sz == 3 ? 1u : 0u;
-	val = gpreg(i->arg[0].val);
-	addr = gpreg(i->arg[1].val);
+	val = gpr(i->arg[0]);
+	addr = gpr(i->arg[1]);
 	/* L: ldaxr{b,h,w,x} r0, [addr] */
 	w32((sz << 30) | 0x085ffc00u | (addr << 5) | 0u);
 	if (INRANGE(op, Oatswap8, Oatswap64)) {
@@ -705,6 +723,14 @@ e_atom(Ins *i)
 	w32((sz << 30) | 0x0800fc00u | (REG_IP1 << 16) | (addr << 5) | 1u);
 	/* cbnz w17, L (-3 words) */
 	w32(0x35ffffb1u);
+}
+
+/* the number of a lane of 1<<sz bytes, with its size, as an immediate */
+static uint32_t
+lane(const Ins *i, uint32_t sz)
+{
+	must((uint32_t)i->imm < 16u >> sz);
+	return (((uint32_t)i->imm << 1) | 1u) << sz;
 }
 
 /* AdvSIMD (v128) instructions. Scratch registers: v31 and x17 only. */
@@ -815,13 +841,14 @@ e_vec(Ins *i, const Enc *e)
 		va = fpref(i->arg[0]);
 		if (rtype(i->arg[1]) == RCon) {
 			/* shl, sshr / ushr by an immediate, 1 to mask */
-			uint32_t n = (uint32_t)e->fn->con[i->arg[1].val].bits.i;
+			uint32_t n = (uint32_t)immref(i->arg[1], e->fn);
 			uint32_t w = 8u << sz;
+			must(n <= mask && (n > 0 || !is_right));
 			w32((is_right ? is_sar ? 0x4f000400u : 0x6f000400u : 0x4f005400u)
 				| ((is_right ? 2 * w - n : w + n) << 16) | (va << 5) | vd);
 			return;
 		}
-		rb = gpreg(i->arg[1].val);
+		rb = gpr(i->arg[1]);
 		/* and w17, w_rb, #mask */
 		w32(0x12000000u | enc_logimm(mask, 0) | (rb << 5) | REG_IP1);
 		if (is_right)
@@ -927,15 +954,15 @@ e_vec(Ins *i, const Enc *e)
 
 	case Ovpack:
 		vd = fpref(i->to);
-		ra = gpreg(i->arg[0].val);
-		rb = gpreg(i->arg[1].val);
+		ra = gpr(i->arg[0]);
+		rb = gpr(i->arg[1]);
 		w32(0x9e670000u | (ra << 5) | vd); /* fmov dd, xa */
 		w32(0x4e181c00u | (rb << 5) | vd); /* ins vd.d[1], xb */
 		return;
 
 	case Ovsplat8: case Ovsplat16: case Ovsplat32: case Ovsplat64:
 		sz = (uint32_t)(op - Ovsplat8);
-		w32(0x4e000c00u | ((1u << sz) << 16) | (gpreg(i->arg[0].val) << 5) | fpref(i->to));
+		w32(0x4e000c00u | ((1u << sz) << 16) | (gpr(i->arg[0]) << 5) | fpref(i->to));
 		return;
 	case Ovsplats:
 		w32(0x4e040400u | (fpref(i->arg[0]) << 5) | fpref(i->to));
@@ -1015,9 +1042,9 @@ e_vec(Ins *i, const Enc *e)
 		sz = (uint32_t)(op - Ovins8);
 		vd = fpref(i->to);
 		va = fpref(i->arg[0]);
-		rb = gpreg(i->arg[1].val);
+		rb = gpr(i->arg[1]);
 		e_vmov(vd, va);
-		imm5 = (((uint32_t)i->imm << 1) | 1u) << sz;
+		imm5 = lane(i, sz);
 		w32(0x4e001c00u | (imm5 << 16) | (rb << 5) | vd);
 		return;
 	case Ovinss: case Ovinsd: {
@@ -1031,7 +1058,7 @@ e_vec(Ins *i, const Enc *e)
 			src = REG_V31;
 		}
 		e_vmov(vd, va);
-		imm5 = (((uint32_t)i->imm << 1) | 1u) << sz;
+		imm5 = lane(i, sz);
 		w32(0x6e000400u | (imm5 << 16) | (src << 5) | vd);
 		return;
 	}
@@ -1039,28 +1066,28 @@ e_vec(Ins *i, const Enc *e)
 	case Ovget8s: case Ovget8u: case Ovget16s: case Ovget16u: {
 		int is_signed = op == Ovget8s || op == Ovget16s;
 		sz = (op == Ovget16s || op == Ovget16u) ? 1u : 0u;
-		imm5 = (((uint32_t)i->imm << 1) | 1u) << sz;
+		imm5 = lane(i, sz);
 		w32((is_signed ? 0x0e002c00u : 0x0e003c00u)
-			| (imm5 << 16) | (fpref(i->arg[0]) << 5) | gpreg(i->to.val));
+			| (imm5 << 16) | (fpref(i->arg[0]) << 5) | gpr(i->to));
 		return;
 	}
 	case Ovget32:
-		imm5 = (((uint32_t)i->imm << 1) | 1u) << 2;
+		imm5 = lane(i, 2);
 		if (i->cls == Ks)
 			w32(0x5e000400u | (imm5 << 16) | (fpref(i->arg[0]) << 5) | fpref(i->to));
 		else
-			w32(0x0e003c00u | (imm5 << 16) | (fpref(i->arg[0]) << 5) | gpreg(i->to.val));
+			w32(0x0e003c00u | (imm5 << 16) | (fpref(i->arg[0]) << 5) | gpr(i->to));
 		return;
 	case Ovget64:
-		imm5 = (((uint32_t)i->imm << 1) | 1u) << 3;
+		imm5 = lane(i, 3);
 		if (i->cls == Kd)
 			w32(0x5e000400u | (imm5 << 16) | (fpref(i->arg[0]) << 5) | fpref(i->to));
 		else
-			w32(0x4e003c00u | (imm5 << 16) | (fpref(i->arg[0]) << 5) | gpreg(i->to.val));
+			w32(0x4e003c00u | (imm5 << 16) | (fpref(i->arg[0]) << 5) | gpr(i->to));
 		return;
 
 	case Ovmask8:
-		rd = gpreg(i->to.val);
+		rd = gpr(i->to);
 		va = fpref(i->arg[0]);
 		w32(0x6f090400u | (va << 5) | REG_V31);            /* ushr v31.16b, va.16b, #7 */
 		e_mov_imm(1, REG_IP1, 0x0102040810204080ULL);
@@ -1076,7 +1103,7 @@ e_vec(Ins *i, const Enc *e)
 		w32(0x2a000000u | (REG_IP1 << 16) | (rd << 5) | rd); /* orr wd, wd, w17 */
 		return;
 	case Ovmask16:
-		rd = gpreg(i->to.val);
+		rd = gpr(i->to);
 		va = fpref(i->arg[0]);
 		w32(0x6f110400u | (va << 5) | REG_V31);            /* ushr v31.8h, va.8h, #15 */
 		w32(0x0e212800u | (REG_V31 << 5) | REG_V31);       /* xtn v31.8b, v31.8h */
@@ -1086,7 +1113,7 @@ e_vec(Ins *i, const Enc *e)
 		w32(0xd378fc00u | (rd << 5) | rd);                 /* lsr xd, xd, #56 */
 		return;
 	case Ovmask32:
-		rd = gpreg(i->to.val);
+		rd = gpr(i->to);
 		va = fpref(i->arg[0]);
 		w32(0x6f210400u | (va << 5) | REG_V31);            /* ushr v31.4s, va.4s, #31 */
 		w32(0x0e612800u | (REG_V31 << 5) | REG_V31);       /* xtn v31.4h, v31.4s */
@@ -1097,7 +1124,7 @@ e_vec(Ins *i, const Enc *e)
 		w32(0x53187c00u | (rd << 5) | rd);                 /* lsr wd, wd, #24 */
 		return;
 	case Ovmask64:
-		rd = gpreg(i->to.val);
+		rd = gpr(i->to);
 		va = fpref(i->arg[0]);
 		w32(0x9e660000u | (va << 5) | rd);                 /* fmov xd, da */
 		w32(0x4e183c00u | (va << 5) | REG_IP1);            /* umov x17, va.d[1] */
@@ -1107,7 +1134,7 @@ e_vec(Ins *i, const Enc *e)
 		return;
 
 	case Ovany:
-		rd = gpreg(i->to.val);
+		rd = gpr(i->to);
 		va = fpref(i->arg[0]);
 		w32(0x6ea0a400u | (va << 16) | (va << 5) | REG_V31); /* umaxp v31.4s, va.4s, va.4s */
 		w32(0x9e660000u | (REG_V31 << 5) | REG_IP1);         /* fmov x17, d31 */
@@ -1117,7 +1144,7 @@ e_vec(Ins *i, const Enc *e)
 
 	case Ovall8: case Ovall16: case Ovall32:
 		sz = (uint32_t)(op - Ovall8);
-		rd = gpreg(i->to.val);
+		rd = gpr(i->to);
 		va = fpref(i->arg[0]);
 		w32(0x6e31a800u | (sz << 22) | (va << 5) | REG_V31); /* uminv {b,h,s}31, va */
 		w32(0x1e260000u | (REG_V31 << 5) | REG_IP1);         /* fmov w17, s31 */
@@ -1125,7 +1152,7 @@ e_vec(Ins *i, const Enc *e)
 		w32(0x1a9f07e0u | rd);                               /* cset wd, ne */
 		return;
 	case Ovall64:
-		rd = gpreg(i->to.val);
+		rd = gpr(i->to);
 		va = fpref(i->arg[0]);
 		w32(0x4ee09800u | (va << 5) | REG_V31);              /* cmeq v31.2d, va.2d, #0 */
 		w32(0x5ef1b800u | (REG_V31 << 5) | REG_V31);         /* addp d31, v31.2d */
@@ -1282,7 +1309,7 @@ e_loadcon(const Con *c, uint32_t rd, int k)
 		return;
 	}
 	if (k == Kv) {
-		assert(c->type == CVec);
+		must(c->type == CVec);
 		if (c->bits.i == 0 && c->hi == 0)
 			w32(0x6f00e400u | rd); /* movi vd.2d, #0 */
 		else if (c->bits.i == -1 && c->hi == -1)
@@ -1291,13 +1318,13 @@ e_loadcon(const Con *c, uint32_t rd, int k)
 			e_loadpool(rd, stashvec((uint64_t)c->bits.i, (uint64_t)c->hi));
 		return;
 	}
-	assert(c->type == CBits);
+	must(c->type == CBits);
 	if (KBASE(k) == 1) {
 		uint32_t is_d = (k == Kd);
 		if (is_d ? c->bits.i == 0 : (uint32_t)c->bits.i == 0) {
 			w32((is_d ? 0x9e6703e0u : 0x1e2703e0u) | rd); /* fmov d/s, xzr/wzr */
 		} else {
-			assert(arm64_fpimm((Con *)c, k));
+			must(arm64_fpimm((Con *)c, k));
 			w32(0x1e201000u | (is_d << 22) | (enc_fpimm(c, k) << 13) | rd);
 		}
 		return;
@@ -1314,6 +1341,8 @@ e_ins(Ins *i, const Enc *e)
 	uint32_t rd, rn, rm;
 	Con *c;
 
+	/* the class says which registers the result is in */
+	must(!isreg(i->to) || (i->to.val >= V0) == KBASE(k));
 	if (isatom(op) || INRANGE(op, Oxcas8, Oxcas64)) {
 		e_atom(i);
 		return;
@@ -1322,14 +1351,16 @@ e_ins(Ins *i, const Enc *e)
 		e_vec(i, e);
 		return;
 	}
+	must(k != Kv || op == Ocopy || op == Oload || op == Oswap);
 	if (isload(op) || isvload(op)) {
-		rd = KBASE(k) == 1 ? fpref(i->to) : gpreg(i->to.val);
+		must(op == Oload || KBASE(k) == 0);
+		rd = KBASE(k) == 1 ? fpref(i->to) : gpr(i->to);
 		e_ldst(op, k, rd, i->arg[0], e);
 		return;
 	}
 	if (isstore(op) || isvstore(op)) {
 		int is_fp = (op == Ostores || op == Ostored || op == Ostorev);
-		uint32_t rt = is_fp ? fpref(i->arg[0]) : gpref(i->arg[0], e->fn);
+		uint32_t rt = is_fp ? fpref(i->arg[0]) : gpzr(i->arg[0], e->fn);
 		/* If a store from IP1 hits an out-of-range slot, bounce via v31. */
 		if (!is_fp && rt == REG_IP1 && rtype(i->arg[1]) == RSlot) {
 			LsDesc d = ls_desc(op, k);
@@ -1382,25 +1413,25 @@ e_ins(Ins *i, const Enc *e)
 			return;
 		}
 		if (rtype(i->arg[0]) == RCon) {
-			rd = KBASE(k) == 1 ? fpref(i->to) : gpreg(i->to.val);
+			rd = KBASE(k) == 1 ? fpref(i->to) : gpr(i->to);
 			e_loadcon(&e->fn->con[i->arg[0].val], rd, k);
 			return;
 		}
 		if (KBASE(k) == 1)
 			e_fmov_reg(k, fpref(i->to), fpref(i->arg[0]));
 		else
-			e_mov_reg(sf, gpreg(i->to.val), gpreg(i->arg[0].val));
+			e_mov_reg(sf, gpsp(i->to), gpsp(i->arg[0]));
 		return;
 
 	case Oswap:
-		assert(isreg(i->arg[0]) && isreg(i->arg[1]));
+		must(isreg(i->arg[0]) && isreg(i->arg[1]));
 		if (KBASE(k) == 1) {
 			uint32_t a = fpref(i->arg[0]), b = fpref(i->arg[1]);
 			e_fmov_reg(k, REG_V31, a);
 			e_fmov_reg(k, a, b);
 			e_fmov_reg(k, b, REG_V31);
 		} else {
-			uint32_t a = gpreg(i->arg[0].val), b = gpreg(i->arg[1].val);
+			uint32_t a = gpr(i->arg[0]), b = gpr(i->arg[1]);
 			e_mov_reg(sf, REG_IP1, a);
 			e_mov_reg(sf, a, b);
 			e_mov_reg(sf, b, REG_IP1);
@@ -1408,35 +1439,35 @@ e_ins(Ins *i, const Enc *e)
 		return;
 
 	case Oaddr:
-		rd = gpreg(i->to.val);
+		rd = gpr(i->to);
 		if (rtype(i->arg[0]) == RSlot) {
 			e_add_const(rd, REG_FP, slot_off(i->arg[0], e));
 		} else if (isreg(i->arg[0])) {
 			/* hd.c heap(): copy pinned heap register (x28) to a temp */
-			e_mov_reg(1, rd, gpreg(i->arg[0].val));
+			e_mov_reg(1, rd, gpsp(i->arg[0]));
 		} else
 			die("arm64 enc: unhandled Oaddr operand");
 		return;
 
 	case Osalloc:
 		if (rtype(i->arg[0]) == RCon) {
-			e_sp_adj(1, (uint64_t)e->fn->con[i->arg[0].val].bits.i);
+			e_sp_adj(1, immref(i->arg[0], e->fn));
 		} else {
-			rm = gpreg(i->arg[0].val);
+			rm = gpr(i->arg[0]);
 			w32(0xcb206000u | (rm << 16) | (REG_SP << 5) | REG_SP); /* sub sp, sp, xm */
 		}
 		if (!req(i->to, R))
-			e_mov_reg(1, gpreg(i->to.val), REG_SP);
+			e_mov_reg(1, gpr(i->to), REG_SP);
 		return;
 
 	case Ocall:
 		if (rtype(i->arg[0]) == RCon) {
 			c = &e->fn->con[i->arg[0].val];
-			assert(c->type == CAddr && c->sym.type == SGlo && c->bits.i == 0);
+			must(c->type == CAddr && c->sym.type == SGlo && c->bits.i == 0);
 			coderel(0, QBE_AARCH64_CALL26, objref(c->sym), 0);
 			w32(0x94000000u); /* bl sym */
 		} else {
-			w32(0xd63f0000u | (gpreg(i->arg[0].val) << 5)); /* blr xn */
+			w32(0xd63f0000u | (gpr(i->arg[0]) << 5)); /* blr xn */
 		}
 		return;
 
@@ -1447,12 +1478,12 @@ e_ins(Ins *i, const Enc *e)
 				| (fpref(i->arg[0]) << 5) | fpref(i->to));
 			return;
 		}
-		rd = gpreg(i->to.val);
-		rn = gpref(i->arg[0], e->fn);
+		rd = gpsp(i->to);
+		rn = gpsp(i->arg[0]);
 		if (rtype(i->arg[1]) == RCon) {
-			e_add_imm(sf, rd, rn, (uint64_t)e->fn->con[i->arg[1].val].bits.i);
+			e_add_imm(sf, rd, rn, immref(i->arg[1], e->fn));
 		} else {
-			rm = gpreg(i->arg[1].val);
+			rm = gpr(i->arg[1]);
 			if (rd == REG_SP || rn == REG_SP)
 				w32((sf << 31) | 0x0b206000u | (rm << 16) | (rn << 5) | rd);
 			else
@@ -1466,12 +1497,12 @@ e_ins(Ins *i, const Enc *e)
 				| (fpref(i->arg[0]) << 5) | fpref(i->to));
 			return;
 		}
-		rd = gpreg(i->to.val);
-		rn = gpref(i->arg[0], e->fn);
+		rd = gpsp(i->to);
+		rn = gpsp(i->arg[0]);
 		if (rtype(i->arg[1]) == RCon) {
-			e_sub_imm(sf, rd, rn, (uint64_t)e->fn->con[i->arg[1].val].bits.i);
+			e_sub_imm(sf, rd, rn, immref(i->arg[1], e->fn));
 		} else {
-			rm = gpreg(i->arg[1].val);
+			rm = gpr(i->arg[1]);
 			if (rd == REG_SP || rn == REG_SP)
 				w32((sf << 31) | 0x4b206000u | (rm << 16) | (rn << 5) | rd);
 			else
@@ -1483,7 +1514,7 @@ e_ins(Ins *i, const Enc *e)
 		if (KBASE(k) == 1)
 			w32(0x1e214000u | (ftype << 22) | (fpref(i->arg[0]) << 5) | fpref(i->to));
 		else
-			w32((sf << 31) | 0x4b0003e0u | (gpref(i->arg[0], e->fn) << 16) | gpreg(i->to.val));
+			w32((sf << 31) | 0x4b0003e0u | (gpr(i->arg[0]) << 16) | gpr(i->to));
 		return;
 
 	case Omul:
@@ -1491,27 +1522,28 @@ e_ins(Ins *i, const Enc *e)
 			w32(0x1e200800u | (ftype << 22) | (fpref(i->arg[1]) << 16)
 				| (fpref(i->arg[0]) << 5) | fpref(i->to));
 		else
-			w32((sf << 31) | 0x1b007c00u | (gpreg(i->arg[1].val) << 16)
-				| (gpref(i->arg[0], e->fn) << 5) | gpreg(i->to.val));
+			w32((sf << 31) | 0x1b007c00u | (gpr(i->arg[1]) << 16)
+				| (gpr(i->arg[0]) << 5) | gpr(i->to));
 		return;
 	case Osmulh:
-		w32(0x9b407c00u | (gpreg(i->arg[1].val) << 16)
-			| (gpref(i->arg[0], e->fn) << 5) | gpreg(i->to.val));
+		w32(0x9b407c00u | (gpr(i->arg[1]) << 16)
+			| (gpr(i->arg[0]) << 5) | gpr(i->to));
 		return;
 	case Oumulh:
-		w32(0x9bc07c00u | (gpreg(i->arg[1].val) << 16)
-			| (gpref(i->arg[0], e->fn) << 5) | gpreg(i->to.val));
+		w32(0x9bc07c00u | (gpr(i->arg[1]) << 16)
+			| (gpr(i->arg[0]) << 5) | gpr(i->to));
 		return;
 
 	case Odiv: case Oudiv: case Orem: case Ourem:
 		if (KBASE(k) == 1) {
+			must(op == Odiv);
 			w32(0x1e201800u | (ftype << 22) | (fpref(i->arg[1]) << 16)
 				| (fpref(i->arg[0]) << 5) | fpref(i->to));
 			return;
 		}
-		rd = gpreg(i->to.val);
-		rn = gpref(i->arg[0], e->fn);
-		rm = gpreg(i->arg[1].val);
+		rd = gpr(i->to);
+		rn = gpr(i->arg[0]);
+		rm = gpr(i->arg[1]);
 		if (e->fn->traps) {
 			/* ARM64 sdiv/udiv do not trap on 0 or INT_MIN / -1. */
 			w32((sf << 31) | 0x35000040u | rm); /* cbnz rm, +8 */
@@ -1538,21 +1570,21 @@ e_ins(Ins *i, const Enc *e)
 
 	/* Bitwise & shifts */
 	case Oand: case Oor: case Oxor:
-		rd = gpreg(i->to.val);
-		rn = gpref(i->arg[0], e->fn);
+		rd = gpr(i->to);
+		rn = gpr(i->arg[0]);
 		if (rtype(i->arg[1]) == RCon) {
 			uint32_t base = op == Oand ? 0x12000000u : op == Oor ? 0x32000000u : 0x52000000u;
-			w32((sf << 31) | base | enc_logimm((uint64_t)e->fn->con[i->arg[1].val].bits.i, (int)sf)
+			w32((sf << 31) | base | enc_logimm(immref(i->arg[1], e->fn), (int)sf)
 				| (rn << 5) | rd);
 		} else {
 			uint32_t base = op == Oand ? 0x0a000000u : op == Oor ? 0x2a000000u : 0x4a000000u;
-			w32((sf << 31) | base | (gpreg(i->arg[1].val) << 16) | (rn << 5) | rd);
+			w32((sf << 31) | base | (gpr(i->arg[1]) << 16) | (rn << 5) | rd);
 		}
 		return;
 	case Oxandn:
 		/* bic rd, arg[1], arg[0] (= arg[1] & ~arg[0]) */
-		w32((sf << 31) | 0x0a200000u | (gpreg(i->arg[0].val) << 16)
-			| (gpref(i->arg[1], e->fn) << 5) | gpreg(i->to.val));
+		w32((sf << 31) | 0x0a200000u | (gpr(i->arg[0]) << 16)
+			| (gpr(i->arg[1]) << 5) | gpr(i->to));
 		return;
 	case Oaadd: case Oasub: case Oaand: case Oaor: case Oaxor: case Oabic: {
 		static const uint32_t abase[6] = {
@@ -1561,20 +1593,21 @@ e_ins(Ins *i, const Enc *e)
 		};
 		uint32_t st = (uint32_t)(i->imm >> 6) & 3u;
 		uint32_t sh = (uint32_t)(i->imm & 63);
+		must((sf || sh < 32) && (st != 3 || op > Oasub));
 		w32((sf << 31) | abase[op - Oaadd] | (st << 22)
-			| (gpreg(i->arg[1].val) << 16) | (sh << 10)
-			| (gpreg(i->arg[0].val) << 5) | gpreg(i->to.val));
+			| (gpr(i->arg[1]) << 16) | (sh << 10)
+			| (gpr(i->arg[0]) << 5) | gpr(i->to));
 		return;
 	}
 
 	case Oshl: case Oshr: case Osar: case Orotr:
-		rd = gpreg(i->to.val);
-		rn = gpref(i->arg[0], e->fn);
+		rd = gpr(i->to);
+		rn = gpr(i->arg[0]);
 		if (rtype(i->arg[1]) == RCon) {
 			uint32_t bits = sf ? 64u : 32u;
-			uint32_t sh = (uint32_t)e->fn->con[i->arg[1].val].bits.i & (bits - 1u);
+			uint32_t sh = (uint32_t)immref(i->arg[1], e->fn) & (bits - 1u);
 			if (sh == 0) {
-				e_mov_reg(sf, rd, rn);
+				w32((sf << 31) | 0x2a0003e0u | (rn << 16) | rd);
 			} else if (op == Oshl) {
 				/* ubfm rd, rn, #(bits-sh), #(bits-1-sh) */
 				w32((sf << 31) | 0x53000000u | (sf << 22)
@@ -1596,60 +1629,60 @@ e_ins(Ins *i, const Enc *e)
 			uint32_t op2 = op == Oshl ? 0x2000u : op == Oshr ? 0x2400u
 				: op == Osar ? 0x2800u : 0x2c00u;
 			w32((sf << 31) | 0x1ac00000u | op2
-				| (gpreg(i->arg[1].val) << 16) | (rn << 5) | rd);
+				| (gpr(i->arg[1]) << 16) | (rn << 5) | rd);
 		}
 		return;
 
 	case Orotl:
 		/* Register-count rotate left: neg w17, w_rm; rorv rd, rn, r17 */
-		rd = gpreg(i->to.val);
-		rn = gpref(i->arg[0], e->fn);
-		rm = gpreg(i->arg[1].val);
+		rd = gpr(i->to);
+		rn = gpr(i->arg[0]);
+		rm = gpr(i->arg[1]);
 		w32(0x4b0003e0u | (rm << 16) | REG_IP1); /* neg w17, wm */
 		w32((sf << 31) | 0x1ac02c00u | (REG_IP1 << 16) | (rn << 5) | rd); /* rorv */
 		return;
 
 	case Olzcnt:
-		w32((sf << 31) | 0x5ac01000u | (gpref(i->arg[0], e->fn) << 5) | gpreg(i->to.val));
+		w32((sf << 31) | 0x5ac01000u | (gpr(i->arg[0]) << 5) | gpr(i->to));
 		return;
 	case Otzcnt:
-		rd = gpreg(i->to.val);
-		rn = gpref(i->arg[0], e->fn);
+		rd = gpr(i->to);
+		rn = gpr(i->arg[0]);
 		w32((sf << 31) | 0x5ac00000u | (rn << 5) | rd); /* rbit */
 		w32((sf << 31) | 0x5ac01000u | (rd << 5) | rd); /* clz */
 		return;
 	case Opopcnt:
-		rd = gpreg(i->to.val);
-		rn = gpref(i->arg[0], e->fn);
+		rd = gpr(i->to);
+		rn = gpr(i->arg[0]);
 		w32((sf ? 0x9e670000u : 0x1e270000u) | (rn << 5) | REG_V31); /* fmov d31/s31, xn/wn */
 		w32(0x0e205800u | (REG_V31 << 5) | REG_V31);                 /* cnt v31.8b, v31.8b */
 		w32(0x0e31b800u | (REG_V31 << 5) | REG_V31);                 /* addv b31, v31.8b */
 		w32(0x1e260000u | (REG_V31 << 5) | rd);                      /* fmov wd, s31 */
 		return;
 	case Obswap:
-		w32((sf << 31) | 0x5ac00800u | (sf << 10) | (gpref(i->arg[0], e->fn) << 5) | gpreg(i->to.val));
+		w32((sf << 31) | 0x5ac00800u | (sf << 10) | (gpr(i->arg[0]) << 5) | gpr(i->to));
 		return;
 
 	/* Extensions & truncations */
 	case Oextsb:
-		w32((sf << 31) | 0x13001c00u | (sf << 22) | (gpref(i->arg[0], e->fn) << 5) | gpreg(i->to.val));
+		w32((sf << 31) | 0x13001c00u | (sf << 22) | (gpr(i->arg[0]) << 5) | gpr(i->to));
 		return;
 	case Oextub:
-		w32(0x53001c00u | (gpref(i->arg[0], e->fn) << 5) | gpreg(i->to.val));
+		w32(0x53001c00u | (gpr(i->arg[0]) << 5) | gpr(i->to));
 		return;
 	case Oextsh:
-		w32((sf << 31) | 0x13003c00u | (sf << 22) | (gpref(i->arg[0], e->fn) << 5) | gpreg(i->to.val));
+		w32((sf << 31) | 0x13003c00u | (sf << 22) | (gpr(i->arg[0]) << 5) | gpr(i->to));
 		return;
 	case Oextuh:
-		w32(0x53003c00u | (gpref(i->arg[0], e->fn) << 5) | gpreg(i->to.val));
+		w32(0x53003c00u | (gpr(i->arg[0]) << 5) | gpr(i->to));
 		return;
 	case Oextsw:
-		w32(0x93407c00u | (gpref(i->arg[0], e->fn) << 5) | gpreg(i->to.val));
+		w32(0x93407c00u | (gpr(i->arg[0]) << 5) | gpr(i->to));
 		return;
 	case Oextuw:
 	case Otruncl:
 		/* Always emit 32-bit mov even when rd == rn to clear bits 63..32. */
-		w32(0x2a0003e0u | (gpref(i->arg[0], e->fn) << 16) | gpreg(i->to.val));
+		w32(0x2a0003e0u | (gpr(i->arg[0]) << 16) | gpr(i->to));
 		return;
 
 	/* Scalar floating-point unary/binary/convert */
@@ -1702,16 +1735,16 @@ e_ins(Ins *i, const Enc *e)
 		return;
 	case Ocast:
 		switch (k) {
-		case Kw: w32(0x1e260000u | (fpref(i->arg[0]) << 5) | gpreg(i->to.val)); return;
-		case Kl: w32(0x9e660000u | (fpref(i->arg[0]) << 5) | gpreg(i->to.val)); return;
-		case Ks: w32(0x1e270000u | (gpref(i->arg[0], e->fn) << 5) | fpref(i->to)); return;
-		case Kd: w32(0x9e670000u | (gpref(i->arg[0], e->fn) << 5) | fpref(i->to)); return;
+		case Kw: w32(0x1e260000u | (fpref(i->arg[0]) << 5) | gpr(i->to)); return;
+		case Kl: w32(0x9e660000u | (fpref(i->arg[0]) << 5) | gpr(i->to)); return;
+		case Ks: w32(0x1e270000u | (gpr(i->arg[0]) << 5) | fpref(i->to)); return;
+		case Kd: w32(0x9e670000u | (gpr(i->arg[0]) << 5) | fpref(i->to)); return;
 		default: die("arm64 enc: bad Ocast class");
 		}
 	case Ostosi: case Odtosi: {
 		uint32_t src_d = (op == Odtosi);
 		uint32_t vn = fpref(i->arg[0]);
-		rd = gpreg(i->to.val);
+		rd = gpr(i->to);
 		w32((sf << 31) | 0x1e380000u | (src_d << 22) | (vn << 5) | rd); /* fcvtzs rd, vn */
 		if (e->fn->traps && k == Kl) {
 			/* selfhost/src/qbe/arithmetic.hd::truncate expects INT64_MIN for NaN
@@ -1727,42 +1760,43 @@ e_ins(Ins *i, const Enc *e)
 	}
 	case Ostosis: case Odtosis: {
 		uint32_t src_d = (op == Odtosis);
-		w32((sf << 31) | 0x1e380000u | (src_d << 22) | (fpref(i->arg[0]) << 5) | gpreg(i->to.val));
+		w32((sf << 31) | 0x1e380000u | (src_d << 22) | (fpref(i->arg[0]) << 5) | gpr(i->to));
 		return;
 	}
 	case Ostoui: case Odtoui: case Ostouis: case Odtouis: {
 		uint32_t src_d = (op == Odtoui || op == Odtouis);
-		w32((sf << 31) | 0x1e390000u | (src_d << 22) | (fpref(i->arg[0]) << 5) | gpreg(i->to.val));
+		w32((sf << 31) | 0x1e390000u | (src_d << 22) | (fpref(i->arg[0]) << 5) | gpr(i->to));
 		return;
 	}
 	case Oswtof:
-		w32(0x1e220000u | (ftype << 22) | (gpref(i->arg[0], e->fn) << 5) | fpref(i->to));
+		w32(0x1e220000u | (ftype << 22) | (gpr(i->arg[0]) << 5) | fpref(i->to));
 		return;
 	case Ouwtof:
-		w32(0x1e230000u | (ftype << 22) | (gpref(i->arg[0], e->fn) << 5) | fpref(i->to));
+		w32(0x1e230000u | (ftype << 22) | (gpr(i->arg[0]) << 5) | fpref(i->to));
 		return;
 	case Osltof:
-		w32(0x9e220000u | (ftype << 22) | (gpref(i->arg[0], e->fn) << 5) | fpref(i->to));
+		w32(0x9e220000u | (ftype << 22) | (gpr(i->arg[0]) << 5) | fpref(i->to));
 		return;
 	case Oultof:
-		w32(0x9e230000u | (ftype << 22) | (gpref(i->arg[0], e->fn) << 5) | fpref(i->to));
+		w32(0x9e230000u | (ftype << 22) | (gpr(i->arg[0]) << 5) | fpref(i->to));
 		return;
 
 	/* Comparisons, flags, conditional select */
 	case Oacmp:
 	case Oacmn: {
 		uint32_t is_cmn = (op == Oacmn);
-		rn = gpref(i->arg[0], e->fn);
+		rn = gpsp(i->arg[0]);
 		if (rtype(i->arg[1]) == RCon) {
-			uint64_t n = (uint64_t)e->fn->con[i->arg[1].val].bits.i;
+			uint64_t n = immref(i->arg[1], e->fn);
 			uint32_t base = is_cmn ? 0x3100001fu : 0x7100001fu;
+			must(n <= 0xfff || (n & ~0xfff000ULL) == 0);
 			if (n <= 0xfff)
 				w32((sf << 31) | base | ((uint32_t)n << 10) | (rn << 5));
 			else
 				w32((sf << 31) | base | (1u << 22) | ((uint32_t)(n >> 12) << 10) | (rn << 5));
 		} else {
 			uint32_t base = is_cmn ? 0x2b00001fu : 0x6b00001fu;
-			rm = gpreg(i->arg[1].val);
+			rm = gpr(i->arg[1]);
 			if (rn == REG_SP)
 				w32((sf << 31) | (is_cmn ? 0x2b20601fu : 0x6b20601fu) | (rm << 16) | (rn << 5));
 			else
@@ -1771,30 +1805,32 @@ e_ins(Ins *i, const Enc *e)
 		return;
 	}
 	case Oacmpsx:
-		w32(0xeb20c01fu | (gpreg(i->arg[1].val) << 16) | (gpref(i->arg[0], e->fn) << 5));
+		w32(0xeb20c01fu | (gpr(i->arg[1]) << 16) | (gpsp(i->arg[0]) << 5));
 		return;
 	case Oatst:
-		rn = gpref(i->arg[0], e->fn);
+		rn = gpr(i->arg[0]);
 		if (rtype(i->arg[1]) == RCon) {
 			w32((sf << 31) | 0x7200001fu
-				| enc_logimm((uint64_t)e->fn->con[i->arg[1].val].bits.i, (int)sf)
+				| enc_logimm(immref(i->arg[1], e->fn), (int)sf)
 				| (rn << 5));
 		} else {
-			w32((sf << 31) | 0x6a00001fu | (gpreg(i->arg[1].val) << 16) | (rn << 5));
+			w32((sf << 31) | 0x6a00001fu | (gpr(i->arg[1]) << 16) | (rn << 5));
 		}
 		return;
 	case Oafcmp:
 		rn = fpref(i->arg[0]);
-		if (rtype(i->arg[1]) == RCon)
+		if (rtype(i->arg[1]) == RCon) {
+			must((k == Kd ? immref(i->arg[1], e->fn)
+				: (uint32_t)immref(i->arg[1], e->fn)) == 0);
 			w32(0x1e202008u | (ftype << 22) | (rn << 5)); /* fcmp vn, #0.0 */
-		else
+		} else
 			w32(0x1e202000u | (ftype << 22) | (fpref(i->arg[1]) << 16) | (rn << 5));
 		return;
 
 	default:
 		if (INRANGE(op, Oflag, Oflag1)) {
 			uint32_t cc = armcc[op - Oflag] ^ 1u; /* cset = csinc rd, zr, zr, !cc */
-			w32((sf << 31) | 0x1a9f07e0u | (cc << 12) | gpreg(i->to.val));
+			w32((sf << 31) | 0x1a9f07e0u | (cc << 12) | gpr(i->to));
 			return;
 		}
 		if (isxsel(op)) {
@@ -1803,8 +1839,8 @@ e_ins(Ins *i, const Enc *e)
 				w32(0x1e200c00u | (ftype << 22) | (fpref(i->arg[1]) << 16)
 					| (cc << 12) | (fpref(i->arg[0]) << 5) | fpref(i->to));
 			else
-				w32((sf << 31) | 0x1a800000u | (gpref(i->arg[1], e->fn) << 16)
-					| (cc << 12) | (gpref(i->arg[0], e->fn) << 5) | gpreg(i->to.val));
+				w32((sf << 31) | 0x1a800000u | (gpzr(i->arg[1], e->fn) << 16)
+					| (cc << 12) | (gpzr(i->arg[0], e->fn) << 5) | gpr(i->to));
 			return;
 		}
 		die("arm64 enc: unhandled op %s(%d)", optab[op].name, k);
@@ -1821,8 +1857,8 @@ e_jtbl(Blk *b, const Enc *e)
 		e_ldst(Oload, Kw, REG_IP0, b->jmp.arg, e);
 		idx = REG_IP0;
 	} else {
-		assert(isreg(b->jmp.arg));
-		idx = gpreg(b->jmp.arg.val);
+		must(isreg(b->jmp.arg));
+		idx = gpr(b->jmp.arg);
 	}
 	if (!qbe_jtbl_bounds_proven(b, e->fn)) {
 		if (b->njtbl <= 4095) {
@@ -1853,7 +1889,7 @@ arm64_encfn(Fn *fn)
 
 	/* hd makes no function with variable arguments, whose registers
 	 * this prologue would have to save */
-	assert(!fn->vararg || T.apple);
+	must(!fn->vararg || T.apple);
 	fn->njt = 0;
 	for (b = fn->start; b; b = b->link)
 		if (b->jmp.type == Jjtbl && !b->jtbl_owner)
@@ -1900,7 +1936,7 @@ arm64_encfn(Fn *fn)
 				&& (b->weight < 0 || 4 * b->pred[p]->weight >= b->weight))
 					break;
 			if (p != b->npred)
-				codealign();
+				codealign(b->id);
 			codelbl(b->id);
 		}
 
@@ -1942,7 +1978,7 @@ arm64_encfn(Fn *fn)
 				uint32_t imms = ub.lsb + ub.width - 1u;
 				w32((sf << 31) | 0x53000000u | (sf << 22)
 					| (ub.lsb << 16) | (imms << 10)
-					| (gpreg(i->arg[0].val) << 5) | gpreg(i[1].to.val));
+					| (gpr(i->arg[0]) << 5) | gpr(i[1].to));
 				uint32_t bit = W32BIT(i[1].to.val);
 				w32_mask = ub.width <= 32 ? w32_mask | bit : w32_mask & ~bit;
 				if (last_cmp && arm64_clobbers_cmp(i + 1, last_cmp))
@@ -1962,10 +1998,10 @@ arm64_encfn(Fn *fn)
 					if (i1->op == Osub && isreg(i1->arg[0])
 					&& req(i1->arg[1], i->to) && !req(i1->arg[0], i->to)) {
 						w32((sf << 31) | 0x1b008000u
-							| (gpreg(i->arg[1].val) << 16)
-							| (gpreg(i1->arg[0].val) << 10)
-							| (gpreg(i->arg[0].val) << 5)
-							| gpreg(i1->to.val));
+							| (gpr(i->arg[1]) << 16)
+							| (gpr(i1->arg[0]) << 10)
+							| (gpr(i->arg[0]) << 5)
+							| gpr(i1->to));
 						w32_mask = arm64_w32_mask(i1, w32_mask);
 						if (last_cmp && arm64_clobbers_cmp(i1, last_cmp))
 							last_cmp = 0;
@@ -1977,10 +2013,10 @@ arm64_encfn(Fn *fn)
 					 || (isreg(i1->arg[1]) && req(i1->arg[0], i->to) && !req(i1->arg[1], i->to)))) {
 						Ref ra_ref = req(i1->arg[1], i->to) ? i1->arg[0] : i1->arg[1];
 						w32((sf << 31) | 0x1b000000u
-							| (gpreg(i->arg[1].val) << 16)
-							| (gpreg(ra_ref.val) << 10)
-							| (gpreg(i->arg[0].val) << 5)
-							| gpreg(i1->to.val));
+							| (gpr(i->arg[1]) << 16)
+							| (gpr(ra_ref) << 10)
+							| (gpr(i->arg[0]) << 5)
+							| gpr(i1->to));
 						w32_mask = arm64_w32_mask(i1, w32_mask);
 						if (last_cmp && arm64_clobbers_cmp(i1, last_cmp))
 							last_cmp = 0;
@@ -2018,10 +2054,10 @@ arm64_encfn(Fn *fn)
 							uint32_t stype = i->op == Oshl ? 0u : i->op == Oshr ? 1u
 								: i->op == Osar ? 2u : 3u;
 							w32((sf << 31) | base | (stype << 22)
-								| (gpreg(i->arg[0].val) << 16)
+								| (gpr(i->arg[0]) << 16)
 								| (sh << 10)
-								| (gpreg(ra_ref.val) << 5)
-								| gpreg(i1->to.val));
+								| (gpr(ra_ref) << 5)
+								| gpr(i1->to));
 							w32_mask = arm64_w32_mask(i1, w32_mask);
 							if (last_cmp && arm64_clobbers_cmp(i1, last_cmp))
 								last_cmp = 0;
@@ -2074,7 +2110,7 @@ arm64_encfn(Fn *fn)
 							int r_hi = desc ? i->to.val : i1->to.val;
 							uint32_t u1 = KBASE(c0) ? fpreg(r_lo) : gpreg(r_lo);
 							uint32_t u2 = KBASE(c0) ? fpreg(r_hi) : gpreg(r_hi);
-							e_pair(1, c0, u1, u2, gpreg(b0), lo_off);
+							e_pair(1, c0, u1, u2, gpsp(TMP(b0)), lo_off);
 							w32_mask = arm64_w32_mask(i + 1, arm64_w32_mask(i, w32_mask));
 							if (last_cmp && (arm64_clobbers_cmp(i, last_cmp) || arm64_clobbers_cmp(i + 1, last_cmp)))
 								last_cmp = 0;
@@ -2115,7 +2151,7 @@ arm64_encfn(Fn *fn)
 									: (KBASE(sc) ? fpreg(r_lo) : gpreg(r_lo));
 								uint32_t u2 = r_hi < 0 ? REG_ZR
 									: (KBASE(sc) ? fpreg(r_hi) : gpreg(r_hi));
-								e_pair(0, sc, u1, u2, gpreg(b0), lo_off);
+								e_pair(0, sc, u1, u2, gpsp(TMP(b0)), lo_off);
 								i++;
 								continue;
 							}
@@ -2156,7 +2192,7 @@ arm64_encfn(Fn *fn)
 							inv = 1;
 						if (inv >= 0) {
 							uint32_t sf = (uint32_t)(i2->cls == Kl);
-							uint32_t r = gpreg(ra.val);
+							uint32_t r = gpr(ra);
 							/* cinc r, r, cc = csinc r, r, r, cc^1 */
 							uint32_t cc = armcc[i2->op - Oxsel] ^ (uint32_t)(inv ^ 1);
 							if (!last_cmp || !arm64_samecmp(fn, last_cmp, i1))
@@ -2232,10 +2268,10 @@ arm64_encfn(Fn *fn)
 				codejcc(armcc[fc] ^ fn_inv, s2->id);
 			} else if (tbz) {
 				int nz = (c == Cine || c == Cislt) ^ n;
-				codetbz(nz, (int)gpreg(cbz_ins->arg[0].val), tbz_bit, s2->id);
+				codetbz(nz, (int)gpr(cbz_ins->arg[0]), tbz_bit, s2->id);
 			} else if (cbz_ins) {
 				int nz = (c == Cine) ^ n;
-				codecbz(cbz_ins->cls == Kl, nz, (int)gpreg(cbz_ins->arg[0].val), s2->id);
+				codecbz(cbz_ins->cls == Kl, nz, (int)gpr(cbz_ins->arg[0]), s2->id);
 			} else {
 				codejcc(armcc[c] ^ n, s2->id);
 			}

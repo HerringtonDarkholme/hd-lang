@@ -159,37 +159,6 @@
           i32.const 1
           i32.add
           local.set $t2
-          block
-            local.get $t2
-            local.get $t0
-            i32.ge_u
-            br_if 0
-            block
-              loop
-                local.get $t0
-                local.get $t2
-                i32.sub
-                i32.const 16
-                i32.lt_u
-                br_if 1
-                local.get $t1
-                local.get $t2
-                i32.add
-                v128.load $heap align=1
-                v128.const i32x4 0x80808080 0x80808080 0x80808080 0x80808080
-                i8x16.sub
-                v128.const i32x4 0x80808080 0x80808080 0x80808080 0x80808080
-                i8x16.lt_u
-                i8x16.bitmask
-                br_if 5
-                local.get $t2
-                i32.const 16
-                i32.add
-                local.set $t2
-                br 0
-              end
-            end
-          end
           br 0
         end
       end

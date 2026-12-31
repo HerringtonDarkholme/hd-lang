@@ -1185,7 +1185,8 @@ impl Cx:
     pub fn note_constant(&mut self, id: u32, c: Constant) -> Outcome[void]:
         if self.asks:
             return .Ok(())
-        if c.several && self.tears_down:
+        # The statement that stores one asks for that itself.
+        if c.several && !c.stored && self.tears_down:
             self.note_drop(c.ty, id)?
         self.out.constants.get_or_insert(id, []).push(c)
         .Ok(())

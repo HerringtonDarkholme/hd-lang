@@ -1,0 +1,40 @@
+# @dump: wat stdout
+# @build: native release
+# An enum in an option shares the option's tag, so a match on both asks that
+# tag once: `is_less` is one comparison for an `Ordering?` and for an
+# `Ordering??`, and values that give the same share a block. The link decides
+# it on TIR (`pkg.memory.shared_cell`), for each backend; a unit test of
+# `pkg.low.lower` counts the branches of the native one.
+pub fn is_less(o: Ordering?) -> bool:
+    match o:
+        .Some(.Less) => true
+        _ => false
+
+pub fn is_less_deep(o: Ordering??) -> bool:
+    match o:
+        .Some(.Some(.Less)) => true
+        _ => false
+
+pub fn rank(o: Ordering??) -> i32:
+    match o:
+        .None => 1
+        .Some(.None) => 2
+        .Some(.Some(.Less)) => 1
+        .Some(.Some(.Equal)) => 2
+        .Some(.Some(.Greater)) => 3
+
+fn said(n: i32) -> i32 $ Console:
+    println("said $n")
+    n
+
+pub fn says(o: Ordering?) -> i32 $ Console:
+    match o:
+        .Some(.Less) => said(5)
+        .Some(_) => said(6)
+        .None => 0
+
+pub fn main() -> void $ Console:
+    let all: List[Ordering?] = [.None, .Some(.Less), .Some(.Equal), .Some(.Greater)]
+    for o in all:
+        println("${is_less(o)} ${is_less_deep(.Some(o))} ${rank(.Some(o))} ${says(o)}")
+    println("${is_less_deep(.None)} ${rank(.None)}")

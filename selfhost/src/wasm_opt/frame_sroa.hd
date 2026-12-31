@@ -150,12 +150,7 @@ pub fn has_prologue(b: &List[Ins], wide: bool) -> bool:
 
 ## Whether `f` is a small framed function eligible for speculative unframing.
 pub fn is_caller(f: &Func) -> bool:
-    (
-        f.raw.is_none()
-        && f.packed.is_none()
-        && f.body.len() <= UNFRAME_CALLER
-        && has_prologue(&f.body, f.memory64)
-    )
+    f.packed.is_none() && f.body.len() <= UNFRAME_CALLER && has_prologue(&f.body, f.memory64)
 
 fn closed(body: &List[Ins]) -> usize:
     let n = body.len()
@@ -168,7 +163,7 @@ fn closed(body: &List[Ins]) -> usize:
 ## before the link lowers the counts and the link after it, so a count is here
 ## the call that it becomes.
 pub fn is_callee(f: &Func) -> bool:
-    if f.raw.is_none() && f.packed.is_none() && !f.params.is_empty():
+    if f.packed.is_none() && !f.params.is_empty():
         let ptr_class: u8 = if f.memory64: 1 else: 0
         if !f.params.any(fn(v): *v == ptr_class):
             return false

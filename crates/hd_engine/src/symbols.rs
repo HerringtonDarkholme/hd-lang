@@ -11,9 +11,10 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use hd_base::HashMap;
+use wasmparser::{BinaryReader, Name, NameSectionReader};
 
 use crate::code::Inner;
-use crate::compile::program::{NAMES, Program};
+use crate::compile::program::Program;
 use crate::engine::Profiler;
 use crate::{Error, Result};
 
@@ -27,9 +28,18 @@ struct Symbol<'a> {
 /// The functions of `module` that have code, by address.
 fn symbols(module: &Inner) -> Result<Vec<Symbol<'_>>> {
     let program = Program::of(module.rest())?;
-    let names = program.rows(NAMES)?;
-    let names = names.map(|[func, at, size]| (func, program.text(at, size).unwrap_or_default()));
-    let names: HashMap<u32, &str> = names.collect();
+    let mut names: HashMap<u32, &str> = HashMap::default();
+    // What does not read names nothing.
+    let parts = NameSectionReader::new(BinaryReader::new(program.names()?, 0));
+    for part in parts.into_iter().flatten() {
+        if let Name::Function(map) = part {
+            names.extend(
+                map.into_iter()
+                    .flatten()
+                    .map(|name| (name.index, name.name)),
+            );
+        }
+    }
     let name = |func: u32| {
         let name = names.get(&func).map(|name| format!("::{name}"));
         format!("wasm[0]::function[{func}]{}", name.unwrap_or_default())

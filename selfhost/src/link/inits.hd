@@ -1,12 +1,14 @@
-## The module inits at a link: the bindings that they store constants to are
-## constants (`pkg.wasm_opt.module.fold`), a literal that no code names any
-## more gets no data, and an init that is left with nothing to do is not
-## called.
+## The module inits at a link: a binding that no code of the program writes after all
+## is read as the value that it starts with, a literal that no code names any more
+## gets no data, and an init that has nothing to do is not called. What reads a
+## binding that an init stores a constant to has the constant already, and the init no
+## such store (`pkg.emit.request.Link.constants`).
 ##
 ## Cost: a fixed number of walks of the program, each linear in it.
 use std.collections.Set
 
-use pkg.emit.sym.{DataAddr, Helper, Sym, with_parts}
+use pkg.emit.code.I64
+use pkg.emit.sym.{DataAddr, Global, Helper, Sym, with_parts}
 use pkg.emit.unit.Ins
 use pkg.hash.xxh3.Hash128
 use pkg.link.data.is_pending
@@ -14,15 +16,15 @@ use pkg.link.linker.Linker
 use pkg.wasm_opt.counts
 use pkg.wasm_opt.counts.Summary
 use pkg.wasm_opt.inits.init_symbols
+use pkg.wasm_opt.ins.{i32c, i64c}
 use pkg.wasm_opt.module
 use pkg.wasm_opt.module.Settings
 
-## Folds what the inits store, places the literals that code still names, and
-## leaves out the inits that do nothing.
+## Reads what no code writes as its value, places the literals that code still
+## names, and leaves out the inits that do nothing.
 pub fn settle(l: &mut Linker, settings: &Settings) -> void:
     if settings.open:
         place_literals(l, true)
-        l.store(&{})
         return
     # The inits may go, with the only uses of what they name.
     is_init := init_symbols(&l.m.names, &l.m.inits)
@@ -30,10 +32,13 @@ pub fn settle(l: &mut Linker, settings: &Settings) -> void:
         match &l.m.funcs[id]:
             .Some(f) if is_init[id] => l.data_roots.extend(f.data_refs.clone())
             _ => pass
-    module.fold(&mut l.m, settings)
+    module.reach(&mut l.m, settings)
+    for id in 0..is_init.len():
+        if is_init[id]:
+            l.m.open(u32(id))
+    unwritten(l)
     place_literals(l, false)
-    forget(l)
-    skip_quiet(l)
+    skip_quiet(l, &is_init)
     l.reach()
 
 # Gives data to the binding literals that a function still pushes, or to all.
@@ -76,33 +81,71 @@ fn place_literals(l: &mut Linker, all: bool) -> void:
         if !is_pending(at):
             roots.push(*at)
     l.data_roots = roots
-    # What a fold read as constant, for the tools.
-    for row in &mut l.m.folded:
-        match row._1:
-            .Static(x) if is_pending(&x) => row._1 = Ins.Static(l.data.settled(x))
-            _ => pass
     data := &l.data
     l.m.bodies.settle(fn(id): data.settled(DataAddr { data: id, offset: 0 }).data)
 
-# A checked build's teardown neither releases nor gives back a binding whose
-# every value is a constant now, so it is written again without them.
-fn forget(l: &mut Linker) -> void:
-    let mut folded: Map[Hash128, usize] = {}
-    for (g, _) in &l.m.folded:
-        match &l.m.globals[g]:
-            .Storage(key, _, _) => folded[key] = folded.get(&key).copied().unwrap_or(0) + 1
+# Reads each binding whose global starts with its value, and that no function of the
+# program writes, as that value. The front end counts the writes of what the program
+# may call, but a link leaves some of it out: a program without a cycle has no
+# collector, whose state the allocator reads ([`choices.choose`]).
+fn unwritten(l: &mut Linker) -> void:
+    let mut values: Map[u32, Ins] = {}
+    starts := [for c in &l.p.const_inits => (
+        Global.Storage(c.key, 0, c.val),
+        number(c.val, c.bits),
+    )]
+    for (g, value) in starts:
+        values[l.global(&g)] = value
+    for k in 0..l.m.funcs.len():
+        match (&l.m.names[k], &l.m.funcs[k]):
+            # What it undoes, no code reads after it.
+            (.Helper(.Teardown), _) => pass
+            (_, .Some(f)) =>
+                for i in &f.body:
+                    match i:
+                        .GlobalSet(g) => _ := values.remove(&g)
+                        _ => pass
             _ => pass
-    l.store(&folded)
-    if folded.is_empty():
+    if values.is_empty():
         return
-    l.p.const_inits.retain(fn(c): !folded.contains_key(&c.key))
+    for k in 0..l.m.funcs.len():
+        let .Some(f) = &l.m.funcs[k] else:
+            continue
+        if !f.body.any(fn(i): value_of(&values, i).is_some()):
+            continue
+        l.m.open(u32(k))
+        match &mut l.m.funcs[k]:
+            .Some(f) =>
+                for at in 0..f.body.len():
+                    match value_of(&values, &f.body[at]):
+                        .Some(value) => f.body[at] = value
+                        .None => pass
+                # The passes that read it alone have more to fold.
+                f.cleaned = false
+            .None => pass
+    globals := &l.m.globals
+    let mut gone: Set[Hash128] = Set::new()
+    for g in values.keys():
+        match &globals[*g]:
+            .Storage(key, _, _) => _ := gone.insert(key)
+            _ => pass
+    l.p.const_inits.retain(fn(c): !gone.contains(&c.key))
     match l.find(&.Helper(.Teardown)):
         .Some(id) if l.m.funcs[id].is_some() => l.build(id)
         _ => pass
 
+# The value that `i` reads, if it reads one of the globals `values`.
+fn value_of(values: &Map[u32, Ins], i: &Ins) -> Ins?:
+    match i:
+        .GlobalGet(g) => values.get(&g).copied()
+        _ => .None
+
+# The number of class `class`, an integer's, whose bits are `bits`.
+fn number(class: u8, bits: u64) -> Ins:
+    if class == I64: i64c(bits) else: i32c(u32(bits & 0xFFFF_FFFF))
+
 # Writes again each entry helper that calls an init whose call does nothing.
-fn skip_quiet(l: &mut Linker) -> void:
-    is_init := init_symbols(&l.m.names, &l.m.inits)
+fn skip_quiet(l: &mut Linker, is_init: &List[bool]) -> void:
     let mut facts: List[Summary?] = []
     for id in 0..l.m.names.len():
         facts.push(
@@ -151,10 +194,9 @@ fn calls_any(s: &Sym, keys: &Set[Hash128]) -> bool:
 
 tests:
     use pkg.emit.rt.probe.key
-    use pkg.emit.sym.Global
-    use pkg.emit.tables.ROOT
+    use pkg.emit.code.I32
+    use pkg.emit.tables.{ConstInit, ROOT}
     use pkg.link.probe.{body, made}
-    use pkg.wasm_opt.inits.Inits
     use std.testing.{assert, assert_equal}
 
     # A program that runs the inits 1 and 2, then reads binding 0.
@@ -169,22 +211,37 @@ tests:
         _ := l.global(&Global.Storage(key(50), 0, 0))
         _ := l.global(&Global.Forbid)
         inits := [key(1), key(2)]
-        l.m.inits = Inits { keys: inits.clone() }
+        l.m.inits = inits.clone()
         l.p.inits = inits
         l.m.roots = [0]
         _ := l.name(&.Helper(with_parts(.EntryInit([(key(1), true), (key(2), false)]))))
         l.reach()
         l
 
-    it("an init that only stores a constant is not called, and its reader has the constant"):
-        let mut l = program("i32 7; global.set 0", "call 0")
+    it("an init that does nothing is not called"):
+        let mut l = program("", "call 0")
         settle(&mut l, &Settings {})
-        assert_equal(body(&l, 0), "call 3; i32 7; If; Unreachable; End; i32 7; global.set 1")
         assert(l.p.quiet_inits.contains(&key(1)) && !l.p.quiet_inits.contains(&key(2)))
         assert_equal(body(&l, 1), "gone")
 
+    # What [`program`]'s root is when `init` is its first init and binding 0 starts at 41.
+    fn read(init: string) -> string:
+        let mut l = program(init, "")
+        l.p.const_inits = [ConstInit { key: key(50), val: I32, bits: 41, reset: true }]
+        _ := l.name(&.Helper(.Teardown))
+        settle(&mut l, &Settings {})
+        assert_equal(l.p.const_inits.is_empty(), init.is_empty())
+        body(&l, 0)
+
+    it("a binding that no function writes is read as what it starts with"):
+        assert_equal(read(""), "call 3; i32 41; If; Unreachable; End; i32 41; global.set 1")
+        assert_equal(
+            read("i32 7; global.set 0"),
+            "call 3; global.get 0; If; Unreachable; End; global.get 0; global.set 1",
+        )
+
     it("a thread that runs the runtime's inits leaves out one that does nothing"):
-        let mut l = program("i32 7; global.set 0", "call 0")
+        let mut l = program("", "call 0")
         l.p.rt_insts = [key(1), key(2)].into_iter().collect()
         l.retained.push(l.name(&.Helper(.ThreadStart)))
         l.reach()

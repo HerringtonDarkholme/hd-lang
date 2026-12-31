@@ -7,6 +7,7 @@
 ##
 ## Cost: O(steps) a place, plus the leaves it loads or stores.
 use pkg.emit.cell
+use pkg.emit.constant as values
 use pkg.emit.code.{ABSOLUTE, F32, I32}
 use pkg.emit.count.Lies
 use pkg.emit.type_counts.ALL
@@ -115,15 +116,22 @@ fn at_root(em: &mut Em, p: &Place) -> Result[At, string]:
                     em.code.set(a)
                     return .Ok(.Mem(a, 0))
                 .None => pass
+            known := values.known(em, h, t)?
+            match &known:
+                .Some(.At(at)) =>
+                    a := em.code.local(em.code.ptr())
+                    em.code.static_addr(at)
+                    em.code.set(a)
+                    return .Ok(.Mem(a, 0))
+                _ => pass
             em.name_binding(h, def)
             vs := em.classes_of(t)?
-            constant := em.link.constants.get(&h).copied()
             let mut ls: List[u32] = []
             for k in 0..vs.len():
                 l := em.code.local(vs[k])
                 ls.push(l)
-                match constant:
-                    .Some(bits) if vs.len() == 1 => em.code.scalar(vs[k], bits)
+                match &known:
+                    .Some(.Parts(parts)) => values.push_known(em, parts, k, vs[k])?
                     _ => em.code.global_get(.Storage(h, u32(k), vs[k]))
                 em.code.set(l)
             .Ok(.Vals(box(ls)))

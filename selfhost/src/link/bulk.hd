@@ -94,8 +94,6 @@ pub fn alone(f: &Func) -> bool:
 ## Lowers the copies and fills of `f`, whose static data is in `data`; gives
 ## whether there was one to lower.
 pub fn run[H < Helpers](f: &mut Func, data: &Data, helpers: &mut H) -> bool:
-    if f.raw.is_some():
-        return false
     let mut at: List[usize] = []
     for k in 0..f.body.len():
         if is_bulk(&f.body[k]) && length_at(f, k).is_none_or(fn(n): n <= SMALL):

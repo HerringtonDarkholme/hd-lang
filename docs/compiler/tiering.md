@@ -80,10 +80,10 @@ kept ([`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.ch
   (`selfhost/src/opt/steps.hd`), then the ownership passes. The dev inliner considers hinted functions, including derived
   walks; release considers every ordinary function
   (`selfhost/src/inline`).
-- Only the link passes valid code needs (`selfhost/src/link/link.hd`). The fold of `std.rt` init constants
-  runs in every link, because the checked
-  report's count audit reads them before the allocator's init runs. So
-  does `coalesce`, because frame size bounds stack depth. The rest of the
+- Only the link passes valid code needs (`selfhost/src/link/link.hd`). The
+  constants of inits are values in every build (`pkg.tir.init_values`), because the
+  checked report's count audit reads `std.rt`'s before the allocator's init runs.
+  `coalesce` runs in every link, because frame size bounds stack depth. The rest of the
   module-level cleanup (`Module::optimize`: `constants`, branch folds,
   `static_values`, `count_tests::lower`, the
   `locals` fixpoints, `tables::lower`) runs only in optimized builds.

@@ -1,0 +1,43 @@
+# @dump: own tir wat
+# @build: dev | native release
+# Each function reads the constant that an init stores in a binding, or the constants
+# in it, and no global: the inits store nothing.
+use std.meta.inline
+
+struct Span:
+    lo: u32
+    hi: u32
+
+enum Shape:
+    Round(r: f64)
+    Square(side: i32)
+    Flat
+
+let WIDTH: u8 = 3
+let WIDE: u32 = u32(WIDTH)
+let NAME = "span"
+let HALF: f64 = 0.5
+let NONE: string? = .None
+let SOME: string? = "abc"
+let SPAN = Span { lo: 1, hi: WIDE }
+let PAIR = (HALF, NAME == "x")
+let SQUARE: Shape = .Square(4)
+
+@inline(.Never)
+fn wide() -> u32:
+    WIDE + SPAN.hi
+
+@inline(.Never)
+fn name() -> string:
+    SOME.unwrap_or(NAME)
+
+@inline(.Never)
+fn area() -> f64:
+    match SQUARE:
+        .Round(r) => r * HALF
+        .Square(side) => f64(side)
+        .Flat => 0.0
+
+pub fn main() -> void:
+    if wide() == 0 || name() == "" || area() == 0.5 || NONE.is_some():
+        panic("bad")

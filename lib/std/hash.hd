@@ -380,7 +380,8 @@ fn adler32_vectors(bytes: &List[u8], start: u32) -> u32:
         let sums = Simd::[u32, 4]::splat(0)
         let prefix = Simd::[u32, 4]::splat(0)
         let weighted = Simd::[i32, 4]::splat(0)
-        for _ in 0..steps:
+        # `steps` are left at least; asked here, no load asks again.
+        while steps > 0 && n - at >= 32:
             low := Simd::[u8, 16]::load(items, at)
             high := Simd::[u8, 16]::load(items, at + 16)
             prefix = prefix + sums
@@ -395,6 +396,7 @@ fn adler32_vectors(bytes: &List[u8], start: u32) -> u32:
                 + w3.dot_pairs(fourth)
             )
             at += 32
+            steps -= 1
         a = (a + sums.reduce_sum()) % 65521
         b = (b + (prefix << 5).reduce_sum() + u32(weighted.reduce_sum())) % 65521
     # The fewer than 32 bytes left; from sums below 65521 they cannot
