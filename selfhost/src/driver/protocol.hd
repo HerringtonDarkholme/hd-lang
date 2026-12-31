@@ -43,6 +43,12 @@ pub let OP_KV_SLOT: u8 = 31
 pub let OP_STAGE_CONFIG: u8 = 128
 pub let OP_STAGE_CALL: u8 = 129
 pub let OP_STAGE_END: u8 = 130
+pub let OP_RUN_BEGIN: u8 = 131
+pub let OP_RUN_END: u8 = 132
+
+# `OP_RUN_BEGIN` source-set descriptor kinds.
+pub let RUN_SET_PARENT: u8 = 0
+pub let RUN_SET_MEM: u8 = 1
 
 # `OP_BLOB_GATHER` output modes.
 pub let GATHER_BYTES: u8 = 0
@@ -114,3 +120,4 @@ pub let STAGE_POOL: u8 = 8
 # `OP_BLOB_READ` length sentinels.
 pub let READ_ALL: u32 = 0xFFFF_FFFF
 pub let READ_LEN_PREFIXED: u32 = 0xFFFF_FFFE
+pub let READ_LEN: u32 = 0xFFFF_FFFD

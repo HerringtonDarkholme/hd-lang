@@ -53,9 +53,9 @@ pub enum Program {
     /// top-level compilation orchestration (`pkg.driver.run`), module discovery,
     /// diagnostics ordering/rendering, and source frame placement ([`Texts`]).
     Driver,
-    /// The program that does the page's editor's jobs for the tests of
-    /// `hd_web` ([`testing`]).
-    Edit,
+    /// The playground's combined stage module (`selfhost/src/bin/page_stage.hd`),
+    /// embedded packed in `hd_web` and run natively by `hd_web`'s tests ([`testing::page`]).
+    Page,
     /// The host bindings' generators, an instance per command that writes
     /// one. No stage of a build either.
     HostAbi,
@@ -135,7 +135,7 @@ impl Program {
             Program::Opt => "opt",
             Program::Code => "code",
             Program::Driver => "driver",
-            Program::Edit => "edit",
+            Program::Page => "page",
             Program::HostAbi => "host_abi",
             Program::Cache => "cache",
             Program::Durable => "durable",

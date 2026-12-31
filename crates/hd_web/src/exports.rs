@@ -12,7 +12,7 @@
 //! A compile from JS:
 //!
 //! 1. `p = hd_input(len)` sizes the request buffer; JS writes `len` request
-//!    bytes (the format is in [`crate::wire`]) at `p`.
+//!    bytes (the format is in `selfhost/src/lsp/web_wire.hd`) at `p`.
 //! 2. `status = hd_compile()` runs the request: 0 compiled, 1 compiled with
 //!    errors, 2 malformed request (or a REPL request that does not fit the
 //!    session's state).
@@ -30,7 +30,6 @@ use crate::Session;
 use hd_stages::packed::FRAME;
 
 use crate::stage::{Page, Serve};
-use crate::wire;
 
 struct State {
     session: Option<Session>,
@@ -184,7 +183,7 @@ pub extern "C" fn hd_std() -> u32 {
     })
 }
 
-/// Compiles the request buffer; the status is `wire::STATUS_*`.
+/// Compiles the request buffer; the status is `crate::STATUS_*`.
 #[unsafe(no_mangle)]
 pub extern "C" fn hd_compile() -> u32 {
     STATE.with_borrow_mut(|s| {
@@ -199,7 +198,7 @@ pub extern "C" fn hd_compile() -> u32 {
             wasm.clear();
             return 2;
         };
-        let response = wire::respond(session, input);
+        let response = session.respond(input);
         *json = response.json.into_bytes();
         *wasm = response.wasm;
         response.status

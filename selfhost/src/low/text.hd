@@ -69,7 +69,7 @@ pub fn concat(l: &mut Lower, i: u32, parts: &List[u32]) -> Result[List[u32], str
         len = l.two(.Add, ty, len, of[k]._1)
     if !is_const(parts[0]):
         at := after(l, of[0], len)
-        to := l.two(.Add, ty, at, of[0]._1)
+        to := l.along(at, of[0]._1)
         copy(l, &of.slice(1, of.len()), to)
         return .Ok([at, len])
     # A literal part's bytes say that the whole is not empty.
@@ -116,7 +116,7 @@ fn copy(l: &mut Lower, of: &List[(u32, u32)], to: u32) -> void:
             n := l.wide(len)
             _ := l.f.add(.Move, .None, &[there, here, n])
         if k + 1 < of.len():
-            to = l.two(.Add, l.reference(), to, len)
+            to = l.along(to, len)
 
 # Takes the count that the place of `store` holds, of a concatenation of `left` and
 # another string, the values `held` (`PART_PLACE`, `pkg.own.appends`): the helper
@@ -165,7 +165,7 @@ pub fn at(l: &mut Lower, text: u32, index: u32, checked: bool) -> Result[u32, st
         fits := l.two(.LessU, .I32, k, len)
         out := l.is_zero(fits)
         l.stop_if(out, "index-out-of-bounds: string index out of bounds")
-    there := l.two(.Add, l.reference(), from, k)
+    there := l.along(from, k)
     a := l.address(there)
     .Ok(l.f.add(.LoadU, .Some(.I32), &[a], size=1))
 
@@ -178,7 +178,7 @@ pub fn slice(l: &mut Lower, args: &List[u32], checked: bool) -> Result[List[u32]
     if checked:
         out := outside(&mut l.f, lo, hi, len)
         l.stop_if(out, "index-out-of-bounds: string slice out of bounds")
-    there := l.two(.Add, ty, from, lo)
+    there := l.along(from, lo)
     none := empty_text(l)
     some := l.two(.Unequal, .I32, lo, hi)
     .Ok([l.f.add(.Select, .Some(ty), &[some, there, none]), l.two(.Sub, ty, hi, lo)])
@@ -198,7 +198,7 @@ pub fn of_bytes(l: &mut Lower, args: &List[u32]) -> Result[List[u32], string]:
     let from = l.values(args[0])?[0]
     if args.len() == 3:
         by := l.one(args[1])?
-        from = l.two(.Add, l.reference(), from, by)
+        from = l.along(from, by)
     .Ok([from, l.one(args[args.len() - 1])?])
 
 ## A string of `args[0]` bytes that nothing wrote yet, but for the first `args[2]`,

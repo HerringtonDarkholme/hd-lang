@@ -24,6 +24,7 @@ getalias(Alias *a, Ref r, Fn *fn)
 		a->offset = c->bits.i;
 		a->slot = 0;
 		a->heap = HNone;
+		a->more = 0;
 		break;
 	}
 }
@@ -37,24 +38,34 @@ apart(Alias *a, int sa, Alias *b)
 		&& a->offset < 0 && a->offset + sa <= 0 && b->offset >= 0;
 }
 
-/* makes a the sum of h and p if that is an address into the heap */
-static int
-heapsum(Alias *a, Alias *h, Alias *p)
-{
-	if (h->heap != HBase || p->heap != HPos)
-		return 0;
-	*a = *p;
-	a->heap = HIn;
-	a->offset = (int64_t)((uint64_t)h->offset + (uint64_t)p->offset);
-	return 1;
-}
-
 /* Constant offsets wrap like the target's address arithmetic
  * (`add %p, -1` from INT64_MIN is valid IL, signed overflow is not C). */
 static int64_t
 offadd(int64_t a, int64_t b)
 {
 	return (int64_t)((uint64_t)a + (uint64_t)b);
+}
+
+/* makes a the sum of h and p, which is r, if that is an address into the heap,
+ * or how far one is from the heap's */
+static int
+heapsum(Alias *a, Alias *h, Alias *p, Ref r)
+{
+	if (h->heap == HBase && p->heap == HPos) {
+		*a = *p;
+		a->offset = offadd(h->offset, p->offset);
+		a->heap = HIn;
+		return 1;
+	}
+	if ((h->heap == HIn || h->heap == HPos) && !h->more && p->heap != HIn && p->heap != HBase
+	&& p->type == AUnk) {
+		*a = *h;
+		a->more = p->heap == HPos ? r.val : (uint)p->base;
+		if (p->heap == HNone)
+			a->offset = offadd(h->offset, p->offset);
+		return 1;
+	}
+	return 0;
 }
 
 int
@@ -93,7 +104,8 @@ alias(Ref p, int op, int sp, Ref q, int sq, int *delta, Fn *fn)
 	}
 
 	if ((ap.type == ACon && aq.type == ACon)
-	|| (ap.type == aq.type && ap.base == aq.base && ap.heap == aq.heap)) {
+	|| (ap.type == aq.type && ap.base == aq.base && ap.heap == aq.heap
+	&& ap.more == aq.more)) {
 		assert(ap.type == ACon || ap.type == AUnk);
 		/* if they have the same base, we
 		 * can rely on the offsets only */
@@ -187,6 +199,7 @@ fillalias(Fn *fn)
 			a->offset = 0;
 			a->slot = 0;
 			a->heap = HNone;
+			a->more = 0;
 		}
 		for (i=b->ins; i<&b->ins[b->nins]; ++i) {
 			a = 0;
@@ -199,6 +212,7 @@ fillalias(Fn *fn)
 				a->offset = 0;
 				a->slot = 0;
 				a->heap = HNone;
+				a->more = 0;
 			}
 			switch (i->op) {
 			case Oloadsb: case Oloadub: case Oloadsh: case Oloaduh:
@@ -268,8 +282,8 @@ fillalias(Fn *fn)
 					*a = a0;
 					a->offset = offadd(a->offset, a1.offset);
 				}
-				else if (!heapsum(a, &a0, &a1))
-					heapsum(a, &a1, &a0);
+				else if (!heapsum(a, &a0, &a1, i->arg[1]))
+					heapsum(a, &a1, &a0, i->arg[0]);
 				break;
 			default:
 				break;

@@ -92,6 +92,14 @@ use pkg.front.worker.{
     load_shared_file,
     store_std_index,
 }
+use pkg.front.done.{
+    FrontDone,
+    FrontHeader,
+    FrontMod,
+    FrontUnsupported,
+    write_front_done as encode_front_done,
+}
+use pkg.driver.session.{BuiltInput, FrontCheckRef, FrontIfaceRef}
 use pkg.graph.about.begun
 use pkg.graph.given.Kept
 use pkg.graph.hosts.owners
@@ -2028,11 +2036,6 @@ fn run_leaves(state: *mut State, cache: &mut UnitCache, coord_q: *mut CoordQuest
         w.u32(*n)
     left(w.bytes, coord_q, cache.store)
 
-fn write_opt_str(w: &mut Writer, text: string?) -> void:
-    w.u8(if text.is_some(): 1 else: 0)
-    for t in text:
-        w.str(t)
-
 fn write_front_done(
     state: *mut State,
     go_on: bool,
@@ -2057,50 +2060,28 @@ fn write_front_done(
     t := &opened.table
     need_pos := go_on || state.has(RUN_WANTS_POSITIONS)
     has_running_tests := test_plan_has_running(test_plan_bytes)
-    let mut w = writer()
-    w.u8(if stopped: 1 else: 0)
-    w.u8(if go_on: 1 else: 0)
-    w.u8(if need_pos: 1 else: 0)
-    w.u8(depfiles_hit)
-    w.u8(if !state.tir_render.is_empty(): 1 else: 0)
-    w.u8(if has_running_tests: 1 else: 0)
-    w.hash(opened.known.keys.package)
-    w.hash(opened.known.keys.dependencies)
-    w.u64(state.build_id)
-    match state.program_key:
-        .Some(k) =>
-            w.u8(1)
-            w.hash(k)
-        .None =>
-            w.u8(0)
-            w.hash(Hash128 { lo: 0, hi: 0 })
-    # Bug, unsupported stops, poison.
-    write_opt_str(&mut w, state.bug)
-    w.len(unsupported.len())
-    for u in unsupported:
-        w.len(u.module)
-        w.u32(u.lo)
-        w.u32(u.hi)
-        w.str(u.what)
-    w.str(poison)
-    # Placed diagnostics & lint findings (DiagBuf wire format: count + row blobs).
-    w.len(diag_count)
-    w.append(diag_rows)
-    w.len(lint_count)
-    w.append(lint_rows)
-    # Module table.
-    w.len(t.roots.len())
-    for root in &t.roots:
-        w.str(*root)
-    w.len(t.modules.len())
+    header := FrontHeader {
+        stopped,
+        go_on,
+        need_pos,
+        depfiles_hit,
+        has_tir: !state.tir_render.is_empty(),
+        has_running_tests,
+        decided_pkg: opened.known.keys.package,
+        decided_settings: opened.known.keys.dependencies,
+        build_id: state.build_id,
+        pkey: state.program_key,
+    }
+    unsup := [for u in unsupported => FrontUnsupported {
+        module: u.module,
+        lo: u.lo,
+        hi: u.hi,
+        what: u.what,
+    }]
+    let mut modules: List[FrontMod] = List::with_capacity(t.modules.len())
     for (m, module) in t.modules.iter().enumerate():
         linked := &opened.linked[m]
         skim := opened.skims.skim(m)
-        w.str(module.shown)
-        w.str(module.path)
-        w.len(module.package)
-        w.len(linked.unit)
-        w.hash(skim.source)
         let mut mflags: u8 = 0
         if skim.public_main():
             mflags |= 1
@@ -2108,155 +2089,134 @@ fn write_front_done(
             mflags |= 2
         if state.kept_unit[linked.unit]:
             mflags |= 4
-        w.u8(mflags)
-        # Uses (for `Output::uses`).
-        let mut uses: List[usize] = []
+        let mut uses: List[u32] = []
         for k in &linked.library:
-            uses.push(*k)
+            uses.push(u32(*k))
             for above in opened.linked[*k].above:
-                uses.push(above)
+                uses.push(u32(above))
         for k in &linked.test_uses:
-            uses.push(*k)
+            uses.push(u32(*k))
             for above in opened.linked[*k].above:
-                uses.push(above)
-        w.len(uses.len())
-        for k in &uses:
-            w.len(*k)
-        if go_on:
-            w.len(linked.test_uses.len())
-            for k in &linked.test_uses:
-                w.len(*k)
-            w.len(linked.deps.len())
-            for k in &linked.deps:
-                w.len(*k)
-        if need_pos:
-            w.str(framed(opened.known.printed[m]))
-            w.take_blob(skim.code_line_numbers())
-    # Units.
-    w.len(opened.graph.units.len())
-    for unit in &opened.graph.units:
-        w.str(unit.path)
-        w.len(unit.package)
-    # Shown roots.
-    shown := shown_roots(t)
-    w.len(shown.len())
-    for s in &shown:
-        w.str(s.root)
-        w.str(s.ident)
-        write_opt_str(&mut w, s.key)
-    full_back := go_on || !state.tir_render.is_empty()
-    # Interfaces (just `BlobId`s; front-only runs only need section 0).
-    w.len(state.ifaces.len())
+                uses.push(u32(above))
+        let (test_uses, deps) = if go_on:
+            ([for k in &linked.test_uses => u32(*k)], [for k in &linked.deps => u32(*k)])
+        else:
+            ([], [])
+        let (printed, code_lines) = if need_pos:
+            (framed(opened.known.printed[m]), skim.code_line_numbers())
+        else:
+            ("", [])
+        modules.push(
+            FrontMod {
+                shown: module.shown,
+                path: module.path,
+                package: u32(module.package),
+                unit: u32(linked.unit),
+                source: skim.source,
+                flags: mflags,
+                uses,
+                test_uses,
+                deps,
+                printed,
+                code_lines,
+            },
+        )
+    units := [for unit in &opened.graph.units => (unit.path, u32(unit.package))]
+    let mut ifaces: List[FrontIfaceRef?] = List::with_capacity(state.ifaces.len())
+    let mut iface_items_len: List[u32] = List::with_capacity(state.ifaces.len())
     for iface in &state.ifaces:
         match iface:
             .Some(h) =>
-                w.u8(1)
-                if full_back:
-                    w.hash(h.deep)
-                    w.u8(if h.loose: 1 else: 0)
-                    for id in &h.blobs:
-                        w.u32(*id)
-                    w.u32(h.items_len)
-                    w.u32(h.broken_blob)
-                else:
-                    w.u32(h.blobs[0])
-            .None => w.u8(0)
-    # Checks (just `BlobId`s; front-only runs only expose `whole` checks).
-    w.len(state.checks.len())
+                ifaces.push(
+                    .Some(
+                        FrontIfaceRef {
+                            deep: h.deep,
+                            loose: h.loose,
+                            blobs: h.blobs.clone(),
+                            broken_blob: h.broken_blob,
+                        },
+                    ),
+                )
+                iface_items_len.push(h.items_len)
+            .None =>
+                ifaces.push(.None)
+                iface_items_len.push(0)
+    let mut checks: List[FrontCheckRef?] = List::with_capacity(state.checks.len())
+    let mut check_items_len: List[u32] = List::with_capacity(state.checks.len())
     for check in &state.checks:
         match check:
-            .Some(c) if full_back || c.whole =>
-                w.u8(1)
-                w.u8(if c.whole: 1 else: 0)
-                w.u8(c.found)
-                w.len(c.blobs.len())
-                for id in &c.blobs:
-                    w.u32(*id)
-                if full_back:
-                    w.u32(c.items_len)
-            _ => w.u8(0)
-    # Module-cycle init runs (only non-empty units).
-    let mut non_empty_runs: List[usize] = [for (u, bytes) in state.init_runs.iter()
-        .enumerate() if !bytes.is_empty() => u]
-    w.len(non_empty_runs.len())
-    for u in &non_empty_runs:
-        w.len(*u)
-        w.blob(&state.init_runs[*u])
-    # REPL inputs table & built REPL blob mappings.
-    w.len(opened.session.inputs.len())
-    for inp in &opened.session.inputs:
-        w.u32(inp.number)
-        w.len(inp.module)
-        w.u8(if inp.library: 1 else: 0)
-    w.blob(leaves_bytes)
+            .Some(c) =>
+                checks.push(
+                    .Some(FrontCheckRef { whole: c.whole, found: c.found, blobs: c.blobs.clone() }),
+                )
+                check_items_len.push(c.items_len)
+            .None =>
+                checks.push(.None)
+                check_items_len.push(0)
+    init_runs := [for (u, bytes) in state.init_runs.iter().enumerate() if !bytes.is_empty() => (
+        u32(u),
+        bytes.clone(),
+    )]
+    repl_sorted := [for inp in &opened.session.inputs => (inp.number, u32(inp.module), inp.library)]
     let mut built_nums: List[u32] = [for (n, _) in &state.repl_built => *n]
     built_nums.sort()
-    w.len(built_nums.len())
-    for n in &built_nums:
-        b := &state.repl_built[n]
-        w.u32(*n)
-        w.u32(
-            match b.iface_unit:
-                .Some(u) => u32(u)
-                .None => 0xFFFF_FFFF
+    repl_built := [for n in &built_nums => (
+        *n,
+        BuiltInput {
+            unit: state.repl_built[n].iface_unit,
+            header_blob: state.repl_built[n].header_blob,
+            module: state.repl_built[n].check_module,
+        },
+    )]
+    let (doc_pages, scopes_out) = if state.has(RUN_DOC_SCOPES):
+        (
+            [for (m, linked) in opened.linked.iter().enumerate() if (
+                t.modules[m].package == 0
+                || t.packages[t.modules[m].package].name != "std"
+            ) && linked.paged => t.modules[m].path],
+            doc_scopes.clone(),
         )
-        w.u32(b.header_blob)
-        w.u32(
-            match b.check_module:
-                .Some(m) => u32(m)
-                .None => 0xFFFF_FFFF
-        )
-    # Optional outputs.
-    w.blob(ungranted_bytes)
-    w.len(case_needs.len())
-    for (m, names) in case_needs:
-        w.len(m)
-        w.len(names.len())
-        for name in names:
-            w.str(*name)
-    w.blob(host_owners_bytes)
-    w.u8(if has_editor: 1 else: 0)
-    if has_editor:
-        w.blob(editor_bytes)
-    if state.has(RUN_DOC_SCOPES):
-        doc_pages := [for (m, linked) in opened.linked.iter().enumerate() if (
-            t.modules[m].package == 0
-            || t.packages[t.modules[m].package].name != "std"
-        ) && linked.paged => t.modules[m].path]
-        w.len(doc_pages.len())
-        for page in &doc_pages:
-            w.str(*page)
-        w.len(doc_scopes.len())
-        for (path, bytes) in doc_scopes:
-            w.str(path)
-            w.blob(bytes)
     else:
-        w.len(0)
-        w.len(0)
-    w.blob(test_plan_bytes)
-    # TIR render tuples (empty in normal builds).
-    w.len(state.tir_render.len())
-    for (m, own_b, bodies_b, frames_b) in &state.tir_render:
-        w.len(m)
-        w.u32(own_b)
-        w.u32(bodies_b)
-        w.u32(frames_b)
-    # Counters.
-    write_strs(&mut w, &state.modules_checked)
-    write_strs(&mut w, &state.ifaces_built)
-    write_strs(&mut w, &state.parsed)
-    w.len(state.check_keys.len())
-    for (path, key) in &state.check_keys:
-        w.str(path)
-        w.hash(key)
-    w.len(state.deep_hashes.len())
-    for (path, deep) in &state.deep_hashes:
-        w.str(path)
-        w.hash(deep)
-    w.len(state.computed_header)
-    w.len(state.computed_order)
-    w.len(state.computed_coherence)
-    w.bytes
+        ([], [])
+    done := FrontDone {
+        header,
+        bug: state.bug,
+        unsupported: unsup,
+        poison,
+        diag_count,
+        diag_rows_raw: diag_rows,
+        lint_count,
+        lint_rows_raw: lint_rows,
+        roots: t.roots.clone(),
+        modules,
+        units,
+        shown_roots: shown_roots(t),
+        ifaces,
+        iface_items_len,
+        checks,
+        check_items_len,
+        init_runs,
+        repl_sorted,
+        leaves_blob: leaves_bytes.clone(),
+        repl_built,
+        ungranted_bytes: ungranted_bytes.clone(),
+        case_needs: [for (m, names) in case_needs => (u32(m), names.clone())],
+        host_owners: host_owners_bytes.clone(),
+        editor: if has_editor: .Some(editor_bytes.clone()) else: .None,
+        doc_pages,
+        doc_scopes: scopes_out,
+        test_plan_blob: test_plan_bytes.clone(),
+        tir_render: state.tir_render.clone(),
+        modules_checked: state.modules_checked.clone(),
+        ifaces_built: state.ifaces_built.clone(),
+        parsed: state.parsed.clone(),
+        check_keys: state.check_keys.clone(),
+        deep_hashes: state.deep_hashes.clone(),
+        computed_header: state.computed_header,
+        computed_order: state.computed_order,
+        computed_coherence: state.computed_coherence,
+    }
+    encode_front_done(&done)
 
 fn test_plan_has_running(bytes: &List[u8]) -> bool:
     if bytes.is_empty():
@@ -2274,8 +2234,3 @@ fn test_plan_has_running(bytes: &List[u8]) -> bool:
             return true
         _ := r.u32()
     false
-
-fn write_strs(w: &mut Writer, items: &List[string]) -> void:
-    w.len(items.len())
-    for s in items:
-        w.str(*s)

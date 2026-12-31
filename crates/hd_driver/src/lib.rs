@@ -29,7 +29,7 @@ pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 mod chunks;
 pub use chunks::ChunkPrice;
 pub mod diagnostics;
-mod host;
+pub mod host;
 mod host_declarations;
 pub mod ide;
 #[cfg(feature = "fixtures")]
@@ -51,8 +51,7 @@ pub use host_declarations::HostPackage;
 pub use positions::{PositionPool, Positions};
 pub use report::Counters;
 pub use texts::Texts;
-use toolchains::Toolchains;
-pub use toolchains::compiler;
+pub use toolchains::{Toolchains, compiler, toolchains_for};
 pub use values::CachePlace;
 
 /// The file of a test case, and how a manifest names a capability that it needs.
@@ -903,6 +902,14 @@ impl CacheSection {
         CacheSection { bytes, range }
     }
 
+    pub(crate) fn into_arc(self) -> Arc<[u8]> {
+        if self.range == (0..self.bytes.len()) {
+            self.bytes
+        } else {
+            Arc::from(&*self)
+        }
+    }
+
     /// The `part` of `bytes` that a reader of these gave.
     fn part(bytes: &Arc<[u8]>, part: &[u8]) -> Option<CacheSection> {
         let start = part.as_ptr().addr().checked_sub(bytes.as_ptr().addr())?;
@@ -1171,16 +1178,7 @@ fn build_packages_inner(
     let listed = listing(&ins);
 
     // One unified DriverHost for all slots (0=driver, 1=front, 2=opt, 3=code, 4=tir_view).
-    let keep = Arc::new(host::HostKeep::new(
-        selfhost::Session::holding_driver(1),
-        threads,
-    ));
-    keep.register_session(1, selfhost::Session::holding(threads));
-    keep.register_slot(
-        2,
-        Arc::new(|init, n| selfhost::Session::holding_opt(n, Arc::from(init))),
-    );
-    keep.register_slot(3, Arc::new(|_, n| selfhost::Session::holding_code(n)));
+    let keep = host::HostKeep::standard(threads);
     #[cfg(feature = "testing")]
     keep.register_session(4, selfhost::Session::holding_tir_view(threads));
 
@@ -1221,7 +1219,7 @@ fn build_packages_inner(
         std_source_error(host.std, &mut diags);
         return (failed_output(diags, packages, toolchain), Vec::new());
     }
-    if let Some(why) = driver.sources.changed() {
+    if let Some(why) = driver.changed() {
         let mut diags = DiagBuf::default();
         diags.internal_error(NOWHERE, why);
         return (failed_output(diags, packages, toolchain), Vec::new());
@@ -1261,6 +1259,7 @@ fn build_packages_inner(
         return (failed_output(diags, packages, toolchain), Vec::new());
     };
     out.texts = driver
+        .root_run
         .sources
         .texts
         .get()

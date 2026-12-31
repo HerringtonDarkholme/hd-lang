@@ -215,19 +215,103 @@ fn length(rest: &mut &[u8]) -> usize {
     usize::try_from(hd_base::leb::take(rest, 32).expect("a whole length")).expect("fits usize")
 }
 
-/// The answer to `job`, one of the page's editor's
-/// (`selfhost/src/bin/edit_stage.hd`), from an instance of its own, with `serve`
-/// for what it asks.
+/// The playground's combined `page.wasm` stage (`selfhost/src/bin/page_stage.hd`),
+/// run natively on Node for `hd_web`'s tests so native tests execute the exact
+/// same stage as the browser without pulling web code into `driver_stage.hd`.
 ///
-/// # Errors
-/// The build holds no such stage, or it failed.
-pub fn editor(
-    job: Vec<u8>,
-    serve: &mut (dyn FnMut(&[u8]) -> Vec<u8> + '_),
-) -> Result<Vec<u8>, String> {
-    static STAGE: Runner = Runner(Program::Edit, OnceLock::new());
-    let [answer, ..] = STAGE.tool()?.run(job, serve)?;
-    answer.ok_or("the stage gave no answer".to_owned())
+/// # Panics
+/// `target/stages/page.wasm` is missing or unreadable (run `bash scripts/build-stages.sh`).
+#[must_use]
+pub fn page() -> &'static Embedded {
+    static PAGE: OnceLock<Embedded> = OnceLock::new();
+    PAGE.get_or_init(|| {
+        let stages = StageDir::dev().unwrap_or_else(|why| panic!("{why}"));
+        let path = stages.path(Program::Page);
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| {
+            panic!(
+                "stage `page` ({}) cannot be read: {e}; run: bash scripts/build-stages.sh",
+                path.display()
+            )
+        });
+        assert!(
+            bytes.starts_with(b"\0asm"),
+            "stage `page` ({}) is not a WebAssembly module",
+            path.display()
+        );
+        let hash = hd_base::hash128(&bytes);
+        let dir = std::env::temp_dir().join("hd-test-stages");
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+        let copied = dir.join(Program::Page.wasm_file(hash));
+        if !copied.is_file() {
+            publish(&copied, &bytes).unwrap_or_else(|why| panic!("{why}"));
+        }
+        let nodes = Arc::new(NodeStages::new(
+            &[(Program::Page, copied.as_path())],
+            &dir,
+            OsStr::new("node"),
+            |_| (),
+        ));
+        Embedded {
+            runner: Arc::new(PageNodeStages(nodes)),
+            driver: hash,
+            front: hash,
+            opt: hash,
+            code: hash,
+            engine: hd_base::hash128(b"node"),
+        }
+    })
+}
+
+/// `StageRunner` over `page.wasm` on Node matching `crates/hd_web/src/stage.rs`:
+/// first job byte selects `FRONT=1`, `CODE=2`, `OPT=3`, or `TEXTS=4`, and each
+/// `Program::Driver` (`TEXTS`) job runs on a fresh instance dropped on return.
+struct PageNodeStages(Arc<NodeStages>);
+
+impl PageNodeStages {
+    fn resident(&self, first: Vec<u8>) -> Result<Box<dyn Front>, String> {
+        let mut stage = self.0.tool(Program::Page)?;
+        stage.run(first, &mut |_| Vec::new())?;
+        Ok(stage)
+    }
+}
+
+impl StageRunner for PageNodeStages {
+    fn front(&self) -> Result<Box<dyn Front>, String> {
+        self.resident(vec![1])
+    }
+
+    fn code(&self) -> Result<Box<dyn Front>, String> {
+        self.resident(vec![2])
+    }
+
+    fn opt(&self, mut settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
+        settings.insert(0, 3);
+        self.resident(settings)
+    }
+
+    fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
+        match program {
+            Program::Driver => Ok(Box::new(PageTexts(Arc::clone(&self.0)))),
+            _ => Err(format!(
+                "the page's compiler has no `{}` stage",
+                program.name()
+            )),
+        }
+    }
+}
+
+struct PageTexts(Arc<NodeStages>);
+
+impl Front for PageTexts {
+    fn run(
+        &mut self,
+        job: Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<crate::UnitColumns, String> {
+        let mut stage = self.0.tool(Program::Page)?;
+        stage.run(vec![4], &mut |_| Vec::new())?;
+        stage.run(job, serve)
+    }
 }
 
 static TEXTS: Texts = Texts::new(|| {
