@@ -31,6 +31,7 @@ pub(crate) fn precompile_reusing(
     _wasm: &[u8],
     _out: &std::path::Path,
     _epochs: bool,
+    _linked: bool,
 ) -> Result<Vec<u8>, String> {
     missing()
 }

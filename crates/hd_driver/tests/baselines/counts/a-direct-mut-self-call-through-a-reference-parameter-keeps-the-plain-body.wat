@@ -6,7 +6,7 @@
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $"impl Node.walk'1" (param $self i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $left i32) (local $right i32) (local $t1 i32) (local $t4 i64)
     ;; 16 |         let .Some(left) = self.left else:
     local.get $self

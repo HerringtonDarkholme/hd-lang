@@ -2,13 +2,12 @@
 (module
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $guard (param $log i32) (param $label.0 i32) (param $label.1 i32) (result i32 i32 i32)
     ;; 21 |     Guard { log: log, label: label }
     local.get $log
@@ -50,20 +49,9 @@
     local.get $size
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $size
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
       local.get $self'2
-      local.get $size
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[string]"
+      i32.const 0
+      call_indirect $table0 (param i32)
     end
     local.get $self'2
     i32.load $heap
@@ -120,20 +108,9 @@
     local.get $size
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $size
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
       local.get $log
-      local.get $size
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[string]"
+      i32.const 0
+      call_indirect $table0 (param i32)
     end
     local.get $log
     i32.load $heap

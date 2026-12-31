@@ -1,0 +1,125 @@
+## What a move leaves of a value: nothing, in a way that the ends of the value's
+## other parts can tell.
+##
+## Cost: O(steps of the place), and the values of its root.
+use pkg.emit.discr.meets
+use pkg.emit.layout.{Discr, Leaf}
+use pkg.low.cell
+use pkg.low.lower.{At, Lower}
+use pkg.low.variant
+use pkg.tir.body.{Proj, is_const}
+
+# An enum on the way to the part, whose variant a value says that the part may
+# share bytes with: where the enum lies, its type and the variant.
+struct Outer:
+    at: At
+    ty: u32
+    variant: u32
+    disc: Discr
+    # The last value there that says this variant.
+    last: u32
+
+## `Empty` of place word `w`: zeros where a move took the value, but the enums on
+## its way still say their variants.
+pub fn empty(l: &mut Lower, w: u32) -> Result[void, string]:
+    p := l.b.decode_place(w).ok_or("a malformed place")?
+    match p.root:
+        .Value(v) if p.proj.is_empty() || is_const(v) => return .Ok(())
+        .Value(_) => pass
+        .Local(x) if l.cells.contains_key(&x) =>
+            return if p.proj.is_empty(): cell.empty(l, x) else: .Ok(())
+        # A home's flags say what it holds.
+        .Local(x) if l.homes.contains_key(&x) => return .Ok(())
+        .Local(_) => pass
+        _ => return .Ok(())
+    if p.proj.contains(&Proj.Deref):
+        return .Ok(())
+    let (root, whole) = l.root(&p)?
+    let mut at = root.clone()
+    let ty = whole
+    let mut outer: List[Outer] = []
+    let k: usize = 0
+    while k < p.proj.len():
+        match p.proj[k]:
+            .Variant(v) =>
+                match &l.flat(ty)?.disc:
+                    .Cell(d) =>
+                        match &d.enc:
+                            .Niche(_, _, _, start, bytes) if d.enc.reads(0) != v =>
+                                mask := 0xFFFF_FFFF >> (32 - 8 * u32(if bytes < 4: bytes else: 4))
+                                outer.push(
+                                    Outer {
+                                        at: at.clone(),
+                                        ty,
+                                        variant: v,
+                                        disc: d.clone(),
+                                        last: start.wrapping_sub(1) & mask,
+                                    },
+                                )
+                            _ => pass
+                    .One(_) => pass
+            _ => pass
+        let (next, t, steps) = l.step(&at, ty, &p.proj, k)?
+        at = next
+        ty = t
+        k += steps
+    if !l.cx().needs_drop(ty):
+        return .Ok(())
+    match (&root, &at):
+        (.Vars(all), .Vars(part)) =>
+            leaves := l.mem(whole)?
+            gone := [for c in 0..all.len() if shares(&leaves.leaves, all, c, part) => all[c]]
+            l.clear_vars(&gone)
+            for o in &outer:
+                let .Vars(of) = &o.at else:
+                    continue
+                to := of[usize(o.disc.value)]
+                if gone.contains(&to):
+                    v := says(l, o)
+                    l.set(to, v)
+        (_, .Mem(a, off)) =>
+            size := l.mem(ty)?.size
+            l.zero(a, off, ty)?
+            for o in &outer:
+                let .Mem(from, by) = &o.at else:
+                    continue
+                leaf := o.disc.leaf.after(by)
+                if leaf.offset < off + size && off < leaf.offset + leaf.bytes:
+                    v := says(l, o)
+                    to := l.address(from)
+                    l.write_leaf(to, &leaf, v)
+        _ => return .Err("a move out of a value that does not change")
+    .Ok(())
+
+## Zeros over the `t` value at `at`, all of a local or a part of what lies in
+## memory.
+pub fn vacate(l: &mut Lower, at: &At, t: u32) -> Result[void, string]:
+    match at:
+        .Vars(vars) =>
+            l.clear_vars(vars)
+            .Ok(())
+        .Globals(of) =>
+            tys := l.tys(t)?
+            for k in 0..of.len():
+                zero := l.f.number(tys[k], 0)
+                l.set_variable(of[k], zero)
+            .Ok(())
+        .Mem(a, off) => l.zero(a, off, t)
+        _ => .Err("a move out of a value that does not change")
+
+# Whether value `c` of `all`, laid out as `leaves`, shares bytes with one of
+# `part`.
+fn shares(leaves: &List[Leaf], all: &List[u32], c: usize, part: &List[u32]) -> bool:
+    for v in part:
+        # A value's variables follow each other.
+        if meets(&leaves[c], &leaves[usize(*v - all[0])]):
+            return true
+    false
+
+# The value that still says `o`'s variant.
+fn says(l: &mut Lower, o: &Outer) -> u32:
+    # The variant holds a reference there, whose end counts what it names.
+    if l.cx().names_object_at(o.ty, o.variant, o.disc.leaf.offset):
+        name := l.program.empty_buffer()
+        return l.f.add(.Named, .Some(l.reference()), &[], imm=u64(name))
+    l.f.number(variant.class_ty(o.disc.leaf.val), u64(o.last))

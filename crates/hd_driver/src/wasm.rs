@@ -15,28 +15,30 @@ use hd_base::Hash128;
 
 pub use origins::{FunctionOrigins, InstructionOrigin, StaticData, read_origins};
 
-/// WebAssembly extensions available to instruction selection. Raw Wasm
-/// defaults to the baseline, independently of optimizer tuning.
+/// What instruction selection may use beside what every engine runs, which is
+/// the default, independently of optimizer tuning.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WasmFeatures {
-    /// The target implements the wide arithmetic proposal.
-    pub wide_arithmetic: bool,
+    /// Only hd's own engine runs the module: it has the wide arithmetic
+    /// proposal, and takes functions in hd's low-level IR (`pkg.emit.direct`),
+    /// which no other engine reads.
+    pub native: bool,
 }
 
 impl WasmFeatures {
-    /// Extensions guaranteed by a fixed engine.
+    /// Those of a module for one engine.
     #[must_use]
     pub const fn for_target(target: hd_base::EngineTarget) -> Self {
         Self {
-            wide_arithmetic: matches!(target, hd_base::EngineTarget::Native),
+            native: matches!(target, hd_base::EngineTarget::Native),
         }
     }
 
     /// The complete feature set for artifact and unit keys.
     #[must_use]
     pub fn bits(self) -> u8 {
-        let Self { wide_arithmetic } = self;
-        u8::from(wide_arithmetic)
+        let Self { native } = self;
+        u8::from(native)
     }
 }
 

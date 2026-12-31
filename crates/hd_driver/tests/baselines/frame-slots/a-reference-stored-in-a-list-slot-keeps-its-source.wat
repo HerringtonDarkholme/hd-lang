@@ -4,7 +4,7 @@
   (import "fixture" "make" (func $make (param i32) (result i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[&P]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[&P]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[&P]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[&P]" (param i32 i32)))
+  (import "fixture" "push_in_room[&P]" (func $"push_in_room[&P]" (param i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[&P, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[&P, usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].len[&P]" (func $"impl[T] List[T].len[&P]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].at[&P]" (func $"impl[T] Buffer[T].at[&P]" (param i32 i32) (result i32)))
@@ -121,7 +121,7 @@
       local.set $d
       local.get $t1
       local.get $d
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[&P]"
+      call $"push_in_room[&P]"
       i32.const 0
       local.set $d
       i32.const 0
@@ -183,9 +183,9 @@
           call $"impl[T] List[T].len[&P]"
           i32.ge_u
           if
-            i32.const 115 ;; &"index-out-of-bounds"
+            i32.const 65 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 134 ;; &"list index out of bounds"
+            i32.const 84 ;; &"list index out of bounds"
             i32.const 24
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -267,7 +267,7 @@
       call $"impl StringBuilder.value_at"
       local.tee $previous
       i32.const 0
-      i32.const 481 ;; &"j"
+      i32.const 431 ;; &"j"
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $previous

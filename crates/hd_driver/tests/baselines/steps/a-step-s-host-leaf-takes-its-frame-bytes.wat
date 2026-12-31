@@ -7,16 +7,15 @@
     i32.const 44
     i32.const 10
     call $rt:new
-    local.set $t0
-    local.get $t0
+    local.tee $t0
     i32.const 0
     i32.const 44
     memory.fill $heap
     local.get $t0
-    i32.const 64
+    i32.const 65
     i32.store $heap
     local.get $t0
-    i32.const 65
+    i32.const 66
     i32.store $heap offset=4
     local.get $t0
     i32.const -1

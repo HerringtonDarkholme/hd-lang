@@ -240,7 +240,7 @@ pub fn widen(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
 
 # The walk from the table of a trait value found through `from` to that of
 # trait value type `to`.
-fn widening(em: &mut Em, from: u32, to: u32) -> List[u32]?:
+pub fn widening(em: &mut Em, from: u32, to: u32) -> List[u32]?:
     value := referent(em.link.cx.pool, from)
     let signed = em.link.signed.as_mut()?
     let (trait_, args) = signed.table_trait(to)?
@@ -248,7 +248,7 @@ fn widening(em: &mut Em, from: u32, to: u32) -> List[u32]?:
 
 # Types at run time.
 
-fn parts(em: &Em, t: u32) -> Result[TypeIdParts, string]:
+pub fn parts(em: &Em, t: u32) -> Result[TypeIdParts, string]:
     let .Some((name, shown)) = em.link.type_id(t) else:
         return .Err("a type of no name")
     .Ok(TypeIdParts { name, shown })

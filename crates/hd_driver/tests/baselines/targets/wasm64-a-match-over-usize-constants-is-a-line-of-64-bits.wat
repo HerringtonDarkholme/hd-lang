@@ -4,14 +4,10 @@
   (import "fixture" "rt:new" (func $rt:new (param i64 i32) (result i64)))
   (import "fixture" "println[string]" (func $"println[string]" (param i64 i64 i64 i64)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i64)))
-  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i64) (result i64)))
-  (import "fixture" "impl[T] List[T].push[Size]" (func $"impl[T] List[T].push[Size]" (param i64 i32)))
   (import "fixture" "free_room" (func $free_room (param i64 i64)))
   (import "fixture" "heap_floor" (global $heap_floor i64))
-  (import "fixture" "stack" (global $stack (mut i64)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i64)))
-  (import "fixture" "heap" (memory $heap i64 129))
+  (import "fixture" "heap" (memory $heap i64 1))
   (func $main (param $provider0 i64) (param $provider0.vtable i64) (local $remaining i64) (local $at i64) (local $t0 i64) (local $t1 i64)
     ;; 29 |     println("${total()}")
     call $total
@@ -80,22 +76,7 @@
     i64.const 7
     i64.add
   )
-  (func $total (result i64) (local $total i64) (local $block i64) (local $t0 i64) (local $t2 i64) (local $t1 i64) (local $t3 i64)
-    ;; 23 |     let total: usize = 0
-    global.get $stack
-    global.get $stack_limit
-    i64.sub
-    i64.const 32
-    i64.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i64.const 32
-    i64.sub
-    local.tee $t0
-    global.set $stack
+  (func $total (result i64) (local $total i64) (local $block i64) (local $t0 i64)
     ;; 24 |     for s in [Size.Small, .Mid, .Large, .Huge]:
     i64.const 12
     call $alloc
@@ -105,68 +86,36 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    ;; 23 |     let total: usize = 0
-    local.get $t0
-    ;; 24 |     for s in [Size.Small, .Mid, .Large, .Huge]:
     local.get $block
     i64.const 8
     i64.add
-    ;; 23 |     let total: usize = 0
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    i64.store $heap offset=8
-    ;; 24 |     for s in [Size.Small, .Mid, .Large, .Huge]:
-    local.get $t0
-    i64.const 4
-    i64.store $heap offset=16
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    i64.const 8
-    i64.add
+    local.tee $block
     i32.const 0
-    call $"impl[T] List[T].push[Size]"
-    local.get $t0
-    i64.const 8
-    i64.add
+    i32.store8 $heap
+    local.get $block
     i32.const 1
-    call $"impl[T] List[T].push[Size]"
-    local.get $t0
-    i64.const 8
-    i64.add
+    i32.store8 $heap offset=1
+    local.get $block
     i32.const 2
-    call $"impl[T] List[T].push[Size]"
-    local.get $t0
-    i64.const 8
-    i64.add
+    i32.store8 $heap offset=2
+    local.get $block
     i32.const 3
-    call $"impl[T] List[T].push[Size]"
-    local.get $t0
-    i64.load $heap offset=8
-    local.get $t0
-    i64.load $heap offset=16
-    local.get $t0
-    i64.load $heap offset=24
-    local.set $block
-    local.set $t1
-    local.set $t2
+    i32.store8 $heap offset=3
     block
       loop
-        local.get $t3
-        local.get $block
+        local.get $t0
+        i64.const 4
         i64.ge_u
         br_if 1
     ;; 25 |         total += falling(s)
         local.get $total
     ;; 24 |     for s in [Size.Small, .Mid, .Large, .Huge]:
-        local.get $t2
-        local.get $t3
-        local.get $t3
+        local.get $block
+        local.get $t0
+        local.get $t0
         i64.const 1
         i64.add
-        local.set $t3
+        local.set $t0
         i64.add
         i32.load8_u $heap
     ;; 25 |         total += falling(s)
@@ -177,20 +126,16 @@
         br 0
       end
     end
-    local.get $t1
+    i64.const 4
+    local.tee $t0
     i64.const 0
     i64.gt_u
     if
-      local.get $t2
-      local.get $t1
+      local.get $block
+      local.get $t0
       call $free_room
     end
     ;; 26 |     total
     local.get $total
-    ;; 23 |     let total: usize = 0
-    local.get $t0
-    i64.const 32
-    i64.add
-    global.set $stack
   )
 )

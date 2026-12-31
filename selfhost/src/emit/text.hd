@@ -11,6 +11,7 @@
 use pkg.emit.code.{EMPTY_STRING, HEAP, I32, I64}
 use pkg.emit.discr.making
 use pkg.emit.emitter.Em
+use pkg.emit.literals.{Literals, some_bytes}
 use pkg.emit.loan
 use pkg.emit.op
 use pkg.emit.op.mem
@@ -21,22 +22,18 @@ use pkg.emit.place.flat_of
 use pkg.emit.susp
 use pkg.emit.sym.Helper
 use pkg.emit.value.{From, push_value}
-use pkg.tir.body.{Body, Proj, READ_BORROW, is_const}
+use pkg.tir.body.{READ_BORROW, is_const}
 use pkg.tir.count.{PLACE_EMPTIED, PLACE_LEFT, STORE_CHECKS}
 use pkg.tir.tag
-use pkg.tir.text_tests.SHORT
 use pkg.types.intern.NONE
 use pkg.types.pool.STRING
 
 ## What is known of the strings of the function being emitted.
 pub struct Texts:
-    ## The constant each value stands for.
-    origins: Map[u32, u32?] = {}
+    pub literals: Literals = Literals.new()
     ## The locals that hold what the first of a group of comparisons loaded
     ## (`Body.text_tests`).
     words: Map[u32, List[u32]] = {}
-    ## How many values [`constant`] has walked.
-    pub walked: usize = 0
 
 impl Texts:
     pub fn none() -> Texts:
@@ -94,7 +91,7 @@ pub fn concat(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
     # A literal part's bytes say that the whole is not empty.
     let some = false
     for p in parts:
-        some = some || literal(em, *p)
+        some = some || some_bytes(&*em.b, &mut em.link.cx, *p)
     if !some:
         em.code.get(len)
         em.code.addr_op(op.I32_EQZ, op.I64_EQZ)
@@ -131,18 +128,6 @@ fn copied(em: &mut Em, i: u32, parts: &List[u32], locals: (u32, u32, u32)) -> Re
     em.code.get(at)
     em.code.get(len)
     em.store(i)
-
-## Whether part `r` is a literal of some bytes.
-fn literal(em: &mut Em, r: u32) -> bool:
-    if r == NONE || !is_const(r):
-        return false
-    let .Some((t, bits)) = em.b.const_of(r) else:
-        return false
-    if em.link.cx.strip(t) != u32(STRING):
-        return false
-    match em.b.strings.get(usize(bits)):
-        .Some(s) => !s.is_empty()
-        .None => false
 
 ## Pushes `left + right`, value `i`, which takes the count that the place it is
 ## stored to holds, `how` as `PART_PLACE` says (`pkg.own.appends`): the append
@@ -284,6 +269,12 @@ pub fn char_from_scalar(em: &mut Em, i: u32, point: u32) -> Result[void, string]
 
 # Equality.
 
+fn short(em: &mut Em, r: u32) -> List[u8]?:
+    was := em.texts.literals.walked
+    found := em.texts.literals.short(&*em.b, &mut em.link.cx, r)
+    em.steps += u64(em.texts.literals.walked - was)
+    found
+
 ## Value `i`, whether strings `args` are equal.
 pub fn equal(em: &mut Em, i: u32, args: &List[u32]) -> Result[void, string]:
     let (left, right) = (args[0], args[1])
@@ -293,60 +284,6 @@ pub fn equal(em: &mut Em, i: u32, args: &List[u32]) -> Result[void, string]:
         em.code.call(.Inst(em.link.runtime.str_eq))
         em.store(i)?
     .Ok(())
-
-## The constant `r` stands for through identity coercions, newtype wraps and
-## newtype field reads. Every value on the way is remembered, so each is
-## walked once a function.
-fn constant(em: &mut Em, r: u32) -> u32?:
-    b := em.b
-    let mut way: List[u32] = []
-    let at = r
-    let mut found: u32? = .None
-    while at != NONE:
-        if is_const(at):
-            found = .Some(at)
-            break
-        match em.texts.origins.get(&at).copied():
-            .Some(known) =>
-                found = known
-                break
-            .None => pass
-        way.push(at)
-        em.texts.walked += 1
-        em.steps += 1
-        k := usize(at)
-        t := b.tags[k]
-        if t == tag.COERCE && b.coercion(k) == tag.C_IDENTITY:
-            at = b.a[k]
-        else if t == tag.NEW_STRUCT && em.link.cx.newtype(b.ty[k]).is_some():
-            at = b.record_first(b.b[k]).unwrap_or(NONE)
-        else if t == tag.READ:
-            at = newtype_read(em, k)
-        else:
-            break
-    for v in &way:
-        em.texts.origins[*v] = found
-    found
-
-## The newtype value whose one field `Read` `k` reads, `NONE` for another
-## read.
-fn newtype_read(em: &Em, k: usize) -> u32:
-    let .Some(p) = em.b.decode_place(em.b.a[k]) else:
-        return NONE
-    match p.root:
-        .Value(v) =>
-            if p.proj == [Proj.Field(0)] && em.link.cx.newtype(em.ty_of(v)).is_some(): v else: NONE
-        _ => NONE
-
-## The bytes of `r` when it stands for a literal short enough to compare
-## inline.
-fn short(em: &mut Em, r: u32) -> List[u8]?:
-    c := constant(em, r)?
-    let (t, bits) = em.b.const_of(c)?
-    if t != u32(STRING):
-        return .None
-    text := em.b.strings.get(usize(bits))?
-    if text.len() > SHORT: .None else: .Some(text.to_utf8())
 
 fn drop_both(em: &mut Em) -> void:
     for _ in 0..4:
@@ -445,48 +382,3 @@ fn equal_short(em: &mut Em, i: u32, left: u32, right: u32) -> Result[bool, strin
             em.texts.words[i] = words
     em.store(i)?
     .Ok(true)
-
-tests:
-    use std.testing.assert_equal
-    use pkg.emit.emitter.new_em
-    use pkg.emit.layout.{new_cx, new_env}
-    use pkg.emit.request.Link
-    use pkg.tir.body.{CONST_BIT, ELABORATED}
-    use pkg.types.intern.Paths
-    use pkg.types.pool.{BOOL, VOID, new_pool}
-
-    fn row(b: &mut Body, t: u8, x: u32, y: u32, ty: u32) -> u32:
-        b.tags.push(t)
-        b.a.push(x)
-        b.b.push(y)
-        b.ty.push(ty)
-        b.syn.push(NONE)
-        u32(b.tags.len()) - 1
-
-    fn record(b: &mut Body, words: List[u32]) -> u32:
-        at := u32(b.extra.len())
-        b.extra.push(u32(words.len()))
-        b.extra.extend(words)
-        at
-
-    fn em_of(b: Body) -> Em:
-        let mut em = new_em(Link::empty(new_cx(new_pool(), new_env(), false), Paths::new()))
-        em.b = box(b)
-        em
-
-    it("walks a constant's 20,000 coercions once, whoever asks"):
-        let mut b = Body {
-            item: 0,
-            kind: 0,
-            phase: ELABORATED,
-            consts: [(u32(STRING), 0)],
-            strings: ["ab"],
-        }
-        kind := record(&mut b, [tag.C_IDENTITY])
-        let from = CONST_BIT
-        for _ in 0..20_000:
-            from = row(&mut b, tag.COERCE, from, kind, u32(STRING))
-        let mut em = em_of(b)
-        for v in 0..20_000:
-            assert_equal(short(&mut em, u32(v)), .Some([97, 98]))
-        assert_equal(em.texts.walked, 20_000)

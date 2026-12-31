@@ -5,7 +5,7 @@
 ## what the host makes of it is `host/package-providers.test.ts`.
 use pkg.cached.{CHECK, Kept, linked}
 use pkg.checked.{own_name, package}
-use pkg.wasm.each_op
+use pkg.wasm.{DIRECT, each_op}
 use pkg.world.{Files, World, needing, world}
 use pkg.{checkout, exits, native, program}
 use std.fs.{FsRead, FsWrite, canonicalize, read_text}
@@ -159,11 +159,11 @@ it("chooses the instructions by the engine of the provider", timeout=3minutes):
     )
     let mut portable: List[List[u8]] = []
     script := "\"provider.ts\""
-    for (command, provider, links, checks, wide) in [
-        ("run", script, true, true, 0usize),
-        ("build", script, true, false, 0),
-        ("run", script, false, false, 0),
-        ("run", "{ c = \"hd_server\" }", true, true, 1),
+    for (command, provider, links, checks, portable_code) in [
+        ("run", script, true, true, true),
+        ("build", script, true, false, true),
+        ("run", script, false, false, true),
+        ("run", "{ c = \"hd_server\" }", true, true, false),
     ]:
         manifest := given.at.read!("hd.toml")
         let (before, _) = manifest.split_once("\"main.Server\" = ").expect(manifest)
@@ -171,7 +171,7 @@ it("chooses the instructions by the engine of the provider", timeout=3minutes):
         seen := Kept::after!(given.at.cache)
         ran := given.at.hd!([command])
         # There is no such library.
-        exits(&ran, if wide == 0: 0 else: 101)
+        exits(&ran, if portable_code: 0 else: 101)
         checked := !given.kept!(seen.clone(), CHECK).is_empty()
         assert_equal(checked, checks, "$command with $provider")
         # The program as it was linked, and as the host of its engine takes it.
@@ -179,17 +179,14 @@ it("chooses the instructions by the engine of the provider", timeout=3minutes):
             0
         ].clone()]
         for module in &modules:
-            let found: usize = 0
-            # i64.mul_wide_u
-            each_op(module, fn(_k, op):
-                if op.code == 0xFC16:
-                    found += 1
-            )
-            assert_equal(found, wide, "$command with $provider")
+            # What only `native` runs: i64.mul_wide_u and hd's low-level IR.
+            let own = false
+            each_op(module, fn(_k, op): own = own || op.code == 0xFC16 || op.code == DIRECT)
+            assert_equal(own, !portable_code, "$command with $provider")
         assert_equal(!modules.is_empty(), links, "$command with $provider")
         if portable.is_empty():
             portable = modules
-        else if wide == 0:
+        else if portable_code:
             assert(modules.all(fn(module): portable.contains(module)), "$command has another")
 
 it("reports a trait that the manifest lists no more"):

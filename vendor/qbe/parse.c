@@ -654,6 +654,12 @@ parseimm(int op, Ref *arg, int narg)
 	int64_t v[2];
 	int i, n, nimm, lanes;
 
+	if (op == Oloadub && narg == 2) {
+		if (!isconbits(curf, arg[1], &v[0]) || v[0] != LoadBit)
+			err("loadub takes the constant 1");
+		arg[1] = R;
+		return LoadBit;
+	}
 	lanes = immlanes(op);
 	if (!lanes && op != Ovshuf)
 		return 0;
@@ -790,6 +796,11 @@ parseline(PState ps)
 		goto Close;
 	case Thlt:
 		curb->jmp.type = Jhlt;
+		/* a number says that no way leads here */
+		if (peek() == Tint) {
+			next();
+			curb->never = 1;
+		}
 	Close:
 		expect(Tnl);
 		closeblk();
@@ -832,6 +843,8 @@ parseline(PState ps)
 				 * returns comes with zeros above */
 				s = str(c->sym.id);
 				imm = s[0] == 'f' && isdigit((uchar)s[1]);
+				if (strcmp(s, "memmove") == 0)
+					imm = MoveCall;
 			}
 		}
 		parserefl(1);
@@ -1624,7 +1637,7 @@ printfn(Fn *fn, FILE *f)
 			fprintf(f, "\n");
 			break;
 		case Jhlt:
-			fprintf(f, "\thlt\n");
+			fprintf(f, b->never ? "\thlt 0\n" : "\thlt\n");
 			break;
 		case Jjmp:
 			if (b->s1 != b->link)

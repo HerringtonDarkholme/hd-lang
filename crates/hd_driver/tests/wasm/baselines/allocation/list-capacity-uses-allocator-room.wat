@@ -3,14 +3,15 @@
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
-  (import "fixture" "impl[T] List[T].len[i32]" (func $"impl[T] List[T].len[i32]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[()]" (func $"impl[T] Buffer[T].capacity[()]" (param i32) (result i32)))
   (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
+  (import "fixture" "growth_capacity" (func $growth_capacity (param i32 i32) (result i32)))
+  (import "fixture" "impl[T] List[T].len[i32]" (func $"impl[T] List[T].len[i32]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].at[()]" (func $"impl[T] Buffer[T].at[()]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "growth_capacity" (func $growth_capacity (param i32 i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].at[i32]" (func $"impl[T] Buffer[T].at[i32]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $"impl[T] Buffer[T].grow[()]" (param $t1 i32) (param $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     block
     ;; (no span)
@@ -82,6 +83,20 @@
       i32.store $heap offset=4
     end
   )
+  (func $"grow_one[()]" (param $t0 i32) (local $t1 i32)
+    ;; (no span)
+    local.get $t0
+    call $"impl[T] Buffer[T].capacity[()]"
+    local.tee $t1
+    local.get $t1
+    i32.const 1
+    call $collection_capacity_sum
+    call $growth_capacity
+    local.set $t1
+    local.get $t0
+    local.get $t1
+    call $"impl[T] Buffer[T].grow[()]"
+  )
   (func $push_void (param $values i32) (local $size i32) (local $t1 i32) (local $t0 i32)
     ;; 9 |     values.push(())
     block
@@ -100,10 +115,10 @@
           i32.le_u
           if
             local.get $values
-            local.get $size
             i32.const 1
-            call $collection_capacity_sum
-            call $"impl[T] List[T].reserve_for[()]"
+            call_indirect $table0 (param i32)
+            i32.const 0
+            local.set $t0
           end
           local.get $values
           local.get $size
@@ -131,24 +146,6 @@
           br 0
         end
       end
-    end
-  )
-  (func $"impl[T] List[T].reserve_for[i32]" (param $t0 i32) (param $t2 i32) (local $t1 i32)
-    block
-    ;; (no span)
-      local.get $t0
-      call $"impl[T] Buffer[T].capacity[()]"
-      local.tee $t1
-      local.get $t2
-      i32.ge_u
-      br_if 0
-      local.get $t1
-      local.get $t2
-      call $growth_capacity
-      local.set $t2
-      local.get $t0
-      local.get $t2
-      call $"impl[T] Buffer[T].grow[i32]"
     end
   )
   (func $"impl[T] Buffer[T].grow[i32]" (param $t1 i32) (param $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
@@ -222,23 +219,19 @@
       i32.store $heap offset=4
     end
   )
-  (func $"impl[T] List[T].reserve_for[()]" (param $t0 i32) (param $t2 i32) (local $t1 i32)
-    block
+  (func $"grow_one[i32]" (param $t0 i32) (local $t1 i32)
     ;; (no span)
-      local.get $t0
-      call $"impl[T] Buffer[T].capacity[()]"
-      local.tee $t1
-      local.get $t2
-      i32.ge_u
-      br_if 0
-      local.get $t1
-      local.get $t2
-      call $growth_capacity
-      local.set $t2
-      local.get $t0
-      local.get $t2
-      call $"impl[T] Buffer[T].grow[()]"
-    end
+    local.get $t0
+    call $"impl[T] Buffer[T].capacity[()]"
+    local.tee $t1
+    local.get $t1
+    i32.const 1
+    call $collection_capacity_sum
+    call $growth_capacity
+    local.set $t1
+    local.get $t0
+    local.get $t1
+    call $"impl[T] Buffer[T].grow[i32]"
   )
   (func $push_i32 (param $values i32) (param $value i32) (local $size i32) (local $t1 i32) (local $t0 i32)
     ;; 6 |     values.push(value)
@@ -258,10 +251,10 @@
           i32.le_u
           if
             local.get $values
-            local.get $size
-            i32.const 1
-            call $collection_capacity_sum
-            call $"impl[T] List[T].reserve_for[i32]"
+            i32.const 2
+            call_indirect $table0 (param i32)
+            i32.const 0
+            local.set $t0
           end
           local.get $values
           local.get $size

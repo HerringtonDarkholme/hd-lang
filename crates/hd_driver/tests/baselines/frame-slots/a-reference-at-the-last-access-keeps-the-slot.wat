@@ -2,26 +2,25 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].push[Body]" (func $"impl[T] List[T].push[Body]" (param i32 f64 f64)))
   (import "fixture" "advance" (func $advance (param i32 f64)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[Body]" (func $"impl[T] Drop for Buffer[T].drop[Body]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $run (param $steps i64) (result f64) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i64)
+  (func $run (param $steps i64) (result f64) (local $block i32) (local $t1 i32) (local $t0 i32) (local $t2 i64)
     ;; 21 |     let mut bodies = [Body { x: 1.0, vx: 2.0 }, Body { x: 3.0, vx: 4.0 }]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -33,51 +32,37 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    local.get $t0
     local.get $block
     i32.const 8
     i32.add
+    local.tee $block
+    local.tee $t1
+    f64.const 0x1p+0
+    f64.store $heap
+    local.get $t1
+    f64.const 0x1p+1
+    f64.store $heap offset=8
+    local.get $block
+    i32.const 16
+    i32.add
+    local.tee $t1
+    f64.const 0x1.8p+1
+    f64.store $heap
+    local.get $t1
+    f64.const 0x1p+2
+    f64.store $heap offset=8
     local.get $t0
     i64.const 0
     i64.store $heap
+    local.get $t0
+    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
     i32.store $heap offset=12
     local.get $t0
-    i32.const 0
+    i32.const 2
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 8
-    i32.add
-    f64.const 0x1p+0
-    f64.const 0x1p+1
-    call $"impl[T] List[T].push[Body]"
-    local.get $t0
-    i32.const 8
-    i32.add
-    f64.const 0x1.8p+1
-    f64.const 0x1p+2
-    call $"impl[T] List[T].push[Body]"
-    local.get $t0
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.set $block
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $t1
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    i32.store $heap offset=32
-    local.get $t0
-    local.get $block
-    i32.store $heap offset=36
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=40
     ;; 22 |     for _ in 0..steps:
     block
       loop
@@ -91,7 +76,7 @@
         local.set $t2
     ;; 23 |         advance(&mut bodies, 0.01)
         local.get $t0
-        i32.const 32
+        i32.const 8
         i32.add
         f64.const 0x1.47ae147ae147bp-7
         call $advance
@@ -102,22 +87,22 @@
     ;; 24 |     first(&bodies)
     i32.const 0
     local.get $t0
-    i32.load $heap offset=40
+    i32.load $heap offset=16
     i32.ge_u
     if
       call $rt:panic'2
       unreachable
     end
     local.get $t0
-    i32.load $heap offset=32
+    i32.load $heap offset=8
     f64.load $heap
     ;; 21 |     let mut bodies = [Body { x: 1.0, vx: 2.0 }, Body { x: 3.0, vx: 4.0 }]
     local.get $t0
-    i32.const 32
+    i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[Body]"
     local.get $t0
-    i32.const 48
+    i32.const 24
     i32.add
     global.set $stack
   )

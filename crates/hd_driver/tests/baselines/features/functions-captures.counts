@@ -22,6 +22,7 @@ fn shared_list(s: string) -> usize:
 >   retain string (stored)
     xs.len()
 >   (no span) release List[string] (last use)
+>   (no span) release std.rt.memory.Buffer[string] (last use)
 
 fn copy_shares(s: string) -> usize:
     let n: usize = 0

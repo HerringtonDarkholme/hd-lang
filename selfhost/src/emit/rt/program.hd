@@ -1,13 +1,14 @@
 ## What the runtime's functions ask of the program they are written for: the
 ## std functions they call and the facts of the finished link.
-use std.collections.Set
+use std.collections.{Map, Set}
 
-use pkg.emit.rt.write.{Asm, new_asm}
+use pkg.emit.code.{I32, I64}
 use pkg.emit.runtime.Runtime
 use pkg.emit.sym.{LTy, Sym}
 use pkg.emit.tables.ConstInit
 use pkg.emit.unit.{FrameSpill, StoredBinding}
 use pkg.hash.xxh3.Hash128
+use pkg.low.runtime.{For, Rt, new_rt}
 
 ## The descriptor's fields: the release glue's table slot plus one, the
 ## allocation class, and the two collector flags. The glue field's top bit
@@ -36,6 +37,8 @@ pub struct Masks:
 pub struct Program:
     pub runtime: Runtime
     pub memory64: bool = false
+    ## The functions are for the native backend, in the low-level IR.
+    pub native: bool = false
     ## No object takes part in cycle collection.
     pub acyclic: bool = false
     ## Something reachable starts a thread.
@@ -75,14 +78,27 @@ pub struct Program:
     ## The recursive types that cross a boundary, by number, in each of which
     ## the type's own occurrences are `LTy.Named`.
     pub named: List[LTy] = []
+    ## The one function that a slot of a trait's vtables ever holds, by the
+    ## trait and the slot, once the link knows it.
+    pub single: Map[(Hash128, u32), Sym] = Map::new()
     ## In a program that runs steps, each key a context can hold and its
     ## trait's name.
     pub step_keys: List[(u64, string)]? = .None
 
 impl Program:
     ## A new function of the runtime, named `name`.
-    pub fn func(&self, name: string, params: List[u8], results: List[u8]) -> Asm:
-        new_asm(name, params, results, self.memory64)
+    pub fn build(&self, name: string, params: List[u8], results: List[u8]) -> Rt:
+        new_rt(
+            name,
+            &params,
+            &results,
+            For {
+                memory64: self.memory64,
+                native: self.native,
+                in_place: self.native && self.optimized && !self.checked(),
+                retains: self.runtime.retain,
+            },
+        )
 
     pub fn checked(&self) -> bool:
         self.runtime.checked.is_some()
@@ -90,6 +106,10 @@ impl Program:
     ## Whether an object's free reads its class from its descriptor.
     pub fn frees_by_class(&self) -> bool:
         self.fixed_allocations && !self.checked()
+
+    ## The class of a reference.
+    pub fn pointer(&self) -> u8:
+        if self.memory64: I64 else: I32
 
     ## An address word's bytes.
     pub fn word(&self) -> u32:

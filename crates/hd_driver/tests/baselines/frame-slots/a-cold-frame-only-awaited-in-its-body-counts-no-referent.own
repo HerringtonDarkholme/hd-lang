@@ -310,120 +310,121 @@ fn first!(n: usize) -> usize $ Clock:
 >   local $0 n: usize [param read]
 >   local $1 a: string [read assigned captured]
 >   local $2 b: string [read assigned captured]
->   local $3 $ref: List[Suspend[usize]] [read assigned captured captured-assigned]
+>   local $3 $ref: List[Suspend[usize]] [read assigned mutated]
 >   local $5 item: Suspend[usize] [read]
->   local $7 item: Suspend[usize] [read]
->   local $9 capacity: usize [read]
->   local $10 capacity: usize [read]
->   local $15 block: usize [:= read assigned]
->   local $16 self: string [read]
->   local $17 count: usize [read]
->   local $18 repeated: string [read assigned mutated]
->   local $19 run: string [read assigned mutated]
->   local $20 remaining: usize [read assigned mutated]
->   local $21 self: string [read]
->   local $22 count: usize [read]
->   local $23 repeated: string [read assigned mutated]
->   local $24 run: string [read assigned mutated]
->   local $25 remaining: usize [read assigned mutated]
->   %0 = Retain %197 Cold row #0 : ()
->   %1 = Retain %197 Materialize row #0 : ()
->   %2 = Release %197 FrameDrop row #2 : ()
->   %3 = Release %197 FrameDrop child #2 : ()
+>   local $7 index: usize [read]
+>   local $9 item: Suspend[usize] [read]
+>   local $11 index: usize [read]
+>   local $13 capacity: usize [read]
+>   local $14 capacity: usize [read]
+>   local $19 block: usize [:= read assigned]
+>   local $20 self: string [read]
+>   local $21 count: usize [read]
+>   local $22 repeated: string [read assigned mutated]
+>   local $23 run: string [read assigned mutated]
+>   local $24 remaining: usize [read assigned mutated]
+>   local $25 self: string [read]
+>   local $26 count: usize [read]
+>   local $27 repeated: string [read assigned mutated]
+>   local $28 run: string [read assigned mutated]
+>   local $29 remaining: usize [read assigned mutated]
+>   %0 = Retain %214 Cold row #0 : ()
+>   %1 = Retain %214 Materialize row #0 : ()
+>   %2 = Release %214 FrameDrop row #2 : ()
+>   %3 = Release %214 FrameDrop child #2 : ()
 >   %4 = Read copy [$0] : usize
->   %5 = Store [$21] "a" : ()
->   %6 = Store [$22] %4 : ()
->   %7 = Store [$23] "" : ()
->   %8 = Read move [$21] : string
+>   %5 = Store [$25] "a" : ()
+>   %6 = Store [$26] %4 : ()
+>   %7 = Store [$27] "" : ()
+>   %8 = Read move [$25] : string
 >   %9 = Intrinsic Empty [] : ()
->   %10 = Store [$24] %8 : ()
->   %11 = Read copy [$22] : usize
->   %12 = Store [$25] %11 : ()
->   %13 = Read copy [$25] : usize
+>   %10 = Store [$28] %8 : ()
+>   %11 = Read copy [$26] : usize
+>   %12 = Store [$29] %11 : ()
+>   %13 = Read copy [$29] : usize
 >   %14 = Prim Gt [%13 0:usize] : bool
->   %15 = Read copy [$25] : usize
+>   %15 = Read copy [$29] : usize
 >   %16 = Prim Rem proven [%15 2:usize] : usize
 >   %17 = Prim Eq [%16 1:usize] : bool
->   %18 = Read borrow [$23] : string
->   %19 = Read borrow [$24] : string
+>   %18 = Read borrow [$27] : string
+>   %19 = Read borrow [$28] : string
 >   %20 = Intrinsic StrConcat [%18 %19] : string
 >   %21 = Release %20 Operation place left #3 : ()
->   %22 = Store [$23] %20 : ()
+>   %22 = Store [$27] %20 : ()
 >   %23 = Block - : ()
 >   %24 = If %17 [%23 -] : ()
->   %25 = Read copy [$25] : usize
+>   %25 = Read copy [$29] : usize
 >   %26 = Prim Div proven [%25 2:usize] : usize
->   %27 = Store [$25] %26 : ()
->   %28 = Read copy [$25] : usize
+>   %27 = Store [$29] %26 : ()
+>   %28 = Read copy [$29] : usize
 >   %29 = Prim Gt [%28 0:usize] : bool
->   %30 = Read borrow [$24] : string
->   %31 = Read borrow [$24] : string
+>   %30 = Read borrow [$28] : string
+>   %31 = Read borrow [$28] : string
 >   %32 = Intrinsic StrConcat [%30 %31] : string
 >   %33 = Release %32 Operation place left #3 : ()
->   %34 = Store [$24] %32 : ()
+>   %34 = Store [$28] %32 : ()
 >   %35 = Block - : ()
 >   %36 = If %29 [%35 -] : ()
 >   %37 = Block - : ()
->   %38 = Break L8 - : never
+>   %38 = Break L10 - : never
 >   %39 = Block - : ()
 >   %40 = If %14 [%37 %39] : ()
 >   %41 = Block - : ()
 >   %42 = Loop %41 - : ()
->   %43 = Drop [$24] : ()
->   %44 = Read move [$23] : string
+>   %43 = Drop [$28] : ()
+>   %44 = Read move [$27] : string
 >   %45 = Intrinsic Empty [] : ()
->   %46 = Break L9 %44 : never
+>   %46 = Break L11 %44 : never
 >   %47 = Block - : string
 >   %48 = Scope %47 [] : string
 >   %49 = Box #1 #1 : ()
 >   %50 = Store [$1] %48 : ()
 >   %96 = Box #2 #1 : ()
->   %167 = Box #3 #0 : ()
->   %197 = Block %193 : usize
+>   %214 = Block %210 : usize
     let b = "b".repeat(n)
 >   %51 = Read copy [$0] : usize
->   %52 = Store [$16] "b" : ()
->   %53 = Store [$17] %51 : ()
->   %54 = Store [$18] "" : ()
->   %55 = Read move [$16] : string
+>   %52 = Store [$20] "b" : ()
+>   %53 = Store [$21] %51 : ()
+>   %54 = Store [$22] "" : ()
+>   %55 = Read move [$20] : string
 >   %56 = Intrinsic Empty [] : ()
->   %57 = Store [$19] %55 : ()
->   %58 = Read copy [$17] : usize
->   %59 = Store [$20] %58 : ()
->   %60 = Read copy [$20] : usize
+>   %57 = Store [$23] %55 : ()
+>   %58 = Read copy [$21] : usize
+>   %59 = Store [$24] %58 : ()
+>   %60 = Read copy [$24] : usize
 >   %61 = Prim Gt [%60 0:usize] : bool
->   %62 = Read copy [$20] : usize
+>   %62 = Read copy [$24] : usize
 >   %63 = Prim Rem proven [%62 2:usize] : usize
 >   %64 = Prim Eq [%63 1:usize] : bool
->   %65 = Read borrow [$18] : string
->   %66 = Read borrow [$19] : string
+>   %65 = Read borrow [$22] : string
+>   %66 = Read borrow [$23] : string
 >   %67 = Intrinsic StrConcat [%65 %66] : string
 >   %68 = Release %67 Operation place left #3 : ()
->   %69 = Store [$18] %67 : ()
+>   %69 = Store [$22] %67 : ()
 >   %70 = Block - : ()
 >   %71 = If %64 [%70 -] : ()
->   %72 = Read copy [$20] : usize
+>   %72 = Read copy [$24] : usize
 >   %73 = Prim Div proven [%72 2:usize] : usize
->   %74 = Store [$20] %73 : ()
->   %75 = Read copy [$20] : usize
+>   %74 = Store [$24] %73 : ()
+>   %75 = Read copy [$24] : usize
 >   %76 = Prim Gt [%75 0:usize] : bool
->   %77 = Read borrow [$19] : string
->   %78 = Read borrow [$19] : string
+>   %77 = Read borrow [$23] : string
+>   %78 = Read borrow [$23] : string
 >   %79 = Intrinsic StrConcat [%77 %78] : string
 >   %80 = Release %79 Operation place left #3 : ()
->   %81 = Store [$19] %79 : ()
+>   %81 = Store [$23] %79 : ()
 >   %82 = Block - : ()
 >   %83 = If %76 [%82 -] : ()
 >   %84 = Block - : ()
->   %85 = Break L6 - : never
+>   %85 = Break L8 - : never
 >   %86 = Block - : ()
 >   %87 = If %61 [%84 %86] : ()
 >   %88 = Block - : ()
 >   %89 = Loop %88 - : ()
->   %90 = Drop [$19] : ()
->   %91 = Read move [$18] : string
+>   %90 = Drop [$23] : ()
+>   %91 = Read move [$22] : string
 >   %92 = Intrinsic Empty [] : ()
->   %93 = Break L7 %91 : never
+>   %93 = Break L9 %91 : never
 >   %94 = Block - : string
 >   %95 = Scope %94 [] : string
 >   %97 = Store [$2] %95 : ()
@@ -436,9 +437,9 @@ fn first!(n: usize) -> usize $ Clock:
 >   %103 = LoanEnd [%101] : ()
 >   %104 = Block - : ()
 >   %105 = Block - : ()
->   %106 = Store [$9] 2:usize : ()
->   %107 = Read copy [$9] : usize
->   %108 = Store [$10] %107 : ()
+>   %106 = Store [$13] 2:usize : ()
+>   %107 = Read copy [$13] : usize
+>   %108 = Store [$14] %107 : ()
 >   %109 = Block - : ()
 >   %111 = Block - : ()
 >   %112 = Block - : ()
@@ -469,63 +470,81 @@ fn first!(n: usize) -> usize $ Clock:
 >   %140 = Block - : ()
 >   %141 = Coerce 16:usize [Identity -] : usize
 >   %142 = Call std/rt.alloc/alloc[] (%141) : usize
->   %143 = Store [$15] %142 : ()
->   %144 = Read copy [$15] : usize
+>   %143 = Store [$19] %142 : ()
+>   %144 = Read copy [$19] : usize
 >   %145 = Call std/rt.memory/store_u32[] (%144, 1:u32) : ()
->   %146 = Read copy [$15] : usize
+>   %146 = Read copy [$19] : usize
 >   %147 = Prim Add wraps [%146 4:usize] : usize
 >   %148 = Call std/rt.memory/store_u32[] (%147, 0:u32) : ()
->   %149 = Read copy [$15] : usize
+>   %149 = Read copy [$19] : usize
 >   %150 = Prim Add wraps [%149 8:usize] : usize
->   %151 = Break L2 %150 : never
+>   %151 = Break L4 %150 : never
 >   %152 = Block - : usize
 >   %153 = Scope %152 [] : usize
 >   %154 = NewStruct [%153] : Ptr[Suspend[usize]]
->   %155 = Read copy [$10] : usize
+>   %155 = Read copy [$14] : usize
 >   %156 = NewStruct [%154 %155] : Buffer[Suspend[usize]]
->   %157 = Break L3 %156 : never
+>   %157 = Break L5 %156 : never
 >   %158 = Block - : Buffer[Suspend[usize]]
 >   %159 = Scope %158 [] : Buffer[Suspend[usize]]
 >   %160 = NewStruct [%159 0:usize] : List[Suspend[usize]]
->   %161 = Break L4 %160 : never
+>   %161 = Break L6 %160 : never
 >   %162 = Block - : List[Suspend[usize]]
 >   %163 = Scope %162 [] : List[Suspend[usize]]
->   %164 = Break L5 %163 : never
+>   %164 = Break L7 %163 : never
 >   %165 = Block - : List[Suspend[usize]]
 >   %166 = Scope %165 [] : List[Suspend[usize]]
->   %168 = Store [$3] %166 : ()
->   %169 = Ref mut local [$3] : &mut List[Suspend[usize]]
->   %170 = Store [$7] %99 : ()
->   %171 = Read borrow [%169] : &mut List[Suspend[usize]]
->   %172 = Coerce %171 [Identity -] : &mut List[Suspend[usize]]
->   %173 = Read move [$7] : Suspend[usize]
->   %174 = Intrinsic Empty [] : ()
->   %175 = Call std/collections.list/impl[T] List[T].push[Suspend[usize]] (%172, %173) : ()
->   %176 = Break L1 - : never
->   %177 = Block - : ()
->   %178 = Scope %177 [] : ()
->   %179 = LoanEnd [%169] : ()
->   %180 = Ref mut local [$3] : &mut List[Suspend[usize]]
->   %181 = Store [$5] %102 : ()
->   %182 = Read borrow [%180] : &mut List[Suspend[usize]]
->   %183 = Coerce %182 [Identity -] : &mut List[Suspend[usize]]
->   %184 = Read move [$5] : Suspend[usize]
->   %185 = Intrinsic Empty [] : ()
->   %186 = Call std/collections.list/impl[T] List[T].push[Suspend[usize]] (%183, %184) : ()
->   %187 = Break L0 - : never
->   %188 = Block - : ()
->   %189 = Scope %188 [] : ()
->   %190 = LoanEnd [%180] : ()
->   %191 = Read move [$3] : List[Suspend[usize]]
->   %192 = Intrinsic Empty [] : ()
->   %193 = Await std/task/race[usize] (%191) : usize
->   %194 = Release %193 Operation child #2 : ()
->   %195 = Drop [$2] : ()
->   %196 = Drop [$1] : ()
->   %198 = Drop [$1] : ()
->   %199 = Drop [$2] : ()
->   %200 = Return - #2 : never
+>   %167 = Store [$3] %166 : ()
+>   %168 = Store [$9] %99 : ()
+>   %169 = Block - : ()
+>   %170 = Read copy [$3 .len] : usize
+>   %171 = Store [$11] %170 : ()
+>   %172 = Read copy [$3 .buffer .ptr] : Ptr[Suspend[usize]]
+>   %173 = Read copy [$11] : usize
+>   %174 = Call std/rt.memory/impl[T] Ptr[T].offset[Suspend[usize]] (%172, %173) : Ptr[Suspend[usize]]
+>   %175 = Break L2 %174 : never
+>   %176 = Block - : Ptr[Suspend[usize]]
+>   %177 = Scope %176 [] : Ptr[Suspend[usize]]
+>   %178 = Read move [$9] : Suspend[usize]
+>   %179 = Intrinsic Empty [] : ()
+>   %180 = Store [ptr %177] %178 : ()
+>   %181 = Release %180 Operation #3 : ()
+>   %182 = Read copy [$3 .len] : usize
+>   %183 = Prim Add wraps [%182 1:usize] : usize
+>   %184 = Store [$3 .len] %183 : ()
+>   %185 = Break L3 - : never
+>   %186 = Block - : ()
+>   %187 = Scope %186 [] : ()
+>   %188 = Store [$5] %102 : ()
+>   %189 = Block - : ()
+>   %190 = Read copy [$3 .len] : usize
+>   %191 = Store [$7] %190 : ()
+>   %192 = Read copy [$3 .buffer .ptr] : Ptr[Suspend[usize]]
+>   %193 = Read copy [$7] : usize
+>   %194 = Call std/rt.memory/impl[T] Ptr[T].offset[Suspend[usize]] (%192, %193) : Ptr[Suspend[usize]]
+>   %195 = Break L0 %194 : never
+>   %196 = Block - : Ptr[Suspend[usize]]
+>   %197 = Scope %196 [] : Ptr[Suspend[usize]]
+>   %198 = Read move [$5] : Suspend[usize]
+>   %199 = Intrinsic Empty [] : ()
+>   %200 = Store [ptr %197] %198 : ()
+>   %201 = Release %200 Operation #3 : ()
+>   %202 = Read copy [$3 .len] : usize
+>   %203 = Prim Add wraps [%202 1:usize] : usize
+>   %204 = Store [$3 .len] %203 : ()
+>   %205 = Break L1 - : never
+>   %206 = Block - : ()
+>   %207 = Scope %206 [] : ()
+>   %208 = Read move [$3] : List[Suspend[usize]]
+>   %209 = Intrinsic Empty [] : ()
+>   %210 = Await std/task/race[usize] (%208) : usize
+>   %211 = Release %210 Operation child #2 : ()
+>   %212 = Drop [$2] : ()
+>   %213 = Drop [$1] : ()
+>   %215 = Drop [$1] : ()
+>   %216 = Drop [$2] : ()
+>   %217 = Return - #2 : never
 >   exit sub 0 drops [$1 $2]
->   storage sub 0: $1 cell, $2 cell, $3 slot
+>   storage sub 0: $1 cell, $2 cell
 >   summary none
->   cancel %193 releases [%2147483649 %2147483650 %4294967295]
+>   cancel %210 releases [%2147483649 %2147483650 %4294967295]

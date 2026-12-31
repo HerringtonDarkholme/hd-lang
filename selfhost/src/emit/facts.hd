@@ -7,7 +7,7 @@
 ## its sub-body and loop from its parent, which an explicit stack resolves
 ## first, so the nesting of the source takes no native depth.
 use pkg.own.shape.lends_arg
-use pkg.tir.body.{BARE_LOCAL, Body, Built, CONST_BIT, LOWERED, L_PARAM, Proj, READ_MOVE, is_const}
+use pkg.tir.body.{BARE_LOCAL, Body, Built, CONST_BIT, LOWERED, L_PARAM, Proj, is_const}
 use pkg.tir.count.{Stated, boundary, stated}
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag

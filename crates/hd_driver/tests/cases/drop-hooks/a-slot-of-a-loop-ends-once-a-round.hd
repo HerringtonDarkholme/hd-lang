@@ -1,0 +1,32 @@
+# @dump: stdout
+# @build: native dev | native checked | native release
+# The iterator of the inner loop lies in a slot of the frame, whose value ends
+# after that loop. The next round's declaration ends what the slot still holds,
+# so the end takes note that it holds nothing: each list is freed once, and no
+# two lists made later share bytes.
+use std.meta.inline
+
+@inline(.Never)
+fn pair(n: usize) -> List[usize]:
+    let mut made: List[usize] = []
+    made.push(n)
+    made.push(n + 1)
+    made
+
+@inline(.Never)
+fn sum(rows: List[List[usize]]) -> usize:
+    let total: usize = 0
+    for row in rows:
+        for x in row:
+            total += x
+    total
+
+pub fn main() -> void $ Console:
+    println(sum([pair(1), pair(3), pair(5)]))
+    let mut kept: List[List[usize]] = []
+    for a in 0..12:
+        let mut row: List[usize] = List::with_capacity(a + 1)
+        for _ in 0..a + 1:
+            row.push(a)
+        kept.push(row)
+    println(debug([for row in &kept => row[0]]))

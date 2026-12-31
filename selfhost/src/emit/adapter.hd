@@ -1,66 +1,80 @@
-## The code of a function reference. It is a closure's code whose
-## environment it never reads: `(environment, parameters, context) ->
-## results`, one call of its target. A target that the emitter lowers at
-## each call, as an intrinsic or a trait method of a trait value, is called
-## from a function of one `Call` whose operands are the parameters, as rustc
-## builds a shim's MIR and compiles it as any other body.
+## What the code of a function reference is written from (`pkg.low.adapter`): a
+## target that the emitter lowers at each call, as an intrinsic or a trait method
+## of a trait value, is called from a function of one `Call` whose operands are the
+## parameters, as rustc builds a shim's MIR and compiles it as any other body.
 ##
 ## Cost: each parameter and each key of the target's row once.
 use std.mem.replace
-use pkg.emit.count.{Lies, emit_at}
-use pkg.emit.type_counts.{ALL, REST, THIN}
+use pkg.emit.direct
 use pkg.emit.emitter.Em
-use pkg.emit.indirect
 use pkg.emit.layout.{COUNTED, INPUT_THIN, INPUT_TRANSFER}
-use pkg.emit.provider
+use pkg.emit.place.memory
 use pkg.emit.request.{Adapts, CallKind, Inst, ROW_PARAMS, SUSPENDS, Target}
-use pkg.emit.sym.{Counted, Sym}
+use pkg.emit.sym.{Counted, Part, Sym}
+use pkg.emit.type_counts.{ALL, REST, THIN}
 use pkg.emit.unit.Func
-use pkg.hash.xxh3.Hash128
+use pkg.low.adapter.{Adapter, Param, write as to_low}
 
 ## What an adapter calls: the function, the parameters it takes lent, by
-## bit, the result type of its item, the keys of its row, and its flags.
+## bit, the result type of its item, the keys of its row, its flags, and whether
+## it writes its result where its caller says.
 struct Callee:
-    key: Hash128
+    to: Sym
     lends: u64
     ret: u32
     row: List[u32]
     flags: u32
+    gives: bool
 
-fn callee(em: &Em, inst: &Inst, call: (Hash128)?) -> Result[Callee, string]:
-    match call:
-        .Some(key) =>
-            return .Ok(
-                Callee { key, lends: 0, ret: inst.ret, row: inst.row.clone(), flags: inst.flags },
-            )
-        .None => pass
+fn callee(em: &Em, inst: &Inst) -> Result[Callee, string]:
     let .Some(.Call(c)) = inst.calls.get(&0) else:
         return .Err("an adapter of no call")
     let .Instance(at) = c.kind else:
         return .Err("an adapter of no function")
     of := &em.link.callees[usize(at)]
-    .Ok(Callee { key: of.key, lends: c.lends, ret: c.ret, row: of.row.clone(), flags: of.flags })
+    gives := of.gives_block
+    .Ok(
+        Callee {
+            to: if gives: .Part(of.key, Part.Indirect) else: .Inst(of.key),
+            lends: c.lends,
+            ret: c.ret,
+            row: of.row.clone(),
+            flags: of.flags,
+            gives,
+        }
+    )
+
+# Writes `call`, the function that makes the one call of adapter `inst`, beside it.
+fn beside(em: &mut Em, inst: &Inst, call: Inst) -> Result[Callee, string]:
+    key := call.key
+    em.function(call)?
+    # It is a worker itself if its result lies in memory: only the adapter calls it.
+    gives := em.census.gives_there
+    let to: Sym = if gives: .Part(key, Part.Indirect) else: .Inst(key)
+    id := em.code.symbol(to.clone())
+    f := replace(&mut em.code.f, Func { memory64: em.link.cx.wasm64 })
+    em.code.unit.defines.push((id, f))
+    .Ok(Callee { to, lends: 0, ret: inst.ret, row: inst.row.clone(), flags: inst.flags, gives })
 
 ## Writes the code of adapter `inst`, which gives `gives`.
 pub fn write(em: &mut Em, inst: Inst, gives: Adapts) -> Result[void, string]:
-    let mut made: (Hash128)? = .None
-    match gives.call:
-        .Some(call) =>
-            key := call.key
-            em.function(call, true)?
-            f := replace(&mut em.code.f, Func {})
-            id := em.code.symbol(.Inst(key))
-            em.code.unit.defines.push((id, f))
-            made = .Some(key)
-        .None => em.start(inst.name)
+    to := match gives.call:
+        .Some(call) => beside(em, &inst, call)?
+        .None =>
+            em.start(inst.name)
+            callee(em, &inst)?
     # The unit is the adapter's, though another instance was written before it.
     em.key = inst.key
-    to := callee(em, &inst, made)?
-    cx := &mut em.link.cx
-    address := if cx.wasm64: 1u8 else: 0u8
+    address := em.code.ptr()
+    suspends := to.flags & SUSPENDS != 0
+    let mut a = Adapter {
+        to: to.to,
+        keys: [for k in &to.row => em.link.key_id(*k)],
+        # The target's own row parameters read their keys from the same context.
+        context: to.flags & ROW_PARAMS != 0,
+        gives: to.gives,
+    }
     let mut params = [address]
-    let mut lent: List[Param] = []
-    let mut copied: List[Param] = []
     for k in 0..gives.params.len():
         t := gives.params[k]
         vs := em.classes_of(t)?
@@ -68,98 +82,29 @@ pub fn write(em: &mut Em, inst: Inst, gives: Adapts) -> Result[void, string]:
             # What the value's caller lends the adapter, and what it gives.
             transfers := em.link.cx.flag(t, INPUT_TRANSFER)
             thin := em.link.cx.flag(t, INPUT_THIN)
-            at := u32(params.len())
+            let (at, width) = (params.len(), vs.len())
             if k >= 64 || (to.lends >> u64(k)) & 1 == 0:
                 if !transfers || thin:
-                    of := if transfers: THIN else: ALL
-                    copied.push(Param { at, count: u32(vs.len()), ty: t, portion: of })
+                    way := counts(em, t, if transfers: THIN else: ALL, true)?
+                    a.copied.push(Param { at, width, way })
             else if transfers:
-                of := if thin: REST else: ALL
-                lent.push(Param { at, count: u32(vs.len()), ty: t, portion: of })
+                way := counts(em, t, if thin: REST else: ALL, false)?
+                a.lent.push(Param { at, width, way })
         params.extend((*vs).clone())
-    c := u32(params.len())
     params.push(address)
-    results := if to.flags & SUSPENDS != 0: [address] else: (*em.classes_of(to.ret)?).clone()
-    em.code.f = Func {
-        name: inst.name,
-        params,
-        results: results.clone(),
-        memory64: em.link.cx.wasm64,
-    }
-    let mut providers: List[(u32, u32)] = []
-    for key in &to.row:
-        providers.push(provider.look_up(em, c, *key))
-    # The common ABI of a function value lends copies and references: the
-    # adapter makes the owner its target consumes.
-    for p in &copied:
-        count_param(em, p, true)?
-    for k in 1..c:
-        em.code.get(k)
-    for (d, v) in &providers:
-        em.code.get(d)
-        em.code.get(v)
-    # The target's own row parameters read their keys from the same context.
-    if to.flags & ROW_PARAMS != 0:
-        em.code.get(c)
-    em.code.call(.Inst(to.key))
-    # The counts after the call would write over the frame it left.
-    let result: (u32, u32)? = .None
-    counts := gives.borrowed_result || !lent.is_empty()
-    if counts && to.flags & SUSPENDS == 0 && em.link.cx.is_block(to.ret):
-        held := results_held(em, &results)
-        result = indirect.hold(em, &held, to.ret)?
-        give(em, &held)
-    if gives.borrowed_result:
-        # A local reference carries no count: only the counts the common
-        # ABI gives are made.
-        if em.counts.way(&mut em.link.cx, to.ret, ALL)? != Counted.None:
-            held := results_held(em, &results)
-            count_locals(em, &held, to.ret, ALL, true)?
-            give(em, &held)
-    if !lent.is_empty():
-        held := results_held(em, &results)
-        for p in &lent:
-            count_param(em, p, false)?
-        give(em, &held)
-    if result.is_some():
-        held := results_held(em, &results)
-        indirect.let_go(em, result)
-        give(em, &held)
+    let mut results = [address]
+    if !suspends:
+        results = (*em.classes_of(to.ret)?).clone()
+        if em.link.cx.is_block(to.ret):
+            a.room = memory(em, to.ret)?.size
+        if gives.borrowed_result:
+            a.result = counts(em, to.ret, ALL, true)?
+    f := Func { name: inst.name, params, results, memory64: em.link.cx.wasm64 }
+    em.code.f = direct.made(em, f, fn(b): to_low(b, &a))
     .Ok(())
 
-## A parameter whose count the adapter changes: its first local, how many it
-## has, its type, and the portion of its counts.
-struct Param:
-    at: u32
-    count: u32
-    ty: u32
-    portion: u8
-
-fn count_param(em: &mut Em, p: &Param, retain: bool) -> Result[void, string]:
-    held := [for k in 0..p.count => p.at + k]
-    count_locals(em, &held, p.ty, p.portion, retain)
-
-fn count_locals(
-    em: &mut Em,
-    ls: &List[u32],
-    t: u32,
-    portion: u8,
-    retain: bool,
-) -> Result[void, string]:
-    lies := Lies.Locals(ls.clone())
-    way := em.counts.one(&mut em.link.cx, &mut em.code.unit.shims, t, portion, retain)?
-    emit_at(&mut em.code, em.link.runtime.retain, &way, &lies, retain, false)
-    .Ok(())
-
-## New locals holding the results on the stack.
-fn results_held(em: &mut Em, results: &List[u8]) -> List[u32]:
-    held := [for v in results => em.code.local(*v)]
-    em.set_all(&held)
-    held
-
-fn give(em: &mut Em, held: &List[u32]) -> void:
-    for l in held:
-        em.code.get(*l)
+fn counts(em: &mut Em, t: u32, portion: u8, retain: bool) -> Result[Counted, string]:
+    em.counts.one(&mut em.link.cx, &mut em.code.unit.shims, t, portion, retain)
 
 tests:
     use std.testing.assert_equal

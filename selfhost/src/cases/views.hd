@@ -102,13 +102,13 @@ fn operations!(build: Build, program: &Program) -> Result[string, string] $ Suit
     codes := if asked.is_empty():
         []
     else:
-        $.use(Suite).module!(build.clone(), program.clone(), asked)?.codes
+        $.use(Suite).module!(.Emit, build.clone(), program.clone(), asked)?.codes
     .Ok(counts(program, &build, &built, &codes))
 
 # The `wat` view. A dev build tells a selector whose function a release build
 # optimized away from one that names none.
 fn instructions!(build: Build, program: &Program) -> Result[string, string] $ Suite:
-    built := $.use(Suite).built!(.Emit, build.clone(), program.clone())?
+    built := $.use(Suite).built!(.Wasm, build.clone(), program.clone())?
     if !built.module:
         return .Ok(wat(program, &built, &[], &[], .None))
     gone := missed(program, &built)
@@ -116,13 +116,13 @@ fn instructions!(build: Build, program: &Program) -> Result[string, string] $ Su
         why := if build.release:
             let mut dev = build.clone()
             dev.release = false
-            wrong(&gone, &$.use(Suite).built!(.Emit, dev, program.clone())?)
+            wrong(&gone, &$.use(Suite).built!(.Wasm, dev, program.clone())?)
         else:
             wrong(&gone, &built)
         for why in why:
             return .Err(why)
     asked := chosen(program, &build, &built)
-    module := $.use(Suite).module!(build, program.clone(), asked.clone())?
+    module := $.use(Suite).module!(.Wasm, build, program.clone(), asked.clone())?
     .Ok(wat(program, &built, &gone, &asked, .Some(module)))
 
 # Each token inside the subject: its kind and its text.

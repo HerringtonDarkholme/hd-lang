@@ -185,8 +185,12 @@ fn split!(engine: string) -> void $ Env + FsRead + FsWrite + Process + TestRunne
         programs := linked!(seen, at.cache, name)
         assert_equal((programs.len(), programs[0].len()), (1, first))
         defined := programs[0].iter().map(functions).sum()
+        # The five functions of each module and std's small ones are copied into
+        # their callers, but not those in hd's low-level IR, which the link copies
+        # nowhere yet.
+        let own: usize = if engine == "native": 6 * 250 else: 0
         assert(
-            defined >= 5000 && defined < 5000 + 100 * first,
+            defined >= 5000 && defined < 5000 + own + 100 * first,
             "$defined functions in $first programs",
         )
         again := run!()

@@ -103,14 +103,13 @@ impl Bytes:
 struct File:
     r: Bytes
     to: Making
-    # The signatures, each the three words of one and its number.
+    # The signatures, each the three words of one and its number, and the types
+    # of each, with a zero before those of the results.
     signatures: List[List[u32]]
-    # The signature of each function.
+    types: List[List[u8]]
+    # The signature of each function, and whether the outside knows the function.
     functions: List[u32]
-    # The functions of the file that the outside knows, but for its imports, in no
-    # order.
-    outer: List[u32]
-    imported: usize
+    outer: List[bool]
     # Why it has no program, if it has none.
     wrong: string? = .None
 
@@ -121,9 +120,9 @@ pub fn program_of(wasm: List[u8]) -> Result[List[u8], string]:
         r: bytes_of(wasm),
         to: making(),
         signatures: [],
+        types: [],
         functions: [],
         outer: [],
-        imported: 0,
     }
     file.r.at = 8
     while file.r.at < file.r.bytes.len():
@@ -132,6 +131,8 @@ pub fn program_of(wasm: List[u8]) -> Result[List[u8], string]:
         end := file.r.at + size
         file.section(id, end)
         file.r.at = end
+    if file.shares_number():
+        file.wrong = .Some("two types of functions have one number")
     match file.wrong:
         .Some(why) => .Err(why)
         .None =>
@@ -151,7 +152,7 @@ impl File:
             12 => pass
             8 =>
                 self.to.start = self.word()
-                self.outer.push(self.to.start)
+                self.outer[usize(self.to.start)] = true
             _ =>
                 for _ in 0..self.r.index():
                     self.item(id)
@@ -161,7 +162,7 @@ impl File:
         match id:
             1 => self.signature()
             2 => self.import()
-            3 => self.function()
+            3 => self.function(false)
             4 => self.limits(TABLES)
             5 => self.limits(MEMORIES)
             6 => self.global(false)
@@ -170,7 +171,7 @@ impl File:
                 let (kind, index) = (u32(self.r.u8()), self.word())
                 self.to.row(EXPORTS, &[at, size, kind, index])
                 if kind == FUNCTION:
-                    self.outer.push(index)
+                    self.outer[usize(index)] = true
             9 => self.element()
             10 => self.body()
             11 => self.data()
@@ -188,30 +189,52 @@ impl File:
     fn signature(&mut self) -> void:
         # Of a function: the engine refuses others.
         self.r.at += 1
-        from := self.r.at
         params := self.r.name()
         results := self.r.name()
-        self.r.at = from
-        let (at, _) = self.text()
-        _ := self.text()
-        number := number_of(&params, &results)
-        row := [at, u32(params.len()), u32(results.len()), number]
+        at := self.to.bytes(TEXT, &params, 0, params.len())
+        _ := self.to.bytes(TEXT, &results, 0, results.len())
+        row := [at, u32(params.len()), u32(results.len()), number_of(&params, &results)]
         self.to.row(SIGNATURES, &row)
         self.signatures.push(row)
+        let mut types = params
+        types.push(0)
+        types.extend(results)
+        self.types.push(types)
+
+    # Whether two types have one number, which a call through a table would take
+    # for one another.
+    #
+    # Cost: a sort by the bits of the number, the low ones first, which takes a
+    # step for each bit of each type, whatever the numbers are.
+    fn shares_number(&self) -> bool:
+        let mut order: List[usize] = [for k in 0..self.types.len() => k]
+        for bit in 0u32..32:
+            let mut zeros: List[usize] = []
+            let mut ones: List[usize] = []
+            for k in &order:
+                if (self.signatures[*k][3] >> bit) & 1 == 0:
+                    zeros.push(*k)
+                else:
+                    ones.push(*k)
+            zeros.append(&mut ones)
+            order = zeros
+        for k in 1..order.len():
+            let (a, b) = (order[k - 1], order[k])
+            if self.signatures[a][3] == self.signatures[b][3] && self.types[a] != self.types[b]:
+                return true
+        false
 
     # The type of the next function.
-    fn function(&mut self) -> void:
+    fn function(&mut self, imported: bool) -> void:
         signature := self.word()
         self.to.row(FUNCTIONS, &[signature])
         self.functions.push(signature)
+        self.outer.push(imported)
 
-    # The functions that the outside knows, by number, each once.
+    # The functions that the outside knows, by number.
     fn known(&mut self) -> void:
-        let mut knows: List[bool] = List::filled(self.functions.len(), false)
-        for function in &self.outer:
-            knows[usize(*function)] = true
-        for k in 0..knows.len():
-            if k < self.imported || knows[k]:
+        for k in 0..self.outer.len():
+            if self.outer[k]:
                 of := self.signature_of(u32(k))
                 self.to.row(KNOWN, &[u32(k), of[0], of[1], of[2]])
 
@@ -224,9 +247,7 @@ impl File:
         kind := u32(self.r.u8())
         self.to.row(IMPORTS, &[module, module_size, name, name_size, kind])
         match kind:
-            0 =>
-                self.imported += 1
-                self.function()
+            0 => self.function(true)
             1 => self.limits(TABLES)
             2 => self.limits(MEMORIES)
             _ => self.global(true)
@@ -446,3 +467,15 @@ tests:
         wasm.extend([0, 8, 4, 0x6E, 0x61, 0x6D, 0x65, 1, 0xFF, 0xFF])
         made := program_of(wasm).unwrap()
         assert_equal(program_at(&made, 0).words(&made, FUNCTIONS), [0])
+
+    it("refuses two types of functions that have one number"):
+        let first: List[u8] = [0x7F, 0x7F, 0x7C, 0x7F, 0x7C, 0x7F, 0x7C, 0x7D, 0x7C]
+        let second: List[u8] = [0x7F, 0x7E, 0x7F, 0x7C, 0x7D, 0x7E, 0x7D, 0x7E, 0x7F]
+        assert_equal(number_of(&first, &[]), number_of(&second, &[]))
+        for (params, one) in [(second, false), (first.clone(), true)]:
+            let mut wasm: List[u8] = [0, 0x61, 0x73, 0x6D, 1, 0, 0, 0, 1, 28, 3]
+            for params in [first.clone(), [], params]:
+                wasm.extend([0x60, u8(params.len())])
+                wasm.extend(params)
+                wasm.push(0)
+            assert_equal(program_of(wasm).is_ok(), one)

@@ -4,7 +4,6 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, List[*Item]]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, List[*Item]]" (param i32) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "allocate" (func $allocate (param i32) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*Item]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*Item]" (param i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, List[*mut Item]]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, List[*mut Item]]" (param i32 i32 i32 i32 i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, List[*mut Item]]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, List[*mut Item]]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -16,19 +15,19 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'2 i32) (local $t3 i32) (local $t2 i32) (local $block'1 i32) (local $t1 i64) (local $t0 i32) (local $t4 i32) (local $t5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $block i32) (local $t1 i64) (local $t0 i32) (local $t5 i32) (local $t6 i32)
     ;; 12 |     m := box({ "a": [box(Item { n: 1 })], "b": [box(Item { n: 42 })] })
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 88
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 88
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -36,16 +35,16 @@
     i32.const 2
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, List[*Item]]"
     local.set $t1
-    local.set $block'1
+    local.set $block
     local.set $t2
     local.set $t3
-    local.set $block'2
+    local.set $t4
     local.get $t0
     i64.const 0
     i64.store $heap
     i32.store $heap offset=8
     local.get $t0
-    local.get $block'2
+    local.get $t4
     i32.store $heap offset=12
     local.get $t0
     local.get $t3
@@ -54,116 +53,72 @@
     local.get $t2
     i32.store $heap offset=28
     local.get $t0
-    local.get $block'1
+    local.get $block
     i32.store $heap offset=32
     local.get $t0
     local.get $t1
     i64.store $heap offset=16
     i32.const 12
     call $allocate
-    local.tee $block'1
+    local.tee $block
     i32.const 1
     i32.store $heap
-    local.get $block'1
+    local.get $block
     i32.const 0
     i32.store $heap offset=4
-    local.get $t0
-    local.get $block'1
+    local.get $block
     i32.const 8
     i32.add
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=56
+    local.tee $block
     i32.const 4
     i32.const 0
     call $rt:new
-    local.tee $block'1
+    local.tee $t2
     i32.const 1
     i32.store $heap
-    local.get $t0
-    i32.const 48
-    i32.add
-    local.get $block'1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[*Item]"
-    local.get $t0
-    i32.load $heap offset=48
-    local.set $block'1
-    local.get $t0
-    i32.load $heap offset=52
-    local.set $t2
-    local.get $t0
-    i32.load $heap offset=56
-    local.set $t3
+    local.get $t2
+    i32.store $heap
     i32.const 12
     call $allocate
-    local.tee $block'2
+    local.tee $t2
     i32.const 1
     i32.store $heap
-    local.get $block'2
+    local.get $t2
     i32.const 0
     i32.store $heap offset=4
-    local.get $t0
-    local.get $block'2
+    local.get $t2
     i32.const 8
     i32.add
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=64
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=80
+    local.tee $t2
     i32.const 4
     i32.const 0
     call $rt:new
-    local.tee $block'2
+    local.tee $t3
     i32.const 42
     i32.store $heap
-    local.get $t0
-    i32.const 72
-    i32.add
-    local.get $block'2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[*Item]"
-    local.get $t0
-    i32.load $heap offset=72
-    local.set $block'2
-    local.get $t0
-    i32.load $heap offset=76
-    local.set $t4
-    local.get $t0
-    i32.load $heap offset=80
-    local.set $t5
+    local.get $t3
+    i32.store $heap
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1308 ;; &"a"
+    i32.const 1244 ;; &"a"
     i32.const 1
-    local.get $block'1
-    local.get $t2
-    local.get $t3
+    local.get $block
+    i32.const 1
+    i32.const 1
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, List[*mut Item]]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1309 ;; &"b"
+    i32.const 1245 ;; &"b"
     i32.const 1
-    local.get $block'2
-    local.get $t4
-    local.get $t5
+    local.get $t2
+    i32.const 1
+    i32.const 1
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, List[*mut Item]]"
     local.get $t0
     i32.load $heap offset=8
-    local.set $block'1
+    local.set $block
     local.get $t0
     i32.load $heap offset=12
     local.set $t2
@@ -172,82 +127,82 @@
     local.set $t3
     local.get $t0
     i32.load $heap offset=28
-    local.set $block'2
+    local.set $t4
     local.get $t0
     i32.load $heap offset=32
-    local.set $t4
+    local.set $t5
     local.get $t0
     i64.load $heap offset=16
     local.set $t1
     i32.const 64
     i32.const -2147483647
     call $rt:new
-    local.tee $t5
-    local.get $block'1
+    local.tee $t6
+    local.get $block
     i32.store $heap
-    local.get $t5
+    local.get $t6
     local.get $t2
     i32.store $heap offset=4
-    local.get $t5
+    local.get $t6
     local.get $t3
     i32.store $heap offset=16
-    local.get $t5
-    local.get $block'2
-    i32.store $heap offset=20
-    local.get $t5
+    local.get $t6
     local.get $t4
-    i32.store $heap offset=24
+    i32.store $heap offset=20
+    local.get $t6
     local.get $t5
+    i32.store $heap offset=24
+    local.get $t6
     local.get $t1
     i64.store $heap offset=8
-    local.get $t5
+    local.get $t6
     i32.const 1
     i32.store $heap offset=32
-    local.get $t5
+    local.get $t6
     i32.const 1
     i32.store $heap offset=36
-    local.get $t5
+    local.get $t6
     i32.const 1
     i32.store $heap offset=40
-    local.get $t5
+    local.get $t6
     i32.const 1
     i32.store $heap offset=44
-    local.get $t5
+    local.get $t6
     i32.const 1
     i32.store $heap offset=48
-    local.get $t5
+    local.get $t6
     i32.const 1
     i32.store $heap offset=52
-    local.get $t5
+    local.get $t6
     i32.const 1
     i32.store $heap offset=56
-    local.get $t5
+    local.get $t6
     i32.const 1
     i32.store $heap offset=60
-    local.get $t5
+    local.get $t6
     ;; 13 |     println(m[&"b"][0].n)
-    i32.const 1300 ;; &bytes[8]
+    i32.const 1236 ;; &bytes[8]
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, List[*mut Item]]"
-    local.set $block'1
+    local.set $block
     i32.const 0
-    local.get $block'1
+    local.get $block
     i32.load $heap offset=8
     i32.ge_u
     if
       call $rt:panic'2
       unreachable
     end
-    local.get $block'1
+    local.get $block
     i32.load $heap
     i32.load $heap
-    local.tee $block'1
+    local.tee $block
     if
-      local.get $block'1
+      local.get $block
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $block'1
+        local.get $block
         call $rt:retain_known
       else
         call $skipped_test
@@ -256,17 +211,17 @@
       call $skipped_test
     end
     ;; 12 |     m := box({ "a": [box(Item { n: 1 })], "b": [box(Item { n: 42 })] })
-    local.get $t5
+    local.get $t6
     ;; 13 |     println(m[&"b"][0].n)
     if
-      local.get $t5
+      local.get $t6
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t5
+        local.get $t6
         call $rt:release_known
       else
         call $skipped_test
@@ -274,18 +229,18 @@
     else
       call $skipped_test
     end
-    local.get $block'1
+    local.get $block
     i32.load $heap
-    local.get $block'1
+    local.get $block
     if
-      local.get $block'1
+      local.get $block
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $block'1
+        local.get $block
         call $rt:release_known
       else
         call $skipped_test
@@ -296,7 +251,7 @@
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
-    i32.const 88
+    i32.const 40
     i32.add
     global.set $stack
     return_call $"println[i32]"

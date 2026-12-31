@@ -3,7 +3,10 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use hd_driver::{CacheVerification, Host, Output, Packages, build_packages};
+use hd_driver::{
+    CacheVerification, EngineTarget, Host, HostTargets, Output, Packages, WasmFeatures,
+    build_packages,
+};
 use hd_project::{Overlay, SourceSet};
 use serde::Deserialize;
 
@@ -29,6 +32,8 @@ pub(super) enum Goal {
     /// With instruction origins and the text of the case's own bodies, which
     /// add output and leave the module unchanged.
     Emit,
+    /// [`Emit`](Goal::Emit) with every function in Wasm, as `--format wasm` asks.
+    Wasm,
     /// The checked bodies.
     Bodies,
     /// The diagnostics, with `Build::tests` of the `tests:` blocks too.
@@ -56,6 +61,11 @@ thread_local! {
 /// cost: one build for each program, goal and [`Build`] of a case, however
 /// many views read it, and a look at each kept one, of which a case has a few.
 pub(super) fn build(goal: Goal, p: &Program, at: Build) -> Rc<Output> {
+    // Only the native engine takes functions that are not in Wasm.
+    let goal = match goal {
+        Goal::Wasm if at.target != EngineTarget::Native => Goal::Emit,
+        _ => goal,
+    };
     let kept = KEPT.with_borrow(|kept| {
         kept.iter()
             .find(|((g, a, text, files), _)| {
@@ -76,7 +86,8 @@ pub(super) fn build(goal: Goal, p: &Program, at: Build) -> Rc<Output> {
 pub(super) fn make(goal: Goal, p: &Program, at: Build) -> Output {
     let program = hd_driver::Goal::Program { entry: entry(at) };
     match goal {
-        Goal::Emit => emit(p, at),
+        Goal::Emit => emit(p, at, None),
+        Goal::Wasm => emit(p, at, Some(HostTargets::fixed(WasmFeatures::default()))),
         Goal::Bodies => checked(p),
         Goal::Check if at.tests => packaged(p, at, false, &hd_driver::Goal::CheckTests),
         Goal::Check => packaged(p, at, false, &hd_driver::Goal::Analyze),
@@ -143,7 +154,7 @@ fn tests(filter: Option<String>) -> hd_driver::Goal {
     }
 }
 
-fn emit(p: &Program, at: Build) -> Output {
+fn emit(p: &Program, at: Build, features: Option<HostTargets<WasmFeatures>>) -> Output {
     let sources: Box<dyn SourceSet> = if at.std {
         Box::new(crate::std_with([(STD_CASE, &p.text[..])]))
     } else {
@@ -169,6 +180,7 @@ fn emit(p: &Program, at: Build) -> Output {
                 inputs_from: p.repl.map(|_| 1),
                 instruction_origins: true,
                 target: at.target,
+                features,
                 wasm_target: p.wasm_target,
                 level: if at.release {
                     hd_driver::OptLevel::Optimized

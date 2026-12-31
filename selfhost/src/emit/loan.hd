@@ -66,6 +66,11 @@ impl Borrows:
     pub fn none() -> Borrows:
         Borrows {}
 
+    ## Whether the function takes a loan or checks an object's.
+    pub fn any(&self) -> bool:
+        p := self.plan
+        !p.loans.is_empty() || !p.activations.is_empty() || p.crossings.any(fn(c): c.needs.any())
+
 ## Makes the locals of the function's loans.
 pub fn open(em: &mut Em) -> Result[void, string]:
     em.borrows = Borrows {}
@@ -92,7 +97,7 @@ pub fn open(em: &mut Em) -> Result[void, string]:
 
 ## Whether the function takes a loan, and so leaves by its one exit.
 pub fn any(em: &Em) -> bool:
-    !em.borrows.plan.loans.is_empty()
+    !em.b.enforced.is_empty() && !em.b.enforced[usize(em.sub)].loans.is_empty()
 
 ## The Wasm locals that hold the function's loans, which a wait keeps.
 pub fn kept(em: &Em) -> List[u32]:

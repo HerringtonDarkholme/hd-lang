@@ -7,6 +7,7 @@ use pkg.emit.op.mem
 use pkg.emit.sym.Sym
 use pkg.emit.unit.{CountOrigin, Func, Ins}
 use pkg.wasm_opt.facts.{Env, facts, stack}
+use pkg.wasm_opt.low_inits.does_nothing
 use pkg.wasm_opt.ins.{
     NONE,
     NOWHERE,
@@ -168,10 +169,10 @@ impl Coded for Summary:
 ## counts stay plain calls ([`plain`]) if `keeps` does.
 pub fn summary(keeps: bool, is_init: bool, f: &Func) -> Summary:
     let mut calls: List[u32] = []
-    # What a packed one does is not in its body.
+    # What a packed one does is not in its body, but an init says if that is nothing.
     let eligible = (
         f.raw.is_none()
-        && f.packed.is_none()
+        && (f.packed.is_none() || is_init && does_nothing(f))
         && f.results.is_empty()
         && (keeps || is_init)
     )

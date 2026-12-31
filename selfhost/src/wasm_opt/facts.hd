@@ -261,7 +261,6 @@ let OPS: List[u32] = [
     STACK | 2 * POP | PUSH, # I32_ROTR
     STACK | 2 * POP | PUSH, # I64_ROTL
     STACK | 2 * POP | PUSH, # I64_ROTR
-    STACK | 2 * POP | 2 * PUSH, # I64_MUL_WIDE_U
 ]
 
 # `(first, last)`: the SIMD opcodes of one operand (after `0xfd`).
@@ -547,7 +546,6 @@ tests:
         assert(!facts(&plain(op.LOOP)).frame_only())
         assert(facts(&plain(op.BR)).frame_only())
         assert(facts(&plain(op.I32_LT_U)).pushes_bool())
-        assert_equal(facts(&plain(op.I64_MUL_WIDE_U)).pops_pushes(), .Some((2, 2)))
 
     it("a guard calls through the table and vectors stay opaque"):
         let slot: Ins = .TableSlot(0)

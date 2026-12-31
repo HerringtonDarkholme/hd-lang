@@ -11,13 +11,11 @@ use pkg.wasm_opt.count_tests
 use pkg.wasm_opt.count_tests.Counts
 use pkg.wasm_opt.counts
 use pkg.wasm_opt.counts.Summary
-use pkg.wasm_opt.fill
 use pkg.wasm_opt.inits.Inits
 use pkg.wasm_opt.ins.symbol
 use pkg.wasm_opt.locals
 use pkg.wasm_opt.minmax
 use pkg.wasm_opt.module.{Module, Settings, optimize}
-use pkg.wasm_opt.peel
 use pkg.wasm_opt.rotate
 use pkg.wasm_opt.shrink_wrap
 use pkg.wasm_opt.static_values
@@ -66,16 +64,11 @@ pub fn apply(name: string, l: &mut Link) -> void:
             "loop-bases" =>
                 _ := bases.run(f, env)
                 _ := strides.run(f)
-            "fill" => _ := fill.run(f)
             "count-tests" => _ := count_tests.run(f, env, &Counts {})
             "tables" => _ := tables.run(f, &mut l.records)
             "tail-calls" => _ := tail.run(f, l.syms[k], &results, env)
             "rotate" => _ := rotate.run(f)
-            "peel" => _ := peel.run(f, env, &[])
-            "version-bounds" =>
-                let mut cold: List[usize] = []
-                _ := bounds.run(f, &mut cold)
-                _ := peel.run(f, env, &cold)
+            "version-bounds" => _ := bounds.run(f)
             _ => panic("no pass $name")
 
 # Runs the whole optimizer on the module of `l`. A function that no other one

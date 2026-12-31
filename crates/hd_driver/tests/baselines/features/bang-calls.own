@@ -125,19 +125,21 @@ fn either!(a: string, b: string) -> usize:
 > app/main/either
 >   local $0 a: string [param read]
 >   local $1 b: string [param read]
->   local $2 $ref: List[Suspend[string]] [read assigned captured captured-assigned]
+>   local $2 $ref: List[Suspend[string]] [read assigned mutated]
 >   local $3 $ref: string [read assigned mutated]
 >   local $6 item: Suspend[string] [read]
->   local $8 item: Suspend[string] [read]
->   local $10 capacity: usize [read]
->   local $11 capacity: usize [read]
->   local $16 block: usize [:= read assigned]
->   %0 = Retain %109 Cold local $0 #0 : ()
->   %1 = Retain %109 Entry local $0 #0 : ()
->   %2 = Retain %109 Cold local $1 #0 : ()
->   %3 = Retain %109 Entry local $1 #0 : ()
+>   local $8 index: usize [read]
+>   local $10 item: Suspend[string] [read]
+>   local $12 index: usize [read]
+>   local $14 capacity: usize [read]
+>   local $15 capacity: usize [read]
+>   local $20 block: usize [:= read assigned]
+>   %0 = Retain %126 Cold local $0 #0 : ()
+>   %1 = Retain %126 Entry local $0 #0 : ()
+>   %2 = Retain %126 Cold local $1 #0 : ()
+>   %3 = Retain %126 Entry local $1 #0 : ()
     race!(label(a), label(b)).len()
->   %4 = Release %109 FrameDrop child #2 : ()
+>   %4 = Release %126 FrameDrop child #2 : ()
 >   %5 = Read move [$0] : string
 >   %6 = Intrinsic Empty [] : ()
 >   %7 = Call app/main/label[] (%5) : Suspend[string]
@@ -146,9 +148,9 @@ fn either!(a: string, b: string) -> usize:
 >   %10 = Call app/main/label[] (%8) : Suspend[string]
 >   %11 = Block - : ()
 >   %12 = Block - : ()
->   %13 = Store [$10] 2:usize : ()
->   %14 = Read copy [$10] : usize
->   %15 = Store [$11] %14 : ()
+>   %13 = Store [$14] 2:usize : ()
+>   %14 = Read copy [$14] : usize
+>   %15 = Store [$15] %14 : ()
 >   %16 = Block - : ()
 >   %18 = Block - : ()
 >   %19 = Block - : ()
@@ -179,80 +181,96 @@ fn either!(a: string, b: string) -> usize:
 >   %47 = Block - : ()
 >   %48 = Coerce 16:usize [Identity -] : usize
 >   %49 = Call std/rt.alloc/alloc[] (%48) : usize
->   %50 = Store [$16] %49 : ()
->   %51 = Read copy [$16] : usize
+>   %50 = Store [$20] %49 : ()
+>   %51 = Read copy [$20] : usize
 >   %52 = Call std/rt.memory/store_u32[] (%51, 1:u32) : ()
->   %53 = Read copy [$16] : usize
+>   %53 = Read copy [$20] : usize
 >   %54 = Prim Add wraps [%53 4:usize] : usize
 >   %55 = Call std/rt.memory/store_u32[] (%54, 0:u32) : ()
->   %56 = Read copy [$16] : usize
+>   %56 = Read copy [$20] : usize
 >   %57 = Prim Add wraps [%56 8:usize] : usize
->   %58 = Break L3 %57 : never
+>   %58 = Break L5 %57 : never
 >   %59 = Block - : usize
 >   %60 = Scope %59 [] : usize
 >   %61 = NewStruct [%60] : Ptr[Suspend[string]]
->   %62 = Read copy [$11] : usize
+>   %62 = Read copy [$15] : usize
 >   %63 = NewStruct [%61 %62] : Buffer[Suspend[string]]
->   %64 = Break L4 %63 : never
+>   %64 = Break L6 %63 : never
 >   %65 = Block - : Buffer[Suspend[string]]
 >   %66 = Scope %65 [] : Buffer[Suspend[string]]
 >   %67 = NewStruct [%66 0:usize] : List[Suspend[string]]
->   %68 = Break L5 %67 : never
+>   %68 = Break L7 %67 : never
 >   %69 = Block - : List[Suspend[string]]
 >   %70 = Scope %69 [] : List[Suspend[string]]
->   %71 = Break L6 %70 : never
+>   %71 = Break L8 %70 : never
 >   %72 = Block - : List[Suspend[string]]
 >   %73 = Scope %72 [] : List[Suspend[string]]
->   %74 = Box #2 #0 : ()
->   %75 = Store [$2] %73 : ()
->   %76 = Ref mut local [$2] : &mut List[Suspend[string]]
->   %77 = Store [$8] %7 : ()
->   %78 = Read borrow [%76] : &mut List[Suspend[string]]
->   %79 = Coerce %78 [Identity -] : &mut List[Suspend[string]]
->   %80 = Read move [$8] : Suspend[string]
->   %81 = Intrinsic Empty [] : ()
->   %82 = Call std/collections.list/impl[T] List[T].push[Suspend[string]] (%79, %80) : ()
->   %83 = Break L2 - : never
->   %84 = Block - : ()
->   %85 = Scope %84 [] : ()
->   %86 = LoanEnd [%76] : ()
->   %87 = Ref mut local [$2] : &mut List[Suspend[string]]
->   %88 = Store [$6] %10 : ()
->   %89 = Read borrow [%87] : &mut List[Suspend[string]]
->   %90 = Coerce %89 [Identity -] : &mut List[Suspend[string]]
->   %91 = Read move [$6] : Suspend[string]
->   %92 = Intrinsic Empty [] : ()
->   %93 = Call std/collections.list/impl[T] List[T].push[Suspend[string]] (%90, %91) : ()
->   %94 = Break L1 - : never
->   %95 = Block - : ()
->   %96 = Scope %95 [] : ()
->   %97 = LoanEnd [%87] : ()
->   %98 = Read move [$2] : List[Suspend[string]]
->   %99 = Intrinsic Empty [] : ()
->   %100 = Await std/task/race[string] (%98) : string
->   %101 = Release %100 Operation child #2 : ()
->   %102 = Store [$3] %100 : ()
->   %103 = Read borrow [$3] : string
->   %104 = Call std/core/bytes_len[] (%103) : usize
->   %105 = Break L0 %104 : never
->   %106 = Block - : usize
->   %107 = Scope %106 [] : usize
->   %108 = Drop [$3] : ()
->   %109 = Block %107 : usize
->   %112 = Intrinsic ParamOwned [0:i32] : bool
->   %113 = Drop [$0] : ()
->   %114 = Block - : ()
->   %115 = If %112 [%114 -] : ()
->   %116 = Intrinsic ParamOwned [1:i32] : bool
->   %117 = Drop [$1] : ()
->   %118 = Block - : ()
->   %119 = If %116 [%118 -] : ()
->   %120 = Block - : ()
+>   %74 = Store [$2] %73 : ()
+>   %75 = Store [$10] %7 : ()
+>   %76 = Block - : ()
+>   %77 = Read copy [$2 .len] : usize
+>   %78 = Store [$12] %77 : ()
+>   %79 = Read copy [$2 .buffer .ptr] : Ptr[Suspend[string]]
+>   %80 = Read copy [$12] : usize
+>   %81 = Call std/rt.memory/impl[T] Ptr[T].offset[Suspend[string]] (%79, %80) : Ptr[Suspend[string]]
+>   %82 = Break L3 %81 : never
+>   %83 = Block - : Ptr[Suspend[string]]
+>   %84 = Scope %83 [] : Ptr[Suspend[string]]
+>   %85 = Read move [$10] : Suspend[string]
+>   %86 = Intrinsic Empty [] : ()
+>   %87 = Store [ptr %84] %85 : ()
+>   %88 = Release %87 Operation #3 : ()
+>   %89 = Read copy [$2 .len] : usize
+>   %90 = Prim Add wraps [%89 1:usize] : usize
+>   %91 = Store [$2 .len] %90 : ()
+>   %92 = Break L4 - : never
+>   %93 = Block - : ()
+>   %94 = Scope %93 [] : ()
+>   %95 = Store [$6] %10 : ()
+>   %96 = Block - : ()
+>   %97 = Read copy [$2 .len] : usize
+>   %98 = Store [$8] %97 : ()
+>   %99 = Read copy [$2 .buffer .ptr] : Ptr[Suspend[string]]
+>   %100 = Read copy [$8] : usize
+>   %101 = Call std/rt.memory/impl[T] Ptr[T].offset[Suspend[string]] (%99, %100) : Ptr[Suspend[string]]
+>   %102 = Break L1 %101 : never
+>   %103 = Block - : Ptr[Suspend[string]]
+>   %104 = Scope %103 [] : Ptr[Suspend[string]]
+>   %105 = Read move [$6] : Suspend[string]
+>   %106 = Intrinsic Empty [] : ()
+>   %107 = Store [ptr %104] %105 : ()
+>   %108 = Release %107 Operation #3 : ()
+>   %109 = Read copy [$2 .len] : usize
+>   %110 = Prim Add wraps [%109 1:usize] : usize
+>   %111 = Store [$2 .len] %110 : ()
+>   %112 = Break L2 - : never
+>   %113 = Block - : ()
+>   %114 = Scope %113 [] : ()
+>   %115 = Read move [$2] : List[Suspend[string]]
+>   %116 = Intrinsic Empty [] : ()
+>   %117 = Await std/task/race[string] (%115) : string
+>   %118 = Release %117 Operation child #2 : ()
+>   %119 = Store [$3] %117 : ()
+>   %120 = Read borrow [$3] : string
+>   %121 = Call std/core/bytes_len[] (%120) : usize
+>   %122 = Break L0 %121 : never
+>   %123 = Block - : usize
+>   %124 = Scope %123 [] : usize
+>   %125 = Drop [$3] : ()
+>   %126 = Block %124 : usize
+>   %129 = Intrinsic ParamOwned [0:i32] : bool
+>   %130 = Drop [$0] : ()
+>   %131 = Block - : ()
+>   %132 = If %129 [%131 -] : ()
+>   %133 = Intrinsic ParamOwned [1:i32] : bool
+>   %134 = Drop [$1] : ()
+>   %135 = Block - : ()
+>   %136 = If %133 [%135 -] : ()
+>   %137 = Block - : ()
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $2 slot
 >   summary none
->   cancel %100 releases [%4294967295]
->   cancel %109 releases [%4 %112 %4 %116]
+>   cancel %117 releases [%4294967295]
+>   cancel %126 releases [%4 %129 %4 %133]
 
 # A suspension point: awaiting a suspending closure, so a caller of
 # `pause!` keeps its frame and child (#2419).

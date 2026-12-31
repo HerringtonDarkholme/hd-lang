@@ -248,6 +248,15 @@ normins(Fn *fn, Ins *i)
 			i->arg[1] = R;
 			return;
 		}
+	/* twice a float is a sum, which loads no constant */
+	if (i->op == Omul && KBASE(i->cls) == 1)
+	for (n=0; n<2; n++)
+		if (isconbits(fn, i->arg[n], &v)
+		&& v == (i->cls == Kd ? 0x4000000000000000 : 0x40000000)) {
+			i->op = Oadd;
+			i->arg[n] = i->arg[1-n];
+			break;
+		}
 	/* order arg[0] <= arg[1] for
 	 * commutative ops, preferring
 	 * RTmp in arg[0] */
@@ -371,6 +380,47 @@ narrowcmpl(Fn *fn, Blk *b, Ins *i)
 	return R;
 }
 
+/* A truth value's opposite is a comparison with 0, and that of a
+ * comparison is the opposite comparison, but for one that tells which of
+ * two floats is less: with no number, it and its opposite are both 0. */
+static void
+opposite(Fn *fn, Blk *b, Ins *i)
+{
+	static const struct { ushort op, neg; } fp[] = {
+		{Oceqs, Ocnes}, {Ocnes, Oceqs}, {Ocos, Ocuos}, {Ocuos, Ocos},
+		{Oceqd, Ocned}, {Ocned, Oceqd}, {Ocod, Ocuod}, {Ocuod, Ocod},
+	};
+	Ins *d;
+	int op;
+	uint n;
+
+	if (i->op == Oxor && i->cls == Kw && req(i->arg[1], con01[1])
+	&& isw1(fn, i->arg[0])) {
+		i->op = Oceqw;
+		i->arg[1] = CON_Z;
+	}
+	if (i->op != Oceqw || !req(i->arg[1], CON_Z)
+	|| rtype(i->arg[0]) != RTmp)
+		return;
+	d = fn->tmp[i->arg[0].val].def;
+	if (!d)
+		return;
+	op = 0;
+	if (INRANGE(d->op, Ocmpw, Ocmpw1) || INRANGE(d->op, Ocmpl, Ocmpl1))
+		op = cmpwlneg(d->op);
+	for (n=0; n<sizeof fp/sizeof fp[0]; n++)
+		if (d->op == fp[n].op)
+			op = fp[n].neg;
+	if (!op)
+		return;
+	i->op = op;
+	for (n=0; n<2; n++) {
+		i->arg[n] = d->arg[n];
+		if (rtype(i->arg[n]) == RTmp)
+			adduse(&fn->tmp[i->arg[n].val], UIns, b, i);
+	}
+}
+
 static void
 dedupins(Fn *fn, Blk *b, Ins *i)
 {
@@ -380,6 +430,7 @@ dedupins(Fn *fn, Blk *b, Ins *i)
 	normins(fn, i);
 	if (i->op == Onop || pinned_fn(fn, i))
 		return;
+	opposite(fn, b, i);
 
 	/* when sel instructions are inserted
 	 * before gvn, we may want to optimize
@@ -629,6 +680,18 @@ dedupjmp(Fn *fn, Blk *b)
 			adduse(&fn->tmp[b->jmp.arg.val], UJmp, b, 0);
 	}
 
+	/* a comparison with 0 is the jump's own */
+	while (cmpeqz(fn, b->jmp.arg, &arg, &cls, &eqval) && cls == Kw
+	&& rtype(arg) == RTmp) {
+		if (eqval) {
+			ps = (Blk*[]){b->s1, b->s2};
+			b->s1 = ps[1];
+			b->s2 = ps[0];
+		}
+		b->jmp.arg = arg;
+		adduse(&fn->tmp[arg.val], UJmp, b, 0);
+	}
+
 	/* collapse trivial/constant jnz to jmp */
 	v = 1;
 	z = 0;
@@ -678,6 +741,55 @@ rebuildcfg(Fn *fn)
 	}
 }
 
+/* whether no run takes the edge from p to b any more, for a p that is done: its
+ * id is less than b's. A jump by table that is left may go to each of its
+ * blocks. */
+static int
+deadedge(Blk *p, Blk *b, char *dead)
+{
+	return p->id < b->id && (dead[p->id]
+		|| (p->jmp.type != Jjtbl && p->s1 != b && p->s2 != b));
+}
+
+/* Leaves the edges that no run takes out of b's phis, for what a constant jump
+ * decided to be seen below it: a phi with one value left is that value, as in
+ * the conditional constant propagation of Wegman and Zadeck. Returns 1 if no
+ * run comes to b: each way in is dead, or comes from a block that only b leads
+ * to, as the end of its loop. A phi with just the values of such a loop could
+ * be its own value. O(edges + arguments of the phis there) */
+static int
+livephis(Blk *b, char *dead)
+{
+	Phi *p;
+	Blk *d;
+	uint n, n0, live, loop;
+
+	n0 = live = loop = 0;
+	for (n=0; n<b->npred; n++) {
+		d = b->pred[n];
+		if (deadedge(d, b, dead))
+			n0++;
+		else if (d->id < b->id)
+			live = 1;
+		else if (dom(b, d))
+			loop++;
+	}
+	if (n0 == 0)
+		return 0;
+	if (!live)
+		/* else a loop with two ways in, whose phis stay as they are */
+		return n0 + loop == b->npred;
+	for (p=b->phi; p; p=p->link) {
+		for (n=n0=0; n<p->narg; n++)
+			if (!deadedge(p->blk[n], b, dead)) {
+				p->blk[n0] = p->blk[n];
+				p->arg[n0++] = p->arg[n];
+			}
+		p->narg = n0;
+	}
+	return 0;
+}
+
 /* requires rpo pred ssa use dom
  * recreates rpo preds
  * breaks pred use dom ssa (GCM fixes ssa)
@@ -715,8 +827,11 @@ gvn(Fn *fn)
 	gvntbl = alloc(gvntbln * sizeof gvntbl[0]);
 	{
 		int jmp_changed = 0;
+		char *dead = alloc(fn->nblk);
 		for (n=0; n<fn->nblk; n++) {
 			b = fn->rpo[n];
+			if ((dead[n] = livephis(b, dead)))
+				continue;
 			dedupphi(fn, b);
 			for (i=b->ins; i<&b->ins[b->nins]; i++)
 				dedupins(fn, b, i);

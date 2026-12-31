@@ -42,7 +42,7 @@ fn change_then_read(name: string) -> usize:
 >   %5 = Store [$1] %3 : ()
 >   %6 = NewStruct [1:i32] : Item
 >   %7 = Ref mut local frame [$1] : &mut List[Item]
->   %8 = Call std/iter/FromListLiteral.literal_push for List[Item] [Item] via Impl (%7, %6) : ()
+>   %8 = Call std/collections.list/push_in_room[Item] (%7, %6) : ()
 >   %9 = LoanEnd [%7] : ()
 >   %10 = Read move [$1] : List[Item]
 >   %11 = Intrinsic Empty [] : ()

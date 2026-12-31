@@ -6,7 +6,6 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
@@ -69,19 +68,19 @@
     ;; 25 |         if self.left == 0:
     i32.const 1
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $remaining i64) (local $t1 i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $remaining i64) (local $at i32) (local $t1 i32) (local $t2 i32) (local $t0 i32)
     ;; 35 |     let mut down = Down { left: 3, items: ["d${1}"] }
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -93,26 +92,16 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    local.get $t0
     local.get $block
     i32.const 8
     i32.add
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
+    local.set $block
     i64.const 1
     local.tee $remaining
     call $unsigned_width
-    local.set $block
+    local.set $at
     i32.const 1
-    local.get $block
+    local.get $at
     i32.add
     local.tee $t1
     i32.const 16
@@ -129,15 +118,15 @@
     local.get $t2
     i32.const 1
     i32.add
-    local.get $block
+    local.get $at
     i32.add
-    local.set $block
+    local.set $at
     block
       loop
-        local.get $block
+        local.get $at
         i32.const 1
         i32.sub
-        local.tee $block
+        local.tee $at
         local.get $remaining
         i64.const 10
         i64.rem_u
@@ -156,44 +145,37 @@
         br 0
       end
     end
+    local.get $block
+    local.get $t2
+    i32.store $heap
+    local.get $block
+    local.get $t1
+    i32.store $heap offset=4
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i32.const 3
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $block
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=20
+    ;; 36 |     println(counted(&mut down) + down.items.len())
     local.get $t0
     i32.const 8
     i32.add
-    local.get $t2
-    local.get $t1
-    call $"impl[T] List[T].push[string]"
-    local.get $t0
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.set $block
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $t1
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    i32.const 3
-    i32.store $heap offset=32
-    i32.store $heap offset=36
-    local.get $t0
-    local.get $block
-    i32.store $heap offset=40
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=44
-    ;; 36 |     println(counted(&mut down) + down.items.len())
-    local.get $t0
-    i32.const 32
-    i32.add
-    i32.const 520 ;; &vtable[_]
+    i32.const 408 ;; &vtable[_]
     call $counted
     local.get $t0
-    i32.load $heap offset=44
+    i32.load $heap offset=20
     local.get $t0
-    i32.const 36
+    i32.const 12
     i32.add
     local.tee $block
     call $"impl[T] Drop for List[T].drop[string]"
@@ -203,7 +185,7 @@
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
-    i32.const 48
+    i32.const 24
     i32.add
     global.set $stack
     return_call $"println[usize]"

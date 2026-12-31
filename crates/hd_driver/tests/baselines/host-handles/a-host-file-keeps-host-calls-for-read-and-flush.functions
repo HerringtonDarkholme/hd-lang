@@ -13,8 +13,8 @@ std/collections.list/list_extend_run#0 [u8]
 std/rt.alloc/release_known#0
 std/fs/impl OpenOptions.open#0
 std/fs/impl OpenOptions.open#0.poll
-std/fs/impl OpenOptions.open#0.cancel
 std/fs/impl OpenOptions.open#0.drop
+std/fs/impl OpenOptions.open#0.cancel
 std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
@@ -23,8 +23,8 @@ std/rt.alloc/release#0
 std/rt.alloc/block_of#0
 app/main/main#0
 app/main/main#0.poll
-app/main/main#0.cancel
 app/main/main#0.drop
+app/main/main#0.cancel
 std/io/error Display for IoError.to_string#0
 std/fs/impl OpenOptions.new#0
 std/rt.alloc/full#0
@@ -82,8 +82,6 @@ rt:dyn_trap#2
 rt:drive#1
 rt:release_ref
 rt:poll_check
-rt:cancel_check
-rt:cancel_leave
 rt:release_known
 rt:panic#0
 rt:panic#1
@@ -92,6 +90,8 @@ rt:release_spilled
 rt:panic#2
 rt:frame_ensure#0
 rt:cancel_child
+rt:cancel_check
+rt:cancel_leave
 rt:frame#0
 rt:frame_ensure#1
 rt:drop#0
@@ -141,6 +141,7 @@ rt:dec#7
 rt:dec#8
 rt:panic#8
 rt:entry_poll
+rt:root_start
 rt:panic#9
 rt:alloc_class/2
 rt:alloc_class/3
@@ -167,8 +168,8 @@ std/rt.alloc/release_known#0
 std/rt.memory/run_of_room#0 [u8]
 std/fs/impl OpenOptions.open#0
 std/fs/impl OpenOptions.open#0.poll
-std/fs/impl OpenOptions.open#0.cancel
 std/fs/impl OpenOptions.open#0.drop
+std/fs/impl OpenOptions.open#0.cancel
 std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
@@ -176,8 +177,8 @@ std/rt.memory/impl[T] Buffer[T].take#0 [u8]
 std/rt.alloc/release#0
 app/main/main#0
 app/main/main#0.poll
-app/main/main#0.cancel
 app/main/main#0.drop
+app/main/main#0.cancel
 app/main/main#0
 std/io/error Display for IoError.to_string#0
 std/rt.alloc/move_table#0
@@ -229,13 +230,13 @@ rt:dyn_trap#2
 rt:drive#1
 rt:release_ref
 rt:poll_check
-rt:cancel_check
-rt:cancel_leave
 rt:panic#0
 rt:panic#1
 rt:panic#2
 rt:frame_ensure#0
 rt:cancel_child
+rt:cancel_check
+rt:cancel_leave
 rt:frame#0
 rt:new/class-1
 rt:release_known

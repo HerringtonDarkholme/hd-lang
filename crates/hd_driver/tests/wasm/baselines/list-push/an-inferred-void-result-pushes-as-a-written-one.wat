@@ -3,12 +3,11 @@
 (module
   (import "fixture" "impl[T] List[T].len[u8]" (func $"impl[T] List[T].len[u8]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[u8]" (func $"impl[T] Buffer[T].capacity[u8]" (param i32) (result i32)))
-  (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[u8]" (func $"impl[T] Buffer[T].at[u8]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].reserve[u8]" (func $"impl[T] List[T].reserve[u8]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $either (param $out i32) (param $value i32) (local $size i32) (local $t1 i32) (local $t0 i32)
     ;; 15 |     let done = if value > 0: out.push(value) else: out.reserve(1)
     block
@@ -31,10 +30,10 @@
             i32.le_u
             if
               local.get $out
-              local.get $size
               i32.const 1
-              call $collection_capacity_sum
-              call $"impl[T] List[T].reserve_for[u8]"
+              call_indirect $table0 (param i32)
+              i32.const 0
+              local.set $t0
             end
             local.get $out
             local.get $size
@@ -90,10 +89,10 @@
           i32.le_u
           if
             local.get $out
-            local.get $size
             i32.const 1
-            call $collection_capacity_sum
-            call $"impl[T] List[T].reserve_for[u8]"
+            call_indirect $table0 (param i32)
+            i32.const 0
+            local.set $t0
           end
           local.get $out
           local.get $size
@@ -144,10 +143,10 @@
           i32.le_u
           if
             local.get $out
-            local.get $size
             i32.const 1
-            call $collection_capacity_sum
-            call $"impl[T] List[T].reserve_for[u8]"
+            call_indirect $table0 (param i32)
+            i32.const 0
+            local.set $t0
           end
           local.get $out
           local.get $size
@@ -183,10 +182,9 @@
 )
 == @build: release
 (module
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve[u8]" (func $"impl[T] List[T].reserve[u8]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $either (param $out i32) (param $value i32) (local $size i32)
     ;; 15 |     let done = if value > 0: out.push(value) else: out.reserve(1)
     local.get $value
@@ -199,20 +197,9 @@
       local.get $size
       i32.le_u
       if
-        i32.const 1
-        i32.const -1
-        local.get $size
-        i32.sub
-        i32.gt_u
-        if
-          call $rt:panic
-          unreachable
-        end
         local.get $out
-        local.get $size
-        i32.const 1
-        i32.add
-        call $"impl[T] List[T].reserve_for[u8]"
+        i32.const 0
+        call_indirect $table0 (param i32)
       end
       local.get $out
       i32.load $heap
@@ -241,20 +228,9 @@
     local.get $size
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $size
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
       local.get $out
-      local.get $size
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[u8]"
+      i32.const 0
+      call_indirect $table0 (param i32)
     end
     local.get $out
     i32.load $heap
@@ -278,20 +254,9 @@
     local.get $size
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $size
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
       local.get $out
-      local.get $size
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[u8]"
+      i32.const 0
+      call_indirect $table0 (param i32)
     end
     local.get $out
     i32.load $heap

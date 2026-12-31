@@ -31,6 +31,7 @@ use pkg.wasm_opt.ins.{
     word,
 }
 use pkg.wasm_opt.locals
+use pkg.wasm_opt.low_inits
 use pkg.wasm_opt.operands.producers
 use pkg.wasm_opt.wide.number
 
@@ -103,8 +104,16 @@ pub fn constants(
             continue
         let counts = true
         if is_init[id]:
-            locals.run(f, env)
-            stored(f, id, globals, env, &mut writes)
+            if f.packed.is_some():
+                for (at, constant) in low_inits.stores(f):
+                    g := match f.body[at]:
+                        .GlobalSet(g) if is_storage(&globals[index_of(g)]) => index_of(g)
+                        _ => continue
+                    writes[g].count += 1
+                    writes[g].last = constant.map(fn(c): (id, at, c._0, c._1))
+            else:
+                locals.run(f, env)
+                stored(f, id, globals, env, &mut writes)
             counts = false
         match &names[id]:
             .Helper(.Teardown) => counts = false
@@ -164,6 +173,7 @@ pub fn constants(
         if gone[id].is_empty():
             continue
         match &mut funcs[id]:
+            .Some(f) if f.packed.is_some() => low_inits.without(f, &gone[id])
             .Some(f) =>
                 let mut rows: List[bool] = List::filled(f.body.len(), false)
                 for at in &gone[id]:

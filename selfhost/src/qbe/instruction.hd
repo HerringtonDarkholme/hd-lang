@@ -12,6 +12,11 @@ let MORE: u32 = 0x100
 pub let VECTOR: u32 = 0x200
 pub let ATOMIC: u32 = 0x400
 
+## Not one of Wasm's: the bytes of a function in hd's low-level IR
+## (`pkg.low.stored`), which only the compiler's own modules have. After it come
+## the instructions that name what the function names, one for each.
+pub let DIRECT: u32 = 0xFF
+
 ## An instruction: its number, what follows it, and the memory of an access.
 pub struct Instruction:
     pub number: u32
@@ -47,6 +52,10 @@ pub fn next(r: &mut Bytes) -> Instruction:
         0x0E =>
             for _ in 0..=r.index():
                 _ := r.number()
+        0xFF =>
+            i.a = r.number()
+            i.from = r.at
+            r.at += usize(i.a)
         0x10 => i.a = r.number()
         0x12 => i.a = r.number()
         0x11 => (i.a, i.b) = (r.number(), r.number())
