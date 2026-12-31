@@ -141,7 +141,7 @@ it("does not inline callbacks again that lose their direct calls", timeout=5minu
 # hash, and the number of uses is what a stored form is to look at again (#3179).
 it("gives no bonus to a sole caller that is not alone any more", timeout=10minutes):
     native()
-    args := ["--release", "--engine", "native", "--format", "wasm"]
+    args := ["--release", "--engine", "native"]
     case := "crates/hd_driver/tests/cases/inline/sole-loop-caller.hd"
     one := read_text!(checkout!().join(case)).expect(case)
     kept := fn(bodies: &List[string]) -> bool: bodies.contains(&"main/score")

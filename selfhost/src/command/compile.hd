@@ -389,6 +389,14 @@ pub struct How:
     pub c_tables: bool = false
     pub image: Image? = .None
 
+impl How:
+    ## The engine that its code is made for. A module that every engine may run is the
+    ## one for Node, whichever was named.
+    fn target(&self) -> Engine:
+        match self.features:
+            .Portable => .Node
+            _ => self.engine
+
 ## A native image that is wanted of a module.
 pub struct Image:
     ## Whether its code looks at the time, for `--time-limit` and `--profile`.
@@ -430,7 +438,7 @@ pub fn put_engine(w: &mut Writer, engine: Engine) -> void:
 fn put_settings(w: &mut Writer, how: &How) -> void $ Launcher:
     w.u8(if how.checked || !how.release: 1 else: 0)
     w.u8(if how.release: 1 else: 0)
-    put_engine(w, how.engine)
+    put_engine(w, how.target())
     match how.features:
         .Own => w.u8(0)
         .Portable => w.u8(1)
@@ -448,7 +456,7 @@ fn module_place(basis: &Basis, entry: string?, how: &How) -> Where:
     let mut h = stable("program")
     for flag in [how.release, how.checked, how.c_tables]:
         h.u8(if flag: 1 else: 0)
-    h.u8(if how.engine == .Node: 0 else: 1)
+    h.u8(if how.target() == .Node: 0 else: 1)
     h.u8(
         match how.features:
             .Chosen if basis.hosted => 2

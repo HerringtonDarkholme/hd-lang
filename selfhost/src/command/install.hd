@@ -763,9 +763,7 @@ tests:
         )
         assert_equal(world.run!(run, ". --root=/r --engine native --format wasm")._0, 0)
         assert_equal(registry!(&world).commands[&"shop"].format, "wasm")
-        assert(
-            world.compiler.lines().iter().any(fn(line): line.ends_with("release native portable"))
-        )
+        assert(world.compiler.lines().iter().any(fn(line): line.ends_with("release node portable")))
 
     it("a new installation takes the place of the last one, and an uninstallation removes it"):
         world := shop!(two())
