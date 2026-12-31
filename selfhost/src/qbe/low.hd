@@ -8,10 +8,10 @@
 ##
 ## An address is 64 bits on each machine that QBE makes code for.
 ##
-## The bytes of a function's frame that only its own accesses name are QBE's,
-## which moves them to registers where it can (`pkg.qbe.slots`). Those whose
-## address goes elsewhere lie on the program's own stack, in reach of a
-## reference.
+## A function's slots lie on the program's own stack, in reach of a reference.
+## But QBE takes those from it whose address only goes to reads and writes, once
+## it has the bodies in place of the calls, and moves their bytes to registers
+## where it can (`vendor/qbe/slots.c`).
 ##
 ## Cost: O(1) an instruction, but for its operands.
 use std.cmp.max
@@ -26,7 +26,6 @@ use pkg.qbe.il.Arg
 use pkg.qbe.instruction.{Instruction, VECTOR}
 use pkg.qbe.layout.{MEMORY_GROW, MEMORY_INIT, NOTIFY, WAIT}
 use pkg.qbe.ops
-use pkg.qbe.slots.{Slots, slots}
 
 # The longest copy that is written out: twice what a call takes to set up.
 let INLINE_COPY: u64 = 128
@@ -67,7 +66,7 @@ struct Body['a]:
     names: List[Name]
     first: u32
     # The names of the program's stack, its limit and the function that says
-    # that it ran out, for a body that has bytes there.
+    # that it ran out, for a body that has slots.
     stack: u32
     # What each instruction so far has given, and the last call.
     values: List[Arg]
@@ -77,11 +76,13 @@ struct Body['a]:
     # The first variable, and the label of each block that code goes to.
     vars: u32
     labels: List[u32]
-    # Where its bytes on the program's stack start and how far that is from the
-    # heap's address, and where its slots are.
+    # Where its slots start on the program's stack and how far that is from the
+    # heap's address, and how many bytes they are, or `NO_VALUE` without a slot.
     frame: Arg
     start: Arg
-    slots: Slots
+    size: u32
+    # Where in them the last slot is.
+    place: Arg
 
 # The operation on integers of 32 or 64 bits or floats, by the operands' type.
 fn operation(op: Op, ty: Ty) -> u32?:
@@ -180,10 +181,9 @@ fn store(ty: Ty, size: u8) -> u32:
 ## stack.
 pub fn direct(f: &mut Func, names: (usize, usize)) -> Result[void, string]:
     # First comes which name is the first of its stack's three, from 1 on, or 0
-    # if it has no bytes there.
+    # if it needs no stack.
     stack := u32(f.r.number())
     code := restored(&f.r.bytes, f.r.at)
-    slots := slots(&code)
     let mut b = Body {
         f: &code,
         names: read_names(&mut *f, names),
@@ -196,9 +196,10 @@ pub fn direct(f: &mut Func, names: (usize, usize)) -> Result[void, string]:
         labels: List::filled(code.blocks.len(), NO_VALUE),
         frame: .Const(0),
         start: .Const(0),
-        slots,
+        size: NO_VALUE,
+        place: .Const(0),
     }
-    if b.slots.size > 0:
+    if code.op.contains(&Op.Slot):
         b.open(&mut *f)
     for k in 0..code.blocks.len():
         # Block 0 goes on from what is before the body.
@@ -241,13 +242,15 @@ fn read_names(f: &mut Func, rows: (usize, usize)) -> List[Name]:
     out
 
 impl['a] Body['a]:
-    # Takes the body's bytes of the program's stack, or stops the program where
-    # there are not so many.
+    # Takes the bytes of the body's slots of the program's stack, or stops the
+    # program where there are not so many.
     fn open(&mut self, f: &mut Func) -> void:
+        self.size = f.temporary()
+        f.il.frame(self.size)
         top := self.stack - 1
         let (at, least) = (self.global(f, top), self.global(f, top + 1))
         left := f.two(q.I32, ops.SUB, at, least)
-        short := f.two(q.I32, ops.CULTW, left, .Const(i64(self.slots.size)))
+        short := f.two(q.I32, ops.CULTW, left, .Tmp(self.size))
         let (stop, go) = (f.new_label(), f.new_label())
         f.il.branch(short, stop, go)
         f.label(stop, 0.0)
@@ -257,14 +260,14 @@ impl['a] Body['a]:
         f.il.call(.None, why, &[])
         f.il.stop()
         f.label(go, f.ran)
-        new := f.two(q.I32, ops.SUB, at, .Const(i64(self.slots.size)))
+        new := f.two(q.I32, ops.SUB, at, .Tmp(self.size))
         self.set_global(f, top, new)
         self.start = f.one(q.I64, ops.EXTUW, new)
         self.frame = f.two(q.I64, ops.ADD, f.heap, self.start)
 
     # Gives them back.
     fn close(&self, f: &mut Func) -> void:
-        old := f.two(q.I64, ops.ADD, self.start, .Const(i64(self.slots.size)))
+        old := f.two(q.I32, ops.ADD, self.start, .Tmp(self.size))
         self.set_global(f, self.stack - 1, old)
 
     # Where a variable of an instance's is, as `Name.Global` says.
@@ -304,8 +307,8 @@ impl['a] Body['a]:
         let (from, _) = code.operands(i)
         match code.op[i]:
             .Heap => .Some(.Const(0))
-            .Slot if self.slots.places[i] != NO_VALUE =>
-                .Some(f.two(q.I64, ops.ADD, self.start, .Const(i64(self.slots.places[i]))))
+            # Where it is in the frame comes just before its address.
+            .Slot => .Some(f.two(q.I64, ops.ADD, self.start, self.place))
             .Offset =>
                 by := self.values[usize(code.args[from + 1])]
                 match self.far[usize(code.args[from])]?:
@@ -337,12 +340,6 @@ impl['a] Body['a]:
             .Some(ty) => class(ty)
             .None => q.I64
         none := Arg.Const(0)
-        slot := self.slots.of[i]
-        # Not of the slot itself.
-        if slot != NO_VALUE && usize(slot) != i:
-            # What takes a reference to it takes this one in its place.
-            at := self.values[usize(slot)]
-            return .Ok(if code.ty[i] == .Some(.Ptr): at_offset(f, at, self.slots.by[i]) else: none)
         of := if to > from: self.ty(code.args[from]) else: .I64
         value := match op:
             .Param =>
@@ -398,12 +395,10 @@ impl['a] Body['a]:
             .Heap => f.heap
             .Exchange => f.base(usize(EXCHANGE))
             .Slot =>
-                if self.slots.places[i] == NO_VALUE:
-                    to := f.temporary()
-                    f.il.slot(to, u32(max(imm, 1)))
-                    .Tmp(to)
-                else:
-                    f.two(given, ops.ADD, self.frame, .Const(i64(self.slots.places[i])))
+                to := f.temporary()
+                f.il.slot(to, self.size, u32(max(imm, 1)))
+                self.place = .Tmp(to)
+                f.two(given, ops.ADD, self.frame, self.place)
             .RefOf =>
                 far := match self.far[usize(code.args[from])]:
                     .Some(far) => far
@@ -461,7 +456,7 @@ impl['a] Body['a]:
                 stops := match code.op[i + 1]:
                     .Stop => true
                     _ => false
-                last := code.known[i] & TAIL != 0 && self.slots.size == 0
+                last := code.known[i] & TAIL != 0 && self.size == NO_VALUE
                 call(f, self.function(imm), last, stops)?
                 self.take(f, height)
             .CallValue =>
@@ -470,7 +465,7 @@ impl['a] Body['a]:
                 f.at = self.first + u32(imm)
                 self.push(f, from + 1, to)
                 height := f.stack.len() - (count - 1)
-                last := code.known[i] & TAIL != 0 && self.slots.size == 0
+                last := code.known[i] & TAIL != 0 && self.size == NO_VALUE
                 call_at(f, a, table, f.env.module.types[of], last)
                 self.take(f, height)
             .Poll =>
@@ -498,7 +493,7 @@ impl['a] Body['a]:
                 f.dead = true
                 none
             .Return =>
-                if self.slots.size > 0:
+                if self.size != NO_VALUE:
                     self.close(f)
                 self.push(f, from, to)
                 # What comes after the body returns the last ones.

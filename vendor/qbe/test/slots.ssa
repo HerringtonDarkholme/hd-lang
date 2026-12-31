@@ -1,0 +1,246 @@
+# what hd's functions have on the program's stack: %top is where that ends, in
+# the heap's first word here, and %f is how much of it a body takes
+
+# all of it is read and written here, through references too: the top stays
+export
+function w $sum(w %a, w %b) {
+@start
+	%f =w frame
+	%o =l slot %f, 16
+	%h =l heap
+	%at =w loadw %h
+	%short =w cultw %at, %f
+	jnz %short, @stop, @go
+@stop
+	hlt
+@go
+	%n =w sub %at, %f
+	storew %n, %h
+	%s =l extuw %n
+	%base =l add %h, %s
+	%p =l add %base, %o
+	%d =l add %s, %o
+	storew %a, %p
+	%p8 =l add %p, 8
+	storew %b, %p8
+	%r =w truncl %d
+	%r8 =w add %r, 8
+	%w =l extuw %r8
+	%q =l add %h, %w
+	%x =w loadw %q
+	%m =l add %q, -8
+	%y =w loadw %m
+	%z =w add %x, %y
+	%now =w loadw %h
+	%moved =w sub %at, %now
+	%z =w add %z, %moved
+	%old =w add %s, %f
+	storew %old, %h
+	ret %z
+}
+
+# a reference in a variable that is set twice, and to 0 once it is done with
+export
+function w $var(w %a, w %b) {
+@start
+	%f =w frame
+	%o =l slot %f, 4
+	%h =l heap
+	%at =w loadw %h
+	%n =w sub %at, %f
+	storew %n, %h
+	%s =l extuw %n
+	%base =l add %h, %s
+	%p =l add %base, %o
+	%d =l add %s, %o
+	storew %a, %p
+	jnz %b, @one, @two
+@one
+	%v =w truncl %d
+	jmp @end
+@two
+	%v =w copy 0
+	storew 7, %p
+	%v =w truncl %d
+@end
+	%w =l extuw %v
+	%q =l add %h, %w
+	%x =w loadw %q
+	%v =w copy 0
+	%now =w loadw %h
+	%moved =w sub %at, %now
+	%x =w add %x, %moved
+	storew %at, %h
+	ret %x
+}
+
+# a reference that is one of two: both stay, and the third does not
+export
+function w $two(w %a, w %b) {
+@start
+	%f =w frame
+	%o1 =l slot %f, 12
+	%o2 =l slot %f, 4
+	%o3 =l slot %f, 64
+	%h =l heap
+	%at =w loadw %h
+	%n =w sub %at, %f
+	storew %n, %h
+	%s =l extuw %n
+	%base =l add %h, %s
+	%p1 =l add %base, %o1
+	%d1 =l add %s, %o1
+	%p2 =l add %base, %o2
+	%d2 =l add %s, %o2
+	%p3 =l add %base, %o3
+	storew %a, %p1
+	storew %b, %p2
+	storew 5, %p3
+	jnz %b, @one, @two
+@one
+	%v =w truncl %d1
+	jmp @end
+@two
+	%v =w truncl %d2
+@end
+	%w =l extuw %v
+	%q =l add %h, %w
+	%x =w loadw %q
+	%y =w loadw %p3
+	%x =w add %x, %y
+	%now =w loadw %h
+	%moved =w sub %at, %now
+	%x =w add %x, %moved
+	storew %at, %h
+	ret %x
+}
+
+# an address in a variable that is the heap's too, and one at an index
+export
+function w $near(w %a, l %b) {
+@start
+	%f =w frame
+	%o =l slot %f, 16
+	%h =l heap
+	%at =w loadw %h
+	%n =w sub %at, %f
+	storew %n, %h
+	%s =l extuw %n
+	%base =l add %h, %s
+	%p =l add %base, %o
+	storel 0, %p
+	%p8 =l add %p, 8
+	storel 0, %p8
+	%i =l and %b, 3
+	%i =l shl %i, 2
+	%pi =l add %p, %i
+	storew %a, %pi
+	%v =l copy %h
+	jnz %a, @one, @end
+@one
+	%v =l copy %p8
+@end
+	%x =w loadw %v
+	%now =w loadw %h
+	%moved =w sub %at, %now
+	%x =w add %x, %moved
+	storew %at, %h
+	ret %x
+}
+
+# given to a call, or put in memory, it stays
+export
+function w $kept(w %a) {
+@start
+	%f =w frame
+	%o =l slot %f, 24
+	%h =l heap
+	%at =w loadw %h
+	%n =w sub %at, %f
+	storew %n, %h
+	%s =l extuw %n
+	%base =l add %h, %s
+	%p =l add %base, %o
+	%d =l add %s, %o
+	%r =w truncl %d
+	storew %a, %p
+	%x =w call $read(w %r)
+	%now =w loadw %h
+	%moved =w sub %at, %now
+	%x =w add %x, %moved
+	storew %at, %h
+	ret %x
+}
+
+export
+function w $stored(w %a) {
+@start
+	%f =w frame
+	%o =l slot %f, 24
+	%h =l heap
+	%at =w loadw %h
+	%n =w sub %at, %f
+	storew %n, %h
+	%s =l extuw %n
+	%base =l add %h, %s
+	%p =l add %base, %o
+	%d =l add %s, %o
+	%r =w truncl %d
+	storew %a, %p
+	%h4 =l add %h, 4
+	storew %r, %h4
+	%again =w loadw %h4
+	%x =w call $read(w %again)
+	%now =w loadw %h
+	%moved =w sub %at, %now
+	%x =w add %x, %moved
+	storew %at, %h
+	ret %x
+}
+
+function w $read(w %r) {
+@start
+	%h =l heap
+	%w =l extuw %r
+	%p =l add %h, %w
+	%x =w loadw %p
+	ret %x
+}
+
+# >>> driver
+# #include <assert.h>
+# #if defined(__x86_64__) && !defined(__APPLE__) && !defined(_WIN32)
+# extern unsigned sum(unsigned, unsigned);
+# extern unsigned var(unsigned, unsigned);
+# extern unsigned two(unsigned, unsigned);
+# extern unsigned near(unsigned, unsigned);
+# extern unsigned kept(unsigned);
+# extern unsigned stored(unsigned);
+# static unsigned heap[200];
+# static unsigned run(void *f, unsigned a, unsigned b) {
+# 	unsigned r;
+# 	__asm__ volatile("push %%r15\n\tmov %4, %%r15\n\tcall *%3\n\tpop %%r15"
+# 		: "=a"(r), "+D"(a), "+S"(b)
+# 		: "b"(f), "r"((long)heap)
+# 		: "rcx", "rdx", "r8", "r9", "r10", "r11", "memory", "cc");
+# 	return r;
+# }
+# int main(void) {
+# 	heap[0] = 400;
+# 	assert(run(sum, 40, 2) == 42);
+# 	assert(run(var, 40, 1) == 40);
+# 	assert(run(var, 40, 0) == 7);
+# 	assert(run(two, 40, 0) == 5 + 24);
+# 	assert(run(two, 40, 3) == 45 + 24);
+# 	assert(run(near, 40, 2) == 40);
+# 	assert(run(near, 40, 1) == 0);
+# 	assert(run(near, 0, 1) == 400);
+# 	assert(run(kept, 40, 0) == 40 + 24);
+# 	assert(run(stored, 40, 0) == 40 + 24);
+# 	assert(heap[0] == 400);
+# 	return 0;
+# }
+# #else
+# int main(void) { return 0; }
+# #endif
+# <<<
