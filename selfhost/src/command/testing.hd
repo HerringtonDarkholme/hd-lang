@@ -148,10 +148,10 @@ impl World:
 fn wrote!(files: *mut MemoryFs, job: List[u8]) -> void:
     let mut r = reader(job)
     kind := r.str()
-    if kind != "write" && kind != "native":
+    if kind != "write" && kind != "native" && kind != "executable":
         return
     _ := r.u64()
-    if kind == "native":
+    if kind == "native" || kind == "executable":
         _ := r.u8()
     $.with(FsWrite=files):
         write_text!(Path(r.str()), kind).unwrap()
@@ -561,6 +561,13 @@ impl Compiler:
                 " $number${(if c_tables: " c-tables" else: "")}"
             "write" => " ${r.u64()} ${r.str()}"
             "native" => " ${r.u64()}${flag(&mut r, "epochs")} ${r.str()}"
+            "executable" =>
+                module := r.u64()
+                epochs := flag(&mut r, "epochs")
+                path := r.str()
+                program := r.str()
+                lim := limits(&mut r)
+                " $module$epochs $path $program$lim"
             "prebuilt" =>
                 path := r.str()
                 image := r.u8() == 1
@@ -662,6 +669,10 @@ impl Compiler:
         c_tables := r.u8() == 1
         image := flag(r, "image")
         epochs := if image == "": "" else: flag(r, "epochs")
+        let mut exe = ""
+        if image != "" && r.u8() == 1:
+            _ := r.hash()
+            exe = " exe"
         there := text(r)
         # Where its result is kept.
         if r.u8() == 1:
@@ -673,7 +684,7 @@ impl Compiler:
             w.u8(1)
             taken := self.there && there.is_some()
             self.put_module(w, taken, c_tables && !taken)
-        "$program$features${(if c_tables: " c-tables" else: "")}$image$epochs${shown(there, "there")}"
+        "$program$features${(if c_tables: " c-tables" else: "")}$image$epochs$exe${shown(there, "there")}"
 
     pub fn sections(&self) -> List[Section]:
         sections(&self.needs, &self.contract, &self.tables)

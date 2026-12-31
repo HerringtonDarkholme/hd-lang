@@ -49,6 +49,7 @@ pub(crate) struct Spawn {
     /// providers by (`cli.durable.step.host`).
     pub(crate) package: Option<Arc<crate::host::package::Package>>,
     /// A test program's host kind, whose imports its threads link too.
+    #[cfg(feature = "compiler")]
     pub(crate) test: Option<crate::test_engine::TestHostKind>,
 }
 
@@ -200,12 +201,13 @@ fn start(spawn: &Spawn) -> Option<mpsc::Sender<Job>> {
 /// caller waits for that. Cost: one thread and one instance per thread.
 pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: usize) -> bool {
     let (tx, rx) = mpsc::channel();
-    let (engine, module, package, test) = (
+    let (engine, module, package) = (
         Arc::clone(&spawn.engine),
         Arc::clone(&spawn.module),
         spawn.package.clone(),
-        spawn.test,
     );
+    #[cfg(feature = "compiler")]
+    let test = spawn.test;
     let profile = spawn.profile;
     let epochs = spawn.config.epochs;
     let started = std::thread::Builder::new()
@@ -225,9 +227,16 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: 
                 .map_err(|e| format!("{e:?}"))
                 .and_then(|mut store| {
                     let mut linker = hd_engine::Linker::new(&engine);
-                    if let Some(kind) = test {
+                    #[cfg(feature = "compiler")]
+                    let is_test = if let Some(kind) = test {
                         crate::host::define_test(&mut linker, &module, kind)?;
+                        true
                     } else {
+                        false
+                    };
+                    #[cfg(not(feature = "compiler"))]
+                    let is_test = false;
+                    if !is_test {
                         // The package's provider imports link as the main
                         // instance's do, with no provider behind them.
                         let mut defined = hd_base::HashSet::default();

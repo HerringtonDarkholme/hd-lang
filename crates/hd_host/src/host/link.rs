@@ -54,6 +54,7 @@ pub(crate) fn define_session(
     })
 }
 
+#[cfg(feature = "compiler")]
 pub(crate) fn define_test(
     linker: &mut Linker<Host>,
     module: &hd_engine::Module,

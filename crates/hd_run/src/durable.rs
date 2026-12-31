@@ -30,6 +30,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use hd_base::wire::{Reader, Writer};
 
+#[cfg(feature = "durable-files")]
 pub mod files;
 
 /// Runtime probe name for `create_temp_dir!` ("The File Check"), in `hd:FsWrite`.

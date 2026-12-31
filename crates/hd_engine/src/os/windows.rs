@@ -403,8 +403,8 @@ impl Map {
         })
     }
 
-    /// Reads `length` bytes of a serialized image file into a committed mapping.
-    pub fn file(file: &File, length: usize) -> Result<Map> {
+    /// Reads `length` bytes of `file` starting at `offset` into a committed mapping.
+    pub fn file_range(file: &File, offset: u64, length: usize) -> Result<Map> {
         let alloc_len = length.max(1).next_multiple_of(page_size());
         // SAFETY: allocates a fresh committed RW region owned by this `Map`.
         let first =
@@ -426,7 +426,7 @@ impl Map {
         let buf = unsafe { std::slice::from_raw_parts_mut(map.first, length) };
         let mut done = 0;
         while done < length {
-            let n = file.seek_read(&mut buf[done..], done as u64)?;
+            let n = file.seek_read(&mut buf[done..], offset + done as u64)?;
             if n == 0 {
                 return Err(io::Error::new(
                     io::ErrorKind::UnexpectedEof,

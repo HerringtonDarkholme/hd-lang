@@ -9,17 +9,22 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 
+#[cfg(feature = "compiler")]
 use sha2::{Digest as _, Sha256};
 
+#[cfg(feature = "compiler")]
+use crate::CodeStore;
 use crate::compile::meta::{Extern, Meta};
 use crate::compile::program::Program;
-use crate::compile::qbe::{FRAMED, INLINED, NO_LOC, Site};
+#[cfg(feature = "compiler")]
 use crate::compile::units::Units;
+#[cfg(feature = "compiler")]
 use crate::compile::{self, Code, Compiled};
+use crate::compile::{FRAMED, INLINED, NO_LOC, SITE_WORDS};
 use crate::layout::{Layout, is_beside};
 use crate::os::{Map, page_size};
 use crate::types::{ExportType, ExternType, ImportType};
-use crate::{CodeStore, Engine, Error, Result};
+use crate::{Engine, Error, Result};
 
 /// A compiled module.
 #[derive(Clone)]
@@ -78,7 +83,7 @@ fn table_starts([funcs, entries, colds, locs, sites, frames]: [usize; 6]) -> [us
         entries,
         2 * colds,
         2 * locs,
-        Site::WORDS * sites,
+        SITE_WORDS * sites,
         2 * frames,
     ];
     let mut out = [0; 7];
@@ -226,7 +231,7 @@ impl Header {
             .checked_add(self.entries)?
             .checked_add(self.colds.checked_mul(2)?)?
             .checked_add(self.locs.checked_mul(2)?)?
-            .checked_add(self.sites.checked_mul(Site::WORDS as u64)?)?
+            .checked_add(self.sites.checked_mul(SITE_WORDS as u64)?)?
             .checked_add(self.frames.checked_mul(2)?)?;
         let rest = usize::try_from(numbers.checked_mul(4)?)
             .ok()?
@@ -243,6 +248,7 @@ impl Header {
     }
 }
 
+#[cfg(feature = "compiler")]
 impl Module {
     /// Compiles `wasm`.
     pub fn new(engine: &Engine, wasm: impl AsRef<[u8]>) -> Result<Module> {
@@ -339,7 +345,9 @@ impl Module {
         };
         Module::register(inner)
     }
+}
 
+impl Module {
     /// Makes the code run and known.
     fn register(mut inner: Inner) -> Result<Module> {
         if let Some(dir) = &inner.engine.0.config.records {
@@ -348,6 +356,7 @@ impl Module {
         inner
             .map
             .make_executable(inner.code.start, inner.end - inner.code.start)?;
+        #[cfg(feature = "compiler")]
         if let Some(profiler) = inner.engine.0.config.profiler {
             crate::symbols::register(profiler, &inner)?;
         }
@@ -360,6 +369,7 @@ impl Module {
     }
 
     /// The module as bytes that [`Module::deserialize`] takes.
+    #[cfg(feature = "compiler")]
     pub fn serialize(&self) -> Result<Vec<u8>> {
         let inner = &*self.0;
         let count = |n: usize| n as u64;
@@ -373,7 +383,7 @@ impl Module {
             entries: count(inner.entries().len()),
             colds: count(inner.colds().len()),
             locs: count(inner.rows::<2>(LOCS).len()),
-            sites: count(inner.rows::<{ Site::WORDS }>(SITES).len()),
+            sites: count(inner.rows::<SITE_WORDS>(SITES).len()),
             image: count(inner.end - inner.code.start),
             text: count(inner.code.len()),
             frames: count(inner.rows::<2>(FRAMES).len()),
@@ -411,13 +421,34 @@ impl Module {
     /// # Safety
     /// As [`Module::deserialize`], and nothing changes the file while the
     /// module lives.
-    #[expect(clippy::needless_pass_by_value, reason = "the module maps it")]
     pub unsafe fn deserialize_open_file(engine: &Engine, file: File) -> Result<Module> {
         let length = usize::try_from(file.metadata()?.len())?;
+        // SAFETY: caller's contract.
+        unsafe { Module::deserialize_open_file_at(engine, file, 0, length) }
+    }
+
+    /// The module of an image embedded at page-aligned `offset` with `length`
+    /// bytes in `file`, mapped directly without copying.
+    ///
+    /// # Safety
+    /// As [`Module::deserialize_open_file`], for bytes `[offset..offset + length)`.
+    #[expect(clippy::needless_pass_by_value, reason = "the module maps it")]
+    pub unsafe fn deserialize_open_file_at(
+        engine: &Engine,
+        file: File,
+        offset: u64,
+        length: usize,
+    ) -> Result<Module> {
+        let file_len = file.metadata()?.len();
+        let end = offset
+            .checked_add(u64::try_from(length)?)
+            .filter(|&end| end <= file_len)
+            .ok_or_else(|| Error::msg("the image is cut"))?;
+        let _ = end;
         if length < HEADER {
             return Err(Error::msg("the image is cut"));
         }
-        Module::of_image(engine, Map::file(&file, length)?, length)
+        Module::of_image(engine, Map::file_range(&file, offset, length)?, length)
     }
 
     /// # Safety

@@ -80,6 +80,84 @@ pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
     host::precompile_key(epochs)
 }
 
+/// Locates the prebuilt `hd-runtime` stub binary beside `hd`, via `HD_RUNTIME`,
+/// or in a checkout's `target/runtime/`.
+fn runtime_stub() -> Result<std::path::PathBuf, String> {
+    let exe = std::env::current_exe().ok();
+    let exe_dir = exe.as_deref().and_then(std::path::Path::parent);
+    if let Some(found) = host::standalone::find_runtime_stub(exe_dir) {
+        return Ok(found);
+    }
+    if let Some(dev_stages) = hd_stages::DEV_STAGES_DIR
+        && let Some(target_dir) = std::path::Path::new(dev_stages).parent()
+    {
+        let name = if cfg!(windows) {
+            "hd-runtime.exe"
+        } else {
+            "hd-runtime"
+        };
+        for profile in ["runtime", "dist", "release", "debug"] {
+            let candidate = target_dir.join(profile).join(name);
+            if candidate.is_file() {
+                return Ok(candidate);
+            }
+        }
+    }
+    Err(
+        "cannot find hd-runtime stub for standalone executable; install a complete hd release, \
+         build it with `cargo build --profile runtime -p hd_host --no-default-features --features runtime-bin --bin hd-runtime`, \
+         or set HD_RUNTIME"
+            .to_owned(),
+    )
+}
+
+/// Identity of the standalone packaging inputs (`hd-runtime` stub + `frames`
+/// panic stage) folded into an executable's incremental cache key.
+pub(crate) fn standalone_key() -> Result<hd_base::Hash128, String> {
+    let stub = runtime_stub()?;
+    let meta = std::fs::metadata(&stub).map_err(|e| format!("{}: {e}", stub.display()))?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0u128, |d| d.as_nanos());
+    let mut h = hd_base::StableHasher::new("standalone-stub-v1");
+    h.hash(crate::selfhost::stage_hash(hd_stages::Program::Frames)?);
+    h.u64(meta.len());
+    h.u64(mtime as u64);
+    h.u64((mtime >> 64) as u64);
+    Ok(h.finish())
+}
+
+/// Opens the embedded native image inside an existing standalone executable.
+pub(crate) fn open_standalone(path: &std::path::Path) -> Result<hd_run::artifact::Native, String> {
+    host::standalone::open_embedded(path)
+        .map(|embedded| embedded.native)
+        .map_err(|e| e.to_string())
+}
+
+/// Packages `native_bytes` with the prebuilt `hd-runtime` stub, baked grants,
+/// and the lazily-loaded `frames` panic line-table stage image.
+pub(crate) fn package_standalone(
+    native_bytes: &[u8],
+    program: String,
+    grants: hd_run::Grants,
+) -> Result<Vec<u8>, String> {
+    let stub_path = runtime_stub()?;
+    let stub_bytes =
+        std::fs::read(&stub_path).map_err(|e| format!("{}: {e}", stub_path.display()))?;
+    let frames_path = crate::selfhost::stage_image(hd_stages::Program::Frames)?.file()?;
+    let frames_bytes =
+        std::fs::read(&frames_path).map_err(|e| format!("{}: {e}", frames_path.display()))?;
+    let config = host::standalone::StandaloneConfig {
+        program,
+        grants,
+        wall_ms: None,
+        frames_image: Some(frames_bytes),
+    };
+    host::standalone::package(&stub_bytes, native_bytes, &config)
+}
+
 /// A build's release image (#2826): each function that the last build of
 /// `out` compiled too takes that build's machine code from the code cache, so
 /// an edit recompiles only the functions it changed. `linked` says that hd

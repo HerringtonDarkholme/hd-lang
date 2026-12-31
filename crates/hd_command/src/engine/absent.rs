@@ -27,6 +27,19 @@ pub(crate) fn worker_stack() -> usize {
 pub(crate) fn native_key(_epochs: bool) -> Result<hd_base::Hash128, String> {
     missing()
 }
+pub(crate) fn standalone_key() -> Result<hd_base::Hash128, String> {
+    missing()
+}
+pub(crate) fn open_standalone(_path: &std::path::Path) -> Result<hd_run::artifact::Native, String> {
+    missing()
+}
+pub(crate) fn package_standalone(
+    _native_bytes: &[u8],
+    _program: String,
+    _grants: hd_run::Grants,
+) -> Result<Vec<u8>, String> {
+    missing()
+}
 pub(crate) fn precompile_reusing(
     _wasm: &[u8],
     _out: &std::path::Path,

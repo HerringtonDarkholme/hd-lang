@@ -15,17 +15,25 @@ description = "The host of hd's own engine and its providers (hd compiler intern
 test = false
 
 [features]
+default = ["compiler"]
+compiler = ["hd_engine/compiler", "dep:hd_cache", "hd_run/durable-files", "hd_run/serde"]
+runtime-bin = []
 # What `tests/unit` reaches inside the engine and its test hooks; the
 # dev-dependency on itself below turns it on.
-testing = []
+testing = ["compiler"]
+
+[[bin]]
+name = "hd-runtime"
+path = "src/bin/hd_runtime.rs"
+required-features = ["runtime-bin"]
 
 [dependencies]
 tempfile = "=3.27.0"
 hd_base = { workspace = true }
 # The compiled cache's private `clpack` entries (`code_cache.rs`).
-hd_cache = { workspace = true, features = ["disk"] }
+hd_cache = { workspace = true, features = ["disk"], optional = true }
 hd_host_abi = { workspace = true, features = ["wire"] }
-hd_run = { workspace = true }
+hd_run = { workspace = true, default-features = false }
 # Session inputs (docs/compiler/live-execution.md): the session module name and keys.
 # The path sandbox (`fs/sandbox.rs`): a granted directory is opened once
 # and every file operation resolves under its handle (`cli.cap.scope.path`).
@@ -56,7 +64,7 @@ tokio = { version = "=1.53.2", default-features = false, features = [
     "sync",
     "time",
 ] }
-hd_engine = { workspace = true }
+hd_engine = { workspace = true, default-features = false }
 
 [lints]
 workspace = true

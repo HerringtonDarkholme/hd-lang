@@ -296,8 +296,9 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     let (program, entry) = (number(r), text(r));
     let settings = settings(r)?;
     let c_tables = flag(r);
-    // A native image: whether with epoch checks, and one that is there.
-    let native = flag(r).then(|| flag(r));
+    // A native image: whether with epoch checks, optional standalone config key,
+    // and one that is there.
+    let native = flag(r).then(|| (flag(r), flag(r).then(|| r.hash())));
     let image = text(r).map(PathBuf::from);
     let place = maybe_place(r);
     whole(r)?;
@@ -308,19 +309,30 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
         program.only_program(entry);
     }
     program.c_tables = c_tables;
-    // The key of the image: the module's, and the native compiler's settings.
+    // The key of the image: the module's, the native compiler's settings, and
+    // for standalone executables the baked grants and runtime stub identity.
+    let is_exe = native.is_some_and(|(_, ck)| ck.is_some());
     let key = match native.zip(place) {
-        Some((epochs, place)) => {
+        Some(((epochs, config_key), place)) => {
             let mut key = hd_base::StableHasher::new("native-image");
             key.hash(place.key());
             key.hash(engine::in_process::native_key(epochs)?);
+            if let Some(config_key) = config_key {
+                key.hash(config_key);
+                key.hash(engine::in_process::standalone_key()?);
+            }
             Some(key.finish())
         }
         None => None,
     };
-    let there = image
-        .zip(key)
-        .and_then(|(path, key)| Native::open(&path).ok().filter(|image| image.key == key));
+    let there = image.zip(key).and_then(|(path, key)| {
+        let opened = if is_exe {
+            engine::in_process::open_standalone(&path).ok()
+        } else {
+            Native::open(&path).ok()
+        };
+        opened.filter(|image| image.key == key)
+    });
     let mut out = Writer::default();
     if let Some(there) = there {
         out.bytes.extend(encode(&[]));
@@ -452,6 +464,37 @@ pub(super) fn native(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
             .and_then(|bytes| hd_run::artifact::encode(bytes, &module.wasm, module.key))?;
     crate::publish(&path, &bytes)?;
     let native = Native::open(&path)?;
+    if let Some(slot) = kept().modules.get_mut(at) {
+        *slot = Some(Module::native(native));
+    }
+    Ok(Vec::new())
+}
+
+/// Compiles a module to a standalone native executable at `path`, embedding
+/// the prebuilt `hd-runtime` stub, baked grants, and lazy panic line-table
+/// stage (`frames`). The module's number then names the embedded image.
+pub(super) fn executable(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let (at, epochs) = (number(r), flag(r));
+    let path = PathBuf::from(r.str());
+    let program = r.str().to_owned();
+    let grants = super::run::grants(r);
+    whole(r)?;
+    let module = kept().take(at)?;
+    let real = path.parent().zip(path.file_name());
+    let real = real.and_then(|(dir, name)| Some(hd_run::canonicalize(dir).ok()?.join(name)));
+    let artifact = real.as_deref().unwrap_or(&path);
+    let native_bytes =
+        engine::in_process::precompile_reusing(&module.wasm, artifact, epochs, module.linked)
+            .and_then(|bytes| hd_run::artifact::encode(bytes, &module.wasm, module.key))?;
+    let exe_bytes = engine::in_process::package_standalone(&native_bytes, program, grants)?;
+    crate::publish(&path, &exe_bytes)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    let native = engine::in_process::open_standalone(&path)?;
     if let Some(slot) = kept().modules.get_mut(at) {
         *slot = Some(Module::native(native));
     }

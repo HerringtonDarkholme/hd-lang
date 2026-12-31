@@ -35,11 +35,6 @@ pub struct Loc {
     pub wasm: u32,
 }
 
-/// A bit of [`Loc::wasm`], for code of a function that has made its frame.
-pub const FRAMED: u32 = 0x8000_0000;
-/// The rest of [`Loc::wasm`] of code that has no location.
-pub const NO_LOC: u32 = 0x7FFF_FFFF;
-
 /// A place where a function's body is instead of a call of it. The locations
 /// of its instructions are numbers of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,10 +48,6 @@ pub struct Site {
     /// The location of the call.
     pub caller: u32,
 }
-
-/// The least number of an instruction in place of a call (`INLINED` in
-/// `selfhost/src/qbe/func.hd`).
-pub const INLINED: u32 = 0x1000_0000;
 
 impl Site {
     pub const WORDS: usize = 4;

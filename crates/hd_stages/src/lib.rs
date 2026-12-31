@@ -65,6 +65,9 @@ pub enum Program {
     /// The engine of a durable run, an instance per run ([`durable`]). No
     /// stage of a build.
     Durable,
+    /// The panic line-table formatter embedded into standalone executables and
+    /// mapped lazily only on a panic (`selfhost/src/bin/frames_stage.hd`).
+    Frames,
     /// The program that writes the ABI model's files, which only
     /// `hd_host_abi`'s test runs.
     AbiModel,
@@ -84,10 +87,11 @@ pub enum Program {
 
 impl Program {
     /// The programs that a command may run: all but those for tests.
-    pub const RUN: [Program; 8] = [
+    pub const RUN: [Program; 9] = [
         Program::Cache,
         Program::Code,
         Program::Durable,
+        Program::Frames,
         Program::Front,
         Program::Hd,
         Program::HostAbi,
@@ -139,6 +143,7 @@ impl Program {
             Program::HostAbi => "host_abi",
             Program::Cache => "cache",
             Program::Durable => "durable",
+            Program::Frames => "frames",
             Program::AbiModel => "abi_model",
             Program::TirView => "tir_view",
             Program::Cases => "cases",

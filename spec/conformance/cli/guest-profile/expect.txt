@@ -5,7 +5,7 @@ file: profile.json
 run: hd src/main.hd --engine native --profile=source.json
 stdout: profiled
 file: source.json
-run: hd build --release --engine native
+run: hd build --release --engine native --format native
 file: build/release/guest_profile.native
 run: hd build/release/guest_profile.native --engine native --profile=native.json
 exit: 101

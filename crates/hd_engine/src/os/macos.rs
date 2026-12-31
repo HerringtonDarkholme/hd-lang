@@ -165,10 +165,16 @@ impl Map {
         Ok(map)
     }
 
-    /// A file's `length` bytes, mapped read-only (later made executable in part).
-    pub fn file(file: &File, length: usize) -> Result<Map> {
+    /// `length` bytes of `file` starting at page-aligned `offset`, mapped
+    /// read-only (later made executable in part).
+    pub fn file_range(file: &File, offset: u64, length: usize) -> Result<Map> {
+        if !offset.is_multiple_of(page_size() as u64) {
+            return Err(Error::msg("image offset is not page-aligned"));
+        }
+        let off =
+            libc::off_t::try_from(offset).map_err(|_| Error::msg("image offset exceeds off_t"))?;
         let flags = libc::MAP_PRIVATE;
-        // SAFETY: a new mapping at a free place.
+        // SAFETY: a new mapping at a free place from a page-aligned offset.
         let first = unsafe {
             libc::mmap(
                 null_mut(),
@@ -176,7 +182,7 @@ impl Map {
                 libc::PROT_READ,
                 flags,
                 file.as_raw_fd(),
-                0,
+                off,
             )
         };
         if first == libc::MAP_FAILED {

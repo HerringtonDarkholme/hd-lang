@@ -395,6 +395,10 @@ pub struct Image:
     pub epochs: bool = false
     ## Where the last one may be. It is taken when it is of the same inputs.
     pub there: string? = .None
+    ## When building a standalone executable, the digest of its baked runtime
+    ## configuration (program name, resolved limits, and consent), so a grant
+    ## edit invalidates the existing executable.
+    pub config_key: Hash128? = .None
 
 ## A module that the compiler keeps, and what it says of itself.
 pub struct Module:
@@ -480,6 +484,9 @@ pub fn module!(
         .Some(image) =>
             w.u8(1)
             w.u8(if image.epochs: 1 else: 0)
+            w.u8(if image.config_key.is_some(): 1 else: 0)
+            for key in image.config_key:
+                w.hash(key)
             put_text(&mut w, image.there)
         .None =>
             w.u8(0)
@@ -571,6 +578,26 @@ pub fn native!(module: u64, epochs: bool, path: string) -> Result[void, string] 
     w.u64(module)
     w.u8(if epochs: 1 else: 0)
     w.str(path)
+    asked!(w, fn(_r): ())
+
+## Packages `module` into a standalone native executable at `path`, baking
+## `program`, `limits` and `consent`; the module's number then means the
+## embedded image.
+pub fn executable!(
+    module: u64,
+    epochs: bool,
+    path: string,
+    program: string,
+    limits: &Limits,
+    consent: &Consent,
+) -> Result[void, string] $ Launcher:
+    let mut w = job("executable")
+    w.u64(module)
+    w.u8(if epochs: 1 else: 0)
+    w.str(path)
+    w.str(program)
+    limits.write(&mut w)
+    consent.write(&mut w)
     asked!(w, fn(_r): ())
 
 ## What a file that should hold a module of `hd build` holds.

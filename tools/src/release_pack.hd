@@ -74,8 +74,21 @@ pub fn pack!(
     create_dir_all!(bundle).map_err(fn(error): ToolError.Host("$error"))?
     windows := target.contains("windows")
     binary := if windows: "hd.exe" else: "hd"
+    runtime_binary := if windows: "hd-runtime.exe" else: "hd-runtime"
     binary_input := binary_source.unwrap_or(root.join("target/$target/dist/$binary"))
     copy!(binary_input, bundle.join(binary)).map_err(fn(error): ToolError.Host("$error"))?
+    create_dir_all!(bundle.join("lib")).map_err(fn(error): ToolError.Host("$error"))?
+    let mut runtime_input: Path? = .None
+    for candidate in [
+        root.join("target/$target/runtime/$runtime_binary"),
+        root.join("target/runtime/$runtime_binary"),
+    ]:
+        if stat!(candidate).ok().flatten().is_some():
+            runtime_input = .Some(candidate)
+            break
+    for runtime_src in runtime_input:
+        copy!(runtime_src, bundle.join("lib/$runtime_binary"))
+            .map_err(fn(error): ToolError.Host("$error"))?
     _ := command!(
         root,
         "bash",
@@ -118,20 +131,14 @@ pub fn pack!(
     else:
         "tar"
     options := if windows: ["-a", "-cf"] else: ["-czf"]
+    let mut archive_entries = [binary, ".node-version", "lib/std", "lib/stages"]
+    if stat!(bundle.join("lib/$runtime_binary")).ok().flatten().is_some():
+        archive_entries.push("lib/$runtime_binary")
     # Fixed child count; copying, archiving and hashing are linear in SDK bytes.
     _ := command!(
         root,
         tar,
-        [
-            options...,
-            string(archive),
-            "-C",
-            string(bundle),
-            binary,
-            ".node-version",
-            "lib/std",
-            "lib/stages",
-        ],
+        [options..., string(archive), "-C", string(bundle), archive_entries...],
         60s,
     )?
     unpacked := work.join("smoke-$target")

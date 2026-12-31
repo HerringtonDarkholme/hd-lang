@@ -28,6 +28,8 @@ pub struct Native {
     file: File,
     pub metadata: Vec<u8>,
     pub key: Hash128,
+    base_offset: u64,
+    image_len: u64,
     meta_start: u64,
     startup_len: u64,
     cold_len: u64,
@@ -40,7 +42,8 @@ impl Native {
     /// cost: one open, one seek, one 40-byte read, zero heap allocations.
     pub fn open_key(path: &Path) -> Result<Hash128, String> {
         let mut file = File::open(path).map_err(|e| e.to_string())?;
-        let (_, key, _, _) = read_tail(&mut file)?;
+        let len = file.metadata().map_err(|e| e.to_string())?.len();
+        let (_, key, _, _) = read_tail_in(&mut file, 0, len)?;
         Ok(key)
     }
 
@@ -59,8 +62,17 @@ impl Native {
             };
             options.access_mode(FILE_GENERIC_READ | FILE_GENERIC_EXECUTE);
         }
-        let mut file = options.open(path).map_err(|e| e.to_string())?;
-        let (meta_start, key, startup_len, cold_len) = read_tail(&mut file)?;
+        let file = options.open(path).map_err(|e| e.to_string())?;
+        let len = file.metadata().map_err(|e| e.to_string())?.len();
+        Self::open_range(file, 0, len)
+    }
+
+    /// Opens a native image embedded inside `file` at `[base_offset..base_offset + len)`.
+    ///
+    /// cost: two seeks and two reads (40-byte tail + startup metadata), leaving
+    /// cold panic-position and symbol sections on disk.
+    pub fn open_range(mut file: File, base_offset: u64, len: u64) -> Result<Self, String> {
+        let (meta_start, key, startup_len, cold_len) = read_tail_in(&mut file, base_offset, len)?;
         let metadata = read_range(&mut file, meta_start, startup_len)?;
         crate::module_imports(&metadata)?;
         crate::module_exports(&metadata)?;
@@ -68,10 +80,29 @@ impl Native {
             file,
             metadata,
             key,
+            base_offset,
+            image_len: len,
             meta_start,
             startup_len,
             cold_len,
         })
+    }
+
+    /// File offset where the embedded native image starts (0 for standalone `.native` files).
+    #[must_use]
+    pub fn offset(&self) -> u64 {
+        self.base_offset
+    }
+
+    /// Total length in bytes of the native image region (code + metadata + 40-byte tail).
+    #[must_use]
+    pub fn len(&self) -> u64 {
+        self.image_len
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.image_len == 0
     }
 
     /// Reads the complete metadata projection (startup + cold debug/position
@@ -98,9 +129,16 @@ fn read_range(file: &mut File, start: u64, len: u64) -> Result<Vec<u8>, String> 
     Ok(buf)
 }
 
-fn read_tail(file: &mut File) -> Result<(u64, Hash128, u64, u64), String> {
-    let end = file
-        .seek(SeekFrom::End(-40))
+fn read_tail_in(
+    file: &mut File,
+    base_offset: u64,
+    len: u64,
+) -> Result<(u64, Hash128, u64, u64), String> {
+    let tail_offset = len
+        .checked_sub(TAIL as u64)
+        .and_then(|rel| base_offset.checked_add(rel))
+        .ok_or("not an hd native artifact")?;
+    file.seek(SeekFrom::Start(tail_offset))
         .map_err(|_| "not an hd native artifact")?;
     let mut tail = [0; TAIL];
     file.read_exact(&mut tail).map_err(|e| e.to_string())?;
@@ -126,12 +164,15 @@ fn read_tail(file: &mut File) -> Result<(u64, Hash128, u64, u64), String> {
     let total = startup_len
         .checked_add(cold_len)
         .ok_or("native metadata size overflows")?;
-    let start = end
+    let rel_start = (len - TAIL as u64)
         .checked_sub(total)
         .ok_or("native metadata extends before the image")?;
-    if start == 0 {
+    if rel_start == 0 {
         return Err("native artifact has no code image".into());
     }
+    let start = base_offset
+        .checked_add(rel_start)
+        .ok_or("native metadata offset overflows")?;
     Ok((start, key, startup_len, cold_len))
 }
 

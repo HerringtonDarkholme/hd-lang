@@ -5,7 +5,7 @@
 use pkg.durable.{held, refused}
 use pkg.{Place, exits, has_native, native, place, prints, program}
 use std.fs.{FsRead, FsWrite, read_bytes, write_bytes}
-use std.host.Env
+use std.host.{Env, Sys}
 use std.process.{Process, ProcessOutput}
 use std.testing.{TestRunner, skip}
 use std.time.minutes
@@ -44,7 +44,7 @@ it("runs its native image, and no other engine does", timeout=5minutes):
     image := "build/release/shop.native"
     run := fn!(engine: string) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
         at.hd!(["--engine", engine, image])
-    exits(&at.hd!(["build", "--release", "--engine", "native"]), 0)
+    exits(&at.hd!(["build", "--release", "--engine", "native", "--format", "native"]), 0)
     own := run!("native")
     assert_equal((own.status, own.stdout, own.stderr), (0, "shop\n", ""))
     not := run!("node")
@@ -105,6 +105,24 @@ it("stops a durable run that goes on with hd resume", timeout=5minutes):
     at.write!([(config, pinned.replace("\"engine\": \"native\"", "\"engine\": \"wasmtime\""))])
     ran := at.hd!(["resume", run.id])
     assert_equal((ran.status, ran.stdout), (0, "after\n"), ran.stderr)
+
+it("builds standalone native executables that run without hd", timeout=5minutes):
+    native()
+    at := shop!("pub fn main() -> void $ Console:\n    println(\"standalone\")\n")
+    windows := $.use(Sys).os() == .Ok("windows")
+    ext := if windows: ".exe" else: ""
+    # cost: two builds (debug and release) and two direct executions.
+    for (flags, dir) in [([], "debug"), (["--release"], "release")]:
+        exits(&at.hd!(["build", "--engine", "native", flags...]), 0)
+        exe := at.root.join("build/$dir/shop$ext")
+        assert(at.has!("build/$dir/shop$ext"), "$dir standalone exe missing")
+        ran := at.through!(exe.to_string(), [])
+            .env("PATH", "")
+            .env_remove("HD_STD")
+            .env_remove("HD_STAGES")
+            .run!()
+            .expect("run standalone exe")
+        assert_equal((ran.status, ran.stdout, ran.stderr), (0, "standalone\n", ""), dir)
 
 it("is an error in a build without it"):
     if has_native():
