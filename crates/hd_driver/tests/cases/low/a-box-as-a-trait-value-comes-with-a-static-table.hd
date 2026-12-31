@@ -1,0 +1,17 @@
+# @dump: low
+# @build: native release
+# expected: `boxed` allocates the object alone, and gives its address and that of
+# `Square`'s table.
+trait Shape:
+    fn area(&self) -> f64
+
+struct Square:
+    side: f64
+
+impl Shape for Square:
+    fn area(&self) -> f64:
+        self.side * self.side
+
+# subject
+fn boxed(side: f64) -> *dyn Shape:
+    box(Square { side })

@@ -83,7 +83,7 @@ fn duplicate(text: string) -> (string, string):
 ```
 
 `@dump` lists one or more of `tokens`, `tree`, `tir`, `own`, `wat`,
-`counts`, `layout`, `diagnostics`, `spans`, `fixed`, `stdout`,
+`low`, `counts`, `layout`, `diagnostics`, `spans`, `fixed`, `stdout`,
 `functions`, or `tests`. `diagnostics` lists every
 diagnostic of the case's `Analyze` build as
 `severity: file:line:column: code: message`, in source order. `spans`
@@ -148,6 +148,14 @@ The views keep their stage's evidence:
   concrete call. Per-instruction origins preserve source attribution.
   Functions, globals, static data, local names/field paths and signatures
   print by name; unrelated module numbering and labels are removed.
+- `low`: the low-level IR of the same functions, which the machine code
+  backend compiles (`selfhost/src/low/DESIGN.md`), so every build of the
+  case is `native`. A native build runs none of the Wasm that its `wat`
+  shows. Functions, static data, table slots and variables print by name,
+  each instruction once below its source line, and constants, parameters
+  and addresses where they are used. The text leaves out what the
+  backend's SSA form does too: the sets and gets of a variable with one
+  value, and blocks that only jump. What QBE does with it is not here.
 - `counts`: surviving retain/release/free sites, with counted type/value
   labels; a `native` inline fast path and fallback are one static site.
 - `layout`: concrete struct fields, offsets, sizes/alignment, counted
@@ -185,8 +193,10 @@ tuned for its own engine target. There is **one** `KNOWN_FAILURES.tsv`.
 A case that passes on one engine and fails on the other is a bug with
 its own issue, and its row names that engine.
 
-CI runs the runtime conformance cases on Node and `native`. It does not
-run that suite in Firefox or a browser JSPI configuration.
+CI runs the runtime conformance cases on Node and `native`, in the dev
+and the optimized pipeline each, and on Node with the checked runtime
+too. It does not run that suite in Firefox or a browser JSPI
+configuration.
 
 ### 21.3 Module Checks
 

@@ -106,3 +106,12 @@ function w $loop(w %n, w %k) {
 # stop 30
 # 30
 # <<<
+# >>> code amd64
+# load 2 ^j
+# load 0 ^(or|set)
+# all 4 ^j
+# <<<
+# >>> code arm64
+# load 2 ^b\.
+# load 0 ^(orr|cset)
+# <<<

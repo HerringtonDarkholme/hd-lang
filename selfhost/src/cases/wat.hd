@@ -444,7 +444,7 @@ fn digit(b: u8) -> bool:
 # A function's names for the view, shortest first: a std function by its own
 # name (`println`, `List.push`), then by its path (`std/console/println`);
 # either with an instance's type arguments (`identity[i32]`).
-fn function_names(name: string, type_args: &List[string]) -> List[string]:
+pub fn function_names(name: string, type_args: &List[string]) -> List[string]:
     let mut full = short_name(name)
     if !type_args.is_empty():
         full = "$full[${type_args.map(fn(a): type_name(*a)).join(", ")}]"
@@ -476,7 +476,7 @@ fn own(path: string) -> string:
 # Names for things the view shows. Each thing has its texts, shortest first, and
 # prints by the first that no other thing in the view shares at the same rank;
 # things alike in every text take `'1`, `'2`, ... in the order first seen.
-struct Names:
+pub struct Names:
     # Each thing's texts, in the order first seen.
     seen: List[(u32, List[string])] = []
     known: Map[u32, bool] = {}
@@ -484,12 +484,15 @@ struct Names:
     names: Map[u32, string] = {}
 
 impl Names:
-    fn see(&mut self, at: u32, texts: List[string]) -> void:
+    pub fn new() -> Names:
+        Names {}
+
+    pub fn see(&mut self, at: u32, texts: List[string]) -> void:
         if self.known.insert(at, true).is_none():
             self.seen.push((at, texts))
 
     # Names all that were seen. Cost: a step for each of their texts.
-    fn settle(&mut self) -> void:
+    pub fn settle(&mut self) -> void:
         ranks := self.seen.map(fn(one): one._1.len()).into_iter().max().unwrap_or(0)
         let mut left = [for (at, _) in &self.seen => at]
         for rank in 0..ranks:
@@ -508,7 +511,7 @@ impl Names:
             if !self.names.contains_key(&at):
                 self.names[at] = "$text'${*count}"
 
-    fn name(&self, at: u32) -> string:
+    pub fn name(&self, at: u32) -> string:
         self.names.get(&at).copied().unwrap_or("#$at")
 
 fn at_rank(texts: &List[string], rank: usize) -> string:

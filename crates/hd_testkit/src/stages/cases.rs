@@ -52,6 +52,11 @@ enum Ask {
         program: Box<Program>,
         asked: Vec<answers::Asked>,
     },
+    Code {
+        goal: builds::Goal,
+        build: Build,
+        program: Box<Program>,
+    },
     Bodies {
         goal: builds::Goal,
         build: Build,
@@ -128,6 +133,11 @@ fn serve(tests: &Path, native: Native, request: &[u8]) -> Vec<u8> {
                 program,
                 asked,
             } => Some(answers::module(goal, &program, build, &asked)),
+            Ask::Code {
+                goal,
+                build,
+                program,
+            } => builds::build(goal, &program, build).wasm.clone(),
             Ask::Bodies {
                 goal,
                 build,

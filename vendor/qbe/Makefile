@@ -15,6 +15,7 @@ OBJ      = $(COMMOBJ) $(AMD64OBJ) $(ARM64OBJ) $(RV64OBJ)
 SRCALL   = $(OBJ:.o=.c)
 
 CC       = cc
+HD       = hd
 CFLAGS   = -std=c11 -g -Wall -Wextra -Wpedantic
 
 qbe: $(OBJ)
@@ -63,6 +64,12 @@ install: qbe
 uninstall:
 	rm -f "$(DESTDIR)$(BINDIR)/qbe"
 
+# qbe that writes arm64 objects to files, for the tests of them
+qbe-arm64: $(OBJ) tools/elf-arm64.o
+	$(CC) $(LDFLAGS) $(OBJ:elf.o=tools/elf-arm64.o) -o $@
+
+tools/elf-arm64.o: elf.c all.h ops.h qbe.h
+
 threads: $(OBJ) tools/threads.c
 	$(CC) $(CFLAGS) $(LDFLAGS) -o tools/threads tools/threads.c $(filter-out main.o,$(OBJ)) -lpthread
 
@@ -74,13 +81,47 @@ tools/forms: tools/forms.c $(SRCALL) all.h ops.h qbe.h amd64/all.h amd64/vec.h a
 	$(CC) $(CFLAGS) -w -O1 -DNDEBUG $(LDFLAGS) -o $@ tools/forms.c $(filter-out main.c lib.c,$(SRCALL))
 
 clean:
-	rm -f *.o */*.o qbe
+	rm -f *.o */*.o qbe qbe-arm64
 
 clean-gen: clean
 	rm -f config.h
 
 check: qbe forms
 	tools/test.sh all
+
+# each way that hd uses QBE: as text, as objects, and from words, without
+# weights of blocks and with random ones.  `make -j check-modes` runs them at once, and
+# TARGET=arm64 in qemu.
+check-modes: check-text check-text-1 check-obj check-words check-obj-1 check-obj-2 check-obj-3
+
+check-text: qbe
+	tools/test.sh all
+
+check-text-1: qbe
+	SEED=1 tools/test.sh all
+
+check-obj: qbe qbe-arm64
+	OBJ=1 tools/test.sh all
+
+check-words: qbe qbe-arm64
+	WORDS=1 OBJ=1 tools/test.sh all
+
+check-obj-1 check-obj-2 check-obj-3: qbe qbe-arm64
+	OBJ=1 SEED=$(@:check-obj-%=%) tools/test.sh all
+
+# every operation on vectors against C, in objects, with an hd
+check-vectors: qbe qbe-arm64
+	case `./qbe '-t?'` in arm64) q=./qbe-arm64;; *) q=./qbe;; esac; \
+	$(HD) --release tools/vectest.hd -- --object --qbe $$q
+
+# random functions, the same ones each time, against the same ones in C
+check-random: qbe qbe-arm64
+	case `./qbe '-t?'` in arm64) q=./qbe-arm64;; *) q=./qbe;; esac; \
+	$(HD) --release tools/progtest.hd -- --count 800 --qbe $$q
+
+# an x86-64 object holds what the assembler makes of the text
+check-same: qbe
+	tools/objcmp.py ./qbe `grep -LE '^# skip.* obj( |$$)' test/[!_]*.ssa`
 
 check-x86_64: qbe
 	TARGET=x86_64 tools/test.sh all
@@ -110,4 +151,6 @@ src:
 wc:
 	@wc -l $(SRCALL)
 
-.PHONY: clean clean-gen forms check check-arm64 check-rv64 check-amd64_win src 80 wc install uninstall
+.PHONY: clean clean-gen forms check check-modes check-text check-text-1 check-obj \
+	check-words check-obj-1 check-obj-2 check-obj-3 check-vectors check-random \
+	check-same check-arm64 check-rv64 check-amd64_win src 80 wc install uninstall

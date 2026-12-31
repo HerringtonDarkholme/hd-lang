@@ -206,3 +206,15 @@ export function w $val_uge1_l(l %x) {
 # 	return 0;
 # }
 # <<<
+# >>> code amd64
+# ult1_w 1 ^test
+# ult1_w 0 ^cmp
+# uge1_l 1 ^test
+# val_ult1_w 1 ^sete
+# <<<
+# >>> code arm64
+# ult1_w 1 ^cbnz
+# ult1_w 0 ^cmp
+# uge1_l 1 ^cbnz
+# ugt0_l 1 ^cbnz
+# <<<

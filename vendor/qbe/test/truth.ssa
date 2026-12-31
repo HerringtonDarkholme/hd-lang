@@ -1,0 +1,111 @@
+# a choice between 1 and 0 is the condition itself, between 0 and 1 its
+# opposite, and other choices stay one
+
+export
+function w $yes(w %x, w %y) {
+@start
+	%c =w csltw %x, %y
+	jnz %c, @a, @b
+@a
+	jmp @end
+@b
+	jmp @end
+@end
+	%r =w phi @a 1, @b 0
+	ret %r
+}
+
+export
+function w $no(w %x, w %y) {
+@start
+	%c =w csltw %x, %y
+	jnz %c, @a, @end
+@a
+	jmp @end
+@end
+	%r =w phi @a 0, @start 1
+	ret %r
+}
+
+# the condition is any number, not 0 or 1
+export
+function w $any(w %x) {
+@start
+	jnz %x, @a, @end
+@a
+	jmp @end
+@end
+	%r =w phi @a 1, @start 0
+	ret %r
+}
+
+export
+function w $two(w %x, w %y) {
+@start
+	%c =w csltw %x, %y
+	jnz %c, @a, @end
+@a
+	jmp @end
+@end
+	%r =w phi @a 2, @start 1
+	ret %r
+}
+
+export
+function w $three(w %x, w %y) {
+@start
+	%c =w csltw %x, %y
+	jnz %c, @a, @end
+@a
+	jmp @end
+@end
+	%r =w phi @a 3, @start 0
+	ret %r
+}
+
+# the opposite of a comparison of floats is not another comparison: neither
+# is so of a number that is none
+export
+function w $float(d %x, d %y) {
+@start
+	%c =w cltd %x, %y
+	jnz %c, @a, @end
+@a
+	jmp @end
+@end
+	%r =w phi @a 0, @start 1
+	ret %r
+}
+
+# >>> driver
+# #include <assert.h>
+# #include <math.h>
+# extern int yes(int, int), no(int, int), any(int), two(int, int), three(int, int), float_(double, double) __asm__("float");
+# int main(void) {
+# 	int x, y;
+# 	for (x=-2; x<3; x++)
+# 	for (y=-2; y<3; y++) {
+# 		assert(yes(x, y) == (x < y));
+# 		assert(no(x, y) == !(x < y));
+# 		assert(two(x, y) == (x < y ? 2 : 1));
+# 		assert(three(x, y) == (x < y ? 3 : 0));
+# 		assert(float_(x, y) == !(x < y));
+# 	}
+# 	assert(any(0) == 0 && any(1) == 1 && any(2) == 1 && any(-1) == 1 && any(1 << 31) == 1);
+# 	assert(float_(NAN, 1) == 1 && float_(1, NAN) == 1);
+# 	return 0;
+# }
+# <<<
+
+# >>> code amd64
+# yes 1 ^set
+# yes 0 ^(j|cmov|test)
+# any 1 ^set
+# any 0 ^(j|cmov)
+# <<<
+
+# >>> code arm64
+# yes 1 ^cset
+# yes 1 ^cmp
+# any 1 ^cset
+# <<<
