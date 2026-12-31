@@ -92,11 +92,17 @@ fn holds(l: &mut Lower, s: u32, test: &TagTest) -> Result[u32, string]:
                     .Ok(l.f.number(.I32, if k == v: 1 else: 0))
                 .Cell(d) =>
                     at := cell(l, s)?.ok_or("an enum of no cell")?
-                    .Ok(variant.holds(&mut l.f, at, &d.enc.is_of(v)))
+                    says := variant.is_of(&d, flat.positions.len(), v)
+                    .Ok(variant.holds(&mut l.f, at, &says))
         .Mask(m) => entry(l, s, m, 1)
         .Below(k) =>
+            if k == 1:
+                return .Ok(l.is_zero(tag(l, s)?))
             most := l.f.number(.I32, u64(k))
             .Ok(l.two(.LessU, .I32, tag(l, s)?, most))
         .From(k) =>
+            if k == 1:
+                zero := l.f.number(.I32, 0)
+                return .Ok(l.two(.Unequal, .I32, tag(l, s)?, zero))
             least := l.f.number(.I32, u64(k))
             .Ok(l.two(.LessEqualU, .I32, least, tag(l, s)?))

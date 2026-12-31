@@ -1466,7 +1466,8 @@ impl['a] Lower['a]:
                 cell := self.cell_of(a, &d)?
                 # One test tells two targets apart, whatever the niche.
                 if n + (if other.is_some(): 1 else: 0) == 2:
-                    on := variant.holds(&mut self.f, cell, &d.enc.is_of(u32(to[0]._0)))
+                    says := variant.is_of(&d, flat.positions.len(), u32(to[0]._0))
+                    on := variant.holds(&mut self.f, cell, &says)
                     self.branch(on, to[0]._1, if n == 2: to[1]._1 else: other.unwrap_or(NONE))
                     return .Ok(())
                 v := variant.index(&mut self.f, &d, cell)
@@ -2460,3 +2461,104 @@ tests:
         )
         assert_equal(f.op.last().unwrap(), Op.Stop)
         assert(!f.op.contains(&Op.Return))
+
+    # The one equality or inequality comparison of `f`, and its constant operand.
+    fn eq_test(f: &Func) -> (Op, u64):
+        let mut found: List[(Op, u64)] = []
+        for i in 0..f.op.len():
+            if f.op[i] == .Equal || f.op[i] == .Unequal:
+                let (from, _) = f.operands(i)
+                found.push((f.op[i], f.imm[usize(f.args[from + 1])]))
+        assert_equal(found.len(), 1)
+        found[0]
+
+    # A two-target switch testing variant `v` of enum `e` against all others.
+    fn switch_variant(layouts: Cx, e: u32, v: u32) -> Func:
+        let (f, _) = lowered_in(layouts, u32(pool.I32), fn(b):
+            t := u32(pool.I32)
+            p := b.local(e, NONE, L_PARAM, 0)
+            x := b.get(p, READ_COPY, e, 0)
+            yes_b := b.open_block()
+            yes := b.close_block(yes_b, b.const_value(t, 10), t, 0)
+            no_b := b.open_block()
+            no := b.close_block(no_b, b.const_value(t, 20), t, 0)
+            b.emit(tag.SWITCH_TAG, x, b.record(&[v, yes, no]), t, 0)
+        )
+        f
+
+    # A tag map testing variant `v` of enum `e`.
+    fn map_variant(layouts: Cx, e: u32, v: u32) -> Func:
+        let (f, _) = lowered_in(layouts, u32(pool.I32), fn(b):
+            p := b.local(e, NONE, L_PARAM, 0)
+            x := b.get(p, READ_COPY, e, 0)
+            rec := b.record(
+                &[
+                    x,
+                    b.const_value(u32(pool.U64), 1),
+                    b.const_value(u32(pool.U64), 0),
+                    b.const_value(u32(pool.U64), u64(v)),
+                    b.const_value(u32(pool.U64), 1),
+                    b.const_value(u32(pool.U64), 0),
+                ],
+            )
+            b.emit(tag.INTRINSIC, u32(tag.I_TAG_MAP), rec, u32(pool.I32), 0)
+        )
+        f
+
+    # An enum of `rows` in a fresh layout context.
+    fn enum_cx(rows: List[List[u32]]) -> (Cx, u32):
+        let mut layouts = new_cx(new_pool(), new_env(), false)
+        e := layouts.pool.intern_ty(&.Adt(.Declared(5), pool.EMPTY_LIST))
+        layouts.env.add(e, e, ENUM, rows, [])
+        (layouts, e)
+
+    it("two-variant enums test variant 1 as tag != 0; three-variant enums keep tag == 1"):
+        let kinds: List[(string, List[List[u32]], (Op, u64))] = [
+            ("Option[i64]", [[], [u32(pool.I64)]], (.Unequal, 0)),
+            ("Option[string]", [[], [u32(pool.STRING)]], (.Unequal, 0)),
+            ("Result[i64, i64]", [[u32(pool.I64)], [u32(pool.I64)]], (.Unequal, 0)),
+            ("two-variant user enum", [[], []], (.Unequal, 0)),
+            ("three-variant user enum", [[], [], []], (.Equal, 1)),
+        ]
+        for (name, rows, want) in kinds:
+            let (cx1, e1) = enum_cx(rows.clone())
+            assert_equal(eq_test(&switch_variant(cx1, e1, 1)), want, reason=name)
+            let (cx2, e2) = enum_cx(rows)
+            assert_equal(eq_test(&map_variant(cx2, e2, 1)), want, reason=name)
+
+    it("an enum sharing a cell with another enum keeps its niche test"):
+        let mut layouts = new_cx(new_pool(), new_env(), false)
+        inner := layouts.pool.intern_ty(&.Adt(.Declared(5), pool.EMPTY_LIST))
+        outer := layouts.pool.intern_ty(&.Adt(.Declared(6), pool.EMPTY_LIST))
+        layouts.env.add(inner, inner, ENUM, [[], []], [])
+        layouts.env.add(outer, outer, ENUM, [[], [inner]], [])
+        # Outer has 2 variants, but its cell holds {0, 1, 2} with None = 2.
+        assert_equal(eq_test(&switch_variant(layouts, outer, 1)), (.Unequal, 2))
+        let mut layouts2 = new_cx(new_pool(), new_env(), false)
+        inner2 := layouts2.pool.intern_ty(&.Adt(.Declared(5), pool.EMPTY_LIST))
+        outer2 := layouts2.pool.intern_ty(&.Adt(.Declared(6), pool.EMPTY_LIST))
+        layouts2.env.add(inner2, inner2, ENUM, [[], []], [])
+        layouts2.env.add(outer2, outer2, ENUM, [[], [inner2]], [])
+        assert_equal(eq_test(&map_variant(layouts2, outer2, 1)), (.Unequal, 2))
+        # Merged nested match on outer(inner) distinguishing .Some(.B) (cell == 1) from
+        # .Some(.A) (cell == 0) and .None (cell == 2) must keep two branches.
+        let mut layouts3 = new_cx(new_pool(), new_env(), false)
+        inner3 := layouts3.pool.intern_ty(&.Adt(.Declared(5), pool.EMPTY_LIST))
+        outer3 := layouts3.pool.intern_ty(&.Adt(.Declared(6), pool.EMPTY_LIST))
+        layouts3.env.add(inner3, inner3, ENUM, [[], []], [])
+        layouts3.env.add(outer3, outer3, ENUM, [[], [inner3]], [])
+        let (merged, _) = lowered_in(layouts3, u32(pool.I32), fn(b):
+            t := u32(pool.I32)
+            give := fn(b: &mut TirBuilder, n: u32) -> u32:
+                open := b.open_block()
+                b.close_block(open, b.const_value(t, u64(n)), t, 0)
+            p := b.local(outer3, NONE, L_PARAM, 0)
+            v := b.get(p, READ_COPY, outer3, 0)
+            none := give(b, 0)
+            some_b := b.open_block()
+            x := b.payload(v, 1, 0, READ_COPY, inner3, 0)
+            inner_sw := b.emit(tag.SWITCH_TAG, x, b.record(&[0, give(b, 0), 1, give(b, 1)]), t, 0)
+            some := b.close_block(some_b, inner_sw, t, 0)
+            b.emit(tag.SWITCH_TAG, v, b.record(&[0, none, 1, some]), t, 0)
+        )
+        assert_equal(merged.op.iter().filter(fn(o): *o == .Branch).count(), 2)
