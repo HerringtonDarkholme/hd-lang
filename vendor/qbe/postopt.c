@@ -149,6 +149,53 @@ cs_record_slot(int s, int units, uint32_t weight, int base, int range,
 	return 1;
 }
 
+/* Swaps the rows and the columns of 64 by 64 bits (Hacker's Delight, 7-3). */
+static void
+cs_transpose64(uint64_t *a)
+{
+	uint64_t m, t;
+	int j, k;
+
+	m = 0xffffffff;
+	for (j = 32; j; j >>= 1, m ^= m << j)
+		for (k = 0; k < 64; k = ((k | j) + 1) & ~j) {
+			t = ((a[k] >> j) ^ a[k | j]) & m;
+			a[k | j] ^= t;
+			a[k] ^= t << j;
+		}
+}
+
+/* Adds to each row v of `to` the rows of `from` that have v. */
+static void
+cs_transposed(uint64_t *to, const uint64_t *from, int n, int nto, int nwords)
+{
+	uint64_t a[64], any, row;
+	int id, v, w, k, m;
+
+	if (nwords == 1) {
+		for (id = 0; id < n; id++)
+			for (row = from[id]; row; row &= row - 1)
+				to[bs_firstbit(row)] |= 1ULL << id;
+		return;
+	}
+	for (id = 0; id < n; id += 64) {
+		m = n - id < 64 ? n - id : 64;
+		for (w = 0; w < nwords; w++) {
+			any = 0;
+			for (k = 0; k < m; k++)
+				any |= a[k] = from[(size_t)(id + k) * (size_t)nwords + w];
+			if (!any)
+				continue;
+			for (; k < 64; k++)
+				a[k] = 0;
+			cs_transpose64(a);
+			v = w * 64;
+			for (k = 0; k < 64 && v + k < nto; k++)
+				to[(size_t)(v + k) * (size_t)nwords + id / 64] |= a[k];
+		}
+	}
+}
+
 static void
 cs_add_conflict(uint64_t *adj, int nwords, int u, const uint64_t *live)
 {
@@ -537,7 +584,7 @@ color_spill_slots(Fn *fn)
 	enum { MaxSpillSlots = 16384, MaxSlotRange = 32768 };
 	int base, top, range, nsp, nwords, ncolors;
 	int is_amd64, do_alloc, has_spill, unified_reordered = 0;
-	int off, id, c, w, s4, s8, base_aligned, total_spill, new_fn_slot, high_to_low;
+	int off, id, c, w, n, norder, s4, s8, base_aligned, total_spill, new_fn_slot, high_to_low;
 	int changed, ai;
 	uint nblk, bi, k;
 	int mi;
@@ -571,7 +618,7 @@ color_spill_slots(Fn *fn)
 	uint8_t *color_units = NULL;
 	uint32_t *color_refs = NULL;
 	uint32_t *color_freq = NULL;
-	uint64_t *color_conflict = NULL;
+	uint64_t *rows, *left, *taken;
 	int *corder = NULL;
 	int *color_off = NULL;
 	int *new_s = NULL;
@@ -931,15 +978,6 @@ color_spill_slots(Fn *fn)
 				uint64_t lv = out_bs ? out_bs[bi] : 0;
 				cs_conflicts(fn->rpo[bi], base, s2id, units, adj, 1, &lv);
 			}
-			for (id = 0; id < nsp; id++) {
-				uint64_t row = adj[id] & ~(1ULL << id);
-				adj[id] = row;
-				while (row) {
-					int v = bs_firstbit(row);
-					adj[v] |= 1ULL << id;
-					row &= row - 1;
-				}
-			}
 		} else {
 			live = alloc((size_t)nwords * sizeof *live);
 			for (bi = 0; bi < nblk; bi++) {
@@ -952,60 +990,64 @@ color_spill_slots(Fn *fn)
 					memset(live, 0, (size_t)nwords * sizeof *live);
 				cs_conflicts(b, base, s2id, units, adj, nwords, live);
 			}
-			for (id = 0; id < nsp; id++) {
-				uint64_t *row = adj + (size_t)id * (size_t)nwords;
-				row[id / 64] &= ~(1ULL << (id % 64));
-				for (w = 0; w < nwords; w++) {
-					uint64_t bits_w = row[w];
-					while (bits_w) {
-						int bit = bs_firstbit(bits_w);
-						int v = w * 64 + bit;
-						adj[(size_t)v * (size_t)nwords + (size_t)(id / 64)] |= 1ULL << (id % 64);
-						bits_w &= bits_w - 1;
-					}
-				}
-			}
 		}
+		for (id = 0; id < nsp; id++)
+			adj[(size_t)id * (size_t)nwords + id / 64] &= ~(1ULL << (id % 64));
+		rows = adj + (size_t)nsp * (size_t)nwords;
+		memcpy(rows, adj, (size_t)nsp * (size_t)nwords * sizeof *rows);
+		cs_transposed(adj, rows, nsp, nsp, nwords);
 
 		rep = alloc((size_t)nsp * sizeof *rep);
 		cs_coalesce(fn, base, blk_touch, s2id, units, nsp, nwords, adj,
 			freq, refs, rep);
 
-		/* 4. Greedy coloring ordered by (freq desc, units desc, orig_s asc). */
+		/* 4. Greedy coloring ordered by (freq desc, units desc, orig_s asc).
+		 * A color takes all slots that it can, in that order, before the
+		 * next one is made, so each slot has the first color that fits. */
 		order = alloc((size_t)nsp * sizeof *order);
 		slot_color = alloc((size_t)nsp * sizeof *slot_color);
+		norder = 0;
 		for (id = 0; id < nsp; id++)
-			order[id] = id;
+			if (rep[id] == id)
+				order[norder++] = id;
 		cs_sort_freq = freq;
 		cs_sort_units = units;
 		cs_sort_tie = orig_s;
-		if (nsp > 1)
-			qsort(order, (size_t)nsp, sizeof order[0], cs_cmp_desc);
+		if (norder > 1)
+			qsort(order, (size_t)norder, sizeof order[0], cs_cmp_desc);
 
-		color_units = alloc((size_t)nsp * sizeof *color_units);
-		color_refs = alloc((size_t)nsp * sizeof *color_refs);
-		color_freq = alloc((size_t)nsp * sizeof *color_freq);
-		color_conflict = cs_sc_adj + (size_t)nsp * (size_t)nwords;
+		/* the columns by that order */
+		for (n = 0; n < norder; n++)
+			memcpy(rows + (size_t)n * (size_t)nwords,
+				adj + (size_t)order[n] * (size_t)nwords,
+				(size_t)nwords * sizeof *rows);
+		memset(adj, 0, (size_t)nsp * (size_t)nwords * sizeof *adj);
+		cs_transposed(adj, rows, norder, nsp, nwords);
 
-		for (int oi = 0; oi < nsp; oi++) {
-			id = order[oi];
-			if (rep[id] != id)
+		color_units = alloc((size_t)norder * sizeof *color_units);
+		color_refs = alloc((size_t)norder * sizeof *color_refs);
+		color_freq = alloc((size_t)norder * sizeof *color_freq);
+		left = alloc((size_t)nwords * 3 * sizeof *left);
+		taken = left + 2 * nwords;
+		for (n = 0; n < norder; n++)
+			left[(units[order[n]] - 1) * nwords + n / 64] |= 1ULL << (n % 64);
+		for (n = 0; n < norder; n++) {
+			uint64_t *of = left + (units[order[n]] - 1) * nwords, bits_w;
+			if (!(of[n / 64] >> (n % 64) & 1))
 				continue;
-			uint64_t bit = 1ULL << (id % 64);
-			for (c = 0; c < ncolors; c++) {
-				if (color_units[c] == units[id]
-				&& !(color_conflict[(size_t)c * nwords + id / 64] & bit))
-					break;
-			}
-			if (c == ncolors)
-				color_units[ncolors++] = units[id];
-			slot_color[id] = c;
-			color_refs[c] = cs_sat_add(color_refs[c], refs[id]);
-			color_freq[c] = cs_sat_add(color_freq[c], freq[id]);
-			if (nwords == 1)
-				color_conflict[c] |= adj[id];
-			else
-				cs_add_conflict(color_conflict, nwords, c, adj + (size_t)id * nwords);
+			c = ncolors++;
+			color_units[c] = units[order[n]];
+			memset(taken, 0, (size_t)nwords * sizeof *taken);
+			for (w = n / 64; w < nwords; w++)
+				while ((bits_w = of[w] & ~taken[w])) {
+					int bit = bs_firstbit(bits_w);
+					of[w] &= ~(1ULL << bit);
+					id = order[w * 64 + bit];
+					slot_color[id] = c;
+					color_refs[c] = cs_sat_add(color_refs[c], refs[id]);
+					color_freq[c] = cs_sat_add(color_freq[c], freq[id]);
+					cs_add_conflict(taken, nwords, 0, adj + (size_t)id * (size_t)nwords);
+				}
 		}
 		for (id = 0; id < nsp; id++)
 			slot_color[id] = slot_color[rep[id]];

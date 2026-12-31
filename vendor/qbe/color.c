@@ -40,6 +40,7 @@ struct Web {
 	int bnext;   /* next web of the bundle */
 	int blast;   /* last web of the bundle (of the root) */
 	int nseg;    /* ranges in the bundle (of the root) */
+	int span;    /* and the chunks they lie in, each range's counted */
 	int aff;     /* first affinity */
 	float heat;  /* loop weight of the hottest occurrence */
 	float cost;  /* sum of the loop weights of the occurrences */
@@ -87,6 +88,9 @@ typedef struct {
 	int nfpr;
 	bits rglob;
 	int *open;     /* temporary -> its range being built, or -1 */
+	uint *first;   /* chunk -> the first range that ends in it or before */
+	uint *over;    /* chunk -> its part of cross, up to the next one's */
+	uint *cross;   /* the ranges that begin in the chunk or before, and end after it */
 	Fn *fn;
 	float demand[Tmp0]; /* moves that each register could save */
 	float bw;      /* loop weight of the block being read */
@@ -390,28 +394,89 @@ overlap(Seg *x, Seg *y)
 	return x->lo <= y->hi - y->soft && y->lo <= x->hi - x->soft;
 }
 
-/* do two bundles hold values at the same time? looks at the blocks of the
- * smaller one */
+/* Finds the ranges of each chunk: a block has them by their ends, the last
+ * first. As many cross a chunk's end as there are registers, at most. */
+static void
+chunks(Color *cs, uint nc)
+{
+	Fn *fn = cs->fn;
+	Seg *seg = cs->seg;
+	Blk *b;
+	uint n, x, pass, *at;
+	int c, end;
+
+	cs->first = alloc(nc * sizeof cs->first[0]);
+	cs->over = alloc((nc + 1) * sizeof cs->over[0]);
+	at = cs->over;
+	for (pass=0; pass<2; pass++) {
+		for (n=0; n<fn->nblk; n++) {
+			b = fn->rpo[n];
+			end = b->chunk + b->nins / ChunkIns;
+			for (c=end, x=b->seg0; c>=b->chunk; c--) {
+				while (x < b->seg1 && seg[x].hi >> 6 > c)
+					x++;
+				cs->first[c] = x;
+			}
+			if (end == b->chunk)
+				continue;
+			for (x=b->seg0; x<b->seg1; x++)
+				for (c=seg[x].lo>>6; c<seg[x].hi>>6; c++)
+					if (pass)
+						cs->cross[at[c]++] = x;
+					else
+						at[c]++;
+		}
+		if (pass)
+			break;
+		for (n=0, x=0; n<=nc; n++) {
+			uint k = at[n];
+			at[n] = x;
+			x += k;
+		}
+		cs->cross = alloc((x + 1) * sizeof cs->cross[0]);
+	}
+	/* each part's begin is where the one before it ends now */
+	for (n=nc; n-->0;)
+		at[n+1] = at[n];
+	at[0] = 0;
+}
+
+static inline int
+meets(const Color *cs, uint x, Seg *s, int b)
+{
+	return overlap(&cs->seg[x], s) && bfind(cs->web, cs->seg[x].web) == b;
+}
+
+/* do two bundles hold values at the same time? looks at the chunks of the
+ * one that has fewer */
 static int
 clash(Color *cs, int a, int b)
 {
 	Web *web = cs->web;
 	Seg *seg = cs->seg;
 	Blk **rpo = cs->fn->rpo;
-	int w, s;
+	int w, s, c;
 	uint x;
 	Blk *bl;
 
+	if (web[a].span > web[b].span) {
+		c = a;
+		a = b;
+		b = c;
+	}
 	for (w=a; w!=-1; w=web[w].bnext)
 		for (s=web[w].seg; s!=-1; s=seg[s].next) {
 			Seg *ss = &seg[s];
 			int slo = ss->lo;
 			bl = rpo[ss->blk];
-			for (x=bl->seg0; x<bl->seg1; x++) {
+			c = ss->hi >> 6;
+			for (x=cs->over[c]; x<cs->over[c+1]; x++)
+				if (meets(cs, cs->cross[x], ss, b))
+					return 1;
+			for (x=cs->first[c]; x<bl->seg1; x++) {
 				if (seg[x].hi < slo)
 					break;
-				if (overlap(&seg[x], ss)
-				&& bfind(web, seg[x].web) == b)
+				if (meets(cs, x, ss, b))
 					return 1;
 			}
 		}
@@ -439,6 +504,7 @@ join(Color *cs, int a, int b)
 	web[web[b].blast].bnext = a;
 	web[b].blast = web[a].blast;
 	web[b].nseg += web[a].nseg;
+	web[b].span += web[a].span;
 	web[b].cost += web[a].cost;
 	web[b].bsoft |= web[a].bsoft;
 	if (web[a].heat > web[b].heat)
@@ -857,6 +923,7 @@ colorall(Fn *fn_, int again)
 		for (x=fn_->rpo[n]->seg0; x<cs.nseg; x++)
 			cs.seg[x].blk = n;
 	}
+	chunks(&cs, nc);
 
 	/* 2. webs: the ranges of a value that are in a register on both sides
 	 * of an edge. Reuse cs.open[] as an O(1) outseg map per block. */
@@ -894,6 +961,7 @@ colorall(Fn *fn_, int again)
 			cs.seg[cs.web[w].last].next = x;
 		cs.web[w].last = x;
 		cs.web[w].nseg++;
+		cs.web[w].span += 1 + (cs.seg[x].hi >> 6) - (cs.seg[x].lo >> 6);
 		cs.web[w].cost += cs.seg[x].cost;
 		if (cs.seg[x].soft) {
 			cs.web[w].soft = 1;
