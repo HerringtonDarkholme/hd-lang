@@ -85,7 +85,7 @@ pub fn kept_stage(dir: &Path, name: &str, wasm: &[u8]) -> Result<PathBuf, String
     key.hash(salt);
     key.hash(hd_base::hash128(wasm));
     let key = key.finish();
-    let file = format!("{name}-{:032x}.cwasm", key.0);
+    let file = format!("{name}-{:032x}.native", key.0);
     let path = dir.join(&file);
     let kept = || Native::open(&path).is_ok_and(|image| image.key == key);
     if kept() {
@@ -118,7 +118,7 @@ pub fn kept_stage(dir: &Path, name: &str, wasm: &[u8]) -> Result<PathBuf, String
         let entry = entry.map_err(io)?.file_name();
         let old = entry.to_string_lossy();
         let of_name = old.strip_prefix(name).is_some_and(|k| k.starts_with('-'));
-        if of_name && old.ends_with(".cwasm") && old != *file {
+        if of_name && old.ends_with(".native") && old != *file {
             let _ = std::fs::remove_file(dir.join(&*old));
         }
     }

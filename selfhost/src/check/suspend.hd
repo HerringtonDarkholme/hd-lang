@@ -363,6 +363,17 @@ tests:
         )
         refused(["fn f!(g: fn!(i32) -> bool) -> bool:\n    g(1)\n"])
 
+    it("omits arguments of a local function in a bang call"):
+        # The body's own `Await`, the default's closure, then the call.
+        local := "fn f!() -> i32:\n    fn wait!(n: i32 = 3) -> i32:\n        _ := one!()\n        n\n"
+        says(
+            [
+                ("$local    wait!()\n", "Await CallValue CallValue AwaitValue"),
+                ("$local    wait!(4)\n", "Await CallValue AwaitValue"),
+                ("$local    s := wait()\n    s!()\n", "Await CallValue CallValue AwaitValue"),
+            ],
+        )
+
     it("joins suspensions of different types to the tuple of their results"):
         says(
             [

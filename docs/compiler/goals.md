@@ -150,7 +150,7 @@ The artifact is the program built from the user's code.
 
 | Script | Measures | Target |
 |---|---|---|
-| `runtime` | a daily sample of matched bench workloads on `native`'s `.cwasm` against native Rust and Go ports of the same algorithm, written with each language's usual crates and std, not hand vectorized; each port reads its input at run time, as the others do; V8 is the second engine | each within 1.5x of native |
+| `runtime` | a daily sample of matched bench workloads on `native`'s `.native` against native Rust and Go ports of the same algorithm, written with each language's usual crates and std, not hand vectorized; each port reads its input at run time, as the others do; V8 is the second engine | each within 1.5x of native |
 | `allocations` | guest allocations per iteration in counted loops and iterator chains (unknown until measured in the checked audit runtime) | 0 for counted loops; ≤ 1 for chains |
 | `size-startup-heap` | release Wasm size of user programs, start to first output, peak RSS above an empty process as a proxy for heap | tiny ≤ 2 KB; ≤ 5 ms; ≤ 2x Node |
 | `host-call-overhead` | cost per crossing for Console, Fs and serde-boundary calls | e.g. ≤ 1 µs for a scalar call |

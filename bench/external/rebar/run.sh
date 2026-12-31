@@ -23,7 +23,7 @@ fi
 # Go's count; the runner refuses the multi-pattern ones, as Go does.
 if ! grep -q "name = \"hd/native\"" "$rebar/benchmarks/engines.toml"; then
     for engine in native node; do
-        artifact=$([ $engine = native ] && echo cwasm || echo wasm)
+        artifact=$([ $engine = native ] && echo native || echo wasm)
         cat >> "$rebar/benchmarks/engines.toml" <<EOF
 
 [[engine]]

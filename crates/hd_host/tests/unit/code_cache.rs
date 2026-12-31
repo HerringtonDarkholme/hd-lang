@@ -281,7 +281,7 @@ mod tests {
             let mut files: Vec<_> = std::fs::read_dir(dir.path())
                 .expect("the folder")
                 .map(|entry| entry.expect("an entry").path())
-                .filter(|path| path.extension().is_some_and(|e| e == "cwasm"))
+                .filter(|path| path.extension().is_some_and(|e| e == "native"))
                 .collect();
             hd_base::SliceSort::sort_stable(&mut files[..]);
             files

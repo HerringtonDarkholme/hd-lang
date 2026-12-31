@@ -523,7 +523,7 @@ replaces the pinned limit.
 
 - Dev, Node, and explicit `--format wasm` builds write portable Wasm to
   `build/{debug,release}/NAME.wasm`, or `files/STEM.wasm` for `hd build FILE`.
-  Release builds for `native` instead write `.cwasm` native images at those
+  Release builds for `native` instead write `.native` native images at those
   locations. Matching source, manifest, toolchain and engine compatibility
   keys permit reuse without translation or compilation.
 - Native images include the metadata needed for imports, exports and source
