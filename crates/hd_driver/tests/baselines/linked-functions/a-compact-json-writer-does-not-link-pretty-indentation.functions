@@ -74,7 +74,6 @@ std/encoding.json/push_escaped_from#0
 std/core/impl[T < Hash] Hash for &T.hash#0 [string, std.rt.hash.FoldHasher]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.CheckedFrame]
 std/text/read_float64#0
-std/rt.loan/find#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.compact_in_place#0 [usize, usize]
 std/rt.alloc/release_known#0
 std/encoding.json/WriteEnd.structure handle 0#0
@@ -203,7 +202,6 @@ std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/encoding.serde/impl[E, 'a] Serializer for InlineWriter[E, 'a].text#0 [std.encoding.json.Irregular]
 std/float_text_internal/f64_text#0
 std/encoding.json/impl Parser.skip_space#0
-std/rt.loan/remove#0
 std/meta/Structure.structure tuple.structure handle 0 0#2 [(usize, usize?), usize]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.FrameKind]
 std/collections.list/impl[T] Drop for List[T].drop#0 [app.main.Row]
@@ -242,7 +240,6 @@ std/encoding.json/WriteEnd.structure handle 1#1
 std/meta/Structure.structure tuple.structure handle 0 0#1 [(usize, usize?), usize]
 std/float_text_internal/big_set#0
 std/rt.cycle/sweep#0
-std/rt.loan/grow#0
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [std.encoding.json.Json]
 std/encoding.json/impl JsonObject.take_metadata#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].tag_member#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
@@ -274,7 +271,6 @@ std/int_text_internal/write_unsigned_decimal#0
 std/encoding.serde/impl[S] Describer[S] for RegularProbe.variant#0 [app.main.Row]
 app/main/Row.structure describe#0 [std.encoding.serde.WideNames]
 std/collections.list/impl[T, I < Unsigned] IndexSet[I, T] for List[T].index_set#0 [usize, usize]
-std/rt.loan/loan_unshare#0
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [string]
 std/encoding.json/impl JsonTree.open#0
 std/encoding.serde/write_inline#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout], string]
@@ -469,7 +465,6 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.compact_in_place#0 [(usi
 std/collections.list/push_in_room#0 [u8]
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.encoding.json.Json]
 std/core/impl['a, S, H < Hasher] Walker[S] for HashWalker[S, H, 'a].member#0 [(usize, usize?), std.rt.hash.FoldHasher, usize]
-std/rt.loan/loan_share#0
 std/core/impl[T < Tuple] Eq for T by Structure.eq#0 [(usize, usize?)]
 std/text/plain_windows#0
 std/rt.alloc/release_value#0 [std.encoding.inline_keys.Node]
