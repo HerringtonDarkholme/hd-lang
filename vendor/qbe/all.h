@@ -368,10 +368,12 @@ struct Blk {
 	int *phiseg, *inseg;
 	int nlive[2];
 	int loop;
-	float freq;          /* estimated runs for each call of the function */
+	float freq;          /* estimated runs for each call of the function;
+	                      * after hdlayout() by the weights if there are any */
 	float weight; /* how often it ran, compared with the function's others,
 	               * or -1 if unknown */
 	char cold; /* seldom runs: laid out last */
+	char align; /* a loop begins here in the code; see hdlayout() */
 	char never; /* hlt: no way leads here */
 	char frame; /* amd64: see lateframe() */
 	char hascall;
@@ -826,10 +828,8 @@ prefer_cond(Blk *b, Blk *s1, Blk *s2)
 {
 	if (s1->cold != s2->cold)
 		return !s1->cold;
-	if (s1->weight >= 0 && s2->weight >= 0 && s1->weight != s2->weight)
-		return s1->weight > s2->weight;
-	if (s1->loop != s2->loop)
-		return s1->loop > s2->loop;
+	if (s1->freq != s2->freq)
+		return s1->freq > s2->freq;
 	return s1->id <= b->id && s2->id > b->id;
 }
 static inline int

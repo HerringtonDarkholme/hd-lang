@@ -2044,62 +2044,6 @@ cmplast(Fn *fn)
 	return moved;
 }
 
-/* Block order.
- *
- * A block is followed by the successor it reaches most often, if all ways
- * into that one from above are placed already, or else by the next block in
- * reverse postorder. A loop that starts with a test and ends in a jump to it
- * has the test moved to its end, which saves the jump in each iteration, and
- * the block after the loop follows the test. When the loop has other ways
- * out it stays as it is: it may end before it gets back to the test, and the
- * jump into the loop would come on top. What traps goes last. These are
- * the rules of LLVM's block placement, with the loop depth as the only
- * estimate of frequency. Linear in the size of the function times the depth
- * of its loops.
- */
-enum { Placed = 1, Test = 2, Back = 4, Cold = 8, Head = 16 };
-
-/* does the loop from h to block n end only at h? */
-static int
-oneexit(Fn *fn, Blk *h, uint n, char *st)
-{
-	Blk *b;
-	uint k;
-
-	for (; n>h->id; n--) {
-		b = fn->rpo[n];
-		if (b->loop < h->loop)
-			continue;
-		if (b->s1 && b->s1->loop < h->loop && !(st[b->s1->id] & Cold))
-			return 0;
-		if (b->s2 && b->s2->loop < h->loop && !(st[b->s2->id] & Cold))
-			return 0;
-		if (!b->s1 && !(st[n] & Cold))
-			return 0;
-		for (k=0; k<b->njtbl; k++)
-			if (b->jtbl[k]->loop < h->loop
-			&& !(st[b->jtbl[k]->id] & Cold))
-				return 0;
-	}
-	return 1;
-}
-
-/* can s follow b? */
-static int
-follows(Blk *b, Blk *s, char *st, int out)
-{
-	uint p;
-
-	if (!s || st[s->id] & (Placed | Test | Cold))
-		return 0;
-	if (s->loop < b->loop && !out)
-		return 0;
-	for (p=0; p<s->npred; p++)
-		if (s->pred[p]->id < s->id && !(st[s->pred[p]->id] & Placed))
-			return 0;
-	return 1;
-}
-
 static void
 eachref(Fn *fn, Blk *b, void f(Ref, char *, int, Fn *), char *is, int v)
 {
@@ -2844,10 +2788,36 @@ lateframe(Fn *fn)
 	fillcfg(fn);
 }
 
+/* Block order.
+ *
+ * Joins blocks to chains, one after the other where the code goes on most
+ * often, the most frequent ways first (Pettis and Hansen, "Profile Guided Code
+ * Positioning", 1990, bottom-up), as LLVM's MachineBlockPlacement does. How
+ * often a block runs is its weight, or what fillfreq() guesses. Then come the
+ * chains, those that run most first, and last what seldom runs.
+ *
+ * When the lightest way around a loop is left, its blocks are one chain that
+ * would bite its tail, and one of the loop's jumps has to stay. That is the one
+ * where the least is lost: a block that can go on to a way out of the loop
+ * instead loses little, so a loop's test is at its end, whether or not there
+ * are other ways out. LLVM's rotateLoopWithProfile() tries each place in the
+ * loop; here a chain remembers its best one, so that all is linear but for
+ * sorting the edges. */
+enum { Cold = 1, Head = 2 };
+
 typedef struct Edge Edge;
+typedef struct Chain Chain;
+
 struct Edge {
 	float gain;
 	uint from, to;
+};
+
+struct Chain {
+	uint end;   /* at both ends of a chain, the other one */
+	uint next;  /* the block after this one, or the number of blocks */
+	uint open;  /* at a head: the block to end with if the chain is a ring, */
+	float loss; /* and what is lost by that */
 };
 
 /* the most first, and else in the order of the blocks */
@@ -2865,113 +2835,13 @@ edgecmp(const void *a, const void *b)
 	return x->to < y->to ? -1 : x->to > y->to;
 }
 
-/* Lays out the blocks of a function with weights, but for the cold ones.
- * Joins blocks to chains, one after the other where the code goes on most
- * often, the most frequent ways first; then come the chains, those that run
- * most first (Pettis and Hansen, "Profile Guided Code Positioning", 1990,
- * bottom-up).  To save a jump counts for more than to have a branch go on
- * instead of being taken, which puts a loop's test at its end.  Sorts the
- * edges, and is linear apart from that. */
-static uint
-chains(Fn *fn, Blk **o, char *st)
+/* marks what traps, what never runs, and what only leads to such blocks */
+static void
+markcold(Fn *fn, char *st)
 {
-	Blk *b, *s, *t;
-	Edge *e, *c;
-	float *run, most, w;
-	uint *end, *next, n, m, k, ne;
+	Blk *b;
+	uint n, k;
 
-	n = fn->nblk;
-	run = alloc(n * sizeof run[0]);
-	end = alloc(n * sizeof end[0]); /* of a chain, at both its ends */
-	next = alloc(n * sizeof next[0]);
-	e = alloc(2 * n * sizeof e[0]);
-	for (m=0; m<n; m++) {
-		b = fn->rpo[m];
-		run[m] = b->weight;
-		end[m] = m;
-		next[m] = n;
-		if (b->weight >= 0)
-			continue;
-		/* made after the weights, on the way from one block to one */
-		if (b->npred == 1 && b->s1 && !b->s2) {
-			s = b->pred[0];
-			t = s->s1 == b ? s->s2 : s->s1;
-			w = b->s1->weight;
-			run[m] = s->weight;
-			if (t && t->weight >= 0 && t->npred == 1)
-				run[m] -= t->weight;
-			else if (t && t->weight < 0 && t->s1)
-				t = t->s1;
-			if (t && t->npred > 1 && w + t->weight > 0)
-				run[m] *= w / (w + t->weight);
-			if (run[m] > w)
-				run[m] = w;
-		}
-		if (run[m] < 0)
-			run[m] = 0;
-		b->weight = run[m];
-	}
-	ne = 0;
-	for (m=0; m<n; m++) {
-		b = fn->rpo[m];
-		if (st[m] & Cold || !b->s1)
-			continue;
-		for (k=0; k<2; k++) {
-			s = k ? b->s2 : b->s1;
-			t = k ? b->s1 : b->s2;
-			if (!s || s->id == 0 || s == b || st[s->id] & Cold)
-				continue;
-			e[ne++] = (Edge){edgefreq(run, b, s, t)
-				* (t ? 1 : 1.5f), m, s->id};
-		}
-	}
-	qsort(e, ne, sizeof e[0], edgecmp);
-	st[0] |= Head;
-	for (m=1; m<n; m++)
-		if (!(st[m] & Cold))
-			st[m] |= Head;
-	for (c=e; c<&e[ne]; c++)
-		if (next[c->from] == n && st[c->to] & Head
-		&& end[c->from] != c->to) {
-			next[c->from] = c->to;
-			st[c->to] &= ~Head;
-			k = end[c->from];
-			m = end[c->to];
-			end[k] = m;
-			end[m] = k;
-		}
-	ne = 0;
-	for (m=0; m<n; m++)
-		if (st[m] & Head) {
-			most = 0;
-			for (k=m; k<n; k=next[k])
-				if (run[k] > most)
-					most = run[k];
-			e[ne++] = (Edge){m ? most : FLT_MAX, m, 0};
-		}
-	qsort(e, ne, sizeof e[0], edgecmp);
-	m = 0;
-	for (c=e; c<&e[ne]; c++)
-		for (k=c->from; k<n; k=next[k]) {
-			o[m++] = fn->rpo[k];
-			st[k] |= Placed;
-		}
-	return m;
-}
-
-void
-hdlayout(Fn *fn)
-{
-	Blk **o, *b, *h;
-	char *st;
-	uint n, k, m, next, hot;
-	int f1, f2;
-
-	lateframe(fn);
-	fillloop(fn);
-	o = emalloc(fn->nblk * sizeof o[0]);
-	st = emalloc(fn->nblk);
-	/* rpo[n]->id == n here */
 	for (n=fn->nblk; n-->0;) {
 		b = fn->rpo[n];
 		if (b->jmp.type == Jhlt || b->cold || b->weight == 0)
@@ -2986,59 +2856,211 @@ hdlayout(Fn *fn)
 		}
 	}
 	st[0] &= ~Cold;
-	k = 0;
-	if (fn->start->weight > 0)
-		k = chains(fn, o, st);
-	for (n=1; n<fn->nblk && !k; n++) {
+}
+
+/* sets each block's freq, by the weights if the function has them */
+static void
+runs(Fn *fn)
+{
+	Blk *b, *s, *t;
+	float w;
+	uint n;
+
+	if (fn->start->weight <= 0) {
+		fillfreq(fn);
+		return;
+	}
+	for (n=0; n<fn->nblk; n++) {
 		b = fn->rpo[n];
-		h = b->s1;
-		if (b->jmp.type == Jjmp && h->id <= n && h->id > 0
-		&& h->s2 && h != b && !(st[h->id] & (Test | Cold))
-		&& (h->s1->loop < h->loop || h->s2->loop < h->loop)
-		&& oneexit(fn, h, n, st)) {
-			st[h->id] |= Test;
-			st[n] |= Back;
+		b->freq = b->weight;
+		if (b->weight >= 0)
+			continue;
+		/* made after the weights, on the way from one block to one */
+		if (b->npred == 1 && b->s1 && !b->s2) {
+			s = b->pred[0];
+			t = s->s1 == b ? s->s2 : s->s1;
+			w = b->s1->weight;
+			b->freq = s->weight;
+			if (t && t->weight >= 0 && t->npred == 1)
+				b->freq -= t->weight;
+			else if (t && t->weight < 0 && t->s1)
+				t = t->s1;
+			if (t && t->npred > 1 && w + t->weight > 0)
+				b->freq *= w / (w + t->weight);
+			if (b->freq > w)
+				b->freq = w;
+		}
+		if (b->freq < 0)
+			b->freq = 0;
+	}
+}
+
+/* What is saved if s comes right after b, as far as it can: to save a jump
+ * counts for more than to have a branch go on instead of being taken. */
+static float
+saved(float *run, char *st, Blk *b, Blk *s)
+{
+	Blk *o;
+
+	if (s->id == 0 || s == b || (st[s->id] ^ st[b->id]) & Cold)
+		return 0;
+	o = b->s1 == s ? b->s2 : b->s1;
+	return edgefreq(run, b, s, o) * (o ? 1 : 1.5f);
+}
+
+/* what is lost if s does not come right after b, in a chain that starts with
+ * head: b can have its other successor there, if that starts another chain */
+static float
+loss(float *run, char *st, Blk *b, Blk *s, uint head)
+{
+	Blk *o;
+	float w;
+
+	o = b->s1 == s ? b->s2 : b->s1;
+	w = saved(run, st, b, s);
+	if (o && o->id != head && st[o->id] & Head)
+		w -= saved(run, st, b, o);
+	return w;
+}
+
+/* puts the chain that starts with e->to behind the one that ends with e->from;
+ * if it is the same one, opens it where that loses least */
+static void
+joinchains(Fn *fn, Chain *ch, float *run, char *st, Edge *e)
+{
+	Chain *c;
+	float w, w1;
+	uint k, m;
+
+	if (ch[e->from].next != fn->nblk || !(st[e->to] & Head))
+		return;
+	w = loss(run, st, fn->rpo[e->from], fn->rpo[e->to], e->to);
+	k = ch[e->from].end;
+	c = &ch[e->to];
+	if (k != e->to) {
+		m = c->end;
+		if (w < ch[k].loss) {
+			ch[k].loss = w;
+			ch[k].open = e->from;
+		}
+		if (c->loss < ch[k].loss) {
+			ch[k].loss = c->loss;
+			ch[k].open = c->open;
+		}
+	} else {
+		/* what b could go on to when it was put there may be taken */
+		m = c->open;
+		k = ch[m].next;
+		w1 = loss(run, st, fn->rpo[m], fn->rpo[k], e->to);
+		if (w1 >= w)
+			return;
+		ch[m].next = fn->nblk;
+		st[k] |= Head;
+		ch[k].loss = w;
+		ch[k].open = e->from;
+	}
+	ch[e->from].next = e->to;
+	st[e->to] &= ~Head;
+	ch[k].end = m;
+	ch[m].end = k;
+}
+
+/* Marks the blocks of o, the hot ones in their order, that begin a loop there:
+ * those that code below jumps back to, but not where only code that seldom runs
+ * comes back, or where the code above often goes on, and would run the padding.
+ * LLVM's MachineBlockAlignment has the same rule, with a fifth. */
+static void
+markloops(Blk **o, uint hot, float *run, uint *place)
+{
+	Blk *b, *p;
+	float w;
+	uint m, k;
+
+	for (m=1; m<hot; m++) {
+		b = o[m];
+		p = o[m-1];
+		w = p->s1 != b && p->s2 != b ? 0
+			: edgefreq(run, p, b, p->s1 == b ? p->s2 : p->s1);
+		if (4 * w > run[b->id])
+			continue;
+		for (k=0; k<b->npred; k++)
+			if (place[b->pred[k]->id] >= m
+			&& 4 * run[b->pred[k]->id] >= run[b->id])
+				b->align = 1;
+	}
+}
+
+/* requires hascall from fillcost(), and leaves the blocks' freq for the
+ * emitters */
+void
+hdlayout(Fn *fn)
+{
+	Blk **o, *b, *s;
+	Edge *e, *c;
+	Chain *ch;
+	char *st;
+	float *run, most;
+	uint n, m, k, ne, hot, *place;
+
+	lateframe(fn);
+	fillloop(fn);
+	runs(fn);
+	/* rpo[n]->id == n here */
+	n = fn->nblk;
+	st = alloc(n);
+	run = alloc(n * sizeof run[0]);
+	ch = alloc(n * sizeof ch[0]);
+	e = alloc(2 * n * sizeof e[0]);
+	markcold(fn, st);
+	for (m=0; m<n; m++) {
+		run[m] = fn->rpo[m]->freq;
+		st[m] |= Head;
+		ch[m] = (Chain){.end = m, .next = n, .open = n, .loss = FLT_MAX};
+	}
+	ne = 0;
+	for (m=0; m<n; m++) {
+		b = fn->rpo[m];
+		for (k=0; k<2; k++) {
+			s = k ? b->s2 : b->s1;
+			if (s && s->id != 0 && s != b
+			&& !((st[s->id] ^ st[m]) & Cold))
+				e[ne++] = (Edge){saved(run, st, b, s), m, s->id};
 		}
 	}
-	hot = 0;
-	for (m=k!=0; m<2; m++) {
-		hot = k;
-		for (next=0; next<fn->nblk;) {
-			if (st[next] & (Placed | Test)
-			|| (m == 0 && st[next] & Cold)) {
-				next++;
-				continue;
-			}
-			for (b=fn->rpo[next]; b;) {
-				o[k++] = b;
-				st[b->id] |= Placed;
-				if (st[b->id] & Back && st[b->s1->id] & Test) {
-					b = b->s1;
-					st[b->id] &= ~Test;
-					continue;
-				}
-				while (next < fn->nblk && (st[next] & (Placed | Test)
-				|| (m == 0 && st[next] & Cold)))
-					next++;
-				/* leave the loop when it is all placed */
-				n = next == fn->nblk || fn->rpo[next]->loop < b->loop;
-				f1 = follows(b, b->s1, st, n);
-				f2 = follows(b, b->s2, st, n);
-				if (f1 && f2)
-					f1 = b->s1->loop > b->s2->loop
-						|| (b->s1->loop == b->s2->loop
-						 && b->s1->id < b->s2->id);
-				b = f1 ? b->s1 : f2 ? b->s2 : 0;
-			}
+	qsort(e, ne, sizeof e[0], edgecmp);
+	for (c=e; c<&e[ne]; c++)
+		joinchains(fn, ch, run, st, c);
+
+	ne = 0;
+	for (m=0; m<n; m++)
+		if (st[m] & Head) {
+			most = 0;
+			for (k=m; k<n; k=ch[k].next)
+				if (run[k] > most)
+					most = run[k];
+			e[ne++] = (Edge){m ? most : FLT_MAX, m, 0};
 		}
-	}
-	if (k != fn->nblk)
+	qsort(e, ne, sizeof e[0], edgecmp);
+	o = alloc(n * sizeof o[0]);
+	place = alloc(n * sizeof place[0]);
+	m = 0;
+	for (c=e; c<&e[ne]; c++)
+		if (!(st[c->from] & Cold))
+			for (k=c->from; k<n; k=ch[k].next)
+				o[m++] = fn->rpo[k];
+	hot = m;
+	for (c=e; c<&e[ne]; c++)
+		if (st[c->from] & Cold)
+			for (k=c->from; k<n; k=ch[k].next)
+				o[m++] = fn->rpo[k];
+	if (m != n)
 		die("layout");
-	for (n=0; n<k; n++) {
-		fn->rpo[n] = o[n];
-		o[n]->cold = n >= hot;
-		o[n]->id = n;
+	for (m=0; m<n; m++)
+		place[o[m]->id] = m;
+	markloops(o, hot, run, place);
+	for (m=0; m<n; m++) {
+		fn->rpo[m] = o[m];
+		o[m]->cold = m >= hot;
+		o[m]->id = m;
 	}
-	free(o);
-	free(st);
 }

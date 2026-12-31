@@ -1,0 +1,128 @@
+# in an object, a loop takes one jump a trip, wherever its ways out are, and does
+# not run its padding
+
+export
+function w $find(l %p, w %n, w %x) {
+@start
+@head
+	%i =w phi @start 0, @next %i1
+	%c =w cultw %i, %n
+	jnz %c, @body, @none
+@body
+	%o =l extuw %i
+	%q =l add %p, %o
+	%b =w loadub %q
+	%f =w ceqw %b, %x
+	jnz %f, @found, @next
+@next
+	%i1 =w add %i, 1
+	jmp @head
+@found
+	ret %i
+@none
+	ret 1000
+}
+
+# the way that a test skips joins the loop again from below
+export
+function w $most(l %p, w %n) {
+@start
+@head
+	%i =w phi @start 0, @next %i1
+	%s =w phi @start 0, @next %s1
+	%c =w cultw %i, %n
+	jnz %c, @body, @end
+@body
+	%k =w and %i, 7
+	%d =w cultw %k, 5
+	jnz %d, @some, @other
+@some
+	%o =l extuw %k
+	%q =l add %p, %o
+	%v =w loadub %q
+	jmp @next
+@other
+	%w =w mul %s, 3
+	jmp @next
+@next
+	%a =w phi @some %v, @other %w
+	%s1 =w add %s, %a
+	%i1 =w add %i, 1
+	jmp @head
+@end
+	ret %s
+}
+
+# two loops, one in the other, and a way out of both
+export
+function w $pair(l %p, w %n) {
+@start
+@outer
+	%i =w phi @start 0, @onext %i1
+	%c =w cultw %i, %n
+	jnz %c, @first, @none
+@first
+	%oi =l extuw %i
+	%qi =l add %p, %oi
+	%a =w loadub %qi
+@inner
+	%j =w phi @first 0, @inext %j1
+	%d =w cultw %j, %i
+	jnz %d, @body, @onext
+@body
+	%oj =l extuw %j
+	%qj =l add %p, %oj
+	%b =w loadub %qj
+	%e =w ceqw %a, %b
+	jnz %e, @found, @inext
+@inext
+	%j1 =w add %j, 1
+	jmp @inner
+@onext
+	%i1 =w add %i, 1
+	jmp @outer
+@found
+	%r0 =w mul %i, 16
+	%r =w add %r0, %j
+	ret %r
+@none
+	ret 1000
+}
+
+# >>> driver
+# #include <assert.h>
+# extern unsigned find(unsigned char *, unsigned, unsigned);
+# extern unsigned most(unsigned char *, unsigned), pair(unsigned char *, unsigned);
+# #if defined(OBJ) && defined(__x86_64__)
+# /* the jumps that are always taken, and the padding, in the innermost loop of f:
+#  * from where the last short branch back goes to, up to that branch */
+# static int waste(unsigned char *f, unsigned char *e) {
+# 	unsigned char *p, *to = 0, *end = 0;
+# 	int n = 0;
+# 	for (p=f; p<e; p++)
+# 		if (p[0] >= 0x72 && p[0] <= 0x7f && p[1] >= 0x80 && p[1] < 0xfe
+# 		&& p + 2 + (signed char)p[1] >= f) {
+# 			end = p;
+# 			to = p + 2 + (signed char)p[1];
+# 		}
+# 	assert(to && (unsigned long)to % 16 == 0);
+# 	for (p=to; p<end; p++)
+# 		n += p[0] == 0xeb || (p[0] == 0x0f && p[1] == 0x1f);
+# 	return n;
+# }
+# #endif
+# int main(void) {
+# 	unsigned char d[] = {4, 9, 1, 7, 5, 9, 2, 8};
+# 	assert(find(d, 8, 7) == 3 && find(d, 8, 4) == 0 && find(d, 8, 3) == 1000);
+# 	assert(find(d, 0, 4) == 1000);
+# 	assert(most(d, 0) == 0 && most(d, 5) == 26);
+# 	assert(most(d, 9) == 26 * 64 + 4);
+# 	assert(pair(d, 8) == 5 * 16 + 1 && pair(d, 5) == 1000 && pair(d, 0) == 1000);
+# #if defined(OBJ) && defined(__x86_64__)
+# 	unsigned char *f[] = {(void *)find, (void *)most, (void *)pair};
+# 	for (int k=0; k<3; k++)
+# 		assert(waste(f[k], k < 2 ? f[k+1] : f[k] + 78) == 0);
+# #endif
+# 	return 0;
+# }
+# <<<

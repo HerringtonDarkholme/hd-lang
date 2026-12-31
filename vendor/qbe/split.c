@@ -574,19 +574,14 @@ loopsplit(Fn *fn_)
 
 /* Estimate how often each block runs, from the start of the function down.
  * A loop runs LoopRuns times, and a branch goes both ways as often, but for
- * the rules that Ball and Larus measured ("Branch prediction for free",
- * 1993): a branch stays in its loop, and seldom goes to a block that calls,
- * or returns, when the other one does not. A block with a weight has its
- * frequency from that. One pass over the edges.
+ * two of the rules that Ball and Larus measured ("Branch prediction for free",
+ * 1993): a branch stays in its loop, and seldom goes to a block that calls when
+ * the other one does not. Their rule that it seldom goes to one that returns is
+ * wrong for the release of a counted object, which mostly returns at once. A
+ * block with a weight has its frequency from that. One pass over the edges.
  *
  * requires rpo, pred, loops, and hascall from fillcost() */
 enum { LoopRuns = 10 };
-
-static int
-returns(Blk *b)
-{
-	return b->jmp.type != Jjmp && !b->s1;
-}
 
 static float
 taken(Blk *b, Blk *s, Blk *o, char *cold)
@@ -601,8 +596,6 @@ taken(Blk *b, Blk *s, Blk *o, char *cold)
 	if (in)
 		return in > 0 ? 1 - 1./LoopRuns : 1./LoopRuns;
 	in = (o->hascall && !s->hascall) - (s->hascall && !o->hascall);
-	if (!in)
-		in = returns(o) - returns(s);
 	return in > 0 ? .75 : in < 0 ? .25 : .5;
 }
 
