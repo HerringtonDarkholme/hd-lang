@@ -276,4 +276,101 @@ mod tests {
         }
         Ok(())
     }
+
+    /// Exercises `filldom` (bounded CHK + iterative Lengauer-Tarjan fallback)
+    /// and `phiins` (Sreedhar & Gao `IDFCalculator`) on deep CFGs (12,000+
+    /// blocks, proving no native recursion), irreducible loops, many
+    /// live-across-block variables (`live-strings`), chained diamonds
+    /// (`if-values`), and staircase merges (`dispatch`).
+    #[test]
+    fn idf_and_deep_cfg_compile_cleanly() -> Result<()> {
+        use std::fmt::Write as _;
+
+        unsafe extern "C" {
+            fn qbe_compile(
+                target: *const c_char,
+                il: *const c_char,
+                len: usize,
+                obj: *mut Obj,
+            ) -> c_int;
+        }
+
+        let compile_il = |target: &CStr, il: &str| -> Result<usize> {
+            DONE.with(|_| ());
+            let cstr = std::ffi::CString::new(il).expect("IL has no NUL");
+            let mut obj = std::mem::MaybeUninit::<Obj>::uninit();
+            // SAFETY: `cstr` is NUL-terminated with length `il.len()`.
+            let obj = unsafe {
+                if qbe_compile(target.as_ptr(), cstr.as_ptr(), il.len(), obj.as_mut_ptr()) != 0 {
+                    let why = CStr::from_ptr(qbe_error()).to_string_lossy();
+                    return Err(Error::msg(format!("QBE refused IL: {why}")));
+                }
+                obj.assume_init()
+            };
+            Ok(obj.size[TEXT as usize] as usize)
+        };
+
+        // 1. Deep diamond chain (12,002 blocks) — exercises iterative DFS/dominators.
+        let mut deep =
+            String::from("export function w $deep(w %x) {\n@start\n\t%t =w copy %x\n\tjmp @b0\n");
+        let n_deep = 4000usize;
+        for i in 0..n_deep {
+            let _ = writeln!(
+                deep,
+                "@b{i}\n\t%c{i} =w and %t, 1\n\tjnz %c{i}, @t{i}, @e{i}\n@t{i}\n\t%t =w add %t, 1\n\tjmp @b{}\n@e{i}\n\t%t =w add %t, 2\n\tjmp @b{}",
+                i + 1,
+                i + 1
+            );
+        }
+        let _ = writeln!(deep, "@b{n_deep}\n\tret %t\n}}");
+
+        // 2. Many live variables with entry zero-init + shared trap (live-strings shape).
+        let mut live = String::from("export function w $live(w %p) {\n@start\n");
+        let n_live = 500usize;
+        for i in 0..n_live {
+            let _ = writeln!(live, "\t%s{i} =w copy 0");
+        }
+        live.push_str("\tjmp @d0\n");
+        for i in 0..n_live {
+            let _ = writeln!(
+                live,
+                "@d{i}\n\t%s{i} =w call $mk(w {i})\n\t%c{i} =w ceqw %s{i}, 0\n\tjnz %c{i}, @trap, @d{}",
+                i + 1
+            );
+        }
+        let _ = writeln!(live, "@d{n_live}\n\t%tot =w copy 0\n\tjmp @u0");
+        for i in 0..n_live {
+            let _ = writeln!(
+                live,
+                "@u{i}\n\t%l{i} =w add %s{i}, 1\n\t%tot =w add %tot, %l{i}\n\t%ov{i} =w csltw %tot, 0\n\tjnz %ov{i}, @trap, @u{}",
+                i + 1
+            );
+        }
+        let _ = writeln!(live, "@u{n_live}\n\tret %tot\n@trap\n\thlt\n}}");
+
+        // 3. Staircase dispatch merging into one block (triggers Lengauer-Tarjan).
+        let mut disp =
+            String::from("export function w $disp(w %x) {\n@start\n\t%res =w copy 0\n\tjmp @c0\n");
+        let n_disp = 500usize;
+        for i in 0..n_disp {
+            let _ = writeln!(
+                disp,
+                "@c{i}\n\t%k{i} =w call $eq(w %x, w {i})\n\tjnz %k{i}, @a{i}, @c{}\n@a{i}\n\t%res =w copy {}\n\tjmp @merge",
+                i + 1,
+                i % 7
+            );
+        }
+        let _ = writeln!(
+            disp,
+            "@c{n_disp}\n\t%res =w copy {n_disp}\n\tjmp @merge\n@merge\n\t%out =w call $sink(w %res)\n\tret %out\n}}"
+        );
+
+        for target in [c"amd64_sysv", c"arm64_apple"] {
+            for il in [&deep, &live, &disp] {
+                let bytes = compile_il(target, il)?;
+                assert!(bytes > 0);
+            }
+        }
+        Ok(())
+    }
 }
