@@ -4,10 +4,15 @@
 ## `w`: a Wasm file, which is all that comes after. The answer is its program
 ## (`pkg.low.program`), and no other job follows.
 ##
+## `u`: a program. The answer is which of its functions' bodies go in place of calls
+## (`pkg.qbe.uses.Uses.done`), and no other job follows. The engine asks it once
+## for all threads that compile the program.
+##
 ## `m`: the program that the jobs after it are about. Then come a byte, 1 if
 ## loops look whether they should stop, plus 2 if code counts its instructions,
 ## plus 4 if it records how often each part of it runs; where its part of the
-## heap ends, eight bytes; and the program. Column 1 is where its part has what
+## heap ends, eight bytes; how many bytes the answer to `u` is, eight bytes, and
+## that answer, or none; and the program. Column 1 is where its part has what
 ## (`pkg.qbe.layout.Layout`), each a word of 32 bits and signed: the globals,
 ## the memories, the tables, the imported functions, and the start.
 ## After them is how many counts the module's code has (`pkg.qbe.module`).
@@ -21,25 +26,35 @@
 ## code in the module (`pkg.qbe.il`). A function whose body is in place of the
 ## one call of it has none (`pkg.qbe.uses`).
 ##
-## Cost: one pass over the functions of a job, and one over the program for each
-## thread that compiles, which has a copy of it.
+## Cost: one pass over the functions of a job, and one over the program's tables for
+## each thread that compiles, which has a copy of it. One over the code of all
+## functions for `u`, or for `m` without its answer.
 use std.testing.{assert, assert_equal}
 use pkg.qbe.code.function
 use pkg.qbe.func.{Env, Func, new_func}
 use pkg.qbe.glue.glue
 use pkg.qbe.layout.layout_of
 use pkg.qbe.ops
-use pkg.qbe.uses.uses_of
+use pkg.qbe.uses.{uses_from, uses_of}
 use pkg.qbe.module.read_module
 pub use pkg.qbe.wasm.{bytes_of, program_of}
 use pkg.types.bytes_out.bytes_out
 
 let GLUE: u8 = 0x67
 let FILE: u8 = 0x77
+let USES: u8 = 0x75
 
-## The answer to `job` if that is a Wasm file.
+## The answer to `job` if no other follows it: a Wasm file, or a program whose
+## functions' uses are asked for.
 pub fn converted(job: &List[u8]) -> Result[List[u8], string]?:
-    if job[0] == FILE: .Some(program_of(job.slice(1, job.len()))) else: .None
+    if job[0] == FILE:
+        .Some(program_of(job.slice(1, job.len())))
+    else if job[0] == USES:
+        let mut r = bytes_of(job.slice(1, job.len()))
+        module := read_module(&mut r)
+        .Some(.Ok(uses_of(&module, &mut r).done()))
+    else:
+        .None
 
 ## A module that waits for its functions.
 pub struct Open:
@@ -51,9 +66,16 @@ pub fn open(job: List[u8]) -> Open:
     choices := r.u8()
     let (epochs, counts, records) = (choices & 1 != 0, choices & 2 != 0, choices & 4 != 0)
     end := i64(r.fixed(8))
+    length := usize(r.fixed(8))
+    known := r.at
+    r.at += length
     module := read_module(&mut r)
     layout := layout_of(&module, end)
-    uses := uses_of(&module, &mut r)
+    uses := if length == 0:
+        uses_of(&module, &mut r)
+    else:
+        r.at = known
+        uses_from(&mut r, module.bodies.len())
     Open { f: new_func(box(Env { module, layout, uses, epochs, counts, records }), r) }
 
 impl Open:
@@ -111,13 +133,20 @@ tests:
     use pkg.qbe.il.I32
     use pkg.low.stored.closed
 
+    # The job about `program`, with the answer `uses` to `u`, or none.
+    fn about(program: List[u8], uses: List[u8] = []) -> List[u8]:
+        let mut job: List[u8] = List::filled(10, 0)
+        job[0] = 0x6D
+        job.extend(u64(uses.len()).to_le_bytes())
+        job.extend(uses)
+        job.extend(program)
+        job
+
     # The answer for a module's first function. The module starts with `head`.
     fn translate(head: List[u8]) -> Result[List[u8], string]:
         let mut wasm: List[u8] = [0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00]
         wasm.extend(head)
-        let mut job: List[u8] = [0x6D, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-        job.extend(program_of(wasm)?)
-        open(job).answer([0x66, 0, 0, 0, 0, 1, 0, 0, 0])
+        open(about(program_of(wasm)?)).answer([0x66, 0, 0, 0, 0, 1, 0, 0, 0])
 
     # The last `count` words.
     fn last(answer: &List[u8], count: usize) -> List[u32]:
@@ -161,9 +190,9 @@ tests:
         # function 1, called at the second byte of the body at 24.
         assert_equal(last(&answer, 9), [24, 4, 1, 1, 0, 0x10000000, 29, 1, 1])
 
-    # The answer for the first of two functions of the type (func (result i32)),
-    # whose bodies are `a` and `b`, each with the rows of what it names.
-    fn two(a: (Code, List[u32]), b: (Code, List[u32])) -> Result[List[u8], string]:
+    # The program of two functions of the type (func (result i32)), whose bodies
+    # are `a` and `b`, each with the rows of what it names.
+    fn both(a: (Code, List[u32]), b: (Code, List[u32])) -> List[u8]:
         let mut of = making()
         _ := of.bytes(TEXT, &[I32], 0, 1)
         of.row(SIGNATURES, &[0, 0, 1, 9])
@@ -175,9 +204,11 @@ tests:
             of.row(CODES, &[at, u32(code.len()), place, u32(names.len() / REFER_ROW)])
             of.row(REFERS, &names)
             place += 100
-        let mut job: List[u8] = [0x6D, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-        job.extend(of.done())
-        open(job).answer([0x66, 0, 0, 0, 0, 1, 0, 0, 0])
+        of.done()
+
+    # The answer for the first of them.
+    fn two(a: (Code, List[u32]), b: (Code, List[u32])) -> Result[List[u8], string]:
+        open(about(both(a, b))).answer([0x66, 0, 0, 0, 0, 1, 0, 0, 0])
 
     # A function that returns 5, and one that returns what the other does, or
     # that stops after the call, whose name is its second.
@@ -205,6 +236,22 @@ tests:
         assert_equal((found[1], found[2], found[3]), (1, 1, 1))
         assert_equal(found.slice(5, 9), [0x10000000, 100, 1, 1])
 
+    it("takes which bodies replace calls from the job, and makes them without it"):
+        program := both(calls(false), five())
+        let mut asked: List[u8] = [0x75]
+        asked.extend(program.clone())
+        let mut uses = converted(&asked).unwrap().unwrap()
+        # How often functions started, the number of counts, and three words each.
+        assert_equal(uses.len(), 16 + 2 * 12)
+        with := fn(uses: List[u8]) -> List[u8]:
+            open(about(program.clone(), uses)).answer([0x66, 0, 0, 0, 0, 1, 0, 0, 0]).unwrap()
+        assert_equal(with(uses.clone()), with([]))
+        # Function 1 at a cost that no call is worth, and not moved: the call
+        # stays, so nothing worked the uses out again.
+        uses[28] = 0
+        uses[29] = 2
+        assert_equal(last(&with(uses), 4), [2, 0, 0, 1])
+
     it("a call that never comes back is not its body"):
         answer := two(calls(true), five()).unwrap()
         # Two symbols and no body.
@@ -228,9 +275,7 @@ tests:
         of.row(CODES, &[at, u32(code.len()), 0, 1])
         of.row(REFERS, &[SIGNATURE, 1, 0])
         of.row(TABLES, &[BOUNDED | flags, 1, 0, 1, 0])
-        let mut job: List[u8] = [0x6D, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-        job.extend(of.done())
-        open(job).answer([0x66, 0, 0, 0, 0, 1, 0, 0, 0]).unwrap()
+        open(about(of.done())).answer([0x66, 0, 0, 0, 0, 1, 0, 0, 0]).unwrap()
 
     # How many of the operation `op` are in an answer for one function.
     fn count(answer: &List[u8], op: u32) -> usize:
@@ -302,9 +347,7 @@ tests:
                 at := of.bytes(CODE, &leaf_code, 0, leaf_code.len())
                 of.row(CODES, &[at, u32(leaf_code.len()), place, 0])
             place += 100
-        let mut job: List[u8] = [0x6D, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-        job.extend(of.done())
-        let mut opened = open(job)
+        let mut opened = open(about(of.done()))
         first := opened.answer([0x66, 0, 0, 0, 0, 1, 0, 0, 0]).unwrap()
         all := opened.answer([0x66, 0, 0, 0, 0, u8(n), 0, 0, 0]).unwrap()
         (bodies_written(&first), bodies_written(&all))

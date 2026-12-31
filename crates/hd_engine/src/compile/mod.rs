@@ -179,15 +179,25 @@ pub fn compile(wasm: &[u8], options: Options, mut store: Option<Units<'_>>) -> R
     })
 }
 
-/// Checks the functions of `parts` and makes the program of `wasm` meanwhile.
+/// Checks the functions of `parts` and makes the program of `wasm` meanwhile,
+/// with what [`translate::uses_of`] gives if several threads will translate it.
 fn checked(
     pool: &rayon::ThreadPool,
     wasm: &[u8],
     parts: Vec<Part>,
     options: Options,
-) -> Result<Vec<u8>> {
+) -> Result<(Vec<u8>, Vec<u8>)> {
     let threads = options.threads.min(pool.current_num_threads());
     let threads = threads.min(parts.len());
+    let make = || {
+        let program = translate::program_of(wasm)?;
+        let uses = if threads > 1 {
+            translate::uses_of(&program)?
+        } else {
+            Vec::new()
+        };
+        Ok((program, uses))
+    };
     let left = Mutex::new(parts.into_iter());
     let error = Mutex::new(None);
     let mut program = Err(bad("no thread made the program"));
@@ -204,7 +214,7 @@ fn checked(
     };
     // cost: a task for each thread, and one for the program.
     pool.scope(|scope| {
-        scope.spawn(|_| program = translate::program_of(wasm));
+        scope.spawn(|_| program = make());
         (0..threads).for_each(|_| scope.spawn(|_| check()));
     });
     match lock(&error).take() {
@@ -251,10 +261,11 @@ fn translated(
     // locks that it holds.
     let compile = |asks: Asks| {
         let made;
+        let mut uses = Vec::new();
         let bytes = if let Some(program) = linked {
             program
         } else {
-            made = checked(pool, wasm, checks, options)?;
+            (made, uses) = checked(pool, wasm, checks, options)?;
             &made
         };
         let program = Program::of(bytes)?;
@@ -265,6 +276,9 @@ fn translated(
         let parts = cut(program, meta.imported_funcs)?;
         let count = parts.len() + 1;
         let threads = options.threads.min(pool.current_num_threads()).min(count);
+        if linked.is_some() && threads > 1 && parts.len() > 1 {
+            uses = translate::uses_of(bytes)?;
+        }
         let made = Made {
             parts: std::iter::repeat_with(|| None).take(count).collect(),
             ..Made::default()
@@ -274,6 +288,7 @@ fn translated(
                 | (u8::from(options.counts) << 1)
                 | (u8::from(options.records) << 2),
             end,
+            uses,
             parts,
             taken: AtomicUsize::new(0),
             made: Mutex::new(made),

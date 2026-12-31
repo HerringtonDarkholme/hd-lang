@@ -32,6 +32,8 @@ pub struct Work {
     pub choices: u8,
     /// Where the instance's part of the heap ends.
     pub end: i64,
+    /// What [`uses_of`] gave, or nothing, and then each instance makes its own.
+    pub uses: Vec<u8>,
     /// The first function of each part, and how many it has.
     pub parts: Vec<(u32, u32)>,
     /// How many are taken, with the code that is of no part, the first.
@@ -58,8 +60,8 @@ struct Talk {
 
 /// What an instance makes.
 enum To {
-    /// The program of a Wasm file, once it is there.
-    Program(Vec<u8>),
+    /// The one answer about a whole file or program, once it is there.
+    Whole(Vec<u8>),
     Parts(Parts),
 }
 
@@ -91,6 +93,8 @@ impl Work {
     fn module(&self, program: &[u8]) -> Vec<u8> {
         let mut job = vec![b'm', self.choices];
         job.extend(self.end.to_le_bytes());
+        job.extend((self.uses.len() as u64).to_le_bytes());
+        job.extend(&self.uses);
         job.extend(program);
         job
     }
@@ -149,10 +153,25 @@ fn talk(job: Vec<u8>, to: To) -> Result<To> {
 ///
 /// cost: a copy of the file and of the program, and one pass over its sections.
 pub fn program_of(wasm: &[u8]) -> Result<Vec<u8>> {
-    let mut job = vec![b'w'];
-    job.extend(wasm);
-    match talk(job, To::Program(Vec::new()))? {
-        To::Program(program) => Ok(program),
+    made_of(b'w', wasm)
+}
+
+/// Which functions of `program` have their bodies in place of calls of them
+/// (`selfhost/src/qbe/uses.hd`), for all threads that translate it.
+///
+/// cost: a copy of the program, and one pass over its functions' code. That is
+/// ten times what else an instance does before its first function.
+pub fn uses_of(program: &[u8]) -> Result<Vec<u8>> {
+    made_of(b'u', program)
+}
+
+/// The one answer of a new instance, to the job `kind` about `bytes`.
+fn made_of(kind: u8, bytes: &[u8]) -> Result<Vec<u8>> {
+    let mut job = Vec::with_capacity(1 + bytes.len());
+    job.push(kind);
+    job.extend(bytes);
+    match talk(job, To::Whole(Vec::new()))? {
+        To::Whole(made) => Ok(made),
         To::Parts(_) => Err(bad("the stage made something else")),
     }
 }
@@ -181,8 +200,8 @@ impl Talk {
         }
         let parts = match &mut self.to {
             To::Parts(parts) => parts,
-            To::Program(program) => {
-                *program = bytes.to_vec();
+            To::Whole(made) => {
+                *made = bytes.to_vec();
                 return Ok(());
             }
         };

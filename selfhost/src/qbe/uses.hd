@@ -12,13 +12,15 @@
 ## A call that does not return, as a panic's, stays a call: it runs at most
 ## once, and its code would lie between code that runs.
 ##
-## Cost: one pass over the code of the module, for each thread that compiles.
+## Cost: one pass over the code of the module, which the engine asks for once and
+## gives to each thread that compiles ([`Uses.done`]).
 use std.cmp.min
 use pkg.low.program.FUNCTION
 use pkg.low.stored.weighed
 use pkg.qbe.instruction.{next, starts}
 use pkg.qbe.module.Module
 use pkg.qbe.wasm.Bytes
+use pkg.types.bytes_out.bytes_out
 
 ## The most that a function may cost to be written in place of every call.
 pub let MOST: usize = 15
@@ -203,7 +205,31 @@ fn direct(
             of.caller = if of.caller == NOBODY && seen[name] == 1: u32(k) else: MORE
     sum
 
+## The uses of so many functions that [`Uses.done`] wrote at `r`'s place.
+pub fn uses_from(r: &mut Bytes, functions: usize) -> Uses:
+    started := f64::from_bits(r.fixed(8))
+    sites := usize(r.fixed(8))
+    let mut uses: List[Use] = List::with_capacity(functions)
+    for _ in 0..functions:
+        first := u32(r.fixed(4))
+        let (site, hot) = (u32(r.fixed(4)), u32(r.fixed(4)))
+        uses.push(
+            Use { cost: first >> 1, with: 0, caller: NOBODY, moved: first & 1 != 0, site, hot },
+        )
+    Uses { uses, started, sites }
+
 impl Uses:
+    ## What the methods below say, as bytes, for the other threads that compile.
+    pub fn done(&self) -> List[u8]:
+        let mut out = bytes_out(16 + 12 * self.uses.len())
+        out.u64(self.started.to_bits())
+        out.u64(u64(self.sites))
+        for of in &self.uses:
+            out.u32((of.cost << 1) | (if of.moved: 1 else: 0))
+            out.u32(of.site)
+            out.u32(of.hot)
+        out.done()
+
     ## Which of the module's counts is the function's first.
     pub fn site(&self, function: usize) -> usize:
         usize(self.uses[function].site)
