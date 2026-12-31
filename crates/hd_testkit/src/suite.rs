@@ -60,9 +60,9 @@ impl Entries {
     ///
     /// The store is the one `hd` has (`hd_cache::packed`), so runs beside each
     /// other share it, and a run finds an entry only by its key. A key holds
-    /// the compiler (`hd_driver::compiler`): the sources of its crates, its
-    /// stages and std; then the package, the module's text and the settings of
-    /// the build. The engine that runs the stages is in no key, as the results
+    /// the compiler up to the stage that made the entry (`toolchains.rs` of
+    /// `hd_driver`): the sources of its crates, its stages and std; then the
+    /// package, the module's text and the settings of the build. The engine that runs the stages is in no key, as the results
     /// are the same on each, unless an edit of it breaks a stage. So
     /// each engine has a folder ([`Embedded::engine`]).
     ///
@@ -158,6 +158,11 @@ impl CacheStore for Entries {
             kept.abandon(kind, key);
         }
     }
+    fn runs(&self, toolchains: &[Hash128]) {
+        if let Some(kept) = self.kept() {
+            kept.runs(toolchains);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -166,6 +171,7 @@ mod tests {
     use crate::{Scratch, std_library, std_sources};
     use hd_base::Hash128;
     use hd_cache::packed::Store;
+    use hd_driver::testing::{KeyedStage, edit_stage};
     use hd_driver::{Goal, Host, Output, StandardLibrary};
     use std::sync::Arc;
 
@@ -176,8 +182,13 @@ mod tests {
 
     /// The build of a program in a run of its own, as in a process of its own.
     fn run(std: &StandardLibrary, kept: &Scratch, printed: &str) -> Output {
+        run_by(std.hash, std, kept, printed)
+    }
+
+    /// The same by the compiler `build`.
+    fn run_by(build: Hash128, std: &StandardLibrary, kept: &Scratch, printed: &str) -> Output {
         let store = suite_store();
-        let _kept = store.inner().keep_in(&kept.join("store"), std.hash);
+        let _kept = store.inner().keep_in(&kept.join("store"), build);
         let mut sources = hd_project::MemorySources::default();
         let main = format!("pub fn main() -> void $ Console:\n    println(\"{printed}\")\n");
         sources.insert("main.hd", &main);
@@ -226,6 +237,30 @@ mod tests {
         // It leaves the entries of the std before.
         let back = run(std_library(), &kept, "one");
         assert!(back.counters.modules_checked.is_empty());
+    }
+
+    /// The first run after an edit of the optimizer or the emitter checks no
+    /// module, in each build of the compiler after the one that checked them:
+    /// the store lets go of a replaced build's entries, and these are the new
+    /// one's too. After an edit of the front stage it checks them all.
+    #[test]
+    fn a_run_after_an_edit_of_a_later_stage_checks_nothing() {
+        let kept = scratch("a_run_after_an_edit_of_a_later_stage");
+        let by = |build, stage| {
+            edit_stage(stage);
+            let out = run_by(Hash128(build), std_library(), &kept, "one");
+            edit_stage(None);
+            (
+                out.counters.modules_checked.len(),
+                out.counters.bodies_owned.len(),
+            )
+        };
+        let (modules, bodies) = by(1, None);
+        assert!(modules > 50 && bodies > 10);
+        assert_eq!(by(2, Some(KeyedStage::Opt)), (0, bodies));
+        assert_eq!(by(3, Some(KeyedStage::Code)), (0, 0));
+        assert_eq!(by(4, Some(KeyedStage::Opt)), (0, 0));
+        assert_eq!(by(5, Some(KeyedStage::Front)), (modules, bodies));
     }
 
     /// An engine that is built again has a folder of its own, so a broken one

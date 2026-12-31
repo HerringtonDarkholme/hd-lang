@@ -10,9 +10,9 @@
 //!
 //! The selection is process-wide, as swapping the compiler binary would
 //! be: [`install`] runs once, before any run, and its stages' keys join
-//! the compiler's identity in every toolchain key ([`identity`]), so
-//! results a Rust stage produced are never read back as a ported one's,
-//! and the other way round. The last release built the front stage, and
+//! the compiler's identity in the toolchain keys of what they make
+//! ([`identity`], [`crate::toolchains`]), so no result of one build of a stage
+//! is read back as another's. The last release built the front stage, and
 //! that one resolves the others while this compiler builds them
 //! ([`install_first`]), as a bootstrap's stage 0 builds its stage 1.
 //!
@@ -68,7 +68,22 @@ impl Ported {
 struct Installed {
     runner: Arc<dyn StageRunner>,
     opt: bool,
+    /// Each stage's name and key, in the order in which the stages read each
+    /// other's results, and where the part that ends with each [`Until`] ends.
     identity: String,
+    ends: [usize; 3],
+}
+
+/// The last stage of a part of the compiler's identity: its results are made
+/// by it and the stages before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Until {
+    /// The driver, which asks each stage, and the front stage.
+    Front,
+    /// The optimizer's too.
+    Opt,
+    /// All of them.
+    Code,
 }
 
 static INSTALLED: OnceLock<Installed> = OnceLock::new();
@@ -93,15 +108,31 @@ fn installs(
     front: Hash128,
     stages: &[(Ported, Hash128)],
 ) -> Installed {
-    let mut identity = format!("selfhost front={:032x}", front.0);
-    for (stage, key) in stages {
-        let _ = write!(identity, " {}={:032x}", stage.name(), key.0);
-    }
+    let mut identity = "selfhost".to_owned();
+    let mut then = |name: &str, key: Option<Hash128>| {
+        if let Some(key) = key {
+            let _ = write!(identity, " {name}={:032x}", key.0);
+        }
+        identity.len()
+    };
+    let key = |stage| {
+        stages
+            .iter()
+            .find(|(s, _)| *s == stage)
+            .map(|(_, key)| *key)
+    };
+    then(Ported::Driver.name(), key(Ported::Driver));
+    let ends = [
+        then("front", Some(front)),
+        then(Ported::Opt.name(), key(Ported::Opt)),
+        then(Ported::Code.name(), key(Ported::Code)),
+    ];
     let selected = |stage| stages.iter().any(|(s, _)| *s == stage);
     Installed {
         runner,
         opt: selected(Ported::Opt),
         identity,
+        ends,
     }
 }
 
@@ -141,18 +172,18 @@ pub fn embedded() -> &'static hd_stages::testing::Embedded {
         STAGES.get_or_init(|| {
             let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/stages/native");
             let stages = hd_stages_native::Stages::kept_in(dir.as_ref());
-            let engine = hd_host::stage_key(false).unwrap_or_else(|why| panic!("{why}"));
-            Embedded::on(Arc::new(stages), engine)
+            Embedded::on(Arc::new(stages), hd_host::stage_key(false))
         })
     }
     #[cfg(not(feature = "native"))]
     hd_stages::testing::embedded()
 }
 
-/// The ported stages' part of the compiler's identity, when any runs.
+/// The part of the compiler's identity of the stages up to `until`, when any
+/// runs.
 #[must_use]
-pub fn identity() -> Option<&'static str> {
-    installed().map(|i| i.identity.as_str())
+pub(crate) fn identity(until: Until) -> Option<&'static str> {
+    installed().and_then(|i| i.identity.get(..i.ends[until as usize]))
 }
 
 /// What runs the optimizer's stage.

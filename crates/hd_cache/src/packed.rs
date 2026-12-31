@@ -176,6 +176,10 @@ pub struct Store {
     used: Mutex<Vec<Entry>>,
     /// The toolchains of the entries put.
     made: Mutex<Vec<Hash128>>,
+    /// Those that a run read and wrote under. A build of the compiler that
+    /// changes one stage writes nothing under the keys of those before it,
+    /// whose entries another build made.
+    runs: Mutex<Vec<Hash128>>,
     /// Whether the stage was told that what the command read was wrong.
     discarded: AtomicBool,
     /// Whether an entry failed to reach the disk.
@@ -302,6 +306,7 @@ impl Store {
             packs,
             used: Mutex::default(),
             made: Mutex::default(),
+            runs: Mutex::default(),
             discarded: AtomicBool::new(false),
             broken: AtomicBool::new(false),
         }
@@ -520,10 +525,7 @@ impl Store {
     fn keep(&self, entry: Entry, bytes: &Arc<[u8]>) {
         self.check_valid();
         if let Some(toolchain) = crate::entry_toolchain(bytes) {
-            let mut made = locked(&self.made);
-            if !made.contains(&toolchain) {
-                made.push(toolchain);
-            }
+            add_new(&mut locked(&self.made), &[toolchain]);
         }
         let mut out = about(entry);
         out.u64(bytes.len() as u64);
@@ -634,11 +636,15 @@ impl Store {
         if let Some((path, build)) = &self.settings.maker {
             out.str(path);
             out.hash(*build);
-            let made = locked(&self.made);
-            let kept = !self.discarded.load(Ordering::Relaxed);
-            let made = if kept { &made[..] } else { &[] };
-            out.len_of(made);
-            for toolchain in made {
+            let mut made = std::mem::take(&mut *locked(&self.made));
+            if self.discarded.load(Ordering::Relaxed) {
+                made.clear();
+            }
+            if !made.is_empty() {
+                add_new(&mut made, &locked(&self.runs));
+            }
+            out.len_of(&made);
+            for toolchain in &made {
                 out.hash(*toolchain);
             }
         }
@@ -713,6 +719,19 @@ impl CacheStore for Store {
             let held = |r: &mut Reader<'_>, _: &Machine| r.u8() == 1;
             self.job(Job::Held, &about((kind, *key)).bytes, held) == Some(true)
         })
+    }
+    fn runs(&self, toolchains: &[Hash128]) {
+        add_new(&mut locked(&self.runs), toolchains);
+    }
+}
+
+/// Adds those of `more` that `to` does not have. cost: a command has a few,
+/// three for each Wasm target and set of options.
+fn add_new(to: &mut Vec<Hash128>, more: &[Hash128]) {
+    for toolchain in more {
+        if !to.contains(toolchain) {
+            to.push(*toolchain);
+        }
     }
 }
 
