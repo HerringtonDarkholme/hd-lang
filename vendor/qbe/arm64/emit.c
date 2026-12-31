@@ -668,8 +668,13 @@ emitins(Ins *i, E *e)
 		}
 		break;
 	case Oaddr:
-		assert(rtype(i->arg[0]) == RSlot);
 		rn = rname(i->to.val, Kl);
+		if (isreg(i->arg[0])) {
+			/* the heap's register, by hd.c */
+			fprintf(e->f, "\tmov\t%s, %s\n", rn, rname(i->arg[0].val, Kl));
+			break;
+		}
+		assert(rtype(i->arg[0]) == RSlot);
 		s = slot(i->arg[0], e);
 		if (s <= 4095)
 			fprintf(e->f, "\tadd\t%s, x29, #%"PRIu64"\n", rn, s);
