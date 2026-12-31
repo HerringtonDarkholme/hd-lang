@@ -1,0 +1,1457 @@
+# comparisons that the known bits of their operands decide, and those next to
+# them that they do not
+
+export function w $f0(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w ceqw %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f1(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w ceqw 7, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f2(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cnew %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f3(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cnew 7, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f4(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w csgew %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f5(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w csgew 7, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f6(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w csgtw %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f7(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w csgtw 7, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f8(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cslew %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f9(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cslew 7, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f10(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w csltw %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f11(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w csltw 7, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f12(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cugew %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f13(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cugew 7, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f14(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cugtw %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f15(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cugtw 7, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f16(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w culew %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f17(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w culew 7, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f18(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cultw %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f19(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cultw 7, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f20(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w ceqw %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f21(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w ceqw 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f22(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cnew %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f23(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cnew 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f24(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w csgew %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f25(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w csgew 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f26(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w csgtw %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f27(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w csgtw 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f28(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cslew %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f29(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cslew 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f30(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w csltw %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f31(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w csltw 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f32(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cugew %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f33(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cugew 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f34(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cugtw %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f35(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cugtw 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f36(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w culew %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f37(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w culew 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f38(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cultw %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f39(w %x) {
+@s
+	%a =w and %x, 7
+	%b =w or %a, 0
+	%c =w cultw 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f40(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w ceqw %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f41(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w cnew %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f42(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w csgew %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f43(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w csgtw %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f44(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w cslew %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f45(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w csltw %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f46(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w cugew %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f47(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w cugtw %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f48(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w culew %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f49(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w cultw %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f50(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w ceqw %b, 14
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f51(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w cnew %b, 14
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f52(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w csgew %b, 14
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f53(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w csgtw %b, 14
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f54(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w cslew %b, 14
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f55(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w csltw %b, 14
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f56(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w cugew %b, 14
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f57(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w cugtw %b, 14
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f58(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w culew %b, 14
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f59(w %x) {
+@s
+	%a =w and %x, 6
+	%b =w or %a, 8
+	%c =w cultw %b, 14
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f60(w %x) {
+@s
+	%a =w and %x, -2147483641
+	%b =w or %a, 0
+	%c =w ceqw %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f61(w %x) {
+@s
+	%a =w and %x, -2147483641
+	%b =w or %a, 0
+	%c =w cnew %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f62(w %x) {
+@s
+	%a =w and %x, -2147483641
+	%b =w or %a, 0
+	%c =w csgew %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f63(w %x) {
+@s
+	%a =w and %x, -2147483641
+	%b =w or %a, 0
+	%c =w csgtw %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f64(w %x) {
+@s
+	%a =w and %x, -2147483641
+	%b =w or %a, 0
+	%c =w cslew %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f65(w %x) {
+@s
+	%a =w and %x, -2147483641
+	%b =w or %a, 0
+	%c =w csltw %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f66(w %x) {
+@s
+	%a =w and %x, -2147483641
+	%b =w or %a, 0
+	%c =w cugew %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f67(w %x) {
+@s
+	%a =w and %x, -2147483641
+	%b =w or %a, 0
+	%c =w cugtw %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f68(w %x) {
+@s
+	%a =w and %x, -2147483641
+	%b =w or %a, 0
+	%c =w culew %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f69(w %x) {
+@s
+	%a =w and %x, -2147483641
+	%b =w or %a, 0
+	%c =w cultw %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f70(w %x) {
+@s
+	%a =w and %x, 3
+	%b =w or %a, -2147483648
+	%c =w ceqw %b, -2147483648
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f71(w %x) {
+@s
+	%a =w and %x, 3
+	%b =w or %a, -2147483648
+	%c =w cnew %b, -2147483648
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f72(w %x) {
+@s
+	%a =w and %x, 3
+	%b =w or %a, -2147483648
+	%c =w csgew %b, -2147483648
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f73(w %x) {
+@s
+	%a =w and %x, 3
+	%b =w or %a, -2147483648
+	%c =w csgtw %b, -2147483648
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f74(w %x) {
+@s
+	%a =w and %x, 3
+	%b =w or %a, -2147483648
+	%c =w cslew %b, -2147483648
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f75(w %x) {
+@s
+	%a =w and %x, 3
+	%b =w or %a, -2147483648
+	%c =w csltw %b, -2147483648
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f76(w %x) {
+@s
+	%a =w and %x, 3
+	%b =w or %a, -2147483648
+	%c =w cugew %b, -2147483648
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f77(w %x) {
+@s
+	%a =w and %x, 3
+	%b =w or %a, -2147483648
+	%c =w cugtw %b, -2147483648
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f78(w %x) {
+@s
+	%a =w and %x, 3
+	%b =w or %a, -2147483648
+	%c =w culew %b, -2147483648
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f79(w %x) {
+@s
+	%a =w and %x, 3
+	%b =w or %a, -2147483648
+	%c =w cultw %b, -2147483648
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f80(l %x) {
+@s
+	%a =l and %x, 7
+	%b =l or %a, 0
+	%c =w ceql 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f81(l %x) {
+@s
+	%a =l and %x, 7
+	%b =l or %a, 0
+	%c =w cnel 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f82(l %x) {
+@s
+	%a =l and %x, 7
+	%b =l or %a, 0
+	%c =w csgel 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f83(l %x) {
+@s
+	%a =l and %x, 7
+	%b =l or %a, 0
+	%c =w csgtl 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f84(l %x) {
+@s
+	%a =l and %x, 7
+	%b =l or %a, 0
+	%c =w cslel 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f85(l %x) {
+@s
+	%a =l and %x, 7
+	%b =l or %a, 0
+	%c =w csltl 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f86(l %x) {
+@s
+	%a =l and %x, 7
+	%b =l or %a, 0
+	%c =w cugel 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f87(l %x) {
+@s
+	%a =l and %x, 7
+	%b =l or %a, 0
+	%c =w cugtl 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f88(l %x) {
+@s
+	%a =l and %x, 7
+	%b =l or %a, 0
+	%c =w culel 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f89(l %x) {
+@s
+	%a =l and %x, 7
+	%b =l or %a, 0
+	%c =w cultl 8, %b
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f90(l %x) {
+@s
+	%a =l and %x, 6
+	%b =l or %a, 8
+	%c =w ceql %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f91(l %x) {
+@s
+	%a =l and %x, 6
+	%b =l or %a, 8
+	%c =w cnel %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f92(l %x) {
+@s
+	%a =l and %x, 6
+	%b =l or %a, 8
+	%c =w csgel %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f93(l %x) {
+@s
+	%a =l and %x, 6
+	%b =l or %a, 8
+	%c =w csgtl %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f94(l %x) {
+@s
+	%a =l and %x, 6
+	%b =l or %a, 8
+	%c =w cslel %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f95(l %x) {
+@s
+	%a =l and %x, 6
+	%b =l or %a, 8
+	%c =w csltl %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f96(l %x) {
+@s
+	%a =l and %x, 6
+	%b =l or %a, 8
+	%c =w cugel %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f97(l %x) {
+@s
+	%a =l and %x, 6
+	%b =l or %a, 8
+	%c =w cugtl %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f98(l %x) {
+@s
+	%a =l and %x, 6
+	%b =l or %a, 8
+	%c =w culel %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f99(l %x) {
+@s
+	%a =l and %x, 6
+	%b =l or %a, 8
+	%c =w cultl %b, 7
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f100(l %x) {
+@s
+	%a =l and %x, -9223372036854775801
+	%b =l or %a, 0
+	%c =w ceql %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f101(l %x) {
+@s
+	%a =l and %x, -9223372036854775801
+	%b =l or %a, 0
+	%c =w cnel %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f102(l %x) {
+@s
+	%a =l and %x, -9223372036854775801
+	%b =l or %a, 0
+	%c =w csgel %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f103(l %x) {
+@s
+	%a =l and %x, -9223372036854775801
+	%b =l or %a, 0
+	%c =w csgtl %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f104(l %x) {
+@s
+	%a =l and %x, -9223372036854775801
+	%b =l or %a, 0
+	%c =w cslel %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f105(l %x) {
+@s
+	%a =l and %x, -9223372036854775801
+	%b =l or %a, 0
+	%c =w csltl %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f106(l %x) {
+@s
+	%a =l and %x, -9223372036854775801
+	%b =l or %a, 0
+	%c =w cugel %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f107(l %x) {
+@s
+	%a =l and %x, -9223372036854775801
+	%b =l or %a, 0
+	%c =w cugtl %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f108(l %x) {
+@s
+	%a =l and %x, -9223372036854775801
+	%b =l or %a, 0
+	%c =w culel %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+export function w $f109(l %x) {
+@s
+	%a =l and %x, -9223372036854775801
+	%b =l or %a, 0
+	%c =w cultl %b, 8
+	jnz %c, @y, @n
+@y
+	ret 1
+@n
+	ret 0
+}
+
+# >>> driver
+# #include <stdint.h>
+# #include <stdio.h>
+# typedef uint32_t w;
+# typedef uint64_t l;
+# #define S(t, a) (sizeof(t) == 4 ? (int64_t)(int32_t)(a) : (int64_t)(a))
+# #define eq(t, a, b) ((t)(a) == (t)(b))
+# #define ne(t, a, b) ((t)(a) != (t)(b))
+# #define sge(t, a, b) (S(t, a) >= S(t, b))
+# #define sgt(t, a, b) (S(t, a) > S(t, b))
+# #define sle(t, a, b) (S(t, a) <= S(t, b))
+# #define slt(t, a, b) (S(t, a) < S(t, b))
+# #define uge(t, a, b) ((t)(a) >= (t)(b))
+# #define ugt(t, a, b) ((t)(a) > (t)(b))
+# #define ule(t, a, b) ((t)(a) <= (t)(b))
+# #define ult(t, a, b) ((t)(a) < (t)(b))
+# #define T(t, m, s, op, c, sw, f) { extern w f(t); for (int i=0; i<64; i++) { \
+# 	l x = (i & 15) | (i & 16 ? 0x80000000 : 0) | (i & 32 ? 0x8000000000000000 : 0); \
+# 	volatile l b = (x & m) | s, k = c; \
+# 	if (f(x) != (sw ? op(t, k, b) : op(t, b, k))) { puts(#f " " #t " " #op " " #c); return 1; } } }
+# int main(void) {
+# 	T(w, 7ull, 0ull, eq, 7ull, 0, f0)
+# 	T(w, 7ull, 0ull, eq, 7ull, 1, f1)
+# 	T(w, 7ull, 0ull, ne, 7ull, 0, f2)
+# 	T(w, 7ull, 0ull, ne, 7ull, 1, f3)
+# 	T(w, 7ull, 0ull, sge, 7ull, 0, f4)
+# 	T(w, 7ull, 0ull, sge, 7ull, 1, f5)
+# 	T(w, 7ull, 0ull, sgt, 7ull, 0, f6)
+# 	T(w, 7ull, 0ull, sgt, 7ull, 1, f7)
+# 	T(w, 7ull, 0ull, sle, 7ull, 0, f8)
+# 	T(w, 7ull, 0ull, sle, 7ull, 1, f9)
+# 	T(w, 7ull, 0ull, slt, 7ull, 0, f10)
+# 	T(w, 7ull, 0ull, slt, 7ull, 1, f11)
+# 	T(w, 7ull, 0ull, uge, 7ull, 0, f12)
+# 	T(w, 7ull, 0ull, uge, 7ull, 1, f13)
+# 	T(w, 7ull, 0ull, ugt, 7ull, 0, f14)
+# 	T(w, 7ull, 0ull, ugt, 7ull, 1, f15)
+# 	T(w, 7ull, 0ull, ule, 7ull, 0, f16)
+# 	T(w, 7ull, 0ull, ule, 7ull, 1, f17)
+# 	T(w, 7ull, 0ull, ult, 7ull, 0, f18)
+# 	T(w, 7ull, 0ull, ult, 7ull, 1, f19)
+# 	T(w, 7ull, 0ull, eq, 8ull, 0, f20)
+# 	T(w, 7ull, 0ull, eq, 8ull, 1, f21)
+# 	T(w, 7ull, 0ull, ne, 8ull, 0, f22)
+# 	T(w, 7ull, 0ull, ne, 8ull, 1, f23)
+# 	T(w, 7ull, 0ull, sge, 8ull, 0, f24)
+# 	T(w, 7ull, 0ull, sge, 8ull, 1, f25)
+# 	T(w, 7ull, 0ull, sgt, 8ull, 0, f26)
+# 	T(w, 7ull, 0ull, sgt, 8ull, 1, f27)
+# 	T(w, 7ull, 0ull, sle, 8ull, 0, f28)
+# 	T(w, 7ull, 0ull, sle, 8ull, 1, f29)
+# 	T(w, 7ull, 0ull, slt, 8ull, 0, f30)
+# 	T(w, 7ull, 0ull, slt, 8ull, 1, f31)
+# 	T(w, 7ull, 0ull, uge, 8ull, 0, f32)
+# 	T(w, 7ull, 0ull, uge, 8ull, 1, f33)
+# 	T(w, 7ull, 0ull, ugt, 8ull, 0, f34)
+# 	T(w, 7ull, 0ull, ugt, 8ull, 1, f35)
+# 	T(w, 7ull, 0ull, ule, 8ull, 0, f36)
+# 	T(w, 7ull, 0ull, ule, 8ull, 1, f37)
+# 	T(w, 7ull, 0ull, ult, 8ull, 0, f38)
+# 	T(w, 7ull, 0ull, ult, 8ull, 1, f39)
+# 	T(w, 6ull, 8ull, eq, 8ull, 0, f40)
+# 	T(w, 6ull, 8ull, ne, 8ull, 0, f41)
+# 	T(w, 6ull, 8ull, sge, 8ull, 0, f42)
+# 	T(w, 6ull, 8ull, sgt, 8ull, 0, f43)
+# 	T(w, 6ull, 8ull, sle, 8ull, 0, f44)
+# 	T(w, 6ull, 8ull, slt, 8ull, 0, f45)
+# 	T(w, 6ull, 8ull, uge, 8ull, 0, f46)
+# 	T(w, 6ull, 8ull, ugt, 8ull, 0, f47)
+# 	T(w, 6ull, 8ull, ule, 8ull, 0, f48)
+# 	T(w, 6ull, 8ull, ult, 8ull, 0, f49)
+# 	T(w, 6ull, 8ull, eq, 14ull, 0, f50)
+# 	T(w, 6ull, 8ull, ne, 14ull, 0, f51)
+# 	T(w, 6ull, 8ull, sge, 14ull, 0, f52)
+# 	T(w, 6ull, 8ull, sgt, 14ull, 0, f53)
+# 	T(w, 6ull, 8ull, sle, 14ull, 0, f54)
+# 	T(w, 6ull, 8ull, slt, 14ull, 0, f55)
+# 	T(w, 6ull, 8ull, uge, 14ull, 0, f56)
+# 	T(w, 6ull, 8ull, ugt, 14ull, 0, f57)
+# 	T(w, 6ull, 8ull, ule, 14ull, 0, f58)
+# 	T(w, 6ull, 8ull, ult, 14ull, 0, f59)
+# 	T(w, 2147483655ull, 0ull, eq, 8ull, 0, f60)
+# 	T(w, 2147483655ull, 0ull, ne, 8ull, 0, f61)
+# 	T(w, 2147483655ull, 0ull, sge, 8ull, 0, f62)
+# 	T(w, 2147483655ull, 0ull, sgt, 8ull, 0, f63)
+# 	T(w, 2147483655ull, 0ull, sle, 8ull, 0, f64)
+# 	T(w, 2147483655ull, 0ull, slt, 8ull, 0, f65)
+# 	T(w, 2147483655ull, 0ull, uge, 8ull, 0, f66)
+# 	T(w, 2147483655ull, 0ull, ugt, 8ull, 0, f67)
+# 	T(w, 2147483655ull, 0ull, ule, 8ull, 0, f68)
+# 	T(w, 2147483655ull, 0ull, ult, 8ull, 0, f69)
+# 	T(w, 3ull, 2147483648ull, eq, 2147483648ull, 0, f70)
+# 	T(w, 3ull, 2147483648ull, ne, 2147483648ull, 0, f71)
+# 	T(w, 3ull, 2147483648ull, sge, 2147483648ull, 0, f72)
+# 	T(w, 3ull, 2147483648ull, sgt, 2147483648ull, 0, f73)
+# 	T(w, 3ull, 2147483648ull, sle, 2147483648ull, 0, f74)
+# 	T(w, 3ull, 2147483648ull, slt, 2147483648ull, 0, f75)
+# 	T(w, 3ull, 2147483648ull, uge, 2147483648ull, 0, f76)
+# 	T(w, 3ull, 2147483648ull, ugt, 2147483648ull, 0, f77)
+# 	T(w, 3ull, 2147483648ull, ule, 2147483648ull, 0, f78)
+# 	T(w, 3ull, 2147483648ull, ult, 2147483648ull, 0, f79)
+# 	T(l, 7ull, 0ull, eq, 8ull, 1, f80)
+# 	T(l, 7ull, 0ull, ne, 8ull, 1, f81)
+# 	T(l, 7ull, 0ull, sge, 8ull, 1, f82)
+# 	T(l, 7ull, 0ull, sgt, 8ull, 1, f83)
+# 	T(l, 7ull, 0ull, sle, 8ull, 1, f84)
+# 	T(l, 7ull, 0ull, slt, 8ull, 1, f85)
+# 	T(l, 7ull, 0ull, uge, 8ull, 1, f86)
+# 	T(l, 7ull, 0ull, ugt, 8ull, 1, f87)
+# 	T(l, 7ull, 0ull, ule, 8ull, 1, f88)
+# 	T(l, 7ull, 0ull, ult, 8ull, 1, f89)
+# 	T(l, 6ull, 8ull, eq, 7ull, 0, f90)
+# 	T(l, 6ull, 8ull, ne, 7ull, 0, f91)
+# 	T(l, 6ull, 8ull, sge, 7ull, 0, f92)
+# 	T(l, 6ull, 8ull, sgt, 7ull, 0, f93)
+# 	T(l, 6ull, 8ull, sle, 7ull, 0, f94)
+# 	T(l, 6ull, 8ull, slt, 7ull, 0, f95)
+# 	T(l, 6ull, 8ull, uge, 7ull, 0, f96)
+# 	T(l, 6ull, 8ull, ugt, 7ull, 0, f97)
+# 	T(l, 6ull, 8ull, ule, 7ull, 0, f98)
+# 	T(l, 6ull, 8ull, ult, 7ull, 0, f99)
+# 	T(l, 9223372036854775815ull, 0ull, eq, 8ull, 0, f100)
+# 	T(l, 9223372036854775815ull, 0ull, ne, 8ull, 0, f101)
+# 	T(l, 9223372036854775815ull, 0ull, sge, 8ull, 0, f102)
+# 	T(l, 9223372036854775815ull, 0ull, sgt, 8ull, 0, f103)
+# 	T(l, 9223372036854775815ull, 0ull, sle, 8ull, 0, f104)
+# 	T(l, 9223372036854775815ull, 0ull, slt, 8ull, 0, f105)
+# 	T(l, 9223372036854775815ull, 0ull, uge, 8ull, 0, f106)
+# 	T(l, 9223372036854775815ull, 0ull, ugt, 8ull, 0, f107)
+# 	T(l, 9223372036854775815ull, 0ull, ule, 8ull, 0, f108)
+# 	T(l, 9223372036854775815ull, 0ull, ult, 8ull, 0, f109)
+# 	return 0;
+# }
+# <<<

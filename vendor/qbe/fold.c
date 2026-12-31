@@ -591,10 +591,41 @@ dec_ref_use(Ref r, uint *usecnt, int nt)
 		usecnt[r.val]--;
 }
 
+/* What comparison c of a and b comes to, by the bits that are known to be 0
+ * and to be 1 in each and by the most that each is; -1 if they do not tell. It
+ * is LLVM's ICmpInst::compare() of KnownBits. */
+static int
+cmpbits(int c, int wide, uint64_t az, uint64_t ao, uint64_t au,
+	uint64_t bz, uint64_t bo, uint64_t bu)
+{
+	uint64_t sign;
+	int not;
+
+	if (c == Cieq || c == Cine)
+		return (ao & bz) | (az & bo) || au < bo || bu < ao
+			? c == Cine : -1;
+	if (INRANGE(c, Cisge, Cislt)) {
+		/* as unsigned ones if neither is negative */
+		sign = 1ull << (wide ? 63 : 31);
+		if (!(az & bz & sign))
+			return -1;
+		c += Ciuge - Cisge;
+	}
+	not = c == Ciuge || c == Ciule;
+	if (c == Ciugt || c == Ciule) {
+		sign = ao, ao = bo, bo = sign;
+		sign = au, au = bu, bu = sign;
+	}
+	/* a < b, or its opposite */
+	return au < bo ? !not : ao >= bu ? not : -1;
+}
+
 /* Linear Known-Bits (Sub-pass 1, forward RPO) followed by Demanded-Bits
  * (Sub-pass 2, reverse RPO), then copy-replacement and reverse pure-int DCE.
  * Kept strictly sequential so the two passes cannot mutually eliminate
- * redundant masks. */
+ * redundant masks. A comparison that the known bits decide is a constant, and
+ * so is a jump: it returns 1 if instructions changed, and 2 if jumps did, which
+ * leaves the dominators to be found again. */
 int
 bitopt(Fn *fn, int *has_ext32_out)
 {
@@ -603,7 +634,7 @@ bitopt(Fn *fn, int *has_ext32_out)
 	Ref *repl;
 	uint *usecnt;
 	uint bi, n, k, w;
-	int nt, iter, iter_changed, converged, changed;
+	int nt, iter, iter_changed, converged, changed, jumps, holds;
 	Blk *b;
 	Phi *p;
 	Ins *i;
@@ -638,7 +669,7 @@ bitopt(Fn *fn, int *has_ext32_out)
 		return 0;
 	}
 
-	changed = 0;
+	changed = jumps = 0;
 	zero = alloc(nt * sizeof zero[0]);
 	one = alloc(nt * sizeof one[0]);
 	umax = alloc(nt * sizeof umax[0]);
@@ -1000,10 +1031,25 @@ bitopt(Fn *fn, int *has_ext32_out)
 				break;
 			}
 			default:
-				if (iscmp(i->op, &cx, &cc)) {
-					rz = m & ~1ULL;
-					ru = 1ULL;
-				}
+				if (!iscmp(i->op, &cx, &cc))
+					break;
+				rz = m & ~1ULL;
+				ru = 1ULL;
+				if (KBASE(cx) != 0)
+					break;
+				get_kb(fn, i->arg[0], cx, zero, one, &az, &ao);
+				get_kb(fn, i->arg[1], cx, zero, one, &bz, &bo);
+				au = get_umax(fn, i->arg[0], cx, zero, umax);
+				bu = get_umax(fn, i->arg[1], cx, zero, umax);
+				holds = cmpbits(cc, KWIDE(cx), az, ao, au, bz, bo, bu);
+				if (holds < 0)
+					break;
+				i->op = Ocopy;
+				i->arg[0] = getcon(holds, fn);
+				i->arg[1] = R;
+				ro = ru = holds;
+				rz = m ^ ro;
+				changed = 1;
 				break;
 			}
 
@@ -1019,6 +1065,19 @@ bitopt(Fn *fn, int *has_ext32_out)
 			zero[i->to.val] = rz & m;
 			one[i->to.val] = ro & m;
 			umax[i->to.val] = ru;
+		}
+		if (b->jmp.type == Jjnz) {
+			uint64_t rz, ro;
+
+			get_kb(fn, b->jmp.arg, Kw, zero, one, &rz, &ro);
+			if (ro != 0 || rz == 0xffffffffULL) {
+				if (ro == 0)
+					b->s1 = b->s2;
+				b->s2 = 0;
+				b->jmp.type = Jjmp;
+				b->jmp.arg = R;
+				jumps = 1;
+			}
 		}
 		visited[bi] = 1;
 	}
@@ -1367,5 +1426,7 @@ bitopt(Fn *fn, int *has_ext32_out)
 
 	if (has_ext32_out)
 		*has_ext32_out = has_ext32;
-	return changed;
+	if (jumps)
+		fillcfg(fn);
+	return changed | jumps << 1;
 }

@@ -165,7 +165,9 @@ compile(Fn *fn, FILE *outf)
 		check(fn);
 	}
 	ext32 = 0;
-	if (bitopt(fn, &ext32)) {
+	if ((n = bitopt(fn, &ext32))) {
+		if (n & 2)
+			filldom(fn);
 		filluse(fn);
 		check(fn);
 	}
