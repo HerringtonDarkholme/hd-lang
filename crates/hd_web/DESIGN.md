@@ -319,7 +319,7 @@ makes (`selfhost/src/opt/dev_builds.hd`).
 
 The front stage checks identifiers, and the `lex` stage the paths of modules,
 with their own tables (`selfhost/src/unicode/`). The page's Rust holds no
-Unicode normalization tables and asks JS for none. Rust std gives the module
-stage the case conversions of the path parts that are not ASCII
-(`crates/hd_driver/src/front/host.rs`). The web smoke checks composed and
+Unicode normalization tables and asks JS for none. The module stage folds the
+case of the path parts that are not ASCII with `string.lower` and
+`string.upper` (`selfhost/src/modules/table.hd`). The web smoke checks composed and
 decomposed identifiers, raw identifiers, and module collisions.

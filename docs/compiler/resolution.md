@@ -9,7 +9,7 @@ result as bytes and reads none of it.
 ### 4.7 Discovery, Module Identity And Units
 
 The `lex` stage (`selfhost/src/modules/`) maps the file list to modules from
-paths only. `hd_driver`'s `src/front/host.rs` lists the files, answers what the
+paths only. `hd_driver`'s `src/front.rs` lists the files, answers what the
 stage asks, and keeps its answers under their jobs; `hd_project` holds the
 tables as data. The stage's work:
 
@@ -577,9 +577,10 @@ rustc's crates: workers that share encoded interfaces and no heap.
   interface when it first opens it, and decodes an item when one is asked
   for.
 - **A file is parsed once a run**, by whichever job needs it first: its
-  skim, before units are known, or a job of its unit. The driver marks a
-  file that an instance parses (`ParseCache` in
-  `crates/hd_driver/src/front/host.rs`), and another that wants it waits for that parse. The driver lets the parse go once no job of
+  skim, before units are known, or a job of its unit. An instance claims the
+  file that it parses (`load_shared_file` in `selfhost/src/front/worker.hd`,
+  over `crates/hd_driver/src/host/kv.rs`), and another that wants it waits for
+  that parse. The parse is let go once no job of
   the file's unit is left. A job that reads it later parses it again, such
   as the one that builds std's import index for the store. A check of
   `selfhost` so parses 4 of its 1,118 files twice.
@@ -639,10 +640,10 @@ session (below), what `main` binds, whose interfaces the job may read (those
 its unit's uses lead to), and in which of them an implementation may lie
 that no use shows. The run's texts and what each unit uses are fixed before
 the first job, so nothing in it changes; a session has a project for each
-input. It costs one list of the modules and their uses an instance. A stage asks the
-driver with a request whose first byte is its number, then its operands and
-bytes (`selfhost/src/front/protocol.hd`, which `crates/hd_driver/src/front/host.rs`
-mirrors and a test compares). An instance asks for std's import index once,
+input. It costs one list of the modules and their uses an instance. A stage
+asks the driver with a request whose first byte is its number, then its
+operands and bytes (`selfhost/src/driver/protocol.hd`, which
+`crates/hd_driver/src/host/mod.rs` mirrors and a test compares). An instance asks for std's import index once,
 at its first hint, and for an interface when it first opens it.
 
 The answer to a job is one column of `Compiler.bytes`. A stage that gives
