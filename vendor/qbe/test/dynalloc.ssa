@@ -25,3 +25,7 @@ function w $main() {
 	%b =w call $f(w 0)
 	ret %a
 }
+
+# >>> code arm64
+# f 2 ^stp
+# <<<

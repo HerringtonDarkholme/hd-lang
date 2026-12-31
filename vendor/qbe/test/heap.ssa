@@ -271,3 +271,9 @@ function w $known(w %a, w %b) {
 # fields 1 0xe\(%r15,%rdi,1\)
 # later 5 [0-9a-f]\(%r15,%rdi,1\)
 # <<<
+
+# >>> code arm64
+# fields 2 ^add
+# later 1 ^add
+# global 1 ^ldr
+# <<<

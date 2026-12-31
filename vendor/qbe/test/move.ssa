@@ -56,4 +56,5 @@ function $moves(l %p) {
 # >>> code arm64
 # moves 1 ^bl
 # shift 1 ^bl
+# moves 1 ^add x[0-9]+, x0, #0x1$
 # <<<

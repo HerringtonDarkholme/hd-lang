@@ -60,3 +60,12 @@ function w $until(w %x, w %n) {
 # find 0 ^b [0-9a-f]
 # until 1 ^b [0-9a-f]
 # <<<
+
+# >>> code amd64 4
+# until 0 ^jmp
+# until 1 ^jne
+# <<<
+
+# >>> code arm64 4
+# until 1 ^cbnz
+# <<<

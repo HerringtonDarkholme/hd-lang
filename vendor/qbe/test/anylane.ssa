@@ -63,9 +63,13 @@ function w $zero(l %p) {
 # not1 1 ^pmovmskb
 # zero 1 ^pmovmskb
 # any64 1 ^pmovmskb
+# any8 1 ^pcmpeq
+# any64 1 ^pcmpeq
 # <<<
 # >>> code arm64
 # any8 1 ^umaxp
 # any64 1 ^umaxp
 # not1 1 ^umaxp
+# any8 0 ^(cmeq|mvn|eor)
+# any64 0 ^(cmeq|mvn|eor)
 # <<<

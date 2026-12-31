@@ -104,4 +104,9 @@ function w $half(w %a, w %b) {
 
 # >>> code amd64
 # half 2 ^test
+# half 0 ^(jmp|xor)
+# <<<
+
+# >>> code arm64
+# half 0 ^(b [0-9a-f]|mov w[0-9]+, #0x0)
 # <<<

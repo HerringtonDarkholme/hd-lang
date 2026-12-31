@@ -59,3 +59,11 @@ function $test() {
 #      i8 = 8
 #      i9 = 9
 # <<<
+
+# >>> code amd64
+# alpha 0 ^jmp
+# <<<
+
+# >>> code arm64
+# alpha 0 ^b [0-9a-f]
+# <<<

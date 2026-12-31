@@ -21,7 +21,9 @@ tmp=/tmp/qbe.$$
 #	FUNCTION COUNT REGEX
 #
 # So many instructions of the function, as objdump prints them, match, or at
-# least one if COUNT is `+`.  Where weights are random, nothing is counted.
+# least one if COUNT is `+`.  A regex with a `;` is for the whole function, its
+# instructions one after the other with `; ` between them.  In a section
+# `code TARGET SEED` the blocks have the random weights of that seed.
 drv=$tmp.c
 asm=$tmp.s
 want=$tmp.want
@@ -185,16 +187,32 @@ extract() {
 code() {
 	case "$TARGET" in
 	x86_64|amd64_sysv)
-		extract "code amd64" $1 > $want
+		section="code amd64"
 		;;
 	arm64)
-		extract "code arm64" $1 > $want
+		section="code arm64"
 		;;
 	*)
 		return 0
 		;;
 	esac
-	test -s $want || return 0
+	extract "$section\$" $1 > $want
+	if test -s $want && ! counts
+	then
+		return 1
+	fi
+	for seed in `sed -n "s/^# >>> $section \([0-9]\)/\1/p" $1`
+	do
+		extract "$section $seed\$" $1 > $want
+		if ! $bin -r $seed -o $asm $1 || ! counts
+		then
+			echo "with the weights of seed $seed"
+			return 1
+		fi
+	done
+}
+
+counts() {
 	case "$cc" in
 	*-gcc*)
 		objdump=${cc%%-gcc*}-objdump
@@ -223,11 +241,15 @@ code() {
 			sub(/^[ \t]+[0-9a-f]+:[ \t]*/, "")
 			gsub(/[ \t]+/, " ")
 			text[name] = text[name] "\t" $0 "\n"
+			whole[name] = whole[name] $0 "; "
 			for (i=1; i<=n; i++)
 				if (fn[i] == name && $0 ~ regex[i])
 					got[i]++
 		}
 		END {
+			for (i=1; i<=n; i++)
+				if (regex[i] ~ /;/)
+					got[i] = gsub(regex[i], "&", whole[fn[i]])
 			for (i=1; i<=n; i++) {
 				if (seen[fn[i]] && (count[i] == "+" ? got[i] > 0 : got[i]+0 == count[i]))
 					continue

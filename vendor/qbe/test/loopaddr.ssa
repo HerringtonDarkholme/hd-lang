@@ -201,3 +201,11 @@ function w $rows(l %h, w %a) {
 # >>> code arm64
 # sort 1 ^sub .*#0x4$
 # <<<
+
+# >>> code amd64 3
+# rows 1 ^jb
+# <<<
+
+# >>> code arm64 3
+# rows 1 ^b\.cc
+# <<<
