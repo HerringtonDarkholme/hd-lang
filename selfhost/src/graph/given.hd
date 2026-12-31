@@ -15,7 +15,6 @@ pub use pkg.graph.project.{
     DERIVES,
     ENTERED,
     ENTRY,
-    FIXTURE,
     HAS_TESTS,
     INTERFACES,
     Input,

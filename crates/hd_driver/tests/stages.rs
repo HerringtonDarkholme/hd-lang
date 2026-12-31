@@ -3,6 +3,7 @@
 
 use hd_testkit::stages::node_host::{self, Ran};
 use hd_testkit::stages::{Build, Program, program_wasm};
+use std::path::Path;
 use std::time::Duration;
 
 #[cfg(feature = "native")]
@@ -83,15 +84,27 @@ fn on_native(_: &[u8], _: Option<&str>) -> Result<Ran, String> {
     Err("a native build runs on hd's own engine: test with `--features native`".into())
 }
 
+/// The folders below this crate's that have `cases`, one for each test below.
+const SUITES: [&str; 3] = ["tests", "tests/syntax", "tests/wasm"];
+
+fn run_suite(suite: &str) {
+    let folder = |suite: &str| Path::new(env!("CARGO_MANIFEST_DIR")).join(suite);
+    hd_testkit::stages::run_dir(&folder(suite), &SUITES.map(folder), on_native);
+}
+
+/// Whether `HD_STAGE_ONLY` names the cases to run, and with it all that runs.
+fn is_narrowed() -> bool {
+    std::env::var_os("HD_STAGE_ONLY").is_some()
+}
+
 #[test]
 fn stage_fixtures_match() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-    hd_testkit::stages::run_dir(&dir, on_native);
+    run_suite("tests");
     // Every `stdout` case of the target shares one Node host; another
     // starts only after one crashed or overran. A run narrowed by
     // HD_STAGE_ONLY may select no `stdout` case and start none.
     let (starts, crashes) = node_host::starts();
-    let least = usize::from(std::env::var_os("HD_STAGE_ONLY").is_none());
+    let least = usize::from(!is_narrowed());
     assert!(
         (least..=1 + crashes).contains(&starts),
         "{starts} Node hosts started after {crashes} crashes"
@@ -102,15 +115,13 @@ fn stage_fixtures_match() {
 /// error.
 #[test]
 fn syntax_fixtures_match() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/syntax");
-    hd_testkit::stages::run_dir(&dir, on_native);
+    run_suite("tests/syntax");
 }
 
 /// The cases of the linear-memory backend, most of them the code it emits.
 #[test]
 fn wasm_fixtures_match() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/wasm");
-    hd_testkit::stages::run_dir(&dir, on_native);
+    run_suite("tests/wasm");
 }
 
 /// What a lone `node host/run.ts` run of `wasm` does.
@@ -119,7 +130,7 @@ fn lone_run(wasm: &[u8], name: &str) -> Ran {
         std::env::temp_dir().join(format!("hd-stage-lone-{}-{name}.wasm", std::process::id()));
     std::fs::write(&path, wasm).expect("write the program");
     let ran = hd_testkit::node::command()
-        .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/run.ts"))
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/run.ts"))
         .arg(&path)
         .output()
         .expect("node");
@@ -154,6 +165,9 @@ const GLOBAL: &str = include_str!("programs/stages/global.hd");
 
 #[test]
 fn the_shared_host_answers_as_a_lone_run_and_keeps_no_state_between_runs() {
+    if is_narrowed() {
+        return;
+    }
     let expected = [
         (
             PANICS,
@@ -173,6 +187,9 @@ fn the_shared_host_answers_as_a_lone_run_and_keeps_no_state_between_runs() {
 
 #[test]
 fn a_run_that_overruns_fails_alone_and_the_next_gets_a_new_host() {
+    if is_narrowed() {
+        return;
+    }
     let spin = include_str!("programs/stages/spin.hd");
     let (failed, _) = shared_run(spin, Duration::from_millis(500));
     assert!(

@@ -20,10 +20,11 @@ pub(super) const STD_CASE: &str = "rt_tests/stage_case.hd";
 const STD_CASE_MODULE: &str = "rt_tests.stage_case";
 
 /// The store every view of a test run shares, so that std is prepared once per
-/// build setting instead of once per view.
-fn shared_store() -> &'static hd_cache::MemoryStore {
-    static STORE: std::sync::OnceLock<hd_cache::MemoryStore> = std::sync::OnceLock::new();
-    STORE.get_or_init(hd_cache::MemoryStore::default)
+/// build setting instead of once per view. Each build has a
+/// [run](crate::SingleFlight::run) of it.
+pub(super) fn shared_store() -> &'static crate::SuiteStore {
+    static STORE: std::sync::OnceLock<crate::SuiteStore> = std::sync::OnceLock::new();
+    STORE.get_or_init(crate::suite_store)
 }
 
 /// What a program is built for (`Goal` of `selfhost/src/cases/build.hd`).
@@ -110,7 +111,8 @@ fn packaged(p: &Program, at: Build, origins: bool, goal: &hd_driver::Goal) -> Ou
     if at.std {
         packages.std_leaf = Some(p.std_module.as_deref().unwrap_or(STD_CASE));
     }
-    let host = crate::serial_host(&*sources, shared_store());
+    let store = shared_store().run();
+    let host = crate::serial_host(&*sources, &store);
     build_packages(&host, package, &packages, goal)
 }
 
@@ -123,9 +125,10 @@ pub(super) fn forget() {
 /// session (`Packages::inputs_from`).
 fn checked(p: &Program) -> Output {
     let src = p.sources();
+    let store = shared_store().run();
     let host = Host {
         render_tir: &["app/*"],
-        ..crate::serial_host(&src, shared_store())
+        ..crate::serial_host(&src, &store)
     };
     let session = p.repl.map(|_| hd_driver::Session::linked());
     let packages = Packages {
@@ -165,9 +168,10 @@ fn emit(p: &Program, at: Build, features: Option<HostTargets<WasmFeatures>>) -> 
     } else {
         ("app", &["app/*"])
     };
+    let store = shared_store().run();
     let host = Host {
         render_tir,
-        ..crate::serial_host(&*sources, shared_store())
+        ..crate::serial_host(&*sources, &store)
     };
     let host_packages = host_packages(p, package);
     let run = |session: Option<&hd_driver::Session>, goal: &hd_driver::Goal| {
