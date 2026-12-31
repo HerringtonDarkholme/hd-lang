@@ -168,6 +168,9 @@ tests:
         ) -> Result[Module, string]:
             .Err("no build")
 
+        fn code!(&mut self, goal: Goal, build: Build, program: Program) -> Result[List[u8], string]:
+            .Err("no build")
+
         fn bodies!(
             &mut self,
             goal: Goal,

@@ -1,0 +1,20 @@
+# @dump: low
+# @build: native release
+# expected: `moved` takes the point as two values and `named` the string as two, `moved`
+# gives two results, and `twice` passes them on and touches no memory.
+use std.meta.inline
+
+struct Point:
+    x: f64
+    y: f64
+
+@inline(.Never)
+fn moved(at: Point, by: f64) -> Point:
+    Point { x: at.x + by, y: at.y - by }
+
+@inline(.Never)
+fn named(name: string, at: Point) -> f64:
+    if name.is_empty(): at.x else: at.y
+
+fn twice(at: Point, name: string) -> f64:
+    named(name, moved(moved(at, 1.0), 2.0))

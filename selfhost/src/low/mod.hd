@@ -16,6 +16,7 @@ pub use self.{
     once,
     program,
     runtime,
+    show,
     stored,
     suspend,
     tail,

@@ -1,0 +1,7 @@
+# @dump: low
+# @build: native release
+# expected: a loop with no call.
+fn left(n: i64, steps: i64) -> i64:
+    if n < 2:
+        return steps
+    left(n >> 1, steps.wrapping_add(1))

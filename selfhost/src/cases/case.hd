@@ -17,7 +17,7 @@
 ## | `@profile: NAME` | a conformance runtime profile, whose traits the main module declares |
 ## | `@host: TRAIT...` | the `@host` traits that the package's manifest declares |
 ## | `@c-host: TRAIT[=LIBRARY]...` | those that it binds to a C provider |
-## | `@helpers: NAME...` | functions that the `wat` view prints whole: a runtime name without `rt:` and `#k`, or an item's path |
+## | `@helpers: NAME...` | functions that the `wat` and `low` views print whole: a runtime name without `rt:` and `#k`, or an item's path |
 ## | `@helper: PATH` | one of them, whose path holds spaces |
 ## | `@repl: N` | the case is input `N` of a REPL session |
 ## | `@input: K` | begins an earlier input, numbered 1 up |
@@ -133,6 +133,7 @@ let VIEWS: List[string] = [
     "tir",
     "own",
     "wat",
+    "low",
     "counts",
     "layout",
     "diagnostics",
@@ -402,6 +403,9 @@ impl Reading:
         in_std := !self.builds.is_empty() && self.builds.all(fn(b): b._1.std)
         if program.std_module.is_some() && !(in_std && self.shows_only(&["diagnostics"])):
             return .Err("`@std-module` requires only std diagnostic builds")
+        native := self.builds.all(fn(b): b._1.target == "native")
+        if self.dumps.contains(&"low") && (self.builds.is_empty() || !native):
+            return .Err("a `low` view shows the code of `native` builds alone")
         # The `fixed` view applies its edits to the case's own file names, and
         # a `std` build checks the case as a file of std.
         if self.builds.any(fn(b): b._1.std) && self.dumps.contains(&"fixed"):
@@ -580,6 +584,8 @@ tests:
             "# @dump: tests\nx := 1\n# @filter: name\n",
             "# @dump: tests diagnostics\n# @filter: name\n",
             "# @dump: diagnostics fixed\n# @build: std\n",
+            "# @dump: low\n",
+            "# @dump: low\n# @build: native | release\n",
             "# @dump: diagnostics\n# @std-module: num.hd\n",
             "# @dump: own\n# @fuel: 9\n",
             "# @dump: stdout\n# @repl: 2\n",

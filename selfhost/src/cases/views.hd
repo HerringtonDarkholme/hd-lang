@@ -6,6 +6,7 @@ use pkg.cases.case.{Build, Program}
 use pkg.cases.counts.counts
 use pkg.cases.dump.Dump
 use pkg.cases.layout.layout
+use pkg.cases.low.low
 use pkg.cases.reports.{alternatives, apply, diagnostics, spans}
 use pkg.cases.runs.{chosen as chosen_tests, functions, plan, refused, results, stdout}
 use pkg.cases.suite.Suite
@@ -24,6 +25,7 @@ pub fn view!(name: string, build: Build, program: &Program) -> Result[string, st
         "tir" => bodies!(build, program)
         "own" => owned!(build, program)
         "wat" => instructions!(build, program)
+        "low" => lowered!(build, program)
         "counts" => operations!(build, program)
         "layout" => laid_out!(build, program)
         "diagnostics" =>
@@ -105,22 +107,43 @@ fn operations!(build: Build, program: &Program) -> Result[string, string] $ Suit
         $.use(Suite).module!(.Emit, build.clone(), program.clone(), asked)?.codes
     .Ok(counts(program, &build, &built, &codes))
 
-# The `wat` view. A dev build tells a selector whose function a release build
-# optimized away from one that names none.
-fn instructions!(build: Build, program: &Program) -> Result[string, string] $ Suite:
-    built := $.use(Suite).built!(.Wasm, build.clone(), program.clone())?
+# The `low` view.
+fn lowered!(build: Build, program: &Program) -> Result[string, string] $ Suite:
+    built := $.use(Suite).built!(.Emit, build.clone(), program.clone())?
     if !built.module:
-        return .Ok(wat(program, &built, &[], &[], .None))
-    gone := missed(program, &built)
+        return low(program, &built, &[], &[], [], [])
+    gone := gone!(.Emit, &build, program, &built)?
+    asked := chosen(program, &build, &built)
+    codes := $.use(Suite).module!(.Emit, build.clone(), program.clone(), asked.clone())?.codes
+    module := $.use(Suite).code!(.Emit, build, program.clone())?
+    low(program, &built, &gone, &asked, codes, module)
+
+# The selectors of `program` whose functions the build optimized away. A dev build
+# tells one of those from one that names none, which is an error.
+fn gone!(
+    goal: Goal,
+    build: &Build,
+    program: &Program,
+    built: &Built,
+) -> Result[List[string], string] $ Suite:
+    gone := missed(program, built)
     if !gone.is_empty():
         why := if build.release:
             let mut dev = build.clone()
             dev.release = false
-            wrong(&gone, &$.use(Suite).built!(.Wasm, dev, program.clone())?)
+            wrong(&gone, &$.use(Suite).built!(goal, dev, program.clone())?)
         else:
-            wrong(&gone, &built)
+            wrong(&gone, built)
         for why in why:
             return .Err(why)
+    .Ok(gone)
+
+# The `wat` view.
+fn instructions!(build: Build, program: &Program) -> Result[string, string] $ Suite:
+    built := $.use(Suite).built!(.Wasm, build.clone(), program.clone())?
+    if !built.module:
+        return .Ok(wat(program, &built, &[], &[], .None))
+    gone := gone!(.Wasm, &build, program, &built)?
     asked := chosen(program, &build, &built)
     module := $.use(Suite).module!(.Wasm, build, program.clone(), asked.clone())?
     .Ok(wat(program, &built, &gone, &asked, .Some(module)))

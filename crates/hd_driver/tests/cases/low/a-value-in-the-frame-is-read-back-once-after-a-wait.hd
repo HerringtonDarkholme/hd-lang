@@ -1,0 +1,17 @@
+# @dump: low
+# @build: native release
+# expected: `kept` is loaded once for its two uses, and `got`, which no wait follows,
+# is in no memory.
+use std.meta.inline
+use std.time.{Clock, ms, sleep}
+
+@inline(.Never)
+fn read!(n: i64) -> i64 $ Clock:
+    sleep!(ms(n))
+    n
+
+fn after!(seed: i64) -> i64 $ Clock:
+    kept := seed.wrapping_mul(3)
+    got := read!(seed)
+    kept.wrapping_sub(got) ^ kept
+    #^^^^^^^^^^^^^^^^^^^^^^^^^^^^
