@@ -163,13 +163,7 @@ fn resolve_standalone!(
     let mut c_libs: List[Library] = []
     if refusal.is_none() && !built.contract.interfaces.is_empty():
         homes := Hosts.Packages(wanted.homes.clone())
-        selected := match select!(
-            .Native,
-            &built.contract,
-            &built.tables,
-            &homes,
-            consent,
-        ):
+        selected := match select!(.Native, &built.contract, &built.tables, &homes, consent):
             .Ok(selected) => selected
             .Err(report) => return .Err(reporter.stop(&[report]))
         c_libs = selected.libraries
@@ -197,7 +191,12 @@ pub fn artifact!(
         return .Err(
             stopped(reporter, "`--format native` needs the native engine; add `--engine native`"),
         )
-    exe := !wanted.runs && engine.in_process() && options.release && options.build_format == .Default
+    exe := (
+        !wanted.runs
+        && engine.in_process()
+        && options.release
+        && options.build_format == .Default
+    )
     if exe && !wanted.files && wanted.name == "files":
         return .Err(
             stopped(
@@ -205,9 +204,9 @@ pub fn artifact!(
                 "executable `files` collides with the single-file build directory `build/release/files/`; rename the executable or pass `--format native` or `--format wasm`",
             ),
         )
-    bare_native := engine.in_process() && (
-        (wanted.runs && options.release)
-        || (!wanted.runs && options.build_format == .Native)
+    bare_native := (
+        engine.in_process()
+        && ((wanted.runs && options.release) || (!wanted.runs && options.build_format == .Native))
     )
     image := exe || bare_native
     directory := Path(wanted.root)

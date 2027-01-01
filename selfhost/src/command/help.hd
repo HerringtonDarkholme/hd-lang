@@ -125,14 +125,8 @@ let COMMANDS: List[Command] = [
             PACKAGE,
             FORMAT,
             JOBS,
-            (
-                "--format native",
-                "write a bare .native image instead of a standalone executable",
-            ),
-            (
-                "--format wasm",
-                "write portable Wasm instead of a standalone native executable",
-            ),
+            ("--format native", "write a bare .native image instead of a standalone executable"),
+            ("--format wasm", "write portable Wasm instead of a standalone native executable"),
         ],
     },
     Command {
