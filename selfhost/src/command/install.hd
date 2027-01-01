@@ -320,7 +320,9 @@ impl Record:
     fn check(&self) -> Result[void, string]:
         if !is_generation(self.generation):
             return .Err("invalid installation payload path")
-        if self.format != "wasm" && self.format != "native" && self.format != "cwasm":
+        # An entry that hd 0.0.16 wrote says `cwasm`. Its program does not start,
+        # and the others of the registry do.
+        if !["wasm", "native", "cwasm"].contains(&self.format):
             return .Err("invalid installed artifact format")
         for library in &self.c:
             file := library.library
@@ -681,12 +683,12 @@ fn installed_program!(
                 path,
             },
         )
-    legacy := record.format == "cwasm"
-    module := match prebuilt!(artifact, record.format == "native" || legacy)?:
+    stale := "installed artifact is not one of this hd; $again"
+    if record.format == "cwasm":
+        return .Err(stale)
+    module := match prebuilt!(artifact, record.format == "native")?:
         .Built(module) => module
-        _ => return .Err("installed artifact is not one of this hd; $again")
-    if legacy:
-        eprintln("note: '.cwasm' was renamed to '.native'; $again")
+        _ => return .Err(stale)
     root.lock.dispose!()
     .Ok(Ready { module, name, hosts: .Copied(libraries), table: grants_of(&record.capabilities)? })
 
@@ -748,8 +750,7 @@ tests:
         )
         assert_equal(world.run!(launched, "/r shop --"), (0, "", ""))
         assert(world.compiler.lines()[1].starts_with("exec 7 shop() native "))
-        # One-release compatibility: a registry entry whose format is `cwasm`
-        # still runs with a note that `.cwasm` was renamed to `.native`.
+        # An image of hd 0.0.16 asks to be installed again, which takes its place.
         let mut legacy = registry!(&world)
         let mut old_record = legacy.commands[&"shop"].clone()
         old_record.format = "cwasm"
@@ -759,7 +760,11 @@ tests:
         world.write!("/r/installed/registry.json", encode_pretty(&legacy).unwrap())
         assert_equal(
             world.run!(launched, "/r shop --"),
-            (0, "", "note: '.cwasm' was renamed to '.native'; reinstall with hd install '/work'\n"),
+            (
+                101,
+                "",
+                "error: installed artifact is not one of this hd; reinstall with hd install '/work'\n",
+            ),
         )
         assert_equal(world.run!(run, ". --root=/r --engine native --format wasm")._0, 0)
         assert_equal(registry!(&world).commands[&"shop"].format, "wasm")

@@ -36,45 +36,47 @@ fn main() {
         path
     };
     let qbe = held("qbe", "../../vendor/qbe");
-    let mut build = cc::Build::new();
-    // QBE compiles cleanly under GCC, Clang, clang-cl, and MSVC `/std:c11`
-    // (TLS via `__declspec(thread)`, `<intrin.h>` atomics when not clang,
-    // hoisted file-scope matcher arrays).
-    build
-        .std("c11")
-        .warnings(false)
-        // QBE is most of a compile, so it is fast in a debug build too.
-        .opt_level(2)
-        .include(&qbe)
-        .define("Deftgt", deftgt);
-    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
-        build.define("_CRT_SECURE_NO_WARNINGS", None);
-    }
-    if std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_none() {
-        build.define("NDEBUG", None);
-    }
-    if std::env::var_os("CARGO_FEATURE_TESTING").is_some() {
-        build.define("QBE_COUNT_WORK", None);
-    }
-    let out = std::env::var_os("OUT_DIR").expect("cargo sets it");
-    // The Makefile's `config.h` names the default target, which the engine
-    // always passes.
-    std::fs::write(Path::new(&out).join("config.h"), "").expect("OUT_DIR is writable");
-    build.include(&out);
-    let mut code = Vec::new();
-    for part in ["", "amd64", "arm64", "rv64"] {
-        // Without the command and its ELF writer.
-        let files = files(&qbe.join(part), &["c"]).into_iter();
-        code.extend(files.filter(|path| !path.ends_with("main.c") && !path.ends_with("elf.c")));
-    }
-    if build.clone().files(&code).try_compile("qbe").is_err() {
-        // That stopped at the first file with an error. Show those of each.
-        let bad = |path: &&PathBuf| {
-            let mut one = build.clone();
-            one.file(path).try_compile_intermediates().is_err()
-        };
-        let bad: Vec<_> = code.iter().filter(bad).collect();
-        panic!("QBE does not compile: {bad:?}");
+    if std::env::var_os("CARGO_FEATURE_COMPILER").is_some() {
+        let mut build = cc::Build::new();
+        // QBE compiles cleanly under GCC, Clang, clang-cl, and MSVC `/std:c11`
+        // (TLS via `__declspec(thread)`, `<intrin.h>` atomics when not clang,
+        // hoisted file-scope matcher arrays).
+        build
+            .std("c11")
+            .warnings(false)
+            // QBE is most of a compile, so it is fast in a debug build too.
+            .opt_level(2)
+            .include(&qbe)
+            .define("Deftgt", deftgt);
+        if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+            build.define("_CRT_SECURE_NO_WARNINGS", None);
+        }
+        if std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_none() {
+            build.define("NDEBUG", None);
+        }
+        if std::env::var_os("CARGO_FEATURE_TESTING").is_some() {
+            build.define("QBE_COUNT_WORK", None);
+        }
+        let out = std::env::var_os("OUT_DIR").expect("cargo sets it");
+        // The Makefile's `config.h` names the default target, which the engine
+        // always passes.
+        std::fs::write(Path::new(&out).join("config.h"), "").expect("OUT_DIR is writable");
+        build.include(&out);
+        let mut code = Vec::new();
+        for part in ["", "amd64", "arm64", "rv64"] {
+            // Without the command and its ELF writer.
+            let files = files(&qbe.join(part), &["c"]).into_iter();
+            code.extend(files.filter(|path| !path.ends_with("main.c") && !path.ends_with("elf.c")));
+        }
+        if build.clone().files(&code).try_compile("qbe").is_err() {
+            // That stopped at the first file with an error. Show those of each.
+            let bad = |path: &&PathBuf| {
+                let mut one = build.clone();
+                one.file(path).try_compile_intermediates().is_err()
+            };
+            let bad: Vec<_> = code.iter().filter(bad).collect();
+            panic!("QBE does not compile: {bad:?}");
+        }
     }
     // The stage that makes QBE's input, with that of itself.
     let made = held("qbe.files", "../../target/stages/qbe.files");

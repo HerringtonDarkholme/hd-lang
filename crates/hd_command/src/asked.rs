@@ -271,6 +271,7 @@ fn compiled(kind: &str, mut r: Reader<'_>, desk: &Desk) -> Result<Vec<u8>, Strin
         "module" => deep(build::module, r.rest()),
         "package" => deep(build::package, r.rest()),
         "native" => build::native(&mut r),
+        "executable" => build::executable(&mut r),
         "resume" => durable::resume(&mut r),
         kind => Err(format!("the compiler has no job `{kind}`")),
     }

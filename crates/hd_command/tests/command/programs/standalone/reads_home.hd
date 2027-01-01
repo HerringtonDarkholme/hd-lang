@@ -1,0 +1,4 @@
+use std.host.Env
+
+pub fn main() -> void $ Console + Env:
+    println($.use(Env).get("HOME").unwrap_or("none"))

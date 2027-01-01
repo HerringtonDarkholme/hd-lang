@@ -1,0 +1,26 @@
+# Minimal panic line-table formatter stage (`lane/standalone-exe`), reusing the
+# single `pkg.diag.{line_table,trace}` implementation for standalone executables.
+# Mapped and started lazily by `hd-runtime` only when a program panics.
+use pkg.diag.line_table.{RawFrame, line_table}
+use pkg.host.Compiler
+use pkg.host_abi.sections.{Section, read_section}
+use pkg.types.wire.{Reader, reader}
+
+pub fn main() -> void $ Compiler:
+    let compiler: *mut dyn Compiler = $.use(Compiler)
+    let mut job = List::filled(compiler.ask(&"next".to_utf8()), u8(0))
+    compiler.answer(&mut job)
+    if job.is_empty():
+        return
+    let mut r = reader(job)
+    let secs: List[Section] = [for _ in 0..r.count() => read_section(&mut r)]
+    let trap: List[RawFrame] = [for _ in 0..r.count() => (r.u32(), r.u32())]
+    if !r.ok() || !r.at_end():
+        return
+    text := match line_table(&secs):
+        .Ok(table) =>
+            let mut table = table
+            lines := table.trace(&trap).lines(fn(frame): .Some((frame.file, frame.line)))
+            lines.map(fn(line): "    $line\n").join("")
+        .Err(_) => ""
+    compiler.bytes(1, &text.to_utf8())

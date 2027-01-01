@@ -12,10 +12,10 @@
 # (spec/std/crypto.md#md5-and-sha-1). MD5 is broken for collisions: it
 # serves checksums that other tools publish, never security.
 use std.crypto.{Digest}
-use std.crypto.block_internal.{BlockHash, BlockState}
+use std.crypto.block_internal.{BlockHash, BlockState, digest_of}
 use std.io.{Write, IoError}
 use std.meta.inline
-use std.crypto.words_internal.{rotl}
+use std.crypto.words_internal.{block_address, put_le, rotl, word_le as word}
 
 # The 16-byte MD5 digest of `bytes` (r-std-crypto.md5).
 ## Returns the Md5 digest of `bytes`.
@@ -33,7 +33,7 @@ use std.crypto.words_internal.{rotl}
 ## assert_equal(digest.to_hex(), "900150983cd24fb0d6963f7d28e17f72")
 ## ```
 pub fn md5(bytes: &List[u8]) -> Digest:
-    Md5::new().update(bytes).finish()
+    digest_of::[Md5State](bytes)
 
 type State = (u32, u32, u32, u32)
 
@@ -56,15 +56,15 @@ impl BlockState for Md5State:
     fn compress(self, bytes: &List[u8], at: usize) -> Md5State:
         Md5State { words: compress(self.words, bytes, at) }
 
-    fn digest(self) -> List[u8]:
-        let mut digest: List[u8] = []
+    fn digest_size() -> usize:
+        16
+
+    fn write(self, to: usize) -> void:
         let (a, b, c, d) = self.words
-        for word in [a, b, c, d]:
-            digest.push(u8(word))
-            digest.push(u8(word >> 8))
-            digest.push(u8(word >> 16))
-            digest.push(u8(word >> 24))
-        digest
+        put_le(to, a)
+        put_le(to + 4, b)
+        put_le(to + 8, c)
+        put_le(to + 12, d)
 
 # A hasher is used as a box.
 ## A Md5 computation fed in pieces.
@@ -120,41 +120,33 @@ impl Write for Md5:
 fn step(f: u32, a: u32, x: u32, k: u32, s: u32, b: u32) -> u32:
     b.wrapping_add(rotl(f.wrapping_add(a).wrapping_add(x).wrapping_add(k), s))
 
-@inline(.Always)
-fn word(bytes: &List[u8], at: usize) -> u32:
-    (
-        u32(bytes[at])
-        | (u32(bytes[at + 1]) << 8)
-        | (u32(bytes[at + 2]) << 16)
-        | (u32(bytes[at + 3]) << 24)
-    )
-
 # The 64 bytes of `bytes` from `at` folded into `state`, as Go's
 # crypto/md5/md5block.go blockGeneric: the sixteen words and the four
 # state words stay in locals, and each of the 64 steps names its word,
 # constant and shift (RFC 1321, section 3.4).
 fn compress(state: State, bytes: &List[u8], at: usize) -> State:
+    block := block_address(bytes, at, 64)
     let (a0, b0, c0, d0) = state
     let a = a0
     let b = b0
     let c = c0
     let d = d0
-    x0 := word(bytes, at + 0)
-    x1 := word(bytes, at + 4)
-    x2 := word(bytes, at + 8)
-    x3 := word(bytes, at + 12)
-    x4 := word(bytes, at + 16)
-    x5 := word(bytes, at + 20)
-    x6 := word(bytes, at + 24)
-    x7 := word(bytes, at + 28)
-    x8 := word(bytes, at + 32)
-    x9 := word(bytes, at + 36)
-    x10 := word(bytes, at + 40)
-    x11 := word(bytes, at + 44)
-    x12 := word(bytes, at + 48)
-    x13 := word(bytes, at + 52)
-    x14 := word(bytes, at + 56)
-    x15 := word(bytes, at + 60)
+    x0 := word(block + 0)
+    x1 := word(block + 4)
+    x2 := word(block + 8)
+    x3 := word(block + 12)
+    x4 := word(block + 16)
+    x5 := word(block + 20)
+    x6 := word(block + 24)
+    x7 := word(block + 28)
+    x8 := word(block + 32)
+    x9 := word(block + 36)
+    x10 := word(block + 40)
+    x11 := word(block + 44)
+    x12 := word(block + 48)
+    x13 := word(block + 52)
+    x14 := word(block + 56)
+    x15 := word(block + 60)
     # Round 1.
     a = step(((c ^ d) & b) ^ d, a, x0, 0xd76aa478, 7, b)
     d = step(((b ^ c) & a) ^ c, d, x1, 0xe8c7b756, 12, a)

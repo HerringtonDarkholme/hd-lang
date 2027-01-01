@@ -18,6 +18,7 @@
 //! both caches.
 
 use hd_base::HashMap;
+#[cfg(feature = "compiler")]
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -37,6 +38,7 @@ use crate::EngineConfig;
 /// survive the interleaving; and 128 artifacts bound our retention to
 /// tens of megabytes worst case. Eviction drops only our reference:
 /// live instances keep their code alive themselves.
+#[cfg(feature = "compiler")]
 #[derive(Default)]
 pub(crate) struct ModuleCache {
     modules: Mutex<CacheState>,
@@ -45,8 +47,10 @@ pub(crate) struct ModuleCache {
 /// Fits in the suite's noise: the suite compiles about a thousand
 /// distinct modules, so almost every load is a miss either way; the bound
 /// pays off wherever bytes repeat.
+#[cfg(feature = "compiler")]
 pub const CAPACITY: usize = 128;
 
+#[cfg(feature = "compiler")]
 #[derive(Default)]
 struct CacheState {
     map: HashMap<Arc<[u8]>, Arc<hd_engine::Module>>,
@@ -54,6 +58,7 @@ struct CacheState {
     order: VecDeque<Arc<[u8]>>,
 }
 
+#[cfg(feature = "compiler")]
 impl ModuleCache {
     pub(crate) fn get_or_compile(
         &self,
@@ -127,6 +132,7 @@ impl ModuleCache {
 /// One shared on-demand engine and its module cache.
 pub(crate) struct Shared {
     pub(crate) engine: Arc<hd_engine::Engine>,
+    #[cfg(feature = "compiler")]
     pub(crate) cache: ModuleCache,
 }
 
@@ -154,6 +160,7 @@ pub(crate) fn ondemand(config: &EngineConfig) -> Result<Arc<Shared>, String> {
         return Ok(Arc::clone(shared));
     }
     let shared = Arc::new(Shared {
+        #[cfg(feature = "compiler")]
         cache: ModuleCache::default(),
         engine,
     });

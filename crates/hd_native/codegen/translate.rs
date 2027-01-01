@@ -1063,11 +1063,54 @@ impl Writer<'_> {
                 self.helper(I64, "i64x2_lane", 1, &format!(", {lane}"))?;
                 return Ok(true);
             }
+            Operator::I8x16ExtractLaneU { lane } => {
+                self.helper(I32, "i8x16_lane_u", 1, &format!(", {lane}"))?;
+                return Ok(true);
+            }
+            Operator::I8x16ExtractLaneS { lane } => {
+                self.helper(I32, "i8x16_lane_s", 1, &format!(", {lane}"))?;
+                return Ok(true);
+            }
+            Operator::I16x8ExtractLaneU { lane } => {
+                self.helper(I32, "i16x8_lane_u", 1, &format!(", {lane}"))?;
+                return Ok(true);
+            }
+            Operator::I16x8ExtractLaneS { lane } => {
+                self.helper(I32, "i16x8_lane_s", 1, &format!(", {lane}"))?;
+                return Ok(true);
+            }
+            Operator::I8x16ReplaceLane { lane } => {
+                self.helper(V128, "i8x16_with", 2, &format!(", {lane}"))?;
+                return Ok(true);
+            }
+            Operator::I16x8ReplaceLane { lane } => {
+                self.helper(V128, "i16x8_with", 2, &format!(", {lane}"))?;
+                return Ok(true);
+            }
+            Operator::I32x4ReplaceLane { lane } => {
+                self.helper(V128, "i32x4_with", 2, &format!(", {lane}"))?;
+                return Ok(true);
+            }
+            Operator::I64x2ReplaceLane { lane } => {
+                self.helper(V128, "i64x2_with", 2, &format!(", {lane}"))?;
+                return Ok(true);
+            }
             Operator::I8x16Bitmask => {
                 return self.helper(I32, "i8x16_bitmask", 1, "").map(|()| true);
             }
+            Operator::I16x8Bitmask => {
+                return self.helper(I32, "i16x8_bitmask", 1, "").map(|()| true);
+            }
+            Operator::I32x4Bitmask => {
+                return self.helper(I32, "i32x4_bitmask", 1, "").map(|()| true);
+            }
+            Operator::I64x2Bitmask => {
+                return self.helper(I32, "i64x2_bitmask", 1, "").map(|()| true);
+            }
             Operator::I8x16AllTrue => return self.helper(I32, "i8x16_all", 1, "").map(|()| true),
+            Operator::I16x8AllTrue => return self.helper(I32, "i16x8_all", 1, "").map(|()| true),
             Operator::I32x4AllTrue => return self.helper(I32, "i32x4_all", 1, "").map(|()| true),
+            Operator::I64x2AllTrue => return self.helper(I32, "i64x2_all", 1, "").map(|()| true),
             Operator::V128AnyTrue => return self.helper(I32, "any", 1, "").map(|()| true),
             Operator::I8x16Splat => ("i8x16_splat", 1),
             Operator::I16x8Splat => ("i16x8_splat", 1),
@@ -1122,6 +1165,68 @@ impl Writer<'_> {
             Operator::I64x2Add => ("i64x2_add", 2),
             Operator::I64x2Mul => ("i64x2_mul", 2),
             Operator::I64x2ShrU => ("i64x2_shr_u", 2),
+            Operator::I8x16AddSatU => ("i8x16_add_sat_u", 2),
+            Operator::I8x16AddSatS => ("i8x16_add_sat_s", 2),
+            Operator::I8x16SubSatS => ("i8x16_sub_sat_s", 2),
+            Operator::I8x16MinU => ("i8x16_min_u", 2),
+            Operator::I8x16MinS => ("i8x16_min_s", 2),
+            Operator::I8x16MaxU => ("i8x16_max_u", 2),
+            Operator::I8x16MaxS => ("i8x16_max_s", 2),
+            Operator::I16x8Add => ("i16x8_add", 2),
+            Operator::I16x8Sub => ("i16x8_sub", 2),
+            Operator::I16x8AddSatU => ("i16x8_add_sat_u", 2),
+            Operator::I16x8AddSatS => ("i16x8_add_sat_s", 2),
+            Operator::I16x8SubSatU => ("i16x8_sub_sat_u", 2),
+            Operator::I16x8SubSatS => ("i16x8_sub_sat_s", 2),
+            Operator::I16x8MinU => ("i16x8_min_u", 2),
+            Operator::I16x8MinS => ("i16x8_min_s", 2),
+            Operator::I16x8MaxU => ("i16x8_max_u", 2),
+            Operator::I16x8MaxS => ("i16x8_max_s", 2),
+            Operator::I32x4Add => ("i32x4_add", 2),
+            Operator::I32x4Sub => ("i32x4_sub", 2),
+            Operator::I32x4Mul => ("i32x4_mul", 2),
+            Operator::I32x4MinU => ("i32x4_min_u", 2),
+            Operator::I32x4MinS => ("i32x4_min_s", 2),
+            Operator::I32x4MaxU => ("i32x4_max_u", 2),
+            Operator::I32x4MaxS => ("i32x4_max_s", 2),
+            Operator::I64x2Sub => ("i64x2_sub", 2),
+            Operator::V128AndNot => ("and_not", 2),
+            Operator::I8x16Neg => ("i8x16_neg", 1),
+            Operator::I8x16Abs => ("i8x16_abs", 1),
+            Operator::I8x16Shl => ("i8x16_shl", 2),
+            Operator::I8x16ShrS => ("i8x16_shr_s", 2),
+            Operator::I16x8Neg => ("i16x8_neg", 1),
+            Operator::I16x8Abs => ("i16x8_abs", 1),
+            Operator::I16x8ShrS => ("i16x8_shr_s", 2),
+            Operator::I32x4Neg => ("i32x4_neg", 1),
+            Operator::I32x4Abs => ("i32x4_abs", 1),
+            Operator::I32x4Shl => ("i32x4_shl", 2),
+            Operator::I32x4ShrS => ("i32x4_shr_s", 2),
+            Operator::I64x2Neg => ("i64x2_neg", 1),
+            Operator::I64x2Abs => ("i64x2_abs", 1),
+            Operator::I64x2Shl => ("i64x2_shl", 2),
+            Operator::I64x2ShrS => ("i64x2_shr_s", 2),
+            Operator::V128Not => ("not", 1),
+            Operator::I16x8ExtendLowI8x16S => ("i16x8_extend_low_s", 1),
+            Operator::I16x8ExtendLowI8x16U => ("i16x8_extend_low_u", 1),
+            Operator::I16x8ExtendHighI8x16S => ("i16x8_extend_high_s", 1),
+            Operator::I16x8ExtendHighI8x16U => ("i16x8_extend_high_u", 1),
+            Operator::I16x8ExtAddPairwiseI8x16S => ("i16x8_pairs_s", 1),
+            Operator::I16x8ExtAddPairwiseI8x16U => ("i16x8_pairs_u", 1),
+            Operator::I32x4ExtendLowI16x8S => ("i32x4_extend_low_s", 1),
+            Operator::I32x4ExtendLowI16x8U => ("i32x4_extend_low_u", 1),
+            Operator::I32x4ExtendHighI16x8S => ("i32x4_extend_high_s", 1),
+            Operator::I32x4ExtendHighI16x8U => ("i32x4_extend_high_u", 1),
+            Operator::I32x4ExtAddPairwiseI16x8S => ("i32x4_pairs_s", 1),
+            Operator::I32x4ExtAddPairwiseI16x8U => ("i32x4_pairs_u", 1),
+            Operator::I64x2ExtendLowI32x4S => ("i64x2_extend_low_s", 1),
+            Operator::I64x2ExtendLowI32x4U => ("i64x2_extend_low_u", 1),
+            Operator::I64x2ExtendHighI32x4S => ("i64x2_extend_high_s", 1),
+            Operator::I64x2ExtendHighI32x4U => ("i64x2_extend_high_u", 1),
+            Operator::I8x16NarrowI16x8S => ("i8x16_narrow_s", 2),
+            Operator::I8x16NarrowI16x8U => ("i8x16_narrow_u", 2),
+            Operator::I16x8NarrowI32x4S => ("i16x8_narrow_s", 2),
+            Operator::I16x8NarrowI32x4U => ("i16x8_narrow_u", 2),
             Operator::V128And => ("and", 2),
             Operator::V128Or => ("or", 2),
             Operator::V128Xor => ("xor", 2),

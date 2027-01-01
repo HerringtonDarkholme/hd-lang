@@ -1,10 +1,10 @@
 # The stage0 compiler (#3384): the released `hd` that builds this package's
 # stages (`scripts/build-stages.sh`), so it must take every form used here.
-version = "0.0.16"
-tag = "v0.0.16"
-commit = "98de8bf57772579c9c51467ccf8cad3d513d3088"
+version = "0.0.17"
+tag = "v0.0.17"
+commit = "c90c3ad134d468cf6831f18264b5b52a7fd11fc1"
 # The release's SHA256SUMS entries, one per archive.
-sha256 = "856f029d0307b6755a7f849d1083a64745dce41f1d4eb56524327712493cd775  hd-aarch64-apple-darwin.tar.gz"
-sha256 = "db09ec079b5ee73aa5bf9f89c7e4c49bfec0c1c93cf9091f54ee4b2cb4fbdeb2  hd-aarch64-unknown-linux-gnu.tar.gz"
-sha256 = "108cd11e237a9daf15d56fd84e79caca72a92a63d7058ec8802ee43e5b41c650  hd-x86_64-pc-windows-msvc.zip"
-sha256 = "339973312ece2b82b9f9e558263da6b367b3836ffc196bfa7ca4b7ad6125f173  hd-x86_64-unknown-linux-gnu.tar.gz"
+sha256 = "80a8d1896669dbef1711064e434dde342d3039c2ce62cf3b121f7f83f4cec31a  hd-aarch64-apple-darwin.tar.gz"
+sha256 = "0ec9997e7547cddc0acbd94a30f437f310ad121152233b6b00d526efff3f5d11  hd-aarch64-unknown-linux-gnu.tar.gz"
+sha256 = "3447fd24387d3aeba7feea4614285e8335a284abdeec9aa71cecf68a8543dcfc  hd-x86_64-pc-windows-msvc.zip"
+sha256 = "0350b009124ed539137a5160e72492128111e05d2b9119312217261092cb5b6b  hd-x86_64-unknown-linux-gnu.tar.gz"

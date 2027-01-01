@@ -1,13 +1,19 @@
+#[cfg(feature = "compiler")]
 use std::path::Path;
 use std::time::Duration;
 
-use super::engine::{EngineConfig, NativeEngine, thread_stack};
+use super::engine::EngineConfig;
+#[cfg(feature = "compiler")]
+use super::engine::{NativeEngine, thread_stack};
 use crate::cancel::HostInterrupt;
 use crate::host::HostIo;
 use crate::profiles::RuntimeProfile;
-use hd_run::{HostSetup, Instance, LoadError, RunEnd, StartError};
+#[cfg(feature = "compiler")]
+use hd_run::LoadError;
+use hd_run::{HostSetup, Instance, RunEnd, StartError};
 
 /// The streams and status of a run whose output a caller keeps.
+#[cfg(feature = "compiler")]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Captured {
     pub stdout: Vec<u8>,
@@ -46,6 +52,7 @@ impl Shared {
 /// prints and its status, for tests and the conformance runner. `Err` is
 /// a module `native` does not run (an import not on `native` yet, or a
 /// module it rejects).
+#[cfg(feature = "compiler")]
 pub fn run_captured(
     config: EngineConfig,
     wasm: &[u8],
@@ -56,6 +63,7 @@ pub fn run_captured(
 
 /// Runs a module with explicitly selected conformance fixture providers.
 /// Standard streams are captured and standard input is closed.
+#[cfg(feature = "compiler")]
 pub fn run_captured_with_profile(
     config: EngineConfig,
     profile: RuntimeProfile,
@@ -85,6 +93,7 @@ pub fn run_captured_with_profile(
 /// What a run adds to the plain one. `Default` is a plain run.
 /// Where to write the Firefox samples of a run, and what names the functions
 /// in their text, which has each by its place among those with a body.
+#[cfg(feature = "compiler")]
 #[derive(Clone, Copy)]
 pub struct Sample<'a> {
     pub path: &'a Path,
@@ -100,6 +109,7 @@ pub struct RunOptions<'a> {
     /// bound after that cancel, abandons it; while Wasm runs it stops it
     /// (`cancel.rs`).
     pub cancel: Option<(&'a HostInterrupt, Duration)>,
+    #[cfg(feature = "compiler")]
     pub sample: Option<Sample<'a>>,
     /// The libraries of the module's C-bound root traits
     /// (`cli.host.c.file`): before the guest starts, each is opened, its
@@ -123,6 +133,7 @@ pub struct RunOptions<'a> {
 /// the trap the run ended in, innermost first as function index and module
 /// byte offset (empty when it ended any other way), which the caller
 /// symbolizes through the module's line table (`flow.panic.report`).
+#[cfg(feature = "compiler")]
 pub fn run_wasm(
     config: EngineConfig,
     wasm: &[u8],
@@ -177,20 +188,28 @@ fn run_image(
     if matches!(image, hd_run::artifact::Image::Native(_)) {
         return caught(|| run_image_here(config, image, setup, io, options));
     }
-    // A storage test's trace follows the run to its thread.
-    let traced = crate::fs::durable::inherit();
-    std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .name("hd-program".into())
-            .stack_size(thread_stack(&config))
-            .spawn_scoped(scope, move || {
-                traced();
-                caught(|| run_image_here(config, image, setup, io, options))
-            })
-            .map_err(|e| e.to_string())?
-            .join()
-            .unwrap_or_else(|_| Err(PANICKED.to_owned()))
-    })
+    #[cfg(not(feature = "compiler"))]
+    {
+        let _ = (config, setup, io, options);
+        Err("runtime-only host cannot compile Wasm".into())
+    }
+    #[cfg(feature = "compiler")]
+    {
+        // A storage test's trace follows the run to its thread.
+        let traced = crate::fs::durable::inherit();
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .name("hd-program".into())
+                .stack_size(thread_stack(&config))
+                .spawn_scoped(scope, move || {
+                    traced();
+                    caught(|| run_image_here(config, image, setup, io, options))
+                })
+                .map_err(|e| e.to_string())?
+                .join()
+                .unwrap_or_else(|_| Err(PANICKED.to_owned()))
+        })
+    }
 }
 
 /// What a run says that a panic of the engine or the host ended.
@@ -211,6 +230,7 @@ fn run_image_here(
     options: &RunOptions<'_>,
 ) -> Result<RunEnd, String> {
     let (engine, module) = match image {
+        #[cfg(feature = "compiler")]
         hd_run::artifact::Image::Wasm(wasm) | hd_run::artifact::Image::Linked(wasm) => {
             let engine = NativeEngine::new_with_profile(config, options.profile)?;
             let module = engine
@@ -219,6 +239,11 @@ fn run_image_here(
                     LoadError::NotHd(m) | LoadError::Engine(m) => m,
                 })?;
             (engine, module)
+        }
+        #[cfg(not(feature = "compiler"))]
+        hd_run::artifact::Image::Wasm(_) | hd_run::artifact::Image::Linked(_) => {
+            let _ = config;
+            return Err("runtime-only host cannot compile Wasm".into());
         }
         hd_run::artifact::Image::Native(native) => {
             // SAFETY: Native reaches this private function only
@@ -232,6 +257,7 @@ fn run_image_here(
             }
         }
     };
+    #[cfg(feature = "compiler")]
     let sampling = options
         .sample
         .map(|sample| crate::sampling::Sampling::start(&engine, &module, &setup.program, sample))
@@ -241,6 +267,7 @@ fn run_image_here(
         setup,
         io,
         options,
+        #[cfg(feature = "compiler")]
         sampling
             .as_ref()
             .map(|sampling| std::sync::Arc::clone(&sampling.profiler)),
@@ -258,6 +285,7 @@ fn run_image_here(
     if options.engine.is_some() {
         inst.end_durable(&outcome)?;
     }
+    #[cfg(feature = "compiler")]
     if let Some(sampling) = sampling {
         sampling.finish()?;
     }

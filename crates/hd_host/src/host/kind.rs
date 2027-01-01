@@ -185,6 +185,7 @@ impl Kind {
             .is_some_and(Trait::is_test_runner)
     }
 
+    #[cfg(feature = "compiler")]
     pub(crate) fn with_test(
         module: &str,
         name: &str,

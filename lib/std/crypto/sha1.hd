@@ -13,10 +13,10 @@
 # serves checksums and names that other tools publish, as git's object
 # ids, never security.
 use std.crypto.{Digest}
-use std.crypto.block_internal.{BlockHash, BlockState}
+use std.crypto.block_internal.{BlockHash, BlockState, digest_of}
 use std.io.{Write, IoError}
 use std.meta.inline
-use std.crypto.words_internal.{rotl, word_be as word}
+use std.crypto.words_internal.{block_address, put_be, rotl, word_be as word}
 
 # The 20-byte SHA-1 digest of `bytes` (r-std-crypto.sha1).
 ## Returns the Sha1 digest of `bytes`.
@@ -34,7 +34,7 @@ use std.crypto.words_internal.{rotl, word_be as word}
 ## assert_equal(digest.to_hex(), "a9993e364706816aba3e25717850c26c9cd0d89d")
 ## ```
 pub fn sha1(bytes: &List[u8]) -> Digest:
-    Sha1::new().update(bytes).finish()
+    digest_of::[Sha1State](bytes)
 
 type State = (u32, u32, u32, u32, u32)
 
@@ -56,15 +56,16 @@ impl BlockState for Sha1State:
     fn compress(self, bytes: &List[u8], at: usize) -> Sha1State:
         Sha1State { words: compress(self.words, bytes, at) }
 
-    fn digest(self) -> List[u8]:
-        let mut digest: List[u8] = []
+    fn digest_size() -> usize:
+        20
+
+    fn write(self, to: usize) -> void:
         let (a, b, c, d, e) = self.words
-        for word in [a, b, c, d, e]:
-            digest.push(u8(word >> 24))
-            digest.push(u8(word >> 16))
-            digest.push(u8(word >> 8))
-            digest.push(u8(word))
-        digest
+        put_be(to, a)
+        put_be(to + 4, b)
+        put_be(to + 8, c)
+        put_be(to + 12, d)
+        put_be(to + 16, e)
 
 # A hasher is used as a box.
 ## A Sha1 computation fed in pieces.
@@ -150,22 +151,23 @@ fn majority(s: State, w: u32) -> State:
 # each round from 16 on rewrites in place, kept as locals, and each
 # round's word named in its call (FIPS 180-4, section 6.1.2).
 fn compress(state: State, bytes: &List[u8], at: usize) -> State:
-    let w0 = word(bytes, at + 0)
-    let w1 = word(bytes, at + 4)
-    let w2 = word(bytes, at + 8)
-    let w3 = word(bytes, at + 12)
-    let w4 = word(bytes, at + 16)
-    let w5 = word(bytes, at + 20)
-    let w6 = word(bytes, at + 24)
-    let w7 = word(bytes, at + 28)
-    let w8 = word(bytes, at + 32)
-    let w9 = word(bytes, at + 36)
-    let w10 = word(bytes, at + 40)
-    let w11 = word(bytes, at + 44)
-    let w12 = word(bytes, at + 48)
-    let w13 = word(bytes, at + 52)
-    let w14 = word(bytes, at + 56)
-    let w15 = word(bytes, at + 60)
+    block := block_address(bytes, at, 64)
+    let w0 = word(block + 0)
+    let w1 = word(block + 4)
+    let w2 = word(block + 8)
+    let w3 = word(block + 12)
+    let w4 = word(block + 16)
+    let w5 = word(block + 20)
+    let w6 = word(block + 24)
+    let w7 = word(block + 28)
+    let w8 = word(block + 32)
+    let w9 = word(block + 36)
+    let w10 = word(block + 40)
+    let w11 = word(block + 44)
+    let w12 = word(block + 48)
+    let w13 = word(block + 52)
+    let w14 = word(block + 56)
+    let w15 = word(block + 60)
     let s = state
     # Rounds 0 to 19.
     s = choose(s, w0)

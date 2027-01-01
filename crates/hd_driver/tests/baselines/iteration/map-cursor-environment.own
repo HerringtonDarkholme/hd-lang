@@ -9,12 +9,13 @@ fn cursor(values: Map[u64, (u8, u64)]) -> MapIntoIter[u64, (u8, u64)]:
     values.into_iter()
 > app/main/cursor
 >   local $0 values: Map[u64, (u8, u64)] [param read]
->   %0 = Read move [$0] : Map[u64, (u8, u64)]
->   %1 = Intrinsic Empty [] : ()
->   %2 = NewStruct [%0 0:usize] : MapIntoIter[u64, (u8, u64)]
->   %3 = Break L0 %2 : never
->   %4 = Block - : MapIntoIter[u64, (u8, u64)]
->   %5 = Scope %4 [] : MapIntoIter[u64, (u8, u64)]
->   %6 = Block %5 : MapIntoIter[u64, (u8, u64)]
+>   %0 = Read copy [$0 .first] : usize
+>   %1 = Read move [$0] : Map[u64, (u8, u64)]
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = NewStruct [%1 %0] : MapIntoIter[u64, (u8, u64)]
+>   %4 = Break L0 %3 : never
+>   %5 = Block - : MapIntoIter[u64, (u8, u64)]
+>   %6 = Scope %5 [] : MapIntoIter[u64, (u8, u64)]
+>   %7 = Block %6 : MapIntoIter[u64, (u8, u64)]
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
