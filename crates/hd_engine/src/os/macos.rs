@@ -90,6 +90,7 @@ impl Map {
             return Ok(());
         }
         let flags = match how {
+            Protect::ReadOnly => libc::PROT_READ,
             Protect::ReadWrite => libc::PROT_READ | libc::PROT_WRITE,
             Protect::ReadExec => libc::PROT_READ | libc::PROT_EXEC,
         };
@@ -200,6 +201,73 @@ impl Drop for Map {
 /// Prepares a reserved stack mapping: opens the usable stack above the guard zone.
 pub fn prepare_stack(map: &Map, guard: usize, size: usize) -> Result<()> {
     map.open(guard, size)
+}
+
+/// Allocates `bytes` of zero-initialized read-write virtual memory aligned to
+/// `align`. Returns null on invalid arguments or OOM.
+///
+/// Prior art: mimalloc's `mi_os_mem_alloc_aligned` — over-reserves
+/// `bytes + align - page_size()` when `align > page_size()`, aligns up, and
+/// trims leading and trailing slack pages with `munmap`.
+///
+/// Cost: O(1) syscalls (`1 mmap` at page alignment, at most `1 mmap + 2 munmap`
+/// for super-page alignment).
+#[must_use]
+pub fn os_alloc(bytes: usize, align: usize) -> *mut u8 {
+    let page = page_size();
+    if !super::valid_os_alloc_args(bytes, align, page) {
+        return null_mut();
+    }
+    let prot = libc::PROT_READ | libc::PROT_WRITE;
+    let flags = libc::MAP_PRIVATE | libc::MAP_ANON;
+    if align == page {
+        // SAFETY: fresh private anonymous mapping at a kernel-chosen address.
+        let raw = unsafe { libc::mmap(null_mut(), bytes, prot, flags, -1, 0) };
+        return if raw == libc::MAP_FAILED {
+            null_mut()
+        } else {
+            raw.cast()
+        };
+    }
+    let Some(reserve) = bytes.checked_add(align - page) else {
+        return null_mut();
+    };
+    // SAFETY: fresh private anonymous mapping; slack pages are unmapped below.
+    let raw = unsafe { libc::mmap(null_mut(), reserve, prot, flags, -1, 0) };
+    if raw == libc::MAP_FAILED {
+        return null_mut();
+    }
+    let base = raw as usize;
+    let Some(aligned) = base.checked_next_multiple_of(align) else {
+        // SAFETY: `raw` is the live `reserve`-byte mapping returned above.
+        unsafe { libc::munmap(raw, reserve) };
+        return null_mut();
+    };
+    let prefix = aligned - base;
+    let suffix = (base + reserve) - (aligned + bytes);
+    if prefix > 0 {
+        // SAFETY: leading slack `[base..aligned)` is page-aligned and disjoint.
+        unsafe { libc::munmap(raw, prefix) };
+    }
+    if suffix > 0 {
+        // SAFETY: trailing slack `[aligned + bytes..base + reserve)` is page-aligned and disjoint.
+        unsafe { libc::munmap((aligned + bytes) as *mut libc::c_void, suffix) };
+    }
+    aligned as *mut u8
+}
+
+/// Releases a segment returned by [`os_alloc`]. No-op if `ptr` is null or
+/// `bytes == 0`.
+///
+/// # Safety
+/// `ptr` must be null or a live pointer returned by `os_alloc(bytes, _)` that
+/// is no longer accessed by any thread.
+pub unsafe fn os_free(ptr: *mut u8, bytes: usize) {
+    if ptr.is_null() || bytes == 0 {
+        return;
+    }
+    // SAFETY: caller guarantees `[ptr..ptr + bytes)` is a live `os_alloc` mapping.
+    unsafe { libc::munmap(ptr.cast(), bytes) };
 }
 
 /// Re-arms the stack overflow guard after a stack-overflow trap (no-op on

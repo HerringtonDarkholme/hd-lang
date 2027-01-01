@@ -5,12 +5,15 @@ use std::future::Future;
 use std::marker::PhantomData;
 use std::pin::{Pin, pin};
 use std::sync::Arc;
+use std::sync::atomic::AtomicU32;
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use crate::layout::{EVERY_REQUEST, REQUEST, Request};
-use crate::os::Running;
-use crate::store::{AsContextMut, Caller, Core, Inner, Link, StoreContextMut, UpdateDeadline};
+use crate::os::{Running, os_alloc, os_free, os_notify, os_wait_u32};
+use crate::store::{
+    AsContextMut, Caller, ContextBacking, Core, Inner, Link, StoreContextMut, UpdateDeadline,
+};
 use crate::switch::{Activation, CALLS, RETURNED, enter, resume};
 use crate::types::{FuncType, Val, ValType};
 use crate::{AsContext, Error, Result, Trap};
@@ -348,22 +351,38 @@ async fn drive<T: 'static>(
 ) -> Result<()> {
     store.core.prepare()?;
     let data = &store.core.instances[instance as usize];
-    let heap = store.core.heaps[data.heap as usize].address();
+    let (ctx_ptr, native_mem) = match data.backing {
+        ContextBacking::Heap(heap) => (store.core.heaps[heap as usize].address(), 0u8),
+        ContextBacking::VmCtx(vmctx) => (store.core.vmctxs[vmctx as usize].as_ptr(), 1u8),
+    };
     let module = &data.module.0;
     let (entry, callee) = module.entry(known);
+    let code_base = module.code_base();
+    let code_len = module.code_len();
+    let traps = module.traps();
+    let traps_ptr = traps.as_ptr();
+    let traps_len = traps.len();
     let nested = Nested {
         core: &raw mut store.core,
         activation: *store.core.activation,
         top: store.core.top,
     };
     let activation = &raw mut *store.core.activation;
+    // SAFETY: `activation` is uniquely owned here before guest code starts.
+    unsafe {
+        (*activation).code_base = code_base;
+        (*activation).code_len = code_len;
+        (*activation).traps_ptr = traps_ptr;
+        (*activation).traps_len = traps_len;
+        (*activation).native_mem = native_mem;
+    }
     // A new activation's frames go below the code that called the host.
     let stack = nested.top & !15;
     let mut left = {
         let _running = Running::new(activation);
         // SAFETY: the entry is of the function's type, and the instance and
         // the stack are of this store, which nothing else has.
-        unsafe { enter(activation, stack, entry, callee, buffer, heap) }
+        unsafe { enter(activation, stack, entry, callee, buffer, ctx_ptr) }
     };
     loop {
         match left {
@@ -384,7 +403,15 @@ async fn drive<T: 'static>(
                 }
             }
             _ => {
-                let trap = Trap::from_code(store.core.activation.trap);
+                let trap = if store.core.activation.trap == crate::trap::TRAP_LOOKUP_SIGILL {
+                    let pc = store.core.activation.pc;
+                    crate::code::module_at(pc)
+                        .and_then(|module| module.0.trap_at(pc))
+                        .and_then(Trap::from_code)
+                        .or(Some(Trap::UnreachableCodeReached))
+                } else {
+                    Trap::from_code(store.core.activation.trap)
+                };
                 let trace = store.core.trace_trap();
                 if trap == Some(Trap::StackOverflow) {
                     crate::os::reset_stack_guard(&store.core.activation);
@@ -410,7 +437,10 @@ async unsafe fn host_call<T: 'static>(
     buffer: *mut u128,
 ) -> Result<()> {
     if number >= REQUEST {
-        let request = EVERY_REQUEST[(number - REQUEST) as usize];
+        let index = (number - REQUEST) as usize;
+        let request = *EVERY_REQUEST
+            .get(index)
+            .ok_or_else(|| Error::msg(format!("unknown engine request {index}")))?;
         // SAFETY: the caller's promise.
         let args = unsafe { &mut *buffer.cast::<[u128; 6]>() };
         let result = serve(store, request, args.map(|arg| arg as u64))?;
@@ -546,6 +576,47 @@ fn serve<T: 'static>(store: &mut Inner<T>, request: Request, args: [u64; 6]) -> 
                 return Err(Trap::MemoryOutOfBounds.into());
             }
             Ok(0)
+        }
+        Request::OsAlloc => {
+            let [bytes, align, ..] = args;
+            let (Ok(bytes), Ok(align)) = (usize::try_from(bytes), usize::try_from(align)) else {
+                return Ok(0);
+            };
+            Ok(os_alloc(bytes, align) as u64)
+        }
+        Request::OsFree => {
+            let [ptr, bytes, ..] = args;
+            if let (Ok(addr), Ok(bytes)) = (usize::try_from(ptr), usize::try_from(bytes)) {
+                // SAFETY: native guest code passes a pointer/size previously
+                // returned by `Request::OsAlloc`.
+                unsafe { os_free(addr as *mut u8, bytes) };
+            }
+            Ok(0)
+        }
+        Request::OsWait => {
+            let [addr, expected, timeout, ..] = args;
+            let Ok(addr) = usize::try_from(addr) else {
+                return Err(Trap::MemoryOutOfBounds.into());
+            };
+            // A negative timeout means no deadline (infinite wait).
+            let timeout = i64::try_from(timeout)
+                .ok()
+                .map(|n| Duration::from_nanos(n.cast_unsigned()));
+            // SAFETY: native guest code passes a live 4-byte-aligned address;
+            // `os_wait_u32` rejects null and unaligned addresses with a `Trap`.
+            let result =
+                unsafe { os_wait_u32(addr as *const AtomicU32, expected as u32, timeout)? };
+            Ok(result as u64)
+        }
+        Request::OsNotify => {
+            let [addr, count, ..] = args;
+            let Ok(addr) = usize::try_from(addr) else {
+                return Err(Trap::MemoryOutOfBounds.into());
+            };
+            // SAFETY: native guest code passes a live 4-byte-aligned address;
+            // `os_notify` rejects null and unaligned addresses with a `Trap`.
+            let woken = unsafe { os_notify(addr as *const AtomicU32, count as u32)? };
+            Ok(u64::from(woken))
         }
     }
 }

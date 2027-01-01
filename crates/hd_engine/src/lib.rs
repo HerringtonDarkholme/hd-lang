@@ -29,30 +29,36 @@ mod instance;
 mod layout;
 mod linker;
 mod memory;
-mod os;
+pub mod os;
 mod profile;
+mod rodata;
 mod store;
 mod switch;
 mod symbols;
 mod trace;
 mod trap;
 mod types;
+pub mod vmctx;
 
 pub use call::{Func, TypedFunc, WasmParams, WasmResults};
-pub use code::Module;
+pub use code::{Module, NativeExport, NativeModuleSpec};
 pub use compile::{StageFiles, keep_stage, stage_image};
 pub use engine::{CodeStore, Config, Engine, Profiler};
 pub use error::{Error, OutOfMemory, Result};
 pub use instance::{Export, Extern, Global, Instance, Memory, MemoryAccessError, Table};
+pub use layout::{REQUEST, Request};
 pub use linker::{InstancePre, Linker};
 pub use memory::{SharedMemory, WaitResult};
+pub use os::{os_alloc, os_free, os_notify, os_wait_u32};
 pub use profile::GuestProfiler;
+pub use rodata::{Fixup, FixupTarget, MappedRodata, Rodata};
 pub use store::{
     AsContext, AsContextMut, Caller, Store, StoreContext, StoreContextMut, UpdateDeadline,
 };
 pub use trace::{FrameInfo, WasmBacktrace};
-pub use trap::Trap;
+pub use trap::{Trap, TrapTable};
 pub use types::{
     ExportType, ExternType, FuncType, GlobalType, ImportType, MemoryType, MemoryTypeBuilder,
     Mutability, Ref, TableType, V128, Val, ValType,
 };
+pub use vmctx::{VmCtx, VmCtxLayout};

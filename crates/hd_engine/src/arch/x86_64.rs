@@ -19,6 +19,11 @@ pub const QBE_TARGET: &CStr = c"amd64_sysv";
 /// Padding byte between compiled functions (`int3`).
 pub const CODE_PAD: u8 = 0xCC;
 
+/// 2-byte x86-64 illegal trap instruction (`ud2`) paired with a PC-indexed
+/// [`crate::TrapTable`] so native-pointer modules need zero `BELOW` guard pages.
+#[allow(dead_code, reason = "used by x86-64 native codegen and trap tests")]
+pub const UD2: [u8; 2] = [0x0F, 0x0B];
+
 /// Relocations emitted in x86-64 code: PC-relative 32-bit calls and addresses.
 const PC32: u16 = 4;
 const PLT32: u16 = 5;
@@ -119,7 +124,25 @@ pub unsafe extern "C" fn call_host(heap: *mut u8, number: u64, buffer: *mut u128
     )
 }
 
-/// Goes on with the code that left by [`call_host`].
+/// Native-pointer compiled code's call of the host's function `number`: reads
+/// `ACTIVATION` at offset 0 of `vmctx` (`rdi`) and leaves until [`resume`].
+///
+/// # Safety
+/// Only native-pointer compiled code calls it, with its `VmCtx` base address.
+#[cfg(not(target_os = "windows"))]
+#[unsafe(naked)]
+pub unsafe extern "C" fn call_host_native(vmctx: *mut u8, number: u64, buffer: *mut u128) {
+    naked_asm!(
+        "mov rdi, [rdi]",
+        "push rbp\npush rbx\npush r12\npush r13\npush r14\npush r15",
+        "mov [rdi + 8], rsp",
+        "mov [rdi + 16], rsi",
+        "mov [rdi + 24], rdx",
+        leave!("1"),
+    )
+}
+
+/// Goes on with the code that left by [`call_host`] or [`call_host_native`].
 ///
 /// # Safety
 /// `activation` is of such code, and its host function has answered.
@@ -313,7 +336,25 @@ pub unsafe extern "C" fn call_host(heap: *mut u8, number: u64, buffer: *mut u128
     )
 }
 
-/// Goes on with the code that left by [`call_host`].
+/// Native-pointer compiled code's call of the host's function `number`: reads
+/// `ACTIVATION` at offset 0 of `vmctx` (`rcx`) and leaves until [`resume`].
+///
+/// # Safety
+/// Only native-pointer compiled code calls it, with its `VmCtx` base address.
+#[cfg(target_os = "windows")]
+#[unsafe(naked)]
+pub unsafe extern "C" fn call_host_native(vmctx: *mut u8, number: u64, buffer: *mut u128) {
+    naked_asm!(
+        "mov rcx, [rcx]",
+        save_regs!(),
+        "mov [rcx + 8], rsp",
+        "mov [rcx + 16], rdx",
+        "mov [rcx + 24], r8",
+        leave!("1"),
+    )
+}
+
+/// Goes on with the code that left by [`call_host`] or [`call_host_native`].
 ///
 /// # Safety
 /// `activation` is of such code, and its host function has answered.
@@ -443,6 +484,25 @@ pub fn from_c(stack: &Stack, at: At) -> Option<At> {
 // ---------------------------------------------------------------------------
 // Hardware trap inspection
 // ---------------------------------------------------------------------------
+
+/// Decodes a faulting x86-64 `SIGILL` / `EXCEPTION_ILLEGAL_INSTRUCTION` at
+/// `rip` by binary-searching the active module's PC-indexed trap table.
+/// Lock-free and async-signal-safe; falls back to `Trap::UnreachableCodeReached`
+/// on miss inside the active module, or `TRAP_LOOKUP_SIGILL` for cross-module
+/// resolution outside signal context.
+///
+/// # Safety
+/// If `activation.traps_len > 0`, `activation.traps_ptr` must point to
+/// `activation.traps_len` live, sorted `[[u8; 4]; 2]` trap-table rows.
+pub unsafe fn decode_trap_sigill(rip: usize, activation: &Activation) -> u64 {
+    let rows = if activation.traps_len > 0 && !activation.traps_ptr.is_null() {
+        // SAFETY: caller guarantees the active module's trap table is live.
+        unsafe { std::slice::from_raw_parts(activation.traps_ptr, activation.traps_len) }
+    } else {
+        &[]
+    };
+    crate::trap::decode_pc_trap(rip, activation.code_base, activation.code_len, rows)
+}
 
 /// Whether the divisor of the `idiv`/`div` instruction at `rip` is zero:
 /// the other reason for a division fault is a quotient that overflows.

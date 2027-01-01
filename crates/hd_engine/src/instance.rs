@@ -9,9 +9,11 @@ use crate::compile::meta::{self, Constant, Step};
 use crate::layout::{TYPED_ENTRY, is_beside};
 use crate::memory::{Heap, SharedMemory, WASM_PAGE};
 use crate::store::{
-    AsContext, AsContextMut, Core, Entry, GlobalData, Inner, InstanceData, Link, TableData,
+    AsContext, AsContextMut, ContextBacking, Core, Entry, GlobalData, Inner, InstanceData, Link,
+    TableData,
 };
 use crate::types::{GlobalType, MemoryType, Ref, TableType, Val, ValType};
+use crate::vmctx::{self, VmCtx};
 use crate::{Error, Func, Result, Trap, TypedFunc, WasmParams, WasmResults};
 
 /// Something that an instance has, or takes.
@@ -436,6 +438,62 @@ impl Instance {
         func.typed(store.as_context_mut())
     }
 
+    /// Returns the base pointer of this instance's compact [`VmCtx`], or `None`
+    /// if this is a linear-memory Wasm instance.
+    #[must_use]
+    pub fn vmctx_ptr(&self, store: impl AsContext) -> Option<*mut u8> {
+        let core = &store.as_context().0.core;
+        match self.data(core).backing {
+            ContextBacking::VmCtx(idx) => Some(core.vmctxs[idx as usize].as_ptr()),
+            ContextBacking::Heap(_) => None,
+        }
+    }
+
+    /// Returns the base address of this instance's read-only `.rodata` mapping,
+    /// or `None` if this is a linear-memory Wasm instance.
+    #[must_use]
+    pub fn rodata_base(&self, store: impl AsContext) -> Option<*const u8> {
+        let core = &store.as_context().0.core;
+        self.data(core)
+            .rodata
+            .as_ref()
+            .map(crate::rodata::MappedRodata::base)
+    }
+
+    /// Sets the host reply buffer `(ptr, len)` in a native-pointer instance's
+    /// [`VmCtx`].
+    pub fn set_reply(&self, mut store: impl AsContextMut, ptr: *mut u8, len: u64) -> Result<()> {
+        let core = &store.as_context_mut().0.core;
+        match self.data(core).backing {
+            ContextBacking::VmCtx(idx) => {
+                let vmctx = &core.vmctxs[idx as usize];
+                vmctx.set(vmctx::REPLY_PTR, ptr as u64);
+                vmctx.set(vmctx::REPLY_LEN, len);
+                Ok(())
+            }
+            ContextBacking::Heap(_) => Err(Error::msg(
+                "set_reply is only supported on native-pointer instances",
+            )),
+        }
+    }
+
+    /// Reads the host reply buffer `(ptr, len)` from a native-pointer
+    /// instance's [`VmCtx`].
+    #[must_use]
+    pub fn reply(&self, store: impl AsContext) -> Option<(*mut u8, u64)> {
+        let core = &store.as_context().0.core;
+        match self.data(core).backing {
+            ContextBacking::VmCtx(idx) => {
+                let vmctx = &core.vmctxs[idx as usize];
+                Some((
+                    vmctx.get(vmctx::REPLY_PTR) as usize as *mut u8,
+                    vmctx.get(vmctx::REPLY_LEN),
+                ))
+            }
+            ContextBacking::Heap(_) => None,
+        }
+    }
+
     /// Makes an instance of `module`, whose imports are `given` in their
     /// order, and says which function starts it.
     pub(crate) fn make<T: 'static>(
@@ -444,6 +502,9 @@ impl Instance {
         given: &[Given<T>],
     ) -> Result<(Instance, Option<Func>)> {
         let inner = &*module.0;
+        if inner.vmctx_layout.is_some() {
+            return Instance::make_native(store, module, given);
+        }
         let core = &mut store.core;
         let index = u32::try_from(core.instances.len())?;
         for (import, given) in inner.meta.imports.iter().zip(given) {
@@ -489,7 +550,7 @@ impl Instance {
         };
         let layout = &inner.layout;
         let taken = core.instances.iter().any(|other| {
-            other.heap == heap
+            other.backing == ContextBacking::Heap(heap)
                 && other.module.0.layout.first < layout.end
                 && layout.first < other.module.0.layout.end
         });
@@ -505,7 +566,10 @@ impl Instance {
         debug_assert!(
             is_beside(layout.end)
                 || layout.end == 0
-                || !core.instances.iter().any(|i| i.heap == heap)
+                || !core
+                    .instances
+                    .iter()
+                    .any(|i| i.backing == ContextBacking::Heap(heap))
         );
         core.heaps[heap as usize].open(layout.first, layout.end)?;
         core.heaps[heap as usize].set(layout.start(), index.into());
@@ -521,7 +585,8 @@ impl Instance {
         let core = &mut store.core;
         core.instances.push(InstanceData {
             module: module.clone(),
-            heap,
+            backing: ContextBacking::Heap(heap),
+            rodata: None,
             memories,
             tables,
             globals: Vec::new(),
@@ -543,6 +608,101 @@ impl Instance {
         Ok((instance, start.and_then(Extern::into_func)))
     }
 
+    /// Instantiates a native-pointer module with a compact [`VmCtx`] and a
+    /// read-only `.rodata` mapping — **never** reserving a `Heap` or `BELOW`
+    /// guard region.
+    fn make_native<T: 'static>(
+        store: &mut Inner<T>,
+        module: &Module,
+        given: &[Given<T>],
+    ) -> Result<(Instance, Option<Func>)> {
+        let inner = &*module.0;
+        let vmctx_layout = inner
+            .vmctx_layout
+            .as_ref()
+            .expect("make_native called on native module");
+        let core = &mut store.core;
+        let index = u32::try_from(core.instances.len())?;
+        for (import, given) in inner.meta.imports.iter().zip(given) {
+            check(core, &inner.meta.extern_type(import.ty), given).map_err(|error| {
+                error.context(format!(
+                    "incompatible import type for `{}::{}`",
+                    import.module, import.name
+                ))
+            })?;
+        }
+
+        let mut tables = Vec::new();
+        for given in given {
+            if let Given::Extern(Extern::Table(table)) = given {
+                tables.push(table.table);
+            }
+        }
+        for ty in inner.meta.tables.iter().skip(tables.len()) {
+            core.tables.push(TableData::new(ty)?);
+            tables.push(u32::try_from(core.tables.len() - 1)?);
+        }
+
+        // Instantiate `.rodata`, apply all 64-bit fixups in O(fixups), and
+        // protect read-only before publishing `rodata_base` in `VmCtx`.
+        let rodata = inner.rodata.instantiate(|func| inner.function_addr(func))?;
+        let rodata_base = rodata.base() as u64;
+
+        let vmctx = VmCtx::for_layout(vmctx_layout)?;
+        let vmctx_idx = core.add_vmctx(vmctx, index, inner.records(), rodata_base)?;
+
+        // Initialize globals into `VmCtx` slots.
+        let mut imported_globals = given.iter().filter_map(|g| match g {
+            Given::Extern(Extern::Global(global)) => Some(*global),
+            _ => None,
+        });
+        let own = inner.meta.imported_globals as usize;
+        let mut globals = Vec::with_capacity(inner.meta.globals.len());
+        for (k, ty) in inner.meta.globals.iter().enumerate() {
+            let place = core.vmctxs[vmctx_idx as usize].slot(vmctx_layout.global_offset(k));
+            let data = if let Some(global) = imported_globals.next().filter(|_| k < own) {
+                let data = global.data(core);
+                // SAFETY: `place` is a 16-byte-aligned slot inside this `VmCtx`.
+                unsafe { place.cast::<u64>().write(data.place as u64) };
+                data
+            } else {
+                let value = &inner.native_globals[k - own];
+                // SAFETY: `place` is a 16-byte-aligned slot inside this `VmCtx`.
+                unsafe { write(value, place) };
+                GlobalData {
+                    ty: ty.clone(),
+                    place,
+                }
+            };
+            globals.push(data);
+        }
+
+        let funcs = link_native(store, module, vmctx_idx, index, given)?;
+        let core = &mut store.core;
+        core.instances.push(InstanceData {
+            module: module.clone(),
+            backing: ContextBacking::VmCtx(vmctx_idx),
+            rodata: Some(rodata),
+            memories: Vec::new(),
+            tables,
+            globals,
+            funcs,
+            dropped: Vec::new(),
+        });
+        let instance = Instance {
+            store: core.id,
+            index,
+        };
+        for table in core.instances[index as usize].tables.clone() {
+            core.show_table(table);
+        }
+        let start = inner
+            .meta
+            .start
+            .map(|known| instance.export(core, meta::Extern::Func(known)));
+        Ok((instance, start.and_then(Extern::into_func)))
+    }
+
     /// Gives an instance's globals, tables and memories their first values.
     fn fill<T>(self, core: &mut Core, module: &Module, given: &[Given<T>]) -> Result<()> {
         let inner = &*module.0;
@@ -552,8 +712,11 @@ impl Instance {
             _ => None,
         });
         let own = inner.meta.imported_globals as usize;
+        let ContextBacking::Heap(heap_idx) = core.instances[at].backing else {
+            unreachable!("fill is only called for linear-memory Wasm instances");
+        };
+        let heap = heap_idx as usize;
         for (k, ty) in inner.meta.globals.iter().enumerate() {
-            let heap = core.instances[at].heap as usize;
             let place = core.heaps[heap]
                 .address()
                 .wrapping_offset(inner.layout.global(k) as isize);
@@ -580,7 +743,7 @@ impl Instance {
             };
             if inner.meta.typed.is_some() {
                 let first = inner.layout.table(0);
-                let heap = &core.heaps[core.instances[at].heap as usize];
+                let heap = &core.heaps[heap];
                 for (k, (func, _)) in (0..).zip(element.items.iter().flatten()) {
                     heap.set(first + TYPED_ENTRY * k, core.code_of(self.index, *func));
                 }
@@ -675,7 +838,7 @@ fn link<T: 'static>(
             Place::Host(host) => Arc::clone(&store.hosts[host as usize]),
             Place::Code { instance, known } => {
                 let place = module.0.layout.function(own as usize);
-                if store.core.instances[instance as usize].heap == heap {
+                if store.core.instances[instance as usize].backing == ContextBacking::Heap(heap) {
                     let entry = store.core.entry_of_known(instance, known);
                     store.core.heaps[heap as usize].set(place, entry.code);
                     continue;
@@ -691,6 +854,48 @@ fn link<T: 'static>(
         let heap = &store.core.heaps[heap as usize];
         heap.set(place, module.0.function(own) as u64);
         heap.set(place + 8, store.links.len() as u64);
+        store.links.push(Link {
+            func: host,
+            instance: index,
+        });
+    }
+    Ok(funcs)
+}
+
+/// Writes how a native-pointer instance's code calls each imported function
+/// into its [`VmCtx`] function slots.
+fn link_native<T: 'static>(
+    store: &mut Inner<T>,
+    module: &Module,
+    vmctx_idx: u32,
+    index: u32,
+    given: &[Given<T>],
+) -> Result<Vec<Func>> {
+    let layout = module
+        .0
+        .vmctx_layout
+        .as_ref()
+        .expect("link_native called on native module");
+    let mut funcs = Vec::new();
+    for given in given {
+        let func = match given {
+            Given::Host(func) => Func::of(store, Arc::clone(func)),
+            Given::Extern(Extern::Func(func)) => *func,
+            Given::Extern(_) => continue,
+        };
+        let own = u32::try_from(funcs.len())?;
+        funcs.push(func);
+        let host = match func.place {
+            Place::Host(host) => Arc::clone(&store.hosts[host as usize]),
+            Place::Code { .. } => Arc::new(HostFunc {
+                ty: func.type_in(store),
+                run: Run::Other(func),
+            }),
+        };
+        let place = layout.function_offset(own as usize);
+        let vmctx = &store.core.vmctxs[vmctx_idx as usize];
+        vmctx.set(place, module.0.function(own) as u64);
+        vmctx.set(place + 8, store.links.len() as u64);
         store.links.push(Link {
             func: host,
             instance: index,
