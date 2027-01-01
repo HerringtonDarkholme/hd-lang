@@ -260,9 +260,9 @@
     i32.const 0
     local.get $values.len
     ;; 11 |         .filter_map(fn(value: i32) -> i32?:
-    i32.const 1
+    i32.const 0
     ;; 10 |     values.into_iter()
-    i32.const 2
+    i32.const 1
     ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
     local.get $t0
     i32.const 8

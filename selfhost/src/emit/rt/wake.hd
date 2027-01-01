@@ -395,6 +395,11 @@ pub fn wait_signal(p: &Program) -> Unit:
     let mut b = p.build("rt:wait_signal", [p.pointer()], [])
     cell := b.param(0)
     b.store(cell, epoch(p), b.with(.Add, waits.cell_epoch(&mut b, p, cell), 1))
+    signal_cell(&mut b, cell)
+    b.finish()
+
+## Signals and unlinks each waiter of `cell`, and asks for another poll.
+pub fn signal_cell(b: &mut Rt, cell: u32) -> void:
     first := b.load(b.reference(), cell, 0)
     b.store(cell, 0, b.size(0))
     # Most signals find no waiter.
@@ -403,4 +408,3 @@ pub fn wait_signal(p: &Program) -> Unit:
     b.run(.ReleaseRef, &[first])
     b.place(none)
     b.set_global(.Rewake, b.number(1))
-    b.finish()

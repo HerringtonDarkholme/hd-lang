@@ -50,7 +50,7 @@ use pkg.emit.rt.waits.{
     registration,
     remove_blocking,
 }
-use pkg.emit.rt.wake.{WAKE_LIST, blocking_ready}
+use pkg.emit.rt.wake.{WAKE_LIST, blocking_ready, signal_cell}
 use pkg.emit.sym.{Counted, Elem, Helper, HostArg, HostCounts, HostRes, Sym, with_parts}
 use pkg.emit.unit.Unit
 use pkg.low.func.Ty
@@ -127,10 +127,7 @@ impl['a] HostLeaf['a]:
             .Buf(t) => receive(b, t)
 
 fn buffer_byte(b: &mut Rt, at: u32) -> u32:
-    from := if b.os_memory:
-        b.f.add(.ReplyPtr, .Some(.Ptr), &[])
-    else:
-        b.exchange(b.number(0))
+    from := if b.os_memory: b.f.add(.ReplyPtr, .Some(.Ptr), &[]) else: b.exchange(b.number(0))
     b.f.add(.LoadU, .Some(.I32), &[from], imm=u64(at), size=1)
 
 ## The leaves of a leaf's arguments, from the frame's start.
@@ -538,7 +535,7 @@ pub fn pending_cancel(p: &Program) -> Unit:
 pub fn wait_cold(p: &Program) -> Unit:
     ptr := p.pointer()
     let mut b = p.build("rt:wait_cold", [ptr], [ptr])
-    at := over_child(&mut b, p, F_SAVED + 4, false, .WaitPoll, .PendingCancel)
+    at := over_child(&mut b, p, F_SAVED + 4, false, .WaitPoll, .WaitCancel)
     cell := b.param(0)
     b.store(at, F_SAVED, cell_epoch(&mut b, p, cell))
     b.give(&[at])
@@ -558,6 +555,19 @@ pub fn wait_poll(p: &Program) -> Unit:
     b.place(waits)
     link_current(&mut b, cell)
     pending(&mut b, .Some(before))
+    b.finish()
+
+## `rt:wait_cancel(frame)`: as `rt:host_cancel` does, signals who waited on the
+## frame, whom no signal of the cell may wake, and asks the driver for another
+## poll. The cell's other waiters poll again for nothing, once for any number of
+## cancels: their edges go with the first.
+pub fn wait_cancel(p: &Program) -> Unit:
+    let mut b = p.build("rt:wait_cancel", [p.pointer()], [])
+    frame := b.param(0)
+    goes_on := b.then(b.ask(.CancelCheck, &[frame], .I32))
+    cell := b.load(b.reference(), frame, F_CHILD)
+    signal_cell(&mut b, cell)
+    b.place(goes_on)
     b.finish()
 
 ## `rt:idle_hook(hook)`: installs std's idle hook, a top-level function's

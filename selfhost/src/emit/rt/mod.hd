@@ -135,6 +135,7 @@ pub fn helper(h: &Helper, p: &Program) -> Unit:
         .PendingCancel => task.pending_cancel(p)
         .WaitCold => task.wait_cold(p)
         .WaitPoll => task.wait_poll(p)
+        .WaitCancel => task.wait_cancel(p)
         .IdleHook => task.idle_hook(p)
         .IdleWake => task.idle_wake(p)
         .IdleBlock => task.idle_block(p)
