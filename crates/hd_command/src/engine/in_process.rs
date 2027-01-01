@@ -114,12 +114,14 @@ fn runtime_stub(name: &str) -> Result<std::path::PathBuf, String> {
     ))
 }
 
-/// Identity of the standalone packaging inputs (both runtime stubs + `frames`
-/// panic stage) folded into an executable's incremental cache key. Which of the
+/// Identity of the standalone packaging inputs (both runtime stubs, the `frames`
+/// panic stage and the program that serves the network) folded into an executable's incremental cache key. Which of the
 /// stubs an executable has follows from its program, which has a key of its own.
 pub(crate) fn standalone_key() -> Result<hd_base::Hash128, String> {
-    let mut h = hd_base::StableHasher::new("standalone-stub-v3");
+    let mut h = hd_base::StableHasher::new("standalone-stub-v4");
     h.hash(crate::selfhost::stage_hash(hd_stages::Program::Frames)?);
+    #[cfg(unix)]
+    h.hash(super::served::key()?);
     for name in [host::standalone::RUNTIME, host::standalone::RUNTIME_OFFLINE] {
         let stub = runtime_stub(name)?;
         let meta = std::fs::metadata(&stub).map_err(|e| format!("{}: {e}", stub.display()))?;
@@ -155,8 +157,9 @@ pub(crate) fn open_standalone_keys(
 }
 
 /// Packages `native_bytes` with the runtime stub that its imports need, baked grants,
-/// C-provider libraries, precomputed `cli.cap.total.refuse` message, and the
-/// lazily-loaded `frames` panic line-table stage image.
+/// C-provider libraries, precomputed `cli.cap.total.refuse` message, the
+/// lazily-loaded `frames` panic line-table stage image, and the program that serves
+/// its network if it may not call the system itself.
 pub(crate) fn package_standalone(
     native_bytes: &[u8],
     program: String,
@@ -187,6 +190,12 @@ pub(crate) fn package_standalone(
     let frames_path = crate::selfhost::stage_image(hd_stages::Program::Frames)?.file()?;
     let frames_bytes =
         std::fs::read(&frames_path).map_err(|e| format!("{}: {e}", frames_path.display()))?;
+    let serving_bytes = serving_image(&imports)?;
+    let images = host::standalone::Images {
+        native: native_bytes,
+        frames: &frames_bytes,
+        serving: &serving_bytes,
+    };
     let config = host::standalone::StandaloneConfig {
         program,
         grants,
@@ -197,13 +206,19 @@ pub(crate) fn package_standalone(
         c_libraries: libraries(c),
     };
     let stub_cache = crate::cache_root().join("native");
-    host::standalone::package_cached(
-        &stub_bytes,
-        native_bytes,
-        &config,
-        Some(&frames_bytes),
-        Some(&stub_cache),
-    )
+    host::standalone::package_cached(&stub_bytes, &images, &config, Some(&stub_cache))
+}
+
+/// The image that serves the network of an executable with these imports, or
+/// nothing if it needs none.
+fn serving_image(imports: &[(String, String)]) -> Result<Vec<u8>, String> {
+    #[cfg(unix)]
+    if host::Network::is_served(imports) {
+        let path = super::served::image()?;
+        return std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()));
+    }
+    let _ = imports;
+    Ok(Vec::new())
 }
 
 /// A build's release image (#2826): each function that the last build of

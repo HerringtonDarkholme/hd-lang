@@ -1,12 +1,11 @@
-//! `WireServer` dispatch over the existing reactor; returned providers reuse
-//! ordinary Clock, Console and `WireHttp` methods with stable default handles.
+//! `WireServer` dispatch over the existing reactor.
 use super::{
     CancelReason, Error, Limits, RequestEnd, RequestId, Server, WireIncoming, WireResponse,
 };
-use crate::abi::{self, HostMethod, Id, Trait};
+use crate::abi::{self, HostMethod, Id};
 use crate::codec::{Dec, Enc, Wire, encode};
 use crate::host::offload::{finished, not_completed};
-use crate::host::{Host, Ret, Stop, bytes, int_arg, usize_arg};
+use crate::host::{Host, Ret, Stop, bytes, usize_arg};
 use crate::runtime::reactor::Done;
 use hd_engine::{Caller, Val};
 use std::time::Duration;
@@ -132,62 +131,6 @@ fn incoming(value: WireIncoming) -> abi::WireIncoming {
         scoped: false,
     }
 }
-fn root(method: Id) -> Option<Id> {
-    Some(match method {
-        Id::HttpServerHttpSend => Id::HttpSend,
-        Id::HttpServerClockNow => Id::ClockNow,
-        Id::HttpServerClockMonotonic => Id::ClockMonotonic,
-        Id::HttpServerClockSleep => Id::ClockSleep,
-        Id::HttpServerConsoleWriteSync => Id::ConsoleWriteSync,
-        Id::HttpServerConsoleWriteErrorSync => Id::ConsoleWriteErrorSync,
-        Id::HttpServerConsoleStdout => Id::ConsoleStdout,
-        Id::HttpServerConsoleStderr => Id::ConsoleStderr,
-        Id::HttpServerConsoleIsTerminal => Id::ConsoleIsTerminal,
-        Id::HttpServerConsoleTerminalSize => Id::ConsoleTerminalSize,
-        _ => return None,
-    })
-}
-/// Whether `method` is of what a request hands out: the program's own providers.
-#[cfg(unix)]
-pub(crate) fn is_hosts(method: Id) -> bool {
-    let clients = [
-        Id::HttpServerClient,
-        Id::HttpServerClock,
-        Id::HttpServerConsole,
-    ];
-    root(method).is_some() || clients.contains(&method)
-}
-fn ordinary(
-    method: &'static HostMethod,
-    root: Id,
-    finish: bool,
-    caller: &mut Caller<'_, Host>,
-    params: &[Val],
-) -> hd_engine::Result<Ret> {
-    // Id and METHODS share the generator's row order: cost: O(1).
-    let original = abi::METHODS
-        .get(root as usize)
-        .filter(|m| m.id == root)
-        .ok_or_else(|| Stop::Internal("returned provider has no root method".into()))?;
-    let params = if finish {
-        params
-    } else {
-        if int_arg(params, 0)? != 1 {
-            return Err(Stop::Contract("invalid default provider handle".into()).into());
-        }
-        &params[1..]
-    };
-    match original.trait_ {
-        #[cfg(unix)]
-        Trait::Http if crate::served::serves(caller.data(), original) => {
-            crate::served::call(original, finish, caller, params)
-        }
-        Trait::Http => crate::http::call(original, finish, caller, params),
-        Trait::Clock => crate::sys::call(original, finish, caller, params),
-        Trait::Console => crate::console::call(original, finish, caller, params),
-        _ => Err(crate::host::misrouted(method)),
-    }
-}
 enum Call {
     Accept,
     Read(RequestId, usize),
@@ -202,9 +145,6 @@ pub(crate) fn call(
     caller: &mut Caller<'_, Host>,
     params: &[Val],
 ) -> hd_engine::Result<Ret> {
-    if let Some(root) = root(method.id) {
-        return ordinary(method, root, finish, caller, params);
-    }
     if finish {
         let Done::Server(mut reply) = finished(caller, params)? else {
             return Err(not_completed());
@@ -233,13 +173,6 @@ pub(crate) fn call(
         bytes(caller, params, offset)?
     };
     let mut dec = Dec::new(&buffer);
-    if matches!(
-        method.id,
-        Id::HttpServerClient | Id::HttpServerClock | Id::HttpServerConsole
-    ) {
-        let _ = abi::RequestId::dec(&mut dec)?;
-        return Ok(Ret::value(&1u32));
-    }
     if method.id == Id::HttpServerStart {
         let limits = abi::ServerLimits::dec(&mut dec)?;
         if caller.data().server.server.is_some() {

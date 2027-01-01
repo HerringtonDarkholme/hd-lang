@@ -282,9 +282,14 @@ bytes (`std-net.cancel.read`). The first such call of a run starts the instance.
 compiles the program the first time that a cache lacks it, in two or three seconds, and keeps
 the image beside those of the stages (`crates/hd_command/src/engine/served.rs`); it then
 starts in a millisecond. Each call costs two switches between threads, about 25
-microseconds. The clients that a server's request hands out are the program's own. A
-process that offers no such program, an embedder or any on Windows, has the host's
-providers.
+microseconds. The clients that a server's request hands out are the program's own
+(`crates/hd_host/src/request_clients.rs`).
+
+So the host has no sockets, HTTP client or HTTP server of its own on Linux and macOS:
+`crates/hd_host/src/{net,http,server}`, and ureq, hyper and rustls under them, are for
+Windows alone. A program that embeds the engine there and runs a program that may not
+call the system itself has to offer the serving program (`hd_host::served::offer`), or
+each of its network calls ends the run with an internal error.
 
 **Who sleeps.** Where a native program waits for times or for its own open files, it
 sleeps itself, in `epoll_wait` or `kevent` (`lib/std/rt/reactor.hd`), and not in
@@ -448,7 +453,9 @@ the variant index and the path.
   so the linker drops them; `hd build --release` takes that runtime for a
   program that imports none of the three. Code that every runtime reaches
   must take the run's `Network` and never name `ALL`; a test looks for
-  TLS in the stub.
+  TLS in the stub. Only Windows has these providers. On Linux and macOS a
+  program calls the system itself, and the executable of one over a Wasm
+  memory that imports any of the three carries the serving program (§17.2).
 - **The runtime without the network is static on Linux.** A release links
   `hd-runtime-min-offline` with musl (`scripts/static-runtime.sh`): a dynamic
   linker, glibc and `libgcc_s` are most of what a small program's start

@@ -7,7 +7,6 @@ use hd_engine::Memory;
 use hd_run::Grants;
 
 use super::Stop;
-use crate::net;
 use crate::runtime::reactor::{Done, Reactor, Stream, Work};
 
 /// The same logical directory is used by filesystem calls and Sys reads.
@@ -141,7 +140,8 @@ pub struct Host {
     pub(crate) noticed: HashSet<String>,
     /// The providers of `Http`, `HttpServer` and `Net`, if the run has them.
     pub(crate) network: crate::Network,
-    pub(crate) net: net::Client,
+    #[cfg(windows)]
+    pub(crate) net: crate::net::Client,
     /// The program that serves this instance's calls, once it made one.
     #[cfg(unix)]
     pub(crate) served: crate::served::Client,
@@ -149,8 +149,10 @@ pub struct Host {
     /// program.
     #[cfg(unix)]
     pub(crate) serving: Option<std::sync::Arc<crate::served::Shared>>,
+    #[cfg(windows)]
     pub(crate) server: crate::server::provider::State,
     /// What tells a native program that it is to stop ([`Host::tell_stop`]).
+    #[cfg(unix)]
     stop: Option<hd_run::signals::Subscription>,
     deadline: Option<Instant>,
     pub(crate) fixture: crate::profiles::State,
@@ -351,12 +353,15 @@ impl Host {
             sandbox: crate::fs::Sandbox::default(),
             noticed: HashSet::default(),
             network,
-            net: net::Client::default(),
+            #[cfg(windows)]
+            net: crate::net::Client::default(),
             #[cfg(unix)]
             served: crate::served::Client::default(),
             #[cfg(unix)]
             serving: None,
+            #[cfg(windows)]
             server: crate::server::provider::State::default(),
+            #[cfg(unix)]
             stop: None,
             deadline,
             fixture: crate::profiles::State::default(),
@@ -667,6 +672,7 @@ impl Host {
     /// Keeps what an ended operation had read for the next call on its socket.
     fn unread(&mut self, done: Done) {
         match done {
+            #[cfg(windows)]
             Done::Net(done) => self.net.unread(done),
             #[cfg(unix)]
             Done::Served(reply) => self.served.unread(reply),
@@ -676,10 +682,13 @@ impl Host {
 
     /// Releases sockets even for a retained instance.
     fn close(&mut self) {
-        self.net.stop();
         #[cfg(unix)]
         self.served.stop();
-        self.server.close();
+        #[cfg(windows)]
+        {
+            self.net.stop();
+            self.server.close();
+        }
     }
 
     /// A durable resume's lost handles (`hd_run::durable::Repairs::lost`),
@@ -705,6 +714,7 @@ impl Host {
                 "TcpStream" | "TcpListener" | "UdpSocket" => {
                     #[cfg(unix)]
                     self.served.lose(number);
+                    #[cfg(windows)]
                     self.net.lose(number);
                 }
                 "StdinHandle" | "Write" | "Console" | "Clock" | "Http" => {}

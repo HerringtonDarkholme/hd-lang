@@ -86,7 +86,11 @@ pub(super) fn rt(
             let _ = (name, to);
             Ret::void()
         }
-        Rt::Served => Ret::int(super::super::served::served(caller, params)?),
+        #[cfg(unix)]
+        Rt::Served => Ret::int(crate::served::served(caller, params)?),
+        // No run serves another's calls: an ordinary one is told so.
+        #[cfg(not(unix))]
+        Rt::Served => Ret::int(-2),
         Rt::Stop => {
             let to = i32::try_from(int_arg(params, 0)?).unwrap_or(-1);
             caller.data_mut().tell_stop(to)?;

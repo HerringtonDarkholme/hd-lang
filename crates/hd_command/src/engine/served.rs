@@ -20,7 +20,7 @@ Net = true
 
 /// What the image depends on: this compiler, its standard library and the
 /// program. The engine refuses one that another engine made.
-fn key() -> Result<Hash128, String> {
+pub(crate) fn key() -> Result<Hash128, String> {
     let mut h = StableHasher::new("served-v1");
     h.str(&hd_driver::compiler());
     h.hash(crate::stdlib::library()?.hash);
@@ -30,6 +30,11 @@ fn key() -> Result<Hash128, String> {
     Ok(h.finish())
 }
 
+pub(crate) fn opened() -> Result<hd_run::artifact::Native, String> {
+    hd_run::artifact::Native::open(&image()?)
+}
+
+/// Where the image is.
 pub(crate) fn image() -> Result<PathBuf, String> {
     let name = format!("served-{:032x}.native", key()?.0);
     if let Some(found) = crate::selfhost::found(&name) {

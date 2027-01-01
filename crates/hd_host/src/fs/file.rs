@@ -74,9 +74,9 @@ impl Access {
 }
 
 /// The most bytes one read of a special file asks of the OS: the buffer
-/// a pipe or device read fills at once, as `net::CHUNK` is for a socket.
+/// a pipe or device read fills at once, as it is for a socket.
 /// A shorter chunk is a valid `read!` result (`std-io.read.at-most`).
-const SPECIAL_CHUNK: usize = crate::net::CHUNK;
+const SPECIAL_CHUNK: usize = crate::runtime::native_io::CHUNK;
 
 /// An open file and whether it is special.
 struct Open {

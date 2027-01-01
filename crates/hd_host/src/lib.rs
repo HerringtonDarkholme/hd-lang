@@ -43,18 +43,21 @@ mod console;
 mod engine;
 mod fs;
 mod host;
+#[cfg(windows)]
 mod http;
 mod instance;
 #[cfg(feature = "testing")]
 pub mod internals;
 mod limits;
 pub mod native;
+#[cfg(windows)]
 mod net;
 mod network;
 #[allow(unsafe_code)]
 mod precompiled;
 mod process;
 mod profiles;
+mod request_clients;
 mod run;
 mod runtime;
 #[cfg(feature = "compiler")]
@@ -63,6 +66,7 @@ mod sampling;
 pub mod scenario;
 #[cfg(unix)]
 pub mod served;
+#[cfg(windows)]
 mod server;
 #[cfg(feature = "compiler")]
 mod session;

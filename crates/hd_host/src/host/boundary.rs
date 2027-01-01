@@ -98,6 +98,7 @@ pub(crate) struct Site {
 pub(crate) struct Delivery {
     pub(crate) payload: Option<Vec<u8>>,
     pub(crate) directory: Option<Box<crate::fs::temp::Directory>>,
+    #[cfg(windows)]
     pub(crate) server: Option<Box<crate::server::provider::Publication>>,
 }
 
@@ -209,6 +210,7 @@ pub(crate) fn deliver(caller: &mut Caller<'_, Host>, delivery: Delivery) -> hd_e
     if let Some(bytes) = delivery.payload {
         put_bytes(caller, &bytes)?;
     }
+    #[cfg(windows)]
     if let Some(server) = delivery.server {
         server.publish();
     }

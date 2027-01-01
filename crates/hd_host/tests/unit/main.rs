@@ -13,9 +13,11 @@ pub(crate) mod fs;
 #[path = "../support/hd_source.rs"]
 pub(crate) mod hd_source;
 pub(crate) mod host;
+#[cfg(windows)]
 pub(crate) mod http;
 pub(crate) mod limits;
 pub(crate) mod native;
+#[cfg(windows)]
 pub(crate) mod net;
 pub(crate) mod process;
 mod run;

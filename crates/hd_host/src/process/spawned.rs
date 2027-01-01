@@ -52,7 +52,7 @@ pub(crate) const STDIN: u32 = u32::MAX - 3;
 pub(crate) const OUTPUT: u32 = u32::MAX - 4;
 
 /// The most bytes one read of a pipe asks the OS for.
-const CHUNK: usize = crate::net::CHUNK;
+const CHUNK: usize = crate::runtime::native_io::CHUNK;
 
 /// A spawned child until its release: what runs, and the pipes the
 /// program has not taken.

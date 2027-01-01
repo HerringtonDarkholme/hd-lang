@@ -66,6 +66,7 @@ pub enum Want {
 /// Each capability that moves onto the `hd-io` runtime adds its variant.
 pub enum Done {
     /// A `WireServer` reply owns an undelivered listener or admitted lease.
+    #[cfg(windows)]
     Server(crate::server::provider::Reply),
     /// Executable lookup's encoded optional path or error.
     ProcessLookup(crate::codec::Enc),
@@ -77,8 +78,10 @@ pub enum Done {
     /// own: the encoded result, or `None` for the time-limit trap.
     Child(Option<crate::codec::Enc>),
     /// A `Net` operation's result.
+    #[cfg(windows)]
     Net(crate::net::Done),
     /// `Http.send!`: the response or the failure.
+    #[cfg(windows)]
     Http(crate::http::client::Sent),
     /// An `Fs` call on a special file: its encoded result.
     Fs(crate::codec::Enc),

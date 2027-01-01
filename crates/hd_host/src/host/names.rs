@@ -12,8 +12,8 @@
 //! (Tokio's bound); one that had nothing to do for ten seconds ends.
 
 use std::collections::VecDeque;
-use std::io::Write as _;
-use std::net::SocketAddr;
+use std::io::{self, Write as _};
+use std::net::{SocketAddr, ToSocketAddrs as _};
 use std::os::fd::{FromRawFd as _, OwnedFd};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -78,7 +78,8 @@ fn work() {
     loop {
         if let Some((name, mut to)) = pool.jobs.pop_front() {
             drop(pool);
-            let found = crate::net::socket::lookup_addresses((name.as_str(), 0));
+            let asked = || Ok((name.as_str(), 0).to_socket_addrs()?.collect());
+            let found = of_configured_families(asked, configured_families);
             // It fails only where the program reads no more.
             let _ = to.write_all(&records(&found.unwrap_or_default()));
             drop(to);
@@ -98,6 +99,41 @@ fn work() {
     }
 }
 
+/// What `lookup` gives, without the addresses of a family that this machine has no
+/// route for; `configured` says so of IPv4 and IPv6.
+pub fn of_configured_families(
+    lookup: impl FnOnce() -> io::Result<Vec<SocketAddr>>,
+    configured: impl FnOnce() -> (bool, bool),
+) -> io::Result<Vec<SocketAddr>> {
+    let addresses = lookup()?;
+    let (ipv4, ipv6) = configured();
+    let keep = |address: &SocketAddr| if address.is_ipv4() { ipv4 } else { ipv6 };
+    // A route probe may miss an otherwise usable family. Preserve the
+    // original candidates when filtering would leave no way to connect.
+    if addresses.iter().any(keep) {
+        Ok(addresses.into_iter().filter(keep).collect())
+    } else {
+        Ok(addresses)
+    }
+}
+
+/// Approximate `AI_ADDRCONFIG` using safe route selection, once per lookup.
+/// Connecting a UDP socket chooses a local address without sending a packet.
+fn configured_families() -> (bool, bool) {
+    fn configured(bind: &str, destination: &str) -> bool {
+        std::net::UdpSocket::bind(bind)
+            .and_then(|socket| {
+                socket.connect(destination)?;
+                socket.local_addr()
+            })
+            .is_ok_and(|address| !address.ip().is_unspecified() && !address.ip().is_loopback())
+    }
+    (
+        configured("0.0.0.0:0", "192.0.2.1:9"),
+        configured("[::]:0", "[2001:db8::1]:9"),
+    )
+}
+
 /// Each address as the 24 bytes that `std.rt.names` reads: its halves, IPv4's in the
 /// last 32 bits, the number of its network, and whether it is IPv6's.
 fn records(found: &[SocketAddr]) -> Vec<u8> {
@@ -107,8 +143,11 @@ fn records(found: &[SocketAddr]) -> Vec<u8> {
             SocketAddr::V4(v4) => (u128::from(v4.ip().to_bits()), 0, 0),
             SocketAddr::V6(v6) => (v6.ip().to_bits(), v6.scope_id(), 1u32),
         };
-        out.extend_from_slice(&((bits >> 64) as u64).to_ne_bytes());
-        out.extend_from_slice(&((bits & u128::from(u64::MAX)) as u64).to_ne_bytes());
+        let (high, low) = (bits >> 64, bits & u128::from(u64::MAX));
+        for half in [high, low] {
+            // ruled out: a half of the address is 64 bits.
+            out.extend_from_slice(&u64::try_from(half).unwrap_or(0).to_ne_bytes());
+        }
         out.extend_from_slice(&scope.to_ne_bytes());
         out.extend_from_slice(&v6.to_ne_bytes());
     }

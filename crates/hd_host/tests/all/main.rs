@@ -9,6 +9,10 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+#[cfg(unix)]
+#[path = "../support/serving.rs"]
+mod serving;
+
 mod ended_instance;
 mod native_companion;
 mod node_stages;

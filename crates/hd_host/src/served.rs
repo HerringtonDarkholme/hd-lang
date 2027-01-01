@@ -18,22 +18,21 @@
 use std::collections::VecDeque;
 use std::io::Write as _;
 use std::os::fd::IntoRawFd as _;
-use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use hd_engine::{Caller, Val};
+use hd_run::artifact::Native;
 
-use crate::abi::{HostMethod, Output, Trait};
-use crate::codec::{Dec, Enc};
+use crate::abi::{self, HostMethod, Output, Trait};
+use crate::codec::{Dec, Enc, Wire as _};
 use crate::host::offload::{finished, not_completed};
 use crate::host::{Host, HostIo, Ret, Stop, bytes, int_arg};
 use crate::process::environment::Environment;
 use crate::runtime::reactor::{Done, Inbox};
 
-/// Gives the path of the serving program's native image, which it makes if
-/// there is none yet.
-pub type Offer = fn() -> Result<PathBuf, String>;
+/// Gives the serving program's native image, which it makes if there is none yet.
+pub type Offer = fn() -> Result<Native, String>;
 
 static OFFER: OnceLock<Offer> = OnceLock::new();
 
@@ -292,12 +291,16 @@ pub(crate) struct Client {
     running: Option<(Arc<Shared>, std::thread::JoinHandle<()>)>,
     /// The sockets that a resumed run had open, which are closed now.
     lost: Vec<i64>,
+    /// The last number that a socket of the run got.
+    last: i64,
 }
 
 impl Client {
     /// See [`Host::lose`].
     pub(crate) fn lose(&mut self, handle: u64) {
-        self.lost.push(i64::try_from(handle).unwrap_or(i64::MAX));
+        let handle = i64::try_from(handle).unwrap_or(i64::MAX);
+        self.lost.push(handle);
+        self.last = self.last.max(handle);
     }
 
     fn start(
@@ -388,7 +391,7 @@ fn serve(
     setup: &hd_run::HostSetup,
     shared: &Arc<Shared>,
 ) -> Result<(), String> {
-    let native = hd_run::artifact::Native::open(&offer()?)?;
+    let native = offer()?;
     if !greet(lost, shared)? {
         return Ok(());
     }
@@ -456,13 +459,67 @@ fn greet(lost: &[i64], shared: &Shared) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Refuses what no hd program asks for, as the host's own providers do: an
+/// argument that does not decode, and a handle that no call gave.
+///
+/// cost: linear in the arguments, which it reads once.
+fn check(method: &HostMethod, numbers: &[i64], bytes: &[u8], last: i64) -> hd_engine::Result<()> {
+    fn is<T: crate::codec::Wire>(read: &mut Dec<'_>) -> hd_engine::Result<()> {
+        T::dec(read)?;
+        Ok(())
+    }
+    let mut read = Dec::new(bytes);
+    match method.name {
+        "send" => is::<abi::WireRequest>(&mut read)?,
+        "start" => is::<abi::ServerLimits>(&mut read)?,
+        "read" | "cancelled" => is::<abi::RequestId>(&mut read)?,
+        "respond" => {
+            is::<(abi::RequestId, abi::WireResponse)>(&mut read)?;
+            is::<bool>(&mut read)?;
+        }
+        "write" => {
+            let _ = abi::RequestId::dec(&mut read)?;
+            let _ = read.bytes()?;
+        }
+        "finish" => is::<(abi::RequestId, abi::RequestEnd)>(&mut read)?,
+        "connect" | "listen" | "bind_udp" => drop(read.str()?),
+        "TcpStream.write" => {
+            let _ = read.bytes()?;
+        }
+        "UdpSocket.send_to" => {
+            let _ = read.str()?;
+            let _ = read.bytes()?;
+        }
+        "TcpStream.set_timeout"
+        | "TcpListener.set_timeout"
+        | "UdpSocket.set_timeout"
+        | "TcpStream.set_keepalive" => is::<Option<abi::Duration>>(&mut read)?,
+        _ => {}
+    }
+    let has_handle = method.trait_ == Trait::Net && method.name.contains('.');
+    if has_handle && !numbers.first().is_some_and(|n| (1..=last).contains(n)) {
+        return Err(Stop::Contract("an operation on a handle the host never made".into()).into());
+    }
+    Ok(())
+}
+
+/// The number of the handle that the encoded result of `method` gives.
+fn given(method: &str, result: &[u8]) -> Option<i64> {
+    if !["connect", "listen", "bind_udp", "TcpListener.accept"].contains(&method) {
+        return None;
+    }
+    let mut read = Dec::new(result);
+    let number = Result::<u64, abi::NetError>::dec(&mut read).ok()?.ok()?;
+    i64::try_from(number).ok()
+}
+
 /// Whether a program serves the calls of `method`, as far as hd has providers
 /// that need nothing of this host. What a server's request hands out is the
 /// program's own.
 pub(crate) fn serves(host: &Host, method: &HostMethod) -> bool {
     let has = match method.trait_ {
         Trait::Net | Trait::Http => true,
-        Trait::HttpServer => !crate::server::provider::is_hosts(method.id),
+        Trait::HttpServer => !crate::request_clients::has(method.id),
         _ => false,
     };
     has && host.serving.is_none() && OFFER.get().is_some()
@@ -481,7 +538,11 @@ pub(crate) fn call(
             return Err(not_completed());
         };
         return match reply.result {
-            Ok(result) => Ok(Ret::bytes(result)),
+            Ok(result) => {
+                let client = &mut caller.data_mut().served;
+                client.last = client.last.max(given(method.name, &result).unwrap_or(0));
+                Ok(Ret::bytes(result))
+            }
             Err(why) => Err(stopped(&why)),
         };
     }
@@ -495,6 +556,7 @@ pub(crate) fn call(
         None => Vec::new(),
     };
     let host = caller.data_mut();
+    check(method, &numbers, &bytes, host.served.last)?;
     // The serving program has the program's grants, and checks each call by them.
     let offer = *OFFER
         .get()

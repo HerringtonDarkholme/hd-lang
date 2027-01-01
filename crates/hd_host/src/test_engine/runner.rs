@@ -245,12 +245,13 @@ impl BodyRunner for NativeBodyRunner {
         let mut status = status;
         if !trapped && status == 0 && skipped.is_none() {
             let host = instance.store.data();
+            #[cfg(windows)]
             let counts = host
                 .net
                 .open_counts()
                 .map(|(kind, n)| (kind.to_owned(), n as u64));
             #[cfg(unix)]
-            let counts = counts.into_iter().chain(host.served.open_counts());
+            let counts = host.served.open_counts();
             let open: Vec<String> = counts
                 .into_iter()
                 .filter(|(_, n)| *n > 0)

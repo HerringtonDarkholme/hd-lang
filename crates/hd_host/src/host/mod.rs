@@ -38,11 +38,11 @@ use crate::runtime::reactor::now_ns;
 use hd_host_abi::messages;
 
 pub(crate) mod boundary;
-mod call;
+pub(crate) mod call;
 mod kind;
 mod link;
 #[cfg(unix)]
-mod names;
+pub(crate) mod names;
 pub(crate) mod offload;
 pub(crate) mod output;
 pub(crate) mod package;

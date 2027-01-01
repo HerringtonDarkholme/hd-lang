@@ -286,6 +286,7 @@ pub(crate) struct Ret {
     /// An unpublished resource, cleaned if dispatch cannot deliver its reply.
     /// Boxed so ordinary scalar replies grow by only one pointer.
     pub(crate) directory: Option<Box<crate::fs::temp::Directory>>,
+    #[cfg(windows)]
     pub(crate) server: Option<Box<crate::server::provider::Publication>>,
 }
 
@@ -302,6 +303,7 @@ impl Ret {
             value,
             payload: None,
             directory: None,
+            #[cfg(windows)]
             server: None,
         }
     }
@@ -319,6 +321,7 @@ impl Ret {
             value: Value::Int(i64::try_from(bytes.len()).unwrap_or(i64::MAX)),
             payload: Some(bytes),
             directory: None,
+            #[cfg(windows)]
             server: None,
         }
     }
@@ -338,6 +341,7 @@ impl Ret {
             value: Value::Pair(0, length),
             payload: Some(bytes),
             directory: None,
+            #[cfg(windows)]
             server: None,
         })
     }
@@ -353,6 +357,7 @@ impl Ret {
             value: Value::Int(i64::from(count)),
             payload: (!handles.is_empty()).then_some(bytes),
             directory: None,
+            #[cfg(windows)]
             server: None,
         })
     }

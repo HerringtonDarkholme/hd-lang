@@ -32,7 +32,7 @@ pub(crate) fn call(
 
 /// A host method of the ABI model: its one import, or its `.start`, or its
 /// `.finish` when `finish`.
-fn host(
+pub(crate) fn host(
     method: &'static HostMethod,
     finish: bool,
     caller: &mut Caller<'_, Host>,
@@ -50,6 +50,9 @@ fn host(
         Trait::FsRead | Trait::FsWrite => fs::call(method, finish, caller, params),
         Trait::Process => process::call(method, finish, caller, params),
         Trait::Workers | Trait::WorkerPort => workers::call(method, finish, caller, params),
+        Trait::HttpServer if crate::request_clients::has(method.id) => {
+            crate::request_clients::call(method, finish, caller, params)
+        }
         Trait::Http | Trait::HttpServer | Trait::Net => {
             let network = caller.data().network;
             network.call(method, finish, caller, params)
