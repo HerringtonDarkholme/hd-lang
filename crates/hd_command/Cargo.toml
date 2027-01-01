@@ -17,6 +17,11 @@ name = "hd-runtime"
 path = "src/bin/hd_runtime.rs"
 required-features = ["native"]
 
+[[bin]]
+name = "hd-runtime-offline"
+path = "src/bin/hd_runtime_offline.rs"
+required-features = ["native"]
+
 [features]
 # Local release-server hook; enabled by this crate's test-only self dependency.
 testing = []

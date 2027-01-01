@@ -111,6 +111,9 @@ pub struct RunOptions<'a> {
     pub cancel: Option<(&'a HostInterrupt, Duration)>,
     #[cfg(feature = "compiler")]
     pub sample: Option<Sample<'a>>,
+    /// The providers of `Http`, `HttpServer` and `Net`; all, unless the
+    /// executable is one without them (`network.rs`).
+    pub network: crate::Network,
     /// The libraries of the module's C-bound root traits
     /// (`cli.host.c.file`): before the guest starts, each is opened, its
     /// entry symbol checked and its provider created, and the instance's

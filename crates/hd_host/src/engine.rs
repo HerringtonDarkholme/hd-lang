@@ -163,7 +163,7 @@ impl NativeEngine {
         setup: &HostSetup,
         io: HostIo,
     ) -> Result<NativeInstance, StartError> {
-        self.instantiate_host(m, host_of(setup, io))
+        self.instantiate_host(m, host_of(setup, io, crate::Network::ALL))
     }
 
     /// [`NativeEngine::instantiate_with`] with an embedder's native
@@ -186,7 +186,21 @@ impl NativeEngine {
         io: HostIo,
         bindings: crate::native::Bindings,
     ) -> Result<NativeInstance, StartError> {
-        self.instantiate_native(m, host_of(setup, io), Some(bindings), Entry::Main, None)
+        self.instantiate_bound(m, setup, io, bindings, crate::Network::ALL)
+    }
+
+    /// [`NativeEngine::instantiate_with_bindings`] with the network's providers
+    /// that `network` has.
+    pub(crate) fn instantiate_bound(
+        &self,
+        m: &Module,
+        setup: &HostSetup,
+        io: HostIo,
+        bindings: crate::native::Bindings,
+        network: crate::Network,
+    ) -> Result<NativeInstance, StartError> {
+        let host = host_of(setup, io, network);
+        self.instantiate_native(m, host, Some(bindings), Entry::Main, None)
     }
 
     /// [`NativeEngine::instantiate_with`], with the run's cancellation,
@@ -199,7 +213,7 @@ impl NativeEngine {
         options: &crate::RunOptions<'_>,
         #[cfg(feature = "compiler")] sampling: Option<crate::sampling::Collector>,
     ) -> Result<NativeInstance, StartError> {
-        let mut host = host_of(setup, io);
+        let mut host = host_of(setup, io, options.network);
         if options.engine.is_some_and(|engine| {
             engine
                 .lock()
@@ -286,6 +300,7 @@ impl NativeEngine {
             config: self.config,
             engine: Arc::clone(&self.engine),
             profile: self.profile,
+            network: host.network,
             module: Arc::clone(&m.0),
             package: m.2.clone(),
             #[cfg(feature = "compiler")]
@@ -375,13 +390,14 @@ impl NativeEngine {
 }
 
 /// The host state of one instance of `setup`, its standard streams on `io`.
-fn host_of(setup: &HostSetup, io: HostIo) -> Host {
+fn host_of(setup: &HostSetup, io: HostIo, network: crate::Network) -> Host {
     Host::new(
         io,
         setup.args.clone(),
         setup.program.clone(),
         setup.grants.clone(),
         setup.limits.wall_ms,
+        network,
     )
 }
 

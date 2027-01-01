@@ -557,7 +557,47 @@ fn standalone_build_reuse_moved_scopes_denied_and_host_packages() {
         "expected JS-only host refusal, got:\n{js_err}"
     );
 
-    // 6. Package named `files`: standalone release build collides with
+    // 6. A program without the network has the runtime without it. One that
+    //    imports `Net` has the whole runtime, and its sockets work.
+    let net_pkg = scratch.join("net-pkg");
+    std::fs::create_dir_all(net_pkg.join("src")).expect("src");
+    std::fs::write(
+        net_pkg.join("hd.toml"),
+        "[package]\nname = \"net\"\n\n[capabilities]\nConsole = true\nNet = true\n",
+    )
+    .expect("hd.toml");
+    std::fs::write(
+        net_pkg.join("src/main.hd"),
+        include_str!("../command/programs/standalone/listens.hd"),
+    )
+    .expect("main.hd");
+    let net_built = run_hd(&net_pkg, &["build", "--release", "--engine", "native"]);
+    assert!(
+        net_built.status.success(),
+        "hd build failed:\n{}",
+        String::from_utf8_lossy(&net_built.stderr)
+    );
+    let net_exe = net_pkg
+        .join("build/release")
+        .join(if cfg!(windows) { "net.exe" } else { "net" });
+    let listening = std::process::Command::new(&net_exe)
+        .output()
+        .expect("run net exe");
+    assert_eq!(
+        String::from_utf8_lossy(&listening.stdout),
+        "LISTENING\n",
+        "{}",
+        String::from_utf8_lossy(&listening.stderr)
+    );
+    // A label of TLS's keys: TLS is the largest part of the network's providers.
+    let has_tls = |exe: &std::path::Path| {
+        let bytes = std::fs::read(exe).expect("read exe");
+        bytes.windows(6).any(|at| at == b"tls13 ")
+    };
+    assert!(has_tls(&net_exe), "the whole runtime has TLS");
+    assert!(!has_tls(&exe), "a runtime without the network has TLS");
+
+    // 7. Package named `files`: standalone release build collides with
     //    `build/release/files/` and is refused cleanly in both orders.
     let single_exe = if cfg!(windows) { "a.exe" } else { "a" };
     for (label, single_first) in [("pkg-then-file", false), ("file-then-pkg", true)] {

@@ -80,24 +80,24 @@ pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
     host::precompile_key(epochs)
 }
 
-/// Locates the prebuilt `hd-runtime` stub binary beside `hd`, via `HD_RUNTIME`,
-/// or in a checkout's `target/{runtime,dist,release,debug}/`.
-fn runtime_stub() -> Result<std::path::PathBuf, String> {
+/// Locates the prebuilt runtime stub `name` ([`host::standalone::runtime_name`])
+/// beside `hd`, via `HD_RUNTIME`, or in a checkout's
+/// `target/{runtime,dist,release,debug}/`.
+fn runtime_stub(name: &str) -> Result<std::path::PathBuf, String> {
     let exe = std::env::current_exe().ok();
     let exe_dir = exe.as_deref().and_then(std::path::Path::parent);
-    if let Some(found) = host::standalone::find_runtime_stub(exe_dir)? {
+    if let Some(found) = host::standalone::find_runtime_stub(exe_dir, name)? {
         return Ok(found);
     }
     if let Some(dev_stages) = hd_stages::DEV_STAGES_DIR
         && let Some(target_dir) = std::path::Path::new(dev_stages).parent()
     {
-        let names: [&str; 2] = if cfg!(windows) {
-            ["hd-runtime.exe", "hd-runtime-min.exe"]
-        } else {
-            ["hd-runtime", "hd-runtime-min"]
-        };
+        let suffix = std::env::consts::EXE_SUFFIX;
+        // `hd_host`'s own binaries, which have no compiler in them.
+        let min = name.replacen("hd-runtime", "hd-runtime-min", 1);
+        let names = [format!("{name}{suffix}"), format!("{min}{suffix}")];
         for profile in ["runtime", "dist", "release", "debug"] {
-            for name in names {
+            for name in &names {
                 let candidate = target_dir.join(profile).join(name);
                 if candidate.is_file() {
                     return Ok(candidate);
@@ -105,28 +105,30 @@ fn runtime_stub() -> Result<std::path::PathBuf, String> {
             }
         }
     }
-    Err(
-        "cannot find hd-runtime stub for standalone executable; install a complete hd release, \
-         build it with `cargo build -p hd_command --features native --bin hd-runtime`, \
+    Err(format!(
+        "cannot find {name} stub for standalone executable; install a complete hd release, \
+         build it with `cargo build -p hd_command --features native --bin {name}`, \
          or set HD_RUNTIME"
-            .to_owned(),
-    )
+    ))
 }
 
-/// Identity of the standalone packaging inputs (`hd-runtime` stub + `frames`
-/// panic stage) folded into an executable's incremental cache key.
+/// Identity of the standalone packaging inputs (both runtime stubs + `frames`
+/// panic stage) folded into an executable's incremental cache key. Which of the
+/// stubs an executable has follows from its program, which has a key of its own.
 pub(crate) fn standalone_key() -> Result<hd_base::Hash128, String> {
-    let stub = runtime_stub()?;
-    let meta = std::fs::metadata(&stub).map_err(|e| format!("{}: {e}", stub.display()))?;
-    let mtime = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0u128, |d| d.as_nanos());
-    let mut h = hd_base::StableHasher::new("standalone-stub-v2");
+    let mut h = hd_base::StableHasher::new("standalone-stub-v3");
     h.hash(crate::selfhost::stage_hash(hd_stages::Program::Frames)?);
-    h.u64(meta.len());
-    h.bytes(&mtime.to_le_bytes());
+    for name in [host::standalone::RUNTIME, host::standalone::RUNTIME_OFFLINE] {
+        let stub = runtime_stub(name)?;
+        let meta = std::fs::metadata(&stub).map_err(|e| format!("{}: {e}", stub.display()))?;
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0u128, |d| d.as_nanos());
+        h.u64(meta.len());
+        h.bytes(&mtime.to_le_bytes());
+    }
     Ok(h.finish())
 }
 
@@ -150,7 +152,7 @@ pub(crate) fn open_standalone_keys(
     ))
 }
 
-/// Packages `native_bytes` with the prebuilt `hd-runtime` stub, baked grants,
+/// Packages `native_bytes` with the runtime stub that its imports need, baked grants,
 /// C-provider libraries, precomputed `cli.cap.total.refuse` message, and the
 /// lazily-loaded `frames` panic line-table stage image.
 pub(crate) fn package_standalone(
@@ -161,7 +163,9 @@ pub(crate) fn package_standalone(
     denied_message: Option<String>,
     c: &[crate::node::CLibrary],
 ) -> Result<Vec<u8>, String> {
-    let stub_path = runtime_stub()?;
+    let image = hd_run::artifact::parse_bytes(native_bytes)?;
+    let imports = hd_run::module_imports(image.startup)?;
+    let stub_path = runtime_stub(host::standalone::runtime_name(&imports))?;
     let stub_key = standalone_key()?;
     let stub_bytes =
         std::fs::read(&stub_path).map_err(|e| format!("{}: {e}", stub_path.display()))?;

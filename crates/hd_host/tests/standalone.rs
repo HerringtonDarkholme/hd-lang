@@ -87,21 +87,25 @@ fn build_frames_image() -> Vec<u8> {
     artifact::encode(native, &wasm, key).expect("encode frames HDNATIV2")
 }
 
-fn find_runtime_stub() -> PathBuf {
-    if let Some(bin) = option_env!("CARGO_BIN_EXE_hd-runtime-min") {
+/// The runtime stub with the network's providers, or the one without.
+fn find_runtime_stub(offline: bool) -> PathBuf {
+    let built = if offline {
+        option_env!("CARGO_BIN_EXE_hd-runtime-min-offline")
+    } else {
+        option_env!("CARGO_BIN_EXE_hd-runtime-min")
+    };
+    if let Some(bin) = built {
         let p = PathBuf::from(bin);
         if p.is_file() {
             return p;
         }
     }
     let root = workspace_root();
-    let names: [&str; 2] = if cfg!(windows) {
-        ["hd-runtime.exe", "hd-runtime-min.exe"]
-    } else {
-        ["hd-runtime", "hd-runtime-min"]
-    };
+    let end = if offline { "-offline" } else { "" };
+    let names = ["hd-runtime", "hd-runtime-min"]
+        .map(|name| format!("{name}{end}{}", std::env::consts::EXE_SUFFIX));
     for profile in ["runtime", "dist", "release", "debug"] {
-        for name in names {
+        for name in &names {
             let p = root.join("target").join(profile).join(name);
             if p.is_file() {
                 return p;
@@ -109,7 +113,7 @@ fn find_runtime_stub() -> PathBuf {
         }
     }
     panic!(
-        "hd-runtime binary not found under {}/target/{{runtime,dist,release,debug}}/; build with `cargo build -p hd_host --features runtime-bin --bin hd-runtime-min`",
+        "hd-runtime binary not found under {}/target/{{runtime,dist,release,debug}}/; build with `cargo build -p hd_host --features runtime-bin --bins`",
         root.display()
     );
 }
@@ -254,6 +258,27 @@ fn engine_version_mismatch_is_refused_with_clear_message() {
 
 #[test]
 fn standalone_exe_runs_verifies_codesign_copy_grants_exits_and_panic_lines() {
+    standalone_exe_runs(&find_runtime_stub(false));
+}
+
+#[test]
+fn standalone_exe_without_the_network_runs_the_same() {
+    standalone_exe_runs(&find_runtime_stub(true));
+}
+
+/// Only `Network::ALL` names the network's providers, so a stub that is not
+/// given it must not hold them. TLS is the largest part.
+#[test]
+fn a_runtime_without_the_network_has_no_tls() {
+    let has_tls = |offline| {
+        let stub = std::fs::read(find_runtime_stub(offline)).expect("read stub");
+        stub.windows(6).any(|at| at == b"tls13 ")
+    };
+    assert!(has_tls(false));
+    assert!(!has_tls(true), "something names `Network::ALL`");
+}
+
+fn standalone_exe_runs(stub_path: &Path) {
     let tmp = tempfile::tempdir().expect("tempdir");
     let allowed_dir = tmp.path().join("allowed");
     let forbidden_dir = tmp.path().join("forbidden");
@@ -296,8 +321,7 @@ pub fn main!() -> ExitCode $ Args + Console + Env + FsRead:
 "#;
     let native_bytes = compile_hd_to_native(source, true);
     let frames_bytes = build_frames_image();
-    let stub_path = find_runtime_stub();
-    let stub_bytes = std::fs::read(&stub_path).expect("read hd-runtime stub");
+    let stub_bytes = std::fs::read(stub_path).expect("read hd-runtime stub");
 
     let grants = Grants::with_limits(vec![
         ("Env".into(), Limit::Entries(vec!["HD_ALLOWED_VAR".into()])),
@@ -479,7 +503,7 @@ pub fn main!() -> ExitCode $ Args + Console + Env + FsRead:
     // An unpackaged/stripped runtime stub NEVER executes argv[1] as machine code.
     let bare_native = tmp.path().join("payload.native");
     std::fs::write(&bare_native, &native_bytes).expect("write bare native");
-    let bare_out = Command::new(&stub_path)
+    let bare_out = Command::new(stub_path)
         .arg(&bare_native)
         .output()
         .expect("run bare stub");

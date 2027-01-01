@@ -534,7 +534,8 @@ replaces the pinned limit.
   `build/{debug,release}/NAME.wasm`, or `files/STEM.wasm` for `hd build FILE`.
   Release builds for `native` instead write standalone executables at
   `build/release/NAME` (`NAME.exe` on Windows) or `files/STEM`, bundling
-  `hd-runtime`, the `.native` image, resolved grants, and the lazy `frames`
+  `hd-runtime` (or, for a program that imports no `Http`, `HttpServer` or
+  `Net`, the smaller `hd-runtime-offline`), the `.native` image, resolved grants, and the lazy `frames`
   panic formatter; `--format native` writes a bare `.native` image in either
   profile. Matching source, manifest, config, toolchain and engine keys permit
   reuse without recompilation or repacking.

@@ -43,6 +43,7 @@ impl PropertyEngine {
             "hd-engine".into(),
             hd_run::Grants::default(),
             None,
+            crate::Network::ALL,
         );
         let io = Arc::new(Mutex::new(EngineIo::default()));
         host.engine = Some(Arc::clone(&io));

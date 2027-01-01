@@ -176,6 +176,9 @@ pub(crate) enum NamedCode {
         engine: Arc<NativeEngine>,
         module: Arc<Module>,
         grants: Grants,
+        /// Here, where a child is made, so that a runtime which has no tests
+        /// does not name the network's providers (`network.rs`).
+        network: crate::Network,
         /// The libraries of its C-bound root traits (`crate::native::c`).
         c: Arc<[crate::native::c::Library]>,
     },
@@ -209,6 +212,7 @@ impl NamedProgram {
                 engine,
                 module,
                 grants,
+                network: crate::Network::ALL,
                 c: Arc::from(c),
             },
         })
