@@ -154,12 +154,6 @@ compile(Fn *fn, FILE *outf)
 	filluse(fn);
 	filldom(fn);
 	gcm(fn);
-	filluse(fn);
-	/* two reads at an address that was computed twice are now two reads
-	 * of one address */
-	fillalias(fn);
-	if (loadopt(fn, 0))
-		filluse(fn);
 	check(fn);
 	threadjmp(fn);
 	if (T.cansel && ifconvert(fn)) {

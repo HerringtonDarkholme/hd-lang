@@ -56,6 +56,7 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | A load marked `QBE_FREE` goes | - a mark of the words alone: `ops.hd`, whose loads have it, sees a wrong one, not one that stays | the same |
 | Short copies (`movebytes`) | `move` | `move` |
 | A second search for a load's content (`loadopt`) | `again`, `heap`, `slots` | `again` |
+| Stores of what is there already (`storeopt`, `fieldsapart`) | `store` | `store` |
 | Variables on hd's own stack (`slots.c`) | `slots` | `slots` |
 | Moving addresses (`loopaddrs`) | `loopaddr` | `loopaddr` |
 | The address of a field (`fieldaddrs`) | `heap` | `heap` |

@@ -549,7 +549,7 @@ cheap(Ins *i)
 /* In an unrolled loop, group independent exact i32-to-f64 conversions
  * before consuming their results. Keep memory and floating arithmetic in
  * source order. The small window bounds both register pressure and cost. */
-static void
+static int
 groupconverts(Blk *b)
 {
 	enum { Max = 192 };
@@ -560,7 +560,7 @@ groupconverts(Blk *b)
 	Ref r;
 
 	if (b->loop <= 1 || b->nins > Max)
-		return;
+		return 0;
 	count = 0;
 	for (n=0; n<b->nins; n++) {
 		Ins *i = &b->ins[n];
@@ -569,14 +569,14 @@ groupconverts(Blk *b)
 			count++;
 		}
 		if (isstore(i->op) || isvstore(i->op) || isvload(i->op) || i->op == Ocall)
-			return;
+			return 0;
 		/* Only reorder virtual temporaries: a physical register may be
 		 * defined more than once, so the def search below would be unsound. */
 		if (isreg(i->to) || isreg(i->arg[0]) || isreg(i->arg[1]))
-			return;
+			return 0;
 	}
 	if (count < 2 || count > 4)
-		return;
+		return 0;
 	/* schedblk has placed all local definitions before their uses. */
 	for (n=b->nins; n-- > 0;) {
 		if (!early[n])
@@ -588,7 +588,7 @@ groupconverts(Blk *b)
 			for (j=n; j-- > 0;)
 				if (req(b->ins[j].to, r)) {
 					if (!cheap(&b->ins[j]) || iscmp(b->ins[j].op, &dk, &dc))
-						return;
+						return 0;
 					early[j] = 1;
 					break;
 				}
@@ -602,6 +602,7 @@ groupconverts(Blk *b)
 		if (!early[n])
 			sorted[dst++] = b->ins[n];
 	memcpy(b->ins, sorted, dst * sizeof *sorted);
+	return 1;
 }
 
 /* how often each value, or it and a constant, is an address in other blocks */
@@ -712,8 +713,9 @@ sink(Fn *fn)
 	addgcmins(fn, curi, &insb[NIns] - curi, 0);
 }
 
+/* drops what nothing uses */
 static void
-elimsunk(Fn *fn)
+elimunused(Fn *fn)
 {
 	int *wl; /* each temporary goes in at most once */
 	Blk *b;
@@ -755,14 +757,14 @@ elimsunk(Fn *fn)
 	}
 	for (t=Tmp0; t<fn->ntmp; t++) {
 		i = tmp[t].def;
-		if (i && i->op != Onop && !pinned_fn(fn, i) && tmp[t].nuse == 0)
+		if (i && i->op != Onop && !isroot(fn, i) && tmp[t].nuse == 0)
 			wl[nw++] = t;
 	}
 	while (nw > 0) {
 		Ref args[2];
 		t = wl[--nw];
 		i = tmp[t].def;
-		if (!i || i->op == Onop || pinned_fn(fn, i) || tmp[t].nuse != 0)
+		if (!i || i->op == Onop || isroot(fn, i) || tmp[t].nuse != 0)
 			continue;
 		args[0] = i->arg[0];
 		args[1] = i->arg[1];
@@ -774,7 +776,7 @@ elimsunk(Fn *fn)
 				int tv = args[m].val;
 				if (tmp[tv].nuse > 0 && --tmp[tv].nuse == 0) {
 					Ins *di = tmp[tv].def;
-					if (di && di->op != Onop && !pinned_fn(fn, di))
+					if (di && di->op != Onop && !isroot(fn, di))
 						wl[nw++] = tv;
 				}
 			}
@@ -1229,8 +1231,6 @@ licm_hoist_loads(Fn *fn)
 
 	/* 2. Memory write summaries via alias.c (on valid post-GCM SSA),
 	 *    propagated bottom-up through the loop forest. */
-	filluse(fn);
-	fillalias(fn);
 	lmem = alloc(nloops * sizeof lmem[0]);
 	for (bid = 0; bid < nblk; bid++) {
 		h = lhdr[bid];
@@ -1633,8 +1633,7 @@ licm_hoist_loads(Fn *fn)
 }
 
 /* requires use dom
- * maintains rpo pred dom
- * breaks use
+ * maintains rpo pred dom use
  */
 void
 gcm(Fn *fn)
@@ -1695,20 +1694,40 @@ gcm(Fn *fn)
 	int ntmp0 = fn->ntmp;
 	curi = &insb[NIns];
 	sink(fn);
-	elimsunk(fn);
+	elimunused(fn);
 	schedblk(fn);
 	localcse(fn, ntmp0);
+	/* two reads at an address that was computed twice are now two reads
+	 * of one address */
+	filluse(fn);
+	fillalias(fn);
+	if (loadopt(fn, 0)) {
+		filluse(fn);
+		fillalias(fn);
+	}
+	if (storeopt(fn)) {
+		elimunused(fn);
+		filluse(fn);
+		fillalias(fn);
+	}
+	n = 0;
 	if (has_loop && licm_hoist_loads(fn)) {
 		int ntmp1 = fn->ntmp;
 		curi = &insb[NIns];
 		sink(fn);
-		elimsunk(fn);
+		elimunused(fn);
 		schedblk(fn);
 		localcse(fn, ntmp1);
+		/* and before the loop a read can have one content */
+		filluse(fn);
+		fillalias(fn);
+		n = loadopt(fn, 0);
 	}
 	for (Blk *b = fn->start; b; b = b->link)
-		groupconverts(b);
-	
+		n |= groupconverts(b);
+	if (n)
+		filluse(fn);
+
 	if (debug['G']) {
 		fprintf(stderr, "\n> After GCM:\n");
 		printfn(fn, stderr);
