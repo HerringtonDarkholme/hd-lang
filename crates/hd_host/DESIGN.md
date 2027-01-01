@@ -374,8 +374,8 @@ the variant index and the path.
   64 KiB, so the linker puts the functions that a start runs next to each
   other, by a list that `scripts/runtime-order.ts` makes from a profile;
   Chrome's and Android's order files do the same. A static executable opens
-  no library, so a program with a C provider has `hd-runtime`, as one with
-  the network has. `cargo install` builds all of them with the host's C
+  no library, so on Linux a program with a C provider has `hd-runtime`, as
+  one with the network has. `cargo install` builds all of them with the host's C
   library.
 - **The `hd-io` runtime** is one process-wide tokio current-thread
   runtime, driven on a dedicated `hd-io` thread and started by the first
