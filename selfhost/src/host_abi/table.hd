@@ -719,8 +719,20 @@ pub struct OwnProvider:
 pub let OWN_PROVIDERS: List[OwnProvider] = [
     OwnProvider { path: "std.fs.FsRead", adapter: "std.fs.os_reader" },
     OwnProvider { path: "std.fs.FsWrite", adapter: "std.fs.os_writer" },
+    OwnProvider { path: "std.net.Net", adapter: "std.net.os_net" },
     OwnProvider { path: "std.time.Clock", adapter: "std.time.os_clock" },
     OwnProvider { path: "std.process.Process", adapter: "std.process.os_process" },
+]
+
+## The handles of those providers whose calls may wait, as host handles' do. Another
+## task may call one meanwhile, so no loan of the handle itself is checked, as of
+## none that is the host's: such a type only holds a pointer to its state, which it
+## never changes.
+pub let OWN_HANDLES: List[string] = [
+    "std.net.OsListener",
+    "std.net.OsNet",
+    "std.net.OsStream",
+    "std.net.OsUdp",
 ]
 
 ## The key by which a manifest grants the std trait at `path`, the public one of

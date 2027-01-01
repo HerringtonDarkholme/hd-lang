@@ -134,6 +134,7 @@ pub use std.rt.{
     os_alloc,
     reactor,
     scan,
+    socket,
     sys,
     text,
     thread,

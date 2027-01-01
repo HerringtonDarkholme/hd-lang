@@ -744,9 +744,7 @@ impl Host {
     pub(crate) fn idle(&mut self, watch: i32) -> i64 {
         #[cfg(unix)]
         {
-            if watch >= 0 {
-                self.flush();
-            }
+            self.flush();
             let limit = match (self.deadline, self.cleanup) {
                 (Some(run), Some(cleanup)) => Some(run.min(cleanup)),
                 (run, cleanup) => run.or(cleanup),

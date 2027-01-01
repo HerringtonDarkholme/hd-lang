@@ -342,8 +342,7 @@ pub fn host_ambient(_capability: string) -> bool:
 
 ## What the host has for a program that is about to wait for the system itself: 0 if
 ## something is there now, else the nanoseconds until its next deadline, or a negative
-## number for none. From then on a delivery writes to the open file `watch`, once, and
-## a `watch` below 0 ends that. Only [`std.rt.reactor`] calls it.
+## number for none. From then on a delivery writes to the open file `watch`, once. Only [`std.rt.reactor`] calls it.
 @intrinsic("host_idle")
 pub fn host_idle(_watch: i32) -> i64:
     panic("intrinsic")

@@ -917,8 +917,7 @@ impl Reactor {
     /// What the host has for a program that is about to wait for the system
     /// itself (`lib/std/rt/reactor.hd`): 0 if something is there now, else the
     /// nanoseconds until its next deadline, or -1 for none. A delivery or a stop
-    /// request from then on writes to the open file `watch`, once. A `watch`
-    /// below 0 ends that: nothing writes to the last one any more.
+    /// request from then on writes to the open file `watch`, once.
     ///
     /// Something is there only if the program hears of it: the late result of
     /// an aborted operation is dropped here, as `due` does, or a wait for
@@ -937,9 +936,6 @@ impl Reactor {
         let mut queue = loop {
             let mut queue = inbox.queue.lock().unwrap_or_else(PoisonError::into_inner);
             queue.watched = None;
-            if watch < 0 {
-                return 0;
-            }
             if queue.is_empty() {
                 break queue;
             }

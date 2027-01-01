@@ -142,20 +142,9 @@ pub fn release(thread: usize) -> void:
     if atomic_sub_u32(state_of(thread), OWNER) == OWNER + ENDED:
         free(thread, false)
 
-# What a thread calls once its work returned, if its instance has anything that the
-# system keeps ([`std.rt.reactor`]).
-let last: (fn() -> void)? = .None
-
-## Calls `end`, a top-level function, when the work of this instance's thread returned.
-## The program's first instance has no such end: its process ends with it.
-pub fn at_end(end: fn() -> void) -> void:
-    last = .Some(end)
-
 ## A new thread's work, which its instance runs on `block`: the call takes the closure's captures (fn.crossing.once), and its value goes to the block unless the block's owner gave it up first. The instance then frees its runtime's tables and calls the block's `exit`.
 pub fn run[T](block: usize) -> void:
     produce::[T](block)
-    for end in last:
-        end()
     if atomic_load_u32(handoff_of(block)) == ABANDONED:
         discard::[T](block)
         store_usize(candidates_of(block), detach())

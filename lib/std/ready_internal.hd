@@ -1,8 +1,12 @@
 # The waits of a native program's own providers (`std.time`, `std.net`, `std.process`)
 # over [`std.rt.reactor`], which knows no task type.
+use std.ops.defer
 use std.rt.WaitCell
-use std.rt.reactor.{Alarm, Source, Waiting, spent}
+use std.rt.file.error_text
+use std.rt.reactor.{Alarm, Source, spent}
+use std.rt.sys.monotonic
 use std.task.Suspend
+use std.time.Duration
 
 @intrinsic("task_wait_frame")
 fn wait_frame(cell: *mut WaitCell) -> Suspend[void]:
@@ -18,9 +22,44 @@ pub fn rings!(alarm: &Alarm) -> void:
 ## its caller tries again, since it may have been nothing.
 pub fn changes!(source: *mut Source, writes: bool) -> void:
     # Until the wait ends, the thread sleeps for it.
-    waiting := Waiting::new(source, writes)
-    let woken: Suspend[void] = wait_frame(waiting.cell())
+    source.begins(writes)
+    defer(fn() -> void: source.ends(writes))
+    let woken: Suspend[void] = wait_frame(source.cell(writes))
     woken!()
+
+## What the waits of one call share: the time at which they end.
+pub struct Wait:
+    alarm: Alarm? = .None
+
+pub fn new_wait() -> *mut Wait:
+    # Each wait of the call finds the alarm that the first one set.
+    box(Wait {})
+
+## Waits as [`changes`] does, for `limit` at most over all the waits that share `wait`:
+## whether that time is over. The caller has asked the
+## system before each, so what came at the last moment is not missed.
+pub fn changes_within!(
+    source: *mut Source,
+    writes: bool,
+    limit: Duration?,
+    wait: *mut Wait,
+) -> bool:
+    for time in limit:
+        match &wait.alarm:
+            .Some(set) =>
+                if !set.is_set():
+                    return true
+            .None =>
+                if time.is_zero():
+                    return true
+                until := monotonic().saturating_add(time.as_nanos())
+                wait.alarm = .Some(Alarm::new(until, source.cell(writes)))
+    changes!(source, writes)
+    false
+
+## The text of a failed call, as Rust's `io::Error` has it: C's own, and its number.
+pub fn system_text(error: i64) -> string:
+    "${string::from_utf8_lossy(error_text(-error))} (os error ${-error})"
 
 ## Lets other tasks run if this one has made many calls that waited for nothing.
 pub fn shares!() -> void:

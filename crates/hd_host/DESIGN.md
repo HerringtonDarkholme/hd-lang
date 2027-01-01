@@ -229,8 +229,12 @@ calls (`OsReader`, `OsWriter` and `OsFile` of `lib/std/fs.hd`, over
 whole trees and temporary directories, and all files of Windows. A file that the
 program holds itself goes to a child process as the system's number of it in `StdioSource.id`, which
 the host opens once more before the program closes its own (`OsProcess` of
-`lib/std/process.hd`). A Wasm program has none
-of this.
+`lib/std/process.hd`). The sockets of Linux and macOS are such calls too (`OsNet`,
+`OsStream`, `OsListener` and `OsUdp` of `lib/std/net.hd`, over
+`lib/std/rt/socket.hd`), but the host looks names up, by the system's resolver on a
+thread of its own. Several tasks may wait on one such handle, as on one of the host's,
+so no loan of it is checked at run time: `OWN_HANDLES` beside `OWN_PROVIDERS` lists
+these types. A Wasm program has none of this.
 
 **Who sleeps.** Where a native program waits for times or for its own open files, it
 sleeps itself, in `epoll_wait` or `kevent` (`lib/std/rt/reactor.hd`), and not in
@@ -239,9 +243,8 @@ sleeps itself, in `epoll_wait` or `kevent` (`lib/std/rt/reactor.hd`), and not in
 nanoseconds until its next deadline (a timer of its own, the time limit, a
 cleanup's limit), or a negative number for none. From then on the next delivery
 writes 8 bytes to the open file `watch`, once, which wakes the program, and the
-hook leaves the delivery to `hd:rt/block`. `watch` below 0 ends that, before the
-program closes the file. The clock is the system's own for both sides
-(`reactor::now_ns`). Each side takes its turn when both have something, so neither
+hook leaves the delivery to `hd:rt/block`. The program keeps the file until its process
+ends. The clock is the system's own for both sides (`reactor::now_ns`). Each side takes its turn when both have something, so neither
 waits for the other. Where the program waits for nothing of its own, the hook
 returns at once and the host sleeps as before.
 

@@ -43,6 +43,7 @@ use std.path.windows
 use std.path_windows_internal as windows_parts
 use std.mem.take
 use std.path_parts_internal.{parse_glob_component, glob_component_matches}
+use std.ready_internal.system_text
 use std.rt
 use std.rt.AsSpan
 use std.rt.file
@@ -3234,10 +3235,6 @@ struct OsWriter:
     # Whether nothing limits reads either, which `copy!` and a readable file need.
     reads: bool
 
-# The text of a failed call, as Rust's `io::Error` has it: C's own, and its number.
-fn os_text(error: i64) -> string:
-    "${string::from_utf8_lossy(file.error_text(-error))} (os error ${-error})"
-
 # A path as a message quotes it.
 fn os_quoted(path: Path) -> string:
     "\"${string(path).escape_debug().replace("\\\$", "\$")}\""
@@ -3251,7 +3248,7 @@ fn os_error(error: i64, path: Path, call: string, shown: string) -> FsError:
         code if code == file.EEXIST => .AlreadyExists(path)
         code if code == file.ENOTDIR => .NotADirectory(path)
         code if code == file.EISDIR => .IsADirectory(path)
-        _ => .Other("$call $shown: ${os_text(error)}")
+        _ => .Other("$call $shown: ${system_text(error)}")
 
 fn os_failed(error: i64, path: Path, call: string) -> FsError:
     os_error(error, path, call, os_quoted(path))
@@ -3270,7 +3267,7 @@ fn os_io_error(error: i64, message: string) -> IoError:
         _ => .Other(message)
 
 fn os_io(got: i64) -> Result[void, IoError]:
-    if got < 0: .Err(os_io_error(got, os_text(got))) else: .Ok(())
+    if got < 0: .Err(os_io_error(got, system_text(got))) else: .Ok(())
 
 # The path as C has it. A zero inside would end it early, so it is refused.
 fn os_path(path: Path, what: string = "path") -> Result[rt.Buffer[u8], FsError]:
@@ -3674,24 +3671,24 @@ impl Read for OsFile:
         let mut out: List[u8] = []
         size := if max < 65536: max else: 65536
         got := file.read_rest(opened, &mut out, size, max)
-        if got < 0: .Err(os_io_error(got, "read: ${os_text(got)}")) else: .Ok(out)
+        if got < 0: .Err(os_io_error(got, "read: ${system_text(got)}")) else: .Ok(out)
 
 impl ReadAt for OsFile:
     fn read_at!(&self, offset: u64, max: usize) -> Result[List[u8], IoError]:
         opened := self.to_read()?
         let mut out: List[u8] = []
         got := file.read_rest_at(opened, &mut out, offset, max)
-        if got < 0: .Err(os_io_error(got, "read: ${os_text(got)}")) else: .Ok(out)
+        if got < 0: .Err(os_io_error(got, "read: ${system_text(got)}")) else: .Ok(out)
 
     fn size!(&self) -> Result[u64, IoError]:
         match file.status_of(self.open()?):
             .Ok(status) => .Ok(status.size)
-            .Err(error) => .Err(os_io_error(error, "size: ${os_text(error)}"))
+            .Err(error) => .Err(os_io_error(error, "size: ${system_text(error)}"))
 
 impl Write for OsFile:
     fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
         got := file.write_all(self.to_write()?, bytes.span_base().address, bytes.len())
-        if got < 0: .Err(os_io_error(got, "write: ${os_text(got)}")) else: .Ok(())
+        if got < 0: .Err(os_io_error(got, "write: ${system_text(got)}")) else: .Ok(())
 
     # A write has given the system every byte.
     fn flush!(&mut self) -> Result[void, IoError]:
@@ -3717,7 +3714,7 @@ impl Seek for OsFile:
                     file.seek(opened, i64(position), 0)
             .Current(offset) => file.seek(opened, offset, 1)
             .End(offset) => file.seek(opened, offset, 2)
-        if got < 0: .Err(os_io_error(got, os_text(got))) else: .Ok(u64(got))
+        if got < 0: .Err(os_io_error(got, system_text(got))) else: .Ok(u64(got))
 
 impl File for OsFile:
     fn host_handle(&self) -> u64?:
@@ -3735,7 +3732,7 @@ impl File for OsFile:
     fn metadata!(&self) -> Result[Entry, IoError]:
         match file.status_of(self.open()?):
             .Ok(status) => .Ok(os_entry(self.path, self.path.file_name().unwrap_or(""), &status))
-            .Err(error) => .Err(os_io_error(error, os_text(error)))
+            .Err(error) => .Err(os_io_error(error, system_text(error)))
 
     fn set_times!(&mut self, times: FileTimes) -> Result[void, IoError]:
         opened := self.to_write()?

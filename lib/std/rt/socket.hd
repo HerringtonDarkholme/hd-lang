@@ -1,0 +1,356 @@
+# std.rt.socket: the sockets of Linux and macOS, by C's own functions
+# ([`std.rt.sys`]). A runtime module, so only std may use it
+# (spec/lang/10-modules.md#r-module.rt.std-only). `std.net` makes its streams and
+# errors of what these say; Windows's sockets are still the host's.
+#
+# No call here waits: each socket is made so that one which would have to gives
+# `EAGAIN` ([`std.rt.file.would_block`]), and the caller waits in [`std.rt.reactor`].
+# Each function gives what C's gives or `errno` below zero, as [`std.rt.file`]'s do.
+use std.collections.List
+use std.ops.Fn
+use std.rt.bytes.ByteBuffer
+use std.rt.file.EINTR
+use std.rt.hint.inline
+use std.rt.memory.{Buffer, copy_bytes, fill, load_u32, load_u8, store_u32, store_u8}
+use std.rt.reactor.unwaiting
+use std.rt.sys.{LINUX, last_error, platform}
+
+@extern("c", "socket")
+fn c_socket(family: i32, kind: i32, protocol: i32) -> i32:
+    panic("extern")
+
+@extern("c", "bind")
+fn c_bind(socket: i32, address: usize, bytes: u32) -> i32:
+    panic("extern")
+
+@extern("c", "listen")
+fn c_listen(socket: i32, backlog: i32) -> i32:
+    panic("extern")
+
+@extern("c", "connect")
+fn c_connect(socket: i32, address: usize, bytes: u32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn accept4(socket: i32, address: usize, bytes: usize, flags: i32) -> i32:
+    panic("extern")
+
+@extern("c", "accept")
+fn c_accept(socket: i32, address: usize, bytes: usize) -> i32:
+    panic("extern")
+
+@extern("c")
+fn getsockname(socket: i32, address: usize, bytes: usize) -> i32:
+    panic("extern")
+
+@extern("c")
+fn getpeername(socket: i32, address: usize, bytes: usize) -> i32:
+    panic("extern")
+
+@extern("c")
+fn getsockopt(socket: i32, level: i32, name: i32, value: usize, bytes: usize) -> i32:
+    panic("extern")
+
+@extern("c")
+fn setsockopt(socket: i32, level: i32, name: i32, value: usize, bytes: u32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn recv(socket: i32, to: usize, bytes: usize, flags: i32) -> i64:
+    panic("extern")
+
+@extern("c", "send")
+fn c_send(socket: i32, from: usize, bytes: usize, flags: i32) -> i64:
+    panic("extern")
+
+@extern("c")
+fn recvfrom(
+    socket: i32,
+    to: usize,
+    bytes: usize,
+    flags: i32,
+    address: usize,
+    address_bytes: usize,
+) -> i64:
+    panic("extern")
+
+@extern("c")
+fn sendto(
+    socket: i32,
+    from: usize,
+    bytes: usize,
+    flags: i32,
+    address: usize,
+    address_bytes: u32,
+) -> i64:
+    panic("extern")
+
+@extern("c", "shutdown")
+fn c_shutdown(socket: i32, how: i32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn if_nametoindex(name: usize) -> u32:
+    panic("extern")
+
+fn on_linux() -> bool:
+    platform() == LINUX
+
+# What the C call that gave `got` gives here.
+@inline(.Always)
+fn said(got: i64) -> i64:
+    if got < 0: -i64(last_error()) else: got
+
+# The same, once no signal broke the call off.
+@inline(.Always)
+fn again[F < Fn() -> i64](call: F) -> i64:
+    while true:
+        got := said(call())
+        if got != -EINTR:
+            return got
+    0
+
+# --- Addresses ---
+
+## An IP address and a port. IPv4's is the last 32 bits.
+pub struct Address:
+    pub v6: bool
+    pub high: u64
+    pub low: u64
+    pub port: u16 = 0
+    ## Which of the machine's networks a link-local address of IPv6 is in.
+    pub scope: u32 = 0
+
+# Room for an address of C's: a `struct sockaddr_in6`, and its length after it.
+ROOM := 40usize
+LENGTH := 32usize
+
+fn family(v6: bool) -> i32:
+    if !v6: 2 else if on_linux(): 10 else: 30
+
+# `value`'s last `bytes` bytes, the first one first.
+fn put(at: usize, value: u64, bytes: usize) -> void:
+    for k in 0..bytes:
+        store_u8(at + k, u8(value >> u64(8 * (bytes - 1 - k)) & 0xFF))
+
+fn got(at: usize, bytes: usize) -> u64:
+    let value: u64 = 0
+    for k in 0..bytes:
+        value = value << 8 | u64(load_u8(at + k))
+    value
+
+# The address as C has it, and its length after that.
+fn c_address(address: &Address) -> Buffer[u8]:
+    room := Buffer::[u8].new(ROOM)
+    at := room.at(0).address
+    fill(at, 0, ROOM)
+    bytes := if address.v6: 28u32 else: 16
+    if on_linux():
+        store_u8(at, u8(family(address.v6)))
+    else:
+        store_u8(at, u8(bytes))
+        store_u8(at + 1, u8(family(address.v6)))
+    put(at + 2, u64(address.port), 2)
+    if address.v6:
+        put(at + 8, address.high, 8)
+        put(at + 16, address.low, 8)
+        store_u32(at + 24, address.scope)
+    else:
+        put(at + 4, address.low, 4)
+    store_u32(at + LENGTH, bytes)
+    room
+
+fn address_at(at: usize) -> Address:
+    v6 := i32(load_u8(if on_linux(): at else: at + 1)) != 2
+    port := u16(got(at + 2, 2))
+    if !v6:
+        return Address { v6, high: 0, low: got(at + 4, 4), port }
+    Address { v6, high: got(at + 8, 8), low: got(at + 16, 8), port, scope: load_u32(at + 24) }
+
+fn no_address() -> Buffer[u8]:
+    room := Buffer::[u8].new(ROOM)
+    fill(room.at(0).address, 0, ROOM)
+    store_u32(room.at(LENGTH).address, 28)
+    room
+
+## The number of the network that the C name `name` has here, or 0.
+pub fn network(name: &Buffer[u8]) -> u32:
+    if_nametoindex(name.at(0).address)
+
+# --- Making sockets ---
+
+# `SOCK_NONBLOCK | SOCK_CLOEXEC` of Linux.
+QUIET := i32(0o2_004_000)
+
+## A new socket for TCP, or with `datagrams` for UDP, whose calls do not wait.
+pub fn open_socket(v6: bool, datagrams: bool) -> i64:
+    kind := if datagrams: 2i32 else: 1
+    protocol := if datagrams: 17i32 else: 6
+    if on_linux():
+        return said(i64(c_socket(family(v6), kind | QUIET, protocol)))
+    mine(said(i64(c_socket(family(v6), kind, protocol))))
+
+# What Linux does in one call for a new socket, on macOS.
+fn mine(socket: i64) -> i64:
+    if socket >= 0:
+        unwaiting(i32(socket))
+        # `SO_NOSIGPIPE`: a write to a closed stream is an error and no signal.
+        _ := set_option(i32(socket), sockets(), 0x1022, 1)
+    socket
+
+# `SOL_SOCKET`.
+fn sockets() -> i32:
+    if on_linux(): 1 else: 0xFFFF
+
+fn set_option(socket: i32, level: i32, name: i32, value: u32) -> i64:
+    room := Buffer::[u32].new(1)
+    store_u32(room.at(0).address, value)
+    said(i64(setsockopt(socket, level, name, room.at(0).address, 4)))
+
+## Binds `socket` to `address`, and with `listens` has it listen. Another may have had
+## the address just before (`SO_REUSEADDR`), and IPv6's has IPv4's too.
+pub fn bind_to(socket: i32, address: &Address, listens: bool) -> i64:
+    if listens:
+        set := set_option(socket, sockets(), if on_linux(): 2 else: 4, 1)
+        if set < 0:
+            return set
+    if address.v6:
+        set := set_option(socket, 41, if on_linux(): 26 else: 27, 0)
+        if set < 0:
+            return set
+    room := c_address(address)
+    at := room.at(0).address
+    bound := said(i64(c_bind(socket, at, load_u32(at + LENGTH))))
+    if bound < 0 || !listens: bound else: said(i64(c_listen(socket, 511)))
+
+## Has `socket` begin to connect to `address`: 0 once it is connected, or the error,
+## which is [`connecting`] while it is not. [`outcome`] says later how it went.
+pub fn connect_to(socket: i32, address: &Address) -> i64:
+    room := c_address(address)
+    at := room.at(0).address
+    said(i64(c_connect(socket, at, load_u32(at + LENGTH))))
+
+## `EINPROGRESS`. A connect that a signal broke off goes on as well.
+pub fn connecting(error: i64) -> bool:
+    error == (if on_linux(): -115 else: -36) || error == -EINTR
+
+## How a connect that had to wait went: 0 or the error, or .None while it goes on.
+pub fn outcome(socket: i32) -> i64?:
+    room := Buffer::[u32].new(2)
+    at := room.at(0).address
+    store_u32(at, 0)
+    store_u32(at + 4, 4)
+    asked := getsockopt(socket, sockets(), if on_linux(): 4 else: 0x1007, at, at + 4)
+    if asked < 0:
+        return .Some(said(-1))
+    error := load_u32(at)
+    if error != 0:
+        return .Some(-i64(error))
+    # Woken for nothing (Go's issue 14548): only a peer says that it is done.
+    other := no_address()
+    to := other.at(0).address
+    if getpeername(socket, to, to + LENGTH) < 0: .None else: .Some(0)
+
+## The next connection of a socket that listens.
+pub fn accept_next(socket: i32) -> i64:
+    if on_linux():
+        return again(fn(): i64(accept4(socket, 0, 0, QUIET)))
+    mine(again(fn(): i64(c_accept(socket, 0, 0))))
+
+## The address that `socket` has on this machine.
+pub fn own_address(socket: i32) -> Result[Address, i64]:
+    room := no_address()
+    at := room.at(0).address
+    got := said(i64(getsockname(socket, at, at + LENGTH)))
+    if got < 0: .Err(got) else: .Ok(address_at(at))
+
+# --- Errors ---
+
+## Whether nobody listens at the address, or somebody else has it.
+pub fn refused(error: i64) -> bool:
+    # `ECONNREFUSED`, `EADDRINUSE`.
+    if on_linux(): error == -111 || error == -98 else: error == -61 || error == -48
+
+# --- Options ---
+
+## `TCP_NODELAY`: whether small writes go out at once.
+pub fn set_nodelay(socket: i32, on: bool) -> i64:
+    set_option(socket, 6, 1, if on: 1 else: 0)
+
+## Has the system ask after the peer once nothing came for `idle` seconds, or not for
+## .None.
+pub fn set_keepalive(socket: i32, idle: u32?) -> i64:
+    set := set_option(socket, sockets(), if on_linux(): 9 else: 8, if idle.is_some(): 1 else: 0)
+    for seconds in idle:
+        if set == 0:
+            # `TCP_KEEPIDLE`; `TCP_KEEPALIVE`.
+            return set_option(socket, 6, if on_linux(): 4 else: 0x10, seconds)
+    set
+
+# --- Bytes ---
+
+# `MSG_NOSIGNAL`; on macOS each socket has it ([`mine`]).
+fn silent() -> i32:
+    if on_linux(): 0x4000 else: 0
+
+# The most that one read takes, and the longest datagram.
+MOST := 65536usize
+
+struct Room:
+    bytes: Buffer[u8]
+
+# Where a read goes whose size nobody knows, once for each thread that has sockets, so
+# that a short one costs no more memory than it has.
+let all_room: *mut Room? = .None
+
+fn room() -> usize:
+    for shared in all_room:
+        return shared.bytes.at(0).address
+    shared := box(Room { bytes: Buffer::new(MOST) })
+    all_room = .Some(shared)
+    shared.bytes.at(0).address
+
+## Reads at most `most` bytes of a stream, none at its end. `usual` is how many came
+## the last time: a read of many goes to its list at once.
+pub fn receive_list(socket: i32, most: usize, usual: usize) -> Result[List[u8], i64]:
+    asked := if most < MOST: most else: MOST
+    let mut out: List[u8] = []
+    at := if asked <= 2 * usual || asked <= 256: out.spare(asked).address else: room()
+    got := again(fn(): recv(socket, at, asked, 0))
+    if got < 0:
+        return .Err(got)
+    if asked > 2 * usual && asked > 256:
+        copy_bytes(out.spare(usize(got)).address, at, usize(got))
+    out.advance(usize(got))
+    .Ok(out)
+
+## Writes some of the `bytes` bytes at `from` to a stream: how many.
+pub fn send_some(socket: i32, from: usize, bytes: usize) -> i64:
+    # macOS refuses more than an `i32` of them.
+    most := if bytes < 0x7FFF_F000: bytes else: 0x7FFF_F000
+    again(fn(): c_send(socket, from, most, silent()))
+
+## Sends one datagram.
+pub fn send_to(socket: i32, from: usize, bytes: usize, to: &Address) -> i64:
+    room := c_address(to)
+    at := room.at(0).address
+    length := load_u32(at + LENGTH)
+    again(fn(): sendto(socket, from, bytes, silent(), at, length))
+
+## The first `most` bytes of the next datagram, whose rest is lost, and its sender.
+pub fn receive_from(socket: i32, most: usize) -> Result[(List[u8], Address), i64]:
+    sender := no_address()
+    at := sender.at(0).address
+    from := room()
+    got := again(fn(): recvfrom(socket, from, MOST, 0, at, at + LENGTH))
+    if got < 0:
+        return .Err(got)
+    length := if usize(got) < most: usize(got) else: most
+    let mut out: List[u8] = []
+    copy_bytes(out.spare(length).address, from, length)
+    out.advance(length)
+    .Ok((out, address_at(at)))
+
+## Ends both directions of a stream, for all who have it.
+pub fn shut(socket: i32) -> void:
+    _ := c_shutdown(socket, 2)

@@ -28,7 +28,6 @@ use std.rt.Drop
 use std.rt.file.{EINTR, close_file}
 use std.rt.memory.{Buffer, load_u32, load_u64, store_u32, store_u64}
 use std.rt.sys.{LINUX, host_idle, is_arm, last_error, monotonic, platform}
-use std.rt.thread.at_end
 use std.rt.wait.{WaitCell, idle_hook, wait_cell, wait_signal}
 
 # --- The system's calls ---
@@ -177,35 +176,25 @@ fn reactor() -> *mut Reactor:
         at := events.at(0).address
         _ := must(pipe(at), "pipe")
         let (heard, watch) = (i32(load_u32(at)), i32(load_u32(at + 4)))
-        for end in [heard, watch]:
-            # `F_SETFD`, `FD_CLOEXEC`; `F_SETFL`, `O_NONBLOCK`.
-            _ := fcntl(end, 2, 1)
-            _ := fcntl(end, 4, 4)
+        unwaiting(heard)
+        unwaiting(watch)
         (watch, heard)
-    # It is there until its thread ends, for each who waits.
+    # It is there until the program ends, for each who waits. Its files go with the
+    # process: no provider of the system's crosses to another thread.
     r := box(Reactor { poll, watch, heard, events })
     all = .Some(r)
     _ := r.register(heard, false)
     idle_hook(idle)
-    at_end(end)
     r
 
-# Closes what the thread has open, which ends. The host writes to none of it then.
-fn end() -> void:
-    let .Some(r) = all else:
-        return
-    all = .None
-    _ := host_idle(-1)
-    for at in 0..r.sources.len():
-        for s in r.sources[at]:
-            close_file(s.file)
-            s.file = -1
-    close_file(r.poll)
-    close_file(r.watch)
-    if r.heard != r.watch:
-        close_file(r.heard)
-
 # --- Files ---
+
+## On macOS, keeps the open `file` from children and has its calls not wait, which
+## Linux does as it opens one.
+pub fn unwaiting(file: i32) -> void:
+    # `F_SETFD`, `FD_CLOEXEC`; `F_SETFL`, `O_NONBLOCK`.
+    _ := fcntl(file, 2, 1)
+    _ := fcntl(file, 4, 4)
 
 impl Reactor:
     # Asks for the changes that let `file` be read, and with `writes` written too: 0 or
@@ -265,41 +254,32 @@ impl Source:
                 wait_signal(self.writes)
         file
 
+    ## What the task waits on that reads the file, or with `writes` writes it.
+    pub fn cell(&self, writes: bool) -> *mut WaitCell:
+        if writes: self.writes else: self.reads
+
+    ## Counts a task that begins to wait until the file may be read, or with `writes`
+    ## written: the thread sleeps for it only while one does. [`Source.ends`] follows.
+    pub fn begins(&mut self, writes: bool) -> void:
+        if writes:
+            self.writers += 1
+        else:
+            self.readers += 1
+        reactor().waits += 1
+
+    ## The wait ended, or was cancelled.
+    pub fn ends(&mut self, writes: bool) -> void:
+        if writes:
+            self.writers -= 1
+        else:
+            self.readers -= 1
+        reactor().waits -= 1
+
     ## Closes the file, if it is open.
     pub fn close(&mut self) -> void:
         file := self.take()
         if file >= 0:
             close_file(file)
-
-## A task's wait for a file: it counts as one until it ends or is cancelled.
-pub struct Waiting:
-    source: *mut Source
-    writes: bool
-
-impl !Copy for Waiting
-impl !Clone for Waiting
-
-impl Waiting:
-    ## A wait until `source` may be read, or with `writes` written.
-    pub fn new(source: *mut Source, writes: bool) -> Waiting:
-        if writes:
-            source.writers += 1
-        else:
-            source.readers += 1
-        reactor().waits += 1
-        Waiting { source, writes }
-
-    ## What the task waits on.
-    pub fn cell(&self) -> *mut WaitCell:
-        if self.writes: self.source.writes else: self.source.reads
-
-impl Drop for Waiting:
-    fn drop(&mut self) -> void:
-        if self.writes:
-            self.source.writers -= 1
-        else:
-            self.source.readers -= 1
-        reactor().waits -= 1
 
 # --- Times ---
 

@@ -43,14 +43,23 @@
 # std.net, the part written in hd (spec/std/net.md): the host capability
 # trait Net, its error, the socket handle traits, Datagram, and the
 # deterministic providers ScriptedNet, ScriptedStream, ScriptedListener,
-# and ScriptedUdp. Sockets are traits, so declaring them is plain hd; a
-# live socket provider that opens real connections is host-bound.
+# and ScriptedUdp. Sockets are traits, so declaring them is plain hd; the live
+# provider is OsNet on Linux and macOS, and the host's for what OsNet leaves to it.
+use std.cmp.{clamp, max}
 use std.collections.Deque
 use std.convert.From
 use std.task.TimedOut
 use std.format.DebugWriter
-use std.ops.AsyncDisposable
-use std.time.Duration
+use std.ip_internal.{address_text, ip_address, ip_text, ipv6, is_host, zoned}
+use std.ops.{AsyncDisposable, defer}
+use std.ready_internal.{changes_within, new_wait, shares, system_text}
+use std.rt.AsSpan
+use std.rt.file.{c_path, close_file, would_block}
+use std.rt.reactor.{Source, add}
+use std.rt.socket
+use std.rt.socket.Address
+use std.rt.sys.host_ambient
+use std.time.{Duration, ms}
 
 ## Why a lookup or a socket call failed.
 ##
@@ -1151,3 +1160,431 @@ impl Debug for ScriptedNet:
             .field("sockets", &self.sockets)
             .field("requested", &self.calls)
             .finish()
+
+# --- The system's own network ---
+
+# The compiler puts this provider before the host's in a native program
+# (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`). Where nothing limits the run,
+# the program makes the calls of its sockets itself, and waits in `std.rt.reactor`.
+# The host resolves names, since C's `getaddrinfo` waits with its thread.
+#
+# Prior art: Go's `net` over its netpoller. Cost: a call that need not wait is one
+# system call, and one that waits is two and no thread.
+fn os_net[W < Net & 'static](wire: W) -> *mut dyn Net:
+    # The provider outlives this call, which the program's entry makes once.
+    if host_ambient("Net"): box(OsNet { wire: box(wire) }) else: box(wire)
+
+struct OsNet:
+    wire: *mut dyn Net
+
+# In place of an error of the system, all of which are below 0.
+LATE := 1i64
+
+# What `error` of the call `call` is to the program, which asked for `host` and `port`
+# and got as far as `address`.
+fn os_net_error(
+    error: i64,
+    call: string,
+    address: Address?,
+    host: string = "",
+    port: u16 = 0,
+) -> NetError:
+    if socket.refused(error):
+        return .Refused(if address.is_some(): "$host:$port" else: "")
+    # Node's and Rust's words for a connect that took too long.
+    text := if error == LATE: "timed out" else: system_text(error)
+    for named in address:
+        return .Other("$call ${address_text(&named)}: $text")
+    .Other("$call: $text")
+
+# How long a connect may take while there is another address to try, as Node has it.
+ATTEMPT := 250ms
+
+# Whether `address` is one that says nothing without its network: fe80::/10.
+fn is_link_local(address: &Address) -> bool:
+    address.v6 && address.high >> 54 == 0x3FA
+
+impl OsNet:
+    # The addresses of `host`, each with `port`, or .None if the host's provider must
+    # make the call: a name for a link-local address, whose network it alone knows.
+    fn resolve!(&self, host: string, port: u16) -> Result[List[Address]?, NetError]:
+        if !is_host(&host):
+            return .Err(.InvalidAddress("$host:$port"))
+        for address in ip_address(&host):
+            return .Ok(.Some([Address { ...address, port }]))
+        for (address, zone) in zoned(&host):
+            return match os_zone(&address, zone):
+                .Some(scope) => .Ok(.Some([Address { ...address, port, scope }]))
+                .None => .Err(.Dns(host))
+        let mut found: List[Address] = []
+        for text in self.wire.lookup!(host)?:
+            for address in ip_address(&text):
+                if is_link_local(&address):
+                    return .Ok(.None)
+                found.push(Address { ...address, port })
+        .Ok(.Some(found))
+
+# The number of the network `zone` of a literal address, as `getaddrinfo` reads it: a
+# name only where the address needs one, else a number.
+fn os_zone(address: &Address, zone: string) -> u32?:
+    # fe80::/10, and ff02::/16 with any flags.
+    if is_link_local(address) || address.high >> 48 & 0xFF0F == 0xFF02:
+        number := socket.network(&c_path(zone))
+        if number != 0:
+            return .Some(number)
+    zone.parse::[u32]().ok()
+
+# `addresses` in the order to try them: the first one's family, then the other, in
+# turns (RFC 8305), and each once.
+fn os_attempts(addresses: &List[Address]) -> List[Address]:
+    let mut first: List[Address] = []
+    let mut other: List[Address] = []
+    let mut seen: Map[(bool, u64, u64), void] = {}
+    for address in addresses:
+        key := (address.v6, address.high, address.low)
+        if seen.contains_key(&key):
+            continue
+        seen[key] = ()
+        if address.v6 == addresses[0].v6:
+            first.push(*address)
+        else:
+            other.push(*address)
+    let mut all: List[Address] = List::with_capacity(first.len() + other.len())
+    for k in 0..max(first.len(), other.len()):
+        all.extend(first.get(k))
+        all.extend(other.get(k))
+    all
+
+# A socket that the thread hears of, or the error.
+fn os_heard(opened: i64) -> Result[*mut Source, i64]:
+    if opened < 0:
+        return .Err(opened)
+    added := add(i32(opened))
+    if added.is_err():
+        close_file(i32(opened))
+    added
+
+# A stream to `address`, or the error. It leaves no socket open if it fails or is
+# cancelled.
+fn os_connect!(address: Address, limit: Duration?) -> Result[*mut Source, i64]:
+    opened := socket.open_socket(address.v6, false)
+    if opened < 0:
+        return .Err(opened)
+    got := socket.connect_to(i32(opened), &address)
+    # Linux calls a socket that connects to nothing ended, so it is heard of from now.
+    source := os_heard(opened)?
+    let done = false
+    defer(fn() -> void:
+        if !done:
+            source.close()
+    )
+    if got != 0:
+        if !socket.connecting(got):
+            return .Err(got)
+        wait := new_wait()
+        while true:
+            match socket.outcome(source.file):
+                .Some(0) => break
+                .Some(error) => return .Err(error)
+                .None => pass
+            if changes_within!(source, true, limit, wait):
+                return .Err(LATE)
+    done = true
+    .Ok(source)
+
+impl Net for OsNet:
+    fn lookup!(&mut self, host: string) -> Result[List[string], NetError]:
+        self.wire.lookup!(host)
+
+    fn connect!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpStream, NetError]:
+        let .Some(found) = self.resolve!(host, port)? else:
+            return self.wire.connect!(host, port)
+        addresses := os_attempts(&found)
+        # The first failure says why, whatever the others were.
+        let failed: NetError? = .None
+        for k in 0..addresses.len():
+            let limit: Duration? = if k + 1 < addresses.len(): .Some(ATTEMPT) else: .None
+            match os_connect!(addresses[k], limit):
+                .Ok(source) => return .Ok(os_stream(source))
+                .Err(error) =>
+                    if failed.is_none():
+                        failed = .Some(
+                            os_net_error(error, "connect", .Some(addresses[k]), host, port),
+                        )
+        .Err(failed.unwrap_or(.Dns(host)))
+
+    fn listen!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpListener, NetError]:
+        let .Some(found) = self.resolve!(host, port)? else:
+            return self.wire.listen!(host, port)
+        address := found.first().ok_or(NetError.Dns(host))?
+        match os_bound(&address, true):
+            .Ok(source) =>
+                # Every copy of the handle is the one socket.
+                .Ok(box(OsListener { state: box(OsBound { source }) }))
+            .Err(error) => .Err(os_net_error(error, "listen", .Some(address), host, port))
+
+    fn bind_udp!(&mut self, host: string, port: u16) -> Result[*mut dyn UdpSocket, NetError]:
+        let .Some(found) = self.resolve!(host, port)? else:
+            return self.wire.bind_udp!(host, port)
+        # A name has IPv4's address here, as on Node.
+        v6 := ip_address(&host).is_some_and(fn(a): a.v6) || zoned(&host).is_some()
+        address := os_of_family(&found, v6).ok_or(NetError.Dns(host))?
+        match os_bound(&address, false):
+            .Ok(source) =>
+                # Every copy of the handle is the one socket.
+                .Ok(
+                    box(
+                        OsUdp {
+                            state: box(OsBound { source }),
+                            v6,
+                            net: OsNet { wire: self.wire },
+                        },
+                    ),
+                )
+            .Err(error) => .Err(os_net_error(error, "bind", .Some(address), host, port))
+
+fn os_of_family(addresses: &List[Address], v6: bool) -> Address?:
+    for address in addresses:
+        if address.v6 == v6:
+            return .Some(*address)
+    .None
+
+fn os_bound(address: &Address, listens: bool) -> Result[*mut Source, i64]:
+    opened := socket.open_socket(address.v6, !listens)
+    if opened < 0:
+        return .Err(opened)
+    got := socket.bind_to(i32(opened), address, listens)
+    if got < 0:
+        close_file(i32(opened))
+        return .Err(got)
+    os_heard(opened)
+
+fn os_address(source: *mut Source) -> Result[(string, u16), NetError]:
+    match socket.own_address(os_open(source)?):
+        .Ok(address) => .Ok((ip_text(&address), address.port))
+        .Err(error) => .Err(os_net_error(error, "local_address", .None))
+
+# The number of a socket that is open still.
+fn os_open(source: *mut Source) -> Result[i32, NetError]:
+    if source.file < 0: .Err(.Closed) else: .Ok(source.file)
+
+fn os_close(source: *mut Source) -> Result[void, NetError]:
+    _ := os_open(source)?
+    source.close()
+    .Ok(())
+
+# --- Streams ---
+
+# A task may close a stream, or write it, while another reads it, as with a handle of
+# the host's. So each handle is only the way to its state (`OWN_HANDLES` of
+# `selfhost/src/host_abi/table.hd`), which no call holds while it waits.
+struct OsStream:
+    state: *mut OsStreamState
+
+struct OsStreamState:
+    source: *mut Source
+    limit: Duration? = .None
+    # How many bytes the last read took.
+    usual: usize = 0
+    # How reading ended, which every later read says again. A failed write ends the
+    # stream too.
+    end: Result[void, NetError]? = .None
+
+fn os_stream(source: *mut Source) -> *mut OsStream:
+    # Every copy of the handle is the one socket.
+    box(OsStream { state: box(OsStreamState { source }) })
+
+# What a call that set the option `name` says.
+fn os_option(set: i64, name: string) -> Result[void, NetError]:
+    if set < 0: .Err(.Other("$name: ${system_text(set)}")) else: .Ok(())
+
+impl OsStreamState:
+    fn failed(&mut self, error: i64) -> NetError:
+        match &self.end:
+            .Some(.Err(first)) => first
+            _ =>
+                failure := os_net_error(error, "read", .None)
+                self.end = .Some(.Err(failure))
+                failure
+
+impl TcpStream for OsStream:
+    fn read!(&mut self, max: usize) -> Result[List[u8], NetError]:
+        state := self.state
+        _ := os_open(state.source)?
+        if max == 0:
+            return .Ok([])
+        shares!()
+        limit := state.limit
+        wait := new_wait()
+        while true:
+            opened := os_open(state.source)?
+            for end in state.end:
+                return match end:
+                    .Ok(_) => .Ok([])
+                    .Err(error) => .Err(error)
+            match socket.receive_list(opened, max, state.usual):
+                .Ok(bytes) =>
+                    state.usual = bytes.len()
+                    if bytes.is_empty():
+                        state.end = .Some(.Ok(()))
+                    return .Ok(bytes)
+                .Err(error) =>
+                    if error != -would_block():
+                        return .Err(state.failed(error))
+            if changes_within!(state.source, false, limit, wait):
+                return .Err(.Timeout)
+        .Ok([])
+
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, NetError]:
+        state := self.state
+        _ := os_open(state.source)?
+        if state.end.as_ref().is_some_and(fn(end): end.is_err()):
+            return .Err(.Other("cannot write to a failed TCP stream"))
+        shares!()
+        wait := new_wait()
+        let sent = 0
+        while sent < bytes.len():
+            opened := os_open(state.source)?
+            got := socket.send_some(opened, bytes.span_base().address + sent, bytes.len() - sent)
+            if got >= 0:
+                sent += usize(got)
+            else if got == -would_block():
+                _ := changes_within!(state.source, true, .None, wait)
+            else:
+                failure := os_net_error(got, "write", .None)
+                state.end = .Some(.Err(failure))
+                socket.shut(opened)
+                return .Err(failure)
+        .Ok(())
+
+    fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]:
+        state := self.state
+        _ := os_open(state.source)?
+        state.limit = timeout
+        .Ok(())
+
+    fn set_nodelay(&mut self, enabled: bool) -> Result[void, NetError]:
+        os_option(socket.set_nodelay(os_open(self.state.source)?, enabled), "set_nodelay")
+
+    # The system counts whole seconds, so a part of one is one, as on Node.
+    fn set_keepalive(&mut self, idle: Duration?) -> Result[void, NetError]:
+        opened := os_open(self.state.source)?
+        seconds := idle.map(fn(time):
+            whole := (time.as_nanos() + 999_999_999) / 1_000_000_000
+            u32(clamp(whole, 1, 0x7FFF_FFFF))
+        )
+        os_option(socket.set_keepalive(opened, seconds), "set_keepalive")
+
+    # The peer hears of it even if a child process has the socket yet.
+    fn close(&mut self) -> Result[void, NetError]:
+        state := self.state
+        socket.shut(os_open(state.source)?)
+        os_close(state.source)
+
+impl AsyncDisposable for OsStream:
+    fn dispose!(&mut self) -> void:
+        _ := self.close()
+
+# --- Listeners ---
+
+struct OsListener:
+    state: *mut OsBound
+
+# What a listener and a socket for datagrams have.
+struct OsBound:
+    source: *mut Source
+    limit: Duration? = .None
+
+impl TcpListener for OsListener:
+    fn accept!(&mut self) -> Result[*mut dyn TcpStream, NetError]:
+        state := self.state
+        _ := os_open(state.source)?
+        shares!()
+        limit := state.limit
+        wait := new_wait()
+        while true:
+            got := socket.accept_next(os_open(state.source)?)
+            if got != -would_block():
+                return match os_heard(got):
+                    .Ok(source) => .Ok(os_stream(source))
+                    .Err(error) => .Err(os_net_error(error, "accept", .None))
+            if changes_within!(state.source, false, limit, wait):
+                break
+        .Err(.Timeout)
+
+    fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]:
+        state := self.state
+        _ := os_open(state.source)?
+        state.limit = timeout
+        .Ok(())
+
+    fn local_address(&self) -> Result[(string, u16), NetError]:
+        os_address(self.state.source)
+
+    fn close(&mut self) -> Result[void, NetError]:
+        os_close(self.state.source)
+
+impl AsyncDisposable for OsListener:
+    fn dispose!(&mut self) -> void:
+        self.state.source.close()
+
+# --- Datagrams ---
+
+struct OsUdp:
+    state: *mut OsBound
+    v6: bool
+    net: OsNet
+
+impl UdpSocket for OsUdp:
+    # To the first address of `host`, of the socket's family unless `host` is one.
+    fn send_to!(&mut self, host: string, port: u16, bytes: List[u8]) -> Result[void, NetError]:
+        state := self.state
+        _ := os_open(state.source)?
+        literal := ip_address(&host).is_some() || zoned(&host).is_some()
+        found := self.net.resolve!(host, port)?.unwrap_or([])
+        chosen := if literal: found.first() else: os_of_family(&found, self.v6)
+        address := chosen.ok_or(NetError.Dns(host))?
+        shares!()
+        wait := new_wait()
+        while true:
+            opened := os_open(state.source)?
+            got := socket.send_to(opened, bytes.span_base().address, bytes.len(), &address)
+            if got >= 0:
+                break
+            if got != -would_block():
+                return .Err(os_net_error(got, "send", .Some(address), host, port))
+            _ := changes_within!(state.source, true, .None, wait)
+        .Ok(())
+
+    fn receive!(&mut self, max: usize) -> Result[Datagram, NetError]:
+        state := self.state
+        _ := os_open(state.source)?
+        shares!()
+        limit := state.limit
+        wait := new_wait()
+        while true:
+            match socket.receive_from(os_open(state.source)?, max):
+                .Ok((bytes, sender)) =>
+                    return .Ok(Datagram { bytes, host: ip_text(&sender), port: sender.port })
+                .Err(error) =>
+                    if error != -would_block():
+                        return .Err(os_net_error(error, "recvmsg", .None))
+            if changes_within!(state.source, false, limit, wait):
+                break
+        .Err(.Timeout)
+
+    fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]:
+        state := self.state
+        _ := os_open(state.source)?
+        state.limit = timeout
+        .Ok(())
+
+    fn local_address(&self) -> Result[(string, u16), NetError]:
+        os_address(self.state.source)
+
+    fn close(&mut self) -> Result[void, NetError]:
+        os_close(self.state.source)
+
+impl AsyncDisposable for OsUdp:
+    fn dispose!(&mut self) -> void:
+        self.state.source.close()

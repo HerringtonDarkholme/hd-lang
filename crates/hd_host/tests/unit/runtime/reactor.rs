@@ -283,8 +283,6 @@ mod tests {
         r.remove(late);
         assert!(r.idle(watch, None, None) > 0);
 
-        // The program ends its wait before it closes the file.
-        assert_eq!(r.idle(-1, None, None), 0);
         r.remove(sleep);
         assert_eq!(r.idle(watch, None, None), -1);
     }

@@ -118,8 +118,8 @@ pub fn intrinsic(
             em.code.i32(if em.link.on(THREADS): 1 else: 0)
             em.store(i)?
         return .Ok(())
-    if c_function(key).is_some():
-        # No Wasm has C's functions: std asks `mem_is_os` first.
+    if c_function(key).is_some() || key == "host_idle":
+        # No Wasm has C's functions, or waits by them: std asks `mem_is_os` first.
         em.code.panic("panic: a C function outside a native program")
         return em.store(i)
     if key == "mem_is_os":
@@ -160,10 +160,6 @@ pub fn intrinsic(
         return .Ok(())
     if key == "step_mode":
         em.code.call(host("step_mode", [], [I32]))
-        return em.store(i)
-    if key == "host_idle":
-        em.push(args[0])?
-        em.code.call(host("idle", [I32], [I64]))
         return em.store(i)
     if key == "thread_spawn":
         # The block's words: the code of `run`, then of `work`.
