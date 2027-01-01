@@ -1,0 +1,10 @@
+# test: a test block that ends in a comparison, with its assert forgotten, is an error
+# Spec 05 Propagation In Test Blocks: expr.try.test.final-value.dropped.
+
+fn double(n: i32) -> i32:
+    n * 2
+
+tests:
+    it("doubles"):
+        got := double(2)
+        got == 5 # diagnostic: type-mismatch

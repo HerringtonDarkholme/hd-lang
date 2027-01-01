@@ -209,6 +209,7 @@ use pkg.check.report.{
     no_propagation,
     no_target,
     no_value,
+    unchecked_value,
     callable,
     report,
     spoiled,
@@ -1852,6 +1853,9 @@ pub struct Ck:
     pub row_owners: List[u32] = []
     pub uses: Uses = Uses {}
     pub fn_body: usize
+    ## The last statement of a test block, whose value is an error
+    ## (`expr.try.test.final-value`).
+    pub test_last: usize? = .None
     # Whether it forwards a delegating block's method.
     pub forwards: bool = false
     # Whether it writes an error's message.
@@ -3169,6 +3173,8 @@ impl Ck:
             if self.discards(t):
                 discarded(self, t, .None, e)
                 return .Ok(VOID)
+            if self.test_last == .Some(s) && t != VOID && t != NEVER:
+                unchecked_value(self, v, t, e)?
             return .Ok(if t == NEVER: NEVER else: VOID)
         kids := self.parts(s)
         if kind == FN_DECL:

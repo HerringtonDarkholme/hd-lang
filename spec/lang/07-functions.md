@@ -93,7 +93,7 @@ fn is_odd(n: i32):
 3. r[fn.body.paths] Every reachable control path must do one of three things. It returns a value assignable to the declared result, falls through with such a final value, or completes abruptly by propagation or panic.
 4. r[fn.body.value-less-fallthrough] A non-`void` function with a reachable value-less fallthrough is an error. Error: `missing-return-value`.
 5. r[fn.body.infinite-loop] A path that enters an [infinite loop](06-control-flow.md#r-flow.while.infinite) that no `break` targets never completes, so it needs no value.
-6. r[fn.body.void-drops] A function or closure whose result type is `void`, written or taken from its context, drops the value of a final expression. An earlier statement's value is dropped the same way, so a final [must-use value](06-control-flow.md#must-use-values) is an error.
+6. r[fn.body.void-drops] A function or closure whose result type is `void`, written or taken from its context, drops the value of a final expression. An earlier statement's value is dropped the same way, so a final [must-use value](06-control-flow.md#must-use-values) is an error. A [test block](05-expressions.md#r-expr.try.test.final-value.dropped) is the exception.
 
 ```text mixed lang/functions/declarations/missing-return-value.hd
 fn invalid(flag: bool) -> i32:

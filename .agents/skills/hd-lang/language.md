@@ -216,7 +216,8 @@ A `let` condition stands alone: for two, match a tuple, as
 
 Parameter and result types are always written. The last expression is the
 value, `return` leaves early, and a function with no result returns `void`:
-it drops the value of its last line, as of any other.
+it drops the value of its last line, as of any other. A test block does not:
+ending in `x == 1` is an error, since the `assert` is missing.
 
 ```hd
 use std.ops.defer

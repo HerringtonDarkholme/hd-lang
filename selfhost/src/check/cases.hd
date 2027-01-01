@@ -397,6 +397,9 @@ fn case_body(
     fn_body := match body:
         .Block(b) => b
         _ => usize(NONE)
+    test_last := match body:
+        .Block(b) => m.src.children(b).last()
+        _ => .None
     move_to(m, at)
     let mut ck = Ck {
         m,
@@ -407,6 +410,7 @@ fn case_body(
         env: case.def,
         ret,
         fn_body,
+        test_last,
         node,
         at,
         stmt_at: usize(NONE),

@@ -1,0 +1,12 @@
+# test: a function or closure inside a test block, or a closure given as the body, drops its final value
+# Spec 05 Propagation In Test Blocks: expr.try.test.final-value.dropped, expr.try.test.closure; Spec 07 Bodies And Control Paths: fn.body.void-drops.
+
+fn count(items: List[i32]) -> usize:
+    items.len()
+
+tests:
+    it("calls a closure"):
+        drops := fn() -> void: count([1, 2])
+        drops()
+
+    it("is a closure", body=fn() -> void: count([1, 2]))

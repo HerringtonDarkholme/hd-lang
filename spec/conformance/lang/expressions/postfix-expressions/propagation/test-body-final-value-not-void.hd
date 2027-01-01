@@ -1,0 +1,12 @@
+# test: a test block without ? is void, and refuses a final value that a void function would drop
+# Spec 05 Propagation In Test Blocks: expr.try.test.final-value, expr.try.test.final-value.dropped.
+
+fn count(items: List[i32]) -> usize:
+    items.len()
+
+tests:
+    it("discards the count"):
+        _ := count([1, 2])
+
+    it("leaves the count"):
+        count([1, 2]) # diagnostic: type-mismatch

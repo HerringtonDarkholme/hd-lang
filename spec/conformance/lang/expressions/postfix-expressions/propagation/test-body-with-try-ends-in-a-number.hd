@@ -1,5 +1,5 @@
 # test: a test block that uses ? may not end in a value of another type
-# Spec 05 Propagation In Test Blocks: expr.try.test.body-value, expr.try.test.with-try.reference-values.
+# Spec 05 Propagation In Test Blocks: expr.try.test.final-value, expr.try.test.with-try.reference-values.
 
 use std.error.Error
 

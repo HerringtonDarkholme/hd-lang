@@ -98,6 +98,7 @@ use pkg.types.solver.variables
 use pkg.types.unify.{literal_default, FLOAT_LIT, GENERAL}
 use pkg.types.intern.NONE
 use pkg.types.pool.{
+    BOOL,
     CHAR,
     EMPTY_LIST,
     F32,
@@ -743,6 +744,23 @@ pub fn no_value(ck: &mut Ck, want: u32, n: usize) -> Result[void, Declined]:
         return .Ok(())
     to := told_type(ck, want, n)?
     report(ck, "type-mismatch", n, "in result: expected ${shown(ck, to)}, found void")
+    .Ok(())
+
+## A test ends in the expression `n`, which has the value `v` of the type `t`
+## and which nothing checks (`expr.try.test.final-value`). That of std's `debug`
+## is one to discard.
+pub fn unchecked_value(ck: &mut Ck, v: u32, t: u32, n: usize) -> Result[void, Declined]:
+    # An error in it may be why its type is not known.
+    if spoiled(ck, t) || (is_unknown(ck, t) && told_within(ck, n)):
+        return .Ok(())
+    if !is_const(v) && ck.b.body.tags[usize(v)] == CALL:
+        match ck.b.body.callee(usize(v)):
+            .Some(.Item(def, _)) if def == ck.names.item("std.format", "debug") => return .Ok(())
+            _ => pass
+    found := told_type(ck, t, n)?
+    advice := if found == u32(BOOL): "check it with `assert(...)`" else: "drop it with `_ := ...`"
+    says := "in result: expected void, found ${shown(ck, found)}; a test does not check its last value, so $advice"
+    report(ck, "type-mismatch", n, says)
     .Ok(())
 
 ## `?` at `n` on a value of the type `t` in a function whose result is `ret`,

@@ -1529,10 +1529,11 @@ tests:
 2. r[expr.try.test.with-try.reference-values] If the block contains a `?` outside any nested closure, its result type is `Result[void, *dyn Error]`, where `*dyn Error` is the erased `std.error.Error`.
 3. r[expr.try.test.without-try] Otherwise its result type is `void`.
 4. r[expr.try.test.converts.reference-values] An error implementing `Error` propagates into the test block's `*dyn Error`, sharing an existing reference or copying a value into a new object. An error that does not implement `Error` is rejected. Error: `invalid-result-propagation`.
-5. r[expr.try.test.body-value] The block's final value follows the rules of a [function body](07-functions.md#bodies-and-control-paths). So a `void` block drops it, and a block that uses `?` usually ends in `.Ok(())`.
-6. r[expr.try.test.explicit-closure] A body passed as an explicit closure keeps its written or inferred result type. That type must implement `std.process.Termination`, the bound on `it`. Error: `unsatisfied-trait-bound`.
-7. r[expr.try.test.explicit-result-error] An explicit test body returning `Result[T, E]` requires `T < Termination` and `E < Error`. Error: `unsatisfied-trait-bound`.
-8. r[expr.try.test.closure] Inside a closure nested in a test body, that closure is the nearest function, and these rules do not apply to it.
+5. r[expr.try.test.final-value] The block's final value must be assignable to its result type. So a block that uses `?` usually ends in `.Ok(())`. Error: `type-mismatch`.
+6. r[expr.try.test.final-value.dropped] A `void` test block does not drop a final value, as [`fn.body.void-drops`](07-functions.md#r-fn.body.void-drops) lets a function do. So a block that ends in `total == 3` is an error.
+7. r[expr.try.test.explicit-closure] A body passed as an explicit closure keeps its written or inferred result type. That type must implement `std.process.Termination`, the bound on `it`. Error: `unsatisfied-trait-bound`.
+8. r[expr.try.test.explicit-result-error] An explicit test body returning `Result[T, E]` requires `T < Termination` and `E < Error`. Error: `unsatisfied-trait-bound`.
+9. r[expr.try.test.closure] Inside a closure nested in a test body, that closure is the nearest function, and these rules do not apply to it.
 
 ```text mixed lang/expressions/postfix-expressions/propagation/test-body-error-not-display.hd|lang/expressions/postfix-expressions/propagation/test-body-optional-result.hd|lang/expressions/postfix-expressions/propagation/test-body-string-error.hd
 struct Hidden: pass
@@ -1560,6 +1561,8 @@ tests:
 
 > **Why.** A fixed `Result[void, *dyn Error]` lets one test body use `?` on
 > several error types, as Zig's inferred `anyerror!void` test bodies do.
+> A test that ends in a comparison has most likely lost its `assert`, and
+> would pass without testing anything.
 
 > **Note.** The body closures of `it_each`, `it_prop`, and `it_prop_with`
 > get their result types by rules 2 and 3, by
