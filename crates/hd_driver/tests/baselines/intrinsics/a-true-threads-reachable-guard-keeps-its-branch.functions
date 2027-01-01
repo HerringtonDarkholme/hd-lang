@@ -48,6 +48,7 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [usize]
 std/rt.thread/exit#adapter
+std/thread/impl[T < Send] Drop for Handle[T].drop#0 [u32]
 std/rt.alloc/alloc_large#0
 std/rt.thread/run#adapter
 std/rt.thread/run_here#0 [u32]
