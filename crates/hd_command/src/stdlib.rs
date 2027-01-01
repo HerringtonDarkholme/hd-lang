@@ -3,9 +3,12 @@
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
+use hd_driver::command::StdPackage;
+
 struct Installed {
     library: hd_driver::StandardLibrary,
     source: hd_project::deps::stdlib::StdSources,
+    package: StdPackage,
 }
 
 static STD: OnceLock<Result<Installed, String>> = OnceLock::new();
@@ -100,7 +103,12 @@ fn installed() -> Result<&'static Installed, String> {
         )?;
         let library =
             hd_driver::StandardLibrary::new(Arc::new(source.clone()), hd_driver::NATIVE_STD_HASH);
-        Ok(Installed { library, source })
+        let package = StdPackage::new(&library, library.hash);
+        Ok(Installed {
+            library,
+            source,
+            package,
+        })
     })
     .as_ref()
     .map_err(Clone::clone)
@@ -108,6 +116,10 @@ fn installed() -> Result<&'static Installed, String> {
 
 pub fn library() -> Result<&'static hd_driver::StandardLibrary, String> {
     installed().map(|std| &std.library)
+}
+
+pub(crate) fn package() -> Result<&'static StdPackage, String> {
+    installed().map(|std| &std.package)
 }
 
 pub fn errors() -> Vec<String> {

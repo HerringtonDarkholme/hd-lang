@@ -1,8 +1,7 @@
 #![forbid(unsafe_code)]
-//! `hd_project`: manifests, the `SourceSet` trait, and the modules, units
-//! and unit graph of a build as data. hd finds them
-//! (`selfhost/src/modules`) (`docs/compiler/design-overview.md` §2.1,
-//! `docs/compiler/resolution.md` §4.7 and §4.8).
+//! `hd_project`: the `SourceSet` trait, sources in memory, and std on disk or in
+//! a bundle (`docs/compiler/design-overview.md` §2.1). hd finds a build's
+//! modules and units in them (`selfhost/src/modules`).
 //!
 //! No file system access here (§2.2 rule 3): sources come through
 //! `SourceSet`, which the CLI implements over the disk and `hd_web` over JS.
@@ -14,35 +13,9 @@ pub mod std_bundle;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use hd_base::{FileId, Hash128, HashMap, ModuleId, UnitId};
-use serde::Deserialize;
+use hd_base::Hash128;
 
 pub use overlay::Overlay;
-
-/// A package's `[host]` trait-to-provider map and its manifest location.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct HostDeclarations {
-    /// `None` preserves a non-table value for a located diagnostic.
-    pub providers: Option<Vec<HostProvider>>,
-    pub line: u32,
-}
-
-/// One `[host]` entry: a JavaScript provider file, a C library, or both.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct HostProvider {
-    pub trait_path: String,
-    pub path: Option<String>,
-    pub c: Option<String>,
-    pub malformed: Option<String>,
-    pub line: u32,
-}
-
-impl HostProvider {
-    #[must_use]
-    pub fn binds_c(&self) -> bool {
-        self.c.is_some()
-    }
-}
 
 /// One file of a source set: its package-relative path with `/`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,12 +63,6 @@ pub trait SourceSet: Sync {
     /// instead of taking them for deleted.
     fn partial(&self) -> bool {
         false
-    }
-    /// A handle that reads this set after the run, for the texts a run's
-    /// output holds but the run never read. `None`: the output holds only
-    /// the texts the run read.
-    fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
-        None
     }
 }
 
@@ -158,9 +125,6 @@ impl SourceSet for MemorySources {
     fn identity(&self) -> Option<Hash128> {
         self.identity
     }
-    fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
-        Some(Arc::new(self.clone()))
-    }
 }
 
 /// The role a file plays (`crates/hd_cache/DESIGN.md` §5.3).
@@ -172,69 +136,6 @@ pub enum Role {
     Task,
 }
 
-/// The root a file's module path and its relative uses start from (§4.7).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Root {
-    /// `src`, the source root: the package root module that `pkg` names
-    /// (`module.manifest.source-root`).
-    Source,
-    /// `tests`, the test root (`module.test.integration`).
-    Test,
-    /// `tasks` (`cli.task.file`).
-    Task,
-    /// A REPL input (`docs/compiler/live-execution.md` "REPL Decisions"): the synthetic
-    /// file `repl#N` of
-    /// the session's `N`th input, outside every package unit. It is its
-    /// own module and its own unit, and its relative lookup starts at
-    /// the package root module, as `src/lib.hd`'s does (`cli.repl.package.lib`).
-    Repl,
-    /// A package without that layout, as std or a single-file program:
-    /// its files sit directly under the package directory.
-    Flat,
-}
-
-impl Root {
-    /// The root of a package-relative file, and the file's path below it.
-    #[must_use]
-    pub fn of(file: &str) -> (Root, &str) {
-        if repl_input(file).is_some() {
-            (Root::Repl, file)
-        } else if let Some(rest) = file.strip_prefix("src/") {
-            (Root::Source, rest)
-        } else if let Some(rest) = file.strip_prefix("tests/") {
-            (Root::Test, rest)
-        } else if let Some(rest) = file.strip_prefix("tasks/") {
-            (Root::Task, rest)
-        } else {
-            (Root::Flat, file)
-        }
-    }
-
-    /// This root's namespace below the package root module. The test and
-    /// task roots get a segment no source path spells, so `pkg` never
-    /// reaches them (`module.test.no-tests-root`) and a module under
-    /// `src/tests/` stays a different module.
-    fn segment(self) -> Option<&'static str> {
-        match self {
-            Root::Test => Some("$tests"),
-            Root::Task => Some("$tasks"),
-            Root::Source | Root::Flat | Root::Repl => None,
-        }
-    }
-}
-
-/// The number `N` of a REPL input's synthetic file `repl#N`
-/// ([`Root::Repl`]), counted from 1. No file on disk has this name: a
-/// source file's name ends in `.hd`.
-#[must_use]
-pub fn repl_input(file: &str) -> Option<u32> {
-    let n = file.strip_prefix("repl#")?;
-    if n.starts_with('0') || !n.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    n.parse().ok().filter(|n| *n > 0)
-}
-
 /// The synthetic file of a session's `n`th input, as diagnostics name it
 /// (`repl#3:1:5`).
 #[must_use]
@@ -242,191 +143,20 @@ pub fn repl_file(n: u32) -> String {
     format!("repl#{n}")
 }
 
-/// The identifier form of a package name, which module paths start with:
-/// each `-` written `_` (`trait.typeid.name.package`).
-#[must_use]
-pub fn package_ident(name: &str) -> String {
-    name.replace('-', "_")
-}
-
-/// How user text shows one module root (`ModuleTable::shown_roots`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ShownRoot {
-    /// The internal module root, as `money$2`.
-    pub root: String,
-    /// Its package's identifier, which user text shows for it.
-    pub ident: String,
-    /// The dependency key a manifest names the package by, shown after
-    /// each type the package declares when another package shares its name
-    /// (`module.dep.key-name`): `money.Coin (wallet)`.
-    pub key: Option<String>,
-}
-
-/// A package-relative file's module path below its package root module
-/// (`module.path.*`): `src/user/types.hd` is `user.types`,
-/// `src/user/mod.hd` is `user`, `src/lib.hd` is the root itself (empty),
-/// `tests/checkout.hd` is `$tests.checkout`, and a flat `main.hd` is
-/// `main`.
-#[must_use]
-pub fn module_below(file: &str) -> String {
-    // A REPL input's segment is the compiler's own, which no source spells.
-    if let Some(n) = repl_input(file) {
-        return format!("$repl{n}");
-    }
-    let (root, rest) = Root::of(file);
-    let stem = rest.strip_suffix(".hd").unwrap_or(rest);
-    let mut segs: Vec<&str> = root.segment().into_iter().collect();
-    if !(root == Root::Source && stem == "lib") {
-        segs.extend(stem.split('/'));
-        if segs.last() == Some(&"mod") {
-            segs.pop();
-        }
-    }
-    segs.join(".")
-}
-
 /// The role of a package-relative file: an entry, test code (a test
 /// module or an integration test file), a task, or library code.
 #[must_use]
 pub fn role_of(file: &str) -> Role {
-    match Root::of(file) {
-        (Root::Source, "main.hd") => Role::Exe,
-        (Root::Test, _) => Role::Test,
-        (Root::Task, _) => Role::Task,
-        _ if file.ends_with("_test.hd") => Role::Test,
-        _ => Role::Lib,
-    }
-}
-
-/// Whether a package-relative file belongs to the program whose entry is
-/// `entry_file`: the library, the executables and `entry_file`
-/// (`cli.check.default`, `module.test.code`). Test code and the other
-/// tasks are no part of a program that `hd run` or `hd build` builds. A
-/// task's program also has the shared task modules, its own copy of them
-/// (`cli.task.shared-copy`); no other program does (`cli.task.not-shipped`).
-#[must_use]
-pub fn in_program(entry_file: &str, file: &str) -> bool {
-    file == entry_file
-        || matches!(role_of(file), Role::Lib | Role::Exe)
-        || (role_of(entry_file) == Role::Task && shared_task_module(file))
-}
-
-/// Whether a package-relative file is a shared task module: below a
-/// subdirectory of `tasks` (`cli.task.shared`).
-fn shared_task_module(file: &str) -> bool {
-    matches!(Root::of(file), (Root::Task, rest) if rest.contains('/'))
-}
-
-/// Which files of a package are its modules.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Scope {
-    /// Every file: the package being built, std, a single file.
-    All,
-    /// Only its library under the source root: a dependency, whose test
-    /// code and executables are never built (`module.test.code`,
-    /// `module.path.main-file`).
-    Library,
-}
-
-/// One package as discovery reads it.
-pub struct PackageIn<'a> {
-    /// The manifest name; module paths start with its `package_ident`,
-    /// unless an earlier package holds it (`ModuleTable::roots`).
-    pub name: &'a str,
-    /// What tells it from another package of the same name
-    /// (`module.dep.identity`): a fetched version's host path and
-    /// compatibility line, a local dependency's canonical directory, or
-    /// the name of the root package and of std. It keys the package's
-    /// cached outputs, and names its files when its name is shared.
-    pub identity: &'a str,
-    pub sources: &'a dyn SourceSet,
-    pub scope: Scope,
-    /// Each dependency, by its key as `hd.toml` spells it (source writes
-    /// it after `dep.` with each `-` as `_`, `package_ident`), and the
-    /// index of its package in the discovery list.
-    pub requires: Vec<(String, u16)>,
-    /// The entry modules its `[[executable]]` tables name, by their path
-    /// below the source root (`cli.exe.entry-program`); `src/main.hd` is
-    /// one whatever they say (`module.path.main-file`).
-    pub entries: Vec<String>,
-    /// Its dev dependencies, as `requires` (`module.test.dev-dependency`):
-    /// only the root's are read (`module.select.dev-dependencies`).
-    pub dev_requires: Vec<(String, u16)>,
-}
-
-/// One module: a file. Dense IDs; stable form is the module path.
-#[derive(Clone, Debug)]
-pub struct Module {
-    pub id: ModuleId,
-    pub file: FileId,
-    pub path: String,
-    /// Its compile unit (`docs/compiler/resolution.md` §4.8): a strongly
-    /// connected group of the module graph; none before that is made.
-    pub unit: UnitId,
-    /// Index into `ModuleTable::packages`: 0 is the root package.
-    pub package: u16,
-}
-
-/// One compile unit: a strongly connected group of the module graph, its
-/// modules in path order (`docs/compiler/resolution.md` §4.8).
-#[derive(Clone, Debug)]
-pub struct Unit {
-    pub id: UnitId,
-    pub path: String,
-    pub modules: Vec<ModuleId>,
-    pub package: u16,
-}
-
-/// Modules and units of the root package and the packages it reaches
-/// (std among them), in path order (§4.7).
-#[derive(Clone, Debug, Default)]
-pub struct ModuleTable {
-    /// Package names: the root, then each dependency.
-    pub packages: Vec<String>,
-    /// Per package: its module root, which its module paths start with,
-    /// unique in the table.
-    pub roots: Vec<String>,
-    /// Display paths by `FileId`: package-relative for the root package,
-    /// `<pkg>/path` for a dependency.
-    pub files: Vec<String>,
-    pub modules: Vec<Module>,
-    /// The units, once the module graph is made.
-    pub units: Vec<Unit>,
-    /// How user text shows each module root that differs from its package's
-    /// identifier, or whose package shares its name with another, sorted by
-    /// root.
-    pub shown_roots: Vec<ShownRoot>,
-    /// The module at each path: the first, when two files name one.
-    pub by_path: HashMap<String, ModuleId>,
-}
-
-/// A package-relative file's module path: its package's identifier, then
-/// `module_below`.
-#[must_use]
-pub fn module_path(package: &str, file: &str) -> String {
-    let root = package_ident(package);
-    let below = module_below(file);
-    if below.is_empty() {
-        root
+    if file == "src/main.hd" {
+        Role::Exe
+    } else if file.starts_with("tests/") {
+        Role::Test
+    } else if file.starts_with("tasks/") {
+        Role::Task
+    } else if file.ends_with("_test.hd") {
+        Role::Test
     } else {
-        format!("{root}.{below}")
-    }
-}
-
-impl ModuleTable {
-    #[must_use]
-    pub fn module(&self, path: &str) -> Option<ModuleId> {
-        self.by_path.get(path).copied()
-    }
-
-    /// The unit whose path is `path`. Units are in path order, so this is
-    /// a binary search.
-    #[must_use]
-    pub fn unit_at(&self, path: &str) -> Option<UnitId> {
-        self.units
-            .binary_search_by(|f| f.path.as_str().cmp(path))
-            .ok()
-            .map(|i| self.units[i].id)
+        Role::Lib
     }
 }
 

@@ -11,6 +11,7 @@
 ## that are new ([`pkg.modules.parts`]).
 use std.collections.Set
 use pkg.modules.parts.{HEAD, Part, laid, part_of, read_parts, write_parts}
+use pkg.hash.stable.stable
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.modules.refs.{Facts, UseLine}
 use pkg.modules.table.Table
@@ -258,6 +259,14 @@ fn nothing() -> Skim:
         main: .None,
         words: box([]),
     }
+
+## The place of the record of the source set `id`: its index, or with `slot` one
+## of its parts.
+pub fn skim_key(toolchain: Hash128, id: Hash128, slot: string) -> Hash128:
+    let mut h = stable("depfiles")
+    h.hash(toolchain)
+    h.str("src:${id.hex()}$slot")
+    h.finish()
 
 ## The request for the index of a package's record, or for its part in a slot.
 pub fn asked_skims(package: usize, slot: u32?) -> string:

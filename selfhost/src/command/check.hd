@@ -178,7 +178,7 @@ fn named_by!(
         _ =>
             single := alone!(file, .None, &options.builds)?
             unit := Unit {
-                number: single.subject.number,
+                driver: single.subject.program,
                 basis: single.subject.basis.clone(),
                 root: "",
                 alone: true,
@@ -192,7 +192,7 @@ fn target(package: Loaded, root: string, file: string? = .None, member: string? 
         problems: package.program.problems.clone(),
         lint: package.program.lint.clone(),
         unit: Unit {
-            number: package.number,
+            driver: package.driver.clone(),
             basis: package.basis.clone(),
             root,
             file,
@@ -357,15 +357,15 @@ tests:
     it_each("a job names what the command line does", [
         (
             "--tests --jobs 2 --target=wasm64",
-            " jobs=2 target=wasm64 /work",
-            "flags 0()",
-            "check 0( | ): 0.0",
+            " jobs=2 /work",
+            "driver-batch 0() target=wasm64 flags",
+            "driver-batch 0() target=wasm64",
         ),
-        ("src/a.hd", " jobs=0 /work", "check 0(): 0.0 roots=src/a.hd", "keep 0"),
+        ("src/a.hd", " jobs=0 /work", "driver-batch 0() roots=src/a.hd", "keep 0"),
         (
             "/tmp/x.hd --all",
             " jobs=0 file=/tmp/x.hd holds=pass",
-            "check 0( | ): 0.1 tests",
+            "driver-batch 0() tests",
             "keep 0 0",
         ),
     ], body=fn!(row: (string, string, string, string)):
@@ -385,7 +385,7 @@ tests:
             ],
         )
         assert_equal(world.run!(check_, "")._0, 0)
-        assert_equal(world.compiler.lines()[1], "check 0() 1(): 0.0 1.0")
+        assert_equal(world.compiler.lines()[1], "driver-batch 0() 1()")
         assert(world.run!(check_, "--fix")._2.contains("this is a workspace root"))
 
     it("no package is a report"):
@@ -409,7 +409,12 @@ tests:
         assert_equal(status, 101)
         assert_equal(
             world.compiler.lines(),
-            ["programs jobs=0 /work", "flags 0()", "check 0(): 0.0 lints texts links", "keep 0"],
+            [
+                "sets jobs=0 /work",
+                "driver-batch 0() flags",
+                "driver-batch 0() lints texts links",
+                "keep 0",
+            ],
         )
         assert(!err.is_empty())
         listed := world.run!(lint_, "")._2
@@ -434,11 +439,11 @@ tests:
         assert_equal(
             jobs.slice(0, 5),
             [
-                "programs jobs=0 /work",
-                "flags 0()",
-                "check 0( | ): 0.0",
+                "sets jobs=0 /work",
+                "driver-batch 0() flags",
+                "driver-batch 0()",
                 "keep 0 0",
-                "flags 0() src/a.hd:ab",
+                "driver-batch 0() src/a.hd:ab flags",
             ],
         )
         world.compiler.reports = [found("redundant-let-mut")]
@@ -464,4 +469,4 @@ tests:
         world.compiler.reports = [found("unknown-name", file="code/b.hd")]
         assert_equal(world.run!(check_, "--fix")._0, 0)
         assert_equal(world.text!("/work/code/b.hd"), "ab\n")
-        assert_equal(world.compiler.lines()[4], "flags 0() src/b.hd:ab")
+        assert_equal(world.compiler.lines()[4], "driver-batch 0() src/b.hd:ab flags")

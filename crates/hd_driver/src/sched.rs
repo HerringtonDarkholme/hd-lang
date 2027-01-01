@@ -58,15 +58,3 @@ pub fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync + Send)
     }
     items.iter().map(f).collect()
 }
-
-/// The order in which the jobs of a run on one thread start (§6.2,
-/// `selfhost/src/graph/turns.hd`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SerialOrder {
-    /// In the order they were asked for.
-    Fifo,
-    /// Highest rank first, then as they were asked for (§6.3).
-    Priority,
-    /// A seeded random choice: finds order dependence without threads (§8.1).
-    Shuffled(u64),
-}

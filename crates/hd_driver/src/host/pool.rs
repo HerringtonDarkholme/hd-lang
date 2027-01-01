@@ -12,12 +12,11 @@
 
 use std::sync::Arc;
 
-use hd_base::NotImplemented;
 use hd_base::wire::{Reader, Writer};
 
 use super::blobs::BlobArena;
 use super::{CoordCtx, DriverHost, JobCtx, MAX_STAGE_DEPTH, RunState, op};
-use crate::{CacheSection, Executor, u32_of};
+use crate::{Bug, CacheSection, stage_of, u32_of};
 
 /// One blob slice spliced into a [`JobSpec`] base buffer at byte offset `at`.
 #[derive(Clone, Copy)]
@@ -181,20 +180,18 @@ pub fn with_front_spawn_limit<R>(limit: usize, f: impl FnOnce() -> R) -> R {
 }
 
 fn par_items<T: Sync, R: Send>(
-    executor: Executor,
+    threads: usize,
     items: &[T],
     f: impl Fn(&T) -> R + Sync + Send,
 ) -> Vec<R> {
     #[cfg(feature = "threads")]
-    if let Executor::Pool(threads) = executor
-        && items.len() > 1
-    {
+    if threads > 1 && items.len() > 1 {
         if crate::sched::map_width() > 1 {
             return crate::sched::par_map(items, &f);
         }
         return crate::sched::pool::run(threads, |_| crate::sched::par_map(items, &f));
     }
-    let _ = executor;
+    let _ = threads;
     items.iter().map(f).collect()
 }
 
@@ -229,7 +226,7 @@ pub(crate) fn op_par_map<'s, 'a>(
     }
     let session = driver.keep.slot_session(slot)?;
     let stage_label = session.label();
-    let default_stage = (driver.stage_of)("");
+    let default_stage = stage_of("");
     let next_depth = coord.depth + 1;
     let run_one = |spec: &JobSpec<'_>| -> Option<Vec<u8>> {
         if driver.should_stop_in(run) {
@@ -238,13 +235,8 @@ pub(crate) fn op_par_map<'s, 'a>(
         let payload = match spec.materialize(&run.blobs) {
             Ok(p) => p,
             Err(why) => {
-                driver.record_stop(
-                    default_stage,
-                    NotImplemented::bug(
-                        default_stage,
-                        format!("the {stage_label} stage sent {why}"),
-                    ),
-                );
+                let what = format!("the {stage_label} stage sent {why}");
+                driver.record_stop(Bug::new(default_stage, what));
                 return None;
             }
         };
@@ -259,7 +251,7 @@ pub(crate) fn op_par_map<'s, 'a>(
                 Ok(b) if !driver.should_stop_in(run) => Some(b),
                 Ok(_) => None,
                 Err(e) => {
-                    driver.record_stop(e.stage, e);
+                    driver.record_stop(e);
                     None
                 }
             };
@@ -267,7 +259,7 @@ pub(crate) fn op_par_map<'s, 'a>(
         let mut held = match session.hold() {
             Ok(h) => h,
             Err(e) => {
-                driver.record_stop(default_stage, e);
+                driver.record_stop(e);
                 return None;
             }
         };
@@ -284,7 +276,7 @@ pub(crate) fn op_par_map<'s, 'a>(
 
     if result_blobs {
         let built: Vec<Option<(Option<CacheSection>, u32)>> =
-            par_items(driver.host.executor, &specs, |spec| {
+            par_items(driver.host.threads(), &specs, |spec| {
                 let bytes = run_one(spec)?;
                 let len = u32_of(bytes.len());
                 // Allocate Arc on the worker thread BEFORE locking `BlobArena`.
@@ -313,7 +305,7 @@ pub(crate) fn op_par_map<'s, 'a>(
         return Ok(w.bytes);
     }
 
-    let results: Vec<Option<Vec<u8>>> = par_items(driver.host.executor, &specs, run_one);
+    let results: Vec<Option<Vec<u8>>> = par_items(driver.host.threads(), &specs, run_one);
     if driver.should_stop_in(run) || results.iter().any(Option::is_none) {
         return Ok(vec![0]);
     }
@@ -338,11 +330,10 @@ mod threaded {
     use std::sync::{Arc, Condvar, Mutex, PoisonError};
     use std::thread::{Scope, ScopedJoinHandle};
 
-    use hd_base::NotImplemented;
     use hd_base::wire::{Reader, Writer};
 
     use super::{DriverHost, JobCtx, JobSpecOwned, RunState, read_job_spec};
-    use crate::{lock, selfhost, u32_of};
+    use crate::{Bug, lock, selfhost, stage_of, u32_of};
 
     struct Mail {
         key: u32,
@@ -463,7 +454,7 @@ mod threaded {
                 return Err("OP_POOL_START called while a pool is already active".to_owned());
             }
             let session = self.driver.keep.slot_session(slot)?;
-            let want = requested.min(self.driver.host.executor.threads());
+            let want = requested.min(self.driver.host.threads());
             let started = if want > 1
                 && let Some(scope) = scope
             {
@@ -594,19 +585,13 @@ mod threaded {
         let run = std::panic::AssertUnwindSafe(|| {
             let mut inst = None;
             let stage_label = session.label();
-            let default_stage = (driver.stage_of)("");
             while let Some(mail) = board.next(worker) {
-                let stage = (driver.stage_of)(&mail.task_kind);
+                let stage = stage_of(&mail.task_kind);
                 let payload = match mail.spec.materialize(&run_state.blobs) {
                     Ok(p) => p,
                     Err(why) => {
-                        driver.record_stop(
-                            stage,
-                            NotImplemented::bug(
-                                stage,
-                                format!("the {stage_label} stage sent {why}"),
-                            ),
-                        );
+                        let what = format!("the {stage_label} stage sent {why}");
+                        driver.record_stop(Bug::new(stage, what));
                         board.answer(mail.key, None);
                         return;
                     }
@@ -615,7 +600,7 @@ mod threaded {
                     match session.hold() {
                         Ok(h) => inst = Some(h),
                         Err(e) => {
-                            driver.record_stop(default_stage, e);
+                            driver.record_stop(e);
                             board.answer(mail.key, None);
                             return;
                         }

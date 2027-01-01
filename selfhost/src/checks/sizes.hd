@@ -1,0 +1,213 @@
+## What a build does of a larger program, a longer session and more edits, as the
+## host counts it. What the compiler's own counters say of a program that one
+## command builds is for the scale check (`tools/src/metrics_scale.hd`).
+use pkg.cases.build.Goal
+use pkg.cases.builds.{Made, Store}
+use pkg.cases.case.{Build, repl_file}
+use pkg.checks.bench.{Bench, Job, checkout, did, job, module, package, program, text, wasm}
+use pkg.driver.protocol.{OP_BLOB_FREE, OP_BLOB_GATHER, OP_CACHE_GET, OP_SRC_BIND}
+use pkg.driver.request.{
+    ASK_COMPLETE,
+    F_DOC_SCOPES,
+    F_HAS_HOSTS,
+    F_HAS_QUERY,
+    F_HAS_SESSION,
+    F_METADATA_ONLY,
+    F_SESSION_LINKED,
+    HostPkgWire,
+    HostProvWire,
+    REQ_GOAL_REPL_INPUT,
+}
+use std.testing.{assert, assert_equal}
+use std.text.StringBuilder
+
+pub fn checks() -> List[(string, fn(&dyn Bench) -> void)]:
+    [
+        ("a chain of structs grows its module linearly", fn(bench): chain(bench, false)),
+        ("a chain of structs grows its release linearly", fn(bench): chain(bench, true)),
+        ("a question of a package's host traits checks no body", hosts),
+        ("an input of a session builds itself alone", inputs),
+        ("an input reads as much after 1,000 inputs as after 100", long_session),
+        ("an input that is built for a query emits nothing", queried),
+        ("a check asks the host once a round", asked),
+        ("a link asks the host by rounds, not by functions", linked),
+    ]
+
+# A std module, for only those may implement `Drop`, of a struct nested by value
+# (#2031): `mk{i}` builds it and `get{i}` reads it down a chain of `k` structs. Each
+# `get{i}` takes its parameter by address and moves `inner` on; its drop copies the
+# rest into a heap frame and runs `T{i}`'s own hook under `inner`'s move flag. A drop
+# that keeps `inner` calls `T{i}`'s hook witness, which calls `T{i-1}`'s. Without
+# `hooks`, nothing runs at a drop.
+fn chained(k: usize, hooks: bool) -> string:
+    let mut out = StringBuilder::new()
+    hook := fn(i: usize) -> string:
+        if !hooks:
+            return ""
+        body := "    fn drop(&mut self) -> void:\n        seen += self.v\n\n"
+        "impl !Copy for T$i\n\nimpl Drop for T$i:\n$body"
+    out.push("use std.rt.Drop\n\nlet seen: i32 = 0\n\nstruct T0:\n    v: i32\n    s: string\n\n")
+    out.push(hook(0))
+    out.push("fn mk0() -> T0: T0 { v: +1, s: \"s\" }\nfn get0(t: T0) -> i32: t.v\n")
+    for i in 1..k:
+        p := i - 1
+        out.push("\nstruct T$i:\n    inner: T$p\n    v: i32\n    s: string\n\n")
+        out.push(hook(i))
+        out.push("fn mk$i() -> T$i: T$i { inner: mk$p(), v: +$i, s: \"s\" }\n")
+        out.push("fn get$i(t: T$i) -> i32: get$p(t.inner) % 1000 + t.v\n")
+        out.push("fn all$i(t: T$i) -> i32: t.v\n")
+    last := k - 1
+    out.push("\npub fn main() -> void:\n    seen += get$last(mk$last()) + all$last(mk$last())\n")
+    out.build()
+
+# Each function costs code that does not grow with the value: a parameter of more than
+# 16 values passes as one address, a result of more is written into its caller's
+# block, and a literal that goes there writes each field in place. Before, the module
+# grew 11x where the chain grew 4x. The hooks' own part is held too, and not only
+# beside a module that grows faster (#2069).
+fn chain(bench: &dyn Bench, release: bool) -> void:
+    sizes := [for k in [50usize, 200] => [for hooks in [true, false] => wasm(
+        bench,
+        &program(bench, &module(chained(k, hooks)), Build { std: true, release }, .OverStd(""))
+            .made(bench),
+    )
+        .len()]]
+    let (small, large) = (&sizes[0], &sizes[1])
+    for (small, large) in [
+        (small[0], large[0]),
+        (small[1], large[1]),
+        (small[0] - small[1], large[0] - large[1]),
+    ]:
+        assert(small > 0 && large * 2 <= small * 9, "$small bytes of 50 structs, $large of 200")
+
+fn hosts(bench: &dyn Bench) -> void:
+    probe := checkout(bench, "spec/conformance/cli/native-release-path/provider/src/lib.hd")
+    for count in [10, 100]:
+        bodies := [for n in 0..count => "\nfn body_$n() -> i32:\n    +$n\n"]
+        files := package([("src/lib.hd", "$probe${bodies.join("")}")])
+        let mut of = job(bench, .Check, &files, Build {}, .OverStd("$count")).with(F_HAS_HOSTS)
+        of.req.packages[0].host = .Some(
+            HostPkgWire {
+                identity: "/local/native-metadata",
+                manifest: "hd.toml",
+                providers: [HostProvWire { trait_path: "Probe", line: 1, c: .Some("hd_probe") }],
+            },
+        )
+        for _ in 0..2:
+            made := of.clone().with(F_METADATA_ONLY).made(bench)
+            assert(!made.front.modules.is_empty() && !made.built.module)
+            assert(made.front.modules_checked.is_empty() && did(&made).tir_decoded.is_empty())
+        # It leaves no entry that says that the bodies hold.
+        assert(!of.made(bench).front.modules_checked.is_empty())
+
+# The input `n` of a session whose inputs have `texts`, built with those from `from` on
+# over what the ones before left.
+fn input(
+    bench: &dyn Bench,
+    texts: &List[string],
+    from: u32,
+    n: u32,
+    deltas: &List[(u32, u32)],
+) -> Job:
+    files := [for (at, text) in texts.iter().enumerate() if at < usize(n) => (
+        repl_file(u32(at + 1)),
+        *text,
+    )]
+    let mut out = job(bench, .Program, &package(files), Build {}, .OverStd("session"))
+        .with(F_HAS_SESSION | F_SESSION_LINKED)
+    out.on.deltas = deltas.clone()
+    out.req.goal_kind = REQ_GOAL_REPL_INPUT
+    out.req.repl_from = .Some(from)
+    out.req.repl_input = n
+    if from == n:
+        out.req.repl_text = .Some(texts[usize(n) - 1])
+    out
+
+fn left(made: &Made) -> (u32, u32):
+    (made.run, made.done.delta_blob)
+
+# Its memory and cache grew with the square of its inputs, as each built every
+# earlier one again (#2841).
+fn inputs(bench: &dyn Bench) -> void:
+    texts := [for n in 1..61 => if n % 2 == 1: "w$n := +$n\n" else: "w${n - 1} + 1\n"]
+    let mut deltas: List[(u32, u32)] = []
+    for n in 1..61u32:
+        made := input(bench, &texts, n, n, &deltas).made(bench)
+        own := fn(paths: &List[string]) -> usize:
+            paths.iter().filter(fn(path): path.contains("\$repl")).count()
+        checked := own(&made.front.modules_checked)
+        owned := own(&did(&made).bodies_owned)
+        assert(checked == 1 && owned <= 1, "input $n: $checked modules, $owned bodies")
+        deltas.push(left(&made))
+
+# The names of a next input are resolved in the session's table of names, and only the
+# earlier ones that it reaches are listed (#2841).
+fn long_session(bench: &dyn Bench) -> void:
+    reads := fn(bench: &dyn Bench, count: u32) -> (usize, usize):
+        let mut texts = [for n in 1..count + 1 => (if n % 2 == 1:
+            "w$n := ${1_000_000 + n}\n"
+        else:
+            "w${n - 1}\n")]
+        # As a reload makes the session: one build of every input.
+        whole := input(bench, &texts, 1, count, &[]).made(bench)
+        texts.push("w${count - 1} + w1\n")
+        made := input(bench, &texts, count + 1, count + 1, &[left(&whole)]).made(bench)
+        assert(made.built.module)
+        read := bench.files(made.run).iter().map(fn(set): set.len()).sum()
+        (read, made.built.files.iter().filter(fn(file): file.starts_with("repl#")).count())
+    short := reads(bench, 100)
+    assert_equal(short._1, 3, "the input and the two that it names")
+    assert_equal(reads(bench, 1_000), short)
+
+# The language server and the completion of the prompt ask so (#3265).
+fn queried(bench: &dyn Bench) -> void:
+    texts := ["w1 := +1\n", "w1 + 1\n"]
+    first := input(bench, &texts, 1, 1, &[]).made(bench)
+    plain := input(bench, &texts, 2, 2, &[left(&first)])
+    let mut asks = plain.clone().with(F_HAS_QUERY)
+    asks.req.query = .Some((ASK_COMPLETE, 1, repl_file(2)))
+    asked := asks.made(bench)
+    assert(!asked.built.module && asked.done.delta_blob == 0)
+    assert_equal(did(&asked).units_emitted, [])
+    built := plain.made(bench)
+    assert(built.built.module && built.done.delta_blob != 0)
+
+fn total(calls: &List[u32]) -> u32:
+    calls.iter().copied().sum()
+
+fn asked(bench: &dyn Bench) -> void:
+    calls := fn(
+        bench: &dyn Bench,
+        files: List[(string, string)],
+        store: string,
+        flags: u32,
+    ) -> List[u32]:
+        check := job(bench, .Check, &package(files), Build {}, .Own(store)).with(flags)
+        bench.calls(check.made(bench).run)
+    functions := fn(n: usize) -> List[(string, string)]:
+        text := [for i in 0..n => "pub fn step$i(x: i32) -> i32:\n    x + $i\n\n"].join("")
+        [("src/main.hd", "${text}pub fn main() -> void:\n    _ := step0(1)\n")]
+    for _ in ["cold", "warm"]:
+        few := calls(bench, functions(8), "8", 0)
+        assert_equal(total(&calls(bench, functions(32), "32", 0)), total(&few))
+    modules := fn(n: usize) -> List[(string, string)]:
+        uses := [for i in 0..n => "use pkg.m$i.v$i\n"].join("")
+        main := "$uses\npub fn main() -> void:\n    _ := v0()\n"
+        each := [for i in 0..n => ("src/m$i.hd", "pub fn v$i() -> i32:\n    $i\n")]
+        [("src/main.hd", main), each...]
+    for n in [4usize, 16]:
+        _ := calls(bench, modules(n), "modules $n", F_DOC_SCOPES)
+    few := calls(bench, modules(4), "modules 4", F_DOC_SCOPES)
+    many := calls(bench, modules(16), "modules 16", F_DOC_SCOPES)
+    for op in [OP_SRC_BIND, OP_CACHE_GET, OP_BLOB_GATHER, OP_BLOB_FREE]:
+        assert_equal(many[usize(op)], few[usize(op)], "requests of opcode $op")
+
+fn linked(bench: &dyn Bench) -> void:
+    calls := fn(bench: &dyn Bench, n: usize) -> u32:
+        each := [for i in 0..n => "fn step$i(x: i64) -> i64:\n    x + $i\n\n"].join("")
+        uses := [for i in 0..n => "    s += step$i(s)\n"].join("")
+        main := "${each}pub fn main() -> void:\n    let mut s: i64 = 0\n$uses"
+        made := program(bench, &module(main), Build {}, .OverStd("$n")).made(bench)
+        total(&bench.calls(made.run))
+    let (few, many) = (calls(bench, 10), calls(bench, 40))
+    assert(many < few * 2, "$few requests for 10 functions, $many for 40")

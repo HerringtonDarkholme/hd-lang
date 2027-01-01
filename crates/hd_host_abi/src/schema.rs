@@ -651,13 +651,14 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// The package contract, its C tables and compilation level, read in one
+/// The package contract, its C tables and its pipeline, read in one
 /// section walk.
 pub struct ModuleMetadata {
     pub contract: Option<Contract>,
     /// The C table of each C-bound root interface (`crate::c`).
     pub c_tables: Vec<crate::c::Table>,
-    pub opt_level: hd_base::OptLevel,
+    /// Whether the optimized pipeline made it.
+    pub optimized: bool,
 }
 
 /// Read metadata without decoding code bodies; the engine validates the Wasm.
@@ -669,7 +670,7 @@ pub fn module_metadata(wasm: &[u8]) -> Result<ModuleMetadata, &'static str> {
     let mut r = Reader { bytes: wasm, at: 8 };
     let mut contract = None;
     let mut c_tables = None;
-    let mut opt_level = None;
+    let mut optimized = None;
     while r.at < wasm.len() {
         let kind = r.byte()?;
         let size = r.len()?;
@@ -690,12 +691,12 @@ pub fn module_metadata(wasm: &[u8]) -> Result<ModuleMetadata, &'static str> {
             }
             c_tables = Some(crate::c::decode(&bytes[section.at..])?);
         } else if name == BUILD_SECTION {
-            if opt_level.is_some() {
+            if optimized.is_some() {
                 return Err("duplicate build profile section");
             }
-            opt_level = Some(match &bytes[section.at..] {
-                [1, 0] => hd_base::OptLevel::Dev,
-                [1, 1] => hd_base::OptLevel::Optimized,
+            optimized = Some(match &bytes[section.at..] {
+                [1, 0] => false,
+                [1, 1] => true,
                 _ => return Err("invalid build profile section; rebuild the module"),
             });
         }
@@ -716,7 +717,7 @@ pub fn module_metadata(wasm: &[u8]) -> Result<ModuleMetadata, &'static str> {
     Ok(ModuleMetadata {
         contract,
         c_tables,
-        opt_level: opt_level.unwrap_or_default(),
+        optimized: optimized.unwrap_or_default(),
     })
 }
 
@@ -1098,9 +1099,8 @@ mod tests {
     }
     #[test]
     fn wasm_build_profile_defaults_validates_and_rejects_duplicates() -> Result<(), &'static str> {
-        use hd_base::OptLevel;
         let header = b"\0asm\x01\0\0\0";
-        assert_eq!(module_metadata(header)?.opt_level, OptLevel::Dev);
+        assert!(!module_metadata(header)?.optimized);
         let encoded = |data: &[u8]| {
             let mut payload = Writer(Vec::new());
             payload.string(BUILD_SECTION);
@@ -1112,10 +1112,10 @@ mod tests {
             wasm.extend_from_slice(&section.0);
             (wasm, section.0)
         };
-        for (data, level) in [([1, 0], OptLevel::Dev), ([1, 1], OptLevel::Optimized)] {
+        for (data, optimized) in [([1, 0], false), ([1, 1], true)] {
             let (mut wasm, section) = encoded(&data);
             let metadata = module_metadata(&wasm)?;
-            assert_eq!(metadata.opt_level, level);
+            assert_eq!(metadata.optimized, optimized);
             assert!(metadata.contract.is_none());
             wasm.extend_from_slice(&section);
             assert!(module_metadata(&wasm).is_err(), "duplicate build level");
