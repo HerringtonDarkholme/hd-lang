@@ -184,18 +184,21 @@ impl DriverProgram:
             before := files.len()
             files.retain(fn(e): !skip.contains(&e._0))
             partial = partial || files.len() < before
+        if overlays.is_empty():
+            return (files, partial)
+        let mut places: Map[string, usize] = {}
+        for (at, (path, _)) in files.iter().enumerate():
+            places[path] = at
         let mut added = false
         for (path, bytes) in overlays:
             stamp := content_stamp(bytes)
-            let mut found = false
-            for entry in &mut files:
-                if entry._0 == path:
-                    entry._1 = stamp
-                    found = true
-                    break
-            if !found && (path.ends_with(".hd") || path.starts_with("repl#")):
-                files.push((path, stamp))
-                added = true
+            match places.get(&path).copied():
+                .Some(at) => files[at]._1 = stamp
+                .None if path.ends_with(".hd") || path.starts_with("repl#") =>
+                    places[path] = files.len()
+                    files.push((path, stamp))
+                    added = true
+                .None => ()
         if added:
             files.sort_by_key(fn(e): e._0)
         (files, partial)
