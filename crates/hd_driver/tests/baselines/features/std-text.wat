@@ -266,8 +266,8 @@
     ;; 15 |     sb.build()
     local.get $sb
     call $"impl ByteBuffer for TextBuffer.take_text"
-    local.get $sb
     ;; 11 |     sb := StringBuilder::new()
+    local.get $sb
     if
       local.get $sb
       i32.const 8
