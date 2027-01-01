@@ -1,0 +1,140 @@
+# Magnitudes as text in a base of 2 to 36, and back. Both directions split the number in two at a power
+# of the base until the halves are short, so that the fast product and division do the work.
+use std.meta.inline
+use pkg.digits.{Divisor, bit_length, divided, product, scaled, sum, trimmed}
+
+# Up to this many digits, dividing by one chunk after the other is the fastest way to text.
+SHORT_NUMBER := 24
+
+# Up to this many chunks, multiplying by one chunk after the other is the fastest way from text.
+SHORT_TEXT := 32
+
+# As many places as one 64-bit digit holds in this radix: 19 in base 10, and `base` is 10^19.
+struct Chunk:
+    radix: u64
+    places: usize
+    base: u64
+
+fn chunk(radix: u32) -> Chunk:
+    let mut chunk = Chunk { radix: u64(radix), places: 1, base: u64(radix) }
+    while chunk.base.widening_mul(chunk.radix)._1 == 0:
+        chunk.base *= chunk.radix
+        chunk.places += 1
+    chunk
+
+# `base` to the powers 1, 2, 4 and so on below `chunks`. So a number of that many chunks is below the last
+# one times itself.
+fn powers(chunk: Chunk, chunks: usize) -> List[List[u64]]:
+    let mut out: List[List[u64]] = []
+    let size = 1
+    while size < chunks:
+        out.push(if size == 1: [chunk.base] else: product(&out[out.len() - 1], &out[out.len() - 1]))
+        size *= 2
+    out
+
+pub fn to_text(digits: &List[u64], radix: u32) -> string:
+    if digits.is_empty():
+        return "0"
+    chunk := chunk(radix)
+    chunks := usize(f64(bit_length(digits)) / f64(chunk.base).log2()) + 1
+    powers := powers(chunk, if digits.len() <= SHORT_NUMBER: 0 else: chunks)
+    end := chunks * chunk.places
+    let mut out = List::filled(end, 48u8)
+    write(digits, chunk, &powers, powers.len(), &mut out, end)
+    start := out.position(fn(byte): *byte != 48).unwrap_or(0)
+    string::from_utf8(out.slice(start, end)).expect("digits and letters")
+
+# Writes the number so that its last place is just before `end`, in `out`, which holds zeros there. It is
+# below `base` to the power of 2^`level`.
+fn write(
+    digits: &List[u64],
+    chunk: Chunk,
+    powers: &List[List[u64]],
+    level: usize,
+    out: &mut List[u8],
+    end: usize,
+) -> void:
+    if level == 0 || digits.len() <= SHORT_NUMBER:
+        return write_short(digits.clone(), chunk, out, end)
+    size := chunk.places << (level - 1)
+    # The highest part may have no places that far up.
+    if size >= end:
+        return write(digits, chunk, powers, level - 1, out, end)
+    let (high, low) = divided(digits, &powers[level - 1])
+    write(&high, chunk, powers, level - 1, out, end - size)
+    write(&low, chunk, powers, level - 1, out, end)
+
+fn write_short(mut digits: List[u64], chunk: Chunk, out: &mut List[u8], end: usize) -> void:
+    by := Divisor::new(chunk.base)
+    let stop = end
+    while !digits.is_empty():
+        let (a, b, c, d) = by.divide_all_by_four(&mut digits)
+        for value in [a, b, c, d]:
+            # A radix that the compiler knows needs no division.
+            if chunk.radix == 10:
+                write_chunk(value, 10, out, stop)
+            else:
+                write_chunk(value, chunk.radix, out, stop)
+            stop = stop.saturating_sub(chunk.places)
+        digits = trimmed(digits)
+
+@inline(.Always)
+fn write_chunk(value: u64, radix: u64, out: &mut List[u8], end: usize) -> void:
+    let rest = value
+    let at = end
+    while rest != 0:
+        at -= 1
+        place := u8(rest % radix)
+        out[at] = if place < 10: 48 + place else: 87 + place
+        rest /= radix
+
+# The value of each byte as a place, or of the first byte that is none in this radix its position.
+pub fn places(text: &List[u8], radix: u32) -> Result[List[u8], usize]:
+    let mut out = List::with_capacity(text.len())
+    for (at, byte) in text.enumerate():
+        value := match *byte:
+            48..=57 => byte - 48
+            97..=122 => byte - 87
+            65..=90 => byte - 55
+            _ => 255
+        if u32(value) >= radix:
+            return .Err(at)
+        out.push(value)
+    .Ok(out)
+
+pub fn from_places(places: &List[u8], radix: u32) -> List[u64]:
+    chunk := chunk(radix)
+    chunks := places.len().div_ceil(chunk.places)
+    powers := powers(chunk, if chunks <= SHORT_TEXT: 0 else: chunks)
+    read(places, 0, places.len(), chunk, &powers, powers.len())
+
+fn read(
+    places: &List[u8],
+    start: usize,
+    end: usize,
+    chunk: Chunk,
+    powers: &List[List[u64]],
+    level: usize,
+) -> List[u64]:
+    if level == 0 || end - start <= SHORT_TEXT * chunk.places:
+        return read_short(places, start, end, chunk)
+    size := chunk.places << (level - 1)
+    if end - start <= size:
+        return read(places, start, end, chunk, powers, level - 1)
+    high := read(places, start, end - size, chunk, powers, level - 1)
+    low := read(places, end - size, end, chunk, powers, level - 1)
+    sum(&product(&high, &powers[level - 1]), &low)
+
+fn read_short(places: &List[u8], start: usize, end: usize, chunk: Chunk) -> List[u64]:
+    let mut out: List[u64] = []
+    let at = start
+    # The first chunk takes what is left over, so that all others are full.
+    let stop = start + (end - start) % chunk.places
+    while at < end:
+        let value: u64 = 0
+        while at < stop:
+            value = value * chunk.radix + u64(places[at])
+            at += 1
+        out = scaled(&out, chunk.base, value)
+        stop += chunk.places
+    out

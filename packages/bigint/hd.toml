@@ -1,0 +1,3 @@
+[package]
+name = "bigint"
+repository = "github.com/HerringtonDarkholme/hd-lang"

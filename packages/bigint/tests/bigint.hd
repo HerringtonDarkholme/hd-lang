@@ -1,0 +1,175 @@
+use std.text.Parse
+use pkg.{BigInt, n}
+use std.num.{Integer, ParseNumberError}
+use std.testing.{Choices, it_each, it_prop_with}
+
+# Up to `most` digits of 64 bits, where zeros and ones are as common as others: they make the carries.
+fn number(c: &mut Choices, most: usize) -> BigInt:
+    let out = 0n
+    for _ in 0..c.int(0..=most):
+        digit := if c.bool():
+            c.choose([0u64, 1, 0xFFFF_FFFF_FFFF_FFFF, 0x8000_0000_0000_0000])
+        else:
+            c.draw::[u64]()
+        out = (out << 64) + BigInt::from(digit)
+    if c.bool(): -out else: out
+
+fn pair(c: &mut Choices) -> (BigInt, BigInt):
+    (number(c, 12), number(c, 6))
+
+# Long enough for the fast methods.
+fn long_pair(c: &mut Choices) -> (BigInt, BigInt):
+    (number(c, 20).pow(u32(c.int(1..=14))), number(c, 20).pow(u32(c.int(1..=8))))
+
+fn checks_division(a: BigInt, b: BigInt) -> void:
+    if b.is_zero():
+        return
+    let (quotient, rest) = a.div_rem(b)
+    assert_equal(quotient * b + rest, a)
+    assert(rest.abs() < b.abs())
+    assert(rest.is_zero() || rest.is_negative() == a.is_negative())
+    assert_equal(a.div_euclid(b) * b + a.rem_euclid(b), a)
+    assert(!a.rem_euclid(b).is_negative())
+
+it_prop_with(
+    "division undoes multiplication",
+    gen=pair,
+    prop=fn!(x: (BigInt, BigInt)): checks_division(x._0, x._1)
+)
+
+it_prop_with("division of long numbers", cases=60, gen=long_pair, prop=fn!(x: (BigInt, BigInt)):
+    checks_division(x._0, x._1)
+    checks_division(x._0 * x._1, x._1)
+    checks_division(x._0 * x._1 - 1, x._1)
+)
+
+it_prop_with("the rules of a ring", gen=pair, prop=fn!(x: (BigInt, BigInt)):
+    let (a, b) = x
+    c := a - b
+    assert_equal(a + b, b + a)
+    assert_equal(c + b, a)
+    assert_equal(a * b, b * a)
+    assert_equal((a + b) * c, a * a - b * b)
+    assert_equal(-(-a), a)
+    assert_equal(a.cmp(&b), c.cmp(&0n))
+)
+
+it_prop_with(
+    "text in every base",
+    cases=60,
+    gen=fn(c: &mut Choices): (number(c, 90), u32(c.int(2..=36))),
+    prop=fn!(x: (BigInt, u32)):
+        assert_equal(BigInt::parse_radix(x._0.to_radix(x._1), x._1), .Ok(x._0))
+)
+
+it_prop_with(
+    "shifts are powers of two",
+    gen=fn(c: &mut Choices): (number(c, 6), u32(c.int(0..=200))),
+    prop=fn!(x: (BigInt, u32)):
+        let (a, count) = x
+        assert_equal(a << count, a * 2n.pow(count))
+        assert_equal(a >> count, a.div_euclid(2n.pow(count)))
+)
+
+it_prop_with("bits of numbers of any sign", gen=pair, prop=fn!(x: (BigInt, BigInt)):
+    let (a, b) = x
+    assert_equal((a & b) + (a | b), a + b)
+    assert_equal((a | b) - (a & b), a ^ b)
+    assert_equal(~a & ~b, ~(a | b))
+    assert_equal(a & 255n, a.rem_euclid(256n))
+)
+
+it_prop_with("the greatest common divisor is Euclid's", gen=pair, prop=fn!(x: (BigInt, BigInt)):
+    let (a, b) = (x._0 * x._1, x._1 * (x._1 + 6))
+    found := a.gcd(b)
+    while !b.is_zero():
+        (a, b) = (b, a % b)
+    assert_equal(found, a.abs())
+)
+
+it_prop_with("the square root", gen=pair, prop=fn!(x: (BigInt, BigInt)):
+    a := x._0.abs()
+    root := a.isqrt()
+    assert(root * root <= a && (root + 1) * (root + 1) > a)
+)
+
+it_prop_with(
+    "small numbers work as i64 does",
+    gen=fn(c: &mut Choices): (c.draw::[i32](), c.draw::[i32]()),
+    prop=fn!(x: (i32, i32)):
+        let (a, b) = (i64(x._0), i64(x._1))
+        let (big_a, big_b) = (BigInt::from(a), BigInt::from(b))
+        assert_equal((big_a * big_b).to_i64(), .Some(a * b))
+        assert_equal((big_a - big_b).to_i64(), .Some(a - b))
+        assert_equal((big_a & big_b).to_i64(), .Some(a & b))
+        assert_equal((big_a ^ big_b).to_i64(), .Some(a ^ b))
+        assert_equal(big_a.to_f64(), f64(a))
+        if b != 0:
+            assert_equal((big_a / b).to_i64(), .Some(a / b))
+            assert_equal((big_a % b).to_i64(), .Some(a % b))
+)
+
+it_prop_with(
+    "whole floats survive",
+    gen=fn(c: &mut Choices): (c.draw::[i64](), u32(c.int(0..=900))),
+    prop=fn!(x: (i64, u32)):
+        value := f64(x._0) * 2.0.powi(i32(x._1))
+        assert_equal(BigInt::from_f64(value).unwrap().to_f64(), value)
+)
+
+it("the edges of i64"):
+    least := BigInt::from(i64::min_value())
+    assert_equal(
+        "${least - 1} ${-least} ${least / -1} ${least * -1}",
+        "-9223372036854775809 9223372036854775808 9223372036854775808 9223372036854775808",
+    )
+    assert_equal(-(-least), least)
+    assert_equal((-least).to_u64(), .Some(9223372036854775808))
+    assert_equal((least - 1 + 1).to_i64(), .Some(i64::min_value()))
+    assert_equal(BigInt::from(u64::max_value()) + 1, 1n << 64)
+
+it_each(
+    "rounds to the nearest f64, halves to even",
+    [
+        ("9007199254740993", 9007199254740992.0),
+        ("9007199254740995", 9007199254740996.0),
+        ("340282366920938463463374607431768211457", 340282366920938463463374607431768211456.0),
+        ("36893488147419107329", 36893488147419111424.0),
+    ],
+    body=fn!(row: (string, f64)): assert_equal(row._0.parse::[BigInt]().unwrap().to_f64(), row._1)
+)
+
+it_each(
+    "text that is no number",
+    [
+        ("", ParseNumberError.Empty),
+        ("-", ParseNumberError.InvalidDigit(1)),
+        ("12a", ParseNumberError.InvalidDigit(2)),
+        ("+-1", ParseNumberError.InvalidDigit(1)),
+        ("é", ParseNumberError.InvalidDigit(0)),
+    ],
+    body=fn!(row: (string, ParseNumberError)): assert_equal(row._0.parse::[BigInt](), .Err(row._1))
+)
+
+it("keys of a map, sums and formats"):
+    seen := { 2n.pow(70): 1, 3n: 2 }
+    assert_equal(seen.get(&4n.pow(35)).copied(), .Some(1))
+    assert_equal([1n, 2n.pow(64), -1n].into_iter().sum::[BigInt](), 2n.pow(64))
+    assert_equal("[${12n:>5}] ${debug([1n, -2n])}", "[   12] [1, -2]")
+
+it("no division by zero", expect_panic="integer-division-by-zero"):
+    _ := 2n.pow(99) / 0
+
+it("text of every length"):
+    for places in (1..=1400).into_iter().step_by(13):
+        text := "9".repeat(places)
+        assert_equal("${10n.pow(u32(places)) - 1}", text)
+        assert_equal(BigInt::parse(text).unwrap() + 1, 10n.pow(u32(places)))
+
+it("the product of many"):
+    assert_equal(List::[BigInt]::new().into_iter().product(), 1n)
+    for count in [1, 2, 3, 7, 100, 301]:
+        let mut expected = 1n
+        for factor in 1..=count:
+            expected *= i64(factor) - 50
+        assert_equal((1..=count).into_iter().map(fn(k): BigInt::from(k) - 50).product(), expected)

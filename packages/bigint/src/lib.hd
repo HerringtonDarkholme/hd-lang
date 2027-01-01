@@ -1,0 +1,586 @@
+## Whole numbers of any size.
+##
+## A [`BigInt`] works like a built-in number: it copies, compares, prints, parses and has the
+## operators, but it never overflows. Make one with the suffix [`n`], from a built-in integer, or from
+## text.
+##
+## # Examples
+##
+## ```hd
+## use pkg.{BigInt, n}
+##
+## fn factorial(of: u64) -> BigInt: (1..=of).into_iter().map(fn(k): BigInt::from(k)).product()
+##
+## assert_equal("${factorial(30)}", "265252859812191058636308480000000")
+## assert_equal(2n.pow(100) % 1_000_007, 2n.pow_mod(100n, 1_000_007n))
+## assert_equal("-12345678901234567890123".parse::[BigInt]().map(fn(x): x / 10n.pow(20)), .Ok(-123n))
+## ```
+
+use std.cmp.max
+use std.convert.From
+use std.format.DebugWriter
+use std.hash.Hasher
+use std.iter.{Product, Sum}
+use std.num.{Integer, ParseNumberError, Signed}
+use std.ops.{
+    Add,
+    BitAnd,
+    BitOr,
+    BitXor,
+    Default,
+    Div,
+    Mul,
+    Neg,
+    Not,
+    Rem,
+    Shl,
+    Shr,
+    Sub,
+    num_suffix,
+}
+use std.text.Parse
+use pkg.digits
+use pkg.text.{from_places, places, to_text}
+
+## A whole number of any size, positive or negative.
+##
+## It is a value like `i64`: assigning or passing it copies it, which costs the same for every size,
+## since copies share their digits. A number that fits an `i64` needs no memory of its own.
+##
+## The operators are those of the built-in integers: `/` cuts off toward zero, `%` has the sign of the
+## left side, `>>` rounds down, and `&`, `|`, `^` and `~` see a negative number as two's complement
+## with endless ones above. The right side of `+`, `-`, `*`, `/` and `%` may also be an `i64`, so a
+## literal needs no suffix there.
+##
+## # Panics
+##
+## Division by zero panics, as it does for the built-in integers.
+##
+## # Examples
+##
+## ```hd
+## use pkg.BigInt
+##
+## let balance = BigInt::from(9_000_000_000_000_000_000u64)
+## balance *= 1000
+## balance -= 1
+## assert_equal("$balance", "8999999999999999999999")
+## assert_equal(balance / -2, "-4499999999999999999999".parse::[BigInt]().unwrap())
+## assert(balance > BigInt::from(-3))
+## ```
+pub struct BigInt:
+    form: Form
+
+# GHC's `Integer` and OCaml's Zarith keep small numbers the same way. A number that fits is always
+# `Small`, so that equal numbers have equal forms.
+enum Form:
+    Small(value: i64)
+    Large(negative: bool, digits: *List[u64])
+
+ZERO := BigInt { form: .Small(0) }
+ONE := BigInt { form: .Small(1) }
+
+## The suffix that makes a literal a [`BigInt`], as in `10n.pow(30)`.
+##
+## # Examples
+##
+## ```hd
+## use pkg.n
+##
+## assert_equal("${2n.pow(64)} ${-5n}", "18446744073709551616 -5")
+## ```
+@num_suffix
+pub fn n(value: u64) -> BigInt:
+    BigInt::from(value)
+
+fn small(value: i64) -> BigInt:
+    BigInt { form: .Small(value) }
+
+fn signed(negative: bool, digits: List[u64]) -> BigInt:
+    if digits.len() < 2:
+        value := digits.first().unwrap_or(0)
+        if value <= i64::max_value().cast_unsigned():
+            return small(if negative: -i64(value) else: i64(value))
+        if negative && value == i64::min_value().cast_unsigned():
+            return small(i64::min_value())
+    BigInt { form: .Large(negative, box(digits)) }
+
+impl BigInt:
+    fn magnitude(&self) -> *List[u64]:
+        match self.form:
+            .Small(value) => box(digits.of(value.unsigned_abs()))
+            .Large(_, digits) => digits
+
+    ## The number that a built-in integer holds.
+    ##
+    ## ```hd
+    ## use pkg.BigInt
+    ##
+    ## assert_equal("${BigInt::from(-1i8)} ${BigInt::from(18446744073709551615u64)}", "-1 18446744073709551615")
+    ## ```
+    pub fn from[N < Integer](value: N) -> BigInt:
+        # `~value` is never negative for a negative one, and one less than the distance from zero.
+        if value < N::zero():
+            small(~i64((~value).to_u64()))
+        else:
+            signed(false, digits.of(value.to_u64()))
+
+    ## Whether the number is below zero.
+    pub fn is_negative(&self) -> bool:
+        match self.form:
+            .Small(value) => value < 0
+            .Large(negative, _) => negative
+
+    ## Whether the number is zero.
+    pub fn is_zero(&self) -> bool:
+        match self.form:
+            .Small(value) => value == 0
+            .Large(_, _) => false
+
+    ## -1, 0 or 1, for a number below, at or above zero.
+    pub fn signum(self) -> i32:
+        if self.is_negative(): -1 else if self.is_zero(): 0 else: 1
+
+    ## The distance from zero.
+    ##
+    ## ```hd
+    ## use pkg.n
+    ##
+    ## assert_equal((3n - 5n).abs(), 2n)
+    ## ```
+    pub fn abs(self) -> BigInt:
+        if self.is_negative(): -self else: self
+
+    ## How many bits the distance from zero takes: 0 for zero, and 8 for 255 and for -255.
+    ##
+    ## ```hd
+    ## use pkg.n
+    ##
+    ## assert_equal(1n.bit_length(), 1)
+    ## assert_equal(2n.pow(100).bit_length(), 101)
+    ## ```
+    pub fn bit_length(&self) -> usize:
+        digits.bit_length(self.magnitude())
+
+    ## The number times itself `exponent` times. `0n.pow(0)` is 1.
+    ##
+    ## ```hd
+    ## use pkg.n
+    ##
+    ## assert_equal((-3n).pow(41), "-36472996377170786403".parse().unwrap())
+    ## ```
+    pub fn pow(self, exponent: u32) -> BigInt:
+        signed(self.is_negative() && exponent % 2 == 1, digits.power(self.magnitude(), exponent))
+
+    ## What is left of `self` to the power of `exponent` after division by `modulus`, from 0 up to the
+    ## size of `modulus`. It never holds the whole power, so large exponents are fine.
+    ##
+    ## # Panics
+    ##
+    ## A negative `exponent` panics, and so does a `modulus` of zero.
+    ##
+    ## ```hd
+    ## use pkg.n
+    ##
+    ## assert_equal(3n.pow_mod(10n.pow(40), 1_000_000_007n), 532_400_718n)
+    ## ```
+    pub fn pow_mod(self, exponent: BigInt, modulus: BigInt) -> BigInt:
+        if exponent.is_negative():
+            panic("pow_mod: the exponent is negative")
+        let base = self.rem_euclid(modulus)
+        let out = 1n.rem_euclid(modulus)
+        bits := exponent.magnitude()
+        for at in (0..exponent.bit_length()).into_iter().rev():
+            out = out * out % modulus
+            if (bits[at / 64] >> u32(at % 64)) & 1 == 1:
+                out = out * base % modulus
+        out
+
+    ## The quotient and the rest in one division, as `/` and `%` give them.
+    ##
+    ## ```hd
+    ## use pkg.n
+    ##
+    ## assert_equal((-7n).div_rem(2n), (-3n, -1n))
+    ## ```
+    pub fn div_rem(self, other: BigInt) -> (BigInt, BigInt):
+        match (self.form, other.form):
+            # The one quotient of two that leaves the range is that of the least number and -1.
+            (.Small(a), .Small(b)) if a != i64::min_value() || b != -1 =>
+                (small(a / b), small(a % b))
+            (_, .Small(0)) => (small(1 / 0), ZERO)
+            _ =>
+                let (quotient, rest) = digits.divided(self.magnitude(), other.magnitude())
+                (
+                    signed(self.is_negative() != other.is_negative(), quotient),
+                    signed(self.is_negative(), rest),
+                )
+
+    ## The quotient that leaves a rest of zero or more, which [`BigInt.rem_euclid`] gives.
+    ##
+    ## ```hd
+    ## use pkg.n
+    ##
+    ## assert_equal(((-7n).div_euclid(2n), (-7n).rem_euclid(2n)), (-4n, 1n))
+    ## ```
+    pub fn div_euclid(self, other: BigInt) -> BigInt:
+        let (quotient, rest) = self.div_rem(other)
+        if !rest.is_negative():
+            quotient
+        else if other.is_negative():
+            quotient + 1
+        else:
+            quotient - 1
+
+    ## The rest of the division that is never negative.
+    pub fn rem_euclid(self, other: BigInt) -> BigInt:
+        rest := self % other
+        if rest.is_negative(): rest + other.abs() else: rest
+
+    ## The greatest number that divides both, and never a negative one. `0n.gcd(x)` is `x.abs()`.
+    ##
+    ## ```hd
+    ## use pkg.n
+    ##
+    ## assert_equal((-12n).gcd(18n), 6n)
+    ## assert_equal(2n.pow(90).gcd(6n.pow(50)), 2n.pow(50))
+    ## ```
+    pub fn gcd(self, other: BigInt) -> BigInt:
+        a := self.magnitude()
+        b := other.magnitude()
+        signed(false, digits.greatest_common_divisor((*a).clone(), (*b).clone()))
+
+    ## The least number above zero that both divide, or zero if one of them is zero.
+    ##
+    ## ```hd
+    ## use pkg.n
+    ##
+    ## assert_equal(4n.lcm(-6n), 12n)
+    ## ```
+    pub fn lcm(self, other: BigInt) -> BigInt:
+        if self.is_zero() || other.is_zero(): ZERO else: (self / self.gcd(other) * other).abs()
+
+    ## The square root, rounded down.
+    ##
+    ## # Panics
+    ##
+    ## A negative number panics.
+    ##
+    ## ```hd
+    ## use pkg.n
+    ##
+    ## assert_equal(2_000_000n.isqrt(), 1414n)
+    ## ```
+    pub fn isqrt(self) -> BigInt:
+        if self.is_negative():
+            panic("isqrt: the number is negative")
+        if self.is_zero():
+            return self
+        # Newton's method from above: each step comes closer until one no longer goes down.
+        let root = 1n << u32(self.bit_length().div_ceil(2))
+        while true:
+            next := (root + self / root) >> 1
+            if next >= root:
+                return root
+            root = next
+
+    ## The number as an `i64`, or `.None` if it does not fit.
+    ##
+    ## ```hd
+    ## use pkg.n
+    ##
+    ## assert_equal(2n.pow(62).to_i64(), .Some(4611686018427387904))
+    ## assert_equal(2n.pow(63).to_i64(), .None)
+    ## ```
+    pub fn to_i64(self) -> i64?:
+        match self.form:
+            .Small(value) => .Some(value)
+            .Large(_, _) => .None
+
+    ## The number as a `u64`, or `.None` if it does not fit.
+    pub fn to_u64(self) -> u64?:
+        digits := self.magnitude()
+        if self.is_negative() || digits.len() > 1: .None else: .Some(digits.first().unwrap_or(0))
+
+    ## The nearest `f64`, which is an infinity beyond its range.
+    ##
+    ## ```hd
+    ## use pkg.n
+    ##
+    ## assert_equal(10n.pow(30).to_f64(), 1e30)
+    ## assert_equal((-10n).pow(999).to_f64(), -1.0 / 0.0)
+    ## ```
+    pub fn to_f64(self) -> f64:
+        len := self.bit_length()
+        if len > 1024:
+            return if self.is_negative(): -1.0 / 0.0 else: 1.0 / 0.0
+        if len <= 64:
+            value := f64(self.magnitude().first().unwrap_or(0))
+            return if self.is_negative(): -value else: value
+        # The 64 top bits decide, and one bit more says whether anything follows them. An `f64` holds 53.
+        cut := u32(len - 64)
+        magnitude := self.abs()
+        top := magnitude >> cut
+        more := if top << cut == magnitude: 0u64 else: 1
+        value := f64(top.to_u64().unwrap() | more) * 2.0.powi(i32(cut))
+        if self.is_negative(): -value else: value
+
+    ## The whole part of `value`, or `.None` for an infinity and for what is not a number.
+    ##
+    ## ```hd
+    ## use pkg.BigInt
+    ##
+    ## assert_equal("${BigInt::from_f64(-1.5e20).unwrap()}", "-150000000000000000000")
+    ## assert_equal(BigInt::from_f64(0.0 / 0.0), .None)
+    ## ```
+    pub fn from_f64(value: f64) -> BigInt?:
+        bits := value.to_bits()
+        exponent := i32(bits >> 52 & 0x7FF) - 1075
+        if exponent == 972:
+            return .None
+        digits := BigInt::from(bits & 0xF_FFFF_FFFF_FFFF | 0x10_0000_0000_0000)
+        whole := if exponent >= 0: digits << u32(exponent) else: digits >> u32(-exponent)
+        .Some(if value < 0.0: -whole else: whole)
+
+    ## The number in a base of 2 to 36, with the letters `a` to `z` after `9`.
+    ##
+    ## # Panics
+    ##
+    ## Another `radix` panics.
+    ##
+    ## ```hd
+    ## use pkg.{BigInt, n}
+    ##
+    ## assert_equal((-255n).to_radix(16), "-ff")
+    ## assert_equal(BigInt::parse_radix("-FF", 16), .Ok(-255n))
+    ## ```
+    pub fn to_radix(self, radix: u32) -> string:
+        if radix < 2 || radix > 36:
+            panic("to_radix: the radix must be 2 to 36")
+        sign := if self.is_negative(): "-" else: ""
+        "$sign${to_text(self.magnitude(), radix)}"
+
+    ## Reads a number in a base of 2 to 36: an optional `+` or `-`, then digits and letters of either
+    ## case. So it takes the text that `parse_radix` of the built-in integers takes, in any length.
+    ##
+    ## # Panics
+    ##
+    ## Another `radix` panics.
+    pub fn parse_radix(text: string, radix: u32) -> Result[BigInt, ParseNumberError]:
+        if radix < 2 || radix > 36:
+            panic("parse_radix: the radix must be 2 to 36")
+        if text.is_empty():
+            return .Err(.Empty)
+        negative := text.starts_with("-")
+        let start: usize = if negative || text.starts_with("+"): 1 else: 0
+        if text.len() == start:
+            return .Err(.InvalidDigit(start))
+        match places(&text.slice(start, text.len()).to_utf8(), radix):
+            .Ok(found) => .Ok(signed(negative, from_places(&found, radix)))
+            .Err(at) => .Err(.InvalidDigit(start + at))
+
+    fn plus(self, other: BigInt, other_negative: bool) -> BigInt:
+        let (a, b) = (self.magnitude(), other.magnitude())
+        if self.is_negative() == other_negative:
+            signed(other_negative, digits.sum(a, b))
+        else if digits.compare(a, b) == .Less:
+            signed(other_negative, digits.difference(b, a))
+        else:
+            signed(self.is_negative(), digits.difference(a, b))
+
+    # The `len` low digits in two's complement.
+    fn wrapped(self, len: usize) -> List[u64]:
+        magnitude := self.magnitude()
+        let mut out = List::with_capacity(len)
+        let carry = self.is_negative()
+        for at in 0..len:
+            digit := magnitude.get(at).unwrap_or(0)
+            out.push(
+                if !self.is_negative(): digit else if carry: 0u64.wrapping_sub(digit) else: ~digit
+            )
+            carry = carry && digit == 0
+        out
+
+    fn bitwise(self, other: BigInt, join: fn(u64, u64) -> u64) -> BigInt:
+        # One digit more than the longer number has, so that the top bit is the sign.
+        len := max(self.magnitude().len(), other.magnitude().len()) + 1
+        both := [for (a, b) in self.wrapped(len).iter().zip(&other.wrapped(len)) => join(*a, *b)]
+        if both[len - 1] >> 63 == 0:
+            return signed(false, digits.trimmed(both))
+        -signed(false, digits.trimmed([for digit in both => ~digit])) - 1
+
+impl[N < Integer] From[N] for BigInt:
+    fn from(value: N) -> BigInt:
+        BigInt::from(value)
+
+impl Default for BigInt:
+    fn default() -> BigInt:
+        ZERO
+
+impl Parse for BigInt:
+    type Error = ParseNumberError
+    fn parse(text: string) -> Result[BigInt, ParseNumberError]:
+        BigInt::parse_radix(text, 10)
+
+impl Display for BigInt:
+    fn to_string(&self) -> string:
+        match self.form:
+            .Small(value) => "$value"
+            .Large(_, _) => self.to_radix(10)
+
+impl Debug for BigInt:
+    fn debug(&self, out: *mut DebugWriter) -> void:
+        out.write("$self")
+
+impl Eq for BigInt:
+    fn eq(&self, other: &BigInt) -> bool:
+        self.cmp(other) == .Equal
+
+impl PartialOrd for BigInt:
+    fn partial_cmp(&self, other: &BigInt) -> Ordering?:
+        .Some(self.cmp(other))
+
+impl Ord for BigInt:
+    fn cmp(&self, other: &BigInt) -> Ordering:
+        match (self.form, other.form):
+            (.Small(a), .Small(b)) => a.cmp(&b)
+            _ =>
+                match (self.is_negative(), other.is_negative()):
+                    (false, false) => digits.compare(self.magnitude(), other.magnitude())
+                    (true, true) => digits.compare(other.magnitude(), self.magnitude())
+                    (true, false) => .Less
+                    (false, true) => .Greater
+
+impl Hash for BigInt:
+    fn hash[H < Hasher](&self, state: &mut H) -> void:
+        match self.form:
+            .Small(value) => value.hash(state)
+            .Large(negative, digits) =>
+                negative.hash(state)
+                (*digits).hash(state)
+
+impl Add for BigInt:
+    type Out = BigInt
+    fn add(self, other: BigInt) -> BigInt:
+        match (self.form, other.form):
+            (.Small(a), .Small(b)) =>
+                let (sum, over) = a.overflowing_add(b)
+                if over: self.plus(other, b < 0) else: small(sum)
+            _ => self.plus(other, other.is_negative())
+
+impl Sub for BigInt:
+    type Out = BigInt
+    fn sub(self, other: BigInt) -> BigInt:
+        match (self.form, other.form):
+            (.Small(a), .Small(b)) =>
+                let (difference, over) = a.overflowing_sub(b)
+                if over: self.plus(other, b >= 0) else: small(difference)
+            _ => self.plus(other, !other.is_negative())
+
+impl Mul for BigInt:
+    type Out = BigInt
+    fn mul(self, other: BigInt) -> BigInt:
+        match (self.form, other.form):
+            (.Small(a), .Small(b)) =>
+                let (product, over) = a.overflowing_mul(b)
+                if !over:
+                    return small(product)
+            (_, .Small(0)) => return ZERO
+            (.Small(0), _) => return ZERO
+            _ => pass
+        signed(
+            self.is_negative() != other.is_negative(),
+            digits.product(self.magnitude(), other.magnitude()),
+        )
+
+impl Div for BigInt:
+    type Out = BigInt
+    fn div(self, other: BigInt) -> BigInt:
+        self.div_rem(other)._0
+
+impl Rem for BigInt:
+    type Out = BigInt
+    fn rem(self, other: BigInt) -> BigInt:
+        self.div_rem(other)._1
+
+impl Add[i64] for BigInt:
+    type Out = BigInt
+    fn add(self, other: i64) -> BigInt:
+        self + small(other)
+
+impl Sub[i64] for BigInt:
+    type Out = BigInt
+    fn sub(self, other: i64) -> BigInt:
+        self - small(other)
+
+impl Mul[i64] for BigInt:
+    type Out = BigInt
+    fn mul(self, other: i64) -> BigInt:
+        self * small(other)
+
+impl Div[i64] for BigInt:
+    type Out = BigInt
+    fn div(self, other: i64) -> BigInt:
+        self / small(other)
+
+impl Rem[i64] for BigInt:
+    type Out = BigInt
+    fn rem(self, other: i64) -> BigInt:
+        self % small(other)
+
+impl Neg for BigInt:
+    type Out = BigInt
+    fn neg(self) -> BigInt:
+        ZERO - self
+
+impl Shl[u32] for BigInt:
+    type Out = BigInt
+    fn shl(self, count: u32) -> BigInt:
+        signed(self.is_negative(), digits.shifted_left(self.magnitude(), usize(count)))
+
+impl Shr[u32] for BigInt:
+    type Out = BigInt
+    fn shr(self, count: u32) -> BigInt:
+        # Rounding down is cutting off for `~self`, which is not negative.
+        if self.is_negative():
+            ~(~self >> count)
+        else:
+            signed(false, digits.shifted_right(self.magnitude(), usize(count)))
+
+impl Not for BigInt:
+    type Out = BigInt
+    fn not(self) -> BigInt:
+        -self - 1
+
+impl BitAnd for BigInt:
+    type Out = BigInt
+    fn bit_and(self, other: BigInt) -> BigInt:
+        self.bitwise(other, fn(a, b): a & b)
+
+impl BitOr for BigInt:
+    type Out = BigInt
+    fn bit_or(self, other: BigInt) -> BigInt:
+        self.bitwise(other, fn(a, b): a | b)
+
+impl BitXor for BigInt:
+    type Out = BigInt
+    fn bit_xor(self, other: BigInt) -> BigInt:
+        self.bitwise(other, fn(a, b): a ^ b)
+
+impl Sum[BigInt] for BigInt:
+    fn sum[I < Iterator[BigInt]](items: I) -> BigInt:
+        items.fold(ZERO, fn(a, b): a + b)
+
+# Multiplies numbers of about the same length, as in a tournament. One long number times each item in turn
+# would take time with the square of the result's length, however fast the product of two long numbers is.
+impl Product[BigInt] for BigInt:
+    fn product[I < Iterator[BigInt]](items: I) -> BigInt:
+        # The products of 2^k items each, every k at most once, the largest first: the count of the items
+        # in binary. One item more is a one more, with its carries.
+        let mut products: List[BigInt] = []
+        for (count, item) in items.enumerate():
+            let product = item
+            for _ in 0..count.trailing_ones():
+                product = products.pop().unwrap() * product
+            products.push(product)
+        products.into_iter().rev().fold(ONE, fn(a, b): a * b)
