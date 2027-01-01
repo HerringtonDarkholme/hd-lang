@@ -29,6 +29,13 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `--engine wasmtime` and `HD_ENGINE=wasmtime` are errors, as v0.0.17 said
+  (`cli.engine.native.rules`, #3384). To migrate, write `native`, or leave the
+  flag out.
+- `hd FILE.cwasm` is no longer a way to run a native image (#3384). To migrate,
+  build again with `hd build --release`, which writes `NAME.native`. A program
+  that hd 0.0.16 installed as a native image says to install it again.
+
 ## v0.0.17 — 2026-12-31
 
 - `hd build --release --engine native` and `hd install --engine native` now

@@ -437,7 +437,7 @@ pub fn run!(
         [
             env("HD").unwrap_or("hd"),
             "--engine",
-            "wasmtime",
+            "native",
             string(root.join("target/stages/build/stages_manifest.wasm")),
             "--",
             "--version",

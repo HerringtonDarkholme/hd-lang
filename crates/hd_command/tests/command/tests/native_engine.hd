@@ -50,22 +50,11 @@ it("runs its native image, and no other engine does", timeout=5minutes):
     not := run!("node")
     assert_equal((not.status, not.stdout), (101, ""))
     assert(not.stderr.contains("name it with `--engine native`"), not.stderr)
-    # hd 0.0.16 calls the engine in its process `wasmtime`.
-    alias := run!("wasmtime")
-    assert_equal((alias.status, alias.stdout, alias.stderr), (0, "shop\n", ""))
-    # For one release, `.cwasm` still runs with a note that it was renamed.
-    bytes := read_bytes!(at.root.join(image)).unwrap()
-    write_bytes!(at.root.join("renamed.cwasm"), bytes.clone()).unwrap()
-    renamed := at.hd!(["--engine", "native", "renamed.cwasm"])
-    assert_equal(
-        (renamed.status, renamed.stdout, renamed.stderr),
-        (0, "shop\n", "note: '.cwasm' was renamed to '.native'; rebuild to write '.native'\n"),
-    )
-    # Its images end in another word, and hold another engine's machine code.
-    let mut old = bytes
+    # An older hd's image ends in another word, and holds other machine code.
+    let old = read_bytes!(at.root.join(image)).unwrap()
     old = [old.slice(0, old.len() - 8)..., "HDCWASM1".to_utf8()...]
-    write_bytes!(at.root.join("old.cwasm"), old).unwrap()
-    refused := at.hd!(["--engine", "native", "old.cwasm"])
+    write_bytes!(at.root.join("old.native"), old).unwrap()
+    refused := at.hd!(["--engine", "native", "old.native"])
     assert_equal((refused.status, refused.stdout), (101, ""))
     assert(
         refused.stderr.contains("an older hd made this native artifact; rebuild with"),
