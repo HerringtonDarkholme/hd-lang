@@ -150,12 +150,14 @@ it("gives a binding its value where an input first reads it"):
             ],
             engine=engine,
         )
+        # The widest `usize`, which has 64 bits on `native`.
+        widest := if engine == "native": "18446744073709551615" else: "4294967295"
         assert_equal(
             found,
             [
                 "1 : i32",
-                "70000 true limits 2 4 4294967295 140000 6",
-                "70000 true limits 2 4 4294967295 140000 7",
+                "70000 true limits 2 4 $widest 140000 6",
+                "70000 true limits 2 4 $widest 140000 7",
                 "1.5",
                 "0.25",
             ],

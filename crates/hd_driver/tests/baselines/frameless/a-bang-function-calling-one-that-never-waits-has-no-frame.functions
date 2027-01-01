@@ -14,6 +14,7 @@ std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/text/impl StringBuilder.value_new#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
 std/rt.alloc/start#0

@@ -704,7 +704,7 @@ pub fn put_heap(
 ) -> hd_engine::Result<()> {
     let mut cx = caller.as_context_mut();
     if cx.data().is_native_memory() {
-        return super::reply::write_native_bytes(start, bytes, cx.data().is_multithreaded())
+        return super::write_native_bytes(start, bytes, cx.data().is_multithreaded())
             .map_err(|_| past_heap());
     }
     let end = start.checked_add(bytes.len()).ok_or_else(past_heap)?;

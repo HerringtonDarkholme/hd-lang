@@ -10,7 +10,7 @@ use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use crate::layout::{EVERY_REQUEST, REQUEST, Request};
-use crate::os::{Running, os_alloc, os_free, os_notify, os_wait_u32};
+use crate::os::{Running, os_notify, os_wait_u32};
 use crate::store::{
     AsContextMut, Caller, ContextBacking, Core, Inner, Link, StoreContextMut, UpdateDeadline,
 };
@@ -582,14 +582,14 @@ fn serve<T: 'static>(store: &mut Inner<T>, request: Request, args: [u64; 6]) -> 
             let (Ok(bytes), Ok(align)) = (usize::try_from(bytes), usize::try_from(align)) else {
                 return Ok(0);
             };
-            Ok(os_alloc(bytes, align) as u64)
+            Ok(core.segments.take(bytes, align) as u64)
         }
         Request::OsFree => {
             let [ptr, bytes, ..] = args;
             if let (Ok(addr), Ok(bytes)) = (usize::try_from(ptr), usize::try_from(bytes)) {
                 // SAFETY: native guest code passes a pointer/size previously
                 // returned by `Request::OsAlloc`.
-                unsafe { os_free(addr as *mut u8, bytes) };
+                unsafe { core.segments.give(addr as *mut u8, bytes) };
             }
             Ok(0)
         }

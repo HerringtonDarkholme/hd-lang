@@ -58,6 +58,7 @@ std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [string]
 std/encoding.json/hex_value#0
 std/encoding.json/parse#0
 std/float_text_internal/pow5#0
+std/rt.bytes/impl TextRoom.take_text#0
 std/encoding.json/impl Parser.object#0
 std/float_text_internal/compare#0
 std/rt.bytes/impl TextSink for TextRoom.append_signed#0
@@ -83,6 +84,7 @@ std/rt.alloc/claim#0
 std/encoding.json/scalar_text#0
 std/float_text_internal/pow5_approx#0
 std/encoding.json/impl Parser.string#0
+std/text/impl StringBuilder.value_new#0
 std/float_text_internal/mul_wide#0
 std/text/impl StringBuilder.room_text#0
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [string]

@@ -5,11 +5,10 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
+  (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
@@ -20,7 +19,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 9 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t1 i64) (local $t8 i64) (local $t9 i64) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t1 i64) (local $t8 i64) (local $t9 i64) (local $t10 i32) (local $t11 i32) (local $t12 i32)
     ;; 23 |     store := $.use(Store)
     global.get $stack
     global.get $stack_limit
@@ -126,42 +125,7 @@
     i32.const 0
     local.get $t2
     i32.add
-    local.set $t10
-    i32.const 0
-    local.set $t11
-    i32.const 0
-    local.set $t12
-    i32.const 24 ;; &""
-    local.set $t13
-    local.get $t10
-    if
-      local.get $t10
-      local.tee $t11
-      i32.const 0
-      local.set $t12
-      i32.const -9
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t11
-      i32.const 8
-      i32.add
-      call $alloc
-      local.tee $t11
-      i32.const 1
-      i32.store $heap
-      local.get $t11
-      local.get $t12
-      i32.store $heap offset=4
-      local.get $t11
-      i32.const 8
-      i32.add
-      local.set $t13
-    end
-    local.get $t13
-    local.get $t10
+    call $"impl StringBuilder.value_new"
     local.set $t3
     local.tee $t4
     call $retain
@@ -189,7 +153,7 @@
     local.get $t9
     i64.ne
     if
-      call $rt:panic'3
+      call $rt:panic'2
       unreachable
     end
     local.get $t8
@@ -299,42 +263,7 @@
     i32.const 0
     local.get $t6
     i32.add
-    local.set $t10
-    i32.const 0
-    local.set $t11
-    i32.const 0
-    local.set $t12
-    i32.const 24 ;; &""
-    local.set $t13
-    local.get $t10
-    if
-      local.get $t10
-      local.tee $t11
-      i32.const 0
-      local.set $t12
-      i32.const -9
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t11
-      i32.const 8
-      i32.add
-      call $alloc
-      local.tee $t11
-      i32.const 1
-      i32.store $heap
-      local.get $t11
-      local.get $t12
-      i32.store $heap offset=4
-      local.get $t11
-      i32.const 8
-      i32.add
-      local.set $t13
-    end
-    local.get $t13
-    local.get $t10
+    call $"impl StringBuilder.value_new"
     local.set $t7
     local.tee $t2
     call $retain
@@ -362,7 +291,7 @@
     local.get $t9
     i64.ne
     if
-      call $rt:panic'3
+      call $rt:panic'2
       unreachable
     end
     local.get $t8
@@ -423,42 +352,7 @@
     i32.const 0
     local.get $t7
     i32.add
-    local.set $t10
-    i32.const 0
-    local.set $t11
-    i32.const 0
-    local.set $t12
-    i32.const 24 ;; &""
-    local.set $t13
-    local.get $t10
-    if
-      local.get $t10
-      local.tee $t11
-      i32.const 0
-      local.set $t12
-      i32.const -9
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t11
-      i32.const 8
-      i32.add
-      call $alloc
-      local.tee $t11
-      i32.const 1
-      i32.store $heap
-      local.get $t11
-      local.get $t12
-      i32.store $heap offset=4
-      local.get $t11
-      i32.const 8
-      i32.add
-      local.set $t13
-    end
-    local.get $t13
-    local.get $t10
+    call $"impl StringBuilder.value_new"
     local.set $t2
     local.tee $t6
     call $retain
@@ -486,7 +380,7 @@
     local.get $t9
     i64.ne
     if
-      call $rt:panic'3
+      call $rt:panic'2
       unreachable
     end
     local.get $t8

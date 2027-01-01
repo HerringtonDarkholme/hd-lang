@@ -30,7 +30,7 @@ use std::thread::JoinHandle;
 use hd_base::wire::{Reader, Writer};
 use hd_driver::diagnostics::{Diag, encode};
 use hd_driver::ide::{Answered, Ask, Query, analyze};
-use hd_driver::{Goal, OptLevel};
+use hd_driver::{EngineTarget, Goal, OptLevel};
 #[cfg(feature = "native")]
 use hd_run::{RunEnd, journal::End};
 
@@ -108,7 +108,7 @@ impl Desk {
         program: Option<disk::Program>,
     ) -> Result<Vec<u8>, String> {
         let cwd = std::env::current_dir().map_err(|e| format!("the working directory: {e}"))?;
-        let program = scope(program, &cwd)?;
+        let program = scope(program, &cwd, kind)?;
         let (jobs, asked) = mpsc::channel::<Asked>();
         #[cfg(feature = "native")]
         let (start, started) = mpsc::channel::<Result<Option<Arc<dyn Stop>>, String>>();
@@ -186,9 +186,19 @@ impl Desk {
 
 /// What a session in `cwd` uses: the package `program`, or outside any only
 /// `std`.
-fn scope(program: Option<disk::Program>, cwd: &Path) -> Result<disk::Program, String> {
+fn scope(
+    program: Option<disk::Program>,
+    cwd: &Path,
+    kind: EngineKind,
+) -> Result<disk::Program, String> {
     program.map_or_else(
-        || disk::no_package(cwd),
+        || {
+            let mut alone = disk::no_package(cwd)?;
+            if kind.target() == EngineTarget::Native {
+                alone.target = hd_driver::WasmTarget::Native;
+            }
+            Ok(alone)
+        },
         |program| Ok(program.with_entry("src/lib.hd")),
     )
 }
@@ -404,7 +414,7 @@ impl Shell {
 
     /// Puts the session over its package as `program` has it now.
     fn load(&mut self, program: Option<disk::Program>) -> Result<(), String> {
-        let mut program = scope(program, &self.cwd)?;
+        let mut program = scope(program, &self.cwd, self.kind)?;
         for (n, text) in &self.inputs {
             (program.sources).add_synthetic(&hd_project::repl_file(*n), text);
         }

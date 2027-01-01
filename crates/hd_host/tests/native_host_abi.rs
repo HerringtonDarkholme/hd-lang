@@ -5,8 +5,8 @@
 #![allow(unsafe_code)]
 
 use std::ffi::c_void;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -23,13 +23,11 @@ use hd_host::internals::host::{
 };
 use hd_host::internals::native::SuspensionExt as _;
 use hd_host::internals::native::c_trampoline::{CType, Sig, Trampoline};
-use hd_host::internals::session::{SESSION_DATA_BASE, SessionInfo, relocate_64};
+use hd_host::internals::session::SessionInfo;
 use hd_host::internals::workers::{WATCH_NOTIFIES, watch_native};
-use hd_host::internals::{NativeInstanceExt as _, SessionExt as _, Shared};
+use hd_host::internals::{NativeInstanceExt as _, Shared};
 use hd_host::{EngineConfig, HostIo, Module, NativeEngine, RuntimeProfile};
-use hd_run::journal::End;
 use hd_run::{Grants, HostSetup, Instance as _, Limits, RunEnd};
-use hd_stages::StageRunner as _;
 use wasm_encoder::{
     CodeSection, CustomSection, ExportKind, ExportSection, Function, FunctionSection,
     Instruction as I, MemorySection, MemoryType, Module as WasmModule, TypeSection,
@@ -690,131 +688,26 @@ fn session_wasm(words: &[u32]) -> Vec<u8> {
     wasm.finish()
 }
 
-fn durable_stage() -> hd_run::journal::SharedStage {
-    static STAGES: OnceLock<hd_stages_native::Stages> = OnceLock::new();
-    let stages = STAGES.get_or_init(|| {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/stages/native");
-        hd_stages_native::Stages::kept(dir.as_ref(), &[hd_stages::Program::Durable], |why| {
-            panic!("{why}")
-        })
-    });
-    hd_stages::durable::session(
-        stages
-            .tool(hd_stages::Program::Durable)
-            .expect("durable stage"),
-    )
-}
-
-/// 4. `SessionInfo` v2 parsing (alongside v1), 8-byte relocation patching on
-///    high-bit 64-bit addresses (`0x0000_6000_0000_0000`), and native-mode
-///    pure journal-replay rollback (zero `MemoryImage` 4 KiB page diffs).
+/// 4. What a session's module says of itself, over a Wasm memory and over the
+///    system's, whose data the engine places.
 #[test]
-fn session_info_v2_and_64bit_relocations_and_native_rollback() {
-    // A. Version 1 (32-bit Wasm) and Version 2 (64-bit native) parsing + bounds.
-    let v1_wasm = session_wasm(&[1, 0, 24, 3, 2, 0, 20]);
-    let v1 = SessionInfo::read(&v1_wasm)
-        .expect("v1 parse")
-        .expect("v1 present");
-    assert_eq!(v1.ptr_bytes, 4);
-    assert!(!v1.is_native());
-    assert_eq!(v1.epoch, 0);
-    assert_eq!(v1.data_bytes, 24);
-    assert_eq!(v1.table_len, 3);
-    assert_eq!(v1.relocations, vec![0, 20]);
-
-    // Offset 20 with `data_bytes = 24` passes v1 (`20 + 4 <= 24`) but MUST
-    // fail v2 (`20 + 8 = 28 > 24`)!
-    let v2_oob = session_wasm(&[2, 1, 24, 0, 1, 20]);
-    assert!(
-        SessionInfo::read(&v2_oob).is_err(),
-        "v2 must reject offset + 8 > data_bytes"
-    );
-
-    // Valid v2: offsets 0 and 16 within `data_bytes = 24` (`16 + 8 == 24`).
-    let v2_wasm = session_wasm(&[2, 1, 24, 5, 2, 0, 16]);
-    let v2 = SessionInfo::read(&v2_wasm)
-        .expect("v2 parse")
-        .expect("v2 present");
-    assert_eq!(v2.ptr_bytes, 8);
-    assert!(v2.is_native());
-    assert_eq!(v2.epoch, 1);
-    assert_eq!(v2.data_bytes, 24);
-    assert_eq!(v2.table_len, 5);
-    assert_eq!(v2.relocations, vec![0, 16]);
-
-    // Unsupported version 3 rejected.
-    assert!(SessionInfo::read(&session_wasm(&[3, 0, 16, 0, 0])).is_err());
-
-    // B. 8-byte relocation patching on high-bit 64-bit address `0x0000_6000_0000_0000`.
-    let high_addr: u64 = 0x0000_6000_0000_0000;
-    let mut segment = [0xAAu8; 48];
-    // Write 3 unpatched compile-time pointers relative to `SESSION_DATA_BASE = 16`.
-    segment[0..8].copy_from_slice(&16u64.to_le_bytes());
-    segment[16..24].copy_from_slice(&48u64.to_le_bytes());
-    segment[40..48].copy_from_slice(&1024u64.to_le_bytes());
-
-    relocate_64(&mut segment, high_addr, SESSION_DATA_BASE, &[0, 16, 40]).expect("relocate_64");
-
-    assert_eq!(
-        u64::from_le_bytes(segment[0..8].try_into().unwrap()),
-        high_addr
-    );
-    assert_eq!(
-        u64::from_le_bytes(segment[16..24].try_into().unwrap()),
-        high_addr + 32
-    );
-    assert_eq!(
-        u64::from_le_bytes(segment[40..48].try_into().unwrap()),
-        high_addr + 1008
-    );
-    // Untouched sentinel bytes between slots remain intact.
-    assert_eq!(&segment[8..16], &[0xAA; 8]);
-    assert_eq!(&segment[24..40], &[0xAA; 16]);
-
-    // Out-of-bounds relocation rejected.
-    assert!(relocate_64(&mut segment, high_addr, SESSION_DATA_BASE, &[44]).is_err());
-
-    // C. Native-mode session run + pure journal-replay rollback (no `MemoryImage`!).
-    let engine = NativeEngine::new(EngineConfig::default()).expect("engine");
-    let raw_engine = engine.raw_engine();
-    let base_mod = build_native_module(raw_engine, "hd.init.1", "hd.poll.1", Vec::new());
-    let (io, _out, _err) = captured_io();
-    let mut session = engine
-        .session(&default_setup(), io, durable_stage())
-        .expect("session");
-    let info = SessionInfo {
-        epoch: 0,
-        data_bytes: 0,
-        table_len: 0,
-        ptr_bytes: 8,
-        relocations: Vec::new(),
-    };
-    let code = hd_base::hash128(b"native-session-epoch-0");
-    let ran = session
-        .run_native(
-            Arc::clone(&base_mod),
-            code,
-            info.clone(),
-            &[(1, "1 + 1")],
-            Some(1),
-        )
-        .expect("run_native input 1");
-    assert_eq!(ran.live, Some((RunEnd::Exit(0), End::Exit(0))));
-    assert!(ran.kept.is_empty());
-
-    // Trigger native rollback (`live = None`): tears down native session state
-    // and replays kept input 1 via `hd_run::journal::Replay` with zero
-    // `MemoryImage` snapshots!
-    let rolled = session
-        .run_native(base_mod, code, info, &[(1, "1 + 1")], None)
-        .expect("native journal-replay rollback");
-    assert_eq!(rolled.kept, vec![1]);
-    assert_eq!(rolled.live, None);
-    let retention = session.retention().expect("retention");
-    assert_eq!(
-        retention.snapshot_bytes, 0,
-        "native session rollback must never capture linear MemoryImage snapshots"
-    );
+fn a_session_manifest_says_whose_memory_the_module_is_for() {
+    let read = |words: &[u32]| SessionInfo::read(&session_wasm(words));
+    let info = read(&[1, 0, 24, 3, 2, 0, 20]).expect("valid").expect("one");
+    assert!(!info.os_memory);
+    assert_eq!((info.epoch, info.data_bytes, info.table_len), (0, 24, 3));
+    assert_eq!(info.relocations, vec![0, 20]);
+    let info = read(&[2, 1, 24, 5, 0]).expect("valid").expect("one");
+    assert!(info.os_memory);
+    assert_eq!((info.epoch, info.data_bytes, info.table_len), (1, 24, 5));
+    for wrong in [
+        // Past its data, an address that the host would not move, and another form.
+        &[1, 0, 24, 3, 1, 21][..],
+        &[2, 1, 24, 5, 1, 0],
+        &[3, 0, 16, 0, 0],
+    ] {
+        assert!(read(wrong).is_err());
+    }
 }
 
 /// 5. Durable `boundary.rs` native-pointer `Site::region` capture + `put_heap`

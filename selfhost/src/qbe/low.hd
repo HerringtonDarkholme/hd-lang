@@ -35,7 +35,6 @@ use pkg.qbe.layout.{
     OS_WAIT,
     REL_REPLY_LEN,
     REL_REPLY_PTR,
-    REL_RODATA_BASE,
     WAIT,
 }
 use pkg.qbe.ops
@@ -459,7 +458,7 @@ impl['a] Body['a]:
                 match self.names[usize(imm)]:
                     .Number(bits) => .Const(i64(bits))
                     .Rodata(offset) =>
-                        base := f.field(f.store_off(REL_RODATA_BASE))
+                        base := f.field(f.env.layout.rodata)
                         if offset == 0: base else: f.two(given, ops.ADD, base, .Const(i64(offset)))
                     .Global(place, shared) =>
                         at := self.variable(f, place, shared)

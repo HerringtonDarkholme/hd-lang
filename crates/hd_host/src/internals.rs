@@ -170,7 +170,7 @@ pub mod host {
     }
 }
 pub mod session {
-    pub use crate::session::{SESSION_DATA_BASE, SessionInfo, relocate_64};
+    pub use crate::session::SessionInfo;
 }
 pub mod http {
     pub mod connector {

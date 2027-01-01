@@ -3150,3 +3150,7 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2027-01-01 | std additions (#3384) | modules | `Rev[RangeIter[T], T]` in `std.ops` with no import. | `unknown-type`: `Rev` | Yes | `use std.iter.Rev`. | Opus 5.6 |
 | 2027-01-01 | std additions (#3384) | ownership | `assert_equal(words.slice(0), words)`, then `words` again. | `use-of-moved-value`: `words` was moved before this use | Yes | `assert_equal(&words.slice(0), &words)`. | Opus 5.6 |
 | 2027-01-01 | std additions (#3384) | domains | A range loop and `checked_mul` in code that a `Deque` literal may run. | `crossing-top-level-binding` at a closure in another module of std's tests; the binding and the path to it are not named | No | Plain `usize` operators and a `while`. | Opus 5.6 |
+| 2027-01-01 | REPL sessions on OS memory (#3384) | types | `data := if on: .None else: previous.map(…)`. | `missing-contextual-enum-type` | Yes | An annotation on the binding. | Opus 5.6 |
+| 2027-01-01 | REPL sessions on OS memory (#3384) | syntax | `data: u32? = …` for an annotated binding. | `missing-let` | Yes | `let data: u32? = …`. | Opus 5.6 |
+| 2027-01-01 | REPL sessions on OS memory (#3384) | types | `fn f(a: int) -> int`. | `unknown-type`: no type named `int` | Yes | `i32`. | Opus 5.6 |
+| 2027-01-01 | REPL sessions on OS memory (#3384) | syntax | `let mut y = 3` at a REPL prompt. | `mut-on-primitive` | Yes | `let y = 3`. | Opus 5.6 |

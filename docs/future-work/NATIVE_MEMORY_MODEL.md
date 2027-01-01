@@ -64,7 +64,7 @@ After (native on 64-bit OS pointers):
 - **Zero-copy host boundary**: Guest -> Host passes native `(ptr, len)` directly; Host -> Guest writes into a reusable `host.reply_buf: Vec<u8>` exposed via `REPLY_PTR`/`REPLY_LEN` (removing `hd.x` memory 1 and `c_heap` offset math). C providers (`crates/hd_host/src/host/package.rs`) and `Borrowed` spans receive real 64-bit pointers directly.
 - **Threads**: Share the process VA space with one fresh `VmCtx` + fiber stack per thread; `watch` calls `os_wait_u32`/`os_notify` directly.
 - **Durable runs**: Already 100% pure host-call journal replay; pin `program.native` instead of `program.wasm` and bump `RUNTIME_ABI_REVISION`.
-- **REPL sessions**: 64-bit `hd.session.alloc(usize) -> usize`, 8-byte relocation patching (`SessionInfo` v2), and pure journal-replay rollback on Ctrl-C (deleting linear-memory `MemoryImage` snapshots and `Store` compaction).
+- **REPL sessions**: each input's module has `.rodata` of its own, as a program does, so nothing takes its place from the heap and the host patches no address (`SessionInfo` v2 says only that). All modules of a session share the first one's `VmCtx`, where each has a part of its own, so a call from one input to another's function, also through the table, costs what one in a module does. Ctrl-C rolls back by a replay of the journal, with no `MemoryImage` and no `Store` compaction. Prior art: a linker namespace of LLVM's ORC (`JITDylib`), whose later modules name symbols of the earlier ones in one context.
 
 ## Cost
 
@@ -326,7 +326,7 @@ it after the free.
    - *What happens & fix:* `std.rt.memory.room_bytes()` returns `0xFFFF_FFFF_FFFE_0000` on 64-bit, `rt:list_buf` uses 64-bit capacities, large blocks allocate directly via `os_alloc` (registering every covered 2 MiB chunk in the radix tree), and `os_wait_u32`/`os_notify` operate directly on the 64-bit address without any 16 GiB `SharedMemory` cap.
 6. **REPL Ctrl-C mid-mutation and incremental epoch relocations.**
    - *Adversarial case:* Epoch 0 binds `let mut xs = [1, 2, 3]`, epoch 1 defines a closure capturing a string literal, epoch 2 mutates `xs` and hangs in an infinite loop until Ctrl-C.
-   - *What happens & fix:* Epoch 1's static string is allocated via 64-bit `hd.session.alloc` and patched with 8-byte `SessionInfo` v2 relocations. On Ctrl-C, the session drops its OS segments and replays epochs 0–1 from the journal (same path as `:reload`), restoring exact state without 4 KiB linear-memory page diffs.
+   - *What happens & fix:* Epoch 1's static string is in the `.rodata` of epoch 1's own module, whose base is in that module's part of the shared `VmCtx`, and the closure's code is in the session's one table. On Ctrl-C, the session drops its OS segments and replays epochs 0–1 from the journal (same path as `:reload`), restoring exact state without 4 KiB linear-memory page diffs.
 
 ---
 

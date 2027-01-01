@@ -260,14 +260,17 @@ pub fn write(
     for (name, bytes) in &options.sections:
         w.custom(&name, bytes.clone())
     if options.epoch.is_some():
-        w.custom(&"hd.session", session_section(&s, previous))
+        w.custom(&"hd.session", session_section(&s, previous, l.p.os_memory))
     match native:
         .Some(native) =>
             # What a host reads of any module, in Wasm's own form.
             w.imports(&imports)
             w.exports(&s.exports)
             w.custom(&STARTS, starts_of(&native.starts))
-            data := previous.map(fn(_p): n.global[n.session_data])
+            let data: u32? = if l.p.os_memory:
+                .None
+            else:
+                previous.map(fn(_p): n.global[n.session_data])
             program := native.program(
                 &s,
                 &imports,
@@ -412,8 +415,9 @@ fn outside(l: &Linker, s: &Settled, previous: (&Session)?) -> List[Outside]:
         what := What.Variable(global_class(global, l.p.memory64), !fixed)
         out.push(Outside { module, name, what })
     first := fn(name: string, what: What) -> Outside: Outside { module: "hd:session:0", name, what }
-    out.push(first("hd.session.heap", .Memory(if l.p.memory64: 4 else: 0, 1, 0)))
-    out.push(first("hd.x", .Memory(0, 1, 0)))
+    if !l.p.os_memory:
+        out.push(first("hd.session.heap", .Memory(if l.p.memory64: 4 else: 0, 1, 0)))
+        out.push(first("hd.x", .Memory(0, 1, 0)))
     out.push(first("hd.session.table", .Table))
     out
 
@@ -428,16 +432,17 @@ pub fn starts_of(starts: &List[u32]) -> List[u8]:
         last = *start
     out
 
-# What a host reads to place this module: the form's version, the module's
-# number, the size of its data, the table's length, and where in the data
-# there are addresses, which the host moves with it.
-fn session_section(s: &Settled, previous: (&Session)?) -> List[u8]:
+# What a host reads to place this module: the form's version, which is 2 on the
+# system's memory, the module's number, the size of its data, the table's length,
+# and where in the data there are addresses, which the host moves with it. The
+# engine does that on the system's memory, where data is no part of the heap.
+fn session_section(s: &Settled, previous: (&Session)?, os_memory: bool) -> List[u8]:
     let mut moved: List[u32] = []
-    if previous.is_some():
+    if previous.is_some() && !os_memory:
         moved = s.layout.pointers.clone()
         moved.extend(s.words.clone())
     let mut all: List[u32] = [
-        1,
+        if os_memory: 2 else: 1,
         previous.map_or(0u32, fn(p): p.modules),
         u32(s.layout.bytes.len()),
         s.numbers.table_start + u32(s.numbers.slots.len()),

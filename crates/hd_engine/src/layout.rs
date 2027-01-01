@@ -183,7 +183,7 @@ impl Layout {
 /// Whether `end` is a place that only this process gave out, so that code
 /// for it runs in no other.
 pub fn is_beside(end: i64) -> bool {
-    end <= BESIDE_END
+    end <= BESIDE_END || end >= BESIDE_CONTEXT
 }
 
 /// Where a store's first instance ends if its part is too large for the room
@@ -197,12 +197,28 @@ const BESIDE_END: i64 = -(256 << 20);
 /// of a process never share a place, so any two can be in one store.
 static NEXT: AtomicI64 = AtomicI64::new(BESIDE_END);
 
-/// Where a module's part ends.
+/// Where in a [`crate::VmCtx`] the parts of the modules that share it start,
+/// which is past that of any program, and how long one that they may share is.
+pub const BESIDE_CONTEXT: i64 = 256 << 20;
+pub const CONTEXT: i64 = 2 << 30;
+
+/// As [`NEXT`], in a `VmCtx`, whose parts go up.
+static NEXT_CONTEXT: AtomicI64 = AtomicI64::new(BESIDE_CONTEXT);
+
+/// Where a module's part of the heap ends, or where its part of a `VmCtx`
+/// starts if it shares another's, and 0 if it has one of its own.
 pub fn end(meta: &Meta) -> Option<i64> {
     // At most 16 bytes for each place.
     let places =
         meta.globals.len() + meta.memories.len() + meta.tables.len() + meta.imported_funcs as usize;
     let size = 16 * i64::try_from(places + 2).ok()?;
+    if meta.native_mem {
+        if !meta.is_beside() {
+            return Some(0);
+        }
+        let start = NEXT_CONTEXT.fetch_add(size, Ordering::Relaxed);
+        return (start + size <= CONTEXT).then_some(start);
+    }
     if !meta.is_beside() {
         let (end, first) = if -size >= STORE_END {
             (0, STORE)

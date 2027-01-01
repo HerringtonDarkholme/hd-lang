@@ -135,7 +135,10 @@ pub fn link(input: Input) -> Result[Linked, string]:
                     # here on.
                     l.reach()
                     session.import(&mut l, previous)?
-                    session.relocate(&mut l)
+                    # On the system's memory each module's data has a base of its
+                    # own, which the engine knows.
+                    if !input.os_memory:
+                        session.relocate(&mut l)
                     module.verify(&mut l.m, &"the session's imports")
                 .None => pass
         .None => pass
@@ -303,7 +306,7 @@ fn entry(l: &mut Linker, input: &Input) -> Result[List[u32], string]:
             for key in l.p.rt_insts.clone():
                 l.retained.push(l.name(&.Inst(key)))
             # The static data of a later module, which std's heap does not own.
-            if epoch.previous.is_none():
+            if epoch.previous.is_none() && !input.os_memory:
                 l.exports.push(("hd.session.alloc", l.name(&.Helper(.Alloc))))
         .None => pass
     l.m.roots = [for (_, id) in &l.exports => id]

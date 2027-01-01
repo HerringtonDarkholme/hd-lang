@@ -8,8 +8,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
+  (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
@@ -17,7 +16,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t10 i32) (local $t13 i32) (local $t14 i32) (local $t6 i64) (local $t8 i64) (local $t9 i64) (local $t1 i32) (local $t7 i32) (local $t11 i32) (local $t12 i32) (local $t15 i64) (local $t16 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t6 i64) (local $t8 i64) (local $t9 i64) (local $t1 i32) (local $t7 i32) (local $t13 i64) (local $t14 i32) (local $t15 i64)
     ;; 22 |     let union: i32 | string = ._1("a")
     global.get $stack
     global.get $stack_limit
@@ -203,109 +202,74 @@
       unreachable
     end
     local.get $t10
-    local.set $t1
-    i32.const 0
-    local.set $t7
-    i32.const 0
-    local.set $t11
-    i32.const 24 ;; &""
-    local.set $t12
-    local.get $t1
-    if
-      local.get $t1
-      local.tee $t7
-      i32.const 0
-      local.set $t11
-      i32.const -9
-      i32.gt_u
-      if
-        call $rt:panic'3
-        unreachable
-      end
-      local.get $t7
-      i32.const 8
-      i32.add
-      call $alloc
-      local.tee $t7
-      i32.const 1
-      i32.store $heap
-      local.get $t7
-      local.get $t11
-      i32.store $heap offset=4
-      local.get $t7
-      i32.const 8
-      i32.add
-      local.set $t12
-    end
-    local.get $t12
-    local.get $t1
+    call $"impl StringBuilder.value_new"
     local.set $t10
-    local.tee $t13
+    local.tee $t11
     call $retain
-    local.get $t13
+    local.get $t11
     local.get $t10
     drop
     local.tee $t1
     call $rt:release_ref
     local.get $t1
-    local.tee $t14
+    local.tee $t12
     i32.const 0
     local.get $t6
     local.get $t3
     local.set $t1
-    local.set $t15
+    local.set $t13
     local.set $t7
-    local.tee $t11
+    local.tee $t14
     i64.extend_i32_u
     local.get $t7
     i64.extend_i32_u
     i64.add
-    local.tee $t16
+    local.tee $t15
     i32.wrap_i64
-    local.tee $t11
+    local.tee $t14
     i64.extend_i32_u
-    local.get $t16
+    local.get $t15
     i64.ne
     if
       call $rt:panic'2
       unreachable
     end
-    local.get $t15
-    local.get $t11
+    local.get $t13
+    local.get $t14
     local.get $t1
     call $write_unsigned_sized
-    local.get $t14
+    local.get $t12
     local.get $t4
     i32.const 554 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
-    local.get $t14
+    local.get $t12
     local.get $t5
     local.get $t8
     local.get $t2
     local.set $t1
-    local.set $t15
+    local.set $t13
     local.set $t7
-    local.tee $t11
+    local.tee $t14
     i64.extend_i32_u
     local.get $t7
     i64.extend_i32_u
     i64.add
-    local.tee $t16
+    local.tee $t15
     i32.wrap_i64
-    local.tee $t11
+    local.tee $t14
     i64.extend_i32_u
-    local.get $t16
+    local.get $t15
     i64.ne
     if
       call $rt:panic'2
       unreachable
     end
-    local.get $t15
-    local.get $t11
+    local.get $t13
+    local.get $t14
     local.get $t1
     call $write_unsigned_sized
-    local.get $t13
+    local.get $t11
     local.get $t10
     local.get $provider0
     local.get $provider0.vtable

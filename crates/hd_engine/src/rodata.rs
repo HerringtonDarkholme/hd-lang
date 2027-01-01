@@ -10,7 +10,9 @@
 //! `rodata_base` is stored in [`crate::VmCtx`].
 #![allow(unsafe_code)]
 
-use crate::os::{Map, Protect};
+use std::sync::Arc;
+
+use crate::os::{Map, Protect, Segments};
 use crate::{Error, Result};
 
 /// Target of a load-time 64-bit pointer fixup inside a native-pointer module's
@@ -61,7 +63,7 @@ impl Rodata {
             if !self.fixups.is_empty() || rw_offset != 0 {
                 return Err(Error::msg("rodata fixup offset out of bounds"));
             }
-            return Ok(MappedRodata { map: None, len: 0 });
+            return Ok(MappedRodata::default());
         }
         if rw_offset > len || (rw_offset > 0 && !rw_offset.is_multiple_of(crate::os::page_size())) {
             return Err(Error::msg("rodata rw_offset misaligned or out of bounds"));
@@ -96,15 +98,20 @@ impl Rodata {
         Ok(MappedRodata {
             map: Some(map),
             len,
+            segments: Arc::default(),
         })
     }
 }
 
 /// An instantiated, read-only (`PROT_READ` / `PAGE_READONLY`) `.rodata` mapping
 /// with all 64-bit pointer fixups applied.
+#[derive(Default)]
 pub struct MappedRodata {
     map: Option<Map>,
     len: usize,
+    /// The memory that the program has from the system, which its threads share
+    /// as they do its writable static tail.
+    pub(crate) segments: Arc<Segments>,
 }
 
 impl MappedRodata {

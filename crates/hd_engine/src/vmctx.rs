@@ -23,7 +23,15 @@
 //! vmctx + 17408 SLOTS        (globals, tables, imported functions: 16 B each)
 //! vmctx + n     ENTRIES      (the functions that typed code calls by number:
 //!                             8 B each, from a multiple of 4096)
+//! vmctx + 256 MiB on         the parts of modules that share the context
 //! ```
+//!
+//! A module that imports another's table, as each later input of a REPL session
+//! does, shares that one's context, so that a call between the two is one of
+//! the module's own. Its part holds its instance's number, its records and its
+//! `.rodata` base, then its slots, at an offset that its code holds
+//! (`layout::end`). Only a module whose table others can have gets a context with
+//! the addresses for that, of which just the parts in use have memory.
 //!
 //! Prior art: V8's `IsolateData` (rooted in `kRootRegister`) and Wasmtime's
 //! `VMContext` (compact per-instance buffer with known positive offsets).
@@ -34,6 +42,8 @@
 use std::alloc::{Layout as AllocLayout, alloc_zeroed, dealloc};
 use std::ptr::NonNull;
 
+use crate::layout::{BESIDE_CONTEXT, CONTEXT};
+use crate::os::Map;
 use crate::{Error, OutOfMemory, Result};
 
 /// Fixed positive byte offsets from `r15`/`x28` inside a [`VmCtx`].
@@ -83,6 +93,12 @@ const _: () = {
 /// tables, and imported functions inside its [`VmCtx`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VmCtxLayout {
+    /// Where the module's part starts in another's context, or 0 in its own.
+    pub from: usize,
+    /// The places of the instance's number, its records and its `.rodata`.
+    pub instance: usize,
+    pub records: usize,
+    pub rodata: usize,
     pub globals_offset: usize,
     pub globals_count: usize,
     pub tables_offset: usize,
@@ -111,7 +127,51 @@ impl VmCtxLayout {
         imported_funcs: usize,
         typed: Option<usize>,
     ) -> Option<VmCtxLayout> {
-        let globals_offset = SLOTS_OFFSET;
+        let own = VmCtxLayout {
+            instance: INSTANCE_ID,
+            records: RECORDS,
+            rodata: RODATA_BASE,
+            ..VmCtxLayout::default()
+        };
+        let layout = own.with_slots(SLOTS_OFFSET, globals, tables, imported_funcs, typed)?;
+        (layout.total_size <= BESIDE_CONTEXT.cast_unsigned() as usize).then_some(layout)
+    }
+
+    /// The layout of a module with the given counts that shares another's
+    /// context, where its part starts at `from` (`layout::end`).
+    ///
+    /// Cost: O(1).
+    #[must_use]
+    pub fn beside(
+        from: usize,
+        globals: usize,
+        tables: usize,
+        imported_funcs: usize,
+    ) -> Option<VmCtxLayout> {
+        let own = VmCtxLayout {
+            from,
+            instance: from,
+            records: from + 8,
+            rodata: from + SLOT_STRIDE,
+            ..VmCtxLayout::default()
+        };
+        own.with_slots(
+            from + 2 * SLOT_STRIDE,
+            globals,
+            tables,
+            imported_funcs,
+            None,
+        )
+    }
+
+    fn with_slots(
+        self,
+        globals_offset: usize,
+        globals: usize,
+        tables: usize,
+        imported_funcs: usize,
+        typed: Option<usize>,
+    ) -> Option<VmCtxLayout> {
         let tables_offset = globals_offset.checked_add(globals.checked_mul(SLOT_STRIDE)?)?;
         let functions_offset = tables_offset.checked_add(tables.checked_mul(SLOT_STRIDE)?)?;
         let raw_end = functions_offset.checked_add(imported_funcs.checked_mul(SLOT_STRIDE)?)?;
@@ -132,6 +192,7 @@ impl VmCtxLayout {
             functions_count: imported_funcs,
             entries_offset,
             total_size,
+            ..self
         })
     }
 
@@ -163,10 +224,13 @@ impl VmCtxLayout {
     }
 }
 
-/// Compact heap-allocated VM context buffer for one native-pointer instance.
+/// Compact VM context of one native-pointer instance, and of those whose modules
+/// share it.
 pub struct VmCtx {
     ptr: NonNull<u8>,
     layout: AllocLayout,
+    /// The addresses, if other modules may share them.
+    map: Option<Map>,
 }
 
 // SAFETY: the buffer is uniquely owned by this `VmCtx` and accessed only while
@@ -190,7 +254,35 @@ impl VmCtx {
         // SAFETY: `layout.size() >= SLOTS_OFFSET > 0`.
         let raw = unsafe { alloc_zeroed(layout) };
         let ptr = NonNull::new(raw).ok_or_else(|| OutOfMemory::new(size))?;
-        Ok(VmCtx { ptr, layout })
+        Ok(VmCtx {
+            ptr,
+            layout,
+            map: None,
+        })
+    }
+
+    /// A `VmCtx` of `size` bytes with room for those of other modules.
+    ///
+    /// Cost: O(size), and addresses alone for the room.
+    pub fn with_room(size: usize) -> Result<VmCtx> {
+        let room = CONTEXT.cast_unsigned() as usize;
+        let layout = AllocLayout::from_size_align(room, ALIGN)
+            .map_err(|_| Error::msg("invalid VmCtx layout"))?;
+        let map = Map::reserve(room)?;
+        map.open(0, size)?;
+        let ptr = NonNull::new(map.first()).ok_or_else(|| OutOfMemory::new(room))?;
+        Ok(VmCtx {
+            ptr,
+            layout,
+            map: Some(map),
+        })
+    }
+
+    /// Takes the part of another module.
+    pub fn open(&self, part: &VmCtxLayout) -> Result<()> {
+        let map = self.map.as_ref();
+        let map = map.ok_or_else(|| Error::msg("a context that no other module may share"))?;
+        map.open(part.from, part.total_size - part.from)
     }
 
     /// Allocates a `VmCtx` sized for `layout`.
@@ -256,6 +348,9 @@ impl VmCtx {
 
 impl Drop for VmCtx {
     fn drop(&mut self) {
+        if self.map.is_some() {
+            return;
+        }
         // SAFETY: `self.ptr` was allocated with `self.layout` by `alloc_zeroed`.
         unsafe { dealloc(self.ptr.as_ptr(), self.layout) };
     }

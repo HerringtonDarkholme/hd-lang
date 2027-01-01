@@ -6,7 +6,10 @@
 #![allow(unsafe_code)]
 
 use std::sync::atomic::AtomicU32;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+
+use hd_base::HashMap;
 
 use crate::layout::TRAPS;
 use crate::memory::WaitResult;
@@ -115,6 +118,49 @@ pub(crate) fn fault(address: usize, heap: usize, activation: &Activation) -> u64
         return Trap::StackOverflow as u64;
     }
     Trap::MemoryOutOfBounds as u64
+}
+
+/// The segments that a program has from the system, by address. They go with the
+/// last store of it, as a Wasm memory does: a session or a run of tests starts
+/// many programs in one process.
+///
+/// Cost: one lookup for each system call that takes or gives a segment.
+#[derive(Default)]
+pub(crate) struct Segments(Mutex<HashMap<usize, usize>>);
+
+impl Segments {
+    /// As [`os_alloc`].
+    pub fn take(&self, bytes: usize, align: usize) -> *mut u8 {
+        let first = os_alloc(bytes, align);
+        if !first.is_null() {
+            self.all().insert(first as usize, bytes);
+        }
+        first
+    }
+
+    /// As [`os_free`], for a segment of this program.
+    ///
+    /// # Safety
+    /// As for that.
+    pub unsafe fn give(&self, first: *mut u8, bytes: usize) {
+        // Before its address is free for another thread's.
+        self.all().remove(&(first as usize));
+        // SAFETY: the caller's promise.
+        unsafe { os_free(first, bytes) };
+    }
+
+    fn all(&self) -> MutexGuard<'_, HashMap<usize, usize>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Drop for Segments {
+    fn drop(&mut self) {
+        for (&first, &bytes) in &*self.all() {
+            // SAFETY: what runs code of the program is gone.
+            unsafe { os_free(first as *mut u8, bytes) };
+        }
+    }
 }
 
 /// Address of the bulk memory copy helper called by compiled code.
