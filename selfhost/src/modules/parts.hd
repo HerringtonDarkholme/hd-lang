@@ -1,0 +1,205 @@
+## The parts that hold the bytes of a record's rows, so that a run that makes a
+## few rows writes those, and not the rows that it takes.
+##
+## The index of a record ([`pkg.graph.rows`]) lists the parts, and says where
+## each row is in them as if they were joined. The rows that a run makes are a
+## new part. It takes in the rows of a part that is at most twice as large, and
+## of one that is half empty ([`laid`]), so each part is more than twice what
+## comes after it, and there are at most as many as the size doubles.
+##
+## A part is in the store under the record's key and a number, its slot, and a
+## run writes its new part in a slot that the record did not use. So the index
+## of the last run reads whole until the new one is there, and what a slot held
+## goes with the next part in it. A part starts with the hash of what its rows
+## were found under, which the index has too: where another run has put its own
+## part, the rows of the one that was there are not found, and are made again.
+##
+## Precedent: `git repack --geometric` (2.32) keeps packs so that each has twice
+## the objects of the next; before it, the logarithmic method of Bentley and
+## Saxe (1980).
+##
+## Cost: a row's bytes are written once for each doubling of what is written
+## after them, and once more for as many bytes as went. At most half of what
+## the parts hold is of rows that are gone.
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.types.wire.{Reader, Writer, writer}
+
+## How many bytes of a part are before its rows: its hash.
+pub let HEAD: usize = 16
+
+pub struct Part:
+    pub slot: u32
+    ## The hash of what its rows were found under.
+    pub id: Hash128
+    ## How many bytes its rows have.
+    pub len: usize
+
+## The key of `k` with the first byte of the record's, which picks the part of
+## the store that both are in: a run that finds the one, put after the other,
+## finds the other too.
+pub fn beside(record: Hash128, k: Hash128) -> Hash128:
+    let rest: u64 = 0x00FF_FFFF_FFFF_FFFF
+    Hash128 { lo: k.lo, hi: record.hi & (rest ^ 0xFFFF_FFFF_FFFF_FFFF) | k.hi & rest }
+
+## The key of the part of a record in `slot`.
+pub fn part_key(record: Hash128, slot: u32) -> Hash128:
+    let mut k = writer()
+    k.str("part")
+    k.hash(record)
+    k.u32(slot)
+    beside(record, xxh3_128(&k.bytes))
+
+pub fn write_parts(w: &mut Writer, parts: &List[Part]) -> void:
+    w.len(parts.len())
+    for part in parts:
+        w.u32(part.slot)
+        w.hash(part.id)
+        w.len(part.len)
+
+pub fn read_parts(r: &mut Reader) -> List[Part]:
+    [for _ in 0..r.count() => Part { slot: r.u32(), id: r.hash(), len: usize(r.u32()) }]
+
+## Which of `parts` holds the byte at `at` of them joined, and where in its
+## rows. Cost: a step per part.
+pub fn part_of(parts: &List[Part], at: usize) -> (usize, usize)?:
+    let at = at
+    for (i, part) in parts.iter().enumerate():
+        if at < part.len:
+            return .Some((i, at))
+        at -= part.len
+    .None
+
+## Where the rows of a record go.
+pub struct Laid:
+    pub parts: List[Part] = []
+    ## Where each row is among the parts.
+    pub at: List[usize] = []
+    ## The rows that the last part has, in its order. It is new, unless there
+    ## are none.
+    pub moved: List[usize] = []
+
+## Where `rows` go in a record that has the parts `old`: each is where it is in
+## these, or nowhere, and its length. `id` gives the hash of the rows at the
+## places that it is given. Cost: a step per row and part.
+pub fn laid(
+    old: &List[Part],
+    rows: &List[(usize?, usize)],
+    id: fn(&List[usize]) -> Hash128,
+) -> Laid:
+    let mut live = List::filled(old.len(), usize(0))
+    let size: usize = 0
+    places := [for (at, len) in rows => match at:
+        .Some(at) if len > 0 => part_of(old, at)
+        _ => .None]
+    for (k, place) in places.iter().enumerate():
+        match place:
+            .Some((i, _)) => live[i] += rows[k]._1
+            .None => size += rows[k]._1
+    let mut joins = List::filled(old.len(), false)
+    for (i, part) in old.iter().enumerate():
+        if 2 * live[i] < part.len:
+            joins[i] = true
+            size += live[i]
+    for back in 1..=old.len():
+        i := old.len() - back
+        if !joins[i]:
+            if live[i] > 2 * size:
+                break
+            joins[i] = true
+            size += live[i]
+    let mut out = Laid {}
+    # Where each part that stays starts.
+    let mut starts = List::filled(old.len(), usize(0))
+    let end: usize = 0
+    for (i, part) in old.iter().enumerate():
+        if !joins[i]:
+            starts[i] = end
+            end += part.len
+            out.parts.push(part.clone())
+    let size: usize = 0
+    for (k, (_, len)) in rows.iter().enumerate():
+        match places[k]:
+            .Some((i, at)) if !joins[i] => out.at.push(starts[i] + at)
+            _ =>
+                out.at.push(end + size)
+                if len > 0:
+                    out.moved.push(k)
+                    size += len
+    if !out.moved.is_empty():
+        let slot: u32 = 0
+        while old.any(fn(part): part.slot == slot):
+            slot += 1
+        out.parts.push(Part { slot, id: id(&out.moved), len: size })
+    out
+
+tests:
+    fn id_of(rows: &List[usize]) -> Hash128:
+        Hash128 { lo: u64(rows.len()), hi: 7 }
+
+    # A record of `n` rows of `len` bytes, where an edit makes one of them.
+    struct Edits:
+        parts: List[Part] = []
+        at: List[usize] = []
+        len: usize
+        wrote: usize = 0
+
+    impl Edits:
+        fn make(&mut self, made: fn(usize) -> bool) -> void:
+            rows := [for (k, at) in self.at.iter().enumerate() => (
+                if made(k): Option.None else: .Some(*at),
+                self.len,
+            )]
+            found := laid(&self.parts, &rows, id_of)
+            used := [for p in &self.parts => p.slot]
+            for p in (
+                found.parts.iter()
+                    .skip(if found.moved.is_empty(): found.parts.len() else: found.parts.len() - 1)
+            ):
+                assert(!used.contains(&p.slot))
+            self.parts = found.parts
+            self.at = found.at
+            self.wrote += found.moved.len()
+
+        fn held(&self) -> usize:
+            self.parts.iter().map(fn(p): p.len).sum()
+
+    it("an edit writes its rows and few others, at each size"):
+        for n in [256usize, 1024]:
+            let mut edits = Edits { at: [for _ in 0..n => 0], len: 10 }
+            edits.make(fn(_k): true)
+            assert_equal(edits.parts.len(), 1)
+            edits.wrote = 0
+            for e in 0..n:
+                edits.make(fn(k): k == e * 7 % n)
+                # Every row is somewhere else than the others.
+                assert(edits.parts.len() <= 12)
+                assert(edits.held() <= 2 * n * 10 + 20)
+            let mut places = edits.at.clone()
+            places.sort()
+            for k in 1..n:
+                assert(places[k] >= places[k - 1] + 10)
+            # Each edit wrote a few rows, though the record has hundreds.
+            assert(edits.wrote <= 12 * n)
+
+    it("a part stays until it is half empty, or the new rows are half of it"):
+        old := [
+            Part { slot: 0, id: id_of(&[]), len: 100 },
+            Part { slot: 2, id: id_of(&[]), len: 20 },
+        ]
+        assert_equal(part_of(&old, 99), .Some((0, 99)))
+        assert_equal(part_of(&old, 100), .Some((1, 0)))
+        assert_equal(part_of(&old, 120), .None)
+        # A small row beside both, in the first slot that is free.
+        small := laid(&old, &[(.Some(0), 90), (.Some(100), 20), (.None, 5)], id_of)
+        assert_equal([for p in &small.parts => (p.slot, p.len)], [(0, 100), (2, 20), (1, 5)])
+        assert_equal((small.at, small.moved), ([0, 100, 120], [2]))
+        # One that takes in the last part.
+        large := laid(&old, &[(.Some(0), 90), (.Some(100), 20), (.None, 10)], id_of)
+        assert_equal([for p in &large.parts => (p.slot, p.len)], [(0, 100), (1, 30)])
+        assert_equal((large.at, large.moved), ([0, 100, 120], [1, 2]))
+        # The first part is half empty, and nothing is new.
+        gone := laid(&old, &[(.Some(0), 40), (.Some(100), 20)], id_of)
+        assert_equal([for p in &gone.parts => (p.slot, p.len)], [(1, 60)])
+        # Rows without bytes are nowhere.
+        none := laid(&old, &[(.Some(0), 100), (.Some(100), 20), (.None, 0)], id_of)
+        assert(none.moved.is_empty())
