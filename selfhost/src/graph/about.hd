@@ -49,6 +49,7 @@ use pkg.graph.project.{
     Project,
     QUERIED,
     READ,
+    REEXPORTS,
     ROOT,
     SUPPLIED_STD,
     TASK,
@@ -287,6 +288,7 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
                     | flag(HAS_TESTS, skim.facts.tests_block)
                     | flag(TEST_IMPLS, skim.test_impls)
                     | flag(DERIVES, skim.derives)
+                    | flag(REEXPORTS, skim.facts.uses.any(fn(u): u.public))
                     | flag(MARKED, skim.host)
                     | flag(ENTRY, is_entry(module, &goal, below))
                     | flag(ENTERED, entered)

@@ -25,7 +25,7 @@ use std.cmp.max
 use pkg.modules.refs.{Ref, Refs}
 use pkg.modules.table.{Module, Table}
 use pkg.resolve.scc.components
-use pkg.resolve.visible.hidden_prefix
+use pkg.resolve.visible.{private_scope, within}
 
 ## A policy edge.
 pub struct Edge:
@@ -63,6 +63,11 @@ pub struct Graph:
     pub deps: List[List[usize]]
     ## Per module: its policy edges, by module.
     pub policy: List[List[Edge]]
+    ## Per module: the nearest module above it (`Table.above`).
+    pub above: List[usize?] = []
+    ## Per module: the subtree that it is visible in without a re-export
+    ## (`pkg.resolve.visible.private_scope`), `.None` for a root.
+    scope: List[string?] = []
     ## The units, in path order.
     pub units: List[Unit] = []
     ## Per module: its unit.
@@ -79,6 +84,10 @@ pub fn build(t: &Table, refs: &List[Refs], declares: &List[bool]) -> Graph:
         published: List.filled(t.modules.len(), false),
         deps: [for _ in &t.modules => []],
         policy: [for _ in &t.modules => []],
+        above: [for m in 0..t.modules.len() => t.above(m)],
+        scope: [for module in &t.modules => module.path.rfind(".").map(fn(end):
+            private_scope(module.path.slice(0, end))
+        )],
     }
     # Publication comes before the dependency edges: the repair of a private
     # use reads the facade above its first hidden prefix.
@@ -190,11 +199,21 @@ impl Graph:
     # The facade above the first prefix of `r`'s path that `module` may not
     # name.
     fn repair(&self, t: &Table, module: &Module, r: &Ref) -> usize?:
-        path := [for s in r.path.split(".") => s]
-        hidden := hidden_prefix(module.path, &path, fn(p):
-            t.module(p).map(fn(m): self.published[m])
-        )?
-        t.module(path.slice(0, hidden - 1).join("."))
+        t.parent(t.modules[self.hidden(t, module.path, t.module_of_use(r.path)?)?].path)
+
+    ## The topmost of module `m` and those above it that `importer` may not
+    ## name, as `pkg.resolve.visible.hidden_prefix` finds it in `m`'s path.
+    ## Cost: a step per module above `m`, without a lookup.
+    pub fn hidden(&self, t: &Table, importer: string, m: usize) -> usize?:
+        let first: usize? = .None
+        let at: usize? = .Some(m)
+        while true:
+            let .Some(k) = at else:
+                break
+            if !self.published[k] && self.scope[k].is_some_and(fn(s): !within(importer, s)):
+                first = at
+            at = self.above[k]
+        first
 
     # A package root that a use imports as a namespace qualifies the package's
     # library modules, so its interface needs theirs. They are shared at the

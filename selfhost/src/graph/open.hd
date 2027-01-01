@@ -38,7 +38,6 @@ use pkg.modules.spelled.{Spelled, spelled}
 use pkg.modules.table.{Table, discover}
 use pkg.resolve.diag.Diag
 use pkg.resolve.src.Span
-use pkg.resolve.visible.hidden_prefix
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
 ## What the compiler is asked while a run opens. Each request is words, and none
@@ -325,10 +324,10 @@ impl Opening:
                 Linked {
                     reached: reached[m],
                     published: g.published[m],
-                    paged: paged(t, &g, t.modules[m].path),
+                    paged: g.hidden(t, "", m).is_none(),
                     broken: own.root_error || own.refs.any(fn(r): t.names_nothing(r)),
                     unit: g.unit_of[m],
-                    above: t.above(m),
+                    above: g.above[m],
                     deps: g.deps[m].clone(),
                     publication: publishes,
                     spelled: spells._0,
@@ -463,19 +462,12 @@ fn named(t: &Table, refs: &List[Ref], list: usize, seen: &mut List[usize]) -> Li
                 out.push(m)
     out
 
-# Whether code outside every package may name the module at `path`.
-fn paged(t: &Table, g: &Graph, path: string) -> bool:
-    segments := [for s in path.split(".") => s]
-    hidden_prefix("", &segments, fn(p):
-        t.module(p).map(fn(m): g.published[m])
-    )
-        .is_none()
-
 # The publication facts that the written uses of module `m` read
 # (`module.vis.parent`): for each module that a use path passes through, or a
 # grouped use names, whether its parent re-exports it. They decide
 # `private-module`, and no interface's hash holds them: the parent's own text
-# does. Cost: a lookup per segment and grouped name.
+# does. Cost: a lookup per use and per name that may be a module, and a step
+# per module above the one that a use names.
 fn publication(t: &Table, g: &Graph, tops: &List[List[usize]], m: usize, refs: &Refs) -> List[u8]:
     let mut out = writer()
     let mut paths = [for r in &refs.test_refs => r.path]
@@ -483,8 +475,10 @@ fn publication(t: &Table, g: &Graph, tops: &List[List[usize]], m: usize, refs: &
         if r.line.is_none():
             continue
         paths.push(r.path)
-        for name in &r.names:
-            published(t, g, "${r.path}.$name", &mut out)
+        if t.holds_modules(r.path):
+            for name in &r.names:
+                for child in t.module("${r.path}.$name"):
+                    published(t, g, child, &mut out)
         # A use of another package's root binds a name through which a body
         # path reaches that package's top-level modules.
         match t.module(r.path):
@@ -495,20 +489,18 @@ fn publication(t: &Table, g: &Graph, tops: &List[List[usize]], m: usize, refs: &
                     && t.modules[root].package != t.modules[m].package
                 ):
                     for child in &tops[t.modules[root].package]:
-                        published(t, g, t.modules[*child].path, &mut out)
+                        published(t, g, *child, &mut out)
             .None => pass
     for path in &paths:
-        let path = *path
+        let at = t.module_of_use(*path)
         while true:
-            let .Some(end) = path.rfind(".") else:
+            let .Some(m) = at else:
                 break
-            published(t, g, path, &mut out)
-            path = path.slice(0, end)
+            if t.modules[m].path.contains("."):
+                published(t, g, m, &mut out)
+            at = g.above[m]
     out.bytes
 
-fn published(t: &Table, g: &Graph, path: string, out: &mut Writer) -> void:
-    match t.module(path):
-        .Some(m) =>
-            out.str(path)
-            flag(out, g.published[m])
-        .None => pass
+fn published(t: &Table, g: &Graph, m: usize, out: &mut Writer) -> void:
+    out.str(t.modules[m].path)
+    flag(out, g.published[m])
