@@ -60,40 +60,13 @@ struct CacheState {
 
 #[cfg(feature = "compiler")]
 impl ModuleCache {
+    /// The module of `wasm`, whose machine code from before its last edit
+    /// `program` finds (`code_cache.rs`).
     pub(crate) fn get_or_compile(
         &self,
         engine: &hd_engine::Engine,
+        program: Option<hd_base::Hash128>,
         wasm: &[u8],
-    ) -> hd_engine::Result<Arc<hd_engine::Module>> {
-        self.get_or_build(wasm, || crate::code_cache::compile(engine, wasm))
-    }
-
-    pub(crate) fn test_program(
-        &self,
-        engine: &hd_engine::Engine,
-        wasm: &[u8],
-        program: hd_base::Hash128,
-    ) -> hd_engine::Result<Arc<hd_engine::Module>> {
-        self.get_or_build(wasm, || {
-            let Some(packs) = crate::code_cache::installed() else {
-                return crate::code_cache::compile(engine, wasm);
-            };
-            let (module, stats) =
-                crate::code_cache::compile_test_with(&*packs, engine, program, wasm);
-            drop(hd_base::trace::span("phase", || {
-                format!(
-                    "native test: compiled {}, reused {}",
-                    stats.compiled, stats.hits
-                )
-            }));
-            module
-        })
-    }
-
-    fn get_or_build(
-        &self,
-        wasm: &[u8],
-        build: impl FnOnce() -> hd_engine::Result<hd_engine::Module>,
     ) -> hd_engine::Result<Arc<hd_engine::Module>> {
         let modules = self
             .modules
@@ -105,7 +78,7 @@ impl ModuleCache {
                 return Ok(hit);
             }
         }
-        let compiled = Arc::new(build()?);
+        let compiled = Arc::new(crate::code_cache::compile(engine, program, wasm)?);
         let mut state = modules.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(hit) = state.map.get(wasm).map(Arc::clone) {
             Self::touch(&mut state.order, wasm);

@@ -163,7 +163,7 @@ fn cached_compile_peak(wasm: &[u8]) -> usize {
     let packs = hd_cache::MemoryStore::default();
     let before = LIVE.load(Relaxed);
     PEAK.store(before, Relaxed);
-    let (module, _) = compile_with(&packs, &engine, wasm);
+    let (module, _) = compile_with(&packs, &engine, None, wasm);
     module.expect("compiles");
     PEAK.load(Relaxed) - before
 }

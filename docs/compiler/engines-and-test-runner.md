@@ -71,21 +71,33 @@ give it. `hd_host::EngineConfig` holds these settings.
   targets but not global indices, type immediates or constants, so emitted
   bodies hold no program-wide dense number besides call targets
   ([Numbering](lowering-catalog.md#numbering)).
-- **One pack per module.** The engine asks for one function at a time, so a
-  `clpack` holds every function of one module, keyed by the module's bytes and
-  `Engine::precompile_compatibility_hash` (target, settings, and the sources of
-  QBE, the engine and the stage that makes QBE's input). Each function inside
-  is found by its own key. A pack also lists the code that its last module was
-  linked of, so the same module again is only linked: a warm `hd run`,
-  `hd test` or REPL session neither checks, translates nor compiles it. A
-  change to a module keyed by its bytes misses the whole pack.
-- **One pack per test chunk.** For the test programs it prepares,
-  `hd test` finds the pack by package directory, program path, chunk
-  index and engine settings. Each edit is still checked and translated. The
-  functions whose keys match are reused, even if the module bytes changed. The linker gives static data and table slots
-  numbers that an edit elsewhere leaves
-  (`docs/compiler/wasm.md`, "Numbers that stay"). A different chunk order can cost hits. The
-  in-process module cache still compares the complete Wasm bytes.
+- **One pack per program.** The engine asks for one function at a time, so a
+  `clpack` holds every function of one program, keyed by what names the
+  program over its edits and by `Engine::precompile_compatibility_hash` (target,
+  settings, and the sources of QBE, the engine and the stage that makes QBE's
+  input). `hd run` names it by its sources' root, entry, profile and pipeline,
+  `hd FILE.wasm` by the file's path, and `hd test` by package directory, program
+  path and chunk index, so a different chunk order can cost hits. The name says
+  only where to look. Each function inside is found by its own key, so a wrong
+  name costs time, never other code. A REPL input has no name, and a pack of its
+  own bytes.
+- **The same module again is only linked.** A pack lists the code that its last
+  module was linked of, so a warm `hd run`, `hd test` or REPL session neither
+  checks, translates nor compiles it. The in-process module cache compares the
+  complete Wasm bytes.
+- **Of an edited module, only what changed is translated**
+  (`hd_engine/src/compile/kept.rs`). QBE's input for a function is made of its
+  code with what that names, the codes of the bodies in place of its calls,
+  what a call reads of each function that it calls (its type, and whether its
+  body goes in place of the call), and facts of the whole module: types, globals,
+  tables, memories and where they lie. A pack keeps a hash or the value of each.
+  A function for which none changed keeps its machine code and gets its new
+  place. rustc marks a query's result green by the same rule. The
+  linker gives static data and table slots numbers that an edit elsewhere leaves
+  (`docs/compiler/wasm.md`, "Numbers that stay"). `HD_TRACE` has a
+  `native: compiled N, reused N, translated N` event for each compile.
+- **A pack stays as large as its program.** Code that no compile used for eight
+  writes of its pack is dropped.
 - **One pack per release artifact.** `hd build --release` compiles
   its `.native` through a pack keyed by the output path instead, so a
   rebuild after an edit compiles only the functions whose QBE input changed.

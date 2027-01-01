@@ -38,7 +38,7 @@ says.
 | `linked` | keyed by the run and the program (its package and what is built of it), not by content; the next link checks hashes, and replaces the entry when they are others. In a release build, one an instance: what the link made of its unit, step by step, each with a hash of what the step read. In a dev build of 1,024 functions or more, two: the hash of each unit of the last link from units, and what that link settled, with its module, which a later link patches (`docs/compiler/wasm.md` §23.45) | `Link`, for the units its passes ran on; a dev `Link` from units | the next `Link` of the program |
 | `collected` | the last collection of one program (`selfhost/src/program/coordinator.hd`), in sections: the instances whose bodies it asked for; each question it asked, in order, with a hash of the answer without syntax nodes; the program it gave. Keyed by the run, the program and the job that starts the collection, not by content: a build asks the questions again and compares, and replaces the entry when an answer is another | `Collect`, after collecting | the next `Collect` of the program |
 | `deep` | the row of a type at each eighth level of a type's nesting, which the bodies of `owned` entries name by its hash. Keyed by its content. A body whose rows are not all there is a miss | the optimizer's instances, as they write bodies | the readers of `owned` |
-| `clpack` | the engine's machine code of every function of one module, by the engine's key, keyed by the module's bytes and the engine's compilation settings; a private entry (mode 0600, read only when the reader owns it alone) | `hd_host::code_cache`, after a compile that compiled a function | the next compile of the same module for `native` |
+| `clpack` | the engine's machine code of every function of one program, by the engine's key, keyed by what names the program over its edits and the engine's compilation settings; a private entry (mode 0600, read only when the reader owns it alone) | `hd_host::code_cache`, after a compile that compiled a function | the next compile of the same program for `native`, edited or not |
 
 `EntryKind` names only the kinds above; a kind's discriminant is part of
 the entry layout.
@@ -815,7 +815,7 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   once `pack-v3` exists; a binary racing that cleanup sees a miss.
 
 Portable-Wasm execution caches machine code function by function, one
-`clpack` per module. Separately, release builds for `native` publish reusable
+`clpack` per program. Separately, release builds for `native` publish reusable
 `.native` native artifacts outside this cache, with compatibility and source
 keys. Their loader confines unsafe deserialization to the native-artifact
 boundary; it maps the open file without translating Wasm. See

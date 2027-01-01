@@ -85,7 +85,7 @@ impl TestEngine {
     /// preparing. Identical bytes return the shared compilation.
     pub fn compile(&self, wasm: &[u8]) -> Result<TestModule, String> {
         self.module(wasm, |inner| {
-            inner.cache.get_or_compile(&inner.engine, wasm)
+            inner.cache.get_or_compile(&inner.engine, None, wasm)
         })
     }
 
@@ -97,7 +97,7 @@ impl TestEngine {
         program: hd_base::Hash128,
     ) -> Result<TestModule, String> {
         self.module(wasm, |inner| {
-            inner.cache.test_program(&inner.engine, wasm, program)
+            (inner.cache).get_or_compile(&inner.engine, Some(program), wasm)
         })
     }
 

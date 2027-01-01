@@ -378,6 +378,7 @@ pub fn runtime_main(network: crate::Network) -> ExitCode {
         sample: None,
         network,
         c: &embedded.config.c_libraries,
+        program: None,
         engine: None,
         bindings: None,
         of_hd: false,

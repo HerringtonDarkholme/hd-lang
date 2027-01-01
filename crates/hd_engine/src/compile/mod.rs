@@ -2,6 +2,8 @@
 //! a program of it, then take each part to QBE's input and through QBE, and all
 //! of them are linked into one image.
 
+#[cfg(feature = "compiler")]
+mod kept;
 pub mod meta;
 pub mod program;
 #[cfg(feature = "compiler")]
@@ -25,7 +27,7 @@ use std::ops::Range;
 #[cfg(feature = "compiler")]
 use std::sync::atomic::AtomicUsize;
 #[cfg(feature = "compiler")]
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 
 #[cfg(feature = "compiler")]
 use wasmparser::{Parser, Payload, ValidPayload, Validator, WasmFeatures};
@@ -37,17 +39,19 @@ use crate::layout::{self, EVERY_REQUEST, Layout};
 #[cfg(feature = "compiler")]
 use hd_base::SliceSort as _;
 #[cfg(feature = "compiler")]
+use kept::{Facts, Function};
+#[cfg(feature = "compiler")]
 use meta::{Meta, bad};
 #[cfg(feature = "compiler")]
 use program::Program;
 #[cfg(feature = "compiler")]
 use qbe::{Loc, Site};
 #[cfg(feature = "compiler")]
-use translate::{Made, Part, Work};
+use translate::{Part, Work};
 #[cfg(feature = "compiler")]
 pub use translate::{StageFiles, keep_stage, stage_image};
 #[cfg(feature = "compiler")]
-use units::{Asks, Translated, Unit, Units};
+use units::{Asks, Before, Last, Translated, Unit, Units};
 
 /// The choices that a module's code depends on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,14 +193,18 @@ mod builder {
         options: Options,
         mut store: Option<Units<'_>>,
     ) -> Result<Compiled> {
-        let known = store.as_mut().and_then(Units::module);
+        let (known, before) = match store.as_mut().and_then(Units::last) {
+            Some(Last::Same(known)) => (Some(known), None),
+            Some(Last::Other(before)) => (None, Some(before)),
+            None => (None, None),
+        };
         let is_known = known.is_some();
         let (made, meta, end) = if let Some(known) = known {
             let meta = Meta::read(Program::of(&known.rest)?)?;
             let end = end_of(&meta)?;
             (known, meta, end)
         } else {
-            translated(wasm, options, store.as_mut())?
+            translated(wasm, options, store.as_mut(), before)?
         };
         // One that shares another's memory has its place in this process.
         if let Some(store) = store.filter(|_| !is_known && !layout::is_beside(end)) {
@@ -248,11 +256,22 @@ mod builder {
     }
 
     /// Cuts the functions of `program` into parts, each the first one's number and
-    /// how many it has.
-    fn cut(program: Program<'_>, imported: u32) -> Result<Vec<(u32, u32)>> {
+    /// how many it has, but for those that `is_left` says to leave, by their numbers
+    /// without the imports.
+    fn cut(
+        program: Program<'_>,
+        imported: u32,
+        is_left: impl Fn(usize) -> bool,
+    ) -> Result<Vec<(u32, u32)>> {
         let mut parts: Vec<(u32, u32)> = Vec::new();
         let mut size = PART;
-        for (function, [_, bytes, _, _]) in (imported..).zip(program.rows(program::CODES)?) {
+        for (k, [_, bytes, _, _]) in program.rows(program::CODES)?.enumerate() {
+            if is_left(k) {
+                // What follows one is no part with what is before it.
+                size = PART;
+                continue;
+            }
+            let function = imported + count_of(k)?;
             if size >= PART {
                 parts.push((function, 0));
                 size = 0;
@@ -265,13 +284,33 @@ mod builder {
         Ok(parts)
     }
 
+    /// The code of all functions by their numbers, after the glue, which the first of
+    /// the `parts` has: that of a part, or that which is `still` there.
+    fn in_order(parts: Vec<Vec<Unit>>, still: Vec<Option<Unit>>, imported: u32) -> Vec<Unit> {
+        let mut parts = parts.into_iter();
+        let mut units = parts.next().unwrap_or_default();
+        let mut made = parts.flatten().peekable();
+        for (function, unit) in (imported..).zip(still) {
+            let is_made = |made: &Unit| made.place.symbols.first() == Some(&function);
+            units.extend(unit.or_else(|| made.next_if(is_made)));
+        }
+        units.extend(made);
+        units
+    }
+
+    fn count_of(count: usize) -> Result<u32> {
+        u32::try_from(count).map_err(bad)
+    }
+
     /// Translates the module `wasm`, which it checks if hd's link did not write it for
     /// this engine: what is made of it, what an instance reads of it, and where the
-    /// instance's part of the heap ends.
+    /// instance's part of the heap ends. Of the functions that the module `before` had
+    /// too it takes the code from there.
     fn translated(
         wasm: &[u8],
         options: Options,
         store: Option<&mut Units<'_>>,
+        before: Option<Before>,
     ) -> Result<(Translated, Meta, i64)> {
         let linked = options.linked.then(|| section(wasm, PROGRAM)).flatten();
         let checks = if linked.is_none() {
@@ -296,28 +335,67 @@ mod builder {
             // What an instance reads later is in `rest`.
             let meta = Meta::read(Program::of(&rest)?)?;
             let end = end_of(&meta)?;
-            let parts = cut(program, meta.imported_funcs)?;
-            let count = parts.len() + 1;
-            let threads = options.threads.min(pool.current_num_threads()).min(count);
-            let made = Made {
-                parts: std::iter::repeat_with(|| None).take(count).collect(),
-                ..Made::default()
-            };
             let work = Arc::new(Work {
                 choices: u8::from(options.epochs)
                     | (u8::from(options.counts) << 1)
                     | (u8::from(options.records) << 2),
                 end,
-                parts,
+                parts: OnceLock::new(),
                 taken: AtomicUsize::new(0),
-                made: Mutex::new(made),
+                made: Mutex::default(),
             });
-            pool.scope(|scope| {
-                for asks in std::iter::repeat_n(asks, threads) {
-                    // cost: a task for each thread, at most one for each part.
-                    scope.spawn(|_| work.run(bytes, asks));
+            let most = options.threads.min(pool.current_num_threads());
+            // On this thread, which is none of the pool's, as it waits for one of them.
+            let (facts, still) = pool.in_place_scope(|scope| {
+                let start = |count: usize| {
+                    for asks in std::iter::repeat_n(asks.clone(), count) {
+                        // cost: a task for each thread, at most one for each part.
+                        scope.spawn(|_| work.run(bytes, asks, None));
+                    }
+                };
+                let plan = || -> Result<(Facts, Vec<Option<Unit>>)> {
+                    let imported = meta.imported_funcs;
+                    let all = |k: usize| k == usize::MAX;
+                    if !asks.is_some() {
+                        work.set_parts(cut(program, imported, all)?);
+                        start(most.min(work.count()));
+                        return Ok((Facts::default(), Vec::new()));
+                    }
+                    // The glue is the first thread's, whatever the parts are.
+                    if before.is_none() {
+                        work.set_parts(cut(program, imported, all)?);
+                        start(most.min(work.count()) - 1);
+                    }
+                    let (to, answer) = mpsc::channel();
+                    let first = asks.clone();
+                    scope.spawn(|_| work.run(bytes, first, Some(to)));
+                    let codes = kept::codes(program)?;
+                    // None where that thread stopped with an error, which is in `made`.
+                    let Ok(answer) = answer.recv() else {
+                        return Ok((Facts::default(), Vec::new()));
+                    };
+                    let facts = Facts::of(&answer, &codes, imported, count_of(meta.known.len())?);
+                    let Some(before) = before else {
+                        return Ok((facts, Vec::new()));
+                    };
+                    let still = asks.still(before.facts.still(before.units, &facts, &codes));
+                    let is_moved =
+                        |k: usize| facts.functions.get(k).is_some_and(Function::is_moved);
+                    let is_left =
+                        |k: usize| is_moved(k) || still.get(k).is_some_and(Option::is_some);
+                    let parts = cut(program, imported, is_left)?;
+                    let more = most.min(parts.len()).saturating_sub(1);
+                    work.set_parts(parts);
+                    start(more);
+                    Ok((facts, still))
+                };
+                let planned = plan();
+                // No thread waits for parts that an error kept from being known.
+                if work.parts.get().is_none() {
+                    work.set_parts(Vec::new());
                 }
-            });
+                planned
+            })?;
             let made = std::mem::take(&mut *lock(&work.made));
             if let Some(error) = made.error {
                 return Err(error);
@@ -327,7 +405,8 @@ mod builder {
             let made = Translated {
                 rest,
                 places: made.places,
-                units: units.into_iter().flatten().collect(),
+                units: in_order(units, still, meta.imported_funcs),
+                facts,
             };
             Ok((made, meta, end))
         };
