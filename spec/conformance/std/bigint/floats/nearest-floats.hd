@@ -1,0 +1,35 @@
+# test: floats next to a number, and the whole part of a float
+# Spec std BigInt: std-bigint.to-f64, std-bigint.to-f64.range, std-bigint.from-f64.
+use std.bigint.{BigInt, n}
+use std.testing.{Choices, it_each, it_prop_with}
+
+fn share(part: BigInt, whole: BigInt) -> f64:
+    part.to_f64() / whole.to_f64()
+
+tests:
+    it_prop_with(
+        "whole floats survive",
+        gen=fn(c: &mut Choices): (c.draw::[i64](), u32(c.int(0..=900))),
+        prop=fn!(x: (i64, u32)):
+            value := f64(x._0) * 2.0.powi(i32(x._1))
+            assert_equal(BigInt::from_f64(value).unwrap().to_f64(), value)
+    )
+
+    it_each(
+        "rounds to the nearest f64, halves to even",
+        [
+            ("9007199254740993", 9007199254740992.0),
+            ("9007199254740995", 9007199254740996.0),
+            ("340282366920938463463374607431768211457", 340282366920938463463374607431768211456.0),
+            ("36893488147419107329", 36893488147419111424.0),
+        ],
+        body=fn!(row: (string, f64)):
+            assert_equal(row._0.parse::[BigInt]().unwrap().to_f64(), row._1)
+    )
+
+    it("the edges"):
+        assert_equal(share(10n.pow(30), 10n.pow(31)), 0.1)
+        assert_equal((-10n).pow(999).to_f64(), -1.0 / 0.0)
+        assert_equal(BigInt::from_f64(-1.5e20).unwrap(), -15n * 10n.pow(19))
+        assert_equal(BigInt::from_f64(-0.9), .Some(0n))
+        assert_equal((BigInt::from_f64(0.0 / 0.0), BigInt::from_f64(1.0 / 0.0)), (.None, .None))

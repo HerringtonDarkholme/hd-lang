@@ -78,6 +78,7 @@ const STD_CHAPTERS: readonly [module: string, title: string][] = [
   ["net", "Net"],
   ["num", "Num"],
   ["complex", "Complex"],
+  ["bigint", "BigInt"],
   ["ops", "Ops"],
   ["option", "Option"],
   ["path", "Path"],

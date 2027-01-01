@@ -1,0 +1,52 @@
+# test: powers, square roots and common divisors
+# Spec std BigInt: std-bigint.pow, std-bigint.pow-mod, std-bigint.gcd, std-bigint.lcm, std-bigint.isqrt.
+use std.bigint.{BigInt, n}
+use std.testing.{Choices, it_prop_with}
+
+# Up to `most` digits of 64 bits, where zeros and ones are as common as others: they make the carries.
+fn number(c: &mut Choices, most: usize) -> BigInt:
+    let out = 0n
+    for _ in 0..c.int(0..=most):
+        digit := if c.bool():
+            c.choose([0u64, 1, 0xFFFF_FFFF_FFFF_FFFF, 0x8000_0000_0000_0000])
+        else:
+            c.draw::[u64]()
+        out = (out << 64) + BigInt::from(digit)
+    if c.bool(): -out else: out
+
+fn pair(c: &mut Choices) -> (BigInt, BigInt):
+    (number(c, 12), number(c, 6))
+
+fn encrypt(message: BigInt, exponent: BigInt, modulus: BigInt) -> BigInt:
+    message.pow_mod(exponent, modulus)
+
+fn lowest_terms(top: BigInt, bottom: BigInt) -> (BigInt, BigInt):
+    common := top.gcd(bottom)
+    (top / common, bottom / common)
+
+tests:
+    it_prop_with("the greatest common divisor is Euclid's", gen=pair, prop=fn!(x: (BigInt, BigInt)):
+        let (a, b) = (x._0 * x._1, x._1 * (x._1 + 6))
+        found := a.gcd(b)
+        while !b.is_zero():
+            (a, b) = (b, a % b)
+        assert_equal(found, a.abs())
+    )
+
+    it_prop_with("the square root", gen=pair, prop=fn!(x: (BigInt, BigInt)):
+        a := x._0.abs()
+        root := a.isqrt()
+        assert(root * root <= a && (root + 1) * (root + 1) > a)
+    )
+
+    it("powers"):
+        assert_equal(0n.pow(0), 1n)
+        assert_equal("${(-3n).pow(41)}", "-36472996377170786403")
+        assert_equal(encrypt(3n, 10n.pow(40), 1_000_000_007n), 532_400_718n)
+        assert_equal(encrypt(-2n, 3n, -5n), 2n)
+        assert_equal(encrypt(5n, 0n, 1n), 0n)
+
+    it("divisors"):
+        assert_equal(lowest_terms(2n.pow(90), 6n.pow(50)), (2n.pow(40), 3n.pow(50)))
+        assert_equal(((-12n).gcd(18n), 0n.gcd(-5n), 0n.gcd(0n)), (6n, 5n, 0n))
+        assert_equal((4n.lcm(-6n), 4n.lcm(0n)), (12n, 0n))

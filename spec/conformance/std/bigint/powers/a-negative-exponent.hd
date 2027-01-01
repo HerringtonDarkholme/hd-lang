@@ -1,0 +1,7 @@
+# test: a negative exponent panics
+# Spec std BigInt: std-bigint.pow-mod.negative.
+use std.bigint.n
+
+tests:
+    it("a negative exponent panics"):
+        _ := 2n.pow_mod(-1n, 7n) # panic: explicit-panic

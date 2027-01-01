@@ -1,0 +1,46 @@
+# test: bit operations see two's complement, and shifts are powers of two
+# Spec std BigInt: std-bigint.bits, std-bigint.shl, std-bigint.shr, std-bigint.bit-length.
+use std.bigint.{BigInt, n}
+use std.testing.{Choices, it_prop_with}
+
+# Up to `most` digits of 64 bits, where zeros and ones are as common as others: they make the carries.
+fn number(c: &mut Choices, most: usize) -> BigInt:
+    let out = 0n
+    for _ in 0..c.int(0..=most):
+        digit := if c.bool():
+            c.choose([0u64, 1, 0xFFFF_FFFF_FFFF_FFFF, 0x8000_0000_0000_0000])
+        else:
+            c.draw::[u64]()
+        out = (out << 64) + BigInt::from(digit)
+    if c.bool(): -out else: out
+
+fn pair(c: &mut Choices) -> (BigInt, BigInt):
+    (number(c, 12), number(c, 6))
+
+fn low_byte(value: BigInt) -> BigInt:
+    value & BigInt::from(255)
+
+fn halved(value: BigInt) -> BigInt:
+    value >> 1
+
+tests:
+    it_prop_with(
+        "shifts are powers of two",
+        gen=fn(c: &mut Choices): (number(c, 6), u32(c.int(0..=200))),
+        prop=fn!(x: (BigInt, u32)):
+            let (a, count) = x
+            assert_equal(a << count, a * 2n.pow(count))
+            assert_equal(a >> count, a.div_euclid(2n.pow(count)))
+    )
+
+    it_prop_with("bits of numbers of any sign", gen=pair, prop=fn!(x: (BigInt, BigInt)):
+        let (a, b) = x
+        assert_equal((a & b) + (a | b), a + b)
+        assert_equal((a | b) - (a & b), a ^ b)
+        assert_equal(~a & ~b, ~(a | b))
+        assert_equal(a & 255n, a.rem_euclid(256n))
+    )
+
+    it("a negative number"):
+        assert_equal((low_byte(-1n), halved(-3n), ~5n), (255n, -2n, -6n))
+        assert_equal((0n.bit_length(), (-255n).bit_length(), 2n.pow(100).bit_length()), (0, 8, 101))
