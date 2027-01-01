@@ -9,4 +9,4 @@
 ##   values and blocks, `rows.hd` for the instructions that are one operation,
 ##   and `arithmetic.hd` for those that are more.
 ## - `il.hd` writes it all.
-pub use self.{il, instruction, jobs, layout, ops, wasm}
+pub use self.{il, jobs, layout, ops}

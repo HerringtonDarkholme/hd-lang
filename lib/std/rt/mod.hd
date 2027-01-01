@@ -82,6 +82,7 @@ pub use std.rt.memory.{
     fill,
     free_room,
     is_copy,
+    keep_alive,
     kept,
     load_u16,
     load_u32,

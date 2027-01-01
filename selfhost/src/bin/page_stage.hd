@@ -31,11 +31,11 @@ pub fn main!() -> void $ Compiler + Page:
             .Some(kind) if kind == KIND_WIRE => give(out, &page.respond(job))
             .Some(kind) if kind == KIND_ENGINE => give(out, &page.engine())
             .Some(kind) if kind == KIND_WAT =>
-                let (status, text) = match wat(job):
+                let (status, text) = match wat(&job, .Folded):
                     .Ok(text) => (STATUS_OK, text)
-                    .Err(why) => (STATUS_MALFORMED, why)
+                    .Err(why) => (STATUS_MALFORMED, why.to_utf8())
                 out.bytes(STATUS, &[status])
-                out.bytes(TEXT, &text.to_utf8())
+                out.bytes(TEXT, &text)
             .Some(kind) => panic("the page asks for $kind")
             .None => return
 

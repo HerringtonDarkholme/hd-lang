@@ -46,6 +46,8 @@ fn external!(
     status := Command::new(program)
         .args(arguments)
         .current_dir(root)
+        # The package of the compiler is one of them (`module.rt.own-compiler`).
+        .env("HD_BOOTSTRAP", "1")
         .input(.Inherit)
         .stdout(if quiet: .Null else: .Inherit)
         .stderr(.Inherit)

@@ -93,7 +93,7 @@ console.log(`run: ${JSON.stringify(stdout)}`);
 
 const printed = compiler.wat(cold.wasm);
 assert.ok(printed.startsWith("(module"), printed.slice(0, 40));
-assert.throws(() => compiler.wat(Uint8Array.of(1)), /no Wasm module/);
+assert.throws(() => compiler.wat(Uint8Array.of(1)), /not a Wasm module/);
 assert.equal(compiler.wat(cold.wasm), printed, "a refusal does not end the compiler");
 
 // The stages normalize identifiers and the paths of modules themselves.
