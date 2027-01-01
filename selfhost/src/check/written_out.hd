@@ -1,0 +1,184 @@
+## Whether the value of a top-level binding is written out: made of literals
+## alone, so that threads may read it although its type has strings
+## (`fn.crossing.global.written`). A literal's bytes are static data, which has
+## no count that two threads could change at once, and what a literal list, map
+## or struct holds besides is its own.
+##
+## Cost: one visit of each node of the value that is not of a shared type, and
+## of those of the bindings that it names.
+use std.collections.Set
+use std.ops.Fn
+use pkg.check.body.Module
+use pkg.check.interp.is_plain
+use pkg.resolve.scope.ITEM
+use pkg.syntax.kind.{
+    ARGUMENT,
+    BINDING_EXPR,
+    CALL_EXPR,
+    DATA_EXPR,
+    DATA_FIELD_INIT,
+    DECORATOR,
+    EXPR_STMT,
+    FIELD_EXPR,
+    LET_STMT,
+    LIST_EXPR,
+    MAP_ENTRY,
+    MAP_EXPR,
+    NAME_EXPR,
+    PAREN_EXPR,
+    STRING_EXPR,
+    TUPLE_EXPR,
+    VARIANT_EXPR,
+}
+use pkg.syntax.token.IDENT
+use pkg.types.intern.NONE
+use pkg.types.pool.STRING
+
+## Whether threads may share a value of the type `t`: it is `Send` and `Sync`.
+pub fn shared(m: *Module, t: u32) -> bool:
+    known := &m.u.names.known
+    [known.send, known.sync].all(fn(of: &u32): *of == NONE || m.bounds.choice(t, *of).is_some())
+
+## The value that the statement `stmt` gives the one name that it binds.
+pub fn bound_value(m: *Module, stmt: usize) -> usize?:
+    src := m.src
+    if src.kind(stmt) == EXPR_STMT:
+        binding := src.first_child(stmt)?
+        return if src.kind(binding) == BINDING_EXPR: src.children(binding).last() else: .None
+    if src.kind(stmt) != LET_STMT:
+        return .None
+    parts := [for c in src.children(stmt) if src.kind(c) != DECORATOR => c]
+    if parts.len() < 2: .None else: parts.last()
+
+## Whether the value `n` of the type `t` is written out. A binding that it names
+## is one of the module that nothing but its own statement sets, which
+## `is_fixed` says.
+pub fn written_out[F < Fn(string) -> bool](m: *Module, n: usize, t: u32, is_fixed: &F) -> bool:
+    src := m.src
+    known := &m.u.names.known
+    let (list, map, option) = (known.list, known.map, known.option)
+    let mut names = m.u.names
+    let mut work = [(n, t)]
+    let mut met: Set[string] = Set::new()
+    while true:
+        let .Some((n0, t)) = work.pop() else:
+            return true
+        let n = n0
+        while src.kind(n) == PAREN_EXPR:
+            let .Some(inner) = src.first_child(n) else:
+                return false
+            n = inner
+        kind := src.kind(n)
+        kids := src.children(n)
+        if kind == NAME_EXPR:
+            let .Some(token) = src.first_ident(n) else:
+                return false
+            name := src.text(token)
+            if t == u32(STRING) || !shared(m, t):
+                if !met.insert(name):
+                    continue
+                let .Some(stmt) = m.tops.get(&name).copied() else:
+                    return false
+                let .Some(value) = bound_value(m, stmt) else:
+                    return false
+                if !(*is_fixed)(name):
+                    return false
+                work.push((value, t))
+            continue
+        if t == u32(STRING):
+            if kind != STRING_EXPR || !is_plain(src, n):
+                return false
+            continue
+        if shared(m, t):
+            continue
+        match names.pool.get(t):
+            .Adt(.Product(false), args) if kind == TUPLE_EXPR =>
+                types := names.pool.list_items(args)
+                if types.len() != kids.len():
+                    return false
+                for (i, kid) in kids.iter().enumerate():
+                    work.push((*kid, types[i]))
+            .Adt(.Declared(def), args) =>
+                targs := names.pool.list_items(args)
+                if kind == LIST_EXPR && def == list:
+                    # A spread is no value of the element's type, so it ends here.
+                    for item in kids:
+                        work.push((item, targs[0]))
+                    continue
+                if kind == MAP_EXPR && def == map:
+                    for entry in kids:
+                        pair := src.children(entry)
+                        if src.kind(entry) != MAP_ENTRY || pair.len() != 2:
+                            return false
+                        work.extend([(pair[0], targs[0]), (pair[1], targs[1])])
+                    continue
+                let .Some(item) = m.u.item(def) else:
+                    return false
+                match &item.data:
+                    .Struct(fields, _) if kind == DATA_EXPR =>
+                        for init in kids.slice(1, kids.len()):
+                            if src.kind(init) != DATA_FIELD_INIT:
+                                return false
+                            token := src.first_ident(init)
+                            let .Some(field) = (
+                                fields.iter()
+                                    .find(fn(f):
+                                        token.is_some_and(
+                                            fn(t): m.u.names.sym(src.text(t)) == f.name
+                                        )
+                                    )
+                            ) else:
+                                return false
+                            ty := names.pool.subst_owner(field.ty, def, &targs)
+                            # `Point { x }` names the binding `x`.
+                            work.push((src.first_child(init).unwrap_or(init), ty))
+                        # A default is an expression of the struct's own module.
+                        given := [for init in kids.slice(1, kids.len()) => src.first_ident(init)
+                            .map(fn(t): m.u.names.sym(src.text(t)))]
+                        for f in fields:
+                            if !given.contains(&.Some(f.name)) && !shared(m, f.ty):
+                                return false
+                    .Enum(shared_fields, variants, _) =>
+                        let (head, given): (usize, List[usize]) = if (
+                            kind == CALL_EXPR
+                            && kids.len() == 2
+                        ):
+                            (kids[0], src.children(kids[1]))
+                        else:
+                            (n, [])
+                        if !names_variant(m, head, def) || !shared_fields.is_empty():
+                            # A value of an optional is one of its `Some`.
+                            if def != option:
+                                return false
+                            work.push((n, targs[0]))
+                            continue
+                        name := m.u.names.sym(src.text(src.span_tokens(head)._1))
+                        let .Some(variant) = variants.iter().find(fn(v): v.name == name) else:
+                            return false
+                        if variant.fields.len() != given.len():
+                            return false
+                        for (k, field) in variant.fields.iter().enumerate():
+                            at := given[k]
+                            value := src.first_child(at)
+                            if src.kind(at) != ARGUMENT || src.direct_token(at, IDENT).is_some():
+                                return false
+                            for v in value:
+                                work.push((v, names.pool.subst_owner(field.ty, def, &targs)))
+                    _ => return false
+            _ => return false
+
+# Whether `n` is the name of a variant of the enum `def`: `.Name`, or `Enum.Name`
+# where `Enum` is that enum and no value.
+fn names_variant(m: *Module, n: usize, def: u32) -> bool:
+    src := m.src
+    if src.kind(n) == VARIANT_EXPR:
+        return true
+    if src.kind(n) != FIELD_EXPR:
+        return false
+    let .Some(base) = src.first_child(n) else:
+        return false
+    if src.kind(base) != NAME_EXPR:
+        return false
+    let .Some(token) = src.first_ident(base) else:
+        return false
+    m.scope.lookup(src.text(token)).is_some_and(fn(b): b.kind == ITEM && b.value == def)

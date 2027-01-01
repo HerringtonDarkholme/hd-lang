@@ -1,0 +1,49 @@
+# test: threads read and copy top-level tables of text that are written out in literals, all at once
+# Spec 07 Crossing Closures: fn.crossing.global.written.
+# expect-stdout: 16000 get! post! a b x:1
+use std.thread.{Scope, scope}
+
+enum Kind:
+    Plain
+    Named(string, i32)
+
+struct Verb:
+    name: string
+    words: List[string]
+    kind: Kind = .Plain
+    alias: string? = .None
+    waits: bool = false
+
+first := "get"
+
+let verbs: List[Verb] = [
+    Verb { name: first, words: ["a", "b"], kind: .Plain, alias: .None },
+    Verb { name: "post", words: [], kind: .Named("x", 1), alias: "send" },
+]
+
+let places: Map[string, (usize, string)] = { "get": (0, "get!"), "post": (1, "post!") }
+
+fn text(kind: &Kind) -> string:
+    match kind:
+        .Plain => ""
+        .Named(name, n) => "$name:$n"
+
+# Copies every string of the tables, so each one's count would be raced on.
+fn total(rounds: i32) -> usize:
+    let sum: usize = 0
+    for _ in 0..rounds:
+        for verb in &verbs:
+            held := [verb.name, verb.words.clone()..., verb.alias.unwrap_or("")]
+            sum += held.len() - 1
+    sum
+
+pub fn main() -> void $ Console:
+    sum := scope(fn(s: &mut Scope) -> usize:
+        threads := [for _ in 0..4 => s.spawn(fn() -> usize: total(1000))]
+        let sum: usize = 0
+        for thread in threads:
+            sum += thread.join()
+        sum
+    )
+    found := ["get", "post"].map(fn(name): places.get(name).unwrap()._1).join(" ")
+    println("$sum $found ${verbs[0].words.join(" ")} ${text(&verbs[1].kind)}")
