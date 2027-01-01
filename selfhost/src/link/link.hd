@@ -304,8 +304,9 @@ fn entry(l: &mut Linker, input: &Input) -> Result[List[u32], string]:
             # later one: their state has one owner.
             for key in l.p.rt_insts.clone():
                 l.retained.push(l.name(&.Inst(key)))
-            # The static data of a later module, which std's heap does not own.
-            if epoch.previous.is_none():
+            # The static data of a later module, which std's heap does not own. Of a
+            # native one the host owns it.
+            if epoch.previous.is_none() && !input.os_memory:
                 l.exports.push(("hd.session.alloc", l.name(&.Helper(.Alloc))))
         .None => pass
     l.m.roots = [for (_, id) in &l.exports => id]

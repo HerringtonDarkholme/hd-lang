@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::program::{self, Program, cut};
+use super::program::{self, C_MODULE, Program, cut};
 use crate::rodata::{Fixup, FixupTarget};
 use crate::types::{ExternType, FuncType, GlobalType, MemoryType, TableType, ValType};
 use crate::{Error, Result};
@@ -65,7 +65,10 @@ pub struct Meta {
     pub known: Vec<(u32, FuncType)>,
     /// How many functions there are.
     pub functions: u32,
-    /// These have the imports first, as the functions do.
+    /// The names of C's functions, the first of the functions: what is after a `/`
+    /// is of the code's alone (`C_MODULE` in `selfhost/src/low/program.hd`).
+    pub c_functions: Vec<String>,
+    /// What a host gives. These have the imports first, as the functions do.
     pub imports: Vec<Import>,
     pub tables: Vec<TableType>,
     /// The length of the table that only typed code calls through, whose calls
@@ -223,9 +226,21 @@ impl Meta {
             let count = imported.get_mut(kind as usize).ok_or_else(cut)?;
             let ty = place(kind, *count)?;
             *count += 1;
+            let module = program.text(module, module_size)?;
+            let name = program.text(name, name_size)?;
+            if module == C_MODULE {
+                // No host's function has a number below one of these, and a program in
+                // a linear memory has no address to give C.
+                if !m.native_mem || !m.imports.is_empty() || !matches!(ty, Extern::Func(_)) {
+                    return Err(cut());
+                }
+                let (symbol, _) = name.split_once('/').unwrap_or((name, ""));
+                m.c_functions.push(symbol.to_owned());
+                continue;
+            }
             m.imports.push(Import {
-                module: program.text(module, module_size)?.to_owned(),
-                name: program.text(name, name_size)?.to_owned(),
+                module: module.to_owned(),
+                name: name.to_owned(),
                 ty,
             });
         }

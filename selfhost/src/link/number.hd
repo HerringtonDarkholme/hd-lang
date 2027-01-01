@@ -36,7 +36,7 @@ use pkg.link.spread.{Places, Thing, spread}
 use pkg.link.statics.Shelf
 use pkg.link.wide.STACK_PAGES
 use pkg.low.func.EXCHANGE
-use pkg.low.program.{FUNCTION, GLOBAL, MEMORY, TABLE}
+use pkg.low.program.{C_MODULE, FUNCTION, GLOBAL, MEMORY, TABLE}
 use pkg.types.wire.writer
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.ins.{NONE, symbol}
@@ -347,8 +347,15 @@ pub fn settle(l: &mut Linker, options: &Options) -> Result[Settled, string]:
     own := imported_first(&mut w, l, previous, &mut globals)
     imports.sort_by_key(fn(id):
         match &l.m.names[*id]:
-            .Import(i) => (i.module.clone(), i.name.clone(), i.params.clone(), i.results.clone())
-            _ => ("", "", [], [])
+            .Import(i) =>
+                (
+                    if i.module == C_MODULE: 0u8 else: 1,
+                    i.module.clone(),
+                    i.name.clone(),
+                    i.params.clone(),
+                    i.results.clone(),
+                )
+            _ => (0, "", "", [], [])
     )
     let next: u32 = 0
     for id in &imports:
@@ -762,8 +769,10 @@ fn table_size(v: &VTable, memory64: bool) -> u32:
     if v.parents.is_empty():
         return 4 * u32(v.slots.len() + v.drives.len())
     pw := if memory64: 8u32 else: 4
-    vtable_parents_offset(v.slots.len(), memory64) + pw * u32(v.parents.len()) + 4 * u32(
-        v.drives.len(),
+    (
+        vtable_parents_offset(v.slots.len(), memory64)
+        + pw * u32(v.parents.len())
+        + 4 * u32(v.drives.len())
     )
 
 # The static data where an edit elsewhere leaves it, with the vtables among it. A

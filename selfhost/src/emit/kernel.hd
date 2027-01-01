@@ -19,6 +19,7 @@ use pkg.emit.closure.GLUE
 use pkg.emit.sym.{Global, Helper, Import, Sym, with_parts}
 use pkg.emit.text
 use pkg.emit.value.{From, held_in, push_value}
+use pkg.resolve.item.c_function
 use pkg.tir.body.is_const
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -117,6 +118,10 @@ pub fn intrinsic(
             em.code.i32(if em.link.on(THREADS): 1 else: 0)
             em.store(i)?
         return .Ok(())
+    if c_function(key).is_some():
+        # No Wasm has C's functions: std asks `mem_is_os` first.
+        em.code.panic("panic: a C function outside a native program")
+        return em.store(i)
     if key == "mem_is_os":
         if !em.constant(i):
             em.code.i32(if em.link.on(OS_MEMORY): 1 else: 0)

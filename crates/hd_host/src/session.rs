@@ -43,7 +43,7 @@
 //! archived host results remain available for historical reload.
 
 use hd_base::{Hash128, HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use hd_engine::Linker;
@@ -932,6 +932,13 @@ impl NativeSession {
             let store = &mut self.run.store;
             if checkpoint.is_some() {
                 data = part.data;
+            } else if base.vmctx_ptr(&*store).is_some() {
+                // A program for the system's own memory reads the host's. The
+                // word before the data is a count of 0, as of any static object.
+                let words = part.info.data_bytes.div_ceil(8) as usize + 1;
+                let block = (0..words).map(|_| AtomicU64::new(0)).collect::<Box<[_]>>();
+                data = block[1..].as_ptr() as u64;
+                store.data_mut().session_data.push(block);
             } else if wide {
                 let bytes = u64::from(part.info.data_bytes)
                     .checked_add(8)
@@ -943,23 +950,12 @@ impl NativeSession {
                     .call(&mut *store, bytes.cast_signed())
                     .map_err(|e| e.to_string())?
                     .cast_unsigned();
-                if base.vmctx_ptr(&*store).is_some() {
-                    let block_ptr =
-                        usize::try_from(block).map_err(|_| "session data address overflow")?;
-                    crate::host::write_native_bytes(
-                        block_ptr,
-                        &[0; 8],
-                        store.data().is_multithreaded(),
-                    )
+                let heap = base
+                    .get_memory(&mut *store, "hd.session.heap")
+                    .ok_or("missing session heap")?;
+                let at = usize::try_from(block).map_err(|_| "session data address overflow")?;
+                heap.write(&mut *store, at, &[0; 8])
                     .map_err(|e| e.to_string())?;
-                } else {
-                    let heap = base
-                        .get_memory(&mut *store, "hd.session.heap")
-                        .ok_or("missing session heap")?;
-                    let at = usize::try_from(block).map_err(|_| "session data address overflow")?;
-                    heap.write(&mut *store, at, &[0; 8])
-                        .map_err(|e| e.to_string())?;
-                }
                 data = block
                     .checked_add(8)
                     .ok_or("session data address overflow")?;

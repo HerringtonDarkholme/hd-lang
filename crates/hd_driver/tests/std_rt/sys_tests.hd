@@ -1,0 +1,79 @@
+# The hd tests of std.rt.sys: the system's own functions, which a native program
+# alone can call. `HD_CONFORMANCE_ENGINE=native HD_CONFORMANCE_ONLY=std/rt_tests/sys_tests.hd`.
+use std.rt.memory.{address_of, atomic_load_u32, atomic_store_u32, is_os_memory, load_u64, store_u64}
+use std.rt.sys.{LINUX, MACOS, WINDOWS, os_alloc, os_free, os_notify, os_wait_u32, platform}
+use std.testing.{assert, assert_equal}
+use std.thread.scope
+
+PAGE := usize(65536)
+SEGMENT := usize(2097152)
+
+# Waits until the word at `at` is not 0, and gives it.
+fn word_past_zero(at: usize) -> u32:
+    while atomic_load_u32(at) == 0:
+        _ := os_wait_u32(at, 0, -1)
+    atomic_load_u32(at)
+
+tests:
+    it("knows one of the three systems"):
+        if is_os_memory():
+            assert([LINUX, MACOS, WINDOWS].contains(&platform()))
+
+    it("maps zeros at any alignment, and gives them back"):
+        if !is_os_memory():
+            return
+        let mut held: List[(usize, usize)] = []
+        for (pages, align) in [(1usize, PAGE), (32, SEGMENT), (3, PAGE), (1, 64 * SEGMENT)]:
+            bytes := pages * PAGE
+            at := os_alloc(bytes, align)
+            assert(at != 0 && at & (align - 1) == 0)
+            for k in [at, at + bytes / 2, at + bytes - 8]:
+                assert_equal(load_u64(k), 0)
+                store_u64(k, u64(k))
+            held.push((at, bytes))
+        for (at, bytes) in &held:
+            assert_equal(load_u64(at + bytes - 8), u64(at + bytes - 8))
+            os_free(at, bytes)
+
+    it("takes memory for more than 4 GiB only where it is written"):
+        # Windows commits all of it, which a small machine refuses.
+        if !is_os_memory() || platform() == WINDOWS:
+            return
+        bytes := 2304 * SEGMENT
+        at := os_alloc(bytes, SEGMENT)
+        assert(at != 0)
+        store_u64(at, 1)
+        store_u64(at + bytes - 8, 2)
+        assert_equal((load_u64(at), load_u64(at + bytes - 8)), (1, 2))
+        os_free(at, bytes)
+
+    it("gives no memory that there is no room for"):
+        if is_os_memory():
+            assert_equal(os_alloc(usize(1) << 62, PAGE), 0)
+            assert_equal(os_alloc(usize(1) << 62, SEGMENT), 0)
+
+    it("waits only while the word holds what is expected, and for no longer than asked"):
+        if !is_os_memory():
+            return
+        at := os_alloc(PAGE, PAGE)
+        atomic_store_u32(at, 42)
+        assert_equal(os_wait_u32(at, 99, -1), 1)
+        assert_equal(os_wait_u32(at, 42, 0), 2)
+        assert_equal(os_wait_u32(at, 42, 2000000), 2)
+        assert_equal(os_notify(at, 1), 0)
+        os_free(at, PAGE)
+
+    it("wakes a thread that waits"):
+        if !is_os_memory():
+            return
+        at := os_alloc(PAGE, PAGE)
+        seen := scope(fn(s):
+            waiter := s.spawn(fn() -> u32: word_past_zero(at))
+            # Long enough that it waits most of the time; either way it ends.
+            _ := os_wait_u32(at + 64, 0, 5000000)
+            atomic_store_u32(at, 3)
+            _ := os_notify(at, 1)
+            waiter.join()
+        )
+        assert_equal(seen, 3)
+        os_free(at, PAGE)

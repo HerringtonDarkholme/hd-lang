@@ -155,8 +155,6 @@ pub fn lowering(key: string) -> Lowering:
         "ptr_ref" => .Reference(0b1)
         "mem_copy" => .Raw(0b11)
         "mem_fill" => .Raw(0b1)
-        "os_wait_u32" => .Raw(0b1)
-        "os_notify" => .Raw(0b1)
         "ptr_read" => .Raw(0b1)
         "ptr_write" => .Raw(0b1)
         # A fence names no address.

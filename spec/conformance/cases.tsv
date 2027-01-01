@@ -3409,6 +3409,7 @@ lang/modules/use-forms/private-std-type.hd	type	reject	lang/10-modules.md#r-modu
 lang/modules/use-forms/private-std-name-in-group.hd	type	reject	lang/10-modules.md#r-module.use.private-name
 lang/modules/use-forms/private-package-name.hd	type	reject	lang/10-modules.md#r-module.use.private-name
 lang/modules/runtime-modules/a-shared-referent-keeps-its-bytes-across-std-atomic-calls.hd	runtime	accept	lang/10-modules.md#r-module.rt.memory.store.shared
+lang/modules/runtime-modules/extern-user.hd	type	reject	lang/10-modules.md#r-module.rt.extern.std-only
 lang/modules/runtime-modules/std-only-use.hd	type	reject	lang/10-modules.md#r-module.rt.std-only.error
 lang/modules/runtime-modules/std-only-use-drop.hd	type	reject	lang/10-modules.md#r-module.rt.std-only.error
 lang/modules/runtime-modules/std-only-use-ptr.hd	type	reject	lang/10-modules.md#r-module.rt.std-only.error

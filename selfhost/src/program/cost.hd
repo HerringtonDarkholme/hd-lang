@@ -15,6 +15,7 @@ use std.cmp.max
 use std.testing.{assert, assert_equal}
 
 use pkg.inline.price.RowCost
+use pkg.resolve.item.c_function
 use pkg.tir.body.{
     Body,
     Callee,
@@ -194,10 +195,6 @@ pub let LOWERINGS: List[(string, u32)] = [
     ("mem_store_u64", 1),
     ("mem_store_u8", 1),
     ("mem_string_bytes", FREE),
-    ("os_alloc", CALLS),
-    ("os_free", CALLS),
-    ("os_notify", CALLS),
-    ("os_wait_u32", CALLS),
     ("panic", CALLS),
     ("panic_message", CALLS),
     ("path_is_windows", 1),
@@ -293,6 +290,8 @@ let TAG_READ: usize = 15
 ## The lowering of intrinsic `key`; `.None` for one the emitter does not
 ## lower.
 pub fn lowering(key: &string) -> u32?:
+    if c_function(*key).is_some():
+        return .Some(CALLS)
     let from: usize = 0
     let to = LOWERINGS.len()
     while from < to:

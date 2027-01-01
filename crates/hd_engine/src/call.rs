@@ -5,12 +5,11 @@ use std::future::Future;
 use std::marker::PhantomData;
 use std::pin::{Pin, pin};
 use std::sync::Arc;
-use std::sync::atomic::AtomicU32;
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use crate::layout::{EVERY_REQUEST, REQUEST, Request};
-use crate::os::{Running, os_alloc, os_free, os_notify, os_wait_u32};
+use crate::os::Running;
 use crate::store::{
     AsContextMut, Caller, ContextBacking, Core, Inner, Link, StoreContextMut, UpdateDeadline,
 };
@@ -576,47 +575,6 @@ fn serve<T: 'static>(store: &mut Inner<T>, request: Request, args: [u64; 6]) -> 
                 return Err(Trap::MemoryOutOfBounds.into());
             }
             Ok(0)
-        }
-        Request::OsAlloc => {
-            let [bytes, align, ..] = args;
-            let (Ok(bytes), Ok(align)) = (usize::try_from(bytes), usize::try_from(align)) else {
-                return Ok(0);
-            };
-            Ok(os_alloc(bytes, align) as u64)
-        }
-        Request::OsFree => {
-            let [ptr, bytes, ..] = args;
-            if let (Ok(addr), Ok(bytes)) = (usize::try_from(ptr), usize::try_from(bytes)) {
-                // SAFETY: native guest code passes a pointer/size previously
-                // returned by `Request::OsAlloc`.
-                unsafe { os_free(addr as *mut u8, bytes) };
-            }
-            Ok(0)
-        }
-        Request::OsWait => {
-            let [addr, expected, timeout, ..] = args;
-            let Ok(addr) = usize::try_from(addr) else {
-                return Err(Trap::MemoryOutOfBounds.into());
-            };
-            // A negative timeout means no deadline (infinite wait).
-            let timeout = i64::try_from(timeout)
-                .ok()
-                .map(|n| Duration::from_nanos(n.cast_unsigned()));
-            // SAFETY: native guest code passes a live 4-byte-aligned address;
-            // `os_wait_u32` rejects null and unaligned addresses with a `Trap`.
-            let result =
-                unsafe { os_wait_u32(addr as *const AtomicU32, expected as u32, timeout)? };
-            Ok(result as u64)
-        }
-        Request::OsNotify => {
-            let [addr, count, ..] = args;
-            let Ok(addr) = usize::try_from(addr) else {
-                return Err(Trap::MemoryOutOfBounds.into());
-            };
-            // SAFETY: native guest code passes a live 4-byte-aligned address;
-            // `os_notify` rejects null and unaligned addresses with a `Trap`.
-            let woken = unsafe { os_notify(addr as *const AtomicU32, count as u32)? };
-            Ok(u64::from(woken))
         }
     }
 }

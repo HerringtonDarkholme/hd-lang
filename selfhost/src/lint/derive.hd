@@ -126,6 +126,7 @@ fn is_marker(src: &Src, d: usize) -> bool:
     name := line.name
     (
         name == "intrinsic"
+        || name == "extern"
         || name == "from"
         || name == "source"
         || name == "auto_closing"

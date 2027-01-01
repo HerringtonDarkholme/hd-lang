@@ -572,15 +572,6 @@ impl Func:
         self.il.call(.Some((to, I64)), .Request(request), &given)
         .Tmp(to)
 
-    ## Has the engine do an OS request (`OsAlloc`, `OsFree`, `OsWait`, `OsNotify`)
-    ## without prepending an instance index (`crates/hd_engine/src/call.rs`).
-    pub fn os_request(&mut self, request: u32, args: List[Arg]) -> Arg:
-        self.mark()
-        given := [for arg in &args => (I64, *arg)]
-        to := self.temporary()
-        self.il.call(.Some((to, I64)), .Request(request), &given)
-        .Tmp(to)
-
     ## Orders the accesses of memory before it and after it. Any locked operation
     ## does, and nothing reads this one's place.
     pub fn fence(&mut self) -> void:
@@ -951,6 +942,16 @@ impl Func:
         for (ty, result) in more:
             self.il.give(ty, result)
         self.il.ret(.Some(.Tmp(to)))
+
+    ## Calls C's function at `callee`, of the type `of`, whose `...` comes after
+    ## `fixed` of its parameters if that says a number.
+    pub fn c_call(&mut self, callee: Arg, of: *Signature, fixed: usize?) -> void:
+        args := self.arguments(of)
+        if of.results.is_empty():
+            return self.il.c_call(.None, callee, &args, fixed)
+        to := self.temporary()
+        self.il.c_call(.Some((to, of.results[0])), callee, &args, fixed)
+        self.push(of.results[0], .Tmp(to))
 
     ## Calls `callee`, of the type `of`, with its arguments on the stack.
     pub fn call(&mut self, callee: Arg, of: *Signature) -> void:

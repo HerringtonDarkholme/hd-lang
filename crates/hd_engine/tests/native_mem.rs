@@ -1,291 +1,68 @@
 //! Tests for Phase 2 native OS-memory primitives in `hd_engine`:
-//! 1. `os_alloc` / `os_free` (2 MiB alignment, >4 GiB demand-paged allocation, invalid args).
-//! 2. Multi-threaded `os_wait_u32` + `os_notify` on heap-allocated `AtomicU32`
-//!    (mismatch, timeout, wake-one, wake-all, error handling).
-//! 3. `TrapTable` binary search, `ud2` / `udf` hardware trap decoding, and image round-trip.
-//! 4. Compact `VmCtx` + `Rodata` 64-bit pointer fixups + hardware-enforced
-//!    `Protect::ReadOnly` + `Request::OsAlloc`/`OsFree` execution with ZERO `Heap`.
+//! 1. Multi-threaded `os_wait_u32` + `os_notify` on heap-allocated `AtomicU32`
+//!    (mismatch, wake-all, error handling).
+//! 2. `TrapTable` binary search, `ud2` / `udf` hardware trap decoding, and image round-trip.
+//! 3. Compact `VmCtx` + `Rodata` 64-bit pointer fixups + hardware-enforced
+//!    `Protect::ReadOnly` execution with ZERO `Heap`.
 #![allow(unsafe_code)]
 
-use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
-use std::sync::{Arc, Barrier};
+use std::ptr::null;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use hd_engine::os::page_size;
 use hd_engine::vmctx;
 use hd_engine::{
     Engine, Fixup, FixupTarget, FuncType, GlobalType, Instance, Module, Mutability, NativeExport,
-    NativeModuleSpec, Rodata, Store, Trap, TrapTable, Val, ValType, WaitResult, os_alloc, os_free,
-    os_notify, os_wait_u32,
+    NativeModuleSpec, Rodata, Store, Trap, TrapTable, Val, ValType, os_notify, os_wait_u32,
 };
 
 // ---------------------------------------------------------------------------
-// 1. `os_alloc` / `os_free`
-// ---------------------------------------------------------------------------
-
-#[test]
-fn os_alloc_rejects_invalid_arguments() {
-    let page = page_size();
-    assert!(os_alloc(0, page).is_null());
-    assert!(os_alloc(1, page).is_null());
-    assert!(os_alloc(page + 1, page).is_null());
-    assert!(os_alloc(page, 0).is_null());
-    assert!(os_alloc(page, page / 2).is_null());
-    assert!(os_alloc(page, page * 3).is_null());
-    assert!(os_alloc(usize::MAX - page + 1, page * 2).is_null());
-    // Freeing null or zero bytes is a safe no-op.
-    // SAFETY: null pointer / zero bytes are explicitly documented no-ops.
-    unsafe {
-        os_free(null_mut(), 0);
-        os_free(null_mut(), page);
-    }
-}
-
-#[test]
-fn os_alloc_two_mib_alignment_zeroed_and_writable() {
-    const TWO_MIB: usize = 2 << 20;
-    let mut allocs = Vec::new();
-    for i in 0..8usize {
-        let size = if i % 2 == 0 { TWO_MIB } else { 2 * TWO_MIB };
-        let ptr = os_alloc(size, TWO_MIB);
-        assert!(!ptr.is_null(), "os_alloc({size}, 2 MiB) returned null");
-        assert_eq!(
-            (ptr as usize) % TWO_MIB,
-            0,
-            "pointer {ptr:p} is not 2 MiB aligned"
-        );
-        // Verify zero-initialized across first, middle, and last pages.
-        // SAFETY: `[ptr..ptr + size)` is live RW memory just allocated.
-        unsafe {
-            assert_eq!(ptr.read(), 0);
-            assert_eq!(ptr.add(size / 2).read(), 0);
-            assert_eq!(ptr.add(size - 1).read(), 0);
-            let tag = u8::try_from(0xA0 + i).unwrap();
-            ptr.write(tag);
-            ptr.add(size / 2).write(tag.wrapping_add(1));
-            ptr.add(size - 1).write(tag.wrapping_add(2));
-            assert_eq!(ptr.read(), tag);
-            assert_eq!(ptr.add(size / 2).read(), tag.wrapping_add(1));
-            assert_eq!(ptr.add(size - 1).read(), tag.wrapping_add(2));
-        }
-        allocs.push((ptr, size));
-    }
-    for (ptr, size) in allocs {
-        // SAFETY: every `(ptr, size)` came from `os_alloc(size, TWO_MIB)`.
-        unsafe { os_free(ptr, size) };
-    }
-}
-
-#[cfg(unix)]
-fn peak_rss_bytes() -> u64 {
-    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
-    // SAFETY: `usage` is a valid `rusage` struct.
-    let rc = unsafe { libc::getrusage(libc::RUSAGE_SELF, &raw mut usage) };
-    assert_eq!(rc, 0, "getrusage failed");
-    let raw = u64::try_from(usage.ru_maxrss).unwrap_or(0);
-    // macOS reports `ru_maxrss` in bytes; Linux reports KiB.
-    if cfg!(target_os = "macos") {
-        raw
-    } else {
-        raw.saturating_mul(1024)
-    }
-}
-
-#[test]
-fn os_alloc_over_four_gib_demand_paged_keeps_rss_tiny() {
-    const TWO_MIB: usize = 2 << 20;
-    const FOUR_HALF_GIB: usize = 9usize << 29; // 4.5 GiB (4,831,838,208 bytes)
-    const { assert!(FOUR_HALF_GIB > (4usize << 30)) };
-
-    #[cfg(unix)]
-    let rss_before = peak_rss_bytes();
-
-    let ptr = os_alloc(FOUR_HALF_GIB, TWO_MIB);
-    #[cfg(windows)]
-    if ptr.is_null() {
-        // Small Windows runners with tight pagefile commit limits may refuse a
-        // 4.5 GiB `MEM_COMMIT` reservation; Unix always demand-pages it.
-        return;
-    }
-    assert!(!ptr.is_null(), "4.5 GiB os_alloc returned null");
-    assert_eq!((ptr as usize) % TWO_MIB, 0);
-
-    // Touch only the first and last 8 bytes across the 4.5 GiB span.
-    // SAFETY: `[ptr..ptr + FOUR_HALF_GIB)` is live 2 MiB-aligned RW memory.
-    #[expect(
-        clippy::cast_ptr_alignment,
-        reason = "ptr is 2 MiB aligned and FOUR_HALF_GIB - 8 is 8-byte aligned"
-    )]
-    unsafe {
-        let first = ptr.cast::<u64>();
-        let last = ptr.add(FOUR_HALF_GIB - 8).cast::<u64>();
-        assert_eq!(first.read(), 0);
-        assert_eq!(last.read(), 0);
-        first.write(0x1122_3344_5566_7788);
-        last.write(0x8877_6655_4433_2211);
-        assert_eq!(first.read(), 0x1122_3344_5566_7788);
-        assert_eq!(last.read(), 0x8877_6655_4433_2211);
-    }
-
-    #[cfg(unix)]
-    {
-        let rss_after = peak_rss_bytes();
-        let delta = rss_after.saturating_sub(rss_before);
-        // Demand paging commits only the two touched pages (<= 32 KiB on 16 KiB
-        // Apple Silicon, <= 8 KiB on 4 KiB Linux) — nowhere near 4.5 GiB.
-        assert!(
-            delta < (256 << 20),
-            "4.5 GiB demand-paged allocation grew RSS by {delta} bytes"
-        );
-    }
-
-    // SAFETY: `(ptr, FOUR_HALF_GIB)` came from `os_alloc`.
-    unsafe { os_free(ptr, FOUR_HALF_GIB) };
-}
-
-// ---------------------------------------------------------------------------
-// 2. Multi-threaded `os_wait_u32` + `os_notify`
+// 1. `os_wait_u32` + `os_notify`
 // ---------------------------------------------------------------------------
 
 #[test]
 fn os_wait_and_notify_reject_null_and_misaligned() {
-    // SAFETY: null/misaligned pointers are validated before dereference.
-    unsafe {
-        let err = os_wait_u32(null(), 0, Some(Duration::ZERO)).unwrap_err();
-        assert_eq!(err.downcast_ref::<Trap>(), Some(&Trap::NullReference));
-
-        let err = os_notify(null(), 1).unwrap_err();
-        assert_eq!(err.downcast_ref::<Trap>(), Some(&Trap::NullReference));
-
-        let buf = [0u8; 16];
-        #[expect(
-            clippy::cast_ptr_alignment,
-            reason = "deliberately constructs a misaligned pointer to test rejection"
-        )]
-        let unaligned = buf.as_ptr().add(1).cast::<AtomicU32>();
-        let err = os_wait_u32(unaligned, 0, Some(Duration::ZERO)).unwrap_err();
-        assert_eq!(err.downcast_ref::<Trap>(), Some(&Trap::HeapMisaligned));
-
-        let err = os_notify(unaligned, 1).unwrap_err();
-        assert_eq!(err.downcast_ref::<Trap>(), Some(&Trap::HeapMisaligned));
+    let unaligned = std::ptr::without_provenance::<AtomicU32>(0x1001);
+    for (at, why) in [
+        (null(), Trap::NullReference),
+        (unaligned, Trap::HeapMisaligned),
+    ] {
+        // SAFETY: null/misaligned pointers are validated before dereference.
+        let waited = unsafe { os_wait_u32(at, 0) }.unwrap_err();
+        assert_eq!(waited.downcast_ref::<Trap>(), Some(&why));
+        let woke = os_notify(at).unwrap_err();
+        assert_eq!(woke.downcast_ref::<Trap>(), Some(&why));
     }
 }
 
 #[test]
-fn os_wait_mismatch_and_timeout_on_heap_atomic() {
-    let word = Box::new(AtomicU32::new(42));
-    let ptr = std::ptr::from_ref(&*word);
-    // SAFETY: `word` is live and 4-byte aligned.
-    unsafe {
-        assert_eq!(os_wait_u32(ptr, 99, None).unwrap(), WaitResult::Mismatch);
-        assert_eq!(
-            os_wait_u32(ptr, 42, Some(Duration::ZERO)).unwrap(),
-            WaitResult::TimedOut
-        );
-        assert_eq!(
-            os_wait_u32(ptr, 42, Some(Duration::from_millis(15))).unwrap(),
-            WaitResult::TimedOut
-        );
-        assert_eq!(os_notify(ptr, 1).unwrap(), 0);
-    }
-}
-
-#[test]
-fn os_wait_and_notify_multithreaded_wake_one_and_wake_all() {
-    // Wake-one: 2 waiters, wake 1 at a time.
-    let word = Arc::new(AtomicU32::new(0));
-    let ready = Arc::new(Barrier::new(3));
-    let woke = Arc::new(AtomicUsize::new(0));
-    let mut handles = Vec::new();
-    for _ in 0..2 {
+fn os_notify_wakes_every_waiter() {
+    let word = Arc::new(AtomicU32::new(7));
+    // A word with another value is not waited at.
+    // SAFETY: `word` is live.
+    unsafe { os_wait_u32(Arc::as_ptr(&word), 8) }.unwrap();
+    let waiters = (0..4).map(|_| {
         let word = Arc::clone(&word);
-        let ready = Arc::clone(&ready);
-        let woke = Arc::clone(&woke);
-        handles.push(thread::spawn(move || {
-            ready.wait();
-            // SAFETY: `Arc<AtomicU32>` keeps the word live across the wait.
-            let res =
-                unsafe { os_wait_u32(std::ptr::from_ref(&*word), 0, Some(Duration::from_secs(5))) }
-                    .expect("os_wait_u32");
-            woke.fetch_add(1, Ordering::SeqCst);
-            res
-        }));
+        thread::spawn(move || {
+            while word.load(Ordering::SeqCst) == 7 {
+                // SAFETY: this thread's `word` is live.
+                unsafe { os_wait_u32(Arc::as_ptr(&word), 7) }.unwrap();
+            }
+        })
+    });
+    let waiters = waiters.collect::<Vec<_>>();
+    thread::sleep(Duration::from_millis(20));
+    word.store(8, Ordering::SeqCst);
+    os_notify(Arc::as_ptr(&word)).unwrap();
+    for waiter in waiters {
+        waiter.join().unwrap();
     }
-    ready.wait();
-    // Wait until a single `os_notify(1)` actually wakes one queued waiter.
-    let mut first_woken = 0u32;
-    for _ in 0..500 {
-        // SAFETY: `word` is live.
-        let n = unsafe { os_notify(std::ptr::from_ref(&*word), 1) }.expect("os_notify(1)");
-        if n > 0 {
-            first_woken = n;
-            break;
-        }
-        thread::sleep(Duration::from_millis(1));
-    }
-    assert_eq!(first_woken, 1, "wake-one must wake exactly one waiter");
-
-    // Wake the second waiter.
-    let mut second_woken = 0u32;
-    for _ in 0..500 {
-        // SAFETY: `word` is live.
-        let n = unsafe { os_notify(std::ptr::from_ref(&*word), 1) }.expect("os_notify(1)");
-        if n > 0 {
-            second_woken = n;
-            break;
-        }
-        thread::sleep(Duration::from_millis(1));
-    }
-    assert_eq!(
-        second_woken, 1,
-        "second wake-one must wake remaining waiter"
-    );
-    for h in handles {
-        assert_eq!(h.join().expect("join"), WaitResult::Ok);
-    }
-    assert_eq!(woke.load(Ordering::SeqCst), 2);
-
-    // Wake-all: 4 waiters on a word inside an `os_alloc` segment.
-    let page = page_size();
-    let seg = os_alloc(page, page);
-    assert!(!seg.is_null());
-    let addr = seg as usize;
-    // SAFETY: `seg` is live zeroed page-aligned memory.
-    unsafe { (*(addr as *const AtomicU32)).store(7, Ordering::SeqCst) };
-    let ready_all = Arc::new(Barrier::new(5));
-    let mut all_handles = Vec::new();
-    for _ in 0..4 {
-        let ready_all = Arc::clone(&ready_all);
-        all_handles.push(thread::spawn(move || {
-            ready_all.wait();
-            // SAFETY: `seg` stays live until after all threads join.
-            unsafe { os_wait_u32(addr as *const AtomicU32, 7, Some(Duration::from_secs(5))) }
-                .expect("os_wait_u32")
-        }));
-    }
-    ready_all.wait();
-    let mut total_woken = 0u32;
-    for _ in 0..500 {
-        // SAFETY: `seg` is live.
-        total_woken +=
-            unsafe { os_notify(addr as *const AtomicU32, u32::MAX) }.expect("os_notify(all)");
-        if total_woken >= 4 {
-            break;
-        }
-        thread::sleep(Duration::from_millis(1));
-    }
-    assert_eq!(total_woken, 4, "wake-all must wake all 4 waiters");
-    for h in all_handles {
-        assert_eq!(h.join().expect("join"), WaitResult::Ok);
-    }
-    // SAFETY: all threads finished; `(seg, page)` came from `os_alloc`.
-    unsafe { os_free(seg, page) };
 }
 
 // ---------------------------------------------------------------------------
-// 3. `TrapTable` & `Rodata` standalone tests
+// 2. `TrapTable` & `Rodata` standalone tests
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -381,8 +158,8 @@ fn rodata_patches_sixty_four_bit_fixups_and_rejects_oob() {
 }
 
 // ---------------------------------------------------------------------------
-// 4. End-to-end native-pointer execution: `VmCtx` + `Rodata` (`ReadOnly`) +
-//    hardware traps (`ud2` / `udf`) + `Request::{OsAlloc, OsFree}`
+// 3. End-to-end native-pointer execution: `VmCtx` + `Rodata` (`ReadOnly`) +
+//    hardware traps (`ud2` / `udf`)
 // ---------------------------------------------------------------------------
 
 #[cfg(target_arch = "aarch64")]
@@ -424,67 +201,11 @@ fn build_native_test_code() -> (Vec<u8>, [u32; 5], Vec<(u32, u8)>) {
         &mut code,
         &[0x0000_0100 + Trap::IntegerDivisionByZero as u32],
     );
-    // 3: guest_os_alloc(bytes: u64, align: u64) -> u64
-    // Invokes `HOST_CALL` ([x28, #8]) with REQUEST + Request::OsAlloc (6).
-    let f_os_alloc = emit(
-        &mut code,
-        &[
-            0xA9B8_7BFD, // stp x29, x30, [sp, #-128]!
-            0x9100_03FD, // mov x29, sp
-            0xF900_0BF3, // str x19, [sp, #16]
-            0xAA01_03F3, // mov x19, x1          (save TypedFunc buffer)
-            0xF940_0269, // ldr x9, [x19, #0]    (bytes)
-            0xF900_13E9, // str x9, [sp, #32]
-            0xF940_0A69, // ldr x9, [x19, #16]   (align)
-            0xF900_1BE9, // str x9, [sp, #48]
-            0xD280_00C1, // movz x1, #6          (Request::OsAlloc)
-            0xF2C0_0021, // movk x1, #1, lsl #32 (+ REQUEST = 1 << 32)
-            0xAA1C_03E0, // mov x0, x28          (vmctx)
-            0x9100_83E2, // add x2, sp, #32      (6-slot u128 arg buffer)
-            0xF940_0789, // ldr x9, [x28, #8]    (vmctx::HOST_CALL)
-            0xD63F_0120, // blr x9
-            0xF940_13E9, // ldr x9, [sp, #32]    (result ptr)
-            0xF900_0269, // str x9, [x19, #0]
-            0xF940_0BF3, // ldr x19, [sp, #16]
-            0xA8C8_7BFD, // ldp x29, x30, [sp], #128
-            0xD65F_03C0, // ret
-        ],
-    );
-    // 4: guest_os_free(ptr: u64, bytes: u64) -> u64
-    // Invokes `HOST_CALL` ([x28, #8]) with REQUEST + Request::OsFree (7).
-    let f_os_free = emit(
-        &mut code,
-        &[
-            0xA9B8_7BFD, // stp x29, x30, [sp, #-128]!
-            0x9100_03FD, // mov x29, sp
-            0xF900_0BF3, // str x19, [sp, #16]
-            0xAA01_03F3, // mov x19, x1
-            0xF940_0269, // ldr x9, [x19, #0]    (ptr)
-            0xF900_13E9, // str x9, [sp, #32]
-            0xF940_0A69, // ldr x9, [x19, #16]   (bytes)
-            0xF900_1BE9, // str x9, [sp, #48]
-            0xD280_00E1, // movz x1, #7          (Request::OsFree)
-            0xF2C0_0021, // movk x1, #1, lsl #32 (+ REQUEST = 1 << 32)
-            0xAA1C_03E0, // mov x0, x28
-            0x9100_83E2, // add x2, sp, #32
-            0xF940_0789, // ldr x9, [x28, #8]
-            0xD63F_0120, // blr x9
-            0xF940_13E9, // ldr x9, [sp, #32]
-            0xF900_0269, // str x9, [x19, #0]
-            0xF940_0BF3, // ldr x19, [sp, #16]
-            0xA8C8_7BFD, // ldp x29, x30, [sp], #128
-            0xD65F_03C0, // ret
-        ],
-    );
+    // 3, 4: nothing, in place of what only the x86-64 code has.
+    let f_ret = emit(&mut code, &[0xD65F_03C0]);
     (
         code,
-        [
-            f_read_rodata,
-            f_write_rodata,
-            f_trap_div,
-            f_os_alloc,
-            f_os_free,
-        ],
+        [f_read_rodata, f_write_rodata, f_trap_div, f_ret, f_ret],
         Vec::new(),
     )
 }
@@ -568,19 +289,7 @@ fn native_vmctx_rodata_readonly_traps_and_requests_end_to_end() {
         (0, FuncType::new(&engine, [], [ValType::I64])),
         (1, FuncType::new(&engine, [], [])),
         (2, FuncType::new(&engine, [], [])),
-        #[cfg(target_arch = "aarch64")]
-        (
-            3,
-            FuncType::new(&engine, [ValType::I64, ValType::I64], [ValType::I64]),
-        ),
-        #[cfg(target_arch = "aarch64")]
-        (
-            4,
-            FuncType::new(&engine, [ValType::I64, ValType::I64], [ValType::I64]),
-        ),
-        #[cfg(target_arch = "x86_64")]
         (3, FuncType::new(&engine, [], [])),
-        #[cfg(target_arch = "x86_64")]
         (4, FuncType::new(&engine, [], [])),
     ];
     let exports = vec![
@@ -674,35 +383,11 @@ fn native_vmctx_rodata_readonly_traps_and_requests_end_to_end() {
             Some(&Trap::UnreachableCodeReached)
         );
     }
-
-    // 5. On ARM64, invoke `Request::OsAlloc` and `Request::OsFree` directly from
-    //    native guest code through `call_host_native` in `VmCtx`!
-    #[cfg(target_arch = "aarch64")]
-    {
-        const TWO_MIB: u64 = 2 << 20;
-        let guest_alloc = instance
-            .get_typed_func::<(u64, u64), u64>(&mut store, "fn3")
-            .expect("guest_os_alloc");
-        let guest_free = instance
-            .get_typed_func::<(u64, u64), u64>(&mut store, "fn4")
-            .expect("guest_os_free");
-        let ptr = guest_alloc
-            .call(&mut store, (TWO_MIB, TWO_MIB))
-            .expect("guest Request::OsAlloc");
-        assert_ne!(ptr, 0, "Request::OsAlloc returned null");
-        assert_eq!(ptr % TWO_MIB, 0, "Request::OsAlloc alignment");
-        assert_eq!(
-            guest_free
-                .call(&mut store, (ptr, TWO_MIB))
-                .expect("guest Request::OsFree"),
-            0
-        );
-    }
 }
 
 // ---------------------------------------------------------------------------
-// 5. Live end-to-end compilation & execution of real hd programs with
-//    `WasmTarget::Native` (`hdp2` + `VmCtx` + `Rodata` + `os_alloc`, ZERO Heap)
+// 4. Live end-to-end compilation & execution of real hd programs with
+//    `WasmTarget::Native` (`hdp2` + `VmCtx` + `Rodata`, ZERO Heap)
 // ---------------------------------------------------------------------------
 
 #[derive(Default)]

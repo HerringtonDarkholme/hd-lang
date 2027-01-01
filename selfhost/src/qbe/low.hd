@@ -29,10 +29,6 @@ use pkg.qbe.layout.{
     MEMORY_GROW,
     MEMORY_INIT,
     NOTIFY,
-    OS_ALLOC,
-    OS_FREE,
-    OS_NOTIFY,
-    OS_WAIT,
     REL_REPLY_LEN,
     REL_REPLY_PTR,
     REL_RODATA_BASE,
@@ -342,10 +338,7 @@ impl['a] Body['a]:
     fn open(&mut self, f: &mut Func) -> void:
         self.size = f.temporary()
         f.il.frame(self.size)
-        self.size_arg = if self.wide:
-            f.one(q.I64, ops.EXTUW, .Tmp(self.size))
-        else:
-            .Tmp(self.size)
+        self.size_arg = if self.wide: f.one(q.I64, ops.EXTUW, .Tmp(self.size)) else: .Tmp(self.size)
         ty := if self.wide: q.I64 else: q.I32
         cmp := if self.wide: ops.CULTL else: ops.CULTW
         top := self.stack - 1
@@ -474,11 +467,7 @@ impl['a] Body['a]:
                     _ => panic("a function is no value")
             .SetNamed =>
                 to := self.place_of(f, u32(imm))
-                f.il.store(
-                    store(of, if of == .I64 || of == .F64 || of == .Ptr: 8 else: 4),
-                    a,
-                    to,
-                )
+                f.il.store(store(of, if of == .I64 || of == .F64 || of == .Ptr: 8 else: 4), a, to)
                 none
             .Symbol => self.address(f, u32(imm))
             .Get => f.one(given, ops.COPY, .Tmp(self.vars + u32(imm)))
@@ -549,10 +538,6 @@ impl['a] Body['a]:
                         .None => f.two(q.I64, ops.SUB, a, f.heap)
                     if given == q.I64: far else: f.one(given, ops.TRUNCL, far)
             .PtrOf => a
-            .OsAlloc => f.os_request(OS_ALLOC, [a, b])
-            .OsFree =>
-                _ := f.os_request(OS_FREE, [a, b])
-                none
             .ReplyPtr => f.field(f.store_off(REL_REPLY_PTR))
             .ReplyLen => f.field(f.store_off(REL_REPLY_LEN))
             .Copy =>
@@ -625,16 +610,12 @@ impl['a] Body['a]:
                 none
             .AtomicWait =>
                 if self.os_memory:
-                    done := f.os_request(OS_WAIT, [a, f.wide(Value { ty: q.I32, arg: b }), c])
-                    f.one(q.I32, ops.TRUNCL, done)
-                else:
-                    sleep_or_wake(f, WAIT, a, [(q.I32, b), (q.I64, c)])
+                    return .Err("Op.AtomicWait in native OS-memory program")
+                sleep_or_wake(f, WAIT, a, [(q.I32, b), (q.I64, c)])
             .AtomicWake =>
                 if self.os_memory:
-                    done := f.os_request(OS_NOTIFY, [a, f.wide(Value { ty: q.I32, arg: b })])
-                    f.one(q.I32, ops.TRUNCL, done)
-                else:
-                    sleep_or_wake(f, NOTIFY, a, [(q.I32, b)])
+                    return .Err("Op.AtomicWake in native OS-memory program")
+                sleep_or_wake(f, NOTIFY, a, [(q.I32, b)])
             .Fence =>
                 f.fence()
                 none

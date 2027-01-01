@@ -13,7 +13,10 @@ use pkg.low.count.count
 use pkg.low.dynamic
 use pkg.low.host
 use pkg.low.lower.{Lower, Num}
+use pkg.low.program.C_MODULE
 use pkg.low.text
+use pkg.low.variant.class_of
+use pkg.resolve.item.c_function
 use pkg.tir.body.is_const
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -69,6 +72,11 @@ let WRAPPING: Map[string, Op] = {
     "int_wrapping_mul": Op.Mul,
 }
 
+# Why a program that has no addresses of the process stops at a call of C.
+let NO_C: string = "panic: a C function outside a native program"
+# The other way round, of a linear memory's own waits.
+let NO_WASM: string = "panic: a wait on a linear memory in a native program"
+
 ## The values of call `i` of the intrinsic `key` at the type arguments `targs`,
 ## or `.None` for one that is a call of the runtime.
 pub fn intrinsic(
@@ -91,33 +99,23 @@ pub fn intrinsic(
             v := l.f.add(op, if writes: .None else: .Some(ty), &vs, size=bytes)
             return .Ok(.Some(if writes: [] else: [v]))
         .None => pass
-    if (
-        key == "mem_atomic_wait_u32"
-        || key == "mem_atomic_notify"
-        || key == "os_wait_u32"
-        || key == "os_notify"
-    ):
+    if key == "mem_atomic_wait_u32" || key == "mem_atomic_notify":
+        if l.os_memory:
+            return .Ok(.Some(elsewhere(l, l.b.ty[usize(i)], NO_WASM)?))
         # Its count of threads, or the word that it expects and how long it
         # waits.
         from := l.one(args[0])?
         let mut vs = [l.address(from)]
         for a in args.slice(1, args.len()):
             vs.push(l.one(a)?)
-        waits := key == "mem_atomic_wait_u32" || key == "os_wait_u32"
+        waits := key == "mem_atomic_wait_u32"
         v := l.f.add(if waits: .AtomicWait else: .AtomicWake, .Some(.I32), &vs, size=4)
         return .Ok(.Some([v]))
+    match c_function(*key):
+        .Some(name) => return .Ok(.Some(c_call(l, i, name, args)?))
+        .None => pass
     if key == "mem_is_os":
         return .Ok(.Some([l.f.number(.I32, if l.os_memory: 1 else: 0)]))
-    if key == "os_alloc":
-        bytes := l.wide(l.one(args[0])?)
-        align := l.wide(l.one(args[1])?)
-        ptr := l.f.add(.OsAlloc, .Some(.I64), &[bytes, align])
-        return .Ok(.Some([l.index(ptr)]))
-    if key == "os_free":
-        ptr := l.wide(l.one(args[0])?)
-        bytes := l.wide(l.one(args[1])?)
-        _ := l.f.add(.OsFree, .None, &[ptr, bytes])
-        return .Ok(.Some([]))
     if key == "mem_atomic_fence":
         _ := l.f.add(.Fence, .None, &[])
         return .Ok(.Some([]))
@@ -180,6 +178,29 @@ pub fn intrinsic(
         x := l.one(args[0])?
         return .Ok(.Some([l.f.add(.BitsOf, .Some(to), &[x])]))
     .Ok(.None)
+
+# What a call that only another target runs is on this one: a stop, for `reason`,
+# and a value of the type `t` for the code after it.
+fn elsewhere(l: &mut Lower, t: u32, reason: string) -> Result[List[u32], string]:
+    on := l.f.number(.I32, 1)
+    l.stop_if(on, reason)
+    if l.tys(t)?.is_empty(): .Ok([]) else: l.constant(t, 0)
+
+# Calls C's `name` for call `i`, where the program is one process with the
+# engine and has its addresses; std asks `mem_is_os` first, so no other program
+# comes here.
+fn c_call(l: &mut Lower, i: u32, name: string, args: &List[u32]) -> Result[List[u32], string]:
+    let mut given: List[u32] = []
+    let mut params: List[u8] = []
+    for r in args:
+        params.push(class_of(l.num(l.b.value_ty(*r).unwrap_or(0))?.ty))
+        given.push(l.one(*r)?)
+    t := l.b.ty[usize(i)]
+    tys := l.tys(t)?
+    if !l.os_memory:
+        return elsewhere(l, t, NO_C)
+    results := [for ty in &tys => class_of(*ty)]
+    .Ok(l.given(.Import(Import { module: C_MODULE, name, params, results }), &tys, &given))
 
 # The values of call `i` of `key` if it is one on strings, their bytes or
 # characters, or one of the few that the host or the counts answer.

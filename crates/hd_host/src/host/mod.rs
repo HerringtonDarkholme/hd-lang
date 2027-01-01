@@ -68,8 +68,10 @@ pub use link::{deadlock, define, unsupported_message};
 #[cfg(feature = "compiler")]
 pub(crate) use link::{define_session, define_test};
 pub(crate) use output::OutputError;
+#[cfg(feature = "testing")]
+pub use reply::write_native_bytes;
 pub(crate) use reply::{Ret, deliver_batch, handle, int_arg, usize_arg};
-pub use reply::{bytes, complete, guest_heap_bytes, read_native_bytes, text, write_native_bytes};
+pub use reply::{bytes, complete, guest_heap_bytes, read_native_bytes, text};
 #[cfg(feature = "testing")]
 pub use reply::{heap_bytes, put_bytes};
 pub(crate) use state::StepHost;

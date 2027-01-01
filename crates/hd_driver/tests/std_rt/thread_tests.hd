@@ -25,8 +25,6 @@ use std.rt.thread.{
 use std.rt.memory.{
     atomic_add_u32,
     atomic_load_u32,
-    atomic_notify,
-    atomic_wait_u32,
     load_u16,
     load_u32,
     pages,
@@ -34,6 +32,7 @@ use std.rt.memory.{
     store_u32,
     string_bytes,
 }
+use std.rt.sys.{atomic_notify, atomic_wait_u32}
 use std.rt.unique
 use std.task.{join, race}
 use std.testing.{assert, assert_equal}

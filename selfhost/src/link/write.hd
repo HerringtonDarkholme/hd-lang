@@ -40,6 +40,7 @@ use pkg.link.origins.FunctionOrigins
 use pkg.link.session.Session
 use pkg.link.statics.Statics
 use pkg.low.build.new_build
+use pkg.low.program.C_MODULE
 use pkg.low.stored.closed
 use pkg.low.wasm.{Names, write as write_wasm}
 use pkg.tir.body.INLINED
@@ -136,11 +137,14 @@ impl Writer:
         append(&mut all, bytes)
         self.section(0, all)
 
+    # What a host gives the program, and so not C's functions, which no Wasm has.
     fn imports(&mut self, all: &List[Outside]) -> void:
-        if all.is_empty():
-            return
         let mut out: List[u8] = []
+        let count: usize = 0
         for of in all:
+            if of.module == C_MODULE:
+                continue
+            count += 1
             text(&mut out, &of.module)
             text(&mut out, &of.name)
             match of.what:
@@ -155,7 +159,8 @@ impl Writer:
                         leb(&mut out, u64(most))
                 .Variable(ty, changes) =>
                     out.extend([3, class(ty), if changes: 1 else: 0])
-        self.counted(IMPORTS, all.len(), out)
+        if count != 0:
+            self.counted(IMPORTS, count, out)
 
     fn exports(&mut self, all: &List[Export]) -> void:
         let mut out: List[u8] = []

@@ -60,6 +60,8 @@ pub(crate) struct Inner {
     pub rodata_rw_offset: usize,
     /// Initial values for defined globals in a native-pointer module.
     pub native_globals: Box<[Val]>,
+    /// Where C's functions are (`Meta::c_functions`), once an instance asked.
+    c_functions: OnceLock<Box<[usize]>>,
 }
 
 fn native_parts(meta: &Meta, rest: &[u8]) -> Result<(Option<VmCtxLayout>, Rodata, usize)> {
@@ -433,6 +435,7 @@ impl Module {
             rodata,
             rodata_rw_offset,
             native_globals: Box::default(),
+            c_functions: OnceLock::new(),
         };
         Module::register(inner)
     }
@@ -605,6 +608,7 @@ impl Module {
             rodata: spec.rodata,
             rodata_rw_offset: 0,
             native_globals: native_globals.into_boxed_slice(),
+            c_functions: OnceLock::new(),
         };
         Module::register(inner)
     }
@@ -795,6 +799,7 @@ impl Module {
             rodata,
             rodata_rw_offset,
             native_globals: Box::default(),
+            c_functions: OnceLock::new(),
         };
         Module::register(inner)
     }
@@ -928,6 +933,16 @@ impl Inner {
     pub fn trap_at(&self, pc: usize) -> Option<u64> {
         let offset = u32::try_from(pc.checked_sub(self.code_base())?).ok()?;
         crate::trap::lookup_trap_rows(self.traps(), offset)
+    }
+
+    /// The address of each of C's functions that the code calls.
+    ///
+    /// cost: a lookup by name of each, once for all of the module's instances.
+    pub fn c_functions(&self) -> &[usize] {
+        self.c_functions.get_or_init(|| {
+            let names = self.meta.c_functions.iter();
+            names.map(|name| crate::os::c_function(name)).collect()
+        })
     }
 
     /// The code of a function, or of an import's way to the host.

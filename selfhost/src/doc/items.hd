@@ -192,6 +192,7 @@ let OMITTED: List[string] = [
     "inline",
     "cold",
     "intrinsic",
+    "extern",
     "track_caller",
     "cfg",
     "deprecated",
