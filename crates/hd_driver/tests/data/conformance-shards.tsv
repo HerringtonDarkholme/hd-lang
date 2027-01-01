@@ -1369,7 +1369,7 @@ lang/expressions/postfix-expressions/propagation/result-propagation-evaluates-on
 lang/expressions/postfix-expressions/propagation/test-block-propagation.hd	390815	1
 lang/expressions/postfix-expressions/propagation/test-body-error-not-display.hd	16341	0
 lang/expressions/postfix-expressions/propagation/test-body-explicit-closure.hd	166220	1
-lang/expressions/postfix-expressions/propagation/test-body-final-value-not-void.hd	12698	0
+lang/expressions/postfix-expressions/propagation/test-body-drops-its-final-value.hd	12698	0
 lang/expressions/postfix-expressions/propagation/test-body-optional-result.hd	13329	0
 lang/expressions/postfix-expressions/propagation/test-body-string-error.hd	12422	1
 lang/expressions/postfix-expressions/propagation/test-body-string-result-error.hd	19256	1
