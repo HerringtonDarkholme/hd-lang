@@ -34,9 +34,8 @@
 # by name. The default profile binds a host `ConsoleInput` to standard input, and
 # `println` calls the provider's `write_sync`, so a `MemoryConsole` records it too.
 use std.rt.{copy, new_string, string_bytes}
+use std.rt.{AsSpan, Kept, Ptr, host_scope, kept}
 use std.rt.file
-use std.rt.memory.{AsSpan, Kept, Ptr, kept}
-use std.rt.sys.host_scope
 use std.text.StringBuilder
 
 # The host console capability; `write_sync` takes `&mut self`, so it is a

@@ -42,9 +42,8 @@
 # `std.testing` draws a property test's cases from a `SeededRandom`.
 use std.num.Integer
 use std.ops.Range
-use std.rt.file.{fill_random, random}
-use std.rt.memory.AsSpan
-use std.rt.sys.host_scope
+use std.rt.{AsSpan, host_scope}
+use std.rt.file
 
 # Draws values from a source of randomness (r-std-random.decl-ref). Both
 # methods take `&mut self`, so a seeded provider advances its own state
@@ -417,10 +416,10 @@ struct OsRandom:
 impl Random for OsRandom:
     # Cost: one system call each.
     fn next_u64(&mut self) -> u64:
-        random().expect("the system's random bytes")
+        file.random().expect("the system's random bytes")
 
     fn fill(&mut self, count: usize) -> List[u8]:
         bytes := List::filled(count, u8(0))
-        if fill_random(bytes.span_base().address, count) < 0:
+        if file.fill_random(bytes.span_base().address, count) < 0:
             panic("the system's random bytes")
         bytes

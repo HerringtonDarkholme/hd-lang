@@ -64,8 +64,7 @@ use std.collections.Heap
 use std.ops.defer
 use std.rt.{WaitCell, wait_cell, wait_signal, idle_hook}
 use std.rt.{panic_with}
-use std.rt.memory.{Kept, Ptr, kept}
-use std.rt.sys.{host_scope, running_time, wall_time}
+use std.rt.{Kept, Ptr, host_scope, kept, running_time, wall_time}
 
 ## A length of time, counted in whole nanoseconds and never negative.
 ##

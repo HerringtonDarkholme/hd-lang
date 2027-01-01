@@ -45,10 +45,8 @@ use std.mem.take
 use std.path_parts_internal.{parse_glob_component, glob_component_matches}
 use std.fs_sandbox_internal as sandbox
 use std.rt
-use std.rt.AsSpan
+use std.rt.{AsSpan, Kept, Ptr, host_scope, kept}
 use std.rt.file
-use std.rt.memory.{Kept, Ptr, kept}
-use std.rt.sys.host_scope
 use std.time.Timestamp
 
 ## The ways a file system call fails.
