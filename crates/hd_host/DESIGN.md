@@ -217,7 +217,9 @@ spec asks (`ß` gives `SS`, a final sigma by context), `snapshot_update` and
 (`lib/std/float_text_internal.hd`), not primitives.
 
 **Calls that std makes itself.** A native program calls C's functions
-directly (`lib/std/rt/sys.hd`), so the provider of a capability may be hd code:
+directly (`lib/std/rt/sys.hd`). The engine finds them by name, and in a static
+executable of Linux, where no name is known, in a list that is linked in
+(`crates/hd_engine/src/os/static_symbols.rs`). So the provider of a capability may be hd code:
 `OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd` names an adapter in
 `lib/std` that the entry puts before the host's provider. At the start of a run
 the adapter asks `host_scope` once. The answer is no scope, so that the host's

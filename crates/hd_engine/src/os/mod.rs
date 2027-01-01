@@ -16,6 +16,9 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux as platform;
 
+#[cfg(all(target_os = "linux", any(target_env = "musl", test)))]
+mod static_symbols;
+
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
@@ -56,10 +59,15 @@ extern "C" fn no_such_function() -> ! {
 /// The address of C's function `name`, as the system's linker knows it, or of one
 /// that stops the process if it knows none. `hd_platform` is the engine's own.
 ///
-/// cost: one lookup by name in the libraries that the process has.
+/// cost: one lookup by name in the libraries that the process has, or in a list of
+/// some forty names where those are part of a static executable.
 pub(crate) fn c_function(name: &str) -> usize {
     if name == "hd_platform" {
         return hd_platform as *const () as usize;
+    }
+    #[cfg(target_env = "musl")]
+    if let Some(address) = static_symbols::address(name) {
+        return address;
     }
     std::ffi::CString::new(name)
         .ok()
