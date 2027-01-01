@@ -245,15 +245,18 @@ mod native_release_metadata_tests {
                 ..Packages::default()
             };
             for _ in 0..2 {
-                let (out, owners) = package_hosts(&host, "app", &packages);
-                assert!(!out.diags.has_errors(), "{}", out.render());
+                let (reply, counters) =
+                    hd_driver::run_cmd(&host, "app", &packages, &Goal::Analyze, 3, &[])
+                        .expect("granted ok");
+                assert_eq!(reply.first(), Some(&1), "expected ok owners reply");
+                let mut rr = hd_base::wire::Reader::new(&reply[1..]);
+                let owners = rr.blob();
                 // The trait's path and the name that a manifest grants it by.
                 let said = |text: &str| owners.windows(text.len()).any(|w| w == text.as_bytes());
                 assert!(said("Probe") && said("pkg.Probe"));
-                assert!(out.counters.modules_checked.is_empty());
-                assert_eq!(out.counters.bodies_decoded, 0);
-                assert_eq!(out.counters.emitted, 0);
-                assert!(out.wasm.is_none());
+                assert!(!counters.tasks.contains_key("Body"));
+                assert_eq!(counters.bodies_decoded, 0);
+                assert_eq!(counters.emitted, 0);
             }
             let checked = build_packages(&host, "app", &packages, &Goal::Analyze);
             assert!(!checked.diags.has_errors(), "{}", checked.render());

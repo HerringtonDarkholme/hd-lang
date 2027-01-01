@@ -11,9 +11,10 @@ use hd_base::wire::{Reader, Writer};
 use hd_cache::{CacheStore, Recent};
 use hd_driver::diagnostics::encode;
 use hd_driver::ide::{Answered, Ask, Query, analyze};
-use hd_driver::{CachePlace, Packages};
+use hd_driver::{CachePlace, CheckOutput, Goal, Packages};
 use hd_project::MemorySources;
 
+use crate::check_cmd::{CMD_EXAMPLES, CMD_GRANTED};
 use crate::repl::Desk;
 use crate::{check_cmd, disk, executor, lock, stdlib, test_cmd, test_run, with_host};
 
@@ -328,32 +329,45 @@ fn cache_keep(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// an application grants and fetches only those (`cli.host.c.asset.*`), or the
 /// reports that stop the check.
 ///
-/// cost: one check of each package's interfaces.
+/// cost: one metadata-only check of each package's interfaces in `driver_stage`.
 fn granted(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let programs = disk::read_programs(r)?;
     whole(r)?;
-    let mut owners = Vec::new();
+    let mut owners: Vec<Vec<u8>> = Vec::new();
     for program in programs {
         let program = program?;
         let store = crate::last_store();
         let packages = Packages {
             c_tables: false,
             grants: None,
+            check_output: CheckOutput::Diagnostics,
             ..program.packages()
         };
-        let (output, said) = with_host(program.std, &program.sources, &store, executor(), |host| {
-            hd_driver::package_hosts(host, &program.package, &packages)
+        let res = with_host(program.std, &program.sources, &store, executor(), |host| {
+            hd_driver::run_cmd(
+                host,
+                &program.package,
+                &packages,
+                &Goal::Analyze,
+                CMD_GRANTED,
+                &[],
+            )
         });
         crate::publish_last(store);
-        if output.diags.has_errors() {
-            return Ok(encode(&output.reports));
+        let (reply, _) = match res {
+            Ok(ok) => ok,
+            Err(diag) => return Ok(encode(&[*diag])),
+        };
+        match reply.split_first() {
+            Some((0, reports)) => return Ok(reports.to_vec()),
+            Some((1, blob)) => owners.push(blob.to_vec()),
+            _ => return Err("the granted stage result does not read".to_owned()),
         }
-        owners.push(said);
     }
     let mut out = Writer { bytes: encode(&[]) };
     out.len_of(&owners);
-    for said in &owners {
-        out.blob(said);
+    for b in &owners {
+        out.bytes.extend_from_slice(b);
     }
     Ok(out.bytes)
 }
@@ -410,7 +424,7 @@ fn ide_examples(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let texts: Vec<_> = (0..r.count()).map(|_| (r.str(), r.str())).collect();
     whole(r)?;
     let mut alone = MemorySources::default();
-    let (std, sources, name, packages): (_, &dyn hd_project::SourceSet, _, _) =
+    let (std, sources, name, mut packages): (_, &dyn hd_project::SourceSet, _, _) =
         if let Some(program) = &mut program {
             // No test is documented, and no task.
             program.only_program("");
@@ -431,23 +445,26 @@ fn ide_examples(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
             }
             (stdlib::library()?, &alone, "stddoc", Packages::default())
         };
+    packages.grants = None;
+    packages.check_output = CheckOutput::Diagnostics;
+    let mut extra = Writer::default();
+    extra.len_of(&texts);
+    for (path, _) in &texts {
+        extra.str(path);
+    }
     let store = crate::last_store();
-    let query = Query {
-        file: "tests/$doc".to_owned(),
-        offset: 0,
-        ask: Ask::Annotate,
-    };
-    let ran = with_host(std, sources, &store, executor(), |host| {
-        analyze(host, name, packages, &[], query)
+    let res = with_host(std, sources, &store, executor(), |host| {
+        hd_driver::run_cmd(
+            host,
+            name,
+            &packages,
+            &Goal::CheckTests,
+            CMD_EXAMPLES,
+            &extra.bytes,
+        )
     });
     crate::publish_last(store);
-    let modules: hd_base::HashMap<&str, &str> = ran.modules().collect();
-    let mut out = Writer::default();
-    for (path, _) in &texts {
-        put_text(&mut out, modules.get(path).copied());
-    }
-    out.blob(&ran.answer);
-    Ok(out.bytes)
+    Ok(res.map_or_else(|_| vec![0; texts.len() + 4], |(reply, _)| reply))
 }
 
 /// The file of the module `module` in the last run of `root` that asked for a

@@ -3,17 +3,36 @@
 //! The program `hd` reads the command line, says what is checked, and makes and
 //! prints the report (`selfhost/src/command/check_plan.hd`); `check_jobs.hd`
 //! there has what each job holds.
+//!
+//! Runs directly against `selfhost/src/driver/cmd.hd` (`CMD = 0x63`) via
+//! [`hd_driver::run_cmd`] and [`hd_driver::host::run_raw`], keeping OS thread
+//! scheduling (`run_pool`) and `DiskSources`/`CacheStore` in Rust while all
+//! `FrontDone` decoding, diagnostic settling, and wire formatting run in
+//! `driver_stage`.
 
 use std::sync::Mutex;
 
 use hd_base::wire::{Reader, Writer};
 use hd_cache::CacheStore;
-use hd_driver::diagnostics::Diag;
+use hd_driver::diagnostics::encode;
 use hd_driver::sched::pool::{After, Jobs};
-use hd_driver::{Goal, Output, Packages};
-use hd_project::SourceSet as _;
+use hd_driver::{CheckOutput, Goal, Host, Packages, WasmTarget};
+use hd_project::{SourceEntry, SourceSet};
 
 use crate::{asked, disk, executor, with_host};
+
+/// Sub-opcodes mirrored in `selfhost/src/driver/cmd.hd`.
+const CMD_FLAGS: u8 = 0;
+const CMD_CHECK_STD: u8 = 1;
+const CMD_CHECK_ROLE: u8 = 2;
+pub(crate) const CMD_GRANTED: u8 = 3;
+pub(crate) const CMD_EXAMPLES: u8 = 4;
+
+/// Role option bitflags mirrored in `selfhost/src/driver/cmd.hd`.
+const ROLE_TEXTS: u8 = 1;
+const ROLE_LINKS: u8 = 2;
+const ROLE_USES: u8 = 4;
+const ROLE_LINTS: u8 = 8;
 
 /// A program to check.
 struct Target {
@@ -66,62 +85,75 @@ fn program(r: &mut Reader<'_>, written: &[(&str, &str)]) -> Result<disk::Program
 }
 
 /// `flags`: what each source file of a program holds, from its skim, read only
-/// for a changed file.
+/// for a changed file. Runs all programs in one `driver_stage` (`CMD_FLAGS`)
+/// invocation with zero Rust marshaling of `SourceFlags`.
 pub(crate) fn flags(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let written = written(r);
-    let store = crate::last_store();
-    let mut out = Writer::default();
-    let programs = r.count();
-    out.u32(place(programs));
-    for _ in 0..programs {
-        let program = program(r, &written)?;
-        let sources = scope(&program, asked::strings(r));
-        let flags = hd_driver::source_flags(&program.package, &sources, &store);
-        out.len_of(&flags);
-        for file in &flags {
-            out.str(&file.path);
-            let held = [file.tests_block, file.fences, file.doc_includes];
-            out.u8((0..)
-                .zip(held)
-                .map(|(bit, held)| u8::from(held) << bit)
-                .sum());
+    let programs: Vec<_> = (0..r.count())
+        .map(|_| {
+            let p = program(r, &written)?;
+            Ok((p.package.clone(), scope(&p, asked::strings(r))))
+        })
+        .collect::<Result<_, String>>()?;
+    asked::whole(r)?;
+    if programs.is_empty() {
+        return Ok(vec![0; 4]);
+    }
+    let (store, std) = (crate::last_store(), crate::stdlib::library()?);
+    let tc = hd_driver::toolchains_for(WasmTarget::Wasm32, hd_driver::STD_HASH);
+    let sets: Vec<&dyn SourceSet> = programs.iter().map(|(_, s)| s as &dyn SourceSet).collect();
+    let listed: Vec<Vec<SourceEntry>> = programs.iter().map(|(_, s)| s.list()).collect();
+    let mut w = Writer::default();
+    w.u8(CMD_FLAGS);
+    w.hash(tc.front);
+    w.len_of(&programs);
+    for ((name, sources), files) in programs.iter().zip(&listed) {
+        w.str(name);
+        let id = sources.identity();
+        w.u8(u8::from(id.is_some()));
+        if let Some(id) = id {
+            w.hash(id);
+        }
+        w.u8(u8::from(sources.partial()));
+        w.len_of(files);
+        for f in files {
+            w.str(&f.path);
+        }
+        for f in files {
+            w.hash(f.stamp);
         }
     }
-    asked::whole(r)?;
+    w.u8(b'c');
+    let host = Host::serial(std, &programs[0].1, &store);
+    let out = hd_driver::host::run_raw(&host, tc, sets, listed, &[], |_| w.bytes);
     crate::publish_last(store);
-    Ok(out.bytes)
-}
-
-fn place(at: usize) -> u32 {
-    u32::try_from(at).unwrap_or(u32::MAX)
+    if let Some(diag) = hd_driver::stop_diag(std, &out) {
+        return Err(diag.message);
+    }
+    Ok(out.reply)
 }
 
 /// Checks std as `hd check` does: its reports, and if none is an error what the
-/// doc pages need ([`exported`]). The scope of each module is what links
-/// resolve in.
+/// doc pages need (`Exported`). The scope of each module is what links resolve
+/// in.
 ///
-/// cost: one check of std, and a copy of the units' interfaces.
+/// cost: one check of std in `driver_stage`, with zero Rust `Output` decoding.
 pub(crate) fn check_std() -> Result<Vec<u8>, String> {
-    let store = crate::last_store();
-    let std = crate::stdlib::library()?;
+    let (store, std) = (crate::last_store(), crate::stdlib::library()?);
     let packages = Packages {
         doc_scopes: true,
+        check_output: CheckOutput::Diagnostics,
         ..Packages::default()
     };
-    let output = with_host(std, std, &store, executor(), |host| {
-        hd_driver::build_packages(host, "std", &packages, &Goal::Analyze)
+    let res = with_host(std, std, &store, executor(), |host| {
+        hd_driver::run_cmd(host, "std", &packages, &Goal::Analyze, CMD_CHECK_STD, &[])
     });
-    let mut out = Writer {
-        bytes: hd_driver::diagnostics::encode(&output.reports),
-    };
-    let shown = !output.reports.iter().any(Diag::is_error);
-    out.u8(u8::from(shown));
-    if shown {
-        exported(&output, &mut out);
-    }
     // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4).
     crate::publish_last(store);
-    Ok(out.bytes)
+    Ok(res.map_or_else(
+        |diag| [encode(&[*diag]), vec![0]].concat(),
+        |(reply, _)| reply,
+    ))
 }
 
 /// The roles of one target, which run one after the other, and the earlier
@@ -207,7 +239,8 @@ fn role(r: &mut Reader<'_>) -> Role {
     }
 }
 
-/// Runs one role: what it found, as `Ran` of `check_jobs.hd` is read.
+/// Runs one role in `driver_stage.hd` (`CMD_CHECK_ROLE`), returning `Ran`
+/// wire bytes directly without decoding `FrontDone` in Rust.
 fn run(target: &Target, role: &Role, store: &dyn CacheStore) -> Vec<u8> {
     let mut sources = std::borrow::Cow::Borrowed(&target.scopes[role.scope]);
     for (path, text) in &role.docs {
@@ -216,91 +249,32 @@ fn run(target: &Target, role: &Role, store: &dyn CacheStore) -> Vec<u8> {
     let sources: &disk::DiskSources = &sources;
     let program = &target.program;
     let mut packages = program.packages();
-    packages.check_output = hd_driver::CheckOutput::Diagnostics;
+    packages.check_output = CheckOutput::Diagnostics;
     packages.doc_scopes = role.links;
-    packages.lints = role.lints;
     packages.check_roots.clone_from(&role.roots);
     let goal = if role.tests {
         Goal::CheckTests
     } else {
         Goal::Analyze
     };
-    let out = with_host(program.std, sources, store, executor(), |host| {
-        hd_driver::build_packages(host, &program.package, &packages, &goal)
+    let role_bits = (u8::from(role.texts) * ROLE_TEXTS)
+        | (u8::from(role.links) * ROLE_LINKS)
+        | (u8::from(role.roots.is_some()) * ROLE_USES)
+        | (u8::from(role.lints) * ROLE_LINTS);
+    let res = with_host(program.std, sources, store, executor(), |host| {
+        hd_driver::run_cmd(
+            host,
+            &program.package,
+            &packages,
+            &goal,
+            CMD_CHECK_ROLE,
+            &[role_bits],
+        )
     });
-    found(role, sources, out)
-}
-
-fn found(role: &Role, sources: &disk::DiskSources, mut out: Output) -> Vec<u8> {
-    let mut w = Writer::default();
-    asked::put_texts(&mut w, &out.counters.modules_checked);
-    let mut reports = out.reports.clone();
-    reports.extend(out.ungranted.iter().cloned());
-    let failed = reports.iter().any(Diag::is_error);
-    w.bytes.extend(hd_driver::diagnostics::encode(&reports));
-    asked::put_texts(&mut w, &out.files);
-    let uses = role.roots.as_ref().map_or(&[][..], |_| &out.uses);
-    w.len_of(uses);
-    for used in uses {
-        w.len_of(used);
-        for file in used {
-            w.u32(place(*file));
-        }
-    }
-    // The findings, in the order of their reports.
-    out.show_findings();
-    let rows: Vec<_> = out.diags.rows().collect();
-    w.len_of(&rows);
-    for row in &rows {
-        let span = row.primary;
-        w.u32(span.file.raw());
-        w.u32(span.lo);
-        w.u32(span.hi);
-    }
-    w.bytes.extend(hd_driver::diagnostics::encode(&out.reports));
-    let own: hd_base::HashSet<String> = if role.texts && !failed {
-        sources.list().into_iter().map(|entry| entry.path).collect()
-    } else {
-        hd_base::HashSet::default()
-    };
-    // Only files mentioning `lint-allow:` can hold site suppressions
-    // (`selfhost/src/command/check_plan.hd`), so skip copying other files over
-    // the wire.
-    let texts: Vec<_> = (0..)
-        .zip(&out.files)
-        .filter(|(_, file)| own.contains(*file))
-        .filter_map(|(at, _)| {
-            let text = out.texts.get(at)?;
-            text.contains("lint-allow:").then_some((at, text))
-        })
-        .collect();
-    w.len_of(&texts);
-    for (at, text) in texts {
-        w.u32(place(at));
-        w.str(text);
-    }
-    let links = role.links && !failed;
-    w.u8(u8::from(links));
-    if links {
-        exported(&out, &mut w);
-    }
-    w.bytes
-}
-
-/// What a check says of the modules, for their doc pages: those that other
-/// packages see, the scopes and the units' interfaces.
-fn exported(output: &Output, out: &mut Writer) {
-    asked::put_texts(out, &output.doc_pages);
-    out.len_of(&output.scopes);
-    for (module, names) in &output.scopes {
-        out.str(module);
-        out.bytes.extend_from_slice(names);
-    }
-    out.len_of(&output.ifaces);
-    for (unit, blob) in &output.ifaces {
-        out.str(unit);
-        out.blob(blob.as_ref());
-    }
+    res.map_or_else(
+        |diag| [vec![0; 4], encode(&[*diag]), vec![0; 21]].concat(),
+        |(reply, _)| reply,
+    )
 }
 
 /// What each role of `works` found, in their order. The first work runs alone,

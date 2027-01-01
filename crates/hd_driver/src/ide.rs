@@ -31,10 +31,6 @@ pub enum Ask {
     /// What the name there refers to, and every place the root package
     /// names it.
     Uses,
-    /// What every identifier of every module whose file starts with the
-    /// query's `file` refers to: the facts `hd doc` prebuilds for its
-    /// examples. The offset is unused.
-    Annotate,
 }
 
 /// The answer to a [`Query`], and the files of the run that gave it, whose
@@ -56,11 +52,6 @@ impl Answered {
     pub fn file(&self, path: &str) -> Option<(&str, &Arc<str>)> {
         let at = self.modules.iter().position(|m| m == path)?;
         Some((self.files.get(at)?, self.texts.get(at)?))
-    }
-
-    /// Each file as the project lists it, and the module it is.
-    pub fn modules(&self) -> impl Iterator<Item = (&str, &str)> {
-        (self.files.iter().zip(&self.modules)).map(|(file, module)| (&**file, &**module))
     }
 }
 

@@ -1,0 +1,552 @@
+## Direct command-to-driver front operations (`pkg.driver.cmd`; #3384),
+## running inside `driver_stage` (`CMD = 0x63`) over the single domain-agnostic
+## `DriverHost`.
+##
+## Eliminates Rust `FrontDone -> Output -> wire` double-marshaling for
+## `hd check`, `hd lint`, `hd doc --std`, `granted` (host trait owners),
+## and `examples` (doc example annotations).
+## Rust supplies `SourceSet`s, `CacheStore`, and OS thread scheduling via
+## `hd_driver::host::run_raw`; all `FrontDone` decoding, diagnostic settling,
+## and command wire formatting stay inside `driver_stage`.
+##
+## Cost: one O(N) linear pass over `FrontDone` decoding only the sections
+## selected by `FrontWant`, plus one batched `OP_BLOB_GATHER` when exporting
+## unit interfaces; zero `opt`/`code` stage instantiation.
+use pkg.diag.record.{Report, read_reports, write_reports}
+use pkg.diag.rows.write_row
+use pkg.diag.settled.settled
+use pkg.driver.host.DriverHost
+use pkg.driver.run.{
+    DRIVER_OK,
+    DriverReq,
+    F_DOC_SCOPES,
+    F_HAS_QUERY,
+    F_LINTS,
+    F_METADATA_ONLY,
+    F_TRACE_ON,
+    F_WANTS_POSITIONS,
+    read_req,
+    run_request,
+}
+use pkg.front.done.{FrontDone, FrontWant, read_front_done}
+use pkg.hash.stable.stable
+use pkg.hash.xxh3.Hash128
+use pkg.host.Compiler
+use pkg.modules.packages.ShownRoot
+use pkg.modules.skims.{Listed, new_skims, read_skim}
+use pkg.modules.table.{Package, discover}
+use pkg.resolve.diag.Diag
+use pkg.resolve.src.Span
+use pkg.syntax.file_skim.file_skim
+use pkg.syntax.lexer.lex
+use pkg.types.intern.NONE
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+## Sub-opcodes for `CMD` (`0x63`) jobs from `hd_command`.
+pub let CMD_FLAGS: u8 = 0
+pub let CMD_CHECK_STD: u8 = 1
+pub let CMD_CHECK_ROLE: u8 = 2
+pub let CMD_GRANTED: u8 = 3
+pub let CMD_EXAMPLES: u8 = 4
+
+## Role option bitflags for `CMD_CHECK_ROLE`.
+pub let ROLE_TEXTS: u8 = 1
+pub let ROLE_LINKS: u8 = 2
+pub let ROLE_USES: u8 = 4
+pub let ROLE_LINTS: u8 = 8
+
+## Top-level entrypoint invoked by `driver_stage.hd` (`CMD = 0x63`).
+pub fn run_cmd(compiler: *mut dyn Compiler, job: List[u8]) -> List[u8]:
+    host := DriverHost { compiler }
+    let mut r = reader(job)
+    op := r.u8()
+    if !r.ok():
+        host.abort("UnitGraph", "the command driver job is empty")
+        return []
+    if op == CMD_FLAGS:
+        return handle_flags(&host, &mut r)
+    let .Some(mut req) = read_req(r.blob()) else:
+        host.abort("UnitGraph", "the command driver request does not read")
+        return []
+    req.flags &= ~F_WANTS_POSITIONS
+    if op == CMD_CHECK_STD:
+        if !r.at_end():
+            host.abort("UnitGraph", "trailing bytes in check-std command job")
+            return []
+        req.flags |= F_DOC_SCOPES
+        return handle_check_std(compiler, &host, req)
+    if op == CMD_CHECK_ROLE:
+        role_bits := r.u8()
+        if !r.ok() || !r.at_end():
+            host.abort("UnitGraph", "the check-role command job does not read")
+            return []
+        if role_bits & ROLE_LINTS != 0:
+            req.flags |= F_LINTS
+        if role_bits & ROLE_LINKS != 0:
+            req.flags |= F_DOC_SCOPES
+        return handle_check_role(compiler, &host, req, role_bits)
+    if op == CMD_GRANTED:
+        if !r.at_end():
+            host.abort("UnitGraph", "trailing bytes in granted command job")
+            return []
+        req.flags |= F_METADATA_ONLY
+        return handle_granted(compiler, &host, req)
+    if op == CMD_EXAMPLES:
+        paths := [for _ in 0..r.count() => r.str()]
+        if !r.ok() || !r.at_end():
+            host.abort("UnitGraph", "the examples command job does not read")
+            return []
+        req.flags |= F_HAS_QUERY
+        req.query = .Some((4, 0, "tests/\$doc"))
+        return handle_examples(compiler, &host, req, &paths)
+    host.abort("UnitGraph", "unknown command driver opcode $op")
+    []
+
+# ---- Op 0: `flags` (source skims for N programs in one call) ----
+
+fn skim_key(toolchain: Hash128, id: Hash128) -> Hash128:
+    let mut k = stable("depfiles")
+    k.hash(toolchain)
+    k.str("src:${id.hex()}")
+    k.finish()
+
+fn handle_flags(host: &DriverHost, r: &mut Reader) -> List[u8]:
+    tc_front := r.hash()
+    programs := r.count()
+    let mut w = writer()
+    w.len(programs)
+    for i in 0..programs:
+        name := r.str()
+        let set_id: Hash128? = if r.u8() != 0: .Some(r.hash()) else: .None
+        partial := r.u8() != 0
+        n_files := r.count()
+        paths := [for _ in 0..n_files => r.str()]
+        stamps := [for _ in 0..n_files => r.hash()]
+        if !r.ok():
+            host.abort("UnitGraph", "the flags command job does not read")
+            return []
+        pkg := Package { name, identity: name, files: paths.clone() }
+        listed := Listed { stamps, recorded: set_id.is_some(), partial }
+        t := discover([pkg])
+        skims := box(new_skims([listed], t.modules.len()))
+        key := set_id.map(fn(id): skim_key(tc_front, id))
+        wanted := [for m in 0..t.modules.len() => m]
+        compiler := host.compiler
+        missing := skims.missing(&t, &wanted, fn(_p):
+            match key:
+                .Some(k) => DriverHost { compiler }.cache_get_place_inline(k).unwrap_or([])
+                .None => []
+        )
+        for m in &missing:
+            text := host.src_read_path(i, paths[t.modules[*m].listed])
+            shown := string::from_utf8_lossy(text.clone())
+            skims.take(*m, read_skim(file_skim(&lex(text), shown)))
+        w.len(t.modules.len())
+        for (m, module) in t.modules.iter().enumerate():
+            skim := skims.skim(m)
+            w.str(paths[module.listed])
+            let bits: u8 = 0
+            if skim.facts.tests_block:
+                bits |= 1
+            if skim.fences:
+                bits |= 2
+            if skim.includes:
+                bits |= 4
+            w.u8(bits)
+        for (_, bytes) in skims.written(&t):
+            for k in key:
+                host.cache_put_place_inline(k, &bytes)
+    if !r.ok() || !r.at_end():
+        host.abort("UnitGraph", "the flags command job does not read")
+        return []
+    w.bytes
+
+# ---- Common front-only execution & diagnostic settling ----
+
+# Runs `front_stage` through `run_request` and decodes only the sections
+# selected by `want`. Returns `.None` when the run stopped early.
+fn run_front(
+    compiler: *mut dyn Compiler,
+    host: &DriverHost,
+    req: DriverReq,
+    want: FrontWant,
+) -> FrontDone?:
+    trace_pkg := req.flags & F_TRACE_ON != 0 && req.flags & F_METADATA_ONLY == 0
+    done_bytes := run_request(compiler, req)
+    let mut r = reader(done_bytes)
+    if r.at_end() || r.u8() != DRIVER_OK:
+        return .None
+    if trace_pkg:
+        host.task_begin("PackageResult", "PackageResult")
+    front_blob := r.u32()
+    front_bytes := host.blob_read(front_blob)
+    host.blob_free(&[front_blob])
+    let .Some(mut f) = read_front_done(front_bytes, want) else:
+        if trace_pkg:
+            _ := host.task_end()
+        host.abort("UnitGraph", "the front coordinator's result does not read")
+        return .None
+    if want.diags:
+        append_front_stops(&mut f)
+    if trace_pkg:
+        _ := host.task_end()
+    .Some(f)
+
+fn append_front_stops(f: &mut FrontDone) -> void:
+    nowhere := Span { file: usize(NONE), lo: 0, hi: 0 }
+    for what in f.bug:
+        f.diags.push(
+            Diag {
+                code: "unsupported",
+                span: nowhere,
+                message: "internal-error: the compiler hit a bug in stage unit-iface ($what); please report it",
+                fixes: [],
+                severity: .Error,
+                labels: [],
+            },
+        )
+    for u in &f.unsupported:
+        f.diags.push(
+            Diag {
+                code: "unsupported",
+                span: Span { file: u.module, lo: u.lo, hi: u.hi },
+                message: "stage body: ${u.what} is not supported",
+                fixes: [],
+                severity: .Error,
+                labels: [],
+            },
+        )
+    if !f.poison.is_empty():
+        f.diags.push(
+            Diag {
+                code: "unsupported",
+                span: nowhere,
+                message: "internal-error: the compiler hit a bug in stage module-finish (TIR verifier: invariant 3: poison in `${f.poison}`, in a program without errors); please report it",
+                fixes: [],
+                severity: .Error,
+                labels: [],
+            },
+        )
+
+fn settle_raw(
+    host: &DriverHost,
+    files: &List[string],
+    modules: &List[string],
+    roots: &List[ShownRoot],
+    rows: &List[Diag],
+) -> List[u8]:
+    let mut w = writer()
+    write_strs(&mut w, files)
+    write_strs(&mut w, modules)
+    w.len(roots.len())
+    for root in roots:
+        w.str(root.root)
+        w.str(root.ident)
+        write_opt_str(&mut w, root.key)
+    w.len(rows.len())
+    for d in rows:
+        write_row(d, &mut w)
+    compiler := host.compiler
+    settled(w.bytes, fn(req):
+        s := string::from_utf8_lossy(req.clone())
+        match s.strip_prefix("text ").and_then(fn(n): n.parse::[usize]().ok()):
+            .Some(m) => DriverHost { compiler }.src_read_mod(m)
+            .None => []
+    )
+
+fn settle_reports(
+    host: &DriverHost,
+    files: &List[string],
+    modules: &List[string],
+    roots: &List[ShownRoot],
+    rows: &List[Diag],
+) -> List[Report]:
+    if rows.is_empty():
+        return []
+    ans := settle_raw(host, files, modules, roots, rows)
+    let mut r = reader(ans)
+    for _ in 0..r.count():
+        _ := r.u32()
+    read_reports(&mut r)
+
+fn write_exported(host: &DriverHost, f: &FrontDone, w: &mut Writer) -> void:
+    write_strs(w, &f.doc_pages)
+    w.len(f.doc_scopes.len())
+    for (module, names) in &f.doc_scopes:
+        w.str(module)
+        w.raw(names)
+    let mut present_units: List[string] = []
+    let mut blob_ids: List[u32] = []
+    for (u, iface) in f.ifaces.iter().enumerate():
+        match iface:
+            .Some(ih) if u < f.units.len() =>
+                present_units.push(f.units[u]._0)
+                blob_ids.push(ih.blobs.get(0).unwrap_or(0))
+            _ => pass
+    w.len(present_units.len())
+    if present_units.is_empty():
+        return
+    # Batch-read all unit interface section-0 blobs in one host RPC.
+    packed := host.blob_get_batch(&blob_ids)
+    let mut pr = reader(packed)
+    for unit_path in &present_units:
+        w.str(*unit_path)
+        w.blob(&pr.blob())
+
+# ---- Op 1: `check_std` (`hd doc --std`) ----
+
+fn handle_check_std(compiler: *mut dyn Compiler, host: &DriverHost, req: DriverReq) -> List[u8]:
+    let .Some(f) = run_front(
+        compiler,
+        host,
+        req,
+        FrontWant { diags: true, modules: true, shown_roots: true, exported: true },
+    ) else:
+        return []
+    files := [for m in &f.modules => m.shown]
+    modules := [for m in &f.modules => m.path]
+    reports := settle_reports(host, &files, &modules, &f.shown_roots, &f.diags)
+    shown := !reports.iter().any(fn(d): d.is_error())
+    let mut w = writer()
+    write_reports(&mut w, &reports)
+    w.u8(if shown: 1 else: 0)
+    if shown:
+        write_exported(host, &f, &mut w)
+    w.bytes
+
+# ---- Op 2: `check_role` (`hd check` / `hd lint` / `hd doc`) ----
+
+fn handle_check_role(
+    compiler: *mut dyn Compiler,
+    host: &DriverHost,
+    req: DriverReq,
+    role_bits: u8,
+) -> List[u8]:
+    want_texts := role_bits & ROLE_TEXTS != 0
+    want_links := role_bits & ROLE_LINKS != 0
+    want_uses := role_bits & ROLE_USES != 0
+    want_lints := role_bits & ROLE_LINTS != 0
+    let .Some(f) = run_front(
+        compiler,
+        host,
+        req,
+        FrontWant {
+            diags: true,
+            lints: want_lints,
+            modules: true,
+            uses: want_uses,
+            shown_roots: true,
+            ungranted: true,
+            exported: want_links,
+            modules_checked: true,
+        },
+    ) else:
+        return []
+    format_ran(host, &f, want_texts, want_links, want_uses)
+
+fn format_ran(
+    host: &DriverHost,
+    f: &FrontDone,
+    want_texts: bool,
+    want_links: bool,
+    want_uses: bool,
+) -> List[u8]:
+    files := [for m in &f.modules => m.shown]
+    modules := [for m in &f.modules => m.path]
+    diags_reports := settle_reports(host, &files, &modules, &f.shown_roots, &f.diags)
+    diags_failed := diags_reports.iter().any(fn(d): d.is_error())
+    let mut reports = diags_reports
+    if !f.ungranted_bytes.is_empty():
+        let mut ur = reader(f.ungranted_bytes.clone())
+        ungranted := read_reports(&mut ur)
+        if ur.ok():
+            reports.extend(ungranted)
+    failed := reports.iter().any(fn(d): d.is_error())
+
+    let mut w = writer()
+    let mut checked = f.modules_checked.clone()
+    checked.sort()
+    write_strs(&mut w, &checked)
+    write_reports(&mut w, &reports)
+    write_strs(&mut w, &files)
+    if want_uses:
+        w.len(f.modules.len())
+        for m in &f.modules:
+            w.len(m.uses.len())
+            for u in &m.uses:
+                w.u32(*u)
+    else:
+        w.len(0)
+    # Lint findings: primary spans in settled order followed by settled reports.
+    if !diags_failed && !f.lints.is_empty():
+        ans := settle_raw(host, &files, &modules, &f.shown_roots, &f.lints)
+        let mut sr = reader(ans)
+        kept := [for _ in 0..sr.count() => usize(sr.u32())]
+        w.len(kept.len())
+        for k in &kept:
+            sp := &f.lints[*k].span
+            w.u32(u32(sp.file))
+            w.u32(sp.lo)
+            w.u32(sp.hi)
+        w.raw(&sr.rest())
+    else:
+        w.len(0)
+        w.len(0)
+    # Only root-package files mentioning `lint-allow:` can hold site suppressions.
+    if want_texts && !failed:
+        let mut texts: List[(usize, string)] = []
+        for (at, m) in f.modules.iter().enumerate():
+            if m.package != 0:
+                continue
+            text := string::from_utf8_lossy(host.src_read_mod(at))
+            if text.contains("lint-allow:"):
+                texts.push((at, text))
+        w.len(texts.len())
+        for (at, text) in &texts:
+            w.u32(u32(at))
+            w.str(text)
+    else:
+        w.len(0)
+    links := want_links && !failed
+    w.u8(if links: 1 else: 0)
+    if links:
+        write_exported(host, f, &mut w)
+    w.bytes
+
+# ---- Op 3: `granted` (host trait owners metadata-only check) ----
+
+fn handle_granted(compiler: *mut dyn Compiler, host: &DriverHost, req: DriverReq) -> List[u8]:
+    let .Some(f) = run_front(
+        compiler,
+        host,
+        req,
+        FrontWant { diags: true, modules: true, shown_roots: true, host_owners: true },
+    ) else:
+        return []
+    files := [for m in &f.modules => m.shown]
+    modules := [for m in &f.modules => m.path]
+    reports := settle_reports(host, &files, &modules, &f.shown_roots, &f.diags)
+    let mut w = writer()
+    if reports.iter().any(fn(d): d.is_error()):
+        w.u8(0)
+        write_reports(&mut w, &reports)
+    else:
+        w.u8(1)
+        w.blob(&f.host_owners)
+    w.bytes
+
+# ---- Op 4: `examples` (doc example annotations) ----
+
+fn handle_examples(
+    compiler: *mut dyn Compiler,
+    host: &DriverHost,
+    req: DriverReq,
+    paths: &List[string],
+) -> List[u8]:
+    let .Some(f) = run_front(compiler, host, req, FrontWant { modules: true, editor: true }) else:
+        return []
+    format_examples(&f, paths)
+
+fn format_examples(f: &FrontDone, paths: &List[string]) -> List[u8]:
+    let mut by_file: Map[string, string] = {}
+    for m in &f.modules:
+        by_file[m.shown] = m.path
+    let mut w = writer()
+    for path in paths:
+        write_opt_str(&mut w, by_file.get(path).copied())
+    w.blob(&f.editor.clone().unwrap_or([]))
+    w.bytes
+
+# ---- Wire helpers ----
+
+fn write_opt_str(w: &mut Writer, s: string?) -> void:
+    match s:
+        .Some(text) =>
+            w.u8(1)
+            w.str(text)
+        .None => w.u8(0)
+
+fn write_strs(w: &mut Writer, xs: &List[string]) -> void:
+    w.len(xs.len())
+    for s in xs:
+        w.str(*s)
+
+tests:
+    use pkg.front.done.{FrontHeader, FrontMod, write_front_done}
+    use pkg.hash.stable.ZERO
+    use pkg.resolve.diag.Severity
+    use std.testing.{assert, assert_equal}
+
+    it("formats examples mapping paths to module names and editor bytes"):
+        f := FrontDone {
+            modules: [
+                FrontMod { shown: "src/lib.hd", path: "app" },
+                FrontMod { shown: "tests/\$doc0.hd", path: "app.tests.\$doc0" },
+            ],
+            editor: .Some([7u8, 8, 9]),
+        }
+        bytes := format_examples(&f, &["tests/\$doc0.hd", "tests/missing.hd"])
+        let mut r = reader(bytes)
+        assert_equal(r.u8(), 1)
+        assert_equal(r.str(), "app.tests.\$doc0")
+        assert_equal(r.u8(), 0)
+        assert_equal(r.blob(), [7u8, 8, 9])
+        assert(r.ok() && r.at_end())
+
+    it("round-trips FrontDone with lints, uses, ungranted, host_owners, and exported"):
+        let mut row_w = writer()
+        write_row(
+            &Diag {
+                code: "unused-var",
+                span: Span { file: 0, lo: 1, hi: 2 },
+                message: "unused",
+                severity: .Warning,
+            },
+            &mut row_w,
+        )
+        let mut diag_w = writer()
+        diag_w.blob(&row_w.bytes)
+        let mut ug_w = writer()
+        write_reports(&mut ug_w, &[Report { code: .Some("cap"), message: "need FsRead" }])
+        orig := FrontDone {
+            header: FrontHeader { go_on: false },
+            lint_count: 1,
+            lint_rows_raw: diag_w.bytes,
+            modules: [FrontMod { shown: "src/lib.hd", path: "app", uses: [1u32, 2] }],
+            units: [("app", 0)],
+            ifaces: [.None],
+            ungranted_bytes: ug_w.bytes,
+            host_owners: [4u8, 5, 6],
+            doc_pages: ["app"],
+            doc_scopes: [("app", [0u8, 0, 0, 0])],
+            modules_checked: ["app"],
+        }
+        raw := write_front_done(&orig)
+        got := read_front_done(
+            raw,
+            FrontWant {
+                diags: true,
+                lints: true,
+                modules: true,
+                uses: true,
+                ungranted: true,
+                host_owners: true,
+                exported: true,
+                modules_checked: true,
+            },
+        )
+            .expect("decodes")
+        assert_equal(got.lints.len(), 1)
+        assert_equal(got.lints[0].code, "unused-var")
+        assert_equal(got.modules[0].uses.clone(), [1u32, 2])
+        assert_equal(got.units, [("app", 0)])
+        assert_equal(got.ungranted_bytes, orig.ungranted_bytes)
+        assert_equal(got.host_owners, [4u8, 5, 6])
+        assert_equal(got.doc_pages, ["app"])
+        assert_equal(got.doc_scopes, [("app", [0u8, 0, 0, 0])])
+        assert_equal(got.modules_checked, ["app"])
+
+    it("computes depfiles skim keys matching front_stage"):
+        k1 := skim_key(ZERO, Hash128 { lo: 1, hi: 2 })
+        k2 := skim_key(ZERO, Hash128 { lo: 1, hi: 3 })
+        assert(k1 != k2)

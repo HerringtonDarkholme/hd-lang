@@ -374,7 +374,7 @@ fn write_u32s(w: &mut Writer, xs: &List[u32]) -> void:
     for x in xs:
         w.u32(*x)
 
-fn read_req(bytes: List[u8]) -> DriverReq?:
+pub fn read_req(bytes: List[u8]) -> DriverReq?:
     let mut r = reader(bytes)
     toolchains := Toolchains { front: r.hash(), bodies: r.hash(), program: r.hash() }
     std_hash := r.hash()

@@ -360,16 +360,51 @@ pub fn test_programs(
     tested: &Tested<'_>,
     store: &dyn CacheStore,
 ) -> Vec<TestProgram> {
-    let mut wanted = Writer::default();
-    w_opt(&mut wanted, tested.only);
-    w_strs(&mut wanted, tested.docs);
-    wanted.u8(u8::from(tested.joined));
-    let found = tool_answer(package, sources, store, b'e', &wanted.bytes, |r, files| {
-        let name = |at: u32| Some(files.get(at as usize)?.path.clone());
-        (0..r.count())
+    let tc = Toolchains::of(
+        WasmTarget::Wasm32,
+        &format!("a1=bounded;std={:032x}", STD_HASH.0),
+    )
+    .front;
+    let alone = [PackageIn {
+        name: package,
+        identity: package,
+        sources,
+        scope: Scope::All,
+        requires: Vec::new(),
+        entries: Vec::new(),
+        dev_requires: Vec::new(),
+    }];
+    let files = listing(&alone);
+    let key = sources
+        .identity()
+        .map(|id| hd_cache::depfiles_key(tc, &format!("src:{:032x}", id.0)));
+    let mut job = Writer::default();
+    job.u8(b'e');
+    write_packages(&mut job, &alone, &files);
+    w_opt(&mut job, tested.only);
+    w_strs(&mut job, tested.docs);
+    job.u8(u8::from(tested.joined));
+    let parsed = hd_base::syntax::modules(&job.bytes, &mut |asked| {
+        let asked = String::from_utf8_lossy(asked);
+        match asked.split_once(' ').unwrap_or((&asked, "")) {
+            ("skims", _) => key
+                .and_then(|k| CachePlace::new(tc, k, false).read(store))
+                .unwrap_or_default(),
+            (_, of) => of
+                .parse()
+                .ok()
+                .and_then(|k: usize| sources.read(&files[0].get(k)?.path))
+                .map_or_default(|b| String::from_utf8_lossy(&b).into_owned().into_bytes()),
+        }
+    })
+    .ok()
+    .and_then(|ans| {
+        let mut r = Reader::new(&ans);
+        let name = |at: u32| Some(files[0].get(at as usize)?.path.clone());
+        let found: Vec<TestProgram> = (0..r.count())
             .map(|_| {
                 let (own, keep, named, module) =
-                    (r.u32(), r_u32s(r), r.u8() == 1, r.str().to_owned());
+                    (r.u32(), r_u32s(&mut r), r.u8() == 1, r.str().to_owned());
                 Some(TestProgram {
                     file: if own == u32::MAX {
                         None
@@ -381,9 +416,18 @@ pub fn test_programs(
                     here: r.u8() == 1,
                 })
             })
-            .collect()
+            .collect::<Option<_>>()?;
+        let rows: Vec<&[u8]> = (0..r.count()).map(|_| r.blob()).collect();
+        (r.ok() && r.at_end()).then(|| {
+            if let Some(key) = key {
+                for row in rows {
+                    CachePlace::new(tc, key, false).write(store, row);
+                }
+            }
+            found
+        })
     });
-    found.unwrap_or_else(|_| {
+    parsed.unwrap_or_else(|| {
         vec![TestProgram {
             file: None,
             keep: sources.list().into_iter().map(|e| e.path).collect(),
@@ -443,8 +487,6 @@ impl Session {
 /// The result of a run.
 #[derive(Default)]
 pub struct Output {
-    /// What the linter found, before any policy ([`Packages::lints`]).
-    pub analysis_diags: DiagBuf,
     /// With [`Packages::grants`]: the report of each capability that an entry
     /// point needs and the manifest does not list, used by the linked code or
     /// not (`cli.cap.total.needs`).
@@ -504,14 +546,6 @@ pub struct Output {
     pub counters: Counters,
     /// Each built unit interface's blob, by unit path.
     pub ifaces: Vec<(String, CacheSection)>,
-    /// Public modules of the package and dependencies, as seen by
-    /// an importer outside the package. Empty without `doc_scopes`.
-    pub doc_pages: Vec<String>,
-    /// With [`Packages::doc_scopes`], each module of the root package with
-    /// the names its scope binds: its own declarations and its `use`s.
-    /// Each scope is as `scope_names` of `selfhost/src/front/coordinator.hd`
-    /// writes it.
-    pub scopes: Vec<(String, Vec<u8>)>,
     /// With a [`Packages::query`], the front stage's answer to it, as
     /// `selfhost/src/ide/wire.hd` reads it.
     pub editor: Option<Vec<u8>>,
@@ -574,12 +608,6 @@ impl Output {
     /// Adds what a caller found, such as a linter.
     pub fn add(&mut self, found: &DiagBuf) {
         self.diags.append(found);
-        self.settle();
-    }
-
-    /// Puts what the lints found in the place of the diagnostics.
-    pub fn show_findings(&mut self) {
-        std::mem::swap(&mut self.diags, &mut self.analysis_diags);
         self.settle();
     }
 
@@ -790,13 +818,8 @@ pub struct Packages<'a> {
     /// and `hd test --release` for a test run, whose build profile stays
     /// checked.
     pub level: OptLevel,
-    /// Whether the output holds each root-package module's scope
-    /// ([`Output::scopes`]), which `hd doc` resolves its links in.
+    /// Whether the front stage computes each root-package module's doc scope.
     pub doc_scopes: bool,
-    /// Whether the linter runs over each module of the root package without
-    /// an error, and over what a check says of fetched packages
-    /// ([`Output::analysis_diags`]).
-    pub lints: bool,
     /// Outputs requested for [`Goal::Analyze`] and [`Goal::CheckTests`].
     pub check_output: CheckOutput,
     /// For `Goal::Analyze` and `Goal::CheckTests`: the files whose modules
@@ -1020,24 +1043,258 @@ fn std_source_error(std: &StandardLibrary, diags: &mut DiagBuf) {
     diags.error(&Code::INVALID_MANIFEST, NOWHERE, &message);
 }
 
+/// Runs a command-to-driver operation directly in `driver_stage.hd` (`CMD = 0x63`)
+/// over [`host::run_raw`], returning the raw wire reply without decoding
+/// `FrontDone` into [`Output`].
+pub fn run_cmd(
+    host: &Host<'_>,
+    package: &str,
+    packages: &Packages<'_>,
+    goal: &Goal,
+    op: u8,
+    extra: &[u8],
+) -> Result<(Vec<u8>, Counters), Box<diagnostics::Diag>> {
+    let verify_own = cfg!(debug_assertions)
+        || (cfg!(feature = "checked-builds") && (packages.checked || packages.verify_own));
+    let out = with_prepared(
+        host,
+        package,
+        packages,
+        goal,
+        BuildProfile::Checked,
+        false,
+        verify_own,
+        &[],
+        |tc, sets, listed, req| {
+            host::run_raw(host, tc, sets, listed, &[], |_| {
+                let mut w = Writer::default();
+                w.u8(op);
+                w.blob(&req);
+                w.bytes.extend_from_slice(extra);
+                w.u8(b'c');
+                w.bytes
+            })
+        },
+    );
+    out.counters.trace();
+    if let Some(diag) = stop_diag(host.std, &out) {
+        return Err(Box::new(diag));
+    }
+    Ok((out.reply, out.counters))
+}
+
+/// Converts a host-level failure on [`host::RawDriverOut`] into the diagnostic
+/// report that [`build_packages`] produces.
+#[must_use]
+pub fn stop_diag(std: &StandardLibrary, out: &host::RawDriverOut) -> Option<diagnostics::Diag> {
+    let mut diags = DiagBuf::default();
+    if out.std_err {
+        std_source_error(std, &mut diags);
+    } else if let Some(why) = &out.changed {
+        diags.internal_error(NOWHERE, why);
+    } else if let Some((stage, bug)) = &out.stage_stop {
+        diagnostics::report_stop(&mut diags, *stage, bug);
+    } else {
+        return None;
+    }
+    let row = diags.rows().next()?;
+    let code = (row.code != "unsupported" || !row.message.starts_with("internal-error: "))
+        .then(|| Code::named(row.code));
+    Some(diagnostics::Diag::error(code, row.message))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn with_prepared<R>(
+    host: &Host<'_>,
+    package: &str,
+    packages: &Packages<'_>,
+    goal: &Goal,
+    build_profile: BuildProfile,
+    checked: bool,
+    verify_own: bool,
+    session_deltas: &[u32],
+    f: impl for<'a> FnOnce(Toolchains, Vec<&'a dyn SourceSet>, Vec<Vec<SourceEntry>>, Vec<u8>) -> R,
+) -> R {
+    let supplied_std = (package != "std").then_some(host.std);
+    let root_std;
+    let std: &dyn SourceSet = if let Some(e) = supplied_std {
+        e
+    } else {
+        root_std = with_entry(host.sources);
+        &root_std
+    };
+    let ins = package_ins(host, package, packages, std);
+    let mut sets: Vec<&dyn SourceSet> = ins.iter().map(|p| p.sources).collect();
+    let std_hash = supplied_std.map_or_else(|| sources_hash(std, packages.std_leaf), |e| e.hash);
+    let toolchains = Toolchains::of(
+        packages.wasm_target,
+        &format!("a1=bounded;std={:032x}", std_hash.0),
+    );
+    let listed = listing(&ins);
+    let req = encode_driver_request(
+        host,
+        package,
+        packages,
+        goal,
+        &ins,
+        &sets,
+        &listed,
+        &toolchains,
+        build_profile,
+        checked,
+        verify_own,
+        host.executor.threads(),
+        session_deltas,
+    );
+    sets.extend_from_slice(&packages.host_declaration_sources);
+    f(toolchains, sets, listed, req)
+}
+
 /// `build`, for a root package with dependencies.
 #[must_use]
+#[allow(clippy::too_many_lines)]
 pub fn build_packages(
     host: &Host<'_>,
     package: &str,
     packages: &Packages<'_>,
     goal: &Goal,
 ) -> Output {
-    build_packages_inner(host, package, packages, goal, false).0
+    let build_profile = match goal {
+        Goal::Program { .. } | Goal::ReplInput { .. } | Goal::Fixture { .. } | Goal::Engine => {
+            packages.build_profile
+        }
+        Goal::Tests { .. } | Goal::Scenario { .. } | Goal::Analyze | Goal::CheckTests => {
+            BuildProfile::Checked
+        }
+    };
+    let checked = cfg!(feature = "checked-builds") && packages.checked;
+    let verify_own = cfg!(debug_assertions)
+        || (cfg!(feature = "checked-builds") && (packages.checked || packages.verify_own));
+    let pipeline = pipeline_key(
+        (packages.target, packages.level),
+        build_profile,
+        checked,
+        verify_own,
+    );
+    let threads = host.executor.threads();
+    let keep = host::HostKeep::standard(threads);
+    #[cfg(feature = "testing")]
+    keep.register_session(4, selfhost::Session::holding_tir_view(threads));
+    let session_deltas: Vec<u32> = packages.session.map_or_default(|s| {
+        s.deltas
+            .iter()
+            .map(|d| keep.blobs.push(CacheSection::whole(Arc::clone(d))))
+            .collect()
+    });
+    with_prepared(
+        host,
+        package,
+        packages,
+        goal,
+        build_profile,
+        checked,
+        verify_own,
+        &session_deltas,
+        |toolchains, sets, listed, mut req| {
+            let toolchain = toolchains.program;
+            host.store.runs(&toolchains.all());
+            if host.std.has_read_errors() {
+                let mut diags = DiagBuf::default();
+                std_source_error(host.std, &mut diags);
+                return failed_output(diags, packages, toolchain);
+            }
+            req.push(b'd');
+            let driver =
+                host::DriverHost::new(host, toolchains, Arc::clone(&keep), sets, listed, stage_of);
+            let reply = driver.run_coordinator(req);
+            keep.end_stages();
+            finish_build(
+                host,
+                &keep,
+                &driver,
+                packages,
+                goal,
+                toolchain,
+                build_profile,
+                pipeline,
+                reply,
+            )
+        },
+    )
 }
 
-/// Resolves the selected graph's interfaces without checking bodies or emitting.
-/// The bytes are what the packages say of their host traits
-/// (`selfhost/src/graph/owners.hd`), by which the caller knows which it grants.
-/// Existing interface records are reused by the subsequent check/build.
-#[must_use]
-pub fn package_hosts(host: &Host<'_>, package: &str, packages: &Packages<'_>) -> (Output, Vec<u8>) {
-    build_packages_inner(host, package, packages, &Goal::Analyze, true)
+#[allow(clippy::too_many_arguments)]
+fn finish_build(
+    host: &Host<'_>,
+    keep: &host::HostKeep,
+    driver: &host::DriverHost<'_>,
+    packages: &Packages<'_>,
+    goal: &Goal,
+    toolchain: Hash128,
+    build_profile: BuildProfile,
+    pipeline: Hash128,
+    reply: Result<Vec<u8>, NotImplemented>,
+) -> Output {
+    if host.std.has_read_errors() {
+        let mut diags = DiagBuf::default();
+        std_source_error(host.std, &mut diags);
+        return failed_output(diags, packages, toolchain);
+    }
+    if let Some(why) = driver.changed() {
+        let mut diags = DiagBuf::default();
+        diags.internal_error(NOWHERE, why);
+        return failed_output(diags, packages, toolchain);
+    }
+    if let Some((stage, bug)) = lock(&driver.stage_stop).take() {
+        return stop_output(keep, stage, &bug, packages, toolchain);
+    }
+    let bytes = match reply {
+        Ok(b) => b,
+        Err(bug) => return stop_output(keep, bug.stage, &bug, packages, toolchain),
+    };
+    let _span = hd_base::trace::span("phase", || "output".to_owned());
+    let Some(mut out) = decode_driver_done(
+        driver,
+        packages,
+        goal,
+        toolchain,
+        build_profile,
+        pipeline,
+        &bytes,
+    ) else {
+        let mut diags = DiagBuf::default();
+        diagnostics::report_stop(
+            &mut diags,
+            Stage::UnitGraph,
+            &NotImplemented::bug(Stage::UnitGraph, "the driver stage result does not read"),
+        );
+        return failed_output(diags, packages, toolchain);
+    };
+    out.texts = driver
+        .root_run
+        .sources
+        .texts
+        .get()
+        .cloned()
+        .unwrap_or_default()
+        .detach();
+    out.settle();
+    #[cfg(feature = "checked-report")]
+    if packages.checked && packages.report && (out.wasm.is_some() || !out.chunks.is_empty()) {
+        let positions = out.positions(&mut PositionPool::default());
+        let label = count_report_label();
+        let mut failed = DiagBuf::default();
+        for wasm in out.wasm.iter_mut().chain(&mut out.chunks) {
+            match positions.sites(wasm, &label) {
+                Ok(sites) => wasm.extend(sites),
+                Err(why) => failed.internal_error(NOWHERE, &why),
+            }
+        }
+        if !failed.is_empty() {
+            out.add(&failed);
+        }
+    }
+    out
 }
 
 /// The packages a run lists: the root, its dependencies and std, last.
@@ -1127,188 +1384,12 @@ fn pipeline_key(
     h.finish()
 }
 
-#[allow(clippy::too_many_lines)]
-fn build_packages_inner(
-    host: &Host<'_>,
-    package: &str,
-    packages: &Packages<'_>,
-    goal: &Goal,
-    metadata_only: bool,
-) -> (Output, Vec<u8>) {
-    let supplied_std = (package != "std").then_some(host.std);
-    let root_std;
-    let std: &dyn SourceSet = if let Some(e) = supplied_std {
-        e
-    } else {
-        root_std = with_entry(host.sources);
-        &root_std
-    };
-    let ins = package_ins(host, package, packages, std);
-    let sets: Vec<&dyn SourceSet> = ins.iter().map(|p| p.sources).collect();
-    let std_hash = supplied_std.map_or_else(|| sources_hash(std, packages.std_leaf), |e| e.hash);
-    let toolchains = Toolchains::of(
-        packages.wasm_target,
-        &format!("a1=bounded;std={:032x}", std_hash.0),
-    );
-    let toolchain = toolchains.program;
-    host.store.runs(&toolchains.all());
-    if host.std.has_read_errors() {
-        let mut diags = DiagBuf::default();
-        std_source_error(host.std, &mut diags);
-        return (failed_output(diags, packages, toolchain), Vec::new());
-    }
-    let build_profile = match goal {
-        Goal::Program { .. } | Goal::ReplInput { .. } | Goal::Fixture { .. } | Goal::Engine => {
-            packages.build_profile
-        }
-        Goal::Tests { .. } | Goal::Scenario { .. } | Goal::Analyze | Goal::CheckTests => {
-            BuildProfile::Checked
-        }
-    };
-    let checked = cfg!(feature = "checked-builds") && packages.checked;
-    let verify_own = cfg!(debug_assertions)
-        || (cfg!(feature = "checked-builds") && (packages.checked || packages.verify_own));
-    let pipeline = pipeline_key(
-        (packages.target, packages.level),
-        build_profile,
-        checked,
-        verify_own,
-    );
-    let threads = host.executor.threads();
-    let listed = listing(&ins);
-
-    // One unified DriverHost for all slots (0=driver, 1=front, 2=opt, 3=code, 4=tir_view).
-    let keep = host::HostKeep::standard(threads);
-    #[cfg(feature = "testing")]
-    keep.register_session(4, selfhost::Session::holding_tir_view(threads));
-
-    // Push REPL session deltas zero-copy into BlobArena.
-    let session_deltas: Vec<u32> = packages.session.map_or_default(|s| {
-        s.deltas
-            .iter()
-            .map(|d| keep.blobs.push(CacheSection::whole(Arc::clone(d))))
-            .collect()
-    });
-
-    let req = encode_driver_request(
-        host,
-        package,
-        packages,
-        goal,
-        metadata_only,
-        &ins,
-        &sets,
-        &listed,
-        &toolchains,
-        build_profile,
-        checked,
-        verify_own,
-        threads,
-        &session_deltas,
-    );
-    // After the packages' sets: every source of a package that is on disk, by
-    // which the check of `[host]` reads a module that this build leaves out.
-    let mut sets = sets;
-    sets.extend_from_slice(&packages.host_declaration_sources);
-    let driver = host::DriverHost::new(host, toolchains, Arc::clone(&keep), sets, listed, stage_of);
-    let reply = driver.run_coordinator(req);
-    keep.end_stages();
-
-    if host.std.has_read_errors() {
-        let mut diags = DiagBuf::default();
-        std_source_error(host.std, &mut diags);
-        return (failed_output(diags, packages, toolchain), Vec::new());
-    }
-    if let Some(why) = driver.changed() {
-        let mut diags = DiagBuf::default();
-        diags.internal_error(NOWHERE, why);
-        return (failed_output(diags, packages, toolchain), Vec::new());
-    }
-    if let Some((stage, bug)) = lock(&driver.stage_stop).take() {
-        return (
-            stop_output(&keep, stage, &bug, packages, toolchain),
-            Vec::new(),
-        );
-    }
-    let bytes = match reply {
-        Ok(b) => b,
-        Err(bug) => {
-            return (
-                stop_output(&keep, bug.stage, &bug, packages, toolchain),
-                Vec::new(),
-            );
-        }
-    };
-    let _span = hd_base::trace::span("phase", || "output".to_owned());
-    let Some((mut out, owners)) = decode_driver_done(
-        &driver,
-        packages,
-        goal,
-        metadata_only,
-        toolchain,
-        build_profile,
-        pipeline,
-        &bytes,
-    ) else {
-        let mut diags = DiagBuf::default();
-        diagnostics::report_stop(
-            &mut diags,
-            Stage::UnitGraph,
-            &NotImplemented::bug(Stage::UnitGraph, "the driver stage result does not read"),
-        );
-        return (failed_output(diags, packages, toolchain), Vec::new());
-    };
-    out.texts = driver
-        .root_run
-        .sources
-        .texts
-        .get()
-        .cloned()
-        .unwrap_or_default()
-        .detach();
-    out.settle();
-    #[cfg(feature = "checked-report")]
-    if packages.checked && packages.report && (out.wasm.is_some() || !out.chunks.is_empty()) {
-        let positions = out.positions(&mut PositionPool::default());
-        let label = count_report_label();
-        let mut failed = DiagBuf::default();
-        for wasm in out.wasm.iter_mut().chain(&mut out.chunks) {
-            match positions.sites(wasm, &label) {
-                Ok(sites) => wasm.extend(sites),
-                Err(why) => failed.internal_error(NOWHERE, &why),
-            }
-        }
-        if !failed.is_empty() {
-            out.add(&failed);
-        }
-    }
-    (out, if metadata_only { owners } else { Vec::new() })
-}
-
-fn stop_output(
-    keep: &host::HostKeep,
-    stage: Stage,
-    bug: &NotImplemented,
-    packages: &Packages<'_>,
-    toolchain: Hash128,
-) -> Output {
-    let mut diags = DiagBuf::default();
-    let s = if keep.ended_by(bug) == Some(true) {
-        bug.stage
-    } else {
-        stage
-    };
-    diagnostics::report_stop(&mut diags, s, bug);
-    failed_output(diags, packages, toolchain)
-}
-
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn encode_driver_request(
     host: &Host<'_>,
     package: &str,
     packages: &Packages<'_>,
     goal: &Goal,
-    metadata_only: bool,
     ins: &[PackageIn<'_>],
     sets: &[&dyn SourceSet],
     listed: &[Vec<SourceEntry>],
@@ -1441,11 +1522,11 @@ fn encode_driver_request(
 
     let flag_bits = [
         packages.single_file,
-        metadata_only,
+        false,
         packages.check_output == CheckOutput::DiagnosticsAndPositions || is_prog,
         packages.doc_scopes,
         packages.c_tables,
-        packages.lints,
+        false,
         packages.wasm_target == WasmTarget::Wasm64,
         build_profile == BuildProfile::Release,
         checked,
@@ -1534,7 +1615,6 @@ fn encode_driver_request(
             ide::Ask::Complete => 1u8,
             ide::Ask::Refers => 2u8,
             ide::Ask::Uses => 3u8,
-            ide::Ask::Annotate => 4u8,
         };
         w.u8(asks);
         w.u32(q.offset);
@@ -1559,8 +1639,6 @@ fn encode_driver_request(
         }
     }
     w_u32s(&mut w, session_deltas);
-    // Trailing `driver_stage` / `page_stage` job tag (`DRIVER = b'd'`).
-    w.u8(b'd');
     w.bytes
 }
 
@@ -1570,17 +1648,33 @@ struct Planned {
     case: TestCase,
 }
 
+fn stop_output(
+    keep: &host::HostKeep,
+    stage: Stage,
+    bug: &NotImplemented,
+    packages: &Packages<'_>,
+    toolchain: Hash128,
+) -> Output {
+    let mut diags = DiagBuf::default();
+    let s = if keep.ended_by(bug) == Some(true) {
+        bug.stage
+    } else {
+        stage
+    };
+    diagnostics::report_stop(&mut diags, s, bug);
+    failed_output(diags, packages, toolchain)
+}
+
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn decode_driver_done(
     driver: &host::DriverHost<'_>,
     packages: &Packages<'_>,
     goal: &Goal,
-    metadata_only: bool,
     toolchain: Hash128,
     profile: BuildProfile,
     pipeline: Hash128,
     bytes: &[u8],
-) -> Option<(Output, Vec<u8>)> {
+) -> Option<Output> {
     let mut r = Reader::new(bytes);
     if r.u8() != 1 {
         return None;
@@ -1589,8 +1683,7 @@ fn decode_driver_done(
     let front_sec = driver.keep.blobs.get(front_blob).ok()?;
     let (mut out, mut plan, host_owners) = {
         let _records = hd_base::trace::span("phase", || "records".to_owned());
-        let _package_result =
-            (!metadata_only).then(|| hd_base::trace::span("task", || "PackageResult".to_owned()));
+        let _package_result = hd_base::trace::span("task", || "PackageResult".to_owned());
         decode_front_done(
             driver,
             packages,
@@ -1732,13 +1825,12 @@ fn decode_driver_done(
     if out.diags.has_errors() {
         out.wasm = None;
         out.chunks.clear();
-        out.analysis_diags = DiagBuf::default();
     }
     if out.wasm.is_none() {
         out.session_added = None;
     }
     if packages.c_tables {
-        out.c_tables.clone_from(&host_owners);
+        out.c_tables = host_owners;
     }
     out.test_bodies = plan
         .iter()
@@ -1752,7 +1844,7 @@ fn decode_driver_done(
     out.tests = plan.into_iter().map(|p| p.case).collect();
     out.counters.sort();
     out.counters.trace();
-    Some((out, host_owners))
+    Some(out)
 }
 
 #[allow(clippy::too_many_lines)]
@@ -1785,9 +1877,13 @@ fn decode_front_done(
         .map(|_| (r.u32() as usize, r.u32(), r.u32(), r.str().to_owned()))
         .collect();
     let poison = r.str().to_owned();
+    let diags = DiagBuf::read(&mut r);
+    // Skip lint findings (consumed inside `driver_stage` by `cmd.hd`).
+    for _ in 0..r.count() {
+        r.blob();
+    }
     let mut out = Output {
-        diags: DiagBuf::read(&mut r),
-        analysis_diags: DiagBuf::read(&mut r),
+        diags,
         profile,
         target: packages.target,
         features: packages.features,
@@ -1935,10 +2031,14 @@ fn decode_front_done(
         .collect();
     let host_owners = r.blob().to_vec();
     out.editor = (r.u8() != 0).then(|| r.blob().to_vec());
-    out.doc_pages = r_strs(&mut r);
-    out.scopes = (0..r.count())
-        .map(|_| (r.str().to_owned(), r.blob().to_vec()))
-        .collect();
+    // Skip doc_pages and doc_scopes (consumed inside `driver_stage` by `cmd.hd`).
+    for _ in 0..r.count() {
+        r.str();
+    }
+    for _ in 0..r.count() {
+        r.str();
+        r.blob();
+    }
     let tp = r.blob();
     let plan = if tp.is_empty() {
         Vec::new()
@@ -2163,99 +2263,6 @@ fn failed_output(diags: DiagBuf, packages: &Packages<'_>, toolchain: Hash128) ->
     };
     output.settle();
     output
-}
-
-/// What a tool asks of a source file before it builds: whether the text
-/// has a `tests:` block and whether it holds a fence (`` ``` ``), so may
-/// hold a doc test.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SourceFlags {
-    pub path: String,
-    pub tests_block: bool,
-    pub fences: bool,
-    pub doc_includes: bool,
-}
-
-/// Each file's [`SourceFlags`], from its skim: an unchanged file's from
-/// its set's last-run record, so only a changed file is read
-/// (`crates/hd_cache/DESIGN.md` §5.5).
-#[must_use]
-pub fn source_flags(
-    package: &str,
-    sources: &dyn SourceSet,
-    store: &dyn CacheStore,
-) -> Vec<SourceFlags> {
-    tool_answer(package, sources, store, b'f', &[], |r, files| {
-        (0..r.count())
-            .map(|_| {
-                Some(SourceFlags {
-                    path: files.get(r.u32() as usize)?.path.clone(),
-                    tests_block: r.u8() != 0,
-                    fences: r.u8() != 0,
-                    doc_includes: r.u8() != 0,
-                })
-            })
-            .collect()
-    })
-    .unwrap_or_default()
-}
-
-fn tool_answer<T>(
-    package: &str,
-    sources: &dyn SourceSet,
-    store: &dyn CacheStore,
-    what: u8,
-    rest: &[u8],
-    read: impl FnOnce(&mut Reader<'_>, &[SourceEntry]) -> Option<T>,
-) -> Result<T, String> {
-    // The place of a source set's skims, which a run's front stage shares.
-    let tc = Toolchains::of(
-        WasmTarget::Wasm32,
-        &format!("a1=bounded;std={:032x}", STD_HASH.0),
-    )
-    .front;
-    let alone = [PackageIn {
-        name: package,
-        identity: package,
-        sources,
-        scope: Scope::All,
-        requires: Vec::new(),
-        entries: Vec::new(),
-        dev_requires: Vec::new(),
-    }];
-    let files = listing(&alone);
-    let key = sources
-        .identity()
-        .map(|id| hd_cache::depfiles_key(tc, &format!("src:{:032x}", id.0)));
-    let mut job = Writer::default();
-    job.u8(what);
-    write_packages(&mut job, &alone, &files);
-    job.bytes.extend_from_slice(rest);
-    let ans = hd_base::syntax::modules(&job.bytes, &mut |asked| {
-        let asked = String::from_utf8_lossy(asked);
-        match asked.split_once(' ').unwrap_or((&asked, "")) {
-            ("skims", _) => key
-                .and_then(|k| CachePlace::new(tc, k, false).read(store))
-                .unwrap_or_default(),
-            (_, of) => of
-                .parse()
-                .ok()
-                .and_then(|k: usize| sources.read(&files[0].get(k)?.path))
-                .map_or_default(|b| String::from_utf8_lossy(&b).into_owned().into_bytes()),
-        }
-    })?;
-    let mut r = Reader::new(&ans);
-    let found = read(&mut r, &files[0]);
-    let rows: Vec<&[u8]> = (0..r.count()).map(|_| r.blob()).collect();
-    let found = found
-        .filter(|_| r.ok() && r.at_end())
-        .ok_or_else(|| "the package of a run does not read".to_owned())?;
-    if let Some(key) = key {
-        for rows in rows {
-            CachePlace::new(tc, key, false).write(store, rows);
-        }
-    }
-    Ok(found)
 }
 
 fn write_packages(w: &mut Writer, packages: &[PackageIn<'_>], files: &[Vec<SourceEntry>]) {
