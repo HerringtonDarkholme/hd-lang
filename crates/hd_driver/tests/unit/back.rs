@@ -341,7 +341,7 @@ fn back_host_primitives_work_and_reject_freed_blobs() {
 fn a_build_leaks_no_blob() {
     let store = hd_testkit::warm_std_store();
     let of = Wanted {
-        files: &[("main.hd", "pub fn main() -> void:\n    pass\n")],
+        files: &[("main.hd", include_str!("../programs/empty.hd"))],
         build: "dev",
         ..Wanted::default()
     };
