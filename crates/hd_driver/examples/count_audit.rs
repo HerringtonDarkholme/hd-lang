@@ -1,9 +1,10 @@
 //! Checked count audit, one run per named program (no timings or full suite).
 //! ```sh
-//! HD_CACHE=target/count-audit cargo run -p hd_driver --features checked-report \
+//! HD_CACHE=target/count-audit cargo run -p hd_driver \
 //! --example count_audit -- bench/programs/closures/main.hd
 //! ```
-#[cfg(feature = "checked-report")]
+use hd_testkit::stages::{Wanted, module};
+
 fn main() {
     use hd_base::SliceSort as _;
     use std::io::Write as _;
@@ -26,7 +27,6 @@ fn main() {
         programs.sort_stable();
     }
     let inputs = catalogue_inputs(&root, cases).unwrap_or_else(|error| failed(&error));
-    let store = hd_cache::MemoryStore::default();
     let mut stdout = std::io::stdout().lock();
     for program in programs {
         let source = std::fs::read_to_string(&program).expect("program source");
@@ -34,25 +34,22 @@ fn main() {
             .ok()
             .and_then(|path| inputs.get(&path));
         stdout
-            .write_all(audit(&program, &source, &store, input).as_bytes())
+            .write_all(audit(&program, &source, input).as_bytes())
             .unwrap();
     }
 }
 
-#[cfg(feature = "checked-report")]
 fn failed<T>(error: &std::io::Error) -> T {
     eprintln!("benchmarks: {error}");
     std::process::exit(1)
 }
 
-#[cfg(feature = "checked-report")]
 struct RunInput {
     args: Vec<String>,
     read: Vec<String>,
     cwd: std::path::PathBuf,
 }
 
-#[cfg(feature = "checked-report")]
 fn catalogue_inputs(
     root: &std::path::Path,
     cases: Vec<hd_testkit::BenchmarkCase>,
@@ -84,7 +81,6 @@ fn catalogue_inputs(
     Ok(inputs)
 }
 
-#[cfg(feature = "checked-report")]
 fn input_options(input: Option<&RunInput>) -> String {
     let Some(input) = input else {
         return String::new();
@@ -107,43 +103,25 @@ fn input_options(input: Option<&RunInput>) -> String {
 }
 
 /// Builds `source` as a checked program that asks for the count report
-/// (`Packages::report`; `checked` alone links no report hooks), runs it on
+/// (`checked` alone links no report hooks), runs it on
 /// Node, and returns its JSONL: one `{program, sites}` record per report.
-#[cfg(feature = "checked-report")]
-fn audit(
-    program: &str,
-    source: &str,
-    store: &hd_cache::MemoryStore,
-    input: Option<&RunInput>,
-) -> String {
-    use hd_driver::{Goal, Packages};
-    use hd_project::MemorySources;
+fn audit(program: &str, source: &str, input: Option<&RunInput>) -> String {
     use std::{io::Write as _, process::Stdio};
-    hd_driver::copy_report_label(program);
-    let mut sources = MemorySources::default();
-    sources.insert("main.hd", source);
+    let mut files = vec![("main.hd".to_owned(), source.to_owned())];
     if std::path::Path::new(program).is_file() {
-        sources =
-            hd_testkit::benchmark_sources(std::path::Path::new(program)).unwrap_or_else(|error| {
-                eprintln!("{program}: {error}");
-                std::process::exit(1)
-            });
+        files = hd_testkit::benchmark_files(program.as_ref()).unwrap_or_else(|error| {
+            eprintln!("{program}: {error}");
+            std::process::exit(1)
+        });
     }
-    let host = hd_testkit::serial_host(&sources, store);
-    let out = hd_driver::build_packages(
-        &host,
-        "audit",
-        &Packages {
-            checked: true,
-            report: true,
-            ..Packages::default()
-        },
-        &Goal::Program {
-            entry: "main".into(),
-        },
-    );
-    assert!(!out.diags.has_errors(), "{program}: {}", out.render());
-    let wasm = out.wasm.expect("checked program");
+    let files: Vec<_> = files.iter().map(|(p, text)| (&p[..], &text[..])).collect();
+    let wasm = module(&Wanted {
+        files: &files,
+        build: "checked",
+        report: true,
+        label: program,
+        ..Wanted::default()
+    });
     let node = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/node.ts");
     let options = input_options(input);
     let script = format!(
@@ -182,14 +160,14 @@ fn audit(
 }
 
 /// #2765: the example printed nothing, because it built without
-/// `Packages::report`. The probe's `grow` runs twice and keeps a second
+/// the report. The probe's `grow` runs twice and keeps a second
 /// owner of a counted string across a list push, so its record must name the
 /// program and `grow`'s site counted twice.
-#[cfg(all(test, feature = "checked-report"))]
+#[cfg(test)]
 #[test]
 fn a_named_program_reports_its_count_sites() {
     let source = include_str!("../tests/std_rt/count_audit_probe.hd");
-    let report = audit("probe.hd", source, &hd_cache::MemoryStore::default(), None);
+    let report = audit("probe.hd", source, None);
     let records: Vec<&str> = report.lines().collect();
     assert!(!records.is_empty(), "no count report: {report:?}");
     for record in &records {
@@ -200,13 +178,13 @@ fn a_named_program_reports_its_count_sites() {
     }
     assert!(
         report.contains(
-            r#"{"function":"audit/main/grow","file":"probe.hd","line":5,"reason":"second owner","count":"2"}"#
+            r#"{"function":"app/main/grow","file":"probe.hd","line":5,"reason":"second owner","count":"2"}"#
         ),
         "no `grow` site counted twice: {report}"
     );
 }
 
-#[cfg(all(test, feature = "checked-report"))]
+#[cfg(test)]
 #[test]
 fn catalogue_inputs_round_trip_in_javascript_and_unknown_grants_stay_default() -> std::io::Result<()>
 {
@@ -244,9 +222,4 @@ fn catalogue_inputs_round_trip_in_javascript_and_unknown_grants_stay_default() -
         assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
     }
     Ok(())
-}
-
-#[cfg(not(feature = "checked-report"))]
-fn main() {
-    panic!("count_audit requires --features checked-report");
 }

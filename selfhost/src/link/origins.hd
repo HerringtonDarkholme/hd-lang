@@ -8,93 +8,13 @@
 ## Cost: linear in the code, plus a sort of what each function names.
 use std.collections.Set
 
-use pkg.emit.codec.{Coded, In, Out}
-use pkg.emit.sym.{Global, Reason, Sym}
+use pkg.emit.sym.{Global, Sym}
 use pkg.emit.unit.{CountAction, CountOrigin, Func, Ins}
 use pkg.hash.xxh3.Hash128
 use pkg.link.data.{Layout, STATIC_BASE, is_pending}
 use pkg.link.linker.Linker
+use pkg.link.origin_map.{CountOperation, FunctionOrigins, StaticData}
 use pkg.wasm_opt.ins.NONE
-
-## A count that the final code has, by its bytes from the start of the
-## function's body.
-@derive(Eq, Debug)
-pub struct CountOperation:
-    pub offset: u32
-    pub origin: u32?
-    pub action: CountAction
-    ## A source type or a runtime object.
-    pub subject: string
-    pub reason: Reason
-
-@derive(Eq, Debug)
-pub enum StaticData:
-    Bytes(List[u8])
-    Named(string)
-    ## The function of each slot.
-    VTable(List[u32])
-
-@derive(Eq, Debug)
-pub struct FunctionOrigins:
-    pub index: u32
-    pub name: string
-    ## The source item's path; a function of the runtime has none.
-    pub item: string?
-    pub type_args: List[string]
-    ## The origins of the code that the emitter made.
-    pub before_opt: List[u32?]
-    pub counts: List[CountOperation]
-    ## Each instruction's bytes from the start, and its origin; the `end` that
-    ## closes the body is the last. One of a function in the low-level IR has its
-    ## number, as its place in the bytes is of no use to a reader.
-    pub instructions: List[(u32, u32?)]
-    pub locals: List[string?]
-    pub statics: List[(u32, StaticData)]
-    pub globals: List[(u32, string)]
-
-impl Coded for CountOperation:
-    fn put(&self, o: &mut Out) -> void:
-        self.offset.put(o)
-        self.origin.put(o)
-        self.action.put(o)
-        self.subject.put(o)
-        self.reason.put(o)
-
-    # The compiler reads it.
-    fn get(_i: &mut In) -> CountOperation?:
-        .None
-
-impl Coded for StaticData:
-    fn put(&self, o: &mut Out) -> void:
-        match self:
-            .Bytes(bytes) =>
-                o.w.u8(0)
-                bytes.put(o)
-            .Named(name) =>
-                o.w.u8(1)
-                name.put(o)
-            .VTable(slots) =>
-                o.w.u8(2)
-                slots.put(o)
-
-    fn get(_i: &mut In) -> StaticData?:
-        .None
-
-impl Coded for FunctionOrigins:
-    fn put(&self, o: &mut Out) -> void:
-        self.index.put(o)
-        self.name.put(o)
-        self.item.put(o)
-        self.type_args.put(o)
-        self.before_opt.put(o)
-        self.counts.put(o)
-        self.instructions.put(o)
-        self.locals.put(o)
-        self.statics.put(o)
-        self.globals.put(o)
-
-    fn get(_i: &mut In) -> FunctionOrigins?:
-        .None
 
 ## `f`'s note of a count at `origin`, which is then a number past its
 ## instructions.
@@ -108,17 +28,6 @@ pub fn source_origin(f: &Func, origin: u32?) -> u32?:
     match count_note(f, origin):
         .Some(note) => note.origin
         .None => origin
-
-pub fn reason_text(r: &Reason) -> string:
-    match r:
-        .Stored => "stored"
-        .SecondOwner => "second owner"
-        .LastUse => "last use"
-        .Overwritten => "overwritten"
-        .Cancelled => "cancelled"
-        .PointerLoan => "pointer loan"
-        .ByDesign => "by design"
-        .Conservative(site) => "conservative: $site"
 
 ## Records what the emitter made, before a pass of the link runs. A function
 ## that had its own passes where it was emitted has this from before those, and one
@@ -313,6 +222,7 @@ fn global_name(g: &Global, storage: &Map[Hash128, string]) -> string:
     out
 
 tests:
+    use pkg.link.origin_map.reason_text
     use pkg.emit.rt.probe.key
     use pkg.emit.sym.DataAddr
     use pkg.emit.unit.LOCAL

@@ -7,7 +7,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use hd_driver::{BuildProfile, Goal, OptLevel, Packages};
 use hd_host::internals::Shared;
 use hd_host::{EngineConfig, HostIo, RunOptions};
 use hd_run::{Grants, HostSetup, Limits, Outcome};
@@ -26,26 +25,7 @@ mod power_loss;
 mod time;
 
 pub(crate) fn build(source: &str) -> Vec<u8> {
-    let mut sources = hd_project::MemorySources::default();
-    sources.insert("main.hd", source);
-    let store = hd_testkit::warm_std_store();
-    let host = hd_testkit::serial_host(&sources, &store);
-    let out = hd_driver::build_packages(
-        &host,
-        "app",
-        &Packages {
-            target: hd_base::EngineTarget::Native,
-            level: OptLevel::Dev,
-            checked: true,
-            build_profile: BuildProfile::Checked,
-            ..Default::default()
-        },
-        &Goal::Program {
-            entry: "main".into(),
-        },
-    );
-    assert!(!out.diags.has_errors(), "{}", out.render());
-    out.wasm.expect("a program")
+    hd_testkit::stages::program_wasm(source, "checked native").expect("a program")
 }
 
 /// What one run printed, and how it ended: the outcome, or the error

@@ -2,21 +2,20 @@
 # `crates/hd_driver/tests/conformance.rs` runs, an instance per job. No build of
 # `hd` holds it.
 #
-# It asks for its next job, a JSON [`Job`], and gives the answer in column 1,
-# JSON too. An empty job ends it. While one runs it asks for what it needs: a
-# JSON [`Ask`], and for a write a newline and the text. An answer starts with a
-# byte, 1 for what was asked, 0 for nothing of that name and 2 for a failure,
-# whose message follows.
+# A job is a JSON [`Job`], and what it asks is for [`pkg.cases.asks`] and [`Ask`].
 #
 # Cost: a job is one case, so it takes what the case's builds and runs do, and
 # about ten requests. The first job reads the index and each case that it names,
 # and the last has a record of each.
+use pkg.cases.asks.{Asks, json, read}
+use pkg.cases.builds.Driver
+use pkg.conformance.builds.{cases, made}
 use pkg.conformance.judge.Ran
 use pkg.conformance.run.{Item, Part, Plan, finish, plan, run}
 use pkg.conformance.settings.Given
-use pkg.conformance.suite.{Build, Built, Done, Run, Suite}
+use pkg.conformance.suite.{Build, Built, Done, Module, Run, Suite}
+use pkg.hash.xxh3.xxh3_128
 use pkg.host.Compiler
-use std.encoding.json.{decode, encode}
 use std.encoding.{Deserialize, Serialize}
 
 @derive(Deserialize)
@@ -29,91 +28,61 @@ enum Job:
     ## took: a `Result`, of a `Report`.
     Finish(part: Part, given: Given, plan: Plan, ran: List[Ran], seconds: f64)
 
+# What only this program asks.
 @derive(Serialize)
 enum Ask:
-    Read(path: string)
-    ## The JSON of each name in a folder and whether it is a folder.
-    List(path: string)
-    Write(path: string)
-    ## The JSON of a `Built`.
-    Build(build: Build)
-    ## The JSON of a `Done`.
-    Run(run: Run)
+    ## The JSON of a `Done`, of the module in a blob that a run of the driver left.
+    Run(wasm: (u32, u32), run: Run)
     Warm
     Log(line: string)
     Clock
     CodeCache
+    ## The JSON of the nanoseconds of each kind of task of a run of the driver.
+    Times(run: u32)
 
 struct Host:
-    compiler: *mut dyn Compiler
-
-enum Answer:
-    Given(bytes: List[u8])
-    Nothing
-    Failed(why: string)
-
-impl Host:
-    fn ask(&self, asked: Ask, text: string = "") -> Answer:
-        let mut request = json(asked)
-        request.push(10)
-        request.extend(text.to_utf8())
-        let mut answer = List::filled(self.compiler.ask(&request), u8(0))
-        self.compiler.answer(&mut answer)
-        rest := answer.slice(1, answer.len())
-        match answer[0]:
-            1 => .Given(rest)
-            0 => .Nothing
-            _ => .Failed(string::from_utf8_lossy(rest))
-
-    # An answer that there always is.
-    fn given(&self, asked: Ask, text: string = "") -> Result[List[u8], string]:
-        match self.ask(asked, text):
-            .Given(bytes) => .Ok(bytes)
-            .Nothing => .Err("no such file")
-            .Failed(why) => .Err(why)
+    asks: Asks
+    # The run and the blob of each module that the job made.
+    modules: List[(u32, u32)] = []
 
 impl Suite for Host:
     fn read!(&self, path: string) -> Result[string?, string]:
-        match self.ask(.Read(path)):
-            .Given(bytes) =>
-                match string::from_utf8(bytes):
-                    .Ok(text) => .Ok(.Some(text))
-                    .Err(_) => .Err("it is not UTF-8")
-            .Nothing => .Ok(.None)
-            .Failed(why) => .Err(why)
+        self.asks.read(path)
 
     fn list!(&self, path: string) -> Result[List[(string, bool)]?, string]:
-        match self.ask(.List(path)):
-            .Given(bytes) => .Ok(.Some(read(bytes)))
-            .Nothing => .Ok(.None)
-            .Failed(why) => .Err(why)
+        self.asks.list(path)
 
     fn write!(&mut self, path: string, text: string) -> Result[void, string]:
-        self.given(.Write(path), text).map(fn(_bytes): pass)
+        self.asks.write(path, text)
 
     fn build!(&mut self, build: Build) -> Result[Built, string]:
-        .Ok(read(self.given(.Build(build))?))
+        started := self.clock!()
+        gave := made(&self.asks, &build)?
+        let mut built = Built { cases: cases(&gave)?, seconds: self.clock!() - started }
+        if build.timings:
+            built.stages = read(self.asks.given(Ask.Times(gave.run()))?)
+        for (run, blob) in gave.wasm:
+            digest := if build.digests: xxh3_128(&self.asks.blob(run, blob)?).hex() else: ""
+            built.module = .Some(Module { number: self.modules.len(), digest })
+            self.modules.push((run, blob))
+        built.diagnostics = gave.diagnostics
+        built.rendered = gave.rendered
+        .Ok(built)
 
     fn run!(&mut self, run: Run) -> Result[Done, string]:
-        .Ok(read(self.given(.Run(run))?))
+        .Ok(read(self.asks.given(Ask.Run(self.modules[run.module], run))?))
 
     fn warm!(&mut self) -> void:
-        _ := self.given(.Warm)
+        _ := self.asks.given(Ask.Warm)
 
     fn log!(&mut self, line: string) -> void:
-        _ := self.given(.Log(line))
+        _ := self.asks.given(Ask.Log(line))
 
     fn clock!(&self) -> f64:
-        read(self.given(.Clock).expect("the host has a clock"))
+        read(self.asks.given(Ask.Clock).expect("the host has a clock"))
 
     fn code_cache!(&self) -> string:
-        self.given(.CodeCache).map(fn(b): string::from_utf8_lossy(b)).unwrap_or("")
-
-fn json[T < Serialize](value: T) -> List[u8]:
-    encode(value).expect("no job holds a number JSON cannot").to_utf8()
-
-fn read[T < Deserialize](bytes: List[u8]) -> T:
-    decode(string::from_utf8_lossy(bytes)).expect("the harness writes what the runner reads")
+        self.asks.given(Ask.CodeCache).map(fn(b): string::from_utf8_lossy(b)).unwrap_or("")
 
 fn answer!(job: Job) -> List[u8] $ Suite:
     match job:
@@ -123,10 +92,6 @@ fn answer!(job: Job) -> List[u8] $ Suite:
 
 pub fn main!() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
-    while true:
-        let mut job = List::filled(compiler.ask(&"next".to_utf8()), u8(0))
-        if job.is_empty():
-            return
-        compiler.answer(&mut job)
-        $.with(Suite=box(Host { compiler })):
-            compiler.bytes(1, &answer!(read(job)))
+    while (job := Asks { compiler }.job()).is_some():
+        $.with(Suite=box(Host { asks: Asks { compiler } })):
+            compiler.bytes(1, &answer!(read(job.unwrap())))

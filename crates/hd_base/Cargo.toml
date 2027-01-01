@@ -6,10 +6,12 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 include.workspace = true
-description = "IDs, spans, hashes, fuel, diagnostics, a file's syntax columns, the build profile and the engine target; the leaf crate (hd compiler internals, no stable API; install `hd-lang`)"
+description = "Hashes, hash tables of a fixed order, sorts and the entry codec; the leaf crate (hd compiler internals, no stable API; install `hd-lang`)"
 
 [dependencies]
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
 hashbrown = { version = "0.17.1", default-features = false }
 
 [lints]

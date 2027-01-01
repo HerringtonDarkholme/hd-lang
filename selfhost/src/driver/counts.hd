@@ -1,0 +1,75 @@
+## What the back half of a run did, as the optimizer's and the linker's stages
+## count it ([`pkg.driver.run`]), for `HD_TRACE` and the compiler's own tests.
+use pkg.driver.done.Done
+use pkg.types.wire.{Reader, reader}
+
+pub struct Counts:
+    ## The rows of types that a dev link's graph of declarations wrote.
+    pub decl_rows: u32 = 0
+    ## The instances whose units the link emitted, and how many it took from the
+    ## store.
+    pub units_emitted: List[string] = []
+    pub units_reused: u32 = 0
+    ## The owned bodies, and the checked ones, decoded from their stored bytes.
+    pub owned_decoded: List[string] = []
+    pub tir_decoded: List[string] = []
+    ## What each function cost that the link emitted, where a test asks for it.
+    pub prices: List[(string, u64)] = []
+    pub linked_functions: u32 = 0
+    pub shims_emitted: u32 = 0
+    ## The bodies that units were emitted from.
+    pub link_bodies: u32 = 0
+    ## The bodies and the instances that the ownership passes ran on, and those
+    ## that a release walk inlined.
+    pub bodies_owned: List[string] = []
+    pub instances_owned: List[string] = []
+    pub bodies_inlined: List[string] = []
+    pub inlined_decoded: List[string] = []
+    ## The bodies that collection read in a stage, and the collections that gave
+    ## the program that an earlier build kept.
+    pub collected_bodies: u32 = 0
+    pub collected_again: u32 = 0
+    pub owned_serial_probes: u32 = 0
+    pub batched_inlines: u32 = 0
+    ## The bodies whose elaborated form was verified, those of them with no entry
+    ## in the store, and those that came from the store.
+    pub elaborated_verified: u32 = 0
+    pub uncached_owned: u32 = 0
+    pub stored_verified: u32 = 0
+
+## Those of the run `done`.
+pub fn counts(done: &Done) -> Counts:
+    let mut out = Counts {}
+    if done.counters.is_empty():
+        return out
+    let mut r = reader(done.counters.clone())
+    if done.linked:
+        out.decl_rows = r.u32()
+        out.units_emitted = names(&mut r)
+        out.owned_decoded = names(&mut r)
+        out.tir_decoded = names(&mut r)
+        out.prices = [for _ in 0..r.count() => (r.str(), r.u64())]
+        out.linked_functions = r.u32()
+        out.units_reused = r.u32()
+        out.shims_emitted = r.u32()
+        out.link_bodies = r.u32()
+    out.bodies_owned = names(&mut r)
+    out.instances_owned = names(&mut r)
+    out.bodies_inlined = names(&mut r)
+    out.inlined_decoded = names(&mut r)
+    out.collected_bodies = r.u32()
+    out.collected_again = r.u32()
+    out.owned_serial_probes = r.u32()
+    out.batched_inlines = r.u32()
+    out.elaborated_verified = r.u32()
+    out.uncached_owned = r.u32()
+    out.stored_verified = r.u32()
+    if !r.ok() || !r.at_end():
+        panic("the counts of a run do not read")
+    out
+
+# In the order of their text.
+fn names(r: &mut Reader) -> List[string]:
+    let mut out = [for _ in 0..r.count() => r.str()]
+    out.sort()
+    out

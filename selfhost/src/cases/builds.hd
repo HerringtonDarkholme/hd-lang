@@ -1,0 +1,609 @@
+## The builds of a case: the request that each view needs, made as the program `hd`
+## makes its own ([`pkg.driver.request`]), and what the driver says of the run
+## ([`pkg.driver.done`]) as the data that the views read ([`pkg.cases.build`]).
+##
+## Cost: a build takes what the driver does; reading it is linear in what the view
+## asks for.
+use pkg.cases.build.{
+    Asked,
+    Body,
+    Built,
+    Code,
+    Count,
+    Field,
+    Function,
+    Goal,
+    Layout,
+    Module,
+    Niche,
+    Place,
+    Static,
+    Test,
+    joined,
+}
+use pkg.cases.case.{Build, Dependency, Program, repl_file}
+use pkg.cases.spans.{Spans, spans_of}
+use pkg.diag.record.{Report as Record, read_reports}
+use pkg.diag.rows.read_row
+use pkg.driver.done.{Done, read_done, test_plan}
+use pkg.command.hosts.host_wire
+use pkg.driver.request.{
+    CMD_RUN,
+    CmdReq,
+    F_APPEND_STD,
+    F_CHECKED,
+    F_HAS_HOSTS,
+    F_HAS_SESSION,
+    F_MAP_INSTRUCTIONS,
+    F_NATIVE_TARGET,
+    F_OPTIMIZED,
+    F_RELEASE_PROFILE,
+    F_RENDER_TIR,
+    F_SESSION_LINKED,
+    F_SINGLE_FILE,
+    F_STD_AS_ROOT,
+    F_VERIFY_HITS,
+    F_VERIFY_OWN,
+    F_VERIFY_TIR,
+    F_WANTS_POSITIONS,
+    F_WASM64,
+    HostPkgWire,
+    PkgWire,
+    Probe,
+    REQ_GOAL_ANALYZE,
+    REQ_GOAL_CHECK_TESTS,
+    REQ_GOAL_FIXTURE,
+    REQ_GOAL_PROGRAM,
+    REQ_GOAL_REPL_INPUT,
+    REQ_GOAL_TESTS,
+    encode_cmd_req,
+}
+use pkg.emit.codec.{In, new_in, read as read_coded}
+use pkg.emit.unit.CountAction
+use pkg.front.done.{CHECK_BODIES, CHECK_FRAMES, FrontDone, FrontWant, read_front_done}
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.link.origin_map.{CountOperation, FunctionOrigins, StaticData, reason_text}
+use pkg.modules.paths.{Role, role_of}
+use pkg.resolve.diag.Diag
+use pkg.resolve.src.Span
+use pkg.syntax.std_manifest.content_stamp
+use pkg.testkit.std_files.undocumented
+use pkg.types.wire.{Reader, reader}
+use std.encoding.Serialize
+use std.ops.Default
+
+## Where a `std` build puts the case: a std module of its own unit, which may use
+## the runtime's modules and the root std modules alike.
+let STD_CASE: string = "rt_tests/stage_case.hd"
+let STD_CASE_MODULE: string = "rt_tests.stage_case"
+
+## The store of a run.
+@derive(Serialize, Debug, Eq)
+pub enum Store:
+    ## The one that every case shares.
+    Shared
+    ## One of this job alone, of this name, empty at first.
+    Own(name: string)
+    ## One of this job alone over the entries of std's modules, which no run adds
+    ## to.
+    OverStd(name: string)
+
+## What a run of the driver is over.
+@derive(Serialize, Debug)
+pub struct Drive:
+    pub store: Store = .Shared
+    pub threads: u32 = 1
+    ## Whether the host times each kind of task.
+    pub timed: bool = false
+    ## What the host's hash tables order their rows by.
+    pub hash_seed: u64 = 0
+    ## The stage whose entries have keys as if another build of it made them: 1 the
+    ## front stage, 2 the optimizer, 3 the emitter.
+    pub edited: u8 = 0
+    ## Modules of std that the run has in place of std's own or beside them.
+    pub std: List[(string, string)] = []
+    ## The one of those that no key of std's other modules holds.
+    pub leaf: string? = .None
+    ## The files of each package but std. With none, std is the root.
+    pub sets: List[List[(string, string)]] = []
+    pub wasm64: bool = false
+    ## What earlier inputs of a session left, each by its run and its blob.
+    pub deltas: List[(u32, u32)] = []
+
+## The driver, and the blobs that its runs leave until the case ends.
+pub trait Driver:
+    ## Runs the driver for the request `job`: the run's number and its answer.
+    fn drive(&self, on: Drive, job: List[u8]) -> Result[(u32, List[u8]), string]
+    fn blob(&self, run: u32, blob: u32) -> Result[List[u8], string]
+    ## Each line that the first `end` bytes of a module print as, and the byte it
+    ## starts at.
+    fn printed(&self, run: u32, blob: u32, end: usize) -> Result[List[(u64, string)], string]
+    ## The text of a module of std.
+    fn std_text(&self, path: string) -> Result[string, string]
+
+## What one run of the driver made.
+pub struct Made:
+    pub run: u32
+    pub built: Built
+    pub done: Done
+    pub front: FrontDone
+    pub origins: List[FunctionOrigins]
+    release: bool
+
+## Builds `program` as `build` for `goal`.
+##
+## Cost: one run of the driver, and for a module of an input of a session one for
+## each before it.
+pub fn make(
+    driver: &dyn Driver,
+    goal: &Goal,
+    build: &Build,
+    program: &Program,
+) -> Result[Made, string]:
+    emits := is_emit(goal)
+    let mut on = Drive { wasm64: program.wasm_target == "wasm64" && *goal != Goal.Bodies }
+    let mut req = request(driver, goal, build, program, &mut on)?
+    let .Some(last) = program.repl.filter(fn(_it): emits || *goal == Goal.Bodies) else:
+        return run(driver, on, &req)
+    # Each input builds as one module with those before it, as a host builds a
+    # session again.
+    req.goal_kind = REQ_GOAL_REPL_INPUT
+    req.repl_from = .Some(1)
+    let input = if emits: 1u32 else: last
+    while true:
+        req.repl_input = input
+        req.repl_text = if input == 1: text_of(program, repl_file(1)) else: .None
+        made := run(driver, on.clone(), &req)?
+        if input == last || !made.built.module:
+            return .Ok(made)
+        if made.done.delta_blob != 0:
+            on.deltas.push((made.run, made.done.delta_blob))
+        input += 1
+
+fn is_emit(goal: &Goal) -> bool:
+    *goal == Goal.Emit || *goal == Goal.Wasm
+
+# The text of a file beside the case's own.
+fn text_of(program: &Program, path: string) -> string?:
+    program.files.iter().find(fn(file): file._0 == path).map(fn(file): file._1)
+
+## What the run for a view is asked to do, and over what. A `std` build is of the case as a
+## module of std ([`STD_CASE`]). Every build verifies what the ownership passes
+## make, and a quarter of the cases, by the hash of their text, makes again what
+## it takes from the store that the cases share, to compare it: most of a build's
+## time goes there (#3130).
+pub fn request(
+    driver: &dyn Driver,
+    goal: &Goal,
+    build: &Build,
+    program: &Program,
+    on: &mut Drive,
+) -> Result[CmdReq, string]:
+    bodies := *goal == Goal.Bodies
+    emits := is_emit(goal)
+    alone := emits || bodies
+    in_std := build.std && !bodies
+    package := if in_std: "std" else if alone: "app" else: program.package
+    entry := if in_std: STD_CASE_MODULE else: "main"
+    # As many workers as the run has threads.
+    let mut req = CmdReq { mode: CMD_RUN, package, test_link: true, max_workers: 0 }
+    let mut probe = Probe { body_fuel: if emits: .None else: program.fuel }
+    flag := fn(on: bool, bit: u32) -> u32:
+        if on: bit else: 0
+
+    req.goal_kind = match goal:
+        .Program => REQ_GOAL_PROGRAM
+        .Functions => REQ_GOAL_PROGRAM
+        .Check if build.`tests` => REQ_GOAL_CHECK_TESTS
+        .Check => REQ_GOAL_ANALYZE
+        .Bodies => REQ_GOAL_ANALYZE
+        .Tests => REQ_GOAL_TESTS
+        _ if build.`tests` => REQ_GOAL_TESTS
+        _ if build.program => REQ_GOAL_PROGRAM
+        _ => REQ_GOAL_FIXTURE
+    if req.goal_kind == REQ_GOAL_FIXTURE:
+        probe.fixture_modules = [entry]
+    req.entry = entry
+    req.test_filter = if *goal == Goal.Tests: program.filter else: .None
+
+    # A check and a test program are checked builds whatever their level is.
+    links := req.goal_kind == REQ_GOAL_PROGRAM || req.goal_kind == REQ_GOAL_FIXTURE
+    session := program.repl.is_some() && alone
+    lists_hosts := program.host.as_ref().is_some_and(fn(h): h.providers.is_some())
+    req.flags = (
+        F_WANTS_POSITIONS
+        | F_VERIFY_OWN
+        | flag(session, F_HAS_SESSION | F_SESSION_LINKED)
+        | flag(alone, F_RENDER_TIR)
+    )
+    if !bodies:
+        req.flags |= (
+            flag(build.release, F_OPTIMIZED)
+            | flag(build.release && (links || session), F_RELEASE_PROFILE)
+            | flag(build.checked, F_CHECKED | F_VERIFY_TIR)
+            | flag(build.target == "native", F_NATIVE_TARGET)
+            | flag(on.wasm64, F_WASM64)
+            | flag(emits || *goal == Goal.Functions, F_MAP_INSTRUCTIONS)
+            | flag(program.single_file && !alone, F_SINGLE_FILE)
+            | flag(lists_hosts, F_HAS_HOSTS)
+            | flag(xxh3_128(&program.text.to_utf8()).lo % 4 == 0, F_VERIFY_HITS)
+        )
+        native := build.target == "native" && *goal != Goal.Wasm
+        req.features_native = [native, native, native]
+        probe.profile = program.profile.clone()
+    if alone:
+        probe.render_tir = [if in_std: "std/$STD_CASE_MODULE/*" else: "app/*"]
+    req.probe = .Some(probe)
+
+    let host: HostPkgWire? = .None
+    for declared in program.host.as_ref():
+        if !bodies:
+            host = .Some(host_wire(package, .None, "hd.toml", .Some(declared)))
+    if in_std:
+        req.flags |= F_STD_AS_ROOT
+        on.std = std_files(driver, program, alone)?
+        on.leaf = .Some(if alone: STD_CASE else: program.std_module.unwrap_or(STD_CASE))
+        req.std_host = host
+        return .Ok(req)
+    req.flags |= F_APPEND_STD
+    let deps: List[Dependency] = if alone: [] else: program.deps.clone()
+    let mut root = [(program.main, program.text), program.files.clone()...]
+    req.packages = [
+        PkgWire {
+            name: package,
+            identity: package,
+            requires: [for (k, dep) in deps.iter().enumerate() => (dep.key, k + 1)],
+            entries: if alone: [] else: program.entries.clone(),
+            files: listed(&mut root),
+            host,
+        }
+    ]
+    on.sets = [root]
+    for dep in &deps:
+        let mut files = [for file in &dep.files if role_of(file._0) == Role.Lib => file.clone()]
+        req.packages.push(
+            PkgWire {
+                name: dep.name,
+                identity: "stage-case/${dep.key}",
+                library_only: true,
+                files: listed(&mut files),
+                fetched: dep.fetched,
+            },
+        )
+        on.sets.push(files)
+    .Ok(req)
+
+## The paths of `files` and what stands for their texts, and puts both in the
+## order of the paths.
+pub fn listed(files: &mut List[(string, string)]) -> List[(string, Hash128)]:
+    files.sort_by_key(fn(file): file._0)
+    [for (path, text) in files => (path, content_stamp(text))]
+
+# The modules of std that a `std` build has beside std's own, or with
+# `@std-module` in front of them: the case stays first, so its bytes keep their
+# places.
+fn std_files(
+    driver: &dyn Driver,
+    program: &Program,
+    alone: bool,
+) -> Result[List[(string, string)], string]:
+    let .Some(path) = program.std_module.filter(fn(_it): !alone) else:
+        return .Ok([(STD_CASE, program.text)])
+    let mut out: List[(string, string)] = []
+    for (path, added) in [(path, program.text), program.files.clone()...]:
+        out.push((path, "$added\n${undocumented(driver.std_text(path)?)}"))
+    .Ok(out)
+
+## What one run of the driver says. Each report has a row, which is the same with its
+## bytes.
+pub struct Said:
+    pub run: u32
+    pub reports: List[Record]
+    pub rows: List[Diag]
+    ## The text of each file that a row is in, by its place among the modules.
+    pub texts: List[(usize, string)] = []
+    pub done: Done = Done { front_blob: 0 }
+    pub front: FrontDone = FrontDone {}
+
+## One run of the driver, with what `want` names of the front stage's result.
+pub fn said(driver: &dyn Driver, on: Drive, req: &CmdReq, want: FrontWant) -> Result[Said, string]:
+    let (run, answer) = driver.drive(on, encode_cmd_req(req))?
+    let mut r = reader(answer)
+    ended := r.u8() == 0
+    reports := read_reports(&mut r)
+    if ended:
+        # The driver has no answer but why.
+        rows := [for report in &reports => nowhere(report)]
+        return .Ok(Said { run, reports, rows })
+    rows := [for _ in 0..r.count() => read_row(&mut reader(r.blob()))]
+    texts := [for _ in 0..r.count() => (usize(r.u32()), r.str())]
+    let .Some(done) = read_done(&mut r) else:
+        return .Err("the driver's answer does not read")
+    let .Some(front) = read_front_done(driver.blob(run, done.front_blob)?, want) else:
+        return .Err("the front stage's result does not read")
+    if reports.len() != rows.len():
+        return .Err("${reports.len()} reports have ${rows.len()} rows")
+    .Ok(Said { run, reports, rows, texts, done, front })
+
+fn nowhere(report: &Record) -> Diag:
+    span := Span { file: 4294967295, lo: 0, hi: 0 }
+    Diag { code: "unsupported", span, message: report.message }
+
+## One run of the driver.
+pub fn run(driver: &dyn Driver, on: Drive, req: &CmdReq) -> Result[Made, string]:
+    want := FrontWant {
+        modules: true,
+        check_frames: true,
+        test_plan: true,
+        ifaces: true,
+        counted: true,
+        editor: true,
+    }
+    let Said { run, reports, rows, texts, done, front } = said(driver, on, req, want)?
+    let .Some(plan) = test_plan(&front.test_plan_blob, &front.modules) else:
+        return .Err("the plan of the test cases does not read")
+    origins := if done.origins_blob == 0:
+        []
+    else:
+        read_origins(driver.blob(run, done.origins_blob)?)
+    files := [for m in &front.modules => m.shown]
+    module := done.wasm_blobs.len() == 1
+    built := Built {
+        reports: joined(reports, rows, &files),
+        texts: [for (k, text) in texts if k < files.len() => (files[k], text)],
+        files,
+        notes: done.notes.clone(),
+        module,
+        functions: [for f in &origins => Function {
+            index: f.index,
+            name: f.name,
+            item: f.item,
+            type_args: f.type_args.clone(),
+        }],
+        layouts: [for (item, bytes) in &done.layouts => layout(item, bytes)],
+        `tests`: [for case in plan => Test {
+            kind: case.kind,
+            name: case.name,
+            file: case.file,
+            line: case.line,
+            ignore: case.ignore,
+            expect_panic: case.expect_panic,
+            run: case.run,
+        }],
+    }
+    release := req.flags & F_RELEASE_PROFILE != 0
+    .Ok(Made { run, built, done, front, origins, release })
+
+fn read_origins(bytes: List[u8]) -> List[FunctionOrigins]:
+    let mut i = new_in(bytes, [])
+    read_coded(&mut i)
+        .filter(fn(_it: &List[FunctionOrigins]): i.r.at_end())
+        .expect("the origins of a module read")
+
+# A type's layout, as `write_layout` of [`pkg.layout.shown`] writes it.
+fn layout(item: string, bytes: &List[u8]) -> Layout:
+    let mut r = reader(bytes.clone())
+    cycle_capable := r.u8() != 0
+    name := r.str()
+    whole := place(&mut r)
+    fields := [for _ in 0..r.count() => Field {
+        path: r.str(),
+        ty: r.str(),
+        offset: r.u32(),
+        place: place(&mut r),
+    }]
+    if !r.ok() || !r.at_end():
+        panic("the layout of `$item` does not read")
+    Layout { item, name, cycle_capable, place: whole, fields }
+
+fn place(r: &mut Reader) -> Place:
+    Place {
+        size: r.u32(),
+        align: r.u32(),
+        counted: [for _ in 0..r.count() => (r.u32(), r.u8() != 0)],
+        niche: niche(r),
+    }
+
+fn niche(r: &mut Reader) -> Niche?:
+    if r.u8() == 0:
+        return .None
+    .Some(Niche { offset: r.u32(), bytes: r.u8(), start: r.u64(), end: r.u64() })
+
+impl Made:
+    ## The blob of its module.
+    pub fn wasm(&self) -> Result[u32, string]:
+        if self.built.module: .Ok(self.done.wasm_blobs[0]) else: .Err("the build has no module")
+
+    ## The lines of its module, each with the byte that it starts at.
+    pub fn lines(&self, driver: &dyn Driver) -> Result[List[(u64, string)], string]:
+        wasm := self.wasm()?
+        end := to_data(driver.blob(self.run, wasm)?)
+        let mut rows = driver.printed(self.run, wasm, end)?
+        rows.sort_by_key(fn(row): row._0)
+        .Ok(rows)
+
+    ## Where the bodies of the file `file`, whose text is `text`, come from.
+    pub fn spans(&self, driver: &dyn Driver, file: string, text: string) -> Result[Spans, string]:
+        let .Some(at) = self.front.modules.position(fn(m): m.shown == file) else:
+            return .Ok(Spans::default())
+        let .Some(.Some(check)) = self.front.checks.get(at) else:
+            return .Ok(Spans::default())
+        bodies := driver.blob(self.run, check.blobs[CHECK_BODIES])?
+        frames := driver.blob(self.run, check.blobs[CHECK_FRAMES])?
+        path := self.front.modules[at].path
+        .Ok(spans_of(path, text, bodies, frames, self.release))
+
+    ## Its code, with that of the functions `asked`. Only a `Goal.Wasm` build has
+    ## the text of each instruction.
+    ##
+    ## Cost: its module is printed once.
+    pub fn code(
+        &self,
+        driver: &dyn Driver,
+        goal: &Goal,
+        build: &Build,
+        program: &Program,
+        asked: &List[Asked],
+    ) -> Result[Module, string]:
+        let mut printed = Printed {}
+        if *goal == Goal.Wasm:
+            printed = printed_of(self.lines(driver)?)
+        spans := self.spans(driver, file_of(build, program), program.text)?
+        let mut own: Map[string, string] = {}
+        for (path, text, _) in &self.done.own_text:
+            own[path] = text
+        codes := [for one in asked => function(
+            one,
+            &self.origins[one.place],
+            &printed,
+            &spans,
+            &own,
+        )]
+        .Ok(Module { lines: printed.head, heads: printed.heads, codes })
+
+    ## The bodies of the case's package, by path.
+    pub fn bodies(
+        &self,
+        driver: &dyn Driver,
+        goal: &Goal,
+        build: &Build,
+        program: &Program,
+    ) -> Result[List[Body], string]:
+        spans := self.spans(driver, file_of(build, program), program.text)?
+        let mut out = if is_emit(goal):
+            [for (path, text, nodes) in &self.done.own_text => Body {
+                path,
+                text,
+                spans: [for node in nodes => spans.of_node(path, *node)],
+            }]
+        else:
+            [for (path, text) in &self.done.tir_text => Body {
+                path,
+                text,
+                spans: spans.of_body(path),
+            }]
+        out.sort_by_key(fn(body): body.path)
+        .Ok(out)
+
+# The file with the case's own text.
+fn file_of(build: &Build, program: &Program) -> string:
+    if build.std: STD_CASE else: program.main
+
+fn function(
+    asked: &Asked,
+    f: &FunctionOrigins,
+    printed: &Printed,
+    spans: &Spans,
+    own: &Map[string, string],
+) -> Code:
+    action := fn(action: &CountAction) -> string:
+        match action:
+            .Retain => "retain"
+            .Release => "release"
+            .Free => "free"
+    Code {
+        own_locals: printed.own_locals.get(&f.index).map(fn(l): *l).unwrap_or(""),
+        instructions: [for (offset, origin) in &f.instructions => (
+            printed.line(f.index, offset),
+            spans.at(f.item, origin),
+        )],
+        locals: f.locals.clone(),
+        statics: [for (at, data) in &f.statics => (at, static_of(data))],
+        globals: f.globals.clone(),
+        counts: [for c in &f.counts => Count {
+            action: action(&c.action),
+            subject: c.subject,
+            reason: reason_text(&c.reason),
+            span: spans.at(f.item, c.origin),
+        }],
+        own: asked.bodies.iter()
+            .filter_map(fn(path): own.get(path))
+            .next()
+            .map(fn(t): *t)
+            .unwrap_or("")
+    }
+
+fn static_of(data: &StaticData) -> Static:
+    match data:
+        .Bytes(bytes) => .Bytes(bytes.clone())
+        .Named(name) => .Named(name)
+        .VTable(slots) => .Vtable(slots.clone())
+
+# The printed lines of a module by the bytes that they print.
+struct Printed:
+    lines: Map[u64, string] = {}
+    # Those before the first body.
+    head: List[string] = []
+    # The first line of each body by its function's index, where it starts, and
+    # the line of its locals past the parameters.
+    heads: List[(u32, string)] = []
+    starts: Map[u32, u64] = {}
+    own_locals: Map[u32, string] = {}
+
+impl Printed:
+    # The line of the code at `offset` of the body of function `index`; "" for
+    # code that no line begins.
+    fn line(&self, index: u32, offset: u32) -> string:
+        for start in self.starts.get(&index):
+            for line in self.lines.get(&(*start + u64(offset))):
+                return *line
+        ""
+
+fn printed_of(rows: List[(u64, string)]) -> Printed:
+    let mut out = Printed {}
+    let body: u32? = .None
+    for (at, line) in rows:
+        out.lines[at] = line
+        for index in body.filter(fn(_it): line.starts_with("(local ")):
+            out.own_locals[index] = line
+        body = function_index(line)
+        match body:
+            .Some(index) =>
+                out.heads.push((index, line))
+                out.starts[index] = at
+            .None if out.heads.is_empty() => out.head.push(line)
+            .None => pass
+    out.heads.sort_by_key(fn(head): head._0)
+    out
+
+## The index of the function whose body `line` begins.
+pub fn function_index(line: string) -> u32?:
+    let (index, _) = line.strip_prefix("(func (;")?.split_once(";)")?
+    index.parse::[u32]().ok()
+
+# Where the code and data sections of `wasm` end. The names come after them, and a
+# module without names prints each function, local and type by its number.
+fn to_data(wasm: List[u8]) -> usize:
+    let mut r = reader(wasm)
+    let end = 8usize
+    r.skip(8)
+    while !r.at_end() && r.ok():
+        id := r.u8()
+        size := usize(r.small())
+        r.skip(size)
+        if id == 10 || id == 11:
+            end = r.pos()
+    end
+
+tests:
+    it("finds the lines of each body of a printed module"):
+        out := printed_of(
+            [
+                (10, "(type (;0;) (func))"),
+                (40, "(func (;3;) (type 0)"),
+                (41, "(local i32)"),
+                (43, "i32.const 1"),
+                (50, "(func (;2;) (type 0)"),
+                (51, "end"),
+            ],
+        )
+        assert_equal(out.head, ["(type (;0;) (func))"])
+        assert_equal([for head in &out.heads => head._0], [2, 3])
+        assert_equal(out.own_locals.get(&3).map(fn(l): *l), .Some("(local i32)"))
+        assert(out.own_locals.get(&2).is_none())
+        assert_equal(out.lines.get(&43).map(fn(l): *l), .Some("i32.const 1"))
+
+    it("leaves out what is after the code and the data"):
+        let mut wasm = [for _ in 0..8 => 0u8]
+        wasm.extend([1, 1, 0, 10, 2, 0, 0, 0, 3, 1, 1, 1])
+        assert_equal(to_data(wasm), 15)

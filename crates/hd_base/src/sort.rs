@@ -16,16 +16,11 @@
 //! The compiler's sorts are short and few; checking and building a
 //! 10,000- or 50,000-line package took the same time within noise.
 //!
-//! `collect` into a `BTreeMap` sorts its items with std's sort too, an
-//! instantiation per iterator type. `btree_map` builds one by insertion
-//! instead, which compiles to the map's own `insert`.
-//!
 //! Every method is stable. The `unstable` std methods map to them too: a
 //! stable order is one of the orders an unstable sort may produce, and it
 //! keeps output deterministic.
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
 
 /// Lengths up to this sort in place by insertion, without allocating.
 const SMALL: usize = 20;
@@ -57,15 +52,6 @@ impl<T> SliceSort<T> for [T] {
     fn sort_stable_by_key<K: Ord, F: FnMut(&T) -> K>(&mut self, mut f: F) {
         sort_by_less(self, |a, b| f(a) < f(b));
     }
-}
-
-/// `items` collected into a `BTreeMap` by insertion, without `collect`'s
-/// sort. A later item with an equal key replaces the earlier value, as
-/// with `collect`.
-pub fn btree_map<K: Ord, V>(items: impl IntoIterator<Item = (K, V)>) -> BTreeMap<K, V> {
-    let mut map = BTreeMap::new();
-    map.extend(items);
-    map
 }
 
 fn sort_by_less<T>(v: &mut [T], mut less: impl FnMut(&T, &T) -> bool) {
@@ -171,13 +157,6 @@ mod tests {
                 assert_eq!(plain, std_plain, "plain n={n} range={range}");
             }
         }
-    }
-
-    #[test]
-    fn btree_builder_matches_collect() {
-        let pairs: Vec<(u64, usize)> = numbers(200, 3, 40).into_iter().zip(0..).collect();
-        let expected: std::collections::BTreeMap<u64, usize> = pairs.iter().copied().collect();
-        assert_eq!(super::btree_map(pairs.iter().copied()), expected);
     }
 
     #[test]

@@ -137,8 +137,8 @@ impl Package:
     ) -> (string, usize) $ Env + FsRead + FsWrite + Process:
         self.links!(["run", args...])
 
-    # What a command that succeeds prints, and how many programs it linked.
-    fn links!(
+    ## What a command that succeeds prints, and how many programs it linked.
+    pub fn links!(
         &self,
         args: List[string],
         jobs: string = "1",

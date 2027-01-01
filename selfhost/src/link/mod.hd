@@ -21,6 +21,7 @@ pub use self.{
     linker,
     loops,
     number,
+    origin_map,
     patch,
     place,
     probe,

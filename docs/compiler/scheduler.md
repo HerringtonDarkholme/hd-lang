@@ -90,16 +90,15 @@ front half does. Its jobs, as a trace and the task counts name them:
 
 ### 6.2 Threads
 
-A run is called with a number of threads, its `Executor`: `--jobs N`, else
+A run is called with a number of threads: `--jobs N`, else
 `HD_JOBS`, else the cores less the busy ones, at least 1 and at most 8
 (`cli.jobs.default`): the one-minute load average, or on Linux the other threads
 that run now, where those are fewer.
 
 - **One thread**, as in the browser: the loop does each job itself, in its own
-  instance of the front stage, between two steps. `SerialOrder` says which of
-  the jobs that may start comes first: `Fifo` the first that was asked for,
-  `Priority` the highest rank, and `Shuffled` a seeded choice, which finds
-  order dependence without threads
+  instance of the front stage, between two steps. Of the jobs that may start,
+  the one of the highest rank comes first. A test may ask for a seeded choice
+  (`Probe.order_seed`), which finds order dependence without threads
   ([testing the compiler](testing-the-compiler.md)).
 - **Several threads.** Each worker is a thread with an instance of its own,
   and the loop has one more, which does no long job. A worker's mailbox holds

@@ -10,9 +10,10 @@
 ##
 ## Cost: one step for each snapshot; for each file its text once, whatever its
 ## count of calls.
+use pkg.command.compile.content_stamp
 use pkg.command.doc_tests.{Doc, DocLine}
-use pkg.command.test_jobs.source
-use pkg.host.Launcher
+use pkg.command.test_jobs.Unit
+use pkg.hash.xxh3.Hash128
 use pkg.syntax.lexer.lex
 use pkg.syntax.token.STRING
 use std.fs.{FsRead, FsWrite, read_text, write_atomic}
@@ -144,17 +145,22 @@ impl Updates:
 
     ## Rewrites the files. One that changed on disk since the run is left as
     ## it is.
-    pub fn apply!(self) -> Result[Applied, string] $ FsRead + FsWrite + Launcher:
+    pub fn apply!(self, unit: &Unit) -> Result[Applied, string] $ FsRead + FsWrite:
         let mut files: Map[string, List[Want]] = {}
         for (key, want) in self.wanted:
             files.get_or_insert(key._0, []).push(want)
         let mut names = files.keys().copied().collect::[List[string]]()
         names.sort()
+        let mut hashes: Map[string, Hash128] = {}
+        for (listed, hash) in &unit.driver.root_files:
+            hashes[listed] = hash
         let mut done = Applied {}
         for file in names:
             for wants in files.remove(&file):
-                let (text, path) = source!(file)?
-                rewrite!(file, wants, text, Path(path), &mut done)
+                path := Path(unit.root).join(unit.below(file))
+                text := read_text!(path).ok()
+                expected := hashes.get(&file).copied()
+                rewrite!(file, wants, text, expected, path, &mut done)
         .Ok(done)
 
 let NESTED: string = "it is inside a call that is updated"
@@ -173,9 +179,13 @@ fn rewrite!(
     file: string,
     wants: List[Want],
     text: string?,
+    expected: Hash128?,
     path: Path,
     done: &mut Applied,
 ) -> void $ FsRead + FsWrite:
+    changed := match (text, expected):
+        (.Some(now), .Some(hash)) => content_stamp(&now.to_utf8()) != hash
+        _ => false
     lines := line_starts(text.unwrap_or(""))
     let mut edits: List[Edit] = []
     for want in &wants:
@@ -183,6 +193,7 @@ fn rewrite!(
         let found: Result[(usize, usize, string), string] = match (want.text, text):
             (.None, _) => .Err("failing cases want different texts")
             (_, .None) => .Err("its file was not found")
+            _ if changed => .Err("the file changed while the tests ran, so it is left as it is")
             (.Some(wanted), .Some(text)) => located(text, &lines, &want.site, literal(wanted))
         match found:
             .Ok((from, to, new)) =>
@@ -291,8 +302,7 @@ fn is_literal(code: string) -> bool:
     lexed.diagnostics.is_empty() && lexed.tokens.len() == 1 && lexed.tokens.kind[0] == STRING
 
 tests:
-    use pkg.command.machine.FakeLauncher
-    use pkg.types.wire.writer
+    use pkg.command.compile.DriverProgram
     use std.fs.{MemoryFs, write_text}
     use std.testing.it_each
 
@@ -402,22 +412,16 @@ tests:
     ## compiled as `compiled`.
     fn updated!(records: List[string], compiled: string, disk: string) -> (Applied, string):
         files := MemoryFs::new()
-        launcher := box(
-            FakeLauncher {
-                compiled: fn(_job):
-                    let mut w = writer()
-                    w.u8(1)
-                    w.str(compiled)
-                    w.str("/w/f.hd")
-                    .Ok(w.bytes)
-            }
-        )
-        $.with(FsRead=files, FsWrite=files, Launcher=launcher):
+        unit := Unit {
+            driver: DriverProgram { root_files: [("f.hd", content_stamp(&compiled.to_utf8()))] },
+            root: "/w",
+        }
+        $.with(FsRead=files, FsWrite=files):
             files.create_dir_all!(Path("/w")).unwrap()
             write_text!(Path("/w/f.hd"), disk).unwrap()
             let mut updates = Updates::new()
             assert_equal(updates.record(0, &records, &.None), .Ok(.None))
-            done := updates.apply!().unwrap()
+            done := updates.apply!(&unit).unwrap()
             (done, read_text!(Path("/w/f.hd")).unwrap())
 
     it("each call of a file is rewritten in one write"):

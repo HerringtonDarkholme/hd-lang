@@ -35,7 +35,7 @@ use pkg.link.number.{
     reports,
 }
 use pkg.link.origins
-use pkg.link.origins.FunctionOrigins
+use pkg.link.origin_map.FunctionOrigins
 use pkg.link.session.Session
 use pkg.link.statics.Statics
 use pkg.low.build.new_build

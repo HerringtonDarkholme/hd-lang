@@ -1,9 +1,9 @@
 //! The session of a REPL (spec `cli.repl.*`, docs/compiler/live-execution.md)
 //! for the program `hd`, whose commands and rules say what to build and run
-//! (`selfhost/src/command/session.hd` has the jobs): the loaded package, the
-//! inputs, and the session of the engine in this process, which holds the
-//! record of their host calls. On Node that session is a process of the program
-//! `hd`.
+//! (`selfhost/src/command/session.hd` has the jobs): the loaded source sets,
+//! opaque session delta blobs, inputs, and the engine session in this process,
+//! which holds the record of their host calls. On Node that session is a
+//! process of the program `hd`.
 //!
 //! A session has a thread, with the stack a guest needs, that does one job at a
 //! time. On a terminal Ctrl-C interrupts the input that runs through the
@@ -12,35 +12,32 @@
 //! running its `defer` suites (`cli.repl.cancel`). The session picks which by
 //! the input's state.
 //!
-//! Each input `N` builds as `repl#N` with `Goal::ReplInput`, importing
-//! completed inputs through the driver's initialized session ABI. Its
-//! runtime runs only that input. The runtime checkpoints completed state when
-//! its active call record exceeds the threshold, retaining historical results
-//! for `:reload`.
+//! Each input `N` builds as `repl#N` with `Goal::ReplInput` through
+//! `DriverHost` (`run_raw`), importing completed inputs through opaque
+//! session delta blobs (`selfhost/src/driver/session.hd`).
 
 use std::collections::BTreeMap;
 #[cfg(feature = "native")]
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-#[cfg(feature = "native")]
-use std::sync::Arc;
-use std::sync::{Mutex, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 
 use hd_base::wire::{Reader, Writer};
-use hd_driver::diagnostics::{Diag, encode};
-use hd_driver::ide::{Answered, Ask, Query, analyze};
-use hd_driver::{Goal, OptLevel};
+use hd_driver::command::CommandRun;
+use hd_driver::host::RawDriverOut;
+use hd_project::SourceSet;
 #[cfg(feature = "native")]
 use hd_run::{RunEnd, journal::End};
 
-use crate::asked::ask_of;
+use crate::asked::{self, flag, number, target_of};
+use crate::disk::DiskSources;
 use crate::engine::EngineKind;
 #[cfg(feature = "native")]
 use crate::engine::{Session, Stop};
+use crate::lock;
 #[cfg(feature = "native")]
 use crate::prompt::Prompt;
-use crate::{disk, lock, with_host};
 
 /// Ctrl-C reaches the process as SIGINT only while an input compiles or runs:
 /// at the prompt the line editor reads it as a key. The handler stops or
@@ -92,8 +89,8 @@ impl Desk {
         self.prompt.answer(said)
     }
 
-    /// Starts a session on `kind` over the package `program`, or none
-    /// ([`scope`]).
+    /// Starts a session on `kind` over the source sets `set_ids` (empty outside
+    /// any package).
     #[cfg_attr(
         not(feature = "native"),
         expect(
@@ -105,10 +102,10 @@ impl Desk {
         &self,
         kind: EngineKind,
         terminal: bool,
-        program: Option<disk::Program>,
+        set_ids: &[usize],
     ) -> Result<Vec<u8>, String> {
         let cwd = std::env::current_dir().map_err(|e| format!("the working directory: {e}"))?;
-        let program = scope(program, &cwd)?;
+        let (root, deps) = load_sets(set_ids, &cwd)?;
         let (jobs, asked) = mpsc::channel::<Asked>();
         #[cfg(feature = "native")]
         let (start, started) = mpsc::channel::<Result<Option<Arc<dyn Stop>>, String>>();
@@ -122,7 +119,7 @@ impl Desk {
             .stack_size(kind.worker_stack().unwrap_or(8 * 1024 * 1024))
             // cost: one thread for each session.
             .spawn(move || {
-                let mut shell = Shell::new(kind, cwd, program);
+                let mut shell = Shell::new(cwd, root, deps);
                 #[cfg(feature = "native")]
                 match crate::engine::session(kind) {
                     Ok(session) => shell.session = session,
@@ -184,48 +181,67 @@ impl Desk {
     }
 }
 
-/// What a session in `cwd` uses: the package `program`, or outside any only
-/// `std`.
-fn scope(program: Option<disk::Program>, cwd: &Path) -> Result<disk::Program, String> {
-    program.map_or_else(
-        || disk::no_package(cwd),
-        |program| Ok(program.with_entry("src/lib.hd")),
-    )
+fn load_sets(set_ids: &[usize], cwd: &Path) -> Result<(DiskSources, Vec<DiskSources>), String> {
+    let Some((&root_id, dep_ids)) = set_ids.split_first() else {
+        return Ok((DiskSources::empty(cwd), Vec::new()));
+    };
+    let kept = asked::build::kept();
+    let root = (*kept.set(root_id)?).clone();
+    let mut deps = Vec::with_capacity(dep_ids.len());
+    for &id in dep_ids {
+        let mut dep = (*kept.set(id)?).clone();
+        dep.retain(|p| hd_project::role_of(p) == hd_project::Role::Lib);
+        deps.push(dep);
+    }
+    Ok((root, deps))
+}
+
+/// Last `ask` run's `(module -> file)` table and open line text for `source`.
+struct AskedFiles {
+    overlay_file: String,
+    overlay_text: String,
+    modules: Vec<(String, String)>,
+}
+
+/// A compiled REPL input module and its pending opaque session delta blob.
+struct BuiltInput {
+    wasm: Vec<u8>,
+    delta: Option<Arc<[u8]>>,
 }
 
 /// What the session thread does for the program: the engine's session, which
-/// holds the journal, and what builds its inputs.
+/// holds the journal, and raw `DriverHost` compilation over opaque delta blobs.
 struct Shell {
-    kind: EngineKind,
     /// None on Node, whose session is the program's
     /// (`selfhost/src/command/node_session.hd`).
     #[cfg(feature = "native")]
     session: Option<Box<dyn Session>>,
     /// Where the session started, which `:reload` loads its scope from.
     cwd: PathBuf,
-    program: disk::Program,
+    root: DiskSources,
+    deps: Vec<DiskSources>,
     store: hd_cache::packed::Store,
-    /// Source/check entries and initialized code ABI of completed inputs.
-    metadata: hd_driver::Session,
+    /// Committed opaque session delta blobs owned by `selfhost/src/driver/session.hd`.
+    deltas: Vec<Arc<[u8]>>,
     /// The text of each input that the program keeps, by number; each one's file
-    /// is among `program`'s sources.
+    /// is among `root`'s synthetic sources.
     inputs: BTreeMap<u32, String>,
-    /// The last build's program, and what it adds to `metadata`.
-    built: Option<(Vec<u8>, Option<hd_driver::Session>)>,
+    /// The last build's program, and its pending opaque delta blob.
+    built: Option<BuiltInput>,
     /// The last run about a name.
-    asked: Option<Answered>,
+    asked: Option<AskedFiles>,
 }
 
 impl Shell {
-    fn new(kind: EngineKind, cwd: PathBuf, program: disk::Program) -> Shell {
+    fn new(cwd: PathBuf, root: DiskSources, deps: Vec<DiskSources>) -> Shell {
         Shell {
-            kind,
             #[cfg(feature = "native")]
             session: None,
             cwd,
-            program,
+            root,
+            deps,
             store: crate::disk_store(),
-            metadata: hd_driver::Session::linked(),
+            deltas: Vec::new(),
             inputs: BTreeMap::new(),
             built: None,
             asked: None,
@@ -244,7 +260,7 @@ impl Shell {
         }
         for number in dropped {
             self.inputs.remove(&number);
-            (self.program.sources).remove_synthetic(&hd_project::repl_file(number));
+            self.root.remove_synthetic(&hd_project::repl_file(number));
         }
         for (number, text) in kept {
             self.keep(number, text);
@@ -252,16 +268,14 @@ impl Shell {
         let mut out = Writer::default();
         match kind {
             "build" => {
-                let (number, failed) = (r.u32(), numbers(&mut r));
-                let found = self.build(number, &failed, r.u8() == 1);
-                out.u8(self.built.is_some().into());
-                out.bytes.extend(encode(&found));
+                let (afresh, wide, cmd_job) = (flag(&mut r), flag(&mut r), r.blob());
+                out.bytes = self.build(afresh, wide, cmd_job)?;
             }
             "program" => {
-                let (wasm, _) = self.built.as_ref().ok_or("nothing is built")?;
+                let built = self.built.as_ref().ok_or("nothing is built")?;
                 let path = r.str();
                 // cost: the program's bytes, once.
-                std::fs::write(path, wasm).map_err(|e| format!("{path}: {e}"))?;
+                std::fs::write(path, &built.wasm).map_err(|e| format!("{path}: {e}"))?;
             }
             #[cfg(feature = "native")]
             "run" => {
@@ -286,18 +300,20 @@ impl Shell {
                 self.session()?.clear()?;
                 self.put_state(&mut out)?;
             }
-            "load" => self.load(crate::asked::taken(&mut r)?)?,
+            "load" => {
+                let set_ids: Vec<usize> = (0..r.count()).map(|_| number(&mut r)).collect();
+                self.load(&set_ids)?;
+            }
             "ask" => {
-                let (number, failed, line) = (r.u32(), numbers(&mut r), r.str());
-                let (ask, offset) = (ask_of(r.u8())?, r.u32());
-                out.blob(self.ask(number, &failed, line, ask, offset));
+                let (file, line, wide, cmd_job) = (r.str(), r.str(), flag(&mut r), r.blob());
+                out.bytes = self.ask(file, line, wide, cmd_job)?;
             }
             "source" => {
                 let module = r.str();
-                let file = self.asked.as_ref().and_then(|ran| ran.file(module));
-                out.u8(file.is_some().into());
-                if let Some((_, text)) = file {
-                    out.str(text);
+                let found = self.source_text(module);
+                out.u8(found.is_some().into());
+                if let Some(text) = found {
+                    out.str(&text);
                 }
             }
             "close" => {}
@@ -329,122 +345,160 @@ impl Shell {
 
     /// Puts input `number` among the session's sources.
     fn keep(&mut self, number: u32, text: &str) {
-        (self.program.sources).add_synthetic(&hd_project::repl_file(number), text);
+        self.root
+            .add_synthetic(&hd_project::repl_file(number), text);
         self.inputs.insert(number, text.to_owned());
     }
 
-    /// Makes the last build's names the session's, beside the ones it has or,
-    /// `afresh`, in place of them.
+    /// Commits the last build's opaque delta blob beside earlier ones, or
+    /// replaces them when `afresh`.
     fn commit(&mut self, afresh: bool) {
         if afresh {
-            self.metadata = hd_driver::Session::linked();
+            self.deltas.clear();
         }
-        if let Some(added) = self.built.as_mut().and_then(|(_, added)| added.take()) {
-            self.metadata.add(added);
+        if let Some(delta) = self.built.as_mut().and_then(|b| b.delta.take()) {
+            self.deltas.push(delta);
         }
     }
 
-    /// Builds the program of input `number`: every input that the program keeps,
-    /// as one module, with those of `failed` hidden from later ones
-    /// (`hd_driver::Packages::failed_inputs`). It builds over `metadata`, which
-    /// has the earlier inputs, or `afresh` all of them from the first. What it
-    /// reports is named `repl#N:LINE:COL`.
-    fn build(&mut self, number: u32, failed: &[u32], afresh: bool) -> Vec<Diag> {
-        let empty;
-        let metadata = if afresh {
-            empty = hd_driver::Session::linked();
-            &empty
-        } else {
-            &self.metadata
+    /// Runs `cmd_job` over `[root, deps..., std, root, deps...]` with `deltas`.
+    fn run_driver(
+        &self,
+        root: &DiskSources,
+        wide: bool,
+        deltas: &[Arc<[u8]>],
+        cmd_job: &[u8],
+    ) -> Result<RawDriverOut, String> {
+        let std = crate::stdlib::library()?;
+        let package = crate::stdlib::package()?;
+        let mut sets: Vec<&dyn SourceSet> = Vec::with_capacity(2 * (1 + self.deps.len()) + 1);
+        let mut listed = Vec::with_capacity(sets.capacity());
+        sets.push(root);
+        listed.push(root.list());
+        for d in &self.deps {
+            sets.push(d);
+            listed.push(d.list());
+        }
+        sets.push(std);
+        listed.push(package.listed.clone());
+        sets.push(root);
+        listed.push(root.list());
+        for d in &self.deps {
+            sets.push(d);
+            listed.push(d.list());
+        }
+        let run = CommandRun {
+            std: package,
+            sets,
+            listed,
+            target: target_of(wide),
+            deltas,
+            positions: false,
+            job: cmd_job,
         };
-        let packages = hd_driver::Packages {
-            target: self.kind.target(),
-            level: OptLevel::Dev,
-            session: Some(metadata),
-            inputs_from: Some(if afresh { 1 } else { number }),
-            failed_inputs: failed,
-            ..self.program.packages()
-        };
-        let goal = Goal::ReplInput { input: number };
-        let out = with_host(
-            self.program.std,
-            &self.program.sources,
-            &self.store,
-            crate::executor(),
-            |host| hd_driver::build_packages(host, &self.program.package, &packages, &goal),
-        );
+        asked::run(run, &self.store)
+    }
+
+    /// Builds a REPL input via `DriverHost` (`CMD_REPL_BUILD`), storing the
+    /// built Wasm and opaque session delta blob from `BlobArena`.
+    fn build(&mut self, afresh: bool, wide: bool, cmd_job: &[u8]) -> Result<Vec<u8>, String> {
+        let deltas: &[Arc<[u8]>] = if afresh { &[] } else { &self.deltas };
+        let out = self.run_driver(&self.root, wide, deltas, cmd_job)?;
         // A session that is killed leaves what its inputs took to compile.
         self.store.publish();
-        let mut found = out.reports.clone();
         self.built = None;
-        if !found.iter().any(Diag::is_error) {
-            if let Some(wasm) = out.wasm {
-                self.built = Some((wasm, out.session_added));
-            } else {
-                let file = hd_project::repl_file(number);
-                found.push(Diag::error(None, "no Wasm produced").at(&file, None));
-            }
+        let mut r = Reader::new(&out.reply);
+        if !flag(&mut r) {
+            return Ok(out.reply);
         }
-        found
+        let (wasm, delta) = (r.u32(), r.u32());
+        self.built = Some(BuiltInput {
+            wasm: out.blobs.read(wasm)?,
+            delta: (delta != 0)
+                .then(|| out.blobs.read_arc(delta))
+                .transpose()?,
+        });
+        let mut answer = vec![1];
+        answer.extend_from_slice(r.rest());
+        Ok(answer)
     }
 
     /// Runs the last build: replays the inputs before `before`, or all, and
     /// then runs input `live`.
     #[cfg(feature = "native")]
     fn run(&mut self, live: Option<u32>, before: Option<u32>) -> Result<hd_host::Ran, String> {
-        let (wasm, _) = self.built.as_ref().ok_or("nothing is built")?;
+        let built = self.built.as_ref().ok_or("nothing is built")?;
         let sources: Vec<(u32, &str)> = (self.inputs.iter())
             .filter(|(n, _)| before.is_none_or(|before| **n < before))
             .map(|(n, text)| (*n, text.as_str()))
             .collect();
         let session = self.session.as_mut();
         let session = session.ok_or("internal: the session runs on Node")?;
-        session.run(wasm, &sources, live)
+        session.run(&built.wasm, &sources, live)
     }
 
-    /// Puts the session over its package as `program` has it now.
-    fn load(&mut self, program: Option<disk::Program>) -> Result<(), String> {
-        let mut program = scope(program, &self.cwd)?;
+    /// Puts the session over its reloaded package source sets.
+    fn load(&mut self, set_ids: &[usize]) -> Result<(), String> {
+        let (mut root, deps) = load_sets(set_ids, &self.cwd)?;
         for (n, text) in &self.inputs {
-            (program.sources).add_synthetic(&hd_project::repl_file(*n), text);
+            root.add_synthetic(&hd_project::repl_file(*n), text);
         }
-        self.program = program;
+        self.root = root;
+        self.deps = deps;
         Ok(())
     }
 
-    /// The front stage's answer about byte `offset` of `line`, read as input
-    /// `number`. Cost: one run that checks that input alone.
-    fn ask(&mut self, number: u32, failed: &[u32], line: &str, ask: Ask, offset: u32) -> &[u8] {
-        let file = hd_project::repl_file(number);
-        let packages = hd_driver::Packages {
-            target: self.kind.target(),
-            level: OptLevel::Dev,
-            session: Some(&self.metadata),
-            inputs_from: Some(number),
-            failed_inputs: failed,
-            ..self.program.packages()
-        };
-        let query = Query {
-            file: file.clone(),
-            offset,
-            ask,
-        };
-        let ran = with_host(
-            self.program.std,
-            &self.program.sources,
-            &self.store,
-            crate::executor(),
-            |host| {
-                analyze(
-                    host,
-                    &self.program.package,
-                    packages,
-                    &[(&file, line)],
-                    query,
-                )
-            },
-        );
-        &self.asked.insert(ran).answer
+    /// The front stage's answer about a REPL line via `DriverHost` (`CMD_IDE_ANALYZE`).
+    fn ask(
+        &mut self,
+        file: &str,
+        line: &str,
+        wide: bool,
+        cmd_job: &[u8],
+    ) -> Result<Vec<u8>, String> {
+        let mut overlaid = self.root.clone();
+        overlaid.set_bytes(file, line.as_bytes());
+        let out = self.run_driver(&overlaid, wide, &self.deltas, cmd_job)?;
+        let mut r = Reader::new(&out.reply);
+        if !flag(&mut r) {
+            return Ok(out.reply);
+        }
+        let _editor = r.blob();
+        let modules = (0..r.count())
+            .map(|_| (r.str().to_owned(), r.str().to_owned()))
+            .collect();
+        asked::whole(&r)?;
+        self.asked = Some(AskedFiles {
+            overlay_file: file.to_owned(),
+            overlay_text: line.to_owned(),
+            modules,
+        });
+        Ok(out.reply)
+    }
+
+    fn source_text(&self, module: &str) -> Option<String> {
+        let asked = self.asked.as_ref()?;
+        let file = &asked.modules.iter().find(|(m, _)| m == module)?.1;
+        if file == &asked.overlay_file {
+            return Some(asked.overlay_text.clone());
+        }
+        if let Some(rest) = file.strip_prefix("<std>/") {
+            let std = crate::stdlib::library().ok()?;
+            return std
+                .read(rest)
+                .map(|b| String::from_utf8_lossy(&b).into_owned());
+        }
+        if let Some(bytes) = self.root.read(file) {
+            return Some(String::from_utf8_lossy(&bytes).into_owned());
+        }
+        if let Some(rest) = file.strip_prefix('<').and_then(|s| s.split_once(">/")) {
+            for dep in &self.deps {
+                if let Some(bytes) = dep.read(rest.1) {
+                    return Some(String::from_utf8_lossy(&bytes).into_owned());
+                }
+            }
+        }
+        None
     }
 }
 

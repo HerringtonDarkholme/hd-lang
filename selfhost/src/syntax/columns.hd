@@ -9,8 +9,7 @@ use pkg.syntax.parser.{Parse, build_item_index}
 use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
 
 ## Every column of a file whose text says `skim` (`pkg.syntax.file_skim`), in
-## one list: each its length in bytes and its elements, little-endian
-## (`hd_base::syntax::columns::File::of`). Cost: one exact allocation and one
+## one list: each its length in bytes and its elements, little-endian. Cost: one exact allocation and one
 ## store per 16 bytes.
 pub fn file_columns(parsed: &Parse, skim: &List[u8]) -> List[u8]:
     tokens := &parsed.tokens
@@ -82,7 +81,7 @@ fn words_of(out: &mut BytesOut, column: &List[u32]) -> void:
     out.words(column, 0, column.len())
 
 ## The parse of a file that another instance parsed, from `bytes`: its text's
-## length and bytes, then [`file_columns`] (`hd_base::syntax::columns::File::write`).
+## length and bytes, then [`file_columns`].
 ## The compiler has the skim, which is not read. Cost: O(bytes).
 pub fn read_file(bytes: List[u8]) -> Parse:
     let mut c = Cursor::new(bytes)
