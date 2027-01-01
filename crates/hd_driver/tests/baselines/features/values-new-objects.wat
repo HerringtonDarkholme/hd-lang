@@ -3,45 +3,41 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (func $field_ref (param $s.0 i32) (param $s.1 i32) (param $t.0 i32) (param $t.1 i32) (result i32)
-    ;; 23 |     let mut p = Named { name: s }
-    local.get $s.0
     ;; 25 |     *q = t
+    local.get $s.0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $s.0
       call $rt:release_ref
     end
-    local.get $t.0
     ;; 23 |     let mut p = Named { name: s }
+    local.get $t.0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t.0
       call $rt:release_ref
     end
-    ;; 25 |     *q = t
     local.get $t.1
   )
   (func $new_mut (param $s.0 i32) (param $s.1 i32) (param $t.0 i32) (param $t.1 i32) (result i32)
-    ;; 18 |     m := &mut Named { name: s }
-    local.get $s.0
     ;; 19 |     m.name = t
+    local.get $s.0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $s.0
       call $rt:release_ref
     end
-    local.get $t.0
     ;; 18 |     m := &mut Named { name: s }
+    local.get $t.0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t.0
       call $rt:release_ref
     end
-    ;; 19 |     m.name = t
     local.get $t.1
   )
   (func $make (param $s.0 i32) (param $s.1 i32) (result i32 i32)

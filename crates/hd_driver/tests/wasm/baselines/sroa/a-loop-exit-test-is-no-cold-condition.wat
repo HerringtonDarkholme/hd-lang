@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $over_range (param $n i64) (result i64) (local $t0 i32) (local $t1 i64) (local $value i64)
+  (func $over_range (param $n i64) (result i64) (local $t0 i32) (local $t1 i64) (local $t2 i64)
     ;; 37 |     let mut c = Counter { hits: 0, misses: 0 }
     global.get $stack
     global.get $stack_limit
@@ -36,14 +36,13 @@
     i64.const 0
     i64.store $heap offset=16
     ;; 38 |     for i in 0..n:
-    block
-      loop
+    loop
+      local.get $t1
+      local.get $n
+      i64.lt_s
+      if
         local.get $t1
-        local.get $n
-        i64.ge_s
-        br_if 1
-        local.get $t1
-        local.tee $value
+        local.tee $t2
         i64.const 1
         i64.add
         local.set $t1
@@ -51,7 +50,7 @@
         local.get $t0
         i32.const 8
         i32.add
-        local.get $value
+        local.get $t2
         call $bump
     ;; 40 |         c.misses += 1
         local.get $t0
@@ -61,10 +60,10 @@
         i64.add
         i64.store $heap offset=16
     ;; 38 |     for i in 0..n:
-        br 0
+        br 1
+    ;; 41 |     c.total()
       end
     end
-    ;; 41 |     c.total()
     local.get $t0
     i64.load $heap offset=8
     local.get $t0
@@ -130,12 +129,10 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
+    ;; 31 |     for s in xs:
     local.get $t0
-    ;; 31 |     for s in xs:
     local.get $xs.buffer.ptr
-    ;; 30 |     let mut c = Counter { hits: 0, misses: 0 }
     i32.store $heap offset=32
-    ;; 31 |     for s in xs:
     local.get $t0
     local.get $xs.buffer.capacity
     i32.store $heap offset=36
@@ -145,16 +142,14 @@
     local.get $t0
     local.get $xs.len
     i32.store $heap offset=44
-    block
-      loop
-        local.get $t0
-        i32.const 32
-        i32.add
-        call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
-        local.set $xs.buffer.ptr
-        local.tee $xs.buffer.capacity
-        i32.eqz
-        br_if 1
+    loop
+      local.get $t0
+      i32.const 32
+      i32.add
+      call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
+      local.set $xs.buffer.ptr
+      local.tee $xs.buffer.capacity
+      if
     ;; 32 |         note(&mut c, s)
         local.get $t0
         i32.const 8
@@ -173,16 +168,19 @@
         i64.store $heap offset=16
     ;; 31 |     for s in xs:
         local.get $xs.buffer.capacity
+        i32.eqz
+        br_if 1
+        local.get $xs.buffer.capacity
         global.get $heap_floor
         i32.ge_u
         if
           local.get $xs.buffer.capacity
           call $rt:release_ref
         end
-        br 0
+        br 1
+    ;; 34 |     c.total()
       end
     end
-    ;; 34 |     c.total()
     local.get $t0
     i32.const 32
     i32.add
@@ -202,7 +200,7 @@
     i32.add
     global.set $stack
   )
-  (func $by_hand (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $t0 i32) (local $it.at i32) (local $x i64)
+  (func $by_hand (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $it.at'1 i32) (local $t0 i32) (local $it.at'2 i32)
     ;; 44 |     let mut c = Counter { hits: 0, misses: 0 }
     global.get $stack
     global.get $stack_limit
@@ -227,30 +225,28 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
-    ;; 46 |     while true:
-    block
-      loop
     ;; 47 |         match it.next():
-        local.get $it.at
-        local.get $xs.len
-        i32.ge_u
-        br_if 1
-        local.get $xs.buffer.ptr
-        local.get $it.at
-        local.get $it.at
+    loop
+      local.get $it.at'1
+      local.get $xs.len
+      i32.lt_u
+      if
+        local.get $it.at'1
+        local.set $it.at'2
+        local.get $it.at'1
         i32.const 1
         i32.add
-        local.set $it.at
+        local.set $it.at'1
+        local.get $t0
+        i32.const 8
+        i32.add
+        local.get $xs.buffer.ptr
+        local.get $it.at'2
         i32.const 8
         i32.mul
         i32.add
         i64.load $heap
-        local.set $x
     ;; 49 |                 bump(&mut c, x)
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.get $x
         call $bump
     ;; 50 |                 c.misses += 1
         local.get $t0
@@ -259,11 +255,11 @@
         i64.const 1
         i64.add
         i64.store $heap offset=16
-    ;; 46 |     while true:
-        br 0
+    ;; 47 |         match it.next():
+        br 1
+    ;; 52 |     c.total()
       end
     end
-    ;; 52 |     c.total()
     local.get $xs.buffer.capacity
     if
       local.get $xs.buffer.ptr

@@ -7,7 +7,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $use_ops (param $x i32) (param $t1 i64) (result i64) (local $ops i32) (local $t0 i32)
+  (func $use_ops (param $ops i32) (param $x i64) (result i64) (local $t0 i32)
     ;; 19 |     run(&ops, &x)
     global.get $stack
     global.get $stack_limit
@@ -27,41 +27,29 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $ops
-    local.get $x
-    i32.store $heap
+    local.get $ops
+    i32.store $heap offset=8
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
+    local.get $x
+    i64.store $heap offset=24
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $t0
     i32.const 24
     i32.add
-    local.tee $x
-    local.get $t1
-    i64.store $heap
-    block
-      local.get $ops
-      local.get $x
-      call $run
-      local.set $t1
-      i32.const 0
-      local.set $x
-      i32.const 0
-      local.set $x
-      local.get $ops
-      if
-        local.get $ops
-        i32.load $heap
-        call $rt:release_known
-      end
-      i32.const 0
-      local.set $ops
-      i32.const 0
-      local.set $x
+    call $run
+    local.set $x
+    i32.const 1
+    if
+      local.get $t0
+      i32.load $heap offset=8
+      call $rt:release_known
     end
-    local.get $t1
+    local.get $x
     local.get $t0
     i32.const 32
     i32.add
@@ -75,7 +63,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $use_ops (param $ops i32) (param $t1 i64) (result i64) (local $t0 i32)
+  (func $use_ops (param $ops i32) (param $x i64) (result i64) (local $t0 i32)
     ;; 19 |     run(&ops, &x)
     global.get $stack
     global.get $stack_limit
@@ -95,7 +83,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $x
     i64.store $heap offset=8
     local.get $ops
     local.get $t0

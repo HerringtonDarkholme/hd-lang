@@ -4,97 +4,94 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $kept (param $n i32) (result i32) (local $f i32) (local $t0 i32) (local $value i32) (local $total i32) (local $t1 i32)
+  (func $kept (param $n i32) (result i32) (local $f i32) (local $step.1'2 i32) (local $t0 i32) (local $step.0 i32) (local $step.1'1 i32)
     ;; 8 |     let mut f: fn() -> i32 = fn() -> i32: +0
     i32.const 228 ;; &vtable[kept#1]
     local.set $f
     ;; 9 |     for i in +0..n:
-    block
-      loop
-        block
-          block
-            local.get $t0
-            local.get $n
-            i32.ge_s
-            br_if 3
-            local.get $t0
-            local.tee $value
-            i32.const 1
-            i32.add
-            local.set $t0
-            i32.const 4
-            i32.const 0
-            call $rt:new/class-1
-            local.tee $total
+    loop
+      local.get $t0
+      local.get $n
+      i32.lt_s
+      if
+        local.get $t0
+        local.tee $step.0
+        i32.const 1
+        i32.add
+        local.set $t0
+        i32.const 4
+        i32.const 0
+        call $rt:new/class-1
+        local.tee $step.1'1
     ;; 10 |         let total = i
-            local.get $value
-            i32.store $heap
+        local.get $step.0
+        i32.store $heap
+    ;; 11 |         step := fn() -> i32:
+        local.get $step.1'1
+        local.set $step.1'2
     ;; 14 |         if i == 0:
-            local.get $value
-            i32.eqz
-            if
+        local.get $step.0
+        i32.eqz
+        if
     ;; 15 |             f = step
-              local.get $total
-              local.set $value
-              i32.const 0
-              local.set $total
-              i32.const 8
-              i32.const 32770
-              call $rt:new/class-1
-              local.tee $t1
-              i32.const 1
-              i32.store $heap
-              local.get $t1
-              local.get $value
-              i32.store $heap offset=4
-              local.get $f
-              if
-                local.get $f
-                i32.const 8
-                i32.sub
-                i32.load $heap
-                if
-                  local.get $f
-                  call $rt:release_known
-                end
-              end
-              local.get $t1
-              local.set $f
-    ;; 14 |         if i == 0:
-            end
-    ;; 9 |     for i in +0..n:
-            local.get $total
+          local.get $step.1'2
+          local.set $step.1'1
+          i32.const 0
+          local.set $step.1'2
+          i32.const 8
+          i32.const 32770
+          call $rt:new/class-1
+          local.tee $step.0
+          i32.const 1
+          i32.store $heap
+          local.get $step.0
+          local.get $step.1'1
+          i32.store $heap offset=4
+          local.get $f
+          if
+            local.get $f
+            i32.const 8
+            i32.sub
+            i32.load $heap
             if
-              local.get $total
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              if
-                local.get $total
-                call $rt:release_known
-              end
+              local.get $f
+              call $rt:release_known
             end
-            br 1
+          end
+          local.get $step.0
+          local.set $f
+    ;; 9 |     for i in +0..n:
+        end
+        local.get $step.1'2
+        if
+          local.get $step.1'2
+          i32.const 8
+          i32.sub
+          i32.load $heap
+          if
+            local.get $step.1'2
+            call $rt:release_known
           end
         end
-        br 0
+        br 1
+    ;; 16 |     f()
       end
     end
-    ;; 16 |     f()
     local.get $f
+    local.tee $step.0
     i32.const 0
-    local.get $f
+    local.get $step.0
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     ;; 8 |     let mut f: fn() -> i32 = fn() -> i32: +0
-    local.get $f
+    local.get $step.0
     if
-      local.get $f
+      local.get $step.0
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $f
+        local.get $step.0
         call $rt:release_known
       end
     end
@@ -114,33 +111,30 @@
     local.get $env
     i32.load $heap
   )
-  (func $fresh (param $n i32) (result i32) (local $out i32) (local $t0 i32) (local $value i32)
+  (func $fresh (param $n i32) (result i32) (local $out i32) (local $t0 i32) (local $t1 i32)
     ;; 20 |     for i in +0..n:
-    block
-      loop
+    loop
+      local.get $t0
+      local.get $n
+      i32.lt_s
+      if
         local.get $t0
-        local.get $n
-        i32.ge_s
-        br_if 1
-        local.get $t0
-        local.tee $value
+        local.tee $t1
         i32.const 1
         i32.add
         local.set $t0
     ;; 25 |         out += step()
         local.get $out
-    ;; 21 |         let total = i
-        local.get $value
-    ;; 25 |         out += step()
+        local.get $t1
         i32.const 1
         i32.add
         i32.add
         local.set $out
     ;; 20 |     for i in +0..n:
-        br 0
+        br 1
+    ;; 19 |     let mut out = +0
       end
     end
-    ;; 26 |     out
     local.get $out
   )
   (func $kept#1 (param $env i32) (param $ctx i32) (result i32)

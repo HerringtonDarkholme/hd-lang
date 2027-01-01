@@ -32,12 +32,14 @@ let MOST_ONCE: u32 = 200
 let MOST_WITH: u32 = 1500
 
 # What is known of a function of the module's own: its cost, that with what is
-# moved to it, which one calls it, or none or more, whether it is moved there,
+# moved to it, which one calls it, or none or more, whether some call of it may have
+# its body in place, as one of a `@cold` function never has, whether it is moved,
 # which of the module's counts is its first, and what of it costs that ran.
 struct Use:
     cost: u32
     with: u32
     caller: u32
+    open: bool
     moved: bool
     site: u32
     hot: u32
@@ -83,7 +85,7 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
     imported := module.imported_functions
     let mut uses = List::filled(
         module.bodies.len(),
-        Use { cost: 0, with: 0, caller: NOBODY, moved: false, site: 0, hot: 0 },
+        Use { cost: 0, with: 0, caller: NOBODY, open: false, moved: false, site: 0, hot: 0 },
     )
     let mut edges: List[List[u32]] = [for _ in 0..module.bodies.len() => []]
     counted := !module.counts.is_empty()
@@ -156,12 +158,16 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
             break
     for k in 0..uses.len():
         uses[k].with = uses[k].cost
+        for callee in &edges[k]:
+            uses[usize(*callee)].open = true
     for function in &module.named:
         if *function >= imported:
             uses[*function - imported].caller = MORE
-    # One is moved to its caller once it has all that moves to itself, so that
-    # what a caller takes depends on that caller's own callees alone. Functions
-    # that only call each other around have no first one, and none of them moves.
+    # One is moved to its caller, if that is written once itself, as a small one is
+    # that no call may have in its place. It goes once it has all that moves to
+    # itself, so that what a caller takes depends on that caller's own callees
+    # alone. Functions that only call each other around have no first one, and none
+    # of them moves.
     let mut waits: List[u32] = List::filled(uses.len(), 0)
     for of in &uses:
         if of.caller < MORE:
@@ -175,7 +181,7 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
         to := usize(of.caller)
         if (
             of.cost <= MOST_ONCE
-            && uses[to].cost > u32(MOST)
+            && (!uses[to].open || uses[to].cost > u32(MOST))
             && uses[to].with + of.with <= MOST_WITH
         ):
             uses[k].moved = true
@@ -376,6 +382,34 @@ tests:
         let mut r = bytes_of(bytes)
         uses := uses_of(&module, &mut r)
         assert(!uses.is_moved(0))
+
+    it("moves the only call's target to a small caller that is not copied itself"):
+        # fn 0: 20 operations. fn 1 calls it and is small. fn 2 calls fn 1, twice,
+        # where that seldom runs or where it does.
+        let mut large = Func {}
+        _ := large.block()
+        let v = large.add(.Param, .Some(.I32), &[])
+        for _ in 0..19:
+            v = large.add(.Add, .Some(.I32), &[v, v])
+        _ := large.add(.Return, .None, &[v])
+        let mut small = Func {}
+        _ := small.block()
+        called := small.add(.Call, .Some(.I32), &[], imm=0)
+        _ := small.add(.Return, .None, &[called])
+        for cold in [true, false]:
+            let mut top = Func {}
+            _ := top.block()
+            a := top.add(.Call, .Some(.I32), &[], imm=0)
+            b := top.add(.Call, .Some(.I32), &[], imm=0)
+            if cold:
+                top.known[usize(a)] = COLD
+                top.known[usize(b)] = COLD
+            _ := top.add(.Return, .None, &[b])
+            let (module, bytes) = module_of(
+                &[direct_body(&large, &[]), direct_body(&small, &[0]), direct_body(&top, &[1])],
+            )
+            let mut r = bytes_of(bytes)
+            assert_equal(uses_of(&module, &mut r).is_moved(0), cold)
 
     it("moves to each caller what it calls, whatever moved elsewhere"):
         # fn 0 calls 1..=12 once each, and each of those one of 13..=24. All weigh

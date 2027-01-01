@@ -47,15 +47,11 @@ pub struct Settings:
     ## as a session's next input does: nothing is dropped, and no fact rests
     ## on having seen every caller.
     pub open: bool = false
-    ## Whether counts take their fast paths in place.
-    pub inline_counts: bool = true
     ## No object takes part in cycle collection.
     pub acyclic: bool = false
     ## A checked build's function that a skipped count calls, or [`NONE`]. Such
-    ## a build audits every count, so none is inline and a release of null stays.
+    ## a build audits every count, so a release of null stays.
     pub skipped: u32 = NONE
-    ## Whether `x * 2.0` becomes `x + x`.
-    pub double: bool = true
     ## What the link lowers after [`rules`].
     pub limits: Limits = Limits {}
     ## Whether the caller reads no more of most functions, once they are final,
@@ -226,17 +222,10 @@ fn take(m: &mut Module, given: Given, parts: Parts, settings: &Settings) -> void
 
 # The functions of `m` in parts, taken out of it.
 fn parted(m: &mut Module, settings: &Settings, least: usize) -> Parts:
-    inline := settings.inline_counts && settings.skipped == NONE
     shared := Shared {
         env: environment(m),
-        double: settings.double,
         limits: settings.limits.clone(),
-        inline,
-        kept: Counts {
-            acyclic: settings.acyclic,
-            known_inlined: inline,
-            skipped: settings.skipped,
-        },
+        kept: Counts { acyclic: settings.acyclic, skipped: settings.skipped },
         stays: settings.stays,
         reenters: settings.reenters,
         compares: settings.compares,
@@ -604,7 +593,7 @@ tests:
         )
         m.vtables = [VTable { slots: [1] }]
         out := optimize(m, &Settings {})
-        assert(texts(&out)[1usize].contains("I32Store"))
+        assert(texts(&out)[1usize].contains("retain 2"))
         assert(out.fixed[1usize] == [false])
 
     it("a function object is reached only through a function that names it"):

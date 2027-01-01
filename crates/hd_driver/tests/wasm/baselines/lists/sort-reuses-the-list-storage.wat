@@ -10,9 +10,9 @@
   (func $ordinary (param $items i32)
     ;; 8 |     items.sort()
     local.get $items
-    return_call $"impl[T < Ord] List[T].sort[u32]"
+    call $"impl[T < Ord] List[T].sort[u32]"
   )
-  (func $"impl[T] List[T].sort_by[(i64, string, List[i32]), counted#closure1]" (param $t1 i32) (param $t3 i32) (local $t2 i32) (local $t0 i32)
+  (func $"impl[T] List[T].sort_by[(i64, string, List[i32]), counted#closure1]" (param $t1 i32) (param $t3 i32) (local $t0 i32) (local $t2 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -39,20 +39,20 @@
     i32.load $heap
     local.get $t0
     i64.const 0
-    i64.store $heap
+    i64.store $heap offset=16
     local.get $t0
     local.get $t3
-    i32.store $heap offset=8
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
     i32.store $heap offset=24
     local.get $t0
-    i32.const 24
+    i64.const 0
+    i64.store $heap
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 8
     i32.add
     local.get $t2
     local.get $t0
-    i32.const 8
+    i32.const 24
     i32.add
     call $"drift_sort_range[(i64, string, List[i32]), std.collections.sort.DriftByFn[counted#closure1]]"
     local.get $t1
@@ -63,7 +63,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T < Ord] List[T].sort[u32]" (param $t1 i32) (local $t2 i32) (local $t0 i32)
+  (func $"impl[T < Ord] List[T].sort[u32]" (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -90,20 +90,20 @@
     i32.load $heap
     local.get $t0
     i64.const 0
-    i64.store $heap
+    i64.store $heap offset=16
     local.get $t0
     i32.const 0
-    i32.store8 $heap offset=8
+    i32.store8 $heap offset=24
     local.get $t0
     i64.const 0
-    i64.store $heap offset=16
-    i32.store $heap offset=24
+    i64.store $heap
+    i32.store $heap offset=8
     local.get $t0
-    i32.const 24
+    i32.const 8
     i32.add
     local.get $t2
     local.get $t0
-    i32.const 8
+    i32.const 24
     i32.add
     call $"drift_sort_range[u32, std.collections.sort.DriftByOrd]"
     local.get $t1
@@ -117,34 +117,21 @@
   (func $counted#1 (param $env i32) (param $left i32) (param $right i32) (param $ctx i32) (result i32) (local $t0 i64) (local $t1 i64)
     ;; 18 |             left._0.cmp(&right._0)
     local.get $left
-    local.get $right
-    i32.const 8
-    i32.add
-    local.set $env
     i64.load $heap offset=8
-    local.set $t0
+    local.tee $t0
+    local.get $right
+    i64.load $heap offset=8
     ;; 17 |         fn(left: &(i64, string, List[i32]), right: &(i64, string, List[i32])) -> Ordering:
-    local.get $env
-    i64.load $heap
-    local.set $t1
-    i32.const 1
-    local.get $t0
-    local.get $t1
+    local.tee $t1
     i64.gt_s
+    i32.const 1
     i32.add
     local.get $t0
     local.get $t1
     i64.lt_s
     i32.sub
   )
-  (func $counted (param $items i32)
-    ;; 16 |     items.sort_by(
-    local.get $items
-    ;; (no span)
-    i32.const 2
-    return_call $"impl[T] List[T].sort_by[(i64, string, List[i32]), counted#closure1]"
-  )
-  (func $shared (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32 i32 i32 i32) (local $t0 i32)
+  (func $shared (param $items.buffer.ptr i32) (param $items.buffer.capacity i32) (param $items.len i32) (result i32 i32 i32 i32 i32 i32) (local $t0 i32)
     ;; 11 |     let mut changed = items.clone()
     global.get $stack
     global.get $stack_limit
@@ -162,63 +149,63 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=16
-    local.get $t0
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 0
-    local.get $t0
-    i32.load $heap offset=16
-    call $"impl[T < Clone] List[T] #2.cloned[u32]"
-    local.set $t1
-    local.set $t2
-    local.get $t0
-    i64.const 0
     i64.store $heap offset=24
+    local.get $t0
+    local.get $items.buffer.ptr
     i32.store $heap offset=32
     local.get $t0
-    local.get $t2
+    local.get $items.buffer.capacity
     i32.store $heap offset=36
     local.get $t0
-    local.get $t1
+    local.get $items.len
     i32.store $heap offset=40
-    ;; 12 |     changed.sort()
+    local.get $t0
     local.get $t0
     i32.const 32
     i32.add
-    call $"impl[T < Ord] List[T].sort[u32]"
-    ;; 13 |     (items, changed)
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=16
-    local.get $t0
     i32.const 0
+    local.get $t0
+    i32.load $heap offset=40
+    call $"impl[T < Clone] List[T] #2.cloned[u32]"
+    local.set $items.buffer.ptr
+    local.set $items.buffer.capacity
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
-    i32.const 0
+    local.get $items.buffer.capacity
     i32.store $heap offset=12
     local.get $t0
-    i32.const 0
+    local.get $items.buffer.ptr
     i32.store $heap offset=16
+    ;; 12 |     changed.sort()
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T < Ord] List[T].sort[u32]"
+    ;; 13 |     (items, changed)
     local.get $t0
     i32.load $heap offset=32
     local.get $t0
     i32.load $heap offset=36
     local.get $t0
     i32.load $heap offset=40
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=36
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=40
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
     ;; 11 |     let mut changed = items.clone()
     local.get $t0
     i32.const 48

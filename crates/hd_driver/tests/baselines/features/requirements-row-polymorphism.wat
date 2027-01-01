@@ -28,11 +28,15 @@
       call $rt:release_ref
     end
     local.get $t0
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $t0
-      call $rt:release_known
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t0
+        call $rt:release_known
+      end
     end
     local.get $s.0
   )
@@ -58,11 +62,15 @@
       call $rt:release_ref
     end
     local.get $t0
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $t0
-      call $rt:release_known
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t0
+        call $rt:release_known
+      end
     end
     local.get $s.0
   )
@@ -84,17 +92,15 @@
     ;; 16 |         self.label
     local.get $self
     i32.load $heap
+    local.tee $t0
     local.get $self
     i32.load $heap offset=4
-    local.set $self
-    local.tee $t0
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t0
       call $retain
     end
-    local.get $t0
-    local.get $self
   )
 )

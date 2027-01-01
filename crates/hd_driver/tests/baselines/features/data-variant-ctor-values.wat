@@ -14,19 +14,19 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $wrap_all (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (result i32 i32 i32) (local $t0 i32) (local $bytes i64) (local $t1 i32) (local $item.1 i32) (local $t2 i32)
+  (func $wrap_all (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (result i32 i32 i32) (local $t1 i32) (local $item.1 i32) (local $t2 i32) (local $t0 i32) (local $bytes i64)
     ;; 15 |     [for e in errors => SyncError.Fs(e)]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -51,17 +51,14 @@
     i32.load $heap offset=16
     i32.sub
     local.tee $errors.buffer.ptr
-    local.set $errors.buffer.capacity
-    i32.const 4
-    local.set $errors.len
-    block
-      local.get $errors.buffer.capacity
-      i64.extend_i32_u
-      i64.const 12
-      i64.mul
-      local.tee $bytes
-      i64.eqz
-      br_if 0
+    i64.extend_i32_u
+    i64.const 12
+    i64.mul
+    local.tee $bytes
+    i64.eqz
+    if (result i32)
+      i32.const 4
+    else
       local.get $bytes
       i64.const 4294836224
       i64.gt_u
@@ -74,46 +71,44 @@
       i32.const 8
       i32.add
       call $alloc
-      local.tee $errors.len
+      local.tee $errors.buffer.capacity
       i32.const 1
       i32.store $heap
-      local.get $errors.len
+      local.get $errors.buffer.capacity
       i32.const 0
       i32.store $heap offset=4
-      local.get $errors.len
+      local.get $errors.buffer.capacity
       i32.const 8
       i32.add
-      local.set $errors.len
     end
-    block
-      loop
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"impl[T] Iterator[T] for ListIntoIter[T].next[FsError]"
-        local.set $errors.buffer.capacity
-        local.tee $item.1
-        i32.eqz
-        br_if 1
-        local.get $errors.buffer.ptr
+    local.set $errors.len
+    loop
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"impl[T] Iterator[T] for ListIntoIter[T].next[FsError]"
+      local.set $errors.buffer.capacity
+      local.tee $item.1
+      if
         local.get $t1
-        i32.le_u
+        local.get $errors.buffer.ptr
+        i32.ge_u
         if
           local.get $t0
           local.get $errors.len
-          i32.store $heap offset=24
+          i32.store $heap offset=32
           local.get $t0
           local.get $errors.buffer.ptr
-          i32.store $heap offset=28
+          i32.store $heap offset=36
           local.get $t0
-          i32.const 24
+          i32.const 32
           i32.add
           i32.const 1
           call_indirect $table0 (param i32)
           local.get $t0
-          i32.load $heap offset=24
+          i32.load $heap offset=32
           local.get $t0
-          i32.load $heap offset=28
+          i32.load $heap offset=36
           local.set $errors.buffer.ptr
           local.set $errors.len
         end
@@ -122,11 +117,11 @@
         i32.const 12
         i32.mul
         i32.add
+        local.tee $t2
         i32.const 0
         local.get $item.1
         local.get $errors.buffer.capacity
         call $"retain_value[SyncError]"
-        local.tee $t2
         i32.const 0
         i32.store $heap
         local.get $t2
@@ -140,13 +135,16 @@
         i32.add
         local.set $t1
         local.get $item.1
+        i32.eqz
+        br_if 1
+        local.get $item.1
         global.get $heap_floor
         i32.ge_u
         if
           local.get $item.1
           call $rt:release_ref
         end
-        br 0
+        br 1
       end
     end
     local.get $t0
@@ -161,23 +159,23 @@
     local.get $errors.buffer.ptr
     local.get $t1
     local.get $t0
-    i32.const 32
+    i32.const 40
     i32.add
     global.set $stack
   )
-  (func $wrap_with (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (param $wrap i32) (result i32 i32 i32) (local $t0 i32) (local $bytes i64) (local $t2 i32) (local $t1 i32) (local $item.0 i32) (local $item.1 i32) (local $t3 i32)
+  (func $wrap_with (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (param $wrap i32) (result i32 i32 i32) (local $t1 i32) (local $item.0 i32) (local $item.1 i32) (local $item.2 i32) (local $t0 i32) (local $e.0 i32) (local $bytes i64)
     ;; 18 |     [for e in errors => wrap(e)]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -202,17 +200,14 @@
     i32.load $heap offset=16
     i32.sub
     local.tee $errors.buffer.ptr
-    local.set $errors.buffer.capacity
-    i32.const 4
-    local.set $errors.len
-    block
-      local.get $errors.buffer.capacity
-      i64.extend_i32_u
-      i64.const 12
-      i64.mul
-      local.tee $bytes
-      i64.eqz
-      br_if 0
+    i64.extend_i32_u
+    i64.const 12
+    i64.mul
+    local.tee $bytes
+    i64.eqz
+    if (result i32)
+      i32.const 4
+    else
       local.get $bytes
       i64.const 4294836224
       i64.gt_u
@@ -225,29 +220,27 @@
       i32.const 8
       i32.add
       call $alloc
-      local.tee $errors.len
+      local.tee $errors.buffer.capacity
       i32.const 1
       i32.store $heap
-      local.get $errors.len
+      local.get $errors.buffer.capacity
       i32.const 0
       i32.store $heap offset=4
-      local.get $errors.len
+      local.get $errors.buffer.capacity
       i32.const 8
       i32.add
-      local.set $errors.len
     end
-    block
-      loop
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"impl[T] Iterator[T] for ListIntoIter[T].next[FsError]"
-        local.set $errors.buffer.capacity
-        local.tee $t1
-        i32.eqz
-        br_if 1
+    local.set $errors.len
+    loop
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"impl[T] Iterator[T] for ListIntoIter[T].next[FsError]"
+      local.set $errors.buffer.capacity
+      local.tee $e.0
+      if
         local.get $wrap
-        local.get $t1
+        local.get $e.0
         local.get $errors.buffer.capacity
         i32.const 0
         local.get $wrap
@@ -256,54 +249,61 @@
         local.set $errors.buffer.capacity
         local.set $item.1
         local.set $item.0
+        local.get $errors.buffer.capacity
+        local.set $item.2
+        local.get $t1
         local.get $errors.buffer.ptr
-        local.get $t2
-        i32.le_u
+        i32.ge_u
         if
           local.get $t0
           local.get $errors.len
-          i32.store $heap offset=24
+          i32.store $heap offset=32
           local.get $t0
           local.get $errors.buffer.ptr
-          i32.store $heap offset=28
+          i32.store $heap offset=36
           local.get $t0
-          i32.const 24
+          i32.const 32
           i32.add
           i32.const 1
           call_indirect $table0 (param i32)
           local.get $t0
-          i32.load $heap offset=24
+          i32.load $heap offset=32
           local.get $t0
-          i32.load $heap offset=28
-          local.set $errors.buffer.ptr
+          i32.load $heap offset=36
+          local.set $errors.buffer.capacity
           local.set $errors.len
+          local.get $errors.buffer.capacity
+          local.set $errors.buffer.ptr
         end
         local.get $errors.len
-        local.get $t2
+        local.get $t1
         i32.const 12
         i32.mul
         i32.add
-        local.tee $t3
+        local.tee $errors.buffer.capacity
         local.get $item.0
         i32.store $heap
-        local.get $t3
+        local.get $errors.buffer.capacity
         local.get $item.1
         i32.store $heap offset=4
-        local.get $t3
         local.get $errors.buffer.capacity
+        local.get $item.2
         i32.store $heap offset=8
-        local.get $t2
+        local.get $t1
         i32.const 1
         i32.add
-        local.set $t2
-        local.get $t1
+        local.set $t1
+        local.get $e.0
+        i32.eqz
+        br_if 1
+        local.get $e.0
         global.get $heap_floor
         i32.ge_u
         if
-          local.get $t1
+          local.get $e.0
           call $rt:release_ref
         end
-        br 0
+        br 1
       end
     end
     local.get $t0
@@ -316,9 +316,9 @@
     call $"impl[T] Drop for Buffer[T].drop[FsError]"
     local.get $errors.len
     local.get $errors.buffer.ptr
-    local.get $t2
+    local.get $t1
     local.get $t0
-    i32.const 32
+    i32.const 40
     i32.add
     global.set $stack
   )
@@ -339,11 +339,14 @@
   (func $as_value#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32 i32 i32)
     ;; 21 |     wrap_with(errors, SyncError.Fs)
     local.get $t0
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $t0
-      call $retain
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $t0
+        call $retain
+      end
     end
     i32.const 0
     local.get $t0

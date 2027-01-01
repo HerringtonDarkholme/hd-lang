@@ -17,7 +17,6 @@
     local.get $t0
     local.get $first.1
     i32.store $heap offset=4
-    local.get $t0
     i32.const 8
     i32.const 1
     call $rt:new/class-1
@@ -27,26 +26,26 @@
     local.get $first.0
     local.get $last.1
     i32.store $heap offset=4
-    local.tee $first.1
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $first.1
+      local.get $t0
       call $rt:release_ref
     end
     i32.const 1
     i32.const 0
     call $rt:ctx_new
-    local.tee $first.1
+    local.tee $t0
     i64.const -8941934570327064298
     i64.store $heap offset=16
-    local.get $first.1
+    local.get $t0
     local.get $first.0
     i32.store $heap offset=24
-    local.get $first.1
+    local.get $t0
     i32.const 312 ;; &vtable[]
     i32.store $heap offset=28
-    local.get $first.1
+    local.get $t0
   )
   (func $before_spread (param $ctx i32) (param $label.0 i32) (param $label.1 i32) (result i32) (local $t0 i32)
     ;; 27 |     $.context(Tag=Named { label: label }, ctx...)
@@ -59,30 +58,29 @@
     local.get $t0
     local.get $label.1
     i32.store $heap offset=4
-    local.get $t0
     local.get $ctx
     i32.load $heap offset=24
+    local.set $label.0
     local.get $ctx
     i32.load $heap offset=28
     local.set $ctx
-    local.set $label.0
-    local.tee $label.1
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $label.1
+      local.get $t0
       call $rt:release_ref
     end
     i32.const 1
     i32.const 0
     call $rt:ctx_new
-    local.tee $label.1
+    local.tee $t0
     i64.const -8941934570327064298
     i64.store $heap offset=16
-    local.get $label.1
+    local.get $t0
     local.get $label.0
     i32.store $heap offset=24
-    local.get $label.1
+    local.get $t0
     local.get $ctx
     i32.store $heap offset=28
     local.get $label.0
@@ -92,7 +90,7 @@
       local.get $label.0
       call $retain
     end
-    local.get $label.1
+    local.get $t0
   )
   (func $"impl Tag for Named.name" (param $self.label.0 i32) (param $self.label.1 i32) (result i32 i32)
     ;; 12 |         self.label
@@ -103,10 +101,10 @@
     ;; 18 |     $.context(ctx...)
     local.get $ctx
     i32.load $heap offset=24
+    local.set $t0
     local.get $ctx
     i32.load $heap offset=28
     local.set $ctx
-    local.set $t0
     i32.const 1
     i32.const 0
     call $rt:ctx_new

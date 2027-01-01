@@ -3,61 +3,57 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $lens (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $n i32) (local $t2 i32) (local $t0 i32) (local $value i32) (local $t1 i32)
+  (func $lens (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len'1 i32) (result i32) (local $xs.len'2 i32) (local $n'2 i32) (local $t2 i32) (local $t0 i32) (local $n'1 i32) (local $t1 i32)
+    ;; 15 |     let n: usize = 0
+    local.get $xs.len'1
+    local.set $xs.len'2
     ;; 16 |     for i in 0..xs.len():
-    local.get $xs.len
-    local.tee $t0
-    local.get $xs.len
-    i32.ge_u
-    if
-      local.get $xs.len
-      local.set $t0
-    end
-    block
-      local.get $xs.buffer.ptr
-      i32.const 4
-      i32.add
-      local.set $t1
-      loop
+    local.get $xs.len'1
+    local.set $t0
+    local.get $xs.buffer.ptr
+    i32.const 4
+    i32.add
+    local.set $t1
+    loop
+      local.get $t2
+      local.get $xs.len'1
+      i32.lt_u
+      if
         local.get $t2
-        local.get $t0
-        i32.ge_u
-        br_if 1
-        local.get $t2
-        local.tee $value
+        local.tee $n'1
         i32.const 1
         i32.add
         local.set $t2
     ;; 17 |         n += xs[i].len()
-        local.get $n
+        local.get $n'2
         local.get $t1
-        local.get $value
+        local.get $n'1
         i32.const 8
         i32.mul
         i32.add
         i32.load $heap
         i32.add
-        local.set $n
+        local.set $n'2
     ;; 16 |     for i in 0..xs.len():
-        br 0
+        br 1
       end
     end
     local.get $t2
-    local.get $xs.len
+    local.get $t0
     i32.lt_u
     if
     ;; 17 |         n += xs[i].len()
       call $rt:panic
       unreachable
-    ;; 16 |     for i in 0..xs.len():
+    ;; 18 |     n
     end
     ;; 15 |     let n: usize = 0
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
-    local.get $xs.len
+    local.get $xs.len'2
     call $rt:release_spilled
     ;; 18 |     n
-    local.get $n
+    local.get $n'2
   )
   (func $make (param $n i32) (result i32 i32 i32)
     ;; 9 |     0..n

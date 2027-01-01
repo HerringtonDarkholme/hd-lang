@@ -3,16 +3,12 @@
   ;; @helper std/collections.map/impl[K, V] Map[K, V] #2.keys: inlined or removed by this build
   ;; @helper std/collections.map/impl[K, V] Map[K, V] #2.values: inlined or removed by this build
   (import "fixture" "heap" (memory $heap 1))
-  (func $values (param $items i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $values (param $items i32) (result i32 i32 i32)
     ;; 13 |     items.values()
     local.get $items
+    local.get $items
     i32.load $heap offset=28
-    local.set $t0
     local.get $items
     i32.load $heap offset=20
-    local.set $t1
-    local.get $items
-    local.get $t0
-    local.get $t1
   )
 )

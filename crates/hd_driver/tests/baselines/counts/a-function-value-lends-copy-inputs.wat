@@ -5,23 +5,20 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 6 funcref))
-  (func $retaining#1 (param $env i32) (param $ctx i32) (result i32 i32) (local $t0 i32)
+  (func $retaining#1 (param $env i32) (param $ctx i32) (result i32 i32)
     ;; 20 |     fn() -> string: value
     local.get $env
     i32.load $heap offset=4
     local.tee $ctx
     local.get $env
     i32.load $heap offset=8
-    local.set $env
-    local.tee $t0
+    local.get $ctx
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $ctx
       call $retain
     end
-    local.get $ctx
-    local.get $env
   )
   (func $apply (param $callback i32) (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; 11 |     callback(value)

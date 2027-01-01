@@ -4,47 +4,33 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (func $pick_with_exit (param $k i64) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32)
-    ;; 21 |     match k:
-    block
-      block
-        block
-          block
-            block
     ;; 22 |         0 => a
-              local.get $k
-              i64.eqz
-              br_if 0
+    local.get $k
+    i64.eqz
+    if (result i32)
+      local.get $a.0
+    ;; 21 |     match k:
+      local.get $b.0
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $b.0
+        call $rt:release_ref
+      end
+      local.set $a.0
+    ;; 22 |         0 => a
+      local.get $a.1
     ;; 23 |         1 => b
-              local.get $k
-              i64.const 1
-              i64.eq
-              br_if 1
+    else
+      local.get $k
+      i64.const 1
+      i64.ne
+      if
     ;; 24 |         2 => return "returned"
-              local.get $k
-              i64.const 2
-              i64.eq
-              i32.eqz
-              br_if 3
-              br 2
-    ;; 21 |     match k:
-            end
-    ;; 22 |         0 => a
-            local.get $a.0
-    ;; 21 |     match k:
-            local.get $b.0
-            global.get $heap_floor
-            i32.ge_u
-            if
-              local.get $b.0
-              call $rt:release_ref
-            end
-    ;; 22 |         0 => a
-            local.get $a.1
-    ;; 21 |     match k:
-            return
-          end
-    ;; 23 |         1 => b
-          local.get $b.0
+        local.get $k
+        i64.const 2
+        i64.eq
+        if
     ;; 21 |     match k:
           local.get $a.0
           global.get $heap_floor
@@ -53,46 +39,46 @@
             local.get $a.0
             call $rt:release_ref
           end
-    ;; 23 |         1 => b
-          local.get $b.1
-    ;; 21 |     match k:
-          return
-        end
-        local.get $a.0
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $a.0
-          call $rt:release_ref
-        end
-        local.get $b.0
-        global.get $heap_floor
-        i32.ge_u
-        if
           local.get $b.0
-          call $rt:release_ref
-        end
+          global.get $heap_floor
+          i32.ge_u
+          if
+            local.get $b.0
+            call $rt:release_ref
+          end
     ;; 24 |         2 => return "returned"
-        i32.const 241 ;; &"returned"
-        i32.const 8
-        return
-    ;; 21 |     match k:
-      end
+          i32.const 241 ;; &"returned"
+          i32.const 8
+          return
     ;; 25 |         _ => panic("branch")
-      call $rt:panic
-      unreachable
+        end
+        call $rt:panic
+        unreachable
+    ;; 23 |         1 => b
+      end
+      local.get $b.0
+    ;; 21 |     match k:
+      local.get $a.0
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $a.0
+        call $rt:release_ref
+      end
+      local.set $a.0
+    ;; 23 |         1 => b
+      local.get $b.1
     ;; 21 |     match k:
     end
-    unreachable
+    local.set $a.1
+    local.get $a.0
+    local.get $a.1
   )
   (func $pick_match (param $k i64) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32)
-    ;; 16 |     match k:
-    block
     ;; 17 |         0 => a
-      local.get $k
-      i64.eqz
-      i32.eqz
-      br_if 0
+    local.get $k
+    i64.eqz
+    if (result i32)
       local.get $a.0
     ;; 16 |     match k:
       local.get $b.0
@@ -102,23 +88,28 @@
         local.get $b.0
         call $rt:release_ref
       end
+      local.set $b.0
     ;; 17 |         0 => a
       local.get $a.1
-    ;; 16 |     match k:
-      return
-    end
     ;; 18 |         _ => b
-    local.get $b.0
+    else
+      local.get $b.0
     ;; 16 |     match k:
-    local.get $a.0
-    global.get $heap_floor
-    i32.ge_u
-    if
       local.get $a.0
-      call $rt:release_ref
-    end
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $a.0
+        call $rt:release_ref
+      end
+      local.set $b.0
     ;; 18 |         _ => b
-    local.get $b.1
+      local.get $b.1
+    ;; 16 |     match k:
+    end
+    local.set $a.0
+    local.get $b.0
+    local.get $a.0
   )
   (func $pick (param $c i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32)
     ;; 9 |     if c: a else: b
@@ -132,6 +123,8 @@
         local.get $b.0
         call $rt:release_ref
       end
+      local.set $c
+      local.get $a.1
     else
       local.get $b.0
       local.get $a.0
@@ -141,22 +134,20 @@
         local.get $a.0
         call $rt:release_ref
       end
+      local.set $c
       local.get $b.1
-      local.set $a.1
     end
-    local.get $a.1
+    local.set $a.0
+    local.get $c
+    local.get $a.0
   )
   (func $pick_len (param $c i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
     ;; 12 |     s := if c: a else: b
     local.get $c
     if (result i32)
-      local.get $a.0
+      local.get $a.1
     else
-      local.get $b.0
       local.get $b.1
-      local.set $a.1
     end
-    drop
-    local.get $a.1
   )
 )

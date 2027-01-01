@@ -2,6 +2,7 @@
 (module
   ;; @helper std/collections.set/impl[T, 'a] Iterator[&'a T] for Difference[T, 'a].next: inlined or removed by this build
   ;; @helper std/collections.set/impl[T, 'a] Iterator[&'a T] for Intersection[T, 'a].next: inlined or removed by this build
+  ;; @helper std/collections.set/impl[T < Eq & Hash] Set[T].difference: inlined or removed by this build
   (import "fixture" "impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]" (func $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]" (param i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]" (param i32 i32) (result i32)))
   (import "fixture" "Iterator.count[std.collections.set.Difference[i32, &()], &i32]" (func $"Iterator.count[std.collections.set.Difference[i32, &()], &i32]" (param i32 i32 i32 i32) (result i32)))
@@ -14,43 +15,31 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SymmetricDifference[T, 'a].next[i32]" (param $t0 i32) (result i32) (local $t2 i32) (local $t1 i32)
+  (func $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SymmetricDifference[T, 'a].next[i32]" (param $t0 i32) (result i32) (local $t1 i32)
     ;; (no span)
     local.get $t0
     i32.load8_u $heap offset=32
     if
       block
-        loop
-          local.get $t0
-          call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]"
-          local.set $t1
-          block
-            block
-              local.get $t1
-              i32.eqz
-              br_if 3
-              local.get $t0
-              i32.load $heap offset=12
-              local.get $t1
-              call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]"
-              i32.eqz
-              if
-                local.get $t1
-                local.set $t2
-                br 4
-              end
-              br 1
-            end
+        block
+          loop
+            local.get $t0
+            call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]"
+            local.tee $t1
+            i32.eqz
+            br_if 1
+            local.get $t0
+            i32.load $heap offset=12
+            local.get $t1
+            call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]"
+            br_if 0
           end
-          br 0
+          local.get $t1
+          i32.eqz
+          br_if 1
+          local.get $t1
+          return
         end
-      end
-      block
-        local.get $t2
-        i32.eqz
-        br_if 0
-        local.get $t2
-        return
       end
       local.get $t0
       i32.const 0
@@ -62,34 +51,28 @@
         i32.const 16
         i32.add
         call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]"
-        local.set $t2
-        block
-          block
-            local.get $t2
-            i32.eqz
-            br_if 3
-            local.get $t0
-            i32.load $heap offset=28
-            local.get $t2
-            call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]"
-            i32.eqz
-            if
-              local.get $t2
-              return
-            end
-            br 1
-          end
-        end
-        br 0
+        local.tee $t1
+        i32.eqz
+        br_if 1
+        local.get $t0
+        i32.load $heap offset=28
+        local.get $t1
+        call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]"
+        br_if 0
       end
+      local.get $t1
+      return
     end
     i32.const 0
   )
   (func $difference_count (param $left i32) (param $right i32) (result i32)
     ;; 19 |     left.difference(right).count()
     local.get $left
+    local.get $left
+    i32.load $heap offset=28
+    local.get $left
+    i32.load $heap offset=20
     local.get $right
-    call $"impl[T < Eq & Hash] Set[T].difference[i32]"
     call $"Iterator.count[std.collections.set.Difference[i32, &()], &i32]"
   )
   (func $subset (param $left i32) (param $right i32) (result i32)
@@ -104,36 +87,27 @@
     local.get $left
     return_call $"impl[T < Eq & Hash] Set[T].is_subset[i32]"
   )
-  (func $"impl[T < Eq & Hash] Set[T].difference[i32]" (param $t0 i32) (param $t3 i32) (result i32 i32 i32 i32) (local $t1 i32) (local $t2 i32)
-    ;; (no span)
-    local.get $t0
-    i32.load $heap offset=28
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=20
-    local.set $t2
-    local.get $t0
-    local.get $t1
-    local.get $t2
-    local.get $t3
-  )
   (func $disjoint (param $left i32) (param $right i32) (result i32)
     ;; 31 |     left.is_disjoint(right)
     local.get $left
     local.get $right
     return_call $"impl[T < Eq & Hash] Set[T].is_disjoint[i32]"
   )
-  (func $"impl[T < Eq & Hash] Set[T].symmetric_difference[i32]" (param $t0 i32) (param $t1 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32)
+  (func $"impl[T < Eq & Hash] Set[T].symmetric_difference[i32]" (param $t0 i32) (param $t2 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t1 i32)
     ;; (no span)
     local.get $t0
+    local.tee $t1
     local.get $t1
-    call $"impl[T < Eq & Hash] Set[T].difference[i32]"
+    i32.load $heap offset=28
     local.get $t1
-    local.get $t0
-    call $"impl[T < Eq & Hash] Set[T].difference[i32]"
-    local.set $t0
-    local.set $t1
+    i32.load $heap offset=20
+    local.get $t2
+    local.get $t2
+    local.tee $t1
     local.get $t1
+    i32.load $heap offset=28
+    local.get $t1
+    i32.load $heap offset=20
     local.get $t0
     i32.const 1
   )
@@ -144,11 +118,8 @@
     if
       local.get $t0
       call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]"
-      local.set $t1
-      block
-        local.get $t1
-        i32.eqz
-        br_if 0
+      local.tee $t1
+      if
         local.get $t1
         return
       end
@@ -156,36 +127,27 @@
       i32.const 0
       i32.store8 $heap offset=28
     end
-    loop
-      local.get $t0
-      i32.const 12
-      i32.add
-      call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]"
-      local.set $t1
-      block
-        block
-          local.get $t1
-          i32.eqz
-          br_if 0
-          local.get $t0
-          i32.load $heap offset=24
-          local.get $t1
-          call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]"
-          i32.eqz
-          if
-            local.get $t1
-            return
-          end
-          br 1
-        end
-        i32.const 0
-        return
+    block
+      loop
+        local.get $t0
+        i32.const 12
+        i32.add
+        call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]"
+        local.tee $t1
+        i32.eqz
+        br_if 1
+        local.get $t0
+        i32.load $heap offset=24
+        local.get $t1
+        call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]"
+        br_if 0
       end
-      br 0
+      local.get $t1
+      return
     end
-    unreachable
+    i32.const 0
   )
-  (func $symmetric_count (param $left i32) (param $right i32) (result i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $found i32)
+  (func $symmetric_count (param $left i32) (param $right i32) (result i32) (local $found i32) (local $t0 i32) (local $self.rest.source.entries.left i32) (local $self.rest.source.entries.at i32) (local $self.rest.source.entries.items i32) (local $self.first.other i32) (local $self.first.source.entries.left i32) (local $self.first.source.entries.at i32)
     ;; 22 |     left.symmetric_difference(right).count()
     global.get $stack
     global.get $stack_limit
@@ -207,33 +169,33 @@
     call $"impl[T < Eq & Hash] Set[T].symmetric_difference[i32]"
     local.set $left
     local.set $right
-    local.set $t1
-    local.set $t2
-    local.set $t3
-    local.set $t4
-    local.set $t5
-    local.set $t6
+    local.set $self.rest.source.entries.left
+    local.set $self.rest.source.entries.at
+    local.set $self.rest.source.entries.items
+    local.set $self.first.other
+    local.set $self.first.source.entries.left
+    local.set $self.first.source.entries.at
     local.get $t0
     i64.const 0
     i64.store $heap
     i32.store $heap offset=8
     local.get $t0
-    local.get $t6
+    local.get $self.first.source.entries.at
     i32.store $heap offset=12
     local.get $t0
-    local.get $t5
+    local.get $self.first.source.entries.left
     i32.store $heap offset=16
     local.get $t0
-    local.get $t4
+    local.get $self.first.other
     i32.store $heap offset=20
     local.get $t0
-    local.get $t3
+    local.get $self.rest.source.entries.items
     i32.store $heap offset=24
     local.get $t0
-    local.get $t2
+    local.get $self.rest.source.entries.at
     i32.store $heap offset=28
     local.get $t0
-    local.get $t1
+    local.get $self.rest.source.entries.left
     i32.store $heap offset=32
     local.get $t0
     local.get $right
@@ -241,29 +203,17 @@
     local.get $t0
     local.get $left
     i32.store8 $heap offset=40
-    block
-      loop
-        local.get $t0
-        i32.const 8
+    loop
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SymmetricDifference[T, 'a].next[i32]"
+      if
+        local.get $found
+        i32.const 1
         i32.add
-        call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SymmetricDifference[T, 'a].next[i32]"
-        local.set $left
-        block
-          block
-            block
-              local.get $left
-              br_if 0
-              br 1
-            end
-            local.get $found
-            i32.const 1
-            i32.add
-            local.set $found
-            br 1
-          end
-          br 2
-        end
-        br 0
+        local.set $found
+        br 1
       end
     end
     local.get $found
@@ -272,7 +222,7 @@
     i32.add
     global.set $stack
   )
-  (func $union_count (param $left i32) (param $right i32) (result i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $found i32)
+  (func $union_count (param $left i32) (param $right i32) (result i32) (local $found i32) (local $t0 i32) (local $self.rest.entries.left i32) (local $self.rest.entries.at i32) (local $self.rest.entries.items i32) (local $self.first.entries.left i32) (local $self.first.entries.at i32)
     ;; 13 |     left.union(right).count()
     global.get $stack
     global.get $stack_limit
@@ -294,29 +244,29 @@
     call $"impl[T < Eq & Hash] Set[T].union[i32]"
     local.set $left
     local.set $right
-    local.set $t1
-    local.set $t2
-    local.set $t3
-    local.set $t4
-    local.set $t5
+    local.set $self.rest.entries.left
+    local.set $self.rest.entries.at
+    local.set $self.rest.entries.items
+    local.set $self.first.entries.left
+    local.set $self.first.entries.at
     local.get $t0
     i64.const 0
     i64.store $heap
     i32.store $heap offset=8
     local.get $t0
-    local.get $t5
+    local.get $self.first.entries.at
     i32.store $heap offset=12
     local.get $t0
-    local.get $t4
+    local.get $self.first.entries.left
     i32.store $heap offset=16
     local.get $t0
-    local.get $t3
+    local.get $self.rest.entries.items
     i32.store $heap offset=20
     local.get $t0
-    local.get $t2
+    local.get $self.rest.entries.at
     i32.store $heap offset=24
     local.get $t0
-    local.get $t1
+    local.get $self.rest.entries.left
     i32.store $heap offset=28
     local.get $t0
     local.get $right
@@ -324,29 +274,17 @@
     local.get $t0
     local.get $left
     i32.store8 $heap offset=36
-    block
-      loop
-        local.get $t0
-        i32.const 8
+    loop
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for Union[T, 'a].next[i32]"
+      if
+        local.get $found
+        i32.const 1
         i32.add
-        call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for Union[T, 'a].next[i32]"
-        local.set $left
-        block
-          block
-            block
-              local.get $left
-              br_if 0
-              br 1
-            end
-            local.get $found
-            i32.const 1
-            i32.add
-            local.set $found
-            br 1
-          end
-          br 2
-        end
-        br 0
+        local.set $found
+        br 1
       end
     end
     local.get $found

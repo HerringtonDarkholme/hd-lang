@@ -14,9 +14,8 @@
     local.get $s.0
     local.get $s.1
     call $"impl[T] List[T].push[string]"
-    ;; 39 |     d := c
-    local.get $c
     ;; 40 |     grow(d, t)
+    local.get $c
     i32.const 4
     i32.add
     local.get $t.0
@@ -30,7 +29,7 @@
     local.get $photo.tags.buffer.capacity
     local.get $photo.tags.len
   )
-  (func $uniq (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $uniq (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t0 i32) (local $ys.buffer.ptr i32)
     ;; 30 |     let mut ys = xs
     global.get $stack
     global.get $stack_limit
@@ -47,9 +46,9 @@
     local.tee $t0
     global.set $stack
     ;; 31 |     ys.push(s)
-    local.get $xs.buffer.capacity
     local.get $xs.len
-    i32.le_u
+    local.get $xs.buffer.capacity
+    i32.ge_u
     if
       local.get $t0
       i64.const 0
@@ -77,10 +76,10 @@
     i32.const 8
     i32.mul
     i32.add
-    local.tee $t1
+    local.tee $ys.buffer.ptr
     local.get $s.0
     i32.store $heap
-    local.get $t1
+    local.get $ys.buffer.ptr
     local.get $s.1
     i32.store $heap offset=4
     local.get $xs.len
@@ -90,8 +89,8 @@
     ;; 32 |     ys
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
-    local.get $xs.len
     ;; 30 |     let mut ys = xs
+    local.get $xs.len
     local.get $t0
     i32.const 16
     i32.add
@@ -101,11 +100,10 @@
     ;; 35 |     c.tags.push(s)
     local.get $c
     i32.load $heap offset=12
-    local.set $size
+    local.tee $size
     local.get $c
     i32.load $heap offset=8
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
       local.get $c
       i32.const 4

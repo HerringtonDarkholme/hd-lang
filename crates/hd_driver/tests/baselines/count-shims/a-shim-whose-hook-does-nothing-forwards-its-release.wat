@@ -5,80 +5,77 @@
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $total f64) (local $t0 i32) (local $value i32) (local $x f64) (local $t1 f64) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $total'2 f64) (local $total'1 f64) (local $item f64) (local $t2 i32)
     ;; 14 |     for i in 0..10:
-    block
-      loop
+    loop
+      local.get $t0
+      i32.const 10
+      i32.lt_u
+      if
         local.get $t0
-        i32.const 10
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $value
+        local.tee $t1
         i32.const 1
         i32.add
         local.set $t0
     ;; 15 |         v := make(i)
-        local.get $value
+        local.get $t1
         f64.convert_i32_u
-        local.tee $x
+        local.tee $total'1
         i32.const 24
         call $alloc
-        local.tee $value
+        local.tee $t1
         i32.const 1
         i32.store $heap
-        local.get $value
+        local.get $t1
         i32.const 0
         i32.store $heap offset=4
-        local.get $value
+        local.get $t1
         i32.const 8
         i32.add
-        local.set $value
+        local.set $t1
         f64.const 0x1p+0
         f64.add
-        local.set $t1
-        local.get $value
-        local.get $x
-        f64.store $heap
-        local.get $value
+        local.set $item
         local.get $t1
+        local.get $total'1
+        f64.store $heap
+        local.get $t1
+        local.get $item
         f64.store $heap offset=8
     ;; 16 |         total = total + v[0] + v[1]
-        local.get $total
-        local.get $value
+        local.get $total'2
+        local.get $t1
         f64.load $heap
         f64.add
-        local.get $value
+        local.get $t1
         f64.load $heap offset=8
         f64.add
-    ;; 15 |         v := make(i)
         i32.const 2
-    ;; 16 |         total = total + v[0] + v[1]
         local.tee $t2
         if
-          local.get $value
+          local.get $t1
           local.get $t2
           i32.const 8
           i32.mul
           call $free_room
         end
-        local.set $total
+        local.set $total'2
     ;; 14 |     for i in 0..10:
-        br 0
+        br 1
+    ;; 17 |     println(i64(total))
       end
     end
-    ;; 17 |     println(i64(total))
-    local.get $total
+    local.get $total'2
     i64.trunc_sat_f64_s
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[i64]"
+    call $"println[i64]"
   )
-  (func $make (param $i i32) (result i32 i32 i32) (local $x f64) (local $t0 f64)
+  (func $make (param $i i32) (result i32 i32 i32) (local $x f64)
     ;; 9 |     x := f64(i)
     local.get $i
     f64.convert_i32_u
-    local.tee $x
+    local.set $x
     ;; 10 |     [x, x + 1.0]
     i32.const 24
     call $alloc
@@ -91,19 +88,17 @@
     local.get $i
     i32.const 8
     i32.add
-    local.set $i
-    f64.const 0x1p+0
-    f64.add
-    local.set $t0
-    local.get $i
+    local.tee $i
     local.get $x
     f64.store $heap
     local.get $i
-    local.get $t0
+    local.get $x
+    f64.const 0x1p+0
+    f64.add
     f64.store $heap offset=8
+    ;; 9 |     x := f64(i)
     local.get $i
     i32.const 2
-    ;; 9 |     x := f64(i)
     i32.const 2
   )
 )
@@ -119,7 +114,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $total f64) (local $t1 i32) (local $value'1 i32) (local $x f64) (local $t2 i32) (local $t0 i32) (local $value'2 f64) (local $v.buffer.ptr i32) (local $v.buffer.capacity i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $v.buffer.ptr i32) (local $t1 i32) (local $t0 i32) (local $size i32) (local $v.buffer.capacity i32) (local $total f64) (local $x f64) (local $value f64)
     ;; 13 |     let total = 0.0
     global.get $stack
     global.get $stack_limit
@@ -136,129 +131,131 @@
     local.tee $t0
     global.set $stack
     ;; 14 |     for i in 0..10:
-    block
-      loop
+    loop
+      local.get $t1
+      i32.const 10
+      i32.lt_u
+      if
         local.get $t1
-        i32.const 10
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $value'1
+        local.tee $size
         i32.const 1
         i32.add
         local.set $t1
     ;; 15 |         v := make(i)
-        local.get $value'1
+        local.get $size
         f64.convert_i32_u
         local.set $x
         i32.const 24
         call $alloc
-        local.tee $value'1
+        local.tee $size
         i32.const 1
         i32.store $heap
-        local.get $value'1
+        local.get $size
         i32.const 0
         i32.store $heap offset=4
-        local.get $value'1
+        local.get $size
         i32.const 8
         i32.add
-        local.set $value'1
+        local.set $size
         local.get $t2
         if
-          local.get $t2
+          local.get $t0
+          i32.const 8
+          i32.add
           call $"impl[T] Drop for Buffer[T].drop[f64]"
         end
         local.get $t0
         i64.const 0
         i64.store $heap
+        i32.const 1
+        local.set $t2
         local.get $t0
-        i32.const 8
-        i32.add
-        local.tee $t2
-        local.get $value'1
-        i32.store $heap
-        local.get $t2
-        i32.const 2
-        i32.store $heap offset=4
-        local.get $t2
-        i32.const 0
+        local.get $size
         i32.store $heap offset=8
+        local.get $t0
+        i32.const 2
+        i32.store $heap offset=12
+        local.get $t0
+        i32.const 0
+        i32.store $heap offset=16
         local.get $x
         f64.const 0x1p+0
         f64.add
-        local.set $value'2
-        local.get $t2
-        i32.load $heap offset=8
-        local.set $value'1
-        local.get $t2
-        i32.load $heap offset=4
-        local.get $value'1
-        i32.le_u
+        local.set $value
+        local.get $t0
+        i32.load $heap offset=16
+        local.tee $size
+        local.get $t0
+        i32.load $heap offset=12
+        i32.ge_u
         if
-          local.get $t2
+          local.get $t0
+          i32.const 8
+          i32.add
           i32.const 0
           call_indirect $table0 (param i32)
         end
-        local.get $t2
-        i32.load $heap
-        local.get $value'1
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $size
         i32.const 8
         i32.mul
         i32.add
         local.get $x
         f64.store $heap
-        local.get $t2
-        local.get $value'1
+        local.get $t0
+        local.get $size
         i32.const 1
         i32.add
-        i32.store $heap offset=8
-        local.get $t2
-        i32.load $heap offset=8
-        local.set $value'1
-        local.get $t2
-        i32.load $heap offset=4
-        local.get $value'1
-        i32.le_u
+        i32.store $heap offset=16
+        local.get $t0
+        i32.load $heap offset=16
+        local.tee $size
+        local.get $t0
+        i32.load $heap offset=12
+        i32.ge_u
         if
-          local.get $t2
+          local.get $t0
+          i32.const 8
+          i32.add
           i32.const 0
           call_indirect $table0 (param i32)
         end
-        local.get $t2
-        i32.load $heap
-        local.get $value'1
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $size
         i32.const 8
         i32.mul
         i32.add
-        local.get $value'2
+        local.get $value
         f64.store $heap
-        local.get $t2
-        local.get $value'1
+        local.get $t0
+        local.get $size
         i32.const 1
         i32.add
-        i32.store $heap offset=8
-        local.get $t2
-        i32.load $heap
-        local.get $t2
-        i32.load $heap offset=4
-        local.get $t2
+        i32.store $heap offset=16
+        local.get $t0
+        i32.load $heap offset=16
+        local.tee $size
+        local.get $t0
         i32.load $heap offset=8
-        local.get $t2
-        i32.const 0
-        i32.store $heap
-        local.get $t2
-        i32.const 0
-        i32.store $heap offset=4
-        local.get $t2
+        local.get $t0
+        i32.load $heap offset=12
+        local.set $v.buffer.capacity
+        local.get $t0
         i32.const 0
         i32.store $heap offset=8
-        local.set $value'1
-        local.set $v.buffer.capacity
+        local.get $t0
+        i32.const 0
+        i32.store $heap offset=12
+        local.get $t0
+        i32.const 0
+        i32.store $heap offset=16
         local.set $v.buffer.ptr
     ;; 16 |         total = total + v[0] + v[1]
+        local.get $size
         i32.const 0
-        local.get $value'1
-        i32.ge_u
+        i32.le_u
         if
           call $rt:panic'2
           unreachable
@@ -267,13 +264,14 @@
         local.get $v.buffer.ptr
         f64.load $heap
         f64.add
+        local.set $total
         i32.const 1
-        local.get $value'1
-        i32.ge_u
+        i32.le_u
         if
           call $rt:panic'2
           unreachable
         end
+        local.get $total
         local.get $v.buffer.ptr
         f64.load $heap offset=8
         f64.add
@@ -287,25 +285,26 @@
         end
         local.set $total
     ;; 14 |     for i in 0..10:
-        br 0
+        br 1
+    ;; 17 |     println(i64(total))
       end
     end
-    ;; 17 |     println(i64(total))
     local.get $total
     i64.trunc_sat_f64_s
     local.get $provider0
     local.get $provider0.vtable
+    call $"println[i64]"
+    ;; 13 |     let total = 0.0
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
-    return_call $"println[i64]"
   )
-  (func $make (param $i i32) (result i32 i32 i32) (local $x f64) (local $t0 f64)
+  (func $make (param $i i32) (result i32 i32 i32) (local $x f64)
     ;; 9 |     x := f64(i)
     local.get $i
     f64.convert_i32_u
-    local.tee $x
+    local.set $x
     ;; 10 |     [x, x + 1.0]
     i32.const 24
     call $alloc
@@ -318,19 +317,17 @@
     local.get $i
     i32.const 8
     i32.add
-    local.set $i
-    f64.const 0x1p+0
-    f64.add
-    local.set $t0
-    local.get $i
+    local.tee $i
     local.get $x
     f64.store $heap
     local.get $i
-    local.get $t0
+    local.get $x
+    f64.const 0x1p+0
+    f64.add
     f64.store $heap offset=8
+    ;; 9 |     x := f64(i)
     local.get $i
     i32.const 2
-    ;; 9 |     x := f64(i)
     i32.const 2
   )
 )
@@ -340,75 +337,72 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $total f64) (local $t0 i32) (local $value i32) (local $x f64) (local $t1 f64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $total'2 f64) (local $total'1 f64) (local $item f64)
     ;; 14 |     for i in 0..10:
-    block
-      loop
+    loop
+      local.get $t0
+      i32.const 10
+      i32.lt_u
+      if
         local.get $t0
-        i32.const 10
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $value
+        local.tee $t1
         i32.const 1
         i32.add
         local.set $t0
     ;; 15 |         v := make(i)
-        local.get $value
+        local.get $t1
         f64.convert_i32_u
-        local.tee $x
+        local.tee $total'1
         i32.const 24
         call $allocate
-        local.tee $value
+        local.tee $t1
         i32.const 1
         i32.store $heap
-        local.get $value
+        local.get $t1
         i32.const 0
         i32.store $heap offset=4
-        local.get $value
+        local.get $t1
         i32.const 8
         i32.add
-        local.set $value
+        local.set $t1
         f64.const 0x1p+0
         f64.add
-        local.set $t1
-        local.get $value
-        local.get $x
-        f64.store $heap
-        local.get $value
+        local.set $item
         local.get $t1
+        local.get $total'1
+        f64.store $heap
+        local.get $t1
+        local.get $item
         f64.store $heap offset=8
     ;; 16 |         total = total + v[0] + v[1]
-        local.get $total
-        local.get $value
+        local.get $total'2
+        local.get $t1
         f64.load $heap
         f64.add
-        local.get $value
+        local.get $t1
         f64.load $heap offset=8
         f64.add
-        local.get $value
-    ;; 15 |         v := make(i)
+        local.get $t1
         i32.const 2
-    ;; 16 |         total = total + v[0] + v[1]
         i32.const 2
         call $rt:release_spilled
-        local.set $total
+        local.set $total'2
     ;; 14 |     for i in 0..10:
-        br 0
+        br 1
+    ;; 17 |     println(i64(total))
       end
     end
-    ;; 17 |     println(i64(total))
-    local.get $total
+    local.get $total'2
     i64.trunc_sat_f64_s
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[i64]"
+    call $"println[i64]"
   )
-  (func $make (param $i i32) (result i32 i32 i32) (local $x f64) (local $t0 f64)
+  (func $make (param $i i32) (result i32 i32 i32) (local $x f64)
     ;; 9 |     x := f64(i)
     local.get $i
     f64.convert_i32_u
-    local.tee $x
+    local.set $x
     ;; 10 |     [x, x + 1.0]
     i32.const 24
     call $allocate
@@ -421,19 +415,17 @@
     local.get $i
     i32.const 8
     i32.add
-    local.set $i
-    f64.const 0x1p+0
-    f64.add
-    local.set $t0
-    local.get $i
+    local.tee $i
     local.get $x
     f64.store $heap
     local.get $i
-    local.get $t0
+    local.get $x
+    f64.const 0x1p+0
+    f64.add
     f64.store $heap offset=8
+    ;; 9 |     x := f64(i)
     local.get $i
     i32.const 2
-    ;; 9 |     x := f64(i)
     i32.const 2
   )
 )

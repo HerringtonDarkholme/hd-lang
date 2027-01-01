@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $visit (param $n i32) (param $order.buffer.ptr i32) (param $order.buffer.capacity i32) (param $order.len i32) (result i32) (local $alignment i32) (local $t0 i32) (local $count i32) (local $t1 i32)
+  (func $visit (param $n i32) (param $order.buffer.ptr i32) (param $order.buffer.capacity i32) (param $order.len i32) (result i32) (local $t1 i32) (local $count i32) (local $key i32) (local $t0 i32)
     ;; 8 |     let mut seen: List[bool] = []
     global.get $stack
     global.get $stack_limit
@@ -24,18 +24,11 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 1
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $alignment
+    i32.const 1
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -51,12 +44,11 @@
     i32.const 0
     call $"impl[T < Clone] List[T] #2.resize[bool]"
     ;; 11 |     for pc in order:
-    block
-      loop
-        local.get $t1
-        local.get $order.len
-        i32.ge_u
-        br_if 1
+    loop
+      local.get $t1
+      local.get $order.len
+      i32.lt_u
+      if
         local.get $order.buffer.ptr
         local.get $t1
         local.get $t1
@@ -69,6 +61,8 @@
         i32.load $heap
         local.tee $n
     ;; 12 |         if seen[pc]:
+        local.set $key
+        local.get $n
         local.get $t0
         i32.load $heap offset=16
         i32.ge_u
@@ -78,10 +72,10 @@
         end
         local.get $t0
         i32.load $heap offset=8
-        local.get $n
+        local.get $key
         i32.add
         i32.load8_u $heap
-        br_if 0
+        br_if 1
     ;; 14 |         seen[pc] = true
         local.get $t0
         i32.load $heap offset=8
@@ -95,7 +89,7 @@
         i32.add
         local.set $count
     ;; 11 |     for pc in order:
-        br 0
+        br 1
       end
     end
     local.get $order.buffer.capacity
@@ -110,9 +104,8 @@
     i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[bool]"
-    ;; 16 |     count
-    local.get $count
     ;; 8 |     let mut seen: List[bool] = []
+    local.get $count
     local.get $t0
     i32.const 24
     i32.add

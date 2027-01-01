@@ -15,9 +15,9 @@
     ;; 18 |     first_len(xs)
     local.get $xs.len
     if (result i32)
-      i32.const 0
       local.get $xs.len
-      i32.ge_u
+      i32.const 0
+      i32.le_u
       if
         call $rt:panic'1
         unreachable
@@ -52,12 +52,10 @@
     local.get $prefix.0
     i64.const 0
     i64.store $heap
+    ;; 11 |     for x in xs:
     local.get $prefix.0
-    ;; 11 |     for x in xs:
     local.get $xs.buffer.ptr
-    ;; (no span)
     i32.store $heap offset=8
-    ;; 11 |     for x in xs:
     local.get $prefix.0
     local.get $xs.buffer.capacity
     i32.store $heap offset=12
@@ -67,19 +65,16 @@
     local.get $prefix.0
     local.get $xs.len
     i32.store $heap offset=20
-    ;; 8 |     fn width(s: string) -> usize:
-    block
-      loop
     ;; 12 |         total += width(x)
-        local.get $prefix.0
-        i32.const 8
-        i32.add
-        call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
-        local.set $xs.buffer.ptr
-        local.tee $xs.buffer.capacity
+    loop
+      local.get $prefix.0
+      i32.const 8
+      i32.add
+      call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
+      local.set $xs.buffer.ptr
+      local.tee $xs.buffer.capacity
     ;; 11 |     for x in xs:
-        i32.eqz
-        br_if 1
+      if
     ;; 12 |         total += width(x)
         local.get $total
         local.get $prefix.1
@@ -92,16 +87,19 @@
         local.set $total
     ;; 8 |     fn width(s: string) -> usize:
         local.get $xs.buffer.capacity
+        i32.eqz
+        br_if 1
+        local.get $xs.buffer.capacity
         global.get $heap_floor
         i32.ge_u
         if
           local.get $xs.buffer.capacity
           call $rt:release_ref
         end
-        br 0
+        br 1
+    ;; 11 |     for x in xs:
       end
     end
-    ;; 11 |     for x in xs:
     local.get $prefix.0
     i32.const 8
     i32.add

@@ -2,94 +2,44 @@
 (module
   (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"derive Eq for P.eq" (param $self i32) (param $other i32) (result i32) (local $value i32) (local $t0 i32)
-    block
-      block
-        block
-          block
+  (func $"derive Eq for P.eq" (param $self i32) (param $other i32) (result i32)
     ;; (no span)
-            br 1
-          end
-        end
+    local.get $self
+    f64.load $heap offset=8
+    local.get $other
+    f64.load $heap offset=8
+    f64.eq
+    if
+      local.get $self
+      i64.load $heap offset=16
+      local.get $other
+      i64.load $heap offset=16
+      i64.eq
+      if
         local.get $self
-        i32.const 8
-        i32.add
-        local.set $value
-        block
-          block
-            block
-              local.get $other
-              i32.const 8
-              i32.add
-              local.set $t0
-              local.get $value
-              f64.load $heap
-              local.get $t0
-              f64.load $heap
-              f64.eq
-              br_if 2
-              br 1
-            end
+        i32.load $heap offset=4
+        local.get $other
+        i32.load $heap offset=4
+        i32.eq
+        if
+          local.get $self
+          i32.load $heap
+          local.get $self
+          i32.load $heap offset=4
+          local.get $other
+          i32.load $heap
+          local.get $other
+          i32.load $heap offset=4
+          call $bytes_mismatch
+          local.get $self
+          i32.load $heap offset=4
+          i32.eq
+          if
+            i32.const 1
+            return
           end
-          block
-            br 3
-          end
-        end
-        local.get $self
-        i32.const 16
-        i32.add
-        local.set $value
-        block
-          block
-            block
-              local.get $other
-              i32.const 16
-              i32.add
-              local.set $t0
-              local.get $value
-              i64.load $heap
-              local.get $t0
-              i64.load $heap
-              i64.eq
-              br_if 2
-              br 1
-            end
-          end
-          block
-            br 3
-          end
-        end
-        block
-          block
-            local.get $self
-            i32.load $heap offset=4
-            local.get $other
-            i32.load $heap offset=4
-            i32.eq
-            if
-              local.get $self
-              i32.load $heap
-              local.get $self
-              i32.load $heap offset=4
-              local.get $other
-              i32.load $heap
-              local.get $other
-              i32.load $heap offset=4
-              call $bytes_mismatch
-              local.get $self
-              i32.load $heap offset=4
-              i32.eq
-              br_if 3
-            end
-            br 1
-          end
-        end
-        block
-          br 2
         end
       end
-      i32.const 1
-      return
     end
     i32.const 0
   )

@@ -12,114 +12,110 @@
     local.get $x
     local.get $env
     i64.load $heap offset=8
-    local.get $env
-    i32.load $heap offset=20
-    local.set $env
     i64.mul
     local.get $env
+    i32.load $heap offset=20
     i64.extend_i32_u
     i64.add
   )
-  (func $returning_inside (param $label.0 i32) (param $label.1 i32) (param $k i64) (result i64) (local $total i64) (local $t0 i32)
+  (func $returning_inside (param $label.0 i32) (param $label.1 i32) (param $k i64) (result i64) (local $t0 i32) (local $total i64)
     ;; 32 |     let mut total: i64 = 1
-    block
-      i64.const 1
-      local.set $total
+    i64.const 1
+    local.set $total
     ;; 33 |     if k > 0:
-      local.get $k
+    local.get $k
+    i64.const 0
+    i64.gt_s
+    if
+    ;; 32 |     let mut total: i64 = 1
+      global.get $stack
+      global.get $stack_limit
+      i32.sub
+      i32.const 56
+      i32.lt_u
+      if
+        call $rt:panic
+        unreachable
+      end
+      global.get $stack
+      i32.const 56
+      i32.sub
+      local.tee $t0
+      global.set $stack
+    ;; 34 |         total = apply(fn(x: i64) -> i64: x + k + i64(label.len()), 3)
+      local.get $t0
       i64.const 0
+      i64.store $heap offset=24
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=32
+      local.get $t0
+      local.get $k
+      i64.store $heap offset=40
+      local.get $t0
+      local.get $label.0
+      i32.store $heap offset=48
+      local.get $t0
+      local.get $label.1
+      i32.store $heap offset=52
+      local.get $t0
+      i32.const 32
+      i32.add
+      i64.const 3
+      call $apply'1
+      local.tee $total
+    ;; 35 |         if total > 100:
+      i64.const 100
       i64.gt_s
       if
-    ;; 32 |     let mut total: i64 = 1
-        global.get $stack
-        global.get $stack_limit
-        i32.sub
-        i32.const 56
-        i32.lt_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        global.get $stack
-        i32.const 56
-        i32.sub
-        local.tee $t0
-        global.set $stack
-    ;; 34 |         total = apply(fn(x: i64) -> i64: x + k + i64(label.len()), 3)
-        local.get $t0
-        i64.const 0
-        i64.store $heap
-        local.get $t0
-        i32.const 0
-        i32.store $heap offset=8
-        local.get $t0
-        local.get $k
-        i64.store $heap offset=16
-        local.get $t0
         local.get $label.0
-        i32.store $heap offset=24
-        local.get $t0
-        local.get $label.1
-        i32.store $heap offset=28
-        local.get $t0
-        i32.const 8
-        i32.add
-        i64.const 3
-        call $apply'1
-        local.tee $total
-    ;; 35 |         if total > 100:
-        i64.const 100
-        i64.gt_s
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $label.0
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $label.0
-            call $rt:release_ref
-          end
-    ;; 36 |             return total
-          local.get $t0
-          i32.const 56
-          i32.add
-          global.set $stack
-          br 2
-    ;; 35 |         if total > 100:
+          call $rt:release_ref
         end
-    ;; 37 |         total += apply(fn(x: i64) -> i64: x - k, total)
-        local.get $t0
-        i64.const 0
-        i64.store $heap offset=32
-        local.get $t0
-        i32.const 1
-        i32.store $heap offset=40
-        local.get $t0
-        local.get $k
-        i64.store $heap offset=48
+    ;; 36 |             return total
         local.get $total
-        local.get $t0
-        i32.const 40
-        i32.add
-        local.get $total
-        call $apply'2
-        i64.add
-        local.set $total
-    ;; 32 |     let mut total: i64 = 1
         local.get $t0
         i32.const 56
         i32.add
         global.set $stack
-    ;; 33 |     if k > 0:
+        return
+    ;; 37 |         total += apply(fn(x: i64) -> i64: x - k, total)
       end
-      local.get $label.0
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $label.0
-        call $rt:release_ref
-      end
+      local.get $t0
+      i64.const 0
+      i64.store $heap
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=8
+      local.get $t0
+      local.get $k
+      i64.store $heap offset=16
+      local.get $total
+      local.get $t0
+      i32.const 8
+      i32.add
+      local.get $total
+      call $apply'2
+      i64.add
+      local.set $total
     ;; 32 |     let mut total: i64 = 1
+      local.get $t0
+      i32.const 56
+      i32.add
+      global.set $stack
+    ;; 33 |     if k > 0:
     end
+    local.get $label.0
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $label.0
+      call $rt:release_ref
+    end
+    ;; 32 |     let mut total: i64 = 1
     local.get $total
   )
   (func $apply'3 (param $f i32) (param $x i64) (result i64)
@@ -133,12 +129,16 @@
   )
   (func $apply'4 (param $f i32) (param $x i64) (result i64)
     ;; 12 |     f(x)
-    local.get $f
     local.get $x
-    i32.const 0
-    return_call $on_both_arms#2
+    local.get $f
+    i64.load $heap offset=8
+    i64.mul
+    local.get $f
+    i32.load $heap offset=20
+    i64.extend_i32_u
+    i64.add
   )
-  (func $in_a_conditional_loop (param $label.0 i32) (param $label.1 i32) (param $n i64) (result i64) (local $total i64) (local $t0 i32)
+  (func $in_a_conditional_loop (param $label.0 i32) (param $label.1 i32) (param $n i64) (result i64) (local $t0 i32) (local $total i64)
     ;; 16 |     if n > 0:
     local.get $n
     i64.const 0
@@ -167,14 +167,12 @@
       i64.const 0
       i64.store $heap offset=8
     ;; 18 |         while i < n:
-      block
-        loop
-          local.get $t0
-          i64.load $heap offset=8
-          local.get $n
-          i64.lt_s
-          i32.eqz
-          br_if 1
+      loop
+        local.get $t0
+        i64.load $heap offset=8
+        local.get $n
+        i64.lt_s
+        if
     ;; 19 |             total += apply(fn(x: i64) -> i64: x + i + i64(label.len()), total)
           local.get $t0
           i64.const 0
@@ -209,7 +207,8 @@
           i64.add
           i64.store $heap offset=8
     ;; 18 |         while i < n:
-          br 0
+          br 1
+    ;; 16 |     if n > 0:
         end
       end
     ;; 15 |     let mut total: i64 = 0
@@ -226,7 +225,7 @@
       local.get $label.0
       call $rt:release_ref
     end
-    ;; 21 |     total
+    ;; 15 |     let mut total: i64 = 0
     local.get $total
   )
   (func $returning_inside#1 (param $env i32) (param $x i64) (param $ctx i32) (result i64)
@@ -234,20 +233,22 @@
     local.get $x
     local.get $env
     i64.load $heap offset=8
-    local.get $env
-    i32.load $heap offset=20
-    local.set $env
     i64.add
     local.get $env
+    i32.load $heap offset=20
     i64.extend_i32_u
     i64.add
   )
   (func $apply'1 (param $f i32) (param $x i64) (result i64)
     ;; 12 |     f(x)
-    local.get $f
     local.get $x
-    i32.const 0
-    return_call $returning_inside#1
+    local.get $f
+    i64.load $heap offset=8
+    i64.add
+    local.get $f
+    i32.load $heap offset=20
+    i64.extend_i32_u
+    i64.add
   )
   (func $returning_inside#2 (param $env i32) (param $x i64) (param $ctx i32) (result i64)
     ;; 37 |         total += apply(fn(x: i64) -> i64: x - k, total)
@@ -261,12 +262,10 @@
     local.get $x
     local.get $env
     i32.load $heap offset=4
-    local.get $env
-    i32.load $heap offset=12
-    local.set $env
     i64.load $heap
     i64.add
     local.get $env
+    i32.load $heap offset=12
     i64.extend_i32_u
     i64.add
   )
@@ -277,90 +276,26 @@
     i32.const 0
     return_call $in_a_conditional_loop#1
   )
-  (func $on_both_arms (param $label.0 i32) (param $label.1 i32) (param $k i64) (result i64) (local $t1 i64) (local $t0 i32)
+  (func $on_both_arms (param $label.0 i32) (param $label.1 i32) (param $k i64) (result i64) (local $t0 i32)
     ;; 24 |     if k < 0:
-    block
-      local.get $k
-      i64.const 0
-      i64.lt_s
-      if
-        local.get $label.0
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $label.0
-          call $rt:release_ref
-        end
-    ;; 25 |         return 0
-        br 1
-    ;; 24 |     if k < 0:
-      end
-      global.get $stack
-      global.get $stack_limit
-      i32.sub
-      i32.const 64
-      i32.lt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      global.get $stack
-      i32.const 64
-      i32.sub
-      local.tee $t0
-      global.set $stack
-    ;; 26 |     if k > 10:
-      local.get $k
-      i64.const 10
-      i64.gt_s
-      if (result i64)
-    ;; 27 |         apply(fn(x: i64) -> i64: x + k + i64(label.len()), 3)
-        local.get $t0
-        i64.const 0
-        i64.store $heap
-        local.get $t0
-        i32.const 3
-        i32.store $heap offset=8
-        local.get $t0
-        local.get $k
-        i64.store $heap offset=16
-        local.get $t0
-        local.get $label.0
-        i32.store $heap offset=24
-        local.get $t0
-        local.get $label.1
-        i32.store $heap offset=28
-        local.get $t0
-        i32.const 8
-        i32.add
-        i64.const 3
-        call $apply'1
-    ;; 26 |     if k > 10:
-      else
-    ;; 29 |         apply(fn(x: i64) -> i64: x * k + i64(label.len()), 5)
-        local.get $t0
-        i64.const 0
-        i64.store $heap offset=32
-        local.get $t0
-        i32.const 4
-        i32.store $heap offset=40
-        local.get $t0
-        local.get $k
-        i64.store $heap offset=48
-        local.get $t0
-        local.get $label.0
-        i32.store $heap offset=56
-        local.get $t0
-        local.get $label.1
-        i32.store $heap offset=60
-        local.get $t0
-        i32.const 40
-        i32.add
-        i64.const 5
-        call $apply'4
-    ;; 26 |     if k > 10:
-      end
-    ;; 24 |     if k < 0:
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 64
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 64
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $k
+    i64.const 0
+    i64.lt_s
+    if
       local.get $label.0
       global.get $heap_floor
       i32.ge_u
@@ -368,13 +303,75 @@
         local.get $label.0
         call $rt:release_ref
       end
-      local.set $t1
+    ;; 25 |         return 0
+      i64.const 0
       local.get $t0
       i32.const 64
       i32.add
       global.set $stack
+      return
+    ;; 26 |     if k > 10:
     end
-    local.get $t1
+    local.get $k
+    i64.const 10
+    i64.gt_s
+    if (result i64)
+    ;; 27 |         apply(fn(x: i64) -> i64: x + k + i64(label.len()), 3)
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=32
+      local.get $t0
+      i32.const 3
+      i32.store $heap offset=40
+      local.get $t0
+      local.get $k
+      i64.store $heap offset=48
+      local.get $t0
+      local.get $label.0
+      i32.store $heap offset=56
+      local.get $t0
+      local.get $label.1
+      i32.store $heap offset=60
+      local.get $t0
+      i32.const 40
+      i32.add
+      i64.const 3
+      call $apply'1
+    ;; 29 |         apply(fn(x: i64) -> i64: x * k + i64(label.len()), 5)
+    else
+      local.get $t0
+      i64.const 0
+      i64.store $heap
+      local.get $t0
+      i32.const 4
+      i32.store $heap offset=8
+      local.get $t0
+      local.get $k
+      i64.store $heap offset=16
+      local.get $t0
+      local.get $label.0
+      i32.store $heap offset=24
+      local.get $t0
+      local.get $label.1
+      i32.store $heap offset=28
+      local.get $t0
+      i32.const 8
+      i32.add
+      i64.const 5
+      call $apply'4
+    ;; 24 |     if k < 0:
+    end
+    local.get $label.0
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $label.0
+      call $rt:release_ref
+    end
+    local.get $t0
+    i32.const 64
+    i32.add
+    global.set $stack
   )
   (func $apply'2 (param $f i32) (param $x i64) (result i64)
     ;; 12 |     f(x)

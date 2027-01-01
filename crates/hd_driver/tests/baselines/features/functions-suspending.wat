@@ -4,8 +4,8 @@
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
@@ -16,6 +16,7 @@
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
   (import "fixture" "rt:frame'5" (func $rt:frame'5 (result i32)))
   (import "fixture" "rt:frame'6" (func $rt:frame'6 (result i32)))
+  (import "fixture" "rt:free_class" (func $rt:free_class (param i32)))
   (import "fixture" "rt:frame'7" (func $rt:frame'7 (result i32)))
   (import "fixture" "rt:frame'8" (func $rt:frame'8 (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -24,7 +25,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 28 funcref))
+  (import "fixture" "table0" (table $table0 26 funcref))
   (func $construct (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32)
     ;; 12 |     _ := fetch(key)
     local.get $key.0
@@ -56,9 +57,10 @@
         call $rt:release_known
       end
     end
+    ;; 12 |     _ := fetch(key)
     local.get $key.1
   )
-  (func $fetch'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $fetch'1 (param $frame i32) (param $key.0 i32) (param $key.1'2 i32) (result i32 i32 i32) (local $t1 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $t6 i32) (local $key.1'3 i32) (local $t2 i32) (local $t0 i32) (local $key.1'1 i32)
     ;; 8 |     pause!()
     global.get $stack
     global.get $stack_limit
@@ -74,268 +76,287 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      local.tee $t1
-      i32.const 128
-      i32.and
-      local.set $t2
-      local.get $t1
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $frame
-    if
-      local.get $frame
-      i32.const 24
-      i32.add
-      local.set $t1
-    else
-      local.get $t0
-      local.tee $t1
-      i64.const 0
-      i64.store $heap align=1
-      local.get $t1
-      local.get $key.0
-      i32.store $heap
-      local.get $t1
-      local.get $key.1
-      i32.store $heap offset=4
-    end
     block
       block
-        local.get $frame
-        if
-          local.get $frame
-          i32.load $heap offset=8
-          local.set $t3
-        end
         block
           block
             block
-              local.get $t3
-              i32.const 1
-              i32.eq
-              if
-                local.get $frame
-                i32.load $heap offset=12
-                i32.const 8
-                i32.and
-                br_if 1
-              end
-              i32.const 0
-              local.set $key.0
-              local.get $t3
-              i32.const 1
-              i32.eq
-              if
-                local.get $frame
-                i32.load $heap offset=16
-                local.set $key.0
-              end
-              local.get $key.0
-              call $pause'1
-              local.tee $key.1
-              if
-                local.get $key.1
-                i32.load $heap offset=12
-                i32.const 8
-                i32.and
-                if
-                  local.get $frame
-                  local.get $t1
-                  i32.const 0
-                  i32.const 1
-                  call $rt:frame_ensure'1
-                  drop
-                  local.tee $frame
-                  i32.const 24
-                  i32.add
-                  local.set $t1
-                  local.get $frame
-                  local.get $key.1
-                  i32.store $heap offset=16
-                  local.get $frame
-                  local.get $frame
-                  i32.load $heap offset=12
-                  i32.const 24
-                  i32.or
-                  i32.store $heap offset=12
-                  br 2
-                end
-                i32.const 1
-                local.set $t3
-                br 5
-              end
-              local.get $key.0
-              if
-                local.get $frame
-                i32.const 0
-                i32.store $heap offset=16
-                local.get $key.0
-                global.get $heap_floor
-                i32.ge_u
-                if
-                  local.get $key.0
-                  call $rt:release_ref
-                end
-              end
-              br 1
-            end
-            local.get $frame
-            call $rt:cancel_child
-            local.get $frame
-            i32.load $heap offset=16
-            local.set $key.1
-            if
-              i32.const 1
-              local.set $t3
-              br 4
-            end
-            local.get $key.1
-            if
               local.get $frame
+              local.set $t1
+              local.get $frame
+              if
+                local.get $t1
+                i32.const 24
+                i32.add
+                local.set $t2
+                local.get $frame
+                i32.load $heap offset=12
+                local.tee $key.1'1
+                i32.const 128
+                i32.and
+                local.set $t3
+                local.get $frame
+                local.get $key.1'1
+                i32.const 128
+                i32.or
+                i32.store $heap offset=12
+                local.get $frame
+                i32.load $heap offset=8
+                if
+                  local.get $t1
+                  i32.load $heap offset=12
+                  i32.const 8
+                  i32.and
+                  br_if 3
+                  local.get $t1
+                  i32.load $heap offset=16
+                  local.tee $t4
+                  call $pause'1
+                  local.tee $key.1'1
+                  br_if 2
+                  br 5
+                end
+              else
+                local.get $t0
+                local.set $t2
+              end
+              local.get $frame
+              if (result i32)
+                local.get $frame
+                i32.load $heap offset=24
+                local.set $key.0
+                local.get $frame
+                i32.load $heap offset=28
+              else
+                local.get $key.1'2
+              end
+              local.set $key.1'1
+              local.get $t2
+              local.get $key.0
+              i32.store $heap
+              local.get $t2
+              local.get $key.1'1
+              i32.store $heap offset=4
+              i32.const 0
+              call $pause'1
+              local.tee $key.1'1
+              i32.eqz
+              br_if 3
+            end
+            local.get $key.1'1
+            i32.load $heap offset=12
+            i32.const 8
+            i32.and
+            i32.const 1
+            local.set $t4
+            i32.eqz
+            br_if 1
+            block
+              local.get $t1
+              br_if 0
+              call $rt:frame'1
+              local.tee $t1
+              i32.const 128
+              i32.store $heap offset=12
+            end
+            local.get $t1
+            local.get $key.1'1
+            i32.store $heap offset=16
+            local.get $t1
+            local.get $t1
+            i32.load $heap offset=12
+            i32.const 24
+            i32.or
+            i32.store $heap offset=12
+          end
+          local.get $t1
+          call $rt:cancel_child
+          local.get $t1
+          i32.load $heap offset=16
+          local.set $key.1'1
+          if
+            i32.const 1
+            local.set $t4
+          else
+            local.get $key.1'1
+            if
+              local.get $t1
               i32.const 0
               i32.store $heap offset=16
-              local.get $key.1
+              local.get $key.1'1
               global.get $heap_floor
               i32.ge_u
               if
-                local.get $key.1
+                local.get $key.1'1
                 call $rt:release_ref
               end
             end
-            local.get $t1
+            local.get $t2
             i32.load $heap
-            local.tee $key.1
+            local.tee $key.1'1
             global.get $heap_floor
             i32.ge_u
             if
-              local.get $key.1
+              local.get $key.1'1
               call $rt:release_ref
             end
-            i32.const 0
-            local.tee $key.1
-            local.set $t3
             i32.const 1
-            local.set $t4
-            br 1
+            local.set $t5
+            br 3
           end
-    ;; 9 |     key + "?"
-          local.get $t1
-          i32.load $heap
-          local.get $t1
-          i32.load $heap offset=4
-          local.set $t3
-          local.tee $key.1
-          local.get $t1
-          i32.const 0
-          i32.store $heap
-          local.get $t1
-          i32.const 0
-          i32.store $heap offset=4
-          local.get $t3
-          i32.const 1
-          i32.add
-          local.set $t1
-          local.get $t3
-          local.get $t1
-          i32.const 0
-          call $text_after
-          local.tee $key.0
-          local.get $t3
-          i32.add
-          i32.const 63
-          i32.store8 $heap
-    ;; 8 |     pause!()
-          local.get $key.1
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $key.1
-            call $rt:release_ref
-          end
-          local.get $key.0
-          local.get $t1
-          local.set $t3
-          local.set $key.1
         end
-        local.get $key.1
-        local.get $t3
-        local.get $frame
-        if
-          local.get $frame
-          local.get $frame
-          i32.load $heap offset=12
-          i32.const 64
-          i32.or
+        block
+          local.get $t1
+          br_if 0
+          call $rt:frame'1
+          local.tee $t1
+          i32.const 128
           i32.store $heap offset=12
         end
-        local.get $t4
-        if (result i32)
-          local.get $frame
-          local.get $frame
-          i32.load $heap offset=12
-          i32.const -17
-          i32.and
-          i32.store $heap offset=12
-          local.get $frame
-        else
-          i32.const 0
-        end
         local.get $frame
+        i32.eqz
         if
-          local.get $frame
-          local.get $frame
-          i32.load $heap offset=12
-          i32.const -129
-          i32.and
+          local.get $t1
+          i32.const 24
+          i32.add
           local.get $t2
-          i32.or
-          i32.store $heap offset=12
+          i64.load $heap align=1
+          i64.store $heap align=1
         end
+        local.get $t1
+        local.get $key.1'1
+        i32.store $heap offset=16
+        local.get $t1
+        local.get $t4
+        i32.store $heap offset=8
+        local.get $t1
+        local.get $t1
+        i32.load $heap offset=12
+        i32.const -129
+        i32.and
+        local.get $t3
+        i32.or
+        i32.store $heap offset=12
+        i32.const 0
+        i32.const 0
+        local.get $t1
         local.get $t0
         i32.const 8
         i32.add
         global.set $stack
         return
       end
+      local.get $t4
+      local.tee $key.1'1
+      if
+        local.get $t1
+        i32.const 0
+        i32.store $heap offset=16
+        local.get $key.1'1
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $key.1'1
+          call $rt:release_ref
+        end
+    ;; 9 |     key + "?"
+      end
+      local.get $t2
+      i32.load $heap
+      local.tee $frame
+      local.get $t2
+      i32.load $heap offset=4
+      local.tee $key.1'3
+      local.get $t2
+      i32.const 0
+      i32.store $heap
+      local.get $t2
+      i32.const 0
+      i32.store $heap offset=4
+      i32.const 1
+      i32.add
+      local.set $key.0
+      local.get $key.1'3
+      local.get $key.0
+      i32.const 0
+      call $text_after
+      local.tee $t6
+      local.get $key.1'3
+      i32.add
+      i32.const 63
+      i32.store8 $heap
+    ;; 8 |     pause!()
+      local.get $frame
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $frame
+        call $rt:release_ref
+      end
+      local.get $key.0
+      local.set $key.1'3
     end
-    local.get $frame
+    local.get $t6
+    local.set $key.0
+    local.get $key.1'3
+    local.set $t6
     local.get $t1
-    i32.const 0
-    i32.const 1
-    call $rt:frame_ensure'1
-    drop
-    local.tee $frame
-    local.get $key.1
-    i32.store $heap offset=16
-    local.get $frame
-    local.get $t3
-    i32.store $heap offset=8
-    i32.const 0
-    i32.const 0
-    local.get $frame
-    local.get $frame
+    local.set $frame
+    local.get $t5
     if
+      local.get $frame
+      local.get $frame
+      i32.load $heap offset=12
+      i32.const 64
+      i32.or
+      i32.store $heap offset=12
+      local.get $frame
+      local.get $frame
+      i32.load $heap offset=12
+      i32.const -17
+      i32.and
+      i32.store $heap offset=12
       local.get $frame
       local.get $frame
       i32.load $heap offset=12
       i32.const -129
       i32.and
-      local.get $t2
+      local.get $t3
+      i32.or
+      i32.store $heap offset=12
+      i32.const 0
+      i32.const 0
+      local.get $frame
+      local.get $t0
+      i32.const 8
+      i32.add
+      global.set $stack
+      return
+    end
+    local.get $frame
+    if
+      local.get $frame
+      local.get $frame
+      i32.load $heap offset=12
+      i32.const 64
+      i32.or
+      i32.store $heap offset=12
+      local.get $frame
+      local.get $frame
+      i32.load $heap offset=12
+      i32.const -129
+      i32.and
+      local.get $t3
       i32.or
       i32.store $heap offset=12
     end
+    local.get $key.0
+    local.get $t6
+    i32.const 0
     local.get $t0
     i32.const 8
     i32.add
     global.set $stack
-    return
   )
   (func $fetch.poll (param $t0 i32) (result i32 i32 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 8 |     pause!()
@@ -473,7 +494,7 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $closure_bang#1'1 (param $frame i32) (param $env i32) (param $ctx i32) (result i32 i32 i32) (local $t4 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $closure_bang#1'1 (param $frame i32) (param $env i32) (param $ctx i32) (result i32 i32 i32) (local $t1 i32) (local $t3 i32) (local $t5 i32) (local $key.0'1 i32) (local $key.0'2 i32) (local $key.1 i32) (local $t4 i32) (local $t9 i32) (local $t10 i32) (local $t2 i32) (local $t0 i32) (local $t6 i32) (local $t7 i32) (local $t8 i64)
     ;; 20 |         fetch!(key)
     global.get $stack
     global.get $stack_limit
@@ -489,273 +510,309 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      local.tee $t1
-      i32.const 128
-      i32.and
-      local.set $t2
-      local.get $t1
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $frame
-    if
-      local.get $frame
-      i32.const 24
-      i32.add
-      local.set $t1
-    else
-      local.get $t0
-      local.tee $t1
-      local.tee $t3
-      i64.const 0
-      i64.store $heap offset=8 align=1
-      local.get $t3
-      i64.const 0
-      i64.store $heap align=1
-      local.get $t1
-      local.get $ctx
-      i32.store $heap offset=8
-    end
     block
       block
-        local.get $frame
-        i32.eqz
-        if
-          local.get $env
-          i32.load $heap offset=4
-          local.set $ctx
-          local.get $t1
-          local.get $ctx
-          i32.store $heap
-          local.get $env
-          i32.load $heap offset=8
-          local.set $ctx
-          local.get $t1
-          local.get $ctx
-          i32.store $heap offset=4
-        end
-        local.get $frame
-        if
-          local.get $frame
-          i32.load $heap offset=8
-          local.set $t4
-        else
-          local.get $t1
-          i32.load $heap
-          local.tee $env
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $env
-            call $retain
-          end
-        end
         block
-          local.get $t4
-          i32.eqz
-          if
-            local.get $t1
-            i32.load $heap
-            local.get $t1
-            i32.load $heap offset=4
-            local.set $t5
-            local.set $t6
-            local.get $t1
-            i32.const 0
-            i32.store $heap
-            local.get $t1
-            i32.const 0
-            i32.store $heap offset=4
-          end
           block
             block
-              local.get $t4
-              i32.const 1
-              i32.eq
+              local.get $frame
+              local.set $t1
+              local.get $frame
               if
+                local.get $t1
+                i32.const 24
+                i32.add
+                local.set $t2
                 local.get $frame
                 i32.load $heap offset=12
-                i32.const 8
+                local.tee $key.0'1
+                i32.const 128
                 i32.and
-                br_if 1
-              end
-              i32.const 0
-              local.set $env
-              local.get $t4
-              i32.const 1
-              i32.eq
-              if
+                local.set $t3
                 local.get $frame
-                i32.load $heap offset=16
-                local.set $env
-              end
-              local.get $env
-              local.get $t6
-              local.get $t5
-              call $fetch'1
-              local.set $ctx
-              local.set $t4
-              local.set $t5
-              local.get $ctx
-              if
-                local.get $ctx
-                i32.load $heap offset=12
-                i32.const 8
-                i32.and
+                local.get $key.0'1
+                i32.const 128
+                i32.or
+                i32.store $heap offset=12
+                local.get $frame
+                i32.load $heap offset=8
                 if
-                  local.get $frame
                   local.get $t1
-                  i32.const 0
-                  i32.const 1
-                  call $rt:frame_ensure'2
-                  drop
-                  local.tee $frame
-                  i32.const 24
-                  i32.add
-                  local.set $t1
-                  local.get $frame
-                  local.get $ctx
-                  i32.store $heap offset=16
-                  local.get $frame
-                  local.get $frame
                   i32.load $heap offset=12
-                  i32.const 24
-                  i32.or
-                  i32.store $heap offset=12
-                  br 2
+                  i32.const 8
+                  i32.and
+                  br_if 3
+                  local.get $t1
+                  i32.load $heap offset=16
+                  local.tee $t4
+                  i32.const 0
+                  i32.const 0
+                  call $fetch'1
+                  local.set $key.0'1
+                  local.set $ctx
+                  local.set $key.0'2
+                  local.get $ctx
+                  local.set $key.1
+                  local.get $key.0'1
+                  br_if 2
+                  br 5
                 end
-                i32.const 1
-                local.set $t6
-                br 5
+              else
+                local.get $t0
+                local.set $t2
               end
-              local.get $env
+              local.get $frame
               if
                 local.get $frame
-                i32.const 0
-                i32.store $heap offset=16
+                i32.load $heap offset=24
+                local.set $key.0'2
+                local.get $frame
+                i32.load $heap offset=28
+                local.set $key.1
+                local.get $frame
+                i32.load $heap offset=32
+                local.set $ctx
+              else
                 local.get $env
+                i32.load $heap offset=4
+                local.tee $key.0'1
+                local.set $key.0'2
+                local.get $env
+                i32.load $heap offset=8
+                local.set $key.1
+                local.get $key.0'1
                 global.get $heap_floor
                 i32.ge_u
                 if
-                  local.get $env
-                  call $rt:release_ref
+                  local.get $key.0'1
+                  call $retain
                 end
               end
-              br 1
-            end
-            local.get $frame
-            call $rt:cancel_child
-            local.get $frame
-            i32.load $heap offset=16
-            local.set $ctx
-            if
-              i32.const 1
-              local.set $t6
-              br 4
-            end
-            local.get $ctx
-            if
-              local.get $frame
-              i32.const 0
-              i32.store $heap offset=16
+              local.get $t2
+              local.get $key.0'2
+              i32.store $heap
+              local.get $t2
+              local.get $key.1
+              i32.store $heap offset=4
+              local.get $t2
               local.get $ctx
+              i32.store $heap offset=8
+              local.get $t2
+              i32.const 0
+              i32.store $heap
+              local.get $t2
+              i32.const 0
+              i32.store $heap offset=4
+              i32.const 0
+              local.get $key.0'2
+              local.get $key.1
+              call $fetch'1
+              local.set $ctx
+              local.set $key.0'1
+              local.set $key.0'2
+              local.get $key.0'1
+              local.set $key.1
+              local.get $ctx
+              local.set $key.0'1
+              local.get $ctx
+              i32.eqz
+              br_if 3
+            end
+            local.get $key.0'1
+            i32.load $heap offset=12
+            i32.const 8
+            i32.and
+            i32.const 1
+            local.set $t4
+            i32.eqz
+            br_if 1
+            block
+              local.get $t1
+              br_if 0
+              call $rt:frame'2
+              local.tee $t1
+              i32.const 128
+              i32.store $heap offset=12
+              local.get $t2
+              i32.load $heap offset=8
+              local.tee $t4
               global.get $heap_floor
               i32.ge_u
               if
-                local.get $ctx
+                local.get $t4
+                call $retain
+              end
+            end
+            local.get $t1
+            local.get $key.0'1
+            i32.store $heap offset=16
+            local.get $t1
+            local.get $t1
+            i32.load $heap offset=12
+            i32.const 24
+            i32.or
+            i32.store $heap offset=12
+          end
+          local.get $t1
+          call $rt:cancel_child
+          local.get $t1
+          i32.load $heap offset=16
+          local.set $key.0'1
+          if
+            i32.const 1
+            local.set $t4
+          else
+            local.get $key.0'1
+            if
+              local.get $t1
+              i32.const 0
+              i32.store $heap offset=16
+              local.get $key.0'1
+              global.get $heap_floor
+              i32.ge_u
+              if
+                local.get $key.0'1
                 call $rt:release_ref
               end
             end
-            i32.const 0
-            local.tee $ctx
-            local.set $t6
             i32.const 1
-            local.set $t7
-            br 1
+            local.set $t5
+            br 3
           end
-          local.get $t5
-          local.get $t4
-          local.set $t6
-          local.set $ctx
         end
-        local.get $ctx
-        local.get $t6
-        local.get $frame
-        if
-          local.get $frame
-          local.get $frame
-          i32.load $heap offset=12
-          i32.const 64
-          i32.or
+        block
+          local.get $t1
+          br_if 0
+          call $rt:frame'2
+          local.tee $t1
+          i32.const 128
           i32.store $heap offset=12
-        end
-        local.get $t7
-        if (result i32)
-          local.get $frame
-          local.get $frame
-          i32.load $heap offset=12
-          i32.const -17
-          i32.and
-          i32.store $heap offset=12
-          local.get $frame
-        else
-          i32.const 0
-        end
-        local.get $frame
-        if
-          local.get $frame
-          local.get $frame
-          i32.load $heap offset=12
-          i32.const -129
-          i32.and
           local.get $t2
-          i32.or
-          i32.store $heap offset=12
+          i32.load $heap offset=8
+          local.tee $t5
+          global.get $heap_floor
+          i32.ge_u
+          if
+            local.get $t5
+            call $retain
+          end
         end
+        local.get $frame
+        i32.eqz
+        if
+          local.get $t1
+          i32.const 24
+          i32.add
+          local.get $t2
+          local.set $t6
+          local.tee $t7
+          local.get $t6
+          i64.load $heap align=1
+          local.set $t8
+          local.get $t6
+          i64.load $heap offset=8 align=1
+          i64.store $heap offset=8 align=1
+          local.get $t7
+          local.get $t8
+          i64.store $heap align=1
+        end
+        local.get $t1
+        local.get $key.0'1
+        i32.store $heap offset=16
+        local.get $t1
+        local.get $t4
+        i32.store $heap offset=8
+        local.get $t1
+        local.get $t1
+        i32.load $heap offset=12
+        i32.const -129
+        i32.and
+        local.get $t3
+        i32.or
+        i32.store $heap offset=12
+        i32.const 0
+        i32.const 0
+        local.get $t1
         local.get $t0
         i32.const 16
         i32.add
         global.set $stack
         return
       end
+      local.get $t4
+      local.tee $ctx
+      if
+        local.get $t1
+        i32.const 0
+        i32.store $heap offset=16
+        local.get $ctx
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $ctx
+          call $rt:release_ref
+        end
+      end
+      local.get $key.0'2
+      local.set $t9
+      local.get $key.1
+      local.set $t10
     end
-    local.get $frame
-    local.get $t1
-    i32.const 0
-    i32.const 1
-    call $rt:frame_ensure'2
-    drop
-    local.tee $frame
-    local.get $ctx
-    i32.store $heap offset=16
-    local.get $frame
-    local.get $t6
-    i32.store $heap offset=8
-    i32.const 0
-    i32.const 0
-    local.get $frame
-    local.get $frame
+    local.get $t5
     if
-      local.get $frame
-      local.get $frame
+      local.get $t1
+      local.get $t1
+      i32.load $heap offset=12
+      i32.const 64
+      i32.or
+      i32.store $heap offset=12
+      local.get $t1
+      local.get $t1
+      i32.load $heap offset=12
+      i32.const -17
+      i32.and
+      i32.store $heap offset=12
+      local.get $t1
+      local.get $t1
       i32.load $heap offset=12
       i32.const -129
       i32.and
-      local.get $t2
+      local.get $t3
+      i32.or
+      i32.store $heap offset=12
+      i32.const 0
+      i32.const 0
+      local.get $t1
+      local.get $t0
+      i32.const 16
+      i32.add
+      global.set $stack
+      return
+    end
+    local.get $t1
+    if
+      local.get $t1
+      local.get $t1
+      i32.load $heap offset=12
+      i32.const 64
+      i32.or
+      i32.store $heap offset=12
+      local.get $t1
+      local.get $t1
+      i32.load $heap offset=12
+      i32.const -129
+      i32.and
+      local.get $t3
       i32.or
       i32.store $heap offset=12
     end
+    local.get $t9
+    local.get $t10
+    i32.const 0
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
-    return
   )
   (func $closure_bang#1.poll (param $t0 i32) (result i32 i32 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 20 |         fetch!(key)
@@ -923,7 +980,7 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $closure_bang'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $closure_bang'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t1 i32) (local $t4 i32) (local $t7 i32) (local $t3 i32) (local $t6 i32) (local $t5 i32) (local $t8 i32) (local $t2 i32) (local $t0 i32)
     ;; 19 |     run_twice!():
     global.get $stack
     global.get $stack_limit
@@ -939,171 +996,146 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      local.tee $t1
-      i32.const 128
-      i32.and
-      local.set $t2
-      local.get $t1
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $frame
-    if
-      local.get $frame
-      i32.const 24
-      i32.add
-      local.set $t1
-    else
-      local.get $t0
-      local.tee $t1
-      i64.const 0
-      i64.store $heap align=1
-      local.get $t1
-      local.get $key.0
-      i32.store $heap
-      local.get $t1
-      local.get $key.1
-      i32.store $heap offset=4
-    end
     block
       block
-        local.get $frame
-        if
-          local.get $frame
-          i32.load $heap offset=8
-          local.set $t3
-        end
         block
-          local.get $t3
-          i32.eqz
-          if
-    ;; 20 |         fetch!(key)
-            i32.const 12
-            i32.const 1
-            call $rt:new/class-2
-            local.tee $t4
-            i32.const 12
-            i32.store $heap
-            local.get $t4
-            local.get $t1
-            i32.load $heap
-            i32.store $heap offset=4
-            local.get $t4
-            local.get $t1
-            i32.load $heap offset=4
-            i32.store $heap offset=8
-            local.get $t1
-            i32.const 0
-            i32.store $heap
-            local.get $t1
-            i32.const 0
-            i32.store $heap offset=4
-    ;; 19 |     run_twice!():
-          end
           block
             block
-              local.get $t3
-              i32.const 1
-              i32.eq
-              if
-                local.get $frame
-                i32.load $heap offset=12
-                i32.const 8
-                i32.and
-                br_if 1
-              end
-              i32.const 0
-              local.set $key.0
-              local.get $t3
-              i32.const 1
-              i32.eq
-              if
-                local.get $frame
-                i32.load $heap offset=16
-                local.set $key.0
-              end
-              local.get $key.0
-              local.get $t4
-              call $run_twice'1
-              local.set $key.1
-              local.set $t3
-              local.get $key.1
-              if
-                local.get $key.1
-                i32.load $heap offset=12
-                i32.const 8
-                i32.and
-                if
-                  local.get $frame
-                  local.get $t1
-                  i32.const 0
-                  i32.const 1
-                  call $rt:frame_ensure'3
-                  drop
-                  local.tee $frame
-                  i32.const 24
-                  i32.add
-                  local.set $t1
-                  local.get $frame
-                  local.get $key.1
-                  i32.store $heap offset=16
-                  local.get $frame
-                  local.get $frame
-                  i32.load $heap offset=12
-                  i32.const 24
-                  i32.or
-                  i32.store $heap offset=12
-                  br 2
-                end
-                i32.const 1
-                local.set $t4
-                br 5
-              end
-              local.get $key.0
-              if
-                local.get $frame
-                i32.const 0
-                i32.store $heap offset=16
-                local.get $key.0
-                global.get $heap_floor
-                i32.ge_u
-                if
-                  local.get $key.0
-                  call $rt:release_ref
-                end
-              end
-              br 1
-            end
-            local.get $frame
-            call $rt:cancel_child
-            local.get $frame
-            i32.load $heap offset=16
-            local.set $key.1
-            if
-              i32.const 1
-              local.set $t4
-              br 4
-            end
-            local.get $key.1
-            if
               local.get $frame
+              local.set $t1
+              local.get $frame
+              if
+                local.get $t1
+                i32.const 24
+                i32.add
+                local.set $t2
+                local.get $frame
+                i32.load $heap offset=12
+                local.tee $t3
+                i32.const 128
+                i32.and
+                local.set $t4
+                local.get $frame
+                local.get $t3
+                i32.const 128
+                i32.or
+                i32.store $heap offset=12
+                local.get $frame
+                i32.load $heap offset=8
+                if
+                  local.get $t1
+                  i32.load $heap offset=12
+                  i32.const 8
+                  i32.and
+                  br_if 3
+                  local.get $t1
+                  i32.load $heap offset=16
+                  local.tee $t5
+                  i32.const 0
+                  call $run_twice'1
+                  local.set $t3
+                  local.set $t6
+                  local.get $t3
+                  br_if 2
+                  br 5
+                end
+              else
+                local.get $t0
+                local.set $t2
+              end
+              local.get $frame
+              if
+                local.get $frame
+                i32.load $heap offset=24
+                local.set $key.0
+                local.get $frame
+                i32.load $heap offset=28
+                local.set $key.1
+              end
+              local.get $t2
+              local.get $key.0
+              i32.store $heap
+              local.get $t2
+              local.get $key.1
+              i32.store $heap offset=4
+    ;; 20 |         fetch!(key)
+              i32.const 12
+              i32.const 1
+              call $rt:new/class-2
+              local.tee $t3
+              i32.const 12
+              i32.store $heap
+              local.get $t3
+              local.get $key.0
+              i32.store $heap offset=4
+              local.get $t3
+              local.get $key.1
+              i32.store $heap offset=8
+              local.get $t2
+              i32.const 0
+              i32.store $heap
+              local.get $t2
+              i32.const 0
+              i32.store $heap offset=4
+    ;; 19 |     run_twice!():
+              i32.const 0
+              local.get $t3
+              call $run_twice'1
+              local.set $t3
+              local.set $t6
+              local.get $t3
+              i32.eqz
+              br_if 3
+            end
+            local.get $t3
+            i32.load $heap offset=12
+            i32.const 8
+            i32.and
+            i32.const 1
+            local.set $t5
+            i32.eqz
+            br_if 1
+            block
+              local.get $t1
+              br_if 0
+              call $rt:frame'3
+              local.tee $t1
+              i32.const 128
+              i32.store $heap offset=12
+            end
+            local.get $t1
+            local.get $t3
+            i32.store $heap offset=16
+            local.get $t1
+            local.get $t1
+            i32.load $heap offset=12
+            i32.const 24
+            i32.or
+            i32.store $heap offset=12
+          end
+          local.get $t1
+          call $rt:cancel_child
+          local.get $t1
+          i32.load $heap offset=16
+          local.set $t3
+          if
+            i32.const 1
+            local.set $t5
+          else
+            local.get $t3
+            if
+              local.get $t1
               i32.const 0
               i32.store $heap offset=16
-              local.get $key.1
+              local.get $t3
               global.get $heap_floor
               i32.ge_u
               if
-                local.get $key.1
+                local.get $t3
                 call $rt:release_ref
               end
             end
-            local.get $t1
+            local.get $t2
             i32.load $heap
             local.tee $t3
             global.get $heap_floor
@@ -1112,92 +1144,130 @@
               local.get $t3
               call $rt:release_ref
             end
-            i32.const 0
-            local.set $t3
             i32.const 1
-            local.set $t5
-            br 1
+            local.set $t7
+            br 3
           end
+        end
+        block
           local.get $t1
-          i32.load $heap
+          br_if 0
+          call $rt:frame'3
           local.tee $t1
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t1
-            call $rt:release_ref
-          end
-        end
-        local.get $t3
-        local.get $frame
-        if
-          local.get $frame
-          local.get $frame
-          i32.load $heap offset=12
-          i32.const 64
-          i32.or
+          i32.const 128
           i32.store $heap offset=12
         end
-        local.get $t5
-        if (result i32)
-          local.get $frame
-          local.get $frame
-          i32.load $heap offset=12
-          i32.const -17
-          i32.and
-          i32.store $heap offset=12
-          local.get $frame
-        else
-          i32.const 0
-        end
         local.get $frame
+        i32.eqz
         if
-          local.get $frame
-          local.get $frame
-          i32.load $heap offset=12
-          i32.const -129
-          i32.and
+          local.get $t1
+          i32.const 24
+          i32.add
           local.get $t2
-          i32.or
-          i32.store $heap offset=12
+          i64.load $heap align=1
+          i64.store $heap align=1
         end
+        local.get $t1
+        local.get $t3
+        i32.store $heap offset=16
+        local.get $t1
+        local.get $t5
+        i32.store $heap offset=8
+        local.get $t1
+        local.get $t1
+        i32.load $heap offset=12
+        i32.const -129
+        i32.and
+        local.get $t4
+        i32.or
+        i32.store $heap offset=12
+        i32.const 0
+        local.get $t1
         local.get $t0
         i32.const 8
         i32.add
         global.set $stack
         return
       end
+      local.get $t5
+      local.tee $t3
+      if
+        local.get $t1
+        i32.const 0
+        i32.store $heap offset=16
+        local.get $t3
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t3
+          call $rt:release_ref
+        end
+      end
+      local.get $t2
+      i32.load $heap
+      local.tee $t8
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $t8
+        call $rt:release_ref
+      end
+      local.get $t6
+      local.set $t8
     end
-    local.get $frame
-    local.get $t1
-    i32.const 0
-    i32.const 1
-    call $rt:frame_ensure'3
-    drop
-    local.tee $frame
-    local.get $key.1
-    i32.store $heap offset=16
-    local.get $frame
-    local.get $t4
-    i32.store $heap offset=8
-    i32.const 0
-    local.get $frame
-    local.get $frame
+    local.get $t7
     if
-      local.get $frame
-      local.get $frame
+      local.get $t1
+      local.get $t1
+      i32.load $heap offset=12
+      i32.const 64
+      i32.or
+      i32.store $heap offset=12
+      local.get $t1
+      local.get $t1
+      i32.load $heap offset=12
+      i32.const -17
+      i32.and
+      i32.store $heap offset=12
+      local.get $t1
+      local.get $t1
       i32.load $heap offset=12
       i32.const -129
       i32.and
-      local.get $t2
+      local.get $t4
+      i32.or
+      i32.store $heap offset=12
+      i32.const 0
+      local.get $t1
+      local.get $t0
+      i32.const 8
+      i32.add
+      global.set $stack
+      return
+    end
+    local.get $t1
+    if
+      local.get $t1
+      local.get $t1
+      i32.load $heap offset=12
+      i32.const 64
+      i32.or
+      i32.store $heap offset=12
+      local.get $t1
+      local.get $t1
+      i32.load $heap offset=12
+      i32.const -129
+      i32.and
+      local.get $t4
       i32.or
       i32.store $heap offset=12
     end
+    local.get $t8
+    i32.const 0
     local.get $t0
     i32.const 8
     i32.add
     global.set $stack
-    return
   )
   (func $closure_bang.poll (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t2 i32)
     ;; 19 |     run_twice!():
@@ -1240,6 +1310,37 @@
     i32.store $heap offset=12
     i32.const 1
     local.get $t2
+  )
+  (func $closure_bang.drop (param $t0 i32) (local $t1 i32)
+    ;; 19 |     run_twice!():
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 64
+    i32.and
+    i32.eqz
+    if
+      local.get $t0
+      i32.load $heap offset=24
+      local.tee $t1
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $t1
+        call $rt:release_ref
+      end
+    end
+    local.get $t0
+    i32.load $heap offset=16
+    local.tee $t0
+    if
+      local.get $t0
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $t0
+        call $rt:release_ref
+      end
+    end
   )
   (func $closure_bang.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 19 |     run_twice!():
@@ -1297,31 +1398,28 @@
     local.get $frame
     if
       local.get $frame
-      local.get $frame
       i32.load $heap offset=12
       local.tee $env
       i32.const 128
       i32.and
       local.set $t0
+      local.get $frame
       local.get $env
       i32.const 128
       i32.or
       i32.store $heap offset=12
     end
     local.get $frame
+    local.tee $env
     if
-      local.get $frame
-      local.get $frame
+      local.get $env
+      local.get $env
       i32.load $heap offset=12
       i32.const 64
       i32.or
       i32.store $heap offset=12
-    end
-    i32.const 0
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
+      local.get $env
+      local.get $env
       i32.load $heap offset=12
       i32.const -129
       i32.and
@@ -1329,6 +1427,7 @@
       i32.or
       i32.store $heap offset=12
     end
+    i32.const 0
   )
   (func $pause#1.poll (param $t0 i32) (result i32)
     ;; 29 |     step := fn!() -> void: pass
@@ -1430,7 +1529,7 @@
     i32.store $heap offset=24
     local.get $t0
   )
-  (func $run_twice'1 (param $frame i32) (param $body i32) (result i32 i32) (local $t4 i32) (local $t8 i32) (local $t6 i32) (local $t5 i32) (local $t7 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $run_twice'1 (param $frame i32) (param $body'2 i32) (result i32 i32) (local $t1 i32) (local $t3 i32) (local $t9 i32) (local $t5 i32) (local $t4 i32) (local $body'1 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t2 i32) (local $t0 i32) (local $t10 i32) (local $t11 i32) (local $t12 i64) (local $t13 i64) (local $t14 i64)
     ;; 16 |     body!().len() + body!().len()
     global.get $stack
     global.get $stack_limit
@@ -1446,569 +1545,517 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      local.tee $t1
-      i32.const 128
-      i32.and
-      local.set $t2
-      local.get $t1
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $frame
-    if
-      local.get $frame
-      i32.const 24
-      i32.add
-      local.set $t1
-    else
-      local.get $t0
-      local.tee $t1
-      local.tee $t3
-      i64.const 0
-      i64.store $heap offset=16 align=1
-      local.get $t3
-      i64.const 0
-      i64.store $heap offset=8 align=1
-      local.get $t3
-      i64.const 0
-      i64.store $heap offset=8 align=1
-      local.get $t3
-      i64.const 0
-      i64.store $heap align=1
-      local.get $t1
-      local.get $body
-      i32.store $heap
-    end
     block
       block
-        local.get $frame
-        if
-          local.get $frame
-          i32.load $heap offset=8
-          local.set $t4
-        end
         block
           block
             block
               block
-                local.get $t4
-                i32.const 1
-                i32.ge_u
-                local.get $t4
-                i32.const 2
-                i32.le_u
-                i32.and
-                if (result i32)
-                  local.get $t4
-                  i32.const 2
-                  i32.ge_u
-                else
-                  i32.const -1
-                end
-                br_table 1 2 0
-              end
-              local.get $t1
-              i32.load $heap
-              local.tee $body
-              i32.const 0
-              local.get $body
-              i32.load $heap
-              call_indirect $table0 (param i32 i32) (result i32)
-              local.set $body
-              local.get $t1
-              local.get $body
-              i32.store $heap offset=8
-            end
-            block
-              block
-                local.get $t4
-                i32.const 1
-                i32.eq
+                local.get $frame
+                local.set $t1
+                local.get $frame
                 if
+                  local.get $t1
+                  i32.const 24
+                  i32.add
+                  local.set $t2
                   local.get $frame
                   i32.load $heap offset=12
-                  i32.const 8
+                  local.tee $body'1
+                  i32.const 128
                   i32.and
-                  br_if 1
-                end
-                local.get $t4
-                i32.const 1
-                i32.eq
-                if
+                  local.set $t3
                   local.get $frame
-                  i32.load $heap offset=16
-                  local.set $body
-                  i32.const 1
-                  local.set $t4
-                else
-                  local.get $t1
+                  local.get $body'1
+                  i32.const 128
+                  i32.or
+                  i32.store $heap offset=12
+                  local.get $frame
                   i32.load $heap offset=8
-                  local.set $body
-                  i32.const 0
-                  local.set $t4
-                end
-                local.get $body
-                local.get $body
-                i32.load $heap
-                call_indirect $table0 (param i32) (result i32 i32 i32)
-                local.set $t5
-                local.set $t6
-                i32.eqz
-                if
-                  local.get $t4
-                  i32.eqz
                   if
-                    local.get $body
-                    global.get $heap_floor
-                    i32.ge_u
+                    local.get $t1
+                    i32.load $heap offset=8
+                    local.set $t4
+                    local.get $t1
+                    i32.load $heap offset=12
+                    i32.const 8
+                    i32.and
+                    br_if 5
+                    local.get $t4
+                    i32.const 2
+                    i32.lt_u
                     if
-                      local.get $body
-                      call $retain
+                      local.get $t1
+                      i32.load $heap offset=16
+                      local.set $t5
+                      i32.const 1
+                      local.set $t6
+                      br 3
+                    else
+                      local.get $t1
+                      i32.load $heap offset=16
+                      local.set $t5
+                      i32.const 1
+                      local.set $t7
+                      br 4
                     end
                   end
-                  local.get $body
-                  i32.load $heap offset=12
-                  i32.const 8
-                  i32.and
+                else
+                  local.get $t0
+                  local.set $t2
+                end
+                local.get $frame
+                if
+                  local.get $frame
+                  i32.load $heap offset=24
+                  local.set $body'2
+                end
+                local.get $t2
+                local.get $body'2
+                i32.store $heap
+                local.get $body'2
+                i32.const 0
+                local.get $body'2
+                i32.load $heap
+                call_indirect $table0 (param i32 i32) (result i32)
+                local.set $body'1
+                local.get $t2
+                local.get $body'1
+                i32.store $heap offset=12
+                local.get $body'1
+                local.set $t5
+              end
+              local.get $t5
+              local.get $t5
+              i32.load $heap
+              call_indirect $table0 (param i32) (result i32 i32 i32)
+              local.set $body'1
+              local.set $t4
+              if
+                local.get $t6
+                if
+                  local.get $t5
                   if
-                    local.get $frame
                     local.get $t1
                     i32.const 0
-                    i32.const 1
-                    call $rt:frame_ensure'4
-                    drop
-                    local.tee $frame
-                    i32.const 24
-                    i32.add
-                    local.set $t1
-                    local.get $frame
-                    local.get $body
                     i32.store $heap offset=16
-                    local.get $frame
-                    local.get $frame
-                    i32.load $heap offset=12
-                    i32.const 24
-                    i32.or
-                    i32.store $heap offset=12
-                    br 2
-                  end
-                  i32.const 1
-                  local.set $t7
-                  br 6
-                end
-                local.get $t4
-                if
-                  local.get $body
-                  if
-                    local.get $frame
-                    i32.const 0
-                    i32.store $heap offset=16
-                    local.get $body
+                    local.get $t5
                     global.get $heap_floor
                     i32.ge_u
                     if
-                      local.get $body
+                      local.get $t5
                       call $rt:release_ref
                     end
                   end
                 end
-                i32.const 0
-                local.set $t4
-                br 1
-              end
-              local.get $frame
-              call $rt:cancel_child
-              local.get $frame
-              i32.load $heap offset=16
-              local.set $body
-              if
-                i32.const 1
-                local.set $t7
-                br 5
-              end
-              local.get $body
-              if
-                local.get $frame
-                i32.const 0
-                i32.store $heap offset=16
-                local.get $body
+                local.get $t2
+                i32.load $heap offset=12
+                local.tee $t5
+                if
+                  local.get $t5
+                  i32.const 8
+                  i32.sub
+                  i32.load $heap
+                  global.get $tracing
+                  i32.or
+                  if
+                    local.get $t5
+                    call $rt:release_known
+                  end
+                end
+                local.get $t2
+                local.get $body'1
+                i32.store $heap offset=8
+                local.get $t4
                 global.get $heap_floor
                 i32.ge_u
                 if
-                  local.get $body
+                  local.get $t4
                   call $rt:release_ref
                 end
-              end
-              local.get $t1
-              i32.load $heap offset=8
-              local.tee $t5
-              if
-                local.get $t5
-                i32.const 8
-                i32.sub
+                local.get $t2
                 i32.load $heap
-                global.get $tracing
-                i32.or
-                if
-                  local.get $t5
-                  call $rt:release_known
-                end
-              end
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=8
-              local.get $t1
-              i32.load $heap
-              local.tee $t6
-              if
-                local.get $t6
-                i32.const 8
-                i32.sub
-                i32.load $heap
-                global.get $tracing
-                i32.or
-                if
-                  local.get $t6
-                  call $rt:release_known
-                end
-              end
-              i32.const 1
-              local.set $t8
-              br 2
-            end
-            local.get $t1
-            i32.load $heap offset=8
-            local.tee $body
-            if
-              local.get $body
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $body
-                call $rt:release_known
-              end
-            end
-            local.get $t1
-            i32.const 0
-            i32.store $heap offset=8
-            local.get $t6
-            local.get $t1
-            local.get $t5
-            i32.store $heap offset=12
-            local.tee $body
-            global.get $heap_floor
-            i32.ge_u
-            if
-              local.get $body
-              call $rt:release_ref
-            end
-            local.get $t1
-            i32.load $heap
-            local.set $body
-            local.get $t1
-            local.get $body
-            i32.store $heap offset=16
-            local.get $t1
-            i32.const 0
-            i32.store $heap
-            local.get $t1
-            i32.load $heap offset=16
-            i32.const 0
-            local.get $t1
-            i32.load $heap offset=16
-            i32.load $heap
-            call_indirect $table0 (param i32 i32) (result i32)
-            local.set $body
-            local.get $t1
-            local.get $body
-            i32.store $heap offset=20
-          end
-          block
-            block
-              local.get $t4
-              i32.const 2
-              i32.eq
-              if
-                local.get $frame
-                i32.load $heap offset=12
-                i32.const 8
-                i32.and
-                br_if 1
-              end
-              local.get $t4
-              i32.const 2
-              i32.eq
-              if
-                local.get $frame
-                i32.load $heap offset=16
-                local.set $body
-                i32.const 1
-                local.set $t4
-              else
-                local.get $t1
-                i32.load $heap offset=20
-                local.set $body
+                local.set $body'1
+                local.get $t2
+                local.get $body'1
+                i32.store $heap offset=16
+                local.get $t2
                 i32.const 0
-                local.set $t4
-              end
-              local.get $body
-              local.get $body
-              i32.load $heap
-              call_indirect $table0 (param i32) (result i32 i32 i32)
-              local.set $t5
-              local.set $t6
-              i32.eqz
-              if
-                local.get $t4
+                i32.store $heap
+                local.get $body'1
+                i32.const 0
+                local.get $body'1
+                i32.load $heap
+                call_indirect $table0 (param i32 i32) (result i32)
+                local.set $body'1
+                local.get $t2
+                local.get $body'1
+                i32.store $heap offset=20
+                local.get $body'1
+                local.set $t5
+              else
+                local.get $t6
                 i32.eqz
                 if
-                  local.get $body
+                  local.get $t5
                   global.get $heap_floor
                   i32.ge_u
                   if
-                    local.get $body
+                    local.get $t5
                     call $retain
                   end
                 end
-                local.get $body
+                local.get $t5
                 i32.load $heap offset=12
                 i32.const 8
                 i32.and
-                if
-                  local.get $frame
-                  local.get $t1
-                  i32.const 0
-                  i32.const 1
-                  call $rt:frame_ensure'4
-                  drop
-                  local.tee $frame
-                  i32.const 24
-                  i32.add
-                  local.set $t1
-                  local.get $frame
-                  local.get $body
-                  i32.store $heap offset=16
-                  local.get $frame
-                  local.get $frame
-                  i32.load $heap offset=12
-                  i32.const 24
-                  i32.or
-                  i32.store $heap offset=12
-                  br 2
-                end
-                i32.const 2
-                local.set $t7
+                i32.const 1
+                local.set $t4
+                br_if 2
                 br 5
               end
-              local.get $t4
+            end
+            local.get $t5
+            local.get $t5
+            i32.load $heap
+            call_indirect $table0 (param i32) (result i32 i32 i32)
+            local.set $body'1
+            local.set $t4
+            if
+              local.get $t7
               if
-                local.get $body
+                local.get $t5
                 if
-                  local.get $frame
+                  local.get $t1
                   i32.const 0
                   i32.store $heap offset=16
-                  local.get $body
+                  local.get $t5
                   global.get $heap_floor
                   i32.ge_u
                   if
-                    local.get $body
+                    local.get $t5
                     call $rt:release_ref
                   end
                 end
               end
-              br 1
-            end
-            local.get $frame
-            call $rt:cancel_child
-            local.get $frame
-            i32.load $heap offset=16
-            local.set $body
-            if
-              i32.const 2
-              local.set $t7
-              br 4
-            end
-            local.get $body
-            if
-              local.get $frame
-              i32.const 0
-              i32.store $heap offset=16
-              local.get $body
+              local.get $t2
+              i32.load $heap offset=20
+              local.tee $t7
+              if
+                local.get $t7
+                i32.const 8
+                i32.sub
+                i32.load $heap
+                global.get $tracing
+                i32.or
+                if
+                  local.get $t7
+                  call $rt:release_known
+                end
+              end
+              local.get $t2
+              i32.load $heap offset=16
+              local.tee $t7
+              if
+                local.get $t7
+                i32.const 8
+                i32.sub
+                i32.load $heap
+                global.get $tracing
+                i32.or
+                if
+                  local.get $t7
+                  call $rt:release_known
+                end
+              end
+              local.get $t4
               global.get $heap_floor
               i32.ge_u
               if
-                local.get $body
+                local.get $t4
+                call $rt:release_ref
+              end
+              local.get $t2
+              i32.load $heap offset=8
+              local.get $body'1
+              i32.add
+              local.set $t8
+              br 3
+            else
+              local.get $t7
+              i32.eqz
+              if
+                local.get $t5
+                global.get $heap_floor
+                i32.ge_u
+                if
+                  local.get $t5
+                  call $retain
+                end
+              end
+              local.get $t5
+              i32.load $heap offset=12
+              i32.const 8
+              i32.and
+              i32.const 2
+              local.set $t4
+              i32.eqz
+              br_if 4
+            end
+          end
+          block
+            local.get $t1
+            br_if 0
+            call $rt:frame'5
+            local.tee $t1
+            i32.const 128
+            i32.store $heap offset=12
+          end
+          local.get $t1
+          local.get $t5
+          i32.store $heap offset=16
+          local.get $t1
+          local.get $t1
+          i32.load $heap offset=12
+          i32.const 24
+          i32.or
+          i32.store $heap offset=12
+        end
+        local.get $t4
+        i32.const 2
+        i32.lt_u
+        if
+          local.get $t1
+          call $rt:cancel_child
+          local.get $t1
+          i32.load $heap offset=16
+          local.set $t5
+          if
+            i32.const 1
+            local.set $t4
+            br 3
+          else
+            local.get $t5
+            if
+              local.get $t1
+              i32.const 0
+              i32.store $heap offset=16
+              local.get $t5
+              global.get $heap_floor
+              i32.ge_u
+              if
+                local.get $t5
                 call $rt:release_ref
               end
             end
-            local.get $t1
-            i32.load $heap offset=16
-            local.tee $t8
+            local.get $t2
+            i32.load $heap offset=12
+            local.tee $t9
             if
-              local.get $t8
+              local.get $t9
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $t8
+                local.get $t9
                 call $rt:release_known
               end
             end
-            local.get $t1
-            i32.const 0
-            i32.store $heap offset=16
-            local.get $t1
-            i32.load $heap offset=20
-            local.tee $t8
-            if
-              local.get $t8
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $t8
-                call $rt:release_known
-              end
-            end
-            local.get $t1
-            i32.const 0
-            i32.store $heap offset=20
-            i32.const 1
-            local.set $t8
-            br 1
-          end
-          local.get $t1
-          i32.load $heap offset=20
-          local.tee $t7
-          if
-            local.get $t7
-            i32.const 8
-            i32.sub
+            local.get $t2
             i32.load $heap
-            global.get $tracing
-            i32.or
+            local.tee $t2
             if
-              local.get $t7
-              call $rt:release_known
+              local.get $t2
+              i32.const 8
+              i32.sub
+              i32.load $heap
+              global.get $tracing
+              i32.or
+              if
+                local.get $t2
+                call $rt:release_known
+              end
             end
+            i32.const 1
+            local.set $t9
           end
+        else
           local.get $t1
-          i32.const 0
-          i32.store $heap offset=20
+          call $rt:cancel_child
           local.get $t1
           i32.load $heap offset=16
-          local.tee $t7
+          local.set $t5
           if
-            local.get $t7
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
+            i32.const 2
+            local.set $t4
+            br 3
+          else
+            local.get $t5
             if
-              local.get $t7
-              call $rt:release_known
+              local.get $t1
+              i32.const 0
+              i32.store $heap offset=16
+              local.get $t5
+              global.get $heap_floor
+              i32.ge_u
+              if
+                local.get $t5
+                call $rt:release_ref
+              end
             end
+            local.get $t2
+            i32.load $heap offset=16
+            local.tee $t9
+            if
+              local.get $t9
+              i32.const 8
+              i32.sub
+              i32.load $heap
+              global.get $tracing
+              i32.or
+              if
+                local.get $t9
+                call $rt:release_known
+              end
+            end
+            local.get $t2
+            i32.load $heap offset=20
+            local.tee $t9
+            if
+              local.get $t9
+              i32.const 8
+              i32.sub
+              i32.load $heap
+              global.get $tracing
+              i32.or
+              if
+                local.get $t9
+                call $rt:release_known
+              end
+            end
+            i32.const 1
+            local.set $t9
           end
-          local.get $t1
-          i32.const 0
-          i32.store $heap offset=16
-          local.get $t6
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t6
-            call $rt:release_ref
-          end
-          local.get $t1
-          i32.load $heap offset=12
-          local.get $t5
-          i32.add
-          local.set $t7
         end
-        local.get $t7
-        local.get $frame
-        if
-          local.get $frame
-          local.get $frame
-          i32.load $heap offset=12
-          i32.const 64
-          i32.or
-          i32.store $heap offset=12
-        end
-        local.get $t8
-        if (result i32)
-          local.get $frame
-          local.get $frame
-          i32.load $heap offset=12
-          i32.const -17
-          i32.and
-          i32.store $heap offset=12
-          local.get $frame
-        else
-          i32.const 0
-        end
-        local.get $frame
-        if
-          local.get $frame
-          local.get $frame
-          i32.load $heap offset=12
-          i32.const -129
-          i32.and
-          local.get $t2
-          i32.or
-          i32.store $heap offset=12
-        end
+      end
+      local.get $t8
+      local.set $body'1
+      local.get $t9
+      if
+        local.get $t1
+        local.get $t1
+        i32.load $heap offset=12
+        i32.const 64
+        i32.or
+        i32.store $heap offset=12
+        local.get $t1
+        local.get $t1
+        i32.load $heap offset=12
+        i32.const -17
+        i32.and
+        i32.store $heap offset=12
+        local.get $t1
+        local.get $t1
+        i32.load $heap offset=12
+        i32.const -129
+        i32.and
+        local.get $t3
+        i32.or
+        i32.store $heap offset=12
+        i32.const 0
+        local.get $t1
         local.get $t0
         i32.const 24
         i32.add
         global.set $stack
         return
       end
+      local.get $t1
+      if
+        local.get $t1
+        local.get $t1
+        i32.load $heap offset=12
+        i32.const 64
+        i32.or
+        i32.store $heap offset=12
+        local.get $t1
+        local.get $t1
+        i32.load $heap offset=12
+        i32.const -129
+        i32.and
+        local.get $t3
+        i32.or
+        i32.store $heap offset=12
+      end
+      local.get $body'1
+      i32.const 0
+      local.get $t0
+      i32.const 24
+      i32.add
+      global.set $stack
+      return
     end
-    local.get $frame
-    local.get $t1
-    i32.const 0
-    i32.const 1
-    call $rt:frame_ensure'4
-    drop
-    local.tee $frame
-    local.get $body
-    i32.store $heap offset=16
-    local.get $frame
-    local.get $t7
-    i32.store $heap offset=8
-    i32.const 0
-    local.get $frame
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
+    block
+      local.get $t1
+      br_if 0
+      call $rt:frame'5
+      local.tee $t1
+      i32.const 128
       i32.store $heap offset=12
     end
+    local.get $frame
+    i32.eqz
+    if
+      local.get $t1
+      i32.const 24
+      i32.add
+      local.get $t2
+      local.set $t10
+      local.tee $t11
+      local.get $t10
+      i64.load $heap align=1
+      local.set $t12
+      local.get $t10
+      i64.load $heap offset=8 align=1
+      local.set $t13
+      local.get $t10
+      i64.load $heap offset=8 align=1
+      local.set $t14
+      local.get $t10
+      i64.load $heap offset=16 align=1
+      i64.store $heap offset=16 align=1
+      local.get $t11
+      local.get $t14
+      i64.store $heap offset=8 align=1
+      local.get $t11
+      local.get $t13
+      i64.store $heap offset=8 align=1
+      local.get $t11
+      local.get $t12
+      i64.store $heap align=1
+    end
+    local.get $t1
+    local.get $t5
+    i32.store $heap offset=16
+    local.get $t1
+    local.get $t4
+    i32.store $heap offset=8
+    local.get $t1
+    local.get $t1
+    i32.load $heap offset=12
+    i32.const -129
+    i32.and
+    local.get $t3
+    i32.or
+    i32.store $heap offset=12
+    i32.const 0
+    local.get $t1
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
-    return
   )
   (func $run_twice.poll (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t2 i32)
     ;; 16 |     body!().len() + body!().len()
@@ -2135,411 +2182,348 @@
     i32.store $heap offset=24
     local.get $t0
   )
-  (func $stored'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t4 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $stored'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t0 i32) (local $t3 i32) (local $t5 i32) (local $t7 i32) (local $t4 i32) (local $t6 i32) (local $t1 i32) (local $t2 i32)
     ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      local.tee $t1
-      i32.const 128
-      i32.and
-      local.set $t2
-      local.get $t1
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $frame
-    if
-      local.get $frame
-      i32.const 24
-      i32.add
-      local.set $t1
-    else
-      local.get $t0
-      local.tee $t1
-      local.tee $t3
-      i64.const 0
-      i64.store $heap offset=16 align=1
-      local.get $t3
-      i64.const 0
-      i64.store $heap offset=8 align=1
-      local.get $t3
-      i64.const 0
-      i64.store $heap offset=8 align=1
-      local.get $t3
-      i64.const 0
-      i64.store $heap align=1
-      local.get $t1
-      local.get $key.0
-      i32.store $heap
-      local.get $t1
-      local.get $key.1
-      i32.store $heap offset=4
-    end
     block
       block
-        local.get $frame
-        if
-          local.get $frame
-          i32.load $heap offset=8
-          local.set $t4
-        end
         block
-          local.get $t4
-          i32.eqz
-          if
-    ;; 24 |     loader!(key).len()
-            local.get $t1
-            i32.const 13
-            i32.store $heap offset=8
-            local.get $t1
-            i32.load $heap
-            local.get $t1
-            i32.load $heap offset=4
-            local.set $key.0
-            local.get $t1
-            local.get $key.0
-            i32.store $heap offset=16
-            local.set $key.0
-            local.get $t1
-            local.get $key.0
-            i32.store $heap offset=12
-            local.get $t1
-            i32.const 0
-            i32.store $heap
-            local.get $t1
-            i32.const 0
-            i32.store $heap offset=4
-            global.get $stack
-            global.get $stack_limit
-            i32.sub
-            i32.const 16
-            i32.lt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            global.get $stack
-            i32.const 16
-            i32.sub
-            local.tee $key.0
-            global.set $stack
-            local.get $key.0
-            i64.const 0
-            i64.store $heap
-            local.get $key.0
-            i32.const 8
-            i32.add
-            local.tee $key.1
-            local.get $t1
-            i32.load $heap offset=8
-            i32.store $heap
-            local.get $key.1
-            local.get $t1
-            i32.load $heap offset=12
-            local.get $t1
-            i32.load $heap offset=16
-            i32.const 0
-            call $stored#1'1
-            local.get $key.0
-            i32.const 16
-            i32.add
-            global.set $stack
-            local.set $key.0
-            local.get $t1
-            local.get $key.0
-            i32.store $heap offset=20
-    ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
-          end
-    ;; 24 |     loader!(key).len()
           block
-            block
-              local.get $t4
-              i32.const 1
-              i32.eq
-              if
-                local.get $frame
-                i32.load $heap offset=12
-                i32.const 8
-                i32.and
-                br_if 1
-              end
-              local.get $t4
-              i32.const 1
-              i32.eq
-              if
-                local.get $frame
-                i32.load $heap offset=16
-                local.set $key.1
-                i32.const 1
-                local.set $t4
-              else
-                local.get $t1
-                i32.load $heap offset=20
-                local.set $key.1
-                i32.const 0
-                local.set $t4
-              end
-              local.get $key.1
-              local.get $key.1
-              i32.load $heap
-              call_indirect $table0 (param i32) (result i32 i32 i32)
-              local.set $t5
-              local.set $t6
-              i32.eqz
-              if
-                local.get $t4
-                i32.eqz
-                if
-                  local.get $key.1
-                  global.get $heap_floor
-                  i32.ge_u
-                  if
-                    local.get $key.1
-                    call $retain
-                  end
-                end
-                local.get $key.1
-                i32.load $heap offset=12
-                i32.const 8
-                i32.and
-                if
-                  local.get $frame
-                  local.get $t1
-                  i32.const 0
-                  i32.const 1
-                  call $rt:frame_ensure'5
-                  drop
-                  local.tee $frame
-                  i32.const 24
-                  i32.add
-                  local.set $t1
-                  local.get $frame
-                  local.get $key.1
-                  i32.store $heap offset=16
-                  local.get $frame
-                  local.get $frame
-                  i32.load $heap offset=12
-                  i32.const 24
-                  i32.or
-                  i32.store $heap offset=12
-                  br 2
-                end
-                i32.const 1
-                local.set $key.0
-                br 5
-              end
-              local.get $t4
-              if
-                local.get $key.1
-                if
-                  local.get $frame
-                  i32.const 0
-                  i32.store $heap offset=16
-                  local.get $key.1
-                  global.get $heap_floor
-                  i32.ge_u
-                  if
-                    local.get $key.1
-                    call $rt:release_ref
-                  end
-                end
-              end
-              br 1
-            end
             local.get $frame
-            call $rt:cancel_child
+            local.set $t0
             local.get $frame
-            i32.load $heap offset=16
-            local.set $key.1
             if
+              local.get $t0
+              i32.const 24
+              i32.add
+              local.set $t1
+              local.get $frame
+              i32.load $heap offset=12
+              local.tee $t2
+              i32.const 128
+              i32.and
+              local.set $t3
+              local.get $frame
+              local.get $t2
+              i32.const 128
+              i32.or
+              i32.store $heap offset=12
+              local.get $frame
+              i32.load $heap offset=8
+              if
+                local.get $t0
+                i32.load $heap offset=12
+                i32.const 8
+                i32.and
+                br_if 3
+    ;; 24 |     loader!(key).len()
+                local.get $t0
+                i32.load $heap offset=16
+                local.set $key.0
+                i32.const 1
+                local.set $t4
+                br 2
+    ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
+              end
+            else
+              call $rt:frame'6
+              local.tee $t0
               i32.const 1
-              local.set $key.0
-              br 4
+              local.set $t5
+              i32.const 128
+              i32.store $heap offset=12
+              local.get $t0
+              i32.const 24
+              i32.add
+              local.set $t1
             end
-            local.get $key.1
+            local.get $t1
+            local.tee $t2
+            i64.const 0
+            i64.store $heap offset=8
+            local.get $frame
             if
               local.get $frame
-              i32.const 0
-              i32.store $heap offset=16
-              local.get $key.1
-              global.get $heap_floor
-              i32.ge_u
+              i32.load $heap offset=24
+              local.set $key.0
+              local.get $frame
+              i32.load $heap offset=28
+              local.set $key.1
+            end
+            local.get $t2
+            local.get $key.0
+            i32.store $heap
+            local.get $t2
+            local.get $key.1
+            i32.store $heap offset=4
+    ;; 24 |     loader!(key).len()
+            local.get $t2
+            local.get $key.0
+            i32.store $heap offset=20
+            local.get $t2
+            i32.const 0
+            i32.store $heap
+            local.get $t2
+            i32.const 0
+            i32.store $heap offset=4
+            local.get $t2
+            i32.const 16
+            i32.add
+            local.get $key.0
+            local.get $key.1
+            i32.const 0
+            call $stored#1'1
+            local.set $frame
+            local.get $t2
+            local.get $frame
+            i32.store $heap offset=24
+            local.get $frame
+            local.set $key.0
+          end
+          local.get $key.0
+          local.get $key.0
+          i32.load $heap
+          call_indirect $table0 (param i32) (result i32 i32 i32)
+          local.set $frame
+          local.set $key.1
+          if
+            local.get $t4
+            if
+              local.get $key.0
               if
-                local.get $key.1
-                call $rt:release_ref
+                local.get $t0
+                i32.const 0
+                i32.store $heap offset=16
+                local.get $key.0
+                global.get $heap_floor
+                i32.ge_u
+                if
+                  local.get $key.0
+                  call $rt:release_ref
+                end
               end
             end
             local.get $t1
-            i32.load $heap offset=12
-            local.tee $key.1
-            global.get $heap_floor
-            i32.ge_u
+            i32.load $heap offset=24
+            local.tee $t6
             if
-              local.get $key.1
-              call $rt:release_ref
-            end
-            local.get $t1
-            i32.const 0
-            i32.store $heap offset=12
-            local.get $t1
-            i32.const 0
-            i32.store $heap offset=16
-            local.get $t1
-            i32.load $heap offset=20
-            local.tee $key.1
-            if
-              local.get $key.1
+              local.get $t6
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $key.1
+                local.get $t6
                 call $rt:release_known
               end
             end
             local.get $t1
-            i32.const 0
-            i32.store $heap offset=20
-            i32.const 0
-            local.set $key.1
+            i32.load $heap offset=20
+            local.tee $t1
+            global.get $heap_floor
+            i32.ge_u
+            if
+              local.get $t1
+              call $rt:release_ref
+            end
+    ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
+            local.get $key.1
+            global.get $heap_floor
+            i32.ge_u
+            if
+              local.get $key.1
+              call $rt:release_ref
+            end
+            local.get $frame
+            local.set $t6
+            br 2
+    ;; 24 |     loader!(key).len()
+          else
+            local.get $t4
+            i32.eqz
+            if
+              local.get $key.0
+              global.get $heap_floor
+              i32.ge_u
+              if
+                local.get $key.0
+                call $retain
+              end
+            end
+            local.get $key.0
+            i32.load $heap offset=12
+            i32.const 8
+            i32.and
             i32.const 1
-            local.set $t7
-            br 1
+            local.set $key.1
+            i32.eqz
+            br_if 3
+    ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
+            block
+              local.get $t0
+              if
+                local.get $t5
+                i32.eqz
+                br_if 1
+              else
+                call $rt:frame'6
+                local.tee $t0
+                i32.const 128
+                i32.store $heap offset=12
+              end
+              i32.const 0
+              local.set $t5
+            end
+            local.get $t0
+            local.get $key.0
+            i32.store $heap offset=16
+            local.get $t0
+            local.get $t0
+            i32.load $heap offset=12
+            i32.const 24
+            i32.or
+            i32.store $heap offset=12
+          end
+        end
+    ;; 24 |     loader!(key).len()
+        local.get $t0
+        call $rt:cancel_child
+        local.get $t0
+        i32.load $heap offset=16
+        local.set $key.0
+        if
+          i32.const 1
+          local.set $key.1
+          br 2
+        else
+          local.get $key.0
+          if
+            local.get $t0
+            i32.const 0
+            i32.store $heap offset=16
+            local.get $key.0
+            global.get $heap_floor
+            i32.ge_u
+            if
+              local.get $key.0
+              call $rt:release_ref
+            end
           end
           local.get $t1
           i32.load $heap offset=20
-          local.tee $key.1
+          local.tee $t7
+          global.get $heap_floor
+          i32.ge_u
           if
-            local.get $key.1
+            local.get $t7
+            call $rt:release_ref
+          end
+          local.get $t1
+          i32.load $heap offset=24
+          local.tee $t7
+          if
+            local.get $t7
             i32.const 8
             i32.sub
             i32.load $heap
             global.get $tracing
             i32.or
             if
-              local.get $key.1
+              local.get $t7
               call $rt:release_known
             end
           end
-          local.get $t1
-          i32.const 0
-          i32.store $heap offset=20
-          local.get $t1
-          i32.load $heap offset=12
-          local.tee $key.1
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $key.1
-            call $rt:release_ref
-          end
-          local.get $t1
-          i32.const 0
-          i32.store $heap offset=12
-          local.get $t1
-          i32.const 0
-          i32.store $heap offset=16
-          local.get $t6
-          local.get $t5
-          local.set $key.1
+          i32.const 1
+          local.set $t7
     ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t6
-            call $rt:release_ref
-          end
         end
-        local.get $key.1
-        local.get $frame
+      end
+      local.get $t6
+      local.set $frame
+      local.get $t7
+      if
+        local.get $t0
+        local.get $t0
+        i32.load $heap offset=12
+        i32.const 64
+        i32.or
+        i32.store $heap offset=12
+        local.get $t0
+        local.get $t0
+        i32.load $heap offset=12
+        i32.const -17
+        i32.and
+        i32.store $heap offset=12
+        local.get $t0
+        local.get $t0
+        i32.load $heap offset=12
+        i32.const -129
+        i32.and
+        local.get $t3
+        i32.or
+        i32.store $heap offset=12
+        i32.const 0
+        local.get $t0
+        return
+      end
+      local.get $t0
+      if
+        local.get $t5
         if
-          local.get $frame
-          local.get $frame
+          local.get $t0
+          i32.const 8
+          i32.sub
+          call $rt:free_class
+        else
+          local.get $t0
+          local.get $t0
           i32.load $heap offset=12
           i32.const 64
           i32.or
           i32.store $heap offset=12
-        end
-        local.get $t7
-        if (result i32)
-          local.get $frame
-          local.get $frame
-          i32.load $heap offset=12
-          i32.const -17
-          i32.and
-          i32.store $heap offset=12
-          local.get $frame
-        else
-          i32.const 0
-        end
-        local.get $frame
-        if
-          local.get $frame
-          local.get $frame
+          local.get $t0
+          local.get $t0
           i32.load $heap offset=12
           i32.const -129
           i32.and
-          local.get $t2
+          local.get $t3
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t0
-        i32.const 24
-        i32.add
-        global.set $stack
-        return
+      end
+      local.get $frame
+      i32.const 0
+      return
+    end
+    block
+      local.get $t0
+      if
+        local.get $t5
+        i32.eqz
+        br_if 1
+      else
+        call $rt:frame'6
+        local.tee $t0
+        i32.const 128
+        i32.store $heap offset=12
       end
     end
-    local.get $frame
-    local.get $t1
-    i32.const 0
-    i32.const 1
-    call $rt:frame_ensure'5
-    drop
-    local.tee $frame
-    local.get $key.1
-    i32.store $heap offset=16
-    local.get $frame
-    local.get $key.0
-    i32.store $heap offset=8
-    i32.const 0
-    local.get $frame
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
     local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
-    return
+    local.get $key.0
+    i32.store $heap offset=16
+    local.get $t0
+    local.get $key.1
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const -129
+    i32.and
+    local.get $t3
+    i32.or
+    i32.store $heap offset=12
+    i32.const 0
+    local.get $t0
   )
   (func $stored.poll (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t2 i32)
     ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
@@ -2582,6 +2566,37 @@
     i32.store $heap offset=12
     i32.const 1
     local.get $t2
+  )
+  (func $stored.drop (param $t0 i32) (local $t1 i32)
+    ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 64
+    i32.and
+    i32.eqz
+    if
+      local.get $t0
+      i32.load $heap offset=24
+      local.tee $t1
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $t1
+        call $rt:release_ref
+      end
+    end
+    local.get $t0
+    i32.load $heap offset=16
+    local.tee $t0
+    if
+      local.get $t0
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $t0
+        call $rt:release_ref
+      end
+    end
   )
   (func $stored.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
@@ -2634,283 +2649,243 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $pause'1 (param $frame i32) (result i32) (local $t3 i32) (local $t5 i32) (local $step i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $pause'1 (param $frame i32) (result i32) (local $t2 i32) (local $t5 i32) (local $t6 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t1 i32)
     ;; 29 |     step := fn!() -> void: pass
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 8
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 8
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      local.tee $t1
-      i32.const 128
-      i32.and
-      local.set $t2
-      local.get $t1
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $frame
-    if
-      local.get $frame
-      i32.const 24
-      i32.add
-      local.set $t1
-    else
-      local.get $t0
-      local.tee $t1
-      i64.const 0
-      i64.store $heap align=1
-    end
     block
       block
-        local.get $frame
-        if
-          local.get $frame
-          i32.load $heap offset=8
-          local.set $t3
-        end
         block
-          local.get $t3
-          i32.eqz
-          if
-    ;; 30 |     step!()
-            local.get $t1
-            i32.const 14
-            i32.store $heap
-            global.get $stack
-            global.get $stack_limit
-            i32.sub
-            i32.const 16
-            i32.lt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            global.get $stack
-            i32.const 16
-            i32.sub
-            local.tee $step
-            global.set $stack
-            local.get $step
-            i64.const 0
-            i64.store $heap
-            local.get $step
-            i32.const 8
-            i32.add
-            local.tee $t4
-            local.get $t1
-            i32.load $heap
-            i32.store $heap
-            local.get $t4
-            i32.const 0
-            call $pause#1'2
-            local.get $step
-            i32.const 16
-            i32.add
-            global.set $stack
-            local.set $step
-            local.get $t1
-            local.get $step
-            i32.store $heap offset=4
-    ;; 29 |     step := fn!() -> void: pass
-          end
-    ;; 30 |     step!()
           block
-            block
-              local.get $t3
-              i32.const 1
-              i32.eq
-              if
-                local.get $frame
-                i32.load $heap offset=12
-                i32.const 8
-                i32.and
-                br_if 1
-              end
-              local.get $t3
-              i32.const 1
-              i32.eq
-              if
-                local.get $frame
-                i32.load $heap offset=16
-                local.set $t4
-                i32.const 1
-                local.set $t3
-              else
-                local.get $t1
-                i32.load $heap offset=4
-                local.set $t4
-                i32.const 0
-                local.set $t3
-              end
-              local.get $t4
-              local.get $t4
-              i32.load $heap
-              call_indirect $table0 (param i32) (result i32)
-              i32.eqz
-              if
-                local.get $t3
-                i32.eqz
-                if
-                  local.get $t4
-                  global.get $heap_floor
-                  i32.ge_u
-                  if
-                    local.get $t4
-                    call $retain
-                  end
-                end
-                local.get $t4
-                i32.load $heap offset=12
-                i32.const 8
-                i32.and
-                if
-                  local.get $frame
-                  local.get $t1
-                  i32.const 0
-                  i32.const 1
-                  call $rt:frame_ensure'6
-                  drop
-                  local.tee $frame
-                  i32.const 24
-                  i32.add
-                  local.set $t1
-                  local.get $frame
-                  local.get $t4
-                  i32.store $heap offset=16
-                  local.get $frame
-                  local.get $frame
-                  i32.load $heap offset=12
-                  i32.const 24
-                  i32.or
-                  i32.store $heap offset=12
-                  br 2
-                end
-                i32.const 1
-                local.set $step
-                br 5
-              end
-              local.get $t3
-              if
-                local.get $t4
-                if
-                  local.get $frame
-                  i32.const 0
-                  i32.store $heap offset=16
-                  local.get $t4
-                  global.get $heap_floor
-                  i32.ge_u
-                  if
-                    local.get $t4
-                    call $rt:release_ref
-                  end
-                end
-              end
-              br 1
-            end
             local.get $frame
-            call $rt:cancel_child
-            local.get $frame
-            i32.load $heap offset=16
-            local.set $t4
-            if
-              i32.const 1
-              local.set $step
-              br 4
-            end
-            local.get $t4
             if
               local.get $frame
-              i32.const 0
-              i32.store $heap offset=16
-              local.get $t4
-              global.get $heap_floor
-              i32.ge_u
+              i32.const 24
+              i32.add
+              local.set $t0
+              local.get $frame
+              i32.load $heap offset=12
+              local.tee $t1
+              i32.const 128
+              i32.and
+              local.set $t2
+              local.get $frame
+              local.get $t1
+              i32.const 128
+              i32.or
+              i32.store $heap offset=12
+              local.get $frame
+              i32.load $heap offset=8
               if
-                local.get $t4
-                call $rt:release_ref
+                local.get $frame
+                i32.load $heap offset=12
+                i32.const 8
+                i32.and
+                br_if 3
+    ;; 30 |     step!()
+                local.get $frame
+                i32.load $heap offset=16
+                local.set $t3
+                i32.const 1
+                local.set $t4
+                br 2
+    ;; 29 |     step := fn!() -> void: pass
+              end
+            else
+              call $rt:frame'7
+              local.tee $frame
+              i32.const 1
+              local.set $t5
+              i32.const 128
+              i32.store $heap offset=12
+              local.get $frame
+              i32.const 24
+              i32.add
+              local.set $t0
+            end
+            local.get $t0
+            local.tee $t1
+            i64.const 0
+            i64.store $heap
+    ;; 30 |     step!()
+            local.get $t1
+            i32.const 8
+            i32.add
+            i32.const 0
+            call $pause#1'2
+            local.set $t3
+            local.get $t1
+            local.get $t3
+            i32.store $heap offset=12
+          end
+          local.get $t3
+          local.get $t3
+          i32.load $heap
+          call_indirect $table0 (param i32) (result i32)
+          if
+            local.get $t4
+            if
+              local.get $t3
+              if
+                local.get $frame
+                i32.const 0
+                i32.store $heap offset=16
+                local.get $t3
+                global.get $heap_floor
+                i32.ge_u
+                if
+                  local.get $t3
+                  call $rt:release_ref
+                end
+    ;; 29 |     step := fn!() -> void: pass
               end
             end
-            local.get $t1
-            i32.load $heap offset=4
-            local.tee $t5
+            local.get $t0
+            i32.load $heap offset=12
+            local.tee $t3
             if
-              local.get $t5
+              local.get $t3
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $t5
+                local.get $t3
                 call $rt:release_known
               end
             end
-            local.get $t1
-            i32.const 0
-            i32.store $heap offset=4
+            br 2
+    ;; 30 |     step!()
+          else
+            local.get $t4
+            i32.eqz
+            if
+              local.get $t3
+              global.get $heap_floor
+              i32.ge_u
+              if
+                local.get $t3
+                call $retain
+              end
+            end
+            local.get $t3
+            i32.load $heap offset=12
+            i32.const 8
+            i32.and
             i32.const 1
-            local.set $t5
-            br 1
-          end
+            local.set $t4
+            i32.eqz
+            br_if 3
     ;; 29 |     step := fn!() -> void: pass
-          local.get $t1
-          i32.load $heap offset=4
-          local.tee $step
+            block
+              local.get $frame
+              if
+                local.get $t5
+                i32.eqz
+                br_if 1
+              else
+                call $rt:frame'7
+                local.tee $frame
+                i32.const 128
+                i32.store $heap offset=12
+              end
+              i32.const 0
+              local.set $t5
+            end
+            local.get $frame
+            local.get $t3
+            i32.store $heap offset=16
+            local.get $frame
+            local.get $frame
+            i32.load $heap offset=12
+            i32.const 24
+            i32.or
+            i32.store $heap offset=12
+          end
+        end
+    ;; 30 |     step!()
+        local.get $frame
+        call $rt:cancel_child
+        local.get $frame
+        i32.load $heap offset=16
+        local.set $t3
+        if
+          i32.const 1
+          local.set $t4
+          br 2
+        else
+          local.get $t3
           if
-            local.get $step
+            local.get $frame
+            i32.const 0
+            i32.store $heap offset=16
+            local.get $t3
+            global.get $heap_floor
+            i32.ge_u
+            if
+              local.get $t3
+              call $rt:release_ref
+            end
+          end
+          local.get $t0
+          i32.load $heap offset=12
+          local.tee $t6
+          if
+            local.get $t6
             i32.const 8
             i32.sub
             i32.load $heap
             global.get $tracing
             i32.or
             if
-              local.get $step
+              local.get $t6
               call $rt:release_known
             end
           end
-          local.get $t1
-          i32.const 0
-          i32.store $heap offset=4
+          i32.const 1
+          local.set $t6
+    ;; 29 |     step := fn!() -> void: pass
         end
+      end
+      local.get $t6
+      if
         local.get $frame
+        local.get $frame
+        i32.load $heap offset=12
+        i32.const 64
+        i32.or
+        i32.store $heap offset=12
+        local.get $frame
+        local.get $frame
+        i32.load $heap offset=12
+        i32.const -17
+        i32.and
+        i32.store $heap offset=12
+        local.get $frame
+        local.get $frame
+        i32.load $heap offset=12
+        i32.const -129
+        i32.and
+        local.get $t2
+        i32.or
+        i32.store $heap offset=12
+        local.get $frame
+        return
+      end
+      local.get $frame
+      if
+        local.get $t5
         if
+          local.get $frame
+          i32.const 8
+          i32.sub
+          call $rt:free_class
+        else
           local.get $frame
           local.get $frame
           i32.load $heap offset=12
           i32.const 64
           i32.or
           i32.store $heap offset=12
-        end
-        local.get $t5
-        if (result i32)
-          local.get $frame
-          local.get $frame
-          i32.load $heap offset=12
-          i32.const -17
-          i32.and
-          i32.store $heap offset=12
-          local.get $frame
-        else
-          i32.const 0
-        end
-        local.get $frame
-        if
           local.get $frame
           local.get $frame
           i32.load $heap offset=12
@@ -2920,42 +2895,38 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t0
-        i32.const 8
-        i32.add
-        global.set $stack
-        return
+      end
+      i32.const 0
+      return
+    end
+    block
+      local.get $frame
+      if
+        local.get $t5
+        i32.eqz
+        br_if 1
+      else
+        call $rt:frame'7
+        local.tee $frame
+        i32.const 128
+        i32.store $heap offset=12
       end
     end
     local.get $frame
-    local.get $t1
-    i32.const 0
-    i32.const 1
-    call $rt:frame_ensure'6
-    drop
-    local.tee $frame
-    local.get $t4
+    local.get $t3
     i32.store $heap offset=16
     local.get $frame
-    local.get $step
+    local.get $t4
     i32.store $heap offset=8
     local.get $frame
     local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
-    return
+    i32.load $heap offset=12
+    i32.const -129
+    i32.and
+    local.get $t2
+    i32.or
+    i32.store $heap offset=12
+    local.get $frame
   )
   (func $pause.poll (param $t0 i32) (result i32)
     ;; 29 |     step := fn!() -> void: pass
@@ -3045,7 +3016,7 @@
     ;; 29 |     step := fn!() -> void: pass
     call $rt:frame'7
   )
-  (func $stored#1'2 (param $frame i32) (param $env i32) (param $k.0 i32) (param $k.1 i32) (param $ctx i32) (result i32 i32 i32) (local $t3 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $stored#1'2 (param $frame i32) (param $env i32) (param $k.0'2 i32) (param $k.1 i32) (param $ctx i32) (result i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t6 i32) (local $k.0'1 i32) (local $t4 i32) (local $t5 i32) (local $t3 i32) (local $t10 i32) (local $t11 i32) (local $t1 i32) (local $t7 i32) (local $t8 i32) (local $t9 i64)
     ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
     global.get $stack
     global.get $stack_limit
@@ -3061,263 +3032,302 @@
     i32.sub
     local.tee $env
     global.set $stack
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      local.tee $t0
-      i32.const 128
-      i32.and
-      local.set $t1
-      local.get $t0
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $frame
-    if
-      local.get $frame
-      i32.const 24
-      i32.add
-      local.set $t0
-    else
-      local.get $env
-      local.tee $t0
-      local.tee $t2
-      i64.const 0
-      i64.store $heap offset=8 align=1
-      local.get $t2
-      i64.const 0
-      i64.store $heap align=1
-      local.get $t0
-      local.get $k.0
-      i32.store $heap
-      local.get $t0
-      local.get $k.1
-      i32.store $heap offset=4
-      local.get $t0
-      local.get $ctx
-      i32.store $heap offset=8
-    end
     block
       block
-        local.get $frame
-        if
-          local.get $frame
-          i32.load $heap offset=8
-          local.set $t3
-        else
-          local.get $t0
-          i32.load $heap
-          local.tee $k.0
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $k.0
-            call $retain
-          end
-        end
         block
-          local.get $t3
-          i32.eqz
-          if
-            local.get $t0
-            i32.load $heap
-            local.get $t0
-            i32.load $heap offset=4
-            local.set $t4
-            local.set $t5
-            local.get $t0
-            i32.const 0
-            i32.store $heap
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=4
-          end
           block
             block
-              local.get $t3
-              i32.const 1
-              i32.eq
+              local.get $frame
+              local.set $t0
+              local.get $frame
               if
+                local.get $t0
+                i32.const 24
+                i32.add
+                local.set $t1
                 local.get $frame
                 i32.load $heap offset=12
-                i32.const 8
+                local.tee $k.0'1
+                i32.const 128
                 i32.and
-                br_if 1
-              end
-              i32.const 0
-              local.set $k.0
-              local.get $t3
-              i32.const 1
-              i32.eq
-              if
+                local.set $t2
                 local.get $frame
-                i32.load $heap offset=16
-                local.set $k.0
-              end
-              local.get $k.0
-              local.get $t5
-              local.get $t4
-              call $fetch'1
-              local.set $k.1
-              local.set $ctx
-              local.set $t3
-              local.get $k.1
-              if
-                local.get $k.1
-                i32.load $heap offset=12
-                i32.const 8
-                i32.and
+                local.get $k.0'1
+                i32.const 128
+                i32.or
+                i32.store $heap offset=12
+                local.get $frame
+                i32.load $heap offset=8
                 if
-                  local.get $frame
                   local.get $t0
-                  i32.const 0
-                  i32.const 1
-                  call $rt:frame_ensure'7
-                  drop
-                  local.tee $frame
-                  i32.const 24
-                  i32.add
-                  local.set $t0
-                  local.get $frame
-                  local.get $k.1
-                  i32.store $heap offset=16
-                  local.get $frame
-                  local.get $frame
                   i32.load $heap offset=12
-                  i32.const 24
-                  i32.or
-                  i32.store $heap offset=12
-                  br 2
+                  i32.const 8
+                  i32.and
+                  br_if 3
+                  local.get $t0
+                  i32.load $heap offset=16
+                  local.tee $t3
+                  i32.const 0
+                  i32.const 0
+                  call $fetch'1
+                  local.set $k.0'1
+                  local.set $ctx
+                  local.set $t4
+                  local.get $ctx
+                  local.set $t5
+                  local.get $k.0'1
+                  br_if 2
+                  br 5
                 end
-                i32.const 1
-                local.set $t5
-                br 5
+              else
+                local.get $env
+                local.set $t1
               end
-              local.get $k.0
+              local.get $frame
               if
                 local.get $frame
-                i32.const 0
-                i32.store $heap offset=16
-                local.get $k.0
+                i32.load $heap offset=24
+                local.set $k.0'2
+                local.get $frame
+                i32.load $heap offset=28
+                local.set $k.1
+                local.get $frame
+                i32.load $heap offset=32
+                local.set $ctx
+              else
+                local.get $k.0'2
                 global.get $heap_floor
                 i32.ge_u
                 if
-                  local.get $k.0
-                  call $rt:release_ref
+                  local.get $k.0'2
+                  call $retain
                 end
               end
-              br 1
-            end
-            local.get $frame
-            call $rt:cancel_child
-            local.get $frame
-            i32.load $heap offset=16
-            local.set $k.1
-            if
-              i32.const 1
-              local.set $t5
-              br 4
-            end
-            local.get $k.1
-            if
-              local.get $frame
-              i32.const 0
-              i32.store $heap offset=16
+              local.get $t1
+              local.get $k.0'2
+              i32.store $heap
+              local.get $t1
               local.get $k.1
+              i32.store $heap offset=4
+              local.get $t1
+              local.get $ctx
+              i32.store $heap offset=8
+              local.get $t1
+              i32.const 0
+              i32.store $heap
+              local.get $t1
+              i32.const 0
+              i32.store $heap offset=4
+              i32.const 0
+              local.get $k.0'2
+              local.get $k.1
+              call $fetch'1
+              local.set $ctx
+              local.set $k.0'1
+              local.set $t4
+              local.get $k.0'1
+              local.set $t5
+              local.get $ctx
+              local.set $k.0'1
+              local.get $ctx
+              i32.eqz
+              br_if 3
+            end
+            local.get $k.0'1
+            i32.load $heap offset=12
+            i32.const 8
+            i32.and
+            i32.const 1
+            local.set $t3
+            i32.eqz
+            br_if 1
+            block
+              local.get $t0
+              br_if 0
+              call $rt:frame'8
+              local.tee $t0
+              i32.const 128
+              i32.store $heap offset=12
+              local.get $t1
+              i32.load $heap offset=8
+              local.tee $t3
               global.get $heap_floor
               i32.ge_u
               if
-                local.get $k.1
+                local.get $t3
+                call $retain
+              end
+            end
+            local.get $t0
+            local.get $k.0'1
+            i32.store $heap offset=16
+            local.get $t0
+            local.get $t0
+            i32.load $heap offset=12
+            i32.const 24
+            i32.or
+            i32.store $heap offset=12
+          end
+          local.get $t0
+          call $rt:cancel_child
+          local.get $t0
+          i32.load $heap offset=16
+          local.set $k.0'1
+          if
+            i32.const 1
+            local.set $t3
+          else
+            local.get $k.0'1
+            if
+              local.get $t0
+              i32.const 0
+              i32.store $heap offset=16
+              local.get $k.0'1
+              global.get $heap_floor
+              i32.ge_u
+              if
+                local.get $k.0'1
                 call $rt:release_ref
               end
             end
-            i32.const 0
-            local.tee $k.1
-            local.set $t5
             i32.const 1
             local.set $t6
-            br 1
+            br 3
           end
-          local.get $t3
-          local.get $ctx
-          local.set $t5
-          local.set $k.1
         end
-        local.get $k.1
-        local.get $t5
-        local.get $frame
-        if
-          local.get $frame
-          local.get $frame
-          i32.load $heap offset=12
-          i32.const 64
-          i32.or
+        block
+          local.get $t0
+          br_if 0
+          call $rt:frame'8
+          local.tee $t0
+          i32.const 128
           i32.store $heap offset=12
-        end
-        local.get $t6
-        if (result i32)
-          local.get $frame
-          local.get $frame
-          i32.load $heap offset=12
-          i32.const -17
-          i32.and
-          i32.store $heap offset=12
-          local.get $frame
-        else
-          i32.const 0
-        end
-        local.get $frame
-        if
-          local.get $frame
-          local.get $frame
-          i32.load $heap offset=12
-          i32.const -129
-          i32.and
           local.get $t1
-          i32.or
-          i32.store $heap offset=12
+          i32.load $heap offset=8
+          local.tee $t6
+          global.get $heap_floor
+          i32.ge_u
+          if
+            local.get $t6
+            call $retain
+          end
         end
+        local.get $frame
+        i32.eqz
+        if
+          local.get $t0
+          i32.const 24
+          i32.add
+          local.get $t1
+          local.set $t7
+          local.tee $t8
+          local.get $t7
+          i64.load $heap align=1
+          local.set $t9
+          local.get $t7
+          i64.load $heap offset=8 align=1
+          i64.store $heap offset=8 align=1
+          local.get $t8
+          local.get $t9
+          i64.store $heap align=1
+        end
+        local.get $t0
+        local.get $k.0'1
+        i32.store $heap offset=16
+        local.get $t0
+        local.get $t3
+        i32.store $heap offset=8
+        local.get $t0
+        local.get $t0
+        i32.load $heap offset=12
+        i32.const -129
+        i32.and
+        local.get $t2
+        i32.or
+        i32.store $heap offset=12
+        i32.const 0
+        i32.const 0
+        local.get $t0
         local.get $env
         i32.const 16
         i32.add
         global.set $stack
         return
       end
+      local.get $t3
+      local.tee $ctx
+      if
+        local.get $t0
+        i32.const 0
+        i32.store $heap offset=16
+        local.get $ctx
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $ctx
+          call $rt:release_ref
+        end
+      end
+      local.get $t4
+      local.set $t10
+      local.get $t5
+      local.set $t11
     end
-    local.get $frame
-    local.get $t0
-    i32.const 0
-    i32.const 1
-    call $rt:frame_ensure'7
-    drop
-    local.tee $frame
-    local.get $k.1
-    i32.store $heap offset=16
-    local.get $frame
-    local.get $t5
-    i32.store $heap offset=8
-    i32.const 0
-    i32.const 0
-    local.get $frame
-    local.get $frame
+    local.get $t6
     if
-      local.get $frame
-      local.get $frame
+      local.get $t0
+      local.get $t0
+      i32.load $heap offset=12
+      i32.const 64
+      i32.or
+      i32.store $heap offset=12
+      local.get $t0
+      local.get $t0
+      i32.load $heap offset=12
+      i32.const -17
+      i32.and
+      i32.store $heap offset=12
+      local.get $t0
+      local.get $t0
       i32.load $heap offset=12
       i32.const -129
       i32.and
-      local.get $t1
+      local.get $t2
+      i32.or
+      i32.store $heap offset=12
+      i32.const 0
+      i32.const 0
+      local.get $t0
+      local.get $env
+      i32.const 16
+      i32.add
+      global.set $stack
+      return
+    end
+    local.get $t0
+    if
+      local.get $t0
+      local.get $t0
+      i32.load $heap offset=12
+      i32.const 64
+      i32.or
+      i32.store $heap offset=12
+      local.get $t0
+      local.get $t0
+      i32.load $heap offset=12
+      i32.const -129
+      i32.and
+      local.get $t2
       i32.or
       i32.store $heap offset=12
     end
+    local.get $t10
+    local.get $t11
+    i32.const 0
     local.get $env
     i32.const 16
     i32.add
     global.set $stack
-    return
   )
   (func $stored#1.poll (param $t0 i32) (result i32 i32 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
@@ -3366,6 +3376,46 @@
     i32.const 1
     local.get $t3
     local.get $t2
+  )
+  (func $stored#1.drop (param $t0 i32) (local $t1 i32)
+    ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 64
+    i32.and
+    i32.eqz
+    if
+      local.get $t0
+      i32.load $heap offset=24
+      local.tee $t1
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $t1
+        call $rt:release_ref
+      end
+    end
+    local.get $t0
+    i32.load $heap offset=32
+    local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t1
+      call $rt:release_ref
+    end
+    local.get $t0
+    i32.load $heap offset=16
+    local.tee $t0
+    if
+      local.get $t0
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $t0
+        call $rt:release_ref
+      end
+    end
   )
   (func $stored#1.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
@@ -3444,288 +3494,5 @@
     local.get $t3
     i32.store $heap offset=28
     local.get $t0
-  )
-  (func $rt:frame_ensure'1 (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
-    ;; 8 |     pause!()
-    local.get $t0
-    i32.eqz
-    if
-      call $rt:frame'1
-      local.tee $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-      local.get $t0
-      i32.const 24
-      i32.add
-      local.get $t1
-      i64.load $heap align=1
-      i64.store $heap align=1
-      i32.const 1
-      local.set $t2
-    end
-    local.get $t3
-    local.get $t2
-    i32.and
-    if
-      i32.const 0
-      local.set $t2
-    end
-    local.get $t0
-    local.get $t2
-  )
-  (func $rt:frame_ensure'2 (param $t0 i32) (param $t1 i32) (param $t5 i32) (param $t6 i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64)
-    ;; 20 |         fetch!(key)
-    local.get $t0
-    i32.eqz
-    if
-      call $rt:frame'2
-      local.tee $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-      local.get $t0
-      i32.const 24
-      i32.add
-      local.get $t1
-      local.set $t2
-      local.tee $t3
-      local.get $t2
-      i64.load $heap align=1
-      local.set $t4
-      local.get $t2
-      i64.load $heap offset=8 align=1
-      i64.store $heap offset=8 align=1
-      local.get $t3
-      local.get $t4
-      i64.store $heap align=1
-      i32.const 1
-      local.set $t5
-    end
-    local.get $t6
-    local.get $t5
-    i32.and
-    if
-      local.get $t0
-      i32.load $heap offset=32
-      call $retain
-      i32.const 0
-      local.set $t5
-    end
-    local.get $t0
-    local.get $t5
-  )
-  (func $rt:frame_ensure'3 (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
-    ;; 19 |     run_twice!():
-    local.get $t0
-    i32.eqz
-    if
-      call $rt:frame'3
-      local.tee $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-      local.get $t0
-      i32.const 24
-      i32.add
-      local.get $t1
-      i64.load $heap align=1
-      i64.store $heap align=1
-      i32.const 1
-      local.set $t2
-    end
-    local.get $t3
-    local.get $t2
-    i32.and
-    if
-      i32.const 0
-      local.set $t2
-    end
-    local.get $t0
-    local.get $t2
-  )
-  (func $rt:frame_ensure'4 (param $t0 i32) (param $t1 i32) (param $t7 i32) (param $t8 i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64) (local $t6 i64)
-    ;; 16 |     body!().len() + body!().len()
-    local.get $t0
-    i32.eqz
-    if
-      call $rt:frame'5
-      local.tee $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-      local.get $t0
-      i32.const 24
-      i32.add
-      local.get $t1
-      local.set $t2
-      local.tee $t3
-      local.get $t2
-      i64.load $heap align=1
-      local.set $t4
-      local.get $t2
-      i64.load $heap offset=8 align=1
-      local.set $t5
-      local.get $t2
-      i64.load $heap offset=8 align=1
-      local.set $t6
-      local.get $t2
-      i64.load $heap offset=16 align=1
-      i64.store $heap offset=16 align=1
-      local.get $t3
-      local.get $t6
-      i64.store $heap offset=8 align=1
-      local.get $t3
-      local.get $t5
-      i64.store $heap offset=8 align=1
-      local.get $t3
-      local.get $t4
-      i64.store $heap align=1
-      i32.const 1
-      local.set $t7
-    end
-    local.get $t8
-    local.get $t7
-    i32.and
-    if
-      i32.const 0
-      local.set $t7
-    end
-    local.get $t0
-    local.get $t7
-  )
-  (func $rt:frame_ensure'5 (param $t0 i32) (param $t1 i32) (param $t7 i32) (param $t8 i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64) (local $t6 i64)
-    ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
-    local.get $t0
-    i32.eqz
-    if
-      call $rt:frame'6
-      local.tee $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-      local.get $t0
-      i32.const 24
-      i32.add
-      local.get $t1
-      local.set $t2
-      local.tee $t3
-      local.get $t2
-      i64.load $heap align=1
-      local.set $t4
-      local.get $t2
-      i64.load $heap offset=8 align=1
-      local.set $t5
-      local.get $t2
-      i64.load $heap offset=8 align=1
-      local.set $t6
-      local.get $t2
-      i64.load $heap offset=16 align=1
-      i64.store $heap offset=16 align=1
-      local.get $t3
-      local.get $t6
-      i64.store $heap offset=8 align=1
-      local.get $t3
-      local.get $t5
-      i64.store $heap offset=8 align=1
-      local.get $t3
-      local.get $t4
-      i64.store $heap align=1
-      i32.const 1
-      local.set $t7
-    end
-    local.get $t8
-    local.get $t7
-    i32.and
-    if
-      i32.const 0
-      local.set $t7
-    end
-    local.get $t0
-    local.get $t7
-  )
-  (func $rt:frame_ensure'6 (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
-    ;; 29 |     step := fn!() -> void: pass
-    local.get $t0
-    i32.eqz
-    if
-      call $rt:frame'7
-      local.tee $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-      local.get $t0
-      i32.const 24
-      i32.add
-      local.get $t1
-      i64.load $heap align=1
-      i64.store $heap align=1
-      i32.const 1
-      local.set $t2
-    end
-    local.get $t3
-    local.get $t2
-    i32.and
-    if
-      i32.const 0
-      local.set $t2
-    end
-    local.get $t0
-    local.get $t2
-  )
-  (func $rt:frame_ensure'7 (param $t0 i32) (param $t1 i32) (param $t5 i32) (param $t6 i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64)
-    ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
-    local.get $t0
-    i32.eqz
-    if
-      call $rt:frame'8
-      local.tee $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-      local.get $t0
-      i32.const 24
-      i32.add
-      local.get $t1
-      local.set $t2
-      local.tee $t3
-      local.get $t2
-      i64.load $heap align=1
-      local.set $t4
-      local.get $t2
-      i64.load $heap offset=8 align=1
-      i64.store $heap offset=8 align=1
-      local.get $t3
-      local.get $t4
-      i64.store $heap align=1
-      i32.const 1
-      local.set $t5
-    end
-    local.get $t6
-    local.get $t5
-    i32.and
-    if
-      local.get $t0
-      i32.load $heap offset=32
-      call $retain
-      i32.const 0
-      local.set $t5
-    end
-    local.get $t0
-    local.get $t5
   )
 )

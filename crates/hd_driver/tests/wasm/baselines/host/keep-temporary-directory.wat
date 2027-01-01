@@ -11,18 +11,16 @@
     i32.store8 $heap offset=16
     local.get $dir.state
     i32.load $heap
+    local.tee $dir.path.0
     local.get $dir.state
     i32.load $heap offset=4
-    local.set $dir.path.0
-    local.tee $dir.path.1
+    local.get $dir.path.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $dir.path.1
+      local.get $dir.path.0
       call $retain
     end
-    local.get $dir.path.1
-    local.get $dir.path.0
   )
 )
 == @build: native release
@@ -37,17 +35,15 @@
     i32.store8 $heap offset=16
     local.get $dir.state
     i32.load $heap
+    local.tee $dir.path.0
     local.get $dir.state
     i32.load $heap offset=4
-    local.set $dir.path.0
-    local.tee $dir.path.1
+    local.get $dir.path.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $dir.path.1
+      local.get $dir.path.0
       call $retain
     end
-    local.get $dir.path.1
-    local.get $dir.path.0
   )
 )

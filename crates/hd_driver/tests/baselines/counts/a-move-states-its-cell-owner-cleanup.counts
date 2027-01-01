@@ -12,6 +12,8 @@ fn same[T](a: &T, b: &T) -> bool:
 fn take![T < 'static](value: T) -> T $ Clock:
     _ := same(&value, &value)
 > std/rt_tests.stage_case/take
+>   retain counted reference (stored)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 > std/rt_tests.stage_case/take
 >   release counted reference (cancelled)
@@ -22,11 +24,9 @@ fn take![T < 'static](value: T) -> T $ Clock:
 > std/rt_tests.stage_case/take
 >   retain counted reference (stored)
 > std/rt_tests.stage_case/take
+>   retain counted reference (stored)
+>   retain counted reference (stored)
 >   release counted reference (last use)
-> std/rt_tests.stage_case/take
->   retain counted reference (stored)
-> std/rt_tests.stage_case/take
->   retain counted reference (stored)
 > std/rt_tests.stage_case/take
 >   retain counted reference (stored)
     sleep!(ms(1))
@@ -51,14 +51,15 @@ pub fn main!() -> void $ Console + Clock:
     println(take!("text"))
 > std/rt_tests.stage_case/main
 >   release counted reference (last use)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
 >   release counted reference (last use)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
 > std/rt_tests.stage_case/main
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
-> std/rt_tests.stage_case/main
->   retain counted reference (stored)
->   retain counted reference (stored)
 > std/rt_tests.stage_case/main
 >   retain counted reference (stored)
 >   retain counted reference (stored)

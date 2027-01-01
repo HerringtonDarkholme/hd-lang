@@ -3,71 +3,63 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $write (param $xs i32) (param $n i32) (local $t0 i32) (local $value i32) (local $size i32)
+  (func $write (param $xs i32) (param $n i32) (local $t0 i32) (local $i i32) (local $size i32)
     ;; 10 |     for i in 0..n:
     loop
-      block
-        block
-          local.get $t0
-          local.get $n
-          i32.ge_u
-          br_if 0
-          local.get $t0
-          local.tee $value
-          i32.const 1
-          i32.add
-          local.set $t0
+      local.get $t0
+      local.get $n
+      i32.lt_u
+      if
+        local.get $t0
+        local.tee $i
+        i32.const 1
+        i32.add
+        local.set $t0
     ;; 11 |         grow(xs)
+        local.get $xs
+        i32.load $heap offset=8
+        local.tee $size
+        local.get $xs
+        i32.load $heap offset=4
+        i32.ge_u
+        if
           local.get $xs
-          i32.load $heap offset=8
-          local.set $size
-          local.get $xs
-          i32.load $heap offset=4
-          local.get $size
-          i32.le_u
-          if
-            local.get $xs
-            i32.const 0
-            call_indirect $table0 (param i32)
-          end
-          local.get $xs
-          i32.load $heap
-          local.get $size
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.const 99
-          i32.store $heap
-          local.get $xs
-          local.get $size
-          i32.const 1
-          i32.add
-          i32.store $heap offset=8
+          i32.const 0
+          call_indirect $table0 (param i32)
+        end
+        local.get $xs
+        i32.load $heap
+        local.get $size
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.const 99
+        i32.store $heap
+        local.get $xs
+        local.get $size
+        i32.const 1
+        i32.add
+        i32.store $heap offset=8
     ;; 12 |         xs[i] = i
-          local.get $value
-          local.get $xs
-          i32.load $heap offset=8
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $xs
-          i32.load $heap
-          local.get $value
-          i32.const 4
-          i32.mul
-          i32.add
-          local.get $value
-          i32.store $heap
+        local.get $i
+        local.get $xs
+        i32.load $heap offset=8
+        i32.ge_u
+        if
+          call $rt:panic
+          unreachable
+        end
+        local.get $xs
+        i32.load $heap
+        local.get $i
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $i
+        i32.store $heap
     ;; 10 |     for i in 0..n:
-          br 1
-        end
-        block
-          return
-        end
+        br 1
       end
-      br 0
     end
   )
 )

@@ -45,8 +45,6 @@ use pkg.wasm_opt.wide.{number, sized_ins}
 pub struct Counts:
     ## No object takes part in cycle collection.
     pub acyclic: bool = false
-    ## The fast paths of the known forms are already inline.
-    pub known_inlined: bool = false
     ## A checked build's function that a skipped count calls, or [`NONE`].
     pub skipped: u32 = NONE
 
@@ -55,20 +53,14 @@ enum Kind:
     Release
     Other
 
-# The test count `i` takes, if any: a count of an address, unless the fast
-# path of a known one is already inline (the count left is its slow path); a
-# shim's count of a value, or of one in its place, tests nothing.
-fn kind(i: &Ins, c: &Counts) -> Kind?:
+# The test count `i` takes, if any: that of an address. A shim's count of a value,
+# or of one in its place, tests nothing.
+fn kind(i: &Ins) -> Kind?:
     match i:
         .CallCount(count, _) if count.width == 1 =>
             match count.of:
                 .Known =>
-                    if c.known_inlined:
-                        .None
-                    else if count.retain:
-                        .Some(.Retain)
-                    else:
-                        .Some(.Release)
+                    if count.retain: .Some(.Retain) else: .Some(.Release)
                 # A locally allocated buffer can only join null or the empty
                 # one below the floor. Keep that cheap guard and let the
                 # helper read the count just once.
@@ -78,16 +70,11 @@ fn kind(i: &Ins, c: &Counts) -> Kind?:
                 .Place => .None
         _ => .None
 
-fn fresh(i: &Ins) -> bool:
-    match i:
-        .CallCount(count, _) => count.of == .Fresh
-        _ => false
-
 ## Puts each count of `f` behind its test; gives whether a test went in.
 pub fn run(f: &mut Func, env: &Env, c: &Counts) -> bool:
     let any = false
     for i in &f.body:
-        any = any || kind(i, c).is_some()
+        any = any || kind(i).is_some()
     if !any || env.floor == NONE || (!c.acyclic && env.tracing == NONE):
         return false
     wide := f.memory64
@@ -96,22 +83,12 @@ pub fn run(f: &mut Func, env: &Env, c: &Counts) -> bool:
     let mut out: List[Ins] = List::with_capacity(body.len() + body.len() / 4)
     # The local whose value the last instruction pushed.
     let pushed = NONE
-    # The blocks open from the outermost loop in.
-    let loops: usize = 0
     for at in 0..body.len():
         i := &body[at]
         start := out.len()
-        # In a loop a fresh allocation is the common path, and the known
-        # helper handles null and the empty buffer: no second test there.
-        direct := c.known_inlined && loops != 0 && fresh(i)
-        let form: Kind? = if direct: .None else: kind(i, c)
-        match form:
+        match kind(i):
             .None =>
                 k := code(i)
-                if k == op.LOOP || (loops != 0 && opens(k)):
-                    loops += 1
-                else if k == op.END && loops != 0:
-                    loops -= 1
                 if k == op.LOCAL_GET || k == op.LOCAL_TEE:
                     pushed = arg(i)
                 else if k != DRAIN_GLUE:
@@ -198,9 +175,6 @@ tests:
             ran("get 0; i32 4; I32Add; retain 4", Counts { skipped: 9 }),
             "get 0; i32 4; I32Add; tee 2; If; get 2; i32 8; I32Sub; I32Load 0 2 0; If; get 2; retain 4; Else; call 9; End; Else; call 9; End",
         )
-
-    it("a known count whose fast path is inline takes no test"):
-        assert_equal(ran("get 0; retain 4", Counts { known_inlined: true }), "get 0; retain 4")
 
     it("any other address is compared with the floor, in its own class"):
         let mut f = case(1, 0, "get 0; retain 4")

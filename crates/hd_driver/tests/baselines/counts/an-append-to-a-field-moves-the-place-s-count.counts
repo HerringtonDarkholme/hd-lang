@@ -27,8 +27,7 @@ fn after_a_call(page: &mut Page) -> void:
 >   retain string (second owner)
 >   release string (overwritten)
 >   release string (last use)
->   release string (last use)
->   release counted reference (overwritten)
+>   release string (overwritten)
 
 fn chain(page: &mut Page, more: string) -> void:
     page.text = page.text + more + "\n"

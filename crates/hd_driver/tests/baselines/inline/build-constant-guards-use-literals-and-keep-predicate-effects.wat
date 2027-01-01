@@ -3,43 +3,36 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $counter i32) (local $left i32) (local $t0 i32) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; ...
-    block
-      ;; ...
     ;; 33 |     left := tick(&mut counter) && threaded()
-      local.get $counter
-      local.tee $t0
-      i32.load $heap
-      local.tee $t1
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t1
-      i32.const 1
-      i32.add
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap
-      i32.const 1
-      i32.const 0
-      local.set $left
-      if
-        i32.const 0
-        local.set $left
-      else
-        i32.const 0
-        local.set $left
-      end
-      ;; ...
-      i32.const 0
-      i32.store8 $heap
-      ;; ...
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.tee $t1
+    i32.load $heap
+    local.tee $t2
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic
+      unreachable
     end
+    local.get $t1
+    local.get $t2
+    i32.const 1
+    i32.add
+    i32.store $heap
+    i32.const 1
+    if
+    else
+      i32.const 0
+      local.set $t3
+    end
+    ;; ...
+    local.get $t0
+    local.get $t3
+    i32.store8 $heap offset=120
     ;; ...
   )
 )

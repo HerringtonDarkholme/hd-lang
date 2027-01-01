@@ -2,115 +2,21 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (result i32 i32) (local $t0 i32) (local $t.0 i32) (local $t.1 i32) (local $t1 i32) (local $t2 i32) (local $a5.1 i32) (local $a6.0 i32) (local $a6.1 i32) (local $a7.0 i32) (local $a7.1 i32) (local $a8.0 i32) (local $a8.1 i32) (local $a9.0 i32) (local $a9.1 i32) (local $a10.0 i32) (local $a10.1 i32) (local $a11.0 i32) (local $a11.1 i32) (local $z.0 i32) (local $z.1 i32) (local $a0.0 i32)
+  (func $main (result i32 i32) (local $z.0'2 i32) (local $z.1'2 i32) (local $t0 i32) (local $z.1'1 i32) (local $z.0'1 i32)
     ;; ...
-    block
-      ;; ...
     ;; 9 |     let (a0, (a1, (a2, (a3, (a4, (a5, (a6, (a7, (a8, (a9, (a10, (a11, z)))))))))))) = x
-      block
-        block
-          local.get $t0
-          i32.const 8
-          i32.add
-          local.tee $t.1
-          i32.const 8
-          i32.add
-          local.tee $t.0
-          i32.const 8
-          i32.add
-          local.tee $t1
-          i32.const 8
-          i32.add
-          local.tee $t2
-          i32.load $heap offset=8
-          local.get $t2
-          i32.load $heap offset=12
-          local.get $t2
-          i32.load $heap offset=16
-          local.get $t2
-          i32.load $heap offset=20
-          local.get $t2
-          i32.load $heap offset=24
-          local.get $t2
-          i32.load $heap offset=28
-          local.get $t2
-          i32.load $heap offset=32
-          local.get $t2
-          i32.load $heap offset=36
-          local.get $t2
-          i32.load $heap offset=40
-          local.get $t2
-          i32.load $heap offset=44
-          local.get $t2
-          i32.load $heap offset=48
-          local.get $t2
-          i32.load $heap offset=52
-          local.get $t2
-          i32.load $heap offset=56
-          local.get $t2
-          i32.load $heap offset=60
-          local.get $t2
-          i32.load $heap offset=64
-          local.get $t2
-          i32.load $heap offset=68
-          local.set $z.1
-          local.set $z.0
-          local.set $a11.1
-          local.set $a11.0
-          local.set $a10.1
-          local.set $a10.0
-          local.set $a9.1
-          local.set $a9.0
-          local.set $a8.1
-          local.set $a8.0
-          local.set $a7.1
-          local.set $a7.0
-          local.set $a6.1
-          local.set $a6.0
-          local.set $a5.1
-          local.get $t0
-          i32.load $heap
-          local.get $t0
-          i32.load $heap offset=4
-          local.set $a0.0
-          local.set $a0.0
-          local.get $t.1
-          i32.load $heap
-          local.get $t.1
-          i32.load $heap offset=4
-          local.set $t.1
-          local.set $t.1
-          local.get $t.0
-          i32.load $heap
-          local.get $t.0
-          i32.load $heap offset=4
-          local.set $t.1
-          local.set $t.1
-          local.get $t1
-          i32.load $heap
-          local.get $t1
-          i32.load $heap offset=4
-          local.set $t.1
-          local.set $t.1
-          local.get $t2
-          i32.load $heap
-          local.get $t2
-          i32.load $heap offset=4
-          local.set $t.1
-          local.set $t.1
-          local.set $t.1
-          local.get $z.0
-          call $retain
-          br 0
-          unreachable
-        end
-        br 0
-      end
-      ;; ...
-      i32.const 0
-      local.set $t.1
-      ;; ...
-    end
+    local.get $t0
+    i32.load $heap offset=96
+    local.set $z.1'1
+    local.get $t0
+    i32.load $heap offset=100
+    local.set $z.0'1
+    local.get $z.1'1
+    call $retain
+    local.get $z.1'1
+    local.set $z.0'2
+    local.get $z.0'1
+    local.set $z.1'2
     ;; ...
   )
 )

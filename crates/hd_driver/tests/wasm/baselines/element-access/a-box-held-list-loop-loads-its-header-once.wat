@@ -11,11 +11,10 @@
     ;; 22 |         self.store[i]
     local.get $self
     i32.load $heap
-    local.set $self
-    local.get $i
-    local.get $self
+    local.tee $self
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic'1
       unreachable
@@ -28,7 +27,7 @@
     i32.add
     i64.load $heap
   )
-  (func $by_value (param $h i32) (param $n i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
+  (func $by_value (param $h i32) (param $n i32) (result i64) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $s i64)
     ;; 32 |     for i in 0..n:
     local.get $h
     i32.load $heap offset=8
@@ -36,19 +35,18 @@
     local.get $h
     i32.load $heap
     local.set $h
-    block
-      loop
+    loop
+      local.get $t1
+      local.get $n
+      i32.lt_u
+      if
         local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $value
+        local.tee $t2
         i32.const 1
         i32.add
         local.set $t1
     ;; 33 |         s = s + h.at(i)
-        local.get $value
+        local.get $t2
         local.get $t0
         i32.ge_u
         if
@@ -57,7 +55,7 @@
         end
         local.get $s
         local.get $h
-        local.get $value
+        local.get $t2
         i32.const 8
         i32.mul
         i32.add
@@ -65,13 +63,13 @@
         i64.add
         local.set $s
     ;; 32 |     for i in 0..n:
-        br 0
+        br 1
+    ;; 31 |     let s: i64 = 0
       end
     end
-    ;; 34 |     s
     local.get $s
   )
-  (func $by_reference (param $h i32) (param $n i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
+  (func $by_reference (param $h i32) (param $n i32) (result i64) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $s i64)
     ;; 26 |     for i in 0..n:
     local.get $h
     i32.load $heap
@@ -80,20 +78,19 @@
     local.set $t0
     local.get $h
     i32.load $heap
-    local.set $h
-    block
-      loop
-        local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $value
+    local.set $t1
+    loop
+      local.get $t2
+      local.get $n
+      i32.lt_u
+      if
+        local.get $t2
+        local.tee $h
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t2
     ;; 27 |         s = s + h.at(i)
-        local.get $value
+        local.get $h
         local.get $t0
         i32.ge_u
         if
@@ -101,8 +98,8 @@
           unreachable
         end
         local.get $s
+        local.get $t1
         local.get $h
-        local.get $value
         i32.const 8
         i32.mul
         i32.add
@@ -110,13 +107,13 @@
         i64.add
         local.set $s
     ;; 26 |     for i in 0..n:
-        br 0
+        br 1
+    ;; 25 |     let s: i64 = 0
       end
     end
-    ;; 28 |     s
     local.get $s
   )
-  (func $in_a_local (param $u.buffer.ptr i32) (param $u.buffer.capacity i32) (param $u.len i32) (param $n i32) (result i64) (local $t0 i32) (local $s i64) (local $t1 i32)
+  (func $in_a_local (param $u.buffer.ptr i32) (param $u.buffer.capacity i32) (param $u.len i32) (param $n i32) (result i64) (local $t1 i32) (local $t0 i32) (local $s i64)
     ;; 37 |     h := Holder { store: box(u) }
     global.get $stack
     global.get $stack_limit
@@ -144,19 +141,18 @@
     local.get $t0
     local.get $u.len
     i32.store $heap offset=16
+    ;; 39 |     for i in 0..n:
     local.get $t0
     i32.load $heap offset=16
-    ;; 39 |     for i in 0..n:
     local.set $u.buffer.ptr
     local.get $t0
     i32.load $heap offset=8
     local.set $u.buffer.capacity
-    block
-      loop
-        local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
+    loop
+      local.get $t1
+      local.get $n
+      i32.lt_u
+      if
         local.get $t1
         local.tee $u.len
         i32.const 1
@@ -180,7 +176,7 @@
         i64.add
         local.set $s
     ;; 39 |     for i in 0..n:
-        br 0
+        br 1
       end
     end
     local.get $t0
@@ -200,9 +196,8 @@
     i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[i64]"
-    ;; 41 |     s
-    local.get $s
     ;; 37 |     h := Holder { store: box(u) }
+    local.get $s
     local.get $t0
     i32.const 24
     i32.add

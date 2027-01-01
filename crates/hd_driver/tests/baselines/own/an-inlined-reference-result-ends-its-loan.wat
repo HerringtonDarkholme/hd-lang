@@ -34,168 +34,164 @@
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t2 i32) (local $t0 i32) (local $seen.0 i32) (local $t1 i32)
+  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $seen.0'2 i32) (local $seen.1'3 i32) (local $seen.0'1 i32) (local $seen.1'2 i32) (local $seen.1'1 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
-    block
-      local.get $p
-      i32.const 4
-      i32.sub
+    local.get $p
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    local.get $p
+    call $"impl Slots.get_ref"
+    i32.const 1155 ;; &"slot"
+    i32.const 4
+    call $"impl[T] T?.expect[&string]"
+    call $read
+    local.set $seen.1'1
+    local.set $seen.0'1
+    local.get $seen.1'1
+    local.set $seen.1'2
+    ;; 31 |     alias.push()
+    local.get $alias
+    i32.const 4
+    i32.sub
+    local.tee $seen.1'1
+    local.set $t0
+    local.get $seen.1'1
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    local.get $seen.1'3
+    i32.ne
+    if
+      local.get $seen.1'1
       i32.load $heap
       i32.const 2097152
       i32.and
+      local.get $seen.1'3
+      i32.const 2097152
+      i32.and
+      i32.ne
       if
         call $rt:panic'1
         unreachable
       end
-      local.get $p
-      call $"impl Slots.get_ref"
-      i32.const 1155 ;; &"slot"
-      i32.const 4
-      call $"impl[T] T?.expect[&string]"
-      call $read
-      local.set $seen.0
-      i32.const 0
-      local.set $t0
-    ;; 31 |     alias.push()
-      local.get $alias
-      i32.const 4
-      i32.sub
-      local.tee $t0
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      local.get $t1
-      i32.ne
-      if
-        local.get $t0
-        i32.load $heap
-        i32.const 2097152
-        i32.and
-        local.get $t1
-        i32.const 2097152
-        i32.and
-        i32.ne
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $alias
-      local.get $t2
-      if
-        local.get $t2
-        local.get $t2
-        i32.load $heap
-        i32.const 2097152
-        i32.sub
-        i32.store $heap
-        local.get $t1
-        i32.const 2097152
-        i32.sub
-        local.set $t1
-      end
-      local.get $t0
-      local.tee $t2
-      local.get $t2
-      i32.load $heap
-      i32.const 2097152
-      i32.add
-      i32.store $heap
-      local.get $t1
-      i32.const 2097152
-      i32.add
-      local.set $t1
-      call $"impl Slots.push"
-      local.get $t2
-      if
-        local.get $t2
-        local.get $t2
-        i32.load $heap
-        i32.const 2097152
-        i32.sub
-        i32.store $heap
-        local.get $t1
-        i32.const 2097152
-        i32.sub
-        local.set $t1
-        i32.const 0
-        local.set $t2
-      end
-    ;; 32 |     seen
-      local.get $seen.0
-      local.set $t2
-      local.set $t1
-    ;; 30 |     seen := read(p.get_ref().expect("slot"))
-      i32.const 0
-      local.set $seen.0
-      i32.const 0
-      local.set $seen.0
-      local.get $p
-      call $rt:release_known
-      local.get $alias
-      call $rt:release_known
+      call $rt:panic'2
+      unreachable
     end
-    local.get $t1
-    local.get $t2
+    local.get $seen.0'2
+    if
+      local.get $seen.1'3
+      i32.const 2097152
+      i32.sub
+      local.set $seen.1'3
+      local.get $seen.0'2
+      local.get $seen.0'2
+      i32.load $heap
+      i32.const 2097152
+      i32.sub
+      i32.store $heap
+    end
+    local.get $t0
+    local.set $seen.0'2
+    local.get $seen.1'3
+    i32.const 2097152
+    i32.add
+    local.set $seen.1'3
+    local.get $t0
+    local.get $t0
+    i32.load $heap
+    i32.const 2097152
+    i32.add
+    i32.store $heap
+    local.get $alias
+    call $"impl Slots.push"
+    local.get $t0
+    if
+      local.get $seen.1'3
+      i32.const 2097152
+      i32.sub
+      local.set $seen.1'3
+      local.get $seen.0'2
+      local.get $seen.0'2
+      i32.load $heap
+      i32.const 2097152
+      i32.sub
+      i32.store $heap
+      i32.const 0
+      local.set $seen.0'2
+    ;; 32 |     seen
+    end
+    local.get $seen.0'1
+    local.set $seen.0'2
+    local.get $seen.1'2
+    local.set $seen.1'3
+    ;; 30 |     seen := read(p.get_ref().expect("slot"))
+    i32.const 0
+    local.set $seen.0'1
+    i32.const 0
+    local.set $seen.1'2
+    local.get $p
+    call $rt:release_known
+    local.get $alias
+    call $rt:release_known
+    local.get $seen.0'2
+    local.get $seen.1'3
   )
 )
 == @build: release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32)
+  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
     local.get $p
     i32.load $heap offset=8
-    if (result i32)
-      i32.const 0
+    if
       local.get $p
       i32.load $heap offset=8
-      i32.ge_u
+      i32.const 0
+      i32.le_u
       if
         call $rt:panic'1
         unreachable
       end
       local.get $p
       i32.load $heap
-    else
-      i32.const 0
-    end
-    local.tee $p
-    local.set $t0
-    block
-      block
-        local.get $t0
-        i32.eqz
-        br_if 0
-        br 1
-      end
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $p
-    i32.load $heap
-    local.get $p
-    i32.load $heap offset=4
-    local.set $p
-    local.tee $t0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t0
-      call $retain
-    end
+      local.tee $p
+      if
+        local.get $p
+        i32.load $heap
+        local.tee $t0
+        local.get $p
+        i32.load $heap offset=4
+        local.set $p
+        local.tee $t1
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t1
+          call $retain
+        end
     ;; 31 |     alias.push()
-    local.get $alias
-    call $"impl Slots.push"
+        local.get $alias
+        call $"impl Slots.push"
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
-    local.get $t0
-    local.get $p
+        local.get $t0
+        local.get $p
+        return
+      end
+    end
+    call $rt:panic'2
+    unreachable
   )
 )

@@ -28,15 +28,16 @@
     local.get $t0
     local.get $x
     i64.store $heap offset=8
+    ;; 31 |     bump(w.counter, 5)
     local.get $t0
     i32.const 8
     i32.add
-    ;; 31 |     bump(w.counter, 5)
     i64.const 5
     call $bump
-    ;; 29 |     c := box(Counter { n: x })
+    ;; 32 |     c.n
     local.get $t0
     i64.load $heap offset=8
+    ;; 29 |     c := box(Counter { n: x })
     local.get $t0
     i32.const 16
     i32.add
@@ -49,7 +50,7 @@
     i32.const 0
     local.get $f
     i32.load $heap
-    return_call_indirect $table0 (param i32 i64 i32)
+    call_indirect $table0 (param i32 i64 i32)
   )
   (func $call_cb'2 (param $f i32) (param $x i64)
     ;; 21 |     f(x)
@@ -84,15 +85,16 @@
     local.get $t0
     local.get $x
     i64.store $heap offset=8
+    ;; 25 |     bump(c, 3)
     local.get $t0
     i32.const 8
     i32.add
-    ;; 25 |     bump(c, 3)
     i64.const 3
     call $bump
-    ;; 24 |     c := box(Counter { n: x })
+    ;; 26 |     c.n
     local.get $t0
     i64.load $heap offset=8
+    ;; 24 |     c := box(Counter { n: x })
     local.get $t0
     i32.const 16
     i32.add
@@ -179,7 +181,7 @@
     i64.add
     i64.store $heap
   )
-  (func $in_loop (param $n i64) (result i64) (local $sum i64) (local $t1 i64) (local $value i64) (local $t0 i32)
+  (func $in_loop (param $n i64) (result i64) (local $t0 i32) (local $sum i64) (local $t1 i64) (local $t2 i64)
     ;; 35 |     let mut sum: i64 = 0
     global.get $stack
     global.get $stack_limit
@@ -196,47 +198,41 @@
     local.tee $t0
     global.set $stack
     ;; 36 |     for i in 0..n:
-    block
-      loop
+    loop
+      local.get $t1
+      local.get $n
+      i64.lt_s
+      if
         local.get $t1
-        local.get $n
-        i64.ge_s
-        br_if 1
-        local.get $t1
-        local.tee $value
+        local.tee $t2
         i64.const 1
         i64.add
         local.set $t1
         local.get $t0
         i64.const 0
         i64.store $heap
+    ;; 37 |         c := box(Counter { n: i })
         local.get $t0
-    ;; 37 |         c := box(Counter { n: i })
-        local.get $value
-    ;; 36 |     for i in 0..n:
+        local.get $t2
         i64.store $heap offset=8
-    ;; 37 |         c := box(Counter { n: i })
+    ;; 38 |         bump(c, 1)
         local.get $t0
         i32.const 8
         i32.add
-    ;; 38 |         bump(c, 1)
         i64.const 1
         call $bump
     ;; 39 |         sum += c.n
         local.get $sum
-    ;; 37 |         c := box(Counter { n: i })
         local.get $t0
         i64.load $heap offset=8
-    ;; 39 |         sum += c.n
         i64.add
         local.set $sum
     ;; 36 |     for i in 0..n:
-        br 0
+        br 1
+    ;; 35 |     let mut sum: i64 = 0
       end
     end
-    ;; 40 |     sum
     local.get $sum
-    ;; 35 |     let mut sum: i64 = 0
     local.get $t0
     i32.const 16
     i32.add

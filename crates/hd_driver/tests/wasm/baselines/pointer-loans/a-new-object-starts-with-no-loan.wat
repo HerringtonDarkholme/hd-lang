@@ -15,13 +15,13 @@
     i32.store $heap offset=4
     local.get $t0
   )
-  (func $node (result i32) (local $t1 i32) (local $t0 i32)
+  (func $node (result i32) (local $t0 i32)
     ;; 15 |     box(Node { next: .None })
     i32.const 4
     i32.const -2147450879
     call $rt:new/class-1
     local.tee $t0
-    local.get $t1
+    i32.const 0
     i32.store $heap
     local.get $t0
   )

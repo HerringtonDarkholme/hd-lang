@@ -5,26 +5,21 @@
   (func $total (param $items i32) (param $other i32) (param $start i32) (result i32) (local $t0 i32) (local $sum i32) (local $size i32) (local $key i32)
     ;; ...
     ;; 10 |     while j > 0:
-    local.set $items
-    block
-      loop
-        local.get $start
-        i32.eqz
-        br_if 1
+    loop
+      local.get $start
+      if
     ;; 11 |         _ := other.pop()
-        block
-          local.get $other
-          i32.load $heap offset=8
-          local.tee $size
-          i32.eqz
-          br_if 0
+        local.get $other
+        i32.load $heap offset=8
+        local.tee $size
+        if
           local.get $other
           local.get $size
           i32.const 1
           i32.sub
           i32.store $heap offset=8
-        end
     ;; 12 |         sum += items[j] + items[j - 1]
+        end
         local.get $start
         local.get $t0
         i32.ge_u
@@ -66,7 +61,7 @@
         i32.sub
         local.set $start
     ;; 10 |     while j > 0:
-        br 0
+        br 1
       end
     end
     ;; ...

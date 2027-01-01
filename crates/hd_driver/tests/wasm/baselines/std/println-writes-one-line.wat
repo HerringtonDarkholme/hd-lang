@@ -5,11 +5,12 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "line_of" (func $line_of (param i32 i32) (result i32 i32)))
   (import "fixture" "impl[T, E] Result[T, E].is_err[(), ConsoleError]" (func $"impl[T, E] Result[T, E].is_err[(), ConsoleError]" (param i32) (result i32)))
+  (import "fixture" "rt:panic_str" (func $rt:panic_str (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
-  (func $"println[string]" (param $t2 i32) (param $t3 i32) (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t4 i32)
+  (import "fixture" "table0" (table $table0 2 funcref))
+  (func $"println[string]" (param $t1 i32) (param $t2 i32) (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -27,90 +28,62 @@
     global.set $stack
     local.get $t0
     i64.const 0
+    i64.store $heap offset=16
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=28
+    local.get $t0
+    i32.const 24
+    i32.add
+    call $"impl Display for string.to_string"
+    local.set $t1
+    local.set $t2
+    i32.const 1
+    if
+      local.get $t0
+      i32.load $heap offset=24
+      call $rt:release_ref
+    end
+    local.get $t2
+    local.get $t1
+    call $line_of
+    local.set $t1
+    local.set $t2
+    local.get $provider0
+    local.get $t2
+    local.get $t1
+    local.get $provider0.vtable
+    i32.load $heap
+    call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32)
+    local.set $t1
+    local.set $provider0
+    local.set $provider0.vtable
+    local.get $t2
+    call $rt:release_ref
+    local.get $t0
+    i64.const 0
     i64.store $heap
+    local.get $t0
+    local.get $provider0.vtable
+    i32.store8 $heap offset=8
+    local.get $t0
+    local.get $provider0
+    i32.store8 $heap offset=9
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=12
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t1
-    local.get $t2
-    i32.store $heap
-    local.get $t1
-    local.get $t3
-    i32.store $heap offset=4
-    block
-      local.get $provider0
-      local.set $t2
-      local.get $t1
-      call $"impl Display for string.to_string"
-      local.set $t3
-      local.set $provider0
-      i32.const 0
-      local.set $t4
-      local.get $t1
-      if
-        local.get $t1
-        i32.load $heap
-        local.get $t1
-        i32.load $heap offset=4
-        local.set $t1
-        call $rt:release_ref
-      end
-      i32.const 0
-      local.set $t1
-      local.get $provider0
-      local.get $t3
-      call $line_of
-      local.set $t3
-      local.set $provider0
-      local.get $t2
-      local.get $provider0
-      local.get $t3
-      local.get $provider0.vtable
-      i32.load $heap
-      call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32)
-      local.set $t2
-      local.set $t1
-      local.set $t4
-      local.get $provider0
-      call $rt:release_ref
-      i32.const 0
-      local.set $provider0
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $provider0.vtable
-      i32.const 0
-      local.set $provider0.vtable
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=16
-      local.get $t0
-      i32.const 24
-      i32.add
-      local.tee $t3
-      local.get $t4
-      i32.store8 $heap
-      local.get $t3
-      local.get $t1
-      i32.store8 $heap offset=1
-      local.get $t3
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $t3
-      call $"impl[T, E] Result[T, E].is_err[(), ConsoleError]"
-      local.set $t2
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t3
-      local.get $t2
-      if
-        i32.const 16 ;; &"println: write_sync returned .Err(ConsoleError)"
-        i32.const 47
-        i32.const 0
-        call_indirect $table0 (param i32 i32)
-        unreachable
-      end
+    call $"impl[T, E] Result[T, E].is_err[(), ConsoleError]"
+    if
+      i32.const 16 ;; &"println: write_sync returned .Err(ConsoleError)"
+      i32.const 47
+      call $rt:panic_str
+      unreachable
     end
     local.get $t0
     i32.const 32

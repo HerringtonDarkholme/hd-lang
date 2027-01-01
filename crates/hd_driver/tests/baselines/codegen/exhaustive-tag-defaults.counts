@@ -59,17 +59,17 @@ fn returned(n: usize) -> string:
 fn paused!(n: usize) -> usize $ Clock:
     match make(n):
 > app/main/paused
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/paused
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/paused
 >   retain counted reference (stored)
+>   release counted reference (last use)
+>   release counted reference (last use)
+>   release counted reference (last use)
+>   retain counted reference (stored)
+>   release counted reference (last use)
+>   release counted reference (last use)
+>   release counted reference (last use)
+> app/main/paused
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/paused
 >   retain counted reference (stored)
         .Text(text) =>
@@ -92,13 +92,14 @@ pub fn main!() -> void $ Console + Clock:
     for n in 0..4:
 > app/main/main
 >   release counted reference (last use)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
 > app/main/main
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
-> app/main/main
->   retain counted reference (stored)
->   retain counted reference (stored)
 > app/main/main
 >   retain counted reference (stored)
 >   retain counted reference (stored)
@@ -106,9 +107,9 @@ pub fn main!() -> void $ Console + Clock:
             "${take(n)} ${nested(n)} ${guarded(n)} ${wildcard(n)} ${paused!(n)} ${returned(n).len()}",
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
 >   retain string (stored)
+>   release counted reference (last use)
+>   release counted reference (last use)
         )
 == @build: checked
 # @dump: counts stdout
@@ -170,17 +171,17 @@ fn returned(n: usize) -> string:
 fn paused!(n: usize) -> usize $ Clock:
     match make(n):
 > app/main/paused
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/paused
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/paused
 >   retain counted reference (stored)
+>   release counted reference (last use)
+>   release counted reference (last use)
+>   release counted reference (last use)
+>   retain counted reference (stored)
+>   release counted reference (last use)
+>   release counted reference (last use)
+>   release counted reference (last use)
+> app/main/paused
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/paused
 >   retain counted reference (stored)
         .Text(text) =>
@@ -203,13 +204,14 @@ pub fn main!() -> void $ Console + Clock:
     for n in 0..4:
 > app/main/main
 >   release counted reference (last use)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
 > app/main/main
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
-> app/main/main
->   retain counted reference (stored)
->   retain counted reference (stored)
 > app/main/main
 >   retain counted reference (stored)
 >   retain counted reference (stored)
@@ -217,9 +219,9 @@ pub fn main!() -> void $ Console + Clock:
             "${take(n)} ${nested(n)} ${guarded(n)} ${wildcard(n)} ${paused!(n)} ${returned(n).len()}",
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
 >   retain string (stored)
+>   release counted reference (last use)
+>   release counted reference (last use)
         )
 == @build: release
 # @dump: counts stdout
@@ -271,15 +273,15 @@ fn returned(n: usize) -> string:
 fn paused!(n: usize) -> usize $ Clock:
     match make(n):
 > app/main/paused
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/paused
 >   retain counted reference (stored)
+>   retain counted reference (stored)
+> app/main/paused
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/paused
 >   retain counted reference (stored)
         .Text(text) =>
             sleep!(ms(1))
-> app/main/paused
 >   release counted reference (last use)
 >   release counted reference (last use)
             text.len()
@@ -298,20 +300,19 @@ pub fn main!() -> void $ Console + Clock:
     for n in 0..4:
 > app/main/main
 >   release string (last use)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
 > app/main/main
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
-> app/main/main
->   retain counted reference (stored)
->   retain counted reference (stored)
 > app/main/main
 >   retain counted reference (stored)
 >   retain counted reference (stored)
         println(
             "${take(n)} ${nested(n)} ${guarded(n)} ${wildcard(n)} ${paused!(n)} ${returned(n).len()}",
->   release app.main.Shape (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release string (last use)
         )

@@ -7,7 +7,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $"impl Shape for Pair.grow" (param $self i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $"impl Shape for Pair.grow" (param $self i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; 25 |         self.a.grow()
     local.get $self
     i32.load $heap
@@ -18,6 +18,8 @@
     local.get $t0
     select
     local.tee $t0
+    local.set $t1
+    local.get $t0
     if
       local.get $t0
       i32.load $heap
@@ -38,43 +40,46 @@
     end
     local.get $self
     i32.load $heap
+    local.tee $t0
     local.get $self
     i32.load $heap offset=4
-    local.set $t1
-    local.tee $t2
+    local.set $t2
+    local.tee $t3
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $t3
       call $retain
     end
-    local.get $t0
+    local.get $t1
+    local.set $t3
+    local.get $t1
     if
-      local.get $t0
-      local.get $t0
+      local.get $t1
+      local.get $t1
       i32.load $heap
       i32.const 2097152
       i32.add
       i32.store $heap
     end
+    local.get $t0
     local.get $t2
-    local.get $t1
     i32.load $heap
     call_indirect $table0 (param i32)
-    local.get $t0
+    local.get $t3
     if
-      local.get $t0
-      local.get $t0
+      local.get $t3
+      local.get $t3
       i32.load $heap
       i32.const 2097152
       i32.sub
       i32.store $heap
     end
-    local.get $t2
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $t0
       call $rt:release_ref
     end
     ;; 26 |         self.b.grow()
@@ -87,6 +92,8 @@
     local.get $t0
     select
     local.tee $t0
+    local.set $t1
+    local.get $t0
     if
       local.get $t0
       i32.load $heap
@@ -107,44 +114,47 @@
     end
     local.get $self
     i32.load $heap offset=8
+    local.tee $t0
     local.get $self
     i32.load $heap offset=12
     local.set $self
-    local.tee $t1
+    local.tee $t2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t2
       call $retain
     end
-    local.get $t0
+    local.get $t1
+    local.set $t2
+    local.get $t1
     if
-      local.get $t0
-      local.get $t0
+      local.get $t1
+      local.get $t1
       i32.load $heap
       i32.const 2097152
       i32.add
       i32.store $heap
     end
-    local.get $t1
+    local.get $t0
     local.get $self
     i32.load $heap
     call_indirect $table0 (param i32)
-    local.get $t0
+    local.get $t2
     if
-      local.get $t0
-      local.get $t0
+      local.get $t2
+      local.get $t2
       i32.load $heap
       i32.const 2097152
       i32.sub
       i32.store $heap
-    end
     ;; 25 |         self.a.grow()
-    local.get $t1
+    end
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t0
       call $rt:release_ref
     end
   )

@@ -1,0 +1,125 @@
+## The numbers that a type of integers has, those that an operation with a constant
+## keeps in it, and the multiplier that a constant divides by.
+##
+## Cost: O(1).
+use pkg.low.func.Op
+
+let ALL: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+## The least and greatest value of a type, as words of its signedness.
+pub fn range(bits: u32, signed: bool) -> (u64, u64):
+    if signed: (ALL << (bits - 1), ALL >> (65 - bits)) else: (0, ALL >> (64 - bits))
+
+fn less(a: u64, b: u64, signed: bool) -> bool:
+    if signed: i64(a) < i64(b) else: a < b
+
+fn plus(a: u64, b: u64, signed: bool) -> u64:
+    if signed: u64(i64(a).saturating_add(i64(b))) else: a.saturating_add(b)
+
+fn minus(a: u64, b: u64, signed: bool) -> u64:
+    if signed: u64(i64(a).saturating_sub(i64(b))) else: a.saturating_sub(b)
+
+## `a / b` rounded down (`up` false) or up, for a `b` that is not 0;
+## `MIN / -1` saturates.
+fn quotient(a: u64, b: u64, signed: bool, up: bool) -> u64:
+    if !signed:
+        return if up && a % b != 0: a / b + 1 else: a / b
+    let (x, y) = (i64(a), i64(b))
+    if y == -1:
+        return u64(i64(0).saturating_sub(x))
+    q := x / y
+    same_sign := (x < 0) == (y < 0)
+    if x % y == 0 || same_sign != up:
+        return u64(q)
+    u64(if up: q + 1 else: q - 1)
+
+## The values of `x` for which `x op c` (`c op x` when `c_left`) stays in the
+## type's range (`operand_range`).
+##
+## Saturation changes no bound. `c` is in the type's range , so
+## a least bound is at most 0, or `c` itself for an unsigned `x - c`, and a
+## greatest one is at least -1. So a least bound can leave 64 bits only
+## downward and a greatest only upward, which are the sides the last line
+## cuts to `min` and `max`. A quotient leaves them only as `MIN / -1`, a
+## greatest bound.
+pub fn operand_range(op: Op, c: u64, c_left: bool, bits: u32, s: bool) -> (u64, u64):
+    let (min, max) = range(bits, s)
+    let (lo, hi) = if op == .Add:
+        (minus(min, c, s), minus(max, c, s))
+    else if op != .Mul && c_left:
+        (minus(c, max, s), minus(c, min, s))
+    else if op == .Sub:
+        (plus(min, c, s), plus(max, c, s))
+    else if c == 0:
+        (min, max)
+    else if less(0, c, s):
+        (quotient(min, c, s, true), quotient(max, c, s, false))
+    else:
+        (quotient(max, c, s, true), quotient(min, c, s, false))
+    (if less(lo, min, s): min else: lo, if less(max, hi, s): max else: hi)
+
+## The multiplier `m` and shift `s` with `x / c == (x * m) >> s` for every
+## `x` below 2^31 (Granlund and Montgomery). `m * c` stays below `2^s + c`, so 64 bits
+## hold it.
+pub fn magic31(c: u64) -> (u64, u64)?:
+    for s in u64(32)..64:
+        power := u64(1) << s
+        m := (power - 1) / c + 1
+        if m * c - power <= u64(1) << (s - 31):
+            return .Some((m, s))
+    .None
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("gives the range in which an operation with a constant stays"):
+        assert_equal(operand_range(Op.Add, 100, false, 8, true), (u64(i64(-128)), 27))
+        assert_equal(operand_range(Op.Sub, 0, true, 8, true), (u64(i64(-127)), 127))
+        assert_equal(operand_range(Op.Mul, u64(i64(-3)), false, 8, true), (u64(i64(-42)), 42))
+        assert_equal(operand_range(Op.Mul, ALL, false, 64, true), (ALL >> 1 ^ ALL | 1, ALL >> 1))
+        assert_equal(operand_range(Op.Sub, 5, false, 64, false), (5, ALL))
+        assert_equal(operand_range(Op.Add, 5, false, 64, false), (0, ALL - 5))
+
+    it("gives exact 64-bit ranges, though its arithmetic saturates"):
+        # Each bound that isn't the type's own is the last value that
+        # doesn't overflow, read from checked arithmetic.
+        half := u64(1) << 63
+        for signed in [true, false]:
+            let (min, max) = range(64, signed)
+            for c in [u64(0), 1, 2, 3, ALL, ALL - 1, ALL - 2, half, half + 1, half - 1, half - 2]:
+                for (p, c_left) in [
+                    (Op.Add, false),
+                    (Op.Sub, false),
+                    (Op.Sub, true),
+                    (Op.Mul, false),
+                ]:
+                    let (lo, hi) = operand_range(p, c, c_left, 64, signed)
+                    assert(fits(p, lo, c, c_left, signed) && fits(p, hi, c, c_left, signed))
+                    assert(lo == min || !fits(p, lo.wrapping_sub(1), c, c_left, signed))
+                    assert(hi == max || !fits(p, hi.wrapping_add(1), c, c_left, signed))
+
+    it("divides every 31-bit dividend by a multiply and a shift"):
+        for c in [u64(3), 7, 10, 641, 0x7FFF_FFFF]:
+            let .Some((m, s)) = magic31(c) else:
+                assert(false, "no multiplier")
+                return
+            for x in [u64(0), 1, c - 1, c, 0x7FFF_FFFE, 0x7FFF_FFFF]:
+                assert_equal(x * m >> s, x / c)
+
+    ## Whether `x p c` (`c p x` when `c_left`) stays in 64 bits.
+    fn fits(p: Op, x: u64, c: u64, c_left: bool, signed: bool) -> bool:
+        let (a, b) = if c_left: (c, x) else: (x, c)
+        if signed:
+            let (i, j) = (i64(a), i64(b))
+            return if p == Op.Add:
+                i.checked_add(j).is_some()
+            else if p == Op.Sub:
+                i.checked_sub(j).is_some()
+            else:
+                i.checked_mul(j).is_some()
+        if p == Op.Add:
+            a.checked_add(b).is_some()
+        else if p == Op.Sub:
+            a.checked_sub(b).is_some()
+        else:
+            a.checked_mul(b).is_some()

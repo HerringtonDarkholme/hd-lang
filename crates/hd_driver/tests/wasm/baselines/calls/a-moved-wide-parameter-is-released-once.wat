@@ -6,7 +6,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"consume[main#closure1]" (param $holder.keep.0 i32) (param $holder.keep.1 i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $"consume[main#closure1]" (param $holder.keep.0 i32) (param $holder.keep.1 i32) (result i32) (local $t0 i32)
     ;; 34 |     let mut own = holder
     global.get $stack
     global.get $stack_limit
@@ -22,47 +22,29 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $holder.keep.0
-      local.get $holder.keep.1
-      local.set $t1
-      local.set $t2
-      i32.const 0
-      local.set $holder.keep.0
-      i32.const 0
-      local.set $holder.keep.1
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $holder.keep.0
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $holder.keep.0
-      local.get $t1
-      i32.store $heap
-    ;; 35 |     poke(&mut own)
-      local.get $holder.keep.0
-      call $"poke[main#closure1]"
-      local.set $holder.keep.1
-    ;; 34 |     let mut own = holder
-      i32.const 0
-      local.set $t1
-      local.get $holder.keep.0
-      if
-        local.get $holder.keep.0
-        i32.load $heap offset=4
-        local.set $t1
-        local.get $holder.keep.0
-        i32.load $heap
-        call $rt:release_known
-      end
-      i32.const 0
-      local.set $holder.keep.0
-    end
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $holder.keep.0
+    i32.store $heap offset=12
+    local.get $t0
     local.get $holder.keep.1
+    i32.store $heap offset=8
+    ;; 35 |     poke(&mut own)
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"poke[main#closure1]"
+    local.set $holder.keep.0
+    ;; 34 |     let mut own = holder
+    i32.const 1
+    if
+      local.get $t0
+      i32.load $heap offset=8
+      call $rt:release_known
+    end
+    local.get $holder.keep.0
     local.get $t0
     i32.const 16
     i32.add

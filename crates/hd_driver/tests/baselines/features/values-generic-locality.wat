@@ -13,21 +13,16 @@
       local.get $pair
     else
       i32.const 0
-    end
     ;; 20 |     o.unwrap_or(&pair.right)
+    end
     local.get $pair
     i32.const 8
     i32.add
     local.set $pair
-    local.set $left
-    block (result i32)
-      block
-        local.get $left
-        i32.eqz
-        br_if 0
-        local.get $left
-        br 1
-      end
+    local.tee $left
+    if (result i32)
+      local.get $left
+    else
       local.get $pair
     end
   )
@@ -48,39 +43,39 @@
     end
     local.get $env
   )
-  (func $bounded (param $u.name.0 i32) (param $u.name.1 i32) (result i32) (local $t0 i32)
+  (func $bounded (param $u.name.0 i32) (param $u.name.1 i32) (result i32) (local $kept i32)
     ;; 33 |     kept := keep(u)
     i32.const 8
     i32.const 1
     call $rt:new/class-1
-    local.tee $t0
+    local.tee $kept
     local.get $u.name.0
     i32.store $heap
-    local.get $t0
+    local.get $kept
     local.get $u.name.1
     i32.store $heap offset=4
-    local.get $t0
     ;; 34 |     later(kept)().name.len()
+    local.get $kept
     call $"later[*User]"
-    local.tee $u.name.0
+    local.tee $kept
     i32.const 0
-    local.get $u.name.0
+    local.get $kept
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
-    local.get $u.name.0
+    local.tee $u.name.0
+    local.get $kept
     if
-      local.get $u.name.0
+      local.get $kept
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $u.name.0
+        local.get $kept
         call $rt:release_known
       end
     end
-    local.tee $u.name.0
     i32.load $heap offset=4
     ;; 33 |     kept := keep(u)
     local.get $u.name.0

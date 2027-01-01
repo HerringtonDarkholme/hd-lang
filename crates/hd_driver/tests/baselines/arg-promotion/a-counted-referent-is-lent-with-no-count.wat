@@ -48,18 +48,16 @@
     ;; 16 |         *self
     local.get $self
     i32.load $heap
+    local.tee $t0
     local.get $self
     i32.load $heap offset=4
-    local.set $self
-    local.tee $t0
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t0
       call $retain
     end
-    local.get $t0
-    local.get $self
   )
   (func $label'2 (param $w.name.0 i32) (param $w.name.1 i32) (result i32)
     ;; 23 |     (w.name.len() + 1) * (w.name.len() + 2) * (w.name.len() + 3) / (w.name.len() + 4)
@@ -87,10 +85,9 @@
     i32.div_u
   )
   (func $use_label (param $name.0 i32) (param $name.1 i32) (result i32)
-    ;; 26 |     let w = Wrap { name: name }
+    ;; 27 |     label(&w)
     local.get $name.0
     local.get $name.1
-    ;; 27 |     label(&w)
     call $label'2
   )
 )

@@ -17,82 +17,73 @@
     i64.add
     i64.store $heap
   )
-  (func $save (param $node i32) (param $k i32) (local $t0 i32) (local $front i32) (local $size i32)
+  (func $save (param $node i32) (param $k i32) (local $t0 i32) (local $t1 i32) (local $size i32)
     ;; 34 |     for e in &node.children:
     local.get $node
     i32.const 8
     i32.add
     local.tee $node
     i32.load $heap
+    local.set $t0
     local.get $node
     i32.load $heap offset=8
-    local.set $node
-    local.set $t0
+    local.set $t1
     loop
-      block
-        block
-          local.get $node
-          i32.eqz
-          br_if 0
-          local.get $t0
-          local.tee $front
-          i32.const 4
-          i32.add
-          local.set $t0
-          local.get $node
-          i32.const 1
-          i32.sub
-          local.set $node
+      local.get $t1
+      if
+        local.get $t0
+        local.tee $node
+        i32.const 4
+        i32.add
+        local.set $t0
+        local.get $t1
+        i32.const 1
+        i32.sub
+        local.set $t1
     ;; 35 |         keep(*e, k)
-          local.get $front
+        local.get $node
+        i32.load $heap
+        local.tee $node
+        if
+          local.get $node
+          i32.const 8
+          i32.sub
           i32.load $heap
-          local.tee $front
           if
-            local.get $front
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            if
-              local.get $front
-              call $retain_known
-            end
+            local.get $node
+            call $retain_known
           end
+        end
+        local.get $k
+        i32.load $heap offset=8
+        local.tee $size
+        local.get $k
+        i32.load $heap offset=4
+        i32.ge_u
+        if
           local.get $k
-          i32.load $heap offset=8
-          local.set $size
-          local.get $k
-          i32.load $heap offset=4
-          local.get $size
-          i32.le_u
-          if
-            local.get $k
-            i32.const 0
-            call_indirect $table0 (param i32)
-          end
-          local.get $k
-          i32.load $heap
-          local.get $size
-          i32.const 4
-          i32.mul
-          i32.add
-          local.get $front
-          i32.store $heap
-          local.get $k
-          local.get $size
-          i32.const 1
-          i32.add
-          i32.store $heap offset=8
+          i32.const 0
+          call_indirect $table0 (param i32)
+        end
+        local.get $k
+        i32.load $heap
+        local.get $size
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $node
+        i32.store $heap
+        local.get $k
+        local.get $size
+        i32.const 1
+        i32.add
+        i32.store $heap offset=8
     ;; 34 |     for e in &node.children:
-          br 1
-        end
-        block
-          return
-        end
+        br 1
       end
-      br 0
     end
   )
-  (func $run (param $root i32) (result i64) (local $t0 i32) (local $alignment i32)
+  (func $run (param $root i32) (result i64) (local $t0 i32)
     ;; 38 |     let mut total = Total { sum: 0 }
     global.get $stack
     global.get $stack_limit
@@ -110,58 +101,48 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap
+    i64.store $heap offset=24
     local.get $t0
     i64.const 0
-    i64.store $heap offset=8
+    i64.store $heap offset=32
     ;; 39 |     walk(root, &mut total)
+    local.get $root
+    local.get $t0
+    i32.const 32
+    i32.add
+    i32.const 408 ;; &vtable[_]
+    call $walk
+    ;; 38 |     let mut total = Total { sum: 0 }
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    ;; 40 |     let mut keeper = Keeper { saved: [] }
+    local.get $t0
+    i32.const 4
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    ;; 41 |     save(root, &mut keeper)
     local.get $root
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 408 ;; &vtable[_]
-    call $walk
-    ;; 40 |     let mut keeper = Keeper { saved: [] }
-    i32.const 4
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
-    ;; 38 |     let mut total = Total { sum: 0 }
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
-    local.get $t0
-    ;; 40 |     let mut keeper = Keeper { saved: [] }
-    local.get $alignment
-    ;; 38 |     let mut total = Total { sum: 0 }
-    i32.store $heap offset=24
-    ;; 40 |     let mut keeper = Keeper { saved: [] }
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=32
-    ;; 41 |     save(root, &mut keeper)
-    local.get $root
-    local.get $t0
-    i32.const 24
-    i32.add
     call $save
     ;; 42 |     total.sum + i64(keeper.saved.len())
     local.get $t0
-    i64.load $heap offset=8
+    i64.load $heap offset=32
     local.get $t0
-    i32.load $heap offset=32
+    i32.load $heap offset=16
     local.get $t0
-    i32.const 24
+    i32.const 8
     i32.add
     call $"impl[T] Drop for List[T].drop[*Node]"
     local.get $t0
-    i32.const 24
+    i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[*Node]"
     i64.extend_i32_u
@@ -172,7 +153,7 @@
     i32.add
     global.set $stack
   )
-  (func $walk (param $node i32) (param $sink.0 i32) (param $sink.1 i32) (local $t1 i32) (local $front i32) (local $t0 i64)
+  (func $walk (param $node i32) (param $sink.0 i32) (param $sink.1 i32) (local $t1 i32) (local $t2 i32) (local $t0 i64)
     ;; 16 |     sink.emit(node.value)
     local.get $sink.0
     local.get $node
@@ -189,50 +170,42 @@
     i32.add
     local.tee $node
     i32.load $heap
+    local.set $t1
     local.get $node
     i32.load $heap offset=8
-    local.set $node
-    local.set $t1
+    local.set $t2
     loop
-      block
-        block
-          local.get $node
-          i32.eqz
-          br_if 0
-          local.get $t1
-          local.tee $front
-          i32.const 4
-          i32.add
-          local.set $t1
-          local.get $node
-          i32.const 1
-          i32.sub
-          local.set $node
+      local.get $t2
+      if
+        local.get $t1
+        local.tee $node
+        i32.const 4
+        i32.add
+        local.set $t1
+        local.get $t2
+        i32.const 1
+        i32.sub
+        local.set $t2
     ;; 18 |         walk(*child, sink)
-          local.get $front
-          i32.load $heap
-          local.get $sink.0
-          local.get $sink.1
-          call $walk
+        local.get $node
+        i32.load $heap
+        local.get $sink.0
+        local.get $sink.1
+        call $walk
     ;; 17 |     for child in &node.children:
-          br 1
-        end
-        block
-          return
-        end
+        br 1
+    ;; 16 |     sink.emit(node.value)
       end
-      br 0
     end
   )
   (func $keep (param $n i32) (param $k i32) (local $size i32)
     ;; 31 |     k.saved.push(n)
     local.get $k
     i32.load $heap offset=8
-    local.set $size
+    local.tee $size
     local.get $k
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
       local.get $k
       i32.const 0

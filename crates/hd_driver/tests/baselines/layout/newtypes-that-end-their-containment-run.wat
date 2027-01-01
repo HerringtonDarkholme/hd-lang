@@ -27,7 +27,7 @@
     ;; 12 |     Thunk(seven)
     i32.const 468 ;; &vtable[seven#adapter]
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $forest.len i32) (local $maybe i32) (local $t0 i32) (local $forest.buffer.ptr i32) (local $forest.buffer.capacity i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t8 i64) (local $t9 i64) (local $t10 i64) (local $t11 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t4 i32) (local $forest.buffer.ptr'2 i32) (local $forest.buffer.capacity'2 i32) (local $forest.len'2 i32) (local $t0 i32) (local $forest.buffer.ptr'1 i32) (local $forest.buffer.capacity'1 i32) (local $forest.len'1 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t8 i32) (local $t5 i64) (local $t6 i64) (local $t7 i64)
     ;; 18 |     let maybe: Link? = .None
     global.get $stack
     global.get $stack_limit
@@ -43,351 +43,329 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 0
-      local.set $forest.len
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=64
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=72
+    ;; 19 |     forest := Forest([Forest([]), Forest([Forest([])])])
+    i32.const 2
+    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Forest]"
+    local.set $forest.buffer.ptr'1
+    local.set $forest.buffer.capacity'1
+    local.set $forest.len'1
+    ;; 18 |     let maybe: Link? = .None
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
+    ;; 19 |     forest := Forest([Forest([]), Forest([Forest([])])])
+    local.get $t0
+    local.get $forest.len'1
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $forest.buffer.capacity'1
+    i32.store $heap offset=36
+    local.get $t0
+    local.get $forest.buffer.ptr'1
+    i32.store $heap offset=40
+    i32.const 0
+    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Forest]"
+    local.set $forest.buffer.ptr'1
+    local.set $forest.buffer.capacity'1
+    local.set $forest.len'1
+    i32.const 1
+    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Forest]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    ;; 18 |     let maybe: Link? = .None
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=104
+    ;; 19 |     forest := Forest([Forest([]), Forest([Forest([])])])
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=112
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=116
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=120
+    i32.const 0
+    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Forest]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.get $t0
+    i32.const 112
+    i32.add
+    local.get $t3
+    local.get $t2
+    local.get $t1
+    call $"push_in_room[Forest]"
+    local.get $t0
+    i32.load $heap offset=112
+    local.set $t1
+    local.get $t0
+    i32.load $heap offset=116
+    local.set $t2
+    local.get $t0
+    i32.load $heap offset=120
+    local.set $t3
+    local.get $t0
+    i32.const 32
+    i32.add
+    local.get $forest.len'1
+    local.get $forest.buffer.capacity'1
+    local.get $forest.buffer.ptr'1
+    call $"push_in_room[Forest]"
+    local.get $t0
+    i32.const 32
+    i32.add
+    local.get $t1
+    local.get $t2
+    local.get $t3
+    call $"push_in_room[Forest]"
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $forest.buffer.ptr'2
+    local.get $t0
+    i32.load $heap offset=36
+    local.set $forest.buffer.capacity'2
+    local.get $t0
+    i32.load $heap offset=40
+    local.set $forest.len'2
+    ;; 20 |     _thunk := seven()
+    call $seven
+    call $rt:release_known
+    ;; 21 |     let wrapped: List[Wrap[Wrap[i32]]] = [Wrap(Wrap(5))]
+    i32.const 1
+    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Wrap[Wrap[i32]]]"
+    local.set $t3
+    local.set $t2
+    local.set $t1
+    ;; 18 |     let maybe: Link? = .None
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=80
+    ;; 21 |     let wrapped: List[Wrap[Wrap[i32]]] = [Wrap(Wrap(5))]
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=88
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=92
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=96
+    local.get $t0
+    i32.const 88
+    i32.add
+    i32.const 5
+    call $"push_in_room[Wrap[Wrap[i32]]]"
+    local.get $t0
+    i32.load $heap offset=88
+    local.set $t3
+    local.get $t0
+    i32.load $heap offset=92
+    local.set $t2
+    local.get $t0
+    i32.load $heap offset=96
+    local.set $t1
+    ;; 18 |     let maybe: Link? = .None
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    i32.const 1
+    local.set $t4
+    ;; 21 |     let wrapped: List[Wrap[Wrap[i32]]] = [Wrap(Wrap(5))]
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=16
+    ;; 22 |     println("${maybe.is_none()} ${count(forest)} ${wrapped.len()}")
+    local.get $t0
+    i32.const 72
+    i32.add
+    call $"impl[T] T?.is_none[Link]"
+    local.set $t1
+    i32.const 1
+    if
       local.get $t0
-      i64.const 0
-      i64.store $heap
+      i32.load $heap offset=72
+      local.tee $t2
+      if
+        local.get $t2
+        call $rt:release_known
+    ;; 18 |     let maybe: Link? = .None
+      end
+    end
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=48
+    ;; 22 |     println("${maybe.is_none()} ${count(forest)} ${wrapped.len()}")
+    local.get $t0
+    local.get $t1
+    i32.store8 $heap offset=56
+    local.get $t0
+    i32.const 56
+    i32.add
+    call $"impl Display for bool.to_string"
+    local.set $t3
+    local.tee $forest.buffer.ptr'1
+    local.set $t1
+    local.get $t3
+    local.set $t2
+    local.get $forest.buffer.ptr'1
+    call $retain
+    local.get $forest.buffer.ptr'1
+    local.get $t3
+    call $"impl StringBuilder.text_width"
+    local.set $t3
+    local.get $forest.buffer.ptr'2
+    local.set $forest.buffer.ptr'1
+    local.get $forest.buffer.capacity'2
+    local.set $forest.buffer.capacity'1
+    local.get $forest.len'2
+    local.set $forest.len'1
+    i32.const 0
+    local.set $forest.buffer.ptr'2
+    i32.const 0
+    local.set $forest.buffer.capacity'2
+    i32.const 0
+    local.set $forest.len'2
+    local.get $forest.buffer.ptr'1
+    local.get $forest.buffer.capacity'1
+    local.get $forest.len'1
+    call $count
+    i64.extend_i32_u
+    local.tee $t5
+    call $"impl StringBuilder.unsigned_width"
+    local.set $forest.len'1
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T] List[T].len[Wrap[Wrap[i32]]]"
+    local.set $forest.buffer.capacity'1
+    local.get $t4
+    if
       local.get $t0
       i32.const 8
       i32.add
-      local.tee $maybe
-      local.get $forest.len
-      i32.store $heap
-    ;; 19 |     forest := Forest([Forest([]), Forest([Forest([])])])
-      i32.const 2
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Forest]"
-      local.set $forest.len
-      local.set $forest.buffer.capacity
-      local.set $forest.buffer.ptr
-    ;; 18 |     let maybe: Link? = .None
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=16
-      local.get $t0
-      i32.const 24
-      i32.add
-      local.tee $t1
-    ;; 19 |     forest := Forest([Forest([]), Forest([Forest([])])])
-      local.get $forest.buffer.ptr
-      i32.store $heap
-      local.get $t1
-      local.get $forest.buffer.capacity
-      i32.store $heap offset=4
-      local.get $t1
-      local.get $forest.len
-      i32.store $heap offset=8
-      i32.const 0
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Forest]"
-      local.set $forest.len
-      local.set $forest.buffer.capacity
-      local.set $forest.buffer.ptr
-      i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Forest]"
-      local.set $t2
-      local.set $t3
-      local.set $t4
-    ;; 18 |     let maybe: Link? = .None
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=40
-      local.get $t0
-      i32.const 48
-      i32.add
-      local.tee $t5
-    ;; 19 |     forest := Forest([Forest([]), Forest([Forest([])])])
-      local.get $t4
-      i32.store $heap
-      local.get $t5
-      local.get $t3
-      i32.store $heap offset=4
-      local.get $t5
-      local.get $t2
-      i32.store $heap offset=8
-      i32.const 0
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Forest]"
-      local.set $t2
-      local.set $t3
-      local.set $t4
-      local.get $t5
-      local.get $t4
-      local.get $t3
-      local.get $t2
-      call $"push_in_room[Forest]"
-      i32.const 0
-      local.set $t2
-      local.get $t5
-      i32.load $heap
-      local.get $t5
-      i32.load $heap offset=4
-      local.get $t5
-      i32.load $heap offset=8
-      local.set $t2
-      local.set $t3
-      local.set $t4
-      local.get $t1
-      local.get $forest.buffer.ptr
-      local.get $forest.buffer.capacity
-      local.get $forest.len
-      call $"push_in_room[Forest]"
-      i32.const 0
-      local.set $forest.len
-      local.get $t1
-      local.get $t4
-      local.get $t3
-      local.get $t2
-      call $"push_in_room[Forest]"
-      i32.const 0
-      local.set $forest.len
-      local.get $t1
-      i32.load $heap
-      local.get $t1
-      i32.load $heap offset=4
-      local.get $t1
-      i32.load $heap offset=8
-      local.set $forest.len
-      local.set $forest.buffer.capacity
-      local.set $forest.buffer.ptr
-    ;; 20 |     _thunk := seven()
-      call $seven
-      call $rt:release_known
-      i32.const 0
-      local.set $t1
-    ;; 21 |     let wrapped: List[Wrap[Wrap[i32]]] = [Wrap(Wrap(5))]
-      i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Wrap[Wrap[i32]]]"
-      local.set $t1
-      local.set $t2
-      local.set $t3
-    ;; 18 |     let maybe: Link? = .None
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=64
-      local.get $t0
-      i32.const 72
-      i32.add
-      local.tee $t4
-    ;; 21 |     let wrapped: List[Wrap[Wrap[i32]]] = [Wrap(Wrap(5))]
-      local.get $t3
-      i32.store $heap
-      local.get $t4
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $t4
-      local.get $t1
-      i32.store $heap offset=8
-      i32.const 5
-      local.set $t1
-      local.get $t4
-      local.get $t1
-      call $"push_in_room[Wrap[Wrap[i32]]]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.load $heap
-      local.get $t4
-      i32.load $heap offset=4
-      local.get $t4
-      i32.load $heap offset=8
-      local.set $t1
-      local.set $t2
-      local.set $t3
-    ;; 18 |     let maybe: Link? = .None
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=88
-      local.get $t0
-      i32.const 96
-      i32.add
-      local.tee $t4
-    ;; 21 |     let wrapped: List[Wrap[Wrap[i32]]] = [Wrap(Wrap(5))]
-      local.get $t3
-      i32.store $heap
-      local.get $t4
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $t4
-      local.get $t1
-      i32.store $heap offset=8
-    ;; 22 |     println("${maybe.is_none()} ${count(forest)} ${wrapped.len()}")
-      local.get $maybe
-      call $"impl[T] T?.is_none[Link]"
-      local.set $t1
-      i32.const 0
-      local.set $t2
-      local.get $maybe
-      if
-        local.get $maybe
-        i32.load $heap
-        call $rt:release_known
-      end
-      i32.const 0
-      local.set $maybe
-    ;; 18 |     let maybe: Link? = .None
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=112
-      local.get $t0
-      i32.const 120
-      i32.add
-      local.tee $maybe
-    ;; 22 |     println("${maybe.is_none()} ${count(forest)} ${wrapped.len()}")
-      local.get $t1
-      i32.store8 $heap
-      local.get $maybe
-      call $"impl Display for bool.to_string"
-      local.set $t1
-      local.tee $t2
-      local.tee $t3
-      call $retain
-      i32.const 0
-      local.set $maybe
-      i32.const 0
-      local.set $maybe
-      local.get $t3
-      local.get $t1
-      call $"impl StringBuilder.text_width"
-      local.set $maybe
-      local.get $forest.buffer.ptr
-      local.get $forest.buffer.capacity
-      local.get $forest.len
-      local.set $t3
-      local.set $t5
-      local.set $t6
-      i32.const 0
-      local.set $forest.buffer.ptr
-      i32.const 0
-      local.set $forest.buffer.capacity
-      i32.const 0
-      local.set $forest.len
-      local.get $t6
-      local.get $t5
-      local.get $t3
-      call $count
-      i64.extend_i32_u
-      local.tee $t7
-      call $"impl StringBuilder.unsigned_width"
-      local.set $forest.len
-      local.get $t4
-      call $"impl[T] List[T].len[Wrap[Wrap[i32]]]"
-      local.set $forest.buffer.capacity
-      i32.const 0
-      local.set $forest.buffer.ptr
-      local.get $t4
-      if
-        local.get $t4
-        call $"release_value[List[Wrap[Wrap[i32]]]]"
-      end
-      i32.const 0
-      local.set $t4
-      local.get $forest.buffer.capacity
-      i64.extend_i32_u
-      local.tee $t8
-      call $"impl StringBuilder.unsigned_width"
-      local.tee $forest.buffer.capacity
-      i32.const 0
-      local.get $maybe
-      i32.add
-      local.tee $maybe
-      local.tee $forest.buffer.ptr
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $forest.buffer.ptr
-      i32.const 1
-      i32.add
-      local.tee $forest.buffer.ptr
-      i64.extend_i32_u
-      local.get $forest.len
-      i64.extend_i32_u
-      i64.add
-      local.tee $t9
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t9
-      i32.wrap_i64
-      local.tee $t3
-      local.tee $t4
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t4
-      i32.const 1
-      i32.add
-      local.tee $t4
-      i64.extend_i32_u
-      local.set $t9
-      i64.extend_i32_u
-      local.set $t10
-      local.get $t9
-      local.get $t10
-      i64.add
-      local.tee $t9
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t9
-      i32.wrap_i64
-      call $"impl StringBuilder.value_new"
-      local.set $t5
-      local.tee $t6
-      local.tee $t11
-      call $retain
-      local.get $t11
-      local.get $t5
-      call $"impl StringBuilder.value_at"
-      local.tee $t11
-      i32.const 0
-      local.get $t2
-      local.get $t1
-      call $"impl StringBuilder.room_text"
-      local.get $t11
-      local.get $maybe
-      i32.const 472 ;; &" "
-      i32.const 1
-      call $"impl StringBuilder.room_text"
-      local.get $t11
-      local.get $forest.buffer.ptr
-      local.get $t7
-      local.get $forest.len
-      call $"impl StringBuilder.room_unsigned"
-      local.get $t11
-      local.get $t3
-      i32.const 472 ;; &" "
-      i32.const 1
-      call $"impl StringBuilder.room_text"
-      local.get $t11
-      local.get $t4
-      local.get $t8
-      local.get $forest.buffer.capacity
-      call $"impl StringBuilder.room_unsigned"
-      local.get $t6
-      local.get $t5
-      local.get $provider0
-      local.get $provider0.vtable
-      call $"println[string]"
-    ;; 18 |     let maybe: Link? = .None
+      call $"release_value[List[Wrap[Wrap[i32]]]]"
     end
+    i32.const 0
+    local.set $t4
+    local.get $forest.buffer.capacity'1
+    i64.extend_i32_u
+    local.tee $t6
+    call $"impl StringBuilder.unsigned_width"
+    local.set $forest.buffer.ptr'1
+    i32.const 0
+    local.get $t3
+    i32.add
+    local.tee $forest.buffer.capacity'1
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $forest.buffer.capacity'1
+    i32.const 1
+    i32.add
+    local.tee $t3
+    i64.extend_i32_u
+    local.get $forest.len'1
+    i64.extend_i32_u
+    i64.add
+    local.tee $t7
+    i32.wrap_i64
+    local.tee $forest.buffer.ptr'2
+    i64.extend_i32_u
+    local.get $t7
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $forest.buffer.ptr'2
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $forest.buffer.ptr'2
+    i32.const 1
+    i32.add
+    local.tee $forest.buffer.capacity'2
+    i64.extend_i32_u
+    local.get $forest.buffer.ptr'1
+    i64.extend_i32_u
+    i64.add
+    local.tee $t7
+    i32.wrap_i64
+    local.tee $forest.len'2
+    i64.extend_i32_u
+    local.get $t7
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $forest.len'2
+    call $"impl StringBuilder.value_new"
+    local.set $forest.len'2
+    local.tee $t4
+    call $retain
+    local.get $t4
+    local.get $forest.len'2
+    call $"impl StringBuilder.value_at"
+    local.tee $t8
+    i32.const 0
+    local.get $t1
+    local.get $t2
+    call $"impl StringBuilder.room_text"
+    local.get $t8
+    local.get $forest.buffer.capacity'1
+    i32.const 472 ;; &" "
+    i32.const 1
+    call $"impl StringBuilder.room_text"
+    local.get $t8
+    local.get $t3
+    local.get $t5
+    local.get $forest.len'1
+    call $"impl StringBuilder.room_unsigned"
+    local.get $t8
+    local.get $forest.buffer.ptr'2
+    i32.const 472 ;; &" "
+    i32.const 1
+    call $"impl StringBuilder.room_text"
+    local.get $t8
+    local.get $forest.buffer.capacity'2
+    local.get $t6
+    local.get $forest.buffer.ptr'1
+    call $"impl StringBuilder.room_unsigned"
+    local.get $t4
+    local.get $forest.len'2
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[string]"
+    ;; 18 |     let maybe: Link? = .None
     local.get $t0
     i32.const 128
     i32.add
     global.set $stack
   )
-  (func $count (param $forest.buffer.ptr i32) (param $forest.buffer.capacity i32) (param $forest.len i32) (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $count (param $forest.buffer.ptr i32) (param $forest.buffer.capacity i32) (param $forest.len i32) (result i32) (local $t0 i32)
     ;; 15 |     List(forest).len()
     global.get $stack
     global.get $stack_limit
@@ -403,48 +381,31 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $forest.buffer.ptr
-      local.get $forest.buffer.capacity
-      local.get $forest.len
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      i32.const 0
-      local.set $forest.buffer.ptr
-      i32.const 0
-      local.set $forest.buffer.capacity
-      i32.const 0
-      local.set $forest.len
-      local.get $t0
-      i64.const 0
-      i64.store $heap
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $forest.buffer.ptr
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $forest.buffer.capacity
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $forest.len
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T] List[T].len[Wrap[Wrap[i32]]]"
+    local.set $forest.buffer.ptr
+    i32.const 1
+    if
       local.get $t0
       i32.const 8
       i32.add
-      local.tee $forest.buffer.ptr
-      local.get $t3
-      i32.store $heap
-      local.get $forest.buffer.ptr
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $forest.buffer.ptr
-      local.get $t1
-      i32.store $heap offset=8
-      local.get $forest.buffer.ptr
-      call $"impl[T] List[T].len[Wrap[Wrap[i32]]]"
-      local.set $forest.buffer.capacity
-      i32.const 0
-      local.set $forest.len
-      local.get $forest.buffer.ptr
-      if
-        local.get $forest.buffer.ptr
-        call $"release_value[List[Forest]]"
-      end
-      i32.const 0
-      local.set $forest.buffer.ptr
+      call $"release_value[List[Forest]]"
     end
-    local.get $forest.buffer.capacity
+    local.get $forest.buffer.ptr
     local.get $t0
     i32.const 24
     i32.add

@@ -9,32 +9,25 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $reference_default.into (param $source i32) (param $fresh i32) (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $reference_default.into (param $source i32) (param $fresh i32) (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32)
     ;; 27 |     into: &'a mut List[string] = &mut [],
-    i32.const 4
-    local.set $source
-    block
-      block
-        br 1
-      end
-    end
     local.get $t0
     i32.load $heap
-    local.tee $fresh
+    local.tee $source
     local.get $t0
     i32.load $heap offset=4
-    local.set $t1
+    local.set $fresh
     local.get $t0
     i32.load $heap offset=8
-    local.set $t2
+    local.set $t1
     local.get $t0
     i32.load $heap offset=12
-    local.set $t3
+    local.set $t2
     local.get $t0
     i32.const 1
     i32.store $heap
     local.get $t0
-    local.get $source
+    i32.const 4
     i32.store $heap offset=4
     local.get $t0
     i32.const 0
@@ -47,10 +40,10 @@
     i32.const 1
     i32.lt_u
     if
+      local.get $source
       local.get $fresh
       local.get $t1
       local.get $t2
-      local.get $t3
       call $rt:release_spilled
     end
     local.get $t0
@@ -77,7 +70,7 @@
     local.get $name.0
     local.get $t0
   )
-  (func $with_default (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $with_default (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -93,19 +86,13 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    ;; 13 |     collect(s)
-    local.get $s.0
-    local.get $s.1
-    ;; (no span)
     local.get $t0
     i64.const 0
     i64.store $heap
+    ;; 13 |     collect(s)
     local.get $t0
-    ;; 13 |     collect(s)
     i32.const 0
-    ;; (no span)
     i32.store $heap offset=8
-    ;; 13 |     collect(s)
     local.get $t0
     i32.const 0
     i32.store $heap offset=12
@@ -115,15 +102,15 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=20
+    local.get $s.0
+    local.get $s.1
+    local.get $s.0
+    local.get $s.1
     local.get $t0
     i32.const 8
     i32.add
     call $collect.into
-    local.set $t1
-    local.get $s.0
-    local.get $s.1
     ;; (no span)
-    local.get $t1
     call $collect
     local.set $s.0
     local.get $t0
@@ -160,32 +147,25 @@
     local.get $out
     return_call $collect
   )
-  (func $collect.into (param $item.0 i32) (param $item.1 i32) (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $collect.into (param $item.0 i32) (param $item.1 i32) (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32)
     ;; 8 | fn collect(item: string, into: &mut List[string] = &mut []) -> usize:
-    i32.const 4
-    local.set $item.0
-    block
-      block
-        br 1
-      end
-    end
     local.get $t0
     i32.load $heap
-    local.tee $item.1
+    local.tee $item.0
     local.get $t0
     i32.load $heap offset=4
-    local.set $t1
+    local.set $item.1
     local.get $t0
     i32.load $heap offset=8
-    local.set $t2
+    local.set $t1
     local.get $t0
     i32.load $heap offset=12
-    local.set $t3
+    local.set $t2
     local.get $t0
     i32.const 1
     i32.store $heap
     local.get $t0
-    local.get $item.0
+    i32.const 4
     i32.store $heap offset=4
     local.get $t0
     i32.const 0
@@ -198,10 +178,10 @@
     i32.const 1
     i32.lt_u
     if
+      local.get $item.0
       local.get $item.1
       local.get $t1
       local.get $t2
-      local.get $t3
       call $rt:release_spilled
     end
     local.get $t0
@@ -212,11 +192,10 @@
     ;; 9 |     into.push(item)
     local.get $into
     i32.load $heap offset=8
-    local.set $size
+    local.tee $size
     local.get $into
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
       local.get $into
       i32.const 0
@@ -243,7 +222,7 @@
     local.get $into
     i32.load $heap offset=8
   )
-  (func $returned_default (param $source i32) (param $fresh i32) (result i32) (local $t0 i32) (local $size i32) (local $t1 i32)
+  (func $returned_default (param $source i32) (param $fresh i32) (result i32) (local $t0 i32) (local $into i32) (local $size i32)
     ;; 32 |     into := reference_default(source, fresh)
     global.get $stack
     global.get $stack_limit
@@ -259,8 +238,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $source
-    local.get $fresh
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -276,26 +253,30 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=20
+    local.get $source
+    local.get $source
+    local.get $fresh
     local.get $t0
     i32.const 8
     i32.add
     call $reference_default.into
+    local.set $source
     local.set $size
     local.get $fresh
     if (result i32)
-      local.get $size
-    else
       local.get $source
+    else
+      local.get $size
     end
     local.tee $source
     ;; 33 |     into.push("held")
-    local.tee $fresh
+    local.set $fresh
+    local.get $source
     i32.load $heap offset=8
-    local.set $size
-    local.get $fresh
+    local.tee $size
+    local.get $source
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
       local.get $fresh
       i32.const 0
@@ -307,10 +288,10 @@
     i32.const 8
     i32.mul
     i32.add
-    local.tee $t1
+    local.tee $into
     i32.const 407 ;; &"held"
     i32.store $heap
-    local.get $t1
+    local.get $into
     i32.const 4
     i32.store $heap offset=4
     local.get $fresh

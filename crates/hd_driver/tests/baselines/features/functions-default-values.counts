@@ -8,7 +8,7 @@
 # static data with no count.
 fn collect(item: string, into: &mut List[string] = &mut []) -> usize:
 > app/main/collect.into
->   release counted reference (overwritten)
+>   release List[string]? (overwritten)
     into.push(item)
     into.len()
 
@@ -31,7 +31,7 @@ fn reference_default['a](
     fresh: bool,
     into: &'a mut List[string] = &mut [],
 > app/main/reference_default.into
->   release counted reference (overwritten)
+>   release List[string]? (overwritten)
 ) -> &'a mut List[string]:
     if fresh: into else: source
 

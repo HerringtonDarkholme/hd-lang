@@ -7,57 +7,51 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl Node.child_value" (param $self i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $"impl Node.child_value" (param $self i32) (result i32) (local $t0 i32)
     ;; 15 |         self.value += 1
-    block
-      local.get $self
-      i32.load $heap
-      local.tee $t0
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $t0
-      i32.const 1
-      i32.add
-      local.set $t0
-      local.get $self
-      i32.load $heap
-      local.set $t1
-      local.get $self
-      local.get $t0
-      i32.store $heap
-    ;; 16 |         self.next.expect("child").value # panic: borrow-conflict for a self link
-      local.get $self
-      i32.load $heap offset=4
-      local.tee $self
-      call $retain_known
-      local.get $self
-      i32.const 744 ;; &"child"
-      i32.const 5
-      call $"impl[T] T?.expect[*Node]"
-      local.tee $self
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 2097152
-      i32.and
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $self
-      i32.load $heap
-    ;; 15 |         self.value += 1
-      local.get $self
-      call $rt:release_known
-      i32.const 0
-      local.set $self
-      local.set $self
+    local.get $self
+    i32.load $heap
+    local.tee $t0
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic'1
+      unreachable
     end
     local.get $self
+    local.get $t0
+    i32.const 1
+    i32.add
+    i32.store $heap
+    ;; 16 |         self.next.expect("child").value # panic: borrow-conflict for a self link
+    local.get $self
+    i32.load $heap offset=4
+    local.tee $self
+    if
+      local.get $self
+      call $retain_known
+    end
+    local.get $self
+    i32.const 744 ;; &"child"
+    i32.const 5
+    call $"impl[T] T?.expect[*Node]"
+    local.tee $self
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $self
+    i32.load $heap
+    local.set $t0
+    ;; 15 |         self.value += 1
+    local.get $self
+    call $rt:release_known
+    local.get $t0
   )
 )
 == @build: checked
@@ -68,57 +62,51 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl Node.child_value" (param $self i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $"impl Node.child_value" (param $self i32) (result i32) (local $t0 i32)
     ;; 15 |         self.value += 1
-    block
-      local.get $self
-      i32.load $heap
-      local.tee $t0
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $t0
-      i32.const 1
-      i32.add
-      local.set $t0
-      local.get $self
-      i32.load $heap
-      local.set $t1
-      local.get $self
-      local.get $t0
-      i32.store $heap
-    ;; 16 |         self.next.expect("child").value # panic: borrow-conflict for a self link
-      local.get $self
-      i32.load $heap offset=4
-      local.tee $self
-      call $rt:retain_known
-      local.get $self
-      i32.const 1180 ;; &"child"
-      i32.const 5
-      call $"impl[T] T?.expect[*Node]"
-      local.tee $self
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 2097152
-      i32.and
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $self
-      i32.load $heap
-    ;; 15 |         self.value += 1
-      local.get $self
-      call $rt:release_known
-      i32.const 0
-      local.set $self
-      local.set $self
+    local.get $self
+    i32.load $heap
+    local.tee $t0
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic'1
+      unreachable
     end
     local.get $self
+    local.get $t0
+    i32.const 1
+    i32.add
+    i32.store $heap
+    ;; 16 |         self.next.expect("child").value # panic: borrow-conflict for a self link
+    local.get $self
+    i32.load $heap offset=4
+    local.tee $self
+    if
+      local.get $self
+      call $rt:retain_known
+    end
+    local.get $self
+    i32.const 1180 ;; &"child"
+    i32.const 5
+    call $"impl[T] T?.expect[*Node]"
+    local.tee $self
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $self
+    i32.load $heap
+    local.set $t0
+    ;; 15 |         self.value += 1
+    local.get $self
+    call $rt:release_known
+    local.get $t0
   )
 )
 == @build: release
@@ -137,17 +125,13 @@
     ;; 16 |         self.next.expect("child").value # panic: borrow-conflict for a self link
     local.get $self
     i32.load $heap offset=4
-    local.set $self
-    block
-      block
-        local.get $self
-        i32.eqz
-        br_if 0
-        br 1
-      end
+    local.tee $self
+    i32.eqz
+    if
       call $rt:panic'1
       unreachable
     end
+    local.get $self
     local.get $self
     i32.const 4
     i32.sub
@@ -158,7 +142,6 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $self
     i32.load $heap
   )
 )
@@ -178,17 +161,13 @@
     ;; 16 |         self.next.expect("child").value # panic: borrow-conflict for a self link
     local.get $self
     i32.load $heap offset=4
-    local.set $self
-    block
-      block
-        local.get $self
-        i32.eqz
-        br_if 0
-        br 1
-      end
+    local.tee $self
+    i32.eqz
+    if
       call $rt:panic'1
       unreachable
     end
+    local.get $self
     local.get $self
     i32.const 4
     i32.sub
@@ -199,7 +178,6 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $self
     i32.load $heap
   )
 )

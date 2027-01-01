@@ -4,10 +4,10 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $touch (param $ps i32) (param $i i32) (result i64)
     ;; 19 |     _ := ps[i]
-    local.get $i
     local.get $ps
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -16,10 +16,10 @@
   )
   (func $sum (param $ps i32) (param $i i32) (result i64)
     ;; 11 |     p := ps[i]
-    local.get $i
     local.get $ps
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -39,10 +39,10 @@
   )
   (func $probe (param $ps i32) (param $i i32) (result i64)
     ;; 15 |     p := ps[i]
-    local.get $i
     local.get $ps
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable

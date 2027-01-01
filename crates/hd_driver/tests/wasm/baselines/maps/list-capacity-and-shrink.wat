@@ -25,7 +25,7 @@
     local.get $t0
     call $"impl[T] Buffer[T].capacity[string]"
   )
-  (func $"impl[T] List[T] #2.shrink_to_fit[string]" (param $t1 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32) (local $t6 i64)
+  (func $"impl[T] List[T] #2.shrink_to_fit[string]" (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -41,82 +41,70 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
+    local.get $t1
+    i32.load $heap offset=8
+    local.get $t1
+    call $"impl[T] List[T].capacity[string]"
+    i32.lt_u
+    if
       local.get $t1
       i32.load $heap offset=8
+      call $"impl[T] Buffer[T].new[string]"
+      local.set $t2
+      local.set $t3
+      local.get $t0
+      i64.const 0
+      i64.store $heap
+      local.get $t0
+      local.get $t3
+      i32.store $heap offset=8
+      local.get $t0
+      local.get $t2
+      i32.store $heap offset=12
+      local.get $t0
+      i32.const 8
+      i32.add
+      i32.const 0
+      call $"impl[T] Buffer[T].at[string]"
+      local.set $t2
       local.get $t1
-      call $"impl[T] List[T].capacity[string]"
-      i32.lt_u
+      i32.const 0
+      call $"impl[T] Buffer[T].at[string]"
+      local.set $t3
+      local.get $t1
+      i32.load $heap offset=8
+      local.tee $t4
+      i32.const 536870911
+      i32.gt_u
       if
-        local.get $t1
-        i32.load $heap offset=8
-        call $"impl[T] Buffer[T].new[string]"
-        local.set $t2
-        local.set $t3
-        local.get $t0
-        i64.const 0
-        i64.store $heap
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.tee $t4
-        local.get $t3
-        i32.store $heap
-        local.get $t4
-        local.get $t2
-        i32.store $heap offset=4
-        local.get $t4
-        i32.const 0
-        call $"impl[T] Buffer[T].at[string]"
-        local.set $t2
-        i32.const 0
-        local.set $t3
-        local.get $t1
-        i32.const 0
-        call $"impl[T] Buffer[T].at[string]"
-        local.set $t3
-        i32.const 0
-        local.set $t5
-        local.get $t1
-        i32.load $heap offset=8
-        i32.const 8
-        local.set $t5
-        i64.extend_i32_u
-        local.get $t5
-        i64.extend_i32_u
-        i64.mul
-        local.tee $t6
-        i64.const 4294967295
-        i64.gt_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $t6
-        i32.wrap_i64
-        local.set $t5
-        local.get $t2
-        local.get $t3
-        local.get $t5
-        call $copy_bytes
-        local.get $t4
-        i32.load $heap
-        local.get $t4
-        i32.load $heap offset=4
-        local.set $t2
-        local.set $t3
-        local.get $t1
-        i32.load $heap
-        local.get $t1
-        i32.load $heap offset=4
-        local.get $t1
-        local.get $t3
-        i32.store $heap
-        local.get $t1
-        local.get $t2
-        i32.store $heap offset=4
-        call $rt:release_spilled
+        call $rt:panic'2
+        unreachable
       end
+      local.get $t2
+      local.get $t3
+      local.get $t4
+      i32.const 8
+      i32.mul
+      call $copy_bytes
+      local.get $t0
+      i32.load $heap offset=12
+      local.set $t2
+      local.get $t1
+      i32.load $heap
+      local.set $t3
+      local.get $t1
+      i32.load $heap offset=4
+      local.set $t4
+      local.get $t1
+      local.get $t0
+      i32.load $heap offset=8
+      i32.store $heap
+      local.get $t1
+      local.get $t2
+      i32.store $heap offset=4
+      local.get $t3
+      local.get $t4
+      call $rt:release_spilled
     end
     local.get $t0
     i32.const 16

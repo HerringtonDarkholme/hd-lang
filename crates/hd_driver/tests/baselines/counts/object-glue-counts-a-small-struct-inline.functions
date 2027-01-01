@@ -18,6 +18,7 @@ std/rt.alloc/alloc_large#0
 std/rt.alloc/alloc_from_span#0
 std/rt.alloc/take#0
 app/main/main#0
+app/main/count#0
 rt:release_known
 rt:panic#0
 rt:panic#1

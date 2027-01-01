@@ -3,9 +3,9 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (func $field_step (param $header i32) (param $start i32) (result i32) (local $t0 i32)
     ;; ...
-    block
-      loop
-        ;; ...
+    loop
+      ;; ...
+      if
     ;; 18 |         if cursor >= header.length:
         local.get $start
         local.get $t0
@@ -14,7 +14,6 @@
     ;; 19 |             panic_with("index", "index")
           call $rt:panic
           unreachable
-    ;; 18 |         if cursor >= header.length:
         end
         ;; ...
       end

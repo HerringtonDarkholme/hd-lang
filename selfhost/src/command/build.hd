@@ -550,7 +550,7 @@ tests:
             "--engine native",
             [
                 "programs jobs=0 /work",
-                "module 0 entry=src/main.hd native portable",
+                "module 0 entry=src/main.hd node portable",
                 "write 7 /work/build/debug/shop.wasm",
             ],
         ),
@@ -574,7 +574,7 @@ tests:
             "--release --engine native --format wasm",
             [
                 "programs jobs=0 /work",
-                "module 0 entry=src/main.hd release native portable",
+                "module 0 entry=src/main.hd release node portable",
                 "write 7 /work/build/release/shop.wasm",
             ],
         ),
@@ -590,7 +590,7 @@ tests:
             "--engine native src/a.hd",
             [
                 "programs jobs=0 /work",
-                "module 0 entry=src/a.hd native portable",
+                "module 0 entry=src/a.hd node portable",
                 "write 7 /work/build/debug/files/a.wasm",
             ],
         ),

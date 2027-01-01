@@ -70,16 +70,14 @@
     local.get $t0
     local.get $xs.len
     i32.store $heap offset=36
-    block
-      loop
-        local.get $t0
-        i32.const 24
-        i32.add
-        call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
-        local.set $xs.buffer.ptr
-        local.tee $xs.buffer.capacity
-        i32.eqz
-        br_if 1
+    loop
+      local.get $t0
+      i32.const 24
+      i32.add
+      call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
+      local.set $xs.buffer.ptr
+      local.tee $xs.buffer.capacity
+      if
         local.get $t0
         local.get $t0
         i32.load $heap offset=8
@@ -87,13 +85,16 @@
         i32.add
         i32.store $heap offset=8
         local.get $xs.buffer.capacity
+        i32.eqz
+        br_if 1
+        local.get $xs.buffer.capacity
         global.get $heap_floor
         i32.ge_u
         if
           local.get $xs.buffer.capacity
           call $rt:release_ref
         end
-        br 0
+        br 1
       end
     end
     local.get $t0

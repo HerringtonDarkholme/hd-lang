@@ -7,7 +7,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $visit (param $index i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
+  (func $visit (param $index i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 12 |     accept(&source()[index])
     global.get $stack
     global.get $stack_limit
@@ -23,43 +23,34 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      call $source
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.get $t0
-      i64.const 0
-      i64.store $heap
+    call $source
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $index
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[(), usize]"
+    drop
+    i32.const 1
+    if
       local.get $t0
       i32.const 8
       i32.add
-      local.tee $t4
-      local.get $t3
-      i32.store $heap
-      local.get $t4
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $t4
-      local.get $t1
-      i32.store $heap offset=8
-      local.get $t4
-      local.get $index
-      call $"impl[T, I < Unsigned] Index[I] for List[T].index[(), usize]"
-      i32.const 0
-      local.set $index
-      drop
-      i32.const 0
-      local.set $index
-      i32.const 0
-      local.set $index
-      local.get $t4
-      if
-        local.get $t4
-        call $"release_value[List[()]]"
-      end
-      i32.const 0
-      local.set $t4
+      call $"release_value[List[()]]"
     end
     local.get $t0
     i32.const 24

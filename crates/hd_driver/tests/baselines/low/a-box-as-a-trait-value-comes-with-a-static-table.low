@@ -5,11 +5,8 @@ b0:
   set.i32 $v0, 0
   %0 = call rt:new/class-1(8, 0)
   set.i32 $v0, %0
-  %1 = get.i32 $v0
-  store.f64 heap[%1], $p0
-  %2 = get.i32 $v0
+  store.f64 heap[%0], $p0
   set.i32 $v0, 0
-  set.i32 $v1, %2
-  %3 = get.i32 $v1
+  set.i32 $v1, %0
   set.i32 $v1, 0
-  return %3, &vtable[]
+  return %0, &vtable[]

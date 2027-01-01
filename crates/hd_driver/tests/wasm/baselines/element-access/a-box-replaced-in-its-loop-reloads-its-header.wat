@@ -4,101 +4,87 @@
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $replaced (param $h i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $value i32) (local $self i32)
+  (func $replaced (param $h i32) (param $n i32) (result i64) (local $t0 i32) (local $self i32) (local $t1 i32) (local $s i64)
     ;; 12 |     for i in 0..n:
-    block
-      loop
-        block
-          block
-            local.get $t0
-            local.get $n
-            i32.ge_u
-            br_if 3
-            local.get $t0
-            local.tee $value
-            i32.const 1
-            i32.add
-            local.set $t0
+    loop
+      local.get $t0
+      local.get $n
+      i32.lt_u
+      if
+        local.get $t0
+        local.tee $t1
+        i32.const 1
+        i32.add
+        local.set $t0
     ;; 13 |         s = s + h.store[i]
-            local.get $h
-            i32.load $heap
-            local.set $self
-            local.get $value
-            local.get $self
-            i32.load $heap offset=8
-            i32.ge_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $s
-            local.get $self
-            i32.load $heap
-            local.get $value
-            i32.const 8
-            i32.mul
-            i32.add
-            i64.load $heap
-            i64.add
-            local.set $s
-    ;; 14 |         h.store = box(List::[i64].new())
-            i32.const 8
-            local.set $value
-            block
-              block
-                br 1
-              end
-            end
+        local.get $h
+        i32.load $heap
+        local.set $self
+        local.get $t1
+        local.get $self
+        i32.load $heap offset=8
+        i32.ge_u
+        if
+          call $rt:panic
+          unreachable
+        end
+        local.get $s
+        local.get $self
+        i32.load $heap
+        local.get $t1
+        i32.const 8
+        i32.mul
+        i32.add
+        i64.load $heap
+        i64.add
+        local.set $s
     ;; 12 |     for i in 0..n:
-            i32.const 32
-            i32.const 1
-            call $rt:new/class-3
-            local.tee $self
+        i32.const 32
+        i32.const 1
+        call $rt:new/class-3
+        local.tee $t1
     ;; 14 |         h.store = box(List::[i64].new())
-            local.get $value
-            i32.store $heap
-            local.get $self
-            i32.const 0
-            i32.store $heap offset=4
-            local.get $self
-            i32.const 0
-            i32.store $heap offset=8
-            local.get $self
-            i32.const 1
-            i32.store $heap offset=12
-            local.get $self
-            i32.const 1
-            i32.store $heap offset=16
-            local.get $self
-            i32.const 1
-            i32.store $heap offset=20
-            local.get $self
-            i32.const 1
-            i32.store $heap offset=24
-            local.get $self
-            i32.const 1
-            i32.store $heap offset=28
-            local.get $h
-            i32.load $heap
-            local.get $h
-            local.get $self
-            i32.store $heap
-            local.tee $value
-            if
-              local.get $value
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              if
-                local.get $value
-                call $rt:release_known
-              end
-            end
-    ;; 12 |     for i in 0..n:
-            br 1
+        i32.const 8
+        i32.store $heap
+        local.get $t1
+        i32.const 0
+        i32.store $heap offset=4
+        local.get $t1
+        i32.const 0
+        i32.store $heap offset=8
+        local.get $t1
+        i32.const 1
+        i32.store $heap offset=12
+        local.get $t1
+        i32.const 1
+        i32.store $heap offset=16
+        local.get $t1
+        i32.const 1
+        i32.store $heap offset=20
+        local.get $t1
+        i32.const 1
+        i32.store $heap offset=24
+        local.get $t1
+        i32.const 1
+        i32.store $heap offset=28
+        local.get $h
+        i32.load $heap
+        local.get $h
+        local.get $t1
+        i32.store $heap
+        local.tee $t1
+        if
+          local.get $t1
+          i32.const 8
+          i32.sub
+          i32.load $heap
+          if
+            local.get $t1
+            call $rt:release_known
           end
         end
-        br 0
+    ;; 12 |     for i in 0..n:
+        br 1
       end
     end
     ;; ...

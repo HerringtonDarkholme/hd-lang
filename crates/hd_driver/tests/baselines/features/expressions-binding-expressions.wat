@@ -9,11 +9,9 @@
     ;; 7 |     if (n := s.len()) > 0: n else: 0
     local.get $s.1
     i32.const 0
-    i32.gt_u
-    local.set $s.0
     local.get $s.1
     i32.const 0
-    local.get $s.0
+    i32.gt_u
     select
   )
   (func $bind_param (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32)

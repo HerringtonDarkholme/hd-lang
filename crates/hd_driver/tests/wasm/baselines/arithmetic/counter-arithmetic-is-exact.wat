@@ -4,101 +4,93 @@
   (import "fixture" "table0" (table $table0 6 funcref))
   (func $unbounded'1 (param $n i32) (result i32) (local $h i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 24 |     for i in 0..n:
-    block
-      i32.const 0
-      local.set $t0
-      loop
-        local.get $t1
-        local.get $n
-        local.get $h
-        local.get $t0
-        i32.const 1
-        i32.shl
-        i32.const 1
-        i32.or
-        local.tee $t0
-        call $unbounded'2
-        local.set $t2
-        local.set $h
-        local.set $t1
-        local.get $t2
-        i32.eqz
-        br_if 0
-      end
-      br 0
+    i32.const 0
+    local.set $t0
+    loop
+      local.get $t1
+      local.get $n
+      local.get $h
+      local.get $t0
+      i32.const 1
+      i32.shl
+      i32.const 1
+      i32.or
+      local.tee $t0
+      call $unbounded'2
+      local.set $t2
+      local.set $h
+      local.set $t1
+      local.get $t2
+      i32.eqz
+      br_if 0
     end
-    ;; 26 |     h
+    ;; 23 |     let mut h: usize = 0
     local.get $h
   )
   (func $triangle'1 (result i32) (local $h i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 17 |     for i in 0..2800:
-    block
-      i32.const 0
-      local.set $t0
-      loop
-        local.get $t1
-        local.get $h
-        local.get $t0
-        i32.const 1
-        i32.shl
-        i32.const 1
-        i32.or
-        local.tee $t0
-        call $triangle'2
-        local.set $t2
-        local.set $h
-        local.set $t1
-        local.get $t2
-        i32.eqz
-        br_if 0
-      end
-      br 0
+    i32.const 0
+    local.set $t0
+    loop
+      local.get $t1
+      local.get $h
+      local.get $t0
+      i32.const 1
+      i32.shl
+      i32.const 1
+      i32.or
+      local.tee $t0
+      call $triangle'2
+      local.set $t2
+      local.set $h
+      local.set $t1
+      local.get $t2
+      i32.eqz
+      br_if 0
     end
-    ;; 20 |     h
+    ;; 16 |     let mut h: usize = 0
     local.get $h
   )
   (func $scaled'1 (result i32) (local $h i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 11 |     for i in 0..1000:
-    block
-      i32.const 0
-      local.set $t0
-      loop
-        local.get $t1
-        local.get $h
-        local.get $t0
-        i32.const 1
-        i32.shl
-        i32.const 1
-        i32.or
-        local.tee $t0
-        call $scaled'2
-        local.set $t2
-        local.set $h
-        local.set $t1
-        local.get $t2
-        i32.eqz
-        br_if 0
-      end
-      br 0
+    i32.const 0
+    local.set $t0
+    loop
+      local.get $t1
+      local.get $h
+      local.get $t0
+      i32.const 1
+      i32.shl
+      i32.const 1
+      i32.or
+      local.tee $t0
+      call $scaled'2
+      local.set $t2
+      local.set $h
+      local.set $t1
+      local.get $t2
+      i32.eqz
+      br_if 0
     end
-    ;; 13 |     h
+    ;; 10 |     let mut h: usize = 0
     local.get $h
   )
-  (func $$test0 (local $actual i32)
+  (func $$test0 (local $actual'2 i32) (local $actual'1 i32)
     ;; 30 |         assert_equal(scaled() > 0, true)
     call $scaled'1
     i32.const 0
     i32.gt_u
-    local.tee $actual
+    local.tee $actual'1
+    local.set $actual'2
+    local.get $actual'1
     i32.const 1
-    i32.eq
-    i32.eqz
+    i32.ne
     if
-      local.get $actual
+      local.get $actual'2
       i32.const 1
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 3
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -106,135 +98,74 @@
     call $triangle'1
     i32.const 0
     i32.gt_u
-    local.tee $actual
+    local.tee $actual'1
+    local.set $actual'2
+    local.get $actual'1
     i32.const 1
-    i32.eq
-    i32.eqz
+    i32.ne
     if
-      local.get $actual
+      local.get $actual'2
       i32.const 1
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 3
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
     ;; 32 |         assert_equal(unbounded(4), 0 ^ 31 ^ 62 ^ 93)
     i32.const 4
     call $unbounded'1
-    local.tee $actual
+    local.tee $actual'1
+    local.set $actual'2
+    local.get $actual'1
     i32.const 124
-    i32.eq
-    i32.eqz
+    i32.ne
     if
-      local.get $actual
+      local.get $actual'2
       i32.const 124
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 4
+      i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
+    ;; 30 |         assert_equal(scaled() > 0, true)
     end
   )
-  (func $unbounded'2 (param $t0 i32) (param $n i32) (param $h i32) (param $t1 i32) (result i32 i32 i32) (local $value i32)
+  (func $unbounded'2 (param $t0 i32) (param $n i32) (param $h i32) (param $t2 i32) (result i32 i32 i32) (local $t1 i32)
     block
       loop
         block
     ;; 24 |     for i in 0..n:
           local.get $t0
           local.get $n
-          i32.ge_u
-          br_if 2
-          local.get $t0
-          local.tee $value
-          i32.const 1
-          i32.add
-          local.set $t0
-    ;; 25 |         h = h ^ (i * 31)
-          local.get $value
-          i32.const 138547332
-          i32.gt_u
+          i32.lt_u
           if
-            call $rt:panic
-            unreachable
-          end
-          local.get $h
-          local.get $value
-          i32.const 31
-          i32.mul
-          i32.xor
-          local.set $h
-    ;; 24 |     for i in 0..n:
-          br 0
-        end
-    ;; (no span)
-        local.get $t1
-        i32.const 1
-        i32.sub
-        local.tee $t1
-        br_if 0
-      end
-    end
-    local.get $t0
-    local.get $h
-    local.get $t1
-  )
-  (func $triangle'2 (param $t0 i32) (param $h i32) (param $t2 i32) (result i32 i32 i32) (local $value'1 i32) (local $t1 i32) (local $value'2 i32)
-    block
-      loop
-        block
-    ;; 17 |     for i in 0..2800:
-          block
-            block
-              local.get $t0
-              i32.const 2800
-              i32.ge_u
-              br_if 4
-              local.get $t0
-              local.tee $value'1
-              i32.const 1
-              i32.add
-              local.set $t0
-    ;; 18 |         for j in 0..2800:
-              i32.const 0
-              local.set $t1
-              block
-                loop
-                  local.get $t1
-                  local.tee $value'2
-                  i32.const 1
-                  i32.add
-                  local.set $t1
-    ;; 19 |             h = h ^ ((i + j) * (i + j + 1) / 2)
-                  local.get $h
-                  local.get $value'1
-                  local.get $value'2
-                  i32.add
-                  local.get $value'1
-                  local.get $value'2
-                  i32.add
-                  i32.const 1
-                  i32.add
-                  i32.mul
-                  i32.const 1
-                  i32.shr_u
-                  i32.xor
-                  local.set $h
-    ;; 18 |         for j in 0..2800:
-                  local.get $t1
-                  i32.const 2800
-                  i32.lt_u
-                  br_if 0
-                  br 1
-                end
-              end
-    ;; 17 |     for i in 0..2800:
-              br 1
+            local.get $t0
+            local.tee $t1
+            i32.const 1
+            i32.add
+            local.set $t0
+    ;; 25 |         h = h ^ (i * 31)
+            local.get $t1
+            i32.const 138547332
+            i32.gt_u
+            if
+              call $rt:panic
+              unreachable
             end
+            local.get $h
+            local.get $t1
+            i32.const 31
+            i32.mul
+            i32.xor
+            local.set $h
+    ;; 24 |     for i in 0..n:
+            br 1
+    ;; 23 |     let mut h: usize = 0
           end
-          br 0
-        end
     ;; (no span)
+          br 2
+        end
         local.get $t2
         i32.const 1
         i32.sub
@@ -246,40 +177,106 @@
     local.get $h
     local.get $t2
   )
-  (func $scaled'2 (param $t0 i32) (param $h i32) (param $t1 i32) (result i32 i32 i32) (local $value i32)
+  (func $triangle'2 (param $t0 i32) (param $h i32) (param $t3 i32) (result i32 i32 i32) (local $t1 i32) (local $i i32) (local $t2 i32)
+    block
+      loop
+        block
+    ;; 17 |     for i in 0..2800:
+          local.get $t0
+          i32.const 2800
+          i32.lt_u
+          if
+            local.get $t0
+            local.tee $t1
+            i32.const 1
+            i32.add
+            local.set $t0
+            local.get $t1
+            local.set $i
+    ;; 18 |         for j in 0..2800:
+            i32.const 0
+            local.set $t2
+            loop
+              local.get $t2
+              local.tee $t1
+              i32.const 1
+              i32.add
+              local.set $t2
+    ;; 19 |             h = h ^ ((i + j) * (i + j + 1) / 2)
+              local.get $h
+              local.get $i
+              local.get $t1
+              i32.add
+              local.get $i
+              local.get $t1
+              i32.add
+              i32.const 1
+              i32.add
+              i32.mul
+              i32.const 1
+              i32.shr_u
+              i32.xor
+              local.set $h
+    ;; 18 |         for j in 0..2800:
+              local.get $t2
+              i32.const 2800
+              i32.lt_u
+              br_if 0
+              br 2
+    ;; 16 |     let mut h: usize = 0
+            end
+          end
+    ;; (no span)
+          br 2
+        end
+        local.get $t3
+        i32.const 1
+        i32.sub
+        local.tee $t3
+        br_if 0
+      end
+    end
+    local.get $t0
+    local.get $h
+    local.get $t3
+  )
+  (func $scaled'2 (param $t0 i32) (param $h i32) (param $t2 i32) (result i32 i32 i32) (local $t1 i32)
     block
       loop
         block
     ;; 11 |     for i in 0..1000:
           local.get $t0
           i32.const 1000
-          i32.ge_u
-          br_if 2
-          local.get $t0
-          local.tee $value
-          i32.const 1
-          i32.add
-          local.set $t0
+          i32.lt_u
+          if
+            local.get $t0
+            local.tee $t1
+            i32.const 1
+            i32.add
+            local.set $t0
     ;; 12 |         h = h ^ (i * 31)
-          local.get $h
-          local.get $value
-          i32.const 31
-          i32.mul
-          i32.xor
-          local.set $h
+            local.get $h
+            local.get $t1
+            i32.const 31
+            i32.mul
+            i32.xor
+            local.set $h
     ;; 11 |     for i in 0..1000:
-          br 0
-        end
+            br 1
+    ;; 10 |     let mut h: usize = 0
+          end
     ;; (no span)
-        local.get $t1
+          br 2
+        end
+        local.get $t2
         i32.const 1
         i32.sub
-        local.tee $t1
+        local.tee $t2
         br_if 0
       end
     end
     local.get $t0
     local.get $h
-    local.get $t1
+    local.get $t2
   )
 )

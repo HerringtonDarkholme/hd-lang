@@ -11,33 +11,32 @@
         local.get $i
         local.get $n
         i32.lt_u
-        i32.eqz
-        br_if 1
-    ;; 28 |         if choose:
-        local.get $choose
         if
+    ;; 28 |         if choose:
+          local.get $choose
+          if
     ;; 29 |             if stop:
-          local.get $stop
-          br_if 2
+            local.get $stop
+            br_if 3
     ;; 31 |             total += header.length
+            local.get $total
+            local.get $header
+            i32.add
+            local.set $total
+    ;; 32 |         total += header.length
+          end
           local.get $total
           local.get $header
           i32.add
           local.set $total
-    ;; 28 |         if choose:
-        end
-    ;; 32 |         total += header.length
-        local.get $total
-        local.get $header
-        i32.add
-        local.set $total
     ;; 33 |         i = i + 1
-        local.get $i
-        i32.const 1
-        i32.add
-        local.set $i
+          local.get $i
+          i32.const 1
+          i32.add
+          local.set $i
     ;; 27 |     while i < n:
-        br 0
+          br 1
+        end
       end
     end
     ;; ...

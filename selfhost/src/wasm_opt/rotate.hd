@@ -35,6 +35,8 @@ struct Plan:
     # The `br 0` that closes the loop.
     latch: usize
     test: usize
+    # The label that the test leaves to, counted from outside the loop.
+    out: u32
     # The bounds panic that moves before the loop.
     guard: (usize, usize)?
     # Whether the body has `continue`s, which must reach the new latch.
@@ -56,7 +58,8 @@ fn condition(b: &List[Ins], at: usize) -> (u32, u32)?:
     if fits: .Some((arg(&b[at]), arg(&b[at + 1]))) else: .None
 
 # Whether local `index` is 0 at `from`, reading back over straight-line setup
-# only. Each run ends at its loop's opening block, so the reads are disjoint.
+# only, past blocks that open there. Each run ends at what is no setup, such as
+# another loop, so the reads are disjoint.
 fn starts_at_zero(b: &List[Ins], from: usize, index: u32) -> bool:
     let k = from
     while k > 0:
@@ -71,6 +74,7 @@ fn starts_at_zero(b: &List[Ins], from: usize, index: u32) -> bool:
             || c == op.I64_CONST
             || c == op.I32_LOAD
             || c == op.I64_LOAD
+            || void_block(b, k)
         )
         if !setup:
             return false
@@ -84,7 +88,7 @@ fn back(s: &Structure, k: usize, head: usize) -> u32:
 fn nonempty(b: &List[Ins], s: &Structure, head: usize, test: usize) -> Plan?:
     if !number_const(code(&b[test + 1])) || word(&b[test + 1]) == 0:
         return .None
-    if !starts_at_zero(b, head - 1, arg(&b[test])):
+    if !starts_at_zero(b, head, arg(&b[test])):
         return .None
     latch := s.end(head) - 1
     # A new block around the body makes old continues reach the latch. It
@@ -101,7 +105,7 @@ fn nonempty(b: &List[Ins], s: &Structure, head: usize, test: usize) -> Plan?:
             return .None
     if continues && exits:
         return .None
-    .Some(Plan { head, latch, test, guard: .None, continues, redundant: [] })
+    .Some(Plan { head, latch, test, out: 0, guard: .None, continues, redundant: [] })
 
 fn setup(c: u8) -> bool:
     (
@@ -168,15 +172,17 @@ fn guarded(b: &List[Ins], s: &Structure, head: usize) -> Plan?:
             head,
             latch,
             test: head + 1,
+            out: 0,
             guard: .Some((start, stop + 1)),
             continues: false,
             redundant,
         },
     )
 
-# Where the test of the loop at `head` starts: `i >= n` that leaves to the
-# block straight outside the loop, past blocks that open around the body.
-fn entry_test(b: &List[Ins], head: usize) -> usize?:
+# Where the test of the loop at `head` starts: `i >= n` that leaves the loop, past
+# blocks that open around the body. With it the label that it leaves to, counted from
+# outside the loop.
+fn entry_test(b: &List[Ins], head: usize) -> (usize, u32)?:
     let test = head + 1
     while void_block(b, test):
         test += 1
@@ -186,18 +192,13 @@ fn entry_test(b: &List[Ins], head: usize) -> usize?:
         && (bound == op.LOCAL_GET || bound == op.I32_CONST || bound == op.I64_CONST)
         && at_least(code_at(b, test + 2))
         && code_at(b, test + 3) == op.BR_IF
-        && usize(arg(&b[test + 3])) == test - head
+        && usize(arg(&b[test + 3])) >= test - head
     )
-    if fits: .Some(test) else: .None
+    if fits: .Some((test, arg(&b[test + 3]) - u32(test - head))) else: .None
 
 fn plan(b: &List[Ins], s: &Structure, head: usize, test: usize) -> Plan?:
     end := s.end(head)
-    if (
-        s.end(head - 1) != end + 1
-        || s.nested(head)
-        || code(&b[end - 1]) != op.BR
-        || arg(&b[end - 1]) != 0
-    ):
+    if s.nested(head) || code(&b[end - 1]) != op.BR || arg(&b[end - 1]) != 0:
         return .None
     if test == head + 1:
         moved := guarded(b, s, head)
@@ -209,10 +210,10 @@ pub fn run(f: &mut Func) -> bool:
     b := &f.body
     let mut plans: List[Plan] = []
     let mut index: Structure? = .None
-    for k in 1..b.len():
-        if !(void_block(b, k - 1) && code(&b[k]) == op.LOOP && is_void(&b[k])):
+    for k in 0..b.len():
+        if code(&b[k]) != op.LOOP || !is_void(&b[k]):
             continue
-        let .Some(test) = entry_test(b, k) else:
+        let .Some((test, out)) = entry_test(b, k) else:
             continue
         if index.is_none():
             index = .Some(structure(f))
@@ -221,7 +222,7 @@ pub fn run(f: &mut Func) -> bool:
                 if !s.valid:
                     return false
                 match plan(b, s, k, test):
-                    .Some(p) => plans.push(p)
+                    .Some(p) => plans.push(Plan { ...p, out })
                     .None => pass
             .None => pass
     if plans.is_empty():
@@ -234,7 +235,7 @@ pub fn run(f: &mut Func) -> bool:
         match p.guard:
             .Some((from, to)) =>
                 e.range(test, test + 3)
-                e.one(ins1(op.BR_IF, 0), test + 3)
+                e.one(ins1(op.BR_IF, p.out), test + 3)
                 e.range(from, to)
                 e.range(p.head, test)
                 e.range(test + 4, from)
@@ -253,7 +254,7 @@ pub fn run(f: &mut Func) -> bool:
         if p.continues:
             e.put(&[ins1(op.BR, 0), ins(op.END)], p.latch, p.latch + 1)
         e.range(test, test + 2)
-        e.put(&[ins(less), ins1(op.BR_IF, 0), ins1(op.BR, 1)], test + 2, test + 4)
+        e.put(&[ins(less), ins1(op.BR_IF, 0), ins1(op.BR, p.out + 1)], test + 2, test + 4)
         e.skip(p.latch + 1)
     e.finish(f)
     true
@@ -288,6 +289,21 @@ tests:
                 "Block; Loop; get 2; get 3; I32GeU; BrIf 1; get 2; i32 1; I32Add; set 2; $check; get 2; call 1; $check; Br 0; End; End",
             ),
             "Block; get 2; get 3; I32GeU; BrIf 0; $check; Loop; get 2; i32 1; I32Add; set 2; get 2; call 1; get 2; get 3; I32LtU; BrIf 0; Br 1; End; End",
+        )
+
+    it("a loop that leaves past what is around it leaves there from both tests"):
+        check := "get 0; get 1; I32GeU; If; Unreachable; End"
+        assert_equal(
+            ran(
+                "Loop; get 0; If; Loop; get 2; get 3; I32GeU; BrIf 2; $check; get 2; i32 1; I32Add; set 2; Br 0; End; End; End",
+            ),
+            "Loop; get 0; If; get 2; get 3; I32GeU; BrIf 1; $check; Loop; get 2; i32 1; I32Add; set 2; get 2; get 3; I32LtU; BrIf 0; Br 2; End; End; End",
+        )
+        assert_equal(
+            ran(
+                "Loop; get 0; If; i32 0; set 2; Loop; get 2; i32 5; I32GeU; BrIf 2; get 2; i32 1; I32Add; set 2; Br 0; End; End; End",
+            ),
+            "Loop; get 0; If; i32 0; set 2; Loop; get 2; i32 1; I32Add; set 2; get 2; i32 5; I32LtU; BrIf 0; Br 2; End; End; End",
         )
 
     it("an unproven first trip, mixed exits and a check on a moving index stay"):

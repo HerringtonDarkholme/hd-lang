@@ -25,11 +25,10 @@
     end
     local.get $env
     i32.load $heap offset=8
-    local.set $ctx
+    local.tee $ctx
     local.get $env
     i32.load $heap offset=4
-    local.get $ctx
-    i32.le_u
+    i32.ge_u
     if
       local.get $env
       i32.const 0
@@ -77,11 +76,10 @@
     end
     local.get $env
     i32.load $heap offset=8
-    local.set $ctx
+    local.tee $ctx
     local.get $env
     i32.load $heap offset=4
-    local.get $ctx
-    i32.le_u
+    i32.ge_u
     if
       local.get $env
       i32.const 0
@@ -128,7 +126,24 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $log
+    if
+      local.get $log
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $log
+        call $retain_known
+      end
+    end
+    ;; 9 |     if early:
+    local.get $early
+    if
+    ;; 10 |         defer(fn() -> void: log.push(+2))
       local.get $log
       if
         local.get $log
@@ -140,96 +155,6 @@
           call $retain_known
         end
       end
-    ;; 9 |     if early:
-      local.get $early
-      if
-    ;; 10 |         defer(fn() -> void: log.push(+2))
-        block
-          local.get $log
-          if
-            local.get $log
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            if
-              local.get $log
-              call $retain_known
-            end
-          end
-          i32.const 3
-          local.set $early
-          global.get $forbid
-          i32.const 1
-          i32.add
-          global.set $forbid
-          local.get $t0
-          local.get $log
-          i32.store $heap offset=12
-          local.get $t0
-          i32.const 8
-          i32.add
-          i32.const 0
-          call $nested#2
-          global.get $forbid
-          i32.const -1
-          i32.add
-          global.set $forbid
-          local.get $log
-          if
-            local.get $log
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            if
-              local.get $log
-              call $rt:release_known
-            end
-          end
-          global.get $forbid
-          i32.const 1
-          i32.add
-          global.set $forbid
-    ;; 8 |     defer(fn() -> void: log.push(+1))
-          local.get $t0
-          local.get $log
-          i32.store $heap offset=12
-          local.get $t0
-          i32.const 8
-          i32.add
-          i32.const 0
-          call $nested#1
-    ;; 10 |         defer(fn() -> void: log.push(+2))
-          global.get $forbid
-          i32.const -1
-          i32.add
-          global.set $forbid
-          local.get $log
-          if
-            local.get $log
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            if
-              local.get $log
-              call $rt:release_known
-            end
-          end
-          local.get $log
-          if
-            local.get $log
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            if
-              local.get $log
-              call $rt:release_known
-            end
-          end
-          br 2
-        end
-    ;; 9 |     if early:
-      end
-    ;; 8 |     defer(fn() -> void: log.push(+1))
       global.get $forbid
       i32.const 1
       i32.add
@@ -241,7 +166,36 @@
       i32.const 8
       i32.add
       i32.const 0
+      call $nested#2
+      global.get $forbid
+      i32.const -1
+      i32.add
+      global.set $forbid
+      local.get $log
+      if
+        local.get $log
+        i32.const 8
+        i32.sub
+        i32.load $heap
+        if
+          local.get $log
+          call $rt:release_known
+        end
+      end
+      global.get $forbid
+      i32.const 1
+      i32.add
+      global.set $forbid
+    ;; 8 |     defer(fn() -> void: log.push(+1))
+      local.get $t0
+      local.get $log
+      i32.store $heap offset=12
+      local.get $t0
+      i32.const 8
+      i32.add
+      i32.const 0
       call $nested#1
+    ;; 10 |         defer(fn() -> void: log.push(+2))
       global.get $forbid
       i32.const -1
       i32.add
@@ -268,10 +222,53 @@
           call $rt:release_known
         end
       end
-      i32.const 4
-      local.set $early
+      i32.const 3
+      local.get $t0
+      i32.const 16
+      i32.add
+      global.set $stack
+      return
+    ;; 8 |     defer(fn() -> void: log.push(+1))
     end
-    local.get $early
+    global.get $forbid
+    i32.const 1
+    i32.add
+    global.set $forbid
+    local.get $t0
+    local.get $log
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 0
+    call $nested#1
+    global.get $forbid
+    i32.const -1
+    i32.add
+    global.set $forbid
+    local.get $log
+    if
+      local.get $log
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $log
+        call $rt:release_known
+      end
+    end
+    local.get $log
+    if
+      local.get $log
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $log
+        call $rt:release_known
+      end
+    end
+    i32.const 4
     local.get $t0
     i32.const 16
     i32.add

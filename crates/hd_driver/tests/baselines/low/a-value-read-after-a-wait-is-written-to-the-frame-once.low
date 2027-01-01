@@ -6,8 +6,7 @@ b8:
   # 14 |     kept := seed.wrapping_mul(3)
   %0 = get.i64 $v0
   %1 = mul.i64 %0, 3
-  set.i64 $v1, %1
   store.i64 %2 + 16, %1
   # ...
-  jump b9
+  branch %3, b9, b32
   # ...

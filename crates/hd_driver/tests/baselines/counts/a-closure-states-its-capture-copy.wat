@@ -13,43 +13,42 @@
     ;; 11 |     fn() -> usize: 0
     i32.const 0
   )
-  (func $make (result i32) (local $count i32) (local $t0 i32)
+  (func $make (result i32) (local $t0 i32) (local $t1 i32)
     ;; 5 |     let count: usize = 0
     i32.const 4
     i32.const 0
     call $rt:new/class-1
-    local.tee $count
+    local.tee $t0
     i32.const 0
     i32.store $heap
     ;; 6 |     fn() -> usize:
     i32.const 8
     i32.const -2147450878
     call $rt:new/class-1
-    local.tee $t0
+    local.tee $t1
     i32.const 4
     i32.store $heap
+    local.get $t1
     local.get $t0
-    local.get $count
     i32.store $heap offset=4
-    local.get $t0
+    local.get $t1
     i32.load $heap offset=4
     call $retain_known
     ;; 5 |     let count: usize = 0
-    local.get $count
+    local.get $t0
     if
-      local.get $count
+      local.get $t0
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $count
+        local.get $t0
         call $rt:release_known
       end
     end
-    ;; 6 |     fn() -> usize:
-    local.get $t0
+    local.get $t1
   )
   (func $make#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 6 |     fn() -> usize:

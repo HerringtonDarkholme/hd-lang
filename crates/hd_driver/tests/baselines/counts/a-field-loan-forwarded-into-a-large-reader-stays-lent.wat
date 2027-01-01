@@ -9,29 +9,26 @@
     i32.load $heap offset=8
     i32.add
   )
-  (func $total (param $owner i32) (param $depth i32) (result i32)
+  (func $total (param $owner i32) (param $depth i32) (result i32) (local $t0 i32)
     ;; 25 |     below := if depth == 0: 0 else: total(owner, depth - 1)
     local.get $depth
     i32.eqz
-    if (result i32)
-      i32.const 0
+    if
     else
       local.get $owner
       local.get $depth
       i32.const 1
       i32.sub
       call $total
-    end
-    local.set $depth
+      local.set $t0
     ;; 26 |     measure(field) + below
+    end
     local.get $owner
     i32.load $heap offset=4
     local.get $owner
     i32.load $heap offset=8
     i32.add
-    ;; 25 |     below := if depth == 0: 0 else: total(owner, depth - 1)
-    local.get $depth
-    ;; 26 |     measure(field) + below
+    local.get $t0
     i32.add
   )
 )

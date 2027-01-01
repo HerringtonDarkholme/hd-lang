@@ -5,7 +5,7 @@
   (import "fixture" "impl['s] Scope['s].spawn[bool]" (func $"impl['s] Scope['s].spawn[bool]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Send] Handle[T].join[bool]" (func $"impl[T < Send] Handle[T].join[bool]" (param i32) (result i32)))
   (import "fixture" "free_block" (func $free_block (param i32)))
-  (import "fixture" "std/rt.alloc/table" (global $std/rt.alloc/table (mut i32)))
+  (import "fixture" "binding" (global $binding (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
   (func $run (param $n i32) (result i32)
     ;; 14 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: n > 0).join())
@@ -16,16 +16,18 @@
   (func $run#2 (param $env i32) (param $ctx i32) (result i32)
     ;; 14 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: n > 0).join())
     local.get $env
+    i32.const -8
+    i32.add
+    local.tee $ctx
+    local.get $env
     i32.load $heap offset=4
-    local.get $env
-    i32.const 4
-    i32.sub
-    local.tee $env
-    local.get $env
-    i32.load $heap
+    local.set $env
+    local.get $ctx
+    i32.load $heap offset=4
     i32.const -65536
     i32.and
-    i32.store $heap
+    i32.store $heap offset=4
+    local.get $env
     i32.const 0
     i32.gt_s
   )
@@ -58,12 +60,12 @@
     i32.and
     i32.eqz
     i32.and
-    global.get $std/rt.alloc/table
+    global.get $binding
     i32.const 0
     i32.ne
     i32.and
     if
-      global.get $std/rt.alloc/table
+      global.get $binding
       local.get $t0
       i32.const 2
       i32.shl

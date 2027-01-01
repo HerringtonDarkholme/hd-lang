@@ -1,7 +1,8 @@
 # @dump: wat
 # @build: v8
-# A loop of three waits resumes by one `br_table` on its state, whose default
-# is the entry. Values stay in frame slots: no second table loads them again.
+# A loop of three waits resumes by one switch on its state, here two comparisons.
+# Its cancelled run leaves by one more, which each wait on a cancelled child goes to
+# as well, so a wait holds no copy of that. Values stay in frame slots.
 use std.time.{Clock, Duration, sleep}
 
 # subject
