@@ -168,7 +168,7 @@ fn providers_of!(
     (List[string], List[Library]),
     string,
 ] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
-    sections := sections_of(program, &[IMPORTS, EXPORTS], &["hd.capabilities", "hd.build", "hd.c"])
+    sections := sections_of(&program, &[IMPORTS, EXPORTS], &["hd.capabilities", "hd.build", "hd.c"])
         .map_err(fn(why): "the run's program is damaged: $why")?
     found := said(&sections)
         .map_err(fn(fault):

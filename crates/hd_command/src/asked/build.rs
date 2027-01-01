@@ -122,6 +122,19 @@ impl Kept {
         self.modules.len() as u64 - 1
     }
 
+    /// Keeps `module` under the number `at`, which the program `hd` gave it.
+    fn put(&mut self, at: usize, module: Module) -> Result<(), String> {
+        // The program counts its modules from 0, and has none to spare.
+        if at > self.modules.len() + 65_536 {
+            return Err(format!("there is no module {at}"));
+        }
+        if at >= self.modules.len() {
+            self.modules.resize_with(at + 1, || None);
+        }
+        self.modules[at] = Some(module);
+        Ok(())
+    }
+
     /// Takes the module `at`, whose number then names nothing.
     pub(crate) fn take(&mut self, at: usize) -> Result<Module, String> {
         let module = self.modules.get_mut(at).and_then(Option::take);
@@ -417,6 +430,71 @@ pub(crate) fn put_sections<B: AsRef<[u8]>>(out: &mut Writer, sections: &[(u8, B)
         out.u8(*id);
         out.blob(body.as_ref());
     }
+}
+
+/// A module that the program `hd` compiled itself, for an engine.
+///
+/// cost: its bytes once.
+pub(super) fn module(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let at = number(r);
+    let linked = flag(r);
+    let key = r.hash();
+    let program = flag(r).then(|| r.hash());
+    let wasm = r.blob().to_vec();
+    whole(r)?;
+    let module = Module {
+        wasm,
+        linked,
+        native: None,
+        key,
+        program,
+    };
+    kept().put(at, module)?;
+    Ok(Vec::new())
+}
+
+/// Opens the native image at a path, or the one in an executable there, under a
+/// number: what it was made from, what it says of itself, and for an executable
+/// the keys of its configuration and of its stub. Or why there is none.
+pub(super) fn open_image(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let (at, path, executable) = (number(r), PathBuf::from(r.str()), r.u8());
+    whole(r)?;
+    let found = match executable {
+        0 => Native::open(&path).map(|image| (image, None)),
+        1 => Native::open(&path)
+            .or_else(|_| engine::in_process::open_standalone(&path))
+            .map(|image| (image, None)),
+        _ => engine::in_process::open_standalone_keys(&path)
+            .map(|(image, config, stub)| (image, Some((config, stub)))),
+    };
+    let mut out = Writer::default();
+    out.u8(found.is_ok().into());
+    match found {
+        Ok((image, baked)) => {
+            out.hash(image.key);
+            out.blob(&image.metadata);
+            out.u8(baked.is_some().into());
+            if let Some((config, stub)) = baked {
+                out.hash(config);
+                out.hash(stub);
+            }
+            kept().put(at, Module::native(image))?;
+        }
+        Err(why) => out.str(&why),
+    }
+    Ok(out.bytes)
+}
+
+/// The keys of the code that this engine makes, and of an executable's stub.
+pub(super) fn image_keys(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let (epochs, executable) = (flag(r), flag(r));
+    whole(r)?;
+    let mut out = Writer::default();
+    out.hash(engine::in_process::native_key(epochs)?);
+    if executable {
+        out.hash(engine::in_process::standalone_key()?);
+    }
+    Ok(out.bytes)
 }
 
 /// Writes a module to a file.

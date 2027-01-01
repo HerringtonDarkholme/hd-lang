@@ -64,7 +64,7 @@ let NATIVE: List[u8] = [0x68, 0x64, 0x70, 0x32]
 # Cost: the heads of the module's sections.
 fn artifact_of(program: &List[u8]) -> Artifact:
     name := "hd.program"
-    native := sections_of(program.clone(), &[], &[name])
+    native := sections_of(program, &[], &[name])
         .is_ok_and(fn(sections):
             sections.iter()
                 # The name of a custom section, after its length, is part of it.

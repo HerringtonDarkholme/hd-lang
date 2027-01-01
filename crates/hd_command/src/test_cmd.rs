@@ -194,6 +194,29 @@ pub(crate) fn push_built(
     Ok(if built { ans.bytes } else { out.reply })
 }
 
+/// `test package`: the package whose cases run, which the program `hd` built
+/// itself. It keeps what names the frames of a panic.
+pub(crate) fn handed(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let root = PathBuf::from(r.str());
+    let built = (0..r.count())
+        .map(|_| Built {
+            wasm: flag(r).then(|| r.blob().to_vec()),
+            here: flag(r),
+            file: r.str().to_owned(),
+            classes: r.str().into(),
+            rebuild: None,
+            line_table: OnceLock::new(),
+        })
+        .collect();
+    whole(r)?;
+    *lock(&PACKAGE) = Some(Arc::new(Package {
+        root,
+        set_ids: Vec::new(),
+        built,
+    }));
+    Ok(Vec::new())
+}
+
 /// `test kept`: loads previously cached test modules from `place` into the
 /// active [`Package`], returning `[1]` on hit or `[0]` on miss.
 pub(crate) fn kept(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {

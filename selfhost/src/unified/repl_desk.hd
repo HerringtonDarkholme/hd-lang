@@ -31,7 +31,7 @@ use pkg.types.wire.{Reader, Writer, reader, writer}
 use pkg.unified.{Asked, Std}
 use pkg.unified.blobs.BlobSlice
 use pkg.unified.host.Shared
-use pkg.unified.sources.{SourceFile, SourceSet, overlay, source_file}
+use pkg.unified.sources.{SourceFile, SourceSet, listed_set, overlay, source_file}
 use std.fs.{FsWrite, write_bytes}
 use std.mem.take
 use std.path.Path
@@ -102,13 +102,14 @@ fn loaded(
         id := r.u64()
         named.push(sets.get(usize(id)).ok_or("there is no source set $id")?)
     let .Some(package) = named.get(0) else:
-        return .Ok((Arc::new(SourceSet {}), []))
+        return .Ok((Arc::new(listed_set([])), []))
     deps := [for dep in named.iter().skip(1) => library(dep.get())]
     .Ok((package, deps))
 
 fn library(set: &SourceSet) -> Arc[SourceSet]:
-    let mut library = set.clone()
-    library.files.retain(fn(f): role_of(f.name()) == Role.Lib)
+    files := [for f in &set.files if role_of(f.name()) == Role.Lib => f.clone()]
+    let mut library = listed_set(files, set.identity)
+    library.beside = set.beside.clone()
     Arc::new(library)
 
 # `base` with `files` over it, which to a run is the same set.
