@@ -78,7 +78,7 @@ fn a_body_of_more_statements_gives_the_driver_no_more_to_decode() {
         let bytes = bodies
             .into_iter()
             .map(|(_, b)| b)
-            .max_by_key(|b| b.len())
+            .max_by_key(Vec::len)
             .expect("a body");
         let block = u32::from_le_bytes(bytes[4..8].try_into().expect("the header"));
         (block, bytes.len())

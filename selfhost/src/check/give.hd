@@ -227,9 +227,9 @@ tests:
         # Of each its key, its profile's flag, its hash, and how long its index and the
         # bytes before that are.
         rows := [for _ in 0..r.count() => (r.hash(), r.u8(), r.hash(), r.u32(), r.u32())]
-        indexes := [for (_, _, _, len, _) in &rows => [for _ in 0..*len => r.u8()]]
+        indexes := [for (_, _, _, len, _) in &rows => [for _ in 0..len => r.u8()]]
         for ((_, _, _, _, len), index) in rows.iter().zip(indexes):
-            let mut bytes = [for _ in 0..*len => r.u8()]
+            let mut bytes = [for _ in 0..len => r.u8()]
             bytes.extend(index)
             if bytes.is_empty():
                 out.push("-")
