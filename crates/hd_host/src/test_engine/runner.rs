@@ -85,9 +85,11 @@ fn instantiate(
                 test: Some(*kind),
             });
             let mut linker = linker.clone();
-            crate::engine::link_heap(&mut linker, &mut *store, module)
-                .map_err(hd_engine::Error::msg)
-                .and_then(|()| linker.instantiate(&mut *store, module))
+            if !module.is_native_mem() {
+                crate::engine::link_heap(&mut linker, &mut *store, module)
+                    .map_err(hd_engine::Error::msg)?;
+            }
+            linker.instantiate(&mut *store, module)
         }
     }
 }

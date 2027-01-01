@@ -124,7 +124,8 @@ pub let INLINED: u32 = 0x10000000
 ## Marker `Odbgloc` base for PC-indexed hardware traps in native OS-memory mode
 ## (`TRAP_LOC | trap_code` precedes `Jhlt`, consumed by `hd_engine::compile::link`
 ## to populate `Code::traps` / patch ARM64 `udf` without touching `BELOW`).
-pub let TRAP_LOC: u32 = 0x70000000
+## Fits in QBE's 29-bit `Odbgloc` payload (`< 0x2000_0000`).
+pub let TRAP_LOC: u32 = 0x1fffff00
 
 pub struct Func:
     pub env: *Env

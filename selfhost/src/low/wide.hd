@@ -63,7 +63,7 @@ fn store(out: &mut Func, ty: Ty, at: u32, off: u32, v: u32) -> void:
 
 ## `f` with every wide signature, its own and those that it calls, over the
 ## stack. A reference is a `reference`.
-pub fn run(f: &Func, reference: Ty) -> Func:
+pub fn run(f: &Func, reference: Ty, os_memory: bool = false) -> Func:
     let mut out = Func { vars: f.vars.clone() }
     word := if reference == .I64: I64 else: I32
     own := is_wide(&f.params, &f.results)
@@ -94,8 +94,11 @@ pub fn run(f: &Func, reference: Ty) -> Func:
                 last := u64(out.params.len() - 1)
                 at := out.add(.Param, .Some(reference), &[], imm=last)
                 wide := if reference == .I64: at else: out.add(.WidenU, .Some(.I64), &[at])
-                heap := out.add(.Heap, .Some(.Ptr), &[])
-                base = out.add(.Offset, .Some(.Ptr), &[heap, wide])
+                base = if os_memory:
+                    out.add(.PtrOf, .Some(.Ptr), &[wide])
+                else:
+                    heap := out.add(.Heap, .Some(.Ptr), &[])
+                    out.add(.Offset, .Some(.Ptr), &[heap, wide])
                 for k in 0..frame.params.classes.len():
                     given.push(load(&mut out, f.params[k], base, frame.params.offsets[k]))
         op := f.op[i]

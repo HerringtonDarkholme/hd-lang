@@ -160,10 +160,10 @@ fn jobs(words: &mut Words, word: string) -> Result[usize?, string]:
         _ => .Err("`--jobs $value`: N is a whole number of at least 1")
 
 fn target(words: &mut Words, word: string) -> Result[string?, string]:
-    missing := "`--target` needs a value: wasm32 or wasm64"
+    missing := "`--target` needs a value: native, wasm32 or wasm64"
     match words.value(word, "--target", missing)?:
         .Some(name) if name != "native" && name != "wasm32" && name != "wasm64" =>
-            .Err("`--target $name`: the Wasm target is wasm32 or wasm64")
+            .Err("`--target $name`: the target is native, wasm32 or wasm64")
         found => .Ok(found)
 
 fn time_limit(words: &mut Words, word: string) -> Result[u64?, string]:
@@ -293,8 +293,8 @@ tests:
             ("--target=native", "false  0 native"),
             ("a --target wasm64", "false  0 awasm64"),
             ("--target=wasm32", "false  0 wasm32"),
-            ("--target", "`--target` needs a value: wasm32 or wasm64"),
-            ("--target x86", "`--target x86`: the Wasm target is wasm32 or wasm64"),
+            ("--target", "`--target` needs a value: native, wasm32 or wasm64"),
+            ("--target x86", "`--target x86`: the target is native, wasm32 or wasm64"),
             ("--jobs=", "`--jobs `: N is a whole number of at least 1"),
             ("a --engine node", "false  0 a,Engine.Node"),
             ("--engine=native", "false  0 Engine.Native"),

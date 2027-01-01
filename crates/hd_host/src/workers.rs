@@ -41,6 +41,7 @@ impl Spawn {
 }
 
 /// What a worker is made of: the parent's engine and module.
+#[derive(Clone)]
 pub(crate) struct Spawn {
     pub(crate) config: crate::engine::EngineConfig,
     pub(crate) engine: Arc<hd_engine::Engine>,
@@ -63,6 +64,9 @@ pub(crate) struct State {
     /// The heap a program that starts threads shares with them
     /// (`module.rt.thread.heap`); unused (`None`) in native-pointer mode.
     pub(crate) heap: Option<hd_engine::SharedMemory>,
+    /// Shared `.rodata` mapping (including its writable static tail) shared
+    /// across all threads of a native-pointer instance.
+    pub(crate) rodata: Option<Arc<hd_engine::MappedRodata>>,
     /// Shared across native-pointer threads sharing the process address space;
     /// set once `thread_spawn` starts a native OS thread so host reads/writes
     /// switch to relaxed `AtomicU8` accesses.
@@ -209,6 +213,7 @@ fn start(spawn: &Spawn) -> Option<mpsc::Sender<Job>> {
 /// caller waits for that. Cost: one thread and one instance per thread.
 pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: usize) -> bool {
     let (tx, rx) = mpsc::channel();
+    let child_spawn = spawn.clone();
     let (engine, module, package) = (
         Arc::clone(&spawn.engine),
         Arc::clone(&spawn.module),
@@ -231,6 +236,7 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: 
                 None,
                 network,
             );
+            host.workers.spawn = Some(child_spawn);
             host.workers.heap = Some(heap);
             let run = crate::engine::new_store(&engine, host, epochs)
                 .map_err(|e| format!("{e:?}"))
@@ -328,15 +334,22 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: 
 /// the real 64-bit `block` pointer directly to `hd.thread(block, stopped)`.
 ///
 /// Cost: one OS thread and one compact `VmCtx` per thread.
-pub(crate) fn start_native_thread(spawn: &Spawn, threaded: Arc<AtomicBool>, block: usize) -> bool {
+pub(crate) fn start_native_thread(
+    spawn: &Spawn,
+    threaded: Arc<AtomicBool>,
+    rodata: Option<Arc<hd_engine::MappedRodata>>,
+    block: usize,
+) -> bool {
     let (tx, rx) = mpsc::channel();
-    let (engine, module, package, test) = (
+    let child_spawn = spawn.clone();
+    let (engine, module, package) = (
         Arc::clone(&spawn.engine),
         Arc::clone(&spawn.module),
         spawn.package.clone(),
-        spawn.test,
     );
-    let profile = spawn.profile;
+    #[cfg(feature = "compiler")]
+    let test = spawn.test;
+    let (profile, network) = (spawn.profile, spawn.network);
     let epochs = spawn.config.epochs;
     let started = std::thread::Builder::new()
         .name("hd-thread".into())
@@ -349,15 +362,28 @@ pub(crate) fn start_native_thread(spawn: &Spawn, threaded: Arc<AtomicBool>, bloc
                 String::new(),
                 hd_run::Grants::default(),
                 None,
+                network,
             );
+            host.workers.spawn = Some(child_spawn);
+            host.workers.rodata = rodata.clone();
             host.workers.threaded = threaded;
             let run = crate::engine::new_store(&engine, host, epochs)
                 .map_err(|e| format!("{e:?}"))
                 .and_then(|mut store| {
+                    if let Some(rodata) = rodata {
+                        store.set_shared_rodata(rodata);
+                    }
                     let mut linker = hd_engine::Linker::new(&engine);
-                    if let Some(kind) = test {
+                    #[cfg(feature = "compiler")]
+                    let is_test = if let Some(kind) = test {
                         crate::host::define_test(&mut linker, &module, kind)?;
+                        true
                     } else {
+                        false
+                    };
+                    #[cfg(not(feature = "compiler"))]
+                    let is_test = false;
+                    if !is_test {
                         let mut defined = hd_base::HashSet::default();
                         crate::host::package::define_absent(
                             &mut linker,

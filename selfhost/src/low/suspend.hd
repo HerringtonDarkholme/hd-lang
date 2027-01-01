@@ -301,7 +301,7 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
         stores: fr.stores,
         size: fr.size,
     }
-    out := over(&f, &mut k)
+    out := over(&f, &mut k, l.os_memory)
     l.program.frame_size(k.size)
     .Ok(out)
 

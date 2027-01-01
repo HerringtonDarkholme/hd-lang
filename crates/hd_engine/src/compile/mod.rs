@@ -472,8 +472,9 @@ mod builder {
     }
 
     /// Marker `Odbgloc` base emitted by `selfhost/src/qbe/func.hd` right before
-    /// `Jhlt` in native OS-memory mode (`TRAP_LOC | trap_code`).
-    const TRAP_LOC: u32 = 0x7000_0000;
+    /// `Jhlt` in native OS-memory mode (`TRAP_LOC | trap_code`). Fits in QBE's
+    /// 29-bit `Odbgloc` payload (`< 0x2000_0000`).
+    const TRAP_LOC: u32 = 0x1FFF_FF00;
     const TRAP_LOC_END: u32 = TRAP_LOC + 32;
 
     /// The place of a function whose body is in place of the one call of it.
@@ -543,7 +544,7 @@ mod builder {
         for unit in units {
             inlined.push(next);
             next = (next.checked_add(unit.place.inlined))
-                .filter(|places| *places < NO_LOC - INLINED)
+                .filter(|places| *places < TRAP_LOC - INLINED)
                 .ok_or_else(|| bad("the module is too large"))?;
         }
         let wasm = |k: usize, wasm: u32| match wasm & !FRAMED {

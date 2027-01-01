@@ -38,6 +38,7 @@
 use std.rt.cycle.{keep, suspect}
 use std.rt.hint.{allocator, inline}
 use std.rt.memory.{
+    address_of,
     atomic_add_u64,
     atomic_compare_exchange_u32,
     atomic_compare_exchange_usize,
@@ -191,7 +192,10 @@ pub struct OsHooks:
     pub os_notify: fn(usize, u32) -> u32
 
 # Module state: starts at 0 / .None so the module requires no static initializer.
+# `global_state` is a per-thread fast-path cache of `shared_global_state`, which
+# lives in a writable static slot shared across all OS threads when `threaded()`.
 let global_state: usize = 0
+let shared_global_state: usize = 0
 let cur_heap: usize = 0
 let active_hooks: OsHooks? = .None
 
@@ -375,7 +379,24 @@ fn bump_at(span: usize) -> usize:
 fn slots() -> usize:
     4 * word()
 
-# GlobalState initialization (once per process).
+# GlobalState initialization (once per process; cached per thread).
+@inline(.Always)
+fn get_global() -> usize:
+    g := global_state
+    if g != 0:
+        return g
+    if !threaded():
+        return 0
+    load_shared_global()
+
+@inline(.Never)
+fn load_shared_global() -> usize:
+    at := atomic_load_usize(address_of(&shared_global_state))
+    if at > 1:
+        global_state = at
+        return at
+    0
+
 @inline(.Always)
 fn ensure_global() -> usize:
     g := global_state
@@ -385,12 +406,30 @@ fn ensure_global() -> usize:
 
 @inline(.Never)
 fn init_global() -> usize:
-    g := call_os_alloc(RADIX_NODE_BYTES, RADIX_NODE_BYTES)
-    if g == 0:
-        panic_with("heap-exhausted", "cannot allocate global allocator state")
-    init_classes(g)
-    global_state = g
-    g
+    if !threaded():
+        g := call_os_alloc(RADIX_NODE_BYTES, RADIX_NODE_BYTES)
+        if g == 0:
+            panic_with("heap-exhausted", "cannot allocate global allocator state")
+        init_classes(g)
+        global_state = g
+        return g
+    slot := address_of(&shared_global_state)
+    let at = atomic_load_usize(slot)
+    if at == 0 && atomic_compare_exchange_usize(slot, 0, 1) == 0:
+        g := call_os_alloc(RADIX_NODE_BYTES, RADIX_NODE_BYTES)
+        if g == 0:
+            atomic_store_usize(slot, 0)
+            _ := call_os_notify(slot, u32(0xffffffff))
+            panic_with("heap-exhausted", "cannot allocate global allocator state")
+        init_classes(g)
+        atomic_store_usize(slot, g)
+        _ := call_os_notify(slot, u32(0xffffffff))
+        at = g
+    while at <= 1:
+        _ := call_os_wait_u32(slot, 1, -1i64)
+        at = atomic_load_usize(slot)
+    global_state = at
+    at
 
 # Populates the 32 size-class byte sizes and ceil(2^48 / bytes) reciprocals
 # once in `GlobalState`, matching `std.rt.alloc` byte-for-byte.
@@ -431,12 +470,12 @@ fn span_pages(class: usize) -> usize:
 
 ## Current root node address of the 3-level radix directory (0 if empty).
 pub fn rtree_root() -> usize:
-    g := global_state
+    g := get_global()
     if g == 0: 0 else: usize(atomic_load_u64(g + G_RTREE_ROOT_OFF))
 
 ## Number of 4 KiB radix nodes currently allocated.
 pub fn rtree_nodes_count() -> usize:
-    g := global_state
+    g := get_global()
     if g == 0: 0 else: load_usize(g + G_RTREE_NODES_OFF)
 
 fn alloc_radix_node(g: usize) -> usize:
@@ -450,7 +489,7 @@ fn alloc_radix_node(g: usize) -> usize:
 ## Returns 0 for null, >= 2^48, unmapped, static, stack, or arbitrary integers.
 @inline(.Always)
 pub fn rtree_lookup_u64(addr: u64) -> u64:
-    g := global_state
+    g := get_global()
     if g == 0 || addr == 0 || addr >= VA_LIMIT:
         return 0
     root := usize(atomic_load_u64(g + G_RTREE_ROOT_OFF))
@@ -521,7 +560,7 @@ pub fn rtree_set_range_u64(base: u64, bytes: u64, entry: u64) -> void:
 ## Clears every 2 MiB chunk in `[base .. base + bytes)` to 0 and fences so
 ## concurrent `block_of` readers never touch unmapped VA after `os_free`.
 pub fn rtree_clear_range_u64(base: u64, bytes: u64) -> void:
-    g := global_state
+    g := get_global()
     if g == 0 || bytes == 0 || base == 0 || base >= VA_LIMIT:
         return
     limit := if bytes > VA_LIMIT - base: VA_LIMIT else: base + bytes
@@ -733,7 +772,7 @@ pub fn retire() -> void:
     h := cur_heap
     if h == 0:
         return
-    g := global_state
+    g := get_global()
     store_usize(h + H_STATE_OFF, 2)
     mutex_lock(g + G_LIST_LOCK_OFF)
     store_usize(h + H_NEXT_RETIRED_OFF, load_usize(g + G_RETIRED_HEAPS_OFF))
@@ -793,7 +832,7 @@ fn account_returned(h: usize, count: usize) -> void:
 # Allocates a fresh 2 MiB aligned segment, initializes its header, links it
 # into `G_LIVE_SEGS`, and publishes `seg | TAG_SEGMENT` in the radix tree.
 fn alloc_segment(h: usize) -> usize:
-    g := global_state
+    g := ensure_global()
     seg := call_os_alloc(SEG_SIZE, SEG_SIZE)
     if seg == 0:
         panic_with("heap-exhausted", "an allocation does not fit the heap")
@@ -857,7 +896,7 @@ fn return_pages(h: usize, seg: usize, first_idx: usize, count: usize) -> void:
     seg_used := load_usize(seg + SEG_USED_PAGES_OFF) - count
     store_usize(seg + SEG_USED_PAGES_OFF, seg_used)
     if seg_used == 0:
-        g := global_state
+        g := get_global()
         unlink_seg_from_heap(h, seg)
         unlink_global_seg(g, seg)
         rtree_clear_range_u64(u64(seg), u64(SEG_SIZE))
@@ -932,7 +971,7 @@ fn alloc_small(h: usize, class: usize) -> usize:
     if freed != 0:
         store_usize(at, load_usize(freed))
         return freed
-    g := global_state
+    g := get_global()
     span := class_head(h, class)
     if span != 0:
         free_slot := load_usize(span)
@@ -953,7 +992,7 @@ fn alloc_small(h: usize, class: usize) -> usize:
 
 @inline(.Never)
 fn alloc_from_span(h: usize, class: usize) -> usize:
-    g := global_state
+    g := get_global()
     let span = class_head(h, class)
     if span == 0:
         reclaim()
@@ -1015,7 +1054,7 @@ fn alloc_huge(h: usize, size: usize) -> usize:
         panic_with("heap-exhausted", "an allocation does not fit the heap")
     if (run_base & SEG_MASK) != 0:
         panic_with("heap-exhausted", "os_alloc returned an unaligned huge block")
-    g := global_state
+    g := ensure_global()
     store_usize(run_base + HUGE_USABLE_OFF, usable_bytes)
     store_usize(run_base + HUGE_MAPPED_OFF, mapped_bytes)
     atomic_store_usize(run_base + HUGE_OWNER_OFF, h)
@@ -1069,7 +1108,7 @@ pub fn free_block(address: usize) -> void:
         free_huge_local(h, run_base)
 
 fn free_segment_block_local(h: usize, seg: usize, address: usize) -> void:
-    g := global_state
+    g := get_global()
     let page_idx = (address - seg) >> 16
     if page_idx == 0:
         return
@@ -1123,7 +1162,7 @@ fn free_segment_block_local(h: usize, seg: usize, address: usize) -> void:
         return_pages(h, seg, page_idx, count)
 
 fn free_huge_local(h: usize, run_base: usize) -> void:
-    g := global_state
+    g := get_global()
     usable_bytes := load_usize(run_base + HUGE_USABLE_OFF)
     mapped_bytes := load_usize(run_base + HUGE_MAPPED_OFF)
     usable_pages := usable_bytes / PAGE
@@ -1251,7 +1290,7 @@ fn block_of_fast(address: usize) -> usize:
         if page_idx == 0:
             return 0
         pdesc := atomic_load_u64(seg_page_addr(seg, page_idx))
-        g := global_state
+        g := get_global()
         # Hot path 1: first page of a class span (1..=32).
         class_idx := pdesc.wrapping_sub(PAGE_TAG_UNIT + 1)
         if class_idx < 32:
@@ -1398,7 +1437,7 @@ pub fn block_bytes(block: usize) -> usize:
             pdesc = atomic_load_u64(seg_page_addr(seg, usize(pdesc & PAGE_CONT_PAGE_MASK)))
         class_idx := pdesc.wrapping_sub(PAGE_TAG_UNIT + 1)
         if class_idx < 32:
-            class_size_val(global_state, usize(class_idx))
+            class_size_val(get_global(), usize(class_idx))
         else if pdesc >= 2 * PAGE_TAG_UNIT && pdesc < 3 * PAGE_TAG_UNIT:
             usize(pdesc & PAGE_LOW_MASK) * PAGE
         else:
@@ -1457,7 +1496,7 @@ pub fn shared_cycle_counts() -> usize:
 ## Shared atomic inbox for deferred candidate buffers from ended threads.
 ## When `consumer` is true, only heap 1 (the main thread) consumes it.
 pub fn orphan_candidates(consumer: bool) -> usize:
-    g := global_state
+    g := get_global()
     if g == 0:
         return 0
     if consumer && current_heap_id() != 1:
@@ -1470,7 +1509,7 @@ pub fn orphan_candidates(consumer: bool) -> usize:
 
 ## First live 2 MiB segment in the allocator's global list, or 0.
 pub fn first_live_segment() -> usize:
-    g := global_state
+    g := get_global()
     if g == 0: 0 else: load_usize(g + G_LIVE_SEGS_OFF)
 
 ## Next live 2 MiB segment after `seg`, or 0.
@@ -1479,7 +1518,7 @@ pub fn next_live_segment(seg: usize) -> usize:
 
 ## First live huge block header (`run_base`) in the global list, or 0.
 pub fn first_live_huge() -> usize:
-    g := global_state
+    g := get_global()
     if g == 0: 0 else: load_usize(g + G_LIVE_HUGES_OFF)
 
 ## Next live huge block header after `run_base`, or 0.
@@ -1488,12 +1527,12 @@ pub fn next_live_huge(run_base: usize) -> usize:
 
 ## Number of currently mapped 2 MiB segments.
 pub fn live_segment_count() -> usize:
-    g := global_state
+    g := get_global()
     if g == 0: 0 else: load_usize(g + G_LIVE_SEG_COUNT_OFF)
 
 ## Number of currently mapped huge blocks.
 pub fn live_huge_count() -> usize:
-    g := global_state
+    g := get_global()
     if g == 0: 0 else: load_usize(g + G_LIVE_HUGE_COUNT_OFF)
 
 ## Walks all live segments and huge blocks in O(live segments + bumped slots)
@@ -1501,7 +1540,7 @@ pub fn live_huge_count() -> usize:
 ## Skips free pages, empty spans, and slots on a span's free list (using the
 ## 512-byte bitmap in `GlobalState` with zero heap allocation).
 pub fn find_live_block(predicate: fn(usize) -> bool) -> usize:
-    g := global_state
+    g := get_global()
     if g == 0:
         return 0
     # 1. Walk all live 2 MiB segments.
@@ -1581,7 +1620,7 @@ fn scan_span_live(g: usize, span: usize, class_idx: usize, predicate: fn(usize) 
 ## radix nodes, heap records, and global state) and resets hooks. Only safe
 ## when no concurrent threads are running (test teardown).
 pub fn teardown_for_test() -> void:
-    g := global_state
+    g := get_global()
     if g != 0:
         # 1. Free all live huge blocks.
         let run_base = load_usize(g + G_LIVE_HUGES_OFF)
@@ -1620,6 +1659,8 @@ pub fn teardown_for_test() -> void:
             h = next
         # 5. Free GlobalState itself.
         call_os_free(g, RADIX_NODE_BYTES)
+    if threaded():
+        atomic_store_usize(address_of(&shared_global_state), 0)
     global_state = 0
     cur_heap = 0
     active_hooks = .None

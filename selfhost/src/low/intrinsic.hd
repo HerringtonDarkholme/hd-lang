@@ -122,12 +122,16 @@ pub fn intrinsic(
         _ := l.f.add(.Fence, .None, &[])
         return .Ok(.Some([]))
     if key == "mem_pages":
+        if l.os_memory:
+            return .Ok(.Some([l.index(l.f.number(.I64, 0))]))
         n := l.f.add(.Pages, .Some(.I64), &[])
         return .Ok(.Some([l.index(n)]))
     if key == "descriptor_glue_mask":
         n := l.f.number(.I64, u64(GLUE))
         return .Ok(.Some([l.index(n)]))
     if key == "mem_grow":
+        if l.os_memory:
+            return .Ok(.Some([l.f.number(.I32, 0), l.index(l.f.number(.I64, 0))]))
         # Too many pages read as `.None`.
         more := l.one(args[0])?
         by := l.wide(more)

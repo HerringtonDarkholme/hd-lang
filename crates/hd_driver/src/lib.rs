@@ -1494,7 +1494,7 @@ fn encode_driver_request(
         w.u64(seed);
     }
     for f in features_list {
-        w.u8(u8::from(f.native));
+        w.u8(u8::from(f.native || packages.wasm_target.is_os_memory()));
     }
     for f in features_list {
         w.u8(f.bits());

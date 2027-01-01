@@ -456,8 +456,15 @@ impl Instance {
         let core = &store.as_context().0.core;
         self.data(core)
             .rodata
-            .as_ref()
+            .as_deref()
             .map(crate::rodata::MappedRodata::base)
+    }
+
+    /// Returns the shared `.rodata` mapping of this native-pointer instance,
+    /// if any, so spawned threads can share the same static data segment.
+    #[must_use]
+    pub fn shared_rodata(&self, store: impl AsContext) -> Option<Arc<crate::rodata::MappedRodata>> {
+        self.data(&store.as_context().0.core).rodata.clone()
     }
 
     /// Sets the host reply buffer `(ptr, len)` in a native-pointer instance's
@@ -643,12 +650,21 @@ impl Instance {
             tables.push(u32::try_from(core.tables.len() - 1)?);
         }
 
-        // Instantiate `.rodata`, apply all 64-bit fixups in O(fixups), and
-        // protect read-only (keeping any writable static tail RW) before
-        // publishing `rodata_base` in `VmCtx`.
-        let rodata = inner
-            .rodata
-            .instantiate_with_rw(inner.rodata_rw_offset, |func| inner.function_addr(func))?;
+        // Instantiate `.rodata` (or reuse the parent thread's shared mapping),
+        // applying all 64-bit fixups in O(fixups) and protecting read-only
+        // (keeping any writable static tail RW) before publishing `rodata_base`
+        // in `VmCtx`.
+        let rodata = if let Some(shared) = core.shared_rodata.clone() {
+            shared
+        } else {
+            Arc::new(
+                inner
+                    .rodata
+                    .instantiate_with_rw(inner.rodata_rw_offset, |func| {
+                        inner.function_addr(func)
+                    })?,
+            )
+        };
         let rodata_base = rodata.base() as u64;
 
         let vmctx = VmCtx::for_layout(vmctx_layout)?;

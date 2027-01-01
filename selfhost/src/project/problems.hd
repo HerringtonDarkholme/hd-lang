@@ -190,7 +190,7 @@ pub fn problems(m: &Manifest, toolchain: string) -> List[Problem]:
                     out.push(
                         invalid(
                             target.line,
-                            "`[build] target` is the string \"wasm32\" or \"wasm64\"",
+                            "`[build] target` is the string \"native\", \"wasm32\", or \"wasm64\"",
                         ),
                     )
         _ => ()

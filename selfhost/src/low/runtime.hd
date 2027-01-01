@@ -90,7 +90,7 @@ impl Rt:
     pub fn finish(self) -> Unit:
         let mut b = self.ended()
         if b.program.native && wide.needed(&b.f):
-            b.f = wide.run(&b.f, b.reference())
+            b.f = wide.run(&b.f, b.reference(), b.program.os_memory)
         slots := b.f.op.contains(&Op.Slot) && !b.program.os_memory
         first := b.names.from.len()
         if slots:

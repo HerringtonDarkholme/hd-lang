@@ -275,6 +275,23 @@ pub fn installed!(
             .Some(Fetched { host: source.host, version: source.version, key: source.key })
     .Ok(Installed { package: one(taken!(loader.finish(), started, builds)?)?, fetched })
 
+fn target_of(builds: &Builds, program: &Program) -> string:
+    if (
+        builds.target.is_none()
+        && program.target.is_none()
+        && !builds.named_engine
+        && has_js_only_host(program)
+    ):
+        return "wasm32"
+    builds.wasm(manifest=program.target)
+
+fn has_js_only_host(program: &Program) -> bool:
+    program.host_packages.any(fn(hp):
+        hp.declarations.as_ref()
+            .and_then(fn(d): d.providers.as_ref())
+            .is_some_and(fn(list): list.iter().any(fn(p): !p.binds_c()))
+    )
+
 ## Has the compiler take what a loader found from the time `started` on.
 fn taken!(
     loaded: Loaded,
@@ -286,7 +303,7 @@ fn taken!(
     contents := contents!(&compiler, &loaded, started)?
     for program in &mut loaded.programs:
         match program:
-            .Ok(program) => program.target = .Some(builds.wasm(manifest=program.target))
+            .Ok(program) => program.target = .Some(target_of(builds, program))
             .Err(_) => ()
     let mut w = writer()
     contents.put(&mut w)
@@ -304,7 +321,7 @@ fn taken!(
             hashes := &contents.hashes[program.files]
             basis = .Some(
                 Basis {
-                    toolchain: compiler.toolchain(builds.wasm(manifest=program.target)),
+                    toolchain: compiler.toolchain(target_of(builds, &program)),
                     hd: compiler.hd,
                     inputs: contents.inputs[i],
                     files: [for (file, hash) in own.files.iter().zip(hashes) => (*file, *hash)],

@@ -61,6 +61,9 @@ pub(crate) struct Core {
     stack: Option<Map>,
     /// Compact VM contexts for native-pointer instances (no `Heap`/`BELOW`).
     pub vmctxs: Vec<VmCtx>,
+    /// Optional shared `.rodata` mapping passed from a parent instance to a
+    /// spawned thread's store so all threads share one writable static tail.
+    pub shared_rodata: Option<Arc<MappedRodata>>,
     /// Last, as the code of the instances and what they hold are in them.
     pub heaps: Vec<Heap>,
 }
@@ -84,9 +87,9 @@ pub(crate) struct InstanceData {
     pub module: Module,
     /// Where the instance keeps its context slots (`r15`/`x28`).
     pub backing: ContextBacking,
-    /// Read-only `.rodata` mapping for native-pointer instances (`None` for
-    /// linear-memory Wasm instances).
-    pub rodata: Option<MappedRodata>,
+    /// Read-only `.rodata` mapping (with optional RW static tail) for
+    /// native-pointer instances (`None` for linear-memory Wasm instances).
+    pub rodata: Option<Arc<MappedRodata>>,
     pub memories: Vec<u32>,
     pub tables: Vec<u32>,
     pub globals: Vec<GlobalData>,
@@ -217,6 +220,7 @@ impl Core {
             fuel: 0,
             stack: None,
             vmctxs: Vec::new(),
+            shared_rodata: None,
             heaps: Vec::new(),
         }
     }
@@ -474,6 +478,13 @@ impl<T: 'static> Store<T> {
 
     pub fn get_fuel(&self) -> Result<u64> {
         self.as_context().get_fuel()
+    }
+
+    /// Shares an existing `.rodata` mapping (including its writable static
+    /// tail) with native-pointer instances created in this store, so spawned
+    /// program threads see the same static variables as the parent thread.
+    pub fn set_shared_rodata(&mut self, rodata: Arc<MappedRodata>) {
+        self.0.core.shared_rodata = Some(rodata);
     }
 }
 

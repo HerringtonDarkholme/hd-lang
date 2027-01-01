@@ -2,7 +2,7 @@
 ## call stores its result in globals and every later one reads them, as
 ## rustc's queries memoize a result behind their key. A fact's flag is 2
 ## while its body runs, so a fact that reads itself panics.
-use pkg.emit.code.I32
+use pkg.emit.code.{I32, I64}
 use pkg.emit.emitter.Em
 use pkg.emit.op
 use pkg.emit.own
@@ -26,8 +26,9 @@ pub fn applies(em: &Em) -> bool:
 pub fn global(em: &Em, results: &List[u8], k: usize) -> Global:
     .Storage(em.key, u32(k), results.get(k).unwrap_or(I32))
 
-pub fn note() -> Sym:
-    .Import(Import { module: "hd:rt", name: "fact", params: [I32], results: [] })
+pub fn note(os_memory: bool = false) -> Sym:
+    let params: List[u8] = if os_memory: [I64, I64] else: [I32]
+    .Import(Import { module: "hd:rt", name: "fact", params, results: [] })
 
 ## The count that the globals' value takes where the body states one at
 ## `where`.

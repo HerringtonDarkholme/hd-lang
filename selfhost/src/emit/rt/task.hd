@@ -127,7 +127,10 @@ impl['a] HostLeaf['a]:
             .Buf(t) => receive(b, t)
 
 fn buffer_byte(b: &mut Rt, at: u32) -> u32:
-    from := b.exchange(b.number(0))
+    from := if b.os_memory:
+        b.f.add(.ReplyPtr, .Some(.Ptr), &[])
+    else:
+        b.exchange(b.number(0))
     b.f.add(.LoadU, .Some(.I32), &[from], imm=u64(at), size=1)
 
 ## The leaves of a leaf's arguments, from the frame's start.

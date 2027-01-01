@@ -541,7 +541,7 @@ tests:
         (
             "--release --engine native",
             [
-                "programs jobs=0 /work",
+                "programs jobs=0 target=native /work",
                 "module 0 entry=src/main.hd release native own image exe there=/work/build/release/shop",
                 "executable 7 /work/build/release/shop shop limits: consent:",
             ],
@@ -557,7 +557,7 @@ tests:
         (
             "--engine native --format native",
             [
-                "programs jobs=0 /work",
+                "programs jobs=0 target=native /work",
                 "module 0 entry=src/main.hd native own image there=/work/build/debug/shop.native",
                 "native 7 /work/build/debug/shop.native",
             ],
@@ -565,7 +565,7 @@ tests:
         (
             "--release --engine native --format native",
             [
-                "programs jobs=0 /work",
+                "programs jobs=0 target=native /work",
                 "module 0 entry=src/main.hd release native own image there=/work/build/release/shop.native",
                 "native 7 /work/build/release/shop.native",
             ],
@@ -581,7 +581,7 @@ tests:
         (
             "--release --engine native src/a.hd",
             [
-                "programs jobs=0 /work",
+                "programs jobs=0 target=native /work",
                 "module 0 entry=src/a.hd release native own image exe there=/work/build/release/files/a",
                 "executable 7 /work/build/release/files/a a limits: consent:",
             ],

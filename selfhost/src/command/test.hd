@@ -85,14 +85,25 @@ fn options(args: List[string]) -> Result[Options, string] $ Env + Launcher:
             _ if word.starts_with("-") => return .Err("`hd test` has no option `$word`")
             _ if out.selection.file.is_some() => return .Err("`hd test` takes at most one FILE")
             _ => out.selection.file = .Some(word)
-    out.selection.engine = chosen_engine(flags.engine)?.engine
+    choice := chosen_engine(flags.engine)?
+    out.selection.engine = choice.engine
     # `cli.test.durable.engine`: the instances of steps are those of an
     # engine in this process.
     if out.durable && !out.selection.engine.in_process():
         return .Err("a durable run needs the native engine; add `--engine native`")
+    if !out.selection.engine.in_process() && flags.target == .Some("native"):
+        return .Err(
+            "`--target native` needs the native engine; add `--engine native`, or pass `--target wasm32` or `--target wasm64`",
+        )
+    default := if out.selection.engine.in_process(): "native" else: "wasm32"
     out.json = flags.json
     out.selection.packages = flags.packages
-    out.selection.builds = Builds { target: flags.target, jobs: flags.jobs }
+    out.selection.builds = Builds {
+        target: flags.target,
+        jobs: flags.jobs,
+        default,
+        named_engine: choice.named,
+    }
     out.settings.release = out.selection.release
     out.settings.time_limit = flags.time_limit
     out.settings.caps = flags.caps
@@ -118,6 +129,13 @@ pub fn run!(
         .Ok(hd) => hd
         .Err(why) => return report.reporter.fail(why)
     for unit in &units:
+        if (
+            !options.selection.engine.in_process()
+            && unit.package.as_ref().is_some_and(fn(p): p.program.target == .Some("native"))
+        ):
+            return report.reporter.fail(
+                "target `native` needs the native engine; add `--engine native`, or pass `--target wasm32` or `--target wasm64`",
+            )
         match test_unit!(unit, &options, hd, &mut report):
             .Ok(()) => ()
             .Err(status) => return status

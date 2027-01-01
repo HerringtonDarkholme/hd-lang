@@ -155,12 +155,18 @@ impl Kind {
     /// Whether `results` are this import's result shape, checked before
     /// any provider effect. Integer width compatibility is retained;
     /// floats/references are never silently filled with integer values.
-    pub(crate) fn takes_results(self, results: &[ValType]) -> bool {
+    ///
+    /// In native OS-memory mode (`native_mem`), buffer-returning imports write
+    /// their reply directly into `VmCtx` (`REPLY_PTR`, `REPLY_LEN`) and declare
+    /// zero Wasm results (`results.is_empty()`).
+    pub(crate) fn takes_results(self, results: &[ValType], native_mem: bool) -> bool {
         let integer = |ty: &ValType| matches!(ty, ValType::I32 | ValType::I64);
         let pair = || match results {
             [status, value] => integer(status) && integer(value),
             _ => false,
         };
+        let int_or_native_buf =
+            || matches!(results, [value] if integer(value)) || (native_mem && results.is_empty());
         match self {
             Self::Host {
                 method,
@@ -169,13 +175,16 @@ impl Kind {
                 Output::Pair => pair(),
                 Output::Void => results.is_empty(),
                 Output::F64 => matches!(results, [ValType::F64]),
-                Output::Int => matches!(results, [value] if integer(value)),
+                Output::Int => int_or_native_buf(),
             },
+            Self::Host { finish: true, .. } => int_or_native_buf(),
             Self::Rt(Rt::Abort | Rt::Stderr | Rt::Stdout | Rt::Panic | Rt::Fact) => {
                 results.is_empty()
             }
             Self::Rt(Rt::ThreadWatch { finish: false } | Rt::Step { finish: false }) => pair(),
             Self::Fixture { method, finish } if !finish && method.is_waiting() => pair(),
+            Self::Fixture { .. } => int_or_native_buf(),
+            Self::Prim(Prim::Lower | Prim::Upper) => int_or_native_buf(),
             _ => matches!(results, [value] if integer(value)),
         }
     }

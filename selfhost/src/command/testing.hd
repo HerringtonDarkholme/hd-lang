@@ -654,6 +654,8 @@ impl Compiler:
                     _ := text(&mut sr)
                     extra += flag(&mut sr, "json")
                 libs := libraries(&mut r)
+                if !r.at_end():
+                    _ := r.u8()
                 w.u8(self.refusal._0)
                 if self.refusal._0 == 2:
                     w.str(self.refusal._1)

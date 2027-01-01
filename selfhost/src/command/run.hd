@@ -5,7 +5,7 @@
 ##
 ## Cost: the compiler's build, and what that reports.
 use pkg.command.build.{Wanted, artifact, unless_failed, unless_reported}
-use pkg.command.compile.{Durable, Features, How, Module, Start, exec, module, prebuilt}
+use pkg.command.compile.{Builds, Durable, Features, How, Module, Start, exec, module, prebuilt}
 use pkg.command.denied.{Needs, denied}
 use pkg.command.engine.{Choice, chosen, for_module}
 use pkg.command.help
@@ -196,6 +196,12 @@ fn named!(
     found := unless_failed(package!(name, &options), reporter)?
     if found.program.unread:
         return .Err(reporter.stop(&found.program.problems))
+    if !options.engine.engine.in_process() && found.program.target == .Some("native"):
+        return .Err(
+            reporter.fail(
+                "target `native` needs the native engine; add `--engine native`, or pass `--target wasm32` or `--target wasm64`",
+            ),
+        )
     chosen := unless_failed(chosen_of(&found, name), reporter)?
     is_task := chosen.file.starts_with("tasks/")
     # A durable run keeps the module's bytes, so it makes no native image.
@@ -339,7 +345,18 @@ pub fn stdin!() -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite 
         .Ok(engine) => engine
         .Err(why) => return fail(why)
     let mut reporter = Reporter::beside_program(false)
-    ended(source!("main.hd", .Some(text), Options { engine }, &mut reporter))
+    default := if engine.engine.in_process(): "native" else: "wasm32"
+    ended(
+        source!(
+            "main.hd",
+            .Some(text),
+            Options {
+                engine,
+                builds: Builds { default, named_engine: engine.named },
+            },
+            &mut reporter,
+        ),
+    )
 
 fn source!(
     file: string,
@@ -521,7 +538,7 @@ tests:
         (
             "a.hd --release --durable --engine native",
             [
-                "single jobs=0 file=a.hd holds=",
+                "single jobs=0 target=native file=a.hd holds=",
                 "module 0 release native portable",
                 "exec 7 a.hd() native durable=/work:/work/a.hd limits: consent: 0/0",
             ],

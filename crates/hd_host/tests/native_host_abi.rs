@@ -209,7 +209,14 @@ fn native_zero_copy_guest_read_and_large_reply_buf_vmctx_delivery() {
     //    - Host -> Guest: `string_upper` writes >128 KiB reply into `host.reply_buf`
     //      and publishes `(REPLY_PTR, REPLY_LEN)` into `VmCtx`.
     let (io, out, _err) = captured_io();
-    let host = Host::new(io, Vec::new(), "test".into(), Grants::default(), None);
+    let host = Host::new(
+        io,
+        Vec::new(),
+        "test".into(),
+        Grants::default(),
+        None,
+        hd_host::Network::ALL,
+    );
     let mut store = Store::new(raw_engine, host);
     store.set_epoch_deadline(u64::MAX / 2);
 
@@ -831,6 +838,7 @@ fn durable_boundary_native_pointer_region_capture_and_put_heap_replay() {
         "durable-native".into(),
         Grants::default(),
         None,
+        hd_host::Network::ALL,
     );
     let mut store = Store::new(raw_engine, host);
     store.set_epoch_deadline(u64::MAX / 2);

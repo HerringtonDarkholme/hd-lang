@@ -233,7 +233,10 @@ impl NativeInstance {
     ) -> Result<(), StartError> {
         let store = &mut self.store;
         if instance.vmctx_ptr(&*store).is_some() {
-            store.data_mut().attach_native(instance);
+            let rodata = instance.shared_rodata(&*store);
+            let host = store.data_mut();
+            host.attach_native(instance);
+            host.workers.rodata = rodata;
         } else {
             store.data_mut().guest_memory = GuestMemory::Linear;
             store.data_mut().memory = instance.get_memory(&mut *store, "hd.x");

@@ -50,7 +50,7 @@ let ENGINE: (string, string) = (
 )
 let TARGET: (string, string) = (
     "--target NAME",
-    "build for the Wasm target NAME, wasm32 or wasm64; the default is [build] target, else wasm32",
+    "build for the target NAME, native, wasm32 or wasm64; the default is [build] target, else native on native and wasm32 on node",
 )
 let FORMAT: (string, string) = (
     "--format FORMAT",

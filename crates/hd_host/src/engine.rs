@@ -381,7 +381,7 @@ impl NativeEngine {
         } else {
             let profile = self.profile;
             Linker::instantiate_direct(&mut store, &m.0, |ctx, import| {
-                crate::host::resolve_plain(ctx, &import, profile)
+                crate::host::resolve_plain(ctx, &import, profile, native_os)
             })
         };
         let instance = match instantiated {

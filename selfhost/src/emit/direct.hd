@@ -299,7 +299,10 @@ impl['a] Names['a]:
     # Stores `whole`, a function for the machine, as the one being written.
     fn keep(&mut self, whole: low.Func) -> void:
         let reference: low.Ty = if self.em.link.cx.wasm64: .I64 else: .I32
-        f := if wide.needed(&whole): wide.run(&whole, reference) else: whole
+        f := if wide.needed(&whole):
+            wide.run(&whole, reference, self.em.link.on(OS_MEMORY))
+        else:
+            whole
         let stack: u64 = 0
         if f.op.contains(&low.Op.Slot) && !self.em.link.on(OS_MEMORY):
             stack = u64(self.names.from.len()) + 1
@@ -538,7 +541,7 @@ impl['a] Program for Names['a]:
             cell := onces.global(em, &results, k)
             values.push(em.code.global(cell))
         done := values.pop().ok_or("no variable")?
-        .Ok(.Kept(values, done, onces.note()))
+        .Ok(.Kept(values, done, onces.note(em.link.on(OS_MEMORY))))
 
     fn starts(&mut self) -> Result[List[Start], string]:
         let mut out: List[Start] = []

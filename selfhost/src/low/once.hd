@@ -62,8 +62,11 @@ pub fn enter(l: &mut Lower) -> Result[void, string]:
             if l.b.kind != KIND_FACT:
                 return .Ok(())
             label := l.text_of(l.b.label.clone())?
-            name := l.given(.Helper(Helper.ToBuf), &[Ty.I32], &label)
-            l.call(note.clone(), &name)
+            if l.os_memory:
+                l.call(note.clone(), &label)
+            else:
+                name := l.given(.Helper(Helper.ToBuf), &[Ty.I32], &label)
+                l.call(note.clone(), &name)
             again := l.variable(done, .I32)
             l.stop_if(again, "reentrant-evaluation: the fact reads itself")
             runs := l.f.number(.I32, 2)
@@ -103,7 +106,12 @@ pub fn leave(l: &mut Lower, vs: &List[u32]) -> Result[void, string]:
             one := l.f.number(.I32, 1)
             l.set_variable(done, one)
             if l.b.kind == KIND_FACT:
-                none := l.f.number(.I32, u64(ALL_ONES))
-                l.call(note.clone(), &[none])
+                if l.os_memory:
+                    zero := l.f.number(.I64, 0)
+                    none := l.f.number(.I64, 0xFFFF_FFFF_FFFF_FFFF)
+                    l.call(note.clone(), &[zero, none])
+                else:
+                    none := l.f.number(.I32, u64(ALL_ONES))
+                    l.call(note.clone(), &[none])
                 l.forbid(ALL_ONES)
     .Ok(())

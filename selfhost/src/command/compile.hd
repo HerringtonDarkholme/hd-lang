@@ -200,16 +200,23 @@ pub fn close!(root: string) -> Result[void, string] $ Launcher:
 pub struct Builds:
     pub target: string? = .None
     pub jobs: usize? = .None
+    ## The default target when neither `--target` nor `[build] target` is set
+    ## (`cli.target.select`): `"native"` on the `native` engine, `"wasm32"` on
+    ## Wasm-only engines and portable `.wasm` builds.
+    pub default: string = "wasm32"
+    ## Whether `--engine` was explicitly named on the command line.
+    pub named_engine: bool = false
 
 impl Builds:
     ## The build target of a program whose manifest names `manifest`
     ## (`cli.target.select`). A name that is no target, of which the manifest's
-    ## reports tell, is wasm32.
+    ## reports tell, falls back to `self.default`.
     pub fn wasm(&self, manifest: string? = .None) -> string:
         match self.target.or(manifest):
             .Some("native") => "native"
+            .Some("wasm32") => "wasm32"
             .Some("wasm64") => "wasm64"
-            _ => "wasm32"
+            _ => self.default
 
 ## A program that the compiler has, and what its reports need.
 pub struct Subject:
@@ -829,6 +836,7 @@ pub fn resume!(
     cwd: string,
     setup: List[u8],
     libraries: List[Library],
+    artifact: u8 = 0,
 ) -> Result[Refusal?, string] $ Launcher:
     let mut w = job("resume")
     w.str(root)
@@ -843,6 +851,7 @@ pub fn resume!(
     w.str(cwd)
     w.blob(&setup)
     put_libraries(&mut w, &libraries)
+    w.u8(artifact)
     asked!(w, read_refusal)
 
 ## Syncs the directory `path` (`fsync` on Unix, no-op on Windows).
