@@ -61,6 +61,8 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | Stores of what is there already (`storeopt`, `fieldsapart`) | `store` | `store` |
 | Variables on hd's own stack (`slots.c`) | `slots` | `slots` |
 | Moving addresses (`loopaddrs`) | `loopaddr` | `loopaddr` |
+| Ends in place of numbers (`loopends`) | `loopend` | `loopend` |
+| The place of a step (`latesteps`) | `loopend` | - its copy is no instruction in the test |
 | The address of a field (`fieldaddrs`) | `heap` | `heap` |
 | The place of a loop and of its jumps (`looppad`, `jumppad`) | `loopjump` | - x86-64's alone |
 | What a constant jump decides (`livephis`) | `deadphi` | `deadphi` |

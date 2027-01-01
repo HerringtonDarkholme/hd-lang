@@ -1151,6 +1151,8 @@ int anylane(Fn *);
 int movebytes(Fn *);
 int fieldaddrs(Fn *);
 int loopaddrs(Fn *);
+int loopends(Fn *);
+int latesteps(Fn *);
 int hdopt(Fn *);
 void splitpaths(Fn *);
 void hdlayout(Fn *);

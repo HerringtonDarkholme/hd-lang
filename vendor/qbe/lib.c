@@ -177,6 +177,10 @@ compile(Fn *fn, FILE *outf)
 		filluse(fn);
 	if (loopaddrs(fn))
 		filluse(fn);
+	if (loopends(fn))
+		filluse(fn);
+	if (latesteps(fn))
+		filluse(fn);
 	hdopt(fn);
 	if (T.gpr0 == 1 && !T.arm64) {
 		splitpaths(fn);
