@@ -142,6 +142,13 @@ pub struct Host {
     /// The providers of `Http`, `HttpServer` and `Net`, if the run has them.
     pub(crate) network: crate::Network,
     pub(crate) net: net::Client,
+    /// The program that serves this instance's calls, once it made one.
+    #[cfg(unix)]
+    pub(crate) served: crate::served::Client,
+    /// The calls of another instance that this one serves, if it is that
+    /// program.
+    #[cfg(unix)]
+    pub(crate) serving: Option<std::sync::Arc<crate::served::Shared>>,
     pub(crate) server: crate::server::provider::State,
     /// What tells a native program that it is to stop ([`Host::tell_stop`]).
     stop: Option<hd_run::signals::Subscription>,
@@ -345,6 +352,10 @@ impl Host {
             noticed: HashSet::default(),
             network,
             net: net::Client::default(),
+            #[cfg(unix)]
+            served: crate::served::Client::default(),
+            #[cfg(unix)]
+            serving: None,
             server: crate::server::provider::State::default(),
             stop: None,
             deadline,
@@ -628,10 +639,8 @@ impl Host {
     }
 
     pub fn abort(&mut self, handle: i32) {
-        if let Some(Work::Offloaded(Some(Done::Net(done)))) =
-            self.reactor.remove(handle).map(|op| op.work)
-        {
-            self.net.unread(done);
+        if let Some(Work::Offloaded(Some(done))) = self.reactor.remove(handle).map(|op| op.work) {
+            self.unread(done);
         }
     }
 
@@ -651,15 +660,25 @@ impl Host {
     /// which outlive a session's input (`std-net.cancel.read`).
     pub(crate) fn drop_pending(&mut self) {
         for done in self.reactor.drop_all() {
-            if let Done::Net(done) = done {
-                self.net.unread(done);
-            }
+            self.unread(done);
+        }
+    }
+
+    /// Keeps what an ended operation had read for the next call on its socket.
+    fn unread(&mut self, done: Done) {
+        match done {
+            Done::Net(done) => self.net.unread(done),
+            #[cfg(unix)]
+            Done::Served(reply) => self.served.unread(reply),
+            _ => {}
         }
     }
 
     /// Releases sockets even for a retained instance.
     fn close(&mut self) {
         self.net.stop();
+        #[cfg(unix)]
+        self.served.stop();
         self.server.close();
     }
 
@@ -683,7 +702,11 @@ impl Host {
                 "ChildStdin" => held.push((n()?, STDIN, None)),
                 "ChildOutput" => held.push((n()?, OUTPUT, None)),
                 "ChildProcess" => held.push((n()?, CHILD, Some(lost_child()))),
-                "TcpStream" | "TcpListener" | "UdpSocket" => self.net.lose(number),
+                "TcpStream" | "TcpListener" | "UdpSocket" => {
+                    #[cfg(unix)]
+                    self.served.lose(number);
+                    self.net.lose(number);
+                }
                 "StdinHandle" | "Write" | "Console" | "Clock" | "Http" => {}
                 other => return Err(format!("a durable resume cannot lose a `{other}`")),
             }

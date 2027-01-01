@@ -61,6 +61,8 @@ mod runtime;
 mod sampling;
 #[cfg(feature = "compiler")]
 pub mod scenario;
+#[cfg(unix)]
+pub mod served;
 mod server;
 #[cfg(feature = "compiler")]
 mod session;

@@ -85,6 +85,8 @@ pub fn main() -> ExitCode {
     let trace = work::start_trace();
     #[cfg(feature = "native")]
     engine::stages::keep_own();
+    #[cfg(all(feature = "native", unix))]
+    hd_host::served::offer(engine::served::image);
     let status = run_main();
     join_publishing();
     selfhost::finish();

@@ -382,6 +382,8 @@ pub fn runtime_main(network: crate::Network) -> ExitCode {
         engine: None,
         bindings: None,
         of_hd: false,
+        #[cfg(unix)]
+        serving: None,
     };
     // SAFETY: `embedded.native` is embedded in this signed/validated executable
     // and held open across the run.

@@ -393,6 +393,14 @@ pub fn host_child(_process: i32, _runs: bool) -> void:
 pub fn host_names(_name: string, _to: i32) -> void:
     panic("intrinsic")
 
+## The calls of another instance, which the host gives a program that serves them, by
+## `asks`: 0 is the bytes of the next message, or -1 if there is none now, or -2 once none
+## comes any more; 1 writes that message to `at`; 2 replies with the `bytes` bytes at `at`.
+## Only [`std.rt.served`] calls it.
+@intrinsic("host_served")
+pub fn host_served(_asks: i32, _at: usize, _bytes: usize) -> i64:
+    panic("intrinsic")
+
 ## Has the host close the open file `to` once the system asks the program to stop
 ## (SIGTERM), which does not end the program from now on. Only [`std.rt.names`] calls it.
 @intrinsic("host_stop")

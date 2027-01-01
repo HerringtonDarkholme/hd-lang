@@ -86,6 +86,7 @@ pub(super) fn rt(
             let _ = (name, to);
             Ret::void()
         }
+        Rt::Served => Ret::int(super::super::served::served(caller, params)?),
         Rt::Stop => {
             let to = i32::try_from(int_arg(params, 0)?).unwrap_or(-1);
             caller.data_mut().tell_stop(to)?;

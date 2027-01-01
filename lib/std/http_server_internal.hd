@@ -792,8 +792,9 @@ impl Clock for Ticks:
 struct Own:
     # What the program may listen on (`host_scope`).
     scope: string
-    # The host's provider, whose clients a request may ask for.
-    host: *mut dyn WireServer
+    # The host's provider, whose clients a request may ask for; none if this serves the
+    # host's own calls (`std.served_internal`), which never ask.
+    host: *mut dyn WireServer?
     clock: *mut dyn Clock
     server: *mut Server? = .None
 
@@ -802,7 +803,7 @@ struct Own:
 pub struct OwnServer:
     own: *mut Own
 
-pub fn own_server(scope: string, host: *mut dyn WireServer) -> OwnServer:
+pub fn own_server(scope: string, host: *mut dyn WireServer?) -> OwnServer:
     # Every call of the server shares what the first one started.
     OwnServer { own: box(Own { scope, host, clock: box(Ticks {}) }) }
 
@@ -840,7 +841,20 @@ fn incoming(job: *mut Job) -> WireIncoming:
         budget: Duration::from_nanos(if left < 0: 0 else: left)
     }
 
+NO_HOST := "a request of the program's own"
+
 impl OwnServer:
+    ## Ends the server at once: what it listens on and each connection.
+    pub fn close(&self) -> void:
+        for server in replace(&mut self.own.server, .None):
+            stop(server)
+            # These calls hold it.
+            server.alarm = .None
+            # cost: the open connections, once each.
+            let open: List[*mut Connection] = server.connections.values().copied().collect()
+            for c in open:
+                close(c)
+
     fn job(&self, id: RequestId) -> Result[*mut Job, ServerError]:
         let .Some(server) = self.own.server else:
             return .Err(.Closed)
@@ -986,13 +1000,13 @@ impl WireServer for OwnServer:
             finished(job, end)
 
     fn client(&mut self, id: RequestId) -> *mut dyn Http:
-        self.own.host.client(id)
+        self.own.host.expect(NO_HOST).client(id)
 
     fn clock(&mut self, _id: RequestId) -> *mut dyn Clock:
         self.own.clock
 
     fn console(&mut self, id: RequestId) -> *mut dyn Console:
-        self.own.host.console(id)
+        self.own.host.expect(NO_HOST).console(id)
 
 # Sends a part of a streamed answer, and waits until the system took it.
 fn sends!(job: *mut Job, c: *mut Connection, chunk: List[u8]) -> Result[void, ServerError]:

@@ -91,6 +91,9 @@ pub enum Done {
     ),
     /// `File.read` of a special file: the bytes read.
     Read(std::io::Result<Vec<u8>>),
+    /// A call that another instance served: its encoded result.
+    #[cfg(unix)]
+    Served(crate::served::Reply),
     /// `Workers.send!`: the encoded reply or `CrossError`.
     Workers(crate::codec::Enc),
     /// `hd:rt` `step`: how the step instance ended.
@@ -164,16 +167,28 @@ pub struct Op {
 pub type Owner = (&'static str, i64);
 
 /// An offloaded operation's running task.
-struct Task {
-    abort: AbortHandle,
-    /// Disconnected once the task's work is dropped, when it ends or is
-    /// aborted.
-    ended: Receiver<()>,
+enum Task {
+    Io {
+        abort: AbortHandle,
+        /// Disconnected once the task's work is dropped, when it ends or is
+        /// aborted.
+        ended: Receiver<()>,
+    },
+    /// The call `h` of an instance that another serves.
+    #[cfg(unix)]
+    Served {
+        by: Arc<crate::served::Shared>,
+        h: i32,
+    },
 }
 
 impl Task {
     fn abort(&self) {
-        self.abort.abort();
+        match self {
+            Task::Io { abort, .. } => abort.abort(),
+            #[cfg(unix)]
+            Task::Served { .. } => {}
+        }
     }
 
     /// Waits until the aborted task's work is dropped, so whatever its drop
@@ -181,7 +196,13 @@ impl Task {
     /// The `hd-io` thread never waits on a program thread, so this cannot
     /// deadlock.
     fn ended(&self) {
-        let _ = self.ended.recv();
+        match self {
+            Task::Io { ended, .. } => {
+                let _ = ended.recv();
+            }
+            #[cfg(unix)]
+            Task::Served { by, h } => by.abort(*h),
+        }
     }
 }
 
@@ -249,6 +270,14 @@ pub struct Inbox {
 }
 
 impl Inbox {
+    /// The result of the operation `h`, from the thread that did its work.
+    #[cfg(unix)]
+    pub(crate) fn deliver(&self, h: i32, done: Done) {
+        let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        queue.done.push((h, done));
+        self.announce(&mut queue);
+    }
+
     /// Wakes whoever waits for a delivery, which `queue` has now.
     fn announce(&self, queue: &mut Deliveries) {
         self.ready.notify_all();
@@ -635,12 +664,28 @@ impl Reactor {
             _ended: sender,
         });
         if let Some(op) = self.ops.get_mut(&h) {
-            op.task = Some(Task {
+            op.task = Some(Task::Io {
                 abort: task.abort_handle(),
                 ended,
             });
         }
         Ok(h)
+    }
+
+    /// An operation that the instance behind `by` serves, whose result it
+    /// puts in [`Self::inbox`].
+    #[cfg(unix)]
+    pub(crate) fn served(&mut self, by: Arc<crate::served::Shared>) -> i32 {
+        let h = self.start(None, Work::Offloaded(None));
+        if let Some(op) = self.ops.get_mut(&h) {
+            op.task = Some(Task::Served { by, h });
+        }
+        h
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn inbox(&self) -> Arc<Inbox> {
+        Arc::clone(&self.inbox)
     }
 
     /// A native provider's pending call of the root method `method`,
@@ -1020,7 +1065,8 @@ impl Reactor {
     /// What the host has for a program that is about to wait for the system
     /// itself (`lib/std/rt/reactor.hd`): 0 if something is there now, else the
     /// nanoseconds until its next deadline, or -1 for none. A delivery or a stop
-    /// request from then on writes to the open file `watch`, once.
+    /// request from then on writes to the open file `watch`, once, or to none if
+    /// that is negative, as the program has it before it closes the file.
     ///
     /// Something is there only if the program hears of it: the late result of
     /// an aborted operation is dropped here, as `due` does, or a wait for
@@ -1060,7 +1106,7 @@ impl Reactor {
             (Some(left), None) | (None, Some(left)) => left,
             (None, None) => -1,
         };
-        if left != 0 {
+        if left != 0 && watch >= 0 {
             queue.watched = Some(watch);
             inbox.parked.store(true, Ordering::SeqCst);
         }

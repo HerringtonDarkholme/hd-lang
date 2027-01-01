@@ -210,6 +210,18 @@ fn reactor() -> *mut Reactor:
     idle_hook(idle)
     r
 
+## Closes the files of the thread's own. Only a program that runs in a process of another
+## needs it, once no task of it waits; the process's end closes them else.
+pub fn end_reactor() -> void:
+    for r in all:
+        all = .None
+        # The host writes to none from now on.
+        _ := host_idle(-1)
+        close_file(r.poll)
+        close_file(r.heard)
+        if r.watch != r.heard:
+            close_file(r.watch)
+
 # --- Files ---
 
 ## Keeps the open `file` from children and has its calls not wait. A call that opens a
@@ -271,10 +283,11 @@ impl Source:
                 # A child that is being started may have the file too, until it runs its
                 # program, so closing it would not end this.
                 _ := epoll_ctl(r.poll, 2, file, r.events.at(0).address)
+            # Also if a call of the thread's ends it ([`Source.then`]).
             if self.readers != 0:
-                wait_signal(self.reads)
+                wake(self.reads)
             if self.writers != 0:
-                wait_signal(self.writes)
+                wake(self.writes)
         file
 
     ## What the task waits on that reads the file, or with `writes` writes it.

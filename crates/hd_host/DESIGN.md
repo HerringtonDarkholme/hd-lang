@@ -264,7 +264,27 @@ full stream. An adapter that keeps the host's provider has it at an address (`ke
 `lib/std/rt/memory.hd`), not behind a counted reference. Calls that wait at once, such as
 two lookups of a name, would each have a loan on one object and conflict. A provider that
 holds a reference may also be in a cycle, which links the cycle collector, 10 KB, into
-the smallest program. A Wasm program has none of this.
+the smallest program.
+
+**Calls that another program makes.** A run with a journal or a replay, a REPL session, a
+test case and a Wasm program may not make such a call themselves: what their own heap
+holds decides when the cycle collector runs, so a replay that makes fewer calls would
+drop values at other moments, and Wasm memory has no address for the system. Their
+sockets, HTTP client and HTTP server are hd all the same. The host gives the calls to a
+second instance (`crates/hd_host/src/served.rs`), a small hd program that is
+`std.remote.serve_calls` alone and runs on a thread of its own, `hd-serve`, with the
+run's grants and its environment. It decodes each call, makes it with the providers above
+and replies with the encoded result (`lib/std/served_internal.hd`), so what a journal
+records is what it was, and the boundary's encoding does not change. A call that waits is
+an operation of the reactor as any other (`Done::Served`); `abort` ends it in the other
+program first, and a result that came too late goes back, so that the next read finds its
+bytes (`std-net.cancel.read`). The first such call of a run starts the instance. `hd`
+compiles the program the first time that a cache lacks it, in two or three seconds, and keeps
+the image beside those of the stages (`crates/hd_command/src/engine/served.rs`); it then
+starts in a millisecond. Each call costs two switches between threads, about 25
+microseconds. The clients that a server's request hands out are the program's own. A
+process that offers no such program, an embedder or any on Windows, has the host's
+providers.
 
 **Who sleeps.** Where a native program waits for times or for its own open files, it
 sleeps itself, in `epoll_wait` or `kevent` (`lib/std/rt/reactor.hd`), and not in
@@ -274,7 +294,8 @@ nanoseconds until its next deadline (a timer of its own, the time limit, a
 cleanup's limit), or a negative number for none. From then on the next delivery
 writes 8 bytes to the open file `watch`, once, which wakes the program, and the
 hook leaves the delivery to `hd:rt/block`. The program keeps the file until its process
-ends. The clock is the system's own for both sides (`reactor::now_ns`). Each side takes its turn when both have something, so neither
+ends, or until it has asked with a negative `watch` (`end_reactor`), as the program that
+serves another's calls does. The clock is the system's own for both sides (`reactor::now_ns`). Each side takes its turn when both have something, so neither
 waits for the other. Where the program waits for nothing of its own, the hook
 returns at once and the host sleeps as before.
 

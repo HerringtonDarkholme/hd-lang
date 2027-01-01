@@ -16,6 +16,8 @@ use std::path::Path;
 
 use hd_run::{HostSetup, Limits, RunEnd};
 
+#[cfg(all(feature = "native", unix))]
+pub(crate) mod served;
 #[cfg(feature = "native")]
 pub(crate) mod stages;
 

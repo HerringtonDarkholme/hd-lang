@@ -2,9 +2,11 @@
 # std.time makes of it is compared with the other hosts in
 # `crates/hd_command/tests/command/tests/engine_parity.hd`.
 # `HD_CONFORMANCE_ENGINE=native HD_CONFORMANCE_ONLY=std/rt_tests/reactor_tests.hd`.
-use std.ready_internal.rings
+use std.ready_internal.{changes, rings}
 use std.rt.memory.is_os_memory
-use std.rt.reactor.Alarm
+use std.rt.reactor.{Alarm, Source, add_source, unwaiting}
+use std.rt.socket
+use std.rt.socket.Address
 use std.rt.sys.{WINDOWS, monotonic, platform}
 use std.task.{map_join, race}
 use std.testing.{assert, assert_equal}
@@ -22,6 +24,14 @@ fn waits!(start: i64, n: usize) -> i64:
     rings!(&alarm)
     assert(monotonic() >= until)
     until
+
+# A socket that nothing comes on.
+fn watched() -> *mut Source:
+    file := i32(socket.open_socket(false, true))
+    here := Address { v6: false, high: 0, low: 0x7F00_0001 }
+    assert_equal(socket.bind_to(file, &here, false), 0)
+    unwaiting(file)
+    add_source(file).unwrap()
 
 tests:
     it("wakes each wait at its time and none before it"):
@@ -79,3 +89,16 @@ tests:
             first := race!(waits(start + 60_000_000_000, 0), waits(0, 0))
             assert_equal(first, 0)
         assert(monotonic() - start < 30_000_000_000)
+
+    it("ends the wait for a file that a call of the thread's closes"):
+        if !has_reactor():
+            return
+        quiet := watched()
+        bell := watched()
+        bell.then = .Some(fn(): quiet.close())
+        bell.soon()
+        fn rests!() -> void:
+            changes!(quiet, false)
+        rests!()
+        assert_equal(quiet.file, -1)
+        bell.close()

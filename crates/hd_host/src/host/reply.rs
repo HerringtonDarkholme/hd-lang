@@ -330,7 +330,9 @@ impl Ret {
         Self::encoded(encode(value))
     }
     pub(crate) fn ready(encoded: Enc) -> hd_engine::Result<Self> {
-        let bytes = encoded.into_bytes();
+        Self::ready_bytes(encoded.into_bytes())
+    }
+    pub(crate) fn ready_bytes(bytes: Vec<u8>) -> hd_engine::Result<Self> {
         let length = result_len(i64::try_from(bytes.len()).unwrap_or(i64::MAX))?;
         Ok(Self {
             value: Value::Pair(0, length),

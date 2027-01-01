@@ -181,7 +181,17 @@ pub use std.rt.file.{
     write_all as file_write_all,
     write_now as file_write_now,
 }
-pub use std.rt.reactor.{Alarm, Source, add_source, awaits, before_idle, spent, unwaiting, wake}
+pub use std.rt.reactor.{
+    Alarm,
+    Source,
+    add_source,
+    awaits,
+    before_idle,
+    end_reactor,
+    spent,
+    unwaiting,
+    wake,
+}
 pub use std.rt.names.{ask_names, ask_stop, read_names}
 pub use std.rt.tls.{
     TRUNCATED as TLS_TRUNCATED,
@@ -251,6 +261,7 @@ pub use std.rt.thread.{
     wait,
 }
 pub use std.rt.sys.{host_scope, process_id}
+pub use std.rt.served.{next_served, reply_served}
 pub use std.rt.wait.{WaitCell, idle_hook, wait_cell, wait_signal}
 # The inline and cold decorators, which std.meta re-exports.
 pub use std.rt.hint.{InlineHint, inline, Cold, cold}

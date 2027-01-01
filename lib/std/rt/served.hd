@@ -1,0 +1,25 @@
+# std.rt.served: the calls of another instance, for the program that serves them
+# (`std.served_internal`). A runtime module, so only std may use it
+# (spec/lang/10-modules.md#r-module.rt.std-only).
+#
+# Cost: a message and a reply are each one call of the host and one copy.
+use std.collections.List
+use std.rt.memory.AsSpan
+use std.rt.sys.host_served
+use std.rt.bytes.ByteBuffer
+
+## The next message: empty if there is none now, and `.None` once none comes any more.
+pub fn next_served() -> List[u8]?:
+    size := host_served(0, 0, 0)
+    if size < -1:
+        return .None
+    let mut out: List[u8] = []
+    if size > 0:
+        spare := out.spare(usize(size))
+        _ := host_served(1, spare.address, usize(size))
+        out.advance(usize(size))
+    .Some(out)
+
+## Replies with `bytes`.
+pub fn reply_served(bytes: &List[u8]) -> void:
+    _ := host_served(2, bytes.span_base().address, bytes.len())

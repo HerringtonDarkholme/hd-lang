@@ -45,6 +45,9 @@ use std.num.Integer
 use std.random.Random
 use std.rt.{char_from_scalar}
 use std.meta.{Field, Key, Members, Source, Structure, Variant, Walker}
+use std.net.Net
+use std.served_internal
+use std.served_internal.{Codec}
 use std.time.Clock
 
 ## A marker for interface traits whose methods another place may run.
@@ -409,6 +412,27 @@ pub fn worker_serve() -> void $ WorkerPort:
         match $.use(WorkerPort).next():
             .Some(frame) => $.use(WorkerPort).reply(worker_answer(frame))
             .None => return
+
+## The root of an instance that serves the host calls of another, whose run is recorded or
+## replayed: it makes each call that the host gives it with its own providers, and replies
+## with the encoded result.
+##
+## The host runs it, in a program of its own. In any other it returns at once.
+##
+##
+pub fn serve_calls!() -> void $ Net:
+    served_internal.serve!(Frames {})
+
+# The frames' encoding, which is the host boundary's too.
+struct Frames:
+    pass
+
+impl Codec for Frames:
+    fn put[T < Wire](&self, value: &T) -> List[u8]:
+        wire_encode(value)
+
+    fn take[T < Wire](&self, bytes: List[u8]) -> T?:
+        wire_decode(bytes)
 
 ## Workers that answer in this instance, for tests.
 ##

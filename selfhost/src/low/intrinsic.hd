@@ -153,7 +153,7 @@ pub fn intrinsic(
             return .Ok(.Some([l.cut(r, &n)]))
         .None => pass
     # The engine's own waits, by C's functions.
-    if !l.os_memory && ["host_idle", "host_child", "host_names", "host_stop"].contains(key):
+    if !l.os_memory && ["host_idle", "host_child", "host_names", "host_served", "host_stop"].contains(key):
         return .Ok(.Some(elsewhere(l, l.b.ty[usize(i)], NO_C)?))
     match host.run(l, i, key, args)?:
         .Some(vs) => return .Ok(.Some(vs))

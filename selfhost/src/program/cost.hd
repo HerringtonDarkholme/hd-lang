@@ -148,6 +148,7 @@ pub let LOWERINGS: List[(string, u32)] = [
     ("host_idle", CALLS),
     ("host_names", CALLS),
     ("host_scope", CALLS),
+    ("host_served", CALLS),
     ("host_stop", CALLS),
     ("int_count_ones", 2),
     ("int_leading_zeros", 2),
@@ -312,6 +313,7 @@ pub fn lowering(key: &string) -> u32?:
 pub fn crosses(key: &string) -> bool:
     [
         "host_scope",
+        "host_served",
         "host_child",
         "host_idle",
         "host_names",

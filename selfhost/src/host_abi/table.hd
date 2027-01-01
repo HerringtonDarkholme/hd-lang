@@ -793,6 +793,9 @@ pub let RUNTIME_IMPORTS: List[string] = [
     "names",
     # The file that the host closes once the program is to stop.
     "stop",
+    # The calls of another instance that a program of std's own serves
+    # (`lib/std/served_internal.hd`).
+    "served",
 ]
 
 ## The host primitives, imports of module `hd:prim`: the std intrinsics whose

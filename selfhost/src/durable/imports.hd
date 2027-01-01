@@ -42,6 +42,7 @@ fn class_of(module: string, name: string) -> Class:
                 "idle" => .Skip
                 "child" => .Skip
                 "names" => .Skip
+                "served" => .Skip
                 "stop" => .Skip
                 "step.start" => .Step
                 "step.finish" => .Step

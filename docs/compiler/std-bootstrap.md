@@ -112,6 +112,7 @@ memory, count, crossing and remaining runtime keys are listed only in
 | `host_idle` | `(watch: i32) -> i64`, in `rt/sys.hd`; the `hd:rt` `idle` import | compiler |
 | `host_names` | `(name: string, to: i32) -> void`, in `rt/sys.hd`; the `hd:rt` `names` import | compiler |
 | `host_scope` | `(capability: string) -> string`, in `rt/sys.hd` | host primitive |
+| `host_served` | `(asks: i32, at: usize, bytes: usize) -> i64`, in `rt/sys.hd`; the `hd:rt` `served` import | compiler |
 | `host_stop` | `(to: i32) -> void`, in `rt/sys.hd`; the `hd:rt` `stop` import | compiler |
 | `panic` | `panic_with(category: string, message: string) -> void`, in `rt/bytes.hd`; `rt/alloc.hd` and `rt/checked/mod.hd` keep private copies that return `never` | compiler |
 | `facts_of` | `[F](f: F) -> Facts`, in `meta.hd` | compiler |

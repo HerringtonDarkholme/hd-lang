@@ -38,6 +38,10 @@ fn host(
     caller: &mut Caller<'_, Host>,
     params: &[Val],
 ) -> hd_engine::Result<Ret> {
+    #[cfg(unix)]
+    if crate::served::serves(caller.data(), method) {
+        return crate::served::call(method, finish, caller, params);
+    }
     match method.trait_ {
         Trait::Console | Trait::ConsoleInput => console::call(method, finish, caller, params),
         Trait::Clock | Trait::Signals | Trait::Sys | Trait::Random | Trait::Args | Trait::Env => {

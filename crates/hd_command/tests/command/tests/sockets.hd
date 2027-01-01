@@ -2,16 +2,16 @@
 ## engine: partial reads and ends, waits that a close, a time limit or their
 ## caller ends, and a server that sees its client leave.
 use pkg.session.engines
-use pkg.{place, program, unix}
+use pkg.{has_native, native, place, program, unix}
 use std.fs.{FsRead, FsWrite, read_text}
 use std.host.{Env, Sys}
 use std.path.Path
 use std.process.Process
-use std.testing.{TestRunner, assert_equal}
+use std.testing.{TestRunner, assert, assert_equal}
 use std.time.minutes
 
-# Runs the program `name` of `programs` on each engine, under `grants`, with `files`
-# beside it.
+# Runs the program `name` of `programs` on each engine and as a durable run, under
+# `grants`, with `files` beside it.
 fn runs!(
     name: string,
     grants: string,
@@ -20,11 +20,16 @@ fn runs!(
     package := "[package]\nname = \"$name\"\n\n[capabilities]\nClock = true\nConsole = true\n"
     main := program!("$name/main.hd")
     at := place!(name, [("hd.toml", package + grants), ("src/main.hd", main), files...])
-    # cost: one run for each engine.
+    let mut ways: List[List[string]] = []
     for engine in engines():
-        ran := at.hd!(["run", "--engine", engine])
+        ways.push(["--engine", engine])
+    if has_native():
+        ways.push(["--engine", "native", "--durable"])
+    # cost: one run for each way.
+    for way in ways:
+        ran := at.hd!(["run", way.clone()...])
         said := program!("$name/main.txt")
-        assert_equal((ran.stdout, ran.status), (said, 0), "$engine: ${ran.stderr}")
+        assert_equal((ran.stdout, ran.status), (said, 0), "${way.join(" ")}: ${ran.stderr}")
 
 # The certificates and keys of `https/server.js` and of its client.
 PEMS := [
@@ -41,6 +46,19 @@ PEMS := [
 
 it("waits on sockets and gives up on them", timeout=2minutes):
     runs!("sockets", "Http = [\"127.0.0.1\"]\nNet = [\"127.0.0.1\"]\n")
+
+# `cli.test.leak`, in a process whose other test cases hold many calls at once.
+it("counts the sockets that a test case leaves open", timeout=2minutes):
+    native()
+    package := "[package]\nname = \"held\"\n\n[dev-capabilities]\nClock = true\nNet = [\"127.0.0.1\"]\n"
+    at := place!(
+        "held",
+        [("hd.toml", package), ("src/lib.hd", ""), ("tests/held.hd", program!("sockets/held.hd"))],
+    )
+    ran := at.hd!(["test", "--engine", "native"])
+    left := "FAIL tests/held.hd:57: leaks\n    the test case ended with open handles: 1 TcpListener\n"
+    assert(ran.stdout.contains(left), ran.stdout + ran.stderr)
+    assert(ran.stdout.contains("2 passed; 1 failed"), ran.stdout)
 
 it("holds sockets to their grants and bounds", timeout=2minutes):
     unix("it refuses a connection that finds a full queue")

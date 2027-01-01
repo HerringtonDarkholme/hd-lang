@@ -48,6 +48,8 @@ pub(crate) enum Rt {
     Child,
     /// A name that a native program looks up itself (`names::look_up`).
     Names,
+    /// The calls of another instance, which this one serves (`crate::served`).
+    Served,
     /// The file to close once the program is to stop (`names::tell_stop`).
     Stop,
     /// Whether this host runs a step in an instance of its own.
@@ -127,6 +129,7 @@ impl Kind {
                 | Rt::Idle
                 | Rt::Child
                 | Rt::Names
+                | Rt::Served
                 | Rt::Stop,
             ) => Record::Skip,
             Self::Rt(Rt::Step { finish: true }) => Record::Finish,
@@ -328,7 +331,7 @@ impl Kind {
 
 /// The imports no host trait owns (`rt.rs`).
 #[rustfmt::skip]
-const RUNTIME: [(&str, &str, Kind); 23] = [
+const RUNTIME: [(&str, &str, Kind); 24] = [
     ("hd:rt", "block", Kind::Rt(Rt::Block)),
     ("hd:rt", "abort", Kind::Rt(Rt::Abort)),
     ("hd:rt", "stderr", Kind::Rt(Rt::Stderr)),
@@ -347,6 +350,7 @@ const RUNTIME: [(&str, &str, Kind); 23] = [
     ("hd:rt", "idle", Kind::Rt(Rt::Idle)),
     ("hd:rt", "child", Kind::Rt(Rt::Child)),
     ("hd:rt", "names", Kind::Rt(Rt::Names)),
+    ("hd:rt", "served", Kind::Rt(Rt::Served)),
     ("hd:rt", "stop", Kind::Rt(Rt::Stop)),
     ("hd:prim", "string_lower", Kind::Prim(Prim::Lower)),
     ("hd:prim", "string_upper", Kind::Prim(Prim::Upper)),

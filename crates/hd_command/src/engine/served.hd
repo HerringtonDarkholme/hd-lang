@@ -1,0 +1,5 @@
+use std.net.Net
+use std.remote.serve_calls
+
+pub fn main!() -> void $ Net:
+    serve_calls!()

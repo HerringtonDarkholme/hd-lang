@@ -4143,7 +4143,7 @@ fn os_server[W < WireServer & 'static](wire: W) -> *mut dyn HttpServer:
     match host_scope("HttpServer"):
         "" => server_provider(wire)
         # The server hands out the host's own clients, so it keeps the host's provider.
-        scope => server_provider(own_server(scope, box(wire)))
+        scope => server_provider(own_server(scope, .Some(box(wire))))
 
 # What one `serve!` over a host learns: the limits in force, and which
 # requests carry request-scoped handles.

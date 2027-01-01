@@ -147,6 +147,16 @@ fn root(method: Id) -> Option<Id> {
         _ => return None,
     })
 }
+/// Whether `method` is of what a request hands out: the program's own providers.
+#[cfg(unix)]
+pub(crate) fn is_hosts(method: Id) -> bool {
+    let clients = [
+        Id::HttpServerClient,
+        Id::HttpServerClock,
+        Id::HttpServerConsole,
+    ];
+    root(method).is_some() || clients.contains(&method)
+}
 fn ordinary(
     method: &'static HostMethod,
     root: Id,
@@ -168,6 +178,10 @@ fn ordinary(
         &params[1..]
     };
     match original.trait_ {
+        #[cfg(unix)]
+        Trait::Http if crate::served::serves(caller.data(), original) => {
+            crate::served::call(original, finish, caller, params)
+        }
         Trait::Http => crate::http::call(original, finish, caller, params),
         Trait::Clock => crate::sys::call(original, finish, caller, params),
         Trait::Console => crate::console::call(original, finish, caller, params),
