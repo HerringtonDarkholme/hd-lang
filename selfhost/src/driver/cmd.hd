@@ -66,6 +66,7 @@ use pkg.driver.request.{
     F_RELEASE_PROFILE,
     F_REPORT,
     F_STD_AS_ROOT,
+    F_BOOTSTRAP,
     F_TRACE_ON,
     F_VERIFY_OWN,
     Probe,
@@ -679,8 +680,11 @@ fn read_cmd(host: &DriverHost, job: List[u8]) -> ParsedCmd?:
 
     embed_positions := (flags & F_EMBED_POSITIONS) != 0
     compute_classes := (flags & F_COMPUTE_CLASSES) != 0
+    let toolchains = Toolchains { front: tc_front, bodies: tc_bodies, program: tc_program }
+    if flags & F_BOOTSTRAP != 0:
+        toolchains = toolchains.bootstrap()
     req := DriverReq {
-        toolchains: Toolchains { front: tc_front, bodies: tc_bodies, program: tc_program },
+        toolchains,
         std_hash,
         package: pkg_name,
         package_ident: package_ident(pkg_name),

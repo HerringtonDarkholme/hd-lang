@@ -44,6 +44,7 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_Security",
     "Win32_System_Diagnostics_Debug",
     "Win32_System_Kernel",
+    "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
@@ -53,9 +54,7 @@ windows-sys = { version = "=0.61.2", features = [
 cc = "1"
 
 [dev-dependencies]
-# The pinned Node and driver for end-to-end native-pointer compilation tests.
-hd_driver = { path = "../hd_driver" }
-hd_project = { path = "../hd_project" }
+# The pinned Node, and the driver for end-to-end native-pointer compilation tests.
 hd_testkit = { path = "../hd_testkit" }
 tempfile = "=3.27.0"
 wasm-encoder = { version = "0.261.0", default-features = false, features = ["std"] }

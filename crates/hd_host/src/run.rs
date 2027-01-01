@@ -75,6 +75,7 @@ pub fn run_captured_with_profile(
         out: Box::new(out.clone()),
         err: Box::new(err.clone()),
         input: None,
+        process: false,
     };
     let options = RunOptions {
         profile,

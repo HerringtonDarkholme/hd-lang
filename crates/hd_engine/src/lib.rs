@@ -53,7 +53,7 @@ pub use instance::{Export, Extern, Global, Instance, Memory, MemoryAccessError, 
 pub use layout::{REQUEST, Request};
 pub use linker::{DirectImport, InstancePre, Linker};
 pub use memory::{SharedMemory, WaitResult};
-pub use os::{os_alloc, os_free, os_notify, os_wait_u32};
+pub use os::{os_notify, os_wait_u32};
 #[cfg(feature = "compiler")]
 pub use profile::GuestProfiler;
 pub use rodata::{Fixup, FixupTarget, MappedRodata, Rodata};

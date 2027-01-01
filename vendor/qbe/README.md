@@ -7,6 +7,7 @@ From pion are the passes on SSA form (`cfg.c`, `copy.c`, `fold.c`, `gcm.c`, `gvn
 hd's are:
 
 - The library (`qbe.h`, `lib.c`), which several threads use at once: `obj.c`, `amd64/enc.c` and `arm64/enc.c` write machine code without an assembler, `elf.c` puts it into a file for `qbe -c`, and `words.c` reads the IL as 32-bit words. `make threads && tools/threads 4 FILE` measures it, with a file that `qbe -w` wrote. A pass takes its memory from `alloc()` and keeps its state in `THREAD` variables.
+- `qbe_code` (`lib.c`) compiles one function of words for the processor that it runs on and gives its code, symbols, relocations and locations as one block of bytes. It is what hd calls (`selfhost/src/native/qbe.hd`), as an `@extern("c")` function takes numbers alone.
 - `color.c`, which chooses registers for a whole function before `rega.c` assigns them, after [regalloc2](https://github.com/bytecodealliance/regalloc2)'s bundles, and `split.c`, which keeps a loop variable and its next value in one register, after LLVM's loop strength reduction, and moves the stores of spilled values out of paths that do not need them.
 - `hd.c`, and the operations that QBE does not have: vectors, atomics, several results and traps.
 - Unsigned 64-bit numbers to floating point on x86-64 (`unsignedfp` in `hd.c`): a branch converts one below 2^63 as a signed number, as LLVM and GCC do, where QBE worked both ways out and joined them in general registers.

@@ -53,6 +53,7 @@ use pkg.driver.request.{
     CMD_CHECK_ROLE,
     CMD_HOST_OWNERS,
     CMD_IDE_ANALYZE,
+    COMP_BOOTSTRAP,
     COMP_DEBUG,
     COMP_TRACE,
     COMP_VERIFY,
@@ -72,6 +73,7 @@ use pkg.driver.request.{
     F_RELEASE_PROFILE,
     F_SINGLE_FILE,
     F_STD_AS_ROOT,
+    F_BOOTSTRAP,
     F_TRACE_ON,
     F_VERIFY_HITS,
     F_VERIFY_OWN,
@@ -392,6 +394,8 @@ pub fn checks_of(flags: u8) -> u32:
         f |= F_VERIFY_OWN | F_VERIFY_HITS
     if flags & COMP_TRACE != 0:
         f |= F_TRACE_ON
+    if flags & COMP_BOOTSTRAP != 0:
+        f |= F_BOOTSTRAP
     f
 
 ## The compiler's flags ([`COMP_VERIFY`] and the others), from `"compiler"`.

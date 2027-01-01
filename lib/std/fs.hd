@@ -43,7 +43,10 @@ use std.path.windows
 use std.path_windows_internal as windows_parts
 use std.mem.take
 use std.path_parts_internal.{parse_glob_component, glob_component_matches}
+use std.fs_sandbox_internal as sandbox
 use std.rt
+use std.rt.{AsSpan, Kept, Ptr, host_scope, kept}
+use std.rt.file
 use std.time.Timestamp
 
 ## The ways a file system call fails.
@@ -613,6 +616,10 @@ impl OpenOptions:
 
     fn writable(&self) -> bool:
         self.write_access || self.append_access
+
+    # Whether an open may change what is there, which `FsWrite` grants.
+    fn changes(&self) -> bool:
+        self.writable() || self.truncate_file || self.create_file || self.create_new_file
 
     # Rust std/sys/fs/unix.rs OpenOptions::get_access_mode/get_creation_mode.
     fn validate(&self) -> Result[void, FsError]:
@@ -3204,6 +3211,866 @@ impl FsWrite for MemoryFs:
         for (stored, time) in times:
             self.modified["${target}${stored.slice(source.len(), stored.len())}"] = time
         .Ok(())
+
+# --- The system's own files ---
+#
+# A native program makes these calls itself, on Linux and macOS, and checks each
+# against the grant that it runs with (`host_scope`). A durable run's journal, a
+# session's replay and a test case's directory stay the host's, and so do special
+# files, whose calls wait on its threads while other tasks run
+# (r-std-fs.special-file), and Windows. The compiler puts these providers before the
+# host's (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`).
+
+# What a grant lets the program reach.
+struct OsGrant:
+    # `.None` for a grant with no limit.
+    scope: sandbox.Scope? = .None
+    # Where a relative path starts, under a limit: the program cannot change it.
+    base: string = ""
+
+# The grant of `capability`, or `.None` if its calls are the host's.
+fn os_grant(capability: string) -> OsGrant?:
+    text := host_scope(capability)
+    if text == "":
+        return .None
+    if text == "*":
+        return .Some(OsGrant {})
+    entries := text.slice(1, text.len()).split("\0").filter(fn(e): !e.is_empty()).collect()
+    # With no directory to start from a relative path leads nowhere, as it does for the
+    # system: its first name is none.
+    base := file.working_directory().map(fn(b): string::from_utf8_lossy(b)).unwrap_or("/\0")
+    .Some(OsGrant { scope: .Some(sandbox.Scope::new(&entries, false)), base })
+
+fn os_reader[W < FsRead & 'static](wire: W) -> *mut dyn FsRead:
+    # The provider outlives this call, which the program's entry makes once.
+    match os_grant("FsRead"):
+        .Some(reads) => box(OsReader { wire: kept(wire), reads })
+        .None => box(wire)
+
+fn os_writer[W < FsWrite & 'static](wire: W) -> *mut dyn FsWrite:
+    match (os_grant("FsWrite"), os_grant("FsRead")):
+        (.Some(writes), .Some(reads)) =>
+            wire := kept(wire)
+            # A host's provider is no more than its name, so a copy of it is one too.
+            let shared: *mut dyn FsWrite = box(wire.read().value)
+            box(OsWriter { wire, shared: kept(shared), writes, reads })
+        _ => box(wire)
+
+struct OsReader[W]:
+    wire: Ptr[Kept[W]]
+    reads: OsGrant
+
+struct OsWriter[W]:
+    wire: Ptr[Kept[W]]
+    # The same as a reference, which `open_options!` takes.
+    shared: Ptr[Kept[*mut dyn FsWrite]]
+    writes: OsGrant
+    # What a file may be read by, which `copy!` and a readable file need.
+    reads: OsGrant
+
+# The system's directories for the walk of a path under a limited grant.
+struct OsTree:
+    pass
+
+# `name`, whose C text is `raw`, as the file system has it.
+fn os_stored(at: &file.Directory, raw: &rt.Buffer[u8], name: string) -> string:
+    match file.stored_name(at.number, raw.at(0).address):
+        .Some(found) => string::from_utf8(found).unwrap_or(name)
+        .None => name
+
+impl sandbox.Tree[file.Directory] for OsTree:
+    fn top(&mut self, _prefix: string) -> Result[file.Directory, u32]:
+        file.open_directory(.None, &file.c_path("/")).map_err(fn(error): u32(-error))
+
+    fn straight(&mut self, names: &List[string]) -> file.Directory?:
+        file.open_straight(&file.c_path("/${names.join("/")}"))
+
+    # Cost: one system call for a directory, and two for anything else.
+    fn look(&mut self, at: &file.Directory, name: string) -> sandbox.Look[file.Directory]:
+        raw := file.c_path(name)
+        error := match file.open_directory(.Some(at.number), &raw):
+            .Ok(opened) => return .Dir(opened, os_stored(at, &raw, name))
+            .Err(error) => error
+        # A link is no directory to an open that follows none.
+        if -error != file.ENOTDIR && -error != file.too_many_links():
+            return if -error == file.ENOENT: .Missing else: .Failed(u32(-error))
+        match file.link_target_at(at.number, raw.at(0).address):
+            .Ok(target) => .Link(string::from_utf8_lossy(target))
+            .Err(error) if -error == file.EINVAL => .Other(os_stored(at, &raw, name))
+            .Err(error) if -error == file.ENOENT => .Missing
+            .Err(error) => .Failed(u32(-error))
+
+# The names of an absolute path by its text alone.
+fn os_names(path: string) -> List[string]:
+    let mut names: List[string] = []
+    for name in path.split("/"):
+        if name == "..":
+            _ := names.pop()
+        else if name != "" && name != ".":
+            names.push(name)
+    names
+
+impl OsGrant:
+    # The absolute path that `path` is from the working directory.
+    fn absolute(&self, path: string) -> string:
+        if path.starts_with("/"): path else: "${self.base}/$path"
+
+    # The refusal of `path`, which leads to `names`. It has the path as the program
+    # wrote it, or where a link took that: from the working directory if it is below it.
+    fn refused(&self, path: string, names: &List[string]) -> FsError:
+        if *names == os_names(self.absolute(path)):
+            return .NotGranted(Path(path))
+        base := os_names(self.base)
+        if !names.starts_with(&base):
+            return .NotGranted(Path("/${names.join("/")}"))
+        rest := names.slice(base.len(), names.len())
+        .NotGranted(Path(if rest.is_empty(): "." else: rest.join("/")))
+
+    # Where `path`, which a limit applies to, leads under it. With `own` a refusal names
+    # a link at the last name, and not where that leads.
+    fn walk(
+        &self,
+        scope: &sandbox.Scope,
+        path: Path,
+        follow: bool,
+        what: string = "path",
+        own: bool = false,
+    ) -> Result[sandbox.Place[file.Directory], FsError]:
+        match sandbox.reach(OsTree {}, scope, self.absolute(string(path)), follow):
+            .At(place) => .Ok(place)
+            .Refused(true, _, _) if own => .Err(.NotGranted(path))
+            .Refused(_, _, names) => .Err(self.refused(string(path), &names))
+            # A refusal wins, and no link is followed to find it: there is no such file.
+            .Invalid(_) =>
+                covered := scope.covers("", &os_names(self.absolute(string(path))))
+                .Err(if covered: os_nul(what) else: .NotGranted(path))
+
+    # The file at `path`, if the grant covers it. An operation that does not `follow`
+    # acts on the link at the last name.
+    #
+    # Cost: nothing but the path's text without a limit. Else on Linux three system calls
+    # where no directory on the way is a link, and otherwise those of each step.
+    fn place(
+        &self,
+        path: Path,
+        follow: bool = true,
+        what: string = "path",
+        own: bool = false,
+    ) -> Result[file.Place, FsError]:
+        match &self.scope:
+            .None => .Ok(file.Place::at(os_path(path, what)?))
+            .Some(scope) => .Ok(os_held(path, self.walk(scope, path, follow, what, own)?))
+
+# The path that the walk of `path` ended at, if a file is there.
+fn os_real(path: Path, place: sandbox.Place[file.Directory]) -> Result[Path, FsError]:
+    error := match &place.fault:
+        .Some(fault) => os_fault(&fault)
+        .None =>
+            if place.found && !string(path).is_empty(): 0i64 else: -file.ENOENT
+    if error != 0:
+        return .Err(os_failed(error, path, "realpath"))
+    .Ok(Path("/${place.names.join("/")}"))
+
+# The number of a walk's fault, as a system call has it.
+fn os_fault(fault: &sandbox.Fault) -> i64:
+    match fault:
+        .NotFound => -file.ENOENT
+        .NotADirectory => -file.ENOTDIR
+        .TooManyLinks => -file.too_many_links()
+        .System(code) => -i64(code)
+
+# The place of a file for the system's calls. The walk of `path` ended at it.
+fn os_held(path: Path, place: sandbox.Place[file.Directory]) -> file.Place:
+    # The system has no file at the empty path, whatever the directory.
+    if string(path).is_empty():
+        return file.Place::nowhere(-file.ENOENT)
+    match &place.fault:
+        .Some(fault) => return file.Place::nowhere(os_fault(&fault))
+        .None => pass
+    # A directory on the way to it is missing.
+    if place.tail > 1:
+        return file.Place::nowhere(-file.ENOENT)
+    match (place.holder, place.opened, place.names.last()):
+        (.Some(holder), _, .Some(name)) => file.Place::below(holder, name)
+        # The top itself.
+        (_, .Some(top), _) => file.Place::below(top, ".")
+        _ => file.Place::nowhere(-file.ENOENT)
+
+fn os_nul(what: string) -> FsError:
+    .Other("$what contains a NUL byte")
+
+# The text of a failed call, as Rust's `io::Error` has it: C's own, and its number.
+fn os_text(error: i64) -> string:
+    "${string::from_utf8_lossy(file.error_text(-error))} (os error ${-error})"
+
+# A path as a message quotes it.
+fn os_quoted(path: Path) -> string:
+    "\"${string(path).escape_debug().replace("\\\$", "\$")}\""
+
+# What `error` of the call `call` on `path` is to the program. One that has no variant
+# is told with `shown`, the path or paths that the call had.
+fn os_error(error: i64, path: Path, call: string, shown: string) -> FsError:
+    match -error:
+        code if code == file.ENOENT => .NotFound(path)
+        code if code == file.EPERM || code == file.EACCES => .PermissionDenied(path)
+        code if code == file.EEXIST => .AlreadyExists(path)
+        code if code == file.ENOTDIR => .NotADirectory(path)
+        code if code == file.EISDIR => .IsADirectory(path)
+        _ => .Other("$call $shown: ${os_text(error)}")
+
+fn os_failed(error: i64, path: Path, call: string) -> FsError:
+    os_error(error, path, call, os_quoted(path))
+
+# `.Err` if `got` is an error.
+fn os_done(got: i64, path: Path, call: string) -> Result[void, FsError]:
+    if got < 0: .Err(os_failed(got, path, call)) else: .Ok(())
+
+fn os_io_error(error: i64, message: string) -> IoError:
+    match -error:
+        code if code == file.ENOENT => .NotFound(message)
+        code if code == file.EPERM || code == file.EACCES => .PermissionDenied(message)
+        code if code == file.EINTR => .Interrupted(message)
+        code if code == file.would_block() => .WouldBlock(message)
+        code if code == file.timed_out() => .TimedOut(message)
+        _ => .Other(message)
+
+fn os_io(got: i64) -> Result[void, IoError]:
+    if got < 0: .Err(os_io_error(got, os_text(got))) else: .Ok(())
+
+# The path as C has it. A zero inside would end it early, so it is refused.
+fn os_path(path: Path, what: string = "path") -> Result[rt.Buffer[u8], FsError]:
+    text := string(path)
+    if text.contains("\0"):
+        return .Err(os_nul(what))
+    .Ok(file.c_path(text))
+
+# A time of a file in whole milliseconds, without what it has more on either side of
+# 1970, as the host's provider has it. `.None` if no `Timestamp` has it.
+fn os_time(time: &file.Moment) -> Timestamp?:
+    up := if time.seconds < 0 && time.nanos % 1_000_000 != 0: 1i64 else: 0
+    millis := time.seconds.checked_mul(1000)?.checked_add(time.nanos / 1_000_000 + up)?
+    .Some(Timestamp::from_unix_milliseconds(millis))
+
+fn os_entry(path: Path, name: string, at: &file.Status) -> Entry:
+    let kind: EntryKind = match at.kind():
+        bits if bits == file.REGULAR => .File
+        bits if bits == file.DIRECTORY => .Directory
+        bits if bits == file.LINK => .Symlink
+        bits if bits == file.FIFO => .Fifo
+        bits if bits == file.SOCKET => .Socket
+        bits if bits == file.BLOCKS => .BlockDevice
+        bits if bits == file.CHARACTERS => .CharDevice
+        _ => .Other
+    Entry {
+        path,
+        name,
+        kind,
+        size: if kind == .Directory: 0 else: at.size,
+        modified: os_time(&at.modified),
+        accessed: os_time(&at.accessed),
+        changed: os_time(&at.changed),
+        created: at.created.and_then(fn(t): os_time(&t)),
+        mode: .Some(at.mode & 0o7777),
+        readonly: at.mode & 0o222 == 0,
+        file_id: .Some(FileId { volume: at.device, index: at.index }),
+    }
+
+# Whether the system goes through a link at the last name of `path`, also where it
+# would act on the link: what ends in `/` is a directory.
+fn os_through(path: Path) -> bool:
+    string(path).ends_with("/") || string(path).ends_with("/.")
+
+# What is at `path`, `.None` if nothing is.
+fn os_stat(reads: &OsGrant, path: Path, link: bool) -> Result[Entry?, FsError]:
+    match file.status(&reads.place(path, !link || os_through(path))?, link):
+        .Ok(at) => .Ok(.Some(os_entry(path, path.file_name().unwrap_or(""), &at)))
+        .Err(error) if -error == file.ENOENT || -error == file.ENOTDIR => .Ok(.None)
+        .Err(error) =>
+            .Err(os_failed(error, path, if link: "lstat" else: "stat"))
+
+# Whether the calls on `path` are the host's because it is a special file, or a link
+# to one. One that cannot be seen is not: its open says why.
+fn os_special(at: &file.Place) -> bool:
+    match file.status(at, false):
+        .Ok(at) => at.is_special()
+        .Err(_) => false
+
+# The file open to read and its status, or `.None` for a special one.
+#
+# Cost: two system calls more than the reads, as the open of a FIFO would wait.
+fn os_opened(reads: &OsGrant, path: Path) -> Result[(i32, file.Status)?, FsError]:
+    at := reads.place(path)?
+    if os_special(&at):
+        return .Ok(.None)
+    got := file.open_file(&at, &file.Opening { read: true })
+    if got < 0:
+        return .Err(os_failed(got, path, "open"))
+    opened := i32(got)
+    match file.status_of(opened):
+        .Ok(status) if status.kind() == file.DIRECTORY =>
+            file.close_file(opened)
+            .Err(.IsADirectory(path))
+        .Ok(status) => .Ok(.Some((opened, status)))
+        .Err(error) =>
+            file.close_file(opened)
+            .Err(os_failed(error, path, "fstat"))
+
+# The most that a whole read takes, as Node's: an `i32` of bytes.
+WHOLE_READ := u64(0x7FFF_FFFF)
+
+# The bytes of a file that is no special one, which gives `.None`.
+fn os_read(reads: &OsGrant, path: Path) -> Result[List[u8]?, FsError]:
+    let .Some((opened, status)) = os_opened(reads, path)? else:
+        return .Ok(.None)
+    if status.size > WHOLE_READ:
+        file.close_file(opened)
+        return .Err(.Other("File size (${status.size}) is greater than 2 GiB"))
+    let mut out: List[u8] = []
+    got := file.read_rest(opened, &mut out, usize(status.size), ~usize(0))
+    file.close_file(opened)
+    if got < 0: .Err(os_failed(got, path, "read")) else: .Ok(.Some(out))
+
+impl[W < FsRead] FsRead for OsReader[W]:
+    fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
+        match os_read(&self.reads, path)?:
+            .Some(bytes) => .Ok(bytes)
+            .None => self.wire.as_mut().value.read_bytes!(path)
+
+    fn read_text!(&self, path: Path) -> Result[string, FsError]:
+        match os_read(&self.reads, path)?:
+            .Some(bytes) =>
+                # The text takes over the bytes, which are only checked.
+                string::from_utf8(bytes).map_err(fn(_error): FsError.InvalidUtf8(path))
+            .None => self.wire.as_mut().value.read_text!(path)
+
+    # Cost: the directory's own calls and one status for each name; O(n log n) to sort.
+    fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
+        let mut listing = file.open_listing(&self.reads.place(path)?)
+            .map_err(fn(error): os_failed(error, path, "scandir"))?
+        # Each name as the text that the program sees, with the C name it was read as.
+        let mut names: List[(string, rt.Buffer[u8])] = []
+        while true:
+            let (name, _) = listing.next().map_err(fn(error): os_failed(error, path, "scandir"))?
+            if name == 0:
+                break
+            let (text, raw) = file.c_name(name)
+            names.push((string::from_utf8_lossy(text), raw))
+        names.sort_by_key(fn(n): n._0)
+        under := if string(path).ends_with("/"): string(path) else: "$path/"
+        let mut found: List[Entry] = List::with_capacity(names.len())
+        for (name, raw) in &names:
+            match file.status_at(listing.file, raw.at(0).address, true):
+                .Ok(status) => found.push(os_entry(Path("$under$name"), name, &status))
+                # It went since.
+                .Err(_) => pass
+        .Ok(found)
+
+    fn stat!(&self, path: Path) -> Result[Entry?, FsError]:
+        os_stat(&self.reads, path, false)
+
+    fn lstat!(&self, path: Path) -> Result[Entry?, FsError]:
+        os_stat(&self.reads, path, true)
+
+    fn read_link!(&self, path: Path) -> Result[Path?, FsError]:
+        match file.link_target(&self.reads.place(path, os_through(path))?):
+            .Ok(target) => .Ok(.Some(Path(string::from_utf8_lossy(target))))
+            .Err(error) if [file.EINVAL, file.ENOENT, file.ENOTDIR].contains(&-error) => .Ok(.None)
+            .Err(error) => .Err(os_failed(error, path, "readlink"))
+
+    fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
+        match &self.reads.scope:
+            .Some(scope) => return os_real(path, self.reads.walk(scope, path, true)?)
+            .None => pass
+        match file.real_path(&os_path(path)?):
+            .Ok(real) => .Ok(Path(string::from_utf8_lossy(real)))
+            .Err(error) => .Err(os_failed(error, path, "realpath"))
+
+    fn open!(&self, path: Path) -> Result[*mut dyn File, FsError]:
+        let .Some((opened, status)) = os_opened(&self.reads, path)? else:
+            return self.wire.as_mut().value.open!(path)
+        # The open file outlives this call.
+        .Ok(box(OsFile { file: file.Held::new(opened), path, kind: status.kind(), readable: true }))
+
+# Opens `path` to write all of it, or after its end, or gives `.None` for a special
+# file.
+fn os_writable(writes: &OsGrant, path: Path, append: bool) -> Result[i32?, FsError]:
+    at := writes.place(path)?
+    if os_special(&at):
+        return .Ok(.None)
+    got := file.open_file(
+        &at,
+        &file.Opening { write: !append, append, truncate: !append, create: true },
+    )
+    if got < 0: .Err(os_failed(got, path, "open")) else: .Ok(.Some(i32(got)))
+
+# Writes the bytes from `from` to `path`, and says whether it is no special file.
+fn os_write(
+    writes: &OsGrant,
+    path: Path,
+    from: rt.Ptr[u8],
+    length: usize,
+    append: bool,
+) -> Result[bool, FsError]:
+    let .Some(opened) = os_writable(writes, path, append)? else:
+        return .Ok(false)
+    got := file.write_all(opened, from.address, length)
+    file.close_file(opened)
+    if got < 0: .Err(os_failed(got, path, "write")) else: .Ok(true)
+
+fn os_write_text(writes: &OsGrant, path: Path, text: string, append: bool) -> Result[bool, FsError]:
+    os_write(writes, path, rt.string_bytes(text), text.len(), append)
+
+fn os_write_bytes(
+    writes: &OsGrant,
+    path: Path,
+    bytes: &List[u8],
+    append: bool,
+) -> Result[bool, FsError]:
+    os_write(writes, path, bytes.span_base(), bytes.len(), append)
+
+# The letters of a temporary directory's name, as many as divide 256 but for a few.
+OS_LETTERS := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+# Makes a directory of a new name after `prefix` in `root`, which `holder` is if the
+# program has a limit.
+#
+# Cost: two system calls, and two more for each name that was taken: 62 to the 6th
+# are there, and a program that finds 1,000 of them taken has an error instead.
+fn os_temporary(
+    root: string,
+    prefix: string,
+    holder: file.Directory?,
+    limited: bool,
+) -> Result[Path, FsError]:
+    if limited && holder.is_none():
+        return .Err(.NotFound(Path(root)))
+    under := if root.ends_with("/"): root else: "$root/"
+    let mut held = holder
+    let got: i64 = 0
+    for _ in 0..1000:
+        let bits = file.random().map_err(fn(e): os_failed(e, Path(root), "getentropy"))?
+        let name = prefix
+        for _ in 0..6:
+            at := usize(bits % 62)
+            name += OS_LETTERS.slice(at, at + 1)
+            bits /= 62
+        path := "$under$name"
+        got = match &held:
+            .Some(open) => file.make_directory_in(open, name, 0o700)
+            .None => file.make_directory(&file.Place::at(os_path(Path(path))?), 0o700)
+        if got >= 0:
+            return .Ok(Path(path))
+        if -got != file.EEXIST:
+            break
+    .Err(os_failed(got, Path(root), "mkdir"))
+
+impl[W] OsWriter[W]:
+    # The directory at `path`, to be removed by its name: the system refuses `.`.
+    fn tree(&self, path: Path) -> Result[file.Place, FsError]:
+        text := string(path)
+        if self.writes.scope.is_none() && !text.is_empty():
+            if text.split("/").all(fn(name): name == "" || name == "."):
+                if !text.starts_with("/"):
+                    match file.working_directory():
+                        .Ok(at) =>
+                            return .Ok(file.Place::at(os_path(Path(string::from_utf8_lossy(at)))?))
+                        .Err(error) => return .Ok(file.Place::nowhere(error))
+        self.writes.place(path, false)
+
+    # Where a file that is opened as `options` say is, if the grants that they need
+    # cover it.
+    fn to_open(&self, path: Path, options: &OpenOptions) -> Result[file.Place, FsError]:
+        # `create_new` is for a name that is free, so it follows no link there.
+        follow := !options.create_new_file
+        let readable: file.Place? = if options.read_access:
+            .Some(self.reads.place(path, follow)?)
+        else:
+            .None
+        let place: file.Place? = .None
+        if options.changes():
+            match &self.writes.scope:
+                .Some(scope) =>
+                    found := self.writes.walk(scope, path, follow)?
+                    # Both grants cover the one file that this walk ended at.
+                    match &self.reads.scope:
+                        .Some(reads) if options.read_access && !reads.covers("", &found.names) =>
+                            return .Err(self.reads.refused(string(path), &found.names))
+                        _ => pass
+                    place = .Some(os_held(path, found))
+                .None => pass
+        options.validate()?
+        # Without a limit on writes, a limit on reads says where the file is.
+        match place.or(readable):
+            .Some(place) => .Ok(place)
+            .None => .Ok(file.Place::at(os_path(path)?))
+
+# Cost: one call for a directory that only is not there, and then two for each
+# level that is missing. The levels are a list, as their number is the program's.
+fn os_make_directories(path: Path) -> Result[void, FsError]:
+    if string(path).is_empty():
+        return .Err(.NotFound(path))
+    let mut missing: List[Path] = []
+    let level = path
+    # Whether a level that is there has been found: below it, one that its parent
+    # has no place for is an error, as in `/proc`.
+    let found = false
+    while true:
+        at := file.Place::at(os_path(level)?)
+        got := file.make_directory(&at, 0o777)
+        if got < 0:
+            match level.parent():
+                .Some(parent) if !found && -got == file.ENOENT && !string(parent).is_empty() =>
+                    missing.push(level)
+                    level = parent
+                    continue
+                _ => pass
+            os_directory(got, &at, level, path)?
+        found = true
+        let .Some(next) = missing.pop() else:
+            return .Ok(())
+        level = next
+    .Ok(())
+
+# Makes the directories of `path` that the walk which ended at `place` did not find.
+#
+# Cost: two system calls for each.
+fn os_make_below(path: Path, place: sandbox.Place[file.Directory]) -> Result[void, FsError]:
+    if string(path).is_empty():
+        return .Err(.NotFound(path))
+    # The names after a missing one may go up again: what is left is made.
+    match &place.fault:
+        .None => pass
+        .Some(.NotFound) => pass
+        .Some(fault) => return .Err(os_failed(os_fault(&fault), path, "mkdir"))
+    if place.tail == 0:
+        return .Ok(())
+    if place.found:
+        return .Err(.NotADirectory(path))
+    # A link to nothing is no directory, and the system makes none where it leads.
+    if place.dangling:
+        return .Err(.NotFound(path))
+    names := place.names
+    let .Some(holder) = place.holder else:
+        return .Err(.NotFound(path))
+    let mut under = holder
+    for k in names.len() - place.tail..names.len():
+        got := file.make_directory_in(&under, names[k], 0o777)
+        # Another program may have made it since the walk.
+        if got < 0 && -got != file.EEXIST:
+            return .Err(os_failed(got, path, "mkdir"))
+        match file.open_directory(.Some(under.number), &file.c_path(names[k])):
+            .Ok(next) => under = next
+            .Err(error) => return .Err(os_failed(error, path, "mkdir"))
+    .Ok(())
+
+impl[W < FsWrite] FsWrite for OsWriter[W]:
+    fn open_options!(*mut self, path: Path, options: OpenOptions) -> Result[*mut dyn File, FsError]:
+        at := self.to_open(path, &options)?
+        if os_special(&at):
+            return self.shared.as_ref().value.open_options!(path, options)
+        got := file.open_file(
+            &at,
+            &file.Opening {
+                read: options.read_access,
+                write: options.write_access,
+                append: options.append_access,
+                truncate: options.truncate_file,
+                create: options.create_file,
+                create_new: options.create_new_file,
+            },
+        )
+        if got < 0:
+            return .Err(os_failed(got, path, "open"))
+        status := file.status_of(i32(got)).map_err(fn(error): os_failed(error, path, "fstat"))?
+        # The open file outlives this call.
+        .Ok(
+            box(
+                OsFile {
+                    file: file.Held::new(i32(got)),
+                    path,
+                    kind: status.kind(),
+                    readable: options.read_access,
+                    writable: options.writable(),
+                },
+            ),
+        )
+
+    fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
+        if os_write_bytes(&self.writes, path, &bytes, false)?:
+            .Ok(())
+        else:
+            self.wire.as_mut().value.write_bytes!(path, bytes)
+
+    fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
+        if os_write_bytes(&self.writes, path, &bytes, true)?:
+            .Ok(())
+        else:
+            self.wire.as_mut().value.append_bytes!(path, bytes)
+
+    fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
+        if os_write_text(&self.writes, path, text, false)?:
+            .Ok(())
+        else:
+            self.wire.as_mut().value.write_text!(path, text)
+
+    fn append_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
+        if os_write_text(&self.writes, path, text, true)?:
+            .Ok(())
+        else:
+            self.wire.as_mut().value.append_text!(path, text)
+
+    fn create!(&mut self, path: Path) -> Result[(*mut dyn FileWriter)?, FsError]:
+        let .Some(opened) = os_writable(&self.writes, path, false)? else:
+            return self.wire.as_mut().value.create!(path)
+        # The open file outlives this call.
+        .Ok(
+            .Some(
+                box(
+                    OsFile {
+                        file: file.Held::new(opened),
+                        path,
+                        kind: file.REGULAR,
+                        writable: true,
+                    },
+                ),
+            ),
+        )
+
+    fn create_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
+        match &self.writes.scope:
+            .Some(scope) => os_make_below(path, self.writes.walk(scope, path, true)?)
+            .None => os_make_directories(path)
+
+    fn create_dir!(&mut self, path: Path) -> Result[void, FsError]:
+        os_done(file.make_directory(&self.writes.place(path, false)?, 0o777), path, "mkdir")
+
+    fn remove_file!(&mut self, path: Path) -> Result[void, FsError]:
+        os_done(file.remove(&self.writes.place(path, false)?, false), path, "unlink")
+
+    fn remove_dir!(&mut self, path: Path) -> Result[void, FsError]:
+        os_done(file.remove(&self.writes.place(path, false)?, true), path, "rmdir")
+
+    fn remove!(&mut self, path: Path) -> Result[void, FsError]:
+        at := self.writes.place(path, false)?
+        status := file.status(&at, true).map_err(fn(error): os_failed(error, path, "lstat"))?
+        directory := status.kind() == file.DIRECTORY
+        os_done(file.remove(&at, directory), path, if directory: "rmdir" else: "unlink")
+
+    fn rename!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
+        source := self.writes.place(from, false, "source path")?
+        got := file.move_to(&source, &self.writes.place(to, false, "destination path")?)
+        if got >= 0:
+            return .Ok(())
+        .Err(os_error(got, to, "rename", "${os_quoted(from)} -> ${os_quoted(to)}"))
+
+    fn hard_link!(&mut self, original: Path, link: Path) -> Result[void, FsError]:
+        source := self.writes.place(original, false, "source path")?
+        target := self.writes.place(link, false, "destination path")?
+        os_done(file.link_to(&source, &target), link, "link")
+
+    fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]:
+        if string(target).contains("\0") || string(link).contains("\0"):
+            return .Err(.Other("a symlink path contains a NUL byte"))
+        place := self.writes.place(link, false, own=true)?
+        os_done(file.symlink_to(&os_path(target)?, &place), link, "symlink")
+
+    fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
+        source := self.reads.place(from, true, "source path")?
+        target := self.writes.place(to, true, "destination path")?
+        if os_special(&source) || os_special(&target):
+            return self.wire.as_mut().value.copy!(from, to)
+        os_copy(from, &source, to, &target)
+
+    fn set_readonly!(&mut self, path: Path, readonly: bool) -> Result[void, FsError]:
+        at := self.writes.place(path)?
+        status := file.status(&at, false).map_err(fn(error): os_failed(error, path, "chmod"))?
+        mode := status.mode & 0o7777
+        next := if readonly: mode & ~u32(0o222) else: mode | 0o222
+        os_done(file.set_mode(&at, next), path, "chmod")
+
+    fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]:
+        os_done(file.set_mode(&self.writes.place(path)?, mode), path, "chmod")
+
+    fn create_temp_dir!(&mut self, prefix: string) -> Result[Path, FsError]:
+        root := string::from_utf8(file.temporary_directory())
+            .map_err(fn(_error): FsError.Other("temporary directory path is not valid UTF-8"))?
+        # Its real path, which goes before the name of each directory in it.
+        real := match file.real_path(&os_path(Path(root))?):
+            .Ok(found) => string::from_utf8_lossy(found)
+            .Err(_) => root
+        let holder: file.Directory? = .None
+        match &self.writes.scope:
+            .Some(scope) =>
+                match self.writes.walk(scope, Path(real), true):
+                    .Ok(found) => holder = found.opened
+                    .Err(.NotGranted(_)) => return .Err(.NotGranted(Path(real)))
+                    .Err(error) => return .Err(error)
+            .None => pass
+        if prefix.contains("/") || prefix.contains("\0"):
+            return .Err(.Other("temporary-directory prefix contains a path separator or NUL"))
+        os_temporary(real, prefix, holder, self.writes.scope.is_some())
+
+    fn remove_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
+        os_done(file.remove_tree(&self.tree(path)?, false), path, "rmdir")
+
+    fn remove_temp_dir!(&mut self, path: Path) -> Result[void, FsError]:
+        os_done(file.remove_tree(&self.tree(path)?, true), path, "rmdir")
+
+# What a `mkdir` of `level` that failed with `got` means to `create_dir_all!` of `path`:
+# nothing, if a directory is there.
+fn os_directory(got: i64, at: &file.Place, level: Path, path: Path) -> Result[void, FsError]:
+    let error = got
+    if -got == file.EEXIST:
+        match file.status(at, false):
+            .Ok(status) if status.kind() == file.DIRECTORY => return .Ok(())
+            .Ok(_) if level == path => return .Err(.NotADirectory(path))
+            .Ok(_) => pass
+            .Err(other) => error = other
+    .Err(os_error(error, path, "mkdir", os_quoted(level)))
+
+fn os_copy(from: Path, source: &file.Place, to: Path, target: &file.Place) -> Result[void, FsError]:
+    opened := file.open_file(source, &file.Opening { read: true })
+    if opened < 0:
+        return .Err(os_failed(opened, from, "open"))
+    input := i32(opened)
+    done := os_copy_open(from, input, to, target)
+    file.close_file(input)
+    done
+
+fn os_copy_open(from: Path, input: i32, to: Path, target: &file.Place) -> Result[void, FsError]:
+    source := file.status_of(input).map_err(fn(error): os_failed(error, from, "fstat"))?
+    if source.kind() == file.DIRECTORY:
+        return .Err(.IsADirectory(from))
+    # Nothing is cut off before the two are known to be two files.
+    opened := file.open_file(target, &file.Opening { write: true, create: true })
+    if opened < 0:
+        return .Err(os_failed(opened, to, "open"))
+    output := i32(opened)
+    done := os_copy_into(input, &source, output, to)
+    file.close_file(output)
+    done
+
+fn os_copy_into(input: i32, source: &file.Status, output: i32, to: Path) -> Result[void, FsError]:
+    target := file.status_of(output).map_err(fn(error): os_failed(error, to, "fstat"))?
+    if target.device == source.device && target.index == source.index:
+        return .Ok(())
+    if target.size != 0:
+        os_done(file.set_length(output, 0), to, "copy")?
+    let (got, _) = file.copy_rest(input, output, source.size)
+    os_done(got, to, "copy")?
+    os_done(file.set_mode_of(output, source.mode & 0o7777), to, "copy")
+
+# A file of the system that is no special one, open until it is disposed. Every call
+# is done when it returns: the kernel has no wait for such a file but the disk's.
+struct OsFile:
+    file: *mut file.Held
+    path: Path
+    kind: u32
+    readable: bool = false
+    writable: bool = false
+
+fn os_not_open(to: string) -> IoError:
+    .Other("file was not opened for $to")
+
+impl OsFile:
+    fn open(&self) -> Result[i32, IoError]:
+        if self.file.number < 0: .Err(.Closed) else: .Ok(self.file.number)
+
+    fn to_read(&self) -> Result[i32, IoError]:
+        opened := self.open()?
+        if self.readable: .Ok(opened) else: .Err(os_not_open("reading"))
+
+    fn to_write(&self) -> Result[i32, IoError]:
+        opened := self.open()?
+        if self.writable: .Ok(opened) else: .Err(os_not_open("writing"))
+
+impl Read for OsFile:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        opened := self.to_read()?
+        let mut out: List[u8] = []
+        size := if max < 65536: max else: 65536
+        got := file.read_rest(opened, &mut out, size, max)
+        if got < 0: .Err(os_io_error(got, "read: ${os_text(got)}")) else: .Ok(out)
+
+impl ReadAt for OsFile:
+    fn read_at!(&self, offset: u64, max: usize) -> Result[List[u8], IoError]:
+        opened := self.to_read()?
+        let mut out: List[u8] = []
+        got := file.read_rest_at(opened, &mut out, offset, max)
+        if got < 0: .Err(os_io_error(got, "read: ${os_text(got)}")) else: .Ok(out)
+
+    fn size!(&self) -> Result[u64, IoError]:
+        match file.status_of(self.open()?):
+            .Ok(status) => .Ok(status.size)
+            .Err(error) => .Err(os_io_error(error, "size: ${os_text(error)}"))
+
+impl Write for OsFile:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        got := file.write_all(self.to_write()?, bytes.span_base().address, bytes.len())
+        if got < 0: .Err(os_io_error(got, "write: ${os_text(got)}")) else: .Ok(())
+
+    # A write has given the system every byte.
+    fn flush!(&mut self) -> Result[void, IoError]:
+        _ := self.open()?
+        .Ok(())
+
+impl AsyncDisposable for OsFile:
+    fn dispose!(&mut self) -> void:
+        self.file.close()
+
+impl FileWriter for OsFile
+
+impl Seek for OsFile:
+    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]:
+        opened := self.open()?
+        if self.kind != file.REGULAR:
+            return .Err(.Other("seek requires a regular File, got Directory"))
+        got := match from:
+            .Start(position) =>
+                if position > 0x7FFF_FFFF_FFFF_FFFF:
+                    -file.EINVAL
+                else:
+                    file.seek(opened, i64(position), 0)
+            .Current(offset) => file.seek(opened, offset, 1)
+            .End(offset) => file.seek(opened, offset, 2)
+        if got < 0: .Err(os_io_error(got, os_text(got))) else: .Ok(u64(got))
+
+impl File for OsFile:
+    fn host_handle(&self) -> u64?:
+        .Some(file.route(self.file))
+
+    fn set_len!(&mut self, length: u64) -> Result[void, IoError]:
+        os_io(file.set_length(self.to_write()?, length))
+
+    fn sync_all!(&mut self) -> Result[void, IoError]:
+        os_io(file.sync(self.to_write()?, false))
+
+    fn sync_data!(&mut self) -> Result[void, IoError]:
+        os_io(file.sync(self.to_write()?, true))
+
+    fn metadata!(&self) -> Result[Entry, IoError]:
+        match file.status_of(self.open()?):
+            .Ok(status) => .Ok(os_entry(self.path, self.path.file_name().unwrap_or(""), &status))
+            .Err(error) => .Err(os_io_error(error, os_text(error)))
+
+    fn set_times!(&mut self, times: FileTimes) -> Result[void, IoError]:
+        opened := self.to_write()?
+        if times.accessed.is_none() && times.modified.is_none():
+            return .Ok(())
+        os_io(file.set_times(opened, &os_moment(times.accessed), &os_moment(times.modified)))
+
+# `time` as C has it, to the nanosecond. One that no count of milliseconds reaches is
+# further than any file system keeps, and the system takes the last that it does.
+fn os_moment(time: Timestamp?) -> file.Moment?:
+    let .Some(time) = time else:
+        return .None
+    last := Timestamp::from_unix_milliseconds(0x7FFF_FFFF_FFFF_FFFF)
+    first := Timestamp::from_unix_milliseconds(-0x7FFF_FFFF_FFFF_FFFF)
+    shown := if time > last: last else if time < first: first else: time
+    millis := shown.unix_milliseconds()
+    rest := shown.since(Timestamp::from_unix_milliseconds(millis)).as_nanos()
+    let (seconds, part) = (millis.div_euclid(1000), millis.rem_euclid(1000))
+    .Some(file.Moment { seconds, nanos: part * 1_000_000 + rest })
 
 tests:
     it("fresh virtual directory collision work is linear in occupied names"):

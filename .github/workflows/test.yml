@@ -638,6 +638,8 @@ jobs:
         working-directory: selfhost
         env:
           HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
+          # `std.rt` is for hd's own package too (`module.rt.own-compiler`).
+          HD_BOOTSTRAP: 1
           HD_JOBS: 4
         run: |
           timeout 30 hd fmt --check
@@ -688,6 +690,8 @@ jobs:
         working-directory: selfhost
         env:
           HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
+          # `std.rt` is for hd's own package too (`module.rt.own-compiler`).
+          HD_BOOTSTRAP: 1
           HD_JOBS: 4
         run: timeout 150 node --test tests/link/steps.test.ts
 
@@ -699,6 +703,8 @@ jobs:
         working-directory: selfhost
         env:
           HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
+          # `std.rt` is for hd's own package too (`module.rt.own-compiler`).
+          HD_BOOTSTRAP: 1
           HD_JOBS: 2
         run: timeout 200 node tests/wasm_opt/all.ts --engine native
 
@@ -708,6 +714,8 @@ jobs:
         working-directory: selfhost
         env:
           HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
+          # `std.rt` is for hd's own package too (`module.rt.own-compiler`).
+          HD_BOOTSTRAP: 1
           HD_JOBS: 4
         run: |
           timeout 150 node --test tests/rt.test.ts tests/tasks.test.ts
@@ -720,6 +728,8 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 2
         working-directory: selfhost
+        env:
+          HD_BOOTSTRAP: 1
         run: timeout 100 hd --release tests/qbe/ops.hd
 
       # Host, metrics, spec-tool and script tests (pnpm test). No workflow ran

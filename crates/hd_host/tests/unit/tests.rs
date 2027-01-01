@@ -154,6 +154,7 @@ fn malformed_reply_shapes_fail_before_output_or_filesystem_effects() {
                     out: Box::new(out.clone()),
                     err: Box::new(err.clone()),
                     input: None,
+                    process: false,
                 },
             )
             .unwrap();
@@ -264,6 +265,7 @@ fn wake_delivers_the_supplied_batch_without_a_completed_preload() {
                 out: Box::new(std::io::sink()),
                 err: Box::new(std::io::sink()),
                 input: None,
+                process: false,
             },
         )
         .unwrap();
@@ -345,6 +347,7 @@ fn empty_wake_batch_does_not_require_an_exchange_buffer() {
                 out: Box::new(std::io::sink()),
                 err: Box::new(std::io::sink()),
                 input: None,
+                process: false,
             },
         )
         .unwrap();

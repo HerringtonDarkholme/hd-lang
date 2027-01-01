@@ -253,7 +253,9 @@ fn compiled(kind: &str, mut r: Reader<'_>, desk: &Desk) -> Result<Vec<u8>, Strin
                 | (u8::from(wat) << 1)
                 | (u8::from(profile) << 2)
                 | (u8::from(cfg!(debug_assertions)) << 3)
-                | (u8::from(hd_base::trace::on()) << 4);
+                | (u8::from(hd_base::trace::on()) << 4)
+                // `COMP_BOOTSTRAP` of `pkg.driver.request`: hd's own build.
+                | (u8::from(std::env::var_os("HD_BOOTSTRAP").is_some()) << 5);
             out.u8(flags);
             Ok(out.bytes)
         }),

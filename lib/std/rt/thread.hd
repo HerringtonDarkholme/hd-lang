@@ -13,9 +13,7 @@ use std.rt.memory.{
     atomic_add_u32,
     atomic_compare_exchange_u32,
     atomic_load_u32,
-    atomic_notify,
     atomic_sub_u32,
-    atomic_wait_u32,
     atomic_swap_usize,
     load_usize,
     size_of,
@@ -23,6 +21,7 @@ use std.rt.memory.{
     store_usize,
     word,
 }
+use std.rt.sys.{atomic_notify, atomic_wait_u32}
 
 # A thread's block, as `start_thread` reads it (hd_driver::wasm's `ThreadBlock`),
 # in address words (`word()`, a `usize`'s bytes): the top and the limit of

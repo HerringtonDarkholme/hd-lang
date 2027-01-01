@@ -27,8 +27,7 @@ use std.rt.memory.{
     atomic_add_u32,
     atomic_load_u32,
     atomic_load_usize,
-    atomic_notify,
-    atomic_wait_u32,
+    load_u16,
     load_u32,
     load_usize,
     pages,
@@ -38,6 +37,7 @@ use std.rt.memory.{
     string_bytes,
     word,
 }
+use std.rt.sys.{atomic_notify, atomic_wait_u32}
 use std.rt.unique
 use std.task.{join, race}
 use std.testing.{assert, assert_equal}

@@ -10,7 +10,7 @@
 ## so nothing is made of the functions that a panic does not pass. A frame then
 ## takes a binary search of its function's rows.
 use pkg.diag.trace.{Frame, Trace}
-use pkg.host_abi.sections.{CUSTOM, IMPORTS, Section, imports}
+use pkg.host_abi.sections.{CUSTOM, IMPORTS, Section, c_functions, imports}
 use pkg.types.wire.{Reader, reader}
 
 ## What an engine says of a frame: its function's index and its offset in the
@@ -21,7 +21,7 @@ let POSITIONS: string = "hd.positions"
 let BROKEN: string = "a line table does not read"
 
 pub struct LineTable:
-    # The number of imported functions: the index of the first with a body.
+    # The number of imported functions and C's: the index of the first with a body.
     imports: u32 = 0
     # Where each body starts in the module.
     starts: List[u64] = []
@@ -87,11 +87,10 @@ fn zigzag(v: u32) -> i64:
 ## that `hd_run::line_sections` names. One without `hd.lines` has no rows.
 pub fn line_table(sections: &List[Section]) -> Result[LineTable, string]:
     let mut table = LineTable {}
-    for (id, bytes) in sections:
-        if id == IMPORTS:
-            table.imports = imported(bytes)?
-        else if id == CUSTOM:
-            let mut r = reader(bytes.clone())
+    for section in sections:
+        table.imports += imported(section)?
+        if section._0 == CUSTOM:
+            let mut r = reader(section._1.clone())
             name := text(&mut r)
             if name == "hd.code.starts":
                 let at: u64 = 0
@@ -113,8 +112,11 @@ pub fn line_table(sections: &List[Section]) -> Result[LineTable, string]:
                 table.positions = positions(r)?
     .Ok(table)
 
-fn imported(bytes: &List[u8]) -> Result[u32, string]:
-    .Ok(u32(imports(bytes)?.iter().filter(fn(one): one.function).count()))
+# How many functions without a body the section says, which come before the others.
+fn imported(section: &Section) -> Result[u32, string]:
+    if section._0 == IMPORTS:
+        return .Ok(u32(imports(&section._1)?.iter().filter(fn(one): one.function).count()))
+    c_functions(section)
 
 # The places in `hd.positions`, which `r` reads, past its name.
 fn positions(r: Reader) -> Result[Positions, string]:
@@ -298,9 +300,8 @@ fn named(r: &mut Reader, names: &mut List[(u32, string)]) -> Result[void, string
 ## profiler of the engine knows them.
 pub fn defined_names(sections: &List[Section]) -> Result[Map[u32, string], string]:
     let first: u32 = 0
-    for (id, bytes) in sections:
-        if id == IMPORTS:
-            first = imported(bytes)?
+    for section in sections:
+        first += imported(section)?
     let mut out: Map[u32, string] = {}
     for (f, name) in function_names(sections)?:
         if f >= first:
@@ -309,6 +310,7 @@ pub fn defined_names(sections: &List[Section]) -> Result[Map[u32, string], strin
 
 tests:
     use pkg.host_abi.bytes.Writer
+    use pkg.host_abi.sections.C_FUNCTIONS
     use std.testing.it_each
 
     fn custom(name: string, data: List[u8]) -> Section:
@@ -364,6 +366,19 @@ tests:
         let mut table = line_table(&whole()).unwrap()
         assert_equal(shown(&table.trace(&row._0)), row._1)
     )
+
+    it("counts C's functions of a native module, which come before its imports"):
+        let mut sections = whole()
+        sections.push(custom(C_FUNCTIONS, [3]))
+        sections.push(custom("name", [1, 4, 1, 4, 1, 103]))
+        # The rows are of the function 2, so that is now what has no body.
+        sections[2] = custom("hd.lines", [1, 5, 2, 3, 5, 4, 9])
+        sections[3] = placed(["src/main.hd", "app.main.f"], [1, 5, 0, 1, 2, 8, 6])
+        let mut table = line_table(&sections).unwrap()
+        assert_equal(shown(&table.trace(&[(2, 43), (5, 43)])), "src/main.hd:4 app.main.f")
+        assert_equal(defined_names(&sections).unwrap(), { 0: "g", 1: "app.main.f" })
+        sections.push(custom(C_FUNCTIONS, []))
+        assert(line_table(&sections).is_err())
 
     it("says which type at the panic's site is a default"):
         let mut table = line_table(&whole()).unwrap()

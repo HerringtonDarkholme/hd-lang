@@ -24,6 +24,13 @@ pub let WASM64: u32 = 1024
 ## The build profile is release (`BuildProfile::Release`).
 pub let RELEASE: u32 = 2048
 
+## The root package is hd's own compiler (`module.rt.own-compiler`).
+pub let BOOTSTRAP: u32 = 4096
+
+## The bits of the byte that opens a run's settings (`pkg.graph.open`).
+pub let OPEN_SINGLE_FILE: u8 = 1
+pub let OPEN_BOOTSTRAP: u8 = 2
+
 ## What an editor asks about its modules (`Project.asks`).
 pub let ASKS_NOTHING: u8 = 0
 ## What may be written at `Project.offset`.

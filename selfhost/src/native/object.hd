@@ -1,0 +1,99 @@
+## The code that QBE makes of one function, as the one block of bytes that
+## `qbe_code` gives (`vendor/qbe/qbe.h`) and a store keeps: eight words that
+## say how much of each follows, the tables, then the text, the code that seldom
+## runs and the constants.
+##
+## The link reads it where it is, so what a store has is neither taken apart nor
+## copied, but for its code into the image. Go's object files are read so too
+## (`cmd/internal/goobj`).
+use std.sync.Arc
+use pkg.hash.le.u32_at
+use pkg.types.bytes_out.byte_slice
+
+## Some bytes of a list that threads share.
+pub struct Slice:
+    pub bytes: Arc[List[u8]]
+    pub at: usize
+    pub size: usize
+
+pub fn whole(bytes: List[u8]) -> Slice:
+    size := bytes.len()
+    Slice { bytes: Arc::new(bytes), at: 0, size }
+
+impl Slice:
+    ## The word at the byte `at` of it.
+    pub fn word(&self, at: usize) -> u32:
+        u32_at(self.bytes.get(), self.at + at)
+
+    # The part whose count the word `k` is, with rows of `row` bytes, at `at`, which
+    # then is where the next one is.
+    fn part(&self, at: &mut usize, k: usize, row: usize) -> Part:
+        part := Part { at: *at, count: usize(self.word(4 * k)) }
+        *at += part.count * row
+        part
+
+    pub fn copied(&self) -> List[u8]:
+        byte_slice(self.bytes.get(), self.at, self.at + self.size)
+
+## The sections of a symbol.
+pub let UNDEFINED: u32 = 0
+pub let TEXT: u32 = 1
+pub let RODATA: u32 = 2
+pub let COLD: u32 = 5
+
+let HEAD: usize = 32
+## The bytes of a symbol: its number, its section twice and 1 if it is global, its
+## offset there, and how far a function's return address is from its stack pointer
+## in the code that has made its frame.
+pub let SYMBOL: usize = 16
+## The bytes of a relocation: its symbol twice and 1 if the field is in the code that
+## seldom runs, the field's offset there, the kind, and what to add, in two words.
+pub let RELOCATION: usize = 20
+## The bytes of a location: an offset, and the location of the code from there on.
+pub let LOCATION: usize = 8
+
+## Where a part of the code is in the list that has it, in bytes, and how many bytes
+## or rows it has.
+pub struct Part:
+    pub at: usize
+    pub count: usize
+
+## Where the code's parts are.
+pub struct Object:
+    pub symbols: Part
+    pub relocations: Part
+    pub locations: Part
+    ## Of the code that seldom runs.
+    pub cold_locations: Part
+    pub text: Part
+    ## What the address of the text is a multiple of.
+    pub align: usize
+    pub cold: Part
+    pub rodata: Part
+
+## The parts of `code`, or none if it is cut.
+pub fn object_at(code: &Slice) -> Object?:
+    if code.size < HEAD:
+        return .None
+    let mut at = code.at + HEAD
+    symbols := code.part(&mut at, 4, SYMBOL)
+    relocations := code.part(&mut at, 5, RELOCATION)
+    locations := code.part(&mut at, 6, LOCATION)
+    cold_locations := code.part(&mut at, 7, LOCATION)
+    text := code.part(&mut at, 0, 1)
+    cold := code.part(&mut at, 1, 1)
+    rodata := code.part(&mut at, 2, 1)
+    if at != code.at + code.size:
+        return .None
+    .Some(
+        Object {
+            symbols,
+            relocations,
+            locations,
+            cold_locations,
+            text,
+            align: usize(code.word(12)),
+            cold,
+            rodata,
+        },
+    )
