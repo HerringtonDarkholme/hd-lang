@@ -376,18 +376,18 @@ fn engine(r: &mut Reader) -> string:
 
 # The target of a job, unless it is the usual one.
 fn wide(target: string) -> string:
-    if target == "wasm64": " target=wasm64" else: ""
+    if target == "wasm64" || target == "native": " target=$target" else: ""
 
-## The directory, name, and whether any program targets `wasm64` from binary
-## `put_loaded` bytes (`pkg.command.compile.put_loaded`).
-fn read_programs(r: &mut Reader) -> (List[(string, string)], bool):
+## The directory, name, and non-default target (`"native"` or `"wasm64"`, or
+## `""`) from binary `put_loaded` bytes (`pkg.command.compile.put_loaded`).
+fn read_programs(r: &mut Reader) -> (List[(string, string)], string):
     files := [for _ in 0..r.count() => read_files_meta(r)]
     if r.u8() == 1:
         for _ in 0..r.count():
             for _ in 0..r.count():
                 _ := r.hash()
     let mut found: List[(string, string)] = []
-    let mut is_wasm64 = false
+    let target = ""
     for _ in 0..r.count():
         if r.u8() == 0:
             at := usize(r.u32())
@@ -408,11 +408,13 @@ fn read_programs(r: &mut Reader) -> (List[(string, string)], bool):
                 _ := r.str()
             skip_strings(r)
             skip_strings(r)
-            if text(r) == .Some("wasm64"):
-                is_wasm64 = true
+            match text(r):
+                .Some("native") => target = "native"
+                .Some("wasm64") => target = "wasm64"
+                _ => ()
         else:
             _ := r.str()
-    (found, is_wasm64)
+    (found, target)
 
 fn read_files_meta(r: &mut Reader) -> (string, string):
     dir := r.str()
@@ -546,7 +548,7 @@ impl Compiler:
                 let (found, target) = read_programs(&mut r)
                 w.bytes = numbered(found.len())
                 self.names = found.map(fn(p): p._1)
-                "$builds${wide(if target: "wasm64" else: "")} ${found.map(fn(p): p._0).join(" ")}"
+                "$builds${wide(target)} ${found.map(fn(p): p._0).join(" ")}"
             "single" =>
                 builds := " jobs=${r.u64()}${wide(r.str())}"
                 w.u64(0)
@@ -771,3 +773,32 @@ fn exec(setup: &mut Reader, r: &mut Reader) -> (string, bool):
         durable = " durable=$root${shown(package, "of")}:$entry"
     said := " $module $name(${args.join(",")})$how$provided$here$durable$lim$limit$ends"
     (said, durable != "")
+
+tests:
+    use pkg.command.compile.put_loaded
+    use pkg.deps.program.{Files, Loaded, Program}
+    use std.testing.it_each
+
+    it_each(
+        "wide formats non-default targets",
+        [("wasm32", ""), ("", ""), ("wasm64", " target=wasm64"), ("native", " target=native")],
+        body=fn!(row: (string, string)): assert_equal(wide(row._0), row._1)
+    )
+
+    it_each("read_programs decodes native, wasm64, and wasm32 targets", [
+        (Option.Some("native"), "native"),
+        (Option.Some("wasm64"), "wasm64"),
+        (Option.Some("wasm32"), ""),
+        (Option.None, ""),
+    ], body=fn!(row: (string?, string)):
+        loaded := Loaded {
+            files: [Files { directory: "/work", name: "shop", source_directory: "src", files: [] }],
+            programs: [.Ok(Program { files: 0, target: row._0 })],
+        }
+        let mut w = writer()
+        put_loaded(&mut w, &loaded, .None)
+        let mut r = reader(w.bytes)
+        let (found, target) = read_programs(&mut r)
+        assert_equal(found, [("/work", "shop")])
+        assert_equal(target, row._1)
+    )
