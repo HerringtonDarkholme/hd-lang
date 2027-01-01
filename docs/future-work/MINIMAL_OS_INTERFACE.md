@@ -30,13 +30,13 @@ A call is a load of the address and an indirect call, on the program's own stack
 
 ## Questions
 
-The owner gave each answer on 2027-01-01. Question 5 is asked again.
+The owner gave each answer on 2027-01-01.
 
 1. Accept `@extern("c")` as a std-only decorator? **Yes.** No ordinary hd can reach a C function, so no library can replace it. It adds one decorator and one low instruction.
 2. Accept `host_scope(capability) -> string`, which tells std whether anything limits a capability and gives a limited grant's entries? **Yes.** Std can then skip the host without skipping a grant, a journal or a replay. It replaces `host_ambient`, which said only yes or no.
 3. May std check grants inside the program's own process, once the Rust providers go? **Yes for hd code.** The type system keeps user code away from `std.rt`. A package with C providers must then count as holding every grant, as its C code can already do anything ([appendix A](#capability-enforcement)).
 4. Which TLS library? **The system's own, everywhere:** OpenSSL on Linux, Secure Transport on macOS, Schannel on Windows. The runtime stays small and the system patches it. On macOS hd then cannot reach a server that speaks only TLS 1.3, and on Linux HTTPS needs `libssl` installed ([appendix A](#tls)). The trusted roots are the system's too.
-5. Five functions over a socket, or seven over buffers? **Asked again; recommended: the five.** The owner accepted seven, for two faults that the brief's five seemed to have. The five that are built do not have them: a read or a write steps the handshake and says what failed.
+5. Five functions over a socket, or seven over buffers? **The five.** A read or a write steps the handshake and says what failed, so seven would add nothing.
 6. May the trap shim pass the registers, and not four words alone? **Yes.** The built one notes them in the record of the running program. hd gets seven words, with the stack's bounds and the table of traps.
 7. What gives `hd FILE.wasm` and `--target wasm32` files and sockets on the native engine? **Run them on Node.** Otherwise the Rust providers must stay for them.
 8. How does a static musl runtime find C functions? **A linked table of name and address.** `dlsym` finds nothing there.
