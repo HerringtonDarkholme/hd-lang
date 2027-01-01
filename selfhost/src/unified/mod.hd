@@ -1,0 +1,736 @@
+## Unified Single-Binary In-Process Selfhost Compiler (`pkg.unified`, Phase 6a).
+##
+## Unifies all 9 isolated `selfhost/` compiler stages so they invoke each other
+## directly in-process as ordinary hd function calls inside ONE single hd
+## executable — with ZERO `hd_driver` Rust orchestration, ZERO `hd_stages` /
+## `hd_stages_native` / `hd_native` child-instance spawning, and ZERO `hd.x`
+## exchange-buffer IPC!
+##
+## ### Architecture & Prior Art
+## Follows `rustc_driver` (single-process query engine with incremental cache
+## and in-memory arenas) and Go's `cmd/compile` unified driver: one process
+## owns a shared [`BlobArena`], [`KvBoard`], [`MemoryCache`] (with optional
+## HDCE disk persistence over `$ FsRead + FsWrite`), [`SourceState`], and
+## warm pooled [`LocalStages`] (`driver` -> `front` -> `opt` -> `code` +
+## `tir_view`, plus direct calls into `qbe`, `host_abi`, `durable`, `frames`,
+## `fmt`).
+##
+## ### What Rust Crates This Replaces (Once Phase 5 Native 64-Bit Flips On)
+## Measured directly on this tree:
+## - `crates/hd_driver`        ( 9,222 LOC) — orchestration, `DriverHost` RPC,
+##   `BlobArena`, `KvBoard`, `SourceState`, `CachePlace`, `Toolchains`
+## - `crates/hd_stages`        ( 2,548 LOC) — embedded Wasm stage loader & RPC
+## - `crates/hd_stages_native` (   672 LOC) — native stage bridge & `hd.x` glue
+## - `crates/hd_stages_code`   (     5 LOC) — code-stage crate wrapper
+## - `crates/hd_native`        (   845 LOC) — isolated multi-instance sandbox
+## - `crates/hd_cache`         ( 3,133 LOC) — Rust cache bridge (replaced by
+##   `pkg.cache` + `pkg.unified.cache`)
+## - `crates/hd_command` RPC   (~9,473 LOC) — Rust launcher/compiler IPC shim
+##   once `bin/hd.hd` calls `pkg.unified` directly
+## Total directly replaceable orchestration/stage-RPC Rust: **~16.4K LOC**
+## immediately (`hd_driver`..`hd_cache`), rising to **~25.9K LOC** once
+## `hd_command` delegates in-process (and ~35K LOC including redundant host
+## stage glue).
+##
+## ### Cost Model
+## - Cold build of N modules: O(N) parse/iface/check + O(reachable units)
+##   opt/emit/link, with zero inter-stage IPC/Wasm-copy boundary overhead
+##   (`BlobSlice` shares `*List[u8]` zero-copy across stages and `OP_BLOB_SPLIT`).
+## - Warm unchanged build: O(1) — hits `BACK_CACHED_LINK` directly in
+##   `MemoryCache` (0 modules rechecked, 0 `opt`/`code` calls).
+## - Incremental edit of k modules: O(k) — only changed modules and affected
+##   dependents are rechecked/re-emitted; unchanged `std` and sibling modules
+##   stay cached in `MemoryCache` (and optional `DiskCache`).
+##
+## ### What Remains in Rust
+## Only thin OS host providers (`crates/hd_host` for syscalls/network/process/
+## threads/timers) and `crates/hd_engine` + `vendor/qbe` C codegen until QBE or
+## a native object emitter links directly into the single binary.
+pub use self.{blobs, cache, host, kv, sources, stages}
+
+use std.fs.{FsRead, read_text}
+use std.path.Path
+use pkg.diag.line_table.RawFrame
+use pkg.diag.record.{Report, read_reports}
+use pkg.diag.rows.write_row
+use pkg.diag.settled.settled
+use pkg.driver.run.{
+    BACK_CACHED_LINK,
+    BACK_NONE,
+    BACK_OK,
+    BACK_REFUSED,
+    BACK_STOP,
+    BACK_TIR_ONLY,
+    DRIVER_OK,
+    DriverReq,
+    F_LINTS,
+    F_OPTIMIZED,
+    F_RELEASE_PROFILE,
+    F_RENDER_TIR,
+    F_SINGLE_FILE,
+    F_WANTS_POSITIONS,
+    REQ_GOAL_ANALYZE,
+    REQ_GOAL_CHECK_TESTS,
+    REQ_GOAL_PROGRAM,
+    REQ_GOAL_TESTS,
+    STAGE_EMIT,
+    STAGE_LINK,
+    STAGE_PACKAGE_RESULT,
+    STOP_KIND_BUG,
+    STOP_KIND_LIMIT,
+    STOP_KIND_UNSUPPORTED,
+    SetInfo,
+    Toolchains,
+}
+use pkg.front.done.{FrontWant, read_front_done}
+use pkg.hash.stable.stable
+use pkg.hash.xxh3.Hash128
+use pkg.host_abi.sections.Section
+use pkg.modules.packages.ShownRoot
+use pkg.modules.paths.package_ident
+use pkg.resolve.diag.{Diag, Label, Severity}
+use pkg.resolve.src.Span
+use pkg.syntax.lexer.Diagnostic as LexDiagnostic
+use pkg.types.intern.NONE
+use pkg.types.wire.{Reader, Writer, reader, writer}
+use pkg.unified.cache.{MemoryCache, new_memory_cache}
+use pkg.unified.host.{UnifiedHost, new_unified_host}
+use pkg.unified.sources.{
+    PackageSpec,
+    SourceSetData,
+    encode_open_packages,
+    load_dir_sources,
+    load_std_sources,
+    memory_sources,
+    std_sources_hash,
+}
+use pkg.unified.stages.{
+    dispatch_format,
+    dispatch_frames,
+    dispatch_host_abi,
+    dispatch_qbe_open,
+    dispatch_qbe_program,
+}
+
+## One planned test case discovered by an in-process `REQ_GOAL_TESTS` run.
+pub struct PlannedTest:
+    pub file: string
+    pub line: u32
+    pub name: string
+    pub kind: string
+    pub run: (u32, u32)?
+
+## Outcome of an in-process `UnifiedCompiler` check or build run.
+pub struct CompileOutcome:
+    pub ok: bool
+    pub reports: List[Report]
+    pub wasm: List[u8]
+    pub modules_checked: List[string]
+    pub planned_tests: List[PlannedTest]
+    pub tir_text: List[(string, string)] = []
+    pub cached_link: bool
+    pub slot_calls: List[usize]
+    pub cache_hits: usize
+    pub cache_misses: usize
+    pub abort_msg: string? = .None
+
+## Options controlling one in-process compilation.
+pub struct CompileOptions:
+    pub single_file: bool = false
+    pub release: bool = false
+    pub optimized: bool = false
+    pub lints: bool = false
+    pub wants_positions: bool = true
+    pub render_tir: List[string] = []
+
+## Single-process pure-hd compiler owning a shared `std` source set and
+## persistent [`MemoryCache`] across runs.
+pub struct UnifiedCompiler:
+    pub std_sources: SourceSetData
+    pub std_hash: Hash128
+    pub toolchains: Toolchains
+    pub cache: *mut MemoryCache
+
+## Computes deterministic 3-tier [`Toolchains`] keys for an in-process compiler.
+pub fn default_toolchains(std_hash: Hash128) -> Toolchains:
+    mk := fn(label: string) -> Hash128:
+        let mut h = stable("unified-toolchain-v1")
+        h.str(label)
+        h.hash(std_hash)
+        h.finish()
+    Toolchains { front: mk("front"), bodies: mk("bodies"), program: mk("program") }
+
+impl UnifiedCompiler:
+    ## Creates a [`UnifiedCompiler`] from an in-memory `std` source set and cache.
+    pub fn new(std_sources: SourceSetData, cache: *mut MemoryCache) -> UnifiedCompiler:
+        std_hash := std_sources.identity.unwrap_or_else(fn(): std_sources_hash(&std_sources))
+        toolchains := default_toolchains(std_hash)
+        UnifiedCompiler { std_sources, std_hash, toolchains, cache }
+
+    ## Creates a [`UnifiedCompiler`] by loading `lib/std/` and `rt_entry.hd`
+    ## from disk over standard `$ FsRead`.
+    pub fn from_disk!(
+        std_dir: Path,
+        rt_entry_path: Path,
+        cache: *mut MemoryCache,
+    ) -> Result[UnifiedCompiler, string] $ FsRead:
+        rt_text := read_text!(rt_entry_path)
+            .map_err(fn(e): "cannot read rt_entry $rt_entry_path: $e")?
+        std_set := load_std_sources!(std_dir, rt_text)?
+        .Ok(UnifiedCompiler::new(std_set, cache))
+
+    ## Type-checks (and optionally lints) an in-memory package entirely in-process.
+    pub fn check(
+        &self,
+        package: string,
+        files: &List[(string, string)],
+        opts: CompileOptions = CompileOptions {},
+        check_tests: bool = false,
+    ) -> CompileOutcome:
+        goal := if check_tests: REQ_GOAL_CHECK_TESTS else: REQ_GOAL_ANALYZE
+        self.run_goal(package, goal, "", files, &opts, .None)
+
+    ## Compiles and links an in-memory package (entry `entry`, e.g. `"main"`)
+    ## end-to-end in-process: lex -> parse -> resolve -> check -> TIR ->
+    ## collect -> opt -> emit -> link -> Wasm bytes.
+    pub fn build(
+        &self,
+        package: string,
+        entry: string,
+        files: &List[(string, string)],
+        opts: CompileOptions = CompileOptions {},
+    ) -> CompileOutcome:
+        self.run_goal(package, REQ_GOAL_PROGRAM, entry, files, &opts, .None)
+
+    ## Compiles and links the package's `tests:` blocks entirely in-process.
+    pub fn build_tests(
+        &self,
+        package: string,
+        files: &List[(string, string)],
+        filter: string? = .None,
+        opts: CompileOptions = CompileOptions {},
+    ) -> CompileOutcome:
+        self.run_goal(package, REQ_GOAL_TESTS, "", files, &opts, filter)
+
+    ## Checks a package directory on disk over standard `$ FsRead`.
+    pub fn check_dir!(
+        &self,
+        package: string,
+        src_dir: Path,
+        opts: CompileOptions = CompileOptions {},
+    ) -> Result[CompileOutcome, string] $ FsRead:
+        loaded := load_dir_sources!(src_dir)?
+        files := [for p in &loaded.ordered => (
+            *p,
+            string::from_utf8_lossy(loaded.files[p].bytes.clone()),
+        )]
+        .Ok(self.check(package, &files, opts))
+
+    ## Builds a package directory on disk over standard `$ FsRead`.
+    pub fn build_dir!(
+        &self,
+        package: string,
+        entry: string,
+        src_dir: Path,
+        opts: CompileOptions = CompileOptions {},
+    ) -> Result[CompileOutcome, string] $ FsRead:
+        loaded := load_dir_sources!(src_dir)?
+        files := [for p in &loaded.ordered => (
+            *p,
+            string::from_utf8_lossy(loaded.files[p].bytes.clone()),
+        )]
+        .Ok(self.build(package, entry, &files, opts))
+
+    ## Translates linked Wasm bytes to QBE binary IL words (`0x57454251`
+    ## `"QBEW"` header, `pkg.qbe.il`) directly in-process via `pkg.qbe.jobs`
+    ## (replaces `qbe_stage.hd`).
+    pub fn wasm_to_qbe_words(&self, wasm: List[u8]) -> Result[List[u8], string]:
+        prog := dispatch_qbe_program(wasm)?
+        let mut m_job = writer()
+        m_job.u8(u8(0x6D)) # 'm'
+        m_job.u8(0) # epochs=0, counts=0, records=0
+        m_job.u64(0) # heap end
+        m_job.append(prog)
+        let mut open = dispatch_qbe_open(m_job.bytes)
+        _ := open.places()
+        let mut out = open.answer([u8(0x67)])? # 'g'
+        imported := open.imported()
+        defined := open.sizes().len()
+        if defined > 0:
+            let mut f_job = writer()
+            f_job.u8(u8(0x66)) # 'f'
+            f_job.u32(u32(imported))
+            f_job.u32(u32(defined))
+            let mut fn_ans = open.answer(f_job.bytes)?
+            out.append(&mut fn_ans)
+        .Ok(out)
+
+    ## Generates host-ABI bindings directly in-process (`host_abi_stage.hd`).
+    pub fn generate_host_abi(&self, job: List[u8]) -> Result[string, string]:
+        dispatch_host_abi(job)
+
+    ## Formats panic stack frames directly in-process (`frames_stage.hd`).
+    pub fn format_frames(&self, secs: &List[Section], trap: &List[RawFrame]) -> string:
+        dispatch_frames(secs, trap)
+
+    ## Formats hd source text directly in-process (`format.hd`).
+    pub fn format_source(&self, source: string) -> Result[string, List[LexDiagnostic]]:
+        dispatch_format(source)
+
+    fn run_goal(
+        &self,
+        package: string,
+        goal_kind: u8,
+        entry: string,
+        files: &List[(string, string)],
+        opts: &CompileOptions,
+        test_filter: string?,
+    ) -> CompileOutcome:
+        let mut cache = self.cache
+        hits_before := cache.hits
+        misses_before := cache.misses
+
+        root_set := memory_sources(files)
+        sets := [root_set, self.std_sources.clone()]
+        ident := package_ident(package)
+        pkg_specs := [
+            PackageSpec {
+                name: package,
+                identity: ident,
+                library: false,
+                entries: if entry.is_empty(): [] else: [entry],
+                set_index: 0,
+            },
+            PackageSpec {
+                name: "std",
+                identity: "std",
+                library: false,
+                set_index: 1,
+                recorded: self.std_sources.identity.is_some(),
+            },
+        ]
+        open_wire := encode_open_packages(&pkg_specs, &sets)
+
+        let flags: u32 = 0
+        if opts.single_file:
+            flags |= F_SINGLE_FILE
+        if opts.wants_positions:
+            flags |= F_WANTS_POSITIONS
+        if opts.lints:
+            flags |= F_LINTS
+        if opts.release:
+            flags |= F_RELEASE_PROFILE
+        if opts.optimized:
+            flags |= F_OPTIMIZED
+        if !opts.render_tir.is_empty():
+            flags |= F_RENDER_TIR
+
+        goal_debug := if goal_kind == REQ_GOAL_PROGRAM:
+            "Program { entry: \"$entry\" }"
+        else if goal_kind == REQ_GOAL_TESTS:
+            "Tests { modules: None, filter: None, link: true }"
+        else if goal_kind == REQ_GOAL_CHECK_TESTS:
+            "CheckTests"
+        else:
+            "Analyze"
+        profile_name := if opts.release: "Release" else: "Checked"
+        about_desc := "$goal_debug $profile_name None false false"
+
+        req := DriverReq {
+            toolchains: self.toolchains,
+            std_hash: self.std_hash,
+            package,
+            package_ident: ident,
+            pkg_idents: [ident, "std"],
+            goal_kind,
+            goal_debug,
+            about_goal_desc: about_desc,
+            entry,
+            test_filter,
+            test_link: true,
+            flags,
+            max_workers: 1,
+            open_packages_wire: open_wire,
+            sets: [make_set_info(.None, package), make_set_info(self.std_sources.identity, "std")],
+            render_tir: opts.render_tir.clone(),
+        }
+
+        host := new_unified_host(self.toolchains, self.cache, sets)
+        done_bytes := host.run_driver_request(req)
+        slot_calls := host.slot_calls()
+        cache_hits := cache.hits - hits_before
+        cache_misses := cache.misses - misses_before
+        decode_outcome(host, done_bytes, slot_calls, cache_hits, cache_misses)
+
+fn make_set_info(id: Hash128?, identity: string) -> SetInfo:
+    let mut fb = stable("unnamed-source-set")
+    fb.str(identity)
+    SetInfo { id, fallback_id: fb.finish() }
+
+fn make_abort_outcome(
+    why: string,
+    slot_calls: List[usize],
+    cache_hits: usize,
+    cache_misses: usize,
+) -> CompileOutcome:
+    CompileOutcome {
+        ok: false,
+        reports: [],
+        wasm: [],
+        modules_checked: [],
+        planned_tests: [],
+        cached_link: false,
+        slot_calls,
+        cache_hits,
+        cache_misses,
+        abort_msg: .Some(why),
+    }
+
+fn decode_outcome(
+    host: *mut UnifiedHost,
+    done_bytes: List[u8],
+    slot_calls: List[usize],
+    cache_hits: usize,
+    cache_misses: usize,
+) -> CompileOutcome:
+    let mut r = reader(done_bytes)
+    if r.at_end() || r.u8() != DRIVER_OK:
+        why := if host.stopped: "${host.abort_stage}: ${host.abort_msg}" else: "driver stopped"
+        return make_abort_outcome(why, slot_calls, cache_hits, cache_misses)
+    blobs := host.root_blobs()
+    front_blob := r.u32()
+    let .Ok(front_bytes) = blobs.read(front_blob) else:
+        return make_abort_outcome(
+            "missing front blob $front_blob",
+            slot_calls,
+            cache_hits,
+            cache_misses,
+        )
+    let .Some(mut f) = read_front_done(
+        front_bytes,
+        FrontWant {
+            diags: true,
+            modules: true,
+            shown_roots: true,
+            test_plan: true,
+            modules_checked: true,
+        },
+    ) else:
+        return make_abort_outcome(
+            "front result did not decode",
+            slot_calls,
+            cache_hits,
+            cache_misses,
+        )
+    nowhere := Span { file: usize(NONE), lo: 0, hi: 0 }
+    for what in f.bug:
+        f.diags.push(Diag { code: "unsupported", span: nowhere, message: "bug: $what" })
+    for u in &f.unsupported:
+        f.diags.push(
+            Diag {
+                code: "unsupported",
+                span: Span { file: u.module, lo: u.lo, hi: u.hi },
+                message: "stage body: ${u.what} is not supported",
+            },
+        )
+    if !f.poison.is_empty():
+        f.diags.push(Diag { code: "unsupported", span: nowhere, message: "poison in ${f.poison}" })
+
+    files := [for m in &f.modules => m.shown]
+    modules := [for m in &f.modules => m.path]
+    planned_tests := decode_test_plan(&f.test_plan_blob, &files)
+
+    let wasm_blob: u32 = 0
+    let cached_link = false
+    let mut tir_text: List[(string, string)] = []
+    back_tag := r.u8()
+    if back_tag == BACK_NONE:
+        pass
+    else if back_tag == BACK_CACHED_LINK:
+        cached_link = true
+        _ := [for _ in 0..r.count() => r.u32()]
+        wasms := [for _ in 0..r.count() => r.u32()]
+        if !wasms.is_empty():
+            wasm_blob = wasms[0]
+    else if back_tag == BACK_TIR_ONLY:
+        tir_text = read_tir_texts(&mut r)
+    else if back_tag == BACK_OK:
+        wasms := [for _ in 0..r.count() => r.u32()]
+        _ := [for _ in 0..r.count() => r.u32()]
+        _ := r.u32() # origins_blob
+        _ := r.u32() # delta_blob
+        if !wasms.is_empty():
+            wasm_blob = wasms[0]
+        for _ in 0..r.count():
+            _ := r.str()
+        for _ in 0..r.count():
+            _ := r.str()
+            r.skip_blob()
+        tir_text = read_tir_texts(&mut r)
+        skip_own_texts(&mut r)
+        _ := r.rest()
+    else if back_tag == BACK_REFUSED:
+        code := r.str()
+        msg := r.str()
+        span := read_opt_span(&mut r).unwrap_or(nowhere)
+        skip_tir_texts(&mut r)
+        skip_own_texts(&mut r)
+        _ := r.rest()
+        f.diags.push(Diag { code, span, message: msg })
+    else if back_tag == BACK_STOP:
+        stage_tag := r.u8()
+        kind_tag := r.u8()
+        code := r.str()
+        msg := r.str()
+        primary := read_opt_span(&mut r).unwrap_or(nowhere)
+        layout := read_opt_span(&mut r)
+        skip_tir_texts(&mut r)
+        skip_own_texts(&mut r)
+        _ := r.rest()
+        stage_name := if stage_tag == STAGE_EMIT:
+            "emit"
+        else if stage_tag == STAGE_LINK:
+            "link"
+        else if stage_tag == STAGE_PACKAGE_RESULT:
+            "package-result"
+        else:
+            "collect"
+        let mut labels: List[Label] = []
+        if kind_tag == STOP_KIND_LIMIT:
+            for lspan in layout:
+                labels.push(Label { span: lspan, message: "while instantiating" })
+        final_code := if kind_tag == STOP_KIND_LIMIT: code else: "unsupported"
+        final_msg := if kind_tag == STOP_KIND_BUG:
+            "internal-error in $stage_name: $msg"
+        else if kind_tag == STOP_KIND_UNSUPPORTED:
+            "stage $stage_name: $msg is not supported"
+        else:
+            msg
+        f.diags.push(Diag { code: final_code, span: primary, message: final_msg, labels })
+
+    reports := settle_diags(&files, &modules, &f.shown_roots, &f.diags, host)
+    has_err := reports.iter().any(fn(d): d.is_error())
+    wasm := if !has_err && wasm_blob != 0: blobs.read(wasm_blob).unwrap_or([]) else: []
+    CompileOutcome {
+        ok: !has_err && !host.stopped,
+        reports,
+        wasm,
+        modules_checked: f.modules_checked,
+        planned_tests,
+        tir_text,
+        cached_link,
+        slot_calls,
+        cache_hits,
+        cache_misses,
+        abort_msg: if host.stopped: .Some("${host.abort_stage}: ${host.abort_msg}") else: .None
+    }
+
+fn settle_diags(
+    names: &List[string],
+    modules: &List[string],
+    roots: &List[ShownRoot],
+    rows: &List[Diag],
+    host: *mut UnifiedHost,
+) -> List[Report]:
+    if rows.is_empty():
+        return []
+    let mut w = writer()
+    w.len(names.len())
+    for n in names:
+        w.str(*n)
+    w.len(modules.len())
+    for m in modules:
+        w.str(*m)
+    w.len(roots.len())
+    for root in roots:
+        w.str(root.root)
+        w.str(root.ident)
+        match root.key:
+            .Some(k) =>
+                w.u8(1)
+                w.str(k)
+            .None => w.u8(0)
+    w.len(rows.len())
+    for d in rows:
+        write_row(d, &mut w)
+    sources := host.current_run().sources
+    ans := settled(w.bytes, fn(req: &List[u8]) -> List[u8]:
+        s := string::from_utf8_lossy(req.clone())
+        match s.strip_prefix("text ").and_then(fn(n): n.parse::[usize]().ok()):
+            .Some(m) => sources.read_mod_bytes(m)
+            .None => []
+    )
+    let mut r = reader(ans)
+    for _ in 0..r.count():
+        _ := r.u32()
+    read_reports(&mut r)
+
+fn decode_test_plan(bytes: &List[u8], files: &List[string]) -> List[PlannedTest]:
+    if bytes.is_empty():
+        return []
+    let mut r = reader(bytes.clone())
+    let mut out: List[PlannedTest] = []
+    for _ in 0..r.count():
+        m := usize(r.u32())
+        line := r.u32()
+        name := r.str()
+        kind := r.str()
+        _ := r.str()
+        if r.u8() != 0:
+            _ := r.str()
+        if r.u8() != 0:
+            _ := r.str()
+        let run: (u32, u32)? = if r.u8() == 1: .Some((r.u32(), r.u32())) else: .None
+        _ := r.u32()
+        out.push(PlannedTest { file: files.get(m).unwrap_or(""), line, name, kind, run })
+    out
+
+fn read_opt_span(r: &mut Reader) -> Span?:
+    if r.u8() == 0:
+        return .None
+    .Some(Span { file: usize(r.u32()), lo: r.u32(), hi: r.u32() })
+
+fn read_tir_texts(r: &mut Reader) -> List[(string, string)]:
+    [for _ in 0..r.count() => (r.str(), r.str())]
+
+fn skip_tir_texts(r: &mut Reader) -> void:
+    for _ in 0..r.count():
+        _ := r.str()
+        _ := r.str()
+
+fn skip_own_texts(r: &mut Reader) -> void:
+    for _ in 0..r.count():
+        _ := r.str()
+        _ := r.str()
+        for _ in 0..r.count():
+            _ := r.u32()
+
+tests:
+    use std.fs.{FsWrite, MemoryFs}
+    use std.testing.{assert, assert_equal}
+    use pkg.driver.host.{DriverHost, RunSet}
+    use pkg.host_abi.bytes.Writer as AbiWriter
+    use pkg.host_abi.c.{Table as CTable, encode as encode_c_tables}
+    use pkg.host_abi.sections.CUSTOM
+    use pkg.unified.cache.{MemoryCache, new_memory_cache}
+    use pkg.unified.host.new_unified_host
+    use pkg.unified.sources.memory_sources
+    use pkg.unified.stages.new_frame_bridge
+
+    fn host_dh(host: *mut UnifiedHost) -> DriverHost:
+        bridge := new_frame_bridge(fn(d: u8, c: bool, r: &List[u8]) -> List[u8]:
+            let mut h = host
+            h.serve(d, c, r).unwrap()
+        , 0, true)
+        DriverHost { compiler: bridge }
+
+    it("zero-copy BlobArena put, split, gather, hash, and free"):
+        host := new_unified_host(default_toolchains(stable("t").finish()), new_memory_cache(), [])
+        dh := host_dh(host)
+        a := "hello".to_utf8()
+        b := "world!".to_utf8()
+        let (packed_id, packed_len, ids) = dh.put_sections(true, &[&a, &b])
+        assert_equal(ids.len(), 2)
+        assert_equal(dh.blob_read(ids[0]), a.clone())
+        assert_equal(dh.blob_read(ids[1]), b.clone())
+        assert_equal(usize(dh.blob_len(packed_id)), packed_len)
+        let .Some(split) = dh.split_row(packed_id, 0, packed_len, u16(0b11)) else:
+            panic("split failed")
+        assert_equal(split.len(), 2)
+        assert_equal(&split[0].head, &a)
+        assert_equal(&split[1].head, &b)
+        assert(split[0].nonzero && split[1].nonzero)
+        hashes := dh.blob_hash_batch(&[(ids[0], 0, a.len()), (split[0].id, 0, a.len())])
+        assert_equal(hashes[0], hashes[1])
+        dh.blob_free(&[packed_id, ids[0], ids[1], split[0].id, split[1].id])
+        assert_equal(host.root_blobs().live_count(), 0)
+
+    it("isolates nested OP_RUN_BEGIN / OP_RUN_END runs and transfers kept blobs"):
+        host := new_unified_host(
+            default_toolchains(stable("t").finish()),
+            new_memory_cache(),
+            [memory_sources(&[("base.hd", "x := 1\n")])],
+        )
+        dh := host_dh(host)
+        outer_id := dh.blob_put(&"outer".to_utf8())
+        shared := dh.run_begin(
+            &[RunSet::Mem(base=.Some(0), files=[("overlay.hd", "y := 2\n")])],
+            &[outer_id],
+        )
+        assert_equal(dh.blob_read(shared[0]), "outer".to_utf8())
+        assert_equal(dh.src_read_path(0, "base.hd"), "x := 1\n".to_utf8())
+        assert_equal(dh.src_read_path(0, "overlay.hd"), "y := 2\n".to_utf8())
+        child_only := dh.blob_put(&"kept-from-child".to_utf8())
+        _ := dh.blob_put(&"dropped-in-child".to_utf8())
+        kept := dh.run_end(&[child_only])
+        assert_equal(dh.blob_read(kept[0]), "kept-from-child".to_utf8())
+        assert_equal(host.root_blobs().live_count(), 2)
+
+    it("persists and reloads MemoryCache via standard FsRead + FsWrite HDCE files"):
+        cache := new_memory_cache()
+        tc := default_toolchains(stable("disk-cache").finish())
+        host := new_unified_host(tc, cache, [])
+        dh := host_dh(host)
+        k := stable("entry-k").finish()
+        s0 := "sec0".to_utf8()
+        s1 := "sec1-data".to_utf8()
+        _ := dh.cache_put_inline(1u8, k, &[&s0, &s1])
+        dh.cache_put_place_inline(k, &"raw-bytes".to_utf8())
+
+        disk := MemoryFs::new()
+        written := $.with(FsWrite=disk):
+            cache.save_dir!(Path("/cache")).expect("save cache")
+        assert_equal(written, 2)
+
+        reloaded := $.with(FsRead=disk):
+            MemoryCache::load_dir!(Path("/cache")).expect("load cache")
+        assert_equal(reloaded.len(), 2)
+        host2 := new_unified_host(tc, reloaded, [])
+        dh2 := host_dh(host2)
+        assert_equal(dh2.cache_get_inline(1u8, k, false), .Some([s0, s1]))
+        assert_equal(dh2.cache_get_place_inline(k), .Some("raw-bytes".to_utf8()))
+
+    it("runs fmt, host_abi, and frames stages directly in-process"):
+        compiler := UnifiedCompiler::new(memory_sources(&[]), new_memory_cache())
+
+        # Format stage.
+        formatted := match compiler.format_source("let  x:i32=1+2\n"):
+            .Ok(text) => text
+            .Err(diags) => panic("format failed: ${diags.len()} diagnostics")
+        assert_equal(formatted, "let x: i32 = 1 + 2\n")
+
+        # Host-ABI stage (C header generation).
+        let mut abi_w = AbiWriter {}
+        abi_w.byte(3u8) # C_HEADER
+        abi_w.text("demo-pkg")
+        abi_w.len(1)
+        abi_w.text("main.Calls")
+        abi_w.text("calls")
+        t_bytes := encode_c_tables(
+            &[CTable { module: "main.Calls", trait_name: "Calls", handle: false, methods: [] }],
+        )
+        abi_w.len(t_bytes.len())
+        abi_w.bytes.extend(t_bytes)
+        c_hdr := compiler.generate_host_abi(abi_w.bytes).expect("host_abi")
+        assert(c_hdr.contains("Calls"), reason="expected C header mentioning Calls")
+
+        # Frames stage (panic line table decoding).
+        make_custom := fn(name: string, rest: List[u8]) -> List[u8]:
+            let mut w = writer()
+            w.small(u64(name.len()))
+            w.append(name.to_utf8())
+            w.append(rest)
+            w.bytes
+        let secs: List[Section] = [
+            (CUSTOM, make_custom("hd.code.starts", [1u8, 9])),
+            (CUSTOM, make_custom("hd.lines", [1u8, 0, 1, 0, 0])),
+            (
+                CUSTOM,
+                make_custom(
+                    "hd.positions",
+                    [2u8, 4, 97, 46, 104, 100, 3, 97, 46, 102, 1, 0, 0, 1, 1, 6],
+                ),
+            ),
+        ]
+        trace := compiler.format_frames(&secs, &[(0u32, 9u32)])
+        assert_equal(trace, "    a.hd:3 a.f\n")

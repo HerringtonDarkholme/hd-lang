@@ -1,0 +1,298 @@
+## In-process namespace-keyed shared board (`KvBoard`) and claim table for
+## `pkg.unified`.
+##
+## Mirrors `crates/hd_driver/src/host/kv.rs` verbatim in pure hd:
+## - `OP_KV_GET` / `OP_KV_PUT`: per-namespace `u32 -> bytes` map
+## - `OP_KV_APPEND` / `OP_KV_TAIL`: per-namespace append-only byte logs
+## - `OP_HKV_GET` / `OP_HKV_PUT`: per-namespace `Hash128 -> bytes` map
+## - `OP_KV_SLOT` (`SLOT_PUSH` / `SLOT_GET`): per-namespace `u32`-indexed slots
+## - `OP_CLAIM` / `OP_CLAIM_FINISH` / `OP_CLAIM_EVICT`: work deduplication
+##   claims storing zero-copy [`BlobSlice`] or inline pieces, with automatic
+##   cleanup of any unfinished claims on job exit.
+##
+## Cost: O(1) map/slot lookup; O(appended bytes) log append/tail.
+use pkg.driver.protocol.{
+    CLAIM_HIT,
+    CLAIM_PART_INLINE,
+    CLAIM_PART_LEN_BLOB,
+    CLAIM_WON,
+    SLOT_GET,
+    SLOT_PUSH,
+}
+use pkg.hash.xxh3.Hash128
+use pkg.types.bytes_out.byte_slice
+use pkg.types.wire.{Reader, Writer, writer}
+use pkg.unified.blobs.{BlobArena, BlobSlice}
+
+enum ClaimPart:
+    Raw(List[u8])
+    LenBlob(BlobSlice)
+
+enum ClaimState:
+    Idle
+    Running
+    Done(List[ClaimPart])
+
+## Shared namespace-keyed board, append logs, hash maps, indexed slots, and
+## deduplication claims for one run.
+pub struct KvBoard:
+    maps: List[Map[u32, List[u8]]] = []
+    hash_maps: List[Map[Hash128, List[u8]]] = []
+    slots: List[List[List[u8]]] = []
+    logs: List[List[u8]] = []
+    claims: List[Map[u32, ClaimState]] = []
+
+pub fn new_kv_board() -> *mut KvBoard:
+    box(KvBoard {})
+
+impl KvBoard:
+    fn ensure_map(&mut self, ns: usize) -> void:
+        while self.maps.len() <= ns:
+            self.maps.push({})
+
+    fn ensure_hmap(&mut self, ns: usize) -> void:
+        while self.hash_maps.len() <= ns:
+            self.hash_maps.push({})
+
+    fn ensure_slot(&mut self, ns: usize) -> void:
+        while self.slots.len() <= ns:
+            self.slots.push([])
+
+    fn ensure_log(&mut self, ns: usize) -> void:
+        while self.logs.len() <= ns:
+            self.logs.push([])
+
+    fn ensure_claim(&mut self, ns: usize) -> void:
+        while self.claims.len() <= ns:
+            self.claims.push({})
+
+    ## Direct read helper for in-process callers.
+    pub fn get(&self, ns: u8, key: u32) -> List[u8]?:
+        m := self.maps.get(usize(ns))?
+        m.get(&key).map(fn(v): v.clone())
+
+    ## Serves `OP_KV_GET`.
+    pub fn op_get(&self, r: &mut Reader) -> Result[List[u8], string]:
+        ns := usize(r.u8())
+        key := r.u32()
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_KV_GET request")
+        match self.maps.get(ns):
+            .Some(m) =>
+                match m.get(&key):
+                    .Some(val) =>
+                        let mut w = writer()
+                        w.bytes.reserve(1 + val.len())
+                        w.u8(1)
+                        w.raw(val)
+                        .Ok(w.bytes)
+                    .None => .Ok([])
+            .None => .Ok([])
+
+    ## Serves `OP_KV_PUT`.
+    pub fn op_put(&mut self, r: &mut Reader) -> Result[List[u8], string]:
+        count := r.count()
+        let mut items: List[(usize, u32, List[u8])] = List::with_capacity(count)
+        for _ in 0..count:
+            items.push((usize(r.u8()), r.u32(), r.blob()))
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_KV_PUT request")
+        for (ns, key, val) in items:
+            self.ensure_map(ns)
+            self.maps[ns][key] = val
+        .Ok([])
+
+    ## Serves `OP_KV_APPEND`.
+    pub fn op_append(&mut self, r: &mut Reader) -> Result[List[u8], string]:
+        count := r.count()
+        let mut items: List[(usize, List[u8])] = List::with_capacity(count)
+        for _ in 0..count:
+            items.push((usize(r.u8()), r.blob()))
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_KV_APPEND request")
+        for (ns, bytes) in items:
+            let mut bytes = bytes
+            self.ensure_log(ns)
+            self.logs[ns].append(&mut bytes)
+        .Ok([])
+
+    ## Serves `OP_KV_TAIL`.
+    pub fn op_tail(&self, r: &mut Reader) -> Result[List[u8], string]:
+        ns := usize(r.u8())
+        from := usize(r.u32())
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_KV_TAIL request")
+        match self.logs.get(ns):
+            .Some(log) =>
+                start := if from < log.len(): from else: log.len()
+                .Ok(byte_slice(&log, start, log.len()))
+            .None => .Ok([])
+
+    ## Serves `OP_HKV_GET`.
+    pub fn op_hget(&self, r: &mut Reader) -> Result[List[u8], string]:
+        ns := usize(r.u8())
+        count := r.count()
+        keys := [for _ in 0..count => r.hash()]
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_HKV_GET request")
+        let mut w = writer()
+        match self.hash_maps.get(ns):
+            .Some(m) =>
+                for key in keys:
+                    match m.get(&key):
+                        .Some(val) =>
+                            w.u8(1)
+                            w.blob(val)
+                        .None => w.u8(0)
+            .None =>
+                for _ in keys:
+                    w.u8(0)
+        .Ok(w.bytes)
+
+    ## Serves `OP_HKV_PUT`.
+    pub fn op_hput(&mut self, r: &mut Reader) -> Result[List[u8], string]:
+        ns := usize(r.u8())
+        overwrite := r.u8() != 0
+        count := r.count()
+        let mut pairs: List[(Hash128, List[u8])] = List::with_capacity(count)
+        for _ in 0..count:
+            pairs.push((r.hash(), r.blob()))
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_HKV_PUT request")
+        if pairs.is_empty():
+            return .Ok([])
+        self.ensure_hmap(ns)
+        for (k, v) in pairs:
+            if overwrite || !self.hash_maps[ns].contains_key(&k):
+                self.hash_maps[ns][k] = v
+        .Ok([])
+
+    ## Serves `OP_KV_SLOT` (`SLOT_PUSH` / `SLOT_GET`).
+    pub fn op_slot(&mut self, r: &mut Reader) -> Result[List[u8], string]:
+        sub := r.u8()
+        if sub == SLOT_PUSH:
+            ns := usize(r.u8())
+            val := r.blob()
+            if !r.ok() || !r.at_end():
+                return .Err("a malformed OP_KV_SLOT SLOT_PUSH request")
+            self.ensure_slot(ns)
+            idx := u32(self.slots[ns].len())
+            self.slots[ns].push(val)
+            let mut w = writer()
+            w.u32(idx)
+            return .Ok(w.bytes)
+        if sub == SLOT_GET:
+            ns := usize(r.u8())
+            count := r.count()
+            idxs := [for _ in 0..count => r.u32()]
+            if !r.ok() || !r.at_end():
+                return .Err("a malformed OP_KV_SLOT SLOT_GET request")
+            let mut w = writer()
+            match self.slots.get(ns):
+                .Some(list) =>
+                    for idx in idxs:
+                        match list.get(usize(idx)):
+                            .Some(val) =>
+                                w.u8(1)
+                                w.blob(&val)
+                            .None => w.u8(0)
+                .None =>
+                    for _ in idxs:
+                        w.u8(0)
+            return .Ok(w.bytes)
+        .Err("an unknown OP_KV_SLOT sub-opcode $sub")
+
+    ## Serves `OP_CLAIM`.
+    pub fn op_claim(
+        &mut self,
+        active: &mut List[(u8, u32)],
+        r: &mut Reader,
+    ) -> Result[List[u8], string]:
+        ns := r.u8()
+        key := r.u32()
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_CLAIM request")
+        for (a_ns, a_key) in &*active:
+            if a_ns == ns && a_key == key:
+                return .Err("a re-entrant OP_CLAIM on already-held ($ns, $key)")
+        ns_idx := usize(ns)
+        self.ensure_claim(ns_idx)
+        match self.claims[ns_idx].get(&key):
+            .Some(.Done(parts)) =>
+                let total: usize = 1
+                for p in parts:
+                    match p:
+                        .Raw(b) => total += b.len()
+                        .LenBlob(s) => total += 4 + s.len
+                let mut w = writer()
+                w.bytes.reserve(total)
+                w.u8(CLAIM_HIT)
+                for p in parts:
+                    match p:
+                        .Raw(b) => w.raw(b)
+                        .LenBlob(s) =>
+                            w.u32(u32(s.len))
+                            s.write_into(&mut w)
+                .Ok(w.bytes)
+            .Some(.Running) => .Err("a re-entrant OP_CLAIM on running ($ns, $key)")
+            _ =>
+                self.claims[ns_idx][key] = .Running
+                active.push((ns, key))
+                .Ok([CLAIM_WON])
+
+    ## Serves `OP_CLAIM_FINISH`.
+    pub fn op_claim_finish(
+        &mut self,
+        blobs: &BlobArena,
+        active: &mut List[(u8, u32)],
+        r: &mut Reader,
+    ) -> Result[List[u8], string]:
+        ns := r.u8()
+        key := r.u32()
+        count := r.count()
+        let mut parts: List[ClaimPart] = List::with_capacity(count)
+        for _ in 0..count:
+            tag := r.u8()
+            if tag == CLAIM_PART_INLINE:
+                parts.push(.Raw(r.blob()))
+            else if tag == CLAIM_PART_LEN_BLOB:
+                parts.push(.LenBlob(blobs.get(r.u32())?))
+            else:
+                return .Err("an unknown OP_CLAIM_FINISH part tag $tag")
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_CLAIM_FINISH request")
+        let mut pos: usize? = .None
+        for (i, (a_ns, a_key)) in active.iter().enumerate():
+            if a_ns == ns && a_key == key:
+                pos = .Some(i)
+                break
+        let .Some(idx) = pos else:
+            return .Err("OP_CLAIM_FINISH without active claim ($ns, $key)")
+        _ := active.remove(idx)
+        ns_idx := usize(ns)
+        self.ensure_claim(ns_idx)
+        self.claims[ns_idx][key] = .Done(parts)
+        .Ok([])
+
+    ## Serves `OP_CLAIM_EVICT`.
+    pub fn op_claim_evict(&mut self, r: &mut Reader) -> Result[List[u8], string]:
+        ns := usize(r.u8())
+        keys := [for _ in 0..r.count() => r.u32()]
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_CLAIM_EVICT request")
+        if ns < self.claims.len():
+            for k in keys:
+                match self.claims[ns].get(&k):
+                    .Some(.Done(_)) => self.claims[ns][k] = .Idle
+                    _ => pass
+        .Ok([])
+
+    ## Resets any unfinished claims held by a job frame back to `.Idle`.
+    pub fn release_active(&mut self, active: &mut List[(u8, u32)]) -> void:
+        for (ns, key) in &*active:
+            ns_idx := usize(ns)
+            if ns_idx < self.claims.len():
+                match self.claims[ns_idx].get(&key):
+                    .Some(.Running) => self.claims[ns_idx][key] = ClaimState.Idle
+                    _ => pass
+        active.clear()

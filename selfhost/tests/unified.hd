@@ -1,0 +1,179 @@
+## End-to-end live integration tests for the unified in-process selfhost
+## compiler (`pkg.unified`), compiling real multi-module hd programs from
+## source -> lex -> parse -> resolve -> check -> TIR -> collect -> opt ->
+## emit -> link -> Wasm bytes -> QBE IL entirely inside ONE single hd process!
+use std.fs.FsRead
+use std.path.Path
+use std.testing.{assert, assert_equal}
+use pkg.driver.slots.{SLOT_CODE, SLOT_FRONT, SLOT_OPT, SLOT_TIR_VIEW}
+use pkg.hash.le.u32_at
+use pkg.unified.{CompileOptions, UnifiedCompiler}
+use pkg.unified.cache.{MemoryCache, new_memory_cache}
+
+fn has_wasm_magic(bytes: &List[u8]) -> bool:
+    (
+        bytes.len() >= 8
+        && bytes[0] == 0x00
+        && bytes[1] == 0x61
+        && bytes[2] == 0x73
+        && bytes[3] == 0x6D
+        && bytes[4] == 0x01
+        && bytes[5] == 0x00
+        && bytes[6] == 0x00
+        && bytes[7] == 0x00
+    )
+
+fn load_checkout_compiler!(cache: *mut MemoryCache) -> UnifiedCompiler $ FsRead:
+    UnifiedCompiler::from_disk!(
+        Path("../lib/std"),
+        Path("../crates/hd_driver/src/rt_entry.hd"),
+        cache,
+    )
+        .expect("load checkout std")
+
+it(
+    "compiles a multi-module hd program end-to-end in-process, hits warm cache, and lowers to QBE IL",
+):
+    cache := new_memory_cache()
+    compiler := load_checkout_compiler!(cache)
+    files := [
+        (
+            "math.hd",
+            """pub fn add(a: i32, b: i32) -> i32:
+    a + b
+
+pub fn fib(n: i32) -> i32:
+    if n <= 1:
+        n
+    else:
+        fib(n - 1) + fib(n - 2)
+""",
+        ),
+        (
+            "greet.hd",
+            """use pkg.math.{add, fib}
+
+pub fn summary(n: i32) -> string:
+    val := add(fib(n), 10)
+    "result=\$val"
+""",
+        ),
+        (
+            "main.hd",
+            """use pkg.greet.summary
+
+pub fn main() -> void $ Console:
+    println(summary(6))
+""",
+        ),
+    ]
+
+    # 1. Cold full build: driver -> front -> opt -> code -> linked Wasm bytes!
+    cold := compiler.build("demo", "main", &files)
+    assert(
+        cold.ok,
+        reason="cold build failed: ${debug(&cold.reports)} abort=${debug(cold.abort_msg)}",
+    )
+    assert(cold.reports.is_empty(), reason="unexpected diagnostics: ${debug(&cold.reports)}")
+    assert(has_wasm_magic(&cold.wasm), reason="invalid wasm header, len=${cold.wasm.len()}")
+    assert(cold.wasm.len() > 256, reason="expected non-trivial linked wasm, got ${cold.wasm.len()}")
+    assert(!cold.cached_link)
+    assert(cold.slot_calls[usize(SLOT_FRONT)] > 0)
+    assert(cold.slot_calls[usize(SLOT_OPT)] > 0)
+    assert(cold.slot_calls[usize(SLOT_CODE)] > 0)
+
+    # 2. Warm rebuild: hits BACK_CACHED_LINK in O(1) without calling opt or code!
+    warm := compiler.build("demo", "main", &files)
+    assert(warm.ok, reason="warm build failed: ${debug(warm.abort_msg)}")
+    assert(warm.cached_link, reason="expected BACK_CACHED_LINK cache hit on unchanged warm build")
+    assert_equal(warm.slot_calls[usize(SLOT_OPT)], 0)
+    assert_equal(warm.slot_calls[usize(SLOT_CODE)], 0)
+    assert_equal(&warm.wasm, &cold.wasm)
+
+    # 3. Incremental edit to one module: skips unchanged sibling `demo.math` and produces new Wasm!
+    edited_files := [
+        files[0],
+        (
+            "greet.hd",
+            """use pkg.math.{add, fib}
+
+pub fn summary(n: i32) -> string:
+    val := add(fib(n), 42)
+    "updated=\$val"
+""",
+        ),
+        files[2],
+    ]
+    edited := compiler.build("demo", "main", &edited_files)
+    assert(edited.ok, reason="edited build failed: ${debug(&edited.reports)}")
+    assert(!edited.cached_link)
+    assert(has_wasm_magic(&edited.wasm))
+    assert(edited.wasm != cold.wasm, reason="edited build should produce new wasm bytes")
+    assert(
+        !edited.modules_checked.contains(&"demo.math"),
+        reason="unchanged demo.math should stay cached, checked=${debug(&edited.modules_checked)}",
+    )
+
+    # 4. In-process QBE lowering directly from the linked Wasm bytes (`QBEW` magic 0x57454251)!
+    qbe_words := compiler.wasm_to_qbe_words(cold.wasm.clone()).expect("qbe lowering")
+    assert(
+        qbe_words.len() > 1000,
+        reason="expected QBE binary IL words, got len=${qbe_words.len()}",
+    )
+    assert_equal(u32_at(&qbe_words, 0), u32(0x57454251))
+
+    # 5. In-process TIR view stage (`SLOT_TIR_VIEW`) on `demo/math/*`!
+    viewed := compiler.check("demo", &files, CompileOptions { render_tir: ["demo/math/add"] })
+    assert(viewed.ok, reason="tir view check failed")
+    assert(viewed.slot_calls[usize(SLOT_TIR_VIEW)] > 0)
+    assert_equal(viewed.tir_text.len(), 1)
+    assert_equal(viewed.tir_text[0]._0, "demo/math/add")
+    assert(viewed.tir_text[0]._1.contains("demo/math/add"))
+
+it("reports exact type errors and builds package test suites in-process"):
+    cache := new_memory_cache()
+    compiler := load_checkout_compiler!(cache)
+
+    # 1. Type error diagnostic reporting.
+    bad := compiler.check(
+        "badpkg",
+        &[
+            (
+                "main.hd",
+                """pub fn main() -> void:
+    let x: i32 = "not-a-number"
+    _ := x
+""",
+            ),
+        ],
+    )
+    assert(!bad.ok)
+    assert(!bad.reports.is_empty())
+    assert_equal(bad.reports[0].code, .Some("type-mismatch"))
+    assert_equal(bad.reports[0].place.file, .Some("main.hd"))
+    assert_equal(bad.reports[0].place.line, .Some(2u64))
+
+    # 2. In-process test discovery & test-module linking (REQ_GOAL_TESTS).
+    tested := compiler.build_tests(
+        "testpkg",
+        &[
+            (
+                "lib.hd",
+                """pub fn double(x: i32) -> i32:
+    x * 2
+
+tests:
+    it("doubles positive numbers"):
+        assert_equal(double(21), 42)
+""",
+            ),
+        ],
+    )
+    assert(
+        tested.ok,
+        reason="test build failed: ${debug(&tested.reports)} abort=${debug(tested.abort_msg)}",
+    )
+    assert_equal(tested.planned_tests.len(), 1)
+    assert_equal(tested.planned_tests[0].name, "doubles positive numbers")
+    assert(tested.planned_tests[0].run.is_some())
+    assert(has_wasm_magic(&tested.wasm))
