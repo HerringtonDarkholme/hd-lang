@@ -63,6 +63,38 @@ function w $three(w %x, w %y) {
 	ret %r
 }
 
+# so for the long 1 or 0, as in the carry of a sum
+export
+function l $long(l %x, l %y, l %z) {
+@start
+	%c =w cultl %x, %y
+	jnz %c, @a, @b
+@a
+	jmp @b
+@b
+	%r =l phi @start 0, @a 1
+	%d =w cultl %y, %z
+	jnz %d, @c, @e
+@c
+	jmp @e
+@e
+	%s =l phi @b 1, @c 0
+	%t =l shl %r, 1
+	%u =l xor %t, %s
+	ret %u
+}
+
+export
+function l $longany(w %x) {
+@start
+	jnz %x, @a, @end
+@a
+	jmp @end
+@end
+	%r =l phi @a 0, @start 1
+	ret %r
+}
+
 # the opposite of a comparison of floats is not another comparison: neither
 # is so of a number that is none
 export
@@ -81,6 +113,7 @@ function w $float(d %x, d %y) {
 # #include <assert.h>
 # #include <math.h>
 # extern int yes(int, int), no(int, int), any(int), two(int, int), three(int, int), float_(double, double) __asm__("float");
+# extern long long _long(long long, long long, long long) __asm__("long"), longany(int);
 # int main(void) {
 # 	int x, y;
 # 	for (x=-2; x<3; x++)
@@ -90,6 +123,8 @@ function w $float(d %x, d %y) {
 # 		assert(two(x, y) == (x < y ? 2 : 1));
 # 		assert(three(x, y) == (x < y ? 3 : 0));
 # 		assert(float_(x, y) == !(x < y));
+# 		assert(_long(x, y, 1) == 2 * ((unsigned)x < (unsigned)y) + !((unsigned)y < 1));
+# 		assert(longany(x) == !x);
 # 	}
 # 	assert(any(0) == 0 && any(1) == 1 && any(2) == 1 && any(-1) == 1 && any(1 << 31) == 1);
 # 	assert(float_(NAN, 1) == 1 && float_(1, NAN) == 1);
@@ -100,6 +135,10 @@ function w $float(d %x, d %y) {
 # >>> code amd64
 # yes 1 ^set
 # yes 0 ^(j|cmov|test)
+# long 2 ^set
+# long 2 ^cmp
+# long 0 ^(j|cmov|test)
+# longany 1 ^set
 # any 1 ^set
 # any 0 ^(j|cmov)
 # <<<
@@ -107,5 +146,7 @@ function w $float(d %x, d %y) {
 # >>> code arm64
 # yes 1 ^cset
 # yes 1 ^cmp
+# long 2 ^cset
+# long 2 ^cmp
 # any 1 ^cset
 # <<<

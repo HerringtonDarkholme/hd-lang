@@ -158,6 +158,7 @@ compile(Fn *fn, FILE *outf)
 	threadjmp(fn);
 	if (T.cansel && ifconvert(fn)) {
 		fillcfg(fn);
+		simplcfg(fn);
 		filluse(fn);
 		filldom(fn);
 		check(fn);

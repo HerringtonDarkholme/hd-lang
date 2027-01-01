@@ -74,12 +74,44 @@ truth(Fn *fn, Phi *p, Blk *thenb, Blk *elseb)
 {
 	int64_t t, e;
 
-	if (p->cls != Kw
+	if (KBASE(p->cls) != 0
 	|| !isconbits(fn, phiarg(p, thenb), &t)
 	|| !isconbits(fn, phiarg(p, elseb), &e)
 	|| (t | e) != 1 || (t & e) != 0)
 		return 0;
 	return t ? Ocnew : Oceqw;
+}
+
+/* p, which the word r chooses, has 1 or 0: r itself, if a comparison made it */
+static void
+addtruth(Ins **ins, uint *nins, Fn *fn, Phi *p, int op, Ref r)
+{
+	Ins i, *d;
+	int k, c, neg;
+
+	i = (Ins){.op = op, .cls = Kw, .to = p->to, .arg = {r, CON_Z}};
+	d = rtype(r) == RTmp ? fn->tmp[r.val].def : 0;
+	neg = op == Oceqw;
+	if (d && iscmp(d->op, &k, &c) && (!neg || c < NCmpI)) {
+		if (!neg) {
+			i.op = p->cls == Kl ? Oextuw : Ocopy;
+			i.cls = p->cls;
+			i.arg[1] = R;
+			addins(ins, nins, &i);
+			return;
+		}
+		i.op = cmpwlneg(d->op);
+		i.arg[0] = d->arg[0];
+		i.arg[1] = d->arg[1];
+	}
+	if (p->cls == Kl)
+		i.to = newtmp("truth", Kw, fn);
+	addins(ins, nins, &i);
+	if (p->cls == Kl) {
+		r = i.to;
+		i = (Ins){.op = Oextuw, .cls = Kl, .to = p->to, .arg = {r}};
+		addins(ins, nins, &i);
+	}
 }
 
 static void
@@ -102,9 +134,7 @@ convert(Fn *fn, Blk *ifb, Blk *thenb, Blk *elseb, Blk *joinb)
 	for (p=joinb->phi; p; p=p->link) {
 		op = truth(fn, p, thenb, elseb);
 		if (op) {
-			sel = (Ins){.op = op, .cls = Kw, .to = p->to,
-				.arg = {ifb->jmp.arg, CON_Z}};
-			addins(&ins, &nins, &sel);
+			addtruth(&ins, &nins, fn, p, op, ifb->jmp.arg);
 		} else
 			n++;
 	}
