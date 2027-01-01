@@ -118,8 +118,8 @@ pub trait CacheStore: Sync {
 
 type Entries = Mutex<HashMap<(EntryKind, Hash128), Arc<[u8]>>>;
 
-/// The memory store: the browser's store and tests (§5.8). New entries
-/// are kept so the JS host can drain and write them back.
+/// The memory store (§5.8). New entries are listed, so that its owner can
+/// drain them and write them elsewhere.
 #[derive(Default)]
 pub struct MemoryStore {
     entries: Entries,

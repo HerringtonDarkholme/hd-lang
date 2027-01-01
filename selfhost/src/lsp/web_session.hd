@@ -1,10 +1,9 @@
-## Self-hosted playground session coordinator (`pkg.lsp.web_session`; #3384),
-## running inside `page_stage.hd` (`WEB = 0x77`) over the single domain-agnostic
-## `DriverHost`.
+## The driver of the playground's compiler, in the place of `pkg.driver`'s own in
+## a page's run ([`pkg.lsp.web_stages`]; #3384).
 ##
 ## Owns all 12 browser goals in one hop (Run, Check, Test, ReplStart, ReplInput,
 ## ReplOutcome, ReplRebuild, Hover, Complete, Resolve, Parse, plus Engine),
-## calling `pkg.driver.run.run_request` directly in-process inside per-build
+## calling `pkg.driver.run.run_request` directly inside per-build
 ## scoped sub-runs (`OP_RUN_BEGIN` / `OP_RUN_END`) so each build has its own
 ## isolated `KvBoard` and frees all unkept blobs and temporary source sets on
 ## completion.
@@ -25,8 +24,6 @@ use pkg.driver.request.{
     F_HAS_SESSION,
     F_SESSION_LINKED,
     F_SINGLE_FILE,
-    F_VERIFY_OWN,
-    F_VERIFY_TIR,
     F_WANTS_POSITIONS,
     REQ_GOAL_ANALYZE,
     REQ_GOAL_CHECK_TESTS,
@@ -75,11 +72,14 @@ use pkg.types.wire.{Reader, Writer, reader, writer}
 ## Playground package name.
 let PACKAGE: string = "playground"
 
-## Request envelope kinds between `crates/hd_web/src/lib.rs` and `web_session.hd`.
+## What a page's job is, its last byte: a request of `pkg.lsp.web_wire`, or the
+## engine of property tests.
 pub let KIND_WIRE: u8 = 0
 pub let KIND_ENGINE: u8 = 1
+## A module whose text the page shows, which no run does.
+pub let KIND_WAT: u8 = 2
 
-## Response status bytes (`hd_web::STATUS_*`).
+## Response status bytes (`website/playground/src/compiler-wire.ts` `STATUS`).
 pub let STATUS_OK: u8 = 0
 pub let STATUS_ERRORS: u8 = 1
 pub let STATUS_MALFORMED: u8 = 2
@@ -100,13 +100,10 @@ struct WebEnv:
     kind: u8
     toolchains: Toolchains
     std_hash: Hash128
-    std_has_id: bool
-    std_id: Hash128
     std_listing_blob: u32
     repl_state_blob: u32
     lsp_state_blob: u32
     repl_deltas: List[u32]
-    debug_verify: bool
     payload: List[u8]
 
 struct WebReply:
@@ -156,7 +153,7 @@ struct ReplState:
     last: u32
     waiting: u32?
 
-## Top-level entrypoint invoked by `page_stage.hd` (`WEB = 0x77`).
+## Answers the envelope that [`pkg.lsp.web_page`] writes.
 pub fn answer_web(compiler: *mut dyn Compiler, job: List[u8]) -> List[u8]:
     host := DriverHost { compiler }
     let .Some(env) = read_env(job) else:
@@ -175,13 +172,10 @@ fn read_env(job: List[u8]) -> WebEnv?:
     kind := r.u8()
     toolchains := Toolchains { front: r.hash(), bodies: r.hash(), program: r.hash() }
     std_hash := r.hash()
-    std_has_id := r.u8() != 0
-    std_id := if std_has_id: r.hash() else: Hash128 { lo: 0, hi: 0 }
     std_listing_blob := r.u32()
     repl_state_blob := r.u32()
     lsp_state_blob := r.u32()
     repl_deltas := [for _ in 0..r.count() => r.u32()]
-    debug_verify := r.u8() != 0
     payload := r.blob()
     if !r.ok() || !r.at_end():
         return .None
@@ -190,13 +184,10 @@ fn read_env(job: List[u8]) -> WebEnv?:
             kind,
             toolchains,
             std_hash,
-            std_has_id,
-            std_id,
             std_listing_blob,
             repl_state_blob,
             lsp_state_blob,
             repl_deltas,
-            debug_verify,
             payload,
         },
     )
@@ -493,7 +484,7 @@ fn handle_engine(compiler: *mut dyn Compiler, host: &DriverHost, env: &WebEnv) -
             host.blob_free(&[out.wasm_blob])
         msgs := [for d in &out.reports => d.message].join("; ")
         return refused("the property engine did not build: $msgs")
-    WebReply { status: STATUS_OK, json: "", wasm_blobs: [out.wasm_blob] }
+    WebReply { status: STATUS_OK, json: "{}", wasm_blobs: [out.wasm_blob] }
 
 # ---- REPL goals (4..=7) ----
 
@@ -1004,8 +995,6 @@ fn build_driver_req(
         flags |= F_SINGLE_FILE
     if spec.wants_positions:
         flags |= F_WANTS_POSITIONS
-    if env.debug_verify:
-        flags |= F_VERIFY_TIR | F_VERIFY_OWN
     if spec.has_session:
         flags |= F_HAS_SESSION | F_SESSION_LINKED
     if spec.query.is_some():
@@ -1028,10 +1017,7 @@ fn build_driver_req(
         repl_text: spec.repl_text,
         flags,
         open_packages_wire: open_w.bytes,
-        sets: [
-            set_info(.None, spec.package),
-            set_info(if env.std_has_id: .Some(env.std_id) else: .None, "std")
-        ],
+        sets: [set_info(.None, spec.package), set_info(.Some(env.std_hash), "std")],
         check_roots: spec.check_roots.clone(),
         query: spec.query,
         session_deltas,

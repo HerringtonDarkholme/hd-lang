@@ -2,8 +2,7 @@
 //! modules that the last release built (`scripts/build-stages.sh`). Native
 //! binaries and tests load them from files (`lib/stages/`, `$HD_HOME/stages/`,
 //! `HD_STAGES`, or `target/stages/`) through [`StageDir`], verified against
-//! `hd-stages.manifest`, so editing `selfhost/` rebuilds no Rust. Only
-//! `hd_web` (`feature = "page"`) embeds its packed `page` stage.
+//! `hd-stages.manifest`, so editing `selfhost/` rebuilds no Rust.
 //!
 //! `hd_stages_native` runs them in process, as the shipped `hd` does.
 //! [`node`] runs them in a Node process: `hd_command`'s builds without
@@ -53,9 +52,6 @@ pub enum Program {
     /// top-level compilation orchestration (`pkg.driver.run`), module discovery,
     /// diagnostics ordering/rendering, and source frame placement ([`Texts`]).
     Driver,
-    /// The playground's combined stage module (`selfhost/src/bin/page_stage.hd`),
-    /// embedded packed in `hd_web` and run natively by `hd_web`'s tests ([`testing::page`]).
-    Page,
     /// The host bindings' generators, an instance per command that writes
     /// one. No stage of a build either.
     HostAbi,
@@ -139,7 +135,6 @@ impl Program {
             Program::Opt => "opt",
             Program::Code => "code",
             Program::Driver => "driver",
-            Program::Page => "page",
             Program::HostAbi => "host_abi",
             Program::Cache => "cache",
             Program::Durable => "durable",

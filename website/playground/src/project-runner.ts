@@ -1,36 +1,31 @@
-// Check, Run and Test on the Rust compiler (crates/hd_web/DESIGN.md §3).
-// The compiler wasm of crates/hd_web compiles the project; Run instantiates
+// Check, Run and Test in the page (website/playground/DESIGN.md §3). The
+// compiler (compiler-host.ts) compiles the project; Run instantiates
 // the program with the browser host, host/web.ts, as `hd run` does on
 // Node with host/node.ts. Test runs each case with the case loop that
 // `hd test` runs on Node (host/cases.ts), over the browser host, and
 // reports what `hd test` would. The worker loads one runner, so the
-// compiler and its in-memory store live as long as the worker.
+// compiler and its in-memory cache live as long as the worker.
 //
-// The WAT view's module is the program the compiler built for Run, printed
-// by the separately loaded hd_wat module.
+// The WAT view's module is the program the compiler built for Run, which the
+// compiler prints too.
 
-import { instantiateCompiler } from "./compiler-host.ts";
+import { loadCompiler } from "./compiler-host.ts";
 
 import { judge, runCases, type CaseRecord, type Verdict } from "../../../host/cases.ts";
-import stdAsset from "../assets/hd-std.json" with { type: "json" };
+import assets from "../assets/hd-std.json" with { type: "json" };
 import { createWebHost, memoryFiles, unboundTraits } from "../../../host/web.ts";
 import {
   GOAL,
   STATUS,
-  compileRequest,
   encodeRequest,
   programBytes,
   type Compiled,
-  type CompilerExports,
+  type Compiler,
   type WireDiagnostic,
   type WireTest,
 } from "./compiler-wire.ts";
-import { createWatPrinter } from "./wat-printer.ts";
 import type { Project } from "./project.ts";
-import type { RunDiagnostic, RunResult, WatResult } from "./runner.ts";
-
-/** The modes the Rust compiler serves. */
-export type RustMode = "run" | "check" | "test";
+import type { RunDiagnostic, RunMode, RunResult, WatResult } from "./runner.ts";
 
 /**
  * A project the compiler built for Run or Test: what the run worker
@@ -47,24 +42,24 @@ export interface CompiledRun {
   readonly milliseconds: number;
 }
 
-export interface RustRunner {
-  /** Settles once the compiler wasm is instantiated, or failed to be. */
+export interface ProjectRunner {
+  /** Settles once the compiler has started, or failed to. */
   readonly ready: Promise<void>;
-  /** The compiler wasm's exports, which the worker's REPL shares (repl-host.ts). */
-  readonly compiler: Promise<CompilerExports>;
+  /** The compiler, which the worker's REPL shares (repl-host.ts). */
+  readonly compiler: Promise<Compiler>;
   /** Compiles and runs: `compileProject`, then `runCompiled`. */
   runProject(
     project: Project,
-    mode: RustMode,
+    mode: RunMode,
     onStdout?: (line: string, debug?: boolean) => void,
   ): Promise<RunResult>;
   /**
    * Compiles `project`: the result when nothing is left to run (Check, a
    * compile error, a refused request), else what `runCompiled` runs.
    */
-  compileProject(project: Project, mode: RustMode): Promise<RunResult | CompiledRun>;
+  compileProject(project: Project, mode: RunMode): Promise<RunResult | CompiledRun>;
   /** The WebAssembly text of the module Run would build for `project`. */
-  watProject(project: Project, onLoading?: () => void): Promise<WatResult>;
+  watProject(project: Project): Promise<WatResult>;
 }
 
 /** The program's `Args.program`, as `hd run` gives a package's executable name. */
@@ -128,7 +123,7 @@ const tests = (count: number): string => `${count} ${count === 1 ? "test" : "tes
  * The lines `hd test` prints for a result other than a pass
  * (docs/compiler/engines-and-test-runner.md §19.5), without the repro command, which
  * names a file on disk, and without frames, which need the source
- * positions the playground does not have yet (crates/hd_web/DESIGN.md §5).
+ * positions the playground does not have yet (website/playground/DESIGN.md §5).
  */
 function reportLines(at: string, name: string, verdict: Verdict, input?: string): string[] {
   const indent = (text: string): string[] => text.split("\n").map((line) => `    ${line}`);
@@ -285,7 +280,7 @@ function summarizeCases(
  * of host/cases.ts. A case running past its `timeout` while it waits is
  * cut at its deadline; one that never yields is cut only by the
  * playground's run limit. Snapshot and regression files live in memory
- * for the run (crates/hd_web/DESIGN.md §5). The output lists each case that did
+ * for the run (website/playground/DESIGN.md §5). The output lists each case that did
  * not pass as `hd test` prints it; the summary counts the passes, or names
  * the first failure.
  */
@@ -321,51 +316,26 @@ async function runTests(
 }
 
 /**
- * A runner over the compiler wasm `bytes` (the file
- * `pnpm run build:web-compiler` writes); it instantiates them once.
+ * A runner over the compiler `module` and the std `std`, two files of one
+ * `pnpm run build:web-compiler`; it starts them once.
  */
-export function createRustRunner(
-  bytes: Promise<BufferSource> | BufferSource,
+export function createProjectRunner(
+  module: Promise<BufferSource> | BufferSource,
   std: Promise<BufferSource> | BufferSource,
-  loadWat: () => Promise<BufferSource> = async () => {
-    const response = await fetch(new URL("./hd_wat.wasm", import.meta.url));
-    if (!response.ok) {
-      throw new Error(`hd_wat.wasm: HTTP ${response.status}`);
-    }
-    return response.arrayBuffer();
-  },
-): RustRunner {
-  const printer = createWatPrinter(loadWat);
+): ProjectRunner {
+  const compiler = Promise.all([module, std]).then(([bytes, bundle]) =>
+    loadCompiler(bytes, bundle),
+  );
   // The property engine this compiler builds from its own std, once.
   let engine: Promise<WebAssembly.Module> | null = null;
   const buildEngine: EngineLoader = () =>
-    (engine ??= compiler.then((exports) => {
-      const output = (kind: number) =>
-        new Uint8Array(
-          exports.memory.buffer,
-          exports.hd_output(kind) >>> 0,
-          exports.hd_output_len(kind) >>> 0,
-        );
-      if (exports.hd_engine() !== 0) {
-        throw new Error(
-          `the property engine did not build: ${new TextDecoder().decode(output(0))}`,
-        );
-      }
-      return WebAssembly.compile(output(1).slice());
-    }));
-  const compiler = Promise.all([bytes, std]).then(
-    async ([source, bundle]) =>
-      (await instantiateCompiler(source, bundle)).instance.exports as unknown as CompilerExports,
-  );
+    (engine ??= compiler.then((loaded) => WebAssembly.compile(loaded.engine())));
   const ready = compiler.then(
     () => undefined,
     () => undefined,
   );
 
-  async function compileProject(
-    project: Project,
-    mode: RustMode,
-  ): Promise<RunResult | CompiledRun> {
+  async function compileProject(project: Project, mode: RunMode): Promise<RunResult | CompiledRun> {
     const started = performance.now();
     const finish: Finish = (status, diagnostics, summary) => ({
       status,
@@ -374,15 +344,15 @@ export function createRustRunner(
       summary,
       milliseconds: Math.round(performance.now() - started),
     });
-    let exports: CompilerExports;
+    let loaded: Compiler;
     try {
-      exports = await compiler;
+      loaded = await compiler;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return finish("failure", [], `the compiler did not load: ${message}`);
     }
     const request = encodeRequest(project.files, project.main, GOAL[mode]);
-    const compiled = compileRequest(exports, request);
+    const compiled = loaded.compile(request);
     if (compiled.status === STATUS.malformed) {
       return finish("failure", [], `the compiler refused the request: ${compiled.json.error}`);
     }
@@ -409,17 +379,17 @@ export function createRustRunner(
 
   async function runProject(
     project: Project,
-    mode: RustMode,
+    mode: RunMode,
     onStdout: (line: string, debug?: boolean) => void = () => undefined,
   ): Promise<RunResult> {
     const built = await compileProject(project, mode);
     return "mode" in built ? runCompiled(built, onStdout, buildEngine) : built;
   }
 
-  async function watProject(project: Project, onLoading?: () => void): Promise<WatResult> {
-    let exports: CompilerExports;
+  async function watProject(project: Project): Promise<WatResult> {
+    let loaded: Compiler;
     try {
-      exports = await compiler;
+      loaded = await compiler;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return {
@@ -428,7 +398,7 @@ export function createRustRunner(
         summary: `the compiler did not load: ${message}`,
       };
     }
-    const compiled = compileRequest(exports, encodeRequest(project.files, project.main, GOAL.run));
+    const compiled = loaded.compile(encodeRequest(project.files, project.main, GOAL.run));
     if (compiled.status === STATUS.malformed) {
       return {
         status: "failure",
@@ -448,7 +418,7 @@ export function createRustRunner(
     try {
       return {
         status: "ok",
-        module: { wat: await printer(compiled.wasm, onLoading) },
+        module: { wat: loaded.wat(compiled.wasm) },
         diagnostics,
         summary: "",
       };
@@ -469,11 +439,7 @@ export function createRustRunner(
 let fetched: Promise<WebAssembly.Module> | null = null;
 const fetchEngine: EngineLoader = () =>
   (fetched ??= (async () => {
-    const file = (stdAsset as { readonly engine?: string }).engine;
-    if (file === undefined) {
-      throw new Error("the web build has no property engine; rebuild the web compiler");
-    }
-    const response = await fetch(new URL(file, import.meta.url));
+    const response = await fetch(new URL(assets.engine, import.meta.url));
     if (!response.ok) {
       throw new Error(`property engine: HTTP ${response.status}`);
     }
@@ -528,7 +494,7 @@ export async function runCompiled(
   });
   let host: ReturnType<typeof createWebHost> | undefined;
   try {
-    const module = await WebAssembly.compile(compiled.wasm as BufferSource);
+    const module = await WebAssembly.compile(compiled.wasm);
     host = createWebHost(
       { out: (text) => out.write(text), err: (text) => err.write(text) },
       { args: [], program: PROGRAM, module, workerScript },

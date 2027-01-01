@@ -1,10 +1,10 @@
 #![forbid(unsafe_code)]
-//! `hd_project`: the `SourceSet` trait, sources in memory, and std on disk or in
-//! a bundle (`docs/compiler/design-overview.md` §2.1). hd finds a build's
-//! modules and units in them (`selfhost/src/modules`).
+//! `hd_project`: the `SourceSet` trait, sources in memory, and std on disk
+//! (`docs/compiler/design-overview.md` §2.1). hd finds a build's modules and
+//! units in them (`selfhost/src/modules`).
 //!
 //! No file system access here (§2.2 rule 3): sources come through
-//! `SourceSet`, which the CLI implements over the disk and `hd_web` over JS.
+//! `SourceSet`, which the CLI implements over the disk.
 
 pub mod deps;
 mod overlay;

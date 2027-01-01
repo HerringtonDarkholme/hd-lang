@@ -121,15 +121,47 @@ pub fn identity(bytes: &List[u8]) -> (Hash128, string?)?:
 ## Reads a manifest, or says what is wrong with it. Cost: linear in the
 ## paths; no skim is looked at.
 pub fn read_manifest(bytes: List[u8]) -> Result[Manifest, string]:
-    files := directory(&bytes)?
+    let mut fields = Fields {}
+    if fields.name(&bytes)? != MANIFEST:
+        return .Err("unknown std bundle format")
+    _ := fields.hash(&bytes)?
+    _ := fields.text(&bytes)?
+    let (files, _) = directory(&bytes, &mut fields, true)?
+    if fields.at != bytes.len():
+        return .Err("unexpected native std manifest payload")
     .Ok(Manifest { files, bytes })
 
-fn directory(bytes: &List[u8]) -> Result[List[Listed], string]:
+## A bundle: its identity, and the path and the text of each file, in the order
+## of the paths.
+pub struct Bundle:
+    pub identity: Hash128
+    pub files: List[(string, string)]
+
+## Reads a bundle, or says what is wrong with it. What delivered the bytes vouches
+## for them, so no hash is computed. Cost: one copy of each text.
+pub fn read_bundle(bytes: &List[u8]) -> Result[Bundle, string]:
     let mut fields = Fields {}
-    if fields.name(bytes)? != MANIFEST:
+    if fields.name(bytes)? != BUNDLE:
         return .Err("unknown std bundle format")
-    _ := fields.hash(bytes)?
-    _ := fields.text(bytes)?
+    identity := fields.hash(bytes)?
+    let (listed, size) = directory(bytes, &mut fields, false)?
+    if u64(bytes.len() - fields.at) != size:
+        return .Err("std bundle payload length mismatch")
+    let mut files: List[(string, string)] = List::with_capacity(listed.len())
+    for file in &listed:
+        at := fields.take(bytes, usize(file.size))?
+        text := string::from_utf8(bytes.slice(at, at + usize(file.size)))
+            .map_err(fn(_e): "invalid std bundle text UTF-8")?
+        files.push((file.path, text))
+    .Ok(Bundle { identity, files })
+
+# The files that `fields` lists next, each with its skim when `skims`, and how long
+# their texts are together.
+fn directory(
+    bytes: &List[u8],
+    fields: &mut Fields,
+    skims: bool,
+) -> Result[(List[Listed], u64), string]:
     count := fields.word(bytes)?
     let mut files: List[Listed] = []
     let end: u64 = 0
@@ -139,7 +171,7 @@ fn directory(bytes: &List[u8]) -> Result[List[Listed], string]:
         offset := fields.long(bytes)?
         size := fields.long(bytes)?
         stamp := fields.hash(bytes)?
-        skim_length := usize(fields.word(bytes)?)
+        skim_length := if skims: usize(fields.word(bytes)?) else: 0
         skim_start := fields.take(bytes, skim_length)?
         after := match files.last():
             .Some(last) => last.path < path
@@ -150,9 +182,7 @@ fn directory(bytes: &List[u8]) -> Result[List[Listed], string]:
             return .Err("std bundle payload ranges must be contiguous")
         end = offset.checked_add(size).ok_or("std bundle payload range overflow")?
         files.push(Listed { path, size, stamp, skim_start, skim_length })
-    if fields.at != bytes.len():
-        return .Err("unexpected native std manifest payload")
-    .Ok(files)
+    .Ok((files, end))
 
 # Reads the fields of a file that may be cut short or no manifest at all.
 struct Fields:
@@ -236,6 +266,21 @@ tests:
             read_manifest([bytes..., 0]).err(),
             .Some("unexpected native std manifest payload"),
         )
+
+    it("reads the bundle that it writes, and none that is cut short or goes on"):
+        files := [
+            File { path: "a.hd", text: "f := 1", skim: [] },
+            File { path: "b/c.hd", text: "", skim: [] },
+        ]
+        bytes := archive(BUNDLE, "std-sources", &files)
+        read := read_bundle(&bytes).expect("a bundle")
+        assert_equal(read.files, [("a.hd", "f := 1"), ("b/c.hd", "")])
+        let mut head = Fields { at: 8 }
+        assert_equal(read.identity.hex(), head.hash(&bytes).unwrap().hex())
+        for n in 0..bytes.len():
+            assert(read_bundle(&bytes.slice(0, n)).is_err(), reason="$n bytes")
+        assert(read_bundle(&[bytes..., 0]).is_err())
+        assert(read_bundle(&written(["a.hd"])).is_err())
 
     it_each(
         "a path is one below the root, once, in order",

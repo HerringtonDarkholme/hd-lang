@@ -644,7 +644,7 @@ impl Crew for DriverLinkHost:
             out.append(a)
         out.bytes
 
-## Links one chunk in `code_stage` / `page_stage`, writing link metadata to
+## Links one chunk in `code_stage`, writing link metadata to
 ## `NS_LINK_RESULT[chunk_id]` and returning the finished Wasm bytes directly
 ## (zero-copy into `BlobArena` via `RESULT_BLOBS`).
 pub fn link_chunk(compiler: *mut dyn Compiler, chunk_id: u32, job: List[u8]) -> List[u8]:

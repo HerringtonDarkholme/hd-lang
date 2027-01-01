@@ -1,21 +1,18 @@
-import { readCompilerStd } from "../src/std-assets.ts";
-// Smoke test of the playground's compiler wasm (crates/hd_web/DESIGN.md §7, W3).
-// Loads website/playground/assets/hd_web.wasm (the HD build-web-compiler task writes
-// it), compiles a conformance fixture through the four exports (the
-// playground's own wire module, compiler-wire.ts), runs the
+// Smoke test of the playground's compiler (website/playground/DESIGN.md §7).
+// Loads the files that `build-web-compiler` wrote to website/playground/assets/,
+// compiles a conformance fixture with the page's own host and wire modules
+// (compiler-host.ts, compiler-wire.ts), runs the
 // program with host/run.ts as `hd run` on Node does, and checks its
 // stdout. Then a two-input REPL session through the REPL goals, each
 // session program run in the JS host's session (host/core.ts) before
-// its outcome goes back to the compiler. Then the size
-// gate: an LTO build that shrinks (a panicking call such as
-// `Instant::now()` deletes everything after it) fails the floor.
+// its outcome goes back to the compiler. Then the size gate.
 
-import { instantiateCompiler } from "../playground/src/compiler-host.ts";
+import { loadCompiler } from "../playground/src/compiler-host.ts";
 
 import assert from "node:assert/strict";
 import { decompress } from "fzstd";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,21 +20,14 @@ import {
   GOAL,
   OUTCOME,
   STATUS,
-  compileRequest,
   encodeReplInput,
   encodeReplOutcome,
   encodeReplStart,
   encodeRequest,
-  type CompilerExports,
+  type Compiler,
 } from "../playground/src/compiler-wire.ts";
-import {
-  COMPILER_WASM,
-  WAT_WASM,
-  formatBytes,
-  servedCompiler,
-  sizes,
-} from "../../host/web-build.ts";
-import { createWatPrinter } from "../playground/src/wat-printer.ts";
+import { formatBytes, served } from "../../host/web-build.ts";
+import { readCompiler } from "../src/std-assets.ts";
 import { createNodeSession } from "../../host/node-session.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -51,45 +41,38 @@ const FIXTURE = join(
   "println-console-stdout.hd",
 );
 
-// #852 removes the printer from ordinary compilation. The compiler's
-// download cap is the owner's ceiling: 2.5 MB on 2026-11-09 (at 2,001,095, over the
+// The compiler's download cap is the owner's ceiling: 2.5 MB on 2026-11-09 (at 2,001,095, over the
 // earlier 2 MB), raised to 2.6 MB on 2026-11-17 (at 2,504,071 with #1771's
 // ranked fix-its; owner: "Raise ceiling to 2.6 MB"), and to 3 MB on
 // 2026-11-22 (at 2,604,299 with #2288's parallelism work; owner: "bump
 // websize to 3MB, we are doing new features for parallelism"), and to 4 MB
 // on 2026-12-21 (at 3,000,509 with #3321's lifecycle marks in hover; owner:
 // "bump web compiler size to 4MB"). It fails the build.
-// Bringing the size back down is #1558. The WAT printer's cap keeps a modest
-// margin above 147,828 gzip bytes.
+// Bringing the size back down is #1558.
 const SERVED_LIMIT = 4_000_000;
-const WAT_GZIP_LIMIT = 160_000;
-const RAW_FLOOR = 2e6;
 
 /** Compiles `request` and times the call. */
-function compile(exports: CompilerExports, request: Uint8Array) {
+function compile(compiler: Compiler, request: Uint8Array) {
   const start = performance.now();
-  const compiled = compileRequest(exports, request);
+  const compiled = compiler.compile(request);
   return { ...compiled, ms: performance.now() - start };
 }
 
 // The page is served one packed file, which gzip does not shrink further.
-const served = servedCompiler();
-const raw = statSync(COMPILER_WASM).size;
-assert.deepEqual(Buffer.from(decompress(served)), readFileSync(COMPILER_WASM));
-const watSize = sizes(WAT_WASM);
-console.log(`hd_wat.wasm: raw ${formatBytes(watSize.raw)}, gzip ${formatBytes(watSize.gzip)}`);
-console.log(`hd_web.wasm: raw ${formatBytes(raw)}, served ${formatBytes(served.length)}`);
+const { module, std } = readCompiler();
+const packed = served(module);
+assert.deepEqual(decompress(packed), module);
+console.log(`compiler: raw ${formatBytes(module.length)}, served ${formatBytes(packed.length)}`);
 
-const { instance } = await instantiateCompiler(readFileSync(COMPILER_WASM), readCompilerStd());
-const exports = instance.exports as unknown as CompilerExports;
+const compiler = await loadCompiler(module, std);
 const text = readFileSync(FIXTURE, "utf8");
 const request = encodeRequest({ "src/main.hd": text }, "src/main.hd", GOAL.run);
 
-const cold = compile(exports, request);
+const cold = compile(compiler, request);
 assert.deepEqual(cold.json, { diagnostics: [] });
 assert.equal(cold.status, STATUS.ok);
 assert.deepEqual([...cold.wasm.subarray(0, 4)], [0, 0x61, 0x73, 0x6d]);
-const warm = compile(exports, request);
+const warm = compile(compiler, request);
 assert.equal(warm.status, STATUS.ok);
 console.log(
   `compile: cold ${cold.ms.toFixed(0)} ms, warm ${warm.ms.toFixed(0)} ms; program ${cold.wasm.length} B`,
@@ -108,22 +91,14 @@ const expected = [...text.matchAll(/^# expect-stdout: (.*)$/gm)]
 assert.equal(stdout, expected);
 console.log(`run: ${JSON.stringify(stdout)}`);
 
-let printerLoads = 0;
-const printWat = createWatPrinter(async () => {
-  printerLoads += 1;
-  return readFileSync(WAT_WASM);
-});
-assert.equal(printerLoads, 0, "Run never loads the printer");
-const printed = await printWat(cold.wasm);
+const printed = compiler.wat(cold.wasm);
 assert.ok(printed.startsWith("(module"), printed.slice(0, 40));
-assert.equal(await printWat(cold.wasm), printed);
-assert.equal(printerLoads, 1, "repeated WAT requests share the printer");
-await assert.rejects(printWat(Uint8Array.of(1)));
-assert.equal(await printWat(cold.wasm), printed, "printing errors do not poison later requests");
+assert.throws(() => compiler.wat(Uint8Array.of(1)), /no Wasm module/);
+assert.equal(compiler.wat(cold.wasm), printed, "a refusal does not end the compiler");
 
 // The stages normalize identifiers and the paths of modules themselves.
 const checkFiles = (files: Record<string, string>) =>
-  compile(exports, encodeRequest(files, "src/lib.hd", GOAL.check));
+  compile(compiler, encodeRequest(files, "src/lib.hd", GOAL.check));
 assert.equal(checkFiles({ "src/lib.hd": "pub fn café() -> i32: +1\n" }).status, STATUS.ok);
 for (const name of ["cafe\u0301", "`cafe\u0301`"]) {
   const result = checkFiles({ "src/lib.hd": `pub fn ${name}() -> i32: +1\n` });
@@ -150,13 +125,13 @@ for (const names of [
 console.log("NFC: identifiers and case-fold collisions passed");
 
 const broken = compile(
-  exports,
+  compiler,
   encodeRequest({ "src/main.hd": "x: i32 = true\n" }, "src/main.hd", GOAL.check),
 );
 assert.equal(broken.status, STATUS.errors);
 assert.equal(broken.json.diagnostics?.[0]?.path, "src/main.hd");
 assert.equal(broken.wasm.length, 0);
-const malformed = compile(exports, Uint8Array.of(1));
+const malformed = compile(compiler, Uint8Array.of(1));
 assert.equal(malformed.status, STATUS.malformed);
 assert.deepEqual(malformed.json, { error: "request ends early" });
 
@@ -175,7 +150,7 @@ const chain = (link: string, links: number, blocks = 0) => {
   return `${text}${indent(blocks)}x${link.repeat(links)}\n`;
 };
 const chainCodes = (text: string) => {
-  const result = compile(exports, encodeRequest({ "src/main.hd": text }, "src/main.hd", GOAL.run));
+  const result = compile(compiler, encodeRequest({ "src/main.hd": text }, "src/main.hd", GOAL.run));
   return (result.json.diagnostics ?? []).map(({ code }) => code);
 };
 for (const [link, blocks, links] of [
@@ -219,7 +194,7 @@ const aliasChain = (levels: number) => {
   return `${text}fn f(x: A${levels}) -> A${levels}: x\n`;
 };
 const checkCodes = (text: string) => {
-  const result = compile(exports, encodeRequest({ "src/lib.hd": text }, "src/lib.hd", GOAL.check));
+  const result = compile(compiler, encodeRequest({ "src/lib.hd": text }, "src/lib.hd", GOAL.check));
   return [...new Set((result.json.diagnostics ?? []).map(({ code }) => code))];
 };
 for (const shape of [nestedValues, aliasChain]) {
@@ -242,7 +217,7 @@ const session = createNodeSession({
   },
 });
 const wasmMagic = [0, 0x61, 0x73, 0x6d];
-const start = compile(exports, encodeReplStart({ "src/lib.hd": "fn base() -> i32: +40\n" }));
+const start = compile(compiler, encodeReplStart({ "src/lib.hd": "fn base() -> i32: +40\n" }));
 assert.equal(start.status, STATUS.ok, JSON.stringify(start.json));
 assert.deepEqual(start.json, { diagnostics: [], input: 0 });
 assert.equal(start.wasm.length, 0);
@@ -254,7 +229,7 @@ const replInputs: [number, string][] = [
   [2, "n * 2\n"],
 ];
 for (const [number, text] of replInputs) {
-  const input = compile(exports, encodeReplInput(text));
+  const input = compile(compiler, encodeReplInput(text));
   assert.equal(input.status, STATUS.ok, JSON.stringify(input.json));
   assert.equal(input.json.input, number);
   assert.deepEqual([...input.wasm.subarray(0, 4)], wasmMagic);
@@ -263,26 +238,21 @@ for (const [number, text] of replInputs) {
   sources.push([number, text]);
   const ran = await session.run(input.wasm, sources, number);
   assert.equal(ran.live?.joined, true, replOut);
-  const outcome = compile(exports, encodeReplOutcome(number, OUTCOME.joined));
+  const outcome = compile(compiler, encodeReplOutcome(number, OUTCOME.joined));
   assert.deepEqual(outcome.json, { diagnostics: [], input: number, outcome: "joined" });
 }
 assert.equal(replOut, "84 : i32\n");
 session.close();
-const redeclared = compile(exports, encodeReplInput("n := 1\n"));
+const redeclared = compile(compiler, encodeReplInput("n := 1\n"));
 assert.equal(redeclared.status, STATUS.errors);
 assert.equal(redeclared.json.diagnostics?.[0]?.path, "repl#3");
 assert.equal(redeclared.wasm.length, 0);
-const early = compile(exports, encodeReplOutcome(9, OUTCOME.joined));
+const early = compile(compiler, encodeReplOutcome(9, OUTCOME.joined));
 assert.equal(early.status, STATUS.malformed);
 console.log(`repl: session program ${built} B, first input cold ${firstMs.toFixed(0)} ms`);
 
-assert.ok(watSize.gzip <= WAT_GZIP_LIMIT, `WAT gzip ${watSize.gzip} is over ${WAT_GZIP_LIMIT}`);
 assert.ok(
-  served.length <= SERVED_LIMIT,
-  `served ${formatBytes(served.length)} is over ${formatBytes(SERVED_LIMIT)} (#1558)`,
-);
-assert.ok(
-  raw >= RAW_FLOOR,
-  `raw ${formatBytes(raw)} is under ${formatBytes(RAW_FLOOR)}: LTO shrink`,
+  packed.length <= SERVED_LIMIT,
+  `served ${formatBytes(packed.length)} is over ${formatBytes(SERVED_LIMIT)} (#1558)`,
 );
 console.log("web compiler smoke test passed");
