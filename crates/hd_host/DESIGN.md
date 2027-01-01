@@ -366,12 +366,24 @@ the variant index and the path.
   program that imports none of the three. Code that every runtime reaches
   must take the run's `Network` and never name `ALL`; a test looks for
   TLS in the stub.
+- **The runtime without the network is static on Linux.** A release links
+  `hd-runtime-min-offline` with musl (`scripts/static-runtime.sh`): a dynamic
+  linker, glibc and `libgcc_s` are most of what a small program's start
+  takes. musl's allocator and its copies for x86-64 are slow, so the stub
+  has its own (`src/bin/static_runtime/`). Linux maps code in windows of
+  64 KiB, so the linker puts the functions that a start runs next to each
+  other, by a list that `scripts/runtime-order.ts` makes from a profile;
+  Chrome's and Android's order files do the same. A static executable opens
+  no library, so a program with a C provider has `hd-runtime`, as one with
+  the network has. `cargo install` builds all of them with the host's C
+  library.
 - **The `hd-io` runtime** is one process-wide tokio current-thread
   runtime, driven on a dedicated `hd-io` thread and started by the first
   offloaded operation (`runtime/io.rs`). A `.start` that cannot finish at
   once spawns a task there and returns its handle; the task delivers its
   result into its instance's reactor inbox (`runtime/reactor.rs`). Timers
-  and standard-input lines complete through the same inbox; a console
+  and standard-input lines complete through the same inbox, but a wait that
+  only input can end reads it on the program's own thread; a console
   write never waits (`host/output.rs` blocks until the stream takes it). One runtime per process, not one
   per worker thread, is better: a program that never offloads starts no
   thread, and workers share one I/O driver.
