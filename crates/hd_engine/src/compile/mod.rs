@@ -368,6 +368,7 @@ mod builder {
                     }
                     let (to, answer) = mpsc::channel();
                     let first = asks.clone();
+                    // cost: one task, which makes the glue and then takes parts as the others do.
                     scope.spawn(|_| work.run(bytes, first, Some(to)));
                     let codes = kept::codes(program)?;
                     // None where that thread stopped with an error, which is in `made`.
