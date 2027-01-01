@@ -64,8 +64,32 @@ typedef struct {
 	uchar stage;
 } EarlyFrame;
 
+/* Is r a value that has a register until its only use: one that is made where
+ * it stands, or is computed from such a one? */
+static int
+ends(Fn *fn, Ref r, uchar *held)
+{
+	return rtype(r) == RTmp && r.val >= Tmp0
+		&& fn->tmp[r.val].nuse == 1 && held[r.val];
+}
+
+/* Does i take two values that end with it, and give one?  Late, it keeps both
+ * in registers until there, so it goes to where the second one is made.  This
+ * is what a schedule for few registers does (Sethi and Ullman), and why LLVM's
+ * MachineSink asks the register pressure before it sinks an instruction.  A
+ * comparison stays at its jump, where the two are one instruction. */
+static int
+joins(Fn *fn, Ins *i, uchar *held)
+{
+	int k, c;
+
+	return !iscmp(i->op, &k, &c)
+		&& !req(i->arg[0], i->arg[1])
+		&& ends(fn, i->arg[0], held) && ends(fn, i->arg[1], held);
+}
+
 static uint
-schedearly(Fn *fn, Ref r, EarlyFrame *stk, Phi **phidef, Phi **phiwl, uint *nphiwl)
+schedearly(Fn *fn, Ref r, EarlyFrame *stk, uchar *held, Phi **phidef, Phi **phiwl, uint *nphiwl)
 {
 	Tmp *t, *ct;
 	Blk *b;
@@ -84,6 +108,7 @@ schedearly(Fn *fn, Ref r, EarlyFrame *stk, Phi **phidef, Phi **phiwl, uint *nphi
 	if (!t->def) {
 		/* phis do not move; queue onto phiwl so non-phi DAG finishes first */
 		t->gcmbid = t->bid;
+		held[r.val] = 1;
 		if (phidef && (p = phidef[r.val]))
 			phiwl[(*nphiwl)++] = p;
 		return t->gcmbid;
@@ -103,6 +128,7 @@ schedearly(Fn *fn, Ref r, EarlyFrame *stk, Phi **phidef, Phi **phiwl, uint *nphi
 				if (ct->gcmbid == NOBID) {
 					if (!ct->def) {
 						ct->gcmbid = ct->bid;
+						held[arg.val] = 1;
 						if (phidef && (p = phidef[arg.val]))
 							phiwl[(*nphiwl)++] = p;
 					} else {
@@ -124,13 +150,15 @@ schedearly(Fn *fn, Ref r, EarlyFrame *stk, Phi **phidef, Phi **phiwl, uint *nphi
 			b0 = b1;
 		}
 		t->gcmbid = pinned_fn(fn, i) ? b->id : b0;
+		held[f->tid] = pinned_fn(fn, i)
+			|| ends(fn, i->arg[0], held) || ends(fn, i->arg[1], held);
 		nstk--;
 	}
 	return fn->tmp[r.val].gcmbid;
 }
 
 static void
-earlyblk(Fn *fn, uint bid, EarlyFrame *stk, Phi **phidef, Phi **phiwl, uint *nphiwl)
+earlyblk(Fn *fn, uint bid, EarlyFrame *stk, uchar *held, Phi **phidef, Phi **phiwl, uint *nphiwl)
 {
 	Blk *b;
 	Ins *i;
@@ -138,10 +166,10 @@ earlyblk(Fn *fn, uint bid, EarlyFrame *stk, Phi **phidef, Phi **phiwl, uint *nph
 	b = fn->rpo[bid];
 	for (i=b->ins; i<&b->ins[b->nins]; i++)
 		if (isroot(fn, i)) {
-			schedearly(fn, i->arg[0], stk, phidef, phiwl, nphiwl);
-			schedearly(fn, i->arg[1], stk, phidef, phiwl, nphiwl);
+			schedearly(fn, i->arg[0], stk, held, phidef, phiwl, nphiwl);
+			schedearly(fn, i->arg[1], stk, held, phidef, phiwl, nphiwl);
 		}
-	schedearly(fn, b->jmp.arg, stk, phidef, phiwl, nphiwl);
+	schedearly(fn, b->jmp.arg, stk, held, phidef, phiwl, nphiwl);
 }
 
 /* The least common ancestor in the dominator tree of a set of blocks is
@@ -190,6 +218,53 @@ bestbid(Fn *fn, uint earlybid, uint latebid)
 	return bestb->id;
 }
 
+static int
+seldom(Blk *b)
+{
+	return b->jmp.type == Jhlt || b->cold || b->weight == 0;
+}
+
+/* top[b] is the first block that runs as often as b: the way up from b goes
+ * past tests that leave for a block that seldom runs, such as those of an
+ * index. */
+static uint *
+filltop(Fn *fn)
+{
+	Blk *b, *d;
+	uint *top, n;
+
+	top = alloc(fn->nblk * sizeof top[0]);
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		d = b->npred == 1 ? b->pred[0] : 0;
+		if (d && (d->jmp.type == Jjmp || (d->jmp.type == Jjnz
+		&& d->s1 != d->s2 && seldom(d->s1 == b ? d->s2 : d->s1))))
+			top[n] = top[d->id];
+		else
+			top[n] = n;
+	}
+	return top;
+}
+
+/* The first block from early to best that runs as often as best, for i, which
+ * joins two values.  A value from outside of best's loop has its register for
+ * all of that loop anyway. */
+static uint
+joinbid(Fn *fn, Ins *i, uint early, uint best, uint *top)
+{
+	Blk *o, *a;
+	int n;
+
+	o = fn->rpo[best]->outer;
+	for (n=0; n<2 && o; n++) {
+		a = fn->rpo[fn->tmp[i->arg[n].val].gcmbid];
+		if (a->depth <= o->depth)
+			return best;
+	}
+	return fn->rpo[top[best]]->depth > fn->rpo[early]->depth
+		? top[best] : early;
+}
+
 /* require rpo dom loop */
 static void
 fillouter(Fn *fn)
@@ -217,7 +292,7 @@ typedef struct {
 
 /* return lca bid of ref uses */
 static uint
-schedlate(Fn *fn, Ref r, LateFrame *stk)
+schedlate(Fn *fn, Ref r, LateFrame *stk, uchar *held, uint *top)
 {
 	Tmp *t, *ct;
 	Blk *b;
@@ -291,8 +366,12 @@ schedlate(Fn *fn, Ref r, LateFrame *stk)
 		/* latebid may be NOBID if the temp is used
 		 * in fixed instructions that may be eliminated
 		 * and are themselves unused transitively */
-		if (t->def && !pinned_fn(fn, t->def))
+		if (t->def && !pinned_fn(fn, t->def)) {
 			t->gcmbid = bestbid(fn, f->earlybid, latebid);
+			if (t->gcmbid != NOBID && joins(fn, t->def, held))
+				t->gcmbid = joinbid(fn, t->def, f->earlybid,
+					t->gcmbid, top);
+		}
 		/* else, keep the early one */
 		nstk--;
 	}
@@ -330,7 +409,7 @@ latejmp(Blk *b, Ref r)
 }
 
 static int
-lateblk(Fn *fn, uint bid, LateFrame *stk)
+lateblk(Fn *fn, uint bid, LateFrame *stk, uchar *held, uint *top)
 {
 	Blk *b;
 	Phi **pp;
@@ -339,7 +418,7 @@ lateblk(Fn *fn, uint bid, LateFrame *stk)
 
 	b = fn->rpo[bid];
 	for (pp=&b->phi; *(pp);)
-		if (schedlate(fn, (*pp)->to, stk) == NOBID) {
+		if (schedlate(fn, (*pp)->to, stk, held, top) == NOBID) {
 			(*pp)->narg = 0; /* mark unused */
 			*pp = (*pp)->link; /* remove phi */
 			changed = 1;
@@ -348,7 +427,7 @@ lateblk(Fn *fn, uint bid, LateFrame *stk)
 
 	for (i=b->ins; i<&b->ins[b->nins]; i++)
 		if (pinned_fn(fn, i))
-			schedlate(fn, i->to, stk);
+			schedlate(fn, i->to, stk, held, top);
 	return changed;
 }
 
@@ -1640,10 +1719,11 @@ gcm(Fn *fn)
 {
 	Tmp *t;
 	Phi *p, **pp, **phidef, **phiwl;
-	uint bid, n, nphi, nphiwl, pi;
+	uint bid, n, nphi, nphiwl, pi, *top;
 	int has_loop;
 
 	EarlyFrame *estk;
+	uchar *held;
 	LateFrame *lstk;
 
 	filldepth(fn);
@@ -1667,15 +1747,16 @@ gcm(Fn *fn)
 	if (nphi)
 		phiwl = alloc(nphi * sizeof phiwl[0]);
 	estk = alloc(fn->ntmp * sizeof estk[0]);
+	held = alloc(fn->ntmp);
 	for (bid=0; bid<fn->nblk; bid++)
-		earlyblk(fn, bid, estk, phidef, phiwl, &nphiwl);
+		earlyblk(fn, bid, estk, held, phidef, phiwl, &nphiwl);
 	/* ADCE: propagate liveness from effectful roots through phis on a
 	 * worklist, then drop unreached phis (including dead loop rings) before
 	 * late scheduling so dead rings neither survive nor constrain live LCAs. */
 	for (pi=0; pi<nphiwl; pi++) {
 		p = phiwl[pi];
 		for (n=0; n<p->narg; n++)
-			schedearly(fn, p->arg[n], estk, phidef, phiwl, &nphiwl);
+			schedearly(fn, p->arg[n], estk, held, phidef, phiwl, &nphiwl);
 	}
 	if (nphiwl < nphi) {
 		for (bid=0; bid<fn->nblk; bid++)
@@ -1687,8 +1768,9 @@ gcm(Fn *fn)
 					pp = &(*pp)->link;
 	}
 	lstk = alloc(fn->ntmp * sizeof lstk[0]);
+	top = filltop(fn);
 	for (bid=0; bid<fn->nblk; bid++)
-		lateblk(fn, bid, lstk);
+		lateblk(fn, bid, lstk, held, top);
 
 	gcmmove(fn);
 	int ntmp0 = fn->ntmp;

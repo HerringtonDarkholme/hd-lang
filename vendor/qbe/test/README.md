@@ -49,6 +49,7 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | hd's heap (`apart` in `alias.c`) | `heap` | `heap` |
 | Constant hoisting | `hoist` | `hoist` |
 | Local CSE after GCM (`localcse`) | - an operand in memory holds the sum that it would join | `move` |
+| What makes one value of two (`joins`) | `join` | `join` |
 | Which way a conditional jump goes (`prefer_cond`) | `loopaddr` | `loopaddr` |
 | Shifted operands, `bic`, `uxtw`, `ubfx`, `neg`, `csel` with zero | - arm64's alone | `shiftalu`, `calldead`, `sink` |
 | Jump threading before SSA (`threadvars`) | `thread` | `thread` |
