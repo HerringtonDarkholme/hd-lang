@@ -11,7 +11,7 @@
 use hd_engine::{Caller, Val};
 
 use crate::abi::{HostMethod, Trait};
-use crate::host::{Host, Ret, misrouted};
+use crate::host::{Host, Ret, Stop, misrouted};
 
 type Call = fn(&'static HostMethod, bool, &mut Caller<'_, Host>, &[Val]) -> hd_engine::Result<Ret>;
 
@@ -44,7 +44,14 @@ impl Network {
         caller: &mut Caller<'_, Host>,
         params: &[Val],
     ) -> hd_engine::Result<Ret> {
-        self.0.ok_or_else(|| misrouted(method))?(method, finish, caller, params)
+        let call = self.0.ok_or_else(|| {
+            Stop::Internal(format!(
+                "this executable's runtime has no network, which `{}` `{}` needs",
+                method.trait_.module(),
+                method.name
+            ))
+        })?;
+        call(method, finish, caller, params)
     }
 }
 

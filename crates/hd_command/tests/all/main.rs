@@ -589,6 +589,19 @@ fn standalone_build_reuse_moved_scopes_denied_and_host_packages() {
         "{}",
         String::from_utf8_lossy(&listening.stderr)
     );
+    // Given the runtime without the network, it is refused when it is built.
+    let offline = scratch.join("hd-runtime-min-offline");
+    std::fs::write(&offline, "not read").expect("offline");
+    let refused = hd_cmd(&net_pkg, &cache)
+        .args(["build", "--release", "--engine", "native"])
+        .env("HD_RUNTIME", &offline)
+        .output()
+        .expect("run hd");
+    let why = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        !refused.status.success() && why.contains("has none of them"),
+        "{why}"
+    );
     // A label of TLS's keys: TLS is the largest part of the network's providers.
     let has_tls = |exe: &std::path::Path| {
         let bytes = std::fs::read(exe).expect("read exe");

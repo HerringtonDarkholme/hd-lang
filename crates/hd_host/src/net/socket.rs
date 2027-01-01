@@ -155,6 +155,7 @@ pub(crate) enum End {
 }
 
 impl Stream {
+    #[must_use]
     pub fn new(socket: tokio::net::TcpStream) -> Self {
         Self {
             socket,
