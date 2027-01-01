@@ -16,7 +16,7 @@ KARATSUBA := 40
 # Below this many digits, long division beats the recursive one.
 RECURSIVE_DIVISION := 160
 
-let MAX: u64 = 0xFFFF_FFFF_FFFF_FFFF
+MAX := u64(0xFFFF_FFFF_FFFF_FFFF)
 
 @inline(.Always)
 fn one_if(condition: bool) -> u64:
