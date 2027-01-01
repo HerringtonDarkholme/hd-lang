@@ -21,6 +21,8 @@ pub(crate) mod process;
 mod run;
 pub(crate) mod runtime;
 pub(crate) mod session_tests;
+#[cfg(all(unix, target_arch = "x86_64"))]
+mod static_copy;
 pub(crate) mod sys;
 pub(crate) mod test_engine;
 #[cfg(unix)]
