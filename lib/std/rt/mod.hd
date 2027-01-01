@@ -259,6 +259,7 @@ pub use std.rt.{
     sys,
     text,
     thread,
+    tls,
     wait,
 }
 pub use std.rt.{checked, checked_report} # not in the browser build
