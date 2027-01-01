@@ -8,7 +8,7 @@
 ##
 ## Cost: a job's bytes once, and that of the run that it asks for. Std is read
 ## at the first job that compiles.
-use std.fs.{FsRead, FsWrite}
+use std.fs.{FsRead, FsWrite, canonicalize, read_bytes, write_bytes}
 use std.host.{Env, Sys, current_exe}
 use std.meta.{Send, Sync}
 use std.collections.Set
@@ -20,33 +20,64 @@ use std.thread.background
 use std.time.Clock
 use pkg.cache.files.{Disk, Window}
 use pkg.cache.host.{HostLocks, host_locks}
-use pkg.cache.key.Key
+use pkg.cache.key.{Key, Kind}
 use pkg.cache.locks.Locks
 use pkg.cache.retire.Maker
 use pkg.cache.run.{Owner, Run, start}
 use pkg.cache.store.open_store
+use pkg.command.basis.{Place, read_place}
 use pkg.command.cache.cap
+use pkg.command.compile.job
 use pkg.command.places.{cache_root, here}
 use pkg.diag.record.Report
 use pkg.driver.cmd.failure
-use pkg.driver.request.{SET_MEM, SET_REGISTERED, SET_STD, SINK_RAW}
-use pkg.hash.stable.stable
+use pkg.driver.request.{
+    COMP_PROFILE,
+    COMP_WAT,
+    SET_MEM,
+    SET_REGISTERED,
+    SET_STD,
+    SINK_ARTIFACT,
+    SINK_RAW,
+    SINK_TEST_PUSH,
+}
+use pkg.hash.stable.{ZERO, stable}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.host.{Launcher, LockFile}
 use pkg.modules.paths.{Role, role_of}
 use pkg.types.wire.{Reader, Writer, cursor_of, reader, writer}
 use pkg.unified.{Asked, Std, TARGETS, run, std_of}
+use pkg.unified.artifact.{
+    Found,
+    Image,
+    Keys,
+    Kept,
+    Native,
+    Settings,
+    image_of,
+    module_of,
+    prebuilt,
+    read_sink,
+}
 use pkg.unified.blobs.BlobSlice
 use pkg.unified.cache.Cache
 use pkg.unified.clerk.serve
 use pkg.unified.desk.Desk
 use pkg.unified.host.Shared
-use pkg.unified.sources.{SourceFile, SourceSet, load_std_sources, overlay, source_bytes, source_set}
+use pkg.unified.sources.{
+    SourceFile,
+    SourceSet,
+    listed_set,
+    load_std_sources,
+    overlay,
+    source_bytes,
+    source_set,
+}
+use pkg.unified.test_modules.{AskedRun, TestModules}
 use pkg.unified.works.{After, Works, run_all}
 
 # `std.rt.entry`, which std's tree has not.
-let RT_ENTRY: string = """
-# std.rt.entry: the entry and test-case result functions (hd_driver::RT_SOURCE).
+let RT_ENTRY: string = """# std.rt.entry: the entry and test-case result functions (hd_driver::RT_SOURCE).
 use std.format.{Display}
 use std.process.Termination
 use std.error.{Error, report_of}
@@ -76,6 +107,9 @@ fn entry_write(text: string) -> void:
     panic("intrinsic")
 """
 
+# The jobs of the host's engine that name modules.
+let ENGINE: List[string] = ["native", "executable", "exec", "session", "test run", "test node"]
+
 pub struct Inside:
     outer: *mut dyn Launcher
     read: *dyn FsRead
@@ -94,6 +128,12 @@ pub struct Inside:
     # The source sets that the command registered, by their numbers.
     sets: List[Arc[SourceSet]] = []
     run: (*mut Run)? = .None
+    # Those of them of which a file is not what its hash says.
+    stale: Set[u64] = Set::new()
+    # What the command built, and how much of it the host has too.
+    modules: Kept = Kept::new()
+    handed: u64 = 0
+    tested: TestModules = TestModules::new()
     # The toolchains of the entries that the command used.
     made: Set[Hash128] = Set::new()
     # Where the threads of a command ask for entries, and those of an editor.
@@ -104,6 +144,7 @@ pub struct Inside:
 struct About:
     name: string
     build: Hash128
+    settings: Settings
 
 struct Front:
     desk: Arc[Desk]
@@ -170,10 +211,17 @@ impl Inside:
         match kind:
             "sets" => self.register_sets!(r)
             "single" => self.register_single!(r)
-            "driver" => self.driver!(r)
+            "driver" => .Some(self.driver!(r))
             "driver-batch" => .Some(self.batch!(r))
             "found" => .Some(self.found!(r))
             "keep" => .Some(self.keep!(r))
+            "write" => .Some(self.write!(r))
+            "prebuilt" => .Some(self.prebuilt!(r))
+            "test begin" => .Some(self.tested.begin(r))
+            "test kept" => .Some(self.test_kept!(r))
+            "test keep" => .Some(self.test_keep!(r))
+            "test classes" => .Some(self.tested.classes(r))
+            "test frames" => .Some(self.test_frames!(r))
             _ => .None
 
     fn about!(*mut self) -> Result[*About, string]:
@@ -181,7 +229,12 @@ impl Inside:
             return .Ok(about)
         let mut r = reader(self.outer.compile!(text_job("compiler", ""))?)
         name := r.str()
-        about := box(About { name, build: xxh3_128(&"$name ${r.hash().hex()}".to_utf8()) })
+        build := xxh3_128(&"$name ${r.hash().hex()}".to_utf8())
+        _ := r.hash()
+        _ := r.u8()
+        flags := r.u8()
+        settings := Settings { texts: flags & COMP_WAT != 0, profiles: flags & COMP_PROFILE != 0 }
+        about := box(About { name, build, settings })
         self.about = .Some(about)
         .Ok(about)
 
@@ -234,21 +287,23 @@ impl Inside:
         for _ in 0..r.count():
             let (directory, source) = (r.str(), r.str())
             paths := [for _ in 0..r.count() => r.str()]
-            if r.u8() == 1:
-                for _ in 0..r.count():
-                    _ := r.hash()
+            hashes := if r.u8() == 1: [for _ in 0..r.count() => r.hash()] else: []
             let mut h = stable("disk-sources")
             h.str(directory)
             h.str(source)
             let mut files: List[SourceFile] = []
-            for path in paths:
+            number := u64(self.sets.len())
+            for (at, path) in paths.into_iter().enumerate():
                 place := if path.starts_with("src/"):
                     "$source/${path.strip_prefix("src/").unwrap_or(path)}"
                 else:
                     path
-                text := $.use(FsRead).read_bytes!(Path(directory).join(place)).unwrap_or([])
-                files.push(source_bytes(path, text))
-            let mut set = source_set(files, .Some(h.finish()))
+                text := read_bytes!(Path(directory).join(place))
+                file := source_bytes(path, text.clone().unwrap_or([]))
+                if text.is_err() || hashes.get(at).is_some_and(fn(hash): hash != file.stamp):
+                    _ := self.stale.insert(number)
+                files.push(file)
+            let mut set = listed_set(files, .Some(h.finish()))
             manifest := Path(directory).join("hd.toml")
             set.beside = [
                 source_bytes("hd.toml", $.use(FsRead).read_bytes!(manifest).unwrap_or([])),
@@ -304,19 +359,217 @@ impl Inside:
             return .Err("a run for an unknown target")
         .Ok((recent, Asked { std: self.std!()?, sets, target, threads, job }))
 
-    # None for a run whose modules the host keeps, which makes it itself.
-    fn driver!(*mut self, r: &mut Reader) -> Result[List[u8], string]? $ Disk:
-        sink := r.u8()
-        _ := r.blob()
-        if sink != SINK_RAW:
-            return .None
-        .Some(self.driven!(r))
-
-    fn driven!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
+    fn driver!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
+        let (sink, meta) = (r.u8(), r.blob())
+        from := r.pos()
         let (recent, asked) = self.read_run!(r, self.threads())?
         whole(r)?
-        let mut answers = self.go!([[(false, asked)]], [[]], 1, recent)?
-        .Ok(answers.pop().unwrap_or([]))
+        if sink == SINK_ARTIFACT:
+            return self.built!(meta, asked)
+        if sink == SINK_TEST_PUSH:
+            # After the target and the flag of an editor, and before the job.
+            to := r.pos() - 4 - asked.job.len()
+            run := AskedRun {
+                target: asked.target,
+                sets: Arc::new(r.bytes_ref().slice(from + 2, to)),
+                job: Arc::new(asked.job.clone()),
+            }
+            let (reply, shared) = self.once!(asked)?
+            return self.tested.push(meta, &run, reply, &shared.get().root.get().blobs)
+        if sink != SINK_RAW:
+            return .Err("unknown driver sink kind $sink")
+        .Ok(self.once!(asked, recent)?._0)
+
+    # A run that gives a module: what the engine or the cache has of it, or else
+    # the run.
+    fn built!(*mut self, meta: List[u8], asked: Asked) -> Result[List[u8], string] $ Disk:
+        let sink = read_sink(meta)?
+        for image in sink.image:
+            keys := self.image_keys!(&image)?
+            sink = sink.keyed(&keys)
+            for path in image.there:
+                let .Ok(found) = self.open_image!(path, if image.standalone: 2 else: 1)? else:
+                    continue
+                if sink.fits(&found, &keys):
+                    return .Ok(sink.reuse(found, &mut self.modules))
+        settings := self.about!()?.settings.clone()
+        let hit: BlobSlice? = .None
+        for place in sink.place.as_ref():
+            hit = self.find!([at_of(place)])?.pop().and_then(fn(slice): slice)
+        for answer in sink.try_cached(&settings, fn(_place): hit.clone(), &mut self.modules)?:
+            return .Ok(answer)
+        let (reply, shared) = self.once!(asked)?
+        stale := self.stale.clone()
+        let mut made: List[(At, BlobSlice)] = []
+        answer := sink.finish(
+            reply,
+            &shared.get().root.get().blobs,
+            &settings,
+            fn(set): stale.contains(&set),
+            fn(place, wasm): made.push((at_of(place), wasm.clone())),
+            &mut self.modules,
+        )?
+        self.put!(made.clone())?
+        .Ok(answer)
+
+    fn image_keys!(*mut self, image: &Image) -> Result[Keys, string]:
+        let mut w = job("image keys")
+        w.u8(if image.epochs: 1 else: 0)
+        w.u8(if image.standalone: 1 else: 0)
+        let mut r = reader(self.outer.compile!(w.bytes)?)
+        native := r.hash()
+        .Ok(Keys { native, runtime: if image.standalone: .Some(r.hash()) else: .None })
+
+    # Has the host open the native image in the file `path` under the next number,
+    # or why it cannot. With `way` 1 it may be in an executable, and with 2 it is.
+    fn open_image!(*mut self, path: string, way: u8) -> Result[Result[Found, string], string]:
+        let mut w = job("open image")
+        at := self.modules.next()
+        w.u64(at)
+        w.str(path)
+        w.u8(way)
+        let mut r = reader(self.outer.compile!(w.bytes)?)
+        if r.u8() == 0:
+            return .Ok(.Err(r.str()))
+        native := Native { at, key: r.hash(), metadata: BlobSlice::from_list(r.blob()) }
+        baked := if r.u8() == 1: Option.Some((r.hash(), r.hash())) else: .None
+        .Ok(.Ok(Found { native, baked }))
+
+    # Writes a module to a file.
+    fn write!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ FsWrite:
+        let (at, path) = (r.u64(), r.str())
+        whole(r)?
+        write_bytes!(Path(path), self.modules.get(at)?.wasm.to_list())
+            .map_err(fn(why): "$path: $why")?
+        .Ok([])
+
+    # The module or the native image that a file has.
+    fn prebuilt!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ FsRead:
+        let (path, image) = (r.str(), r.u8() == 1)
+        whole(r)?
+        module := if image:
+            self.open_image!(path, 0)?.map(fn(found): image_of(found.native))
+        else:
+            match read_bytes!(Path(path)):
+                .Ok(wasm) =>
+                    program := canonicalize!(Path(path))
+                        .ok()
+                        .map(fn(path):
+                            let mut h = stable("file")
+                            h.str("$path")
+                            h.finish()
+                        )
+                    .Ok(module_of(BlobSlice::from_list(wasm), program))
+                .Err(why) => .Err("$why")
+        .Ok(prebuilt(module, &mut self.modules))
+
+    fn test_kept!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
+        rest := r.rest()
+        let mut ahead = reader(rest.clone())
+        _ := ahead.str()
+        _ := [for _ in 0..ahead.count() => ahead.u64()]
+        place := read_place(&mut ahead)
+        whole(&ahead)?
+        found := self.find!([at_of(&place)])?.pop().and_then(fn(slice): slice)
+        self.tested.kept(&mut reader(rest), fn(_place): found.clone())
+
+    fn test_keep!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
+        stale := self.stale.clone()
+        for keeping in self.tested.keep(r, fn(set): stale.contains(&set))?:
+            self.put!([(at_of(&keeping.place), BlobSlice::from_list(keeping.bytes()))])?
+        .Ok([])
+
+    fn test_frames!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
+        at := usize(r.u32())
+        whole(r)?
+        let again: Result[(List[u8], Arc[Shared]), string]? = .None
+        match self.tested.lacks(at):
+            .Ok(.Some(run)) => again = .Some(self.again!(&run))
+            .Ok(.None) => pass
+            .Err(why) => again = .Some(.Err(why))
+        self.tested.frames(at, again)
+
+    # `run` once more, with the lines of all its modules.
+    fn again!(*mut self, run: &AskedRun) -> Result[(List[u8], Arc[Shared]), string] $ Disk:
+        self.once!(
+            Asked {
+                std: self.std!()?,
+                sets: self.read_sets!(&mut reader(run.sets.get().clone()))?,
+                target: run.target,
+                threads: self.threads(),
+                positions: true,
+                job: run.job.get().clone(),
+            },
+        )
+
+    # Gives the host what a job of its engine may name: the modules that it has
+    # not, under their numbers.
+    #
+    # Cost: one copy of each module for the command.
+    fn hand!(*mut self) -> Result[void, string]:
+        while self.handed < self.modules.next():
+            at := self.handed
+            self.handed += 1
+            let .Ok(module) = self.modules.get(at) else:
+                continue
+            if module.native.is_some():
+                continue
+            let mut w = job("module")
+            w.u64(at)
+            w.u8(if module.linked: 1 else: 0)
+            w.hash(module.key)
+            w.u8(if module.program.is_some(): 1 else: 0)
+            for program in module.program:
+                w.hash(program)
+            put_slice(&mut w, &module.wasm)
+            _ := self.outer.compile!(w.bytes)?
+        .Ok(())
+
+    # Gives the host the modules whose cases it runs.
+    fn hand_tests!(*mut self) -> Result[void, string]:
+        package := self.tested.package()?
+        let mut w = job("test package")
+        w.str(package.root)
+        w.len(package.built.len())
+        for built in &package.built:
+            w.u8(if built.wasm.is_some(): 1 else: 0)
+            for wasm in built.wasm.as_ref():
+                put_slice(&mut w, wasm)
+            w.u8(if built.here: 1 else: 0)
+            w.str(built.file)
+            w.str(built.classes)
+        _ := self.outer.compile!(w.bytes)?
+        .Ok(())
+
+    # Has the host do `job`, which this program does not.
+    fn forward!(*mut self, kind: string, asked: List[u8]) -> Result[List[u8], string]:
+        if ENGINE.contains(&kind):
+            self.hand!()?
+        if kind == "test run" || kind == "test node":
+            self.hand_tests!()?
+        makes := kind == "native" || kind == "executable"
+        let mut r = reader(if makes: asked.clone() else: [])
+        answer := self.outer.compile!(asked)?
+        if makes:
+            _ := r.str()
+            at := r.u64()
+            # The number names the image now, which the host has open.
+            image := Native { at, key: ZERO, metadata: BlobSlice::empty() }
+            self.modules.set_native(at, image)?
+        .Ok(answer)
+
+    # Runs `asked` on other threads.
+    fn once!(
+        *mut self,
+        asked: Asked,
+        recent: bool = false,
+    ) -> Result[(List[u8], Arc[Shared]), string] $ Disk:
+        name := self.about!()?.name.to_utf8()
+        let (threads, cache) = (asked.threads, self.desk(recent)._1)
+        one := Arc::new(One { asked, name, cache, answer: Mutex::new(.None) })
+        self.serve!(Arc::new(Task.Run(one.clone())), threads + 1, recent)?
+        # ruled out: the task ended, and gives its answer before.
+        .Ok(one.get().answer.lock(fn(answer): answer.take()).unwrap())
 
     # The first work makes alone what the others share.
     fn batch!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
@@ -411,37 +664,44 @@ impl Inside:
 
     # What the cache has at each place that the job names.
     fn found!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
-        places := [for _ in 0..r.count() => read_place(r)]
+        places := [for _ in 0..r.count() => at_of(&read_place(r))]
         whole(r)?
-        found := Arc::new(Mutex::new([]))
-        self.serve!(Arc::new(Task.Find(places, found.clone())), 1)?
-        let slices: List[BlobSlice?] = found.get().lock(fn(found): found.clone())
+        slices := self.find!(places)?
         let mut w = writer()
         w.len(slices.len())
         for slice in &slices:
             w.u8(if slice.is_some(): 1 else: 0)
             for slice in slice.as_ref():
-                w.len(slice.len)
-                slice.write_into(&mut w)
+                put_slice(&mut w, slice)
         .Ok(w.bytes)
 
-    # Keeps each result.
+    fn find!(*mut self, places: List[At]) -> Result[List[BlobSlice?], string] $ Disk:
+        found := Arc::new(Mutex::new([]))
+        self.serve!(Arc::new(Task.Find(places, found.clone())), 1)?
+        .Ok(found.get().lock(fn(found): found.clone()))
+
+    # Keeps each result, but those of a file that is not as the command read it.
     fn keep!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
         let mut kept: List[(At, BlobSlice)] = []
         for _ in 0..r.count():
-            at := read_place(r)
-            for _ in 0..r.count():
-                _ := r.u64()
-            kept.push((at, BlobSlice::from_list(r.blob())))
+            at := at_of(&read_place(r))
+            sets := [for _ in 0..r.count() => r.u64()]
+            bytes := r.blob()
+            if !sets.any(fn(set): self.stale.contains(set)):
+                kept.push((at, BlobSlice::from_list(bytes)))
         whole(r)?
-        self.serve!(Arc::new(Task.Put(kept)), 1)?
+        self.put!(kept)?
         .Ok([])
+
+    fn put!(*mut self, kept: List[(At, BlobSlice)]) -> Result[void, string] $ Disk:
+        if kept.is_empty(): .Ok(()) else: self.serve!(Arc::new(Task.Put(kept)), 1)
 
 # A place of the cache: the toolchain of what is there, and its key.
 type At = (Hash128, Key)
 
 # What another thread does.
 enum Task:
+    Run(one: Arc[One])
     Runs(runs: Arc[Runs], after: List[List[After]], threads: usize)
     Find(places: List[At], found: Arc[Mutex[List[BlobSlice?]]])
     Put(kept: List[(At, BlobSlice)])
@@ -449,6 +709,12 @@ enum Task:
 impl Task:
     fn go(&self, cache: &Cache) -> void:
         match self:
+            .Run(one) =>
+                one := one.get()
+                name := string::from_utf8_lossy(one.name.clone())
+                let (reply, shared) = run(&one.asked, name, one.cache.clone())
+                answer := (said(reply, &shared), shared)
+                one.answer.lock(fn(held): *held = .Some(answer.clone()))
             .Runs(runs, after, threads) => run_all(runs, after, threads)
             .Find(places, found) =>
                 all := [for (toolchain, key) in places => cache.get(
@@ -464,6 +730,13 @@ impl Task:
             .Put(kept) =>
                 for ((toolchain, key), bytes) in kept:
                     cache.put(toolchain, key, [bytes.clone()])
+
+struct One:
+    asked: Asked
+    # The compiler's.
+    name: List[u8]
+    cache: Arc[Cache]
+    answer: Mutex[(List[u8], Arc[Shared])?]
 
 struct Runs:
     # Each work's runs, each with whether the works that wait for this one may
@@ -503,42 +776,46 @@ fn changed(
 ) -> Arc[SourceSet]:
     if !library_only && without.is_empty() && over.is_empty():
         return base.clone()
-    let mut set = base.get().clone()
+    let mut kept = base.get().files.clone()
     if library_only:
-        set.files.retain(fn(f): role_of(f.name()) == Role.Lib)
+        kept.retain(fn(f): role_of(f.name()) == Role.Lib)
     if !without.is_empty():
-        set.files.retain(fn(f): !without.contains(&f.name()))
+        kept.retain(fn(f): !without.contains(&f.name()))
+    let mut beside = base.get().beside.clone()
     let mut files: List[SourceFile] = []
     for (path, bytes) in over:
         if path.ends_with(".hd") || path.starts_with("repl#"):
             files.push(source_bytes(path, bytes))
         else:
             # The last text of a path is the first that a run finds.
-            set.beside.insert(0, source_bytes(path, bytes))
-    let mut out = overlay(&set, files)
+            beside.insert(0, source_bytes(path, bytes))
+    let mut out = overlay(&listed_set(kept), files)
     # It is the same set to the runs after this one.
-    out.identity = set.identity
-    out.beside = set.beside.clone()
+    out.identity = base.get().identity
+    out.beside = beside
     Arc::new(out)
 
-fn read_place(r: &mut Reader) -> At:
-    let (toolchain, hash) = (r.hash(), r.hash())
-    (toolchain, Key { kind: if r.u8() == 1: .Link else: .Depfiles, hash })
+fn at_of(place: &Place) -> At:
+    let kind: Kind = if place.program: .Link else: .Depfiles
+    (place.toolchain, Key { kind, hash: place.key })
 
-fn whole(r: &mut Reader) -> Result[void, string]:
+fn put_slice(w: &mut Writer, slice: &BlobSlice) -> void:
+    w.len(slice.len)
+    slice.write_into(w)
+
+fn whole(r: &Reader) -> Result[void, string]:
     if r.ok() && r.at_end(): .Ok(()) else: .Err("a malformed job for the compiler")
 
 fn text_job(kind: string, text: string) -> List[u8]:
-    let mut w = writer()
-    w.str(kind)
+    let mut w = job(kind)
     if !text.is_empty():
         w.str(text)
     w.bytes
 
 impl Launcher for Inside:
-    fn compile!(*mut self, job: List[u8]) -> Result[List[u8], string]:
-        kind := cursor_of(&job).str(&job)
-        let mut r = reader(job.clone())
+    fn compile!(*mut self, asked: List[u8]) -> Result[List[u8], string]:
+        kind := cursor_of(&asked).str(&asked)
+        let mut r = reader(asked.clone())
         _ := r.str()
         answer := $.with(
             FsRead=self.read,
@@ -550,7 +827,7 @@ impl Launcher for Inside:
             self.answer!(kind, &mut r)
         match answer:
             .Some(answer) => answer
-            .None => self.outer.compile!(job)
+            .None => self.forward!(kind, asked)
 
     fn version(&self) -> string:
         self.outer.version()
