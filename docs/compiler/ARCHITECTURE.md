@@ -129,7 +129,8 @@ Tools and front ends:
 - `selfhost/src/bin/page_stage.hd`: the compiler of the playground, one hd
   program over an in-memory cache, which the website's build makes.
   [DESIGN.md](../../website/playground/DESIGN.md)
-- `selfhost/src/wat`: the printer of a module's text, for the playground.
+- `selfhost/src/wat`: the printer of a module's text: flat for `HD_WAT`, and folded for
+  the playground.
 - `hd_testkit`: the tests' builds of the stages, test scratch directories and the
   `KNOWN_FAILURES.tsv` reader (dev only).
 
