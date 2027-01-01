@@ -1,5 +1,1141 @@
 # Changelog
 
+## v0.0.17 — 2027-01-01
+
+Changes since v0.0.16.
+
+### Breaking
+
+No specification rule IDs retired.
+
+### [#3412](https://github.com/HerringtonDarkholme/hd-lang/issues/3412) A property that hits the time limit does not report its input
+
+- Report failing input when a property hits the time limit (#3412) [skip ci] (`13a276833`).
+
+### [#3413](https://github.com/HerringtonDarkholme/hd-lang/issues/3413) A Ctrl-C while a session's input compiles is lost
+
+- Keep Ctrl-C pressed while a REPL input compiles (#3413) [skip ci] (`77ffa5d92`).
+
+### Other changes
+
+- Test the parser and the interfaces in hd [skip ci] (`846682205`).
+- Test programs with stage cases and hd tests [skip ci] (`c41df3824`).
+- Read the annotated names of a test from a .hd file [skip ci] (`05d5aa059`).
+- Format the corpus test [skip ci] (`0bd24e50d`).
+- The growth tests are programs of the scale check, written in hd (#3384) [skip ci] (`87b2bbd25`).
+- Merge lane/batch a810fce2a into the interface keys (#3384) [skip ci] (`666a6fa60`).
+- Merge main 081eed102 into the interface keys (#3384) [skip ci] (`7cbfb648a`).
+- The test of a wrongly named unit writes the digest as it is now (#3384) [skip ci] (`1f6dc7840`).
+- Merge main 8ee356798 into the interface keys (#3384) [skip ci] (`502147c9f`).
+- Cleanup: the audit notes drop the Rust checker's bugs, and docs name the hd keys (`4c6e52881`).
+- The shared passes ask how wide an address is, not whether the target is wasm64 (`d3c706c16`).
+- Delete eight unused Rust items, whose limits hd holds (`d63ca64e8`).
+- Delete the harness that compared hd's stages with Rust's (`ce4c55755`).
+- Delete the Rust type printer and the shared code no stage uses (`a3924aca4`).
+- hd words a panic's frames, for `hd test` and after `hd run` (`8e236a081`).
+- An integration test beside unit tests can start the package's programs on Node (`cc63f1439`).
+- hd reads the stored declarations itself (`4bec2cc43`).
+- Merge the cloud lane that words panic frames in hd (`81d838719`).
+- hd reads what a built module says of itself [skip ci] (`286fc47d1`).
+- hd makes the program's implementation tables and instance keys itself (`40a5b0cb5`).
+- Merge the cloud lane that reads a built module in hd (`75562c3e4`).
+- hd names a module's functions for its text and the native profiler [skip ci] (`80df71490`).
+- Merge the cloud lane that names a module's functions in hd (`6babc692b`).
+- Cleanup: two docs name the hd code that ends a check out of fuel, and a place's step (`faf24d09f`).
+- Drop the count of interface records that Rust decodes (`8a3076f0c`).
+- Merge batch 33's test fix (`26b6b28c8`).
+- hd selects a build's target and places a compiled program's reports [skip ci] (`5bac5d147`).
+- hd plans the check of a workspace [skip ci] (`22cc813c4`).
+- Merge the cloud lane that tests programs with stage cases and hd tests (`3d2b156f5`).
+- Merge the cloud lane that writes the growth tests as programs of the scale check (`ab6bfe3a5`).
+- Merge the cloud lane that reads the edits of a test from .hd files (`c2f135cbf`).
+- Join the two halves of batch 34 (`8eb488c08`).
+- Merge the cloud lane that picks a build's target and places its reports in hd (`f87ce6a9f`).
+- hd finds what documentation pages are made from [skip ci] (`63eb09d5d`).
+- hd reads the whole command line [skip ci] (`2afa1fb4a`).
+- Give the command's tests their own copies of three templates (`28d8ae275`).
+- Read a unit's declarations in Rust as one index row each (`29a797c9d`).
+- Merge the batch before it: the command's own templates (`1d43e72e6`).
+- Bless three code cases that were written before the last optimizer changes (`c13cabcd5`).
+- Fold nine small crates into the ones they serve: 28 crates become 19 (`7f14beec2`).
+- hd places the language server's files and picks a REPL input's warnings [skip ci] (`936bdf9d7`).
+- hd decides the settings of a build [skip ci] (`06b69e65a`).
+- Merge the cloud lane that plans the check of a workspace in hd (`60073f073`).
+- Merge batch 34 as it was pushed (`5e73f2fea`).
+- Run durable runs in hd: the journal, the engine and the run directory (#3384) [skip ci] (`6d3059a83`).
+- Merge lane/batch c13cabcd into the durable runs (#3384) [skip ci] (`2f180d258`).
+- hd decides what a running program's grants cover [skip ci] (`ffe40965e`).
+- Merge main into the grants in hd [skip ci] (`8816cbd1a`).
+- Merge the cloud lane that decides the settings of a build in hd (`221f6b8e5`).
+- Merge the cloud lane that judges a running program's grants in hd (`6be7e4a48`).
+- Publish the durable run's stage, and run the host jobs on its edits (#3384) [skip ci] (`4d28d3c29`).
+- Read the profile flag of a body in the tests of a unit's check (`ad440916d`).
+- Land batch 35: 28 crates become 19 (`e91a98d3b`).
+- Merge batch 35 as it was pushed (`fa01448a1`).
+- Revert the grants in hd: they slow a granted call by a third [skip ci] (`8dfcb48c6`).
+- Count what the cap covers in the test of a hundred edits (`1f973074b`).
+- A file call asks for its path's grant once, and links cannot multiply that [skip ci] (`7a0513c7b`).
+- Keep the compile cache in hd, and delete the Rust disk store (#3384) (`5a565d00f`).
+- Merge the cloud lane that runs a durable run in hd (#3384) (`0ac289afd`).
+- Merge the cloud lane that puts the grant checks back in Rust (#3384) (`4dbdab321`).
+- Fix three tests of batch 36 that failed (#3384) (`5afa64e9b`).
+- Merge main, batch 35 as it landed (`41c758413`).
+- Keep a type in the driver as the row that hd wrote (#3384) (`8d64e2dfc`).
+- The frames of a panic come from hd [skip ci] (`bf6270e28`).
+- Name a diagnostic's code in Rust by its text alone (#3384) (`e1408f0e1`).
+- Merge batch 36 as it stands (`af738e794`).
+- Merge the cloud lane that finds a panic's frames in hd (`633bd8eb2`).
+- Merge main into the panic frames in hd [skip ci] (`fc01eb206`).
+- State the cost of the cache tests' threads (#3384) (`35f279e03`).
+- Land batch 36: the cache's rules, durable runs and the check of a workspace in hd (#3384) (`c267fdc95`).
+- Test the REPL in hd, on a real terminal (#3384) (`db13e225e`).
+- Merge batch 36 as it is on CI (`876a1ace4`).
+- Count the stages to publish from their own list (#3384) (`95ecfbb7c`).
+- Sample what a REPL session holds, not what the system may take back (#3384) (`caa24d3d9`).
+- The wat view of the stage cases is hd (#3384) [skip ci] (`30543d5c0`).
+- Merge batch 36 with its fix (#3384) (`58fa26b5f`).
+- Test a session, a run's limits and its profile through hd itself (#3384) (`9d7ab016a`).
+- Land batch 37: types as rows, panic frames and the REPL's tests in hd (#3384) (`db0f31500`).
+- Test the test runner and the HTTP server through hd, and keep an exhaustion's call site (#3384) (`5d8f9aad8`).
+- Test sockets and the HTTP client through hd on both engines (#3384) (`b76d9db05`).
+- Hold Node to a link's own grant, and test files and commands through hd (#3384) (`8e7a27602`).
+- Merge batch 37 as it is on CI (`0fe43c02a`).
+- Crash durable runs at each row through hd (#3384) (`aa8500a27`).
+- Merge the cloud lane that makes the wat view in hd (`02e796bab`).
+- Compile the sandbox race tests on Unix only (#3384) (`37df12601`).
+- Merge batch 38 with its lint fix (`2c6f92710`).
+- Design the back half that holds its program in hd (#3384) (`858587db6`).
+- Merge main, batch 37, into the wat view in hd [skip ci] (`dc1d3585c`).
+- Start a Node session's helper threads without its flags (#3384) (`e92ac8829`).
+- Merge batch 38's fix of Node sessions (#3384) (`5a3588c84`).
+- Land batch 38: a run, its host and its crashes tested through hd (#3384) (`7665d0875`).
+- Every view of a stage case is made in hd [skip ci] (`79a38e04f`).
+- Give a stage a checked body as the store has it (#3384) (`b034cbfff`).
+- Read an unsigned body's types, and a source body's, in hd (#3384) (`ee8cef19d`).
+- What the test kit decides is hd [skip ci] (`15cd5eefc`).
+- Merge the stage-case views in hd (#3384) (`51310ade0`).
+- Merge main, batch 38, into the test kit's port [skip ci] (`02d69bcc4`).
+- Keep a body as bytes in the driver, whoever made it (#3384) (`98f07a3ba`).
+- Merge the test kit's decisions in hd (#3384) (`67e1b4feb`).
+- Give the link's emitter each body as the driver has it (#3384) (`25ab17615`).
+- Read a callee's parameters and a closure's captures in hd (#3384) (`2b4fe21d5`).
+- Merge the test kit's decisions in hd (#3384) (`645924301`).
+- Land batch 39: a test's views and the test kit's decisions in hd (#3384) (`7d5edd43d`).
+- Deep types cross by hash, and their rows come with the bodies (#3384) (`7b8c75162`).
+- The HTTP test's stop is sent by a shell that is already up [skip ci] (`155d24db3`).
+- Every test build asks for wasmparser's features (`5b52cbe6a`).
+- Merge batch 39's landing and its fix into batch 40 [skip ci] (`05b9e3dd7`).
+- Plan the walk's instances by name (#3384) [skip ci] (`a3a5d22d1`).
+- The host cancel test asks once the run sleeps on the host [skip ci] (`3578a485b`).
+- Merge batch 40 into batch 41 [skip ci] (`e2c5b1220`).
+- Tests run the node on PATH, and look for no other [skip ci] (`9f2d8f469`).
+- The job's tests follow how deep types cross [skip ci] (`278012c9b`).
+- The deep type test keeps its program in files [skip ci] (`4e88f9371`).
+- Land batch 40: bodies stay bytes in the driver, and deep types cross once (#3384) (`13b32e7ac`).
+- Merge batch 40 into batch 41 [skip ci] (`437bbbed2`).
+- Test what an edit checks again through hd, in hd (#3384) [skip ci] (`ceb17ba12`).
+- Make the Rust companions that tests compile, and keep none [skip ci] (`a55740e75`).
+- Merge main, batch 39, into the port of the driver's tests [skip ci] (`128bbab84`).
+- Test what both hosts do through hd, and cut the Rust parity files [skip ci] (`e97b22921`).
+- Merge the cloud's early cutoff, lint and interface tests in hd [skip ci] (`2e6b5f46a`).
+- Test the plan of a test program, maps, and host slots in hd [skip ci] (`16bd8cf86`).
+- Merge main, batch 40, into the port of the driver's tests [skip ci] (`0adc98505`).
+- A put beside a publication keeps its entry (#3384) (`47aace543`).
+- A warm build reads its entries without the cache stage (#3384) (`046229659`).
+- Checks runs as three jobs, and the Rust ones start beside Build (#3384) (`1a31e4ec4`).
+- Windows links CI's test programs with LLVM's linker (#3384) (`93461e341`).
+- CI builds the stages' machine code at optimization level 2 (#3384) (`3e187a94b`).
+- The test kit says what each start of Node costs [skip ci] (`949c49bc0`).
+- Land batch 41: the hosts' and the driver's tests in hd, and no version manager (#3384) (`79850cd76`).
+- Name an instance by its hash between the stages and the driver (#3384) [skip ci] (`7eb297849`).
+- Merge the warm cache reads and the split CI checks (#3384) [skip ci] (`6a91f4b19`).
+- Merge the plan, map and host slot tests in hd (#3384) [skip ci] (`1702fe25d`).
+- Two tests of batch 41 hold on Windows and Linux (#3384) (`39af1c97e`).
+- Write the script that counts a module's sites in TypeScript (#3384) (`8691bff06`).
+- Merge the two test fixes of batch 41 [skip ci] (`ba832198e`).
+- Test what a program is and what a check says after an edit, in hd [skip ci] (`fbe91f18f`).
+- Drop the driver's type pool and the crate hd_types (#3384) (`e33be5bd3`).
+- Merge the cloud's rebuild, report and shared-cache tests in hd (#3384) [skip ci] (`e7c4f7ce4`).
+- Keep a fixture program in a file, and say what a test walks (#3384) [skip ci] (`0bb296521`).
+- Land batch 42: an instance has one name between the stages and the driver (#3384) (`fac693df3`).
+- Name one engine where a run reuses what a build linked (#3384) [skip ci] (`eb572077c`).
+- Merge batch 42 as it is on CI [skip ci] (`d18da61ee`).
+- Test that a build is the same on any number of threads in hd (#3384) [skip ci] (`3f6f34fc2`).
+- Merge main (batch 41) into the driver's tests in hd [skip ci] (`69222c5af`).
+- The walk reads its facts in hd, and the driver only carries them (#3384) [skip ci] (`8cbb3c5f8`).
+- Delete the recordings of a link, which nothing ran (#3384) [skip ci] (`1f3a559bb`).
+- Merge the cloud lane: a build on any number of threads, tested in hd [skip ci] (`2ccff0856`).
+- Delete Rust that nothing calls: limits, a timing run, and helpers of the base crate (#3384) [skip ci] (`94fe8dac5`).
+- A test waits only for the times that Windows gives a file (#3384) (`84f305665`).
+- Merge the Windows fix of batch 42 [skip ci] (`b52e2a033`).
+- An owned body has one form in a job's answer and in the store (#3384) [skip ci] (`78dc47c58`).
+- Land batch 43: the driver keeps no type pool, and the walk reads its facts in hd (#3384) (`2aa0e250c`).
+- Test the work of std and what a program gives its host in hd [skip ci] (`5187f2022`).
+- Merge main (batch 42) into the driver's tests in hd [skip ci] (`611fd5f81`).
+- Merge the cloud lane: the work of std and what a program gives its host, in hd (#3384) [skip ci] (`f16120a5d`).
+- Two tests of batch 43: the walk's lists are one block, and `/busy` keeps its place (#3384) (`2daaf94c9`).
+- Merge the two test fixes of batch 43 [skip ci] (`b7e2c61c0`).
+- Test host traits, capabilities and thread counts of a package in hd (#3384) [skip ci] (`9f08a5ae3`).
+- A test counts an entry of the cache once, whichever pack has it (#3384) [skip ci] (`5f177c7e4`).
+- Merge the cloud lane: host traits, capabilities and thread counts of a package, in hd (#3384) [skip ci] (`58caba138`).
+- Tell a command's cache entries from those of the packs that it joined (#3384) [skip ci] (`66e03571d`).
+- Test what a program leaves behind, and its host's facts, in hd (#3384) [skip ci] (`373a5c50c`).
+- Merge main (batch 43) into the driver's tests in hd [skip ci] (`5b6f377e6`).
+- The driver's path table without its caches, and an append-only vector without unsafe code (#3384) [skip ci] (`c10ff8184`).
+- Read of std only the declarations and implementations that a program names (#3384) [skip ci] (`32ccdf89b`).
+- Merge the cloud lane: tell a command's cache entries from those of the packs that it joined (#3384) [skip ci] (`136e604cd`).
+- A build after an edit takes the last collection of its program again (#3384) [skip ci] (`ecbdd73d0`).
+- A session test waits for its child before it presses Ctrl-C (#3384) [skip ci] (`6b10c3440`).
+- Land batch 44: an owned body has one form, and more of the compiler's tests are in hd (#3384) (`04451817a`).
+- The path table keeps the hash seed that it was made with (#3384) [skip ci] (`4babc3441`).
+- Merge the cloud lane: read of std only what a program names (#3384) [skip ci] (`c06786ff3`).
+- A build takes two thirds fewer page faults and a quarter less memory: huge pages, and stages that end (#3384) [skip ci] (`4c675abde`).
+- CI's Linux tests run the compiler's stages laid out by a profile (#3384) [skip ci] (`78a16fb55`).
+- A collection for a full heap always sets the next limit from what it left (#3384) [skip ci] (`1def55100`).
+- Merge the cloud lane: a build after an edit takes its last collection again (#3384) [skip ci] (`7ad8acf69`).
+- The bindings' test contracts are written in hd (#3384) [skip ci] (`d77570bf8`).
+- Merge the collector's fix (#3384) [skip ci] (`4cb43b4a9`).
+- Merge the cloud lane: a build with fewer page faults and less memory (#3384) [skip ci] (`9c65253c4`).
+- Merge the cloud lane: CI's tests run stages laid out by a profile (#3384) [skip ci] (`136f82447`).
+- A dev link after an edit patches the module of the last one (#3384) [skip ci] (`9a79197c1`).
+- Merge batch 44 into the link patch lane (#3384) [skip ci] (`ac4862fa0`).
+- Read all of std's declarations again, until a release has the collector's fix (#3384) [skip ci] (`0c50af6e0`).
+- The driver's path index holds hashes and rows, not keys (#3384) [skip ci] (`dd396c685`).
+- Name the workflow that keeps the profile of the stages (#3384) [skip ci] (`bbf849dad`).
+- A test allows that a collection is kept by the modules of its package (#3384) [skip ci] (`40e86291a`).
+- Measure the patched link, and let the thread test skip a collection's record (#3384) [skip ci] (`67fbf806d`).
+- State why a part of the path index is never poisoned (#3384) [skip ci] (`9c476a2f1`).
+- Land batches 45 and 46: a build after an edit takes its last collection again, with less memory (#3384) (`5185d27e4`).
+- Hold the compiler's work bounds in hd, and drop the counters nothing feeds (#3384) [skip ci] (`a26fa86a1`).
+- Merge batch 46's last fixes (#3384) [skip ci] (`1f9d91f29`).
+- Vendor the stock source of QBE 1.3 (`c0df83bac`).
+- Apply hd's changes to QBE (`d6fdb866d`).
+- Merge cloud lane f3ame9: a dev link patches the module of the last one (#3384) [skip ci] (`5b96d7ef9`).
+- A kept interface knows the names that a module's statements bind (#3384) [skip ci] (`3b90ac023`).
+- Take pion's register allocator, spiller and liveness into QBE (`f07bce647`).
+- Diagnostics pass through Rust as hd's bytes (#3384) [skip ci] (`b81a00694`).
+- QBE is a library that writes machine code on any thread (`e0730fff7`).
+- Merge the QBE register allocation lane: pion's allocator, spiller and liveness (`39a918d8d`).
+- QBE folds no offset into an address that has more than 32 bits (`5630cbbc1`).
+- Merge branch 'claude/project-thread-l8ee9o' of https://github.com/HerringtonDarkholme/hd-lang into claude/project-thread-omf9gz (`d6f92b5cc`).
+- QBE: a 128-bit vector class and the vector operations hd emits (`6ec346c9e`).
+- Translate Wasm to QBE's input and link its code in memory (work in progress) (`08994ef93`).
+- Choose QBE's registers for the whole function before assigning them (`a5e5c761c`).
+- Make QBE's own passes linear on large functions (`9305cbf26`).
+- Break the dependency that setcc has on its register's old value (`6bcca6b50`).
+- Merge the QBE compile speed lane (`c05bb0d5e`).
+- QBE: returns of their own, scaled addresses, and moves that do nothing (`0c50b5cde`).
+- Run compiled modules: memory, traps and host calls (work in progress) (`ed47a4def`).
+- Check the engine's scalar instructions against Node (work in progress) (`40fe38d97`).
+- Merge the QBE vector lane: a 128-bit class, and its operations as bytes (`4f3a25c01`).
+- Merge the QBE register allocation lane (`005daefa4`).
+- Merge remote-tracking branch 'origin/claude/project-thread-vj2o3a' into claude/project-thread-l8ee9o (`7d21a4689`).
+- Merge the QBE compile speed and register allocation lanes (`13547d786`).
+- Run hd's host and its conformance cases on hd's own engine (work in progress) (`f2aabec44`).
+- Take the location table of QBE's objects from the engine's branch (`17f484f9f`).
+- Describe QBE's vector operations for those who emit them (`df48418f8`).
+- Merge branch 'claude/project-thread-vj2o3a' of https://github.com/HerringtonDarkholme/hd-lang into claude/project-thread-omf9gz (`3ef48aaab`).
+- QBE: a multiplication defines its high half, and zero is an xor (`6c37c1d50`).
+- Compute a loop variable's old value again after the loop (`ab8a31b76`).
+- Merge remote-tracking branch 'origin/claude/project-thread-vj2o3a' into claude/project-thread-2a0cqj (`f216cd74a`).
+- Describe color.c and split.c in QBE's README (`8aa1fe95b`).
+- QBE: atomic operations (`ba2640371`).
+- Port the tests of a build after an edit to hd (#3384) [skip ci] (`553df72e8`).
+- Lay out QBE's blocks by what follows what (`616a2adcb`).
+- A dev build's panic is four writes in a session's journal (#3384) [skip ci] (`51ec42921`).
+- QBE: functions with several results, in registers (`0985c6daf`).
+- Write the translation to QBE's input in hd (work in progress) (`94a82dc11`).
+- Merge branch 'claude/project-thread-vj2o3a' of https://github.com/HerringtonDarkholme/hd-lang into claude/project-thread-omf9gz (`9b365ba60`).
+- Read QBE's IL in words, and keep large functions near linear (`20be53909`).
+- QBE: integer results past the ninth in vector registers (`3d6a9a064`).
+- Merge the QBE register allocation lane: ranges split in color.c, block layout (`61e5080ab`).
+- Merge remote-tracking branch 'origin/claude/project-thread-vj2o3a' into claude/project-thread-l8ee9o (`f7d53bd7f`).
+- QBE: division by a constant is a multiplication (`81cd397d6`).
+- Store a spilled value only on the way to where it is read again (`9e67c33a3`).
+- QBE: words for atomics and further results; free all buffers of a thread (`aecfa771d`).
+- Translate Wasm to QBE's input in hd, as a stage of the compiler (WIP) (`5d2a91798`).
+- Merge branch 'claude/project-thread-vj2o3a' of https://github.com/HerringtonDarkholme/hd-lang into claude/project-thread-omf9gz (`aa154d652`).
+- The journal test expects the pieces of a dev panic (#3384) [skip ci] (`021604f5d`).
+- Merge the QBE vector lane: division by constants, up to 24 results (`88839a6e4`).
+- Describe QBE's library in its README (`276d626bb`).
+- Run hd's translation in hd's engine and drop the Rust one (WIP) (`d5e6b1e1c`).
+- Merge branch 'claude/project-thread-l8ee9o' of https://github.com/HerringtonDarkholme/hd-lang into claude/project-thread-omf9gz (`625de9a43`).
+- QBE: the test of the vector operations is an hd program (`e9c45a2ba`).
+- QBE: store a constant vector from a register (`b268bac01`).
+- Keep a loop's test on top when the loop has other ways out (`6e03ba2f5`).
+- Merge remote-tracking branch 'origin/claude/project-thread-l8ee9o' into claude/project-thread-2a0cqj (`fd51ef578`).
+- QBE: a rotation, and-not and clear-lowest-bit are one instruction (`0dc08cacb`).
+- Three selfhost tests read what batch 47 writes (#3384) [skip ci] (`9a9a7aafc`).
+- Merge the QBE compile speed lane (`0357337c2`).
+- Merge remote-tracking branch 'origin/claude/project-thread-2a0cqj' into claude/project-thread-vj2o3a (`2540ce055`).
+- Merge remote-tracking branch 'origin/claude/project-thread-vj2o3a' into claude/project-thread-2a0cqj (`73995dd4d`).
+- Land batch 47: a dev link patches the last module, and diagnostics stay hd's bytes (#3384) (`6309ab4e0`).
+- Let a branch use the flags of or, xor, add and sub (`ef23481fe`).
+- QBE: x+1-1 is x for w too, and a test of vectors under pressure (`3dc3bb79d`).
+- Port the driver's work and instance tests to hd (#3384) [skip ci] (`018a3bbd4`).
+- QBE: keep a scalar constant that a vector operation takes (`c244e548a`).
+- Merge branch 'claude/project-thread-vj2o3a' of https://github.com/HerringtonDarkholme/hd-lang into claude/project-thread-omf9gz (`5e9471b89`).
+- Merge batch 47's test fixes into batch 48 (#3384) [skip ci] (`d1107a2ca`).
+- Cut four Rust tests of the driver that hd's tests cover (#3384) [skip ci] (`a28c58dad`).
+- QBE: a scalar constant of a vector operation keeps its upper half (`205d06af1`).
+- Give QBE words, not text, and compile on threads with a large stack (`e53f8f21a`).
+- The testing guide no longer names a deleted test (#3384) [skip ci] (`5a681fa78`).
+- Run the hd command on hd's engine, and keep QBE within its registers (`6aff9e652`).
+- Merge remote-tracking branch 'origin/claude/project-thread-2a0cqj' into claude/project-thread-omf9gz (`f1324a01e`).
+- A damaged record's key says nothing of the entry made after it (#3384) [skip ci] (`fb53f3bc3`).
+- A test's copy of the shared store is whole (#3384) [skip ci] (`e05defda0`).
+- A test's copy of the shared store holds one state of each shard (#3384) [skip ci] (`3ca9453cc`).
+- Land batch 48: the tests of a build after an edit are hd's (#3384) (`fc44dfbda`).
+- Known std items, case checks, manifests and entry errors leave Rust (#3384) [skip ci] (`abfaab72c`).
+- Merge batch 48's test fixes into batch 49 (#3384) [skip ci] (`ea027ace1`).
+- A file's skim passes through Rust as hd's bytes (#3384) [skip ci] (`ea5abe362`).
+- Fix QBE where traps, low halves and full registers met (`516411e2a`).
+- Run hd on its own engine with one script, and count what it runs (`2db518eb3`).
+- Merge remote-tracking branch 'origin/main' into claude/project-thread-omf9gz (`63ad3e3a2`).
+- Fix QBE merging phis of an integer and a float (`b15d564e6`).
+- Cleanup: the design docs name hd's checker and resolver, not the Rust they replaced [skip ci] (`79657526d`).
+- A test's copy of the shared store has whole packs, and std names leave the driver (#3384) (`68a12dd5f`).
+- Add `--engine native`: hd's own engine beside Wasmtime on x86-64 Linux (`a29c0399d`).
+- A lost deep row has some body made again, whichever comes first (#3384) (`37de6405c`).
+- Build hd's QBE on pion's copy of it (`e979d83e2`).
+- The deep-type test asks whether the lost rows are back in the store (#3384) [skip ci] (`9ff744442`).
+- A test that damages the cache reaches every entry of a pack (#3384) [skip ci] (`8ac839e09`).
+- Test hd's engine on constants, and on the float instructions it missed (`05de2d023`).
+- Merge branch 'claude/project-thread-omf9gz' of https://github.com/HerringtonDarkholme/hd-lang into claude/project-thread-x2b61m (`49b9541f6`).
+- Fix QBE folding a cast of a float that no integer holds (`5cde15de0`).
+- A copy of the shared store takes its packs beside each part of the index (#3384) [skip ci] (`c1e56e195`).
+- Land batch 49: known std items, manifests and entry errors are hd's (#3384) (`12a234837`).
+- A limit's error holds its diagnostic code, and a failed output its defaults (#3384) [skip ci] (`34c2a7a59`).
+- The optimizer's pipelines are hd's alone (#3384) [skip ci] (`fb1dc83c2`).
+- A copy of the shared store takes a pack that grew once more, not 17 times (#3384) (`fb6f47270`).
+- Cleanup: the design docs name the hd code that replaced Rust modules [skip ci] (`6bd932ff7`).
+- Merge batch 49's cheaper copy of the store into batch 50 (#3384) [skip ci] (`af9ecd1cc`).
+- Make sums and small products one lea in QBE, and wrap 32-bit addresses (`d364c527e`).
+- Give spilled values that copies join one stack slot in QBE (`d9ac43d06`).
+- Save registers only on the paths of a function that call, in QBE (`d6aaafd1b`).
+- Batch 50 in CI: the optimizer's pipelines are hd's (#3384) (`391ffeb8b`).
+- Revert batch 50 (#3384) (`c1d6a556a`).
+- The optimizer's pipelines are hd's alone, with the job tests' settings (#3384) [skip ci] (`338eb300a`).
+- A test's clean build starts from an empty cache, not from a copy of the shared one (#3384) [skip ci] (`d9d5a8a8a`).
+- Land batch 51: the optimizer's pipelines are hd's, and faster command tests (#3384) (`33fdb5738`).
+- Tell QBE that hd's globals are apart from its heap (`37b37e340`).
+- A program's cache key is hd's, made when its last check ended (#3384) [skip ci] (`aa6b4c52c`).
+- A stage names the code of a limit that a program breaks (#3384) [skip ci] (`1e7beb1d2`).
+- The cap of the compile cache is read by hd alone (#3384) [skip ci] (`7aa602881`).
+- The REPL's session on Node is hd's (#3384) [skip ci] (`1e65ce90f`).
+- A test of the owned bodies says which entries an edit missed (#3384) [skip ci] (`4c0ba462d`).
+- Land batch 52: the cache's key and cap and the REPL on Node are hd's (#3384) (`98f76296c`).
+- Two items of the Node session build where they are used (#3384) (`1b1b5a8e6`).
+- Take the weights of blocks in QBE, and keep code that seldom runs apart (`e29395289`).
+- The Windows build without Wasmtime names the tokio part it uses (#3384) [skip ci] (`f7c16e699`).
+- A checked body is keyed where its edits are made (#3384) [skip ci] (`010815f92`).
+- Write small functions in place of their calls on the engine `native` (`4b560d70c`).
+- Merge commit 'e293952896' into claude/project-thread-omf9gz (`98b287505`).
+- Keep the jump table of a copied dispatch in QBE (`dc823856d`).
+- Merge commit 'dc823856d3' into claude/project-thread-omf9gz (`15c6f4c64`).
+- The command tests compile std once for their clean builds (#3384) [skip ci] (`51c0bbc08`).
+- Make tables of comparisons of one value in QBE (`5d20ea399`).
+- Lay out the engine `native`'s code by how often each part of it ran (`d6b19bd4c`).
+- Merge commit '5d20ea3990' into claude/project-thread-omf9gz (`f470b831d`).
+- Each stage is built in a folder of its own that stays (#3384) [skip ci] (`83122ec44`).
+- The program hd says how to build each package's tests (#3384) [skip ci] (`f5821e3f9`).
+- Keep the sum whose flags a jump takes in QBE (`3984ecb8b`).
+- A check carries what it checks, and hd doc uses the same one (#3384) [skip ci] (`8b4677905`).
+- Port REPL session journal and replay to hd (#3384) [skip ci] (`1e556426a`).
+- A failed test of remade units says what the build missed (#3384) [skip ci] (`42ede65ba`).
+- Batch 53: the commands' jobs carry their own packages, and stages build in place (#3384) (`b50e54864`).
+- Address hd-run session journal review (#3384) [skip ci] (`b7ad8a584`).
+- The hash of an installed program's files is hd's own (#3384) [skip ci] (`b588acbb6`).
+- Merge lane/hd-run: the REPL's journal and its replay are hd's (#3384) [skip ci] (`a82b0b100`).
+- Only the Node host writes the audit of count pairs (#3384) [skip ci] (`694bea623`).
+- Order blocks in QBE by how often the code goes from one to the next (`9f8074535`).
+- The names in a guest profile are hd's to write (#3384) [skip ci] (`67382671a`).
+- Merge branch 'claude/project-thread-x2b61m' of https://github.com/HerringtonDarkholme/hd-lang into claude/project-thread-omf9gz (`1525f3a8f`).
+- Remove a left copy of QBE's `hd.c` (`b04c087a6`).
+- Batch 54: the REPL's journal, file hashes and profile names are hd's (#3384) (`b1b169620`).
+- Record how often the compiler's stages run with `scripts/engine-profile.sh` (`0f7b5235e`).
+- Embed a stage's module again when its counts change (`80ee887e2`).
+- Load compiler stages from files instead of embedding them [skip ci] (`7aec672f3`).
+- Merge remote-tracking branch 'origin/main' into lane/stage-files (`5246f9a8b`).
+- Address stage-files review: --check, Node hash copies, comments, docs [skip ci] (`f3ebf3c79`).
+- Merge lane/stage-files: hd loads its stages from files (#3384) [skip ci] (`18e171860`).
+- An interrupted build of the stages is finished by the next one (#3384) [skip ci] (`4b76937db`).
+- A write before a borrow is made does not cross it, and the stage files' checks (#3384) [skip ci] (`e9a2391ec`).
+- The test of build-stages.sh --check holds no program (#3384) [skip ci] (`f6a4b93ce`).
+- Batch 55: an edit of the compiler rebuilds no Rust (#3384) (`317be156d`).
+- Save registers only on the way to a call in QBE, and free %rbp (`4c53b5b9d`).
+- The nightly Windows run of the command tests can pass (#3384) [skip ci] (`4323e321b`).
+- The driver holds what a check gave once (#3384) [skip ci] (`348172b65`).
+- A package's units have one record, and nothing keeps interfaces in memory (#3384) [skip ci] (`f73b1dd78`).
+- Batch 56: a package's interfaces have one record (#3384) (`0c6041f99`).
+- Read a trapped function's first instructions from a slice of its code (`70f2ebc84`).
+- Every module's declarations are read on first use, through one table (#3384) [skip ci] (`713b72666`).
+- hd reads a declaration itself, and asks apart about an untyped body (#3384) [skip ci] (`ca00a4d7f`).
+- hd says which functions the compiler supplies, and which suspend (#3384) [skip ci] (`c31669af7`).
+- hd finds an item's documentation and a program's implementations (#3384) [skip ci] (`f3d772c76`).
+- Trim unused backends, emit_tests, and VeriISLE specs from vendored cranelift-codegen [skip ci] (`17e078170`).
+- An item's index says again that it is a trait (#3384) [skip ci] (`58a4e3e0c`).
+- Merge lane/vendor-trim: the vendored Cranelift holds only what hd ships (#3384) [skip ci] (`b56ca641c`).
+- Batch 57: hd reads every declaration itself; Cranelift holds what hd ships (#3384) (`12b309033`).
+- Merge lane/two-bugs: a property's input at the time limit; Ctrl-C while an input compiles (#3412, #3413) [skip ci] (`f8ac8dcc7`).
+- A property that overruns its own timeout is replayed and saved again (#3412) [skip ci] (`360c694f2`).
+- A declaration's unit comes from the one table of modules (#3384) [skip ci] (`6d66b0ee0`).
+- A test that reads new entries of the shared cache lists its packs twice (#3384) [skip ci] (`3d790960b`).
+- Batch 58: a property keeps its input at the time limit, and Ctrl-C counts while an input compiles (#3384) (`4a09d91b6`).
+- What a session keeps is judged by hd --repl, not by seven Rust tests (#3384) [skip ci] (`86ac473da`).
+- A durable append whose file changed is tested through hd resume (#3384) [skip ci] (`36e3f1505`).
+- Batch 59: what a session keeps is judged by hd --repl (#3384) (`1a0e66ff0`).
+- Cleanup: four docs drop a gone test, an old size and old alternatives [skip ci] (`0ba34fedb`).
+- Merge hd's own engine: Wasm modules run by code that QBE makes (#3384) (`2d968215d`).
+- hd's engine: state what starting its threads costs, one load for every type (#3384) [skip ci] (`bc35be71d`).
+- Move remote build_id, outside paths, uses, doc_pages, host_marker, and lints out of Rust (#3384) [skip ci] (`3464766e9`).
+- Emit packed TIR from opt_stage and delete Rust tir/pack codec [skip ci] (`fa82bb57f`).
+- Port playground wire codec, JSON encoding, and LSP framing to hd (#3384) [skip ci] (`441bc2e21`).
+- Move IDE module_lines/editor dispatch, queried/renders_module, doc_scopes loop, and newlines fallback to selfhost (#3384) [skip ci] (`caa69b284`).
+- Cut dead hd_testkit harnesses and decode stage reports in hd (#3384) [skip ci] (`83ba97074`).
+- Cut duplicated Rust host ABI tables and move method shape decisions to hd [skip ci] (`ea186aa5a`).
+- Move written-body cache keying/audit and copy payload codec to hd [skip ci] (`c60f7b842`).
+- Reuse the machine code of unchanged functions on hd's own engine (`b9d6a7e49`).
+- Go on with a durable run on the engine that it started on (`bd0bffbd0`).
+- Batch 60: hd's own engine runs Wasm modules with code that QBE makes (#3384) (`58a3445fc`).
+- Cut redundant hd_driver Rust tests and helper_call_shapes target (#3384) [skip ci] (`a8517eebe`).
+- hd_engine: platform modules, single target list, iterative QBE, and Cranelift-free C trampolines (#3384) [skip ci] (`967a62422`).
+- A dev build for another engine reuses all before its link [skip ci] (`938c2eaf5`).
+- CI runs the hd command's tests in two jobs, each one program [skip ci] (`5569fdc1b`).
+- The daily metrics read the CLI cases from the job that runs them [skip ci] (`569ad5f89`).
+- Unify check-section queries and move debugs/entries/owners gathering and session answers out of front Rust (#3384) [skip ci] (`71cce84e6`).
+- Remove dead IDs, helpers, and duplicated LEB128 codecs in support crates (#3384) [skip ci] (`61bc95d5f`).
+- Merge claude/project-thread-vcvnws: CI runs the command's tests in two jobs, and a dev build for another engine reuses all before its link (#3384) [skip ci] (`c4c22d220`).
+- Merge lane/engine-ports: the engine's platform modules, QBE without deep recursion, C calls without Cranelift (#3384) [skip ci] (`3eea58936`).
+- After two merges: a stable sort, and no more of Cranelift in what tells of C calls (#3384) [skip ci] (`2cd4ea231`).
+- Remove unused Role wire field, duplicate text handler, intermediate starts edges, and unit_stage glue (#3384) [skip ci] (`a4e9a0c01`).
+- wasm_opt, link, emit: scalarize non-escaping frames, unframe small callees, and drop reads in place [skip ci] (`1579637e7`).
+- Merge NAMES and INSTANCE into chunked REACH stage job and delete own/names.rs [skip ci] (`242b21d5e`).
+- Merge main into the QBE backend (`c10f3a2bf`).
+- Move stored-body verification and component audit to hd and delete own_answers.rs [skip ci] (`9cec66c78`).
+- Batch 61: the engine's platform code apart, C calls without Cranelift, and two CI jobs for the command's tests (#3384) (`c1d22c389`).
+- Merge claude/project-thread-omf9gz up to bd0bffbd03: keep the machine code of unchanged functions, and resume a run on its own engine (#3384) [skip ci] (`69af0bc04`).
+- hd's engine: sha2 is a dependency only where the engine runs (#3384) [skip ci] (`4b3214c0e`).
+- Run fact_folds inlining in-process, fold make_alone into REACH, and delete INSTANCE job [skip ci] (`316331d3b`).
+- Batch 62: hd's own engine keeps the code of unchanged functions, and a durable run goes on where it started (#3384) (`cf1bd0738`).
+- A build inside std keeps what std's manifest says of its files [skip ci] (`770e8becd`).
+- A quarter of the stage cases compare what the store gives [skip ci] (`26acf8ba7`).
+- A build decodes the std declarations that it reaches, not std's sections [skip ci] (`9bef1722b`).
+- Merge lane/codegen-speed: a release needs no frame, and skips a variant that holds nothing (#3384) [skip ci] (`67b4c7f87`).
+- Merge claude/project-thread-xh0465: a build inside std parses what it changes, and a quarter of the stage cases compare the store (#3384) [skip ci] (`b91468460`).
+- Merge claude/project-thread-6on0li: a build decodes the std declarations that it reaches (#3384) [skip ci] (`1ae3e0119`).
+- A unit's key holds wide arithmetic only where its code reads it [skip ci] (`67cecb632`).
+- A unit's key holds what its code reads of the program's decisions [skip ci] (`3d4d50c87`).
+- A run holds std's stored checks where the store has them (#3384) [skip ci] (`d27e93365`).
+- A skim starts with what the compiler alone reads of it (#3384) [skip ci] (`7e174513c`).
+- Std's stored results are known by the toolchain alone (#3384) [skip ci] (`d0a338a89`).
+- Merge claude/project-thread-4ur4l9: a unit of code is shared by every program for which it is the same (#3384) [skip ci] (`bba7f9b48`).
+- link: a test names no item of std (#3384) [skip ci] (`fa1024297`).
+- Batch 63: cheaper releases of values, and builds that share more and decode less of std (#3384) (`5140dc0d6`).
+- An items section says where its parts lie in fewer bytes (#3384) [skip ci] (`9f9c2a10b`).
+- The HTTP server's test asks again while its server is full [skip ci] (`2d434ab42`).
+- A section cut short is a miss again, and the Wasm suite's baselines follow (#3384) [skip ci] (`010f2140c`).
+- The command's tests take the images and std's objects that a run made once [skip ci] (`3fe41f7cc`).
+- Batch 63: cheaper releases of values, and builds that share more and decode less of std (#3384) (`cff4b754d`).
+- Merge claude/project-thread-dp6stv: a build that changed nothing in std reads it no more than it must (#3384) [skip ci] (`4e5e0bae7`).
+- Merge claude/project-thread-jyhgv3: the command's tests take the images that a run made once (#3384) [skip ci] (`2f10c47cd`).
+- A stage takes the memory of the one before it, and an entry's sum is taken once (#3384) [skip ci] (`74a008440`).
+- Merge claude/project-thread-1c8a1k: a stage takes the memory of the one before it, and an entry is summed once (#3384) [skip ci] (`83777cdc8`).
+- A release build dissolves the same frames with HD_WAT and without (#3384) [skip ci] (`0b66f1922`).
+- Batch 63: a release build is the same with HD_WAT and without (#3384) (`bc59c10f1`).
+- Merge the fix of batch 63 (#3384) [skip ci] (`bac7e6797`).
+- The compiler's stages read numbers whole from bytes (#3384) [skip ci] (`a243dbb83`).
+- A list of one repeated byte is one bulk fill (#3384) [skip ci] (`8dee5d0e1`).
+- A skim holds each fact once (#3384) [skip ci] (`2b10956d4`).
+- Batch 64: rebuilds copy and decode less, and the command's tests run faster (#3384) (`f2169ea54`).
+- Merge claude/project-thread-gudecs: the stages read numbers whole from bytes, and a list of one repeated byte is one fill (#3384) [skip ci] (`c9fb73988`).
+- Batch 65: the compiler's stages read numbers whole from bytes, and a list of one repeated byte is one fill (#3384) (`449f85767`).
+- Merge lane/host-abi-cut: one host call table, in hd (#3384) [skip ci] (`3685eaac5`).
+- Merge lane/crates-cut: the playground's wire, the test kit's reports and four test-only copies leave Rust (#3384) [skip ci] (`dfff98296`).
+- Batch 66: one host call table in hd, and the playground's wire and the test kit's reports leave Rust (#3384) (`bb2bce131`).
+- Merge lane/driver-front-cut: the front's modules, lints and completion data are read in hd (#3384) [skip ci] (`e504f9167`).
+- Merge lane/driver-opt-cut: an instance is named, looked up, checked and made in one job of the hd stage (#3384) [skip ci] (`b43e668b2`).
+- Docs name the files that hold the stage's answers now (#3384) [skip ci] (`98e369564`).
+- hd doc links names again, and a failed scopes job is reported (#3384) [skip ci] (`6b52a3b21`).
+- Batch 67: the front reads its modules in hd, and one job of the hd stage names, checks and makes an instance (#3384) (`300b2b895`).
+- CI: a change to an engine, the host ABI or a vendored crate runs the Windows and macOS jobs (#3384) [skip ci] (`4e20b4b91`).
+- A round of one thread is one job, and the doubled value is measured where it is linear (#3384) [skip ci] (`16edd9d32`).
+- The thread-count test asks that the threads split the work apart (#3384) [skip ci] (`b2ec44d94`).
+- Batch 68: a round of one thread is one job, and CI runs the host jobs for engine changes (#3384) (`0e7695de4`).
+- A dev build makes the bodies past the depth limit in the jobs of a round (#3384) [skip ci] (`11e9f3878`).
+- Batch 69: a dev build makes the bodies past the depth limit in the jobs of a round (#3384) (`998536d00`).
+- A lookup finds what a merge moved while another task looked (#3384) [skip ci] (`4cfea498a`).
+- Batch 70: a lookup finds what a merge moved while another task looked (#3384) (`361fd0dcd`).
+- Port hd_engine and QBE object emitter to aarch64-apple-darwin [skip ci] (`155aa8e00`).
+- Merge lane/engine-ports: hd_engine runs on arm64 macOS (#3384) [skip ci] (`4b6e5ed34`).
+- hd_engine on arm64: a shuffle of one vector, mapped images, one live-out walk (#3384) [skip ci] (`4ab7da6d6`).
+- Port hd_engine to aarch64-unknown-linux-gnu (#3384) [skip ci] (`c5c961dfd`).
+- Merge remote-tracking branch 'origin/main' into lane/engine-ports (`399c4e411`).
+- hd_engine on arm64: a branch chooses between vectors, and CI tests the engine there (#3384) [skip ci] (`9fc2f8585`).
+- The cache's files have their bytes before they get their names (#3384) [skip ci] (`a8f236fab`).
+- Port hd_engine and QBE object emitter to x86_64-pc-windows-msvc (#3384) [skip ci] (`c11f78ae2`).
+- Batch 71: hd's own engine on arm64 macOS, and no entry of the cache goes missing (#3384) (`5084034da`).
+- Merge lane/engine-ports: hd_engine for arm64 Linux and x86-64 Windows (#3384) [skip ci] (`e03afbda5`).
+- hd_engine: one copy of the many-results code, one stack walker, and CI on arm64 Linux and Windows (#3384) [skip ci] (`1dd38271e`).
+- Batch 72: hd's own engine for arm64 Linux and x86-64 Windows (#3384) (`686d1c321`).
+- Take main, which has this branch's work (`2753973da`).
+- QBE builds with MSVC, and marks a frame that rbp keeps the same for both ABIs (#3384) [skip ci] (`aaf344a99`).
+- Collapse hd_command compiler RPCs and delete report.rs, Program::Diag, and hd_project glue (#3384) [skip ci] (`bba76bf22`).
+- Batch 72, fix: QBE builds with MSVC (#3384) (`798c3aa6c`).
+- Merge remote-tracking branch 'origin/main' into lane/command-rpc-cut (`52a5f1e2b`).
+- Batch 72, fix: QBE builds with MSVC, all of its files (#3384) [skip ci] (`0e669b5b5`).
+- Batch 72, fix: QBE builds with MSVC, all of its files (#3384) (`c92cee2a3`).
+- Batch 72, fix: two more names that MSVC refuses in QBE (#3384) [skip ci] (`f01e68b50`).
+- Batch 72, fix: two more names that MSVC refuses in QBE (#3384) (`92b22c088`).
+- The host runs on hd's own engine alone (#3384) [skip ci] (`35bf6776e`).
+- Batch 72, fix: a file of counts is mapped on Windows (#3384) [skip ci] (`c663c749e`).
+- CI: hd's host tests on its own engine on arm64 Linux and Windows (#3384) [skip ci] (`9c702ac82`).
+- One engine in the build: the feature `native` (#3384) [skip ci] (`1836d9d47`).
+- Batch 72, fix: a file of counts is mapped on Windows (#3384) (`44e380fff`).
+- Merge main into lane/batch-73 (#3384) [skip ci] (`ebd56481a`).
+- Batch 72, fix: a file of counts is mapped on Windows (#3384) (`d14c73ad0`).
+- Merge main into lane/batch-73 (#3384) [skip ci] (`b4dcecdaa`).
+- Decode interfaces lazily in the front stage (#3384) [skip ci] (`71a3e0b61`).
+- opt: closed-world RTA single-target devirtualization [skip ci] (`8d716ff1d`).
+- Address #3384 review: restore comments, drop Rust TOML loader, route end reports through lex stage, fix read_programs bound [skip ci] (`bd4ff27bf`).
+- Optimize std Map lifecycle, tombstone removal, and in-place compaction [skip ci] (`2910992eb`).
+- Merge lane/front-lazy-catalog into lane/batch-73: items of an interface are read when asked for (#3384) [skip ci] (`37ccabf0c`).
+- Merge lane/command-rpc-cut into lane/batch-73: the command's texts and packages are one stage's jobs (#3384) [skip ci] (`f4042aacb`).
+- Run hd's own program and the compiler's stages on hd's own engine (`9c8f653a1`).
+- Merge lane/simd-map into lane/batch-73: a map reuses the places of removed keys (#3384) [skip ci] (`7fbf40452`).
+- Merge claude/project-thread-omf9gz into lane/batch-73: hd's program and its stages run on hd's own engine on x86-64 Linux (#3384) [skip ci] (`a7420bcb0`).
+- The engine is named `native`, and a released hd runs on it (#3384) [skip ci] (`afe8b59bf`).
+- opt: keep indirect DynDispatch slots live and align RTA trait families [skip ci] (`5eee09424`).
+- A supertrait at `Self` works through a trait value (#3384) [skip ci] (`f3ac43946`).
+- A tail call leaves the function as a jump on hd's own engine (#3384) [skip ci] (`c74819024`).
+- The published crates have hd's own engine (#3384) [skip ci] (`20e718245`).
+- Cranelift, its patch and its caches are gone (#3384) [skip ci] (`649947b0d`).
+- Cleanup: four design docs name the files and jobs of today (#3384) [skip ci] (`198cb96c0`).
+- The new case is formatted and in the order of the index (#3384) [skip ci] (`bac233c45`).
+- The docs describe one engine of hd's own, and Node (#3384) [skip ci] (`5a883b8f1`).
+- A host trait's names in the manifest are read of the whole interface (#3384) [skip ci] (`ee7514242`).
+- Eliminate Mutex<Stage> contention on disk cache reads (#3384) [skip ci] (`f60f81711`).
+- QBE: a loop variable's reads after its move are written where they are (#3384) [skip ci] (`1e1ffa5fd`).
+- The compiler's build target is `native`, as its engine is (#3384) [skip ci] (`794c043f8`).
+- The baselines follow the map's new index code (#3384) [skip ci] (`f9398a507`).
+- The host's crate is `hd_host`, and the stages' runner `hd_stages_native` (#3384) [skip ci] (`5097e176a`).
+- Pool idle cache-stage reader instances instead of duplicating pack-v3 index in Rust (#3384) [skip ci] (`275e95125`).
+- The merged files are formatted, and a check's bytes have room for the record of times (#3384) [skip ci] (`83de12e64`).
+- Batch 73: a lazy interface, tail calls on hd's own engine, and fewer stages in the command (#3384) (`ce27b0e83`).
+- Move back-half red-green cache verification, recollection and owned-body orchestration into the opt stage (#3384) [skip ci] (`1fb69a5e6`).
+- Merge lane/rta-devirt: a call through a trait value goes direct when one type can be behind it (#3384) [skip ci] (`8f202078c`).
+- Batch 73, fix: a test's stage is of the engine that runs it, and CI has the released hd (#3384) [skip ci] (`46f18d60a`).
+- Batch 73, fix: a test's stage is of the engine that runs it, and CI has the released hd (#3384) (`18f85ca15`).
+- own, emit: promote non-escaping box(T) and *dyn Trait to shadow stack (#3384) [skip ci] (`84514fdfc`).
+- Merge batch 73's CI fixes (#3384) [skip ci] (`6bcbb8c8b`).
+- A table says its trait's arguments, which its merge had dropped (#3384) [skip ci] (`016023594`).
+- Gate cache reader pool on lookup count and delete unused PACK job (#3384) [skip ci] (`a94cc7ed4`).
+- Merge lane/mmap-cache-reads: cache hits are read without the writer stage (#3384) [skip ci] (`b51b7aeaa`).
+- Merge main, with batch 73, into the cut of Wasmtime (#3384) [skip ci] (`2bfeb5eac`).
+- Batch 74, tests: a release build has no slot for the one host's method (#3384) [skip ci] (`a735d723f`).
+- Batch 74: a call with one possible target is direct, and cache hits skip the writer (#3384) (`a6c7f4e55`).
+- Merge the cut of Wasmtime: hd runs on its own engine alone (#3384) [skip ci] (`7385a89de`).
+- test: a held durable run has six seconds to be stopped in, not one and a half (#3384) [skip ci] (`7ff82788a`).
+- test: a thread that starts at once may take a heap of its own (#3384) [skip ci] (`5548c3fb7`).
+- Merge origin/main (18f85ca15d) and unify frame_objects single-pass analysis (#3384) [skip ci] (`767a2f0b3`).
+- hd_engine: the cost of compiling is said at each of its tasks (#3384) [skip ci] (`7400ea3cf`).
+- Batch 75: Wasmtime and Cranelift are gone; hd runs on its own engine (#3384) (`db136c5f7`).
+- Unify check/lint test views into one driver session and cache doc scopes [skip ci] (`60c557352`).
+- Batch 75, fix: a stopped run has no signal on Windows (#3384) (`87df2253a`).
+- Eliminate coordinator wire copies, lazy-stream recollect steps, and apply #3384 review cleanups [skip ci] (`83b1d6cc2`).
+- hd_driver, selfhost: move front-half coordinator into front stage [skip ci] (`01ba98ee0`).
+- QBE: on arm64 a bounds check that passes takes no jump (#3384) (`591fd9fa2`).
+- QBE: on arm64 a constant divisor multiplies, and a constant shift of a vector is one instruction (#3384) (`d7926bf56`).
+- QBE: a vector load's bounds check is two jumps, and "is a lane not 0" one test (#3384) (`1ca7341b6`).
+- Merge remote-tracking branch 'origin/main' into lane/driver-front-cut (`bf4c3ec94`).
+- hd_driver/front: name host opcodes, split front.rs into host/pool/wire, and abort on unknown requests [skip ci] (`79cb4f22f`).
+- Merge lane/single-session-check: check and lint with tests in one run of the compiler (#3384) [skip ci] (`699603d55`).
+- Batch 76, fix: each error at one place is reported, and once for two views (#3384) (`4d75dcfc2`).
+- durable: collapse CLI triple-hop and runtime mirror bridge [skip ci] (`e923b2b9d`).
+- Batch 76: one compiler run for a check with its tests, and every error reported once (#3384) (`253e3b4e0`).
+- Merge lane/driver-own-cut: the back half of a build is driven by the opt stage (#3384) [skip ci] (`5ff4ae96f`).
+- Merge remote-tracking branch 'origin/main' into lane/durable-bridge-cut (`479d7003f`).
+- durable: fix review items — durable cancel, single RunDisk impl, chunked tally, named hd opcodes [skip ci] (`6c34f97c7`).
+- Merge lane/durable-bridge-cut: hd lists, cancels and resumes durable runs itself (#3384) [skip ci] (`cfd049743`).
+- Merge PR #3421: QBE makes better code for the four slower programs (#3384) [skip ci] (`fc8c67ffd`).
+- Merge origin/main (87df2253a1) and fix escape-summary and deref soundness bugs (#3384) [skip ci] (`6d1a4b3c8`).
+- qbe: O(V) outer table and qsort in arm64_hoist_consts with n/4n counted scaling test [skip ci] (`0166b4a79`).
+- Merge lane/qbe-cse-const: arm64's constant hoisting walks no dominator chain per constant (#3384) [skip ci] (`951272008`).
+- The own view shows generic items again, and a test host waits for a full pipe (#3384) [skip ci] (`6f5f43846`).
+- What names a deep type whose row the store lost is a miss again (#3384) [skip ci] (`9e347a7ed`).
+- Passes that write a link's facts into its own copy of a body (#3384) (`d97de0a8b`).
+- Merge origin/main (Batch 76, 253e3b4e00) and carry over single-session check/lint into front coordinator [skip ci] (`cbc287c85`).
+- Fix raw-address box escape in Reach and parameter_escapes [skip ci] (`f357da3e6`).
+- A receiver read late keeps its two-phase loan (#3384) [skip ci] (`2364ed673`).
+- Merge claude/project-thread-s80q3q: the link's passes over its own copy of a body (#3384) [skip ci] (`17467decb`).
+- Batch 77: the opt stage drives a build's back half, hd runs durable jobs' commands, and faster QBE code (#3384) (`7f1f93e69`).
+- An argument by value is a read in TIR, and says which locals need no memory (#3384) (`91c564ee7`).
+- Which drop flags follow a local's value is part of its storage row (#3384) (`57bf1cdba`).
+- Merge claude/project-thread-s80q3q: passes may write a link's facts into its own copy of a body (#3384) [skip ci] (`937fcfd0f`).
+- Merge lane/box-dyn-stack: a trait-value box that nothing keeps lies in the frame (#3384) [skip ci] (`caf253473`).
+- driver: address second review on front coordinator (#3384) [skip ci] (`6c2e1e5f8`).
+- rt: flatten allocator, RC, cycle, and short-string hash fast paths in lib/std/rt [skip ci] (`4cae0d7fb`).
+- Each function of a link has a body copy where no other is the same sub-body (#3384) [skip ci] (`74993eb50`).
+- tir: a use says that it takes its value's count [skip ci] (`1719c402b`).
+- tir: a count is found by the instruction it names [skip ci] (`72cfd4d0b`).
+- Merge main: batch 77 (#3384) [skip ci] (`c24867a26`).
+- Merge claude/project-thread-s80q3q: a body of its own for each function of a sub-body (#3384) [skip ci] (`2def0161d`).
+- tir: the last part of a moved value drops by itself [skip ci] (`628d61c1b`).
+- compiler: TIR states what each integer operation does out of range [skip ci] (`254e8f59c`).
+- Merge the Memory values lane's passes on the link's copy into the Counts lane [skip ci] (`e81760674`).
+- Merge origin/main into claude/project-thread-kwidhk [skip ci] (`9a860493c`).
+- Bless the stage baselines that name a value's last part, and a constant's store without its count [skip ci] (`44573f771`).
+- A reference that a call takes by value is used by that call alone (#3384) [skip ci] (`7adf8266c`).
+- Which reads name the bytes where they lie is decided in TIR (#3384) [skip ci] (`13a9601cd`).
+- Where a value in memory is built is decided in TIR (#3384) [skip ci] (`bc1f077bb`).
+- Pointer loans and their checks are decided in TIR, and the emitter translates them (#3384) (`26d0020fe`).
+- tir: a function's convention is in its body, not in the emitter [skip ci] (`f74c23fee`).
+- Matches are decided in TIR, not in the Wasm emitter (#3384) [skip ci] (`a63cd6287`).
+- tir: a concatenation says that it takes its place's count [skip ci] (`5d105c9b8`).
+- The loan edit of the read-record test changes the loan alone (#3384) [skip ci] (`a630baf6d`).
+- tir: a count says that its address is its allocation's start [skip ci] (`ffecc5fca`).
+- Bless the runtime baselines whose releases know their start [skip ci] (`39ebc09c2`).
+- Batch 78: a trait-value box that nothing keeps lies in the frame, and passes may write a link's facts into its bodies (#3384) (`f74272f02`).
+- emit: how a type counts stands apart from the code of a count [skip ci] (`a9a3bcdc1`).
+- Merge origin/main (Batch 77) into the counts lane [skip ci] (`24eeeafa9`).
+- What each call passes for its row is decided in TIR (#3384) [skip ci] (`140332606`).
+- Merge main (batch 77) into the memory lane [skip ci] (`22d870988`).
+- Merge claude/project-thread-iw63em: matches are decided in TIR (#3384) [skip ci] (`c61fa009a`).
+- Merge lane/rt-rc-speed: shorter allocation, count and hash paths in the runtime (#3384) [skip ci] (`4c46081d4`).
+- perf(front): cut cold frontend instructions by 5.6% via paged tables, lazy containers, and region/call fast paths [skip ci] (`2e14a5c69`).
+- Speed up hot pure-hd lib/std text, collections, base64, and json paths (#3384) [skip ci] (`58d55e598`).
+- Merge origin/main (Batch 77, 7f1f93e69a) into lane/driver-front-cut [skip ci] (`a9212ca8f`).
+- Merge main (batch 78) into the memory lane [skip ci] (`8425df844`).
+- Merge claude/project-thread-869x3h: counts are decided in TIR (#3384) [skip ci] (`fbef85f0b`).
+- Merge lane/driver-front-cut: the front half is coordinated in hd (#3384) [skip ci] (`5b73d4bd2`).
+- Merge origin/main (Batch 78) into the counts lane [skip ci] (`5154398ae`).
+- Merge the counts lane into the memory lane (#3384) [skip ci] (`b999caefa`).
+- Merge the counts lane with batch 78 into the memory lane (#3384) [skip ci] (`85b5196ad`).
+- Merge claude/project-thread-869x3h: its merge of batch 78, and names of moved files (#3384) [skip ci] (`d2f18cad7`).
+- The emitter reads which functions keep a frame from the passes' answer (#3384) [skip ci] (`f561b399f`).
+- Bless the baselines of providers as arguments (#3384) [skip ci] (`acdc3672f`).
+- Baselines of batch 79: counts that name an allocation start, and the shorter runtime (#3384) [skip ci] (`4218098bd`).
+- Bless the stage baselines of the merge with Batch 78 [skip ci] (`83fbff234`).
+- Deduplicate integer decimal writer into std.int_text_internal with edge tests (#3384) [skip ci] (`aa3aa4a87`).
+- test(check): add inside/outside boundary tests for frontend fast-path skips [skip ci] (`00274fdff`).
+- Move text runtime helpers from hand-written Wasm to std.rt.text (#3384) [skip ci] (`4b06aa914`).
+- The passes of the link scan each body fewer times (#3384) [skip ci] (`4083b8492`).
+- A closure lies in the frame again where its callee only calls it (#3384) (`21000a8ee`).
+- A call that two requests name passes its arguments by value once (#3384) [skip ci] (`1bbcb673f`).
+- perf(syntax): cut lex/parse instructions by 27.5% and cold check by 3.6% via bitset scanning, monotonic cursors, and flat green-tree build (#3384) [skip ci] (`4c4cf0815`).
+- A body's facts do not list a block's statements as its operands (#3384) [skip ci] (`13a5559ee`).
+- The front half's test probes return what failed (#3384) [skip ci] (`1b46dc434`).
+- Cleanup: docs name the hd modules that replaced Rust ones, and nothing of Wasmtime (#3384) [skip ci] (`788bbe226`).
+- Merge claude/project-thread-869x3h (#3384) [skip ci] (`4e6c1aa60`).
+- The answer that gives the front stage its files' texts is sized once (#3384) [skip ci] (`f2009dae1`).
+- Batch 79: counts and matches are decided in TIR, and the front half of the compiler is coordinated in hd (#3384) (`f0fae9875`).
+- Merge lane/front-parse-check-speed (#3384) [skip ci] (`b9c9e78f8`).
+- perf(qbe,hd_engine): local CSE, arm64 shifted-ALU/peepholes, and compile-time speedups [skip ci] (`ca938d6a8`).
+- Merge lane/lex-parse-lower-speed (#3384) [skip ci] (`777678d44`).
+- Merge claude/project-thread-iq8r4s: the checks of loans are instructions of TIR (#3384) [skip ci] (`78564d7ac`).
+- Merge claude/project-thread-kwidhk: the modes of arithmetic are on its operations (#3384) [skip ci] (`c3e4a8f13`).
+- runtime, cli: cut native .cwasm startup cycles ~55% and RSS ~74% (#3384) [skip ci] (`155787156`).
+- Merge origin/lane/batch (Batch 79) into lane/rt-text-hd (#3384) [skip ci] (`74589669f`).
+- Merge origin/lane/batch (Batch 79, f0fae9875c) into lane/std-hot-speed (#3384) [skip ci] (`d18711a29`).
+- A count on entry no longer takes what the last function's counts were (#3384) (`b2e523e45`).
+- Merge batch 79 into the memory lane (#3384) [skip ci] (`6be5445f2`).
+- Merge the fix of batch 79's counts on entry (#3384) [skip ci] (`a88247a34`).
+- Merge lane/std-hot-speed: integers and JSON are written two digits at a time, and lists take their room at once (#3384) [skip ci] (`8b86a93b4`).
+- Merge lane/rt-text-hd: the runtime's text functions are hd in std (#3384) [skip ci] (`714603c37`).
+- A collection of values with nothing to drop is dropped in one step, and the empty-loop pass goes (#3384) [skip ci] (`2961ef800`).
+- Merge lane/batch into claude/project-thread-pky06v [skip ci] (`96e615474`).
+- Baselines of the merged batch: arithmetic says how it ends, and text runs in std (#3384) [skip ci] (`a57bc1df8`).
+- Take batch 79's baselines of a generic body's closure (#3384) [skip ci] (`3f57622c5`).
+- The start of TIR to QBE: a function's blocks and values, and what lowers to them (#3384) [skip ci] (`69487fa40`).
+- A parameter lent a closure's snapshot is the pointer that the snapshot is (#3384) [skip ci] (`aede8a923`).
+- Merge claude/project-thread-pky06v: collections ask first whether dropping an element does anything, and the empty-loop pass goes (#3384) [skip ci] (`2153888ed`).
+- What a closure's environment holds is decided in TIR (#3384) [skip ci] (`02eae1049`).
+- Merge claude/project-thread-s80q3q: batch 79, and its matches decided in TIR (#3384) [skip ci] (`812ae1fa6`).
+- Merge origin/main: batch 79 (#3384) [skip ci] (`044670fda`).
+- Merge lane/tir-qbe-start into claude/project-thread-pky06v [skip ci] (`3080663ee`).
+- Merge batch 79's fix of entry counts (#3384) [skip ci] (`3a53beff2`).
+- A body's cancel blocks and exit chains are read once for its closures (#3384) [skip ci] (`f39a1c7d5`).
+- A stored body's words up to 7,647 take two bytes, not three (#3384) [skip ci] (`63b28da6c`).
+- Batch 80: pointer loans and arithmetic modes on TIR, text and drops in std, a faster front (#3384) (`3241289e9`).
+- Merge claude/project-thread-s80q3q: exit chains read once for its closures (#3384) [skip ci] (`73110eba2`).
+- driver: move back-half link packaging, starts, and path-trie glue to hd (#3384) [skip ci] (`cdad6d1d9`).
+- Merge claude/project-thread-7vz52i with s80q3q: providers and closures are made on TIR (#3384) [skip ci] (`a18e931e4`).
+- Native programs run functions that go from TIR to QBE without Wasm, beside those that do not yet (#3384) [skip ci] (`21c39a0c3`).
+- An instruction that the link adds has its source's anchor, whatever else the request asks for (#3384) [skip ci] (`34191fa02`).
+- Merge main (batch 80): code for QBE takes the mode of each operation from TIR (#3384) [skip ci] (`57adbac8e`).
+- Which values hold no count is decided in TIR (#3384) [skip ci] (`7e1629e11`).
+- Batch 81: providers and closures are made on TIR (#3384) (`00871f065`).
+- Merge claude/project-thread-7vz52i: which values hold no count is decided on TIR (#3384) [skip ci] (`ab19c9a0c`).
+- The docs name the pass that takes out a loan's counts (#3384) [skip ci] (`195c5521c`).
+- Native code puts small functions that skip Wasm in place of their calls (#3384) [skip ci] (`49da08004`).
+- Batch 82: which values hold no count is decided on TIR (#3384) (`c6848b558`).
+- Merge lane/driver-link-cut: the back half's coordinator packs the link in hd (#3384) [skip ci] (`7c6dfb482`).
+- The coordinator names the module of the property engine, not the driver (#3384) [skip ci] (`d1dc79dcb`).
+- Merge main's batch 81 into the direct native backend [skip ci] (`bff0ddbb0`).
+- The pass of what holds no count reads a body once (#3384) [skip ci] (`61b099145`).
+- The socket test writes until a write waits, as Windows may take two whole (#3384) [skip ci] (`4cd9334c5`).
+- Batch 83: the back half's coordinator packs the link in hd (#3384) (`ad9ea9329`).
+- Merge lane/qbe-engine-speed: local CSE, shifted operands on arm64, a faster register allocator (#3384) [skip ci] (`b8a068785`).
+- Batch 84: local CSE, shifted operands on arm64 and a faster register allocator in QBE (#3384) (`0e63de260`).
+- Merge 7vz52i: the pass of what holds no count reads a body once (#3384) [skip ci] (`4b02f9b66`).
+- Merge batch 83 (#3384) [skip ci] (`2aca77e38`).
+- Native code counts, drops and boxes from TIR without Wasm (#3384) [skip ci] (`3435fac6f`).
+- A unit's bytes no longer depend on what is emitted beside it (#3384) [skip ci] (`ef0178770`).
+- Merge main's batches 82 and 83 into the direct native backend [skip ci] (`1dee8c94c`).
+- Native code writes strings and tail calls from TIR without Wasm (#3384) [skip ci] (`c5ae2bf14`).
+- The table of what the emitter calls says what release gives (#3384) [skip ci] (`a39df4724`).
+- An object in the frame has no count in TIR, not in the emitter alone (#3384) [skip ci] (`c28115404`).
+- A trace counts frames of the stack, not bodies in place of a call (#3384) [skip ci] (`76d2b73d2`).
+- Batch 85: a unit's bytes no longer depend on what is emitted beside it (#3384) (`fb07e4413`).
+- Merge main's batch 84 into the direct native backend [skip ci] (`dffa39141`).
+- Merge 7vz52i: an object in the frame has no count in TIR (#3384) [skip ci] (`22bd5adaa`).
+- A test of the cache knows that a large entry's pack goes when it is replaced (#3384) [skip ci] (`bd4ae0194`).
+- Batch 86: an object in the frame has no count in TIR (#3384) (`1d047acba`).
+- Lower binding stores, inits, once bodies and loans to the low IR (#3384) [skip ci] (`c8bec6f97`).
+- A local reference owns nothing in TIR, so the emitter follows no owner (#3384) [skip ci] (`2d40bc953`).
+- Merge batch 86 (#3384) [skip ci] (`35388acce`).
+- Merge lane/startup-rss-cut: a command starts with fewer instructions and a third less memory (#3384) [skip ci] (`dfbc90511`).
+- A provider owns nothing, whichever function reads it (#3384) [skip ci] (`62954f535`).
+- Batch 87: a command starts with fewer instructions and a third less memory (#3384) (`e306ba188`).
+- Merge 7vz52i: a local reference owns nothing in TIR (#3384) [skip ci] (`054df5b0a`).
+- Merge batch 87 (#3384) [skip ci] (`749181f4e`).
+- Lower closures, trait values and providers to the low IR (#3384) [skip ci] (`68b49f039`).
+- Merge main's Batches 85 to 87 into the direct native backend [skip ci] (`d4d1e0434`).
+- The low IR has no frame objects of its own to skip (#3384) [skip ci] (`806f46b06`).
+- A dispatch helper jumps to the method (#3384) [skip ci] (`158e57e7d`).
+- What a waiting function keeps is decided on TIR (#3384) [skip ci] (`b7e50246c`).
+- Merge claude/project-thread-pky06v into the waiting-code lane [skip ci] (`69d3a2c16`).
+- The two new reference cases stand beside their neighbours in the table (#3384) [skip ci] (`d41c06ba7`).
+- Batch 88: a local reference owns nothing in TIR (#3384) (`93d7b32eb`).
+- A module's init that only stores values keeps nothing alive (#3384) [skip ci] (`0197129d6`).
+- Merge pky06v into the link lane [skip ci] (`77e859670`).
+- Vectors, threads and wide calls go to the low IR directly (#3384) [skip ci] (`b6ce9ca91`).
+- The expected Wasm of waiting functions follows the liveness on TIR (#3384) [skip ci] (`d939515b6`).
+- The runtime's object, glue and slot functions are written once, in the low IR (#3384) [skip ci] (`a348673da`).
+- Merge claude/project-thread-pky06v [skip ci] (`793481398`).
+- An inner loop reads a list's header once, on TIR for both backends (#3384) [skip ci] (`e280f8104`).
+- Merge claude/project-thread-pky06v: every function that does not wait goes to QBE without Wasm (#3384) [skip ci] (`d1bebd2e5`).
+- A module's init that only stores values keeps nothing alive (#3384) [skip ci] (`070878b1d`).
+- The engine takes a low-level function only from hd's own link (#3384) [skip ci] (`f4ccc773b`).
+- Merge pky06v into the link lane [skip ci] (`21e2e5d29`).
+- Merge main's Batch 88: a local reference owns nothing in the low IR either [skip ci] (`baa20f644`).
+- Merge the link lane: an init that only stores values keeps nothing alive [skip ci] (`c27bb8bfe`).
+- Merge the loop lane: an inner loop reads a list's header once [skip ci] (`9a93bda40`).
+- runtime, cli, selfhost: cut hd.cwasm boot cost ~20% insns and ~35% footprint (#3384) [skip ci] (`9de5ae8df`).
+- Loads leave the loops of a function that suspends, too (#3384) [skip ci] (`91d322ef1`).
+- Merge commit '93d7b32eb5' into lane/hd-startup-cut (`4fe859ac8`).
+- Merge claude/project-thread-pky06v into the runtime helpers' branch [skip ci] (`716c040c9`).
+- Merge the waiting-code lane: what a waiting function keeps is decided on TIR [skip ci] (`4a5f70d54`).
+- Merge the link lane: the engine takes a low-level function only from hd's own link [skip ci] (`2812eed06`).
+- Merge the runtime helpers' lane: object, glue and slot functions in the low IR [skip ci] (`66cba1da0`).
+- QBE threads jumps, and knows a bool when it loads one (#3384) [skip ci] (`a56fc69b8`).
+- The low IR counts in place and reads an enum by its tag (#3384) [skip ci] (`3fe260699`).
+- Bodies and the runtime's functions share one builder and one count writer (#3384) [skip ci] (`e8d78a46e`).
+- Merge claude/project-thread-pky06v into the runtime helpers' branch [skip ci] (`ac722ee0c`).
+- A closure's bindings are read from its own rows (#3384) [skip ci] (`7dc5f7148`).
+- A loop that appends one value fills the room its list has, on TIR for both backends (#3384) [skip ci] (`28c789e68`).
+- The body of a waiting function goes to the low IR directly (#3384) [skip ci] (`b2e7dab93`).
+- Merge claude/project-thread-pky06v into the loop lane [skip ci] (`5b35e9e8d`).
+- What a call through a value ends of its arguments is stated in TIR (#3384) [skip ci] (`4d942baea`).
+- Merge batch 88 (#3384) [skip ci] (`172e83c4d`).
+- Merge the run-time lane: counts in place, jumps threaded, enums read by their tag [skip ci] (`a6bacb2d3`).
+- Merge the loop lane: loads leave waiting functions' loops, and an appending loop fills its room [skip ci] (`b657d827c`).
+- Merge claude/project-thread-pky06v into the waiting-code lane [skip ci] (`fd3005b2c`).
+- The fill's item is looked up only where a loop takes one (#3384) [skip ci] (`92b253321`).
+- Merge claude/project-thread-pky06v into the runtime helpers' branch [skip ci] (`972964648`).
+- Merge the loop lane's last step [skip ci] (`0f46bd098`).
+- Merge the runtime helpers' lane: one builder and one count writer [skip ci] (`c26f91738`).
+- What a waiting function keeps goes to its frame where it is made (#3384) [skip ci] (`7fa74d5a8`).
+- Merge claude/project-thread-pky06v into the waiting-code lane [skip ci] (`a91f773cf`).
+- runtime, cli: address #3384 review (split HDNATIV2 tail, unified dispatch, main thread) [skip ci] (`1daa55924`).
+- Batch 89: a module's init that only stores values keeps nothing alive (#3384) (`4f7533854`).
+- Merge 7vz52i: what a call through a value ends of its arguments is stated in TIR (#3384) [skip ci] (`eda8ac968`).
+- Move byte scan runtime helpers to std.rt.scan over std.simd [skip ci] (`d98839692`).
+- Merge hd-startup-cut: a native image's cold sections stay on disk, and jobs that wait for nothing run in place (#3384) [skip ci] (`1d8f19a1c`).
+- hd keeps the machine code of the engine's own stage (#3384) [skip ci] (`a67990d5e`).
+- Merge claude/project-thread-pky06v into the run-time lane [skip ci] (`fdfd0eeaa`).
+- A module that is kept as a Wasm file has only what every engine takes (#3384) [skip ci] (`72c5a0211`).
+- The translation to QBE reads a linked program, not a Wasm module (#3384) [skip ci] (`2d76982d2`).
+- Merge rt-scans-hd: the byte scans are hd over std.simd, for both backends (#3384) [skip ci] (`5a6ed893b`).
+- A module that outlives its command has no low-level functions (#3384) [skip ci] (`84609c467`).
+- A waiting function's frame keeps its captures in its first part (#3384) [skip ci] (`ae27a39e2`).
+- Text and the host boundary's codecs are written once, in the low IR (#3384) [skip ci] (`8a888121b`).
+- Merge claude/project-thread-pky06v into the runtime helpers' branch [skip ci] (`9d9387dd9`).
+- Merge claude/project-thread-pky06v into the lane of waiting functions [skip ci] (`2dba420e0`).
+- Merge claude/project-thread-pky06v into the link lane [skip ci] (`a793800db`).
+- Merge claude/project-thread-pky06v into the link lane [skip ci] (`bde4e409c`).
+- One search finds what a wait keeps of 64 variables (#3384) [skip ci] (`bfcf4f15c`).
+- Test: the race that a waiting function wins has seconds to spare (#3384) [skip ci] (`317894a2d`).
+- Merge the waiting-code lane: the body of a waiting function goes to the low IR [skip ci] (`5c8cb4704`).
+- Fold ptr_needs_drop, ptr_size_of and ptr_align_of in TIR (#3384) [skip ci] (`fc52fc3f5`).
+- The expected Wasm of waiting functions has the frame's first places first (#3384) [skip ci] (`b625ede52`).
+- Merge main's Batch 89 [skip ci] (`3686b66ce`).
+- Merge the link lane: the translation to QBE reads a linked program [skip ci] (`4d2dcf79b`).
+- Merge the runtime helpers' lane: text, bytes and the boundary's codecs in the low IR [skip ci] (`d97feb18a`).
+- Cleanup: docs name the hd modules of today, and one built design goes (#3384) [skip ci] (`200d38217`).
+- The link settles every number before it writes Wasm (#3384) [skip ci] (`fd1a8f0bd`).
+- Merge claude/project-thread-pky06v into the link lane [skip ci] (`438c830a7`).
+- A caller keeps what a default argument refers to (#3384) [skip ci] (`849e81947`).
+- Merge main (batch 89) (#3384) [skip ci] (`d378311fe`).
+- The merge of Batch 89 and the lanes has one reader of a body's bindings (#3384) [skip ci] (`5883c53c8`).
+- Merge claude/project-thread-ta9wae into the task helpers' branch [skip ci] (`08e8afd44`).
+- Merge claude/project-thread-ta9wae into the frame and wake helpers' branch [skip ci] (`d3bb13ff2`).
+- The translation of the flat form makes no list of operands (#3384) [skip ci] (`682a54733`).
+- A match is one comparison where its arms do the same, and a table where it is dense (#3384) [skip ci] (`53f38576f`).
+- The host codec's own step has a name that its builder does not have (#3384) [skip ci] (`860e76d98`).
+- The runtime makes, marks, polls and cancels a frame in the low IR (#3384) [skip ci] (`08192ba64`).
+- Merge claude/project-thread-pky06v into the run-time lane [skip ci] (`bca80e50e`).
+- What an omitted argument refers to ends once, after its call (#3384) [skip ci] (`aec43502e`).
+- Make, poll, cancel and drop of a waiting function are written once (#3384) [skip ci] (`723932ebb`).
+- What a waiting function keeps is decided on TIR (#3384) [skip ci] (`b79182b3b`).
+- Merge step 1 alone on main, whose content this branch has (#3384) [skip ci] (`e5c77f155`).
+- A native function that does not wait is lowered without its Wasm (#3384) [skip ci] (`2a61b16d8`).
+- Format the hd files of the merged lanes (#3384) [skip ci] (`064a82fee`).
+- Merge claude/project-thread-pky06v into the link's branch [skip ci] (`c9c59d626`).
+- The wake table and the wakers are written once, in the low IR (#3384) [skip ci] (`141d859ef`).
+- The entry and the requirement contexts are written once, in the low IR (#3384) [skip ci] (`57ef3562e`).
+- The native branch's stored forms have layout 80 (#3384) [skip ci] (`7b1d6bf2a`).
+- Merge the link lane: every number is settled before Wasm is written [skip ci] (`b760f2c3d`).
+- Merge the waiting-code lane: make, poll, cancel and drop are written once [skip ci] (`f54043c3c`).
+- Merge claude/project-thread-pky06v into the runtime helpers' branch [skip ci] (`d9d2b68cd`).
+- Batch 90: calls through a value state what they end, a native image starts from its first part, and the byte scans are hd (#3384) (`adbd32a2f`).
+- Merge tir-layout-fold: a type's size, alignment and need of a drop are constants on TIR (#3384) [skip ci] (`0ab0bb96b`).
+- A frame that never ran drops only what it holds (`e3699ec55`).
+- Merge claude/project-thread-pky06v into the waiting-code lane (`ff2f28da2`).
+- Resolve promoted fields in indexed-place reach via one field-type path (#3423) [skip ci] (`a61bab064`).
+- Merge claude/project-thread-vnomu3 (the frame's helpers) into the task helpers' branch [skip ci] (`90a5b9750`).
+- Merge claude/project-thread-ta9wae (the entry and contexts) into the task helpers' branch [skip ci] (`d2d7c23d9`).
+- Merge r0t1yw step 1: what a waiting function keeps is decided on TIR (#3384) [skip ci] (`d37c6d0da`).
+- Merge claude/project-thread-pky06v into the frame and wake helpers' branch [skip ci] (`0d2a261e0`).
+- Merge fix-3423: a write finds a promoted field as a read does (#3423) [skip ci] (`392653a88`).
+- A waiting function that a test of the runtime holds takes the machine's way (`5c9abd75a`).
+- A task dropped before its first run releases only what it was given (#3384) [skip ci] (`a584dbd76`).
+- Merge the runtime helpers' lane: the entry and the contexts are written once in low [skip ci] (`c74c76c32`).
+- Merge the waiting-code lane: held bodies are native, and one rule for a frame that never ran [skip ci] (`e3a036ce3`).
+- An image keeps the types of only the functions that the host calls (#3384) [skip ci] (`d97e8d338`).
+- The runtime's own tasks are written once, in the low IR (#3384) [skip ci] (`d42122b34`).
+- Merge claude/project-thread-pky06v into the task helpers' branch [skip ci] (`a95577e9e`).
+- Merge claude/project-thread-ta9wae into the task helpers' branch [skip ci] (`f91aed438`).
+- Use the hd favicon in the shared hd doc page template (#3422) (`7ae37e536`).
+- The backend's document names the runtime's new files (#3384) [skip ci] (`c777e8735`).
+- A list of references to each iteration's temporary is refused (#3384) [skip ci] (`ff2aeb8a4`).
+- A default that is a list of references keeps what they refer to (#3384) [skip ci] (`dd00e5737`).
+- Merge 7vz52i: a caller keeps what an omitted argument refers to (#3384) [skip ci] (`1fe52f0b5`).
+- Merge main: the favicon of the API docs (#3422) [skip ci] (`99fdd8ede`).
+- Merge the waiting-code lane: no function of a native program goes through Wasm (#3384) [skip ci] (`51300a681`).
+- Merge the waiting-code lane: a frame that never ran drops only what it holds (#3384) [skip ci] (`84c27b023`).
+- hd keeps the machine code of the engine's own stage (#3384) [skip ci] (`f910d226b`).
+- The functions beside a waiting body are no larger in Wasm than before (`fccf33d1f`).
+- The byte scans and the calls of trait values are written once, in the low IR (#3384) [skip ci] (`249083500`).
+- The engine refers to a function that the host knows by its place (#3384) [skip ci] (`9d198e4c2`).
+- Adapters are written once, in the low IR (#3384) [skip ci] (`9872bc5dd`).
+- Merge claude/project-thread-vnomu3 (frame and wake helpers) into the task helpers' branch [skip ci] (`014a638e1`).
+- A capture that a reference names in place has its count in variables (#3384) [skip ci] (`7ed388072`).
+- Merge main (batch 90) (#3384) [skip ci] (`5498da627`).
+- Merge the switch lane: native writes no Wasm beside a program's functions [skip ci] (`7b99b215e`).
+- Merge the run-time lane: the engine's own stage is kept as machine code, and dense matches are tables [skip ci] (`0c5625582`).
+- Merge the link lane: an image keeps the types of only what the host calls [skip ci] (`6e352e675`).
+- Merge the frame and wake helpers, written once in low [skip ci] (`cd657729c`).
+- Merge the waiting-code lane: the functions beside a body are no larger in Wasm [skip ci] (`7615915bf`).
+- The expected Wasm of waiting functions has the functions written once (`cb9c1e09f`).
+- Merge claude/project-thread-pky06v into the waiting-code lane (`3c1962a7c`).
+- Merge claude/project-thread-083rpn into the adapters' branch (#3384) [skip ci] (`87ecaa089`).
+- One rejected form a case (#3384) [skip ci] (`ee39747a7`).
+- Merge claude/project-thread-r0t1yw into the adapters' branch (#3384) [skip ci] (`130d50a95`).
+- The fixtures of codecs that no longer write a first zero (#3384) [skip ci] (`b7a6e1e63`).
+- The baselines of the merged lanes (#3384) [skip ci] (`e54837fa8`).
+- The expected Wasm of waiting functions after the merge (`d8600d151`).
+- Merge main's Batch 90 into the direct native backend (#3384) [skip ci] (`13e709ee2`).
+- Merge claude/project-thread-pky06v into the task helpers' branch [skip ci] (`637b0d9cb`).
+- Tool and test builds have the native functions that programs run (#3384) [skip ci] (`306df84f8`).
+- Merge the waiting-code lane: its expected Wasm, and a capture's count in variables [skip ci] (`f4050a86b`).
+- perf(selfhost): cache Topology in own/, tighten resolve/tir/sccp/wire hot paths [skip ci] (`c612f080b`).
+- Rename native release artifact extension from .cwasm to .native (#3384) [skip ci] (`71e6e5822`).
+- The expected Wasm of an adapter ends in its call (#3384) [skip ci] (`ca14bd698`).
+- A comparison of short strings tests for enough bytes, which V8 lays out better (#3384) [skip ci] (`69bbd02cf`).
+- Merge claude/project-thread-ryv9hr (#3384) [skip ci] (`934a0b5b9`).
+- Merge claude/project-thread-r0t1yw (#3384) [skip ci] (`312cb7dce`).
+- An adapter's address is as wide as the target's (#3384) [skip ci] (`e35545568`).
+- Merge claude/project-thread-pky06v into the adapters' branch (#3384) [skip ci] (`aa257ccaf`).
+- The zero of a function's entry is one definition of a bundle (#3384) [skip ci] (`5dbdb559c`).
+- A reference to a captured Arc ends no count: the case that failed before (#3384) [skip ci] (`de6134919`).
+- The recordings of a native build are of the code that runs (#3384) [skip ci] (`4eb770ff4`).
+- Merge claude/project-thread-pky06v into the switch lane [skip ci] (`ae8cf259c`).
+- Merge claude/project-thread-pky06v into the runtime helpers' branch [skip ci] (`34daa7308`).
+- Merge remote-tracking branch 'origin/main' into lane/own-resolve-speed (`69eeb1f50`).
+- A list literal writes its items to the room it has, and a push grows a list by one call (#3384) [skip ci] (`cc47efdb8`).
+- Merge claude/project-thread-pky06v into the adapters' branch (#3384) [skip ci] (`4b1459477`).
+- Merge claude/project-thread-ta9wae: calls of trait values are written once, in the low IR (#3384) [skip ci] (`1df966623`).
+- Merge claude/project-thread-083rpn: a build for tools has the direct functions of a program's (#3384) [skip ci] (`7c88e6ac9`).
+- Merge claude/project-thread-tpju1m: adapters and a worker's leaves are written once, in the low IR (#3384) [skip ci] (`05f21a435`).
+- A bang call of a local function omits its arguments [skip ci] (`f56e1620d`).
+- The cases of omitted arguments wait with the language tier's own tick (#3384) [skip ci] (`d68b0fab7`).
+- Merge claude/project-thread-pky06v into the run-time lane [skip ci] (`8f9ce9379`).
+- The translation to QBE reads a linked program, not a Wasm module (#3384) [skip ci] (`8ddbc6860`).
+- The link settles every number before it writes Wasm (#3384) [skip ci] (`36dbb9065`).
+- The stage that reads a linked program is smaller (#3384) [skip ci] (`8cbbd7e10`).
+- Merge claude/project-thread-pky06v into the link lane (#3384) [skip ci] (`7017313ea`).
+- Cases for a second clause and for a default that moves on one path [skip ci] (`f3f629212`).
+- Batch 91: a caller keeps what an omitted argument refers to, what a waiting function keeps is decided on TIR, and hd keeps the code of its engine's own stage (#3384) (`f19ca83c8`).
+- Merge 7vz52i: a list of references keeps or refuses what it refers to, and a local bang call omits arguments (#3384) [skip ci] (`6783578d9`).
+- Merge native-ext: a native image is NAME.native (#3384) [skip ci] (`db5a04d2a`).
+- Merge 7vz52i: two more cases of references that a default gives (#3384) [skip ci] (`550e02ef3`).
+- Merge claude/project-thread-tpju1m, with pky06v and Batch 90, into the switch's branch (#3384) [skip ci] (`039586234`).
+- Two helpers do not share a number, and the baselines of the merged steps (#3384) [skip ci] (`58539cc4f`).
+- The start of a root has a number of its own in stored forms (#3384) [skip ci] (`793d344e2`).
+- Merge claude/project-thread-ryv9hr (#3384) [skip ci] (`515a59be5`).
+- Write the join and race frames once, in the low IR (#3384) [skip ci] (`1d7ee2427`).
+- Merge claude/project-thread-pky06v into the run-time lane, with its snapshots renewed [skip ci] (`95e0fb8aa`).
+- Require each runtime function that native calls to be in the low IR (#3384) [skip ci] (`831cc3b08`).
+- Merge claude/project-thread-ta9wae: the frames of join and race are written once, in the low IR (#3384) [skip ci] (`3cf300cc1`).
+- Merge claude/project-thread-wb0vcm: a list literal writes its items without asking for room (#3384) [skip ci] (`bda79140a`).
+- The command test of a test program's shape counts functions alone (#3384) [skip ci] (`890cf47c2`).
+- Merge claude/project-thread-ta9wae into the switch's branch (#3384) [skip ci] (`e26920335`).
+- Rows of inlined calls that have no code are not written (#3384) (`d3d88fff5`).
+- Merge main's batch 91 into the link's branch for main (#3384) [skip ci] (`2f3f34fab`).
+- The functions of a sole caller after the merges (#3384) [skip ci] (`fd325e0f9`).
+- Merge claude/project-thread-pky06v (890cf47c2) into the switch's branch (#3384) [skip ci] (`791ed73bc`).
+- Merge claude/project-thread-pky06v into the link lane (#3384) [skip ci] (`3e37bbf50`).
+- refactor(selfhost): verify TopoCache, unify packed-word codec, drop run_with pairs [skip ci] (`d3c93f8c2`).
+- Merge remote-tracking branch 'origin/main' into lane/own-resolve-speed (`e00d87396`).
+- A native link runs no pass over Wasm code (#3384) [skip ci] (`f9f16817a`).
+- Merge claude/project-thread-pky06v into the switch lane [skip ci] (`284a58eeb`).
+- Merge main's Batch 91: a caller keeps what an omitted argument refers to (#3384) [skip ci] (`37134037a`).
+- docs(tir): note Topology.build early-return matches inherit [skip ci] (`ad1b3eca3`).
+- opt/unroll: unroll constant-trip range and borrowed-call loops cleanly [skip ci] (`6995198ef`).
+- The stored module's test runs it as one that hd linked (#3384) [skip ci] (`7409e6952`).
+- Merge the switch lane: a native link runs no pass over Wasm (#3384) [skip ci] (`10d6bcd53`).
+- A loop runs only as far as the lists it indexes reach [skip ci] (`71d921492`).
+- Merge commit 'f19ca83c8f' into lane/tir-unroll-borrowed (`7b1f5bc92`).
+- Merge claude/project-thread-pky06v (10d6bcd531) into the link lane (#3384) [skip ci] (`7c0bab626`).
+- Merge claude/project-thread-pky06v (10d6bcd53) into the frame helpers' branch (#3384) [skip ci] (`ace6e2fc1`).
+- Delete what only a mix of direct and Wasm functions needed (#3384) [skip ci] (`e3e4934d0`).
+- The stage that makes QBE's input has no code that nothing needs (#3384) (`0a066cb6e`).
+- Merge branch 'claude/project-thread-pky06v' into claude/project-thread-wb0vcm (`31883bb4a`).
+- Merge the frame lane: two command tests give the engine the linked program (#3384) [skip ci] (`772766948`).
+- Merge claude/project-thread-pky06v into the loop lane (#3384) [skip ci] (`8597dbd60`).
+- Merge claude/project-thread-pky06v into the switch lane [skip ci] (`3831d6303`).
+- The low-level function of the engine's test says what it costs (#3384) (`002676647`).
+- The recordings of native outputs, made with the native engine (#3384) [skip ci] (`8be91b0c3`).
+- Merge claude/project-thread-pky06v into the switch lane [skip ci] (`3760eddec`).
+- Merge branch 'claude/project-thread-pky06v' into claude/project-thread-wb0vcm (`71f618c83`).
+- The case of a bang call that omits arguments waits with the language tier's own tick (#3384) [skip ci] (`2fd7de3a8`).
+- The recorded output of 70 programs is what they print again (#3384) [skip ci] (`530fc1610`).
+- The runtime's functions have one builder, the low IR's (#3384) [skip ci] (`60f5bbcde`).
+- What the review of the native backend asked for (#3384) [skip ci] (`6bcfe13c0`).
+- Merge the switch lane: what only a mix of direct and Wasm functions needed is gone (#3384) [skip ci] (`e6cf711bf`).
+- QBE takes a value past a jump that a constant decides (#3384) [skip ci] (`0ba378d56`).
+- QBE writes a short copy out, once it knows its size (#3384) [skip ci] (`77bea9639`).
+- The heap of a program without a stack starts where a count's test can tell (#3384) [skip ci] (`637e654b7`).
+- A string made from a list's room is no address into it (#3384) [skip ci] (`4c669b617`).
+- Recorded outputs of native runs, with the engine (#3384) (`7a397a411`).
+- Merge the run-time fixes of the waiting lane: short copies, and values past a decided jump (#3384) [skip ci] (`e191cb7de`).
+- Merge the runtime helpers' lane: the runtime's functions have one builder (#3384) [skip ci] (`14c926319`).
+- Merge the link lane: a smaller reader of a linked program (#3384) [skip ci] (`1ec443b20`).
+- Merge branch 'claude/project-thread-pky06v' into claude/project-thread-wb0vcm (`fcb1fcb9a`).
+- The recording of a borrowed callback's counts (#3384) [skip ci] (`754bccdb7`).
+- The link writes the program of a native build, with no Wasm (#3384) [skip ci] (`7a61f101c`).
+- Merge claude/project-thread-pky06v (754bccdb7) into the frame helpers' branch (#3384) [skip ci] (`97a4e6a06`).
+- QBE's sums leave symbols and stack slots to their own lea (#3384) [skip ci] (`7bc6494c2`).
+- Merge branch 'claude/project-thread-pky06v' into claude/project-thread-wb0vcm (`d3aaebdf2`).
+- Merge the run-time lane: the stage that makes QBE's input has no code that nothing needs (#3384) [skip ci] (`65366c21d`).
+- Merge claude/project-thread-pky06v (754bccdb7) into the link lane (#3384) [skip ci] (`35f58d8ca`).
+- Merge claude/project-thread-pky06v (65366c21d) into the frame helpers' branch (#3384) [skip ci] (`91d993c4a`).
+- Merge the frame lane: QBE adds a slot or a symbol to an index only with a base it has (#3384) [skip ci] (`27a9daf47`).
+- Merge the run-time lane's own merge (#3384) [skip ci] (`e892bb5eb`).
+- A tool is told of a release that is a plain call (#3384) [skip ci] (`93abd1a3d`).
+- Merge the switch lane: a drive's release is shown with its own reason (#3384) [skip ci] (`8503b9bf9`).
+- Merge claude/project-thread-pky06v into the loop lane (#3384) [skip ci] (`8fcf22a43`).
+- A loop's test clears the checks of its vector loads and stores of a list [skip ci] (`1957cbac8`).
+- Merge claude/project-thread-pky06v (65366c21d) into the link's branch (#3384) [skip ci] (`d0eb44bd3`).
+- A loop that no run enters is dead in QBE's gvn (#3384) [skip ci] (`958c38abd`).
+- Merge claude/project-thread-pky06v (8503b9bf9) and the fix of QBE's gvn into the link's branch (#3384) [skip ci] (`14ec6fdc3`).
+- Merge claude/project-thread-pky06v into the frame helpers' branch (#3384) [skip ci] (`60f9a20a3`).
+- An init that is left with nothing still has its code on native (#3384) [skip ci] (`3419e39bf`).
+- A loop that no run comes to is dead with its own back edge (#3384) [skip ci] (`3706eec6e`).
+- The words of the engine's own stage have a type with a name (#3384) [skip ci] (`0afebc655`).
+- The functions of a sole caller without the empty init (#3384) [skip ci] (`bc93ce29a`).
+- Merge the frame lane: a loop that no run comes to is dead with its own back edge (#3384) [skip ci] (`eb015ab5c`).
+- No trip of a loop is copied to read a module's binding (#3384) [skip ci] (`56534d11d`).
+- Merge the native backend's lane (#3384) [skip ci] (`cf6403d23`).
+- The expected Wasm of the vector proofs on this branch [skip ci] (`2870d3d0e`).
+- Merge claude/project-thread-pky06v (eb015ab5c) into the link's branch; the frame lane's fix of the dead loop stays (#3384) [skip ci] (`3145c8cde`).
+- Merge claude/project-thread-ofh0s5 into the switch lane [skip ci] (`576846511`).
+- A flag's answer is copied in one form, whichever flags were solved before (#3384) [skip ci] (`b94527465`).
+- Merge main at batch 91 into the TIR lane [skip ci] (`bb0eaf8ef`).
+- A match on enums that share one cell is one switch of TIR [skip ci] (`765bb13a7`).
+- Batch 92: a native image is NAME.native, and references to what an iteration or a default makes are kept or refused (#3384) (`e19bb3ae1`).
+- A vector load of a string at a parameter keeps its check (#3384) [skip ci] (`736a769a2`).
+- Merge own-resolve-speed: the ownership passes and the resolver do less work (#3384) [skip ci] (`82bc949c3`).
+- opt/unroll: O(N) fallthrough-break pruning and simpler pre-check [skip ci] (`c15b2eaac`).
+- Merge claude/project-thread-pky06v into the loop lane (#3384) [skip ci] (`4f56b13b9`).
+- Merge ofh0s5: the link settles every number before it writes Wasm (#3384) [skip ci] (`f7d98453a`).
+- Merge 736a769a22: a vector load of a string at a parameter keeps its check (#3384) [skip ci] (`477b5489c`).
+- A unit keeps a direct function in a form of its own (#3384) [skip ci] (`414382c97`).
+- QBE holds a field's offset in the address that is read (#3384) [skip ci] (`542e19b24`).
+- One walk numbers a body's blocks, and the proofs read a body less often (#3384) [skip ci] (`509735c3d`).
+- No function has code that no pass made (#3384) [skip ci] (`debdf2f1d`).
+- The front end says the constants that module inits store (#3384) [skip ci] (`10d700644`).
+- Merge the switch lane: a unit keeps a direct function in a form of its own (#3384) [skip ci] (`6ed0f989a`).
+- No jump of a loop crosses a window of 32 bytes on x86-64 (#3384) [skip ci] (`991075d10`).
+- The suite compiles a program for native as hd run does (#3384) [skip ci] (`7ce360209`).
+- A native program has no function in Wasm (#3384) [skip ci] (`14d3bc0a2`).
+- The engine's choice of a program reads as the lint asks (#3384) [skip ci] (`6cf974bb1`).
+- Merge claude/project-thread-pky06v (cf6403d23c) into lane/tir-unroll-borrowed [skip ci] (`a4ce4ca42`).
+- QBE's `isnumber` is `isnum`: macOS has the first in <ctype.h> (#3384) [skip ci] (`14488c844`).
+- QBE finds a load's content again once equal addresses are one (#3384) [skip ci] (`42764055e`).
+- Merge the switch lane: a native program has no function in Wasm (#3384) [skip ci] (`d9ba0e3eb`).
+- QBE moves the address of an element along with the loop (#3384) [skip ci] (`29ab8c5cc`).
+- Merge the native branch at cf6403d23c into the TIR lane [skip ci] (`f53173fde`).
+- Native reads the cell that enums in each other share, once [skip ci] (`63f6eac76`).
+- driver: unify front-half host onto domain-agnostic DriverHost (#3384) [skip ci] (`5cc301369`).
+- Merge remote-tracking branch 'origin/main' into lane/driver-host-front (`d9d7e345b`).
+- Merge main (Batch 92) into the native backend (#3384) [skip ci] (`6f884b0a3`).
+- Batch 93: the ownership passes and the resolver do less work, and the native engine reads a linked program (#3384) (`e571db4e1`).
+- A code job moves past the constants that it does not need (#3384) [skip ci] (`82579d0ee`).
+- The release stages' translator knows every integer comparison of vectors (#3384) (`7c51c8447`).
+- QBE folds the extension of a constant that a load turned out to be (#3384) [skip ci] (`f75e65492`).
+- QBE shares an object's address among its fields on arm64 (#3384) [skip ci] (`fd0a6dcb1`).
+- Merge the native backend's lane (#3384) [skip ci] (`8e0a97f6d`).
+- Merge remote-tracking branch 'origin/main' into lane/driver-host-front (`6807dea8b`).
+- QBE arm64: check call register sets in arm64_reg_dead_after (#3384) [skip ci] (`9964bf214`).
+- QBE: canonicalize unsigned 0/1 compares to eq/ne 0 in gvn (#3384) [skip ci] (`911e051b0`).
+- Merge main (Batch 93) into the native backend (#3384) [skip ci] (`63df22269`).
+- Merge the native tip with Batch 93 (#3384) [skip ci] (`1dcedd2e9`).
+- Merge the native backend: TIR to QBE without Wasm between (#3384) [skip ci] (`0ac0a9514`).
+- Merge the native backend's lane (#3384) [skip ci] (`6ff60adc2`).
+- A profile of a native program names its functions again (#3384) [skip ci] (`e240c57bd`).
+- QBE: rewrite narrow masked add/sub compares to test pre-add value (#3384) [skip ci] (`9cf59aa6d`).
+- QBE: the object writers refuse what they have no code for [skip ci] (`9161859a0`).
+- driver: address DriverHost review findings (strict blobs, atomic claims, zero domain words, batching & session memory) (#3384) [skip ci] (`452cbb44e`).
+- Merge 63df222690 (native) into lane/driver-host-back (#3384) [skip ci] (`7a602ee53`).
+- Loops over elements run a register at a time, by a vector loop on TIR (#3384) [skip ci] (`7db8cb3df`).
+- QBE: 8% less work to compile, for the same code [skip ci] (`e5d1574d6`).
+- Merge pky06v (batches 92 and 93) into the loop lane (#3384) [skip ci] (`38d44fe61`).
+- A binding that two inits store has no constant for good (#3384) [skip ci] (`f6212c18b`).
+- A vector loop that stores nothing starts at one register of trips (#3384) [skip ci] (`58bda7c71`).
+- Batch 94: native programs go from TIR to QBE without Wasm between (#3384) (`3b807f92e`).
+- Merge the emitter lane: constants that inits store, and names in a native profile (#3384) [skip ci] (`88979c9fd`).
+- Merge QBE's address steps, writers that refuse, and 8% less work (#3384) [skip ci] (`b42b2edf2`).
+- Merge a match on enums that share one cell as one switch of TIR (#3384) [skip ci] (`9604917f9`).
+- Merge the arm64 steps: registers dead at a call, compares with 0, narrow compares (#3384) [skip ci] (`eece9378c`).
+- QBE decides which slots leave the program's stack, after the inlining (`16582fe99`).
+- Merge the unrolling of constant-trip and borrowed-call loops (#3384) [skip ci] (`43e26bf93`).
+- Merge the build driver's host: hd asks for what it needs by bytes (#3384) [skip ci] (`27f337352`).
+- qbe: weigh functions by post-fold size after inlining tiny callees (#3384) [skip ci] (`819d8c7ce`).
+- The keys of stored bodies hold the function that a scenario holds (#3384) (`fa1110301`).
+- Merge main: the keys of stored bodies hold the held function (#3384) [skip ci] (`5f07669e1`).
+- Merge the vector loops: made on TIR, for both backends (#3384) [skip ci] (`4c72d77ff`).
+- Merge the slots that QBE takes from the program's stack (#3384) [skip ci] (`eaed97d25`).
+- low, qbe: keep @cold, @inline(.Never), and COLD calls out-of-line on native (#3384) [skip ci] (`ecf339361`).
+- Merge origin/main (Batch 94, fa1110301e) into lane/driver-host-back (#3384) [skip ci] (`fbb0999cf`).
+- QBE's arm64 text takes the heap's register for an address (#3384) [skip ci] (`fe5265bad`).
+- The file that `hd build FILE` starts from is an entry module (#3384) [skip ci] (`c51a37865`).
+- Merge the entry module that `hd build FILE` starts from (#3384) [skip ci] (`fba842e59`).
+- A local that holds a constant is that constant (#3384) [skip ci] (`cf12521ba`).
+- Merge lane/batch-95 (eaed97d252) into lane/native-arm64-gap (#3384) [skip ci] (`087ec1f0f`).
+- The release of a text made here is one call (#3384) [skip ci] (`9dfa50cf7`).
+- driver: migrate back-half opt/program host onto unified DriverHost (Phase 2 of #3384) [skip ci] (`4db58f850`).
+- A slice from the start of a text has one test (#3384) [skip ci] (`ee1d344bd`).
+- The check of what a waiting function keeps takes a local not yet written (#3384) [skip ci] (`4da37412a`).
+- An unknown method is compared with the local traits seen at the call only (#3384) [skip ci] (`ffa2ea098`).
+- The local methods of a module have their own comment (#3384) [skip ci] (`8eb3a4f94`).
+- Merge the check of what a waiting function keeps (#3384) [skip ci] (`60aedd8b5`).
+- An element's address is one operand, and its list's is worked out once (#3384) [skip ci] (`c487ae841`).
+- The std that tests share is made again when a stage was built again (#3384) [skip ci] (`194bce5a1`).
+- Say why a claim is not running once its wait ends (#3384) [skip ci] (`8dddd454c`).
+- Batch 95: loops over elements run a register at a time (#3384) (`d189a288f`).
+- Merge the weights of native functions after inlining (#3384) [skip ci] (`708042371`).
+- low: test variant 1 of a two-variant direct enum as tag != 0 (#3384) [skip ci] (`295425d52`).
+- Merge the zero test of two-variant enums (#3384) [skip ci] (`d21080077`).
+- Merge Batch 95 into the string lane (#3384) [skip ci] (`c17202ad1`).
+- Cleanup: two docs say where cyclic objects and native frames stand today (#3384) [skip ci] (`8eae0d311`).
+- Merge the text lane: constants stand where a local held them (#3384) [skip ci] (`5f58a96cb`).
+- driver: abort on corrupt std check entry, lazy OP_HKV_GET worker lookups, zero-copy dispatch (#3384) [skip ci] (`0eabff5f9`).
+- Merge origin/main (Batch 95, d189a288f6) into lane/driver-host-back (#3384) [skip ci] (`f82f8f519`).
+- Batch 96: a function marked to stay a call is one on native too (#3384) (`a4e83f49b`).
+- Merge main (a4e83f49be, Batch 96) into lane/driver-host-back (#3384) [skip ci] (`2c4bea205`).
+- back_host, wire: O(V+E) deep checks, Layout 85 body index, single Cursor (#3384) [skip ci] (`1c7fb8fda`).
+- Merge main (batch 95) into element addresses (#3384) [skip ci] (`9d66dadb9`).
+- Merge the build driver's back half in hd (#3384) [skip ci] (`5b8a08ae4`).
+- Merge main (batch 96) into element addresses (#3384) [skip ci] (`60973ef06`).
+- Batch 97: hd serves the optimizer's questions, not Rust (#3384) (`8ca520a33`).
+- driver: move code_stage linking onto DriverHost and delete Rust link bridge (#3384) [skip ci] (`2a05967e2`).
+- driver: zero-copy link cache reads and general DriverHost phase spans (#3384) [skip ci] (`d65079104`).
+- QBE: aggressive dead code elimination in GCM for dead phi rings (#3384) [skip ci] (`0c6cb0019`).
+- Merge the link in hd (#3384) [skip ci] (`e483f5b90`).
+- Batch 98: hd runs the link, not Rust (#3384) (`5bc4ef449`).
+- The web compiler's link brings back the functions it stored (#3384) (`39f4d17a8`).
+- Unify front/back/link orchestration in `driver_stage.hd` over domain-agnostic `DriverHost` (#3384) [skip ci] (`9d9ce8d50`).
+- QBE: loop-invariant load hoisting in GCM with alias.c and register bound (#3384) [skip ci] (`cd57f542a`).
+- CI runs QBE's own tests, on x86-64 and on arm64 (#3384) [skip ci] (`42803a500`).
+- QBE's tests read words, and can say what code they want (#3384) [skip ci] (`051f9d83a`).
+- Stage cases show the low-level IR of a native build (#3384) [skip ci] (`dea70d0ad`).
+- The read-only conformance case passes for every user (#3384) [skip ci] (`57099b1d9`).
+- CI: the runtime conformance cases run on optimized native too (#3384) [skip ci] (`e5c8fd748`).
+- Random programs and each native operation, against C and Node (#3384) [skip ci] (`d896aa014`).
+- Merge the CI mode that runs conformance on optimized native (#3384) [skip ci] (`57f95c350`).
+- Merge the view of native low-level code for stage cases (#3384) [skip ci] (`aa3342fd8`).
+- Each of hd's changes to QBE has a test that fails without it (#3384) [skip ci] (`1f148c910`).
+- A test of what a global holds, by its own name (#3384) [skip ci] (`947dc1d50`).
+- Merge QBE's own tests and the tests of each native operation (#3384) [skip ci] (`7544f4102`).
+- Batch 99: CI tests the native backend as hd ships it (#3384) (`115f50d1e`).
+- test: the command tests wait for an event, not for a time (#3384) [skip ci] (`20bfa059a`).
+- driver: address #3384 Phase 3b review (docs, single-source constants, abort on bad plans, spec-sync) [skip ci] (`9cb45842e`).
+- Merge the command tests that wait for an event, not a time (#3384) [skip ci] (`16fe84712`).
+- CI: the runtime conformance cases run on checked native too (#3384) [skip ci] (`575fffc43`).
+- Merge the CI mode that checks counts and leaks on native (#3384) [skip ci] (`d9d54c13f`).
+- A receiver's loan that nothing can tell apart is exclusive at once (#3384) [skip ci] (`50df29218`).
+- Counts of `*dyn T` need no search for their block (#3384) [skip ci] (`7e7b65406`).
+- Merge the driver that hd runs itself, on one host (#3384) [skip ci] (`09ce6cf5d`).
+- Merge main (115f50d1e7, Batch 99) into lane/qbe-adce (#3384) [skip ci] (`32fe4edb5`).
+- Add atomic LICM tests and Batch 99 code checks (#3384) [skip ci] (`ca0493a2d`).
+- A native call by number loads the function's address and jumps (#3384) [skip ci] (`498615614`).
+- The check of `[host]` reads the package's sources on disk again (#3384) [skip ci] (`95ad3fc66`).
+- Batch 100: hd drives its own compiler runs (#3384) (`a693d789c`).
+- Merge the loans of method calls that start exclusive (#3384) [skip ci] (`3fc1cbb2d`).
+- Merge main at Batch 99 (#3384) [skip ci] (`92059d7fe`).
+- Merge the stage case of a loan in two steps (#3384) [skip ci] (`9ad0ef39d`).
+- Cleanup: the docs say that the compiler's driver is hd (#3384) [skip ci] (`059c0dbfa`).
+- Move hd_web wire/LSP/REPL/compile orchestration into selfhost page_stage (#3384) [skip ci] (`f195846dc`).
+- arm64/isel: reassociate base + (scaled +/- C) before GVN/GCM (#3384) [skip ci] (`7b0ee680e`).
+- Batch 101: a method call takes one check for its receiver's loan (#3384) (`6be878db4`).
+- QBE: replace quadratic fillfron/phiins/inter with IDFCalculator and Lengauer-Tarjan (#3384) [skip ci] (`7b8b8a255`).
+- Merge native calls by number that check nothing (#3384) [skip ci] (`3925ad04f`).
+- Merge QBE's phi placement in linear work (#3384) [skip ci] (`89180121f`).
+- QBE: add deterministic filldom/phiins work-count linearity regression test (#3384) [skip ci] (`ae710350b`).
+- hd_engine: gate QBE work-count asserts on Cargo feature testing (#3384) [skip ci] (`c53a96c61`).
+- Batch 102: a native call by number checks nothing, and QBE places phis in linear work (#3384) (`3ee53133a`).
+- Merge the test that counts the work of QBE's phi placement (#3384) [skip ci] (`df41cef1e`).
+- Merge main (3ee53133ac, Batch 102) into lane/qbe-adce (#3384) [skip ci] (`1d70c68e4`).
+- A stage case builds and shows only its own code (#3384) [skip ci] (`8dd502372`).
+- Simplify DriverHost sub-runs to per-run RunState stack and O(N) report dedup (#3384) [skip ci] (`100be8743`).
+- QBE arm64: cost-bound constant multiply decomposition to <=2 ops (#3384) [skip ci] (`7037cb7bf`).
+- Tests: a run of named cases starts from the std that the last one compiled (#3384) [skip ci] (`e6d19073b`).
+- hd test --affected links only the test programs that an edit reaches (#3384) [skip ci] (`4a94a1fe3`).
+- Merge the stage cases that show only their own code (#3384) [skip ci] (`a7943d448`).
+- Merge stage cases that build only their own code (#3384) [skip ci] (`d4c30666b`).
+- Merge hd test --affected that links only what an edit reaches (#3384) [skip ci] (`ad2756fcb`).
+- Cache: an edit of one stage keeps what the stages before it made (#3384) [skip ci] (`558a77ff1`).
+- Unify DriverReq/FrontDone codecs, cache RunState in JobCtx, and add O(1) blob_len (#3384) [skip ci] (`df4528603`).
+- Batch 103: a compiler stage case and `hd test --affected` build only what they need (#3384) (`62c82f1a0`).
+- Merge test runs that start from the std that the last one compiled (#3384) [skip ci] (`eb98194f9`).
+- qbe/arm64: keep madd/msub and ext mul intact in arm64_mul_plan [skip ci] (`9f5da5656`).
+- Merge the tests that keep the std that they compiled (#3384) [skip ci] (`3d1439f6c`).
+- Tests: the first run after an edit of a later stage finds std checked (#3384) [skip ci] (`ef821adc7`).
+- Merge main (Batch 103, 62c82f1a0d) into lane/driver-host-web (#3384) [skip ci] (`d179a8f4b`).
+- Merge a toolchain key for each compiler stage (#3384) [skip ci] (`1182111f1`).
+- Merge fh7bwc (per-stage toolchains, ef821adc73) into lane/driver-host-web (#3384) [skip ci] (`6cd65680f`).
+- Say what the kept suites' cleanup costs, where it walks (#3384) [skip ci] (`026720efa`).
+- Batch 104: an edit of the optimizer or the emitter keeps what std's check made (#3384) (`421315a93`).
+- Merge the browser's session on the driver written in hd (#3384) [skip ci] (`15f6aa344`).
+- Merge loads hoisted out of loops, and dead code found from what is used (#3384) [skip ci] (`4b93ffabc`).
+- Batch 105: the browser runs the driver written in hd, and QBE moves loads out of loops (#3384) (`439d0aab1`).
+- Stop shipping stage .wasm files in release and cargo-install layouts [skip ci] (`ee97064a3`).
+- hd-size: fix HD_WORK scale check, debug cargo-install, and missing-stage diagnostics (#3384) [skip ci] (`ac3692b13`).
+- Merge the install without the stages' Wasm, 35 % smaller (#3384) [skip ci] (`8e08eea03`).
+- Format the packaging tool, and date the breaking changes of v0.0.17 (#3384) [skip ci] (`219820d20`).
+
 ## v0.0.16 — 2026-12-27
 
 Changes since v0.0.15.
