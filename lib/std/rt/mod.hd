@@ -183,7 +183,20 @@ pub use std.rt.file.{
 }
 pub use std.rt.reactor.{Alarm, Source, add_source, before_idle, spent, unwaiting}
 pub use std.rt.names.{ask_names, read_names}
-pub use std.rt.stream.{new_pipe, read_list, read_more, waiting, write_some}
+pub use std.rt.tls.{
+    TRUNCATED as TLS_TRUNCATED,
+    WANT_READ as TLS_WANT_READ,
+    WANT_WRITE as TLS_WANT_WRITE,
+    tls_accept,
+    tls_close,
+    tls_connect,
+    tls_error,
+    tls_handshake,
+    tls_read,
+    tls_socket_error,
+    tls_write,
+}
+pub use std.rt.stream.{MOST as READ_MOST, new_pipe, read_list, read_more, waiting, write_some}
 pub use std.rt.socket.{
     Address,
     accept_next as socket_accept_next,

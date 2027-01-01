@@ -722,6 +722,7 @@ pub let OWN_PROVIDERS: List[OwnProvider] = [
     OwnProvider { path: "std.time.Clock", adapter: "std.time.os_clock" },
     OwnProvider { path: "std.fs.FsRead", adapter: "std.fs.os_reader" },
     OwnProvider { path: "std.fs.FsWrite", adapter: "std.fs.os_writer" },
+    OwnProvider { path: "std.http.Http", adapter: "std.http.os_http" },
     OwnProvider { path: "std.net.Net", adapter: "std.net.os_net" },
     OwnProvider { path: "std.process.Process", adapter: "std.process.os_process" },
 ]
@@ -731,6 +732,7 @@ pub let OWN_PROVIDERS: List[OwnProvider] = [
 ## none that is the host's: such a type only holds a pointer to its state, which it
 ## never changes.
 pub let OWN_HANDLES: List[string] = [
+    "std.http_client_internal.OwnHttp",
     "std.net.OsListener",
     "std.net.OsNet",
     "std.net.OsStream",

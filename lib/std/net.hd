@@ -45,29 +45,18 @@
 # deterministic providers ScriptedNet, ScriptedStream, ScriptedListener,
 # and ScriptedUdp. Sockets are traits, so declaring them is plain hd; the live
 # provider is OsNet on Linux and macOS, and the host's for what OsNet leaves to it.
-use std.cmp.{clamp, max}
+use std.cmp.clamp
 use std.collections.Deque
 use std.convert.From
 use std.task.TimedOut
 use std.format.DebugWriter
 use std.ip_internal.{HostGrant, address_text, ip_address, ip_text, ipv6, is_host, zoned}
 use std.ops.{AsyncDisposable, defer}
-use std.ready_internal.{changes, changes_within, new_wait, shares, system_text}
+use std.ready_internal.{NEVER, changes_within, new_wait, shares, system_text}
 use std.rt
 use std.rt.AsSpan
-use std.rt.{
-    Address,
-    Source,
-    add_source,
-    ask_names,
-    c_path,
-    close_file,
-    host_scope,
-    read_list,
-    read_more,
-    read_names,
-    would_block,
-}
+use std.rt.{Address, Source, close_file, host_scope, read_list, would_block}
+use std.sockets_internal.{LATE, connect_any, heard, look_up, zone_number}
 use std.time.{Duration, ms}
 
 ## Why a lookup or a socket call failed.
@@ -1193,9 +1182,6 @@ struct OsNet:
     # `.None` for a grant with no limit.
     grant: *HostGrant?
 
-# In place of an error of the system, all of which are below 0.
-LATE := 1i64
-
 # What `error` of the call `call` is to the program, which asked for `host` and `port`
 # and got as far as `address`.
 fn os_net_error(
@@ -1213,14 +1199,6 @@ fn os_net_error(
         return .Other("$call ${address_text(&named)}: $text")
     .Other("$call: $text")
 
-# How long a connect may take while there is another address to try, as Node has it.
-fn attempt() -> Duration:
-    250ms
-
-# Whether `address` is one that says nothing without its network: fe80::/10.
-fn is_link_local(address: &Address) -> bool:
-    address.v6 && address.high >> 54 == 0x3FA
-
 impl OsNet:
     # The addresses of `host`, each with `port`, if the grant covers them.
     fn resolve!(&self, host: string, port: u16) -> Result[List[Address], NetError]:
@@ -1233,97 +1211,18 @@ impl OsNet:
         for address in ip_address(&host):
             return .Ok([Address { ...address, port }])
         for (address, zone) in zoned(&host):
-            return match os_zone(&address, zone):
+            return match zone_number(&address, zone):
                 .Some(scope) => .Ok([Address { ...address, port, scope }])
                 .None => .Err(.Dns(host))
-        let mut found = os_names!(host).ok_or(NetError.Dns(host))?
+        let mut found = os_names!(host)?
         for address in &mut found:
             address.port = port
         .Ok(found)
 
-# The addresses of the name `host`, or .None if the system gives none.
-fn os_names!(host: string) -> List[Address]?:
-    source := ask_names(host).ok()?
-    defer(fn() -> void: source.close())
-    let mut answer: List[u8] = []
-    while true:
-        got := read_more(source.file, &mut answer)
-        if got == 0:
-            break
-        if got == -would_block():
-            changes!(source, false)
-        else if got < 0:
-            return .None
-    found := read_names(&answer)
-    if found.is_empty(): .None else: .Some(found)
-
-# The number of the network `zone` of a literal address, as `getaddrinfo` reads it: a
-# name only where the address needs one, else a number.
-fn os_zone(address: &Address, zone: string) -> u32?:
-    # fe80::/10, and ff02::/16 with any flags.
-    if is_link_local(address) || address.high >> 48 & 0xFF0F == 0xFF02:
-        number := rt.socket_network(&c_path(zone))
-        if number != 0:
-            return .Some(number)
-    zone.parse::[u32]().ok()
-
-# `addresses` in the order to try them: the first one's family, then the other, in
-# turns (RFC 8305), and each once.
-fn os_attempts(addresses: &List[Address]) -> List[Address]:
-    let mut first: List[Address] = []
-    let mut other: List[Address] = []
-    let mut seen: Map[(bool, u64, u64), void] = {}
-    for address in addresses:
-        key := (address.v6, address.high, address.low)
-        if seen.contains_key(&key):
-            continue
-        seen[key] = ()
-        if address.v6 == addresses[0].v6:
-            first.push(*address)
-        else:
-            other.push(*address)
-    let mut all: List[Address] = List::with_capacity(first.len() + other.len())
-    for k in 0..max(first.len(), other.len()):
-        all.extend(first.get(k))
-        all.extend(other.get(k))
-    all
-
-# A socket that the thread hears of, or the error.
-fn os_heard(opened: i64) -> Result[*mut Source, i64]:
-    if opened < 0:
-        return .Err(opened)
-    added := add_source(i32(opened))
-    if added.is_err():
-        close_file(i32(opened))
-    added
-
-# A stream to `address`, or the error. It leaves no socket open if it fails or is
-# cancelled.
-fn os_connect!(address: Address, limit: Duration?) -> Result[*mut Source, i64]:
-    opened := rt.open_socket(address.v6, false)
-    if opened < 0:
-        return .Err(opened)
-    got := rt.socket_connect_to(i32(opened), &address)
-    # Linux calls a socket that connects to nothing ended, so it is heard of from now.
-    source := os_heard(opened)?
-    let done = false
-    defer(fn() -> void:
-        if !done:
-            source.close()
-    )
-    if got != 0:
-        if !rt.socket_connecting(got):
-            return .Err(got)
-        wait := new_wait()
-        while true:
-            match rt.socket_outcome(source.file):
-                .Some(0) => break
-                .Some(error) => return .Err(error)
-                .None => pass
-            if changes_within!(source, true, limit, wait):
-                return .Err(LATE)
-    done = true
-    .Ok(source)
+# The addresses of the name `host`.
+fn os_names!(host: string) -> Result[List[Address], NetError]:
+    found := look_up!(host, NEVER).unwrap_or([])
+    if found.is_empty(): .Err(.Dns(host)) else: .Ok(found)
 
 impl Net for OsNet:
     fn lookup!(&mut self, host: string) -> Result[List[string], NetError]:
@@ -1335,24 +1234,16 @@ impl Net for OsNet:
         # An address keeps its spelling, as on Node.
         if ip_address(&host).is_some() || zoned(&host).is_some():
             return .Ok([host])
-        found := os_names!(host).ok_or(NetError.Dns(host))?
+        found := os_names!(host)?
         .Ok([for address in &found => ip_text(address)])
 
     fn connect!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpStream, NetError]:
         found := self.resolve!(host, port)?
-        addresses := os_attempts(&found)
-        # The first failure says why, whatever the others were.
-        let failed: NetError? = .None
-        for k in 0..addresses.len():
-            let limit: Duration? = if k + 1 < addresses.len(): .Some(attempt()) else: .None
-            match os_connect!(addresses[k], limit):
-                .Ok(source) => return .Ok(os_stream(source))
-                .Err(error) =>
-                    if failed.is_none():
-                        failed = .Some(
-                            os_net_error(error, "connect", .Some(addresses[k]), host, port),
-                        )
-        .Err(failed.unwrap_or(.Dns(host)))
+        if found.is_empty():
+            return .Err(.Dns(host))
+        match connect_any!(&found):
+            .Ok(source) => .Ok(os_stream(source))
+            .Err(why) => .Err(os_net_error(why.error, "connect", .Some(why.address), host, port))
 
     fn listen!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpListener, NetError]:
         found := self.resolve!(host, port)?
@@ -1396,7 +1287,7 @@ fn os_bound(address: &Address, listens: bool) -> Result[*mut Source, i64]:
     if got < 0:
         close_file(i32(opened))
         return .Err(got)
-    os_heard(opened)
+    heard(opened)
 
 fn os_address(source: *mut Source) -> Result[(string, u16), NetError]:
     match rt.socket_own_address(os_open(source)?):
@@ -1544,7 +1435,7 @@ impl TcpListener for OsListener:
         while true:
             got := rt.socket_accept_next(os_open(state.source)?)
             if got != -would_block():
-                return match os_heard(got):
+                return match heard(got):
                     .Ok(source) => .Ok(os_stream(source))
                     .Err(error) => .Err(os_net_error(error, "accept", .None))
             if changes_within!(state.source, false, limit, wait):

@@ -138,13 +138,17 @@ pub fn bridge(pool: &mut Pool, paths: &mut Paths, key: u32, own: bool) -> HostBr
     for b in &BRIDGES:
         if b.public_path == path:
             wire := at_path(paths, b.wire_path)?
-            adapter := at_path(paths, b.adapter)?
+            adapter := at_path(paths, own_adapter(path, own).unwrap_or(b.adapter))?
             return .Some(HostBridge { wire: pool.bare_trait(wire), adapter })
-    if own:
-        for p in &OWN_PROVIDERS:
-            if p.path == path:
-                return .Some(HostBridge { wire: key, adapter: at_path(paths, p.adapter)? })
-    .None
+    adapter := own_adapter(path, own)?
+    .Some(HostBridge { wire: key, adapter: at_path(paths, adapter)? })
+
+# The adapter by which a native program, `own`, makes the calls of the capability at
+# `path` itself.
+fn own_adapter(path: string, own: bool) -> string?:
+    if !own:
+        return .None
+    OWN_PROVIDERS.find(fn(p): p.path == path).map(fn(p): p.adapter)
 
 fn lists(among: &List[HostTrait], path: string) -> bool:
     among.any(fn(t): t.std_path == path)

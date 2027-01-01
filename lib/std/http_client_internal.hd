@@ -1,0 +1,524 @@
+# The HTTP client of a native program: HTTP/1.1 over its own sockets, and TLS by the
+# system's library. The compiler puts it before the host's (`OWN_PROVIDERS` of
+# `selfhost/src/host_abi/table.hd`), which keeps the calls of a durable run, a replay and
+# a test case (`host_scope`).
+#
+# Prior art: Go's `net/http` transport, over its netpoller. Each request has a connection
+# of its own, as the other hosts' have, and closes it: `Connection: close`.
+#
+# Cost: a request waits in the program's own event loop, on no thread but the one that
+# looks up its name. A body that comes is moved once, into the response.
+use std.collections.Map
+use std.compress.decompress
+use std.http.{Method, WireHttp, WireHttpError, WireRequest, WireResponse}
+use std.http1_internal.{Body, Framing, Inbox, Outgoing, ResponseHead, head_bytes, request_head}
+use std.ip_internal.{HostGrant, ip_address}
+use std.mem.replace
+use std.ops.defer
+use std.ready_internal.{NEVER, after, changes_until, shares, system_text}
+use std.rt
+use std.rt.{AsSpan, ByteBuffer, Source, monotonic, read_list, would_block, write_some}
+use std.sockets_internal.{LATE, connect_any, look_up}
+use std.time.Duration
+use std.url.Url
+use std.url_internal.{client_url_parts, client_url_path, redirect_url}
+
+# How long a request may take, its redirects included.
+WHOLE := 30_000_000_000i64
+
+# The most that a head may have, and the lines of a chunked body beside its data.
+HEAD := 65_536usize
+
+# The most bytes of a body, before and after its codings.
+BODY := 67_108_864usize
+
+# --- Connections ---
+
+# Why a connection is of no more use.
+enum Trouble:
+    Late
+    # An error of the system.
+    System(error: i64)
+    # What the TLS library says (`std.rt.tls`).
+    Tls(code: i64)
+
+impl Trouble:
+    fn error(&self) -> WireHttpError:
+        match self:
+            .Late => .Timeout
+            .System(error) => .Connect(system_text(error))
+            .Tls(code) =>
+                match rt.tls_socket_error(code):
+                    .Some(error) => .Connect(system_text(-error))
+                    .None =>
+                        text := rt.tls_error(code)
+                        if code == rt.TLS_TRUNCATED: .Connect(text) else: .Tls(text)
+
+struct Line:
+    source: *mut Source
+    # The library's own, or 0.
+    tls: usize = 0
+    # How many bytes the last read took.
+    usual: usize = 0
+
+impl Line:
+    fn close(&mut self) -> void:
+        if self.tls != 0:
+            rt.tls_close(self.tls)
+            self.tls = 0
+        self.source.close()
+
+# Waits for what a call of the TLS library asked for with `code`.
+fn tls_wait!(line: *mut Line, code: i64, deadline: i64) -> Result[void, Trouble]:
+    writes := code == rt.TLS_WANT_WRITE
+    if !writes && code != rt.TLS_WANT_READ:
+        return .Err(.Tls(code))
+    if changes_until!(line.source, writes, deadline): .Err(.Late) else: .Ok(())
+
+# Some bytes that came, or none at the end.
+fn read!(line: *mut Line, deadline: i64) -> Result[List[u8], Trouble]:
+    shares!()
+    while true:
+        if line.tls != 0:
+            # The most that one record holds.
+            let mut out: List[u8] = []
+            got := rt.tls_read(line.tls, out.spare(16_384).address, 16_384)
+            if got >= 0:
+                out.advance(usize(got))
+                return .Ok(out)
+            tls_wait!(line, got, deadline)?
+            continue
+        match read_list(line.source.file, rt.READ_MOST, line.usual):
+            .Ok(bytes) =>
+                line.usual = bytes.len()
+                return .Ok(bytes)
+            .Err(error) =>
+                if error != -would_block():
+                    return .Err(.System(error))
+                if changes_until!(line.source, false, deadline):
+                    return .Err(.Late)
+    .Ok([])
+
+fn write!(line: *mut Line, bytes: List[u8], deadline: i64) -> Result[void, Trouble]:
+    let at = 0usize
+    while at < bytes.len():
+        shares!()
+        from := bytes.span_base().address + at
+        got := if line.tls != 0:
+            rt.tls_write(line.tls, from, bytes.len() - at)
+        else:
+            write_some(line.source.file, from, bytes.len() - at)
+        if got >= 0:
+            at += usize(got)
+        else if line.tls != 0:
+            tls_wait!(line, got, deadline)?
+        else if got != -would_block():
+            return .Err(.System(got))
+        else if changes_until!(line.source, true, deadline):
+            return .Err(.Late)
+    .Ok(())
+
+# --- Targets ---
+
+# Where a request goes.
+struct Target:
+    tls: bool
+    # In lower case, and with no brackets.
+    host: string
+    port: u16
+    # The value of `Host`.
+    authority: string
+    path: string
+
+# What the absolute URL `text` names, or .None if it is no target of HTTP.
+fn target_of(text: string) -> Target?:
+    url := Url::parse(text).ok()?
+    parts := client_url_parts(text)
+    tls := match parts.scheme?.to_ascii_lowercase():
+        "http" => false
+        "https" => true
+        _ => return .None
+    authority := parts.authority?
+    # No user and password goes along (r-std-http.url.absolute-target).
+    if authority.contains("@"):
+        return .None
+    written := url.host?.to_ascii_lowercase()
+    if written.is_empty() || written.contains("%"):
+        return .None
+    usual := if tls: 443u16 else: 80
+    port := url.port.unwrap_or(usual)
+    bare := written.strip_prefix("[").unwrap_or(written).strip_suffix("]").unwrap_or(written)
+    shown := if bare.contains(":"): "[$bare]" else: bare
+    path := client_url_path(parts.path)
+    query := match parts.query:
+        .Some(query) => "?$query"
+        .None => ""
+    .Some(
+        Target {
+            tls,
+            host: bare,
+            port,
+            authority: if port == usual: shown else: "$shown:$port",
+            path: if path.is_empty(): "/$query" else: "$path$query"
+        }
+    )
+
+# --- Requests ---
+
+# One request and its answer, to one target.
+struct Sending:
+    target: Target
+    method: string
+    # With what goes before the body.
+    head: List[u8]
+    body: List[u8]
+    tail: List[u8]
+
+fn is_token(text: string) -> bool:
+    !text.is_empty() && !text.to_utf8().any(fn(byte): !token_byte(*byte))
+
+fn token_byte(byte: u8) -> bool:
+    match byte:
+        48..=57 => true
+        65..=90 => true
+        97..=122 => true
+        _ => "!#\$%&'*+-.^_`|~".to_utf8().contains(&byte)
+
+fn names(headers: &List[(string, string)], name: string) -> bool:
+    headers.any(fn(pair): pair._0.eq_ignore_ascii_case(name))
+
+fn method_text(method: &Method) -> string:
+    match method:
+        .Get => "GET"
+        .Head => "HEAD"
+        .Post => "POST"
+        .Put => "PUT"
+        .Patch => "PATCH"
+        .Delete => "DELETE"
+        .Options => "OPTIONS"
+        .Other(name) => name
+
+fn sending(
+    target: Target,
+    method: string,
+    headers: &List[(string, string)],
+    body: List[u8],
+) -> Result[Sending, WireHttpError]:
+    if !is_token(method):
+        return .Err(.Other("Method must be a valid HTTP token [\"$method\"]"))
+    let mut fields: List[(string, string)] = []
+    if !names(headers, "host"):
+        fields.push(("host", target.authority))
+    for (name, value) in headers:
+        if !is_token(name):
+            return .Err(.Other("Header name must be a valid HTTP token [\"$name\"]"))
+        for c in value.chars():
+            scalar := rt.char_scalar(c)
+            if scalar > 255 || scalar == 127 || scalar < 32 && scalar != 9:
+                return .Err(.Other("Invalid character in header content [\"$name\"]"))
+        fields.push((name, value))
+    if !names(headers, "accept-encoding"):
+        # A part of a coded body has no meaning of its own.
+        codings := if names(headers, "range"): "identity" else: "gzip, deflate"
+        fields.push(("accept-encoding", codings))
+    # A caller that asks for chunks gets the whole body as one.
+    chunked := headers.any(
+        fn(pair):
+            (
+                pair._0.eq_ignore_ascii_case("transfer-encoding")
+                && pair._1.eq_ignore_ascii_case("chunked")
+            )
+    )
+    framing := if chunked:
+        Framing.Chunked
+    else if body.is_empty():
+        Framing.None
+    else:
+        Framing.Length(u64(body.len()))
+    method := method.to_ascii_uppercase()
+    text := request_head(method, target.path, &fields, framing, keep_alive=false)
+        .map_err(fn(fault): WireHttpError.Other("$fault"))?
+    wrong := WireHttpError.Other("Invalid character in header content")
+    let mut head = head_bytes(text).ok_or(wrong)?
+    let mut out = Outgoing::new(framing)
+    let (before, after) = out.frame(body.len()).map_err(fn(fault): WireHttpError.Other("$fault"))?
+    end := out.end(&[]).map_err(fn(fault): WireHttpError.Other("$fault"))?
+    head.extend(before.to_utf8())
+    .Ok(Sending { target, method, head, body, tail: (after + end).to_utf8() })
+
+# The time limits of one hop (r-std-http.settings.phase-timeouts).
+struct Limits:
+    whole: i64
+    connect: Duration?
+    handshake: Duration?
+    header: Duration?
+    body: Duration?
+
+impl Limits:
+    # When a phase ends that starts now.
+    fn phase(&self, limit: Duration?) -> i64:
+        end := limit.map_or(NEVER, fn(limit): after(limit))
+        if end < self.whole: end else: self.whole
+
+struct Secrets:
+    roots: string
+    chain: string
+    key: string
+
+fn connected!(
+    target: &Target,
+    limits: &Limits,
+    secrets: &Secrets,
+) -> Result[*mut Line, WireHttpError]:
+    host := target.host
+    port := target.port
+    deadline := limits.phase(limits.connect)
+    let mut found: List[rt.Address] = []
+    match ip_address(&host):
+        .Some(address) => found.push(address)
+        .None =>
+            found = look_up!(host, deadline).map_err(fn(late): WireHttpError.Timeout)?
+            if found.is_empty():
+                return .Err(.Dns(host))
+    for address in &mut found:
+        address.port = port
+    got := connect_any!(&found, deadline)
+    source := match got:
+        .Ok(source) => source
+        .Err(why) =>
+            if why.late || why.error == LATE && why.tried == 1:
+                return .Err(.Timeout)
+            # Node's error for several addresses has no text.
+            if why.tried > 1:
+                return .Err(.Connect(""))
+            if rt.socket_refused(why.error):
+                return .Err(.Connect("connect ECONNREFUSED $host:$port"))
+            return .Err(.Connect(system_text(why.error)))
+    _ := rt.socket_set_nodelay(source.file, true)
+    # The caller closes it, or this if the handshake fails or is cancelled.
+    line := box(Line { source })
+    if !target.tls:
+        return .Ok(line)
+    let done = false
+    defer(fn() -> void:
+        if !done:
+            line.close()
+    )
+    until := limits.phase(limits.handshake)
+    line.tls = rt.tls_connect(
+        i64(source.file),
+        host,
+        "\u{8}http/1.1",
+        secrets.roots,
+        secrets.chain,
+        secrets.key,
+    )
+    if line.tls == 0:
+        return .Err(.Tls("no memory for TLS"))
+    while true:
+        # A phase of no time ends before it does anything.
+        if monotonic() >= until:
+            return .Err(.Timeout)
+        code := rt.tls_handshake(line.tls)
+        if code >= 0:
+            break
+        tls_wait!(line, code, until).map_err(fn(e): e.error())?
+    done = true
+    .Ok(line)
+
+fn fault[E < Display](error: E) -> WireHttpError:
+    .Connect("$error")
+
+# The head of the answer, after those that only say that it is to come.
+fn answer_head!(
+    line: *mut Line,
+    inbox: *mut Inbox,
+    method: string,
+    deadline: i64,
+) -> Result[ResponseHead, WireHttpError]:
+    while true:
+        match inbox.response(method, HEAD).map_err(fn(e): fault(e))?:
+            .Some(head) =>
+                if head.status >= 200 || head.status == 101:
+                    return .Ok(head)
+            .None =>
+                bytes := read!(line, deadline).map_err(fn(e): e.error())?
+                if bytes.is_empty():
+                    return .Err(.Connect("the connection ended before the response"))
+                inbox.push(bytes)
+
+# The whole body after `head`.
+fn answer_body!(
+    line: *mut Line,
+    inbox: *mut Inbox,
+    framing: Framing,
+    deadline: i64,
+) -> Result[List[u8], WireHttpError]:
+    match framing:
+        .Length(bytes) if bytes > u64(BODY) => return .Err(.OutputTooLarge)
+        .Tunnel => return .Ok([])
+        _ => pass
+    let mut body = Body::new(framing, HEAD)
+    let mut out: List[u8] = []
+    while true:
+        match body.next(&mut *inbox, BODY).map_err(fn(e): fault(e))?:
+            .Data(bytes) =>
+                if bytes.len() > BODY - out.len():
+                    return .Err(.OutputTooLarge)
+                if out.is_empty():
+                    out = bytes
+                else:
+                    let mut bytes = bytes
+                    out.append(&mut bytes)
+            .End(_) => return .Ok(out)
+            .More =>
+                bytes := read!(line, deadline).map_err(fn(e): e.error())?
+                if bytes.is_empty():
+                    body.close().map_err(fn(e): fault(e))?
+                    return .Ok(out)
+                inbox.push(bytes)
+
+# The codings of a body, the first applied first, of those that this can undo.
+fn codings_of(headers: &List[(string, string)]) -> Result[List[string], WireHttpError]:
+    let mut out: List[string] = []
+    for (name, value) in headers:
+        if name != "content-encoding":
+            continue
+        for part in value.split(","):
+            coding := part.trim().to_ascii_lowercase()
+            if coding != "gzip" && coding != "deflate" && coding != "identity":
+                shown := if coding.is_empty(): value else: coding
+                return .Err(.InvalidContentEncoding(shown))
+            out.push(coding)
+    .Ok(out)
+
+fn decoded(body: List[u8], codings: &List[string]) -> Result[List[u8], WireHttpError]:
+    let mut bytes = body
+    for coding in codings.iter().rev():
+        if coding == "identity":
+            continue
+        got := decompress(bytes, if coding == "gzip": .Gzip else: .Zlib, BODY)
+        bytes = match got:
+            .Ok(plain) => plain
+            .Err(.TooLarge(_)) => return .Err(.OutputTooLarge)
+            .Err(_) => return .Err(.InvalidContentEncoding(*coding))
+    .Ok(bytes)
+
+# The fields with names in lowercase, those of one name together in their order, as each
+# host gives them.
+fn grouped(fields: &List[(string, string)]) -> List[(string, string)]:
+    let mut places = Map::[string, usize].new()
+    let mut out: List[(usize, (string, string))] = []
+    for (name, value) in fields:
+        name := name.to_ascii_lowercase()
+        next := places.len()
+        out.push((*places.get_or_insert(name, next), (name, value)))
+    out.sort_by_key(fn(field): field._0)
+    [for (_, field) in out => field]
+
+fn exchange!(
+    sending: Sending,
+    limits: &Limits,
+    secrets: &Secrets,
+) -> Result[WireResponse, WireHttpError]:
+    line := connected!(&sending.target, limits, secrets)?
+    defer(fn() -> void: line.close())
+    let mut first = sending.head
+    let mut body = sending.body
+    # A short body goes with its head, in one packet.
+    if body.len() <= 16_384:
+        first.append(&mut body)
+    let mut tail = sending.tail
+    (if body.is_empty(): &mut first else: &mut body).append(&mut tail)
+    let mut sent = write!(line, first, limits.whole)
+    if sent.is_ok():
+        sent = write!(line, body, limits.whole)
+    # A server may answer and close before it has read a body that it does not want.
+    match &sent:
+        .Err(.System(_)) => pass
+        .Err(trouble) => return .Err(trouble.error())
+        .Ok(_) => pass
+    # Both readers of the connection take from it.
+    inbox := box(Inbox::new())
+    got := answer_head!(line, inbox, sending.method, limits.phase(limits.header))
+    if got.is_err():
+        for trouble in sent.err():
+            return .Err(trouble.error())
+    head := got?
+    let mut headers = grouped(&head.fields)
+    codings := if head.framing == .None || head.framing == .Tunnel: [] else: codings_of(&headers)?
+    raw := answer_body!(line, inbox, head.framing, limits.phase(limits.body))?
+    plain := decoded(raw, &codings)?
+    if !codings.is_empty():
+        headers = headers.into_iter()
+            .filter(fn(pair): pair._0 != "content-encoding" && pair._0 != "content-length")
+            .collect()
+    .Ok(WireResponse { status: head.status, headers, body: plain })
+
+# --- The provider ---
+
+## The client of a program that may reach what `scope` says (`host_scope`): `*`, or `=` and
+## the entries of its grant.
+pub struct OwnHttp:
+    # `.None` for a grant with no limit.
+    grant: *HostGrant?
+
+pub fn own_http(scope: string) -> OwnHttp:
+    if scope == "*":
+        return OwnHttp { grant: .None }
+    entries := scope.slice(1, scope.len()).split("\0").filter(fn(e): !e.is_empty()).collect()
+    # Each derived provider has it.
+    OwnHttp { grant: .Some(box(HostGrant::new(entries))) }
+
+impl OwnHttp:
+    fn granted(&self, url: string) -> Result[Target, WireHttpError]:
+        target := target_of(url).ok_or(WireHttpError.InvalidUrl(url))?
+        for grant in self.grant:
+            if !grant.covers(target.host, target.port):
+                return .Err(.NotGranted(target.host))
+        .Ok(target)
+
+impl WireHttp for OwnHttp:
+    fn send!(&mut self, request: WireRequest) -> Result[WireResponse, WireHttpError]:
+        # Before anything is looked up or sent (r-std-http.settings.preflight).
+        if request.dns_servers.is_some():
+            return .Err(.UnsupportedSetting("resolver"))
+        let (chain, key) = match &request.tls_identity:
+            .Some(identity) => (identity.certificate_chain, identity.private_key)
+            .None => ("", "")
+        secrets := Secrets { roots: request.tls_roots.join("\n"), chain, key }
+        limits := Limits {
+            whole: monotonic().saturating_add(WHOLE),
+            connect: request.connect_timeout,
+            handshake: request.tls_handshake_timeout,
+            header: request.response_header_timeout,
+            body: request.body_read_timeout,
+        }
+        let url = request.url
+        let method = method_text(&request.method)
+        let mut body = request.body
+        let left = request.redirects
+        while true:
+            target := self.granted(url)?
+            # The next hop may send it again.
+            sent := if left == 0: replace(&mut body, []) else: body.clone()
+            hop := sending(target, method, &request.headers, sent)?
+            response := exchange!(hop, &limits, &secrets)?
+            location := response.headers.find(fn(pair): pair._0 == "location").map(fn(p): p._1)
+            let .Some(to) = location else:
+                return .Ok(WireResponse { ...response, url })
+            moved := [301u16, 302, 303, 307, 308].contains(&response.status)
+            if request.redirects == 0 || !moved:
+                return .Ok(WireResponse { ...response, url })
+            if to.to_utf8().any(fn(byte): *byte < 33 || *byte > 126):
+                return .Err(.InvalidUrl(to))
+            next := redirect_url(url, to)
+            if Url::parse(next).is_err():
+                return .Err(.Other("Invalid URL"))
+            if left == 0:
+                return .Err(.TooManyRedirects(next))
+            left -= 1
+            if response.status == 303 || (response.status <= 302 && method == "POST"):
+                method = "GET"
+                body = []
+            url = next

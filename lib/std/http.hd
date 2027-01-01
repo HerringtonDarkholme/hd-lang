@@ -44,6 +44,7 @@
 # (src/commands/http-host.ts).
 use std.convert.From
 use std.url.{Url, UrlError}
+use std.http_client_internal.own_http
 use std.ip_internal.ip_address
 pub use std.url_internal.{FormError}
 use std.url_internal.{
@@ -62,7 +63,7 @@ use std.io.{IoError, Read, Write}
 use std.collections.Deque
 use std.ops.AsyncDisposable
 use std.mem.replace
-use std.rt.{utf8_valid_len, string_from_bytes, WaitCell, wait_cell, wait_signal}
+use std.rt.{WaitCell, host_scope, string_from_bytes, utf8_valid_len, wait_cell, wait_signal}
 use std.text.{StringBuilder, Parse}
 use std.hash.Hasher
 use std.format.DebugWriter
@@ -3129,6 +3130,15 @@ fn unsupported(name: string) -> *mut dyn Http:
 fn host_provider[W < WireHttp & 'static](wire: W) -> *mut dyn Http:
     # Both boxes escape: the returned trait provider retains its erased wire provider.
     box(HostHttp { wire: box(wire), settings: HostSettings {} })
+
+# A native program sends its requests itself, unless the host keeps them (`OWN_PROVIDERS`
+# of `selfhost/src/host_abi/table.hd`).
+fn os_http[W < WireHttp & 'static](wire: W) -> *mut dyn Http:
+    match host_scope("Http"):
+        "" => host_provider(wire)
+        scope =>
+            # Every derived provider has the one client, which no call changes.
+            box(HostHttp { wire: box(own_http(scope)), settings: HostSettings {} })
 
 # A host provider's transport settings; each derived provider holds its own
 # copy, so no setting call changes the provider it was called on.

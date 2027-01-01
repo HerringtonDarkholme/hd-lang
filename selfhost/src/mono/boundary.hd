@@ -39,7 +39,7 @@ pub fn note_boundary_codecs(cx: &mut Cx, roots: &List[(u32, u32)]) -> Outcome[vo
     while true:
         let .Some((key, root)) = keys.pop() else:
             break
-        match cx.env.host_bridge(key):
+        match cx.env.host_bridge(key, false):
             .Some(bridge) if bridge.wire != key =>
                 keys.push((bridge.wire, root))
                 continue
@@ -125,7 +125,7 @@ fn note_value(
                 if !out && is_trait_value(cx.pool, inner):
                     # The wrapper builds a handle value; the reference's
                     # permission stays in the boundary key.
-                    let (provider, value) = match cx.env.host_bridge(inner):
+                    let (provider, value) = match cx.env.host_bridge(inner, true):
                         .Some(bridge) => (bridge.adapter, bridge.wire)
                         .None => (cx.env.host_items().host_provider, inner)
                     at := cx.pool.list(&[value])

@@ -13,9 +13,10 @@
 # rule, which is Node's own `requireHostHeader`; httparse and hyper's `proto/h1`, whose
 # body decoder this one follows; and Go's `net/http`, whose count of a chunked body's
 # extra bytes closed CVE-2023-39326.
+use std.cmp.min
 use std.collections.Set
 use std.mem.replace
-use std.rt.{bytes_at, bytes_index_set, bytes_len, bytes_slice, find_byte}
+use std.rt.{bytes_at, bytes_index_set, bytes_len, bytes_slice, char_scalar, find_byte}
 use std.text.StringBuilder
 
 ## Why bytes are not a message, or a message can't be bytes.
@@ -145,7 +146,7 @@ impl Inbox:
         if self.at == 0 && self.bytes.len() <= most:
             self.go(0)
             return replace(&mut self.bytes, [])
-        to := self.at + self.len().min(most)
+        to := self.at + min(self.len(), most)
         part := self.bytes.slice(self.at, to)
         self.go(to)
         part
@@ -158,7 +159,7 @@ impl Inbox:
     # Ends the line that starts at `line` if its end came, and says whether it is empty.
     # It must end within `most` bytes of `at`.
     fn next_line(&mut self, most: usize) -> Result[bool?, Fault]:
-        to := self.at + self.len().min(most)
+        to := self.at + min(self.len(), most)
         end := find_byte(&self.bytes, self.seen, to, 10)
         if end == to:
             self.seen = to
@@ -183,9 +184,8 @@ impl Inbox:
                 self.skipped += 2
                 self.go(self.line)
                 continue
-            # Only the value of a field may hold a byte above 127: the rest refuses what
-            # such a byte turns into.
-            text := string::from_utf8_lossy(self.bytes.slice(self.at, self.line))
+            # Only the value of a field may hold a byte above 127: the rest refuses it.
+            text := latin1_text(self.bytes.slice(self.at, self.line))
             self.go(self.line)
             self.skipped = 0
             return .Ok(.Some(text))
@@ -205,6 +205,34 @@ impl Inbox:
         .Ok(.Some(response_of(text, method)?))
 
 # --- Heads ---
+
+# The bytes of a head as text: each is the character of its number, as in Node and in
+# the Fetch standard, since a field has no encoding to go by (RFC 9110 §5.5).
+fn latin1_text(bytes: List[u8]) -> string:
+    if !bytes.any(fn(byte): *byte > 127):
+        return string::from_utf8_lossy(bytes)
+    let mut out: List[u8] = List::with_capacity(bytes.len() + 16)
+    for byte in bytes:
+        if byte > 127:
+            out.push(0xC0 | byte >> 6)
+            out.push(0x80 | byte & 0x3F)
+        else:
+            out.push(byte)
+    string::from_utf8_lossy(out)
+
+## The bytes of a head that is to be sent, each character's number, or `.None` if one has
+## no byte for that.
+pub fn head_bytes(text: string) -> List[u8]?:
+    bytes := text.to_utf8()
+    if !bytes.any(fn(byte): *byte > 127):
+        return .Some(bytes)
+    let mut out: List[u8] = List::with_capacity(bytes.len())
+    for c in text.chars():
+        scalar := char_scalar(c)
+        if scalar > 255:
+            return .None
+        out.push(u8(scalar))
+    .Some(out)
 
 # Sets of bytes, as four words (`bytes_index_set`).
 # All but the characters of a token.
@@ -295,7 +323,7 @@ fn response_of(text: string, method: string) -> Result[ResponseHead, Fault]:
     end := line_end(text, 0)?
     line := bytes_slice(text, 0, end)
     size := bytes_len(line)
-    minor := minor_of(bytes_slice(line, 0, size.min(8)))?
+    minor := minor_of(bytes_slice(line, 0, min(size, 8)))?
     # The space after the status is often left out with the reason.
     if size < 12 || bytes_at(line, 8) != 32 || size > 12 && bytes_at(line, 12) != 32:
         return .Err(.Syntax("no status"))
@@ -313,7 +341,7 @@ fn response_of(text: string, method: string) -> Result[ResponseHead, Fault]:
     .Ok(
         ResponseHead {
             status: u16(status),
-            reason: bytes_slice(line, size.min(13), size),
+            reason: bytes_slice(line, min(size, 13), size),
             minor,
             fields,
             framing,
@@ -1061,7 +1089,7 @@ DELETE /last 1 Host=x,Connection=close,Content-Length=0, 0 close Framing.Length(
         inbox.push("Content-Length: 18446744073709551615\r\n\r\n".to_utf8())
         head := inbox.request(LIMIT).unwrap().unwrap()
         assert_equal(head.framing, Framing.Length(0xFFFFFFFFFFFFFFFF))
-        assert_equal(head.fields[1], ("A", "b\u{FFFD}"))
+        assert_equal(head.fields[1], ("A", "b\u{E9}"))
 
     # What a chunked body of these bytes says.
     fn after_head(parts: List[List[u8]]) -> string:

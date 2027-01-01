@@ -596,7 +596,7 @@ pub fn redirect_url(base: string, location: string) -> string:
 
 # RFC 3986 section 5.2.4. Each byte is visited once; each segment is
 # pushed/popped once. Avoid repeated suffix copies and output-prefix scans.
-fn client_url_path(path: string) -> string:
+pub fn client_url_path(path: string) -> string:
     bytes := path.to_utf8()
     let mut segments: List[string] = []
     let at = 0

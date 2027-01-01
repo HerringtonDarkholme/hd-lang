@@ -55,6 +55,26 @@ pub fn changes_within!(
     changes!(source, writes)
     false
 
+## The time that no clock reaches.
+pub let NEVER: i64 = 0x7FFF_FFFF_FFFF_FFFF
+
+## Waits as [`changes`] does, until [`monotonic`] is at `deadline`: whether that time has
+## come. Who asked the system before misses nothing that came at the last moment.
+pub fn changes_until!(source: *mut Source, writes: bool, deadline: i64) -> bool:
+    if deadline == NEVER:
+        changes!(source, writes)
+        return false
+    if monotonic() >= deadline:
+        return true
+    alarm := Alarm::new(deadline, source.cell(writes))
+    changes!(source, writes)
+    # This keeps the alarm until here, and its end takes it from the others.
+    !alarm.is_set()
+
+## The time `limit` from now.
+pub fn after(limit: Duration) -> i64:
+    monotonic().saturating_add(limit.as_nanos())
+
 ## The text of a failed call, as Rust's `io::Error` has it: C's own, and its number.
 pub fn system_text(error: i64) -> string:
     "${string::from_utf8_lossy(error_text(-error))} (os error ${-error})"
