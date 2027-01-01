@@ -6,79 +6,81 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $copy_out (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i32)
+  (func $copy_out (param $xs i32) (param $i'1 i32) (local $i'2 i32) (local $c.name.0 i32) (local $c.name.1 i32) (local $c.items i32) (local $c.b i64) (local $c.a i64)
     ;; 16 |     let mut c = xs[i]
-    local.get $i
     local.get $xs
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i'1
+    i32.le_u
     if
       call $rt:panic
       unreachable
     end
     local.get $xs
     i32.load $heap
-    local.get $i
+    local.get $i'1
     i32.const 32
     i32.mul
     i32.add
-    local.tee $t0
-    i64.load $heap offset=8
-    local.get $t0
+    local.tee $i'2
     i64.load $heap offset=16
-    local.set $t1
-    local.get $t0
+    local.set $c.b
+    local.get $i'2
     i32.load $heap
-    local.set $t2
-    local.get $t0
+    local.tee $c.name.0
+    local.get $i'2
     i32.load $heap offset=4
-    local.set $t3
-    local.get $t0
+    local.set $c.name.1
+    local.get $i'2
     i32.load $heap offset=24
-    local.set $t0
+    local.set $c.items
+    local.get $i'2
+    i64.load $heap offset=8
     ;; 17 |     c.a += 1
     i64.const 1
     i64.add
+    local.tee $c.a
     ;; 18 |     xs[i] = c
-    local.set $t4
-    local.get $t2
+    local.get $i'1
+    local.set $i'2
+    drop
     call $retain
-    local.get $t0
+    local.get $c.items
     call $retain_known
     local.get $xs
     i32.load $heap
-    local.get $i
+    local.get $i'2
     i32.const 32
     i32.mul
     i32.add
-    local.tee $t5
+    local.tee $i'1
     i32.load $heap
-    local.get $t5
+    local.get $i'1
     i32.load $heap offset=24
-    local.set $t5
+    local.set $i'1
     call $rt:release_ref
-    local.get $t5
+    local.get $i'1
     call $rt:release_known
     local.get $xs
     i32.load $heap
-    local.get $i
+    local.get $i'2
     i32.const 32
     i32.mul
     i32.add
-    local.tee $xs
-    local.get $t4
+    local.tee $i'1
+    local.get $c.a
     i64.store $heap offset=8
-    local.get $xs
-    local.get $t1
+    local.get $i'1
+    local.get $c.b
     i64.store $heap offset=16
-    local.get $xs
-    local.get $t2
+    local.get $i'1
+    local.get $c.name.0
     i32.store $heap
-    local.get $xs
-    local.get $t3
+    local.get $i'1
+    local.get $c.name.1
     i32.store $heap offset=4
-    local.get $xs
-    local.get $t0
+    local.get $i'1
+    local.get $c.items
     i32.store $heap offset=24
   )
 )

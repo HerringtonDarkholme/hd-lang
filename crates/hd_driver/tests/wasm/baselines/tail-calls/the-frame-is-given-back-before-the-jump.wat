@@ -49,11 +49,10 @@
       i32.const 16
       i32.add
       global.set $stack
-    ;; 19 |     if n > 5:
-    end
     ;; 22 |     twice(k)
+    end
     local.get $n
-    return_call $twice
+    call $twice
   )
   (func $bump (param $r i32) (result i64)
     ;; 10 |     *r = *r + 1

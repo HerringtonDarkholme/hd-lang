@@ -14,7 +14,7 @@
     local.get $label.0
     local.get $label.1
   )
-  (func $"impl Disposable for Guard.dispose" (param $self'1 i32) (local $self'2 i32) (local $value.0 i32) (local $size i32) (local $t0 i32)
+  (func $"impl Disposable for Guard.dispose" (param $self'1 i32) (local $value.0 i32) (local $size i32) (local $self'2 i32) (local $self'3 i32)
     ;; 14 |         self.log.push(self.label)
     local.get $self'1
     i32.load $heap
@@ -31,58 +31,60 @@
     end
     local.get $self'1
     i32.load $heap offset=4
+    local.tee $value.0
     local.get $self'1
     i32.load $heap offset=8
     local.set $self'1
-    local.tee $value.0
+    local.tee $self'3
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $value.0
+      local.get $self'3
       call $retain
     end
     local.get $self'2
+    local.set $self'3
+    local.get $self'2
     i32.load $heap offset=8
-    local.set $size
+    local.tee $size
     local.get $self'2
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
-      local.get $self'2
+      local.get $self'3
       i32.const 0
       call_indirect $table0 (param i32)
     end
-    local.get $self'2
+    local.get $self'3
     i32.load $heap
     local.get $size
     i32.const 8
     i32.mul
     i32.add
-    local.tee $t0
+    local.tee $self'2
     local.get $value.0
     i32.store $heap
-    local.get $t0
+    local.get $self'2
     local.get $self'1
     i32.store $heap offset=4
-    local.get $self'2
+    local.get $self'3
     local.get $size
     i32.const 1
     i32.add
     i32.store $heap offset=8
-    local.get $self'2
+    local.get $self'3
     if
-      local.get $self'2
+      local.get $self'3
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $self'2
+        local.get $self'3
         call $rt:release_known
       end
     end
   )
-  (func $work (param $log i32) (param $label.0 i32) (param $label.1 i32) (local $size i32) (local $t0 i32)
+  (func $work (param $log i32) (param $label.0 i32) (param $label.1 i32) (local $t0 i32) (local $size i32)
     ;; 24 |     guard(log, label)
     local.get $log
     if
@@ -99,14 +101,15 @@
     local.get $label.1
     local.set $label.0
     local.set $label.1
+    local.get $label.0
+    local.set $t0
     ;; 25 |     log.push("work")
     local.get $log
     i32.load $heap offset=8
-    local.set $size
+    local.tee $size
     local.get $log
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
       local.get $log
       i32.const 0
@@ -118,10 +121,10 @@
     i32.const 8
     i32.mul
     i32.add
-    local.tee $t0
+    local.tee $label.0
     i32.const 331 ;; &"work"
     i32.store $heap
-    local.get $t0
+    local.get $label.0
     i32.const 4
     i32.store $heap offset=4
     local.get $log
@@ -136,7 +139,7 @@
     global.set $forbid
     local.get $log
     local.get $label.1
-    local.get $label.0
+    local.get $t0
     call $"impl[T] List[T].push[string]"
     global.get $forbid
     i32.const -1

@@ -10,116 +10,82 @@
   (import "fixture" "rt:leb_put" (func $rt:leb_put (param i32 i64) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 10 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $t2 i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t1 i32)
     ;; 18 |     _ := $.use(Vault).keep(box(Expr.Add(box(Expr.Num(+1)), box(Expr.Num(+2)))))
-    block
-      local.get $provider0
-      local.get $provider0.vtable
-      local.set $provider0
-      local.set $t0
-      i32.const 0
-      local.set $provider0.vtable
-      i32.const 0
-      local.set $provider0.vtable
-      i32.const 0
-      i32.const 1
-      local.set $provider0.vtable
-      local.set $t1
-      i32.const 8
-      i32.const -2147483647
-      local.set $t2
-      local.set $t3
-      call $rt:alloc_class/1
-      local.tee $t3
-      i32.const 1
-      i32.store $heap
-      local.get $t3
-      local.get $t2
-      i32.const 33554432
-      i32.or
-      i32.store $heap offset=4
-      local.get $t3
-      i32.const 8
-      i32.add
-      local.tee $t4
-      local.get $t1
-      i32.store $heap
-      local.get $t4
-      local.get $provider0.vtable
-      i32.store $heap offset=4
-      local.get $t4
-      local.set $provider0.vtable
-      i32.const 0
-      local.set $t4
-      i32.const 0
-      i32.const 2
-      local.set $t1
-      local.set $t4
-      i32.const 8
-      i32.const -2147483647
-      local.set $t2
-      local.set $t3
-      call $rt:alloc_class/1
-      local.tee $t3
-      i32.const 1
-      i32.store $heap
-      local.get $t3
-      local.get $t2
-      i32.const 33554432
-      i32.or
-      i32.store $heap offset=4
-      local.get $t3
-      i32.const 8
-      i32.add
-      local.tee $t5
-      local.get $t4
-      i32.store $heap
-      local.get $t5
-      local.get $t1
-      i32.store $heap offset=4
-      local.get $t5
-      local.set $t1
-      i32.const 0
-      local.set $t5
-      i32.const 8
-      i32.const -2147483647
-      local.set $t2
-      local.set $t3
-      call $rt:alloc_class/1
-      local.tee $t3
-      i32.const 1
-      i32.store $heap
-      local.get $t3
-      local.get $t2
-      i32.const 33554432
-      i32.or
-      i32.store $heap offset=4
-      local.get $t3
-      i32.const 8
-      i32.add
-      local.tee $t4
-      local.get $provider0.vtable
-      i32.store $heap
-      local.get $t4
-      local.get $t1
-      i32.store $heap offset=4
-      local.get $t4
-      local.set $provider0.vtable
-      i32.const 0
-      local.set $t4
-      local.get $t0
-      local.get $provider0.vtable
-      local.get $provider0
-      i32.load $heap
-      call_indirect $table0 (param i32 i32) (result i32)
-      call $rt:release_known
-      i32.const 0
-      local.set $provider0
-      local.get $provider0.vtable
-      call $rt:release_known
-      i32.const 0
-      local.set $provider0.vtable
-    end
+    i32.const 8
+    i32.const -2147483647
+    local.set $t0
+    local.set $t1
+    call $rt:alloc_class/1
+    local.tee $t1
+    i32.const 1
+    i32.store $heap
+    local.get $t1
+    local.get $t0
+    i32.const 33554432
+    i32.or
+    i32.store $heap offset=4
+    local.get $t1
+    i32.const 8
+    i32.add
+    local.tee $t2
+    i32.const 0
+    i32.store $heap
+    local.get $t2
+    i32.const 1
+    i32.store $heap offset=4
+    i32.const 8
+    i32.const -2147483647
+    local.set $t0
+    local.set $t1
+    call $rt:alloc_class/1
+    local.tee $t1
+    i32.const 1
+    i32.store $heap
+    local.get $t1
+    local.get $t0
+    i32.const 33554432
+    i32.or
+    i32.store $heap offset=4
+    local.get $t1
+    i32.const 8
+    i32.add
+    local.tee $t3
+    i32.const 0
+    i32.store $heap
+    local.get $t3
+    i32.const 2
+    i32.store $heap offset=4
+    i32.const 8
+    i32.const -2147483647
+    local.set $t0
+    local.set $t1
+    call $rt:alloc_class/1
+    local.tee $t1
+    i32.const 1
+    i32.store $heap
+    local.get $t1
+    local.get $t0
+    i32.const 33554432
+    i32.or
+    i32.store $heap offset=4
+    local.get $t1
+    i32.const 8
+    i32.add
+    local.tee $t4
+    local.get $t2
+    i32.store $heap
+    local.get $t4
+    local.get $t3
+    i32.store $heap offset=4
+    local.get $provider0
+    local.get $t4
+    local.get $provider0.vtable
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    call $rt:release_known
+    local.get $t4
+    call $rt:release_known
   )
   (func $rt:hd:Vault/keep (param $t1 i32) (param $t0 i32) (result i32)
     ;; (no span)

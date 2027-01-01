@@ -3,54 +3,34 @@
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $area (param $t0 i32) (param $t1 i64) (param $t2 i64) (result i64)
+  (func $area (param $x.0 i32) (param $x.1 i64) (param $x.2 i64) (result i64)
     ;; 30 |     if x.is_circle():
-    local.get $t0
+    local.get $x.0
     i32.const 1
     i32.eq
     if (result i64)
     ;; 31 |         x.radius() * x.radius() * 3
-      local.get $t1
-      local.set $t2
-      block
-        block
-          br 1
-        end
-      end
-      local.get $t2
-      local.get $t1
+      local.get $x.1
+      local.get $x.1
       i64.mul
       i64.const 3
       i64.mul
     ;; 30 |     if x.is_circle():
     else
-    ;; 33 |         if x.is_circle(): 1 else: 0
       i64.const 0
-    ;; 30 |     if x.is_circle():
     end
   )
   (func $"impl Shape.is_circle" (param $self i32) (result i32)
     ;; 19 |         match self:
     local.get $self
-    ;; 20 |             .Circle(_) => true
     i32.load $heap
-    ;; 19 |         match self:
     i32.const 1
     i32.eq
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i64) (local $t0 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 36 |     println(area(.Circle(2)))
     i64.const 2
-    local.set $t0
-    local.get $t0
-    local.set $t1
-    block
-      block
-        br 1
-      end
-    end
-    local.get $t1
-    local.get $t0
+    i64.const 2
     i64.mul
     i64.const 3
     i64.mul
@@ -61,29 +41,21 @@
     i64.const 0
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[i64]"
+    call $"println[i64]"
   )
   (func $"impl Shape.radius" (param $self i32) (result i64)
-    ;; 25 |         match self:
-    block
-      block
     ;; 26 |             .Circle(r) => r
-        local.get $self
-        i32.load $heap
-        i32.const 1
-        i32.eq
-        i32.eqz
-        br_if 0
-        local.get $self
-        i64.load $heap offset=8
-    ;; 25 |         match self:
-        return
-      end
+    local.get $self
+    i32.load $heap
+    i32.const 1
+    i32.ne
+    if
     ;; 27 |             _ => panic("not a circle")
       call $rt:panic
       unreachable
-    ;; 25 |         match self:
+    ;; 26 |             .Circle(r) => r
     end
-    unreachable
+    local.get $self
+    i64.load $heap offset=8
   )
 )

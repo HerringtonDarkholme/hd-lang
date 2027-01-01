@@ -22,150 +22,90 @@
     i32.const 0
   )
   (func $"impl MemoryOpenState #4.set_len" (param $t0 i32) (param $t4 i64) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
-    block
     ;; (no span)
-      local.get $t0
-      call $"impl MemoryOpenState.data"
-      local.set $t1
-      local.set $t2
-      local.tee $t3
-      i32.const 11
-      i32.eq
+    local.get $t0
+    call $"impl MemoryOpenState.data"
+    local.set $t1
+    local.set $t2
+    local.tee $t3
+    i32.const 11
+    i32.eq
+    if
+      local.get $t2
       if
-      else
-        local.get $t3
-        local.get $t2
-        local.get $t1
-        return
-      end
-      block
-        local.get $t2
-        i32.eqz
-        br_if 0
         local.get $t2
         i32.const 8
         i32.sub
-        local.tee $t1
         i32.load $heap
-        local.tee $t3
-        i32.const 1
-        i32.gt_u
         global.get $tracing
-        i32.eqz
-        i32.and
-        local.get $t1
-        i32.load $heap offset=4
-        i32.const -1073741824
-        i32.ge_s
-        i32.and
+        i32.or
         if
-          local.get $t1
-          local.get $t3
-          i32.const 1
-          i32.sub
-          i32.store $heap
-        else
-          local.get $t3
-          global.get $tracing
-          i32.or
-          if
-            local.get $t2
-            call $rt:release_known
-          end
+          local.get $t2
+          call $rt:release_known
         end
       end
       local.get $t0
       i32.load8_u $heap offset=45
       i32.eqz
       if
-        i32.const 1134 ;; &"file was not opened for writing"
+        i32.const 3
         local.set $t3
+        i32.const 1134 ;; &"file was not opened for writing"
+        local.set $t2
         i32.const 31
         local.set $t1
+      else
+        local.get $t4
+        i64.const 4294836224
+        i64.le_u
+        if
+          i32.const 8
+          i32.const 0
+          call $rt:new/class-1
+          local.tee $t3
+          i32.const 34
+          i32.store $heap
+          local.get $t3
+          local.get $t4
+          i32.wrap_i64
+          i32.store $heap offset=4
+          local.get $t0
+          local.get $t3
+          call $"impl MemoryOpenState #4.edit"
+          local.get $t3
+          if
+            local.get $t3
+            i32.const 8
+            i32.sub
+            i32.load $heap
+            global.get $tracing
+            i32.or
+            if
+              local.get $t3
+              call $rt:release_known
+            end
+          end
+          return
+        end
         i32.const 3
-        local.set $t2
-        br 1
-      end
-      local.get $t4
-      i64.const 4294836224
-      i64.gt_u
-      if
-        i32.const 1472 ;; &"file length exceeds the target address space"
         local.set $t3
+        i32.const 1472 ;; &"file length exceeds the target address space"
+        local.set $t2
         i32.const 44
         local.set $t1
-        i32.const 3
-        local.set $t2
-        br 1
       end
-      local.get $t4
-      i32.wrap_i64
-      local.set $t1
-      i32.const 8
-      i32.const 0
-      call $rt:new/class-1
-      local.tee $t2
-      i32.const 34
-      i32.store $heap
-      local.get $t2
-      local.get $t1
-      i32.store $heap offset=4
-      local.get $t0
-      local.get $t2
-      call $"impl MemoryOpenState #4.edit"
-      block
-        local.get $t2
-        i32.eqz
-        br_if 0
-        local.get $t2
-        i32.const 8
-        i32.sub
-        local.tee $t1
-        i32.load $heap
-        local.tee $t3
-        i32.const 1
-        i32.gt_u
-        global.get $tracing
-        i32.eqz
-        i32.and
-        local.get $t1
-        i32.load $heap offset=4
-        i32.const -1073741824
-        i32.ge_s
-        i32.and
-        if
-          local.get $t1
-          local.get $t3
-          i32.const 1
-          i32.sub
-          i32.store $heap
-        else
-          local.get $t3
-          global.get $tracing
-          i32.or
-          if
-            local.get $t2
-            call $rt:release_known
-          end
-        end
-      end
-      local.set $t1
-      local.set $t3
-      local.set $t2
     end
-    local.get $t2
     local.get $t3
+    local.get $t2
     local.get $t1
   )
   (func $"impl MemoryOpenState #4.set_len#1" (param $env i32) (param $t0 i32) (param $ctx i32)
     ;; (no span)
-    local.get $env
-    i32.load $heap offset=4
-    local.set $env
     local.get $t0
     i32.const 64
     i32.add
     local.get $env
+    i32.load $heap offset=4
     i32.const 0
     call $"impl[T < Clone] List[T] #2.resize[u8]"
     local.get $t0
@@ -178,7 +118,7 @@
     i32.const 0
     i32.store $heap offset=16
   )
-  (func $memory_seek (param $t4 i64) (param $t7 i64) (param $t2 i32) (param $t3 i64) (result i32 i32 i32 i64 i32) (local $t6 i32) (local $t5 i32) (local $t1 i32) (local $t0 i32)
+  (func $memory_seek (param $t6 i64) (param $t4 i64) (param $t1 i32) (param $t2 i64) (result i32 i32 i32 i64 i32) (local $t7 i32) (local $t5 i32) (local $t3 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -194,18 +134,11 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 1
-    local.set $t1
-    block
-      block
-        br 1
-      end
-    end
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    i32.const 1
     i32.store $heap offset=16
     local.get $t0
     i32.const 0
@@ -216,90 +149,61 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=8
-    block
-      block
-        block
-          block
-            block
-              block
-                block
-                  block
-                    local.get $t2
-                    i32.eqz
-                    br_if 0
-                    local.get $t2
-                    i32.const 1
-                    i32.eq
-                    br_if 1
-                    br 2
-                  end
-                  br 3
-                end
-                br 3
-              end
-              br 3
-            end
-          end
-          i32.const 0
-          i32.const 0
-          local.get $t3
-          i64.const 4294967295
-          i64.and
-          i32.wrap_i64
-          local.get $t3
-          local.get $t3
-          i64.const 32
-          i64.shr_u
-          i64.const 4294967295
-          i64.and
-          i32.wrap_i64
-          local.set $t2
-          local.set $t4
-          local.set $t1
-          local.set $t5
-          local.set $t6
-          br 2
-        end
+    local.get $t1
+    i32.eqz
+    if
+      local.get $t2
+      i64.const 32
+      i64.shr_u
+      i32.wrap_i64
+      local.get $t2
+      i32.wrap_i64
+      local.set $t1
+      local.set $t3
+    else
+      local.get $t1
+      i32.const 1
+      i32.eq
+      if (result i32)
         local.get $t0
-        local.get $t7
+        local.get $t4
         i64.store $heap offset=8
         local.get $t0
         i32.const 8
         i32.add
         i32.const 2
-        local.get $t3
+        local.get $t2
         call $"impl Seek for Cursor.seek"
+        local.set $t3
         local.set $t2
-        local.set $t4
         local.set $t1
         local.set $t5
-        local.set $t6
-        br 1
+      else
+        local.get $t0
+        local.get $t6
+        i64.store $heap offset=8
+        local.get $t0
+        i32.const 8
+        i32.add
+        i32.const 2
+        local.get $t2
+        call $"impl Seek for Cursor.seek"
+        local.set $t3
+        local.set $t2
+        local.set $t1
+        local.set $t5
       end
-      local.get $t0
-      local.get $t4
-      i64.store $heap offset=8
-      local.get $t0
-      i32.const 8
-      i32.add
-      i32.const 2
-      local.get $t3
-      call $"impl Seek for Cursor.seek"
-      local.set $t2
-      local.set $t4
-      local.set $t1
-      local.set $t5
-      local.set $t6
+      local.set $t7
     end
     local.get $t0
     i32.const 16
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[u8]"
-    local.get $t6
+    local.get $t7
     local.get $t5
     local.get $t1
-    local.get $t4
     local.get $t2
+    local.get $t3
     local.get $t0
     i32.const 32
     i32.add

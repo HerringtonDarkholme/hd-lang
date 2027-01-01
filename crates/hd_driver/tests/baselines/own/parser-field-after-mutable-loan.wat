@@ -31,27 +31,20 @@
         i32.add
         i32.store $heap offset=12
     ;; 24 |             return self.expression()
-        local.get $self
-        local.set $self
         br 1
-    ;; 22 |         if self.at < self.chars.len():
+    ;; 21 |         self.whitespace()
       end
-    ;; 21 |         self.whitespace()
-      i32.const 4
-      i32.const 0
-      call $rt:new/class-1
-      local.tee $self
-    ;; 25 |         .Ok(box(+1))
-      i32.const 1
-      i32.store $heap
-    ;; 21 |         self.whitespace()
-      i32.const 0
-    ;; 25 |         .Ok(box(+1))
-      local.get $self
-    ;; (no span)
-      return
     end
-    unreachable
+    i32.const 4
+    i32.const 0
+    call $rt:new/class-1
+    local.tee $self
+    ;; 25 |         .Ok(box(+1))
+    i32.const 1
+    i32.store $heap
+    ;; 21 |         self.whitespace()
+    i32.const 0
+    local.get $self
   )
   (func $"impl Parser.whitespace" (param $self i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $point i32)
     ;; 16 |         while self.at < self.chars.len() && self.chars[self.at].is_whitespace():
@@ -68,25 +61,23 @@
         local.tee $t2
         local.get $t0
         i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t1
-        local.get $t2
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        local.set $point
-        block
-          local.get $point
+        if
+          local.get $t1
+          local.get $t2
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          local.tee $point
           i32.const 32
           i32.le_s
           if
             local.get $point
             i32.const 32
             i32.eq
-            i32.eqz
             if (result i32)
+              i32.const 1
+            else
               local.get $point
               i32.const 9
               i32.ge_s
@@ -97,98 +88,90 @@
               else
                 i32.const 0
               end
-            else
-              i32.const 1
             end
             local.set $point
-            br 1
+          else
+            local.get $point
+            i32.const 8192
+            i32.lt_s
+            if
+              block
+                local.get $point
+                i32.const 133
+                i32.eq
+                if
+                else
+                  local.get $point
+                  i32.const 160
+                  i32.ne
+                  if
+                    local.get $point
+                    i32.const 5760
+                    i32.eq
+                    local.set $point
+                    br 2
+                  end
+                end
+                i32.const 1
+                local.set $point
+              end
+            else
+              block
+                block
+                  block
+                    block
+                      local.get $point
+                      i32.const 8202
+                      i32.le_s
+                      if
+                      else
+                        local.get $point
+                        i32.const 8232
+                        i32.ne
+                        if
+                          local.get $point
+                          i32.const 8233
+                          i32.eq
+                          br_if 2
+                          local.get $point
+                          i32.const 8239
+                          i32.eq
+                          br_if 3
+                          local.get $point
+                          i32.const 8287
+                          i32.eq
+                          br_if 4
+                          local.get $point
+                          i32.const 12288
+                          i32.eq
+                          local.set $point
+                          br 5
+                        end
+                      end
+                    end
+                  end
+                end
+                i32.const 1
+                local.set $point
+              end
+            end
           end
           local.get $point
-          i32.const 8192
-          i32.lt_s
-          if
-            local.get $point
-            i32.const 133
-            i32.eq
-            i32.eqz
-            if (result i32)
-              local.get $point
-              i32.const 160
-              i32.eq
-            else
-              i32.const 1
-            end
-            i32.eqz
-            if (result i32)
-              local.get $point
-              i32.const 5760
-              i32.eq
-            else
-              i32.const 1
-            end
-            local.set $point
-            br 1
-          end
-          local.get $point
-          i32.const 8202
-          i32.le_s
           i32.eqz
-          if (result i32)
-            local.get $point
-            i32.const 8232
-            i32.eq
-          else
-            i32.const 1
-          end
-          i32.eqz
-          if (result i32)
-            local.get $point
-            i32.const 8233
-            i32.eq
-          else
-            i32.const 1
-          end
-          i32.eqz
-          if (result i32)
-            local.get $point
-            i32.const 8239
-            i32.eq
-          else
-            i32.const 1
-          end
-          i32.eqz
-          if (result i32)
-            local.get $point
-            i32.const 8287
-            i32.eq
-          else
-            i32.const 1
-          end
-          i32.eqz
-          if (result i32)
-            local.get $point
-            i32.const 12288
-            i32.eq
-          else
-            i32.const 1
-          end
-          local.set $point
-        end
-        local.get $point
-        i32.eqz
-        br_if 1
+          br_if 2
     ;; 17 |             self.at += 1
-        local.get $self
-        local.get $t2
-        i32.const 1
-        i32.add
-        i32.store $heap offset=12
+          local.get $self
+          local.get $t2
+          i32.const 1
+          i32.add
+          i32.store $heap offset=12
     ;; 16 |         while self.at < self.chars.len() && self.chars[self.at].is_whitespace():
-        br 0
+          br 1
+        end
       end
     end
   )
-  (func $length_across_write (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32) (local $chars.buffer.ptr i32) (local $size i32)
+  (func $length_across_write (param $text.0 i32) (param $text.1 i32) (result i32) (local $chars.buffer.ptr i32) (local $size i32) (local $t0 i32)
     ;; 36 |     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
     global.get $stack
     global.get $stack_limit
@@ -227,13 +210,11 @@
     i32.store $heap offset=20
     ;; 37 |     chars := parser.chars.clone()
     local.get $t0
-    i32.load $heap offset=16
-    local.set $text.0
-    local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    local.get $text.0
+    local.get $t0
+    i32.load $heap offset=16
     call $"impl[T < Clone] List[T] #2.cloned[char]"
     local.set $text.0
     local.set $text.1
@@ -241,11 +222,10 @@
     ;; 38 |     parser.chars.push('x')
     local.get $t0
     i32.load $heap offset=16
-    local.set $size
+    local.tee $size
     local.get $t0
     i32.load $heap offset=12
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
       local.get $t0
       i32.const 8
@@ -286,7 +266,7 @@
     i32.add
     global.set $stack
   )
-  (func $length_after_loan (param $text.0 i32) (param $text.1 i32) (result i32 i32) (local $root i32) (local $parser i32) (local $t0 i32)
+  (func $length_after_loan (param $text.0 i32) (param $text.1 i32) (result i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 28 |     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
     global.get $stack
     global.get $stack_limit
@@ -302,102 +282,91 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      block
-        block
-          block
-            local.get $text.0
-            local.get $text.1
-            i32.const 0
-            local.get $text.1
-            call $"impl[T] FromIterator[T] for List[T].from_iter[char, std.text.Chars]"
-            local.set $text.0
-            local.set $text.1
-            local.set $root
-            local.get $t0
-            i64.const 0
-            i64.store $heap
-            local.get $t0
-            i32.const 8
-            i32.add
-            local.tee $parser
-            local.get $root
-            i32.store $heap
-            local.get $parser
-            local.get $text.1
-            i32.store $heap offset=4
-            local.get $parser
-            local.get $text.0
-            i32.store $heap offset=8
-            local.get $parser
-            i32.const 0
-            i32.store $heap offset=12
+    local.get $t0
+    local.get $text.0
+    local.get $text.1
+    i32.const 0
+    local.get $text.1
+    call $"impl[T] FromIterator[T] for List[T].from_iter[char, std.text.Chars]"
+    local.set $text.0
+    local.set $text.1
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $text.1
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $text.0
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=20
     ;; 29 |     root := parser.expression()?
-            local.get $parser
-            call $"impl Parser.expression"
-            local.set $text.0
-            local.tee $text.1
-            br_if 1
-            local.get $text.0
-            local.set $root
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl Parser.expression"
+    local.set $text.0
+    local.tee $text.1
+    i32.eqz
+    if
     ;; 30 |     parser.whitespace()
-            local.get $parser
-            call $"impl Parser.whitespace"
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"impl Parser.whitespace"
     ;; 31 |     if parser.at != parser.chars.len():
-            local.get $parser
-            i32.load $heap offset=12
-            local.set $text.0
-            local.get $parser
-            i32.load $heap offset=8
-            local.set $text.1
-            local.get $parser
-            if
-              local.get $parser
-              call $"impl[T] Drop for Buffer[T].drop[char]"
-            end
-            local.get $text.0
-            local.get $text.1
-            i32.ne
-            if
-    ;; 32 |         return .Err("trailing input")
-              i32.const 454 ;; &"trailing input"
-              i32.const 14
-              local.set $text.0
-              local.set $text.1
-              br 1
-    ;; 31 |     if parser.at != parser.chars.len():
-            end
-    ;; 28 |     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
-            i32.const 0
+      local.get $t0
+      i32.load $heap offset=20
+      local.get $t0
+      i32.load $heap offset=16
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"impl[T] Drop for Buffer[T].drop[char]"
+      i32.eq
+      if
     ;; 33 |     .Ok(root)
-            local.get $root
+        i32.const 0
+        local.get $text.0
     ;; 28 |     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
-            local.set $text.0
-            local.set $text.1
-            br 3
-          end
-          local.get $root
-          if
-            local.get $root
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            if
-              local.get $root
-              call $rt:release_known
-            end
-          end
-          br 1
-        end
-        local.get $parser
+        local.get $t0
+        i32.const 24
+        i32.add
+        global.set $stack
+        return
+    ;; 32 |         return .Err("trailing input")
+      end
+      i32.const 495 ;; &"trailing input"
+      local.set $text.1
+      i32.const 14
+      local.set $t1
+    ;; 28 |     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
+      local.get $text.0
+      if
+        local.get $text.0
+        i32.const 8
+        i32.sub
+        i32.load $heap
         if
-          local.get $parser
-          call $"impl[T] Drop for Buffer[T].drop[char]"
+          local.get $text.0
+          call $rt:release_known
         end
       end
+    ;; 29 |     root := parser.expression()?
+    else
+      local.get $text.0
+      local.set $t1
+    ;; 28 |     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"impl[T] Drop for Buffer[T].drop[char]"
     end
     local.get $text.1
-    local.get $text.0
+    local.get $t1
     local.get $t0
     i32.const 24
     i32.add

@@ -24,18 +24,17 @@
     local.get $self
   )
   (func $held (param $leaf i32) (result i32)
-    ;; 29 |     r := &leaf.cached
-    local.get $leaf
     ;; 30 |     r.is_none()
+    local.get $leaf
     i32.load $heap
     i32.eqz
   )
   (func $any_set (param $xs i32) (param $i i32) (result i32)
     ;; 26 |     xs[i].is_some()
-    local.get $i
     local.get $xs
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable

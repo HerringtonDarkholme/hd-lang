@@ -15,10 +15,9 @@ Every build knows its target engine.
 | `selfhost/src/mono` | Collection: the worklist, instance keys (`known_key` included), selection, vtables, witnesses, `Collected`. `pkg.mono.plan` holds what collection reads: `BodyPlan`, `Source` and the `Planner` trait (§2.2). Applying a plan is generic | Deciding *whether* to specialize or devirtualize; pass names; size or depth policy beyond its own instantiation limits |
 | `selfhost/src/opt` | The pipelines (`pipeline.hd`: `Pipeline`, its flags and `Knobs`, and `pipeline`, which picks one). `pkg.opt.pipeline.plan`, which runs the body passes, and `ValueFlow` (`pkg.opt.value_flow`). The inliner's policy is `selfhost/src/inline/policy.hd` | Creating instances, emitting Wasm, choosing layouts |
 | `selfhost/src/emit`, `selfhost/src/link` | Emission and link with shared scalar lowering (§4). It reads `Collected` targets (`KnownClosure` and the rest) | Reading pass names or the pipeline |
-| `hd_driver` | Wiring: it tells the stage the engine, the level and the profile, and keys bodies by them (`Gates`, `opt.rs`), a dev build's without the engine, which changes only its link | Policy |
-| `hd_base` | `EngineTarget { V8, Native, Browser }` and `OptLevel { Dev, Optimized }`, next to `BuildProfile` | Tables |
+| `selfhost/src/driver`, `selfhost/src/program` | Wiring: they tell the stage the engine, the level and the profile, and key bodies by them (`Gates`), a dev build's without the engine, which changes only its link | Policy |
 
-`EngineTarget` is not the output format (scalar Wasm), which stays in the
+The engine is not the output format (scalar Wasm), which stays in the
 toolchain key. Every target emits standard scalar Wasm that every engine runs;
 a target only tunes speed. A module that no other engine gets (`hd run`, `hd
 test`, the REPL and a `.native` image on `native`) may also use what only `native`
@@ -59,7 +58,19 @@ address, and deletes the bindings left unused, so the storage pass gives
 the local no slot and its fields are Wasm locals. After it, `known_ctor`
 (`pkg.opt.known_ctor`) sends an inlined body's enum constructors
 straight to the arms of the `match` that reads them (case of known
-constructor), so a `for` over a user iterator keeps no tag; and
+constructor), so a `for` over a user iterator keeps no tag;
+`pkg.opt.always_some` makes a call that always gives `.Some` that
+constructor, by the range of its argument: `partial_cmp` of integers, and the
+character of a byte, so a `for` over a text's characters tests none;
+`pkg.opt.three_way` makes a comparison whose `Ordering` is only tested the
+comparisons that the tests ask for (LLVM's fold of `llvm.scmp` with a tested
+result), so the `a < b` of generic code, a call of `partial_cmp` and a test
+for `.Less`, is the machine's `a < b` for every later step.
+`known_variant` (`pkg.opt.known_variant`) folds each tag test, comparison and
+bounds check that a dominating test decides. It runs on an instance and also on
+the copy of a callee that the inliner prices, as LLVM prices a callee its
+function passes have already simplified: a small method that tests its index
+before each read pays for no check. Then
 `pkg.opt.prove.loop_loads` (in the optimizer stage, after the ownership passes) hoists a load through
 a reference out of a loop whose writes cannot reach it: any write leaves
 what a `&T` parameter refers to alone, and `pkg.opt.prove.writes` tells
@@ -159,9 +170,10 @@ of things reuses these rules; a new kind becomes a new generic rule in
 ### 3.1 The table
 
 `pipeline(native, optimized)` of `selfhost/src/opt/pipeline.hd` picks the row.
-V8 and the browser use the two rows below; `native` uses the same rows with the
-`INLINE_COUNTS` flag, which emits the count fast paths inline (`docs/compiler/wasm.md` §23.30).
-The engine `native` limits `cold_spill` to an unconditional loop with one
+V8 and the browser use the two rows below; `native` uses the same rows, and
+its lowering puts the count fast paths in place in an optimized build
+(`Names.in_place` of `selfhost/src/emit/direct.hd`). The engine `native`
+limits `cold_spill` to an unconditional loop with one
 candidate root among sibling loops. It keeps the address if a loop
 using that root makes another returning call, excluding intrinsics.
 The fields would compete for callee-saved registers across the call
@@ -170,9 +182,8 @@ live together. A conditional loop could skip the work that would repay
 the frame setup. The optimized `native` row
 also inlines readers
 of lent local places and functions taking shared inputs with `LOCAL_READERS` (`docs/compiler/tir-v2.md`,
-"The inliner"), and writes a float times 2.0 of a
-local's value as an add with `DOUBLE_ADD`, all of which V8 runs
-slower. The optimized V8 row has `REENTER`, which moves a loop that would
+"The inliner"), which V8 runs slower. The optimized V8 row has
+`REENTER`, which moves a loop that would
 stay in Liftoff's code into a function that V8 can enter again
 (`docs/compiler/wasm.md` §23.45); `native` compiles once.
 
@@ -181,8 +192,8 @@ here without that prefix.
 
 | Level | Flags | Knobs | Engine |
 | --- | --- | --- | --- |
-| dev | none (`native`: `INLINE_COUNTS`) | none | V8 tiers by itself; QBE |
-| optimized | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE`, `SELECT` (§10), `MUL_DIVIDE`, `RELEASE_PROOFS`, `TAIL_CALLS`, `FACT_PROOFS`, `EMIT_OPTIMIZED` (V8: and `REENTER`; `native`: and `INLINE_COUNTS`, `LOCAL_READERS`, `DOUBLE_ADD`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` | the same |
+| dev | none | none | V8 tiers by itself; QBE |
+| optimized | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE`, `SELECT` (§10), `MUL_DIVIDE`, `RELEASE_PROOFS`, `TAIL_CALLS`, `FACT_PROOFS`, `EMIT_OPTIMIZED` (V8: and `REENTER`; `native`: and `LOCAL_READERS`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` | the same |
 
 Code generation is shared by every target (§4), except that inlining:
 `native` runs the inline form of the count helpers faster than a call of
@@ -192,7 +203,7 @@ only (docs/compiler/tiering.md §3.1 and §7.1).
 
 ### 3.2 The key
 
-The gates' key (`crates/hd_driver/src/lib.rs`, `Gates`) holds what picks the row: whether
+The gates' key (`selfhost/src/driver/run.hd`, `Gates`) holds what picks the row: whether
 the engine is `native`, and the level; then the profile, a checked build and the
 owned verifier. V8 and the browser share every cache entry.
 
@@ -220,7 +231,7 @@ them stays in code (docs/compiler/tiering.md §6.2).
 The link's cleanup of emitted Wasm bodies is `selfhost/src/wasm_opt`
 (docs/compiler/wasm.md §23.45), whose `module.hd` holds the order of its
 passes. The link's request carries the flags that it reads:
-`EMIT_OPTIMIZED`, `INLINE_COUNTS`, `DOUBLE_ADD` and `REENTER`.
+`EMIT_OPTIMIZED` and `REENTER`.
 
 ## 4. Shared Code Generation
 
@@ -259,8 +270,7 @@ refactor can prove its output byte-identical.
    writes still runs on every engine.
 4. A knob or pass list may differ per target when the E8 rule says so
    (docs/compiler/back-half.md §12.8); only V8's `REENTER` and `native`'s
-   `INLINE_COUNTS`, `LOCAL_READERS`, `DOUBLE_ADD` and
-   `cold_spill` differ.
+   `LOCAL_READERS` and `cold_spill` differ.
 
 ## 8. Inline Budget
 
@@ -276,8 +286,7 @@ Interprocedural facts run only in the optimized pipelines (the
 caller which arguments it may lend. Trait-method meets and escape facts
 for frame slots measured no gain.
 
-- **What a summary says** (`pkg.program.owning`, `Summed`; the
-  driver keeps it as bytes, `own/recorded.rs`): facts of a body's
+- **What a summary says** (`pkg.program.owning`, `Summed`): facts of a body's
   code, never of its signature, which type checking never reads. `kept`
   marks the parameters the body may keep past the call, and every
   parameter that holds a `Drop` value, whose hooks then run at the

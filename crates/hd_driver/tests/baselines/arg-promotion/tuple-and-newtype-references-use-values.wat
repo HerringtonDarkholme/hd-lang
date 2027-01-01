@@ -25,14 +25,11 @@
     i64.add
   )
   (func $use_values (param $n i64) (result i64)
-    ;; 18 |     distance := Meters(n)
-    local.get $n
     ;; 20 |     meters(&distance) + sum(&pair)
+    local.get $n
     call $meters'2
     i32.const 3
-    ;; 19 |     pair := (+3, n)
     local.get $n
-    ;; 20 |     meters(&distance) + sum(&pair)
     call $sum'2
     i64.add
   )

@@ -14,7 +14,6 @@
 
 use std::path::Path;
 
-use hd_driver::EngineTarget;
 use hd_run::{HostSetup, Limits, RunEnd};
 
 #[cfg(feature = "native")]
@@ -72,15 +71,6 @@ impl EngineKind {
         }
     }
 
-    /// The target a build that this engine runs is tuned for
-    /// (`docs/compiler/optimizer.md` (optimization pipelines) §5).
-    pub(crate) const fn target(self) -> EngineTarget {
-        match self {
-            Self::Node => EngineTarget::V8,
-            Self::Native => EngineTarget::Native,
-        }
-    }
-
     /// Its name, as `--engine` takes it.
     pub(crate) const fn name(self) -> &'static str {
         match self {
@@ -120,7 +110,7 @@ impl EngineKind {
 /// ends by it, and then `hd` ends by it too.
 pub(crate) fn run(
     kind: EngineKind,
-    image: hd_run::artifact::Image<'_>,
+    module: &crate::asked::build::Module,
     host: &HostSetup,
     site: Option<crate::node::Scratch>,
     c: &[crate::node::CLibrary],
@@ -135,7 +125,7 @@ pub(crate) fn run(
             if sampling.is_some() {
                 return Err("guest profiling requires `--engine native`".into());
             }
-            if let hd_run::artifact::Image::Native(_) = image {
+            if module.native.is_some() {
                 return Err("a .native module does not run on Node; build `--format wasm` for a portable module".into());
             }
             let site = site.ok_or("internal: the program has no directory to run in")?;
@@ -143,7 +133,7 @@ pub(crate) fn run(
         }
         // It binds the C providers `c` and refuses any other reachable package
         // trait before guest start.
-        EngineKind::Native => in_process::run(image, host, c, sampling, durable),
+        EngineKind::Native => in_process::run(module, host, c, sampling, durable),
     }
 }
 

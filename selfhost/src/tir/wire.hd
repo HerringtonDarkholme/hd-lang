@@ -771,11 +771,9 @@ fn write_columns(
     write_owned(b, e, w)
 
 # The ownership passes' columns. As stored they are left out when all are
-# empty, and each of the last nine when it and the later ones are.
+# empty, and each of the last eight when it and the later ones are.
 fn write_owned(b: &Body, e: &mut Enc, w: &mut BytesOut) -> void:
     tail := if e.form == .Plain || !b.text_tests.is_empty():
-        9
-    else if !b.relations.is_empty():
         8
     else if !b.takes.is_empty():
         7
@@ -836,8 +834,6 @@ fn write_owned(b: &Body, e: &mut Enc, w: &mut BytesOut) -> void:
     if tail >= 7:
         e.pairs(w, &b.takes)
     if tail >= 8:
-        e.pairs(w, &b.relations)
-    if tail >= 9:
         e.pairs(w, &b.text_tests)
 
 # Whether instruction `i` is no coercion or its evidence has a wire form: a
@@ -1076,6 +1072,15 @@ pub fn read_index_deep_roots(b: &List[u8], c: &mut Cursor) -> List[Hash128]?:
         return .None
     out := [for _ in 0..d_count => c.hash(b)]
     if c.ok() && c.at_end(): .Some(out) else: .None
+
+## Where the index trailer of the stored body `bytes` starts, whose end is
+## theirs. A store may keep the trailer apart from the rest, for a reader of
+## nothing else.
+pub fn index_start(bytes: &List[u8]) -> usize:
+    if bytes.len() < HEADER:
+        return bytes.len()
+    len := usize(u32_at(bytes, 12))
+    bytes.len() - (if len > bytes.len() - HEADER: 0usize else: len)
 
 ## Reads the precomputed sorted unique path hashes directly from a stored wire
 ## body's index trailer without touching `Tables` or hashing any name.
@@ -1348,8 +1353,6 @@ fn read_owned(b: &mut Body, d: &mut Dec) -> void?:
         b.pointers = Pointers { words, types, defs }
     if !d.done():
         b.takes = d.pairs()?
-    if !d.done():
-        b.relations = d.pairs()?
     if !d.done():
         b.text_tests = d.pairs()?
     .Some(())

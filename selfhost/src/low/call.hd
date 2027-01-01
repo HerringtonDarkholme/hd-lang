@@ -124,7 +124,7 @@ fn called(
             l.note(usize(vs[0]), TAIL)
         l.vals[i] = vs
         return .Ok(())
-    room := l.slot(ret)?
+    room := l.place_of(i, ret)?
     if gives:
         let mut all = args.clone()
         all.push(l.referred(room))

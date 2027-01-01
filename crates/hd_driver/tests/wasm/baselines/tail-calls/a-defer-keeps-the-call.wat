@@ -17,7 +17,7 @@
     i64.const 1
     i64.store $heap
   )
-  (func $deferred (param $n i64) (result i64) (local $t0 i32) (local $t1 i32)
+  (func $deferred (param $n i64) (result i64) (local $t1 i32) (local $t0 i32)
     ;; 13 |     let mut k = 0
     global.get $stack
     global.get $stack_limit
@@ -33,111 +33,103 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      block
-        block
-          local.get $t0
-          i64.const 0
-          i64.store $heap
-          local.get $t0
-          i64.const 0
-          i64.store $heap offset=8
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=8
     ;; 15 |         k = 1
-          i32.const 8
-          i32.const -2147450878
-          call $rt:new/class-1
-          local.tee $t1
-          i32.const 3
-          i32.store $heap
-          local.get $t1
-          local.get $t0
-          i32.const 8
-          i32.add
-          i32.store $heap offset=4
-          local.get $t1
-          i32.load $heap offset=4
-          call $retain_known
+    i32.const 8
+    i32.const -2147450878
+    call $rt:new/class-1
+    local.tee $t1
+    i32.const 3
+    i32.store $heap
+    local.get $t1
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.store $heap offset=4
+    local.get $t1
+    i32.load $heap offset=4
+    call $retain_known
     ;; 16 |     if n > 0:
-          local.get $n
-          i64.const 0
-          i64.gt_s
-          if
+    local.get $n
+    i64.const 0
+    i64.gt_s
+    if
     ;; 17 |         return twice(n)
-            local.get $n
-            call $twice
-    ;; 16 |     if n > 0:
-            local.set $n
-            br 1
-          end
-    ;; 18 |     k
-          local.get $t0
-          i64.load $heap offset=8
+      local.get $n
+      call $twice
     ;; 13 |     let mut k = 0
-          global.get $forbid
-          i32.const 1
-          i32.add
-          global.set $forbid
+      global.get $forbid
+      i32.const 1
+      i32.add
+      global.set $forbid
     ;; 14 |     defer:
-          local.get $t1
-          i32.const 0
-          local.get $t1
-          i32.load $heap
-          call_indirect $table0 (param i32 i32)
+      local.get $t1
+      i32.const 0
+      local.get $t1
+      i32.load $heap
+      call_indirect $table0 (param i32 i32)
     ;; 13 |     let mut k = 0
-          global.get $forbid
-          i32.const -1
-          i32.add
-          global.set $forbid
-          local.get $t1
-          if
-            local.get $t1
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $t1
-              call $rt:release_known
-            end
-          end
-          local.set $n
-          br 1
-        end
-        global.get $forbid
-        i32.const 1
-        i32.add
-        global.set $forbid
+      global.get $forbid
+      i32.const -1
+      i32.add
+      global.set $forbid
     ;; 14 |     defer:
+      local.get $t1
+      if
         local.get $t1
-        i32.const 0
-        local.get $t1
+        i32.const 8
+        i32.sub
         i32.load $heap
-        call_indirect $table0 (param i32 i32)
-    ;; 13 |     let mut k = 0
-        global.get $forbid
-        i32.const -1
-        i32.add
-        global.set $forbid
-    ;; 14 |     defer:
-        local.get $t1
+        global.get $tracing
+        i32.or
         if
           local.get $t1
-          i32.const 8
-          i32.sub
-          i32.load $heap
-          global.get $tracing
-          i32.or
-          if
-            local.get $t1
-            call $rt:release_known
-          end
+          call $rt:release_known
         end
+      end
     ;; 13 |     let mut k = 0
-        br 1
+      local.get $t0
+      i32.const 16
+      i32.add
+      global.set $stack
+      return
+    end
+    global.get $forbid
+    i32.const 1
+    i32.add
+    global.set $forbid
+    ;; 18 |     k
+    local.get $t0
+    i64.load $heap offset=8
+    ;; 14 |     defer:
+    local.get $t1
+    i32.const 0
+    local.get $t1
+    i32.load $heap
+    call_indirect $table0 (param i32 i32)
+    ;; 13 |     let mut k = 0
+    global.get $forbid
+    i32.const -1
+    i32.add
+    global.set $forbid
+    local.get $t1
+    if
+      local.get $t1
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      global.get $tracing
+      i32.or
+      if
+        local.get $t1
+        call $rt:release_known
       end
     end
-    local.get $n
     local.get $t0
     i32.const 16
     i32.add

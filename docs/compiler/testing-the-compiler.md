@@ -7,8 +7,7 @@ Part of the [compiler design](ARCHITECTURE.md).
 ### 8.1 Determinism
 
 What a build makes depends on neither the order of its tasks nor the order
-of a hash table: `crates/hd_driver/tests/all/task_orders.rs` compares the
-bytes over both. `any_jobs.hd` of the command's tests compares what
+of a hash table: `selfhost/src/checks/order.hd` compares the bytes over both. `any_jobs.hd` of the command's tests compares what
 `hd build --jobs N` and `hd check --jobs N` make. With
 `HD_CONFORMANCE_DETERMINISM=1` the conformance suite builds each case again
 and compares the modules.
@@ -31,16 +30,22 @@ A test of `hd_driver` or `hd_host` picks its store by what it checks:
 
 | The test checks | Store |
 | --- | --- |
-| what a build produces, and nothing about reuse | `warm_store()` in `crates/hd_driver/tests/all/main.rs`, one for all such tests |
 | what an edit reuses or makes again, or the program's own cold work | `hd_testkit::warm_std_store()`, empty over std's interfaces and checked bodies |
 | std's own checks, a claim or the order a build runs in | `MemoryStore::default()`, empty |
 
-The std under the first two is built once a test binary, whose first
+The std under the first is built once a test binary, whose first
 process keeps it in `target/tests-kept`: on macOS, CI runs each test of the
 host crates in a process of its own. It holds no owned
 body, unit, loan facts or link, so each test still makes those itself. A
 test in `hd_testkit/src/stdlib.rs` compares it with what an empty store
 gets, entry by entry.
+
+A run of the stage cases or of conformance that names its cases
+(`HD_STAGE_ONLY`, `HD_CONFORMANCE_ONLY`) keeps what it compiled there too, in
+the store that `hd` has (`hd_cache::packed`). A key holds the compiler, its
+stages and std, and each engine has a folder, so a changed one finds nothing.
+No link of a program is kept. A run of a whole suite and every run on CI start
+empty (`hd_testkit/src/suite.rs`).
 
 ### 8.3 Differential And Conformance Testing
 
@@ -50,8 +55,9 @@ gets, entry by entry.
   `engine`, `reason`); a listed case that passes fails too, so the list
   is the exact spec sync. The runner is hd (`selfhost/src/conformance`):
   it chooses the cases, reads their headers, judges what they do, compares
-  the engines and reports. The Rust test is its host, which reads the
-  repository's files, builds a program and runs a built one.
+  the engines and reports. It builds each program through the driver, as
+  `hd` does. The Rust test is its host, which reads the repository's files,
+  drives the stages and runs a built program.
 - **CLI tier against the binary.** The CLI cases
   (`spec/conformance/cli-cases.tsv`) run by
   `bash scripts/hd-tools.sh cli-conformance` against the built `hd` binary,
@@ -59,6 +65,10 @@ gets, entry by entry.
   pass, known, fail and unsupported counts.
 - **Skim against full parse.** `selfhost/tests/skim.hd` compares the
   declarations that the skim finds with the full parse's.
+- **Checks of whole runs.** `selfhost/src/checks` holds what no stage knows
+  alone, such as how much of a build a later one takes from the store. Each
+  check runs the real driver, as `crates/hd_driver/tests/all/checks.rs` starts
+  it. `HD_CHECK_ONLY=TEXT` runs the checks whose names have that text.
 - **Parser fuzzing.** `selfhost/tests/syntax.hd` parses random text with a
   fixed seed and budget. `tools/tasks/fuzz-programs.hd` runs generated programs
   through a selected `hd` binary.
@@ -107,6 +117,14 @@ operation belongs to its starting line; locals and function headings
 accompany the first kept instruction. Layouts belong to their declarations.
 Diagnostics without a per-view source attribution follow the source.
 The renderer builds once per view, rather than once per source line.
+
+The builds of a test run share one store. A case takes std's owned bodies
+and compiled units from it, makes only those of its own code, and prepares
+for the `own` view only the bodies that the view shows, so a case costs
+its own size and not std's. The view of a body doesn't depend on whether
+the build made it or took it. A case that is a module of std
+(`# @build: std`) shares no body, because it changes the package that
+the stored ones belong to.
 
 An optional `# subject` immediately before a statement/item narrows the
 dump to it and the lines indented deeper after it (including an `else` at
@@ -194,9 +212,9 @@ A case that passes on one engine and fails on the other is a bug with
 its own issue, and its row names that engine.
 
 CI runs the runtime conformance cases on Node and `native`, in the dev
-and the optimized pipeline each, and on Node with the checked runtime
-too. It does not run that suite in Firefox or a browser JSPI
-configuration.
+and the optimized pipeline each and in dev with the checked runtime, and
+on Node in optimized with it too. It does not run that suite in Firefox
+or a browser JSPI configuration.
 
 ### 21.3 Module Checks
 

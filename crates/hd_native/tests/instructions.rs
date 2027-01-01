@@ -266,6 +266,36 @@ fn cases() -> Vec<(String, Body, Option<ValType>)> {
             I::V128And,
             I::V128Or,
             I::V128Xor,
+            I::I8x16AddSatU,
+            I::I8x16AddSatS,
+            I::I8x16SubSatS,
+            I::I8x16MinU,
+            I::I8x16MinS,
+            I::I8x16MaxU,
+            I::I8x16MaxS,
+            I::I16x8Add,
+            I::I16x8Sub,
+            I::I16x8AddSatU,
+            I::I16x8AddSatS,
+            I::I16x8SubSatU,
+            I::I16x8SubSatS,
+            I::I16x8MinU,
+            I::I16x8MinS,
+            I::I16x8MaxU,
+            I::I16x8MaxS,
+            I::I32x4Add,
+            I::I32x4Sub,
+            I::I32x4Mul,
+            I::I32x4MinU,
+            I::I32x4MinS,
+            I::I32x4MaxU,
+            I::I32x4MaxS,
+            I::I64x2Sub,
+            I::V128AndNot,
+            I::I8x16NarrowI16x8S,
+            I::I8x16NarrowI16x8U,
+            I::I16x8NarrowI32x4S,
+            I::I16x8NarrowI32x4U,
             I::I8x16Shuffle([31, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 15]),
         ],
     );
@@ -274,6 +304,13 @@ fn cases() -> Vec<(String, Body, Option<ValType>)> {
         V128,
         vec![
             I::I8x16ShrU,
+            I::I8x16Shl,
+            I::I8x16ShrS,
+            I::I16x8ShrS,
+            I::I32x4Shl,
+            I::I32x4ShrS,
+            I::I64x2Shl,
+            I::I64x2ShrS,
             I::I16x8Shl,
             I::I16x8ShrU,
             I::I32x4ShrU,
@@ -283,10 +320,60 @@ fn cases() -> Vec<(String, Body, Option<ValType>)> {
     add(&[V128, V128, V128], V128, vec![I::V128Bitselect]);
     add(
         &[V128],
+        V128,
+        vec![
+            I::I8x16Neg,
+            I::I8x16Abs,
+            I::I16x8Neg,
+            I::I16x8Abs,
+            I::I32x4Neg,
+            I::I32x4Abs,
+            I::I64x2Neg,
+            I::I64x2Abs,
+            I::V128Not,
+            I::I16x8ExtendLowI8x16S,
+            I::I16x8ExtendLowI8x16U,
+            I::I16x8ExtendHighI8x16S,
+            I::I16x8ExtendHighI8x16U,
+            I::I16x8ExtAddPairwiseI8x16S,
+            I::I16x8ExtAddPairwiseI8x16U,
+            I::I32x4ExtendLowI16x8S,
+            I::I32x4ExtendLowI16x8U,
+            I::I32x4ExtendHighI16x8S,
+            I::I32x4ExtendHighI16x8U,
+            I::I32x4ExtAddPairwiseI16x8S,
+            I::I32x4ExtAddPairwiseI16x8U,
+            I::I64x2ExtendLowI32x4S,
+            I::I64x2ExtendLowI32x4U,
+            I::I64x2ExtendHighI32x4S,
+            I::I64x2ExtendHighI32x4U,
+        ],
+    );
+    add(
+        &[V128, I32],
+        V128,
+        vec![
+            I::I8x16ReplaceLane(5),
+            I::I16x8ReplaceLane(6),
+            I::I32x4ReplaceLane(1),
+        ],
+    );
+    add(&[V128, I64], V128, vec![I::I64x2ReplaceLane(1)]);
+    add(
+        &[V128],
         I32,
         vec![
             I::I8x16Bitmask,
+            I::I16x8Bitmask,
+            I::I32x4Bitmask,
+            I::I64x2Bitmask,
             I::I8x16AllTrue,
+            I::I16x8AllTrue,
+            I::I64x2AllTrue,
+            I::I8x16ExtractLaneU(15),
+            I::I8x16ExtractLaneS(3),
+            I::I16x8ExtractLaneU(7),
+            I::I16x8ExtractLaneS(2),
             I::I32x4AllTrue,
             I::V128AnyTrue,
         ],
@@ -798,7 +885,7 @@ fs.writeFileSync(1, out.join("\n") + "\n");
 /// The same in the program that the translated module is linked to.
 const IN_RUST: &str = r#"
 use hd_cases_root::STAGE;
-use hd_native_rt::{Base, Host, Stopped, V, i8x16_bitmask, i8x16_bitmask_of_any_target};
+use hd_native_rt::{Base, Host, V, run, i8x16_bitmask, i8x16_bitmask_of_any_target};
 use std::fmt::Write as _;
 struct None_;
 impl Host for None_ {
@@ -828,23 +915,22 @@ fn main() {
             heap, exchange: exchange.as_mut_ptr(), pages: STAGE.pages,
             used: [0; 2], fresh: true,
             host: Box::leak(Box::new(None_)), commit: |_, _| true, error: String::new(),
+            stopped: None, back: 0,
         });
         for (start, bytes) in STAGE.data {
             at(*start as usize, bytes.len()).copy_from_slice(bytes);
         }
         (STAGE.start)(heap);
-        (STAGE.init)(heap);
+        run(c, STAGE.init, 0).unwrap();
         for n in 0..arguments[2].parse().unwrap() {
             for row in operands.chunks(48) {
                 at(1024, 48).copy_from_slice(row);
                 at(1072, 32).fill(0);
-                let poll = std::panic::AssertUnwindSafe(|| (STAGE.poll)(heap, n));
-                let ran = std::panic::catch_unwind(poll);
+                let ran = run(c, STAGE.poll, n);
                 for byte in at(1072, 32) {
                     write!(out, "{byte:02x}").unwrap();
                 }
-                if let Err(why) = ran {
-                    assert!(why.is::<Stopped>());
+                if ran.is_err() {
                     out.push_str(" trap");
                 }
                 out.push('\n');

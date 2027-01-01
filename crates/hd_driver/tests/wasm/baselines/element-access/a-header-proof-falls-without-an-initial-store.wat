@@ -4,9 +4,9 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $falls_without_an_initial_store (param $items i32) (param $cursor i32) (result i32) (local $total i32) (local $t0 i32)
     ;; ...
-    block
-      loop
-        ;; ...
+    loop
+      ;; ...
+      if
     ;; 17 |         total += items[cursor]
         local.get $cursor
         local.get $t0

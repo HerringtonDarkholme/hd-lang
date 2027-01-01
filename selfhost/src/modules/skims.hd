@@ -7,9 +7,12 @@
 ## imports beside its stamp, and Ninja's deps log does for a header.
 ##
 ## Cost: one read of each record that a run asks for, a map lookup per module,
-## and one write of a record whose files changed.
+## and for a record whose files changed one write of its index and of the skims
+## that are new ([`pkg.modules.parts`]).
 use std.collections.Set
-use pkg.hash.xxh3.Hash128
+use pkg.modules.parts.{HEAD, Part, laid, part_of, read_parts, write_parts}
+use pkg.hash.stable.stable
+use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.modules.refs.{Facts, UseLine}
 use pkg.modules.table.Table
 use pkg.types.bytes_out.byte_slice
@@ -101,18 +104,6 @@ impl Skim:
     pub fn public_main(&self) -> bool:
         self.main.is_some_and(fn(m): m._2)
 
-    ## What the compiler reads of it, as a blob (read in
-    ## `crates/hd_driver/src/front/wire.rs`), empty when it kept that. Cost: one copy.
-    pub fn write(&self, w: &mut Writer) -> void:
-        let (at, n) = self.told
-        if n == 0:
-            w.len(0)
-            return
-        w.len(20 + n)
-        w.hash(self.source)
-        w.len(self.len)
-        w.append(byte_slice(&self.bytes, at, at + n))
-
 fn le_u32(bytes: &List[u8], at: usize) -> u32:
     (
         u32(bytes[at])
@@ -179,32 +170,47 @@ pub struct Listed:
     pub recorded: bool = true
     pub partial: bool = false
 
-# A set's last record: the stamp of each file, and where its skim is.
+# A set's last record: the stamp of each file, and where its skim is in the
+# record's parts ([`pkg.modules.parts`]), whose bytes are in `held`.
 struct Record:
-    bytes: List[u8]
+    parts: List[Part]
+    held: List[List[u8]]
     rows: Map[string, (Hash128, usize, usize)] = {}
 
-fn read_record(bytes: List[u8]) -> Record?:
+# The record whose index is `bytes`. `part` gives the part in a slot, empty when
+# there is none. The rows of one that is not there, or is another run's, are
+# left out.
+fn read_record(bytes: List[u8], part: fn(u32) -> List[u8]) -> Record?:
     if bytes.is_empty():
         return .None
     let mut r = reader(bytes)
-    let mut rows: Map[string, (Hash128, usize, usize)] = {}
-    for _ in 0..r.count():
-        path := r.str()
-        stamp := r.hash()
-        n := r.count()
-        rows[path] = (stamp, r.pos(), n)
-        r.skip(n)
+    parts := read_parts(&mut r)
+    listed := [for _ in 0..r.count() => (r.str(), r.hash(), usize(r.u32()), usize(r.u32()))]
     if !r.ok() || !r.at_end():
         return .None
-    .Some(Record { rows, bytes: r.give() })
+    held := [for p in &parts => own(p, part(p.slot))]
+    let mut rows: Map[string, (Hash128, usize, usize)] = {}
+    for (path, stamp, at, n) in listed:
+        if part_of(&parts, at).is_some_and(fn(at): !held[at._0].is_empty()):
+            rows[path] = (stamp, at, n)
+    .Some(Record { rows, parts, held })
+
+# What the store has in the slot of `part`, when it is that part.
+fn own(part: &Part, bytes: List[u8]) -> List[u8]:
+    if bytes.len() != HEAD + part.len || reader(byte_slice(&bytes, 0, HEAD)).hash() != part.id:
+        return []
+    bytes
 
 impl Record:
+    fn bytes(&self, at: usize, n: usize) -> List[u8]:
+        let (i, at) = part_of(&self.parts, at).expect("a row that the record has")
+        byte_slice(&self.held[i], HEAD + at, HEAD + at + n)
+
     fn skim(&self, path: string, stamp: Hash128) -> Skim?:
         let (kept, at, n) = *self.rows.get(&path)?
         if kept != stamp:
             return .None
-        read_skim(self.bytes.slice(at, at + n))
+        read_skim(self.bytes(at, n))
 
 # What a run has of a module's skim.
 enum Have:
@@ -254,18 +260,31 @@ fn nothing() -> Skim:
         words: box([]),
     }
 
+## The place of the record of the source set `id`: its index, or with `slot` one
+## of its parts.
+pub fn skim_key(toolchain: Hash128, id: Hash128, slot: string) -> Hash128:
+    let mut h = stable("depfiles")
+    h.hash(toolchain)
+    h.str("src:${id.hex()}$slot")
+    h.finish()
+
+## The request for the index of a package's record, or for its part in a slot.
+pub fn asked_skims(package: usize, slot: u32?) -> string:
+    slot.map_or("skims $package", fn(slot): "skims $package $slot")
+
 impl Skims:
     fn stamp(&self, t: &Table, m: usize) -> Hash128:
         self.listed[t.modules[m].package].stamps[t.modules[m].listed]
 
     ## Takes the skims of the modules `wanted` that the records have, and gives
     ## those that have none, which the caller has parsed ([`Skims.take`]).
-    ## `record` gives the record of a package, empty when there is none.
+    ## `record` gives the record of a package, and with a slot its part there,
+    ## empty when there is none.
     pub fn missing(
         &mut self,
         t: &Table,
         wanted: &List[usize],
-        record: fn(usize) -> List[u8],
+        record: fn(usize, u32?) -> List[u8],
     ) -> List[usize]:
         let mut out: List[usize] = []
         for m in wanted:
@@ -276,7 +295,9 @@ impl Skims:
             stamp := self.stamp(t, *m)
             if self.listed[package].recorded:
                 if self.records[package].is_none():
-                    self.records[package] = .Some(read_record(record(package)))
+                    self.records[package] = .Some(
+                        read_record(record(package, .None), fn(slot): record(package, .Some(slot)))
+                    )
                 kept := match &self.records[package]:
                     .Some(.Some(kept)) => kept.skim(t.modules[*m].file, stamp)
                     _ => .None
@@ -317,14 +338,15 @@ impl Skims:
             .Some(.Some(_)) => .Some(true)
             _ => .Some(false)
 
-    ## The records to write: of each package whose record did not have a file of
-    ## this run, or has one that is gone. Cost: one step per module and per file
-    ## of a record, and the bytes of each that is written.
-    pub fn written(&self, t: &Table) -> List[(usize, List[u8])]:
+    ## What to write, in order: of each package whose record did not have a file
+    ## of this run, or has one that is gone, its new part, by its slot, and its
+    ## index. Cost: one step per module and per file of a record, and the bytes
+    ## of each skim that is new, once per doubling of what comes after it.
+    pub fn written(&self, t: &Table) -> List[(usize, u32?, List[u8])]:
         let mut by_package: List[List[usize]] = [for _ in &self.listed => []]
         for m in 0..t.modules.len():
             by_package[t.modules[m].package].push(m)
-        let mut out: List[(usize, List[u8])] = []
+        let mut out: List[(usize, u32?, List[u8])] = []
         for (package, listed) in self.listed.iter().enumerate():
             if !listed.recorded:
                 continue
@@ -333,33 +355,61 @@ impl Skims:
                 # No module of it was asked for.
                 .None => continue
                 _ => .None
-            let mut rows: List[(string, Hash128, List[u8])] = []
+            # Each file with its skim, or where the record has that.
+            let mut rows: List[(string, Hash128, (usize, usize)?, usize)] = []
             let mut here: Set[string] = Set::new()
             for m in &by_package[package]:
                 path := t.modules[*m].file
                 stamp := self.stamp(t, *m)
                 _ := here.insert(path)
+                kept := old.and_then(fn(old): old.rows.get(&path))
+                    .and_then(fn(row):
+                        if row._0 == stamp: .Some((row._1, row._2)) else: .None
+                    )
                 match &self.have[*m]:
-                    .Whole(skim) => rows.push((path, stamp, skim.bytes.clone()))
                     .Stopped => pass
                     .Nothing =>
-                        for old in old:
-                            for (kept, at, n) in old.rows.get(&path):
-                                if kept == stamp:
-                                    rows.push((path, stamp, old.bytes.slice(at, at + n)))
-            if listed.partial:
-                for old in old:
+                        if kept.is_some():
+                            rows.push((path, stamp, kept, *m))
+                    .Whole(_) => rows.push((path, stamp, kept, *m))
+            for old in old:
+                if listed.partial:
                     for (path, (stamp, at, n)) in &old.rows:
                         if !here.contains(path):
-                            rows.push((*path, stamp, old.bytes.slice(at, at + n)))
+                            rows.push((*path, stamp, .Some((at, n)), 0))
                     rows.sort_by(fn(a, b): a._0.cmp(&b._0))
             if !self.fresh[package] && old.is_some_and(fn(old): old.rows.len() == rows.len()):
                 continue
+            let no_parts: List[Part] = []
+            found := laid(
+                old.map_or(&no_parts, fn(old): &old.parts),
+                &[for (_, _, kept, m) in &rows => match kept:
+                    .Some((at, n)) => (Option.Some(at), n)
+                    .None => (.None, self.skim(m).bytes.len())],
+                fn(moved):
+                    let mut k = writer()
+                    k.str("skims")
+                    for i in moved:
+                        k.str(rows[*i]._0)
+                        k.hash(rows[*i]._1)
+                    xxh3_128(&k.bytes)
+            )
+            if !found.moved.is_empty():
+                part := found.parts.last().expect("the new part")
+                let mut w = writer()
+                w.hash(part.id)
+                for i in &found.moved:
+                    match rows[*i]._2:
+                        .Some((at, n)) => w.raw(&old.expect("a kept row").bytes(at, n))
+                        .None => w.raw(&self.skim(rows[*i]._3).bytes)
+                out.push((package, .Some(part.slot), w.bytes))
             let mut w = writer()
+            write_parts(&mut w, &found.parts)
             w.len(rows.len())
-            for (path, stamp, bytes) in &rows:
+            for (i, (path, stamp, kept, m)) in rows.iter().enumerate():
                 w.str(path)
                 w.hash(stamp)
-                w.blob(bytes)
-            out.push((package, w.bytes))
+                w.len(found.at[i])
+                w.len(kept.map_or(self.skim(m).bytes.len(), fn(row): row._1))
+            out.push((package, .None, w.bytes))
         out

@@ -15,22 +15,22 @@
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
-  (import "fixture" "evaluations" (global $evaluations (mut i32)))
+  (import "fixture" "binding'1" (global $binding'1 (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
-  (import "fixture" "Marked.structure member facts 0 0#once.1" (global $"Marked.structure member facts 0 0#once.1" (mut i32)))
-  (import "fixture" "Marked.structure member facts 0 0#once" (global $"Marked.structure member facts 0 0#once" (mut i32)))
+  (import "fixture" "binding.1" (global $binding.1 (mut i32)))
+  (import "fixture" "binding'2" (global $binding'2 (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $stamp (result i32)
     ;; 32 |     evaluations += 1
-    global.get $evaluations
+    global.get $binding'1
     i32.const 1
     i32.add
-    global.set $evaluations
+    global.set $binding'1
     ;; 33 |     Marker { number: evaluations }
-    global.get $evaluations
+    global.get $binding'1
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
     ;; 47 |     println(same_dir(.North, .East))
@@ -73,20 +73,18 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=160
-    local.get $t0
     ;; 48 |     println(same_dir(.South, .South))
+    local.get $t0
     i32.const 1
-    ;; 47 |     println(same_dir(.North, .East))
     i32.store8 $heap offset=168
+    ;; 47 |     println(same_dir(.North, .East))
     local.get $t0
     i64.const 0
     i64.store $heap offset=176
+    ;; 48 |     println(same_dir(.South, .South))
     local.get $t0
-    ;; 48 |     println(same_dir(.South, .South))
     i32.const 1
-    ;; 47 |     println(same_dir(.North, .East))
     i32.store8 $heap offset=184
-    ;; 48 |     println(same_dir(.South, .South))
     local.get $t0
     i32.const 168
     i32.add
@@ -101,12 +99,10 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=96
+    ;; 49 |     println(same_shape(.Rect(1, 2), .Rect(1, 2)))
     local.get $t0
-    ;; 49 |     println(same_shape(.Rect(1, 2), .Rect(1, 2)))
     i32.const 2
-    ;; 47 |     println(same_dir(.North, .East))
     i32.store $heap offset=104
-    ;; 49 |     println(same_shape(.Rect(1, 2), .Rect(1, 2)))
     local.get $t0
     i64.const 1
     i64.store $heap offset=112
@@ -117,12 +113,10 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=128
+    ;; 49 |     println(same_shape(.Rect(1, 2), .Rect(1, 2)))
     local.get $t0
-    ;; 49 |     println(same_shape(.Rect(1, 2), .Rect(1, 2)))
     i32.const 2
-    ;; 47 |     println(same_dir(.North, .East))
     i32.store $heap offset=136
-    ;; 49 |     println(same_shape(.Rect(1, 2), .Rect(1, 2)))
     local.get $t0
     i64.const 1
     i64.store $heap offset=144
@@ -143,12 +137,10 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=32
+    ;; 50 |     println(same_shape(.Circle(3), .Dot))
     local.get $t0
-    ;; 50 |     println(same_shape(.Circle(3), .Dot))
     i32.const 1
-    ;; 47 |     println(same_dir(.North, .East))
     i32.store $heap offset=40
-    ;; 50 |     println(same_shape(.Circle(3), .Dot))
     local.get $t0
     i64.const 3
     i64.store $heap offset=48
@@ -159,12 +151,10 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=64
+    ;; 50 |     println(same_shape(.Circle(3), .Dot))
     local.get $t0
-    ;; 50 |     println(same_shape(.Circle(3), .Dot))
     i32.const 0
-    ;; 47 |     println(same_dir(.North, .East))
     i32.store $heap offset=72
-    ;; 50 |     println(same_shape(.Circle(3), .Dot))
     local.get $t0
     i64.const 0
     i64.store $heap offset=80
@@ -185,20 +175,18 @@
     local.get $t0
     i64.const 0
     i64.store $heap
-    local.get $t0
     ;; 51 |     println(Marked { value: 1 } == Marked { value: 1 })
+    local.get $t0
     i64.const 1
-    ;; 47 |     println(same_dir(.North, .East))
     i64.store $heap offset=8
+    ;; 47 |     println(same_dir(.North, .East))
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
+    ;; 51 |     println(Marked { value: 1 } == Marked { value: 1 })
     local.get $t0
-    ;; 51 |     println(Marked { value: 1 } == Marked { value: 1 })
     i64.const 1
-    ;; 47 |     println(same_dir(.North, .East))
     i64.store $heap offset=24
-    ;; 51 |     println(Marked { value: 1 } == Marked { value: 1 })
     local.get $t0
     i32.const 8
     i32.add
@@ -210,16 +198,17 @@
     local.get $provider0.vtable
     call $"println[bool]"
     ;; 52 |     println(evaluations)
-    global.get $evaluations
+    global.get $binding'1
     local.get $provider0
     local.get $provider0.vtable
+    call $"println[i32]"
+    ;; 47 |     println(same_dir(.North, .East))
     local.get $t0
     i32.const 224
     i32.add
     global.set $stack
-    return_call $"println[i32]"
   )
-  (func $same_shape (param $t1 i32) (param $t2 i64) (param $t3 i64) (param $t4 i32) (param $t5 i64) (param $t6 i64) (result i32) (local $t0 i32)
+  (func $same_shape (param $a.0 i32) (param $a.1 i64) (param $a.2 i64) (param $b.0 i32) (param $b.1 i64) (param $b.2 i64) (result i32) (local $t0 i32)
     ;; 44 |     a == b
     global.get $stack
     global.get $stack_limit
@@ -239,25 +228,25 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $a.0
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $a.1
     i64.store $heap offset=16
     local.get $t0
-    local.get $t3
+    local.get $a.2
     i64.store $heap offset=24
     local.get $t0
     i64.const 0
     i64.store $heap offset=32
     local.get $t0
-    local.get $t4
+    local.get $b.0
     i32.store $heap offset=40
     local.get $t0
-    local.get $t5
+    local.get $b.1
     i64.store $heap offset=48
     local.get $t0
-    local.get $t6
+    local.get $b.2
     i64.store $heap offset=56
     local.get $t0
     i32.const 8
@@ -272,75 +261,33 @@
     global.set $stack
   )
   (func $"derive Eq for Dir.eq" (param $self i32) (param $other i32) (result i32)
-    block
-      block
-        block
-          block
-            block
-              block
-                block
     ;; (no span)
-                  local.get $self
-                  i32.load8_u $heap
-                  local.tee $self
-                  i32.eqz
-                  br_if 0
-                  local.get $self
-                  i32.const 1
-                  i32.eq
-                  br_if 1
-                  br 2
-                end
-                block
-                  block
-                    block
-                      local.get $other
-                      i32.load8_u $heap
-                      i32.eqz
-                      br_if 2
-                      br 1
-                    end
-                  end
-                  block
-                    br 7
-                  end
-                end
-                br 2
-              end
-              block
-                block
-                  block
-                    local.get $other
-                    i32.load8_u $heap
-                    i32.const 1
-                    i32.eq
-                    br_if 2
-                    br 1
-                  end
-                end
-                block
-                  br 6
-                end
-              end
-              br 1
-            end
-            block
-              block
-                block
-                  local.get $other
-                  i32.load8_u $heap
-                  i32.const 2
-                  i32.eq
-                  br_if 2
-                  br 1
-                end
-              end
-              block
-                br 5
-              end
-            end
-          end
-          br 1
+    local.get $self
+    i32.load8_u $heap
+    local.set $self
+    block
+      local.get $self
+      i32.eqz
+      if
+        local.get $other
+        i32.load8_u $heap
+        br_if 1
+      else
+        local.get $self
+        i32.const 2
+        i32.lt_u
+        if
+          local.get $other
+          i32.load8_u $heap
+          i32.const 1
+          i32.ne
+          br_if 2
+        else
+          local.get $other
+          i32.load8_u $heap
+          i32.const 2
+          i32.ne
+          br_if 2
         end
       end
       i32.const 1
@@ -348,7 +295,7 @@
     end
     i32.const 0
   )
-  (func $same_dir (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
+  (func $same_dir (param $a i32) (param $b i32) (result i32) (local $t0 i32)
     ;; 41 |     a == b
     global.get $stack
     global.get $stack_limit
@@ -368,13 +315,13 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $a
     i32.store8 $heap offset=8
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    local.get $t2
+    local.get $b
     i32.store8 $heap offset=24
     local.get $t0
     i32.const 8
@@ -389,49 +336,28 @@
     global.set $stack
   )
   (func $"derive Eq for Marked.eq" (param $self i32) (param $other i32) (result i32) (local $t0 i32)
-    block
-      block
-        block
-          block
     ;; (no span)
-            br 1
-          end
-        end
-        call $"Marked.structure handle 0 0"
-        local.tee $t0
-        if
-          local.get $t0
-          i32.const 8
-          i32.sub
-          i32.load $heap
-          global.get $tracing
-          i32.or
-          if
-            local.get $t0
-            call $rt:release_known
-          end
-        end
-        block
-          block
-            local.get $self
-            i64.load $heap
-            local.get $other
-            i64.load $heap
-            i64.eq
-            br_if 2
-            br 1
-          end
-        end
-        block
-          br 2
-        end
+    call $"Marked.structure handle 0 0"
+    local.tee $t0
+    if
+      local.get $t0
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      global.get $tracing
+      i32.or
+      if
+        local.get $t0
+        call $rt:release_known
       end
-      i32.const 1
-      return
     end
-    i32.const 0
+    local.get $self
+    i64.load $heap
+    local.get $other
+    i64.load $heap
+    i64.eq
   )
-  (func $"Marked.structure member facts 0 0" (result i32) (local $block i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $"Marked.structure member facts 0 0" (result i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 35 | @derive(Eq)
     global.get $stack
     global.get $stack_limit
@@ -447,11 +373,11 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    global.get $"Marked.structure member facts 0 0#once.1"
+    global.get $binding.1
     i32.const 1
     i32.eq
     if
-      global.get $"Marked.structure member facts 0 0#once"
+      global.get $binding'2
       local.tee $block
       if
         local.get $block
@@ -474,23 +400,23 @@
     i32.const 12
     call $rt:to_buf
     call $hd:rt/fact
-    global.get $"Marked.structure member facts 0 0#once.1"
+    global.get $binding.1
     if
       call $rt:panic'2
       unreachable
     end
     i32.const 2
-    global.set $"Marked.structure member facts 0 0#once.1"
+    global.set $binding.1
     global.get $forbid
     i32.const 1
     i32.add
     global.set $forbid
     ;; 37 |     @stamp()
-    global.get $evaluations
+    global.get $binding'1
     i32.const 1
     i32.add
-    global.set $evaluations
-    global.get $evaluations
+    global.set $binding'1
+    global.get $binding'1
     local.set $block
     ;; 35 | @derive(Eq)
     i32.const 4
@@ -510,12 +436,12 @@
     i32.const 0
     i32.store $heap offset=4
     local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
     local.get $block
     i32.const 8
     i32.add
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -526,17 +452,15 @@
     local.get $t0
     i32.const 8
     i32.add
-    ;; 37 |     @stamp()
     local.get $t1
-    ;; 35 | @derive(Eq)
     i32.const 760 ;; &vtable[_]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]"
     local.get $t0
     i32.load $heap offset=8
-    local.set $block
+    local.set $t1
     local.get $t0
     i32.load $heap offset=12
-    local.set $t1
+    local.set $block
     local.get $t0
     i32.load $heap offset=16
     local.set $t2
@@ -544,10 +468,10 @@
     i32.const -2147483647
     call $rt:new/class-3
     local.tee $t3
-    local.get $block
+    local.get $t1
     i32.store $heap
     local.get $t3
-    local.get $t1
+    local.get $block
     i32.store $heap offset=4
     local.get $t3
     local.get $t2
@@ -579,9 +503,9 @@
       end
     end
     local.get $t3
-    global.set $"Marked.structure member facts 0 0#once"
+    global.set $binding'2
     i32.const 1
-    global.set $"Marked.structure member facts 0 0#once.1"
+    global.set $binding.1
     i32.const -1
     call $hd:rt/fact
     global.get $forbid
@@ -594,193 +518,85 @@
     i32.add
     global.set $stack
   )
-  (func $"derive Eq for Shape.eq" (param $self i32) (param $other i32) (result i32) (local $value i32) (local $t0 i32)
-    block
-      block
-        block
-          block
-            block
-              block
-                block
+  (func $"derive Eq for Shape.eq" (param $self i32) (param $other i32) (result i32) (local $t0 i32)
     ;; (no span)
-                  local.get $self
-                  i32.load $heap
-                  local.tee $value
-                  i32.eqz
-                  br_if 0
-                  local.get $value
-                  i32.const 1
-                  i32.eq
-                  br_if 1
-                  br 2
-                end
-                block
-                  block
-                    block
-                      local.get $other
-                      i32.load $heap
-                      i32.eqz
-                      br_if 2
-                      br 1
-                    end
-                  end
-                  block
-                    br 7
-                  end
-                end
-                br 2
-              end
-              block
-                block
-                  block
-                    local.get $other
-                    i32.load $heap
-                    i32.const 1
-                    i32.eq
-                    br_if 2
-                    br 1
-                  end
-                end
-                block
-                  br 6
-                end
-              end
-              local.get $self
-              i32.const 8
-              i32.add
-              local.set $self
-              block
-                block
-                  block
-                    block
-                      block
-                        block
-                          local.get $other
-                          i32.load $heap
-                          i32.const 1
-                          i32.eq
-                          br_if 0
-                          br 1
-                        end
-                        local.get $other
-                        i32.const 8
-                        i32.add
-                        local.set $other
-                        br 1
-                      end
-                      call $rt:panic'3
-                      unreachable
-                    end
-                    local.get $self
-                    i64.load $heap
-                    local.get $other
-                    i64.load $heap
-                    i64.eq
-                    br_if 2
-                    br 1
-                  end
-                end
-                block
-                  br 6
-                end
-              end
-              br 1
-            end
-            block
-              block
-                block
-                  local.get $other
-                  i32.load $heap
-                  i32.const 2
-                  i32.eq
-                  br_if 2
-                  br 1
-                end
-              end
-              block
-                br 5
-              end
-            end
-            local.get $self
-            i32.const 8
-            i32.add
-            local.set $value
-            block
-              block
-                block
-                  block
-                    block
-                      block
-                        local.get $other
-                        i32.load $heap
-                        i32.const 2
-                        i32.eq
-                        br_if 0
-                        br 1
-                      end
-                      local.get $other
-                      i32.const 8
-                      i32.add
-                      local.set $t0
-                      br 1
-                    end
-                    call $rt:panic'4
-                    unreachable
-                  end
-                  local.get $value
-                  i64.load $heap
-                  local.get $t0
-                  i64.load $heap
-                  i64.eq
-                  br_if 2
-                  br 1
-                end
-              end
-              block
-                br 5
-              end
-            end
-            local.get $self
-            i32.const 16
-            i32.add
-            local.set $self
-            block
-              block
-                block
-                  block
-                    block
-                      block
-                        local.get $other
-                        i32.load $heap
-                        i32.const 2
-                        i32.eq
-                        br_if 0
-                        br 1
-                      end
-                      local.get $other
-                      i32.const 16
-                      i32.add
-                      local.set $other
-                      br 1
-                    end
-                    call $rt:panic'4
-                    unreachable
-                  end
-                  local.get $self
-                  i64.load $heap
-                  local.get $other
-                  i64.load $heap
-                  i64.eq
-                  br_if 2
-                  br 1
-                end
-              end
-              block
-                br 5
-              end
-            end
+    local.get $self
+    i32.load $heap
+    local.set $t0
+    block
+      local.get $t0
+      i32.eqz
+      if
+        local.get $other
+        i32.load $heap
+        br_if 1
+      else
+        local.get $t0
+        i32.const 2
+        i32.lt_u
+        if
+          local.get $other
+          i32.load $heap
+          i32.const 1
+          i32.ne
+          br_if 2
+          local.get $self
+          i32.const 8
+          i32.add
+          local.get $other
+          i32.load $heap
+          i32.const 1
+          i32.ne
+          if
+            call $rt:panic'3
+            unreachable
           end
-          br 1
+          i64.load $heap
+          local.get $other
+          i64.load $heap offset=8
+          i64.eq
+          i32.eqz
+          br_if 2
+        else
+          local.get $other
+          i32.load $heap
+          i32.const 2
+          i32.ne
+          br_if 2
+          local.get $self
+          i32.const 8
+          i32.add
+          local.get $other
+          i32.load $heap
+          i32.const 2
+          i32.ne
+          if
+            call $rt:panic'4
+            unreachable
+          end
+          i64.load $heap
+          local.get $other
+          i64.load $heap offset=8
+          i64.eq
+          i32.eqz
+          br_if 2
+          local.get $self
+          i32.const 16
+          i32.add
+          local.get $other
+          i32.load $heap
+          i32.const 2
+          i32.ne
+          if
+            call $rt:panic'4
+            unreachable
+          end
+          i64.load $heap
+          local.get $other
+          i64.load $heap offset=16
+          i64.eq
+          i32.eqz
+          br_if 2
         end
       end
       i32.const 1

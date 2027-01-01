@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Collect only the eleven conformance summaries of one commit. This step
+# Collect only the thirteen conformance summaries of one commit. This step
 # alone gets actions:read credentials. Never execute or interpolate log text.
 # main runs no job that was green for the same tree on lane/batch
 # (scripts/ci-todo.sh), so each summary is read from the newest run that has it.
-# cost: one listing of runs, one of jobs for each, and eleven logs.
+# cost: one listing of runs, one of jobs for each, and thirteen logs.
 set -euo pipefail
 sha=$(git rev-parse HEAD)
 api="repos/$GITHUB_REPOSITORY/actions"

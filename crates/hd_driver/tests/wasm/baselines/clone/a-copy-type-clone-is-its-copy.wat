@@ -39,9 +39,8 @@
     local.get $xs
   )
   (func $copied (param $template i32) (result i32)
-    ;; 11 |     let xs = template
-    local.get $template
     ;; 12 |     xs.len() + template.len()
+    local.get $template
     i32.load $heap offset=8
     local.get $template
     i32.load $heap offset=8
@@ -50,11 +49,9 @@
   (func $cloned (param $template i32) (result i32) (local $xs.len i32)
     ;; 16 |     let xs = template.clone()
     local.get $template
-    i32.load $heap offset=8
-    local.set $xs.len
-    local.get $template
     i32.const 0
-    local.get $xs.len
+    local.get $template
+    i32.load $heap offset=8
     call $"impl[T < Clone] List[T] #2.cloned[string]"
     local.tee $xs.len
     ;; 17 |     xs.len() + template.len()

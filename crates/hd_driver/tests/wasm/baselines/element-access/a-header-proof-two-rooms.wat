@@ -13,13 +13,11 @@
     local.get $first
     i32.load $heap offset=8
     local.set $first
-    block
-      loop
-        local.get $i
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i32.lt_u
+      if
     ;; 21 |         first.room.at(i).write(i)
         local.get $t0
         local.get $i
@@ -44,9 +42,8 @@
     ;; 24 |             panic_with("index", "index")
           call $rt:panic
           unreachable
-    ;; 23 |         if i >= first.length:
-        end
     ;; 25 |         total = total + i
+        end
         local.get $total
         local.get $i
         i32.add
@@ -57,7 +54,7 @@
         i32.add
         local.set $i
     ;; 20 |     while i < n:
-        br 0
+        br 1
       end
     end
     ;; ...

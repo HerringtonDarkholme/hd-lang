@@ -47,7 +47,7 @@ impl Tree:
             if key == n.key:
 >   release *mut app.main.Node (last use)
                 n.name = name
->   release counted reference (overwritten)
+>   release string (overwritten)
                 return n.key == key
             current = if key < n.key: n.left else: n.right
 >   release *mut app.main.Node (last use)
@@ -70,8 +70,8 @@ pub fn main() -> void $ Console:
 >   release *mut app.main.Node (last use)
 >   release *mut app.main.Node (last use)
 >   retain *mut app.main.Node (second owner)
->   release counted reference (overwritten)
 >   release *mut app.main.Node (last use)
+>   release string (overwritten)
 >   release *mut app.main.Node (last use)
 >   retain *mut app.main.Node (conservative: copy read)
 >   retain string (second owner)

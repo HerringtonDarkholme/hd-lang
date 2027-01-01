@@ -1,10 +1,10 @@
 ## Durable runs: what `hd resume --list` says of them, the rows of a journal,
 ## and a run that is held at one point.
 use pkg.wasm.{named, number}
-use pkg.{Place, exits, tested}
+use pkg.{Place, exits, start, tested}
 use std.encoding.Deserialize
 use std.encoding.json.decode
-use std.fs.{FsRead, FsWrite}
+use std.fs.{FsRead, FsWrite, remove}
 use std.host.Env
 use std.io.BufReader
 use std.process.{Child, ChildOutput, ChildStdin, Process, ProcessOutput}
@@ -61,20 +61,31 @@ pub struct Held:
     ## The process of `hd`.
     pub process: u32
 
+## Makes the files `names` of `at` pipes that nobody writes to: a program that
+## reads one waits there until it is stopped.
+pub fn shuts!(at: &Place, names: List[string]) -> void $ Process:
+    pipes := [for name in names => at.root.join(name).to_string()]
+    exits(&start("mkfifo", pipes).run!().expect("mkfifo"), 0)
+
+## Puts an empty file in the place of each pipe of `names`: a read of it ends.
+pub fn opens!(at: &Place, names: List[string]) -> void $ FsWrite:
+    # cost: the names given, at most three.
+    for name in names:
+        remove!(at.root.join(name)).unwrap()
+        at.write!([(name, "")])
+
 ## `hd ARGS` in `at`, once its program has printed `lines` and its journal has
-## `rows` rows, or, with none given, has stopped growing.
+## `rows` rows: as many as it has when the program waits for a pipe of
+## [`shuts!`] or for a line of its input, which stays open and empty.
 pub fn held!(
     at: &Place,
     args: List[string],
     lines: List[string],
-    rows: u64? = .None,
+    rows: u64,
 ) -> Held $ Env + FsRead + FsWrite + Process:
     command := at.command!([])
     command.program = "holding"
-    count := match rows:
-        .Some(count) => "$count"
-        .None => "quiet"
-    command.args = [tested!(), lines.join("\n"), count, args...]
+    command.args = [tested!(), lines.join("\n"), "$rows", args...]
     let mut child = command.input(.Piped).stdout(.Piped).stderr(.Inherit).spawn!().expect("holding")
     input := child.take_stdin().expect("standard input")
     let mut output = BufReader::new(child.take_stdout().expect("standard output"))

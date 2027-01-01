@@ -16,7 +16,6 @@ use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.ins.{code, symbol}
 use pkg.wasm_opt.minmax
 use pkg.wasm_opt.rotate
-use pkg.wasm_opt.strides
 use pkg.wasm_opt.verify.Check
 
 ## What an engine takes: a function past one of these is lowered
@@ -40,8 +39,6 @@ pub fn run(f: &mut Func, env: &Env, check: &mut Check) -> void:
     if loops:
         _ := bases.run(f, env)
         check.after(&"bases", f, env)
-        _ := strides.run(f)
-        check.after(&"strides", f, env)
     _ := blocks.last(f, env)
     check.after(&"the last blocks", f, env)
     if !loops:

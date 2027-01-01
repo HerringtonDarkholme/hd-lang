@@ -25,8 +25,8 @@ fn tagged!(value: Input[(&i32, i32)]) -> i32:
     pause!()
 > app/main/tagged
 >   release counted reference (last use)
->   release counted reference (last use)
 >   release app.main.Input[(&i32, i32)] (last use)
+>   release counted reference (last use)
 >   release app.main.Input[(&i32, i32)] (last use)
 >   release counted reference (by design)
 > app/main/tagged
@@ -51,7 +51,7 @@ fn pause!() -> void:
 > app/main/pause
 >   release counted reference (last use)
     step!()
->   retain counted reference (stored)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release Suspend[()] (cancelled)

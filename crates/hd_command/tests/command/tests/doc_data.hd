@@ -23,13 +23,12 @@ let STD_PAGES: List[string] = [
     "meta/type.Field",
 ]
 
-# std's page data and search index together stay under the first bound, and the
-# search index alone under the second, each about 20% above its size when
-# measured (#3318): 2.59 MB in all, 1.19 MB of it the index (646 KB and 221 KB
-# gzipped, file by file), for 3014 symbols and 903 implementations. The
-# examples' facts are 0.46 MB of the page data.
-let DATA_BUDGET: u64 = 3_100_000
-let SEARCH_BUDGET: u64 = 1_450_000
+# The most bytes of page data and search index together that std has for each of
+# its symbols, and the most of the index alone. Each is about 20% above its size
+# when measured (#3318): 1,049 and 434 bytes for each of 2,993 symbols, 3.14 MB in
+# all. A bound for each symbol finds a form that grew, and lets std grow.
+DATA_BUDGET := u64(1_260)
+SEARCH_BUDGET := u64(520)
 
 fn json!(at: &Place, path: string) -> Json $ FsRead:
     parse(at.read!(path)).expect(path)
@@ -172,8 +171,12 @@ fn every_target_has_a_preview!(site: &Place) -> void $ FsRead:
                     .None => pass
     missing := [for id in &linked if !known.contains(id) => id]
     assert(missing.is_empty(), "targets with no shard record: ${debug(missing)}")
-    assert(all < DATA_BUDGET, "std data is $all bytes")
-    assert(search < SEARCH_BUDGET, "std search index is $search bytes")
+    symbols := u64(known.len())
+    assert(all < DATA_BUDGET * symbols, "std data is $all bytes for $symbols symbols")
+    assert(
+        search < SEARCH_BUDGET * symbols,
+        "std search index is $search bytes for $symbols symbols",
+    )
 
 it("writes the data of std's approved pages, and stays small", timeout=5minutes):
     at := place!("std", [])

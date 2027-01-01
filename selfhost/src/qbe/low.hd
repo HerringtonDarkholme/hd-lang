@@ -19,7 +19,7 @@ use pkg.low.lanes.{CONST, SHUFFLE}
 use pkg.low.program.{FUNCTION, HELD, NUMBER, SIGNATURE}
 use pkg.low.func.{COLD, EXCHANGE, Func as Code, INSIDE, NEVER, NO_VALUE, Op, TAIL, Ty}
 use pkg.low.stored.restored
-use pkg.qbe.code.{call, call_at, vector}
+use pkg.qbe.code.{call, call_value, vector}
 use pkg.qbe.func.{Func, Value}
 use pkg.qbe.il as q
 use pkg.qbe.il.Arg
@@ -48,8 +48,8 @@ fn class(ty: Ty) -> u8:
 enum Name:
     ## A function, by its index.
     Func(index: usize)
-    ## The type of one, by its index, and the table that holds it.
-    Type(index: usize, table: usize)
+    ## The type of one, by its index.
+    Type(index: usize)
     ## The bits of a number: a reference to a piece of the static data, or a
     ## variable that never changes.
     Number(bits: u64)
@@ -246,7 +246,7 @@ fn read_names(f: &mut Func, rows: (usize, usize)) -> List[Name]:
         name := if kind == FUNCTION:
             Name.Func(n)
         else if kind == SIGNATURE:
-            .Type(n, 0)
+            .Type(n)
         else if kind == NUMBER:
             .Number(a | (b << 32))
         else:
@@ -541,13 +541,13 @@ impl['a] Body['a]:
                 call(f, self.function(imm), last, stops)?
                 self.take(f, height)
             .CallValue =>
-                let .Type(of, table) = self.names[usize(imm)] else:
+                let .Type(of) = self.names[usize(imm)] else:
                     return .Err("a call of no type")
                 f.at = self.first + u32(imm)
                 self.push(f, from + 1, to)
                 height := f.stack.len() - (count - 1)
                 last := code.known[i] & TAIL != 0 && self.size == NO_VALUE
-                call_at(f, a, table, f.env.module.types[of], last)
+                call_value(f, a, f.env.module.types[of], last)
                 self.take(f, height)
             .Poll =>
                 if f.env.epochs:

@@ -60,6 +60,8 @@ case "${1:-}" in
     } > target/ci-files.txt
     touch "$ready"
     unset HD_STD
+    # The release's, which the smoke test packs and runs.
+    bash scripts/static-runtime.sh
     bash scripts/hd-tools.sh release-workflow smoke-native target/ci-build.json
     ;;
   files)

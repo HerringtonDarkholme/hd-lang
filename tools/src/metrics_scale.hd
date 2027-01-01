@@ -176,6 +176,12 @@ fn first_lines(out: string, err: string) -> string:
     text := Engine::new().expect("engine").trim(out + err)
     excerpt([for line in text.split("\n").take(2) => line].join(" | "), 300)
 
+fn with_stages(vars: List[(string, string?)], stages: string?) -> List[(string, string?)]:
+    let mut out = vars
+    for dir in stages:
+        out.push(("HD_STAGES", .Some(dir)))
+    out
+
 fn measure!(
     root: Path,
     hd: &HdCommand,
@@ -184,6 +190,7 @@ fn measure!(
     command: string,
     k: usize,
     keep: bool,
+    stages: string?,
 ) -> Result[Run, ToolError] $ FsRead + FsWrite + Process + Clock:
     using! dirs = Directories::new(keep)
     dir := dirs.create!("scale")?
@@ -198,11 +205,14 @@ fn measure!(
         hd,
         &args,
         dir,
-        &[
-            ("HD_JOBS", .Some("1")),
-            ("HD_CACHE", .Some(string(run_cache))),
-            ("HD_WORK", .Some(string(work))),
-        ],
+        &with_stages(
+            [
+                ("HD_JOBS", .Some("1")),
+                ("HD_CACHE", .Some(string(run_cache))),
+                ("HD_WORK", .Some(string(work))),
+            ],
+            stages,
+        ),
         seconds=120,
     )?
     expected := result.status == .Some(0) || (command == "fmt" && result.status == .Some(1))
@@ -293,6 +303,7 @@ fn measured!(
     work: List[Job],
     width: usize,
     keep: bool,
+    stages: string?,
 ) -> Map[string, Result[Run, ToolError]] $ FsRead + FsWrite + Process + Clock:
     names := work.map(fn(job): label(&job.shape, job.command, job.times))
     owned := box(hd.clone())
@@ -301,7 +312,7 @@ fn measured!(
         ToolError,
     ] $ FsRead + FsWrite + Process + Clock:
         k := job.times * job.shape.n
-        measure!(root, &*owned, cache, &job.shape, job.command, k, keep)
+        measure!(root, &*owned, cache, &job.shape, job.command, k, keep, stages)
             .map_err(fn(error): ToolError.Host("k = $k: $error"))
     )
     let mut found: Map[string, Result[Run, ToolError]] = {}
@@ -352,6 +363,7 @@ fn measure_program!(
     program: &Program,
     n: usize,
     keep: bool,
+    stages: string?,
 ) -> Result[Run, ToolError] $ FsRead + FsWrite + Process + Clock:
     using! dirs = Directories::new(keep)
     dir := dirs.create!("scale")?
@@ -375,7 +387,7 @@ fn measure_program!(
         hd,
         &[args..., "--format", "json"],
         dir,
-        &[vars.clone()..., ("HD_WORK", .Some(string(work)))],
+        &with_stages([vars.clone()..., ("HD_WORK", .Some(string(work)))], stages),
         seconds=300,
     )?
     if result.timed_out:
@@ -442,13 +454,14 @@ fn program!(
     cache: Path,
     program: Program,
     keep: bool,
+    stages: string?,
 ) -> Target $ FsRead + FsWrite + Process + Clock:
     label := "${program.name} ${command_name(program.how)}"
     at_limit := program.small == program.large
     sizes := if at_limit: [program.large] else: [LEAST, program.small, program.large]
     let mut runs: List[(usize, Run)] = []
     for n in sizes:
-        match measure_program!(hd, cache, &program, n, keep):
+        match measure_program!(hd, cache, &program, n, keep, stages):
             .Ok(value) => runs.push((n, value))
             .Err(error) => return failed("scale", label, "as expected", "n = $n: $error")
     if at_limit:
@@ -465,7 +478,7 @@ fn program!(
         return first
     # A table's one step does not come again (`shape!`).
     # cost: one more run of a program that failed.
-    match measure_program!(hd, cache, &program, 4 * program.large, keep):
+    match measure_program!(hd, cache, &program, 4 * program.large, keep, stages):
         .Ok(value) =>
             runs.push((4 * program.large, value))
             next := judge_program(&program, &runs, 2)
@@ -481,6 +494,7 @@ fn verdicts!(
     found: Map[string, Result[Run, ToolError]],
     width: usize,
     keep: bool,
+    stages: string?,
 ) -> List[Target] $ FsRead + FsWrite + Process + Clock:
     let mut found = found
     let mut rows: List[Target] = []
@@ -518,7 +532,7 @@ fn verdicts!(
     # which does.
     # cost: one more run of a shape that failed.
     asked := again.map(fn(job): *job)
-    let mut larger = measured!(root, hd, cache, again, width, keep)
+    let mut larger = measured!(root, hd, cache, again, width, keep, stages)
     for (at, (row, held)) in failures.into_iter().enumerate():
         job := asked[at]
         if (value := larger.remove(&label(&job.shape, job.command, 16))).is_some():
@@ -613,6 +627,17 @@ pub fn run!(
     # one that is there. A copy of the cache copies a link to them.
     images := dirs.create!("scale-images")?
     symlink!(images, warm_cache.join("native")).map_err(fn(error): ToolError.Host("$error"))?
+    # Metered `HD_WORK` runs compile instrumented stage images from `.wasm`
+    # modules, which shipped `lib/stages/` omits. Point them at the checkout's
+    # `target/stages` unless the caller already set `HD_STAGES`.
+    let stages: string? = if env("HD_STAGES").is_some_and(fn(v): !v.is_empty()):
+        .None
+    else:
+        checkout_stages := root.join("target/stages")
+        if stat!(checkout_stages).ok().flatten().is_some():
+            .Some(string(checkout_stages))
+        else:
+            .None
     # A run that counts its work runs its stages from images of their own, so
     # the counted runs here make those that `measure!`'s find in their copy.
     # Nothing here is counted, so these runs may use every core.
@@ -621,7 +646,7 @@ pub fn run!(
         ("HD_CACHE", .Some(string(warm_cache))),
     ]
     plain := counted.clone()
-    counted.push(("HD_WORK", .Some(string(warm.join("work.json")))))
+    counted = with_stages([counted..., ("HD_WORK", .Some(string(warm.join("work.json"))))], stages)
     for (args, vars) in [
         (["check"], &counted),
         (["build"], &counted),
@@ -641,15 +666,15 @@ pub fn run!(
                     ),
                 ],
             )
-    found := measured!(root, hd, warm_cache, jobs(&shapes), width, keep)
-    let mut rows = verdicts!(root, hd, warm_cache, &shapes, found, width, keep)
+    found := measured!(root, hd, warm_cache, jobs(&shapes), width, keep, stages)
+    let mut rows = verdicts!(root, hd, warm_cache, &shapes, found, width, keep, stages)
     owned := box(hd.clone())
     rows.extend(
         map_join!(
             programs,
             width,
             fn!(item: Program) -> Target $ FsRead + FsWrite + Process + Clock:
-                program!(&*owned, warm_cache, item, keep)
+                program!(&*owned, warm_cache, item, keep, stages)
         )
     )
     # A run of chosen programs alone has no shape to cover a kind.

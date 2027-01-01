@@ -8,25 +8,14 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $"impl[T] Drop for Arc[T].drop[i64]" (param $t0 i32) (local $t1 i32)
-    block
     ;; (no span)
-      local.get $t0
-      i32.load $heap
-      local.tee $t1
-      i32.eqz
-      br_if 0
+    local.get $t0
+    i32.load $heap
+    local.tee $t1
+    i32.eqz
+    if
+    else
       local.get $t1
-      i32.const 1
-      i32.atomic.rmw.sub
-      i32.const 1
-      i32.ne
-      br_if 0
-      atomic.fence
-      local.get $t0
-      i32.load $heap
-      local.tee $t0
-      i32.const 4
-      i32.add
       i32.const 1
       i32.atomic.rmw.sub
       i32.const 1
@@ -34,7 +23,20 @@
       if
         atomic.fence
         local.get $t0
-        call $free_block
+        i32.load $heap
+        local.tee $t0
+        i32.const 4
+        i32.add
+        i32.const 1
+        i32.atomic.rmw.sub
+        i32.const 1
+        i32.eq
+        if
+          atomic.fence
+          local.get $t0
+          call $free_block
+        end
+        return
       end
     end
   )

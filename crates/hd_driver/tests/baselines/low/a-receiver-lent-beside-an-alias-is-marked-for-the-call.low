@@ -6,19 +6,18 @@ b0:
   set.i32 $v1, 0
   set.i32 $v0, $p1
   %0 = load.i64 heap[$p0]
-  %1 = get.i32 $v0
-  %2 = sub.i32 %1, 4
-  set.i32 $v1, %2
-  %3 = load.i32 heap[%2]
-  %4 = and.i32 %3, 2097152
-  branch %4, b2, b1 !seldom
+  %1 = sub.i32 $p1, 4
+  set.i32 $v1, %1
+  %2 = load.i32 heap[%1]
+  %3 = and.i32 %2, 2097152
+  branch %3, b2, b1 !seldom
 b1:
-  %5 = get.i32 $v0
-  %6 = load.i64 heap[%5]
-  %7 = add.i64 %0, %6
-  store.i64 heap[$p0], %7
-  %8 = get.i32 $v0
-  call rt:release_known(%8)
+  %4 = get.i32 $v0
+  %5 = load.i64 heap[%4]
+  %6 = add.i64 %0, %5
+  store.i64 heap[$p0], %6
+  %7 = get.i32 $v0
+  call rt:release_known(%7)
   return
 b2:
   call rt:panic'1()
@@ -36,7 +35,7 @@ b0:
   set.i32 $v0, %2
   %3 = load.i32 heap[%2]
   %4 = and.i32 %3, 2097152
-  branch %4, b25, b1 !seldom
+  branch %4, b22, b1 !seldom
 b1:
   %5 = load.i32 heap[%0]
   call rt:retain_known(%5)
@@ -84,65 +83,53 @@ b11:
   %20 = get.i32 $v3
   set.i32 $v3, 0
   %21 = get.i32 $v1
-  branch %21, b12, b17
+  branch %21, b12, b14
 b12:
   %22 = load.i32 heap[%21]
   %23 = and.i32 %22, 4128768
   %24 = unequal.i32 %23, 65536
-  branch %24, b26, b13 !seldom
+  branch %24, b23, b13 !seldom
 b13:
   %25 = load.i32 heap[%21]
-  %26 = and.i32 %25, 2031616
-  %27 = equal.i32 %26, 2031616
-  branch %27, b14, b15
-b14:
-  call loan_unshare(%21)
-  jump b16
-b15:
-  %28 = sub.i32 %25, 65536
-  store.i32 heap[%21], %28
-  jump b16
-b16:
-  %29 = load.i32 heap[%21]
-  %30 = add.i32 %29, 2097152
-  store.i32 heap[%21], %30
+  %26 = add.i32 %25, 2031616
+  store.i32 heap[%21], %26
   set.i32 $v2, 1
-  jump b17
-b17:
+  jump b14
+b14:
   call impl Row.add(%5, %20) !cold
-  %31 = get.i32 $v1
-  branch %31, b18, b24
+  %27 = get.i32 $v1
+  branch %27, b15, b21
+b15:
+  %28 = get.i32 $v1
+  %29 = get.i32 $v2
+  branch %29, b16, b17
+b16:
+  %30 = load.i32 heap[%28]
+  %31 = sub.i32 %30, 2097152
+  store.i32 heap[%28], %31
+  jump b20
+b17:
+  %32 = load.i32 heap[%28]
+  %33 = and.i32 %32, 2031616
+  %34 = equal.i32 %33, 2031616
+  branch %34, b18, b19
 b18:
-  %32 = get.i32 $v1
-  %33 = get.i32 $v2
-  branch %33, b19, b20
+  call loan_unshare(%28)
+  jump b20
 b19:
-  %34 = load.i32 heap[%32]
-  %35 = sub.i32 %34, 2097152
-  store.i32 heap[%32], %35
-  jump b23
+  %35 = sub.i32 %32, 65536
+  store.i32 heap[%28], %35
+  jump b20
 b20:
-  %36 = load.i32 heap[%32]
-  %37 = and.i32 %36, 2031616
-  %38 = equal.i32 %37, 2031616
-  branch %38, b21, b22
-b21:
-  call loan_unshare(%32)
-  jump b23
-b22:
-  %39 = sub.i32 %36, 65536
-  store.i32 heap[%32], %39
-  jump b23
-b23:
   set.i32 $v2, 0
   set.i32 $v1, 0
-  jump b24
-b24:
+  jump b21
+b21:
   call rt:release_known(%5)
   return
-b25:
+b22:
   call rt:panic'1()
   stop
-b26:
+b23:
   call rt:panic'2()
   stop

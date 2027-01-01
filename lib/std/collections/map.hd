@@ -51,7 +51,7 @@ use std.ops.Index
 use std.ops.IndexMut
 use std.ops.IndexSet
 use std.rt.{map_hash_seed}
-use std.rt.{Drop, unique}
+use std.rt.{Drop, marking, unique}
 use std.rt.{panic_with}
 use std.rt.{hash_key}
 use std.rt.{
@@ -96,7 +96,8 @@ impl[K < Eq & Hash, V] !Copy for MapSlot[K, V]
 ##
 ## The map owns its keys and values. Assigning or passing it moves it, and
 ## `clone()` copies it. Iteration follows the order the keys were first
-## inserted.
+## inserted. Finding the oldest entry, as `keys().next()` does, takes O(1) time
+## on average, also when older ones were removed.
 ##
 ## # Panics
 ##
@@ -119,6 +120,9 @@ pub struct Map[K < Eq & Hash, V]:
     size: usize
     # The slots in use from the start, deleted ones included.
     used: usize
+    # No slot before this one holds an entry, so finding the oldest entry skips
+    # each deleted slot once.
+    first: usize
     # Growth preserves the seed with the cached bucket hashes.
     seed: u64
 
@@ -184,12 +188,20 @@ impl[K < Eq & Hash, V] Map[K, V]:
                 entry_capacity: 0,
                 size: 0,
                 used: 0,
+                first: 0,
                 seed: seed,
             }
         slot_bytes := size_of::[MapSlot[K, V]]()
         index_slots := ((capacity >> 2) * 40 + slot_bytes - 1) / slot_bytes
         slots := Buffer::[MapSlot[K, V]].new(capacity + index_slots)
-        Map::[K, V] { slots: slots, entry_capacity: capacity, size: 0, used: 0, seed: seed }
+        Map::[K, V] {
+            slots: slots,
+            entry_capacity: capacity,
+            size: 0,
+            used: 0,
+            first: 0,
+            seed: seed,
+        }
 
     fn allocate_seeded(capacity: usize, seed: u64) -> Map[K, V]:
         let mut map = Map::[K, V].allocate_uninit(capacity, seed)
@@ -259,6 +271,7 @@ impl[K < Eq & Hash, V] Map[K, V]:
                 index += 1
         self.size = 0
         self.used = 0
+        self.first = 0
         self.clear_index()
 
     ## Returns how many entries the map can hold before it must grow.
@@ -349,7 +362,7 @@ impl[K < Eq & Hash, V] Map[K, V]:
     ## assert_equal(sum, 3)
     ## ```
     pub fn iter['a](&'a self) -> MapIter[K, V, 'a]:
-        MapIter { items: self, at: 0, left: self.size }
+        MapIter { items: self, at: self.first, left: self.size }
 
     ## Iterates over each key with a mutable reference to its value, so a loop
     ## can change values in place.
@@ -366,7 +379,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
     ## assert_equal(m[&"a"], 10)
     ## ```
     pub fn iter_mut['a](&'a mut self) -> MapIterMut[K, V, 'a]:
-        MapIterMut { items: self, at: 0 }
+        first := self.first
+        MapIterMut { items: self, at: first }
 
     ## Iterates over references to the values, in insertion order.
     ##
@@ -428,7 +442,10 @@ impl[K < Eq & Hash, V] Map[K, V]:
         if was_nonempty && self.size == 0:
             self.seed = map_hash_seed()
             self.used = 0
+            self.first = 0
             self.clear_index()
+        else:
+            self.skip_deleted()
 
     ## Adds every `(key, value)` pair of `other`; a later pair replaces an
     ## earlier one with the same key.
@@ -473,6 +490,7 @@ impl[K < Eq & Hash, V] Map[K, V]:
             self.seed = map_hash_seed()
         self.size = 0
         self.used = 0
+        self.first = 0
         MapDrain { items: .Some(self), at: 0, end: end }
 
     ## Iterates over references to the keys, in insertion order.
@@ -642,6 +660,7 @@ impl[K < Eq & Hash, V] Map[K, V]:
                 .None => pass
             index += 1
         self.used = write
+        self.first = 0
 
     fn rehash(&mut self, next: Map[K, V]) -> void:
         let mut next = next
@@ -711,10 +730,19 @@ impl[K < Eq & Hash, V] Map[K, V]:
                     .Occupied(_, _, value) =>
                         place.write(.Deleted)
                         self.size -= 1
+                        if index == self.first:
+                            self.skip_deleted()
                         if self.size == 0:
                             self.seed = map_hash_seed()
                         .Some(value)
                     .Deleted => panic("map found a deleted entry")
+
+    # Moves `first` to the oldest entry, or to `used` when there is none.
+    fn skip_deleted(&mut self) -> void:
+        while self.first < self.used:
+            match self.slots.at(self.first).as_ref():
+                .Occupied(_, _, _) => return
+                .Deleted => self.first += 1
 
     ## Gives back unused room, so capacity is close to the number of entries.
     ##
@@ -730,7 +758,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
     ##
     ## Takes O(1) time on average, and the key is hashed once.
     ##
-    ## Copy the value out with `.map(fn(value): *value)`.
+    ## Copy the value out with `.copied()`, as in
+    ## `stock.get(&"jam").copied().unwrap_or(0)`.
     ##
     ## # Panics
     ##
@@ -886,9 +915,11 @@ impl[K < Eq & Hash, V, 'a] Drop for MapDrain[K, V, 'a]:
         match self.items:
             .Some(items) =>
                 if needs_drop::[MapSlot[K, V]]():
-                    while self.at < self.end:
-                        _ := items.slots.at(self.at).read()
-                        self.at += 1
+                    for index in self.at..self.end:
+                        _ := items.slots.at(index).read()
+                if marking():
+                    return
+                self.at = self.end
                 items.clear_index()
                 self.items = .None
             .None => pass
@@ -934,24 +965,26 @@ impl[K < Clone & Eq & Hash, V < Clone] Clone for Map[K, V]:
         copy_bytes(out.index_base(), self.index_base(), (self.entry_capacity >> 2) * 40)
         out.size = self.size
         out.used = self.used
+        out.first = self.first
         out
 
 impl[K < Eq & Hash, V] Iterable[(K, V)] for Map[K, V]:
     type IntoIter = MapIntoIter[K, V]
     fn into_iter(self) -> MapIntoIter[K, V]:
-        MapIntoIter { items: self, at: 0 }
+        MapIntoIter { at: self.first, items: self }
 
 impl[K < Eq & Hash, V, 'a] Iterable[(&'a K, &'a V)] for &'a Map[K, V]:
     type IntoIter = MapIter[K, V, 'a]
     ## `for (key, value) in &map` yields each key with a shared reference to its value.
     fn into_iter(self) -> MapIter[K, V, 'a]:
-        MapIter { items: self, at: 0, left: self.size }
+        MapIter { items: self, at: self.first, left: self.size }
 
 impl[K < Eq & Hash, V, 'a] Iterable[(&'a K, &'a mut V)] for &'a mut Map[K, V]:
     type IntoIter = MapIterMut[K, V, 'a]
     ## `for (key, value) in &mut map` yields each key with a writable reference to its value.
     fn into_iter(self) -> MapIterMut[K, V, 'a]:
-        MapIterMut { items: self, at: 0 }
+        first := self.first
+        MapIterMut { items: self, at: first }
 
 impl[K < Eq & Hash, V] FromIterator[(K, V)] for Map[K, V]:
     fn from_iter[I < Iterator[(K, V)]](items: I) -> Map[K, V]:
@@ -1036,3 +1069,36 @@ tests:
             empty(&mut items)
             assert_equal(items.seed, left, "$name of an empty map")
         assert_equal((copy.seed, copy.len()), (first, 1))
+
+    it("starts at the oldest entry, whatever was removed before it"):
+        let mut items: Map[i32, i32] = {}
+        # A queue of eight, which the map compacts again and again.
+        for key in 0..1000:
+            items[key] = key
+            if items.len() > 8:
+                assert_equal(items.keys().next().copied(), .Some(key - 8))
+                _ := items.remove(&(key - 8))
+                assert_equal(items.keys().next().copied(), .Some(key - 7))
+        let mut rest = items.clone()
+        assert_equal(rest.entries(), items.entries())
+        rest.retain(fn(key, _value): *key > 997)
+        rest[1000] = 1000
+        for (_key, value) in &mut rest:
+            *value += 1
+        assert_equal(rest.entries(), [(998, 999), (999, 1000), (1000, 1001)])
+        assert_equal([for (key, _value) in rest => key], [998, 999, 1000])
+        let edits: List[fn(&mut Map[i32, i32]) -> void] = [
+            fn(of: &mut Map[i32, i32]) -> void: of.clear(),
+            fn(of: &mut Map[i32, i32]) -> void: _ := of.drain(),
+            fn(of: &mut Map[i32, i32]) -> void:
+                of.retain(fn(_k, _v): false)
+        ]
+        for empty in edits:
+            items[1] = 1
+            items[2] = 2
+            _ := items.remove(&1)
+            empty(&mut items)
+            items[3] = 3
+            assert_equal(items.entries(), [(3, 3)])
+            _ := items.remove(&3)
+            assert_equal(items.keys().next(), .None)

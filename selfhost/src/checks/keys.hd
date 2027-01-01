@@ -1,0 +1,172 @@
+## What the entries of a build are keyed by: a change of something that a key
+## misses would give a stale entry.
+use pkg.cases.builds.{Made, Store}
+use pkg.cases.case.{Build, Program}
+use pkg.checks.bench.{Bench, Entry, Job, did, module, package, program, text, wasm}
+use pkg.driver.request.{F_RELEASE_PROFILE, F_VERIFY_HITS, F_VERIFY_TIR}
+use std.collections.Set
+use std.testing.{assert, assert_equal}
+
+pub fn checks() -> List[(string, fn(&dyn Bench) -> void)]:
+    [
+        ("an edit of a stage keeps what the stages before it made", stages),
+        ("a setting of the pipeline misses the bodies of another", settings),
+        ("a check is of the host traits that the host gives", profiles),
+        ("a second implementation ends a direct call", implementations),
+        ("a callee that turns cold makes its native caller again", cold),
+    ]
+
+# The kinds that a stage and those after it make, in the order of the stages.
+let MADE: List[List[string]] = [
+    ["iface", "check", "graph", "depfiles", "parse", "lint", "uses"],
+    ["owned", "decls", "effects", "deep", "collected"],
+    ["unit", "linked", "link", "clpack"],
+]
+
+fn of_kind(entries: &List[Entry], kind: string) -> Set[string]:
+    let mut out: Set[string] = Set::new()
+    for entry in entries:
+        if entry.kind == kind:
+            out.insert(entry.key)
+    out
+
+# Here a module with a generic body that a caller's unit inlines, and std's maps
+# and text.
+#
+# cost: five builds of a small program at each of two levels, three of which make
+# all or most of it.
+fn stages(bench: &dyn Bench) -> void:
+    files := package(
+        [("main.hd", text(bench, "edits_main.hd")), ("counts.hd", text(bench, "edits_counts.hd"))],
+    )
+    let mut seen: Set[string] = Set::new()
+    for release in [false, true]:
+        store := Store.Own("$release")
+        job := program(bench, &files, Build { release }, store.clone())
+        cold := job.made(bench)
+        first := bench.stored(&store)
+        for entry in &first:
+            seen.insert(entry.kind)
+        again := job.made(bench)
+        assert_equal(bench.stored(&store), [], "nothing changed")
+        assert(wasm(bench, &again) == wasm(bench, &cold), "another program")
+        for at in 0..MADE.len():
+            what := "release $release, stage $at edited"
+            # Each edit is of the first compiler.
+            edited := Store.Own("$release $at")
+            bench.copy(&store, &edited, [])
+            let mut job = job.clone()
+            job.on.store = edited.clone()
+            job.on.edited = u8(at + 1)
+            out := job.made(bench)
+            wrote := bench.stored(&edited)
+            assert(wasm(bench, &out) == wasm(bench, &cold), "$what: another program")
+            for (of, kinds) in MADE.iter().enumerate():
+                for kind in kinds:
+                    old := of_kind(&first, *kind)
+                    new := of_kind(&wrote, *kind)
+                    assert_equal(new.len(), if of < at: 0 else: old.len(), "$what: $kind")
+                    # A deep type's row is keyed by its content; its header tells who
+                    # wrote it.
+                    for key in &old:
+                        assert(*kind == "deep" || !new.contains(key), "$what: $kind keeps a key")
+            assert_equal(
+                (out.front.modules_checked.len(), did(&out).bodies_owned.len()),
+                (
+                    if at == 0: cold.front.modules_checked.len() else: 0,
+                    if at <= 1: did(&cold).bodies_owned.len() else: 0
+                ),
+                "$what: modules checked, bodies owned",
+            )
+    # A run without a query or lints writes no `uses` and no `lint`, whose keys are
+    # made of the module's `check` key. The engine keys `clpack`, and nothing writes
+    # `iface`.
+    unseen := ["iface", "clpack", "lint", "uses"]
+    wanted := [for kind in MADE.iter().flat_map(fn(kinds): kinds.clone())
+    if !unseen.contains(&kind) => kind]
+    let mut wanted: List[string] = wanted
+    let mut seen: List[string] = [for kind in &seen => *kind]
+    wanted.sort()
+    seen.sort()
+    assert_equal(seen, wanted, "the program no longer makes each kind")
+
+# Another engine, the dev level, the release profile and a checked build: each,
+# built after the others in one store, owns bodies again and emits what a cold build
+# of its settings emits.
+fn settings(bench: &dyn Bench) -> void:
+    files := module(text(bench, "gates.hd"))
+    let shared = Store.OverStd("shared")
+    base := Build { target: "native", release: true }
+    of := fn(bench: &dyn Bench, build: &Build, store: &Store) -> Job:
+        program(bench, &files, build.clone(), store.clone())
+    cold := of(bench, &base, &shared).made(bench)
+    assert(!did(&cold).bodies_owned.is_empty())
+    assert_equal(did(&of(bench, &base, &shared).made(bench)).bodies_owned, [])
+    for (n, build) in (
+        [
+            Build { ...base.clone(), target: "v8" },
+            Build { ...base.clone(), release: false },
+            Build { ...base.clone(), checked: true },
+        ].iter()
+            .enumerate()
+    ):
+        warm := of(bench, build, &shared).made(bench)
+        assert(!did(&warm).bodies_owned.is_empty(), "setting $n: a hit on another's bodies")
+        fresh := of(bench, build, &Store.OverStd("$n")).made(bench)
+        assert(wasm(bench, &warm) == wasm(bench, &fresh), "setting $n: not a cold build's module")
+    # The optimizer without the release profile.
+    checked := fn(bench: &dyn Bench, store: &Store) -> Made:
+        let mut job = program(bench, &files, base.clone(), store.clone())
+        job.req.flags &= ~F_RELEASE_PROFILE
+        job.made(bench)
+    warm := checked(bench, &shared)
+    assert(!did(&warm).bodies_owned.is_empty(), "the profile: a hit on another's bodies")
+    assert(wasm(bench, &warm) == wasm(bench, &checked(bench, &Store.OverStd("profile"))))
+
+# No command chooses them. That programs under one profile share std's checks is
+# `host_imports.hd` of the command's tests.
+fn profiles(bench: &dyn Bench) -> void:
+    files := module(text(bench, "one.hd"))
+    keys := fn(bench: &dyn Bench, profile: List[string]?) -> List[(string, string)]:
+        let mut job = program(bench, &files, Build {}, Store.OverStd("${profile.is_some()}"))
+        job.probe().profile = profile
+        [for (module, key) in &job.made(bench).front.check_keys if module.starts_with("std") => (
+            module,
+            key.hex(),
+        )]
+    every := keys(bench, .None)
+    assert(!every.is_empty())
+    assert(every != keys(bench, .Some(["std.console.Console"])))
+
+fn impls(bench: &dyn Bench, name: string) -> Program:
+    package([("main.hd", text(bench, "impls/$name.hd")), ("ops.hd", text(bench, "impls/ops.hd"))])
+
+# The edit adds the implementation in `main.hd` alone.
+fn implementations(bench: &dyn Bench) -> void:
+    for (name, out) in [("one", "0:15\n"), ("two", "0:15\n21\n")]:
+        job := program(bench, &impls(bench, name), Build { release: true }, Store.OverStd(""))
+        made := job.made(bench)
+        assert_equal(bench.output(made.run, made.done.wasm_blobs[0]), out)
+
+# A native caller's stored unit says which of its calls are of `@cold` callees
+# (`emit/direct.hd`).
+fn cold(bench: &dyn Bench) -> void:
+    helper := text(bench, "cold_helper.hd")
+    marked := "use std.meta.cold\n\n@cold\n$helper"
+    of := fn(bench: &dyn Bench, helper: string, store: string) -> Made:
+        files := package([("main.hd", text(bench, "cold_main.hd")), ("helper.hd", helper)])
+        program(bench, &files, Build { target: "native", release: true }, Store.OverStd(store))
+            .with(F_VERIFY_TIR | F_VERIFY_HITS)
+            .made(bench)
+    emits := fn(made: &Made) -> bool:
+        did(made).units_emitted.iter().any(fn(unit): *unit == "app/main/caller")
+    first := of(bench, helper, "a")
+    assert(emits(&first))
+    assert(!emits(&of(bench, helper, "a")), "an unchanged caller's unit is in the store")
+    second := of(bench, marked, "a")
+    assert(emits(&second), "a cold callee makes its caller again")
+    assert(wasm(bench, &second) != wasm(bench, &first), "a cold call is another")
+    assert(
+        wasm(bench, &second) == wasm(bench, &of(bench, marked, "b")),
+        "not a cold build's module",
+    )

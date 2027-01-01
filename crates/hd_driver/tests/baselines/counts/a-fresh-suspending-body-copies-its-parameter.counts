@@ -7,16 +7,16 @@ use std.time.{Clock, ms, sleep}
 fn after!(text: string) -> usize $ Clock:
     sleep!(ms(1))
 > app/main/after
->   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release string (last use)
+>   retain counted reference (stored)
+>   release counted reference (last use)
 >   release string (last use)
 > app/main/after
 >   release string (cancelled)
 >   release counted reference (last use)
 >   release counted reference (last use)
-> app/main/after
->   retain counted reference (stored)
 > app/main/after
 >   retain counted reference (stored)
     text.len()

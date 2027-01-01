@@ -11,14 +11,14 @@ contract. §3.11 to §3.23 describe each structure.
 
 | Structure | Section | Code |
 | --- | --- | --- |
-| IDs and sentinels | §3.1 | `hd_base` |
+| IDs and sentinels | §3.1 | `NONE` in `selfhost/src/types/intern.hd` |
 | stable paths, path hashes | §3.2 | `Paths` in `selfhost/src/types/intern.hd` |
 | strings and symbols | §3.3 | `Symbols` in `selfhost/src/types/intern.hd` |
 | InternPool: types, rows, lists | §3.4, §3.9.2 | `selfhost/src/types/pool.hd` |
-| diagnostics and fix-its | §3.8 | `hd_base::diag::buf::DiagBuf` |
+| diagnostics and fix-its | §3.8 | `Diag` in `selfhost/src/resolve/diag.hd`, `Report` in `selfhost/src/diag/record.hd` |
 | tokens and line tables | §3.11 | `TokenBuf` in `selfhost/src/syntax/lexer.hd` |
 | layout cursor | §3.12 | `selfhost/src/syntax/layout.hd` |
-| green tree and its wire form | §3.13 | `selfhost/src/syntax/green.hd`; in the driver its bytes, `hd_base::syntax::columns::File` |
+| green tree and its wire form | §3.13 | `selfhost/src/syntax/green.hd`, `selfhost/src/syntax/columns.hd` |
 | file skim, item index | §3.14 | `selfhost/src/syntax/file_skim.hd`, `selfhost/src/modules/skims.hd`; `Parse.items` in `selfhost/src/syntax/parser.hd` |
 | name-resolution tables | §3.15 | `selfhost/src/resolve/scope.hd` |
 | unit interface and blob | §3.16 | `Records` in `selfhost/src/resolve/item.hd` |
@@ -32,11 +32,8 @@ contract. §3.11 to §3.23 describe each structure.
 
 ### 3.1 IDs And Their Scopes
 
-Every ID is a `u32` newtype made by `hd_base`'s `id!` macro, with
-`NONE = u32::MAX`, `get() -> Option<Self>`, `idx()`, `raw()` and
-`from_raw()`. IDs derive `Eq` and `Hash`, not `Ord`, and
-`StableHasher` takes none, so code that sorts by an ID or hashes one into a
-key does not compile.
+Every ID is a `u32`, and `NONE` is `0xFFFFFFFF`. An ID is never sorted by
+or hashed into a key: its stable form is.
 
 | ID | Scope | Indexes | Stable form at boundaries |
 | --- | --- | --- | --- |
@@ -205,8 +202,7 @@ list of records, and store them in the entry of the unit or module with
 their positions as anchors and code lines (§3.7). At the end of a run one
 job, `report` (`selfhost/src/check/reported.hd`), takes the rows of every
 unit and module, built and stored alike, and places all of them in the
-files. The Rust passes report through a `DiagBuf`, which also holds the
-placed rows. One more job of the run (`selfhost/src/diag/settled.hd`) orders
+files. The placed rows reach Rust as a `DiagBuf`. One more job of the run (`selfhost/src/diag/settled.hd`) orders
 them all, keeps one of each, gives each its file, line and column, and words
 its texts for the user: a package by its name, test code by its file. The
 renderer reads its reports at output;
@@ -229,11 +225,9 @@ is exact when a `--fix` mode may try it.
 
 No diagnostic names its root cause, since a poisoned type or name already stops a second report.
 
-**Structured `NotImplemented` carries an optional span.**
-`hd_base::unsupported::NotImplemented` has `span: Option<Span>`;
-`.at(span)` sets it only when none is set, so the innermost node that
-knows its position wins as the error unwinds, and the driver falls back
-to a sentinel span when no stage knew the position.
+**What a stage has no code for** is a diagnostic with the code `unsupported`,
+at the span that the stage knows, else at none (`unsupported` in
+`selfhost/src/driver/done.hd`).
 
 ### 3.9 Data-Oriented Encoding
 
@@ -349,12 +343,6 @@ The pool, the path table, the item index, the module scope, impl tables
 and TIR locals are columns indexed by an ID. A pass that reads one
 property reads one dense column. A record whose every access reads all
 its fields stays one struct.
-
-**The driver's building block**, in `hd_base`:
-
-- `AppendVec<T>`: a growable column whose items never move. Chunk `k`
-  holds `2^(k+10)` items; 22 chunks. A slot is a `OnceLock`, written once,
-  so readers take no lock; appends hold the column's lock.
 
 #### 3.9.5 Building: Scratch Buffer, Checkpoints, Truncation
 
@@ -502,8 +490,8 @@ alone. `selfhost/src/syntax/file_skim.hd` makes it and
 `selfhost/src/modules/skims.hd` reads it, and Rust hands its bytes on. It
 holds the hashes of the source, the API text, the template text, the code
 lines without plain comments (so a comment edit keeps it) and the
-documentation; the code lines, first and apart, since Rust reads them
-(`crates/hd_driver/src/front/wire.rs`) and they grow with the text; the `use` lines with their paths and shapes; the paths of a `tests:` block's uses, and flags such as whether the
+documentation; the code lines, first and apart, since the driver reads them
+(`selfhost/src/driver/run.hd`) and they grow with the text; the `use` lines with their paths and shapes; the paths of a `tests:` block's uses, and flags such as whether the
 file may declare a host trait.
 
 **The item index** comes from the full parse (`Parse.items`): the
@@ -623,7 +611,7 @@ range; and `by_key`, the rows of each trait sorted by head key.
 The full encoding, instruction catalog and builder are in
 [§4.13.11](tir.md#41311-the-typed-ir-tir).
 
-**Layout.** `hd_driver::tir::Body`, one per body:
+**Layout.** `Body` of `selfhost/src/tir/body.hd`, one per body:
 
 | Column | Item | Read by |
 | --- | --- | --- |
@@ -708,7 +696,14 @@ checksum serve all of them (`hd_cache::store`).
   (`u64`), checksum (the low 64 bits of xxh3-128 over everything after
   the header), section count and flags.
 - **Section table**: 16 bytes per section, `kind u16, flags u16, rows
-  u32, offset u64`. Each payload starts with its `u32` length.
+  u32, offset u64`. Each payload starts with its `u32` length. Bit 0 of
+  the flags says that the payload is packed: it holds the section's plain
+  length, the end of each block when there are several, and the LZ4 blocks
+  (`SectionEntry::block`). `decode_entry` gives it as it is stored, and a
+  reader asks for the blocks that it needs.
+- **Lists of parts.** The highest bit of the header's flags says that the
+  entry holds the keys of its parts (`hd_cache::parts`). Only the disk store
+  sees one: it gives its readers the whole entry.
 - **Validation on load:** magic, kind, length, checksum and section
   bounds. Any failure is a miss (§5.4). The store that reads an entry from
   the disk checks its sum, once (`is_whole`); one in memory gives what was
@@ -776,6 +771,11 @@ warm run reads and hashes only files whose stamp changed
 ([crates/hd_cache/DESIGN.md §5.5](../../crates/hd_cache/DESIGN.md#55-the-stat-manifest-and-change-detection)).
 The keys are recomputed from the skims, not stored.
 
+The rows that a source set keeps of its checks and interfaces are `depfiles`
+entries too: an index, and the parts that hold the rows' bytes, so a run after
+an edit writes the rows that it made and not the others
+(`selfhost/src/graph/rows.hd`, `selfhost/src/modules/parts.hd`).
+
 #### 3.20.4 Entry Sections By Kind
 
 | Kind | Content |
@@ -791,15 +791,15 @@ The keys are recomputed from the skims, not stored.
 | `finish` | one function's finish in a release link |
 | `lint` | a root module's lint findings |
 | `uses` | a module's uses index, which references read |
-| `clpack` | one module's machine code: per function, the engine's key and its serialized code |
+| `clpack` | one program's machine code: per function, the engine's key and its serialized code |
 
 Positions in `check` entries are relative to code lines (§3.7), so
-emission never needs the syntax tree. `clpack` holds one module's machine code
+emission never needs the syntax tree. `clpack` holds one program's machine code
 ([engines §18.2](engines-and-test-runner.md#182-compile-caches)).
 
 ### 3.21 The Jobs Of A Run
 
-The loop of a run's front half (`selfhost/src/graph/job.hd`) numbers the jobs
+The loop of a run's front half (`selfhost/src/front/coordinator.hd`) numbers the jobs
 as it asks for them, and holds each until a worker takes it:
 
 - **The graph** (`Run` in `selfhost/src/graph/run.hd`) counts, for each unit

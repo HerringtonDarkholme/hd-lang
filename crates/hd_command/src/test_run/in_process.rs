@@ -15,7 +15,7 @@ use hd_host::{
 use hd_run::case::{CaseRun, Snapshot, TestCase};
 use hd_run::{Consent, Grants, HostSetup, Limit};
 
-use super::{CASE, Tell, module, property_engine};
+use super::{CASE, Tell, program, property};
 use crate::asked::run::{consent, grants, libraries, limits};
 use crate::asked::{flag, put_text, put_texts, text_owned as text};
 use crate::engine::{ProgramLimits, in_process as engine};
@@ -34,6 +34,8 @@ pub(super) struct Run {
     native: Vec<Child>,
     commands: Vec<(String, Vec<String>)>,
     cases: Vec<Case>,
+    /// The module of the property engine, if a property runs.
+    property: Option<Vec<u8>>,
 }
 
 struct Child {
@@ -73,6 +75,7 @@ impl Run {
             })
             .collect();
         let cases = (0..r.count()).map(|_| case(r, &package)).collect();
+        let property = property(r)?;
         Ok(Run {
             package,
             durable,
@@ -81,6 +84,7 @@ impl Run {
             native,
             commands,
             cases,
+            property,
         })
     }
 
@@ -104,12 +108,8 @@ impl Run {
         let engine = TestEngine::new(config)?;
         let programs = self.prepared(&engine)?;
         // One instance of the property engine for each worker.
-        let property = if self.cases.iter().any(|case| case.test.seed.is_some()) {
-            let module = engine.compile_image(&property_engine(&self.package)?)?;
-            Some(engine.prepare(&module, TestHostKind::Unit)?)
-        } else {
-            None
-        };
+        let prepare = |wasm| engine.prepare(&engine.compile_image(wasm)?, TestHostKind::Unit);
+        let property = self.property.as_deref().map(prepare).transpose()?;
         let children = self.children(config)?;
         let taken = AtomicUsize::new(0);
         let (run, taken) = (&self, &taken);
@@ -181,7 +181,7 @@ impl Run {
             id.hash(stable);
             id.str(&built[at].file);
             id.u64(at as u64);
-            let compiled = engine.compile_test(module(&self.package, at)?, id.finish())?;
+            let compiled = engine.compile_test(program(&self.package, at)?, id.finish())?;
             let kind = if built[at].here {
                 TestHostKind::Integration
             } else {
@@ -245,6 +245,10 @@ impl Run {
         if self.durable {
             runner = runner.isolating_steps();
         }
+        let _span = hd_base::trace::span("case", || {
+            let slug = case.test.snapshot.as_ref().map_or("", |s| &s.slug);
+            format!("{} {slug}", case.name)
+        });
         hd_host::testing::execute_case(&case.test, &mut runner, property, &mut done)
     }
 }

@@ -2,101 +2,83 @@
 (module
   (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"impl[T < Eq & Copy] Same for Res[T].same[string]'1" (param $self i32) (param $other i32) (result i32) (local $right.0'1 i32) (local $left.0 i32) (local $t0 i32) (local $right.0'2 i32)
+  (func $"impl[T < Eq & Copy] Same for Res[T].same[string]'1" (param $self i32) (param $other i32) (result i32) (local $left.0 i32) (local $left.1 i32) (local $right.1 i32)
     ;; 19 |         match *self:
-    local.get $self
-    i32.load $heap
     local.get $self
     i32.load $heap offset=4
+    local.set $left.0
     local.get $self
     i32.load $heap offset=8
-    local.set $self
-    local.set $left.0
-    local.set $right.0'1
-    block
-      block
+    local.set $left.1
+    local.get $self
+    i32.load $heap
     ;; 20 |             .Good(left) =>
-        local.get $right.0'1
-        i32.eqz
-        if
-          br 1
-        else
-          br 2
-        end
-    ;; 19 |         match *self:
-      end
+    i32.eqz
+    if (result i32)
     ;; 21 |                 match *other:
-      local.get $other
-      i32.load $heap
       local.get $other
       i32.load $heap offset=4
+      local.set $self
       local.get $other
       i32.load $heap offset=8
-      local.set $other
-      local.set $right.0'1
-      local.set $t0
-      block
-        block
-    ;; 22 |                     .Good(right) => left == right
-          local.get $t0
-          br_if 0
-          local.get $self
-          local.get $other
-          i32.eq
-          if (result i32)
-            local.get $left.0
-            local.get $self
-            local.get $right.0'1
-            local.get $other
-            call $bytes_mismatch
-            local.get $self
-            i32.eq
-          else
-            i32.const 0
-          end
-    ;; 21 |                 match *other:
-          local.set $right.0'2
-          br 1
-        end
-      end
-    ;; 19 |         match *self:
-      local.get $right.0'2
-      return
-    end
-    ;; 25 |                 match *other:
-    local.get $other
-    i32.load $heap
-    local.get $other
-    i32.load $heap offset=4
-    local.get $other
-    i32.load $heap offset=8
-    local.set $other
-    local.set $right.0'2
-    local.set $right.0'1
-    block
-    ;; 26 |                     .Bad(right) => left == right
-      local.get $right.0'1
-      i32.eqz
-      br_if 0
-      local.get $self
+      local.set $right.1
       local.get $other
-      i32.eq
+      i32.load $heap
+    ;; 22 |                     .Good(right) => left == right
+      i32.eqz
       if (result i32)
-        local.get $left.0
-        local.get $self
-        local.get $right.0'2
-        local.get $other
-        call $bytes_mismatch
-        local.get $self
+        local.get $left.1
+        local.get $right.1
         i32.eq
+        if (result i32)
+          local.get $left.0
+          local.get $left.1
+          local.get $self
+          local.get $right.1
+          call $bytes_mismatch
+          local.get $left.1
+          i32.eq
+        else
+          i32.const 0
+    ;; 21 |                 match *other:
+        end
       else
         i32.const 0
-      end
-    ;; 25 |                 match *other:
-      return
-    end
     ;; 19 |         match *self:
-    i32.const 0
+      end
+    ;; 24 |             .Bad(left) =>
+    else
+    ;; 25 |                 match *other:
+      local.get $other
+      i32.load $heap offset=4
+      local.set $self
+      local.get $other
+      i32.load $heap offset=8
+      local.set $right.1
+      local.get $other
+      i32.load $heap
+    ;; 26 |                     .Bad(right) => left == right
+      if (result i32)
+        local.get $left.1
+        local.get $right.1
+        i32.eq
+        if (result i32)
+          local.get $left.0
+          local.get $left.1
+          local.get $self
+          local.get $right.1
+          call $bytes_mismatch
+          local.get $left.1
+          i32.eq
+        else
+          i32.const 0
+    ;; 25 |                 match *other:
+        end
+      else
+        i32.const 0
+    ;; 19 |         match *self:
+      end
+    end
   )
   (func $"check[Res[string]]" (param $a.0 i32) (param $a.1 i32) (param $a.2 i32) (param $b.0 i32) (param $b.1 i32) (param $b.2 i32) (result i32)
     ;; 31 |     a.same(&b)
@@ -118,73 +100,58 @@
     local.get $y.1
     return_call $"check[Res[string]]"
   )
-  (func $"impl[T < Eq & Copy] Same for Res[T].same[string]'2" (param $self.0 i32) (param $self.1 i32) (param $self.2 i32) (param $other.0 i32) (param $other.1 i32) (param $other.2 i32) (result i32) (local $t0 i32)
-    ;; 19 |         match *self:
-    block
-      block
+  (func $"impl[T < Eq & Copy] Same for Res[T].same[string]'2" (param $self.0 i32) (param $self.1 i32) (param $self.2 i32) (param $other.0 i32) (param $other.1 i32) (param $other.2 i32) (result i32)
     ;; 20 |             .Good(left) =>
-        local.get $self.0
-        i32.eqz
-        if
-          br 1
-        else
-          br 2
-        end
-    ;; 19 |         match *self:
-      end
-    ;; 21 |                 match *other:
-      block
-        block
+    local.get $self.0
+    i32.eqz
+    if (result i32)
     ;; 22 |                     .Good(right) => left == right
-          local.get $other.0
-          br_if 0
-          local.get $self.2
-          local.get $other.2
-          i32.eq
-          if (result i32)
-            local.get $self.1
-            local.get $self.2
-            local.get $other.1
-            local.get $other.2
-            call $bytes_mismatch
-            local.get $self.2
-            i32.eq
-          else
-            i32.const 0
-          end
-    ;; 21 |                 match *other:
-          local.set $t0
-          br 1
-        end
-      end
-    ;; 19 |         match *self:
-      local.get $t0
-      return
-    end
-    ;; 25 |                 match *other:
-    block
-    ;; 26 |                     .Bad(right) => left == right
       local.get $other.0
       i32.eqz
-      br_if 0
-      local.get $self.2
-      local.get $other.2
-      i32.eq
       if (result i32)
-        local.get $self.1
         local.get $self.2
-        local.get $other.1
         local.get $other.2
-        call $bytes_mismatch
-        local.get $self.2
         i32.eq
+        if (result i32)
+          local.get $self.1
+          local.get $self.2
+          local.get $other.1
+          local.get $other.2
+          call $bytes_mismatch
+          local.get $self.2
+          i32.eq
+        else
+          i32.const 0
+    ;; 21 |                 match *other:
+        end
       else
         i32.const 0
-      end
-    ;; 25 |                 match *other:
-      return
-    end
     ;; 19 |         match *self:
-    i32.const 0
+      end
+    ;; 24 |             .Bad(left) =>
+    else
+    ;; 26 |                     .Bad(right) => left == right
+      local.get $other.0
+      if (result i32)
+        local.get $self.2
+        local.get $other.2
+        i32.eq
+        if (result i32)
+          local.get $self.1
+          local.get $self.2
+          local.get $other.1
+          local.get $other.2
+          call $bytes_mismatch
+          local.get $self.2
+          i32.eq
+        else
+          i32.const 0
+    ;; 25 |                 match *other:
+        end
+      else
+        i32.const 0
+    ;; 19 |         match *self:
+      end
+    end
   )
 )

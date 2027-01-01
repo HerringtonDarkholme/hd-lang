@@ -182,7 +182,7 @@ fn words(text: string) -> List[string]:
     text.split_whitespace().collect()
 
 # The file of input `n` of a REPL session, as `hd_project::repl_file` names it.
-fn repl_file(n: u32) -> string:
+pub fn repl_file(n: u32) -> string:
     "repl#$n"
 
 fn is_code(line: string) -> bool:

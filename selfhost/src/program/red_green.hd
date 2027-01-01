@@ -30,7 +30,7 @@ use pkg.types.bytes_out.bytes_out
 use pkg.types.intern.{KINDS, NONE, Paths}
 use pkg.types.wire.{Cursor, reader, writer}
 
-## Read kinds, in wire order (`hd_driver::testing::ReadKind`).
+## Read kinds, in wire order.
 pub let R_MEMORY: u8 = 0
 pub let R_FIELDS: u8 = 1
 pub let R_EXCLUSIVE: u8 = 2

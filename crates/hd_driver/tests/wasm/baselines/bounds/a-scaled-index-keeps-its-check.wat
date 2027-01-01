@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $odd (param $xs i32) (param $n i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
+  (func $odd (param $xs i32) (param $n i32) (result i64) (local $t1 i32) (local $t0 i32) (local $key i32) (local $s i64)
     ;; 7 |     for i in 0..n:
     local.get $xs
     i32.load $heap offset=8
@@ -10,24 +10,23 @@
     local.get $xs
     i32.load $heap
     local.set $xs
-    block
-      loop
+    loop
+      local.get $t1
+      local.get $n
+      i32.lt_u
+      if
         local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $value
+        local.tee $key
         i32.const 1
         i32.add
         local.set $t1
     ;; 8 |         s += xs[2 * i + 1]
         i32.const 2
-        local.get $value
+        local.get $key
         i32.mul
         i32.const 1
         i32.add
-        local.tee $value
+        local.tee $key
         local.get $t0
         i32.ge_u
         if
@@ -36,7 +35,7 @@
         end
         local.get $s
         local.get $xs
-        local.get $value
+        local.get $key
         i32.const 8
         i32.mul
         i32.add
@@ -44,10 +43,10 @@
         i64.add
         local.set $s
     ;; 7 |     for i in 0..n:
-        br 0
+        br 1
+    ;; 6 |     let s: i64 = 0
       end
     end
-    ;; 9 |     s
     local.get $s
   )
 )

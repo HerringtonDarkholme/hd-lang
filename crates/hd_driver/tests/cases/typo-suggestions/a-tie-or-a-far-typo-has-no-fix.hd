@@ -29,8 +29,8 @@ fn ties(ab: i32, ac: i32, p: Pair, t: Two) -> i32:
         .Ab => 0
 
 fn far(x: i32, f: f64) -> i32:
-    let m = x.nope() + i32::MAX + x.sin()
-    10.min(3)
+    let m = x.nope() + i32::LIMIT + x.sine()
+    10.atan(3)
 
 struct Solo:
     yval: i32

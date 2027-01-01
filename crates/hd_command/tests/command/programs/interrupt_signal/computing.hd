@@ -1,9 +1,9 @@
 use std.time.{Clock, ms, sleep}
 
 pub fn main!() -> void $ Console + Clock:
+    # It has waited once, so the engine's own start is behind it.
+    sleep!(ms(1))
     println("ready")
-    let mut pause = sleep(ms(1))
-    pause!()
     let x: u64 = 1
     while x != 0:
         x = x.wrapping_mul(6364136223846793005).wrapping_add(1)

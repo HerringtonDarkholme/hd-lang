@@ -16,6 +16,7 @@ use hd_cache::{CacheStore, EntryKind};
 
 use super::blobs::{Blob, BlobArena, write_sections};
 use super::op;
+use crate::toolchains::Toolchains;
 use crate::values::CachePlace;
 use crate::{CacheSection, Counters, lock};
 
@@ -84,7 +85,7 @@ fn write_masked_sections(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn op_get<'s>(
     store: &'s dyn CacheStore,
-    toolchain: Hash128,
+    toolchains: &Toolchains,
     blobs: &BlobArena,
     counters: Option<&Mutex<Box<Counters>>>,
     owed: &mut Vec<Owed<'s>>,
@@ -100,6 +101,7 @@ pub(crate) fn op_get<'s>(
     let inline_mask = flags & op::CACHE_INLINE_MASK != 0;
     let mut w = Writer::default();
     if kind_tag == op::CACHE_RAW {
+        let toolchain = toolchains.makes(EntryKind::Depfiles);
         let mut kept_ids = Vec::new();
         for key in keys {
             if let Some(sec) = CachePlace::new(toolchain, key, false).held(store) {
@@ -130,15 +132,23 @@ pub(crate) fn op_get<'s>(
         return Ok(w.bytes);
     }
     let kind = entry_kind(kind_tag)?;
+    let toolchain = toolchains.makes(kind);
     let (owe, count_lookups, parallel) = (
         flags & op::CACHE_OWE != 0,
         flags & op::CACHE_COUNT != 0,
         flags & op::CACHE_PARALLEL != 0,
     );
     let fetch = |key: &Hash128| {
-        store
-            .get(kind, key)
-            .and_then(|b| crate::cache_sections(&b, *key, toolchain))
+        let bytes = store.get(kind, key)?;
+        let sections = crate::cache_sections(&bytes, *key, toolchain)?;
+        // Those that the answer has are unpacked here, where several threads
+        // are at it.
+        for (i, section) in sections.iter().enumerate() {
+            if inline || inline_mask && i < 16 && ((mask >> i) & 1 != 0) {
+                section.backing();
+            }
+        }
+        Some(sections)
     };
     let results: Vec<Option<Vec<CacheSection>>> = if parallel && keys.len() > 1 {
         crate::sched::par_map(&keys, fetch)
@@ -246,7 +256,7 @@ pub(crate) fn op_get<'s>(
 /// `PUT_KEEP_BLOBS` is set.
 pub(crate) fn op_put(
     store: &dyn CacheStore,
-    toolchain: Hash128,
+    toolchains: &Toolchains,
     blobs: &BlobArena,
     should_stop: bool,
     r: &mut Reader<'_>,
@@ -276,6 +286,7 @@ pub(crate) fn op_put(
             }
         }
         let kind = entry_kind(kind_tag)?;
+        let toolchain = toolchains.makes(kind);
         let mixed = flags & op::PUT_MIXED != 0;
         let entry_count = r.count();
         let mut raw_entries: Vec<(Hash128, Vec<Sec<'_>>)> = Vec::with_capacity(entry_count);
@@ -380,6 +391,7 @@ pub(crate) fn op_put(
     }
 
     if kind_tag == op::CACHE_RAW {
+        let toolchain = toolchains.makes(EntryKind::Depfiles);
         if from_blobs {
             let first = ids.first().map(|&id| blobs.get(id)).transpose()?;
             if !should_stop {
@@ -398,6 +410,7 @@ pub(crate) fn op_put(
     }
 
     let kind = entry_kind(kind_tag)?;
+    let toolchain = toolchains.makes(kind);
     let put_entry = |slices: &[&[u8]]| {
         if should_stop {
             store.abandon(kind, &key);

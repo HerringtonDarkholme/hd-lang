@@ -1,0 +1,132 @@
+## What a program that runs a suite of the compiler asks of the process that runs it
+## (`hd_testkit::runner`): files below the suite's folder, runs of the driver, and
+## what the suite itself has.
+##
+## A program asks for its next job, which is JSON, and gives the answer in column 1,
+## JSON too. An empty job ends it. While one runs it asks for what it needs: JSON, a
+## newline, and the text of a write or the request of a run of the driver
+## ([`pkg.cases.builds`]). An answer starts with a byte, 1 for what was asked, 0 for
+## nothing of that name and 2 for a failure, whose message follows.
+##
+## Cost: one request per question.
+use pkg.cases.build.Ran
+use pkg.cases.builds.{Drive, Driver}
+use pkg.host.Compiler
+use pkg.types.wire.reader
+use std.encoding.json.{decode, encode}
+use std.encoding.{Deserialize, Serialize}
+
+# What every suite may ask.
+@derive(Serialize)
+enum Ask:
+    Read(path: string)
+    ## The JSON of each name in a folder and whether it is a folder.
+    List(path: string)
+    Write(path: string)
+    Remove(path: string)
+    ## A run of the driver, of the request that follows: its number, and its
+    ## answer.
+    Drive(on: Drive)
+    ## The bytes of a blob that a run left.
+    Blob(run: u32, blob: u32)
+    ## The JSON of each line that the first `end` bytes of a module print as, and
+    ## of the byte it starts at.
+    Printed(run: u32, blob: u32, end: usize)
+    ## The text of a module of std.
+    StdText(path: string)
+    ## The JSON of what a module did, on hd's own engine or on Node.
+    Execute(run: u32, blob: u32, native: bool, chosen: string?)
+
+pub struct Asks:
+    pub compiler: *mut dyn Compiler
+
+enum Answer:
+    Given(bytes: List[u8])
+    Nothing
+    Failed(why: string)
+
+impl Asks:
+    ## The next job; none at the end.
+    pub fn job(&self) -> List[u8]?:
+        let mut job = List::filled(self.compiler.ask(&"next".to_utf8()), u8(0))
+        if job.is_empty():
+            return .None
+        self.compiler.answer(&mut job)
+        .Some(job)
+
+    fn ask[T < Serialize](&self, asked: T, rest: List[u8]) -> Answer:
+        let mut request = json(asked)
+        request.push(10)
+        request.extend(rest)
+        let mut answer = List::filled(self.compiler.ask(&request), u8(0))
+        self.compiler.answer(&mut answer)
+        rest := answer.slice(1, answer.len())
+        match answer[0]:
+            1 => .Given(rest)
+            0 => .Nothing
+            _ => .Failed(string::from_utf8_lossy(rest))
+
+    ## The answer to `asked`, whose JSON says which question it is.
+    pub fn given[T < Serialize](&self, asked: T, rest: List[u8] = []) -> Result[List[u8], string]:
+        match self.ask(asked, rest):
+            .Given(bytes) => .Ok(bytes)
+            .Nothing => .Err("no such file")
+            .Failed(why) => .Err(why)
+
+    ## What `asked` is answered with, where there always is an answer.
+    pub fn known[T < Serialize, A < Deserialize](&self, asked: T) -> A:
+        self.given(asked).map(fn(bytes): read(bytes)).unwrap()
+
+    ## The text of a file; none where there is none.
+    pub fn read(&self, path: string) -> Result[string?, string]:
+        match self.ask(Ask.Read(path), []):
+            .Given(bytes) =>
+                match string::from_utf8(bytes):
+                    .Ok(text) => .Ok(.Some(text))
+                    .Err(_) => .Err("it is not UTF-8")
+            .Nothing => .Ok(.None)
+            .Failed(why) => .Err(why)
+
+    ## The names in a folder, and whether each is one; none where there is none.
+    pub fn list(&self, path: string) -> Result[List[(string, bool)]?, string]:
+        match self.ask(Ask.List(path), []):
+            .Given(bytes) => .Ok(.Some(read(bytes)))
+            .Nothing => .Ok(.None)
+            .Failed(why) => .Err(why)
+
+    pub fn write(&self, path: string, text: string) -> Result[void, string]:
+        self.given(Ask.Write(path), text.to_utf8()).map(fn(_rest): ())
+
+    pub fn remove(&self, path: string) -> Result[void, string]:
+        self.given(Ask.Remove(path)).map(fn(_rest): ())
+
+    ## What the module in the blob `blob` of `run` did, whose cases are those of
+    ## `chosen` or its entry.
+    pub fn execute(
+        &self,
+        run: u32,
+        blob: u32,
+        native: bool,
+        chosen: string?,
+    ) -> Result[Ran, string]:
+        self.given(Ask.Execute(run, blob, native, chosen)).map(fn(bytes): read(bytes))
+
+impl Driver for Asks:
+    fn drive(&self, on: Drive, job: List[u8]) -> Result[(u32, List[u8]), string]:
+        let mut r = reader(self.given(Ask.Drive(on), job)?)
+        .Ok((r.u32(), r.rest()))
+
+    fn blob(&self, run: u32, blob: u32) -> Result[List[u8], string]:
+        if blob == 0: .Ok([]) else: self.given(Ask.Blob(run, blob))
+
+    fn printed(&self, run: u32, blob: u32, end: usize) -> Result[List[(u64, string)], string]:
+        self.given(Ask.Printed(run, blob, end)).map(fn(bytes): read(bytes))
+
+    fn std_text(&self, path: string) -> Result[string, string]:
+        self.given(Ask.StdText(path)).map(fn(bytes): string::from_utf8_lossy(bytes))
+
+pub fn json[T < Serialize](value: T) -> List[u8]:
+    encode(value).expect("no job holds a number JSON cannot").to_utf8()
+
+pub fn read[T < Deserialize](bytes: List[u8]) -> T:
+    decode(string::from_utf8_lossy(bytes)).expect("the harness writes what the runner reads")

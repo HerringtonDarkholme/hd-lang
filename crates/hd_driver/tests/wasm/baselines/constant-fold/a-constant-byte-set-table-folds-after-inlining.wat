@@ -43,9 +43,8 @@
       i8x16.swizzle
       v128.or
       local.set $entry
-    ;; 19 |     if (w2 | w3) != 0:
-    end
     ;; 21 |     (entry & bit).simd_eq(bit).to_bitmask()
+    end
     local.get $entry
     local.get $bit
     v128.and
@@ -63,12 +62,10 @@
     v128.and
     i8x16.swizzle
     local.set $bit
+    v128.const i32x4 0xffffffff 0x00000004 0x10000000 0x00000000
     local.get $v
     i32.const 3
     i8x16.shr_u
-    local.set $v
-    v128.const i32x4 0xffffffff 0x00000004 0x10000000 0x00000000
-    local.get $v
     i8x16.swizzle
     local.get $bit
     v128.and

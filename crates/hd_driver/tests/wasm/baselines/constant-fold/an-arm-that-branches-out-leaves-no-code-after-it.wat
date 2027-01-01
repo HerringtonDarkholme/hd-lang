@@ -8,34 +8,27 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $f (param $n i32) (result i32) (local $alignment i32) (local $t0 i32) (local $t1 i32) (local $block i32) (local $value.buffer.ptr i32) (local $size i32) (local $t2 i32)
+  (func $f (param $n i32) (result i32) (local $t1 i32) (local $value.buffer.capacity i32) (local $value.len i32) (local $size'2 i32) (local $t0 i32) (local $value i32) (local $size'1 i32)
     ;; 11 |     let mut buffers = List::[List[u8]].new()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 4
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $alignment
+    i32.const 4
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -44,88 +37,81 @@
     i32.const 0
     i32.store $heap offset=16
     ;; 12 |     for part in 0..n:
-    block
-      loop
+    loop
+      local.get $t1
+      local.get $n
+      i32.lt_u
+      if
         local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $alignment
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t1
     ;; 13 |         let mut buffer = List::[u8].with_capacity(256)
         i32.const 264
         call $alloc
-        local.tee $block
+        local.tee $size'1
         i32.const 1
         i32.store $heap
-        local.get $block
+        local.get $size'1
         i32.const 0
         i32.store $heap offset=4
-    ;; 12 |     for part in 0..n:
         local.get $t0
-    ;; 13 |         let mut buffer = List::[u8].with_capacity(256)
-        local.get $block
+        local.get $size'1
         i32.const 8
         i32.add
-    ;; 12 |     for part in 0..n:
-        i32.store $heap offset=24
-    ;; 13 |         let mut buffer = List::[u8].with_capacity(256)
+        i32.store $heap offset=32
         local.get $t0
         i32.const 256
-        i32.store $heap offset=28
+        i32.store $heap offset=36
         local.get $t0
         i32.const 0
-        i32.store $heap offset=32
+        i32.store $heap offset=40
     ;; 14 |         buffer.push(u8(part % 251))
-        local.get $alignment
+        local.get $value
         i32.const 251
         i32.rem_u
-        local.set $alignment
+        local.set $value
         local.get $t0
-        i32.load $heap offset=32
-        local.set $block
+        i32.load $heap offset=40
+        local.tee $size'1
         local.get $t0
-        i32.load $heap offset=28
-        local.get $block
-        i32.le_u
+        i32.load $heap offset=36
+        i32.ge_u
         if
           local.get $t0
-          i32.const 24
+          i32.const 32
           i32.add
           i32.const 0
           call_indirect $table0 (param i32)
         end
         local.get $t0
-        i32.load $heap offset=24
-        local.get $block
+        i32.load $heap offset=32
+        local.get $size'1
         i32.add
-        local.get $alignment
+        local.get $value
         i32.store8 $heap
         local.get $t0
-        local.get $block
+        local.get $size'1
         i32.const 1
         i32.add
-        i32.store $heap offset=32
+        i32.store $heap offset=40
     ;; 15 |         buffers.push(buffer)
         local.get $t0
-        i32.load $heap offset=24
-        local.get $t0
-        i32.load $heap offset=28
-        local.get $t0
         i32.load $heap offset=32
-        local.set $alignment
-        local.set $block
-        local.set $value.buffer.ptr
+        local.set $size'1
+        local.get $t0
+        i32.load $heap offset=36
+        local.set $value.buffer.capacity
+        local.get $t0
+        i32.load $heap offset=40
+        local.set $value.len
         local.get $t0
         i32.load $heap offset=16
-        local.set $size
+        local.tee $size'2
         local.get $t0
         i32.load $heap offset=12
-        local.get $size
-        i32.le_u
+        i32.ge_u
         if
           local.get $t0
           i32.const 8
@@ -135,29 +121,29 @@
         end
         local.get $t0
         i32.load $heap offset=8
-        local.get $size
+        local.get $size'2
         i32.const 12
         i32.mul
         i32.add
-        local.tee $t2
-        local.get $value.buffer.ptr
+        local.tee $value
+        local.get $value.buffer.capacity
+        local.get $value
+        local.get $size'1
         i32.store $heap
-        local.get $t2
-        local.get $block
         i32.store $heap offset=4
-        local.get $t2
-        local.get $alignment
+        local.get $value
+        local.get $value.len
         i32.store $heap offset=8
         local.get $t0
-        local.get $size
+        local.get $size'2
         i32.const 1
         i32.add
         i32.store $heap offset=16
     ;; 12 |     for part in 0..n:
-        br 0
+        br 1
+    ;; 16 |     buffers.len()
       end
     end
-    ;; 16 |     buffers.len()
     local.get $t0
     i32.load $heap offset=16
     ;; 11 |     let mut buffers = List::[List[u8]].new()
@@ -170,7 +156,7 @@
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[List[u8]]"
     local.get $t0
-    i32.const 40
+    i32.const 48
     i32.add
     global.set $stack
   )

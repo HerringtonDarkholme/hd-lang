@@ -15,11 +15,16 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_cache::{CacheStore as _, MemoryStore};
+use hd_driver::Host;
 use hd_driver::selfhost::{self, Front, StageRunner, UnitColumns};
-use hd_driver::testing::{front_op, host_op};
-use hd_driver::{Executor, Goal, Host, Packages, build_packages};
-use hd_project::MemorySources;
+use hd_driver::testing::host_op;
 use hd_stages::Program;
+use hd_testkit::stages::{Goal, Wanted, build};
+
+const NS_PROJECT: u8 = 0;
+const NS_PARSE: u8 = 6;
+const WORK_STAGE_PARSES: u8 = 18;
+const WORK_STAGE_INTERFACES: u8 = 19;
 
 /// What the front stage does wrong.
 #[derive(Clone, Copy)]
@@ -89,8 +94,8 @@ impl StageRunner for Buggy {
 
     fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
         match program {
-            // What finds the build's modules.
-            Program::Lex => hd_stages::testing::embedded().runner.tool(program),
+            // The unified driver and text-tool stage.
+            Program::Driver => hd_driver::selfhost::embedded().runner.tool(program),
             _ => unreachable!("the driver runs no `{}` program", program.name()),
         }
     }
@@ -126,7 +131,7 @@ impl Front for BuggyFront {
                 let ran = self.0.run(job, &mut |request| {
                     let answer = serve(request);
                     done.asked(request, &answer, true);
-                    trapped |= request.starts_with(&[host_op::OP_CLAIM_FINISH, front_op::NS_PARSE]);
+                    trapped |= request.starts_with(&[host_op::OP_CLAIM_FINISH, NS_PARSE]);
                     answer
                 });
                 locked(&DONE).push(done);
@@ -158,11 +163,7 @@ impl Front for BuggyFront {
 impl Done {
     /// Counts what the job asked for.
     fn asked(&mut self, request: &[u8], answer: &[u8], worker: bool) {
-        if request.starts_with(&[
-            host_op::OP_RUNTIME,
-            host_op::RT_WORK_ADD,
-            front_op::WORK_STAGE_PARSES,
-        ]) {
+        if request.starts_with(&[host_op::OP_RUNTIME, host_op::RT_WORK_ADD, WORK_STAGE_PARSES]) {
             self.parses += 1;
         } else if request.starts_with(b"source ") {
             self.parses += usize::from(answer.last().is_some_and(|form| *form < 2));
@@ -171,10 +172,10 @@ impl Done {
             self.interfaces += usize::from(request.starts_with(&[
                 host_op::OP_RUNTIME,
                 host_op::RT_WORK_ADD,
-                front_op::WORK_STAGE_INTERFACES,
+                WORK_STAGE_INTERFACES,
             ]));
         }
-        self.project |= request.starts_with(&[host_op::OP_KV_GET, front_op::NS_PROJECT]);
+        self.project |= request.starts_with(&[host_op::OP_KV_GET, NS_PROJECT]);
     }
 }
 
@@ -252,7 +253,7 @@ impl BuggyFront {
                 && request.starts_with(&[
                     host_op::OP_RUNTIME,
                     host_op::RT_WORK_ADD,
-                    front_op::WORK_STAGE_PARSES,
+                    WORK_STAGE_PARSES,
                 ])
             {
                 opening_parses += 1;
@@ -379,7 +380,7 @@ struct Checked {
 
 /// A check of `sources` from an empty store on `threads` threads, with a
 /// stage that has `bug`.
-fn check(sources: &MemorySources, threads: usize, bug: Bug) -> Checked {
+fn check(files: &[(String, String)], threads: usize, bug: Bug) -> Checked {
     let _one = locked(&RUNNING);
     // Refused after the first test, whose runner this one shares.
     let _ = selfhost::install(Arc::new(Buggy), Hash128(1), &[]);
@@ -390,16 +391,23 @@ fn check(sources: &MemorySources, threads: usize, bug: Bug) -> Checked {
     // Its import index is the run's to build.
     let std = hd_testkit::fresh_std_library();
     let host = Host {
-        executor: Executor::Pool(threads),
-        ..Host::serial(&std, sources, &store)
+        threads,
+        ..Host::serial(&std, &store)
     };
-    let out = build_packages(&host, "app", &Packages::default(), &Goal::Analyze);
+    let files: Vec<_> = files.iter().map(|(p, text)| (&p[..], &text[..])).collect();
+    let of = Wanted {
+        files: &files,
+        build: "dev",
+        goal: Goal::Check,
+        ..Wanted::default()
+    };
+    let out = build(&host, &[], &of);
     let entries = (store.drain_new().into_iter())
         .map(|(kind, key)| (format!("{kind:?} {:032x}", key.0), store.get(kind, &key)))
         .map(|(name, bytes)| (name, bytes.expect("an entry it wrote")))
         .collect();
     Checked {
-        report: out.render(),
+        report: out.reports.join("\n"),
         entries,
         done: std::mem::take(&mut locked(&DONE)),
     }
@@ -407,11 +415,7 @@ fn check(sources: &MemorySources, threads: usize, bug: Bug) -> Checked {
 
 /// What a check of an empty package reports with workers that have `bug`.
 fn checked_with(bug: Bug) -> String {
-    let mut sources = MemorySources::default();
-    sources.insert("main.hd", "");
-    let report = check(&sources, 2, bug).report;
-    assert!(report.contains("error"), "{report}");
-    report
+    check(&[], 2, bug).report
 }
 
 /// A package of `groups` groups. Each is a unit of two modules that use
@@ -419,8 +423,8 @@ fn checked_with(bug: Bug) -> String {
 /// ready at once and most read units of other instances. One declaration
 /// does not parse. With `hint`, each names a type no `use` brings in, whose
 /// hint reads the whole of std, so that several ask for the index at once.
-fn package(groups: usize, hint: bool) -> MemorySources {
-    let mut sources = MemorySources::default();
+fn package(groups: usize, hint: bool) -> Vec<(String, String)> {
+    let mut files = vec![];
     for k in 0..groups {
         let mut left = format!("use pkg.group{k}.peer.{{Peer{k}}}\n");
         let mut sum = "n".to_owned();
@@ -450,11 +454,10 @@ fn package(groups: usize, hint: bool) -> MemorySources {
             "use pkg.group{k}.{{call{k}}}\n{missing}\npub struct Peer{k}:\n    pub name: string\n\n\
              impl Peer{k}:\n    pub fn size(&self) -> i32:\n        call{k}(1)\n"
         );
-        sources.insert(&format!("group{k}/mod.hd"), &left);
-        sources.insert(&format!("group{k}/peer.hd"), &right);
+        files.push((format!("group{k}/mod.hd"), left));
+        files.push((format!("group{k}/peer.hd"), right));
     }
-    sources.insert("main.hd", "");
-    sources
+    files
 }
 
 /// Both workers start on a file, so either's is the one named.
@@ -482,10 +485,8 @@ fn a_stage_that_stops_says_why() {
 /// reading as an empty entry.
 #[test]
 fn an_unknown_host_request_stops_the_run() {
-    let mut sources = MemorySources::default();
-    sources.insert("main.hd", "");
     for threads in [1, 2] {
-        let checked = check(&sources, threads, Bug::UnknownRequest);
+        let checked = check(&[], threads, Bug::UnknownRequest);
         assert!(
             checked.report.contains("the compiler hit a bug")
                 && checked.report.contains("unknown host request opcode 85"),

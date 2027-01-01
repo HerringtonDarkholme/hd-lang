@@ -1,12 +1,21 @@
 ## What a run is about, which its loop makes when it starts
-## (`pkg.graph.job`): the [`Project`] that every job reads and the [`Given`] of
+## (`pkg.front.coordinator`): the [`Project`] that every job reads and the [`Given`] of
 ## the loop, from the modules and their graph (`pkg.graph.open`) and what the
 ## compiler has of the run. That is its goal and settings, which of the modules
 ## are asked about, and what an earlier build of the process left. The other
-## side is `crates/hd_driver/src/front/about.rs`.
+## side is `pkg.driver.run`.
 ##
 ## Cost: linear in the modules and the edges.
 use std.collections.Set
+pub use pkg.graph.flags.{
+    GOAL_CHECK,
+    GOAL_CHECK_TESTS,
+    GOAL_ENGINE,
+    GOAL_FIXTURE,
+    GOAL_INPUT,
+    GOAL_PROGRAM,
+    GOAL_TESTS,
+}
 use pkg.graph.given.{
     Given,
     Kept,
@@ -24,7 +33,6 @@ use pkg.graph.project.{
     ENTERED,
     ENTRY,
     EXECUTABLE,
-    FIXTURE,
     HAS_TESTS,
     INTEGRATION,
     Input,
@@ -41,6 +49,7 @@ use pkg.graph.project.{
     Project,
     QUERIED,
     READ,
+    REEXPORTS,
     ROOT,
     SUPPLIED_STD,
     TASK,
@@ -67,15 +76,6 @@ use pkg.modules.table.{Module as Placed, Package as Placing}
 use pkg.resolve.iface.{finish, tagged}
 use pkg.resolve.use_roots.DevDep
 use pkg.types.wire.{Reader, reader}
-
-## Goal wire tags written by `crates/hd_driver/src/front/wire.rs` and read by `read_goal`.
-pub let GOAL_PROGRAM: u8 = 0
-pub let GOAL_ENGINE: u8 = 1
-pub let GOAL_FIXTURE: u8 = 2
-pub let GOAL_TESTS: u8 = 3
-pub let GOAL_CHECK_TESTS: u8 = 4
-pub let GOAL_CHECK: u8 = 5
-pub let GOAL_INPUT: u8 = 6
 
 # What the run makes.
 @derive(Eq, Debug)
@@ -195,6 +195,7 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
     query_file := optional(&mut r)
     render_tir := texts(&mut r)
     toolchain := r.hash()
+    compiler := r.hash()
     steps := r.hash()
     building := Building { steps, goal: r.str(), contract: opened.known.keys.contract }
     records := [for _ in &opened.table.packages => Record {
@@ -252,13 +253,9 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
     if analyze:
         for roots in roots.as_ref():
             narrowed.extend(roots.clone())
-    fixture := match &goal:
-        .Fixture(_) => true
-        _ => false
     flags = (
         flags
         | flag(ANALYZE, analyze)
-        | flag(FIXTURE, fixture)
         | flag(TESTS, goal == .Tests || goal == .CheckTests)
         | flag(PROGRAM, entry.is_some())
         | flag(NARROWED, analyze && roots.is_some())
@@ -291,6 +288,7 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
                     | flag(HAS_TESTS, skim.facts.tests_block)
                     | flag(TEST_IMPLS, skim.test_impls)
                     | flag(DERIVES, skim.derives)
+                    | flag(REEXPORTS, skim.facts.uses.any(fn(u): u.public))
                     | flag(MARKED, skim.host)
                     | flag(ENTRY, is_entry(module, &goal, below))
                     | flag(ENTERED, entered)
@@ -347,12 +345,13 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
     given := Given {
         flags,
         toolchain,
+        compiler,
         root: known.keys.root,
         settings: known.keys.dependencies,
         fuel,
         hosts: known.keys.entry,
         building,
-        build_id: build_id(opened, toolchain),
+        build_id: build_id(opened, compiler),
         asks,
         packages: [for (p, package) in table.packages.iter().enumerate() => KeyedPackage {
             # Two packages of one name never share a row
@@ -419,10 +418,10 @@ fn keyed(project: &Project, opened: &Opened, m: usize) -> Keyed:
     }
 
 # The build ID every remote frame carries (`module.remote.handle-call.build`):
-# the toolchain key and the path and source hash of each library and executable
+# the whole compiler's key and the path and source hash of each library and executable
 # module, which every executable of a build holds alike.
 # Cost: O(M log M) in the modules of the run, once per build.
-fn build_id(opened: &Opened, toolchain: Hash128) -> u64:
+fn build_id(opened: &Opened, compiler: Hash128) -> u64:
     let mut modules: List[(string, Hash128)] = [for (m, module) in opened.table.modules.iter()
         .enumerate() if module.role == .Lib || module.role == .Exe => (
         module.path,
@@ -430,7 +429,7 @@ fn build_id(opened: &Opened, toolchain: Hash128) -> u64:
     )]
     modules.sort_by(fn(a, b): a._0.cmp(&b._0))
     let mut h = tagged("remote-build-id")
-    h.hash(toolchain)
+    h.hash(compiler)
     for (path, source) in &modules:
         h.raw(&path.to_utf8())
         h.hash(source)

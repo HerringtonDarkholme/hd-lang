@@ -1,0 +1,7 @@
+# test: division by zero panics
+# Spec std BigInt: std-bigint.div.zero.
+use std.bigint.n
+
+tests:
+    it("division by zero panics"):
+        _ := 2n.pow(99) / 0n # panic: integer-division-by-zero

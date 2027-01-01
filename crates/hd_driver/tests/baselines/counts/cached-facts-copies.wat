@@ -12,11 +12,11 @@
   (import "fixture" "impl HasFacts for Record by Structure.has_facts" (func $"impl HasFacts for Record by Structure.has_facts" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "impl HasFacts for Record by Structure.structure member facts 0 0#once.1" (global $"impl HasFacts for Record by Structure.structure member facts 0 0#once.1" (mut i32)))
-  (import "fixture" "impl HasFacts for Record by Structure.structure member facts 0 0#once" (global $"impl HasFacts for Record by Structure.structure member facts 0 0#once" (mut i32)))
+  (import "fixture" "binding.1" (global $binding.1 (mut i32)))
+  (import "fixture" "binding" (global $binding (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl HasFacts for Record by Structure.structure member facts 0 0" (result i32) (local $t1 i32) (local $block i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $"impl HasFacts for Record by Structure.structure member facts 0 0" (result i32) (local $t0 i32) (local $t1 i32) (local $block i32) (local $t2 i32) (local $t3 i32)
     ;; 31 | struct Record:
     global.get $stack
     global.get $stack_limit
@@ -32,11 +32,11 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    global.get $"impl HasFacts for Record by Structure.structure member facts 0 0#once.1"
+    global.get $binding.1
     i32.const 1
     i32.eq
     if
-      global.get $"impl HasFacts for Record by Structure.structure member facts 0 0#once"
+      global.get $binding
       local.tee $t1
       if
         local.get $t1
@@ -59,13 +59,13 @@
     i32.const 11
     call $rt:to_buf
     call $hd:rt/fact
-    global.get $"impl HasFacts for Record by Structure.structure member facts 0 0#once.1"
+    global.get $binding.1
     if
       call $rt:panic'2
       unreachable
     end
     i32.const 2
-    global.set $"impl HasFacts for Record by Structure.structure member facts 0 0#once.1"
+    global.set $binding.1
     global.get $forbid
     i32.const 1
     i32.add
@@ -90,12 +90,12 @@
     i32.const 0
     i32.store $heap offset=4
     local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
     local.get $block
     i32.const 8
     i32.add
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -106,9 +106,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    ;; 35 |     name = [Mark { label: "mark" }]
     local.get $t1
-    ;; 31 | struct Record:
     i32.const 496 ;; &vtable[_]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]"
     local.get $t0
@@ -159,9 +157,9 @@
       end
     end
     local.get $t3
-    global.set $"impl HasFacts for Record by Structure.structure member facts 0 0#once"
+    global.set $binding
     i32.const 1
-    global.set $"impl HasFacts for Record by Structure.structure member facts 0 0#once.1"
+    global.set $binding.1
     i32.const -1
     call $hd:rt/fact
     global.get $forbid

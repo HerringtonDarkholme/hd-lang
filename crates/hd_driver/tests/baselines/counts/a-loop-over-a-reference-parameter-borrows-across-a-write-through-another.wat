@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $run (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $count i32) (result i32) (local $t0 i32)
+  (func $run (param $names.buffer.ptr i32) (param $names.buffer.capacity i32) (param $names.len i32) (param $count i32) (result i32) (local $t0 i32)
     ;; 25 |     total(&names, count)
     global.get $stack
     global.get $stack_limit
@@ -28,13 +28,13 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $names.buffer.ptr
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $names.buffer.capacity
     i32.store $heap offset=12
     local.get $t0
-    local.get $t3
+    local.get $names.len
     i32.store $heap offset=16
     local.get $t0
     i32.const 8
@@ -56,9 +56,9 @@
   )
   (func $run_element (param $groups.buffer.ptr i32) (param $groups.buffer.capacity i32) (param $groups.len i32) (param $count i32) (result i32)
     ;; 28 |     total(&groups[0], count)
-    i32.const 0
     local.get $groups.len
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic'2
       unreachable
@@ -80,21 +80,19 @@
     i32.add
     i32.store $heap
   )
-  (func $total (param $items i32) (param $count i32) (result i32) (local $sum i32) (local $t0 i32) (local $front i32)
+  (func $total (param $items i32) (param $count i32) (result i32) (local $t0 i32) (local $sum i32) (local $t1 i32)
     ;; 18 |     for item in items:
     local.get $items
     i32.load $heap
+    local.set $t0
     local.get $items
     i32.load $heap offset=8
     local.set $items
-    local.set $t0
-    block
-      loop
-        local.get $items
-        i32.eqz
-        br_if 1
+    loop
+      local.get $items
+      if
         local.get $t0
-        local.tee $front
+        local.tee $t1
         i32.const 8
         i32.add
         local.set $t0
@@ -104,7 +102,7 @@
         local.set $items
     ;; 19 |         sum += item.len()
         local.get $sum
-        local.get $front
+        local.get $t1
         i32.load $heap offset=4
         i32.add
         local.set $sum
@@ -119,10 +117,10 @@
         local.get $count
         call $bump
     ;; 18 |     for item in items:
-        br 0
+        br 1
       end
     end
-    ;; 22 |     sum
+    ;; 17 |     let mut sum: usize = 0
     local.get $sum
   )
 )

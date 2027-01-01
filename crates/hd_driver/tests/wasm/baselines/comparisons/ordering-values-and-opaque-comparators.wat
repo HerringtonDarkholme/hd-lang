@@ -3,39 +3,27 @@
 (module
   (import "fixture" "opaque" (func $opaque (param i32 i32) (result i32)))
   (func $mixed_constant (param $a i32) (param $b i32) (param $choose i32) (result i32)
-    ;; 25 |     match (if choose: a.cmp(&b) else: Ordering.Less):
-    local.get $choose
     ;; 27 |         _ => false
+    local.get $choose
     if (result i32)
     ;; 25 |     match (if choose: a.cmp(&b) else: Ordering.Less):
-      i32.const 1
-      local.get $a
-      local.get $b
-      i32.gt_s
-      i32.add
       local.get $a
       local.get $b
       i32.lt_s
-      i32.sub
     ;; 27 |         _ => false
     else
-    ;; 25 |     match (if choose: a.cmp(&b) else: Ordering.Less):
-      i32.const 0
-    ;; 27 |         _ => false
+      i32.const 1
     end
-    ;; (no span)
-    i32.eqz
   )
   (func $mixed (param $a i32) (param $b i32) (param $choose i32) (param $other i32) (result i32)
-    ;; 20 |     match (if choose: a.cmp(&b) else: other):
-    local.get $choose
     ;; 22 |         _ => false
+    local.get $choose
     if (result i32)
     ;; 20 |     match (if choose: a.cmp(&b) else: other):
-      i32.const 1
       local.get $a
       local.get $b
       i32.gt_s
+      i32.const 1
       i32.add
       local.get $a
       local.get $b
@@ -43,9 +31,7 @@
       i32.sub
     ;; 22 |         _ => false
     else
-    ;; 20 |     match (if choose: a.cmp(&b) else: other):
       local.get $other
-    ;; 22 |         _ => false
     end
     ;; (no span)
     i32.eqz
@@ -58,18 +44,8 @@
     ;; 16 |         .Less => true
     i32.eqz
   )
-  (func $floating (param $a f64) (param $b f64) (result i32) (local $t0 i32)
+  (func $floating (param $a f64) (param $b f64) (result i32)
     ;; 32 |         _ => false
-    i32.const 1
-    local.get $a
-    local.get $b
-    f64.gt
-    i32.add
-    local.get $a
-    local.get $b
-    f64.lt
-    i32.sub
-    i32.const 3
     local.get $a
     local.get $a
     f64.eq
@@ -77,19 +53,17 @@
     local.get $b
     f64.eq
     i32.and
-    select
-    local.set $t0
-    block
-      block
     ;; 30 |     match a.partial_cmp(&b):
-        local.get $t0
-        i32.eqz
-        br_if 0
-        br 1
-      end
+    if
+    ;; 31 |         .Some(.Less) => true
+      local.get $a
+      local.get $b
+      f64.lt
+      if
     ;; (no span)
-      i32.const 1
-      return
+        i32.const 1
+        return
+      end
     end
     i32.const 0
   )
@@ -98,39 +72,27 @@
 (module
   (import "fixture" "opaque" (func $opaque (param i32 i32) (result i32)))
   (func $mixed_constant (param $a i32) (param $b i32) (param $choose i32) (result i32)
-    ;; 25 |     match (if choose: a.cmp(&b) else: Ordering.Less):
-    local.get $choose
     ;; 27 |         _ => false
+    local.get $choose
     if (result i32)
     ;; 25 |     match (if choose: a.cmp(&b) else: Ordering.Less):
-      i32.const 1
-      local.get $a
-      local.get $b
-      i32.gt_s
-      i32.add
       local.get $a
       local.get $b
       i32.lt_s
-      i32.sub
     ;; 27 |         _ => false
     else
-    ;; 25 |     match (if choose: a.cmp(&b) else: Ordering.Less):
-      i32.const 0
-    ;; 27 |         _ => false
+      i32.const 1
     end
-    ;; (no span)
-    i32.eqz
   )
   (func $mixed (param $a i32) (param $b i32) (param $choose i32) (param $other i32) (result i32)
-    ;; 20 |     match (if choose: a.cmp(&b) else: other):
-    local.get $choose
     ;; 22 |         _ => false
+    local.get $choose
     if (result i32)
     ;; 20 |     match (if choose: a.cmp(&b) else: other):
-      i32.const 1
       local.get $a
       local.get $b
       i32.gt_s
+      i32.const 1
       i32.add
       local.get $a
       local.get $b
@@ -138,9 +100,7 @@
       i32.sub
     ;; 22 |         _ => false
     else
-    ;; 20 |     match (if choose: a.cmp(&b) else: other):
       local.get $other
-    ;; 22 |         _ => false
     end
     ;; (no span)
     i32.eqz
@@ -153,18 +113,8 @@
     ;; 16 |         .Less => true
     i32.eqz
   )
-  (func $floating (param $a f64) (param $b f64) (result i32) (local $t0 i32)
+  (func $floating (param $a f64) (param $b f64) (result i32)
     ;; 32 |         _ => false
-    i32.const 1
-    local.get $a
-    local.get $b
-    f64.gt
-    i32.add
-    local.get $a
-    local.get $b
-    f64.lt
-    i32.sub
-    i32.const 3
     local.get $a
     local.get $a
     f64.eq
@@ -172,19 +122,17 @@
     local.get $b
     f64.eq
     i32.and
-    select
-    local.set $t0
-    block
-      block
     ;; 30 |     match a.partial_cmp(&b):
-        local.get $t0
-        i32.eqz
-        br_if 0
-        br 1
-      end
+    if
+    ;; 31 |         .Some(.Less) => true
+      local.get $a
+      local.get $b
+      f64.lt
+      if
     ;; (no span)
-      i32.const 1
-      return
+        i32.const 1
+        return
+      end
     end
     i32.const 0
   )

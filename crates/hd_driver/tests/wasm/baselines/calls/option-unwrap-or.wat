@@ -2,13 +2,11 @@
 (module
   (func $or_zero (param $found.0 i32) (param $found.1 i64) (result i64)
     ;; 6 |     found.unwrap_or(0)
-    block
-      local.get $found.0
-      i32.eqz
-      br_if 0
+    local.get $found.0
+    if (result i64)
       local.get $found.1
-      return
+    else
+      i64.const 0
     end
-    i64.const 0
   )
 )

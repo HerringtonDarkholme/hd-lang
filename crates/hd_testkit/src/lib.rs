@@ -4,17 +4,12 @@
 //! `stages` runs the stage fixtures under each crate's `tests/cases/` (#675).
 //! `runner` runs the jobs of a test runner written in hd beside each other and
 //! answers what they ask, and `jobs` asks hd what else a test decides
-//! (`selfhost/src/testkit`). [`CountingStore`] counts a warm run's cache lookups
-//! for the cost tests. `cdylib` builds a test's C-ABI library with an installed
-//! toolchain's `rustc`, never a rustup proxy.
+//! (`selfhost/src/testkit`). `cdylib` builds a test's C-ABI library with an
+//! installed toolchain's `rustc`, never a rustup proxy.
 
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
-use hd_base::Hash128;
-use hd_cache::{CacheStore, EntryKind, MemoryStore};
 use hd_features as _;
 
 pub mod cdylib;
@@ -27,34 +22,20 @@ pub mod pipe_race;
 pub mod runner;
 pub mod stages;
 mod stdlib;
+mod suite;
 pub use flight::{FlightRun, SingleFlight};
-pub use hd_stages::testing::install_lexer;
 
 // `host_binding!`, written by `selfhost/src/bin/bindings_files.hd`.
 include!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../target/stages/bindings.files"
 ));
-pub use jobs::{BenchmarkCase, benchmark_cases, benchmark_sources, std_archive};
+pub use jobs::{BenchmarkCase, benchmark_cases, benchmark_files, std_archive};
 pub use stdlib::{
     OverlayStore, copy_std_fixture, engine_file, engine_wasm, fresh_std_library, serial_host,
     std_library, std_sources, std_with, warm_std_store,
 };
-
-/// What the driver keeps of the file `text`.
-///
-/// # Panics
-/// The front stage fails.
-#[must_use]
-pub fn file(text: &str) -> hd_base::syntax::columns::File {
-    hd_driver::selfhost::file(text).unwrap_or_else(|why| panic!("{why}"))
-}
-
-/// The skim of `text`, as the driver makes it.
-#[must_use]
-pub fn file_skim(text: &str) -> Vec<u8> {
-    file(text).skim().to_vec()
-}
+pub use suite::{Entries, SuiteStore, may_keep, suite_store};
 
 /// The Rust companion (`cli.host.package.native-artifact-companion`) of the
 /// encoded package host `contract`, as `hd build` writes it.
@@ -84,40 +65,6 @@ pub fn same_contract(name: &str, contract: &[u8]) {
         "{} is stale; rerun with HD_BLESS=1",
         path.display()
     );
-}
-
-/// A [`MemoryStore`] that counts its lookups
-/// (Cost Model: a warm run's lookups do not grow with the program).
-#[derive(Default)]
-pub struct CountingStore {
-    store: MemoryStore,
-    gets: AtomicUsize,
-}
-
-impl CountingStore {
-    /// Starts the count again from zero.
-    pub fn reset(&self) {
-        self.gets.store(0, Ordering::Relaxed);
-    }
-
-    /// The lookups since the last [`reset`](Self::reset).
-    #[must_use]
-    pub fn gets(&self) -> usize {
-        self.gets.load(Ordering::Relaxed)
-    }
-}
-
-impl CacheStore for CountingStore {
-    fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
-        self.gets.fetch_add(1, Ordering::Relaxed);
-        self.store.get(kind, key)
-    }
-    fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]) {
-        self.store.put(kind, key, bytes);
-    }
-    fn touch(&self, kind: EntryKind, key: &Hash128) {
-        self.store.touch(kind, key);
-    }
 }
 
 /// A fresh scratch directory that removes itself, read-only entries

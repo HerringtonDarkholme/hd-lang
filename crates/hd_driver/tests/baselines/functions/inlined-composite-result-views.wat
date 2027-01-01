@@ -10,13 +10,11 @@
     i32.const 0
     call $read#adapter
     local.set $t0
-    block
-      local.get $first
-      if
-        i32.const 1104 ;; &vtable[read#adapter]
-        local.set $first
-        br 1
-      end
+    local.get $first
+    if
+      i32.const 1104 ;; &vtable[read#adapter]
+      local.set $first
+    else
       i32.const 1104 ;; &vtable[read#adapter]
       local.set $first
     end

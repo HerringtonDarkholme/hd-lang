@@ -7,23 +7,21 @@
     ;; 25 |     fn(value: List[string]) -> usize: dynamic.read(value)
     local.get $env
     i32.load $heap offset=4
-    local.get $env
-    i32.load $heap offset=8
-    local.set $env
     local.get $value.buffer.ptr
     local.get $value.buffer.capacity
     local.get $value.len
     local.get $env
+    i32.load $heap offset=8
     i32.load $heap offset=4
     call_indirect $table0 (param i32 i32 i32 i32) (result i32)
   )
   (func $cold_adapter (param $dynamic.0 i32) (param $dynamic.1 i32) (result i32) (local $t0 i32)
     ;; 22 |     fn(value: List[string]) -> Suspend[List[string]]: dynamic.echo(value)
     i32.const 12
-    i32.const -2147483647
+    i32.const -2147450878
     call $rt:new/class-2
     local.tee $t0
-    i32.const 4
+    i32.const 3
     i32.store $heap
     local.get $t0
     local.get $dynamic.0
@@ -36,10 +34,10 @@
   (func $reader_adapter (param $dynamic.0 i32) (param $dynamic.1 i32) (result i32) (local $t0 i32)
     ;; 25 |     fn(value: List[string]) -> usize: dynamic.read(value)
     i32.const 12
-    i32.const -2147483647
+    i32.const -2147450878
     call $rt:new/class-2
     local.tee $t0
-    i32.const 5
+    i32.const 4
     i32.store $heap
     local.get $t0
     local.get $dynamic.0
@@ -53,13 +51,11 @@
     ;; 22 |     fn(value: List[string]) -> Suspend[List[string]]: dynamic.echo(value)
     local.get $env
     i32.load $heap offset=4
-    local.get $env
-    i32.load $heap offset=8
-    local.set $env
     local.get $value.buffer.ptr
     local.get $value.buffer.capacity
     local.get $value.len
     local.get $env
+    i32.load $heap offset=8
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32 i32) (result i32)
   )

@@ -26,19 +26,19 @@ says.
 | `iface` | nothing: a unit's interface is its row of its source set's `depfiles` record. The kind keeps old disk indexes valid | none | none |
 | `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), its test cases and what each of its entry points needs of the host (`selfhost/src/check/starts.hd`), the module's flow (what its statements and functions read and call), `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text), its part of its unit's checks, and the C tables of its host traits; a REPL input adds its bindings | `ModuleFinish` | output, the jobs of several modules, D2, `hd check --tests`, `hd test` |
 | `lint` | a root module's lint findings, under its `check_key` and the linter's identity; a hit skips the analysis walk | `ModulePrep` when the lint hook runs on the module | `ModulePrep` |
-| `uses` | a module's uses index, under its `check_key`: what each name it spells refers to, which references read | `ModulePrep` when the run records uses | hover, definition, references (`hd_driver::ide`) |
+| `uses` | a module's uses index, under its `check_key`: what each name it spells refers to, which references read | `ModulePrep` when the run records uses | hover, definition, references (`selfhost/src/ide`) |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
 | `graph` | empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | a set's last `UnitIface` or `HeaderCheck` | `UnitGraph` |
 | `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per directory of packages, what each file holds; per job of a command, its answer (§5.5), but for a program, which is a `link` entry; per job about a build's modules, its answer and the hash of each read (`hd_driver::modules`) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
 | `link` | the program's Wasm, keyed by `prog_key`; the module that a build writes or a test runs, made from it, under the run key of §5.5; the REPL prelude with its session exports | `Link`; `hd build`, `hd run`, `hd test` | D2, the REPL; the same commands |
-| `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A std generic instance whose arguments name only std declarations (every nested type, closure capture, trait binding and row) is keyed as a std body plus its canonical arguments, so programs share it, as rustc shares upstream monomorphizations. A dev build's package body and any other generic instance add the root package's key and settings; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, and the non-std declarations the body, those bodies and the owned form name, with the instance's type arguments, each by its deep hash (`selfhost/src/program/declared.hd`), checked on load, so an added function no body names keeps every entry. A body the compiler writes in a dev build (`selfhost/src/program/stored.hd`) is keyed by the body as written, its canonical type arguments and the same settings, and lists the same reads. A release component's and inlined body's entry records the same declarations as `Decl` reads. An entry of a whole body also holds what collection's scans of it, one per sub-body, asked for (`docs/compiler/back-half.md` §13.2), and a dev build's what the walk of the program reads of it | `Collect`, after the passes on a miss | `Collect`, before running them |
+| `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A std generic instance whose arguments name only std declarations (every nested type, closure capture, trait binding and row) is keyed as a std body plus its canonical arguments, so programs share it, as rustc shares upstream monomorphizations. A dev build's package body and any other generic instance add the root package's key and settings; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, and the non-std declarations the body, those bodies and the owned form name, with the instance's type arguments, each by its deep hash (`selfhost/src/program/declared.hd`), checked on load, so an added function no body names keeps every entry. A body the compiler writes in a dev build (`selfhost/src/program/stored.hd`) is keyed by the body as written, its canonical type arguments and the same settings, and lists the same reads. A release component's and inlined body's entry records the same declarations as `Decl` reads. An entry of a whole body also holds what collection's scans of it, one per sub-body, asked for (`docs/compiler/back-half.md` §13.2), and a dev build's what the walk of the program reads of it, with what the back end was told of the body apart from its code, so a build reads the code of the bodies that it links again | `Collect`, after the passes on a miss | `Collect`, before running them |
 | `decls` | the deep hash of each declaration of a program, by its path hash (`selfhost/src/program/declared.hd`), which `owned` and `unit` entries hold. Keyed by the bytes of its modules' items, so an edit in a body keeps it | the first ownership walk of a build | the same |
 | `effects` | in a release build, what a call of one instance does as the inliner reads it, the digest of what each callee does, and what was read of the program (`selfhost/src/program/effects.hd`). Keyed as the instance's owned form is, so an edit that leaves what a body does leaves its callers' entries | the search that finds a summary, when it ends | the same |
 | `unit` | one instance's emitted unit in a dev link, before the link's finish (`docs/compiler/wasm.md` §23.41), in sections: each other instance its emission read with that instance's content hash then, checked on load; the type tables of its types; the unit. Keyed by the run (toolchain, pipeline, profile and settings), the link's program-wide facts, the instance key and the instance's content, which holds the deep hash of each non-std declaration its body, type arguments, call targets and loan rows name (`selfhost/src/program/declared.hd`), so an added function no unit reaches keeps every key | `Link`, after emitting a unit | `Link`, before emitting it |
 | `linked` | keyed by the run and the program (its package and what is built of it), not by content; the next link checks hashes, and replaces the entry when they are others. In a release build, one an instance: what the link made of its unit, step by step, each with a hash of what the step read. In a dev build of 1,024 functions or more, two: the hash of each unit of the last link from units, and what that link settled, with its module, which a later link patches (`docs/compiler/wasm.md` §23.45) | `Link`, for the units its passes ran on; a dev `Link` from units | the next `Link` of the program |
 | `collected` | the last collection of one program (`selfhost/src/program/coordinator.hd`), in sections: the instances whose bodies it asked for; each question it asked, in order, with a hash of the answer without syntax nodes; the program it gave. Keyed by the run, the program and the job that starts the collection, not by content: a build asks the questions again and compares, and replaces the entry when an answer is another | `Collect`, after collecting | the next `Collect` of the program |
 | `deep` | the row of a type at each eighth level of a type's nesting, which the bodies of `owned` entries name by its hash. Keyed by its content. A body whose rows are not all there is a miss | the optimizer's instances, as they write bodies | the readers of `owned` |
-| `clpack` | the engine's machine code of every function of one module, by the engine's key, keyed by the module's bytes and the engine's compilation settings; a private entry (mode 0600, read only when the reader owns it alone) | `hd_host::code_cache`, after a compile that compiled a function | the next compile of the same module for `native` |
+| `clpack` | the engine's machine code of every function of one program, by the engine's key, keyed by what names the program over its edits and the engine's compilation settings; a private entry (mode 0600, read only when the reader owns it alone) | `hd_host::code_cache`, after a compile that compiled a function | the next compile of the same program for `native`, edited or not |
 
 `EntryKind` names only the kinds above; a kind's discriminant is part of
 the entry layout.
@@ -72,7 +72,8 @@ record and what is built; the others are `hd_cache`'s. The built keys:
 
 ```text
 toolchain_key = H("tc", compiler id, target ("wasm32" or "wasm64"), layout version, "xxh3-128",
-                  options: lowering mode and the std sources hash)
+                  options: lowering mode and the std sources hash);
+                one for each stage that stores what it makes (below)
 package key   = root: H("pkg", name), plus the traits of a non-default runtime profile;
                 a dependency: H("pkg", its identity); a dependency's module check
                 hashes both the root's key and its own
@@ -308,17 +309,33 @@ prog_key      = H("prog", toolchain_key, steps, goal and link settings, host con
   options (`--format`, `--max-errors`) are not in keys, since entries
   hold structured diagnostics and rendering happens at output.
 - **What changing an input reaches.** The std sources, the target, the
-  lowering mode and the entry layout version are in `toolchain_key`, so
-  changing any of them misses every entry.
+  lowering mode and the entry layout version are in every `toolchain_key`, so
+  changing any of them misses every entry. A change of the compiler misses
+  the entries of the stage that changed and of the stages after it.
 - **Hermetic by API.** A module's check receives its source and the
   interfaces its key names. It cannot reach the file system or another
   module's source, so it cannot read an input its key misses.
 
+- **A toolchain key for each stage.** A run has three toolchain keys: `front`,
+  `bodies` (what `opt` makes) and `program` (the whole compiler). An entry's
+  kind says which one its key and its header hold. Each names the stage that
+  made the entry and those before it, and leaves out a stage only where the
+  key holds by its content all that the entry took from it. The table of the
+  kinds is beside the code that makes the keys
+  (`crates/hd_driver/src/toolchains.rs`).
+
+  rustc and GHC put one version of the whole compiler in every key, and their
+  users change compilers every few weeks. This compiler is edited all day, and
+  after an edit of `opt` or `code` the checks of std are still those that the
+  edited compiler would make. A released `hd` has its stages from one build,
+  so its three keys change together. The cost there is two more hashes of a
+  line for each run.
 - **The toolchain.** The compiler id includes the build id, so the host
   profile table and the semantic limits (body fuel, resolution depth and
   the rest of §4.15), all compiled in, are covered without fields of
   their own. No separate hashes are needed while no flag sets a
-  limit. The build id hashes the compiler crates' sources, the
+  limit. The build id hashes the compiler crates' sources (for `front` and
+  `bodies`, those of `hd_driver` and of the crates that it depends on), the
   workspace's `Cargo.toml` and `Cargo.lock`, the crate's enabled
   features, whether debug assertions run, the host target and the
   `rustc -vV` that built it, as rustc's tracked options do: two builds
@@ -379,7 +396,7 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
 - **The store is an hd program.** `selfhost/src/cache/` decides every
   read, write, claim, merge and collection. `hd` runs it as the `cache`
   stage and does its file calls, locks and sleeps
-  (`crates/hd_command/src/kept.rs`, `kept/machine.rs`). One instance serves
+  (`crates/hd_cache/src/packed.rs`, `packed/machine.rs`). One instance serves
   the threads of a command: a thread holds it for a job, never while it
   waits for another run, and reads an entry's bytes from its pack with the
   instance let go. Rust keeps only what makes a file safe to run: the
@@ -409,6 +426,30 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   that dies first leaves the pack to the collection. Cost: one lease, one
   rename and one commit per large entry, one page read per `depfiles` row
   written, and one `stat` and unlink per entry replaced.
+- **A program is kept in parts.** Each build stores the program that it wrote
+  and the state that the next one patches, and an edit changes little of
+  either. So a `link` or `linked` entry of 4 KiB or more is cut where its
+  bytes say so, every 12 KiB on average and 32 KiB at most
+  (`crates/hd_cache/src/parts.rs`). Each part is a `link` entry whose key is
+  made from its bytes and the name of the command's run record, so a command
+  keeps equal parts once and lets go of none that another command needs. The entry itself keeps
+  its header, its length and sum, and the keys of its parts. A lost or damaged
+  part makes the whole a miss, and the next build puts it again. Five edits of
+  one number in the arena program added 7.3 MB and add 0.6 MB. restic and Borg
+  cut files by content too. Cost: one pass over a program's bytes as it is
+  put, one index lookup per part, and, as it is read, one hash of the whole and
+  one file read for each run of parts that lie side by side.
+- **The functions of a module are compressed.** All sections of a `check`
+  entry but its items are packed with LZ4 as they are put, in blocks of 32 KiB,
+  the first of 4, 4, 8 and 16 KiB, so a reader of one body unpacks the blocks
+  that it lies in and no more. A block stays plain unless that saves a third,
+  and so does a section that gets no shorter. This halves the kind that takes
+  most room. What every edit reads of the whole program stays plain: packing
+  the items and the `owned` entries too takes another 8 MB of 42 away and
+  makes an edit 5 ms of 100 slower. The short entries of `unit` would save 2%
+  for 1% of a clean build. RocksDB and Turbopack compress by the block for the
+  same reason. Cost: about 15 ms of processor time in a clean build of the
+  arena program, over all threads.
 - **One pack per crowded run.** Beside other runs a store publishes each
   claimed entry as it is put, so packs per batch would leave a pack per
   entry. Instead a
@@ -701,8 +742,8 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   lock and one try-lock per store; for the last run, the pack tables and
   the copy of the group's packs, whose size the burst bounds.
 - **Why claims cannot deadlock.** A claim is held from a miss to the put of
-  the same entry. Every place `hd_driver` misses a claimed kind, and what
-  it reads while it holds the claim (`crates/hd_driver/src/front/`):
+  the same entry. Every place the front half misses a claimed kind, and what
+  it reads while it holds the claim (`selfhost/src/front/coordinator.hd`):
   - `parses` (`parse`): it parses one module's text and reads no entry.
   - The start of the loop (`graph`, each built set's unit rows): it claims its
     sets in key order before it adds any task, so it holds only sets
@@ -798,7 +839,7 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   once `pack-v3` exists; a binary racing that cleanup sees a miss.
 
 Portable-Wasm execution caches machine code function by function, one
-`clpack` per module. Separately, release builds for `native` publish reusable
+`clpack` per program. Separately, release builds for `native` publish reusable
 `.native` native artifacts outside this cache, with compatibility and source
 keys. Their loader confines unsafe deserialization to the native-artifact
 boundary; it maps the open file without translating Wasm. See
@@ -896,22 +937,24 @@ It works as follows.
   reads no entry for an unchanged unit. The keys hash each unit's closure through a digest folded once
   per unit (`Keys` of `selfhost/src/graph/keys.hd`), not its closure's units
   one by one. An entry is the index of its rows, which hd reads and writes
-  (`selfhost/src/graph/rows.hd`), then the rows' bytes, which the driver
-  keeps and never moves through the stage.
-- **Texts on demand.** Module texts are read on first use
-  (`hd_driver::Texts`): by a check that misses its entry, a parse whose
-  `parse` entry misses, a module that may opt in to a user derivation
-  template, a file whose skim holds a fence (`hd test`'s doc tests). The
-  output keeps the same cells and reads a text the run never read
-  through `SourceSet::detach`, for a diagnostic's position, a panic's
-  line (the position pool tells modules apart by their skims' hashes)
-  or a missing capability's row.
+  (`selfhost/src/graph/rows.hd`).
+- **Parts.** The bytes of the rows and of the skims are in entries beside the
+  record's own, its parts, so a run writes what it made and not the rest
+  (`selfhost/src/modules/parts.hd`). The index names each part by its slot and
+  by a hash that the part starts with. When another run has put its own part
+  in that slot, the rows that were there are made again. The driver keeps the
+  bytes of the rows and never moves them through the stage.
+- **Texts on demand.** Module texts are read on first use (`Texts` in
+  `crates/hd_driver/src/texts.rs`), once a run: by a check that misses its
+  entry, a parse whose `parse` entry misses, a module that may opt in to a user
+  derivation template, a file whose skim holds a fence (`hd test`'s doc tests),
+  and a diagnostic's position.
 - **New and deleted files.** The listing finds them: a new path has no
   row and is read; a deleted one is not listed, and its row is dropped.
   A renamed unit is new paths. Directory modification times would
   spare the listing of an unchanged directory, but not the `stat` of
   each file that an edit needs, so the listing stays.
-- **Kept answers** (`hd_command::kept`). What a job makes of a program is
+- **Kept answers** (`hd_command::asked`). What a job makes of a program is
   a function of the program and of the job's own settings, so the job keeps
   its answer in one `depfiles` entry whose key (`disk::Program::key`) is the
   hash of all of them: the toolchain and the target, the entry, each file of
@@ -999,17 +1042,19 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   as one with an error, removes none. A program that another directory still
   wanted is linked again from its units.
 - **A replaced compiler's entries go.** Every key holds the compiler's
-  build, so a rebuilt `hd` reads nothing that the last build wrote, and age
-  alone kept it for 30 days. `compilers/` has a file for each path that an
-  `hd` ran from, with the toolchains its last two builds published under;
-  std's hash is part of a build. The run that adds a third removes the
+  build up to the stage that made the entry, so a rebuilt `hd` reads nothing
+  that a replaced stage wrote, and age alone kept it for 30 days.
+  `compilers/` has a file for each path that an `hd` ran from, with the
+  toolchains its last two builds published or read under, so a build that
+  takes its checks from the one before keeps them; std's hash is part of a
+  build. The run that adds a third removes the
   packs of the oldest, and those of a path that is gone, unless the file of
   another path names the toolchain, as Nix keeps what a live root reaches.
   Two builds, so that switching back and forth between two versions hits.
   Cost: nothing for a run that publishes nothing, one small read for one
-  that does, and on a new build a read of `compilers/`, two entry headers per
-  tracked pack (each entry's of a pack under 8 MiB, which a merge may have
-  mixed), and the victims' eviction. Four builds of `hd` in turn, each
+  that does, and on a new build a read of `compilers/`, two entry headers of
+  each kind per tracked pack (each entry's of a pack under 8 MiB, which a
+  merge may have mixed), and the victims' eviction. Four builds of `hd` in turn, each
   building one executable of `selfhost/` from cold, leave 231, 452, 473 and
   483 MB: the packs of two builds, and an index whose pages wait for the
   next collection to fold.

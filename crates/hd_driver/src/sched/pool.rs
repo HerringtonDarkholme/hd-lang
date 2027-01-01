@@ -155,7 +155,7 @@ impl Jobs {
             }
         }
         self.0.push(Job {
-            waits: u32::try_from(after.len()).expect("fewer than 2^32 jobs"),
+            waits: crate::u32_of(after.len()),
             held: [Vec::new(), Vec::new()],
         });
         at

@@ -19,7 +19,7 @@ use pkg.command.run.with_dev
 use pkg.command.doc_tests.Doc
 use pkg.command.test_jobs.{Case, Docs, Plan, Selection, Unit, hd}
 use pkg.command.test_run.{Child, Chosen, Ended, Run, Running, start}
-use pkg.command.test_plan.plan as planned
+use pkg.command.test_plan.{plan as planned, said}
 use pkg.command.test_records.{Records, Settings}
 use pkg.command.test_report.{Cursor, Outcome, TestReport, Verdict, base_seed, outcome, slug}
 use pkg.command.test_update.Updates
@@ -30,6 +30,7 @@ use pkg.diag.record.{Report, error}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use pkg.project.manifest.Grant
+use std.collections.Set
 use std.console.eprintln
 use std.fs.{FsRead, FsWrite, canonicalize, stat}
 use std.host.{Env, Sys}
@@ -157,7 +158,7 @@ fn units!(
 
 fn of_package(package: Package, root: string) -> Unit:
     Unit {
-        number: package.number,
+        driver: package.driver.clone(),
         basis: package.basis.clone(),
         root,
         grants: granted(&package),
@@ -183,7 +184,7 @@ fn unit_of!(
     alone := alone!(file, .None, builds)?
     .Ok(
         Unit {
-            number: alone.subject.number,
+            driver: alone.subject.program,
             basis: alone.subject.basis.clone(),
             problems: alone.subject.problems,
             root: "${full.parent().unwrap_or(Path("."))}",
@@ -202,12 +203,12 @@ fn test_unit!(
     hd: string,
     report: &mut TestReport,
 ) -> Result[void, u8] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Sys:
-    let (reports, built) = match planned!(of, &options.selection, hd):
-        .Ok(built) => built
-        .Err(why) => return .Err(report.reporter.fail(why))
-    _ := report.reporter.reports(&reports)
-    let .Some(plan) = built else:
-        return .Err(report.reporter.finish(HD_FAILURE))
+    # `cli.test.affected.where`: a FILE outside any package has no build
+    # directory, so it records nothing, and all of it runs.
+    affected := options.affected && !of.alone
+    let mut selection = Selection { ...options.selection.clone(), link: !affected }
+    let mut told: Set[List[u8]] = Set::new()
+    let mut plan = made!(of, &selection, hd, &mut told, report)?
     if plan.cases.is_empty():
         for file in options.selection.file:
             # `cli.test.file-empty`, `cli.test.filter.none`.
@@ -219,11 +220,9 @@ fn test_unit!(
                         .None => "`$file` registers no test case"
                 )
             )
-    let mut tested = Tested::new(plan.records.len())
-    # `cli.test.affected.where`: a FILE outside any package has no build
-    # directory, so it records nothing, and all of it runs.
     if plan.single_file:
-        return run_cases!(of, options, &plan, in_order(&plan, &tested), &mut tested, report)
+        let mut tested = Tested::new(&plan)
+        return run_cases!(of, options, &plan, in_order(&plan), &mut tested, report)
     let mut records = Records::new(plan.root)
     # `cli.test.affected.record`: only a run without a filter runs every
     # case, so another needs no fingerprint except to skip programs.
@@ -231,19 +230,28 @@ fn test_unit!(
     let mut prints: List[Hash128] = []
     if !filtered || options.affected:
         prints = records.fingerprints!(&plan, &options.settings)
-    if options.affected:
+    if affected:
+        let mut due: List[string] = []
+        idle := idle(&plan)
         for i in 0..prints.len():
-            tested.fresh[i] = records.passed!(plan.records[i].id, prints[i])
-    order := in_order(&plan, &tested)
-    let mut selected: List[bool] = [for _ in &plan.records => false]
-    for case in &plan.cases:
-        selected[case.record] = true
-    for i in 0..selected.len():
-        if selected[i] && tested.fresh[i]:
-            report.skipped += 1
-    ran := run_cases!(of, options, &plan, order, &mut tested, report)
+            if idle[i]:
+                continue
+            if records.passed!(plan.records[i].id, prints[i]):
+                report.skipped += 1
+            else:
+                due.push(plan.records[i].file)
+        if due.is_empty():
+            return .Ok(())
+        selection.only = .Some(due)
+        selection.link = true
+        plan = made!(of, &selection, hd, &mut told, report)?
+        # Of the sources as this build read them, so that an edit since the
+        # list was made is never recorded as passed.
+        prints = records.fingerprints!(&plan, &options.settings)
+    let mut tested = Tested::new(&plan)
+    ran := run_cases!(of, options, &plan, in_order(&plan), &mut tested, report)
     # `cli.test.affected.failed`: also when the run stopped early.
-    for i in 0..selected.len():
+    for i in 0..tested.failed.len():
         if tested.failed[i]:
             match records.forget!(plan.records[i].id):
                 .Ok(()) => ()
@@ -253,28 +261,51 @@ fn test_unit!(
     # cannot run yet did not run.
     if !filtered:
         for i in 0..prints.len():
-            if selected[i] && !tested.fresh[i] && !tested.failed[i] && !tested.unrun[i]:
+            if !tested.failed[i] && !tested.unrun[i]:
                 records.record!(plan.records[i].id, prints[i])
     .Ok(())
 
+## The plan of what `selection` takes of `of`, whose reports it prints but for
+## those that `told` has; or the end of the command.
+fn made!(
+    of: &Unit,
+    selection: &Selection,
+    hd: string,
+    told: &mut Set[List[u8]],
+    report: &mut TestReport,
+) -> Result[Plan, u8] $ Console + Env + FsRead + Launcher:
+    let (reports, built) = match planned!(of, selection, hd):
+        .Ok(built) => built
+        .Err(why) => return .Err(report.reporter.fail(why))
+    let mut fresh: List[Report] = []
+    for one in reports:
+        if told.insert(said(&one)):
+            fresh.push(one)
+    _ := report.reporter.reports(&fresh)
+    built.ok_or_else(fn(): report.reporter.finish(HD_FAILURE))
+
 ## What a run says of each test program.
 struct Tested:
-    ## `--affected` skips it.
-    fresh: List[bool]
     ## One of its cases failed.
     failed: List[bool]
-    ## One of its cases cannot run.
+    ## One of its cases cannot run, or it has none.
     unrun: List[bool]
 
 impl Tested:
-    fn new(count: usize) -> Tested:
-        none := [for _ in 0..count => false]
-        Tested { fresh: none.clone(), failed: none.clone(), unrun: none }
+    fn new(plan: &Plan) -> Tested:
+        Tested { failed: [for _ in &plan.records => false], unrun: idle(plan) }
+
+## Which records have no case, as when the filter took none of a doc test's.
+fn idle(plan: &Plan) -> List[bool]:
+    let mut out = [for _ in &plan.records => true]
+    for case in &plan.cases:
+        out[case.record] = false
+    out
 
 ## The cases to run, in the order of their report: by file, then line, then
 ## registration (`cli.test.report.order`).
-fn in_order(plan: &Plan, tested: &Tested) -> List[usize]:
-    let mut order = [for i in 0..plan.cases.len() if !tested.fresh[plan.cases[i].record] => i]
+fn in_order(plan: &Plan) -> List[usize]:
+    let mut order = [for i in 0..plan.cases.len() => i]
     order.sort_by_key(fn(i): (plan.cases[*i].file, plan.cases[*i].line, *i))
     order
 
@@ -400,7 +431,7 @@ fn children!(
     program := &package.program
     engine := options.selection.engine
     # The report of the tests has what is wrong with the manifest.
-    subject := Subject { ...package.subject(), number: of.number, problems: [] }
+    subject := Subject { ...package.subject(), problems: [] }
     how := How { release: options.selection.release, checked: true, engine, features: .Chosen }
     hosts := Hosts.Packages(package.homes.clone())
     for (list, grants) in [
@@ -537,7 +568,7 @@ fn follow!(
     for why in failure:
         return .Err(report.reporter.fail(why))
     # `cli.test.snapshot.update`: the literals that the snapshots want.
-    done := match updates.apply!():
+    done := match updates.apply!(of):
         .Ok(done) => done
         .Err(why) => return .Err(report.reporter.fail(why))
     for note in done.notes:
@@ -555,9 +586,10 @@ tests:
     use pkg.command.denied.Needs
     use pkg.command.machine.FakeLauncher
     use pkg.command.test_jobs.{Planned, Program, Record, Tested as Before}
-    use pkg.command.testing.{put_sections, taken}
+    use pkg.command.testing.{put_sections, read_seen_run, taken}
     use pkg.deps.testing.FakeMachine
     use pkg.diag.record.write_reports
+    use pkg.driver.request.{F_NATIVE_TARGET, F_OPTIMIZED, F_RELEASE_PROFILE}
     use pkg.types.wire.{Reader, Writer, reader, writer}
     use std.console.MemoryConsole
     use std.fs.{MemoryFs, create_dir_all, write_text}
@@ -585,8 +617,8 @@ tests:
         }
 
     ## The tests of `/w`: three unit tests and an integration test that needs
-    ## `Http` and `Process`. `only` leaves the table.
-    fn a_plan(only: bool) -> Planned:
+    ## `Http` and `Process`. `only` leaves the table, and `unit` the unit tests.
+    fn a_plan(only: bool, unit: bool = false) -> Planned:
         table := case(0, "src/a.hd", "rows", 9, kind="it_each")
         posts := Program {
             name: "tests/t.hd",
@@ -602,7 +634,10 @@ tests:
                 table,
                 Case { ...case(0, "src/a.hd", "waits", 2), ignore: .Some("later") },
             ]
-        records := [Record { id: "lib" }, Record { id: "t" }]
+        let mut records = [Record { id: "lib", file: "src/a.hd" }]
+        if unit:
+            return Planned { programs: [Program { name: "" }], cases: cases.slice(1, 4), records }
+        records.push(Record { id: "t", file: "tests/t.hd" })
         Planned { programs: [Program { name: "" }, posts], cases, records }
 
     ## A finished case that wrote `failed`, or passed.
@@ -639,15 +674,20 @@ tests:
         jobs: string
         ## The packages it tests: the program and the file of each.
         units: List[string]
+        ## The cache keys checked on `"found"` (one for list, second for due).
+        found_keys: List[Hash128]
 
     ## Runs `hd test line` in a package whose cases end in another order than
-    ## that of the report. `adds` passes if `ok`.
-    fn ran!(line: string, disk: *mut MemoryFs, ok: bool = false) -> Did:
+    ## that of the report. `adds` passes if `ok`. Of the plans that `--affected`
+    ## asks for, the second has only the unit tests if `unit`.
+    fn ran!(line: string, disk: *mut MemoryFs, ok: bool = false, unit: bool = false) -> Did:
         console := MemoryConsole::new()
         let jobs: *mut List[string] = box([])
         # How many cases the run was given.
         let chosen: *mut List[usize] = box([])
         let units: *mut List[string] = box([])
+        let found_keys: *mut List[Hash128] = box([])
+        let plans: *mut List[bool] = box([])
         only := line.contains("--filter")
         compiler := fn(bytes: List[u8]) -> Result[List[u8], string]:
             let mut r = reader(bytes)
@@ -655,14 +695,18 @@ tests:
             kind := r.str()
             if kind == "found":
                 # An earlier run kept its plan.
-                kept := Before { reads: [], wanted: [], reports: [], planned: a_plan(only) }
                 n := r.count()
                 w.len(n)
                 for _ in 0..n:
-                    _ := (r.hash(), r.hash())
+                    _ := r.hash()
+                    key := r.hash()
                     program := r.u8()
                     w.u8(program)
                     if program == 1:
+                        found_keys.push(key)
+                        plans.push(true)
+                        planned := a_plan(only, unit=unit && plans.len() == 2)
+                        kept := Before { reads: [], wanted: [], reports: [], planned }
                         w.blob(&kept.bytes())
                 return .Ok(w.bytes)
             if kind != "compiler":
@@ -672,8 +716,9 @@ tests:
             match kind:
                 "hd" => w.str("/bin/hd")
                 "test kept" =>
-                    let (number, _root) = (r.u64(), r.str())
-                    units.push("$number ${text(&mut r).unwrap_or("-")}")
+                    root := r.str()
+                    ids := [for _ in 0..r.count() => r.u64()]
+                    units.push("${ids.first().unwrap_or(0)} $root")
                     w.u8(1)
                 "test run" =>
                     # Neither `--durable` nor a time limit.
@@ -707,21 +752,23 @@ tests:
                             .None
                         put_ended(&mut w, 0, .Some((0, 1)), .None, snapshot)
                     w.u8(0)
-                "module" =>
-                    program := r.u64()
-                    file := text(&mut r).unwrap_or("-")
-                    units.push("$program $file ${[for _ in 0..4 => "${r.u8()}"].join(" ")}")
-                    # A module without a need.
-                    write_reports(&mut w, &[])
+                "driver" =>
+                    _ := (r.u8(), r.blob())
+                    let (sets, cmd) = read_seen_run(&mut r)
+                    root_id := sets.first().map_or(0u64, fn(set): set.id)
+                    checked := if cmd.flags & F_RELEASE_PROFILE == 0: 1 else: 0
+                    opt := if cmd.flags & F_OPTIMIZED != 0: 1 else: 0
+                    nat := if cmd.flags & F_NATIVE_TARGET != 0: 1 else: 0
+                    units.push("$root_id ${cmd.entry} $checked $opt $nat")
+                    # A module without a need, and not an image.
                     w.u8(1)
+                    write_reports(&mut w, &[])
                     w.u8(0)
                     put_sections(&mut w, &[])
-                    w.u8(0)
-                    w.u8(0)
+                    # Neither its text, C tables, nor an executable's settings.
+                    for _ in 0..3:
+                        w.u8(0)
                     w.u64(7)
-                "test source" =>
-                    put(&mut w, [.None])
-                    w.str("/w/src/b.hd")
                 _ => ()
             .Ok(w.bytes)
         let words: List[string] = line.split(" ").filter(fn(word): word != "").collect()
@@ -742,6 +789,7 @@ tests:
                 err: console.error_output().join(""),
                 jobs: jobs.join(" "),
                 units: units.clone(),
+                found_keys: found_keys.clone(),
             }
 
     fn text(r: &mut Reader) -> string?:
@@ -773,10 +821,10 @@ tests:
     )
 
     it_each("a FILE is tested in its package, or alone", [
-        ("", "0 -"),
-        ("src/a.hd", "0 src/a.hd"),
-        ("/x/b.hd", "0 b.hd"),
-        ("own/c.hd", "0 c.hd"),
+        ("", "0 /w"),
+        ("src/a.hd", "0 /w"),
+        ("/x/b.hd", "0 /x"),
+        ("own/c.hd", "0 /w/own"),
     ], body=fn!(row: (string, string)):
         disk := package!()
         $.with(FsWrite=disk):
@@ -796,8 +844,8 @@ tests:
                 create_dir_all!(Path("/w/$name/src")).unwrap()
                 write_text!(Path("/w/$name/hd.toml"), "[package]\nname = \"$name\"\n").unwrap()
                 write_text!(Path("/w/$name/src/lib.hd"), "\n").unwrap()
-        assert_equal(ran!("", disk).units, ["0 -", "1 -"])
-        assert_equal(ran!("-p b", disk).units, ["0 -"])
+        assert_equal(ran!("", disk).units, ["0 /w/a", "1 /w/b"])
+        assert_equal(ran!("-p b", disk).units, ["0 /w/b"])
 
     it("a command outside any package needs a FILE"):
         did := ran!("", MemoryFs::new())
@@ -816,7 +864,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
 """,
         )
         assert_equal((did.status, did.err), (1, ""))
-        assert_equal(did.jobs, "programs hd test kept paths test run tested tested")
+        assert_equal(did.jobs, "sets hd test kept paths test run tested tested")
 
     it("a filter chooses among the rows of a table"):
         did := ran!("--filter rows[1] --format json", package!())
@@ -834,8 +882,8 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
     it("no case runs when a program needs what is denied"):
         denied := "[capabilities]\nHttp = true\n[dev-capabilities]\nHttp = false\n"
         did := ran!("", package!(denied))
-        assert_equal(did.units, ["0 -"])
-        assert_equal((did.status, did.jobs, did.out), (101, "programs hd test kept", ""))
+        assert_equal(did.units, ["0 /w"])
+        assert_equal((did.status, did.jobs, did.out), (101, "sets hd test kept", ""))
         assert(did.err.contains("the test program tests/joined.hd"), did.err)
         assert_equal(ran!("--filter rows", package!(denied)).status, 0)
 
@@ -844,11 +892,11 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
         $.with(FsWrite=disk):
             create_dir_all!(Path("/w/tasks")).unwrap()
             write_text!(Path("/w/tasks/seed.hd"), "\n").unwrap()
-        # Its options: checked, not optimized, on `native`, by its host traits.
-        built := ["0 -", "0 tasks/seed.hd 1 0 1 2", "seed is module 7"]
+        # Its options: checked, not optimized, on `native`.
+        built := ["0 /w", "0 \$tasks.seed 1 0 1", "seed is module 7"]
         assert_equal(ran!("", disk).units, built)
         # No case that runs can start one.
-        assert_equal(ran!("--filter rows", disk).units, ["0 -"])
+        assert_equal(ran!("--filter rows", disk).units, ["0 /w"])
 
     it("a program whose snapshot is not updated has not passed"):
         disk := package!()
@@ -860,18 +908,23 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
     it("an affected run skips the programs that passed"):
         disk := package!()
         ended := fn(did: &Did): did.out.split("test result: ").last().unwrap_or("").trim_end()
-        assert_equal(ended(&ran!("--affected", disk)), "FAILED. 2 passed; 1 failed; 1 ignored")
-        # The unit tests failed, and the integration test passed.
-        assert_equal(
-            ended(&ran!("--affected", disk, ok=true)),
-            "ok. 2 passed; 0 failed; 1 ignored; 1 program skipped",
-        )
+        first := ran!("--affected", disk)
+        assert_equal(ended(&first), "FAILED. 2 passed; 1 failed; 1 ignored")
+        assert_equal(first.found_keys.len(), 2)
+        assert(first.found_keys[0] != first.found_keys[1])
+        # The unit tests failed, and the integration test passed, so it is not
+        # even linked.
+        again := ran!("--affected", disk, ok=true, unit=true)
+        assert_equal(ended(&again), "ok. 2 passed; 0 failed; 1 ignored; 1 program skipped")
+        assert_equal(again.found_keys.len(), 2)
+        assert_equal(again.found_keys[0], first.found_keys[0])
+        assert(again.found_keys[1] != first.found_keys[1])
         did := ran!("--affected", disk, ok=true)
         assert_equal(ended(&did), "ok. 0 passed; 0 failed; 0 ignored; 2 programs skipped")
-        assert_equal(did.jobs, "programs hd test kept")
+        assert_equal(did.jobs, "sets hd")
         # A full run that fails forgets them.
         _ := ran!("", disk)
         assert_equal(
-            ended(&ran!("--affected", disk)),
+            ended(&ran!("--affected", disk, unit=true)),
             "FAILED. 1 passed; 1 failed; 1 ignored; 1 program skipped",
         )

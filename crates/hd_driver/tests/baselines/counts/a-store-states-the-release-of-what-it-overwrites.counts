@@ -36,7 +36,7 @@ fn element_over(xs: &mut List[string], i: usize, k: i32) -> void:
 fn field_over(r: &mut P, k: i32) -> void:
     r.name = make(k)
 > app/main/field_over
->   release counted reference (overwritten)
+>   release string (overwritten)
 
 @inline(.Never)
 fn fresh() -> List[i32]:

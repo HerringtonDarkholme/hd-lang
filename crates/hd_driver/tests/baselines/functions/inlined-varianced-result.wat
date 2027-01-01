@@ -48,13 +48,11 @@
   )
   (func $use_early_view (param $first i32) (param $value i32) (result i32)
     ;; 26 |     early_view(first)(value)
-    block
-      local.get $first
-      if
-        i32.const 228 ;; &vtable[read#adapter]
-        local.set $first
-        br 1
-      end
+    local.get $first
+    if
+      i32.const 228 ;; &vtable[read#adapter]
+      local.set $first
+    else
       i32.const 228 ;; &vtable[read#adapter]
       local.set $first
     end

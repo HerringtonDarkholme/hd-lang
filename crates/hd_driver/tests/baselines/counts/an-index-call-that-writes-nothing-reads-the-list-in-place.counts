@@ -33,7 +33,7 @@ impl Stack:
         for peer in &self.peers:
             peer.items = []
 > app/main/impl Stack.drain
->   release counted reference (overwritten)
+>   release List[app.main.Item] (overwritten)
         0
 
     fn read(&self) -> usize:
@@ -49,4 +49,4 @@ impl Stack:
     fn read_drain(&self) -> usize:
         self.items[self.drain()].home
 > app/main/impl Stack.read_drain
->   release counted reference (overwritten)
+>   release List[app.main.Item] (overwritten)

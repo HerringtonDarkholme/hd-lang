@@ -18,17 +18,18 @@ use std.fs.FsRead
 use std.host.Env
 use std.path.Path
 use pkg.command.basis.Basis
-use pkg.command.compile.put_text
+use pkg.command.compile.{DriverProgram, put_text}
 use pkg.command.denied.Needs
+use pkg.command.engine.Engine
 use pkg.command.loaded.Package
 use pkg.command.machine.FakeLauncher
-use pkg.command.testing.{put_sections, sections}
-use pkg.command.test_jobs.{pair, put_case, put_planned, text}
+use pkg.command.testing.{put_file_flags, put_sections, read_seen_run, sections}
 use pkg.deps.program.{Files, Program as Loaded}
 use pkg.deps.runnable.Runnable
 use pkg.diag.record.{Edit, Fix, error}
+use pkg.driver.request.{CMD_TEST_PROGRAMS, F_NATIVE_TARGET, F_OPTIMIZED}
 use pkg.host_abi.schema.Contract
-use pkg.types.wire.{Writer, reader, writer}
+use pkg.types.wire.{Reader, Writer, reader, writer}
 use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
 use std.host.ScriptedEnv
 
@@ -47,9 +48,15 @@ fn unit(file: string? = .None, member: string? = .None) -> Unit:
         files: ["src/a.hd", "src/b.hd", "src/main.hd", "tasks/seed.hd", "tests/t.hd"],
     }
     program := Loaded { files: 0, executables: [Runnable { name: "w", file: "src/main.hd" }] }
-    package := Package { number: 0, files, program }
+    driver := DriverProgram {
+        pkg_name: "w",
+        source_dir: "lib",
+        root_set_id: 0,
+        root_files: [for f in &files.files => (*f, NO_HASH)],
+    }
+    package := Package { driver: driver.clone(), files, program }
     basis := Basis { toolchain: NO_HASH, hd: NO_HASH, inputs: NO_HASH, files: [] }
-    Unit { number: 0, basis: .Some(basis), root: "/w", file, member, package: .Some(package) }
+    Unit { driver, basis: .Some(basis), root: "/w", file, member, package: .Some(package) }
 
 fn disk!() -> *mut MemoryFs:
     disk := MemoryFs::new()
@@ -81,38 +88,64 @@ fn put_places(w: &mut Writer, places: &List[usize]) -> void:
     for place in places:
         w.u32(u32(*place))
 
-## Writes what [`make!`] reads.
-fn put_made(w: &mut Writer, made: &Made) -> void:
-    w.len(made.files.len())
-    for (file, hash) in &made.files:
-        w.str(file)
-        w.hash(hash)
+# The answer that the programs of `made` are of `files`.
+fn put_programs(w: &mut Writer, made: &Made, files: &List[string]) -> void:
+    w.u8(1)
+    names := files.clone()
     w.len(made.programs.len())
     for program in &made.programs:
-        put_text(w, program.file)
-        write_reports(w, &program.reports)
-        w.hash(program.toolchain)
-        w.hash(program.pipeline)
-        put_places(w, &program.files)
-        w.len(program.uses.len())
-        for used in &program.uses:
-            put_places(w, used)
-        w.len(program.cases.len())
-        for case in &program.cases:
-            put_case(w, case)
-        w.len(program.needs.len())
-        for (file, names) in &program.needs:
-            w.str(file)
-            w.len(names.len())
-            for name in names:
-                w.str(*name)
-        w.len(program.modules.len())
-        for module in &program.modules:
-            # Unit tests alone have no host.
-            hosted := !module.needs.host.is_empty()
-            w.u8(if hosted: 1 else: 0)
-            if hosted:
-                put_sections(w, &sections(&module.needs.host, &Contract {}, &[]))
+        own := program.file.and_then(fn(file):
+            names.position(fn(f): *f == file)
+        )
+        w.u32(own.map_or(0xFFFF_FFFF, fn(i): u32(i)))
+        put_places(
+            w,
+            &[for (i, f) in files.iter().enumerate() if program.file.is_none()
+            && !f.starts_with("tests/\$doc") => i],
+        )
+        w.u8(0)
+        w.str("")
+        w.u8(if program.file.is_some(): 1 else: 0)
+
+## Writes one `SINK_TEST_PUSH` reply for `program` inside `made`.
+fn put_compiled_push(w: &mut Writer, made: &Made, program: &Compiled) -> void:
+    w.u8(1)
+    write_reports(w, &program.reports)
+    w.hash(program.toolchain)
+    w.hash(program.pipeline)
+    w.len(program.files.len())
+    for i in &program.files:
+        let (file, hash) = made.files[*i]
+        w.str(file)
+        w.hash(hash)
+    w.len(program.uses.len())
+    for used in &program.uses:
+        put_places(w, used)
+    w.len(program.cases.len())
+    for case in &program.cases:
+        w.u32(u32(case.program))
+        for text in [case.file, case.name, case.kind]:
+            w.str(text)
+        w.u32(case.line)
+        put_text(w, case.ignore)
+        put_text(w, case.expect_panic)
+        w.u8(if case.exports.is_some(): 1 else: 0)
+        for (test, init) in case.exports:
+            w.u32(test)
+            w.u32(init)
+    w.len(program.needs.len())
+    for (file, names) in &program.needs:
+        w.str(file)
+        w.len(names.len())
+        for name in names:
+            w.str(*name)
+    w.len(program.modules.len())
+    for module in &program.modules:
+        # Unit tests alone have no host.
+        hosted := !module.needs.host.is_empty()
+        w.u8(if hosted: 1 else: 0)
+        if hosted:
+            put_sections(w, &sections(&module.needs.host, &Contract {}, &[]))
 
 fn at(file: string, line: u64, message: string = "wrong") -> Report:
     line := Option.Some(line)
@@ -144,7 +177,7 @@ fn made(b: u64 = 2, failed: bool = false) -> Made:
             case("src/b.hd", "b", 6, 1),
             case("tests/t.hd", "t", 7, 1),
         ],
-        needs: [("tests/t.hd", ["Http"]), ("src/a.hd", ["Env"])],
+        needs: [("tests/t.hd", ["Http"]), ("tests/t.hd", ["Process"]), ("src/a.hd", ["Env"])],
         modules: [Program { name: "" }, Program { name: "", needs }],
     }
     if failed:
@@ -188,11 +221,17 @@ struct Did:
     plan: Plan?
     jobs: List[string]
     wanted: List[string]
+    # The engine and the profile of each program that it built.
+    built: List[string]
 
 fn ran!(
     made: Made,
     of: Unit = unit(),
     filter: string? = .None,
+    only: List[string]? = .None,
+    link: bool = true,
+    engine: Engine = Engine.Node,
+    release: bool = false,
     kept: *mut Map[Hash128, List[u8]] = box({}),
     there: bool = true,
     on: (*mut MemoryFs)? = .None,
@@ -202,6 +241,8 @@ fn ran!(
         .None => disk!()
     jobs := box([])
     wanted := box([])
+    built := box([])
+    next_prog := box([0usize])
     compiler := fn(bytes: List[u8]) -> Result[List[u8], string]:
         let mut r = reader(bytes)
         let mut w = writer()
@@ -216,35 +257,45 @@ fn ran!(
                 for bytes in kept.get(&key):
                     w.blob(bytes)
             "keep" =>
-                _ := (r.count(), r.hash())
-                key := r.hash()
-                _ := (r.u8(), r.u8(), r.u64())
-                kept[key] = r.blob()
+                for _ in 0..r.count():
+                    _ := r.hash()
+                    key := r.hash()
+                    _ := r.u8()
+                    for _ in 0..r.count():
+                        _ := r.u64()
+                    kept[key] = r.blob()
             "test kept" =>
                 w.u8(if there: 1 else: 0)
-            "flags" =>
-                w.len(1)
-                w.len(FLAGS.len())
-                for (file, flags) in &FLAGS:
-                    w.str(file)
-                    w.u8(flags)
-            "test programs" =>
-                _ := (r.u64(), r.str(), text(&mut r), text(&mut r))
-                # The engine, and the three flags of the build.
-                _ := (r.u8(), r.u8(), r.u8())
-                let mut r = reader(r.blob())
-                for _ in 0..r.count():
-                    wanted.push("without ${r.str()}")
-                programs := [for _ in 0..r.count() => pair(&mut r)]
-                for (path, text) in programs:
-                    wanted.push("$path ${r.str()} ${text.replace("\n", "|")}")
-                    for _ in 0..r.count():
-                        wanted.push("from ${r.str()} ${r.str()}")
-                    for _ in 0..r.count():
-                        _ := (r.u32(), r.u32(), r.u32())
-                    if r.u8() == 1:
-                        _ := r.str()
-                put_made(&mut w, &made)
+            "driver-batch" =>
+                _ := (r.u32(), r.count(), r.count())
+                let roles: usize = r.count()
+                w.len(roles)
+                for _ in 0..roles:
+                    _ := r.u8()
+                    let (_, cmd) = read_seen_run(&mut r)
+                    put_file_flags(&mut w, &cmd.files, &FLAGS)
+            "test begin" => ()
+            "driver" =>
+                _ := (r.u8(), r.blob())
+                let (sets, cmd) = read_seen_run(&mut r)
+                if cmd.mode == CMD_TEST_PROGRAMS:
+                    for f in &sets[0].without:
+                        wanted.push("without $f")
+                    for (p, t) in &sets[0].overlays:
+                        wanted.push("$p ${t.replace("\n", "|")}")
+                    put_programs(&mut w, &made, &cmd.files)
+                else:
+                    for only in cmd.test_modules.as_ref():
+                        for module in only:
+                            wanted.push("only $module")
+                    on := if (cmd.flags & F_NATIVE_TARGET) != 0: "native" else: "node"
+                    profile := if (cmd.flags & F_OPTIMIZED) != 0: "release" else: "debug"
+                    built.push("$on $profile")
+                    if !cmd.test_link:
+                        wanted.push("no link")
+                    at := next_prog[0]
+                    next_prog[0] = at + 1
+                    put_compiled_push(&mut w, &made, &made.programs[at])
             _ => ()
         .Ok(w.bytes)
     $.with(
@@ -252,8 +303,13 @@ fn ran!(
         FsRead=files,
         Launcher=box(FakeLauncher { compiled: compiler }),
     ):
-        let (reports, plan) = plan!(&of, &Selection { filter }, "/bin/hd").unwrap()
-        Did { reports, plan, jobs: jobs.clone(), wanted: wanted.clone() }
+        let (reports, plan) = plan!(
+            &of,
+            &Selection { filter, only, link, engine, release },
+            "/bin/hd",
+        )
+            .unwrap()
+        Did { reports, plan, jobs: jobs.clone(), wanted: wanted.clone(), built: built.clone() }
 
 fn shown(case: &Case) -> string:
     fixed := match &case.fixed:
@@ -265,26 +321,36 @@ fn shown(case: &Case) -> string:
 
 it("a run builds the doc tests, and leaves out what has no test"):
     let did = ran!(made())
-    assert_equal(did.jobs, ["found", "flags", "test programs", "test keep", "keep"])
+    assert_equal(
+        did.jobs,
+        [
+            "found",
+            "driver-batch",
+            "driver",
+            "test begin",
+            "driver",
+            "driver",
+            "driver",
+            "driver",
+            "test keep",
+            "keep",
+        ],
+    )
     assert_equal(
         did.wanted,
         [
             "without src/main.hd",
             "without tasks/seed.hd",
-            "tests/\$doc0.hd doc a[0] it(\"doc a[0]\"):|    v()|",
-            "from src/a.hd lib/a.hd",
-            "tests/\$doc1.hd doc b.u[0] it(\"doc b.u[0]\"):|    u()|",
-            "from src/b.hd lib/b.hd",
-            "from /w/g.md g.md",
-            "tests/\$doc2.hd doc b.u[1] it(\"doc b.u[1]\"):|    # error: unknown-name|    w()|",
-            "from src/b.hd lib/b.hd",
+            "tests/\$doc0.hd it(\"doc a[0]\"):|    v()|",
+            "tests/\$doc1.hd it(\"doc b.u[0]\"):|    u()|",
+            "tests/\$doc2.hd it(\"doc b.u[1]\"):|    # error: unknown-name|    w()|",
         ],
     )
     # A filter keeps the numbers, and what must not compile stays out.
     did = ran!(made(), filter=.Some("[0]"))
-    assert_equal(did.wanted.len(), 7)
+    assert_equal(did.wanted.len(), 4)
     did = ran!(made(), of=unit(file=.Some("src/b.hd")))
-    assert(did.wanted[2].starts_with("tests/\$doc0.hd doc b.u[0]"))
+    assert(did.wanted[2].starts_with("tests/\$doc0.hd it(\"doc b.u[0]\"):"))
     assert_equal(ran!(made(), of=unit(file=.Some("tests/t.hd"))).wanted.len(), 2)
 
 it("each case is where its source is, with what it reads"):
@@ -301,7 +367,7 @@ it("each case is where its source is, with what it reads"):
         ],
     )
     assert_equal([for p in &plan.programs => p.name], ["", "", "lib/a.hd", "lib/b.hd", "lib/b.hd"])
-    assert_equal(&plan.programs[0].rows, &[("Http", "tests/t.hd")])
+    assert_equal(&plan.programs[0].rows, &[("Http", "tests/t.hd"), ("Process", "tests/t.hd")])
     assert_equal((plan.sources.len(), plan.sources[0]), (5, "lib/a.hd"))
     let mut docs = Docs::new()
     assert_equal(docs.of(&plan, 3).unwrap().path, "tests/\$doc1.hd")
@@ -334,7 +400,10 @@ it("a change of a file changes the records of the programs that read it"):
 it("a report is told once, at the source that its program came from"):
     did := ran!(made(failed=true), of=unit(member=.Some("m")))
     assert(did.plan.is_none())
-    assert_equal(did.jobs, ["found", "flags", "test programs"])
+    assert_equal(
+        did.jobs,
+        ["found", "driver-batch", "driver", "test begin", "driver", "driver", "driver", "driver"],
+    )
     assert_equal(
         [for r in &did.reports => (r.place.file, r.place.line, r.place.column, r.fixes.len())],
         [(.Some("m/lib/a.hd"), .Some(3), .Some(3), 1), (.Some("m/lib/a.hd"), .Some(2), .None, 0)],
@@ -345,7 +414,7 @@ it("a line that includes no file stops the run"):
     files := disk!()
     files.write_text!(Path("/w/lib/b.hd"), "## @include(\"no.md\")\nfn f(): pass\n").unwrap()
     did := ran!(made(), on=.Some(files))
-    assert_equal(did.jobs, ["found", "flags"])
+    assert_equal(did.jobs, ["found", "driver-batch"])
     assert_equal(did.reports[0].place.file, .Some("lib/b.hd"))
 
 # How many sources each program of `plan` is made of.
@@ -363,8 +432,70 @@ it("a plan that an earlier run kept is taken as it is"):
     assert_equal(sources(&plan), sources(&before))
     assert_equal(Docs::new().of(&plan, 3).unwrap().path, "tests/\$doc1.hd")
     # The cache removed its programs, or the documentation includes another text.
-    assert_equal(ran!(made(), kept=kept, there=false).jobs.len(), 6)
+    assert_equal(ran!(made(), kept=kept, there=false).jobs.len(), 11)
     files.write_text!(Path("/w/g.md"), "```hd\nw()\n```\n").unwrap()
-    assert_equal(ran!(made(), kept=kept, on=.Some(files)).jobs.len(), 5)
+    assert_equal(ran!(made(), kept=kept, on=.Some(files)).jobs.len(), 10)
     # Another filter is another build.
-    assert_equal(ran!(made(), kept=kept, filter=.Some("[0]")).jobs[1], "flags")
+    assert_equal(ran!(made(), kept=kept, filter=.Some("[0]")).jobs[1], "driver-batch")
+
+# The plan and its programs have the forms of the `hd` and the stages that wrote them,
+# which the key names, so another of either never reads them.
+it("another hd, and another compiler, makes its own plan"):
+    kept := box({})
+    _ := ran!(made(), kept=kept)
+    assert_equal(ran!(made(), kept=kept).jobs, ["found", "test kept"])
+    other := Hash128 { lo: 1, hi: 0 }
+    for (hd, toolchain) in [(other, NO_HASH), (NO_HASH, other)]:
+        let mut of = unit()
+        of.basis = of.basis.map(fn(b): Basis { ...b, hd, toolchain })
+        assert_equal(ran!(made(), of=of, kept=kept).jobs.len(), 10)
+
+it("the programs of a run are for its engine and its profile"):
+    for (engine, on) in [(Engine.Node, "node"), (Engine.Native, "native")]:
+        for (release, profile) in [(false, "debug"), (true, "release")]:
+            did := ran!(made(), engine=engine, release=release)
+            assert_equal(did.built, [for _ in 0..4 => "$on $profile"])
+
+# What the fingerprints of `plan` are made of.
+fn said(plan: &Plan) -> List[string]:
+    [for r in &plan.records => "${r.id} ${r.file} ${debug(&r.sources)} ${r.whole} ${r.cases.hex()}"]
+
+it("a list of the cases links nothing, and says of each test program what its build says"):
+    kept := box({})
+    let mut listed = made()
+    for program in &mut listed.programs:
+        program.modules = [Program { name: "" }]
+        for case in &mut program.cases:
+            case.exports = .None
+            case.program = 0
+    list := ran!(listed, kept=kept, link=false)
+    # Its programs, which do not run, are not kept.
+    assert_equal(
+        list.jobs,
+        ["found", "driver-batch", "driver", "driver", "driver", "driver", "driver", "keep"],
+    )
+    assert(list.wanted.contains(&"no link"))
+    built := ran!(made(), kept=kept)
+    assert_equal(built.jobs.len(), 10)
+    assert_equal(said(&list.plan.unwrap()), said(&built.plan.unwrap()))
+    # Neither takes the other's place, and a build is a list too.
+    assert_equal(ran!(made(), kept=kept, link=false).jobs, ["found"])
+    of_build := box({})
+    _ := ran!(made(), kept=of_build)
+    assert_equal(ran!(made(), kept=of_build, link=false).jobs, ["found"])
+
+it("a build of chosen files is another build"):
+    kept := box({})
+    _ := ran!(made(), kept=kept)
+    did := ran!(made(), kept=kept, only=.Some(["src/a.hd"]))
+    assert_equal(
+        did.jobs,
+        ["found", "driver-batch", "driver", "test begin", "driver", "test keep", "keep"],
+    )
+    assert(did.wanted.contains(&"only w.a"))
+    assert_equal(ran!(made(), kept=kept, only=.Some(["src/b.hd"])).jobs.len(), 7)
+    assert_equal(ran!(made(), kept=kept, only=.Some(["src/a.hd"])).jobs, ["found", "test kept"])
+    # What was chosen is no list of all.
+    apart := box({})
+    _ := ran!(made(), kept=apart, only=.Some(["src/a.hd"]))
+    assert_equal(ran!(made(), kept=apart, link=false).jobs.len(), 8)

@@ -72,7 +72,7 @@ pub fn main() -> void $ Console:
         "equal",
     ]
     for shape in shapes:
-        for size in [15, 33, 200, 5000, 40000]:
+        for size in [2, 7, 8, 15, 16, 20, 21, 31, 32, 33, 47, 64, 200, 5000, 40000]:
             for distinct in [3u64, 1000u64]:
                 let mut records: List[Rec] = []
                 for (serial, key) in keys(shape, size, distinct).iter().enumerate():

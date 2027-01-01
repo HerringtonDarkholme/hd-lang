@@ -1,27 +1,30 @@
-## The jobs of `hd check` and `hd lint` that the compiler does while its driver
-## is in Rust. [`pkg.command.check_plan`] says what is checked, makes the reports
-## of it and keeps them. The other side is `crates/hd_command/src/check_cmd.rs`.
-##
-## | kind | holds | answer |
-## | --- | --- | --- |
-## | `flags` | the texts of files, and programs without some of their files | the [`Flags`] of the files of each |
-## | `check` | the texts of files, the [`Target`]s, and the [`Works`] | a [`Ran`] for each role |
-##
-## The texts are what files hold in place of what is on disk, by the path that a
-## package lists them by.
+## The jobs of `hd check` and `hd lint`: a `"driver-batch"` for what the files
+## hold (`CMD_FILE_FLAGS`), and one for the checks (`CMD_CHECK_ROLE`), which run
+## beside each other (`hd_driver::sched::pool::run_pool`). [`pkg.command.check_plan`] says
+## what is checked, makes the reports of it, and keeps them.
 ##
 ## Cost: a job's bytes and its answer's, once each way.
-use pkg.command.compile.{asked, job}
-use pkg.command.doc_tests.{Flags, read_flags}
+use pkg.command.compile.{DriverProgram, answer, asked, job, put_run}
+use pkg.command.doc_tests.Flags
 use pkg.command.material.{Exported, read_exported}
 use pkg.diag.record.{Report, read_reports}
+use pkg.driver.request.{
+    CMD_CHECK_ROLE,
+    CMD_FILE_FLAGS,
+    CmdReq,
+    F_APPEND_STD,
+    F_DOC_SCOPES,
+    F_HAS_GRANTS,
+    F_LINTS,
+    REQ_GOAL_ANALYZE,
+    REQ_GOAL_CHECK_TESTS,
+}
 use pkg.host.Launcher
 use pkg.types.wire.{Reader, Writer}
 
 ## A program to check.
 pub struct Target:
-    ## Its number.
-    pub number: u64
+    pub program: DriverProgram
     ## For each scope of the check, the files that it leaves out, as the package
     ## lists them.
     pub scopes: List[List[string]]
@@ -130,66 +133,110 @@ pub struct Finding:
 fn put_flag(w: &mut Writer, flag: bool) -> void:
     w.u8(if flag: 1 else: 0)
 
-fn put_texts(w: &mut Writer, texts: &List[string]) -> void:
-    w.len(texts.len())
-    for text in texts:
-        w.str(*text)
-
-fn put_pairs(w: &mut Writer, pairs: &List[(string, string)]) -> void:
-    w.len(pairs.len())
-    for (name, text) in pairs:
-        w.str(name)
-        w.str(text)
-
-## The flags of the files of each of `programs`, a number and the files that are
-## left out.
+## The flags of the files of each of `programs`, a program and the files that
+## are left out, with the `texts` that are open.
+##
+## Cost: one job for all of them, which share a cache.
 pub fn flags!(
-    programs: &List[(u64, List[string])],
+    programs: &List[(DriverProgram, List[string])],
     texts: &List[(string, string)],
 ) -> Result[List[List[Flags]], string] $ Launcher:
-    let mut w = job("flags")
-    put_pairs(&mut w, texts)
+    if programs.is_empty():
+        return .Ok([])
+    overlays := [for (p, t) in texts => (p, t.to_utf8())]
+    let mut w = job("driver-batch")
+    w.u32(0)
+    w.len(1)
+    w.len(0)
     w.len(programs.len())
-    for (number, without) in programs:
-        w.u64(number)
-        put_texts(&mut w, without)
-    asked!(w, fn(r): [for _ in 0..r.count() => [for _ in 0..r.count() => read_flags(r)]])
+    let mut files: List[List[string]] = []
+    for (program, without) in programs:
+        let (sets, req) = program.files_req(CMD_FILE_FLAGS, without, &overlays)
+        put_flag(&mut w, false)
+        put_run(&mut w, &sets, &req)
+        files.push([for (file, _) in &req.packages[0].files => file])
+    asked!(w, fn(r): read_all_flags(r, &files))?
 
+# The flags of each program, whose files are `files`, or why one has none.
+fn read_all_flags(r: &mut Reader, files: &List[List[string]]) -> Result[List[List[Flags]], string]:
+    _ := r.count()
+    let mut all: List[List[Flags]] = []
+    let mut failed: string? = .None
+    # Reads every answer, also after one that failed, as the job has to end.
+    for listed in files:
+        if r.u8() == 1:
+            all.push(read_flags(r, listed))
+            continue
+        said := [for report in read_reports(r) => report.message].join("\n")
+        failed = failed.or(.Some("the compiler could not read the files of a program: $said"))
+    match failed:
+        .Some(why) => .Err(why)
+        .None => .Ok(all)
+
+fn read_flags(r: &mut Reader, files: &List[string]) -> List[Flags]:
+    let mut out: List[Flags] = []
+    for _ in 0..r.count():
+        at := usize(r.u32())
+        let (tests_block, fences, includes) = (r.u8() != 0, r.u8() != 0, r.u8() != 0)
+        for file in files.get(at):
+            out.push(Flags { file, tests_block, fences, includes })
+    out
+
+## Runs a DAG of check roles via `"driver-batch"`.
 pub fn ran!(
     targets: &List[Target],
     texts: &List[(string, string)],
     works: &Works,
 ) -> Result[List[Ran], string] $ Launcher:
-    let mut w = job("check")
-    put_pairs(&mut w, texts)
-    w.len(targets.len())
-    for target in targets:
-        w.u64(target.number)
-        w.len(target.scopes.len())
-        for without in &target.scopes:
-            put_texts(&mut w, without)
+    let mut w = job("driver-batch")
     w.u32(u32(works.width))
     w.len(works.works.len())
+    base_overlays := [for (p, t) in texts => (p, t.to_utf8())]
     for work in &works.works:
-        w.u32(u32(work.target))
         w.len(work.after.len())
         for after in &work.after:
             w.u32(u32(after.work))
             put_flag(&mut w, after.ended)
         w.len(work.roles.len())
-        for role in &work.roles:
-            w.u32(u32(role.scope))
-            put_pairs(&mut w, &role.docs)
-            put_flag(&mut w, role.roots.is_some())
-            for roots in role.roots.as_ref():
-                put_texts(&mut w, roots)
-            for flag in [role.test_code, role.lints, role.texts, role.links]:
-                put_flag(&mut w, flag)
+        for (idx, role) in work.roles.iter().enumerate():
+            target := &targets[role.target]
+            prog := &target.program
+            without := &target.scopes[role.scope]
+            let mut overlays = base_overlays.clone()
+            for (p, t) in &role.docs:
+                overlays.push((p, t.to_utf8()))
+            put_flag(&mut w, role.test_code && idx > 0)
+            sets := prog.set_refs(false, false, without, &overlays, true, !prog.single_file)
+            pkgs := prog.pkgs_wire(false, false, without, &overlays)
+            let mut flags = prog.base_flags(false) | F_APPEND_STD
+            if !prog.single_file:
+                flags |= F_HAS_GRANTS
+            if role.lints:
+                flags |= F_LINTS
+            if role.links:
+                flags |= F_DOC_SCOPES
+            req := CmdReq {
+                mode: CMD_CHECK_ROLE,
+                package: prog.pkg_name,
+                goal_kind: if role.test_code: REQ_GOAL_CHECK_TESTS else: REQ_GOAL_ANALYZE,
+                flags,
+                max_workers: 0,
+                packages: pkgs,
+                check_roots: role.roots.clone(),
+                grants: prog.grants(),
+                source_dir: prog.source_dir,
+                want_texts: role.texts,
+                want_links: role.links,
+            }
+            put_run(&mut w, &sets, &req)
     asked!(w, fn(r): [for _ in 0..r.count() => read_ran(r)])
 
 fn read_ran(r: &mut Reader) -> Ran:
-    modules := [for _ in 0..r.count() => r.str()]
+    answer(r, read_found).unwrap_or_else(fn(reports): Ran { reports })
+
+fn read_found(r: &mut Reader) -> Ran:
     reports := read_reports(r)
+    modules := [for _ in 0..r.count() => r.str()]
     files := [for _ in 0..r.count() => r.str()]
     uses := [for _ in 0..r.count() => [for _ in 0..r.count() => usize(r.u32())]]
     places := [for _ in 0..r.count() => read_finding(r)]
@@ -208,6 +255,8 @@ fn read_text(r: &mut Reader) -> (usize, List[u8]):
     (file, r.blob())
 
 tests:
+    use pkg.diag.record.{error, write_reports}
+    use pkg.types.wire.{reader, writer}
     use std.testing.it_each
 
     # What the works of packages that reach others wait for, and their width.
@@ -249,3 +298,22 @@ tests:
     it("the roles of a target are one work"):
         found := works([for target in [0usize, 0, 1] => Role { target, scope: 0 }], &[["a"], ["b"]])
         assert_equal(found.works.map(fn(work): (work.target, work.roles.len())), [(0, 2), (1, 1)])
+
+    it("a program whose files could not be read stops the command, and is not one without flags"):
+        let mut w = writer()
+        w.u32(2)
+        w.u8(0)
+        write_reports(&mut w, &[error("the input is broken")])
+        # The second has one file with a fence.
+        w.u8(1)
+        w.len(1)
+        w.u32(0)
+        for held in [0u8, 1, 0]:
+            w.u8(held)
+        let mut r = reader(w.bytes)
+        why := "the compiler could not read the files of a program: the input is broken"
+        assert_equal(
+            read_all_flags(&mut r, &[["a.hd"], ["b.hd"]]).map(fn(all): all.len()),
+            .Err(why),
+        )
+        assert(r.ok() && r.at_end())

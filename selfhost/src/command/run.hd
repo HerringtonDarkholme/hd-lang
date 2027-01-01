@@ -168,11 +168,10 @@ fn how(options: &Options) -> How:
 fn is_path(word: string) -> bool:
     runnable_file(word).is_some() || word.contains("/") || word.contains("\\")
 
-## The extension of a FILE that `hd` runs: `hd`, `wasm`, `native`, or for one
-## release `cwasm`.
+## The extension of a FILE that `hd` runs: `hd`, `wasm` or `native`.
 fn runnable_file(word: string) -> string?:
     extension := Path(word).extension()?.to_ascii_lowercase()
-    if ["hd", "wasm", "native", "cwasm"].contains(&extension): .Some(extension) else: .None
+    if ["hd", "wasm", "native"].contains(&extension): .Some(extension) else: .None
 
 ## `hd run [NAME]`.
 pub fn run!(
@@ -382,8 +381,7 @@ fn written!(
             ),
         )
     extension := runnable_file(file)
-    legacy := extension == .Some("cwasm")
-    image := extension == .Some("native") || legacy
+    image := extension == .Some("native")
     if options.release:
         kind := if image: "native" else: "wasm"
         return .Err(
@@ -417,11 +415,7 @@ fn written!(
         ready.hosts = .Packages(found.homes.clone())
         ready.table = found.program.capabilities.clone()
         ready.directory = .Some(found.files.directory)
-    json := options.json
-    status := start!(ready, options, reporter)
-    if legacy && status == 0 && !json:
-        eprintln("note: '.cwasm' was renamed to '.native'; rebuild to write '.native'")
-    .Ok(status)
+    .Ok(start!(ready, options, reporter))
 
 ## The package around the module `file`.
 fn around!(
@@ -459,7 +453,7 @@ tests:
         (
             "",
             [
-                "module 0 entry=src/main.hd node by host: node native node",
+                "driver module 0 entry=main node portable",
                 "write 7 /tmp/hd-run-0/main.wasm",
                 "exec 7 shop() node limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 site=/tmp/hd-run-0 0/0",
             ],
@@ -467,7 +461,7 @@ tests:
         (
             "shop --engine node --time-limit 5s --format json --cap Http=x -- a b",
             [
-                "module 0 entry=src/main.hd node own",
+                "driver module 0 entry=main node portable",
                 "write 7 /tmp/hd-run-0/main.wasm",
                 "exec 7 shop(a,b) node limits: FsRead:/work/a Http:x Net:deny consent: Clock:1 Net:0 limit=5000 site=/tmp/hd-run-0 json 0/0",
             ],
@@ -475,7 +469,7 @@ tests:
         (
             "seed --release",
             [
-                "module 0 entry=tasks/seed.hd release node by host: node native node",
+                "driver module 0 entry=\$tasks.seed release node portable",
                 "write 7 /tmp/hd-run-0/main.wasm",
                 "exec 7 seed() node here=/work limits: FsRead:/work/a,/work/b Net:deny consent: Clock:1 Net:0 Env:1 site=/tmp/hd-run-0 0/0",
             ],
@@ -483,7 +477,7 @@ tests:
         (
             "--release --engine native --profile=p",
             [
-                "module 0 entry=src/main.hd release native own image epochs there=/work/build/release/shop.native",
+                "driver module 0 entry=main release native own image epochs there=/work/build/release/shop.native",
                 "native 7 epochs /work/build/release/shop.native",
                 "exec 7 shop() native limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 profile=p 0/0",
             ],
@@ -491,7 +485,7 @@ tests:
         (
             "--release --engine native --durable",
             [
-                "module 0 entry=src/main.hd release native portable",
+                "driver module 0 entry=main release node portable",
                 "exec 7 shop() native durable=/work of=/work:src/main.hd limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 0/0",
             ],
         ),
@@ -519,7 +513,7 @@ tests:
             "a.hd --engine node -- x",
             [
                 "single jobs=0 file=a.hd holds=",
-                "module 0 node own",
+                "driver module 0 entry=a node portable",
                 "write 7 /tmp/hd-run-0/main.wasm",
                 "exec 7 a.hd(x) node limits: consent: site=/tmp/hd-run-0 0/0",
             ],
@@ -528,7 +522,7 @@ tests:
             "a.hd --release --durable --engine native",
             [
                 "single jobs=0 file=a.hd holds=",
-                "module 0 release native portable",
+                "driver module 0 entry=a release node portable",
                 "exec 7 a.hd() native durable=/work:/work/a.hd limits: consent: 0/0",
             ],
         ),
@@ -547,19 +541,10 @@ tests:
                 "exec 7 /tmp/none/x.native() native limits: consent: 0/0",
             ],
         ),
-        (
-            "/tmp/none/x.cwasm --engine native",
-            [
-                "prebuilt /tmp/none/x.cwasm image",
-                "exec 7 /tmp/none/x.cwasm() native limits: consent: 0/0",
-            ],
-        ),
     ], body=fn!(row: (string, List[string])):
         world := shop!()
         said := if row._0.contains("--durable"):
             "durable run abc; continue it with `hd resume abc`\n"
-        else if row._0.contains(".cwasm"):
-            "note: '.cwasm' was renamed to '.native'; rebuild to write '.native'\n"
         else:
             ""
         assert_equal(world.run!(file, row._0), (0, "", said))

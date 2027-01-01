@@ -58,6 +58,7 @@ use pkg.program.coordinator.{
     R_MADE_RELEASE,
     R_PROBE_MISS,
     R_STALE,
+    ViewFacts,
     new_coordinator,
 }
 use pkg.program.protocol.{
@@ -515,16 +516,23 @@ impl Stage:
                 full.u8(JOB_PRICE)
                 full.raw(&job)
                 inner.run(full.bytes)
-            , fn(wire) -> (List[(u32, u32)], List[u32]):
+            , fn(node, wire) -> ViewFacts:
                 if !verifies():
-                    return ([], [])
+                    return ViewFacts {}
                 inner := new_stage(asker_host, sb.clone())
                 let (mut pool, mut paths) = (inner.build.pool, inner.build.paths)
+                let .Some(nodes) = inner.build.named_nodes(&mut reader(node)) else:
+                    return ViewFacts {}
                 let .Some(body) = read_shared(wire, inner.build.deep, &mut *pool, &mut *paths) else:
-                    return ([], [])
+                    return ViewFacts {}
                 inner.prepare()
+                let (def, args) = nodes[0]
                 cx := owning(&inner.build, &inner.types, Job {})
-                (kept_args(&cx, &body), body.syn)
+                ViewFacts {
+                    lifted: [for k in code_of(&inner.build, def, args).subs => word(k)],
+                    kept: kept_args(&cx, &body),
+                    syn: body.syn,
+                }
         )
         let mut out = writer()
         out.u8(MADE)
@@ -689,7 +697,7 @@ impl Stage:
         let mut cache_misses: u32 = 0
         let mut shared_whole = self.whole
         let whole = &mut *shared_whole
-        let mut to_store: List[(Hash128, List[u8], List[u8], List[u32])] = []
+        let mut to_store: List[(Hash128, List[u8], List[u8], List[BlobRef])] = []
         for i in 0..nodes.len():
             let (def, args) = nodes[i]
             entry := sources[i]._1
@@ -888,7 +896,6 @@ impl Stage:
             if release:
                 flush_deep_from(&mut *asker, &mut mr)
                 body_wire := mr.blob()
-                lifted := [for _ in 0..mr.count() => mr.u32()]
                 facts := mr.rest()
                 if !mr.ok():
                     return flagged(FAILED, "an inlined body does not read")
@@ -912,15 +919,13 @@ impl Stage:
                                 let mut told = writer()
                                 told.hash(hash)
                                 told.raw(&facts)
-                                to_store.push((key, told.bytes, kept, [body_ref.blob]))
+                                to_store.push((key, told.bytes, kept, [body_ref.clone()]))
                             .None => pass
                     .None => pass
                 out.u8(R_MADE_RELEASE)
                 out.u32(body_ref.blob)
                 out.hash(hash)
                 write_opt_hash(own_keys[i], &mut out)
-                out.len(lifted.len())
-                out.words(&lifted)
                 out.take_blob(facts)
                 continue
             # Dev build: owned body (or refused stop).
@@ -933,7 +938,7 @@ impl Stage:
             m_status := mr.u8()
             if m_status != DONE:
                 # Capture raw stop bytes (starting with `m_status`), skipping
-                # trailing lifted + facts.
+                # trailing facts.
                 mr.seek(stop_start)
                 stop_bytes := copy_stop(&mut mr)
                 out.u8(R_MADE_DEV)
@@ -949,7 +954,6 @@ impl Stage:
                 .Some(mr.blob())
             else:
                 .None
-            lifted := [for _ in 0..mr.count() => mr.u32()]
             facts := mr.rest()
             if !mr.ok():
                 return flagged(FAILED, "an owned body does not read")
@@ -983,11 +987,11 @@ impl Stage:
                             let mut told = writer()
                             told.blob(&facts)
                             told.blob(&summary)
-                            let mut blob_ids = [body_ref.blob]
+                            let mut kept_refs = [body_ref.clone()]
                             match &excl_ref:
-                                .Some(ex) => blob_ids.push(ex.blob)
+                                .Some(ex) => kept_refs.push(ex.clone())
                                 .None => pass
-                            to_store.push((key, told.bytes, kept, blob_ids))
+                            to_store.push((key, told.bytes, kept, kept_refs))
                         .None => pass
                 .None => pass
             out.u8(R_MADE_DEV)
@@ -999,19 +1003,18 @@ impl Stage:
                     write_blob_ref(&ex, &mut out)
                 .None => out.u8(0)
             out.take_blob(summary)
-            out.len(lifted.len())
-            out.words(&lifted)
             out.take_blob(facts)
         if !to_store.is_empty():
             let mut put = writer()
             put.u8(KIND_OWNED)
             put.len(to_store.len())
-            for (key, told, kept, blobs) in to_store:
+            for (key, told, kept, bodies) in to_store:
                 put.hash(key)
                 put.take_blob(told)
                 put.take_blob(kept)
-                put.len(blobs.len())
-                put.words(&blobs)
+                put.len(bodies.len())
+                for body in &bodies:
+                    write_blob_ref(body, &mut put)
             _ := asker.ask("cache_put", &put.bytes)
         if cache_hits > 0 || cache_misses > 0:
             let mut ccnt = writer()
@@ -1062,8 +1065,6 @@ impl Stage:
                 flush_deep_from(&mut *asker, &mut r)
                 _ := r.blob()
             tir_hash(&body) == hash && summary_agrees(&again_summary, summary)
-        for _ in 0..r.count():
-            _ := r.u32()
         facts := r.rest()
         if !release:
             same = same && facts == *stored_facts
@@ -1127,9 +1128,6 @@ impl Stage:
         let mut out = self.made(body, open, folded, args, own)
         if self.inliner.is_some() && out[0] == MADE:
             let mut told = writer()
-            told.len(subs.len())
-            for k in &subs:
-                told.u32(word(*k))
             effects.tell_walk(&reached, equation.as_ref(), &mut told)
             unknown := self.build.take_declined()
             if !unknown.is_empty():
@@ -1309,12 +1307,12 @@ impl Stage:
                         match v.reads_with_decls(&mut *asker, &own_paths, &named, &raw_reads):
                             .Some(kept) =>
                                 let mut told = writer()
-                                let mut store_blobs: List[u32] = []
+                                let mut store_refs: List[BlobRef] = []
                                 for (_, _, b_idx, excl_idx, summary) in &parsed:
                                     told.blob(summary)
-                                    store_blobs.push(refs[b_idx].blob)
+                                    store_refs.push(refs[b_idx].clone())
                                     match excl_idx:
-                                        .Some(ei) => store_blobs.push(refs[ei].blob)
+                                        .Some(ei) => store_refs.push(refs[ei].clone())
                                         .None => pass
                                 let mut put = writer()
                                 put.u8(KIND_OWNED)
@@ -1322,8 +1320,9 @@ impl Stage:
                                 put.hash(k)
                                 put.take_blob(told.bytes)
                                 put.take_blob(kept)
-                                put.len(store_blobs.len())
-                                put.words(&store_blobs)
+                                put.len(store_refs.len())
+                                for body in &store_refs:
+                                    write_blob_ref(body, &mut put)
                                 _ := asker.ask("cache_put", &put.bytes)
                             .None => pass
                 .None => pass
@@ -1791,8 +1790,8 @@ impl Stage:
         if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 
     # What every row of a body costs, as the inliner prices a copy's: the
-    # sum. A test holds it to the code the body becomes
-    # (`crates/hd_driver/tests/unit/lowered_cost.rs`).
+    # sum. A check holds it to the code the body becomes
+    # (`pkg.checks.owned`).
     fn price(&self, r: &mut Reader) -> List[u8]:
         let (.Some(body), true) = (self.build.read_body(r), r.ok()) else:
             return flagged(FAILED, "the job does not read")
@@ -2480,8 +2479,6 @@ tests:
             assert(r.hash() != ZERO)
             _ := r.u8()
             made := table.talk.read_blob(blob)
-            # No generic local function of its own.
-            assert_equal(r.count(), 0)
             # It writes what its calls do, each of one callee with a transfer of
             # no argument. That has no body, so the walk goes no further.
             let mut fr = reader(r.blob())

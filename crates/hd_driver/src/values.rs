@@ -92,7 +92,7 @@ impl CachePlace {
             return None;
         };
         (h.key == self.key && h.toolchain == self.toolchain && h.layout == LAYOUT).then_some(())?;
-        Some((section.kind, CacheSection::part(&bytes, value)?))
+        Some((section.kind, CacheSection::part(&bytes, section, value)?))
     }
 
     /// Stores `value` here.

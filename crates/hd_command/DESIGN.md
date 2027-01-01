@@ -44,7 +44,7 @@ stored.
 ### 7.2 `hd check FILE`
 
 The driver checks FILE's module, its doc tests and the modules they use,
-deeply (`Packages::check_roots`). It builds the
+deeply (`check_roots` of a `DriverReq`). It builds the
 interfaces of their closures' units, including all modules of each unit.
 The overlaps of units that do not name each other are found over those
 interfaces. `selfhost/src/command/check_plan.hd` keeps the reports of the
@@ -95,7 +95,12 @@ dependency set, executables a test may start, and data files it may read
 (`cli.test.fingerprint`). A comment edit therefore reruns the affected
 tests.
 
-1. Check with test code as `hd test` does.
+1. Check with test code as `hd test` does, and list the cases without
+   linking any (`Goal::Tests` without `link`). What a fingerprint holds is
+   known then: the files that each group reaches, and, from the rows of its
+   cases, whether it reads the environment, reads files or starts a program.
+   The list is kept in the cache, so a run with nothing changed reads that
+   alone.
 2. Select each case group whose fingerprint differs from its record or
    has no record. A group that failed, or ran only partly under a filter,
    has no record, so it is selected until it passes in full.
@@ -114,8 +119,8 @@ that reached them changes.
   the chosen executable's entry module from its reachable items and run
   it under the default profile.
 - **`hd build`:** check the whole package. On errors, stop. Otherwise
-  write `build/debug/NAME.wasm` per executable, or `build/release/` with
-  `--release`.
+  write `build/debug/NAME.wasm` per executable, or a standalone executable at
+  `build/release/NAME` (`NAME.exe` on Windows) with `--release` on `native`.
 - **A library-only package**: `hd build` checks it and writes only its
   cache entries. It writes no `.wasm` file.
 - **A script**: an entry module with top-level statements and no `main`
@@ -143,7 +148,7 @@ No type checking and no cache entries. On std and every fixture,
 `selfhost/src/bin/format.hd` checks that formatting keeps the tree and the
 comments and that a second run changes nothing (`selfhost/src/fmt/verify.hd`).
 
-**`hd lint`** (`selfhost/src/command/check_plan.hd`, `check_cmd.rs`) is `hd
+**`hd lint`** (`selfhost/src/command/check_plan.hd`, `asked.rs` `"driver-batch"`) is `hd
 check` with levels. The package is checked first; what has an error is not
 linted. Then:
 
@@ -166,7 +171,7 @@ in parallel, as they are checked.
 format diagnostics and JSON summaries directly in `hd`
 (`selfhost/src/diag/render.hd`). After `hd` hands off a user program to the
 engine (`asked/run.rs`), `Reporter` formats any final error or `--format json`
-summary through the shared `lex` stage (`selfhost/src/bin/lex_stage.hd`, which
+summary through the shared `driver` stage (`selfhost/src/bin/driver_stage.hd`, which
 also serves `frame_lines`, `name_functions`, and `name_profile`), so a normal
 text run with no error never starts it, and every diagnostic and summary shares
 one wording. When the stage cannot run, the messages go to standard error
@@ -186,19 +191,23 @@ temporary folder too: its image would else be the one entry of the cache that
 it empties, and Windows removes no file that runs.
 
 A release holds the images too, in `stages/` of the `lib/` beside `hd`, and there `hd`
-makes none: making them was 8.5 of the 9.2 seconds of a first `hd FILE` (4 cores,
-2026-12-26). The release's own `hd` writes them with `hd --stage-images DIR`,
+makes none: making them was 8.5 of the 9.2 seconds of a first `hd FILE` (4
+cores). The release's own `hd` writes `hd-stages.manifest` and the `.native`
+images (with no `.wasm` stage files) with `hd --stage-images DIR`,
 and the smoke test of the archive fails when a command made one. An image is for
 a level of processors, not for the machine that made it
 (`hd_host/src/precompiled.rs`, `FEATURES`), so its key is the same on a
 user's machine. One without that level and a run under `HD_WORK` find no image
-of their key and make their own, as above. `cargo install hd-lang` makes the
-images in its build script and keeps them in `$HD_HOME/stages/`
+of their key and compile metered or host-specific images from `.wasm` modules,
+so they need `HD_STAGES` pointing at a folder with the `.wasm` files (such as a
+checkout's `target/stages`). `cargo install hd-lang` makes the
+images in its build script and keeps them (and `hd-stages.manifest`, with no
+`.wasm` files on native host builds) in `$HD_HOME/stages/`
 (`crates/hd-lang/build.rs`).
 rustc and Go ship a compiler that is ready to run too; hd keeps the images
 beside the program, not in it, since a mapped file costs a run only the pages
-that it touches. The four stages that `hd_native` holds as code of `hd` itself
-have no image. The images of the others are 16 MB.
+that it touches. The five stages that `hd_native` holds as code of `hd` itself
+have no image. The images of the others are 13 MB.
 
 **The program `hd`** (`launcher.rs`, #3384). The commands that are written in
 hd are one program, `selfhost/src/bin/hd.hd`, a module per command in
@@ -234,36 +243,43 @@ public constant is ([`fn.crossing.global`](../../spec/lang/07-functions.md#r-fn.
 1.6 s with one job, 0.88 s with two and 0.54 s with four, on 4 cores.
 
 **What it asks of the compiler** (`asked.rs`, `asked/`,
-`selfhost/src/command/compile.hd`). The driver is in Rust until pieces 15 to
-17 of #3384 are done, so a command that compiles sends it a job through
-`Launcher.compile!` and gets bytes back. A job is a whole compile, such as all
-that `hd check` checks, and never one part of it: each kind of job needs a
-form of its own on both sides, and all of them go with the Rust driver. The
-program reads the command line, words the report and picks the exit status.
+`selfhost/src/command/compile.hd`). Each compile is one job for the driver,
+`"driver"`, or several that may wait for each other, `"driver-batch"`. A job
+names the source sets that it reads, which `"sets"` and `"single"` registered,
+and holds the request (`CmdReq`, `selfhost/src/driver/request.hd`), which the
+launcher hands on unread but for the target: that chooses the stages. The
+driver's answer has one form for every mode: a byte that says whether there is
+a result, then that or its reports. The reports have the form of
+`selfhost/src/diag/record.hd`. A run that stops with no report is a report of a
+bug, so no command ends without saying why. The Wasm of a build never enters the
+program: the launcher keeps it in a table (`asked/build.rs`, `test_cmd.rs`) and
+gives its number. The program reads the command line, words the report and picks
+the exit status.
 The compiler runs on a thread with a pool worker's stack, and the program's
 other tasks run on. Its new cache entries reach the disk when the program has
 ended, so after the report (`publish_last`). A check with nothing to do takes
 5 ms longer than when the command was in Rust, the start of the program: 26 ms
 in place of 21 for a package of one file, in a development build.
 
-**What `hd check` asks** (`check_cmd.rs`,
+**What `hd check` asks** (`asked.rs` `"driver-batch"`,
 `selfhost/src/command/check_jobs.hd`). The program decides which files a check
 covers and in which roles, and one job looks for a kept report of each package.
-The next runs the roles that have none, those of three packages or more beside
-each other, and gives what the compiler found, with the texts, the findings of
-the linter and what the links of the documentation need, when the role asks for
-them. The program narrows that to FILE, applies the levels and the comments,
-moves the reports of doc tests to their sources, joins those of two roles, and
-has the last job keep the report.
+The next runs the roles that have none, on `cli.jobs` threads, and gives what
+the compiler found, with the texts, the findings of the linter and what the
+links of the documentation need, when the role asks for them. The program
+narrows that to FILE, applies the levels and the comments, moves the reports of
+doc tests to their sources, joins those of two roles, and has the last job keep
+the report.
 
-**What `hd test` asks** (`test_cmd.rs`,
-`selfhost/src/command/test_jobs.hd`). The program loads the packages
-(`command/loaded.hd`), which a job names by number. One for each package says
-how to build it, compiles its test programs, links them and gives what a report
-and a choice need: the programs with the host traits that each needs, the
-cases, the hashes of the sources that each record depends on. The Wasm stays
-in Rust, which holds that of the last package built: the jobs that run its cases
-and name its panics are for it.
+**What `hd test` asks** (`test_cmd.rs`, `asked.rs`,
+`selfhost/src/command/test_jobs.hd`). The program asks which test programs a
+package has (`CMD_TEST_PROGRAMS`), then builds each (`CMD_TEST_PROGRAM`). The
+Wasm stays in `test_cmd.rs`, which holds that of the last package built and
+makes the table of the lines of its panics when a case fails (`"test frames"`).
+The plan and its programs are kept in the forms that this `hd` writes. Their key
+has the hash of `hd` and that of the stages (`test_plan.hd` `place_of`), so a
+later `hd` with other forms looks for other entries and never reads them. Go and
+Bazel key an action by its tool in the same way.
 
 **The run of the test cases** (`test_run.rs`, `test_run/in_process.rs`,
 `selfhost/src/command/{test_run,node,limits}.hd`). The program says for each
@@ -341,8 +357,9 @@ each edit is an anchor of its first token plus byte distances from it.
   `hd check` does; when that reports no error, write its pages, HTML and
   Markdown together (`selfhost/src/doc`). The driver does two jobs for it
   (`asked.rs`): the check, whose answer has the files, the units'
-  interfaces and the scopes, and the check of the examples. The first is a role
-  of `check` (`check_cmd.rs`), or for std the job `doc`. The page
+  interfaces and the scopes, and the check of the examples. The first is a
+  `"driver-batch"` role (`CMD_CHECK_ROLE`), or for std a `"driver"` call with
+  `F_STD_AS_ROOT`; the second is a `"driver"` call with `CMD_IDE_ANALYZE`. The page
   templates are those of `doc-ui/`, whose [DESIGN.md](doc-ui/DESIGN.md)
   specifies the pages. The program reads the sources and each included file.
 - **`hd doc NAME`:** check the package the same way, then print one item,
@@ -378,12 +395,12 @@ those of `hd --launcher` carry its answers.
 4. Each input builds a linked module importing the initialized storage
    and functions of earlier inputs. Only its numbered `hd.init.N` and
    `hd.poll.N` entries run live. The build checks and owns that input
-   alone (`Packages::inputs_from` is its own number): the earlier
+   alone (`repl_from` is its own number): the earlier
    inputs' interfaces and checked entries come from the session
-   (`hd_driver::Session`), so an input's build and the memory it leaves
+   (`selfhost/src/driver/session.hd`), so an input's build and the memory it leaves
    do not grow with the inputs before it. A completed outcome commits the new
    compiler ABI. A panic keeps its mutations and code, with its declarations
-   hidden from later inputs (`Packages::failed_inputs`); a stop or cancel
+   hidden from later inputs (`repl_failed`); a stop or cancel
    commits neither code nor bindings, and the next input restores the last
    completed boundary.
 5. `:reload` reads the package from disk and compiles a fresh linked base
@@ -493,9 +510,10 @@ Continuing §7.3 at step 4:
 1. Check (§7.5), build the program in the dev pipeline, or with
    `--release` in the optimized pipeline and the release profile, and
    compile it in process; the engine takes each function's machine code
-   from the module's `clpack` entry when an earlier run compiled it
+   from the program's `clpack` entry when an earlier run compiled it
    (docs/compiler/engines-and-test-runner.md §18.2), so a warm run
-   of the same module translates and compiles none. This describes the
+   of the same module translates and compiles none, and a run after an
+   edit only what changed. This describes the
    portable-Wasm path. Built native release artifacts instead map the
    precompiled image without reading Wasm (§20.3); their unsafe
    loading contract is confined to the native-artifact boundary.
@@ -523,9 +541,14 @@ replaces the pinned limit.
 
 - Dev, Node, and explicit `--format wasm` builds write portable Wasm to
   `build/{debug,release}/NAME.wasm`, or `files/STEM.wasm` for `hd build FILE`.
-  Release builds for `native` instead write `.native` native images at those
-  locations. Matching source, manifest, toolchain and engine compatibility
-  keys permit reuse without translation or compilation.
+  Release builds for `native` instead write standalone executables at
+  `build/release/NAME` (`NAME.exe` on Windows) or `files/STEM`, bundling
+  `hd-runtime` (or, for a program that imports no `Http`, `HttpServer` or
+  `Net`, the smaller `hd-runtime-offline`, which a release for Linux has as a
+  static executable, so a program with a C provider gets `hd-runtime` there), the `.native` image, resolved grants, and the lazy `frames`
+  panic formatter; `--format native` writes a bare `.native` image in either
+  profile. Matching source, manifest, config, toolchain and engine keys permit
+  reuse without recompilation or repacking.
 - Native images include the metadata needed for imports, exports and source
   positions. Publication replaces the file atomically, preserving existing
   mappings; direct execution loads the open image without copying its code.

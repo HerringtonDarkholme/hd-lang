@@ -3,13 +3,13 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic_str" (func $rt:panic_str (param i32 i32)))
   (import "fixture" "hd:rt/path_is_windows" (func $hd:rt/path_is_windows (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "path_dialect" (global $path_dialect (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (result i32) (local $expected i32) (local $same i32) (local $self.end i32) (local $self.inclusive i32) (local $self.start i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64)
+  (func $main (result i32) (local $expected i32) (local $same i32) (local $self.start i32) (local $self.end i32) (local $self.inclusive i32) (local $t1 i32) (local $t0 i32) (local $t2 i64)
     ;; 13 |     expected := dialect()
     global.get $stack
     global.get $stack_limit
@@ -25,216 +25,163 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      call $dialect
-      local.set $expected
+    call $dialect
+    local.set $expected
     ;; 14 |     let same = true
-      i32.const 1
-      local.set $same
+    i32.const 1
+    local.set $same
     ;; 15 |     for _ in 0..1000:
-      i32.const 0
-      i32.const 1000
-      i32.const 0
-      local.set $self.inclusive
-      local.set $self.end
-      local.set $self.start
-      block
-        block
-          local.get $self.inclusive
-          if
-            local.get $self.start
-            local.get $self.end
-            i32.gt_u
-            local.set $t1
-          else
-            i32.const 0
-            local.set $t1
-          end
-          br 0
-        end
-      end
-    ;; 13 |     expected := dialect()
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $t2
-    ;; 15 |     for _ in 0..1000:
+    i32.const 1000
+    local.set $self.end
+    i32.const 0
+    if
       local.get $self.start
-      i32.store $heap
-      local.get $t2
       local.get $self.end
-      i32.store $heap offset=4
-      local.get $t2
-      local.get $self.inclusive
-      i32.store8 $heap offset=8
-      local.get $t2
-      local.get $t1
-      i32.store8 $heap offset=9
-      block
-        loop
-          block
-            block
-              local.get $t2
-              i32.load8_u $heap offset=8
-              i32.eqz
-              if
-                local.get $t2
-                i32.load $heap
-                local.get $t2
-                i32.load $heap offset=4
-                i32.ge_u
-                if
-                  i32.const 0
-                  i32.const 0
-                  local.set $self.inclusive
-                  local.set $self.end
-                  br 2
-                end
-                local.get $t2
-                i32.load $heap
-                local.tee $self.inclusive
-                i32.const 1
-                local.set $self.end
-                i64.extend_i32_u
-                local.get $self.end
-                i64.extend_i32_u
-                i64.add
-                local.tee $t3
-                i64.const 4294967295
-                i64.gt_u
-                if
-                  call $rt:panic'2
-                  unreachable
-                end
-                local.get $t3
-                i32.wrap_i64
-                local.set $self.end
-                local.get $t2
-                i32.load $heap
-                local.set $self.start
-                local.get $t2
-                local.get $self.end
-                i32.store $heap
-                i32.const 1
-                local.set $self.end
-                br 1
-              end
-              local.get $t2
-              i32.load8_u $heap offset=9
-              if
-                i32.const 0
-                i32.const 0
-                local.set $self.inclusive
-                local.set $self.end
-                br 1
-              end
-              local.get $t2
-              i32.load $heap
-              local.tee $self.inclusive
-              local.get $t2
-              i32.load $heap offset=4
-              i32.eq
-              local.set $self.end
-              local.get $t2
-              i32.load8_u $heap offset=9
-              local.set $self.start
-              local.get $t2
-              local.get $self.end
-              i32.store8 $heap offset=9
-              local.get $self.inclusive
-              local.get $t2
-              i32.load8_u $heap offset=9
-              if
-                i32.const 0
-                local.set $self.end
-              else
-                i32.const 1
-                local.set $self.end
-              end
-              i64.extend_i32_u
-              local.get $self.end
-              i64.extend_i32_u
-              i64.add
-              local.tee $t3
-              i64.const 4294967295
-              i64.gt_u
-              if
-                call $rt:panic'2
-                unreachable
-              end
-              local.get $t3
-              i32.wrap_i64
-              local.set $self.end
-              local.get $t2
-              i32.load $heap
-              local.set $self.start
-              local.get $t2
-              local.get $self.end
-              i32.store $heap
-              i32.const 1
-              local.set $self.end
-              br 0
-            end
-          end
-          block
-            block
-              block
-                local.get $self.end
-                br_if 0
-                br 1
-                unreachable
-              end
-    ;; 16 |         same = same && dialect() == expected
-              local.get $same
-              if
-                call $dialect
-                local.get $expected
-                i32.eq
-                local.set $same
-              else
-                i32.const 0
-                local.set $same
-              end
-    ;; 15 |     for _ in 0..1000:
-              br 1
-            end
-            br 2
-            br 0
-          end
-          br 0
-        end
-      end
+      i32.gt_u
+      local.set $t1
+    else
       i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t2
-    ;; 17 |     if !same:
-      local.get $same
-      i32.eqz
-      if
-    ;; 18 |         panic("immutable host fact changed")
-        i32.const 281 ;; &"immutable host fact changed"
-        i32.const 27
-        i32.const 0
-        call_indirect $table0 (param i32 i32)
-        unreachable
-    ;; 17 |     if !same:
-      end
-    ;; 19 |     ExitCode(if expected: 1 else: 0)
-      local.get $expected
-      if
-        i32.const 1
-        local.set $expected
-      else
-        i32.const 0
-        local.set $expected
-      end
+      local.set $t1
     ;; 13 |     expected := dialect()
     end
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    ;; 15 |     for _ in 0..1000:
+    local.get $t0
+    local.get $self.start
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $self.end
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $self.inclusive
+    i32.store8 $heap offset=16
+    local.get $t0
+    local.get $t1
+    i32.store8 $heap offset=17
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.set $self.start
+    loop
+      local.get $self.start
+      i32.load8_u $heap offset=8
+      i32.eqz
+      if
+        local.get $self.start
+        i32.load $heap
+        local.get $self.start
+        i32.load $heap offset=4
+        i32.ge_u
+        if
+          i32.const 0
+          local.set $self.inclusive
+        else
+          local.get $self.start
+          i32.load $heap
+          local.tee $self.inclusive
+          i32.const -2
+          i32.gt_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $self.start
+          local.get $self.inclusive
+          i32.const 1
+          i32.add
+          i32.store $heap
+          i32.const 1
+          local.set $self.inclusive
+        end
+      else
+        local.get $self.start
+        i32.load8_u $heap offset=9
+        if
+          i32.const 0
+          local.set $self.inclusive
+        else
+          local.get $self.start
+          i32.load $heap
+          local.set $self.inclusive
+          local.get $self.start
+          local.get $self.inclusive
+          local.get $self.start
+          i32.load $heap offset=4
+          i32.eq
+          i32.store8 $heap offset=9
+          local.get $self.start
+          i32.load8_u $heap offset=9
+          if
+            i32.const 0
+            local.set $self.end
+          else
+            i32.const 1
+            local.set $self.end
+          end
+          local.get $self.inclusive
+          i64.extend_i32_u
+          local.get $self.end
+          i64.extend_i32_u
+          i64.add
+          local.tee $t2
+          i32.wrap_i64
+          local.tee $self.inclusive
+          i64.extend_i32_u
+          local.get $t2
+          i64.ne
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $self.start
+          local.get $self.inclusive
+          i32.store $heap
+          i32.const 1
+          local.set $self.inclusive
+        end
+      end
+      local.get $self.inclusive
+      if
+    ;; 16 |         same = same && dialect() == expected
+        local.get $same
+        if
+          call $dialect
+          local.get $expected
+          i32.eq
+          local.set $same
+        else
+          i32.const 0
+          local.set $same
+        end
+    ;; 15 |     for _ in 0..1000:
+        br 1
+      end
+    end
+    i32.const 0
+    local.set $self.start
+    ;; 17 |     if !same:
+    local.get $same
+    i32.eqz
+    if
+    ;; 18 |         panic("immutable host fact changed")
+      i32.const 281 ;; &"immutable host fact changed"
+      i32.const 27
+      call $rt:panic_str
+      unreachable
+    ;; 19 |     ExitCode(if expected: 1 else: 0)
+    end
     local.get $expected
+    if
+      i32.const 1
+      local.set $self.start
+    else
+      i32.const 0
+      local.set $self.start
+    ;; 13 |     expected := dialect()
+    end
+    local.get $self.start
     local.get $t0
     i32.const 24
     i32.add
@@ -272,12 +219,11 @@
     i32.const 1
     local.set $same
     ;; 15 |     for _ in 0..1000:
-    block
-      loop
-        local.get $t0
-        i32.const 1000
-        i32.ge_u
-        br_if 1
+    loop
+      local.get $t0
+      i32.const 1000
+      i32.lt_u
+      if
         local.get $t0
         i32.const 1
         i32.add
@@ -293,24 +239,23 @@
         end
         local.set $same
     ;; 15 |     for _ in 0..1000:
-        br 0
+        br 1
+    ;; 17 |     if !same:
       end
     end
-    ;; 17 |     if !same:
     local.get $same
     i32.eqz
     if
     ;; 18 |         panic("immutable host fact changed")
       call $rt:panic
       unreachable
-    ;; 17 |     if !same:
+    ;; 13 |     expected := dialect()
     end
-    ;; 19 |     ExitCode(if expected: 1 else: 0)
     local.get $expected
   )
   (func $dialect (result i32)
     ;; 10 |     path_is_windows()
-    call $rt:path_is_windows
+    return_call $rt:path_is_windows
   )
   (func $rt:path_is_windows (result i32)
     ;; (no span)

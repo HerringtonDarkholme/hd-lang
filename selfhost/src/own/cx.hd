@@ -119,8 +119,6 @@ pub trait OwnCx:
     fn list_element(&self, ty: u32) -> u32?
     ## Whether the call adds two integers and wraps in every build.
     fn wrapping_add(&self, callee: &Callee) -> bool
-    ## Whether the call is a primitive's `cmp`, which a backend computes.
-    fn compares(&self, callee: &Callee) -> bool
     ## Whether `callee` is a pointer's `as_ref`.
     fn pointer_ref(&self, callee: &Callee) -> bool
     ## Whether the reference result is a plain address.

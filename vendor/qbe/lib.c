@@ -138,6 +138,8 @@ compile(Fn *fn, FILE *outf)
 	}
 	if (coalesce(fn))
 		filluse(fn);
+	if (remtests(fn))
+		filluse(fn);
 	n = anylane(fn);
 	if (T.legal && T.legal(fn))
 		n = 1;
@@ -148,6 +150,8 @@ compile(Fn *fn, FILE *outf)
 	gvn(fn);
 	fieldaddrs(fn);
 	simplcfg(fn);
+	if (joinsame(fn))
+		fillcfg(fn);
 	movebytes(fn);
 	filluse(fn);
 	filldom(fn);
@@ -167,7 +171,9 @@ compile(Fn *fn, FILE *outf)
 		check(fn);
 	}
 	ext32 = 0;
-	if (bitopt(fn, &ext32)) {
+	if ((n = bitopt(fn, &ext32))) {
+		if (n & 2)
+			filldom(fn);
 		filluse(fn);
 		check(fn);
 	}

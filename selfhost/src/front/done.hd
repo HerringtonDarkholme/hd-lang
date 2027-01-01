@@ -1,0 +1,633 @@
+## Shared `FrontDone` binary wire format (`pkg.front.done`; #3384).
+##
+## Single source of truth for the summary that `front_stage` writes
+## (`write_front_done`) and that `driver_stage` and `page_stage` read
+## (`read_front_header`, `read_front_done`). Each reader passes a [`FrontWant`]
+## selecting only the sections it needs and skipping the rest in one linear
+## pass over the bytes.
+##
+## Kept free of checker/resolver imports so `driver_stage` stays lightweight.
+use pkg.diag.rows.read_row
+use pkg.driver.session.{BuiltInput, FrontCheckRef, FrontIfaceRef}
+use pkg.hash.stable.ZERO
+use pkg.hash.xxh3.Hash128
+use pkg.modules.packages.ShownRoot
+use pkg.resolve.diag.Diag
+use pkg.types.intern.NONE
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+## A module's bodies and the frames of them, among the blobs of its check
+## ([`FrontCheckRef.blobs`]).
+pub let CHECK_BODIES: usize = 3
+pub let CHECK_FRAMES: usize = 7
+
+## Fixed-width fast-path header length in bytes.
+pub let FRONT_HEADER_LEN: usize = 63
+
+## Fast-path 63-byte prefix of `FrontDone`.
+pub struct FrontHeader:
+    pub stopped: bool = false
+    pub go_on: bool = false
+    pub need_pos: bool = false
+    pub depfiles_hit: u8 = 0
+    pub has_tir: bool = false
+    pub has_running_tests: bool = false
+    pub decided_pkg: Hash128 = ZERO
+    pub decided_settings: Hash128 = ZERO
+    pub build_id: u64 = 0
+    pub pkey: Hash128? = .None
+
+## One unsupported-feature stop recorded during front checking.
+pub struct FrontUnsupported:
+    pub module: usize
+    pub lo: u32
+    pub hi: u32
+    pub what: string
+
+## One module row in `FrontDone`.
+pub struct FrontMod:
+    pub shown: string = ""
+    pub path: string = ""
+    pub package: u32 = 0
+    pub unit: u32 = 0
+    pub source: Hash128 = ZERO
+    pub flags: u8 = 0
+    pub uses: List[u32] = []
+    pub test_uses: List[u32] = []
+    pub deps: List[u32] = []
+    pub printed: string = ""
+    pub code_lines: List[u8] = []
+
+## Selects which optional sections of `FrontDone` [`read_front_done`] decodes
+## (all others are skipped in place without allocating).
+pub struct FrontWant:
+    pub diags: bool = false
+    pub lints: bool = false
+    pub modules: bool = false
+    pub uses: bool = false
+    pub positions: bool = false
+    pub shown_roots: bool = false
+    pub back: bool = false
+    pub ifaces: bool = false
+    pub check_frames: bool = false
+    pub ungranted: bool = false
+    pub case_needs: bool = false
+    pub host_owners: bool = false
+    pub editor: bool = false
+    pub doc_exports: bool = false
+    pub test_plan: bool = false
+    pub modules_checked: bool = false
+    ## What the run made, for the compiler's own tests.
+    pub counted: bool = false
+
+## Complete `FrontDone` summary produced by `front_stage`.
+pub struct FrontDone:
+    pub header: FrontHeader = FrontHeader {}
+    pub bug: string? = .None
+    pub unsupported: List[FrontUnsupported] = []
+    pub poison: string = ""
+    # Writer uses `(diag_count, diag_rows_raw)` / `(lint_count, lint_rows_raw)`
+    # directly; reader populates `diags` / `lints` when `want.diags` / `want.lints`.
+    pub diag_count: usize = 0
+    pub diag_rows_raw: List[u8] = []
+    pub lint_count: usize = 0
+    pub lint_rows_raw: List[u8] = []
+    pub diags: List[Diag] = []
+    pub lints: List[Diag] = []
+    pub roots: List[string] = []
+    pub modules: List[FrontMod] = []
+    pub units: List[(string, u32)] = []
+    pub shown_roots: List[ShownRoot] = []
+    pub ifaces: List[FrontIfaceRef?] = []
+    pub iface_items_len: List[u32] = []
+    pub checks: List[FrontCheckRef?] = []
+    pub check_items_len: List[u32] = []
+    pub init_runs: List[(u32, List[u8])] = []
+    pub repl_sorted: List[(u32, u32, bool)] = []
+    pub leaves_blob: List[u8] = []
+    pub repl_built: List[(u32, BuiltInput)] = []
+    pub ungranted_bytes: List[u8] = []
+    pub case_needs: List[(u32, List[string])] = []
+    pub host_owners: List[u8] = []
+    pub editor: List[u8]? = .None
+    pub doc_pages: List[string] = []
+    pub doc_scopes: List[(string, List[u8])] = []
+    pub test_plan_blob: List[u8] = []
+    pub tir_render: List[(usize, u32, u32, u32)] = []
+    pub modules_checked: List[string] = []
+    pub ifaces_built: List[string] = []
+    pub parsed: List[string] = []
+    pub check_keys: List[(string, Hash128)] = []
+    pub deep_hashes: List[(string, Hash128)] = []
+    pub computed_header: usize = 0
+    pub computed_order: usize = 0
+    pub computed_coherence: usize = 0
+
+fn write_opt_str(w: &mut Writer, text: string?) -> void:
+    w.u8(if text.is_some(): 1 else: 0)
+    for t in text:
+        w.str(t)
+
+fn read_opt_str(r: &mut Reader) -> string?:
+    if r.u8() != 0: .Some(r.str()) else: .None
+
+fn write_strs(w: &mut Writer, items: &List[string]) -> void:
+    w.len(items.len())
+    for s in items:
+        w.str(*s)
+
+fn skip_strs(r: &mut Reader) -> void:
+    for _ in 0..r.count():
+        _ := r.str()
+
+fn skip_u32s(r: &mut Reader) -> void:
+    for _ in 0..r.count():
+        _ := r.u32()
+
+fn skip_diag_buf(r: &mut Reader) -> void:
+    for _ in 0..r.count():
+        r.skip_blob()
+
+fn read_header_from(r: &mut Reader) -> FrontHeader:
+    stopped := r.u8() != 0
+    go_on := r.u8() != 0
+    need_pos := r.u8() != 0
+    depfiles_hit := r.u8()
+    has_tir := r.u8() != 0
+    has_running_tests := r.u8() != 0
+    decided_pkg := r.hash()
+    decided_settings := r.hash()
+    build_id := r.u64()
+    has_pkey := r.u8() != 0
+    raw_pkey := r.hash()
+    let pkey: Hash128? = if has_pkey: .Some(raw_pkey) else: .None
+    FrontHeader {
+        stopped,
+        go_on,
+        need_pos,
+        depfiles_hit,
+        has_tir,
+        has_running_tests,
+        decided_pkg,
+        decided_settings,
+        build_id,
+        pkey,
+    }
+
+## Reads only the 63-byte fixed header prefix of `FrontDone`.
+pub fn read_front_header(bytes: List[u8]) -> FrontHeader?:
+    if bytes.len() < FRONT_HEADER_LEN:
+        return .None
+    let mut r = reader(bytes)
+    hdr := read_header_from(&mut r)
+    if r.ok(): .Some(hdr) else: .None
+
+## Encodes a [`FrontDone`] summary into its canonical binary representation.
+pub fn write_front_done(d: &FrontDone) -> List[u8]:
+    h := &d.header
+    full_back := h.go_on || h.has_tir
+    let mut w = writer()
+    w.u8(if h.stopped: 1 else: 0)
+    w.u8(if h.go_on: 1 else: 0)
+    w.u8(if h.need_pos: 1 else: 0)
+    w.u8(h.depfiles_hit)
+    w.u8(if h.has_tir: 1 else: 0)
+    w.u8(if h.has_running_tests: 1 else: 0)
+    w.hash(h.decided_pkg)
+    w.hash(h.decided_settings)
+    w.u64(h.build_id)
+    match h.pkey:
+        .Some(k) =>
+            w.u8(1)
+            w.hash(k)
+        .None =>
+            w.u8(0)
+            w.hash(ZERO)
+
+    # Bug, unsupported stops, poison.
+    write_opt_str(&mut w, d.bug)
+    w.len(d.unsupported.len())
+    for u in &d.unsupported:
+        w.len(u.module)
+        w.u32(u.lo)
+        w.u32(u.hi)
+        w.str(u.what)
+    w.str(d.poison)
+
+    # Placed diagnostics & lint findings (DiagBuf wire format).
+    w.len(d.diag_count)
+    w.raw(&d.diag_rows_raw)
+    w.len(d.lint_count)
+    w.raw(&d.lint_rows_raw)
+
+    # Module table.
+    write_strs(&mut w, &d.roots)
+    w.len(d.modules.len())
+    for m in &d.modules:
+        w.str(m.shown)
+        w.str(m.path)
+        w.u32(m.package)
+        w.u32(m.unit)
+        w.hash(m.source)
+        w.u8(m.flags)
+        w.len(m.uses.len())
+        for k in &m.uses:
+            w.u32(*k)
+        if h.go_on:
+            w.len(m.test_uses.len())
+            for k in &m.test_uses:
+                w.u32(*k)
+            w.len(m.deps.len())
+            for k in &m.deps:
+                w.u32(*k)
+        if h.need_pos:
+            w.str(m.printed)
+            w.blob(&m.code_lines)
+
+    # Units.
+    w.len(d.units.len())
+    for (path, pkg) in &d.units:
+        w.str(path)
+        w.u32(pkg)
+
+    # Shown roots.
+    w.len(d.shown_roots.len())
+    for s in &d.shown_roots:
+        w.str(s.root)
+        w.str(s.ident)
+        write_opt_str(&mut w, s.key)
+
+    # Interfaces.
+    w.len(d.ifaces.len())
+    for (u, iface) in d.ifaces.iter().enumerate():
+        match iface:
+            .Some(ih) =>
+                w.u8(1)
+                if full_back:
+                    w.hash(ih.deep)
+                    w.u8(if ih.loose: 1 else: 0)
+                    for id in &ih.blobs:
+                        w.u32(*id)
+                    w.u32(d.iface_items_len.get(u).unwrap_or(0))
+                    w.u32(ih.broken_blob)
+                else:
+                    w.u32(ih.blobs[0])
+            .None => w.u8(0)
+
+    # Checks.
+    w.len(d.checks.len())
+    for (m, check) in d.checks.iter().enumerate():
+        match check:
+            .Some(c) if full_back || c.whole =>
+                w.u8(1)
+                w.u8(if c.whole: 1 else: 0)
+                w.u8(c.found)
+                w.len(c.blobs.len())
+                for id in &c.blobs:
+                    w.u32(*id)
+                if full_back:
+                    w.u32(d.check_items_len.get(m).unwrap_or(0))
+            _ => w.u8(0)
+
+    # Module-cycle init runs.
+    w.len(d.init_runs.len())
+    for (u, bytes) in &d.init_runs:
+        w.u32(u)
+        w.blob(bytes)
+
+    # REPL inputs table & built REPL blob mappings.
+    w.len(d.repl_sorted.len())
+    for (num, m, is_lib) in &d.repl_sorted:
+        w.u32(num)
+        w.u32(m)
+        w.u8(if is_lib: 1 else: 0)
+    w.blob(&d.leaves_blob)
+    w.len(d.repl_built.len())
+    for (n, b) in &d.repl_built:
+        w.u32(n)
+        w.u32(
+            match b.unit:
+                .Some(u) => u32(u)
+                .None => NONE
+        )
+        w.u32(b.header_blob)
+        w.u32(
+            match b.module:
+                .Some(m) => u32(m)
+                .None => NONE
+        )
+
+    # Optional outputs.
+    w.blob(&d.ungranted_bytes)
+    w.len(d.case_needs.len())
+    for (m, names) in &d.case_needs:
+        w.u32(m)
+        write_strs(&mut w, names)
+    w.blob(&d.host_owners)
+    match &d.editor:
+        .Some(eb) =>
+            w.u8(1)
+            w.blob(eb)
+        .None => w.u8(0)
+    write_strs(&mut w, &d.doc_pages)
+    w.len(d.doc_scopes.len())
+    for (path, bytes) in &d.doc_scopes:
+        w.str(path)
+        w.blob(bytes)
+    w.blob(&d.test_plan_blob)
+
+    # TIR render tuples.
+    w.len(d.tir_render.len())
+    for (m, own_b, bodies_b, frames_b) in &d.tir_render:
+        w.len(m)
+        w.u32(own_b)
+        w.u32(bodies_b)
+        w.u32(frames_b)
+
+    # Counters.
+    write_strs(&mut w, &d.modules_checked)
+    write_strs(&mut w, &d.ifaces_built)
+    write_strs(&mut w, &d.parsed)
+    w.len(d.check_keys.len())
+    for (path, key) in &d.check_keys:
+        w.str(path)
+        w.hash(key)
+    w.len(d.deep_hashes.len())
+    for (path, deep) in &d.deep_hashes:
+        w.str(path)
+        w.hash(deep)
+    w.len(d.computed_header)
+    w.len(d.computed_order)
+    w.len(d.computed_coherence)
+    w.bytes
+
+## Decodes a [`FrontDone`] summary, reading only the sections requested by
+## `want` and skipping all others in one linear pass.
+pub fn read_front_done(bytes: List[u8], want: FrontWant) -> FrontDone?:
+    let mut r = reader(bytes)
+    header := read_header_from(&mut r)
+    full_back := header.go_on || header.has_tir
+
+    let mut out = FrontDone { header }
+
+    # Bug, unsupported stops, poison, diagnostics, lints.
+    if want.diags:
+        out.bug = read_opt_str(&mut r)
+        for _ in 0..r.count():
+            out.unsupported.push(
+                FrontUnsupported {
+                    module: usize(r.u32()),
+                    lo: r.u32(),
+                    hi: r.u32(),
+                    what: r.str(),
+                },
+            )
+        out.poison = r.str()
+        for _ in 0..r.count():
+            let mut rr = reader(r.blob())
+            out.diags.push(read_row(&mut rr))
+    else:
+        _ := read_opt_str(&mut r)
+        for _ in 0..r.count():
+            _ := r.u32()
+            _ := r.u32()
+            _ := r.u32()
+            _ := r.str()
+        _ := r.str()
+        skip_diag_buf(&mut r)
+    if want.lints:
+        for _ in 0..r.count():
+            let mut rr = reader(r.blob())
+            out.lints.push(read_row(&mut rr))
+    else:
+        skip_diag_buf(&mut r)
+
+    # Roots & modules.
+    if want.back:
+        out.roots = [for _ in 0..r.count() => r.str()]
+    else:
+        skip_strs(&mut r)
+
+    n_mods := r.count()
+    need_mods := want.modules || want.back || want.positions || want.uses || want.case_needs
+    if need_mods:
+        out.modules = List::with_capacity(n_mods)
+    for _ in 0..n_mods:
+        shown := r.str()
+        path := r.str()
+        package := r.u32()
+        unit := r.u32()
+        source := r.hash()
+        flags := r.u8()
+        let uses = if want.uses:
+            [for _ in 0..r.count() => r.u32()]
+        else:
+            skip_u32s(&mut r)
+            []
+        let mut test_uses: List[u32] = []
+        let mut deps: List[u32] = []
+        if header.go_on:
+            if want.back:
+                test_uses = [for _ in 0..r.count() => r.u32()]
+                deps = [for _ in 0..r.count() => r.u32()]
+            else:
+                skip_u32s(&mut r)
+                skip_u32s(&mut r)
+        let mut printed = ""
+        let mut code_lines: List[u8] = []
+        if header.need_pos:
+            if want.positions:
+                printed = r.str()
+                code_lines = r.blob()
+            else:
+                _ := r.str()
+                r.skip_blob()
+        if need_mods:
+            out.modules.push(
+                FrontMod {
+                    shown,
+                    path,
+                    package,
+                    unit,
+                    source,
+                    flags,
+                    uses,
+                    test_uses,
+                    deps,
+                    printed,
+                    code_lines,
+                },
+            )
+
+    # Units.
+    need_ifaces := want.back || want.ifaces || want.doc_exports
+    n_units := r.count()
+    if need_ifaces:
+        out.units = [for _ in 0..n_units => (r.str(), r.u32())]
+    else:
+        for _ in 0..n_units:
+            _ := r.str()
+            _ := r.u32()
+
+    # Shown roots.
+    if want.shown_roots:
+        for _ in 0..r.count():
+            out.shown_roots.push(
+                ShownRoot { root: r.str(), ident: r.str(), key: read_opt_str(&mut r) },
+            )
+    else:
+        for _ in 0..r.count():
+            _ := r.str()
+            _ := r.str()
+            _ := read_opt_str(&mut r)
+
+    # Interfaces.
+    for _ in 0..r.count():
+        if r.u8() == 0:
+            if need_ifaces:
+                out.ifaces.push(.None)
+                out.iface_items_len.push(0)
+        else if full_back:
+            deep := r.hash()
+            loose := r.u8() != 0
+            blobs := [for _ in 0..8 => r.u32()]
+            items_len := r.u32()
+            broken_blob := r.u32()
+            if need_ifaces:
+                out.ifaces.push(.Some(FrontIfaceRef { deep, loose, blobs, broken_blob }))
+                out.iface_items_len.push(items_len)
+        else:
+            b0 := r.u32()
+            if need_ifaces:
+                out.ifaces.push(
+                    .Some(FrontIfaceRef { deep: ZERO, loose: false, blobs: [b0], broken_blob: 0 }),
+                )
+                out.iface_items_len.push(0)
+
+    # Checks.
+    need_checks := want.back || want.check_frames || want.positions
+    for _ in 0..r.count():
+        if r.u8() == 0:
+            if need_checks:
+                out.checks.push(.None)
+                out.check_items_len.push(0)
+        else:
+            whole := r.u8() != 0
+            found := r.u8()
+            let blobs = if need_checks:
+                [for _ in 0..r.count() => r.u32()]
+            else:
+                skip_u32s(&mut r)
+                []
+            items_len := if full_back: r.u32() else: 0u32
+            if need_checks:
+                out.checks.push(.Some(FrontCheckRef { whole, found, blobs }))
+                out.check_items_len.push(items_len)
+
+    # Init runs, REPL inputs, leaves, built map.
+    if want.back:
+        out.init_runs = [for _ in 0..r.count() => (r.u32(), r.blob())]
+        out.repl_sorted = [for _ in 0..r.count() => (r.u32(), r.u32(), r.u8() != 0)]
+        out.leaves_blob = r.blob()
+        for _ in 0..r.count():
+            n := r.u32()
+            u := r.u32()
+            hb := r.u32()
+            m := r.u32()
+            out.repl_built.push(
+                (
+                    n,
+                    BuiltInput {
+                        unit: if u == NONE: .None else: .Some(usize(u)),
+                        header_blob: hb,
+                        module: if m == NONE: .None else: .Some(usize(m))
+                    }
+                )
+            )
+    else:
+        for _ in 0..r.count():
+            _ := r.u32()
+            r.skip_blob()
+        for _ in 0..r.count():
+            _ := r.u32()
+            _ := r.u32()
+            _ := r.u8()
+        r.skip_blob()
+        for _ in 0..r.count():
+            _ := r.u32()
+            _ := r.u32()
+            _ := r.u32()
+            _ := r.u32()
+
+    # Ungranted, case_needs, host_owners.
+    if want.ungranted:
+        out.ungranted_bytes = r.blob()
+    else:
+        r.skip_blob()
+    if want.case_needs:
+        for _ in 0..r.count():
+            m := r.u32()
+            names := [for _ in 0..r.count() => r.str()]
+            out.case_needs.push((m, names))
+    else:
+        for _ in 0..r.count():
+            _ := r.u32()
+            skip_strs(&mut r)
+    if want.back || want.host_owners:
+        out.host_owners = r.blob()
+    else:
+        r.skip_blob()
+
+    # Editor, doc_pages, doc_scopes, test_plan, tir_render.
+    if r.u8() != 0:
+        if want.editor:
+            out.editor = .Some(r.blob())
+        else:
+            r.skip_blob()
+    if want.doc_exports:
+        out.doc_pages = [for _ in 0..r.count() => r.str()]
+        for _ in 0..r.count():
+            path := r.str()
+            out.doc_scopes.push((path, r.blob()))
+    else:
+        skip_strs(&mut r)
+        for _ in 0..r.count():
+            _ := r.str()
+            r.skip_blob()
+    if want.test_plan:
+        out.test_plan_blob = r.blob()
+    else:
+        r.skip_blob()
+    if want.back:
+        out.tir_render = [for _ in 0..r.count() => (usize(r.u32()), r.u32(), r.u32(), r.u32())]
+    else:
+        for _ in 0..r.count():
+            _ := r.u32()
+            _ := r.u32()
+            _ := r.u32()
+            _ := r.u32()
+
+    # Counters.
+    if want.modules_checked || want.counted:
+        out.modules_checked = [for _ in 0..r.count() => r.str()]
+    else:
+        skip_strs(&mut r)
+    if want.counted:
+        out.ifaces_built = [for _ in 0..r.count() => r.str()]
+        out.parsed = [for _ in 0..r.count() => r.str()]
+        out.check_keys = [for _ in 0..r.count() => (r.str(), r.hash())]
+        out.deep_hashes = [for _ in 0..r.count() => (r.str(), r.hash())]
+    else:
+        skip_strs(&mut r)
+        skip_strs(&mut r)
+        for _ in 0..2:
+            for _ in 0..r.count():
+                _ := r.str()
+                _ := r.hash()
+    out.computed_header = usize(r.u32())
+    out.computed_order = usize(r.u32())
+    out.computed_coherence = usize(r.u32())
+
+    if !r.ok() || !r.at_end():
+        return .None
+    .Some(out)

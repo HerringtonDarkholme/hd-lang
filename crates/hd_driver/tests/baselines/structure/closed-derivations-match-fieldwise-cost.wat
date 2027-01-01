@@ -17,91 +17,55 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 10 funcref))
-  (func $"derive Hash for Pair.hash[Sink]" (param $self i32) (param $state i32) (local $t0 i64)
-    block
-      block
+  (func $"derive Hash for Pair.hash[Sink]" (param $self i32) (param $state i32)
     ;; (no span)
-        br 1
-      end
-    end
-    local.get $self
-    i64.load $heap
-    local.set $t0
     local.get $state
     local.get $state
     i64.load $heap
     i64.const 31
     i64.mul
-    local.get $t0
+    local.get $self
+    i64.load $heap
     i64.add
     i64.store $heap
+    local.get $state
+    local.get $state
+    i64.load $heap
+    i64.const 31
+    i64.mul
     local.get $self
-    i32.const 8
-    i32.add
-    local.set $self
-    block
-      local.get $self
-      i64.load $heap
-      local.set $t0
-      local.get $state
-      local.get $state
-      i64.load $heap
-      i64.const 31
-      i64.mul
-      local.get $t0
-      i64.add
-      i64.store $heap
-      return
-    end
-  )
-  (func $derived_hash (param $value i32) (result i64) (local $t0 i64) (local $t1 i64)
-    ;; 32 |     value.hash(&mut state)
-    block
-      block
-        br 1
-      end
-    end
-    local.get $value
-    i64.load $heap
-    local.set $t0
-    local.get $t1
-    i64.const 31
-    i64.mul
-    local.get $t0
-    i64.add
-    local.set $t1
-    local.get $value
-    i32.const 8
-    i32.add
-    local.set $value
-    block
-      local.get $value
-      i64.load $heap
-      local.set $t0
-      local.get $t1
-      i64.const 31
-      i64.mul
-      local.get $t0
-      i64.add
-      return
-    end
-    ;; 33 |     state.total
-    local.get $t1
-  )
-  (func $direct_hash'1 (param $value'1 i32) (result i64) (local $value'2 i64)
-    ;; 38 |     value.first.hash(&mut state)
-    local.get $value'1
-    i64.load $heap
-    ;; 39 |     value.second.hash(&mut state)
-    local.get $value'1
     i64.load $heap offset=8
-    local.set $value'2
+    i64.add
+    i64.store $heap
+  )
+  (func $derived_hash (param $value i32) (result i64) (local $t0 i64)
+    ;; 32 |     value.hash(&mut state)
+    local.get $t0
     i64.const 31
     i64.mul
-    local.get $value'2
+    local.get $value
+    i64.load $heap
+    i64.add
+    i64.const 31
+    i64.mul
+    local.get $value
+    i64.load $heap offset=8
     i64.add
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $expected'1 i32) (local $actual'1 i32) (local $expected'2 i64) (local $actual'2 i64) (local $alignment'1 i32) (local $alignment'2 i32) (local $t1 i32)
+  (func $direct_hash'1 (param $value i32) (result i64)
+    ;; 38 |     value.first.hash(&mut state)
+    i64.const 0
+    local.get $value
+    i64.load $heap
+    i64.add
+    ;; 39 |     value.second.hash(&mut state)
+    i64.const 31
+    i64.mul
+    local.get $value
+    i64.load $heap offset=8
+    i64.add
+  )
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $expected.0 i32) (local $expected.1 i32) (local $actual.1 i32) (local $actual.0 i32) (local $t0 i32) (local $actual i64) (local $expected i64)
     ;; 57 |     value := Pair { first: 3, second: 5 }
     global.get $stack
     global.get $stack_limit
@@ -119,63 +83,59 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 3
-    i64.store $heap offset=8
-    local.get $t0
-    i64.const 5
-    i64.store $heap offset=16
-    local.get $t0
-    i64.const 0
     i64.store $heap offset=24
     local.get $t0
-    ;; 58 |     same := Pair { first: 3, second: 5 }
     i64.const 3
-    ;; 57 |     value := Pair { first: 3, second: 5 }
     i64.store $heap offset=32
-    ;; 58 |     same := Pair { first: 3, second: 5 }
     local.get $t0
     i64.const 5
     i64.store $heap offset=40
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=72
+    ;; 58 |     same := Pair { first: 3, second: 5 }
+    local.get $t0
+    i64.const 3
+    i64.store $heap offset=80
+    local.get $t0
+    i64.const 5
+    i64.store $heap offset=88
     ;; 57 |     value := Pair { first: 3, second: 5 }
     local.get $t0
     i64.const 0
     i64.store $heap offset=48
+    ;; 59 |     different := Pair { first: 3, second: 6 }
     local.get $t0
-    ;; 59 |     different := Pair { first: 3, second: 6 }
     i64.const 3
-    ;; 57 |     value := Pair { first: 3, second: 5 }
     i64.store $heap offset=56
-    ;; 59 |     different := Pair { first: 3, second: 6 }
     local.get $t0
     i64.const 6
     i64.store $heap offset=64
     ;; 60 |     assert_equal(value.eq(&same), direct_equal(&value, &same))
     local.get $t0
-    i32.const 8
-    i32.add
-    local.get $t0
     i32.const 32
     i32.add
+    local.get $t0
+    i32.const 80
+    i32.add
     call $"derive Eq for Pair.eq"
-    local.get $t0
-    i64.load $heap offset=8
-    local.get $t0
-    i64.load $heap offset=16
+    local.set $actual.1
     local.get $t0
     i64.load $heap offset=32
     local.get $t0
     i64.load $heap offset=40
+    local.get $t0
+    i64.load $heap offset=80
+    local.get $t0
+    i64.load $heap offset=88
     call $direct_equal'1
-    local.set $expected'1
-    local.tee $actual'1
-    local.get $expected'1
-    i32.eq
-    i32.eqz
+    local.set $actual.0
+    local.get $actual.1
+    local.get $actual.0
+    i32.ne
     if
-      local.get $actual'1
-      local.get $expected'1
+      local.get $actual.1
+      local.get $actual.0
       i32.const 16 ;; &""
       i32.const 0
       i32.const 2
@@ -184,29 +144,29 @@
     end
     ;; 61 |     assert_equal(value.eq(&different), direct_equal(&value, &different))
     local.get $t0
-    i32.const 8
+    i32.const 32
     i32.add
     local.get $t0
     i32.const 56
     i32.add
     call $"derive Eq for Pair.eq"
+    local.set $actual.0
     local.get $t0
-    i64.load $heap offset=8
+    i64.load $heap offset=32
     local.get $t0
-    i64.load $heap offset=16
+    i64.load $heap offset=40
     local.get $t0
     i64.load $heap offset=56
     local.get $t0
     i64.load $heap offset=64
     call $direct_equal'1
-    local.set $expected'1
-    local.tee $actual'1
-    local.get $expected'1
-    i32.eq
-    i32.eqz
+    local.set $actual.1
+    local.get $actual.0
+    local.get $actual.1
+    i32.ne
     if
-      local.get $actual'1
-      local.get $expected'1
+      local.get $actual.0
+      local.get $actual.1
       i32.const 16 ;; &""
       i32.const 0
       i32.const 2
@@ -215,22 +175,22 @@
     end
     ;; 62 |     assert_equal(derived_hash(&value), direct_hash(&value))
     local.get $t0
-    i32.const 8
+    i32.const 32
     i32.add
     call $derived_hash
+    local.set $actual
     local.get $t0
-    i64.load $heap offset=8
+    i64.load $heap offset=32
     local.get $t0
-    i64.load $heap offset=16
+    i64.load $heap offset=40
     call $direct_hash'2
-    local.set $expected'2
-    local.tee $actual'2
-    local.get $expected'2
-    i64.eq
-    i32.eqz
+    local.set $expected
+    local.get $actual
+    local.get $expected
+    i64.ne
     if
-      local.get $actual'2
-      local.get $expected'2
+      local.get $actual
+      local.get $expected
       i32.const 16 ;; &""
       i32.const 0
       i32.const 3
@@ -239,15 +199,16 @@
     end
     ;; 63 |     assert_equal(derived_hash(&value), 98)
     local.get $t0
-    i32.const 8
+    i32.const 32
     i32.add
     call $derived_hash
-    local.tee $expected'2
+    local.tee $expected
+    local.set $actual
+    local.get $expected
     i64.const 98
-    i64.eq
-    i32.eqz
+    i64.ne
     if
-      local.get $expected'2
+      local.get $actual
       i64.const 98
       i32.const 16 ;; &""
       i32.const 0
@@ -257,195 +218,183 @@
     end
     ;; 64 |     assert_equal(debug(&value), debug(Direct { pair: value }))
     local.get $t0
-    i32.const 8
+    i32.const 32
     i32.add
     call $"debug[&Pair]"
-    local.set $expected'1
-    local.set $actual'1
-    ;; 57 |     value := Pair { first: 3, second: 5 }
+    local.set $actual.1
     local.get $t0
-    ;; 64 |     assert_equal(debug(&value), debug(Direct { pair: value }))
+    i64.load $heap offset=32
+    local.set $expected
     local.get $t0
-    i64.load $heap offset=8
-    local.get $t0
-    i64.load $heap offset=16
-    local.set $expected'2
+    i64.load $heap offset=40
+    local.set $actual
     ;; 57 |     value := Pair { first: 3, second: 5 }
     local.get $t0
     i64.const 0
-    i64.store $heap offset=72
-    i64.store $heap offset=80
+    i64.store $heap
     ;; 64 |     assert_equal(debug(&value), debug(Direct { pair: value }))
     local.get $t0
-    local.get $expected'2
-    i64.store $heap offset=88
-    i32.const 4
-    local.set $alignment'1
-    block
-      block
-        br 1
-      end
-    end
-    i32.const 4
-    local.set $alignment'2
-    block
-      block
-        br 1
-      end
-    end
+    local.get $expected
+    i64.store $heap offset=8
+    local.get $t0
+    local.get $actual
+    i64.store $heap offset=16
     i32.const 88
     i32.const 1
     call $rt:new/class-6
-    local.tee $t1
-    local.get $alignment'1
+    local.tee $actual.0
+    i32.const 4
     i32.store $heap
-    local.get $t1
+    local.get $actual.0
     i32.const 0
     i32.store $heap offset=4
-    local.get $t1
+    local.get $actual.0
     i32.const 0
     i32.store $heap offset=8
-    local.get $t1
+    local.get $actual.0
     i32.const 0
     i32.store8 $heap offset=28
-    local.get $t1
+    local.get $actual.0
     i32.const 0
     i32.store8 $heap offset=29
-    local.get $t1
+    local.get $actual.0
     i32.const 0
     i32.store $heap offset=12
-    local.get $t1
-    local.get $alignment'2
+    local.get $actual.0
+    i32.const 4
     i32.store $heap offset=16
-    local.get $t1
+    local.get $actual.0
     i32.const 0
     i32.store $heap offset=20
-    local.get $t1
+    local.get $actual.0
     i32.const 0
     i32.store $heap offset=24
-    local.get $t1
+    local.get $actual.0
     i32.const 1
     i32.store $heap offset=32
-    local.get $t1
+    local.get $actual.0
     i32.const 1
     i32.store $heap offset=36
-    local.get $t1
+    local.get $actual.0
     i32.const 1
     i32.store $heap offset=40
-    local.get $t1
+    local.get $actual.0
     i32.const 1
     i32.store $heap offset=44
-    local.get $t1
+    local.get $actual.0
     i32.const 1
     i32.store $heap offset=48
-    local.get $t1
+    local.get $actual.0
     i32.const 1
     i32.store $heap offset=52
-    local.get $t1
+    local.get $actual.0
     i32.const 1
     i32.store $heap offset=56
-    local.get $t1
+    local.get $actual.0
     i32.const 1
     i32.store $heap offset=60
-    local.get $t1
+    local.get $actual.0
     i32.const 1
     i32.store $heap offset=64
-    local.get $t1
+    local.get $actual.0
     i32.const 1
     i32.store $heap offset=68
-    local.get $t1
+    local.get $actual.0
     i32.const 1
     i32.store $heap offset=72
-    local.get $t1
+    local.get $actual.0
     i32.const 1
     i32.store $heap offset=76
-    local.get $t1
+    local.get $actual.0
     i32.const 1
     i32.store $heap offset=80
-    local.get $t1
+    local.get $actual.0
     i32.const 1
     i32.store $heap offset=84
-    local.get $t1
+    local.get $actual.0
     if
-      local.get $t1
+      local.get $actual.0
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t1
+        local.get $actual.0
         call $retain_known
       end
     end
     local.get $t0
-    i32.const 80
+    i32.const 8
     i32.add
-    local.get $t1
+    local.get $actual.0
     call $"impl Debug for Direct.debug"
-    local.get $t1
+    local.get $actual.0
     i32.const 16 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
-    local.get $t1
+    local.set $expected.1
+    local.set $expected.0
+    local.get $actual.0
     if
-      local.get $t1
+      local.get $actual.0
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t1
+        local.get $actual.0
         call $rt:release_known
       end
     end
-    local.set $alignment'1
-    local.set $alignment'2
-    block
-      local.get $expected'1
-      local.get $alignment'1
+    local.set $actual.0
+    local.get $actual.1
+    local.get $expected.1
+    i32.eq
+    if
+      local.get $actual.0
+      local.get $actual.1
+      local.get $expected.0
+      local.get $expected.1
+      call $bytes_mismatch
+      local.get $actual.1
       i32.eq
       if
-        local.get $actual'1
-        local.get $expected'1
-        local.get $alignment'2
-        local.get $alignment'1
-        call $bytes_mismatch
-        local.get $expected'1
-        i32.eq
-        br_if 1
-      end
-      local.get $actual'1
-      local.get $expected'1
-      local.get $alignment'2
-      local.get $alignment'1
-      i32.const 16 ;; &""
-      i32.const 0
-      i32.const 4
-      call_indirect $table0 (param i32 i32 i32 i32 i32 i32)
-      unreachable
-    end
-    local.get $alignment'2
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $alignment'2
-      call $rt:release_ref
-    end
-    local.get $actual'1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $actual'1
-      call $rt:release_ref
-    end
+        local.get $expected.0
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $expected.0
+          call $rt:release_ref
+        end
+        local.get $actual.0
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $actual.0
+          call $rt:release_ref
+        end
     ;; 65 |     println("fieldwise Eq Hash Debug")
-    i32.const 788 ;; &"fieldwise Eq Hash Debug"
-    i32.const 23
-    local.get $provider0
-    local.get $provider0.vtable
-    local.get $t0
-    i32.const 96
-    i32.add
-    global.set $stack
-    return_call $"println[string]"
+        i32.const 828 ;; &"fieldwise Eq Hash Debug"
+        i32.const 23
+        local.get $provider0
+        local.get $provider0.vtable
+        call $"println[string]"
+    ;; 57 |     value := Pair { first: 3, second: 5 }
+        local.get $t0
+        i32.const 96
+        i32.add
+        global.set $stack
+        return
+    ;; 64 |     assert_equal(debug(&value), debug(Direct { pair: value }))
+      end
+    end
+    local.get $actual.0
+    local.get $actual.1
+    local.get $expected.0
+    local.get $expected.1
+    i32.const 16 ;; &""
+    i32.const 0
+    i32.const 4
+    call_indirect $table0 (param i32 i32 i32 i32 i32 i32)
+    unreachable
   )
   (func $direct_hash'2 (param $value.first i64) (param $value.second i64) (result i64)
     ;; 38 |     value.first.hash(&mut state)
@@ -470,59 +419,26 @@
     end
   )
   (func $"derive Eq for Pair.eq" (param $self i32) (param $other i32) (result i32)
-    block
-      block
-        block
-          block
     ;; (no span)
-            br 1
-          end
-        end
-        block
-          block
-            block
-              local.get $self
-              i64.load $heap
-              local.get $other
-              i64.load $heap
-              i64.eq
-              br_if 2
-              br 1
-            end
-          end
-          block
-            br 3
-          end
-        end
-        local.get $self
-        i32.const 8
-        i32.add
-        local.set $self
-        block
-          block
-            local.get $other
-            i32.const 8
-            i32.add
-            local.set $other
-            local.get $self
-            i64.load $heap
-            local.get $other
-            i64.load $heap
-            i64.eq
-            br_if 2
-            br 1
-          end
-        end
-        block
-          br 2
-        end
+    local.get $self
+    i64.load $heap
+    local.get $other
+    i64.load $heap
+    i64.eq
+    if
+      local.get $self
+      i64.load $heap offset=8
+      local.get $other
+      i64.load $heap offset=8
+      i64.eq
+      if
+        i32.const 1
+        return
       end
-      i32.const 1
-      return
     end
     i32.const 0
   )
-  (func $"derive Debug for Pair.debug" (param $self i32) (param $out i32) (local $shape.name.0 i32) (local $shape.name.1 i32) (local $t0 i32)
+  (func $"derive Debug for Pair.debug" (param $self i32) (param $out i32) (local $t0 i32) (local $t1 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -538,57 +454,39 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 811 ;; &"Pair"
-      i32.const 4
-      local.set $shape.name.1
-      local.set $shape.name.0
-      block
-        block
-          br 1
-        end
-      end
-      block
-        br 1
-      end
-    end
     local.get $t0
     local.get $out
-    local.get $shape.name.0
-    local.get $shape.name.1
+    i32.const 851 ;; &"Pair"
+    i32.const 4
     call $"impl DebugWriter.debug_struct"
     local.set $out
-    local.set $shape.name.1
+    local.set $t1
     local.get $t0
     i64.const 0
     i64.store $heap
     i32.store $heap offset=8
     local.get $t0
-    local.get $shape.name.1
+    local.get $t1
     i32.store $heap offset=12
     local.get $t0
     local.get $out
     i32.store8 $heap offset=16
-    local.get $self
-    local.set $out
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 815 ;; &"first"
+    i32.const 855 ;; &"first"
     i32.const 5
-    local.get $out
+    local.get $self
     call $"impl DebugStruct.field[&u64]"
     drop
-    local.get $self
-    i32.const 8
-    i32.add
-    local.set $self
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 820 ;; &"second"
+    i32.const 860 ;; &"second"
     i32.const 6
     local.get $self
+    i32.const 8
+    i32.add
     call $"impl DebugStruct.field[&u64]"
     drop
     local.get $t0
@@ -613,7 +511,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Debug for Direct.debug" (param $self i32) (param $out i32) (local $t1 i32) (local $t0 i32)
+  (func $"impl Debug for Direct.debug" (param $self i32) (param $out i32) (local $t0 i32) (local $t1 i32)
     ;; 51 |         let mut fields = out.debug_struct("Pair")
     global.get $stack
     global.get $stack_limit
@@ -631,7 +529,7 @@
     global.set $stack
     local.get $t0
     local.get $out
-    i32.const 811 ;; &"Pair"
+    i32.const 851 ;; &"Pair"
     i32.const 4
     call $"impl DebugWriter.debug_struct"
     local.set $out
@@ -650,22 +548,20 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 815 ;; &"first"
+    i32.const 855 ;; &"first"
     i32.const 5
     local.get $self
     call $"impl DebugStruct.field[&u64]"
     drop
     ;; 53 |         _ := fields.field("second", &self.pair.second)
-    local.get $self
-    i32.const 8
-    i32.add
-    local.set $self
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 820 ;; &"second"
+    i32.const 860 ;; &"second"
     i32.const 6
     local.get $self
+    i32.const 8
+    i32.add
     call $"impl DebugStruct.field[&u64]"
     drop
     ;; 54 |         fields.finish()
@@ -720,48 +616,40 @@
     i64.add
     i64.store $heap
   )
-  (func $"impl Hasher for Sink.write" (param $self i32) (param $bytes i32) (local $t0 i32) (local $front i32)
+  (func $"impl Hasher for Sink.write" (param $self i32) (param $bytes i32) (local $t0 i32) (local $t1 i32)
     ;; 23 |         for byte in bytes:
     local.get $bytes
     i32.load $heap
+    local.set $t0
     local.get $bytes
     i32.load $heap offset=8
     local.set $bytes
-    local.set $t0
     loop
-      block
-        block
-          local.get $bytes
-          i32.eqz
-          br_if 0
-          local.get $t0
-          local.tee $front
-          i32.const 1
-          i32.add
-          local.set $t0
-          local.get $bytes
-          i32.const 1
-          i32.sub
-          local.set $bytes
+      local.get $bytes
+      if
+        local.get $t0
+        local.tee $t1
+        i32.const 1
+        i32.add
+        local.set $t0
+        local.get $bytes
+        i32.const 1
+        i32.sub
+        local.set $bytes
     ;; 24 |             self.total = self.total.wrapping_mul(31).wrapping_add(u64(*byte))
-          local.get $self
-          local.get $self
-          i64.load $heap
-          i64.const 31
-          i64.mul
-          local.get $front
-          i32.load8_u $heap
-          i64.extend_i32_u
-          i64.add
-          i64.store $heap
+        local.get $self
+        local.get $self
+        i64.load $heap
+        i64.const 31
+        i64.mul
+        local.get $t1
+        i32.load8_u $heap
+        i64.extend_i32_u
+        i64.add
+        i64.store $heap
     ;; 23 |         for byte in bytes:
-          br 1
-        end
-        block
-          return
-        end
+        br 1
       end
-      br 0
     end
   )
 )

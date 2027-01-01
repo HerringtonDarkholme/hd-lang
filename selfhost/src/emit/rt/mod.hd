@@ -104,7 +104,6 @@ pub fn helper(h: &Helper, p: &Program) -> Unit:
         .Str => text.str_new(p)
         .PathIsWindows => text.path_is_windows(p)
         .Frame(key) => frame.frame(p, key)
-        .FrameEnsure(key) => frame.ensure(p, key)
         .PollCheck => frame.poll_check(p)
         .CancelCheck => frame.cancel_check(p)
         .CancelEnter => frame.cancel_enter(p)

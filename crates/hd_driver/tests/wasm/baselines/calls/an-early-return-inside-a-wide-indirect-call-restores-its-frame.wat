@@ -22,27 +22,23 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $callback
-      local.get $value
-      i32.const 0
-      local.get $callback
-      i32.load $heap
-      call_indirect $table0 (param i32 i32 i32) (result i32)
-      local.set $value
-      local.get $t0
-      local.get $value
-      i32.const 260
-      memory.copy $heap $heap
-    ;; 18 |     result._1
-      local.get $t0
-      i32.load $heap offset=256
-    ;; 17 |     result := callback(value)
-      local.get $callback
-      call $rt:release_known
-      local.set $callback
-    end
+    local.get $t0
     local.get $callback
+    local.get $value
+    i32.const 0
+    local.get $callback
+    i32.load $heap
+    call_indirect $table0 (param i32 i32 i32) (result i32)
+    i32.const 260
+    memory.copy $heap $heap
+    ;; 18 |     result._1
+    local.get $t0
+    i32.load $heap offset=256
+    local.set $value
+    ;; 17 |     result := callback(value)
+    local.get $callback
+    call $rt:release_known
+    local.get $value
     local.get $t0
     i32.const 264
     i32.add
@@ -61,9 +57,8 @@
       i32.const 260
       memory.copy $heap $heap
       return
-    ;; 12 |     if value._1 > 0:
-    end
     ;; 14 |     value
+    end
     local.get $t0
     local.get $value
     i32.const 260

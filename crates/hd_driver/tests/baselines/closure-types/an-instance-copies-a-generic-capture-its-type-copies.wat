@@ -18,12 +18,12 @@
     i32.load $heap offset=4
     i32.load $heap
   )
-  (func $"both[i32]" (param $seed i32) (param $other i32) (param $last i32) (result i32) (local $held i32)
+  (func $"both[i32]" (param $seed i32) (param $other i32) (param $last i32) (result i32) (local $copied i32)
     ;; 28 |     let mut held = seed
     i32.const 4
     i32.const 0
     call $rt:new/class-1
-    local.tee $held
+    local.tee $copied
     local.get $seed
     i32.store $heap
     ;; 29 |     shared := fn() -> i32: held.number()
@@ -34,25 +34,25 @@
     i32.const 4
     i32.store $heap
     local.get $seed
-    local.get $held
+    local.get $copied
     i32.store $heap offset=4
     local.get $seed
     i32.load $heap offset=4
     call $retain_known
     ;; 30 |     held = other
-    local.get $held
+    local.get $copied
     local.get $other
     i32.store $heap
-    local.get $held
+    local.get $copied
     if
-      local.get $held
+      local.get $copied
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $held
+        local.get $copied
         call $rt:release_known
       end
     end
@@ -60,37 +60,31 @@
     i32.const 8
     i32.const 0
     call $rt:new/class-1
-    local.tee $other
+    local.tee $copied
     i32.const 5
     i32.store $heap
-    local.get $other
+    local.get $copied
     local.get $last
     i32.store $heap offset=4
-    local.get $other
     ;; 32 |     invoke(copied) + invoke(shared)
+    local.get $copied
     call $"invoke[both#closure2]"
-    ;; 31 |     copied := fn() -> i32: last.number()
-    local.get $other
-    ;; 32 |     invoke(copied) + invoke(shared)
+    local.get $copied
     if
-      local.get $other
+      local.get $copied
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $other
+        local.get $copied
         call $rt:release_known
       end
     end
-    ;; 29 |     shared := fn() -> i32: held.number()
     local.get $seed
-    ;; 32 |     invoke(copied) + invoke(shared)
     call $"invoke[both#closure1]"
-    ;; 29 |     shared := fn() -> i32: held.number()
     local.get $seed
-    ;; 32 |     invoke(copied) + invoke(shared)
     if
       local.get $seed
       i32.const 8

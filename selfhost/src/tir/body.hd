@@ -482,9 +482,6 @@ pub struct Body:
     ## of that local's cell, not its value (`pkg.memory.environments`). Empty in
     ## a body that makes no closure.
     pub environments: List[List[(u32, bool)]] = []
-    ## Each value that is a comparison only decisions read, ascending, with
-    ## the relations asked of it (`pkg.tir.relations`).
-    pub relations: List[(u32, u32)] = []
     ## Each comparison that may share what it reads of a string, ascending,
     ## with the first that reads it (`pkg.tir.text_tests`).
     pub text_tests: List[(u32, u32)] = []
@@ -539,11 +536,6 @@ fn row_of(rows: &List[(u32, u32)], v: u32) -> u32?:
     if at == v: .Some(x) else: .None
 
 impl Body:
-    ## The relations asked of value `v`, when it is a comparison that only
-    ## decisions read. Cost: a binary search of the rows, none in most bodies.
-    pub fn relations_of(&self, v: u32) -> u32?:
-        row_of(&self.relations, v)
-
     ## The comparison whose words comparison `v` may compare again, itself
     ## for the first of its group. Cost: a binary search.
     pub fn shared_text(&self, v: u32) -> u32?:

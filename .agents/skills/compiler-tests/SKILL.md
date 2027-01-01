@@ -60,7 +60,7 @@ fn place(bodies: &mut List[Body], i: usize, x: f64) -> void:
     (`# @build: dev | checked | release | release checked`), and each
     view then shows every build's output under a `== @build: ...`
     header. A dev-profile test compiler always verifies the ownership
-    passes' output, as `Packages::verify_own` asks;
+    passes' output, as `F_VERIFY_OWN` asks;
   - add `std` to `@build` to compile the case as a std test module that
     may import internal runtime code;
   - `# @helpers: enc std/hash/hash_integer` prints the named runtime
@@ -127,9 +127,14 @@ snapshot a whole module.
 
 ## Running And Blessing
 
-- Run: `cargo test -p hd_driver --test stages`. A mismatch prints a line
-  diff (`-` baseline, `+` actual); a missing baseline gives a blessing hint.
-- Bless: `HD_BLESS=1 cargo test -p hd_driver --test stages` overwrites the
+- Run: `HD_STAGE_ONLY=<folder/ or case.hd>,... cargo test -p hd_driver
+  --features native --test stages`. This is the fast command: it runs only
+  those cases, on the std that the last such run compiled
+  ([crates/README.md](../../../crates/README.md) says when std is compiled
+  again). Without `HD_STAGE_ONLY` it runs every case, from nothing. A
+  mismatch prints a line diff (`-` baseline, `+` actual); a missing baseline
+  gives a blessing hint.
+- Bless: the same command with `HD_BLESS=1` overwrites the
   baselines and deletes those whose case or dump is gone (a plain run
   fails on them), leaving source cases untouched. A case that lists
   several builds shows them all in each baseline, one header per build. **Read the baseline
@@ -167,11 +172,20 @@ be 0. Use `nice` and `-j 2`, with the dev profile.
 - Focused driver conformance, naming only the cases the change touches (a
   few dozen, not hundreds), in dev mode and then in checked mode; both are
   required (#1065, Checks Before A Push):
-  `HD_CONFORMANCE_ONLY=<names> cargo test -p hd_driver --test conformance
+  `HD_CONFORMANCE_ONLY=<names> cargo test -p hd_driver --features native
+  --test conformance
   specification_conformance_passes_except_known_failures -- --exact`, then
   the same with `HD_CONFORMANCE_CHECKED=1`. Add a third run with
   `HD_CONFORMANCE_PIPELINE=optimized` when the change touches inlining or
   the release pipeline. Unfocused conformance runs on CI only.
+- `hd test --affected` in `selfhost/` after an edit there, in place of `hd test`:
+  it checks the package, then links and runs only the test programs that the
+  edit reaches, and records those that pass. After a merge, or with an `hd` that
+  has not tested this checkout, the first run runs all of them. `hd test FILE`
+  is the quickest look at one module, and does not stand in for it. After an
+  edit of a file outside `selfhost/` that its tests read (`lib/std`,
+  `spec/conformance`, `crates`), run plain `hd test`: `--affected` sees the
+  package's own files only.
 - `bash scripts/hd-tools.sh check-spec` only when spec files change; `cargo test -p
   hd_driver --test stages` only when stage baselines can change.
 - Diagnostic, fix-it, or diagnostic JSON changes also run both affected

@@ -5,49 +5,47 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $widened (param $dog.0 i32) (param $dog.1 i32) (result i32 i32) (local $t0 i32)
+  (func $widened (param $dog.0 i32) (param $dog.1 i32) (result i32 i32) (local $nested i32)
     ;; 11 |     nested := box(dog)
     i32.const 8
-    i32.const -2147483647
+    i32.const -2147450879
     call $rt:new/class-1
-    local.tee $t0
+    local.tee $nested
     local.get $dog.0
     i32.store $heap
-    local.get $t0
+    local.get $nested
     local.get $dog.1
     i32.store $heap offset=4
-    local.get $t0
     ;; 12 |     nested
+    local.get $nested
     i32.load $heap
-    local.get $t0
+    local.tee $dog.0
+    local.get $nested
     i32.load $heap offset=4
     i32.load $heap
-    local.set $dog.0
-    local.tee $dog.1
+    local.get $dog.0
     if
-      local.get $dog.1
+      local.get $dog.0
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $dog.1
+        local.get $dog.0
         call $retain_known
       end
     end
-    local.get $t0
+    local.get $nested
     if
-      local.get $t0
+      local.get $nested
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t0
+        local.get $nested
         call $rt:release_known
       end
     end
-    local.get $dog.1
-    local.get $dog.0
   )
 )

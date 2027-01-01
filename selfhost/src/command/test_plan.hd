@@ -4,6 +4,11 @@
 ## fingerprint holds of each test program (`cli.test.fingerprint`). A run with
 ## the inputs of an earlier one takes its plan from the cache.
 ##
+## `hd test --affected` asks for two plans: one that links nothing
+## (`Selection.link`), whose records say which test programs are due, and then
+## one of those (`Selection.only`). So its collection, link and machine code
+## are of the test programs that run, not of the package.
+##
 ## Cost: the build. Besides it one step for each file and case of a program,
 ## for each unit test module the files that it reaches, and a read of each
 ## source with documentation that may hold a doc test.
@@ -37,21 +42,27 @@ pub fn plan!(
     let mut reports = unit.problems.clone()
     if reports.any(fn(report): report.is_error()):
         return .Ok((reports, .None))
-    plan_place := place_of("test-plan", unit, selection)
-    programs_place := place_of("test-programs", unit, selection)
+    plan_place := place_of("test-plan", unit, selection, selection.link)
+    programs_place := if selection.link:
+        place_of("test-programs", unit, selection, true)
+    else:
+        .None
     # The outcomes are never kept: they depend on capabilities, not only on the
     # sources.
     let mut kept: Tested? = .None
-    for (plan, programs) in plan_place.as_ref().zip(programs_place.as_ref()):
+    for plan in plan_place.as_ref():
         for there in one!(plan)?.and_then(tested):
-            if hold!(&there.reads, unit.root) && taken!(unit, selection, &there.wanted, programs)?:
+            let mut holds = hold!(&there.reads, unit.root)
+            for programs in programs_place.as_ref():
+                holds = holds && taken!(unit, programs)?
+            if holds:
                 kept = .Some(there)
     let (wanted, planned) = match kept:
         .Some(kept) =>
             reports.extend(kept.reports)
             (kept.wanted, kept.planned)
         .None =>
-            flags := flags!(&[(unit.number, [])], &[])?.pop().unwrap_or([])
+            flags := flags!(&[(unit.driver.clone(), [])], &[])?.pop().unwrap_or([])
             without := untested(unit, &flags)
             filter := selection.filter
             # One that must not compile is built only when the filter selects it,
@@ -66,7 +77,7 @@ pub fn plan!(
             wanted := Wanted { without, docs: documented.docs }
             let mut w = writer()
             put_wanted(&mut w, &wanted)
-            made := make!(unit, selection, &w.bytes)?
+            made := make!(unit, selection, &wanted)?
             let (found, planned) = planned(unit, &wanted.docs, &made)
             reports.extend(found.clone())
             if found.any(fn(report): report.is_error()):
@@ -74,8 +85,18 @@ pub fn plan!(
             for place in programs_place.as_ref():
                 keep_built!(place)?
             out := Tested { reads: documented.reads, wanted: w.bytes, reports: found, planned }
-            for place in plan_place:
-                keep!(&[Kept { place, of: .Some(unit.number), bytes: out.bytes() }])?
+            # A build of every case is their list too, for the next
+            # `--affected`.
+            list := if selection.link && selection.only.is_none():
+                place_of("test-plan", unit, selection, false)
+            else:
+                .None
+            let mut entries: List[Kept] = []
+            for place in [plan_place, list]:
+                for place in place:
+                    entries.push(Kept { place, of: unit.driver.set_ids(), bytes: out.bytes() })
+            if !entries.is_empty():
+                keep!(&entries)?
             (out.wanted, out.planned)
     let sources: List[string] = if unit.alone:
         []
@@ -95,9 +116,9 @@ pub fn plan!(
 
 ## Where the tests of `unit` are kept, `kind` telling their plan from their
 ## programs: by what the build reads besides the package, which is FILE, the
-## member, the filter and the engine, and by the program `hd`, which makes the
-## plan.
-fn place_of(kind: string, unit: &Unit, selection: &Selection) -> Place?:
+## member, the filter, the chosen files, the engine and whether it links, and by
+## the program `hd`, which makes the plan.
+fn place_of(kind: string, unit: &Unit, selection: &Selection, link: bool) -> Place?:
     let .Some(basis) = &unit.basis else:
         return .None
     let mut h = stable(kind)
@@ -105,6 +126,12 @@ fn place_of(kind: string, unit: &Unit, selection: &Selection) -> Place?:
     for part in [unit.file, unit.member, selection.filter]:
         h.u8(if part.is_some(): 1 else: 0)
         h.str(part.unwrap_or(""))
+    h.u8(if selection.only.is_some(): 1 else: 0)
+    for files in selection.only.as_ref():
+        h.len(files.len())
+        for file in files:
+            h.str(*file)
+    h.u8(if link: 1 else: 0)
     h.u8(if unit.alone: 1 else: 0)
     h.u8(if selection.engine == .Node: 0 else: 1)
     h.u8(if selection.release: 1 else: 0)
@@ -202,7 +229,6 @@ impl['a] Planning['a]:
                 for name in names:
                     rows.push((*name, unit.below(file)))
         first := self.modules(program, program.file.map_or("", fn(file): unit.below(file)), &rows)
-        reads := reads(program)
         let mut sources = Sources::new(program, made, self.own)
         let mut by_file: Map[string, List[usize]] = {}
         for i in 0..program.cases.len():
@@ -223,9 +249,16 @@ impl['a] Planning['a]:
                     # An integration test file that joins the unit tests keeps
                     # the record of the program that it is without them.
                     if whole.is_some():
-                        of.extend(reads.clone())
-                    cases := cases_hash(program, &by_file[&case.file])
-                    self.record(Record { id, sources: of, whole: whole.is_some(), cases })
+                        of.extend(reads(program, case.file))
+                    self.record(
+                        Record {
+                            id,
+                            file: case.file,
+                            sources: of,
+                            whole: whole.is_some(),
+                            cases: cases_hash(program, &by_file[&case.file]),
+                        },
+                    )
             self.planned.cases.push(
                 Case {
                     ...case.clone(),
@@ -244,12 +277,14 @@ impl['a] Planning['a]:
         for i in first..self.planned.programs.len():
             self.planned.programs[i].doc = .Some(doc.path)
         let mut of: List[Source] = [.Hash(Sources::new(program, made, self.own).all())]
-        of.extend(reads(program))
+        of.extend(reads(program, doc.path))
         let mut h = stable("hd-doc-test")
         h.str(debug(&doc.compile_fail))
         of.push(.Hash(h.finish()))
         cases := cases_hash(program, &[for i in 0..program.cases.len() => i])
-        record := self.record(Record { id: doc.name, sources: of, whole: true, cases })
+        record := self.record(
+            Record { id: doc.name, file: doc.path, sources: of, whole: true, cases },
+        )
         # `module.test.doc.compile-fail`: it never runs, and passes only when
         # compiling it reports its code.
         for code in doc.compile_fail:
@@ -310,19 +345,20 @@ impl['a] Planning['a]:
         self.planned.records.push(record)
         at
 
-## What an integration test or a doc test reads of the package besides its own
-## sources: every source when it can start a program, and the environment. A
-## module whose needs cannot be read may need anything.
-fn reads(program: &Compiled) -> List[Source]:
+## What the integration tests or the doc test of `file` read of the package
+## besides their own sources: every source when a case can start a program or
+## read a file, for its grant covers the package (`cli.test.env.grant.fs-read`),
+## and the environment. The rows of the cases say it (`std-testing.runner.binding`),
+## since only a trait in its row gives a body the host's provider, so it is known
+## without the linked module, and a file has the same answer in any program.
+fn reads(program: &Compiled, file: string) -> List[Source]:
     let mut out: List[Source] = []
-    if needs(program, "Process"):
-        out.push(.Every)
-    if needs(program, "Env"):
-        out.push(.Environment)
+    for (names, source) in [(["Process", "FsRead"], Source.Every), (["Env"], Source.Environment)]:
+        if program.needs.any(fn(row):
+            row._0 == file && row._1.any(fn(name): names.contains(name))
+        ):
+            out.push(source)
     out
-
-fn needs(program: &Compiled, name: string) -> bool:
-    program.modules.any(fn(module): module.fault.is_some() || module.needs.host.contains(&name))
 
 ## The source hashes of one build: its keys, which hold the version of `hd` and
 ## std, the text of each file that it read outside the package, and that of
@@ -414,7 +450,7 @@ fn doc_module(doc: &Doc, file: usize) -> string:
     snapshot_module(if file == 0: listed else: below)
 
 ## What a report says, wherever it ends and whatever it fixes.
-fn said(report: &Report) -> List[u8]:
+pub fn said(report: &Report) -> List[u8]:
     let mut report = report.clone()
     report.place.end_line = .None
     report.place.end_column = .None

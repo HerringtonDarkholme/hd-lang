@@ -35,8 +35,8 @@
     if
       i32.const -1
       local.set $i
-    end
     ;; 14 |     Simd::[i32, 4]::from_fn(fn(i):
+    end
     local.get $i
   )
   (func $overflowing (result v128)
@@ -104,6 +104,7 @@
       i32.const -1
     else
       local.get $i
+    ;; 14 |     Simd::[i32, 4]::from_fn(fn(i):
     end
   )
   (func $overflowing (result v128)

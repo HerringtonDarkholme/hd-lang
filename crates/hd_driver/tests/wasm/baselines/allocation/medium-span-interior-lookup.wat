@@ -2,7 +2,7 @@
 (module
   ;; @helper std/rt.alloc/block_of: inlined or removed by this build
   (import "fixture" "heap" (memory $heap 1))
-  (func $interior (param $address i32) (result i32) (local $page_number i32) (local $entry i32) (local $class_idx i32) (local $reciprocal i64)
+  (func $interior (param $address i32) (result i32) (local $page_number i32) (local $t0 i32) (local $entry i32) (local $class_idx i32)
     ;; 8 |     block_of(address)
     local.get $address
     i32.const 16
@@ -11,152 +11,139 @@
     i32.const 0
     i32.ge_u
     if
-      i32.const 0
-      return
-    end
-    i32.const 1024
-    i32.const 4
-    local.get $page_number
-    i32.mul
-    i32.add
-    i32.load $heap
-    local.tee $entry
-    i32.const 1073741825
-    i32.sub
-    local.tee $class_idx
-    i32.const 32
-    i32.lt_u
-    if
-      local.get $address
-      i32.const 65535
-      i32.and
-      local.tee $page_number
-      i32.const 16
-      i32.lt_u
-      if
-        i32.const 0
-        return
-      end
-      i32.const 132
-      i32.const 4
-      local.get $class_idx
-      i32.mul
-      i32.add
-      i32.load $heap
-      local.set $entry
-      i32.const 264
-      i32.const 8
-      local.get $class_idx
-      i32.mul
-      i32.add
-      i64.load $heap
-      local.set $reciprocal
-      local.get $page_number
-      i32.const 16
-      i32.sub
-      i64.extend_i32_u
-      local.get $reciprocal
-      i64.mul
-      i64.const 48
-      i64.shr_u
-      i32.wrap_i64
-      local.set $class_idx
-      local.get $address
-      local.get $page_number
-      i32.sub
-      i32.const 16
-      i32.add
-      local.get $class_idx
-      local.get $entry
-      i32.mul
-      i32.add
-      return
-    end
-    local.get $entry
-    i32.const -536870912
-    i32.ge_u
-    if
-      local.get $entry
-      i32.const 536870911
-      i32.and
-      i32.const 16
-      i32.shl
-      return
-    end
-    local.get $entry
-    i32.const -2147483648
-    i32.ge_u
-    if
-      local.get $entry
-      i32.const -1073741824
-      i32.lt_u
-      if
-        local.get $page_number
-        i32.const 16
-        i32.shl
-        return
-      end
-    end
-    local.get $entry
-    i32.const -1073741824
-    i32.ge_u
-    if
-      local.get $entry
-      i32.const 536870911
-      i32.and
-      local.set $page_number
+    else
       i32.const 1024
       i32.const 4
       local.get $page_number
       i32.mul
       i32.add
       i32.load $heap
+      local.tee $entry
       i32.const 1073741825
       i32.sub
-      local.tee $entry
+      local.tee $class_idx
       i32.const 32
       i32.lt_u
       if
-        local.get $page_number
-        i32.const 16
-        i32.shl
-        local.set $page_number
-        i32.const 132
-        i32.const 4
-        local.get $entry
-        i32.mul
-        i32.add
-        i32.load $heap
-        local.set $class_idx
-        i32.const 264
-        i32.const 8
-        local.get $entry
-        i32.mul
-        i32.add
-        i64.load $heap
-        local.set $reciprocal
         local.get $address
-        local.get $page_number
-        i32.sub
+        i32.const 65535
+        i32.and
+        local.tee $page_number
         i32.const 16
-        i32.sub
-        i64.extend_i32_u
-        local.get $reciprocal
-        i64.mul
-        i64.const 48
-        i64.shr_u
-        i32.wrap_i64
-        local.set $address
-        local.get $page_number
-        i32.const 16
-        i32.add
-        local.get $address
-        local.get $class_idx
-        i32.mul
-        i32.add
-        return
+        i32.lt_u
+        if
+        else
+          local.get $address
+          local.get $page_number
+          i32.sub
+          i32.const 16
+          i32.add
+          local.get $page_number
+          i32.const 16
+          i32.sub
+          i64.extend_i32_u
+          i32.const 264
+          i32.const 8
+          local.get $class_idx
+          i32.mul
+          i32.add
+          i64.load $heap
+          i64.mul
+          i64.const 48
+          i64.shr_u
+          i32.wrap_i64
+          i32.const 132
+          i32.const 4
+          local.get $class_idx
+          i32.mul
+          i32.add
+          i32.load $heap
+          i32.mul
+          i32.add
+          local.set $t0
+        end
+      else
+        local.get $entry
+        i32.const -536870912
+        i32.ge_u
+        if
+          local.get $entry
+          i32.const 536870911
+          i32.and
+          i32.const 16
+          i32.shl
+          local.set $t0
+        else
+          local.get $entry
+          i32.const -2147483648
+          i32.ge_u
+          if
+            local.get $entry
+            i32.const -1073741824
+            i32.lt_u
+            if
+              local.get $page_number
+              i32.const 16
+              i32.shl
+              return
+            end
+          end
+          local.get $entry
+          i32.const -1073741824
+          i32.ge_u
+          if
+            local.get $entry
+            i32.const 536870911
+            i32.and
+            local.set $page_number
+            i32.const 1024
+            i32.const 4
+            local.get $page_number
+            i32.mul
+            i32.add
+            i32.load $heap
+            i32.const 1073741825
+            i32.sub
+            local.tee $entry
+            i32.const 32
+            i32.lt_u
+            if
+              local.get $page_number
+              i32.const 16
+              i32.shl
+              local.tee $t0
+              i32.const 16
+              i32.add
+              local.get $address
+              local.get $t0
+              i32.sub
+              i32.const 16
+              i32.sub
+              i64.extend_i32_u
+              i32.const 264
+              i32.const 8
+              local.get $entry
+              i32.mul
+              i32.add
+              i64.load $heap
+              i64.mul
+              i64.const 48
+              i64.shr_u
+              i32.wrap_i64
+              i32.const 132
+              i32.const 4
+              local.get $entry
+              i32.mul
+              i32.add
+              i32.load $heap
+              i32.mul
+              i32.add
+              return
+            end
+          end
+        end
       end
     end
-    i32.const 0
+    local.get $t0
   )
 )

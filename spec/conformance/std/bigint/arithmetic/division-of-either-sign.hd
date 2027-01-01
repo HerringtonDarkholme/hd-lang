@@ -1,0 +1,57 @@
+# test: division rounds toward zero, and the Euclidean one leaves a remainder of at least zero
+# Spec std BigInt: std-bigint.div.truncate, std-bigint.div-rem, std-bigint.div-euclid, std-bigint.rem-euclid.
+use std.bigint.{BigInt, n}
+use std.testing.{Choices, assert, assert_equal, it_prop_with}
+
+# Up to `most` digits of 64 bits, where zeros and ones are as common as others: they make the carries.
+fn number(c: &mut Choices, most: usize) -> BigInt:
+    let out = 0n
+    for _ in 0..c.int(0..=most):
+        digit := if c.bool():
+            c.choose([0u64, 1, 0xFFFF_FFFF_FFFF_FFFF, 0x8000_0000_0000_0000])
+        else:
+            c.draw::[u64]()
+        out = (out << 64) + BigInt::from(digit)
+    if c.bool(): -out else: out
+
+fn pair(c: &mut Choices) -> (BigInt, BigInt):
+    (number(c, 12), number(c, 6))
+
+# Long enough for the fast methods.
+fn long_pair(c: &mut Choices) -> (BigInt, BigInt):
+    (number(c, 20).pow(u32(c.int(1..=14))), number(c, 20).pow(u32(c.int(1..=8))))
+
+fn checks_division(a: BigInt, b: BigInt) -> void:
+    if b.is_zero():
+        return
+    let (quotient, rest) = a.div_rem(b)
+    assert_equal(quotient * b + rest, a)
+    assert(rest.abs() < b.abs())
+    assert(rest.is_zero() || rest.is_negative() == a.is_negative())
+    assert_equal(a.div_euclid(b) * b + a.rem_euclid(b), a)
+    assert(!a.rem_euclid(b).is_negative())
+
+fn even(value: BigInt) -> bool:
+    (value % 2).is_zero()
+
+fn last_digit(value: BigInt, base: BigInt) -> (BigInt, BigInt):
+    (value.div_euclid(base), value.rem_euclid(base))
+
+tests:
+    it_prop_with(
+        "division undoes multiplication",
+        gen=pair,
+        prop=fn!(x: (BigInt, BigInt)): checks_division(x._0, x._1)
+    )
+
+    it_prop_with("division of long numbers", cases=60, gen=long_pair, prop=fn!(x: (BigInt, BigInt)):
+        checks_division(x._0, x._1)
+        checks_division(x._0 * x._1, x._1)
+        checks_division(x._0 * x._1 - 1, x._1)
+    )
+
+    it("signs"):
+        assert(even(2n.pow(70)) && !even(-3n))
+        assert_equal((-7n).div_rem(2n), (-3n, -1n))
+        assert_equal(last_digit(-7n, 2n), (-4n, 1n))
+        assert_equal(last_digit(-7n, -2n), (4n, 1n))

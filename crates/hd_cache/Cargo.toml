@@ -9,10 +9,17 @@ include.workspace = true
 description = "The cache store interface, its memory stores and the files of native code, entry framing and the cache key rules (hd compiler internals, no stable API; install `hd-lang`)"
 
 [features]
-disk = []
+disk = ["dep:getrandom", "dep:lz4_flex"]
 
 [dependencies]
 hd_base = { workspace = true }
+getrandom = { version = "0.4", optional = true }
+lz4_flex = { version = "1.0", default-features = false, features = ["std"], optional = true }
+
+[dev-dependencies]
+# The `cache` stage, on Node, and a folder for each test.
+hd_stages = { path = "../hd_stages", features = ["testing"] }
+hd_testkit = { path = "../hd_testkit" }
 
 [lints]
 workspace = true

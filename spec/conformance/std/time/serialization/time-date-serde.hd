@@ -1,0 +1,24 @@
+# test: a Date is stored as its ISO 8601 text
+# Spec std/time Serialization: std-time.serde.impls, std-time.serde.date-text.
+use std.encoding.json.{decode, encode}
+use std.encoding.{Deserialize, Serialize}
+use std.time.Date
+
+@derive(Serialize, Deserialize, Eq, Debug)
+struct Bill:
+    due: Date
+
+tests:
+    use std.testing.assert_equal
+
+    it("round trip"):
+        bill := Bill { due: Date { year: 2024, month: 2, day: 9 } }
+        text := encode(&bill).expect("JSON value is writable")
+        assert_equal(text, "{\"due\":\"2024-02-09\"}", reason="text form")
+        assert_equal(decode::[Bill](text).expect("the same form"), bill, reason="round trip")
+
+    it("a text that is no date"):
+        match decode::[Date]("\"2024-02-30\""):
+            .Ok(date) => panic("read as $date")
+            .Err(error) => assert("$error".contains("Date"), reason="the error names Date")
+        assert(decode::[Date]("20240209").is_err(), reason="a number")

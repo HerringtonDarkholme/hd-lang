@@ -2,13 +2,11 @@
 (module
   (func $halves (param $k i64) (result i64)
     ;; 13 |     match half(k):
-    block
-      local.get $k
-      i64.const 2
-      i64.rem_s
-      i64.eqz
-      i32.eqz
-      br_if 0
+    local.get $k
+    i64.const 2
+    i64.rem_s
+    i64.eqz
+    if (result i64)
       local.get $k
       i64.const 2
       i64.div_s
@@ -16,25 +14,27 @@
       i64.const 1
       i64.add
     ;; 13 |     match half(k):
-      return
+    else
+      i64.const -1
     end
-    i64.const -1
   )
-  (func $half (param $k i64) (result i32 i64) (local $t0 i64)
+  (func $half (param $k i64) (result i32 i64) (local $t0 i32)
     ;; 10 |     if k % 2 == 0: .Some(k / 2) else: .None
     local.get $k
     i64.const 2
     i64.rem_s
     i64.eqz
-    if (result i32)
+    if (result i64)
       local.get $k
       i64.const 2
       i64.div_s
-      local.set $t0
       i32.const 1
+      local.set $t0
     else
-      i32.const 0
+      i64.const 0
     end
+    local.set $k
     local.get $t0
+    local.get $k
   )
 )

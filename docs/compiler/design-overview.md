@@ -138,8 +138,8 @@ information. Work that correctness needs is never skipped to meet it.
 The crates, their roles and their layers are in
 [ARCHITECTURE.md](ARCHITECTURE.md); each crate's direct dependencies are
 in its `Cargo.toml`. The compiler proper is hd (`selfhost/`),
-so the Rust crates are its hosts and its driver: `hd_base` is the leaf,
-`hd_driver` runs the stages, and the engines and commands are above it.
+so the Rust crates are its hosts: `hd_base` is the leaf,
+`hd_driver` gives the driver in hd its sources, store and threads, and the engines and commands are above it.
 
 ### 2.2 Rules
 
@@ -154,13 +154,12 @@ so the Rust crates are its hosts and its driver: `hd_base` is the leaf,
    an external native std manifest and a separate browser source bundle.
    Std sources are never embedded.
 3. **The driver owns no host facilities.** `hd_driver` takes its sources,
-   cache, executor and clock from the caller; it has no `std::fs`,
+   cache, number of threads and clock from the caller; it has no `std::fs`,
    `std::process` or `Instant`. Sources come through `SourceSet`, the
-   cache through `CacheStore`, work through the executor, and time
+   cache through `CacheStore`, and time
    through the supplied clock. The browser build then needs no stubs.
 4. **No `serde` in the compiler.** Blob and entry formats are
-   hand-written over `hd_base::wire`. `hd_project`'s manifest types
-   derive `serde` just for what the program `hd` says of packages;
-   `serde_json` is used only by tools and runtimes: `hd_command`, `hd_project::deps`, `hd_run` and `hd_host`.
+   hand-written over `hd_base::wire`.
+   `serde_json` is used only by tools and runtimes: `hd_command`, `hd_run` and `hd_host`.
 5. **The browser build compiles in CI:**
    `cargo build -p hd_base -p hd_web --target wasm32-unknown-unknown`.

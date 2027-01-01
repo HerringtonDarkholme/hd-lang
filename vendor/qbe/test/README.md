@@ -41,6 +41,8 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | A jump for each reason (`splitjumps`) | `splitjmp` | `splitjmp` |
 | "Is a lane not 0?" (`anylane`) | `anylane` | `anylane` |
 | Division by a constant multiplies (`arm64_legal`) | `divcon` (QBE's own way) | `divcon` |
+| Constant multiply <=2-op cost model (`arm64_legal`, `arm64/isel.c`) | - x86-64 uses `lea` / `imul` | `mulcon` |
+| Scaled-offset reassociation (`arm64_legal`) | - x86-64 folds scaled index and offset into one operand | `reassoc` |
 | Shifts of vectors by a constant | `vshift` | `vshift` |
 | Stubs behind the hot part (`relax`) | all | all |
 | hd's heap (`apart` in `alias.c`) | `heap` | `heap` |
@@ -50,6 +52,7 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | Shifted operands, `bic`, `uxtw`, `ubfx`, `neg`, `csel` with zero | - arm64's alone | `shiftalu`, `calldead`, `sink` |
 | Jump threading before SSA (`threadvars`) | `thread` | `thread` |
 | Jump threading after it (`threadjmp`) | `thread2` | `thread2` |
+| Ways to a join with the same values (`joinsame`) | `joinsame` | `joinsame` |
 | Values that are 0 or 1 (`isw1`, `opposite`, `truth`) | `thread`, `truth` | `thread`, `truth` |
 | A load marked `QBE_FREE` goes | - a mark of the words alone: `ops.hd`, whose loads have it, sees a wrong one, not one that stays | the same |
 | Short copies (`movebytes`) | `move` | `move` |

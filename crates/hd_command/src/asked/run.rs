@@ -16,7 +16,6 @@ use std::process::ExitCode;
 use std::sync::{Mutex, OnceLock};
 
 use hd_base::wire::{Reader, Writer};
-use hd_driver::diagnostics::Diag;
 use hd_run::{Consent, Grants, HostSetup, Limit, RunEnd};
 
 use super::build::{Module, engine, kept};
@@ -28,7 +27,7 @@ use crate::node::CLibrary;
 /// Where a program that ran writes how it ended, on standard error, whose
 /// standard output is its own (`cli.json.run.program`): text lines, or with
 /// `--format json` JSON lines (`cli.json.run`), worded by `selfhost/src/diag`
-/// on the `lex` stage.
+/// on the `driver` stage.
 pub(crate) struct Reporter {
     pub(crate) json: bool,
     pub(crate) errors: usize,
@@ -44,28 +43,21 @@ impl Reporter {
         }
     }
 
-    fn diag(&mut self, d: &Diag) {
-        if d.is_error() {
-            self.errors += 1;
-        } else {
-            self.warnings += 1;
-        }
-        eprint!(
-            "{}",
-            crate::selfhost::diag_lines(std::slice::from_ref(d), self.json)
-        );
+    fn error(&mut self, message: &str) {
+        self.errors += 1;
+        eprint!("{}", crate::selfhost::error_line(message, self.json));
     }
 
     /// An error with no code, such as a rejected command line, and the end
     /// of the command with status 101 (`cli.exit.hd-failure`).
     pub(crate) fn fail(&mut self, message: &str) -> ExitCode {
-        self.diag(&Diag::error(None, message));
+        self.error(message);
         self.finish(crate::HD_FAILURE)
     }
 
     /// The end of a durable run that is refused (`cli.resume.refused`).
     pub(crate) fn refuse(&mut self, message: &str) -> ExitCode {
-        self.diag(&Diag::error(None, message));
+        self.error(message);
         self.finish(1)
     }
 
@@ -302,11 +294,7 @@ impl Next {
         let mut reporter = self.reporter;
         let ended = crate::engine::run(
             self.engine,
-            match &self.module.native {
-                Some(native) => hd_run::artifact::Image::Native(native),
-                None if self.module.linked => hd_run::artifact::Image::Linked(&self.module.wasm),
-                None => hd_run::artifact::Image::Wasm(&self.module.wasm),
-            },
+            &self.module,
             &self.host,
             self.site.map(crate::node::Scratch),
             &self.c,

@@ -13,34 +13,21 @@
     i32.const 376 ;; &vtable[closure#1]
   )
   (func $matched (param $k i64) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
-    ;; 16 |     selected := match k:
-    block
-      block
-        block
     ;; 17 |         0 => a
-          local.get $k
-          i64.eqz
-          br_if 0
+    local.get $k
+    i64.eqz
+    if
     ;; 18 |         1 => b
-          local.get $k
-          i64.const 1
-          i64.eq
-          i32.eqz
-          br_if 2
-          br 1
+    else
+      local.get $k
+      i64.const 1
+      i64.eq
+      if
     ;; 16 |     selected := match k:
-        end
-    ;; 17 |         0 => a
-        local.get $a.1
-    ;; 16 |     selected := match k:
-        return
+        local.get $b.1
+        local.set $a.1
       end
-    ;; 18 |         1 => b
-      local.get $b.1
-    ;; 16 |     selected := match k:
-      return
     end
-    ;; 19 |         _ => a
     local.get $a.1
   )
   (func $closure#1 (param $env i32) (param $c i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (param $ctx i32) (result i32)
@@ -70,6 +57,8 @@
         local.get $b.0
         call $rt:release_ref
       end
+      local.set $env
+      local.get $a.1
     else
       local.get $b.0
       local.get $a.0
@@ -79,51 +68,48 @@
         local.get $a.0
         call $rt:release_ref
       end
+      local.set $env
       local.get $b.1
-      local.set $a.1
-    end
     ;; 38 |     fn(c, a, b):
-    local.tee $env
+    end
+    local.get $env
     global.get $heap_floor
     i32.ge_u
     if
       local.get $env
       call $rt:release_ref
     end
-    ;; 39 |         selected := if c: a else: b
-    local.get $a.1
   )
   (func $trapping (param $c i32) (param $a.0 i32) (param $a.1 i32) (result i32)
     ;; 23 |     selected := if c: a else: panic("unselected")
     local.get $c
+    i32.eqz
     if
-    else
       call $rt:panic'1
       unreachable
     end
     local.get $a.1
   )
-  (func $keep (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $block i32) (local $t0 i32)
+  (func $keep (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t0 i32)
     ;; 9 |     [s]
     i32.const 16
     call $alloc
-    local.tee $block
+    local.tee $t0
     i32.const 1
     i32.store $heap
-    local.get $block
+    local.get $t0
     i32.const 0
     i32.store $heap offset=4
-    local.get $block
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $block
     local.tee $t0
     local.get $s.0
     i32.store $heap
     local.get $t0
     local.get $s.1
     i32.store $heap offset=4
-    local.get $block
+    local.get $t0
     i32.const 1
     i32.const 1
   )
@@ -131,7 +117,7 @@
     ;; 27 |     x := if c: a else: b
     local.get $c
     if (result i32)
-      local.get $a.0
+      local.get $a.1
     else
       local.get $b.0
       global.get $heap_floor
@@ -148,14 +134,14 @@
         call $rt:release_ref
       end
       local.get $b.0
+      local.set $a.0
       local.get $b.1
-      local.set $a.1
     end
-    local.set $a.0
+    local.set $a.1
     ;; 28 |     y := if c: b else: d
     local.get $c
     if (result i32)
-      local.get $b.0
+      local.get $b.1
     else
       local.get $d.0
       global.get $heap_floor
@@ -172,19 +158,20 @@
         call $rt:release_ref
       end
       local.get $d.0
+      local.set $b.0
       local.get $d.1
-      local.set $b.1
+    ;; 29 |     kept := keep(d)
     end
+    ;; 28 |     y := if c: b else: d
     local.set $c
     ;; 29 |     kept := keep(d)
     local.get $d.0
     local.get $d.1
     call $keep
-    local.set $b.0
+    local.set $b.1
     local.set $d.0
-    local.tee $d.1
+    local.set $d.1
     ;; 30 |     x.len() + y.len() + kept[0].len()
-    local.get $a.1
     local.get $a.0
     global.get $heap_floor
     i32.ge_u
@@ -192,32 +179,30 @@
       local.get $a.0
       call $rt:release_ref
     end
-    ;; 28 |     y := if c: b else: d
-    local.get $b.1
-    ;; 30 |     x.len() + y.len() + kept[0].len()
-    local.get $c
+    local.get $a.1
+    local.get $b.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $c
+      local.get $b.0
       call $rt:release_ref
     end
+    local.get $c
     i32.add
-    local.set $c
+    local.get $b.1
     i32.const 0
-    local.get $b.0
-    i32.ge_u
+    i32.le_u
     if
       call $rt:panic'2
       unreachable
     end
-    local.set $a.0
-    local.get $c
-    local.get $a.0
+    local.get $d.1
     i32.load $heap offset=4
     local.get $d.1
+    ;; 29 |     kept := keep(d)
     local.get $d.0
-    local.get $b.0
+    local.get $b.1
+    ;; 30 |     x.len() + y.len() + kept[0].len()
     call $rt:release_spilled
     i32.add
   )
@@ -227,19 +212,13 @@
     if (result i32)
       local.get $d
       if (result i32)
-        local.get $a.0
         local.get $a.1
-        local.set $e.1
       else
-        local.get $b.0
         local.get $b.1
-        local.set $e.1
       end
     else
-      local.get $e.0
+      local.get $e.1
     end
-    drop
-    local.get $e.1
   )
   (func $returned (param $c i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32)
     ;; 33 |     selected := if c: a else: b
@@ -253,6 +232,8 @@
         local.get $b.0
         call $rt:release_ref
       end
+      local.set $c
+      local.get $a.1
     else
       local.get $b.0
       local.get $a.0
@@ -262,9 +243,11 @@
         local.get $a.0
         call $rt:release_ref
       end
+      local.set $c
       local.get $b.1
-      local.set $a.1
     end
-    local.get $a.1
+    local.set $a.0
+    local.get $c
+    local.get $a.0
   )
 )

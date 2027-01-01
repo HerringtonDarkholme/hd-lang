@@ -1,7 +1,14 @@
 #include "all.h"
 
+#ifdef QBE_COUNT_WORK
+THREAD uint64_t qbe_dom_work;
+#define DOM_WORK() (qbe_dom_work++)
+#else
+#define DOM_WORK() ((void)0)
+#endif
+
 Blk *
-newblk()
+newblk(void)
 {
 	static const Blk z = {.weight = -1};
 	Blk *b;
@@ -146,59 +153,299 @@ fillcfg(Fn *f)
 	fixphis(f);
 }
 
-/* for dominators computation, read
- * "A Simple, Fast Dominance Algorithm"
- * by K. Cooper, T. Harvey, and K. Kennedy.
- */
+/* Dominators by Lengauer and Tarjan (1979), "A Fast Algorithm for Finding
+ * Dominators in a Flowgraph", TOPLAS 1(1), balanced path-compression version,
+ * iterative (no native recursion): O((V + E) alpha(V)) worst-case time,
+ * O(V) scratch space. Also populates the dominator tree children list
+ * (dom/dlink), Euler-tour intervals (pre/post) for O(1) dom()/sdom(), and
+ * dominator-tree depth (depth). */
 
-static Blk *
-inter(Blk *b1, Blk *b2)
+typedef struct {
+	uint bid;
+	uint k;
+} DomDfs;
+
+static void
+lt_compress(uint v, uint *ancestor, uint *label, uint *semi, uint *stk)
 {
-	Blk *bt;
+	uint n, a, u, au;
 
-	if (b1 == 0)
-		return b2;
-	while (b1 != b2) {
-		if (b1->id < b2->id) {
-			bt = b1;
-			b1 = b2;
-			b2 = bt;
-		}
-		while (b1->id > b2->id) {
-			b1 = b1->idom;
-			assert(b1);
-		}
+	n = 0;
+	a = ancestor[v];
+	while (ancestor[a] != 0) {
+		DOM_WORK();
+		stk[n++] = v;
+		v = a;
+		a = ancestor[a];
 	}
-	return b1;
+	while (n > 0) {
+		DOM_WORK();
+		u = stk[--n];
+		au = ancestor[u];
+		if (semi[label[au]] < semi[label[u]])
+			label[u] = label[au];
+		ancestor[u] = ancestor[au];
+	}
 }
 
+static uint
+lt_eval(uint v, uint *ancestor, uint *label, uint *semi, uint *stk)
+{
+	DOM_WORK();
+	if (ancestor[v] == 0)
+		return label[v];
+	lt_compress(v, ancestor, label, semi, stk);
+	return semi[label[ancestor[v]]] >= semi[label[v]]
+		? label[v] : label[ancestor[v]];
+}
+
+static void
+lt_link(uint v, uint w, uint *ancestor, uint *label, uint *semi,
+	uint *size, uint *child)
+{
+	uint s, t;
+
+	s = w;
+	while (semi[label[w]] < semi[label[child[s]]]) {
+		if (size[s] + size[child[child[s]]] >= 2 * size[child[s]]) {
+			ancestor[child[s]] = s;
+			child[s] = child[child[s]];
+		} else {
+			size[child[s]] = size[s];
+			s = ancestor[s] = child[s];
+		}
+	}
+	label[s] = label[w];
+	size[v] += size[w];
+	if (size[v] < 2 * size[w]) {
+		t = s;
+		s = child[v];
+		child[v] = t;
+	}
+	while (s != 0) {
+		ancestor[s] = v;
+		s = child[s];
+	}
+}
+
+static void
+filldom_lt(Fn *fn)
+{
+	enum { DomSmall = 64 };
+	uint sbuf[12 * (DomSmall + 1)];
+	DomDfs sdfs[DomSmall];
+	uint *buf, *dfn, *vertex, *parent, *semi, *label, *ancestor;
+	uint *size, *child, *bucket, *bnext, *domnum, *stk;
+	DomDfs *dfs;
+	Blk *b, *s;
+	uint nblk, stride, ndfs, nd, i, p, w, v, u, pw;
+
+	nblk = fn->nblk;
+	for (b=fn->start; b; b=b->link)
+		b->idom = 0;
+
+	stride = nblk + 1;
+	if (nblk <= DomSmall) {
+		buf = sbuf;
+		dfs = sdfs;
+	} else {
+		buf = malloc(12 * (size_t)stride * sizeof buf[0]);
+		dfs = malloc((size_t)nblk * sizeof dfs[0]);
+		if (!buf || !dfs)
+			die("filldom, out of memory");
+	}
+	dfn      = buf + 0 * stride;
+	vertex   = buf + 1 * stride;
+	parent   = buf + 2 * stride;
+	semi     = buf + 3 * stride;
+	label    = buf + 4 * stride;
+	ancestor = buf + 5 * stride;
+	size     = buf + 6 * stride;
+	child    = buf + 7 * stride;
+	bucket   = buf + 8 * stride;
+	bnext    = buf + 9 * stride;
+	domnum   = buf + 10 * stride;
+	stk      = buf + 11 * stride;
+
+	memset(dfn, 0, (size_t)nblk * sizeof dfn[0]);
+
+	/* Step 1: iterative DFS preorder numbering from fn->start (id == 0). */
+	dfn[0] = 1;
+	vertex[1] = 0;
+	parent[1] = 0;
+	ndfs = 1;
+	dfs[0] = (DomDfs){0, 0};
+	nd = 1;
+	while (nd > 0) {
+		DomDfs *fr = &dfs[nd - 1];
+		b = fn->rpo[fr->bid];
+		s = 0;
+		if (fr->k == 0) {
+			s = b->s1;
+			fr->k = 1;
+		} else if (fr->k == 1) {
+			s = b->s2;
+			fr->k = 2;
+		} else if (b->jmp.type == Jjtbl && fr->k - 2 < b->njtbl) {
+			s = b->jtbl[fr->k - 2];
+			fr->k++;
+		} else {
+			nd--;
+			continue;
+		}
+		if (s && !dfn[s->id]) {
+			w = ++ndfs;
+			dfn[s->id] = w;
+			vertex[w] = s->id;
+			parent[w] = dfn[b->id];
+			dfs[nd++] = (DomDfs){s->id, 0};
+		}
+	}
+	assert(ndfs == nblk);
+
+	semi[0] = 0;
+	label[0] = 0;
+	ancestor[0] = 0;
+	size[0] = 0;
+	child[0] = 0;
+	bucket[0] = 0;
+	for (i=1; i<=ndfs; i++) {
+		semi[i] = i;
+		label[i] = i;
+		ancestor[i] = 0;
+		size[i] = 1;
+		child[i] = 0;
+		bucket[i] = 0;
+		bnext[i] = 0;
+		domnum[i] = 0;
+	}
+
+	/* Steps 2 & 3: semidominators and implicit immediate dominators. */
+	for (i=ndfs; i>=2; i--) {
+		w = i;
+		b = fn->rpo[vertex[w]];
+		for (p=0; p<b->npred; p++) {
+			v = dfn[b->pred[p]->id];
+			if (!v)
+				continue;
+			u = lt_eval(v, ancestor, label, semi, stk);
+			if (semi[u] < semi[w])
+				semi[w] = semi[u];
+		}
+		bnext[w] = bucket[semi[w]];
+		bucket[semi[w]] = w;
+		pw = parent[w];
+		lt_link(pw, w, ancestor, label, semi, size, child);
+		while (bucket[pw] != 0) {
+			v = bucket[pw];
+			bucket[pw] = bnext[v];
+			u = lt_eval(v, ancestor, label, semi, stk);
+			domnum[v] = semi[u] < semi[v] ? u : pw;
+		}
+	}
+
+	/* Step 4: explicit immediate dominators. */
+	domnum[1] = 0;
+	for (i=2; i<=ndfs; i++) {
+		if (domnum[i] != semi[i])
+			domnum[i] = domnum[domnum[i]];
+		fn->rpo[vertex[i]]->idom = fn->rpo[vertex[domnum[i]]];
+	}
+
+	if (nblk > DomSmall) {
+		free(buf);
+		free(dfs);
+	}
+}
+
+/* Bounded Cooper-Harvey-Kennedy fast path (at most 4 passes and 4*nblk
+ * intersect hops = O(V + E)) that falls back to balanced iterative
+ * Lengauer-Tarjan (O((V + E) alpha(V))) whenever the CFG has deep merges
+ * or slow convergence. On acyclic CFGs (no back-edges in RPO), one pass
+ * is exact. */
 void
 filldom(Fn *fn)
 {
-	Blk *b, *d;
-	int ch;
-	uint n, p;
+	Blk *b, *d, *b1, *b2, *bt;
+	uint nblk, n, p, budget, pass;
+	int ch, has_back, fallback;
+	int depth;
 
 	for (b=fn->start; b; b=b->link) {
 		b->idom = 0;
 		b->dom = 0;
 		b->dlink = 0;
 	}
-	do {
+	nblk = fn->nblk;
+	if (!fn->start || nblk == 0)
+		return;
+	if (nblk == 1) {
+		fn->start->pre = 0;
+		fn->start->post = 1;
+		fn->start->depth = 0;
+		return;
+	}
+
+	budget = 4 * nblk;
+	has_back = 0;
+	fallback = 0;
+	for (pass=0; pass<4; pass++) {
 		ch = 0;
-		for (n=1; n<fn->nblk; n++) {
+		for (n=1; n<nblk; n++) {
 			b = fn->rpo[n];
-			d = 0;
-			for (p=0; p<b->npred; p++)
-				if (b->pred[p]->idom
-				||  b->pred[p] == fn->start)
-					d = inter(d, b->pred[p]);
+			if (b->npred == 1) {
+				d = b->pred[0];
+				if (d->id >= n)
+					has_back = 1;
+				if (!d->idom && d != fn->start)
+					d = 0;
+			} else {
+				d = 0;
+				for (p=0; p<b->npred; p++) {
+					b2 = b->pred[p];
+					if (b2->id >= n)
+						has_back = 1;
+					if (!b2->idom && b2 != fn->start)
+						continue;
+					if (!d) {
+						d = b2;
+						continue;
+					}
+					b1 = d;
+					while (b1 != b2) {
+						if (b1->id < b2->id) {
+							bt = b1;
+							b1 = b2;
+							b2 = bt;
+						}
+						while (b1->id > b2->id) {
+							DOM_WORK();
+							if (budget == 0) {
+								fallback = 1;
+								goto DoneCHK;
+							}
+							budget--;
+							b1 = b1->idom;
+							assert(b1);
+						}
+					}
+					d = b1;
+				}
+			}
 			if (d != b->idom) {
-				ch++;
+				ch = 1;
 				b->idom = d;
 			}
 		}
-	} while (ch);
+		if (!ch || (!has_back && pass == 0))
+			break;
+	}
+	if (pass == 4)
+		fallback = 1;
+DoneCHK:
+	if (fallback)
+		filldom_lt(fn);
+
 	for (b=fn->start; b; b=b->link)
 		if ((d=b->idom)) {
 			assert(d != b);
@@ -208,13 +455,16 @@ filldom(Fn *fn)
 
 	/* b1 dominates b2 when its interval contains b2's */
 	n = 0;
+	depth = 0;
 	for (b=fn->start; b;) {
 		b->pre = n++;
+		b->depth = depth;
 		if (b->dom) {
 			b = b->dom;
+			depth++;
 			continue;
 		}
-		for (; b; b=b->idom) {
+		for (; b; b=b->idom, depth--) {
 			b->post = n++;
 			if (b->dlink) {
 				b = b->dlink;
@@ -235,28 +485,6 @@ int
 dom(Blk *b1, Blk *b2)
 {
 	return b1 == b2 || sdom(b1, b2);
-}
-
-/* fill the dominance frontier */
-void
-fillfron(Fn *fn)
-{
-	Blk *a, *b;
-	uint p;
-
-	for (b=fn->start; b; b=b->link)
-		b->nfron = 0;
-	for (b=fn->start; b; b=b->link)
-		for (p=0; p<b->npred; p++)
-			for (a=b->pred[p]; a!=b->idom; a=a->idom) {
-				/* that and those above it have b already */
-				if (a->nfron && a->fron[a->nfron-1] == b)
-					break;
-				if (!a->nfron)
-					a->fron = vnew(1, sizeof a->fron[0], PFn);
-				vgrow(&a->fron, ++a->nfron);
-				a->fron[a->nfron-1] = b;
-			}
 }
 
 static void
@@ -667,6 +895,128 @@ simplcfg(Fn *fn)
 	}
 }
 
+/* is b empty, on the way to a join that has phis? */
+static int
+isway(Fn *fn, Blk *b)
+{
+	Ins *i;
+
+	if (b == fn->start || b->jmp.type != Jjmp || b->phi
+	|| !b->s1->phi || b->s1 == b)
+		return 0;
+	for (i=b->ins; i<&b->ins[b->nins]; i++)
+		if (i->op != Onop && i->op != Odbgloc)
+			return 0;
+	return 1;
+}
+
+typedef struct Class Class;
+
+/* the empty blocks of the class of whose argument of one more phi is arg */
+struct Class {
+	uint of;
+	uint is;
+	Ref arg;
+};
+
+/* Leaves one of the empty blocks that give a join the same values. Each has the
+ * same moves once its values have registers, and the one that is not laid out in
+ * front of the join would be a jump more on its way. In LLVM the phi has the
+ * value for each way instead (TryToSimplifyUncondBranchFromEmptyBlock), and the
+ * moves of a critical edge go to one block again after that.
+ *
+ * The phis of a join part its empty blocks into classes, each phi those that the
+ * one before it left: as Hopcroft's algorithm parts the states of a machine, but
+ * in one round. Linear in the blocks and the arguments of the phis.
+ *
+ * Requires rpo and preds, and returns 1 if it breaks them and use. */
+int
+joinsame(Fn *fn)
+{
+	Blk *b, *s, **one, **same;
+	Class *tab, *c;
+	Phi *p;
+	uint n, a, h, size, narg, next, *way, *cls;
+	int any;
+
+	way = alloc(fn->nblk * sizeof way[0]);
+	cls = alloc(fn->nblk * sizeof cls[0]);
+	any = 0;
+	for (b=fn->start; b; b=b->link)
+		if (isway(fn, b)) {
+			cls[b->id] = b->s1->id + 1;
+			any |= ++way[b->s1->id] > 1;
+		}
+	if (!any)
+		return 0;
+	narg = 0;
+	for (b=fn->start; b; b=b->link)
+		if (way[b->id] > 1)
+			for (p=b->phi; p; p=p->link)
+				narg += way[b->id];
+	for (size=8; size<2*narg; size*=2)
+		;
+	tab = alloc(size * sizeof tab[0]);
+	next = fn->nblk + 1;
+	for (b=fn->start; b; b=b->link)
+		if (way[b->id] > 1)
+			for (p=b->phi; p; p=p->link)
+				for (a=0; a<p->narg; a++) {
+					n = p->blk[a]->id;
+					if (!cls[n])
+						continue;
+					h = (cls[n] ^ p->arg[a].val * 8
+						^ p->arg[a].type) * 0x9E3779B1;
+					h ^= h >> 15;
+					for (;; h++) {
+						c = &tab[h & (size-1)];
+						if (!c->of) {
+							c->of = cls[n];
+							c->is = next++;
+							c->arg = p->arg[a];
+							break;
+						}
+						if (c->of == cls[n] && req(c->arg, p->arg[a]))
+							break;
+					}
+					cls[n] = c->is;
+				}
+
+	one = alloc(next * sizeof one[0]);
+	same = alloc(fn->nblk * sizeof same[0]);
+	any = 0;
+	for (b=fn->start; b; b=b->link) {
+		same[b->id] = b;
+		if (!cls[b->id] || way[b->s1->id] < 2)
+			continue;
+		s = one[cls[b->id]];
+		if (!s) {
+			one[cls[b->id]] = b;
+			continue;
+		}
+		same[b->id] = s;
+		if (s->weight >= 0)
+			s->weight = b->weight < 0 ? -1 : s->weight + b->weight;
+		any = 1;
+	}
+	if (!any)
+		return 0;
+	for (b=fn->start; b; b=b->link) {
+		if (b->s1)
+			b->s1 = same[b->s1->id];
+		if (b->s2)
+			b->s2 = same[b->s2->id];
+		for (a=0; a<b->njtbl; a++)
+			b->jtbl[a] = same[b->jtbl[a]->id];
+		if (b->jmp.type == Jjnz && b->s1 == b->s2) {
+			b->jmp.type = Jjmp;
+			b->jmp.arg = R;
+			b->s2 = 0;
+		}
+	}
+	return 1;
+}
+
 static int
 is_pure_int_op(Ins *i)
 {
@@ -762,7 +1112,6 @@ phi_append(Phi *p, Blk *bp, Ref arg)
 /* what is known of temporaries at a place of a walk over blocks */
 typedef struct {
 	uint *gen;  /* con is of this walk if it is cur */
-	uint *set;  /* set by this walk if it is cur */
 	uint cur;
 	Con *con;
 } Known;
@@ -778,6 +1127,13 @@ knownref(Fn *fn, Known *k, Ref r, Con *c)
 	return 1;
 }
 
+/* an address has bits too: what is added to it */
+static int
+iszero(Con *c)
+{
+	return c->type == CBits && c->bits.i == 0;
+}
+
 static void
 knownins(Fn *fn, Known *k, Ins *i)
 {
@@ -786,7 +1142,13 @@ knownins(Fn *fn, Known *k, Ins *i)
 	if (rtype(i->to) != RTmp)
 		return;
 	k->gen[i->to.val] = 0;
-	k->set[i->to.val] = k->cur;
+	if (i->op == Oand
+	&& ((knownref(fn, k, i->arg[0], &c0) && iszero(&c0))
+	|| (knownref(fn, k, i->arg[1], &c0) && iszero(&c0)))) {
+		k->gen[i->to.val] = k->cur;
+		k->con[i->to.val] = c0;
+		return;
+	}
 	if (!is_pure_int_op(i) || !knownref(fn, k, i->arg[0], &c0))
 		return;
 	c1 = (Con){.type = CBits};
@@ -796,6 +1158,35 @@ knownins(Fn *fn, Known *k, Ins *i)
 		return;
 	k->gen[i->to.val] = k->cur;
 	k->con[i->to.val] = c;
+}
+
+/* what the jump to p tells of the value that it tests */
+static void
+knownjmp(Fn *fn, Known *k, Blk *p)
+{
+	Blk *q;
+	Ins *i;
+	Ref r;
+	int one, x;
+
+	if (p->npred != 1)
+		return;
+	q = p->pred[0];
+	r = q->jmp.arg;
+	if (q->jmp.type != Jjnz || q->s1 == q->s2
+	|| rtype(r) != RTmp || fn->tmp[r.val].cls != Kw)
+		return;
+	one = p == q->s1;
+	if (one) {
+		/* not 0, which is 1 only for a comparison */
+		for (i=&q->ins[q->nins]; i-->q->ins;)
+			if (req(i->to, r))
+				break;
+		if (i < q->ins || !iscmp(i->op, &x, &x))
+			return;
+	}
+	k->gen[r.val] = k->cur;
+	k->con[r.val] = (Con){.type = CBits, .bits.i = one};
 }
 
 /* does ifconvert() take b for one side of an if */
@@ -814,102 +1205,194 @@ isarm(Blk *b)
 	return b->npred == 1 && n <= 3;
 }
 
-/* A block that tests what the blocks before it have set, as the value of
- * `a && b` or the tag of a result, goes to the end of each that knows the
- * answer, which then jumps to where the test does.  If the block does
- * nothing but test, it goes to all of them, but for the two arms of an if
- * that ifconvert() can do without if they still meet here.  LLVM's
- * JumpThreading does this to SSA form, where values need new phis.  Here
+/* What a block does that threadvars() may copy to the end of a block that
+ * jumps to it.  A way goes over those from TJoin on. */
+enum {
+	TNo,
+	TRet, /* returns */
+	TJoin, /* goes on to another */
+	TTest, /* computes something and tests it */
+	TBare, /* tests a variable */
+};
+
+enum { MaxThread = 24, MaxWork = 8, MaxWay = 4 * MaxThread };
+
+static int
+threadkind(Fn *fn, Blk *b)
+{
+	Ins *i;
+	uint a, work, loads;
+	int kind;
+
+	if (isret(b->jmp.type))
+		kind = TRet;
+	else if (b->jmp.type == Jjmp && !b->s1->phi)
+		kind = TJoin;
+	else if (b->jmp.type == Jjnz && b->s1 != b->s2
+	&& !b->s1->phi && !b->s2->phi)
+		kind = TTest;
+	else
+		return TNo;
+	if (b->phi || b->nins > MaxThread)
+		return TNo;
+	/* a loop keeps its one way in */
+	for (a=0; a<b->npred; a++)
+		if (b->pred[a]->id >= b->id)
+			return TNo;
+	work = loads = 0;
+	for (i=b->ins; i<&b->ins[b->nins]; i++)
+		if (rtype(i->to) == RTmp && fn->tmp[i->to.val].phi)
+			return TNo;
+		else if (i->op == Onop || i->op == Odbgloc || i->op == Ocopy)
+			continue;
+		else if (kind != TRet && isload(i->op))
+			loads++;
+		else if (++work > MaxWork
+		|| !(is_pure_int_op(i) || (kind == TRet && i->op == Oretval)))
+			return TNo;
+	return kind == TTest && work + loads == 0 ? TBare : kind;
+}
+
+/* the instructions of b run at the end of p too, which no longer goes there */
+static void
+copyend(Blk *p, Blk *b)
+{
+	addbins(&p->ins, &p->nins, b);
+	if (b->weight > 0 && p->weight > 0)
+		b->weight = p->weight < b->weight ? b->weight - p->weight : 0;
+}
+
+static void
+endas(Fn *fn, Blk *p, Blk *b, char *kind)
+{
+	copyend(p, b);
+	p->jmp = b->jmp;
+	p->s1 = b->s1;
+	p->s2 = b->s2;
+	kind[p->id] = threadkind(fn, p);
+}
+
+/* Jump threading, after LLVM's JumpThreading: a block that ends in a test of
+ * what a block before it has set is copied to the end of that block, which
+ * then goes straight on. `&&`, `||` and an inlined function that gives a bool
+ * leave a variable that each way sets, and that one block tests for all.
+ *
  * ssa() has yet to run, so a copy of an instruction only sets its variable
  * once more.  It leaves alone what has phis already.
+ *
+ * A block also knows what the jump to it tells: past `if a`, `a && b` is 0 on
+ * the way where a is.  Such a test may load, as one of a text against a short
+ * literal does, whose load is safe only for one length: the way that knows the
+ * answer drops the load, and the other one has no join in front of its test.
+ *
+ * A way goes on for as long as it knows the answers. An inlined function that
+ * compares gives one of three numbers, which its caller tests one after the
+ * other, or hands on as a number of its own: whoever sets it goes to what
+ * becomes of it at once. It stops in front of a loop, which keeps one way in.
  *
  * A block that only returns goes to the end of each that jumps to it, so
  * that a way through the function which needs no frame ends without one, as
  * in LLVM's TailDuplicator.
  *
- * A loop's first block stays: an entry past it would be a second one.  The
- * successors of a block are done before it, so what was threaded is not
- * looked at again.
+ * A test that ifconvert() can turn into a conditional move stays.
  *
- * cost: a block that ends in a jump is read once, and a test of at most
- * MaxThread instructions once for each block before it.
+ * cost: a block is read three times, and at most MaxWay instructions more
+ * for each block that ends in a jump: its way is no longer than that.  Without
+ * a bound, n arms that each set a constant in front of n tests of it would read
+ * and copy n * n of them.  A way past it still ends in the test it had.
  *
  * requires rpo pred use, before ssa; breaks them */
 int
 threadvars(Fn *fn)
 {
-	enum { MaxThread = 24, MaxWork = 8 };
 	Known k;
-	Blk *b, *p;
+	Blk *b, *p, *to, **way;
 	Ins *i;
 	Con c;
-	uint n, a, work;
-	int known, changed, own, ret;
+	uint n, a, nway, end, work;
+	char *kind;
+	int any, changed;
 	Ref r;
 
 	changed = 0;
-	k.gen = 0;
-	k.cur = 0;
+	kind = alloc(fn->nblk);
+	any = 0;
 	for (n=fn->nblk; n-->1;) {
 		b = fn->rpo[n];
-		ret = isret(b->jmp.type);
-		if (!ret && (b->jmp.type != Jjnz || b->s1 == b->s2
-		|| b->s1->phi || b->s2->phi))
+		/* a join that leads to no test is of no use */
+		if (b->jmp.type != Jjmp || kind[b->s1->id] >= TJoin)
+			kind[n] = threadkind(fn, b);
+		any |= kind[n];
+	}
+	if (!any)
+		return 0;
+	k.gen = alloc(fn->ntmp * sizeof k.gen[0]);
+	k.con = alloc(fn->ntmp * sizeof k.con[0]);
+	k.cur = 0;
+
+	/* What is known: from p on, over each block that p decides. A block in
+	 * front of p has gone on already, so p is still what it was. */
+	way = vnew(0, sizeof way[0], PFn);
+	for (n=0; n<fn->nblk; n++) {
+		p = fn->rpo[n];
+		if (p->jmp.type != Jjmp || kind[p->s1->id] < TJoin)
 			continue;
-		if (b->phi || b->nins > MaxThread)
-			continue;
-		for (a=0; a<b->npred; a++)
-			if (b->pred[a]->id >= b->id)
+		k.cur++;
+		knownjmp(fn, &k, p);
+		for (i=p->ins; i<&p->ins[p->nins]; i++)
+			knownins(fn, &k, i);
+		nway = end = work = 0;
+		to = 0;
+		for (b=p->s1; kind[b->id] >= TJoin;) {
+			work += b->nins + 1;
+			if (work > MaxWay)
 				break;
-		if (a < b->npred)
-			continue;
-		work = 0;
-		for (i=b->ins; i<&b->ins[b->nins]; i++)
-			if (rtype(i->to) == RTmp && fn->tmp[i->to.val].phi)
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				knownins(fn, &k, i);
+			vgrow(&way, ++nway);
+			way[nway-1] = b;
+			if (b->jmp.type == Jjmp)
+				b = b->s1;
+			else if (knownref(fn, &k, b->jmp.arg, &c)
+			&& c.type == CBits) {
+				b = (uint32_t)c.bits.i ? b->s1 : b->s2;
+				to = b;
+				end = nway;
+			} else
 				break;
-			else if (i->op == Onop || i->op == Odbgloc || i->op == Ocopy)
-				continue;
-			else if (++work > MaxWork
-			|| !(is_pure_int_op(i) || (ret && i->op == Oretval)))
-				break;
-		if (i < &b->ins[b->nins])
-			continue;
-		if (!k.gen) {
-			k.gen = alloc(fn->ntmp * sizeof k.gen[0]);
-			k.set = alloc(fn->ntmp * sizeof k.set[0]);
-			k.con = alloc(fn->ntmp * sizeof k.con[0]);
 		}
+		if (!end)
+			continue;
+		for (a=0; a<end; a++)
+			copyend(p, way[a]);
+		p->s1 = to;
+		if (kind[to->id] == TRet)
+			endas(fn, p, to, kind);
+		changed = 1;
+	}
+
+	/* What is not: a test alone, and the way out. The successors of a block
+	 * are done before it. */
+	for (n=fn->nblk; n-->1;) {
+		b = fn->rpo[n];
+		if (kind[n] != TRet && kind[n] != TBare)
+			continue;
 		for (a=0; a<b->npred; a++) {
 			p = b->pred[a];
-			if (p->jmp.type != Jjmp)
+			if (p->jmp.type != Jjmp || p->s1 != b)
 				continue;
-			k.cur++;
-			for (i=p->ins; i<&p->ins[p->nins]; i++)
-				knownins(fn, &k, i);
-			own = work == 0;
-			if (own && !ret && b->npred == 2 && isarm(p)) {
+			if (kind[n] == TBare && b->npred == 2 && isarm(p)) {
 				r = b->jmp.arg;
 				for (i=&b->ins[b->nins]; i-->b->ins;)
 					if (i->op == Ocopy && req(i->to, r))
 						r = i->arg[0];
-				own = rtype(r) == RTmp && k.set[r.val] == k.cur;
+				for (i=p->ins; i<&p->ins[p->nins]; i++)
+					if (req(i->to, r))
+						break;
+				if (rtype(r) != RTmp || i == &p->ins[p->nins])
+					continue;
 			}
-			for (i=b->ins; i<&b->ins[b->nins]; i++)
-				knownins(fn, &k, i);
-			known = !ret && knownref(fn, &k, b->jmp.arg, &c)
-				&& c.type == CBits;
-			if (!known && !ret && !own)
-				continue;
-			addbins(&p->ins, &p->nins, b);
-			if (known) {
-				p->s1 = (uint32_t)c.bits.i ? b->s1 : b->s2;
-			} else {
-				p->jmp = b->jmp;
-				p->s1 = b->s1;
-				p->s2 = b->s2;
-			}
-			if (b->weight > 0 && p->weight > 0)
-				b->weight = p->weight < b->weight ? b->weight - p->weight : 0;
+			endas(fn, p, b, kind);
 			changed = 1;
 		}
 	}

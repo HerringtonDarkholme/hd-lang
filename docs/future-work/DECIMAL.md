@@ -19,7 +19,7 @@ fn due(unit_price: Decimal, quantity: i64, tax_rate: Decimal) -> Decimal:
 
 ## Open questions
 
-1. Fixed 128-bit storage rather than arbitrary precision? **Recommendation: yes**; `BigInt` and big decimals stay packages. The ceiling is 28 digits in all: at 18 decimals, as for an ERC-20 token amount, the largest value is about 79.2 billion units, while `new` and `to_units`, which use `i64`, stop at about 9.22 units.
+1. Fixed 128-bit storage rather than arbitrary precision? **Recommendation: yes**; big decimals stay packages, while whole numbers of any size are [`std.bigint`](../../spec/std/bigint.md). The ceiling is 28 digits in all: at 18 decimals, as for an ERC-20 token amount, the largest value is about 79.2 billion units, while `new` and `to_units`, which use `i64`, stop at about 9.22 units.
 2. JSON: write a string, as RFC 7493 advises for high-precision numbers; read a string or a JSON integer; reject a JSON fraction such as `12.5` with an error that says to send a string? **Recommendation: yes**. `from_json` and `@flatten` hold numbers as `i64`, `u64` or `f64`, so a fraction read there is already rounded. Exact fractions need `Json` numbers to keep their source text (appendix C).
 3. Should `round(2)` always give two digits, padding as well as rounding? **Recommendation: yes**, since `${x:.2}` does not apply to a user type.
 4. Should overflow panic in release builds too, where integer operators wrap? **Recommendation: yes**, as `std.time.Duration` constructors and C# `decimal` do.

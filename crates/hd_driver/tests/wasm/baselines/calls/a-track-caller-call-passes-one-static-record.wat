@@ -5,7 +5,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32)
     ;; 13 |     println(line_of())
-    i32.const 690 ;; &"1\u{1f}13\u{1f}13\u{1f}main.hd"
+    i32.const 731 ;; &"1\u{1f}13\u{1f}13\u{1f}main.hd"
     i32.const 15
     call $site_location
     drop
@@ -19,7 +19,6 @@
       local.get $t1
       call $rt:release_ref
     end
-    local.get $t0
     ;; ...
   )
 )

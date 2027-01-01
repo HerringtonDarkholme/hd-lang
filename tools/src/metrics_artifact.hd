@@ -78,7 +78,6 @@ pub fn how_note(program: &Program) -> string:
     command := match program.how:
         "wasm" => "hd FILE.wasm"
         "native-image" => "hd FILE.native"
-        "cwasm" => "hd FILE.cwasm"
         "native" => "a native executable"
         _ => "hd run"
     "${(if program.release: "release" else: "debug (no --release)")} build, run as $command"
@@ -156,22 +155,16 @@ impl Builder:
             &[for path in listed => string(path.strip_prefix(build_dir).unwrap_or(path))],
             release,
         )
-        # Both are hd modules; .native (and .cwasm from hd 0.0.16) is not an OS
-        # executable. Prefer the shipped native image unless the caller measures
+        # Both are hd modules; .native is not an OS executable. Prefer the shipped native image unless the caller measures
         # portable Wasm bytes.
         let selected: string? = if portable:
             paths.find(fn(path): path.ends_with(".wasm"))
         else:
             paths.find(fn(path): path.ends_with(".native"))
-                .or_else(fn():
-                    paths.find(fn(path): path.ends_with(".cwasm"))
-                )
         if selected.is_none():
             selected = paths.find(fn(path): path.ends_with(".wasm"))
         let how = if selected.map(fn(path): path.ends_with(".native")).unwrap_or(false):
             "native-image"
-        else if selected.map(fn(path): path.ends_with(".cwasm")).unwrap_or(false):
-            "cwasm"
         else:
             "wasm"
         if selected.is_none():
@@ -190,7 +183,7 @@ impl Builder:
             entry := stat!(artifact)
                 .map_err(fn(error): ToolError.Host("$error"))?
                 .ok_or(ToolError.Host("build artifact disappeared: $artifact"))?
-            argv := if how == "wasm" || how == "native-image" || how == "cwasm":
+            argv := if how == "wasm" || how == "native-image":
                 [
                     [for arg in &hd.argv => *arg]...,
                     string(artifact),

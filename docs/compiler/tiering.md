@@ -227,21 +227,20 @@ nothing validates an order (owner).
 ### 6.3 Pipelines As Data
 
 A `Pipeline` holds a name, `flags` (`PLAN` for the body passes, one flag
-per instance pass the driver runs, and `INLINE_COUNTS` for the link) and
+per instance pass the driver runs, and `REENTER` for the link) and
 typed `Knobs` (`max_insts`, `max_depth`, `cold_spill`).
 `pipeline(native, optimized)` of `selfhost/src/opt/pipeline.hd` picks one by
 the engine target and the level. V8 and the browser share two rows, because the knob
 measurements found one best value for both engines
 ([docs/compiler/optimizer.md](optimizer.md) §8); `native`'s
-rows add `INLINE_COUNTS` and drop `cold_spill`, and its optimized row
-adds `LOCAL_READERS`
-and `DOUBLE_ADD`, where V8's adds `REENTER`. Keying by target, not by
+rows drop `cold_spill`, and its optimized row adds `LOCAL_READERS`, where V8's
+adds `REENTER`. Keying by target, not by
 level alone, gives lowering that depends on the engine (the closure code
 field) one place to live.
 
 ### 6.4 Keys And Determinism
 
-- **The gate key** (`crates/hd_driver/src/lib.rs`, `Gates`) is part of every
+- **The gate key** (`selfhost/src/driver/run.hd`, `Gates`) is part of every
   back-half key: whether the engine is `native`, the level, the
   profile, a checked build and the owned verifier
   ([docs/compiler/optimizer.md](optimizer.md) §3.2). V8 and the

@@ -30,15 +30,16 @@ use std.rt.{Buffer, Ptr, copy_bytes, size_of}
 
 # The stable driftsort shape from Rust 1.81: long natural runs scheduled by
 # powersort, lazy stable quicksort runs that split off equal elements only
-# when a pivot repeats its ancestor, small insertion sorts, and
+# when a pivot repeats its ancestor, small sorts that choose by selects, and
 # merge-sort fallback at the quicksort depth limit. Both list families use
 # this kernel, moving elements between their room and raw scratch storage.
 # One logical run in driftsort's powersort merge tree. An unsorted run is
 # sorted lazily, only when it meets a natural run or reaches the root.
-# The kernel asks only `less`, as Rust's sorts take `is_less`: `sort` is
-# `T::lt` and `sort_by` is `compare(a, b) == Less`. A `bool` feeds the
-# partition and merge loops' selects, where an `Ordering` would be matched
-# by a branch on every element. Keep Ord comparisons static; a generic
+# The kernel asks only `less`, as Rust's sorts take `is_less`, and every
+# `less` is `cmp(a, b) == Less`, which is one comparison for a primitive. `<`
+# of a tuple or a string asks `partial_cmp`, whose `Ordering?` costs about as
+# much again. A `bool` feeds the partition and merge loops' selects, where an
+# `Ordering` would be matched by a branch on every element. Keep Ord comparisons static; a generic
 # mutable callback is stored inline in DriftByFn, borrowed once through the
 # existing sort kernel. No comparator environment is retained per comparison.
 ## How the sort decides that one item goes before another; it is the plumbing behind `sort` and `sort_by`, not something to implement.
@@ -49,11 +50,11 @@ struct DriftByOrd:
     unused: bool
 
 impl[T < Ord] DriftOrder[T] for DriftByOrd:
-    # `<` is the ascending order `Ord` agrees with (trait.cmp.ord-agree),
-    # and a relation with no branch for every primitive.
     @inline
     fn less(&mut self, left: &T, right: &T) -> bool:
-        left < right
+        match left.cmp(right):
+            .Less => true
+            _ => false
 
 struct DriftByFn[F]:
     compare: F
@@ -169,6 +170,22 @@ fn drift_natural_run[T, O < DriftOrder[T]](
             end += 1
     (end - start, descending)
 
+# Copies one element to another place. Up to 16 bytes, the copy of the whole
+# width is two loads and two stores at most, where a read and a write take
+# one of each for every field. A longer copy may be a call, so it goes by
+# fields.
+@inline(.Always)
+fn drift_move[T](to: usize, from: usize) -> void:
+    if size_of::[T]() <= 16:
+        copy_bytes(to, from, size_of::[T]())
+    else:
+        Ptr::[T] { address: to }.write(Ptr::[T] { address: from }.read())
+
+# `less` of the elements at two addresses.
+@inline(.Always)
+fn drift_less_at[T, O < DriftOrder[T]](by: &mut O, left: usize, right: usize) -> bool:
+    by.less(Ptr::[T] { address: left }.as_ref(), Ptr::[T] { address: right }.as_ref())
+
 # Stable physical merge, as Rust 1.81's `merge`: the shorter run moves to
 # scratch, then the runs merge forward from the left or backward from the
 # right. Equal elements come from the left run. Each step moves the element
@@ -199,7 +216,7 @@ fn drift_merge[T, O < DriftOrder[T]](
                 Ptr::[T] { address: from_left }.as_ref(),
             )
             from := if take_left: from_left else: from_right
-            data.offset(out).write(Ptr::[T] { address: from }.read())
+            drift_move::[T](data.offset(out).address, from)
             step := if take_left: 1 else: 0
             left += step
             right += 1 - step
@@ -220,7 +237,7 @@ fn drift_merge[T, O < DriftOrder[T]](
         )
         from := if take_left: from_left else: from_right
         out -= 1
-        data.offset(out).write(Ptr::[T] { address: from }.read())
+        drift_move::[T](data.offset(out).address, from)
         step := if take_left: 1 else: 0
         left -= step
         right -= 1 - step
@@ -283,51 +300,209 @@ fn drift_sample_median[T, O < DriftOrder[T]](
         c = drift_sample_median(items, by, c, c + eighth * 4, c + eighth * 7, eighth)
     x := drift_less(items, by, a, b)
     y := drift_less(items, by, a, c)
-    if x == y:
-        z := drift_less(items, by, b, c)
-        if z != x: c else: b
-    else:
-        a
+    z := drift_less(items, by, b, c)
+    # `a` is the median if it is below just one of the others. If not, it is
+    # the least or the greatest, and `b` is the median if it is on the same
+    # side of `c`. Each of these tests is a coin flip, so none is a branch.
+    other := if z == x: b else: c
+    if x == y: other else: a
 
-# Rust 1.81's stable partition: one pass sends left values forward and the
-# rest backward in scratch, then both groups move back, the right one
-# reversed so its order is kept. Returns the size of the left group. An
-# element goes left when it is below `pivot`, or with `le` when the pivot
-# is not below it. As `partition_one`, a select picks the slot, so no
-# branch depends on the comparison, which is a coin flip on random input.
+# A stable partition without a branch on the comparison, which is a coin
+# flip on random input. Every element is stored twice: at the end of the
+# left group, which grows in place and never passes the element just read,
+# and at the end of the right group, which grows in `room`. The comparison
+# only says which group keeps it. Then the right group moves back behind the
+# left one. An element goes left when it is below `pivot`, or with `le` when
+# the pivot is not below it. Returns the size of the left group.
+#
+# This is fluxsort's partition. Rust 1.81's stores each element once, where a
+# select says, but the right group then lies in reverse and both groups move
+# back: as many stores, twice the loads, and an address that waits for the
+# comparison. `le` is a constant of each caller, as a test of it for each
+# element would cost as much as the comparison.
+@inline(.Always)
 fn drift_partition[T, O < DriftOrder[T]](
-    items: &DriftStorage[T],
     by: &mut O,
-    scratch: &Buffer[T],
-    pivot: Ptr[T],
-    start: usize,
-    end: usize,
+    data: usize,
+    room: usize,
+    size: usize,
+    pivot: usize,
     le: bool,
 ) -> usize:
-    data := items.data
-    room := scratch.at(0)
-    let left: usize = 0
-    let back = end
-    let index = start
-    while index < end:
-        item := data.offset(index)
+    width := size_of::[T]()
+    let left = data
+    let item = data
+    stop := data + size * width
+    # Moved out for the loop and back behind it, so a small one stays in
+    # registers.
+    held := Ptr::[T] { address: pivot }.read()
+    while item < stop:
         goes := if le:
-            !by.less(pivot.as_ref(), item.as_ref())
+            !by.less(&held, Ptr::[T] { address: item }.as_ref())
         else:
-            by.less(item.as_ref(), pivot.as_ref())
-        back -= 1
-        base := if goes: start else: back
-        room.offset(base + left).write(item.read())
-        left += if goes: 1 else: 0
-        index += 1
-    copy_bytes(data.offset(start).address, room.offset(start).address, left * size_of::[T]())
-    let at = start + left
-    let from = end
-    while at < end:
-        from -= 1
-        data.offset(at).write(room.offset(from).read())
-        at += 1
-    left
+            by.less(Ptr::[T] { address: item }.as_ref(), &held)
+        drift_move::[T](room + item - left, item)
+        drift_move::[T](left, item)
+        left += (if goes: 1 else: 0) * width
+        item += width
+    Ptr::[T] { address: pivot }.write(held)
+    copy_bytes(left, room, stop - left)
+    (left - data) / width
+
+# The elements below the pivot go left.
+fn drift_partition_below[T, O < DriftOrder[T]](
+    by: &mut O,
+    data: usize,
+    room: usize,
+    size: usize,
+    pivot: usize,
+) -> usize:
+    drift_partition::[T, O](by, data, room, size, pivot, false)
+
+# The elements equal to the pivot go left too.
+fn drift_partition_equal[T, O < DriftOrder[T]](
+    by: &mut O,
+    data: usize,
+    room: usize,
+    size: usize,
+    pivot: usize,
+) -> usize:
+    drift_partition::[T, O](by, data, room, size, pivot, true)
+
+# Sorts the 4 elements from `from` into the room at `to` by 5 comparisons
+# and no branch: Rust 1.81's `sort4_stable`. The pieces of a small sort are
+# calls: in place of their calls they made each sort's code twice as much
+# larger, and no more than 3% faster.
+@inline(.Never)
+fn drift_sort_four[T, O < DriftOrder[T]](by: &mut O, from: usize, to: usize) -> void:
+    width := size_of::[T]()
+    first := drift_less_at::[T, O](by, from + width, from)
+    second := drift_less_at::[T, O](by, from + 3 * width, from + 2 * width)
+    # Two pairs, each in order: a <= b and c <= d.
+    a := from + (if first: width else: 0)
+    b := from + (if first: 0 else: width)
+    c := from + 2 * width + (if second: width else: 0)
+    d := from + 2 * width + (if second: 0 else: width)
+    # The least and the greatest element, and the two left to compare.
+    third := drift_less_at::[T, O](by, c, a)
+    fourth := drift_less_at::[T, O](by, d, b)
+    least := if third: c else: a
+    most := if fourth: b else: d
+    left := if third: a else if fourth: c else: b
+    right := if fourth: d else if third: b else: c
+    fifth := drift_less_at::[T, O](by, right, left)
+    drift_move::[T](to, least)
+    drift_move::[T](to + width, if fifth: right else: left)
+    drift_move::[T](to + 2 * width, if fifth: left else: right)
+    drift_move::[T](to + 3 * width, most)
+
+# Merges the two sorted halves of the `size` elements from `from` into the
+# room at `to`, from both ends at once: Rust 1.81's `bidirectional_merge`.
+# Each end takes `size / 2` steps whatever the elements are, so no branch
+# depends on them. An order that contradicts itself can leave the two ends
+# apart, with an element taken twice; the elements are then copied as they
+# are, so each one is there once.
+@inline(.Never)
+fn drift_merge_halves[T, O < DriftOrder[T]](
+    by: &mut O,
+    from: usize,
+    size: usize,
+    to: usize,
+) -> void:
+    width := size_of::[T]()
+    half := size / 2
+    let left = from
+    let right = from + half * width
+    let out = to
+    let left_end = right - width
+    let right_end = from + (size - 1) * width
+    let out_end = to + (size - 1) * width
+    middle := to + half * width
+    while out < middle:
+        takes_right := drift_less_at::[T, O](by, right, left)
+        drift_move::[T](out, if takes_right: right else: left)
+        right += if takes_right: width else: 0
+        left += if takes_right: 0 else: width
+        out += width
+        takes_left := drift_less_at::[T, O](by, right_end, left_end)
+        drift_move::[T](out_end, if takes_left: left_end else: right_end)
+        left_end -= if takes_left: width else: 0
+        right_end -= if takes_left: 0 else: width
+        out_end -= width
+    if size % 2 != 0:
+        rest := left <= left_end
+        drift_move::[T](out, if rest: left else: right)
+        left += if rest: width else: 0
+        right += if rest: 0 else: width
+    if left != left_end + width || right != right_end + width:
+        copy_bytes(to, from, size * width)
+
+# Sorts the 8 elements from `from` into the room at `to`, with room for 8
+# more at `spare`: Rust 1.81's `sort8_stable`.
+fn drift_sort_eight[T, O < DriftOrder[T]](by: &mut O, from: usize, to: usize, spare: usize) -> void:
+    half := 4 * size_of::[T]()
+    drift_sort_four::[T, O](by, from, spare)
+    drift_sort_four::[T, O](by, from + half, spare + half)
+    drift_merge_halves::[T, O](by, spare, 8, to)
+
+# Sorts the `size` elements from `from` into the room at `to`, whose first
+# `sorted` ones are there already, by insertion. Each one compares from its
+# old place, as a store into the room cannot change it there.
+@inline(.Never)
+fn drift_insert_rest[T, O < DriftOrder[T]](
+    by: &mut O,
+    from: usize,
+    to: usize,
+    sorted: usize,
+    size: usize,
+) -> void:
+    width := size_of::[T]()
+    let next = from + sorted * width
+    let end = to + sorted * width
+    stop := to + size * width
+    while end < stop:
+        let hole = end
+        while hole > to && drift_less_at::[T, O](by, next, hole - width):
+            drift_move::[T](hole, hole - width)
+            hole -= width
+        drift_move::[T](hole, next)
+        next += width
+        end += width
+
+# The longest run that `drift_small_sort` takes, and the elements of room
+# that it uses past the run's own length.
+SMALL := usize(32)
+SPARE := usize(16)
+
+# Rust 1.81's `small_sort_general_with_scratch`: each half is sorted into
+# the room, its first 8 or 4 elements without a branch and the rest by
+# insertion, and the halves merge back. `room` has `size + SPARE` places.
+fn drift_small_sort[T, O < DriftOrder[T]](
+    by: &mut O,
+    data: usize,
+    room: usize,
+    size: usize,
+) -> void:
+    if size < 2:
+        return
+    width := size_of::[T]()
+    half := size / 2
+    data_half := data + half * width
+    room_half := room + half * width
+    let sorted: usize = if size >= 16: 8 else if size >= 8: 4 else: 1
+    if size >= 16:
+        spare := room + size * width
+        drift_sort_eight::[T, O](by, data, room, spare)
+        drift_sort_eight::[T, O](by, data_half, room_half, spare + 8 * width)
+    else if size >= 8:
+        drift_sort_four::[T, O](by, data, room)
+        drift_sort_four::[T, O](by, data_half, room_half)
+    else:
+        drift_move::[T](room, data)
+        drift_move::[T](room_half, data_half)
+    drift_insert_rest::[T, O](by, data, room, sorted, half)
+    drift_insert_rest::[T, O](by, data_half, room_half, sorted, size - half)
+    drift_merge_halves::[T, O](by, room, size, data)
 
 # Stable quicksort with sampled pivots and a merge fallback, as Rust 1.81's
 # driftsort: the right side recurses with this pivot as its left ancestor,
@@ -348,7 +523,7 @@ fn drift_quick_sort[T, O < DriftOrder[T]](
     let last = end
     let remaining = limit
     let left_ancestor = ancestor
-    while last - first > 16:
+    while last - first > SMALL:
         if remaining == 0:
             drift_merge_sort(items, by, scratch, first, last)
             return
@@ -370,15 +545,27 @@ fn drift_quick_sort[T, O < DriftOrder[T]](
             .None => false
         let less: usize = 0
         if !equal:
-            less = drift_partition(items, by, scratch, pivot_copy, first, last, false)
+            less = drift_partition_below::[T, O](
+                by,
+                items.at(first).address,
+                scratch.at(first).address,
+                last - first,
+                pivot_copy.address,
+            )
             equal = less == 0
         if equal:
-            first += drift_partition(items, by, scratch, pivot_copy, first, last, true)
+            first += drift_partition_equal::[T, O](
+                by,
+                items.at(first).address,
+                scratch.at(first).address,
+                last - first,
+                pivot_copy.address,
+            )
             left_ancestor = .None
             continue
         drift_quick_sort(items, by, scratch, pivots, first + less, last, remaining, .Some(slot))
         last = first + less
-    drift_insertion_sort(items, by, first, last)
+    drift_small_sort::[T, O](by, items.at(first).address, scratch.at(first).address, last - first)
 
 fn drift_sort_lazy_run[T, O < DriftOrder[T]](
     items: &DriftStorage[T],
@@ -438,9 +625,10 @@ fn drift_create_run[T, O < DriftOrder[T]](
 # Driftsort's top-level policy: preserve long natural runs, keep the other
 # runs lazy for stable quicksort, and merge them in powersort order.
 fn drift_sort_range[T, O < DriftOrder[T]](items: &DriftStorage[T], size: usize, by: &mut O) -> void:
-    if size < 2:
+    # Values of no size are all the same one.
+    if size < 2 || size_of::[T]() == 0:
         return
-    if size <= 16:
+    if size <= 20:
         drift_insertion_sort(items, by, 0, size)
         return
     let (run, reversed) = drift_natural_run(items, by, 0, size)
@@ -448,7 +636,7 @@ fn drift_sort_range[T, O < DriftOrder[T]](items: &DriftStorage[T], size: usize, 
         if reversed:
             drift_reverse(items, 0, size)
         return
-    scratch := Buffer::[T].new(size)
+    scratch := Buffer::[T].new(size + SPARE)
     # One pivot copy per quicksort depth; the depth limit is 2 log2(size).
     pivots := Buffer::[T].new(2 * drift_log2(size) + 1)
     scale := drift_scale_factor(size)

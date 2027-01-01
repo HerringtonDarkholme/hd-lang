@@ -20,6 +20,7 @@
 //! acquiring `wlock`; O(output bytes) `gather` (O(0) allocation when
 //! `GATHER_BLOB_IF_CHANGED` sees no diff); O(sections) zero-copy `split`.
 
+use std::borrow::Cow;
 use std::sync::{Arc, OnceLock, RwLock};
 
 use hd_base::wire::{Reader, Writer};
@@ -99,8 +100,26 @@ impl Blob {
         }
     }
 
+    /// Without a look at the bytes: a section may be packed.
+    pub(crate) fn len(&self) -> usize {
+        match self {
+            Self::Section(s) => s.len(),
+            Self::Text(t) => t.len(),
+        }
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
-        self.as_bytes().is_empty()
+        self.len() == 0
+    }
+
+    /// The `len` bytes at `at`, or none when it ends before they do. cost: of
+    /// a packed section, the blocks that they are in.
+    fn slice(&self, at: usize, len: usize) -> Option<Cow<'_, [u8]>> {
+        let range = at..at.checked_add(len)?;
+        match self {
+            Self::Section(s) => s.read(range),
+            Self::Text(t) => t.as_bytes().get(range).map(Cow::Borrowed),
+        }
     }
 
     pub(crate) fn into_section(self) -> CacheSection {
@@ -132,7 +151,7 @@ fn slot_of(slots: &[Option<Blob>], id: u32) -> Result<Blob, String> {
 
 /// Zero-copy opaque blob arena (`BlobId` 0 = empty, `1..=N` = `slots[id - 1]`).
 #[derive(Default)]
-pub(crate) struct BlobArena {
+pub struct BlobArena {
     slots: RwLock<Vec<Option<Blob>>>,
 }
 
@@ -178,15 +197,6 @@ impl BlobArena {
         Self::push_locked(&mut g, Blob::Text(text))
     }
 
-    pub(crate) fn push_bytes(&self, bytes: &[u8]) -> u32 {
-        if bytes.is_empty() {
-            return 0;
-        }
-        // Allocate before taking `wlock`.
-        let sec = CacheSection::whole(Arc::from(bytes));
-        self.push(sec)
-    }
-
     pub(crate) fn push_owned(&self, bytes: Vec<u8>) -> u32 {
         if bytes.is_empty() {
             return 0;
@@ -204,6 +214,29 @@ impl BlobArena {
         secs.into_iter()
             .map(|s| s.map_or(0, |sec| Self::push_locked(&mut g, Blob::Section(sec))))
             .collect()
+    }
+
+    pub(crate) fn push_blobs(&self, blobs: Vec<Blob>) -> Vec<u32> {
+        let mut g = wlock(&self.slots);
+        blobs
+            .into_iter()
+            .map(|b| Self::push_locked(&mut g, b))
+            .collect()
+    }
+
+    /// Reads the raw bytes of blob `id` (`0` = empty slice).
+    pub fn read(&self, id: u32) -> Result<Vec<u8>, String> {
+        Ok(self.get(id)?.as_bytes().to_vec())
+    }
+
+    /// Reads blob `id` as an `Arc<[u8]>`, sharing the allocation when whole.
+    pub fn read_arc(&self, id: u32) -> Result<Arc<[u8]>, String> {
+        Ok(self.get(id)?.into_section().into_arc())
+    }
+
+    #[cfg(feature = "testing")]
+    pub(crate) fn live_count(&self) -> usize {
+        rlock(&self.slots).iter().filter(|s| s.is_some()).count()
     }
 
     pub(crate) fn get(&self, id: u32) -> Result<Blob, String> {
@@ -300,16 +333,18 @@ impl BlobArena {
             return Err("a malformed OP_BLOB_READ request".to_owned());
         }
         let blob = self.get(id)?;
-        let bytes = blob.as_bytes();
+        if len == op::READ_LEN {
+            return Ok(u32_of(blob.len()).to_le_bytes().to_vec());
+        }
         let slice = match len {
-            op::READ_ALL => bytes.get(off..),
-            op::READ_LEN_PREFIXED => bytes.get(off..off.saturating_add(4)).and_then(|h| {
+            op::READ_ALL => blob.slice(off, blob.len().saturating_sub(off)),
+            op::READ_LEN_PREFIXED => blob.slice(off, 4).and_then(|h| {
                 let n = u32::from_le_bytes([h[0], h[1], h[2], h[3]]) as usize;
-                bytes.get(off + 4..off.saturating_add(4).saturating_add(n))
+                blob.slice(off + 4, n)
             }),
-            n => bytes.get(off..off.saturating_add(n as usize)),
+            n => blob.slice(off, n as usize),
         };
-        Ok(slice.unwrap_or_default().to_vec())
+        Ok(slice.unwrap_or_default().into_owned())
     }
 
     /// Serves `OP_BLOB_GATHER`: concatenates inline bytes, blobs, slices, and
@@ -322,14 +357,11 @@ impl BlobArena {
             Slice(Blob, usize, usize),
         }
         impl Src<'_> {
-            fn bytes(&self) -> &[u8] {
+            fn bytes(&self) -> Cow<'_, [u8]> {
                 match self {
-                    Self::Inline(b) => b,
-                    Self::Blob(s) => s.as_bytes(),
-                    Self::Slice(s, off, len) => s
-                        .as_bytes()
-                        .get(*off..off.saturating_add(*len))
-                        .unwrap_or(&[]),
+                    Self::Inline(b) => Cow::Borrowed(b),
+                    Self::Blob(s) => Cow::Borrowed(s.as_bytes()),
+                    Self::Slice(s, off, len) => s.slice(*off, *len).unwrap_or_default(),
                 }
             }
         }
@@ -377,18 +409,24 @@ impl BlobArena {
         if mode == op::GATHER_BLOB_IF_CHANGED && !changed {
             return Ok(vec![0; 9]);
         }
-        let total: usize = pieces
+        crate::open_blocks(pieces.iter().filter_map(|(src, _)| match src {
+            Src::Blob(Blob::Section(s)) => Some((s, 0..s.len())),
+            Src::Slice(Blob::Section(s), at, len) => Some((s, *at..at.saturating_add(*len))),
+            _ => None,
+        }));
+        let pieces: Vec<(Cow<'_, [u8]>, bool)> = (pieces
             .iter()
-            .map(|(s, p)| s.bytes().len() + usize::from(*p) * 4)
-            .sum();
+            .map(|(src, prefixed)| (src.bytes(), *prefixed)))
+        .collect();
+        let total: usize = (pieces.iter().map(|(b, p)| b.len() + usize::from(*p) * 4)).sum();
         let mut out = Writer {
             bytes: Vec::with_capacity(total),
         };
-        for (src, prefixed) in &pieces {
+        for (bytes, prefixed) in &pieces {
             if *prefixed {
-                out.blob(src.bytes());
+                out.blob(bytes);
             } else {
-                out.bytes.extend_from_slice(src.bytes());
+                out.bytes.extend_from_slice(bytes);
             }
         }
         if mode == op::GATHER_BYTES {
@@ -416,26 +454,30 @@ impl BlobArena {
         if !r.ok() || !r.at_end() {
             return Err("a malformed OP_BLOB_SPLIT request".to_owned());
         }
+        let wholes: Vec<CacheSection> = (items.iter())
+            .map(|&(id, ..)| self.get_section(id))
+            .collect::<Result<_, _>>()?;
+        crate::open_blocks(
+            wholes
+                .iter()
+                .zip(&items)
+                .map(|(whole, &(_, off, len, _))| (whole, off..off.saturating_add(len))),
+        );
         let mut w = Writer::default();
-        for (id, off, len, mask) in items {
-            let whole = self.get_section(id)?;
+        for ((_, off, len, mask), whole) in items.into_iter().zip(wholes) {
             let Some(slice) = off.checked_add(len).and_then(|end| whole.get(off..end)) else {
                 w.u8(0);
                 continue;
             };
-            let (mut sr, base, mut secs) =
-                (Reader::new(slice), whole.range.start + off, Vec::new());
+            let (mut sr, mut secs) = (Reader::new(slice), Vec::new());
             let mut ok = true;
             while !sr.at_end() {
-                let (start, n) = (base + sr.pos() + 4, sr.blob().len());
+                let (start, n) = (off + sr.pos() + 4, sr.blob().len());
                 if !sr.ok() {
                     ok = false;
                     break;
                 }
-                secs.push(CacheSection {
-                    bytes: Arc::clone(&whole.bytes),
-                    range: start..start + n,
-                });
+                secs.push(whole.slice(start..start + n));
             }
             if ok {
                 w.u8(1);
@@ -478,21 +520,22 @@ impl BlobArena {
             bytes: Vec::with_capacity(held.len() * 16),
         };
         for (blob, off, len) in held {
-            let bytes = blob.as_bytes();
-            let slice = if len == op::READ_ALL as usize {
-                bytes.get(off..)
+            let wanted = if len == op::READ_ALL as usize {
+                blob.len().saturating_sub(off)
             } else {
-                off.checked_add(len).and_then(|end| bytes.get(off..end))
-            }
-            .ok_or_else(|| format!("out-of-range slice {off}..+{len} in OP_BLOB_HASH"))?;
-            w.hash(hd_base::hash128(slice));
+                len
+            };
+            let slice = (blob.slice(off, wanted))
+                .ok_or_else(|| format!("out-of-range slice {off}..+{len} in OP_BLOB_HASH"))?;
+            w.hash(hd_base::hash128(&slice));
         }
         Ok(w.bytes)
     }
 
     /// Serves batched `OP_BLOB_SCAN`: `[count: u32, (id: u32, prefix_len: u8)*]`.
-    /// Scans `[n: u32, (prefix: prefix_len, len: u32, payload: len)*]` in place
-    /// without copying payload bytes, returning `[ok: u8, (n: u32, (prefix, off: u32, len: u32)*)?]`.
+    /// Reads the table of `[n: u32, (prefix: prefix_len, head_len: u32, len:
+    /// u32)*, head*, rest*]` and no more, returning `[ok: u8, (n: u32, (prefix,
+    /// head_off: u32, head_len: u32, off: u32, len: u32)*)?]`.
     pub(crate) fn op_scan(&self, r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         let items: Vec<(u32, usize)> = (0..r.count())
             .map(|_| (r.u32(), usize::from(r.u8())))
@@ -508,46 +551,54 @@ impl BlobArena {
                 .collect::<Result<_, String>>()?
         };
         let mut w = Writer::default();
-        for (blob, pfx) in held {
-            let bytes = blob.as_bytes();
-            if bytes.is_empty() {
-                w.u8(1);
-                w.u32(0);
-                continue;
-            }
-            let mut sr = Reader::new(bytes);
-            let n = sr.count();
-            let mut rows: Vec<(&[u8], u32, u32)> = Vec::with_capacity(n);
-            let mut ok = sr.ok();
-            for _ in 0..n {
-                let Some(prefix) = bytes.get(sr.pos()..sr.pos().saturating_add(pfx)) else {
-                    ok = false;
-                    break;
-                };
-                sr.skip(pfx);
-                let plen = sr.u32();
-                let poff = u32_of(sr.pos());
-                sr.skip(plen as usize);
-                if !sr.ok() {
-                    ok = false;
-                    break;
+        for (blob, prefix) in &held {
+            match scanned(blob, *prefix) {
+                Some(rows) => {
+                    w.u8(1);
+                    w.bytes.extend_from_slice(&rows);
                 }
-                rows.push((prefix, poff, plen));
-            }
-            if ok && sr.at_end() {
-                w.u8(1);
-                w.len_of(&rows);
-                for (prefix, poff, plen) in rows {
-                    w.bytes.extend_from_slice(prefix);
-                    w.u32(poff);
-                    w.u32(plen);
-                }
-            } else {
-                w.u8(0);
+                None => w.u8(0),
             }
         }
         Ok(w.bytes)
     }
+}
+
+/// The answer of [`BlobArena::op_scan`] about `blob`: none when its payloads do
+/// not fill it. cost: its table, twice.
+fn scanned(blob: &Blob, prefix: usize) -> Option<Vec<u8>> {
+    if blob.is_empty() {
+        return Some(vec![0; 4]);
+    }
+    let count = Reader::new(&blob.slice(0, 4)?).u32();
+    let table = blob.slice(4, (count as usize).checked_mul(prefix + 8)?)?;
+    let rows = || {
+        table.chunks_exact(prefix + 8).map(|row| {
+            let (prefix, lens) = row.split_at(prefix);
+            let mut lens = Reader::new(lens);
+            (prefix, lens.u32(), lens.u32())
+        })
+    };
+    let heads: u64 = rows().map(|(_, head, _)| u64::from(head)).sum();
+    let mut head_at = 4 + table.len() as u64;
+    let mut at = head_at + heads;
+    let all: u64 = rows().map(|(.., len)| u64::from(len)).sum();
+    if at + all != blob.len() as u64 {
+        return None;
+    }
+    let mut out = Writer::default();
+    out.u32(count);
+    for (prefix, head, len) in rows() {
+        out.bytes.extend_from_slice(prefix);
+        // In the blob, whose length is a u32.
+        out.u32(u32::try_from(head_at).ok()?);
+        out.u32(head);
+        out.u32(u32::try_from(at).ok()?);
+        out.u32(len);
+        head_at += u64::from(head);
+        at += u64::from(len);
+    }
+    Some(out.bytes)
 }
 
 /// Registers `sections` zero-copy in `blobs` in one lock, writing `(id, len)`

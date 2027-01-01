@@ -3,221 +3,113 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] T?.is_some[string]" (func $"impl[T] T?.is_some[string]" (param i32) (result i32)))
+  (import "fixture" "rt:panic_str" (func $rt:panic_str (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] T?.unwrap_or[string]" (func $"impl[T] T?.unwrap_or[string]" (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "PAIR.1" (global $PAIR.1 (mut i32)))
-  (import "fixture" "PAIR" (global $PAIR (mut i32)))
+  (import "fixture" "binding" (global $binding (mut i32)))
+  (import "fixture" "binding.1" (global $binding.1 (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 3 funcref))
-  (func $area (result f64) (local $t0 i32) (local $side i32) (local $r f64)
-    ;; 36 |     match SQUARE:
-    i32.const 4
-    local.set $side
+  (func $area (result f64) (local $r f64)
+    ;; 37 |         .Round(r) => r * HALF
     i32.const 1
-    local.set $t0
-    block
-      block
-        block
-          block
-    ;; 37 |         .Round(r) => r * HALF
-            block
-              block
-                block
-                  local.get $t0
-                  i32.eqz
-                  br_if 0
-                  local.get $t0
-                  i32.const 1
-                  i32.eq
-                  br_if 1
-                  br 5
-                end
-                br 2
-              end
-              br 2
-            end
+    i32.eqz
+    if
+      f64.const 0x0p+0
+      f64.const 0x1p-1
+      f64.mul
     ;; 36 |     match SQUARE:
-            unreachable
-          end
+      local.set $r
     ;; 37 |         .Round(r) => r * HALF
-          local.get $r
-          f64.const 0x1p-1
-          f64.mul
-    ;; 36 |     match SQUARE:
-          return
-        end
+    else
+      i32.const 1
+      i32.const 1
+      i32.eq
+      if
     ;; 38 |         .Square(side) => f64(side)
-        local.get $side
+        i32.const 4
         f64.convert_i32_s
     ;; 36 |     match SQUARE:
-        return
+        local.set $r
       end
-      f64.const 0x0p+0
-      return
     end
     local.get $r
   )
-  (func $main (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $main (local $t0 i32)
     ;; 42 |     if wide() == 0 || name() == "" || area() == 0.5 || NONE.is_some():
     block
-      call $wide
-      i32.const 0
-      i32.eq
-      i32.eqz
-      if
-        call $name
-        local.set $t0
-        local.tee $t1
-        local.get $t0
-        i32.const 16 ;; &NONE
-        i32.const 0
-        drop
-        local.set $t0
-        local.set $t0
-        local.set $t2
-        local.get $t0
-        i32.const 0
-        i32.eq
-        local.set $t2
-        local.get $t1
-        call $rt:release_ref
-        i32.const 0
-        local.set $t1
-        i32.const 0
-        local.set $t0
-      else
-        i32.const 1
-        local.set $t2
+      block
+        call $wide
+        i32.eqz
+        if
+        else
+          call $name
+          local.set $t0
+          call $rt:release_ref
+          local.get $t0
+          if
+            call $area
+            f64.const 0x1p-1
+            f64.eq
+            br_if 2
+            i32.const 16 ;; &NONE
+            call $"impl[T] T?.is_some[string]"
+            br_if 3
+            return
+          end
+        end
       end
-      local.get $t2
-      i32.eqz
-      if
-        call $area
-        f64.const 0x1p-1
-        f64.eq
-        local.set $t0
-      else
-        i32.const 1
-        local.set $t0
-      end
-      local.get $t0
-      i32.eqz
-      if
-        i32.const 16 ;; &NONE
-        call $"impl[T] T?.is_some[string]"
-        i32.const 0
-        local.set $t0
-        local.set $t0
-      else
-        i32.const 1
-        local.set $t0
-      end
-      local.get $t0
-      if
     ;; 43 |         panic("bad")
-        i32.const 289 ;; &"bad"
-        i32.const 3
-        i32.const 0
-        call_indirect $table0 (param i32 i32)
-        unreachable
-    ;; 42 |     if wide() == 0 || name() == "" || area() == 0.5 || NONE.is_some():
-      end
     end
+    i32.const 289 ;; &"bad"
+    i32.const 3
+    call $rt:panic_str
+    unreachable
   )
-  (func $init.init (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 f64)
-    block
-    ;; 17 | let WIDE: u32 = u32(WIDTH)
-      i32.const 3
-      local.set $t0
+  (func $init.init (local $t0 i32)
     ;; 20 | let NONE: string? = .None
-      i32.const 0
-      i32.const 0
-      local.set $t0
-      local.set $t1
-      i32.const 16 ;; &NONE
-      local.set $t2
-      local.get $t2
-      local.get $t1
-      i32.store $heap
-      local.get $t2
-      local.get $t0
-      i32.store $heap offset=4
-    ;; 21 | let SOME: string? = "abc"
-      i32.const 292 ;; &"abc"
-      i32.const 3
-      local.set $t0
-      local.set $t0
-    ;; 22 | let SPAN = Span { lo: 1, hi: WIDE }
-      i32.const 3
-      local.set $t0
-      i32.const 1
-      local.set $t0
+    i32.const 16 ;; &NONE
+    i32.const 0
+    i32.store $heap
+    i32.const 16 ;; &NONE
+    i32.const 0
+    i32.store $heap offset=4
     ;; 23 | let PAIR = (HALF, NAME == "x")
-      f64.const 0x1p-1
-      local.set $t3
-      i32.const 295 ;; &"span"
-      i32.const 4
-      local.set $t0
-      local.set $t1
-      local.get $t1
-      local.get $t0
-      i32.const 299 ;; &"x"
-      i32.const 1
-      drop
-      local.set $t0
-      local.set $t1
-      local.set $t2
-      local.get $t1
-      i32.const 1
-      i32.eq
-      local.set $t1
-      local.get $t2
-      local.get $t0
-      local.get $t1
-      select
-      local.set $t2
-      local.get $t1
-      local.get $t2
-      i32.load8_u $heap
-      i32.const 120
-      i32.eq
-      i32.and
-      local.set $t0
-      local.get $t3
-      local.get $t0
-      global.set $PAIR.1
-      global.set $PAIR
-    ;; 24 | let SQUARE: Shape = .Square(4)
-      i32.const 1
-      i32.const 4
-      f64.const 0x0p+0
-      local.set $t3
-      local.set $t0
-      local.set $t0
-    end
+    i32.const 4
+    i32.const 1
+    i32.eq
+    local.set $t0
+    f64.const 0x1p-1
+    global.set $binding
+    local.get $t0
+    i32.const 295 ;; &"span"
+    i32.const 299 ;; &"x"
+    local.get $t0
+    select
+    i32.load8_u $heap
+    i32.const 120
+    i32.eq
+    i32.and
+    global.set $binding.1
   )
-  (func $wide (result i32) (local $t0 i64)
+  (func $wide (result i32)
     ;; 28 |     WIDE + SPAN.hi
     i32.const 3
-    i64.extend_i32_u
-    i32.const 3
-    i64.extend_i32_u
-    i64.add
-    local.tee $t0
-    i64.const 4294967295
-    i64.gt_u
+    i32.const -4
+    i32.gt_u
     if
       call $rt:panic
       unreachable
     end
-    local.get $t0
-    i32.wrap_i64
+    i32.const 6
   )
   (func $name (result i32 i32)
     ;; 32 |     SOME.unwrap_or(NAME)
     i32.const 292 ;; &"abc"
-    call $retain
+    if
+      i32.const 292 ;; &"abc"
+      call $retain
+    end
     i32.const 295 ;; &"span"
     call $retain
     i32.const 292 ;; &"abc"
@@ -232,71 +124,50 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap_floor" (global $heap_floor i32))
-  (import "fixture" "PAIR.1" (global $PAIR.1 (mut i32)))
-  (import "fixture" "PAIR" (global $PAIR (mut i32)))
+  (import "fixture" "binding" (global $binding (mut i32)))
+  (import "fixture" "binding.1" (global $binding.1 (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $area (result f64) (local $side i32)
-    ;; 36 |     match SQUARE:
-    i32.const 4
-    local.set $side
-    block
-      block
-    ;; 37 |         .Round(r) => r * HALF
-        block
-          block
-            block
-              br 1
-            end
-          end
-          br 1
-        end
-    ;; 36 |     match SQUARE:
-      end
+  (func $area (result f64)
     ;; 38 |         .Square(side) => f64(side)
-      local.get $side
-      f64.convert_i32_s
-    ;; 36 |     match SQUARE:
-      return
-    end
-    unreachable
+    i32.const 4
+    f64.convert_i32_s
   )
   (func $main (local $t0 i32) (local $t1 i32)
     ;; 42 |     if wide() == 0 || name() == "" || area() == 0.5 || NONE.is_some():
     block
-      call $wide
-      if
-        call $name
-        i32.eqz
-        local.set $t0
-        local.tee $t1
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $t1
-          call $rt:release_ref
-        end
-        local.get $t0
+      block
+        call $wide
         i32.eqz
         if
-          call $area
-          f64.const 0x1p-1
-          f64.eq
-          i32.eqz
+        else
+          call $name
+          local.set $t0
+          local.tee $t1
+          global.get $heap_floor
+          i32.ge_u
           if
+            local.get $t1
+            call $rt:release_ref
+          end
+          local.get $t0
+          if
+            call $area
+            f64.const 0x1p-1
+            f64.eq
+            br_if 2
             i32.const 16 ;; &NONE
             i32.load $heap
-            i32.eqz
             br_if 3
+            return
           end
         end
       end
     ;; 43 |         panic("bad")
-      call $rt:panic
-      unreachable
-    ;; 42 |     if wide() == 0 || name() == "" || area() == 0.5 || NONE.is_some():
     end
+    call $rt:panic
+    unreachable
   )
-  (func $init.init (local $t0 i32)
+  (func $init.init
     ;; 20 | let NONE: string? = .None
     i32.const 16 ;; &NONE
     i32.const 0
@@ -305,6 +176,8 @@
     i32.const 0
     i32.store $heap offset=4
     ;; 23 | let PAIR = (HALF, NAME == "x")
+    f64.const 0x1p-1
+    global.set $binding
     i32.const 0
     i32.const 249 ;; &"span"
     i32.const 253 ;; &"x"
@@ -314,11 +187,7 @@
     i32.const 120
     i32.eq
     i32.and
-    local.set $t0
-    f64.const 0x1p-1
-    local.get $t0
-    global.set $PAIR.1
-    global.set $PAIR
+    global.set $binding.1
   )
   (func $wide (result i32)
     ;; 28 |     WIDE + SPAN.hi
@@ -326,11 +195,7 @@
   )
   (func $name (result i32 i32)
     ;; 32 |     SOME.unwrap_or(NAME)
-    block
-      i32.const 246 ;; &"abc"
-      i32.const 3
-      return
-    end
-    unreachable
+    i32.const 246 ;; &"abc"
+    i32.const 3
   )
 )

@@ -7,7 +7,6 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl['s] Scope['s].spawn[u64]" (func $"impl['s] Scope['s].spawn[u64]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Send] Handle[T].join[u64]" (func $"impl[T < Send] Handle[T].join[u64]" (param i32) (result i64)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "held_locks" (global $held_locks (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
   (import "fixture" "table0" (table $table0 8 funcref))
@@ -19,68 +18,67 @@
     i32.const 24 ;; &FLAG
     i32.atomic.load $heap
     i64.extend_i32_u
-    i32.wrap_i64
-    i64.extend_i32_u
     i64.add
     i64.const 2
     call $add
     i64.add
   )
-  (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (local $remaining i64) (local $at i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (local $result.0 i32) (local $at i32) (local $result.1 i32) (local $remaining i64) (local $t0 i32) (local $t1 i32)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     i32.const 3
     call $"scope[u64, main#closure1]"
-    ;; 38 |     println("$total")
     local.tee $remaining
+    ;; 38 |     println("$total")
     call $unsigned_width
     local.tee $at
-    local.tee $t0
+    local.tee $result.1
     i32.const 16
-    local.set $t1
+    local.set $result.0
     if
-      local.get $t0
+      local.get $result.1
       i32.const 0
       call $rt:new
-      local.set $t1
+      local.set $result.0
     end
-    local.get $t1
+    local.get $result.0
     local.get $at
     i32.add
     local.set $at
-    block
-      i32.const 0
-      local.set $t2
-      loop
-        local.get $at
-        local.get $remaining
-        local.get $t2
-        i32.const 1
-        i32.shl
-        i32.const 1
-        i32.or
-        local.tee $t2
-        call $main'2
-        local.set $t3
-        local.set $remaining
-        local.set $at
-        local.get $t3
-        i32.eqz
-        br_if 0
-      end
-      br 0
+    i32.const 0
+    local.set $t0
+    loop
+      local.get $at
+      local.get $remaining
+      local.get $t0
+      i32.const 1
+      i32.shl
+      i32.const 1
+      i32.or
+      local.tee $t0
+      call $main'2
+      local.set $t1
+      local.set $remaining
+      local.set $at
+      local.get $t1
+      i32.eqz
+      br_if 0
     end
-    local.get $t1
-    local.get $t0
+    local.get $result.0
+    local.get $result.1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
-    local.get $t1
-    global.get $heap_floor
-    i32.ge_u
+    local.get $result.0
     if
-      local.get $t1
-      call $rt:release_known
+      local.get $result.0
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $result.0
+        call $rt:release_known
+      end
     end
   )
   (func $init.init
@@ -125,11 +123,11 @@
     local.get $t0
     i64.load $heap
     local.set $n
-    i32.const 40
     global.get $held_locks
     i32.const -1
     i32.add
     global.set $held_locks
+    i32.const 40
     i32.const 0
     i32.atomic.rmw.xchg
     i32.const 2
@@ -171,11 +169,12 @@
           i64.const 10
           i64.div_u
           local.tee $remaining
-          i64.eqz
-          br_if 2
-          br 0
-        end
+          i64.const 0
+          i64.ne
+          br_if 0
     ;; (no span)
+          br 2
+        end
         local.get $t0
         i32.const 1
         i32.sub

@@ -7,38 +7,28 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $outer (param $callback i32) (result i32) (local $t0 i64)
     ;; 21 |     callback() + middle(callback)
-    block
-      local.get $callback
-      i32.const 0
-      local.get $callback
-      i32.load $heap
-      call_indirect $table0 (param i32 i32) (result i32)
-      local.get $callback
-      i32.const 0
-      local.set $callback
-      call $middle
-      local.set $callback
-      i64.extend_i32_s
-      local.get $callback
-      i64.extend_i32_s
-      i64.add
-      local.tee $t0
-      i64.const 2147483647
-      i64.gt_s
-      local.get $t0
-      i64.const -2147483648
-      i64.lt_s
-      i32.or
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t0
-      i32.wrap_i64
-      local.set $callback
+    local.get $callback
+    i32.const 0
+    local.get $callback
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    i64.extend_i32_s
+    local.get $callback
+    call $middle
+    i64.extend_i32_s
+    i64.add
+    local.tee $t0
+    i32.wrap_i64
+    local.tee $callback
+    i64.extend_i32_s
+    local.get $t0
+    i64.ne
+    if
+      call $rt:panic
+      unreachable
     end
     local.get $callback
   )
@@ -50,39 +40,24 @@
     local.get $provider0.vtable
     call $"println[i32]"
   )
-  (func $middle (param $callback i32) (result i32) (local $work.0 i32) (local $t1 i32) (local $t0 i32)
-    ;; 16 |     work := fn() -> i32: callback() + leaf(callback)
-    block
-      i32.const 5
-      local.get $callback
-      i32.const 0
-      local.set $callback
-      local.set $work.0
+  (func $middle (param $callback i32) (result i32) (local $t0 i32)
     ;; 17 |     invoke(work)
-      local.get $work.0
-      local.set $t0
-      local.set $t1
-      i32.const 0
-      local.set $work.0
-      i32.const 0
-      local.set $work.0
-      i32.const 8
-      i32.const -2147450878
-      call $rt:new/class-1
-      local.tee $work.0
-      local.get $t1
-      i32.store $heap
-      local.get $work.0
-      local.get $t0
-      i32.store $heap offset=4
-      local.get $work.0
-      call $invoke
-    ;; 16 |     work := fn() -> i32: callback() + leaf(callback)
-      local.get $callback
-      call $rt:release_known
-      local.set $callback
-    end
+    i32.const 8
+    i32.const -2147450878
+    call $rt:new/class-1
+    local.tee $t0
+    i32.const 4
+    i32.store $heap
+    local.get $t0
     local.get $callback
+    i32.store $heap offset=4
+    local.get $t0
+    call $invoke
+    local.set $t0
+    ;; 16 |     work := fn() -> i32: callback() + leaf(callback)
+    i32.const 0
+    call $rt:release_known
+    local.get $t0
   )
   (func $invoke (param $callback i32) (result i32)
     ;; 12 |     callback()
@@ -114,35 +89,25 @@
     i32.load $heap offset=4
     local.tee $env
     call $retain_known
-    block
-      local.get $env
-      i32.const 0
-      local.get $env
-      i32.load $heap
-      call_indirect $table0 (param i32 i32) (result i32)
-      local.get $env
-      i32.const 0
-      local.set $env
-      call $leaf
-      local.set $env
-      i64.extend_i32_s
-      local.get $env
-      i64.extend_i32_s
-      i64.add
-      local.tee $t0
-      i64.const 2147483647
-      i64.gt_s
-      local.get $t0
-      i64.const -2147483648
-      i64.lt_s
-      i32.or
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t0
-      i32.wrap_i64
-      local.set $env
+    local.get $env
+    i32.const 0
+    local.get $env
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    i64.extend_i32_s
+    local.get $env
+    call $leaf
+    i64.extend_i32_s
+    i64.add
+    local.tee $t0
+    i32.wrap_i64
+    local.tee $env
+    i64.extend_i32_s
+    local.get $t0
+    i64.ne
+    if
+      call $rt:panic
+      unreachable
     end
     local.get $env
   )
@@ -155,38 +120,28 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $outer (param $callback i32) (result i32) (local $t0 i64)
     ;; 21 |     callback() + middle(callback)
-    block
-      local.get $callback
-      i32.const 0
-      local.get $callback
-      i32.load $heap
-      call_indirect $table0 (param i32 i32) (result i32)
-      local.get $callback
-      i32.const 0
-      local.set $callback
-      call $middle
-      local.set $callback
-      i64.extend_i32_s
-      local.get $callback
-      i64.extend_i32_s
-      i64.add
-      local.tee $t0
-      i64.const 2147483647
-      i64.gt_s
-      local.get $t0
-      i64.const -2147483648
-      i64.lt_s
-      i32.or
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t0
-      i32.wrap_i64
-      local.set $callback
+    local.get $callback
+    i32.const 0
+    local.get $callback
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    i64.extend_i32_s
+    local.get $callback
+    call $middle
+    i64.extend_i32_s
+    i64.add
+    local.tee $t0
+    i32.wrap_i64
+    local.tee $callback
+    i64.extend_i32_s
+    local.get $t0
+    i64.ne
+    if
+      call $rt:panic
+      unreachable
     end
     local.get $callback
   )
@@ -198,39 +153,24 @@
     local.get $provider0.vtable
     call $"println[i32]"
   )
-  (func $middle (param $callback i32) (result i32) (local $work.0 i32) (local $t1 i32) (local $t0 i32)
-    ;; 16 |     work := fn() -> i32: callback() + leaf(callback)
-    block
-      i32.const 5
-      local.get $callback
-      i32.const 0
-      local.set $callback
-      local.set $work.0
+  (func $middle (param $callback i32) (result i32) (local $t0 i32)
     ;; 17 |     invoke(work)
-      local.get $work.0
-      local.set $t0
-      local.set $t1
-      i32.const 0
-      local.set $work.0
-      i32.const 0
-      local.set $work.0
-      i32.const 8
-      i32.const -2147450878
-      call $rt:new
-      local.tee $work.0
-      local.get $t1
-      i32.store $heap
-      local.get $work.0
-      local.get $t0
-      i32.store $heap offset=4
-      local.get $work.0
-      call $invoke
-    ;; 16 |     work := fn() -> i32: callback() + leaf(callback)
-      local.get $callback
-      call $rt:release_known
-      local.set $callback
-    end
+    i32.const 8
+    i32.const -2147450878
+    call $rt:new
+    local.tee $t0
+    i32.const 4
+    i32.store $heap
+    local.get $t0
     local.get $callback
+    i32.store $heap offset=4
+    local.get $t0
+    call $invoke
+    local.set $t0
+    ;; 16 |     work := fn() -> i32: callback() + leaf(callback)
+    i32.const 0
+    call $rt:release_known
+    local.get $t0
   )
   (func $invoke (param $callback i32) (result i32)
     ;; 12 |     callback()
@@ -262,35 +202,25 @@
     i32.load $heap offset=4
     local.tee $env
     call $rt:retain_known
-    block
-      local.get $env
-      i32.const 0
-      local.get $env
-      i32.load $heap
-      call_indirect $table0 (param i32 i32) (result i32)
-      local.get $env
-      i32.const 0
-      local.set $env
-      call $leaf
-      local.set $env
-      i64.extend_i32_s
-      local.get $env
-      i64.extend_i32_s
-      i64.add
-      local.tee $t0
-      i64.const 2147483647
-      i64.gt_s
-      local.get $t0
-      i64.const -2147483648
-      i64.lt_s
-      i32.or
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t0
-      i32.wrap_i64
-      local.set $env
+    local.get $env
+    i32.const 0
+    local.get $env
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    i64.extend_i32_s
+    local.get $env
+    call $leaf
+    i64.extend_i32_s
+    i64.add
+    local.tee $t0
+    i32.wrap_i64
+    local.tee $env
+    i64.extend_i32_s
+    local.get $t0
+    i64.ne
+    if
+      call $rt:panic
+      unreachable
     end
     local.get $env
   )
@@ -332,7 +262,7 @@
     call $outer'2
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[i32]"
+    call $"println[i32]"
   )
   (func $outer'2 (param $callback i32) (result i32)
     ;; 21 |     callback() + middle(callback)
@@ -357,8 +287,8 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $callback
     ;; 17 |     invoke(work)
+    local.get $callback
     if
       local.get $callback
       i32.const 8
@@ -446,8 +376,8 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $callback
     ;; 17 |     invoke(work)
+    local.get $callback
     if
       local.get $callback
       i32.const 8
@@ -504,9 +434,8 @@
     local.get $env
     i32.load $heap offset=4
     local.tee $env
-    local.tee $ctx
     i32.const 0
-    local.get $ctx
+    local.get $env
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $env
@@ -555,7 +484,7 @@
     call $outer'2
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[i32]"
+    call $"println[i32]"
   )
   (func $outer'2 (param $callback i32) (result i32)
     ;; 21 |     callback() + middle(callback)
@@ -584,8 +513,8 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $callback
     ;; 17 |     invoke(work)
+    local.get $callback
     if
       local.get $callback
       i32.const 8
@@ -604,7 +533,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 2
+    i32.const 1
     i32.store $heap offset=8
     local.get $t0
     local.get $callback
@@ -685,8 +614,8 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $callback
     ;; 17 |     invoke(work)
+    local.get $callback
     if
       local.get $callback
       i32.const 8
@@ -705,7 +634,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 3
+    i32.const 2
     i32.store $heap offset=8
     local.get $t0
     local.get $callback
@@ -755,9 +684,8 @@
     local.get $env
     i32.load $heap offset=4
     local.tee $env
-    local.tee $ctx
     i32.const 0
-    local.get $ctx
+    local.get $env
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $env

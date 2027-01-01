@@ -7,7 +7,7 @@ use hd_host::internals::engine_config;
 #[test]
 fn a_shared_wasm64_heap_grows_to_all_it_declares() -> Result<(), Box<dyn std::error::Error>> {
     let engine = Engine::new(&engine_config(EngineConfig::default()))?;
-    // `hd_driver::wasm::shared_heap_pages(WasmTarget::Wasm64)`: 16 GiB.
+    // What `outside` of `selfhost/src/link/write.hd` declares: 16 GiB.
     let most = 0x40000;
     let ty = MemoryTypeBuilder::new()
         .memory64(true)

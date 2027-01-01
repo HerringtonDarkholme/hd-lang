@@ -2,53 +2,51 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $copy (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $n i32) (result i64) (local $alignment i32) (local $ys.len i32) (local $t1 i32) (local $value i64) (local $s i64) (local $t0 i32)
+  (func $copy (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $n i32) (result i64) (local $ys.buffer.ptr i32) (local $ys.len i32) (local $t1 i32) (local $t0 i32) (local $s i64)
     ;; ...
     ;; 13 |     for i in 0..xs.len():
     local.get $xs.len
-    local.tee $n
+    local.set $n
+    local.get $xs.len
     local.get $xs.len
     i32.ge_u
     if
       local.get $xs.len
       local.set $n
     end
-    local.get $n
     local.get $ys.len
-    i32.ge_u
+    local.get $n
+    i32.le_u
     if
       local.get $ys.len
       local.set $n
     end
-    block
-      loop
-        local.get $t0
-        local.get $n
-        i32.ge_u
-        br_if 1
+    loop
+      local.get $t0
+      local.get $n
+      i32.lt_u
+      if
         local.get $t0
         local.tee $t1
         i32.const 1
         i32.add
         local.set $t0
     ;; 14 |         ys[i] = xs[i]
+        local.get $ys.buffer.ptr
+        local.get $t1
+        i32.const 8
+        i32.mul
+        i32.add
         local.get $xs.buffer.ptr
         local.get $t1
         i32.const 8
         i32.mul
         i32.add
         i64.load $heap
-        local.set $value
-        local.get $alignment
-        local.get $t1
-        i32.const 8
-        i32.mul
-        i32.add
-        local.get $value
         i64.store $heap
     ;; 15 |         s = s + ys[i]
         local.get $s
-        local.get $alignment
+        local.get $ys.buffer.ptr
         local.get $t1
         i32.const 8
         i32.mul
@@ -57,26 +55,24 @@
         i64.add
         local.set $s
     ;; 13 |     for i in 0..xs.len():
-        br 0
+        br 1
       end
     end
     local.get $t0
+    local.tee $t1
     local.get $xs.len
     i32.lt_u
     if
-      local.get $t0
+      local.get $t1
       local.get $xs.len
       i32.ge_u
       if
     ;; 14 |         ys[i] = xs[i]
         call $rt:panic
         unreachable
-    ;; 13 |     for i in 0..xs.len():
       end
-    ;; 14 |         ys[i] = xs[i]
       call $rt:panic
       unreachable
-    ;; 13 |     for i in 0..xs.len():
     end
     ;; ...
   )

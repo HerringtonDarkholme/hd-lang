@@ -7,7 +7,9 @@
 # keys HMAC (RFC 2104). Go's crypto/internal/fips140 digests share the
 # same shape.
 use std.crypto.Digest
+use std.crypto.words_internal.put_long_be
 use std.mem.take
+use std.rt.{AsSpan, copy_bytes, store_u64}
 
 ## A digest's chaining value and compression function.
 pub trait BlockState:
@@ -19,8 +21,10 @@ pub trait BlockState:
     fn little_endian() -> bool
     ## The state after the block of `bytes` from `at`.
     fn compress(self, bytes: &List[u8], at: usize) -> Self
-    ## The digest bytes of a final state.
-    fn digest(self) -> List[u8]
+    ## The digest's size in bytes.
+    fn digest_size() -> usize
+    ## Writes the digest of a final state, `digest_size()` bytes, at the heap address `to`.
+    fn write(self, to: usize) -> void
 
 ## A hash computation over state `S` that takes its input in pieces.
 pub struct BlockHash[S < BlockState]:
@@ -67,20 +71,18 @@ impl[S < Copy & BlockState] BlockHash[S]:
         let state = self.state
         let mut block = take(&mut self.block)
         n := bytes.len()
+        held := block.len()
         let at: usize = 0
-        if block.len() > 0:
-            while at < n && block.len() < size:
-                block.push(bytes[at])
-                at += 1
-            if block.len() == size:
+        if held > 0:
+            at = if n < size - held: n else: size - held
+            append(&mut block, bytes, 0, at, size)
+            if held + at == size:
                 state = state.compress(&block, 0)
                 block.clear()
         while n - at >= size:
             state = state.compress(bytes, at)
             at += size
-        while at < n:
-            block.push(bytes[at])
-            at += 1
+        append(&mut block, bytes, at, n - at, size)
         low := self.length_low.wrapping_add(u64(n))
         if low < self.length_low:
             self.length_high = self.length_high.wrapping_add(1)
@@ -98,27 +100,100 @@ impl[S < Copy & BlockState] BlockHash[S]:
         outer.absorb(&inner.bytes)
         outer.finish_plain()
 
-    # The digest of the bytes hashed so far, ignoring any HMAC key: the
-    # partial block, a 1 bit, zeros up to the length field, then the
-    # length in bits. At most two blocks.
+    # The digest of the bytes hashed so far, ignoring any HMAC key.
     fn finish_plain(&self) -> Digest:
-        size := S::block_size()
-        # Padding must leave the partial block available for later updates.
-        let mut last = self.block.clone()
-        last.push(128)
-        while last.len() % size != size - size / 8:
-            last.push(0)
-        bits := self.length_low << 3
-        if size == 128:
-            high := (self.length_high << 3) | (self.length_low >> 61)
-            for index in 0..8:
-                last.push(u8(high >> u32(56 - 8 * index)))
-        for index in 0..8:
-            shift := if S::little_endian(): 8 * index else: 56 - 8 * index
-            last.push(u8(bits >> u32(shift)))
-        let state = self.state
-        let at: usize = 0
-        while at < last.len():
-            state = state.compress(&last, at)
-            at += size
-        Digest { bytes: state.digest() }
+        finish(self.state, &self.block, 0, self.length_low, self.length_high)
+
+## The digest of `bytes` alone. It copies only the last, partial block, and straight from `bytes`.
+pub fn digest_of[S < Copy & BlockState](bytes: &List[u8]) -> Digest:
+    size := S::block_size()
+    let state = S::initial()
+    let at: usize = 0
+    while bytes.len() - at >= size:
+        state = state.compress(bytes, at)
+        at += size
+    finish(state, bytes, at, u64(bytes.len()), 0)
+
+# Adds the `count` bytes of `bytes` from `at` to `block`, a partial block of a
+# hash whose blocks have `size` bytes: one allocation, and one copy a call.
+fn append(block: &mut List[u8], bytes: &List[u8], at: usize, count: usize, size: usize) -> void:
+    if count == 0:
+        return
+    held := block.len()
+    if block.capacity() < size:
+        block.reserve(size - held)
+    block.resize(held + count, 0)
+    copy_bytes(block.span_base().address + held, bytes.span_base().address + at, count)
+
+# The digest of a message of `low` and `high` bytes whose whole blocks are in
+# `state` and whose last, partial one is `bytes` from `at` on. That block gets a
+# 1 bit, zeros up to the length field, then the length in bits: one block, or
+# two if the field has no room in the first.
+# cost: one allocation besides the digest's, of the blocks at their size.
+fn finish[S < Copy & BlockState](
+    state: S,
+    bytes: &List[u8],
+    at: usize,
+    low: u64,
+    high: u64,
+) -> Digest:
+    size := S::block_size()
+    held := bytes.len() - at
+    length := if held < size - size / 8: size else: 2 * size
+    let mut last = List::filled(length, 0u8)
+    start := last.span_base().address
+    copy_bytes(start, bytes.span_base().address + at, held)
+    last[held] = 128
+    bits := low << 3
+    if S::little_endian():
+        store_u64(start + length - 8, bits)
+    else:
+        put_long_be(start + length - 8, bits)
+    if size == 128:
+        put_long_be(start + length - 16, (high << 3) | (low >> 61))
+    let state = state.compress(&last, 0)
+    if length > size:
+        state = state.compress(&last, size)
+    digest := List::filled(S::digest_size(), 0u8)
+    state.write(digest.span_base().address)
+    Digest { bytes: digest }
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use std.crypto.md5.{Md5, md5}
+    use std.crypto.sha1.{Sha1, sha1}
+    use std.crypto.sha256.{Sha256, sha256}
+    use std.crypto.sha512.{Sha512, sha512}
+
+    fn message(length: usize) -> List[u8]:
+        [for i in 0..length => u8((i * 7 + 3) % 256)]
+
+    # The expected hashes are Python hashlib's (OpenSSL): the hash of the
+    # digests of every message of 0 to 299 bytes, in order.
+    it("every length of a last block, hashed whole and in two pieces"):
+        md := Md5::new()
+        one := Sha1::new()
+        two := Sha256::new()
+        five := Sha512::new()
+        for length in 0..300usize:
+            all := message(length)
+            first := all.slice(0, length / 3)
+            second := all.slice(length / 3, length)
+            _ := md.update(&md5(&all).bytes)
+            _ := one.update(&sha1(&all).bytes)
+            _ := two.update(&sha256(&all).bytes)
+            _ := five.update(&sha512(&all).bytes)
+            assert(Md5::new().update(&first).update(&second).finish() == md5(&all))
+            assert(Sha1::new().update(&first).update(&second).finish() == sha1(&all))
+            assert(Sha256::new().update(&first).update(&second).finish() == sha256(&all))
+            assert(Sha512::new().update(&first).update(&second).finish() == sha512(&all))
+        assert_equal(md.finish().to_hex(), "7822672476780d31feb48545a90bc2ae")
+        assert_equal(one.finish().to_hex(), "ca9349a03c700fe25e6c2cde997aa96ac2227d8a")
+        assert_equal(
+            two.finish().to_hex(),
+            "7b074096cabb18dd0d1b468a173cb2f97f80e952525bca29542e606fd6d0753a",
+        )
+        assert_equal(
+            five.finish().to_hex(),
+            "ef606bab51d67f7cb5a90635c7fcde9f432e07fcdf712be07573dfce3f71136c5e01c111214f5e2038133624ee53638b903fa4383bcee60d1b5aa63a5aac7c77",
+        )

@@ -3,25 +3,26 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (func $"impl Pair.take" (param $this.token i32) (param $this.n i32) (result i32) (local $t0 i64)
-    ;; 31 |         let mut held = this
-    local.get $this.token
-    ;; 33 |         held.token.id = 0
-    i32.const 0
     ;; 34 |         id + held.n
+    i32.const 0
     local.get $this.n
     call $rt:release_spilled
+    local.get $this.token
     i64.extend_i32_u
     local.get $this.n
     i64.extend_i32_u
     i64.add
     local.tee $t0
-    i64.const 4294967295
-    i64.gt_u
+    i32.wrap_i64
+    local.tee $this.token
+    i64.extend_i32_u
+    local.get $t0
+    i64.ne
     if
       call $rt:panic
       unreachable
+    ;; 31 |         let mut held = this
     end
-    local.get $t0
-    i32.wrap_i64
+    local.get $this.token
   )
 )

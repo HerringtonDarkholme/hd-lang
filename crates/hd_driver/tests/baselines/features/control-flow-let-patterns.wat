@@ -7,54 +7,42 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (func $present (param $o.0 i32) (param $o.1 i32) (result i32)
     ;; 24 |     let .Some(s) = o else:
-    block
-      block
-        local.get $o.0
-        i32.eqz
-        br_if 0
-        local.get $o.1
-        return
-      end
+    local.get $o.0
+    i32.eqz
+    if
     ;; 25 |         return 0
       i32.const 0
       return
     ;; 24 |     let .Some(s) = o else:
     end
-    unreachable
+    local.get $o.1
   )
   (func $read_user (param $u.name.0 i32) (param $u.name.1 i32) (param $u.tags.buffer.ptr i32) (param $u.tags.buffer.capacity i32) (param $u.tags.len i32) (result i32)
-    ;; 12 |     let User { name, tags } = u
-    local.get $u.name.0
     ;; 13 |     name.len() + tags.len()
+    local.get $u.name.0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $u.name.0
       call $rt:release_ref
     end
-    ;; 12 |     let User { name, tags } = u
-    local.get $u.name.1
-    ;; 13 |     name.len() + tags.len()
-    local.get $u.tags.len
-    ;; 12 |     let User { name, tags } = u
     local.get $u.tags.buffer.ptr
     local.get $u.tags.buffer.capacity
-    ;; 13 |     name.len() + tags.len()
     local.get $u.tags.len
     call $rt:release_spilled'1
+    local.get $u.name.1
+    local.get $u.tags.len
     i32.add
   )
   (func $pair (param $p.0.0 i32) (param $p.0.1 i32) (param $p.1.0 i32) (param $p.1.1 i32) (result i32)
-    ;; 20 |     let (a, b) = p
+    ;; 21 |     a.len() + b.len()
     local.get $p.0.1
     local.get $p.1.1
-    ;; 21 |     a.len() + b.len()
     i32.add
   )
   (func $take_name (param $u.name.0 i32) (param $u.name.1 i32) (param $u.tags.buffer.ptr i32) (param $u.tags.buffer.capacity i32) (param $u.tags.len i32) (result i32 i32)
-    ;; 16 |     let User { name } = u
-    local.get $u.name.0
     ;; 17 |     name
+    local.get $u.name.0
     global.get $heap_floor
     i32.ge_u
     if

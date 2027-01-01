@@ -151,7 +151,7 @@ hd build/debug/greeter.wasm --cap Console=false   # refused before it starts: 10
 14. r[cli.wasm.build-level] `hd build` records its optimization level in the module, and `hd FILE.wasm` uses that level.
 15. r[cli.wasm.legacy-level] A module without a recorded optimization level runs with the dev pipeline.
 16. r[cli.wasm.release-flag] `hd FILE.wasm` rejects `--release`, because the module determines its optimization level.
-17. r[cli.native.run] When FILE ends in `.native`, `hd FILE` loads and runs the native artifact without translating its Wasm program. For one release, `.cwasm` runs the same way, with a note on standard error that the extension was renamed to `.native`.
+17. r[cli.native.run] When FILE ends in `.native`, `hd FILE` loads and runs the native artifact without translating its Wasm program.
 18. r[cli.native.engine] A `.native` artifact runs only on the engine it was built for, [`native`](#r-cli.engine.native). Selecting another engine is an error that names the artifact's engine and suggests `--format wasm` for portable output.
 19. r[cli.native.host] Native artifacts use the same host imports, capability checks, arguments and exit-status protocol as prebuilt Wasm modules.
 20. r[cli.native.standalone] A native artifact contains its host and source-position metadata and requires no original source checkout to run.
@@ -688,18 +688,21 @@ hd test src/billing.hd    # the tests of module billing
 6. r[cli.check.tests.doc] `hd check --tests` also checks the package's [doc tests](../lang/10-modules.md#doc-tests), except compile-fail ones, which only `hd test` judges.
 7. r[cli.check.all] `hd check --all` checks the library, the executables, the test code, and the package's [tasks](#tasks).
 8. r[cli.build.directory] The **build directory** is the directory `build` in the package directory, where `hd` writes its build and cache output.
-9. r[cli.build.output.artifact] A whole-package `hd build` writes each executable NAME to `build/PROFILE/NAME.EXT`, using the selected profile directory and artifact extension.
-10. r[cli.build.output.file-artifact] `hd build FILE` writes FILE's module to `build/PROFILE/files/STEM.EXT`, where STEM is FILE's name without `.hd`.
+9. r[cli.build.output.artifact] A whole-package `hd build` writes each executable NAME to `build/PROFILE/NAME` (or `NAME.exe` on Windows) for a standalone native executable, or `build/PROFILE/NAME.EXT` when a format extension applies.
+10. r[cli.build.output.file-artifact] `hd build FILE` writes FILE's artifact to `build/PROFILE/files/STEM` (or `STEM.exe` on Windows, or `STEM.EXT` with an extension), where STEM is FILE's name without `.hd`.
 11. r[cli.build.library-only.no-artifact] A whole-package `hd build` of a package with no executable checks the package and writes no executable artifact.
 12. r[cli.build.library-only.cache] It still writes the package's interface and its entries in the [compiled cache](#compiled-cache), so a dependent's next command reuses them.
 13. r[cli.build.artifact.profile-directory] PROFILE is `release` with `--release`, and `debug` otherwise.
-14. r[cli.build.artifact.native] A release build for `native` uses the extension `.native`, unless `--format wasm` requests portable output.
-15. r[cli.build.artifact.portable] A dev build, a Node build, or a build with `--format wasm` uses `.wasm`.
-16. r[cli.build.artifact.native-pipeline] Native release output is optimized for speed, with inlining, within the command's compiler-thread budget.
-17. r[cli.run.native-release] A release `hd run` on `native` reuses the corresponding native build artifact when its sources, manifest and compiler settings are unchanged.
-18. r[cli.build.depth-error] `hd build`, `hd run`, `hd test`, and `hd FILE` report the one error that only building a program finds: the [instantiation limit](../lang/04-type-system.md#r-types.generic.instantiation-depth.error)'s `instantiation-too-deep`.
-19. r[cli.check.no-depth-error] `hd check` builds no program, so it does not report the instantiation limit. It does report a [generic call cycle](../lang/04-type-system.md#r-types.generic.polymorphic-recursion) that grows. A package that `hd check` accepts may still fail `hd build`.
-20. r[cli.build.facts-at-run-time] Checking or building a program evaluates no fact. A fact's panic is the runtime panic `fact-evaluation-failed` of the running program that reads it.
+14. r[cli.build.artifact.native] A release build for `native` writes a standalone executable with no extension (`.exe` on Windows). It bundles the runtime stub, `.native` image, resolved grants, and lazy panic formatter. Passing `--format native` writes a bare `.native` image in either profile.
+15. r[cli.build.standalone.files-collision] A standalone release executable named `files` is refused because it collides with `build/release/files/`. Rename the executable, or pass `--format native` or `--format wasm`.
+16. r[cli.build.standalone.path-scopes] Relative filesystem grants baked into a standalone executable resolve against the source package directory at build time, as [`cli.install.path-scopes`](#r-cli.install.path-scopes) does. Copying or moving the executable keeps those resolved scopes.
+17. r[cli.build.standalone.host] A standalone executable cannot bundle package-owned JavaScript `@host` providers. `hd build` refuses them and suggests `--format wasm`, `--format native`, or a C provider. C-bound `@host` providers resolve their shared libraries at build time.
+18. r[cli.build.artifact.portable] A dev build, a Node build, or a build with `--format wasm` writes a portable `.wasm` module.
+19. r[cli.build.artifact.native-pipeline] Native release output is optimized for speed, with inlining, within the command's compiler-thread budget.
+20. r[cli.run.native-release] A release `hd run` on `native` reuses the built standalone executable or bare `.native` image when sources, manifest and settings match.
+21. r[cli.build.depth-error] `hd build`, `hd run`, `hd test`, and `hd FILE` report the one error that only building a program finds: the [instantiation limit](../lang/04-type-system.md#r-types.generic.instantiation-depth.error)'s `instantiation-too-deep`.
+22. r[cli.check.no-depth-error] `hd check` builds no program, so it does not report the instantiation limit. It does report a [generic call cycle](../lang/04-type-system.md#r-types.generic.polymorphic-recursion) that grows. A package that `hd check` accepts may still fail `hd build`.
+23. r[cli.build.facts-at-run-time] Checking or building a program evaluates no fact. A fact's panic is the runtime panic `fact-evaluation-failed` of the running program that reads it.
 
 ```sh
 hd check     # 0: checking compiles no instantiation
@@ -1123,7 +1126,6 @@ hd run --engine no-such-name  # a usage error: exits 101 and runs no program
 11. r[cli.engine.unknown] A NAME that the implementation does not offer is a usage error, by [`cli.exit.hd-failure`](#r-cli.exit.hd-failure). That includes an engine that this build lacks.
 12. r[cli.engine.unknown.no-run] A command that rejects its engine name runs no program, and never falls back to another engine.
 13. r[cli.engine.native] The engine `native` is hd's own. It runs programs and tests in process.
-14. r[cli.engine.native.rules] `--engine` and `HD_ENGINE` take the name `wasmtime` as another name of `native`.
 
 > **Note.** Without the flag, a module requiring a package host trait runs
 > on Node, by
@@ -1753,12 +1755,13 @@ HD_JOBS=4 hd check    # four threads
 
 1. r[cli.jobs] `--jobs N` sets the number of threads that `hd` uses to check, build, format, and run tests. The thread count N must be a positive integer.
 2. r[cli.jobs.env] The environment variable `HD_JOBS` sets that number when no flag does.
-3. r[cli.jobs.default] Without either, `hd` uses the processor cores that other processes leave free. Use the number of cores less the system's 1-minute load average when it starts, rounded, at least 1 and at most 8. Where the system gives no load average, as on Windows, it uses the number of cores, or 8 when there are more.
+3. r[cli.jobs.default] Without either, `hd` uses the processor cores that other processes leave free. Use the number of cores less the busy ones at its start, rounded, at least 1 and at most 8. The busy cores are the system's 1-minute load average. On Linux they are the other threads that run or wait for a core at that moment, where those are fewer. Where the system gives no load average, as on Windows, it uses the number of cores, or 8 when there are more.
 4. r[cli.jobs.result] The number of threads changes no diagnostic, test outcome, or output order.
 
 > **Why.** Many agents often run `hd` at once on one machine. Sizing each
 > run from the free cores, and capping it at 8, keeps them from starving
-> each other.
+> each other. The average still counts work that has ended, such as
+> the last `hd` command. So a lower count of this moment wins.
 
 ## Durable Runs
 

@@ -1,11 +1,11 @@
-//! The Node runner on the real `lex` stage and on processes that fail.
+//! The Node runner on the real `driver` stage and on processes that fail.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::{StageRunner as _, UnitColumns};
 use hd_base::SliceSort as _;
-use hd_base::wire::{Reader, Writer};
+use hd_base::wire::Writer;
 
 use super::{NodeStages, host_key, lock, write_host};
 use crate::Program;
@@ -17,19 +17,19 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
-/// The `lex` stage from `StageDir::dev()`.
+/// The `driver` stage from `StageDir::dev()`.
 fn module() -> &'static Path {
     static MODULE: OnceLock<PathBuf> = OnceLock::new();
     MODULE.get_or_init(|| {
         let dir = crate::StageDir::dev().unwrap();
-        let _ = dir.read(Program::Lex).unwrap();
-        dir.path(Program::Lex)
+        let _ = dir.read(Program::Driver).unwrap();
+        dir.path(Program::Driver)
     })
 }
 
 fn runner(module: &Path, dir: &Path) -> NodeStages {
     NodeStages::new(
-        &[(Program::Lex, module)],
+        &[(Program::Driver, module)],
         dir,
         std::ffi::OsStr::new("node"),
         |_| (),
@@ -48,33 +48,30 @@ fn running(name: &str, script: &str) -> NodeStages {
 
 /// What the stage gives for `job`, on an instance of its own.
 fn given(stages: &NodeStages, job: &str) -> Result<UnitColumns, String> {
-    let mut stage = stages.tool(Program::Lex)?;
+    let mut stage = stages.tool(Program::Driver)?;
     stage.run(job.into(), &mut |_| Vec::new())
 }
 
-/// The message in the report of a diagnostic that says `text`: the stage's
-/// job for the reports of a run (`selfhost/src/diag/settled.hd`) with that one
-/// and no file.
+/// The message in the line of an error that says `text`: the stage's job `l`,
+/// for the lines of a list of reports (`selfhost/src/diag/record.hd`).
 fn reported(stages: &NodeStages, text: &str) -> Result<String, String> {
     let mut job = Writer::default();
-    // No files, no modules and no roots.
-    job.bytes.resize(12, 0);
-    job.u32(1);
-    job.str("syntax-error");
+    // As text, one report, with no code.
     job.u8(0);
-    job.bytes.resize(job.bytes.len() + 12, 0);
+    job.u32(1);
+    job.str("");
+    job.u8(0);
     job.str(text);
-    // No labels and no fixes.
-    job.bytes.resize(job.bytes.len() + 8, 0);
-    job.u8(b'r');
-    let mut stage = stages.tool(Program::Lex)?;
+    // No place, and no fixes or labels.
+    job.bytes.resize(job.bytes.len() + 9, 0);
+    job.u8(b'l');
+    let mut stage = stages.tool(Program::Driver)?;
     let [answer, ..] = stage.run(job.bytes, &mut |_| Vec::new())?;
-    let answer = answer.ok_or("no answer")?;
-    // One place, which is 0, then one report: its code and its severity.
-    let mut r = Reader::new(&answer);
-    assert_eq!([r.u32(), r.u32(), r.u32()], [1, 0, 1]);
-    assert_eq!((r.str(), r.u8()), ("syntax-error", 0));
-    Ok(r.str().to_owned())
+    let line = String::from_utf8(answer.ok_or("no answer")?).map_err(|e| e.to_string())?;
+    let said = line
+        .strip_prefix("error: ")
+        .and_then(|l| l.strip_suffix('\n'));
+    said.map(str::to_owned).ok_or(line)
 }
 
 #[test]
@@ -194,7 +191,7 @@ fn a_process_that_ends_is_an_error_that_names_the_stage() {
         // More than a pipe holds, so the write meets the end as well.
         for text in ["", &"x".repeat(1 << 20)] {
             let why = given(&stages, text).unwrap_err();
-            assert!(why.starts_with("the `lex` stage on Node: "), "{why}");
+            assert!(why.starts_with("the `driver` stage on Node: "), "{why}");
             assert!(cfg!(windows) || why.contains(says), "{name}: {why}");
         }
         assert!(lock(&stages.idle).is_empty());
@@ -252,7 +249,7 @@ fn a_stage_that_never_ends_dies_with_its_runner() {
     let path = dir.join("endless.wasm");
     std::fs::write(&path, endless).unwrap();
     let stages = runner(&path, &dir);
-    let process = stages.begin(Program::Lex).unwrap();
+    let process = stages.begin(Program::Driver).unwrap();
     let pid = rustix::process::Pid::from_child(&process.child);
     drop(process);
     assert!(rustix::process::test_kill_process(pid).is_err());

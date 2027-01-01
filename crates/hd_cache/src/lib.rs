@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! `hd_cache`: the `CacheStore` interface with the memory stores,
-//! the files of native code,
+//! the disk store that the `cache` stage decides about ([`packed`]), the files
+//! of native code,
 //! entry framing (`crates/hd_cache/DESIGN.md` §5) and the key rules of §5.3. Entries are
 //! bytes by `(kind, key)`; every key is `H(tag, fields...)` over content,
 //! never a run ID.
@@ -9,19 +10,23 @@ use hd_base::{Hash128, StableHasher};
 
 #[cfg(feature = "disk")]
 mod loose;
+#[cfg(feature = "disk")]
+pub mod packed;
+#[cfg(feature = "disk")]
+mod parts;
 pub mod store;
 #[cfg(feature = "disk")]
 pub use loose::{LockFile, LooseStore};
 pub use store::{
-    CacheStore, EntryKind, MAX_ENTRY, MemoryStore, Recent, RecentRun, decode_entry, encode_entry,
-    entry_toolchain, is_whole,
+    CacheStore, EntryKind, MAX_ENTRY, MemoryStore, Recent, RecentRun, SectionEntry, decode_entry,
+    encode_entry, entry_toolchain, is_whole,
 };
 
 /// The entry layout version (`docs/compiler/data-structures.md` §3.20): part of every
 /// toolchain key, so a layout change misses instead of misreading. It is the
 /// number in `selfhost/src/cache/keys.hd`, which a published crate does not have
 /// (`the_layout_has_one_number`).
-pub const LAYOUT_VERSION: u16 = 85;
+pub const LAYOUT_VERSION: u16 = 89;
 
 /// `toolchain_key`: the compiler, the target, the entry layout, the hash
 /// function and any option that changes what a stage writes.

@@ -12,9 +12,8 @@
     local.get $p
     i64.load $heap
     local.tee $t0
-    ;; 24 |     p.a + y
-    local.get $t0
     ;; 23 |     y := square(x)
+    local.get $t0
     call $square
     ;; 24 |     p.a + y
     i64.add

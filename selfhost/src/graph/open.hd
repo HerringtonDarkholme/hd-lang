@@ -33,17 +33,16 @@ use pkg.modules.settings.{
     printed,
     runtime_modules,
 }
-use pkg.modules.skims.{Skims, new_skims, read_skim}
+use pkg.modules.skims.{Skims, asked_skims, new_skims, read_skim}
 use pkg.modules.spelled.{Spelled, spelled}
 use pkg.modules.table.{Table, discover}
 use pkg.resolve.diag.Diag
 use pkg.resolve.src.Span
-use pkg.resolve.visible.hidden_prefix
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
 ## What the compiler is asked while a run opens. Each request is words, and none
-## makes a job: `skims PACKAGE`, for
-## the record of its files' skims; `text MODULE`; and of the REPL session `held`
+## makes a job: `skims PACKAGE`, for the index of the record of its files'
+## skims, and `skims PACKAGE SLOT`, for a part of it; `text MODULE`; and of the REPL session `held`
 ## and numbers, `before NUMBER`, `binds NAME`, `needs` and numbers, and
 ## `implements` (`pkg.modules.session`).
 struct Asking:
@@ -277,7 +276,11 @@ impl Opening:
     # Asks for the skims of `modules`, those that the records do not have.
     fn want(&mut self, modules: &List[usize]) -> void:
         ask := self.ask.ask
-        self.wanted = self.skims.missing(&self.table, modules, fn(p): ask("skims $p"))
+        self.wanted = self.skims.missing(
+            &self.table,
+            modules,
+            fn(p, slot): ask(asked_skims(p, slot))
+        )
 
     # What the text of module `m` says of its uses, with those that the REPL
     # session makes.
@@ -325,10 +328,10 @@ impl Opening:
                 Linked {
                     reached: reached[m],
                     published: g.published[m],
-                    paged: paged(t, &g, t.modules[m].path),
+                    paged: g.hidden(t, "", m).is_none(),
                     broken: own.root_error || own.refs.any(fn(r): t.names_nothing(r)),
                     unit: g.unit_of[m],
-                    above: t.above(m),
+                    above: g.above[m],
                     deps: g.deps[m].clone(),
                     publication: publishes,
                     spelled: spells._0,
@@ -353,11 +356,6 @@ impl Opening:
 fn flag(w: &mut Writer, on: bool) -> void:
     w.u8(if on: 1 else: 0)
 
-fn places(w: &mut Writer, of: &List[usize]) -> void:
-    w.len(of.len())
-    for k in of:
-        w.len(*k)
-
 impl Opened:
     ## What is wrong with the modules, their graph and that of the packages.
     pub fn wrong(&self) -> List[Diag]:
@@ -379,79 +377,6 @@ impl Opened:
             out.push(Diag { code: p.code, span, message: p.message })
         out
 
-    ## What the compiler reads of it, whose other side is
-    ## `crates/hd_driver/src/front/wire.rs`: the packages and the modules, what is
-    ## wrong with them, the graph, the hashes that keys hold, and the skims, with
-    ## the records of these to write.
-    pub fn write(&self, w: &mut Writer) -> void:
-        t := &self.table
-        w.len(t.packages.len())
-        for (p, root) in t.roots.iter().enumerate():
-            w.str(*root)
-            w.u8(
-                match self.skims.found(t, p):
-                    .None => 0
-                    .Some(false) => 1
-                    .Some(true) => 2
-            )
-        for (m, linked) in self.linked.iter().enumerate():
-            module := &t.modules[m]
-            w.str(module.shown)
-            w.str(module.path)
-            w.len(linked.unit)
-            let mut uses: List[usize] = []
-            for k in &linked.library:
-                uses.push(*k)
-                for above in self.linked[*k].above:
-                    uses.push(above)
-            for k in &linked.test_uses:
-                uses.push(*k)
-                for above in self.linked[*k].above:
-                    uses.push(above)
-            for modules in [&uses, &linked.test_uses, &linked.deps]:
-                places(w, modules)
-            w.str(framed(self.known.printed[m]))
-            self.skims.skim(m).write(w)
-        w.len(self.graph.units.len())
-        for unit in &self.graph.units:
-            w.str(unit.path)
-            w.len(unit.package)
-        write_rows(&self.wrong(), w)
-        shown := shown_roots(t)
-        w.len(shown.len())
-        for s in &shown:
-            w.str(s.root)
-            w.str(s.ident)
-            flag(w, s.key.is_some())
-            for key in s.key:
-                w.str(key)
-        doc_pages := [for (m, linked) in self.linked.iter().enumerate() if (
-            t.modules[m].package == 0
-            || t.packages[t.modules[m].package].name != "std"
-        ) && linked.paged => t.modules[m].path]
-        w.len(doc_pages.len())
-        for page in &doc_pages:
-            w.str(*page)
-        let any_host_marker = false
-        for (m, module) in t.modules.iter().enumerate():
-            if self.skims.skim(m).host && t.packages[module.package].identity != "std":
-                any_host_marker = true
-                break
-        flag(w, any_host_marker)
-        keys := &self.known.keys
-        w.hash(keys.package)
-        w.hash(keys.dependencies)
-        w.len(self.session.inputs.len())
-        for i in &self.session.inputs:
-            w.u32(i.number)
-            w.len(i.module)
-            flag(w, i.library)
-        records := self.skims.written(t)
-        w.len(records.len())
-        for (package, bytes) in &records:
-            w.len(package)
-            w.blob(bytes)
-
 # The modules that `refs` name, each once, in order. `seen` holds, per module,
 # the last list that it was put in, and `list` is this one.
 fn named(t: &Table, refs: &List[Ref], list: usize, seen: &mut List[usize]) -> List[usize]:
@@ -463,19 +388,12 @@ fn named(t: &Table, refs: &List[Ref], list: usize, seen: &mut List[usize]) -> Li
                 out.push(m)
     out
 
-# Whether code outside every package may name the module at `path`.
-fn paged(t: &Table, g: &Graph, path: string) -> bool:
-    segments := [for s in path.split(".") => s]
-    hidden_prefix("", &segments, fn(p):
-        t.module(p).map(fn(m): g.published[m])
-    )
-        .is_none()
-
 # The publication facts that the written uses of module `m` read
 # (`module.vis.parent`): for each module that a use path passes through, or a
 # grouped use names, whether its parent re-exports it. They decide
 # `private-module`, and no interface's hash holds them: the parent's own text
-# does. Cost: a lookup per segment and grouped name.
+# does. Cost: a lookup per use and per name that may be a module, and a step
+# per module above the one that a use names.
 fn publication(t: &Table, g: &Graph, tops: &List[List[usize]], m: usize, refs: &Refs) -> List[u8]:
     let mut out = writer()
     let mut paths = [for r in &refs.test_refs => r.path]
@@ -483,8 +401,10 @@ fn publication(t: &Table, g: &Graph, tops: &List[List[usize]], m: usize, refs: &
         if r.line.is_none():
             continue
         paths.push(r.path)
-        for name in &r.names:
-            published(t, g, "${r.path}.$name", &mut out)
+        if t.holds_modules(r.path):
+            for name in &r.names:
+                for child in t.module("${r.path}.$name"):
+                    published(t, g, child, &mut out)
         # A use of another package's root binds a name through which a body
         # path reaches that package's top-level modules.
         match t.module(r.path):
@@ -495,20 +415,18 @@ fn publication(t: &Table, g: &Graph, tops: &List[List[usize]], m: usize, refs: &
                     && t.modules[root].package != t.modules[m].package
                 ):
                     for child in &tops[t.modules[root].package]:
-                        published(t, g, t.modules[*child].path, &mut out)
+                        published(t, g, *child, &mut out)
             .None => pass
     for path in &paths:
-        let path = *path
+        let at = t.module_of_use(*path)
         while true:
-            let .Some(end) = path.rfind(".") else:
+            let .Some(m) = at else:
                 break
-            published(t, g, path, &mut out)
-            path = path.slice(0, end)
+            if t.modules[m].path.contains("."):
+                published(t, g, m, &mut out)
+            at = g.above[m]
     out.bytes
 
-fn published(t: &Table, g: &Graph, path: string, out: &mut Writer) -> void:
-    match t.module(path):
-        .Some(m) =>
-            out.str(path)
-            flag(out, g.published[m])
-        .None => pass
+fn published(t: &Table, g: &Graph, m: usize, out: &mut Writer) -> void:
+    out.str(t.modules[m].path)
+    flag(out, g.published[m])

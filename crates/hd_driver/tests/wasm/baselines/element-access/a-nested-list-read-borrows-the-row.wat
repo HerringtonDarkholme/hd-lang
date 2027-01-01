@@ -4,10 +4,10 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $at (param $grid i32) (param $i i32) (param $j i32) (result i64)
     ;; 9 |     grid[i][j]
-    local.get $i
     local.get $grid
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -18,7 +18,7 @@
     i32.const 12
     i32.mul
     i32.add
-    local.set $grid
+    local.tee $grid
     local.get $j
     local.get $grid
     i32.load $heap offset=8
@@ -27,7 +27,6 @@
       call $rt:panic
       unreachable
     end
-    local.get $grid
     i32.load $heap
     local.get $j
     i32.const 8

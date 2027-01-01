@@ -10,26 +10,18 @@
     local.get $b
     local.get $b
     i8x16.shuffle 3 2 1 0 0 0 0 0 0 0 0 0 0 0 0 0
-    local.get $c.0
-    local.get $c.1
-    local.get $c.2
     local.get $c.3
     local.get $c.3
     i8x16.shuffle 12 13 14 15 8 9 10 11 4 5 6 7 0 1 2 3
-    local.set $a
+    local.get $c.2
     local.get $c.2
     i8x16.shuffle 12 13 14 15 8 9 10 11 4 5 6 7 0 1 2 3
-    local.set $b
+    local.get $c.1
     local.get $c.1
     i8x16.shuffle 12 13 14 15 8 9 10 11 4 5 6 7 0 1 2 3
-    local.set $c.1
+    local.get $c.0
     local.get $c.0
     i8x16.shuffle 12 13 14 15 8 9 10 11 4 5 6 7 0 1 2 3
-    local.set $c.0
-    local.get $a
-    local.get $b
-    local.get $c.1
-    local.get $c.0
   )
   (func $shuffled (param $a v128) (param $b v128) (param $at v128) (result v128)
     ;; 43 |     a.shuffle_dyn(b, at)
@@ -69,70 +61,44 @@
     i8x16.swizzle
     local.get $b
     local.get $short
+    local.get $short
     v128.const i32x4 0x03030303 0x03030303 0x03030303 0x03030303
     i8x16.gt_u
-    local.set $a
-    local.get $short
-    local.get $a
     v128.or
     i8x16.swizzle
     local.get $c.0
-    local.set $a
-    local.get $a
     local.get $long.0
     i8x16.swizzle
-    v128.const i32x4 0x10101010 0x10101010 0x10101010 0x10101010
-    local.set $b
+    local.get $c.1
     local.get $long.0
-    local.get $b
-    i8x16.sub
-    local.set $b
-    local.get $c.1
-    local.get $b
-    i8x16.swizzle
-    v128.or
-    local.get $a
-    local.get $long.1
-    i8x16.swizzle
     v128.const i32x4 0x10101010 0x10101010 0x10101010 0x10101010
-    local.set $a
-    local.get $long.1
-    local.get $a
     i8x16.sub
-    local.set $a
-    local.get $c.1
-    local.get $a
     i8x16.swizzle
     v128.or
-    local.set $a
-    local.set $b
-    local.set $c.0
     local.get $c.0
-    local.get $b
-    local.get $a
+    local.get $long.1
+    i8x16.swizzle
+    local.get $c.1
+    local.get $long.1
+    v128.const i32x4 0x10101010 0x10101010 0x10101010 0x10101010
+    i8x16.sub
+    i8x16.swizzle
+    v128.or
   )
   (func $wide_zip (param $a.0 v128) (param $a.1 v128) (param $b.0 v128) (param $b.1 v128) (result v128 v128 v128 v128)
     ;; 27 |     a.interleave(b)
-    local.get $a.1
-    local.get $b.1
     local.get $a.0
     local.get $b.0
     i8x16.shuffle 0 1 2 3 4 5 6 7 16 17 18 19 20 21 22 23
     local.get $a.0
     local.get $b.0
     i8x16.shuffle 8 9 10 11 12 13 14 15 24 25 26 27 28 29 30 31
-    local.set $a.0
-    local.set $b.0
+    local.get $a.1
+    local.get $b.1
     i8x16.shuffle 0 1 2 3 4 5 6 7 16 17 18 19 20 21 22 23
     local.get $a.1
     local.get $b.1
     i8x16.shuffle 8 9 10 11 12 13 14 15 24 25 26 27 28 29 30 31
-    local.set $a.1
-    local.set $b.1
-    local.get $b.0
-    local.get $a.0
-    local.get $b.1
-    local.get $a.1
   )
 )
 == @build: release
@@ -145,59 +111,35 @@
     local.get $b
     local.get $b
     i8x16.shuffle 3 2 1 0 0 0 0 0 0 0 0 0 0 0 0 0
-    local.get $c.0
-    local.get $c.1
-    local.get $c.2
     local.get $c.3
     local.get $c.3
     i8x16.shuffle 12 13 14 15 8 9 10 11 4 5 6 7 0 1 2 3
-    local.set $a
+    local.get $c.2
     local.get $c.2
     i8x16.shuffle 12 13 14 15 8 9 10 11 4 5 6 7 0 1 2 3
-    local.set $b
+    local.get $c.1
     local.get $c.1
     i8x16.shuffle 12 13 14 15 8 9 10 11 4 5 6 7 0 1 2 3
-    local.set $c.1
+    local.get $c.0
     local.get $c.0
     i8x16.shuffle 12 13 14 15 8 9 10 11 4 5 6 7 0 1 2 3
-    local.set $c.0
-    local.get $a
-    local.get $b
-    local.get $c.1
-    local.get $c.0
   )
-  (func $shuffled (param $a v128) (param $b v128) (param $at v128) (result v128) (local $t0 v128)
+  (func $shuffled (param $a v128) (param $b v128) (param $at v128) (result v128) (local $t0 v128) (local $t1 v128)
     ;; 43 |     a.shuffle_dyn(b, at)
-    local.get $at
-    i32.const 8
-    i8x16.splat
-    i8x16.lt_u
-    local.get $b
     local.get $at
     i32.const 8
     i8x16.splat
     i8x16.sub
     v128.const i32x4 0x01010000 0x03030202 0x05050404 0x07070606
     i8x16.swizzle
-    local.tee $b
-    local.get $b
-    v128.const i32x4 0x07070707 0x07070707 0x07070707 0x07070707
-    i8x16.gt_u
-    v128.or
-    i32.const 1
-    i8x16.shl
-    v128.const i32x4 0x01000100 0x01000100 0x01000100 0x01000100
-    i8x16.add
-    i8x16.swizzle
-    local.set $b
-    i16x8.extend_low_i8x16_s
     local.set $t0
-    local.get $a
     local.get $at
     v128.const i32x4 0x01010000 0x03030202 0x05050404 0x07070606
     i8x16.swizzle
-    local.tee $a
+    local.set $t1
     local.get $a
+    local.get $t1
+    local.get $t1
     v128.const i32x4 0x07070707 0x07070707 0x07070707 0x07070707
     i8x16.gt_u
     v128.or
@@ -208,6 +150,20 @@
     i8x16.swizzle
     local.get $b
     local.get $t0
+    local.get $t0
+    v128.const i32x4 0x07070707 0x07070707 0x07070707 0x07070707
+    i8x16.gt_u
+    v128.or
+    i32.const 1
+    i8x16.shl
+    v128.const i32x4 0x01000100 0x01000100 0x01000100 0x01000100
+    i8x16.add
+    i8x16.swizzle
+    local.get $at
+    i32.const 8
+    i8x16.splat
+    i8x16.lt_u
+    i16x8.extend_low_i8x16_s
     v128.bitselect
   )
   (func $zipped (param $a v128) (param $b v128) (param $c v128) (param $d v128) (result v128 v128 v128 v128)

@@ -307,9 +307,8 @@ jobs:
         [
           {"shard": "cli", "part": "0/2", "invert": "", "pattern": "^crates/hd_command/all$", "filter": ""},
           {"shard": "cli", "part": "1/2", "invert": "", "pattern": "^crates/hd_command/all$", "filter": "in_hd::"},
-          {"shard": "host", "invert": "", "pattern": "^crates/hd_host/|^crates/hd_command/(hd|hd_command)$", "filter": ""},
-          {"shard": "driver workloads and conformance", "invert": "", "pattern": "^crates/hd_driver/(all|conformance)$", "filter": "--skip pathological::"},
-          {"shard": "driver pathological", "invert": "", "pattern": "^crates/hd_driver/all$", "filter": "pathological::"},
+          {"shard": "host", "invert": "", "pattern": "^crates/hd_host/|^crates/hd_command/(hd|hd-runtime[a-z-]*|hd_command)$", "filter": ""},
+          {"shard": "driver workloads and conformance", "invert": "", "pattern": "^crates/hd_driver/(all|conformance)$", "filter": ""},
           {"shard": "driver stages", "invert": "", "pattern": "^crates/hd_driver/stages$", "filter": ""},
           {"shard": "workspace remainder", "invert": "-v", "pattern": "^crates/(hd_command|hd_host)/|^crates/hd_driver/(all|stages|conformance)$", "filter": ""}
         ]
@@ -409,9 +408,7 @@ jobs:
       # check's `hd` (with the planted quadratic loop, off unless
       # HD_PLANT_QUADRATIC is set) and the ownership counts' count_ops come
       # from this one build. A checked build links the checked report only when it
-      # asks (`Packages::report`, #2308), so `--all-features` emits the
-      # modules a build without `checked-report` does. They are kept in
-      # target/tools. The list of test binaries (package directory, target,
+      # asks (#2308). They are kept in target/tools. The list of test binaries (package directory, target,
       # executable) goes with them, for scripts/ci-tests.sh. `--timings`
       # writes each unit's compile time (target/cargo-timings), kept below, so
       # a slow unit is read from the run, never estimated.
@@ -421,7 +418,7 @@ jobs:
           set -euo pipefail
           mkdir -p target/tools
           cargo --config .github/cargo-tests.toml test --release --all-features --workspace --no-run --timings --message-format=json-render-diagnostics > target/ci-build.json
-          cp target/release/hd target/release/examples/count_ops target/tools/
+          cp target/release/hd target/release/hd-runtime target/release/hd-runtime-offline target/release/examples/count_ops target/tools/
           echo "$PWD/target/release" >> "$GITHUB_PATH"
           jq -r --arg root "$PWD/" 'select(.reason == "compiler-artifact" and .executable != null)
             | [(.manifest_path | ltrimstr($root) | rtrimstr("/Cargo.toml")), .target.name,
@@ -498,15 +495,6 @@ jobs:
         with:
           name: ci-tests-driver-workloads-and-conformance
           path: target/ci-tests-driver-workloads-and-conformance.tar.zst
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
-
-      - name: Store the driver-pathological test binaries
-        uses: actions/upload-artifact@v7
-        with:
-          name: ci-tests-driver-pathological
-          path: target/ci-tests-driver-pathological.tar.zst
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
@@ -1118,18 +1106,9 @@ jobs:
           zstd -dc target/ci-common.tar.zst | tar -xf -
           echo "$PWD/target/tools" >> "$GITHUB_PATH"
 
-      # The scale check and its self-test count the work of the stages, which
-      # `HD_WORK` asks for, on machine code that counts: 45 CPU seconds.
-      - name: Make the stages' machine code that counts
-        id: counted
-        background: true
-        run: HD_STAGES="$PWD/target/stages" HD_WORK="$RUNNER_TEMP/images.json" target/tools/hd --stage-images target/tools/lib/stages
-
       - *pnpm
       - *node
       - *packages
-
-      - wait: [counted]
 
       # The build of 1,000 derived structs is the longest run, 30 s on one core
       # (4 cores, 2026-12-27), with a limit of 120 s.
@@ -1140,11 +1119,14 @@ jobs:
           # The `hd` comes from the test build, whose `--all-features` turns on
           # `dist`, and a dist `hd` runs programs on `native`. The scale check
           # measures the compiler's work, so it selects the Node engine: an
-          # engine in the same process counts its own work too.
+          # engine in the same process counts its own work too. `HD_WORK`
+          # compiles metered stage images from `.wasm` modules, so `HD_STAGES`
+          # points at `target/stages`.
           - name: Scale check
             if: ${{ !cancelled() }}
             env:
               HD_ENGINE: node
+              HD_STAGES: ${{ github.workspace }}/target/stages
             run: pnpm run metrics -- --hd target/tools/hd --only scale
 
           # Its self-test: the same `hd` with its planted quadratic loop turned
@@ -1154,6 +1136,7 @@ jobs:
             shell: bash
             env:
               HD_ENGINE: node
+              HD_STAGES: ${{ github.workspace }}/target/stages
             run: |
               set -uo pipefail
               status=0
@@ -1627,7 +1610,7 @@ jobs:
           HD_STAGES: ${{ github.workspace }}/target/stages
           FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
           SHARED: >-
-            repl:: lsp_job:: wat:: pipeline_tests::
+            repl:: lsp_job:: wat::
           # The files of crates/hd_command/tests/command/tests that a push runs.
           SYSTEM: >-
             c_providers cache_gc check_cmd claims_concurrent deps durable_faults
@@ -1723,7 +1706,7 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         timeout-minutes: 10
         shell: bash
-        run: cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_engine
+        run: cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_native_engine
 
       - *host-runtime
       - *host-command
@@ -1752,11 +1735,11 @@ jobs:
       - *use-sccache
 
       - name: Lint the engine
-        run: cargo clippy -p hd_engine --all-targets -- -D warnings
+        run: cargo clippy -p hd_native_engine --all-targets -- -D warnings
 
       - name: Test the engine
         if: ${{ !cancelled() }}
-        run: cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_engine
+        run: cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_native_engine
 
       # hd's host functions, sessions and threads, on this engine.
       - name: Test the host on the engine
@@ -1852,18 +1835,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Five modes, each partitioned by case with no repeats, evenly by
+        # Six modes, each partitioned by case with no repeats, evenly by
         # measured time (scripts/conformance-shards.py):
-        # - Each mode still builds a quarter of the runtime cases twice, on one
-        #   thread and on eight, cold and warm on the shared store, and needs
-        #   the same bytes (HD_CONFORMANCE_DETERMINISM, #2479, #2485).
+        # - Each mode but `checked native` still builds a quarter of the runtime
+        #   cases twice, on one thread and on eight, cold and warm on the shared
+        #   store, and needs the same bytes (HD_CONFORMANCE_DETERMINISM, #2479,
+        #   #2485).
         # - Parse and type cases (4,533 of 8,875) only check, so their verdict
         #   is the same in every mode. Only `node and native` runs them; the
         #   others run the runtime cases (HD_CONFORMANCE_PHASE=runtime).
         # - `node and native` runs every case on Node too, so there is no
         #   separate Node-only run.
         partition: ["0/2", "1/2"]
-        mode: [node and native, checked, optimized, checked optimized, optimized native]
+        mode: [node and native, checked, optimized, checked optimized, optimized native, checked native]
         include:
           # Every engine: each runs a build tuned for its own target and the
           # outputs are compared (docs/compiler/optimizer.md (optimization
@@ -1911,6 +1895,15 @@ jobs:
             checked: ""
             phase: runtime
             determinism: "2/4"
+          # The count audit and the leak report of the code that native runs,
+          # whose count operations are not Node's (owner, 2026-12-31). It builds
+          # each case once: `node and native` builds dev's twice.
+          - mode: checked native
+            engine: native-only
+            pipeline: ""
+            checked: "1"
+            phase: runtime
+            determinism: ""
     steps:
       - name: Check out
         uses: actions/checkout@v7

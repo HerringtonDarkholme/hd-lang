@@ -53,12 +53,6 @@
       i32.sub
       i32.store $heap
     end
-    block
-    ;; 14 |         .Completed(value) => value
-      local.get $log
-    ;; 13 |     match block_on(append(log, alias)):
-      return
-    end
-    unreachable
+    local.get $log
   )
 )

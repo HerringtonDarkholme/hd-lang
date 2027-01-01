@@ -1,0 +1,56 @@
+# test: text in every radix reads back
+# Spec std BigInt: std-bigint.display, std-bigint.parse, std-bigint.to-radix, std-bigint.parse-radix.
+use std.bigint.{BigInt, n}
+use std.num.ParseNumberError
+use std.testing.{Choices, it_each, it_prop_with}
+use std.text.Parse
+
+# Up to `most` digits of 64 bits, where zeros and ones are as common as others: they make the carries.
+fn number(c: &mut Choices, most: usize) -> BigInt:
+    let out = 0n
+    for _ in 0..c.int(0..=most):
+        digit := if c.bool():
+            c.choose([0u64, 1, 0xFFFF_FFFF_FFFF_FFFF, 0x8000_0000_0000_0000])
+        else:
+            c.draw::[u64]()
+        out = (out << 64) + BigInt::from(digit)
+    if c.bool(): -out else: out
+
+fn hex(value: BigInt) -> string:
+    value.to_radix(16)
+
+fn read(text: string) -> Result[BigInt, ParseNumberError]:
+    text.parse::[BigInt]()
+
+tests:
+    it_prop_with(
+        "text in every base",
+        cases=60,
+        gen=fn(c: &mut Choices): (number(c, 90), u32(c.int(2..=36))),
+        prop=fn!(x: (BigInt, u32)):
+            assert_equal(BigInt::parse_radix(x._0.to_radix(x._1), x._1), .Ok(x._0))
+    )
+
+    it_each(
+        "text that is no number",
+        [
+            ("", ParseNumberError.Empty),
+            ("-", ParseNumberError.InvalidDigit(1)),
+            ("12a", ParseNumberError.InvalidDigit(2)),
+            ("+-1", ParseNumberError.InvalidDigit(1)),
+            ("é", ParseNumberError.InvalidDigit(0)),
+        ],
+        body=fn!(row: (string, ParseNumberError)):
+            assert_equal(row._0.parse::[BigInt](), .Err(row._1))
+    )
+
+    it("text of every length"):
+        for places in (1..=1400).into_iter().step_by(13):
+            text := "9".repeat(places)
+            assert_equal("${10n.pow(u32(places)) - 1}", text)
+            assert_equal(BigInt::parse(text).unwrap() + 1, 10n.pow(u32(places)))
+
+    it("letters of either case"):
+        assert_equal(hex(-255n), "-ff")
+        assert_equal(BigInt::parse_radix("-FF", 16), .Ok(-255n))
+        assert_equal(read("+007"), .Ok(7n))

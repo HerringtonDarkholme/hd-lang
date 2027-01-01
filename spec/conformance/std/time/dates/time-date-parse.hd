@@ -1,0 +1,44 @@
+# test: a Date prints as ISO 8601 text, and parses the same text
+# Spec std/time ISO 8601 Dates: std-time.date.display, std-time.date.parse, std-time.date.parse.errors, std-time.date.parse.round-trip, std-time.date.parse.no-panic.
+use std.time.{Date, ParseTimeError}
+
+fn due(text: string) -> Result[Date, ParseTimeError]:
+    text.parse::[Date]()
+
+tests:
+    use std.testing.assert_equal
+
+    it("reads what it writes"):
+        d := Date { year: 2026, month: 10, day: 3 }
+        assert_equal("$d", "2026-10-03", reason="Display")
+        assert_equal(due("$d"), .Ok(d), reason="round trip")
+        assert_equal(
+            due("0000-01-01"),
+            .Ok(Date { year: 0, month: 1, day: 1 }),
+            reason="the first year",
+        )
+        assert_equal(
+            due("9999-12-31"),
+            .Ok(Date { year: 9999, month: 12, day: 31 }),
+            reason="the last year",
+        )
+
+    it("knows the last day of a month"):
+        assert_equal(
+            due("2024-02-29"),
+            .Ok(Date { year: 2024, month: 2, day: 29 }),
+            reason="a leap year",
+        )
+        assert_equal(due("2023-02-29"), .Err(.OutOfRange(8)), reason="a common year")
+        assert_equal(due("1900-02-29"), .Err(.OutOfRange(8)), reason="a century")
+        assert_equal(due("2026-04-31"), .Err(.OutOfRange(8)), reason="April")
+
+    it("gives the first error from the left"):
+        assert_equal(due(""), .Err(.TooShort(0)), reason="no text")
+        assert_equal(due("2026-10-3"), .Err(.TooShort(9)), reason="one digit")
+        assert_equal(due("2026-13-99"), .Err(.OutOfRange(5)), reason="the month is read first")
+        assert_equal(due("2026-00-01"), .Err(.OutOfRange(5)), reason="month zero")
+        assert_equal(due("2026-10-00"), .Err(.OutOfRange(8)), reason="day zero")
+        assert_equal(due("2026/10-03"), .Err(.InvalidCharacter(4)), reason="another separator")
+        assert_equal(due("-001-10-03"), .Err(.InvalidCharacter(0)), reason="a negative year")
+        assert_equal(due("2026-10-03T00:00:00Z"), .Err(.InvalidCharacter(10)), reason="a timestamp")

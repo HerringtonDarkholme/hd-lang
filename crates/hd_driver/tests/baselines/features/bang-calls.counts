@@ -10,9 +10,12 @@ fn label!(s: string) -> string:
     pause!()
 > app/main/label
 >   release counted reference (last use)
+>   release string (last use)
 >   release counted reference (last use)
 >   release string (last use)
->   release string (last use)
+> app/main/label
+>   release string (cancelled)
+>   release counted reference (last use)
 > app/main/label
 >   release string (cancelled)
     s + "!"
@@ -31,13 +34,13 @@ fn both!(a: string, b: string) -> usize:
     let (x, y) = join!(label(a), label(b))
 > app/main/both
 >   release counted reference (last use)
+>   release Suspend[string] (last use)
+>   release Suspend[string] (last use)
 >   release string (last use)
 >   release string (last use)
 >   release counted reference (last use)
 >   release Suspend[string] (cancelled)
 >   release Suspend[string] (cancelled)
->   release Suspend[string] (last use)
->   release Suspend[string] (last use)
 >   release counted reference (last use)
 > app/main/both
 >   release string (cancelled)
@@ -70,7 +73,7 @@ fn pause!() -> void:
 > app/main/pause
 >   release counted reference (last use)
     step!()
->   retain counted reference (stored)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release Suspend[()] (cancelled)

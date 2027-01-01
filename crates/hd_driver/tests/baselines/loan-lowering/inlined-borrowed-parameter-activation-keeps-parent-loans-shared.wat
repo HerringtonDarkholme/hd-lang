@@ -8,137 +8,112 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe (param $holder i32) (result i32) (local $held i32) (local $holder_copy i32) (local $self i32) (local $t0 i32) (local $t1 i32) (local $t2 i64)
+  (func $probe (param $holder i32) (result i32) (local $seen i32) (local $t0 i32) (local $held i32) (local $t1 i32) (local $t2 i64)
     ;; 28 |     held := &holder.other
-    block
-      local.get $holder
-      i32.const 4
-      i32.sub
-      local.get $holder
-      i32.const 4
-      i32.add
-      local.set $holder_copy
-      local.get $held
-      if
-        local.get $held
-        i32.load $heap
-        local.tee $self
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
-        if
-          local.get $held
-          call $loan_unshare
-        else
-          local.get $held
-          local.get $self
-          i32.const 65536
-          i32.sub
-          i32.store $heap
-        end
-        local.get $t0
-        i32.const 65536
-        i32.sub
-        local.set $t0
-      end
-      local.tee $held
+    local.get $holder
+    i32.const 4
+    i32.sub
+    local.set $seen
+    local.get $holder
+    i32.const 4
+    i32.add
+    local.set $held
+    i32.const 0
+    if
+      local.get $t0
       i32.load $heap
-      local.tee $self
+      local.tee $t1
       i32.const 2031616
       i32.and
       i32.const 2031616
       i32.eq
       if
-        local.get $held
-        call $loan_share
-      else
-        local.get $held
-        local.get $self
-        i32.const 65536
-        i32.add
-        i32.store $heap
-      end
-      local.get $t0
-      i32.const 65536
-      i32.add
-      local.set $t0
-      local.get $holder_copy
-    ;; 29 |     holder_copy := holder
-      local.get $holder
-      call $retain_known
-      local.get $holder
-      local.tee $holder_copy
-    ;; 30 |     seen := holder_copy.a.inspect()
-      i32.load $heap
-      local.set $self
-      block
-        block
-          local.get $self
-          i32.load $heap
-          local.set $self
-          br 0
-        end
-      end
-      local.get $self
-    ;; 31 |     maybe_change(holder_copy, false)
-      local.get $holder_copy
-      i32.const 0
-      local.set $holder_copy
-      i32.const 0
-      call $maybe_change
-    ;; 32 |     seen + *held
-      local.set $holder_copy
-      i32.load $heap
-      local.set $self
-      local.get $held
-      if
-        local.get $held
-        i32.load $heap
-        local.tee $t1
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
-        if
-          local.get $held
-          call $loan_unshare
-        else
-          local.get $held
-          local.get $t1
-          i32.const 65536
-          i32.sub
-          i32.store $heap
-        end
         local.get $t0
+        call $loan_unshare
+      else
+        local.get $t0
+        local.get $t1
         i32.const 65536
         i32.sub
-        local.set $t0
-        i32.const 0
-        local.set $held
+        i32.store $heap
       end
-      i32.const 0
-      local.set $held
-      local.get $holder_copy
-      i64.extend_i32_u
-      local.get $self
-      i64.extend_i32_u
-      i64.add
-      local.tee $t2
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t2
-      i32.wrap_i64
-    ;; 28 |     held := &holder.other
-      local.get $holder
-      call $rt:release_known
-      local.set $holder
+    end
+    local.get $seen
+    local.set $t0
+    local.get $seen
+    i32.load $heap
+    local.tee $t1
+    i32.const 2031616
+    i32.and
+    i32.const 2031616
+    i32.eq
+    if
+      local.get $seen
+      call $loan_share
+    else
+      local.get $seen
+      local.get $t1
+      i32.const 65536
+      i32.add
+      i32.store $heap
+    ;; 29 |     holder_copy := holder
     end
     local.get $holder
+    call $retain_known
+    ;; 30 |     seen := holder_copy.a.inspect()
+    local.get $holder
+    i32.load $heap
+    i32.load $heap
+    local.set $seen
+    ;; 31 |     maybe_change(holder_copy, false)
+    local.get $holder
+    i32.const 0
+    call $maybe_change
+    ;; 32 |     seen + *held
+    local.get $held
+    i32.load $heap
+    local.set $held
+    local.get $t0
+    if
+      local.get $t0
+      i32.load $heap
+      local.tee $t1
+      i32.const 2031616
+      i32.and
+      i32.const 2031616
+      i32.eq
+      if
+        local.get $t0
+        call $loan_unshare
+      else
+        local.get $t0
+        local.get $t1
+        i32.const 65536
+        i32.sub
+        i32.store $heap
+      end
+      i32.const 0
+      local.set $t0
+    end
+    local.get $seen
+    i64.extend_i32_u
+    local.get $held
+    i64.extend_i32_u
+    i64.add
+    local.tee $t2
+    i32.wrap_i64
+    local.tee $t0
+    i64.extend_i32_u
+    local.get $t2
+    i64.ne
+    if
+      call $rt:panic
+      unreachable
+    ;; 28 |     held := &holder.other
+    end
+    local.get $holder
+    call $rt:release_known
+    local.get $t0
   )
 )
 == @build: checked
@@ -150,137 +125,112 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe (param $holder i32) (result i32) (local $held i32) (local $holder_copy i32) (local $self i32) (local $t0 i32) (local $t1 i32) (local $t2 i64)
+  (func $probe (param $holder i32) (result i32) (local $seen i32) (local $t0 i32) (local $held i32) (local $t1 i32) (local $t2 i64)
     ;; 28 |     held := &holder.other
-    block
-      local.get $holder
-      i32.const 4
-      i32.sub
-      local.get $holder
-      i32.const 4
-      i32.add
-      local.set $holder_copy
-      local.get $held
-      if
-        local.get $held
-        i32.load $heap
-        local.tee $self
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
-        if
-          local.get $held
-          call $loan_unshare
-        else
-          local.get $held
-          local.get $self
-          i32.const 65536
-          i32.sub
-          i32.store $heap
-        end
-        local.get $t0
-        i32.const 65536
-        i32.sub
-        local.set $t0
-      end
-      local.tee $held
+    local.get $holder
+    i32.const 4
+    i32.sub
+    local.set $seen
+    local.get $holder
+    i32.const 4
+    i32.add
+    local.set $held
+    i32.const 0
+    if
+      local.get $t0
       i32.load $heap
-      local.tee $self
+      local.tee $t1
       i32.const 2031616
       i32.and
       i32.const 2031616
       i32.eq
       if
-        local.get $held
-        call $loan_share
-      else
-        local.get $held
-        local.get $self
-        i32.const 65536
-        i32.add
-        i32.store $heap
-      end
-      local.get $t0
-      i32.const 65536
-      i32.add
-      local.set $t0
-      local.get $holder_copy
-    ;; 29 |     holder_copy := holder
-      local.get $holder
-      call $rt:retain_known
-      local.get $holder
-      local.tee $holder_copy
-    ;; 30 |     seen := holder_copy.a.inspect()
-      i32.load $heap
-      local.set $self
-      block
-        block
-          local.get $self
-          i32.load $heap
-          local.set $self
-          br 0
-        end
-      end
-      local.get $self
-    ;; 31 |     maybe_change(holder_copy, false)
-      local.get $holder_copy
-      i32.const 0
-      local.set $holder_copy
-      i32.const 0
-      call $maybe_change
-    ;; 32 |     seen + *held
-      local.set $holder_copy
-      i32.load $heap
-      local.set $self
-      local.get $held
-      if
-        local.get $held
-        i32.load $heap
-        local.tee $t1
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
-        if
-          local.get $held
-          call $loan_unshare
-        else
-          local.get $held
-          local.get $t1
-          i32.const 65536
-          i32.sub
-          i32.store $heap
-        end
         local.get $t0
+        call $loan_unshare
+      else
+        local.get $t0
+        local.get $t1
         i32.const 65536
         i32.sub
-        local.set $t0
-        i32.const 0
-        local.set $held
+        i32.store $heap
       end
-      i32.const 0
-      local.set $held
-      local.get $holder_copy
-      i64.extend_i32_u
-      local.get $self
-      i64.extend_i32_u
-      i64.add
-      local.tee $t2
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t2
-      i32.wrap_i64
-    ;; 28 |     held := &holder.other
-      local.get $holder
-      call $rt:release_known
-      local.set $holder
+    end
+    local.get $seen
+    local.set $t0
+    local.get $seen
+    i32.load $heap
+    local.tee $t1
+    i32.const 2031616
+    i32.and
+    i32.const 2031616
+    i32.eq
+    if
+      local.get $seen
+      call $loan_share
+    else
+      local.get $seen
+      local.get $t1
+      i32.const 65536
+      i32.add
+      i32.store $heap
+    ;; 29 |     holder_copy := holder
     end
     local.get $holder
+    call $rt:retain_known
+    ;; 30 |     seen := holder_copy.a.inspect()
+    local.get $holder
+    i32.load $heap
+    i32.load $heap
+    local.set $seen
+    ;; 31 |     maybe_change(holder_copy, false)
+    local.get $holder
+    i32.const 0
+    call $maybe_change
+    ;; 32 |     seen + *held
+    local.get $held
+    i32.load $heap
+    local.set $held
+    local.get $t0
+    if
+      local.get $t0
+      i32.load $heap
+      local.tee $t1
+      i32.const 2031616
+      i32.and
+      i32.const 2031616
+      i32.eq
+      if
+        local.get $t0
+        call $loan_unshare
+      else
+        local.get $t0
+        local.get $t1
+        i32.const 65536
+        i32.sub
+        i32.store $heap
+      end
+      i32.const 0
+      local.set $t0
+    end
+    local.get $seen
+    i64.extend_i32_u
+    local.get $held
+    i64.extend_i32_u
+    i64.add
+    local.tee $t2
+    i32.wrap_i64
+    local.tee $t0
+    i64.extend_i32_u
+    local.get $t2
+    i64.ne
+    if
+      call $rt:panic
+      unreachable
+    ;; 28 |     held := &holder.other
+    end
+    local.get $holder
+    call $rt:release_known
+    local.get $t0
   )
 )
 == @build: release
@@ -289,7 +239,7 @@
   (import "fixture" "maybe_change" (func $maybe_change (param i32 i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $probe (param $holder i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $probe (param $holder i32) (result i32) (local $t0 i32) (local $held i32) (local $seen i32) (local $t1 i32)
     ;; 28 |     held := &holder.other
     local.get $holder
     i32.const 4
@@ -297,63 +247,61 @@
     local.get $holder
     i32.const 4
     i32.add
+    local.set $held
+    local.tee $seen
     local.set $t0
-    local.tee $t1
+    local.get $seen
     i32.load $heap
-    local.tee $t2
+    local.tee $t1
     i32.const 2031616
     i32.and
     i32.const 2031616
     i32.eq
     if
-      local.get $t1
+      local.get $seen
       call $loan_share
     else
+      local.get $seen
       local.get $t1
-      local.get $t2
       i32.const 65536
       i32.add
       i32.store $heap
-    end
-    ;; 29 |     holder_copy := holder
-    local.get $holder
     ;; 30 |     seen := holder_copy.a.inspect()
-    i32.load $heap
-    i32.load $heap
-    ;; 29 |     holder_copy := holder
+    end
     local.get $holder
+    i32.load $heap
+    i32.load $heap
+    local.set $seen
     ;; 31 |     maybe_change(holder_copy, false)
+    local.get $holder
     i32.const 0
     call $maybe_change
     ;; 32 |     seen + *held
-    local.set $holder
-    ;; 28 |     held := &holder.other
-    local.get $t0
-    ;; 32 |     seen + *held
+    local.get $held
     i32.load $heap
-    local.set $t0
-    local.get $t1
+    local.set $holder
+    local.get $t0
     if
-      local.get $t1
+      local.get $t0
       i32.load $heap
-      local.tee $t2
+      local.tee $held
       i32.const 2031616
       i32.and
       i32.const 2031616
       i32.eq
       if
-        local.get $t1
+        local.get $t0
         call $loan_unshare
       else
-        local.get $t1
-        local.get $t2
+        local.get $t0
+        local.get $held
         i32.const 65536
         i32.sub
         i32.store $heap
       end
     end
+    local.get $seen
     local.get $holder
-    local.get $t0
     i32.add
   )
 )
@@ -363,7 +311,7 @@
   (import "fixture" "maybe_change" (func $maybe_change (param i32 i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $probe (param $holder i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $probe (param $holder i32) (result i32) (local $t0 i32) (local $held i32) (local $seen i32) (local $t1 i32)
     ;; 28 |     held := &holder.other
     local.get $holder
     i32.const 4
@@ -371,63 +319,61 @@
     local.get $holder
     i32.const 4
     i32.add
+    local.set $held
+    local.tee $seen
     local.set $t0
-    local.tee $t1
+    local.get $seen
     i32.load $heap
-    local.tee $t2
+    local.tee $t1
     i32.const 2031616
     i32.and
     i32.const 2031616
     i32.eq
     if
-      local.get $t1
+      local.get $seen
       call $loan_share
     else
+      local.get $seen
       local.get $t1
-      local.get $t2
       i32.const 65536
       i32.add
       i32.store $heap
-    end
-    ;; 29 |     holder_copy := holder
-    local.get $holder
     ;; 30 |     seen := holder_copy.a.inspect()
-    i32.load $heap
-    i32.load $heap
-    ;; 29 |     holder_copy := holder
+    end
     local.get $holder
+    i32.load $heap
+    i32.load $heap
+    local.set $seen
     ;; 31 |     maybe_change(holder_copy, false)
+    local.get $holder
     i32.const 0
     call $maybe_change
     ;; 32 |     seen + *held
-    local.set $holder
-    ;; 28 |     held := &holder.other
-    local.get $t0
-    ;; 32 |     seen + *held
+    local.get $held
     i32.load $heap
-    local.set $t0
-    local.get $t1
+    local.set $holder
+    local.get $t0
     if
-      local.get $t1
+      local.get $t0
       i32.load $heap
-      local.tee $t2
+      local.tee $held
       i32.const 2031616
       i32.and
       i32.const 2031616
       i32.eq
       if
-        local.get $t1
+        local.get $t0
         call $loan_unshare
       else
-        local.get $t1
-        local.get $t2
+        local.get $t0
+        local.get $held
         i32.const 65536
         i32.sub
         i32.store $heap
       end
     end
+    local.get $seen
     local.get $holder
-    local.get $t0
     i32.add
   )
 )

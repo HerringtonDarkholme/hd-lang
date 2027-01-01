@@ -4,6 +4,7 @@
 ## Cost: the instructions, their operands and the locals, a constant number
 ## of times.
 use pkg.own.capture_env.{CaptureDrops, capture_drops}
+use pkg.own.cursors.{Cursor, cursors, number}
 use pkg.own.cx.{OwnCx, Tri}
 use pkg.own.forwards.{forwarding_reads, single_arm_joins}
 use pkg.own.frame_lends.{
@@ -88,6 +89,8 @@ pub struct Local:
     ## The read it may hold as a binding, and its bit.
     pub holds: u32 = NONE
     pub bit: u32 = NONE
+    ## Its number among [`Facts.cursors`].
+    pub cursor: u32 = NONE
     ## Exclusive mode: its index, as a parameter whose reference only calls
     ## take.
     pub excl: u32 = NONE
@@ -105,6 +108,11 @@ pub struct Local:
     pub dropped: bool = false
     ## The body owns none of it, once solved.
     pub unowned: bool = false
+
+impl Local:
+    ## Whether it is a binding or a cursor, should its reads borrow.
+    pub fn filled(&self) -> bool:
+        self.bit != NONE || self.cursor != NONE
 
 ## A read that may borrow. Its source walk ends at its parent, as a rustc
 ## move path's does: the candidate read its place is rooted at, or the read
@@ -146,6 +154,11 @@ pub struct Facts:
     pub probe: bool = false
     ## The calls that receive a parameter's reference, in order.
     pub receives: List[(u32, u32)] = []
+    ## The locals that own nothing though several stores fill them
+    ## ([`pkg.own.cursors`]), and the bits that each join stored into one
+    ## selects one of.
+    pub cursors: List[Cursor] = []
+    pub joined: Map[u32, List[u32]] = {}
 
 impl Facts:
     ## The `Store` that takes read `r`'s value: its own, or that of the one
@@ -175,6 +188,16 @@ impl Facts:
             && f.dropped
         )
         if bound: .Some(l) else: .None
+
+    ## The bit of cursor `c`'s family: the candidates' count more.
+    pub fn bit_of_family(&self, c: u32) -> u32:
+        word(self.bits.len()) + self.cursors[usize(c)].family
+
+    # The cursor that `Store` `s` fills, or `NONE`.
+    fn cursor_of(&self, b: &Body, s: u32) -> u32:
+        match view(b, b.a[usize(s)]).local():
+            .Some(l) if self.l[usize(l)].cursor != NONE => l
+            _ => NONE
 
     ## Whether read `i` takes a count unless it borrows.
     pub fn takes(&self, i: usize) -> bool:
@@ -228,7 +251,13 @@ pub fn facts_of(
             _ => false
     f.room_reads = room_reads
     element_rooms(b, &mut f)
+    found := cursors(b, cx, &mut f)
+    for (l, _) in &found:
+        f.l[usize(l)].cursor = 0
     candidates(b, cx, &mut f)
+    for (l, _) in &found:
+        f.l[usize(l)].cursor = NONE
+    number(b, &mut f, &found)
     f
 
 struct Scan:
@@ -571,7 +600,7 @@ fn candidates(b: &Body, cx: *dyn OwnCx, f: &mut Facts) -> void:
             continue
         let bind = NONE
         if store != NONE:
-            bind = f.binding(b, store).unwrap_or(NONE)
+            bind = f.binding(b, store).unwrap_or(f.cursor_of(b, store))
         plain := carried || (store == NONE && x.dropped && x.stored == NONE)
         if !plain && (x.dropped && !x.rewrapped || bind == NONE || x.uses != 1):
             continue
@@ -580,6 +609,6 @@ fn candidates(b: &Body, cx: *dyn OwnCx, f: &mut Facts) -> void:
         f.v[r].bit = bit
         if x.alias != NONE:
             f.v[usize(x.alias)].bit = bit
-        if bind != NONE:
+        if bind != NONE && f.l[usize(bind)].cursor == NONE:
             f.l[usize(bind)].bit = bit
             f.l[usize(bind)].holds = word(r)

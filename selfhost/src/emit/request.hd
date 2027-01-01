@@ -63,8 +63,6 @@ pub let RETURNED_LOANS: u32 = 1024
 ## Development tools ask for each instruction's place in the source and for
 ## the names of counts and locals.
 pub let ORIGINS: u32 = 2048
-## `x * 2.0` is `x + x` (`pkg.wasm_opt.constant`).
-pub let DOUBLE_ADD: u32 = 4096
 
 ## The bits of an instance's or a callee's flags word.
 pub let ADAPTER: u32 = 1

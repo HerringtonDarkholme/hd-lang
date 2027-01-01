@@ -34,6 +34,8 @@ pub struct TestCx:
     ## Callees that take their arguments' counts, and that write memory.
     pub takes: List[u32] = []
     pub writes: List[u32] = []
+    ## Those that write only what their first argument refers to.
+    pub fills: List[u32] = []
     ## Callees that return a loan of an argument, that return a view of one,
     ## and whose result needs a stated count.
     pub returns_loan: Map[u32, u32] = {}
@@ -53,8 +55,6 @@ pub struct TestCx:
     pub keeps_args: bool = true
     ## Callees that add two integers and wrap.
     pub wrapping_adds: List[u32] = []
-    ## Callees that are a primitive's `cmp`.
-    pub comparisons: List[u32] = []
     ## The target's address width, whether the build checks its arithmetic,
     ## the operator each trait method applies, and the callees that test a range.
     pub usize_bits: u32 = 32
@@ -126,7 +126,7 @@ impl OwnCx for TestCx:
         if self.hooked.contains(&ty): .Yes else: .No
 
     fn by_address(&self, ty: u32) -> Tri:
-        .No
+        if self.structs.contains(&ty): .Yes else: .No
 
     fn own_drop(&self, ty: u32) -> Tri:
         if self.own_hook.contains(&ty): .Yes else: .No
@@ -197,9 +197,6 @@ impl OwnCx for TestCx:
     fn wrapping_add(&self, callee: &Callee) -> bool:
         self.wrapping_adds.contains(&def_of(callee))
 
-    fn compares(&self, callee: &Callee) -> bool:
-        self.comparisons.contains(&def_of(callee))
-
     fn pointer_ref(&self, callee: &Callee) -> bool:
         false
 
@@ -234,10 +231,11 @@ impl OwnCx for TestCx:
         true
 
     fn may_write(&self, callee: &Callee) -> bool:
-        self.writes.contains(&def_of(callee))
+        self.writes.contains(&def_of(callee)) || self.fills.contains(&def_of(callee))
 
     fn call_writes(&self, callee: &Callee) -> Writes:
-        Writes { external: self.may_write(callee) }
+        fills := self.fills.contains(&def_of(callee))
+        Writes { external: self.may_write(callee) && !fills, parameters: if fills: 1 else: 0 }
 
     fn call_memory(&self, callee: &Callee) -> CallMemory:
         if self.views.contains(&def_of(callee)):

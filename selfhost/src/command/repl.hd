@@ -155,7 +155,7 @@ tests:
         if kind == "session":
             jobs.push("session ${r.u8()} ${r.u8()}")
             return .Ok([])
-        if kind == "node":
+        if kind == "compiler" || kind == "node":
             return .Ok(taken(kind, &mut r).unwrap())
         joined := r.u8()
         dropped := [for _ in 0..r.count() => r.u32()]

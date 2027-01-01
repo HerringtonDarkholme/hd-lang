@@ -4,6 +4,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -42,19 +43,15 @@
       i32.const 0
       i64.const 0
       return
-    ;; 20 |         if self.at >= self.end:
+    ;; 23 |         self.at = value + 1
     end
-    ;; 23 |         self.at = value + 1
     local.get $self
-    ;; 22 |         value := self.at
     local.get $t0
-    ;; 23 |         self.at = value + 1
     i64.const 1
     i64.add
     i64.store $heap
     ;; 20 |         if self.at >= self.end:
     i32.const 1
-    ;; 22 |         value := self.at
     local.get $t0
   )
   (func $"impl Step for Erased.step'2" (param $self i32) (result i32 i64)
@@ -63,7 +60,7 @@
     i32.load $heap
     return_call $"impl Step for Counter.step"
   )
-  (func $count (param $n i64) (result i64) (local $t1 i32) (local $t0 i32) (local $sum i64)
+  (func $count (param $n i64) (result i64) (local $t0 i32) (local $t1 i32) (local $sum i64)
     ;; 44 |     total(Erased { source: box(Counter { at: 0, end: n }) })
     global.get $stack
     global.get $stack_limit
@@ -97,32 +94,32 @@
     local.get $t0
     i32.const 296 ;; &vtable[_]
     i32.store $heap offset=12
-    block
-      loop
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"impl Step for Erased.step'2"
-        local.set $n
-        local.set $t1
-        local.get $t1
-        i32.eqz
-        br_if 1
+    loop
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"impl Step for Erased.step'2"
+      local.set $n
+      if
         local.get $sum
         local.get $n
         i64.add
         local.set $sum
-        br 0
+        br 1
       end
     end
     local.get $t0
     i32.load $heap offset=8
     local.tee $t1
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t1
+        call $rt:release_known
+      end
     end
     local.get $sum
     local.get $t0
@@ -130,7 +127,7 @@
     i32.add
     global.set $stack
   )
-  (func $total (param $items.source.0 i32) (param $items.source.1 i32) (result i64) (local $t0 i32) (local $sum i64) (local $t1 i64)
+  (func $total (param $items.source.0 i32) (param $items.source.1 i32) (result i64) (local $t0 i32) (local $sum i64) (local $x i64)
     ;; 35 |     let mut cursor = items
     global.get $stack
     global.get $stack_limit
@@ -155,40 +152,38 @@
     local.get $t0
     local.get $items.source.1
     i32.store $heap offset=12
-    ;; 37 |     while true:
-    block
-      loop
     ;; 38 |         match cursor.step():
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"impl Step for Erased.step'2"
-        local.set $t1
-        local.set $items.source.0
+    loop
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"impl Step for Erased.step'2"
+      local.set $x
+      if
     ;; 39 |             .Some(x) => sum = sum + x
-        local.get $items.source.0
-        i32.eqz
-        br_if 1
         local.get $sum
-        local.get $t1
+        local.get $x
         i64.add
         local.set $sum
     ;; 37 |     while true:
-        br 0
+        br 1
       end
     end
     local.get $t0
     i32.load $heap offset=8
     local.tee $items.source.0
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $items.source.0
-      call $rt:release_ref
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $items.source.0
+        call $rt:release_known
+      end
     end
-    ;; 41 |     sum
-    local.get $sum
     ;; 35 |     let mut cursor = items
+    local.get $sum
     local.get $t0
     i32.const 16
     i32.add

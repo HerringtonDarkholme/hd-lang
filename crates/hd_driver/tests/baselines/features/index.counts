@@ -26,8 +26,6 @@ fn list_write(xs: &mut List[string], i: usize, s: string) -> void:
 fn map_read(m: Map[string, string], k: string) -> usize:
     match m.get(&k):
 > app/main/map_read
->   retain string (second owner)
->   release string (last use)
 >   release Map[string, string] (last use)
         .Some(v) => v.len()
 >   release string (last use)
@@ -36,8 +34,6 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
     m[k] = v
 > app/main/map_write
->   retain string (second owner)
->   release string (last use)
 >   release (usize, string?) [1.0] (last use)
 >   release string (last use)
 
@@ -50,5 +46,5 @@ fn uniq_write(xs: &mut List[string], i: usize, s: string) -> void:
     match xs.get_mut(i):
         .Some(r) => *r = s
 > app/main/uniq_write
->   release counted reference (overwritten)
+>   release string (overwritten)
         .None => panic("index")

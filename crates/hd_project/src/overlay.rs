@@ -21,7 +21,7 @@ type Files = BTreeMap<String, (Arc<[u8]>, Hash128)>;
 /// A base source set with some files' text replaced.
 pub struct Overlay<'a> {
     base: &'a dyn SourceSet,
-    files: Arc<Files>,
+    files: Files,
 }
 
 impl<'a> Overlay<'a> {
@@ -37,10 +37,7 @@ impl<'a> Overlay<'a> {
                 (path.to_owned(), (bytes, content_stamp(text.as_bytes())))
             })
             .collect();
-        Overlay {
-            base,
-            files: Arc::new(files),
-        }
+        Overlay { base, files }
     }
 }
 
@@ -104,36 +101,6 @@ impl SourceSet for Overlay<'_> {
     fn partial(&self) -> bool {
         self.base.partial()
     }
-    fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
-        Some(Arc::new(Detached {
-            base: self.base.detach()?,
-            files: Arc::clone(&self.files),
-        }))
-    }
-}
-
-/// An overlay that reads after the run.
-struct Detached {
-    base: Arc<dyn SourceSet + Send>,
-    files: Arc<Files>,
-}
-
-impl SourceSet for Detached {
-    fn list(&self) -> Vec<SourceEntry> {
-        merged(self.base.list(), &self.files)
-    }
-    fn read(&self, path: &str) -> Option<Arc<[u8]>> {
-        match self.files.get(path) {
-            Some((bytes, _)) => Some(Arc::clone(bytes)),
-            None => self.base.read(path),
-        }
-    }
-    fn identity(&self) -> Option<Hash128> {
-        self.base.identity()
-    }
-    fn partial(&self) -> bool {
-        self.base.partial()
-    }
 }
 
 #[cfg(test)]
@@ -163,7 +130,6 @@ mod tests {
         assert_eq!(o.read("src/c.hd").as_deref(), Some(&b"C!"[..]));
         assert_eq!(o.read("src/a.hd").as_deref(), Some(&b"a"[..]));
         assert_eq!(o.identity(), base.identity());
-        let after = o.detach().expect("detach");
-        assert_eq!(after.read("src/b.hd").as_deref(), Some(&b"b"[..]));
+        assert_eq!(o.read("src/b.hd").as_deref(), Some(&b"b"[..]));
     }
 }

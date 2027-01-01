@@ -348,8 +348,6 @@ struct Blk {
 
 	Blk *idom;
 	Blk *dom, *dlink;
-	Blk **fron;
-	uint nfron;
 	int depth;
 
 	Blk **pred;
@@ -1083,7 +1081,6 @@ void fillcfg(Fn *);
 void filldom(Fn *);
 int sdom(Blk *, Blk *);
 int dom(Blk *, Blk *);
-void fillfron(Fn *);
 void loopiter(Fn *, void (*)(Blk *, Blk *));
 void filldepth(Fn *);
 Blk *lca(Blk *, Blk *);
@@ -1091,6 +1088,7 @@ int fillloop(Fn *);
 void simpljmp(Fn *);
 int ifgraph(Blk *, Blk **, Blk **, Blk **);
 void simplcfg(Fn *);
+int joinsame(Fn *);
 int threadjmp(Fn *);
 int threadvars(Fn *);
 
@@ -1117,6 +1115,10 @@ void filluse(Fn *);
 int ssa(Fn *);
 void redefine(Fn *);
 void ssacheck(Fn *);
+void qbe_ssa_work(uint64_t [2]);
+#ifdef QBE_COUNT_WORK
+extern THREAD uint64_t qbe_dom_work;
+#endif
 
 /* copy.c */
 void copyfree(void);
@@ -1161,6 +1163,7 @@ int ifconvert(Fn *fn);
 /* div.c */
 int isdivcon(Fn *, Ins *);
 void divcon(Fn *, Ins *, Ins **, uint *);
+int remtests(Fn *);
 
 /* simpl.c */
 void simpl(Fn *);

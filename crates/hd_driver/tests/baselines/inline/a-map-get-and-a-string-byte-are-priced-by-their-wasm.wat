@@ -4,288 +4,257 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $count (param $text.0 i32) (param $text.1 i32) (param $table.slots.ptr i32) (param $table.slots.capacity i32) (param $table.entry_capacity i32) (param $table.size i32) (param $table.used i32) (param $table.seed i64) (result i32) (local $total i32) (local $t0 i32) (local $entry i32) (local $gmask i32) (local $base i32) (local $x i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $found_hash i32) (local $found i32) (local $t1 i32)
+  (func $count (param $text.0 i32) (param $text.1 i32) (param $table.slots.ptr i32) (param $table.slots.capacity i32) (param $table.entry_capacity i32) (param $table.size i32) (param $table.used i32) (param $table.first i32) (param $table.seed i64) (result i32) (local $found i32) (local $total i32) (local $t0 i32) (local $gmask i32) (local $base i32) (local $hash i32) (local $g i32) (local $t2 i32) (local $pattern i64) (local $ctrl i64) (local $m i64) (local $t1 i32)
     ;; 10 |     for byte in text.bytes():
-    block
-      loop
-        local.get $t0
-        local.get $text.1
-        i32.ge_u
-        br_if 1
+    loop
+      local.get $t0
+      local.get $text.1
+      i32.lt_u
+      if
         local.get $t0
         i32.const 1
         i32.add
         local.tee $t0
         i32.const 1
         i32.sub
-        local.tee $table.used
+        local.set $table.used
         local.get $text.1
-        i32.ge_u
+        local.get $table.used
+        i32.le_u
         if
           call $rt:panic'1
           unreachable
         end
-        local.get $text.0
-        local.get $table.used
-        i32.add
-        i32.load8_u $heap
-        local.set $table.used
-    ;; 11 |         total += table.get(&byte).copied().unwrap_or(0)
         block
+          local.get $text.0
+          local.get $table.used
+          i32.add
+          i32.load8_u $heap
+          local.set $table.used
+    ;; 11 |         total += table.get(&byte).copied().unwrap_or(0)
           local.get $table.size
           i32.eqz
           if
             i32.const 0
-            i32.const 0
-            local.set $entry
-            local.set $table.used
-            br 1
-          end
-          local.get $table.entry_capacity
-          i32.const 2
-          i32.shr_u
-          i32.const 1
-          i32.sub
-          local.set $gmask
-          local.get $table.slots.ptr
-          local.get $table.entry_capacity
-          i32.const 12
-          i32.mul
-          i32.add
-          local.set $base
-          i64.const 0
-          local.get $table.used
-          i64.extend_i32_u
-          i64.or
-          local.get $table.seed
-          i64.xor
-          local.tee $x
-          i64.const 4294967295
-          i64.and
-          local.tee $lx
-          i64.const 3380367581
-          local.get $x
-          i64.const 32
-          i64.shr_u
-          local.set $x
-          i64.mul
-          local.set $ll
-          local.get $lx
-          i64.const 3232508343
-          i64.mul
-          local.set $lx
-          local.get $x
-          i64.const 3380367581
-          i64.mul
-          local.get $x
-          i64.const 3232508343
-          i64.mul
-          local.set $x
-          local.get $lx
-          i64.xor
-          local.tee $lx
-          local.get $x
-          local.get $ll
-          i64.xor
-          local.set $x
-          i64.const 32
-          i64.shr_u
-          local.set $ll
-          local.get $x
-          local.get $ll
-          local.get $lx
-          i64.const 32
-          i64.shl
-          i64.or
-          i64.xor
-          i32.wrap_i64
-          local.tee $hash
-          i32.const 127
-          i32.and
-          i64.extend_i32_u
-          i64.const 72340172838076673
-          i64.mul
-          local.set $x
-          local.get $hash
-          i32.const 7
-          i32.shr_u
-          local.get $gmask
-          i32.and
-          local.set $g
-          loop
-            local.get $base
-            local.get $g
-            i32.const 40
-            i32.mul
-            i32.add
-            local.tee $entry
-            i64.load $heap
-            local.tee $lx
-            local.get $x
-            i64.xor
-            local.tee $ll
-            i64.const 72340172838076673
-            i64.sub
-            local.get $ll
-            i64.const -1
-            i64.xor
-            i64.and
-            i64.const -9187201950435737472
-            i64.and
-            local.set $ll
-            block
-              local.get $entry
-              i32.const 8
-              i32.add
-              local.set $t1
-              loop
-                local.get $ll
-                i64.const 0
-                i64.ne
-                i32.eqz
-                br_if 1
-                local.get $table.slots.ptr
-                local.get $t1
-                local.get $ll
-                i64.ctz
-                i32.wrap_i64
-                i32.const 3
-                i32.shr_u
-                i32.const 2
-                i32.shl
-                i32.add
-                i32.load $heap
-                local.tee $entry
-                i32.const 12
-                i32.mul
-                i32.add
-                local.set $found_hash
-                block
-                  local.get $found_hash
-                  i32.load8_u $heap
-                  i32.eqz
-                  br_if 0
-                  local.get $found_hash
-                  i32.const 1
-                  i32.add
-                  local.get $found_hash
-                  i32.load $heap offset=4
-                  local.set $found_hash
-                  local.set $found
-                  local.get $found_hash
-                  local.get $hash
-                  i32.eq
-                  if
-                    local.get $found
-                    i32.load8_u $heap
-                    local.get $table.used
-                    i32.eq
-                    if
-                      i32.const 1
-                      local.set $table.used
-                      br 6
-                    end
-                  end
-                end
-                local.get $ll
-                local.get $ll
-                i64.const 1
-                i64.sub
-                i64.and
-                local.set $ll
-                br 0
-              end
-            end
-            local.get $lx
-            local.get $lx
-            i64.const 1
-            i64.shl
-            i64.const -1
-            i64.xor
-            i64.and
-            i64.const -9187201950435737472
-            i64.and
-            i64.const 0
-            i64.ne
-            if
-              i32.const 0
-              i32.const 0
-              local.set $entry
-              local.set $table.used
-              br 2
-            end
-            local.get $g
+            local.tee $table.used
+            local.set $table.first
+          else
+            local.get $table.entry_capacity
+            i32.const 2
+            i32.shr_u
             i32.const 1
-            i32.add
-            local.get $gmask
-            i32.and
-            local.set $g
-            br 0
-          end
-        end
-        block
-          block
-            local.get $table.used
-            i32.eqz
-            br_if 0
+            i32.sub
+            local.set $gmask
             local.get $table.slots.ptr
-            local.get $entry
+            local.get $table.entry_capacity
             i32.const 12
             i32.mul
             i32.add
-            local.set $table.used
+            local.set $base
+            i64.const 0
+            local.get $table.used
+            i64.extend_i32_u
+            i64.or
+            local.get $table.seed
+            i64.xor
+            local.tee $pattern
+            i64.const 4294967295
+            i64.and
+            local.set $ctrl
+            local.get $pattern
+            i64.const 32
+            i64.shr_u
+            local.tee $pattern
+            i64.const 3380367581
+            i64.mul
+            local.get $ctrl
+            i64.const 3232508343
+            i64.mul
+            i64.xor
+            local.set $m
+            local.get $pattern
+            i64.const 3232508343
+            i64.mul
+            local.get $ctrl
+            i64.const 3380367581
+            i64.mul
+            i64.xor
+            local.get $m
+            i64.const 32
+            i64.shr_u
+            local.get $m
+            i64.const 32
+            i64.shl
+            i64.or
+            i64.xor
+            i32.wrap_i64
+            local.tee $hash
+            i32.const 127
+            i32.and
+            i64.extend_i32_u
+            i64.const 72340172838076673
+            i64.mul
+            local.set $pattern
+            local.get $hash
+            i32.const 7
+            i32.shr_u
+            local.get $gmask
+            i32.and
+            local.set $g
             block
               block
-                local.get $table.used
-                i32.load8_u $heap
-                i32.eqz
-                br_if 0
-                local.get $table.used
-                i32.const 8
-                i32.add
-                local.set $table.used
-                br 1
+                loop
+                  local.get $base
+                  local.get $g
+                  i32.const 40
+                  i32.mul
+                  i32.add
+                  local.tee $table.first
+                  i64.load $heap
+                  local.tee $ctrl
+                  local.get $pattern
+                  i64.xor
+                  local.tee $m
+                  i64.const 72340172838076673
+                  i64.sub
+                  local.get $m
+                  i64.const -1
+                  i64.xor
+                  i64.and
+                  i64.const -9187201950435737472
+                  i64.and
+                  local.set $m
+                  local.get $table.first
+                  i32.const 8
+                  i32.add
+                  local.set $t1
+                  loop
+                    local.get $m
+                    i64.const 0
+                    i64.ne
+                    if
+                      local.get $t1
+                      local.get $m
+                      i64.ctz
+                      i32.wrap_i64
+                      i32.const 3
+                      i32.shr_u
+                      i32.const 2
+                      i32.shl
+                      i32.add
+                      i32.load $heap
+                      local.set $table.first
+                      local.get $table.slots.ptr
+                      local.get $table.first
+                      i32.const 12
+                      i32.mul
+                      i32.add
+                      local.tee $t2
+                      i32.load8_u $heap
+                      if
+                        local.get $t2
+                        i32.const 1
+                        i32.add
+                        local.set $found
+                        local.get $t2
+                        i32.load $heap offset=4
+                        local.get $hash
+                        i32.eq
+                        if
+                          local.get $found
+                          i32.load8_u $heap
+                          local.get $table.used
+                          i32.eq
+                          br_if 5
+                        end
+                      end
+                      local.get $m
+                      local.get $m
+                      i64.const 1
+                      i64.sub
+                      i64.and
+                      local.set $m
+                      br 1
+                    end
+                  end
+                  local.get $ctrl
+                  local.get $ctrl
+                  i64.const 1
+                  i64.shl
+                  i64.const -1
+                  i64.xor
+                  i64.and
+                  i64.const -9187201950435737472
+                  i64.and
+                  i64.const 0
+                  i64.ne
+                  br_if 2
+                  local.get $g
+                  i32.const 1
+                  i32.add
+                  local.get $gmask
+                  i32.and
+                  local.set $g
+                  br 0
+                end
               end
+              i32.const 1
+              local.set $table.used
+              br 2
+            end
+            i32.const 0
+            local.tee $table.used
+            local.set $table.first
+          end
+        end
+        block
+          local.get $table.used
+          if
+            local.get $table.slots.ptr
+            local.get $table.first
+            i32.const 12
+            i32.mul
+            i32.add
+            local.tee $table.used
+            i32.load8_u $heap
+            i32.eqz
+            if
               call $rt:panic'2
               unreachable
             end
-            br 1
-          end
-          i32.const 0
-          local.set $table.used
-        end
-        block
-          block
             local.get $table.used
-            i32.eqz
-            br_if 0
-            i32.const 1
+            i32.const 8
+            i32.add
+            local.tee $table.used
+            local.set $table.first
             local.get $table.used
-            i32.load $heap
-            local.set $table.used
-            local.set $entry
-            br 1
+            if
+              local.get $table.first
+              i32.load $heap
+              i32.const 1
+              local.set $table.used
+              local.set $table.first
+              br 2
+            end
           end
           i32.const 0
           local.tee $table.used
-          local.set $entry
+          local.set $table.first
         end
-        block
-          block
-            local.get $entry
-            i32.eqz
-            br_if 0
-            br 1
-          end
+        local.get $table.used
+        if (result i32)
+          local.get $table.first
+        else
           i32.const 0
-          local.set $table.used
         end
+        local.set $table.used
         local.get $total
         local.get $table.used
         i32.add
         local.set $total
     ;; 10 |     for byte in text.bytes():
-        br 0
+        br 1
+    ;; 12 |     total
       end
     end
     ;; 9 |     let mut total = 0u32

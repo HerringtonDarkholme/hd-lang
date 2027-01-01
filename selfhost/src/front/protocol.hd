@@ -1,20 +1,9 @@
-## Front-stage wire constants (`pkg.front.protocol`), mirrored verbatim in
-## `crates/hd_driver/src/front.rs` (`hd_driver::front::op`) and verified in
-## lockstep by `crates/hd_driver/tests/unit/front.rs`.
+## Front-stage wire constants (`pkg.front.protocol`; #3384).
 ##
 ## All domain-agnostic host operations live in `pkg.driver.protocol` and
 ## `pkg.driver.host`.
 
-# Sub-opcodes for REPL `Session` extension (`OP_EXT`).
-pub let SESS_BINDS: u8 = 0
-pub let SESS_HELD: u8 = 1
-pub let SESS_BEFORE: u8 = 2
-pub let SESS_IMPLEMENTS: u8 = 3
-pub let SESS_NEEDS: u8 = 4
-pub let SESS_KEPT_INPUT: u8 = 5
-pub let SESS_LINES: u8 = 6
-
-# `Found` entry kinds sent by Rust's post-front `report` queries.
+# `Found` entry kinds sent by post-front `report` queries.
 pub let FOUND_DECLARATION: u8 = 6
 pub let FOUND_NODE: u8 = 7
 

@@ -9,7 +9,7 @@ TIR itself, its columns, catalog and invariants are
 ([selfhost/src/tir/body.hd](../../selfhost/src/tir/body.hd)). The
 ownership passes are hd, in `selfhost/src/own/`; the inliner
 is `selfhost/src/inline/`; the driver runs both
-(`crates/hd_driver/src/back.rs`, and `selfhost/src/program/` for the hd stage).
+(`selfhost/src/driver/run.hd`, and `selfhost/src/program/` for the code stage).
 
 ## Contents
 
@@ -112,7 +112,7 @@ run time.
 
 **Decided by the owner: the checker does not do reference
 counting.** It emits places, marked reads, stores and references. All
-count work (retains, releases, drops and known-null) is done by passes over the same TIR in `hd_driver::tir`. There is no
+count work (retains, releases, drops and known-null) is done by passes over the same TIR in `selfhost/src/own`. There is no
 second IR, and the checker holds no count rule.
 [The checker marks every read](#the-checker-marks-every-read)
 gives the marks and the one case where the passes change one.

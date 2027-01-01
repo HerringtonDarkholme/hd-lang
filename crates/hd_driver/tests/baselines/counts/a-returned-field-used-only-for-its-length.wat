@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 1))
-  (func $query (param $rows i32) (param $rounds i32) (result i32) (local $total i32) (local $t2 i32) (local $t0 i32) (local $value i32) (local $t1 i32)
+  (func $query (param $rows i32) (param $rounds i32) (result i32) (local $total i32) (local $t2 i32) (local $t0 i32) (local $key i32) (local $t1 i32)
     ;; 13 |     for i in 0..rounds:
     local.get $rows
     i32.load $heap offset=8
@@ -11,32 +11,31 @@
     local.get $rows
     i32.load $heap
     local.set $rows
-    block
-      local.get $rows
-      i32.const 4
-      i32.add
-      local.set $t1
-      loop
+    local.get $rows
+    i32.const 4
+    i32.add
+    local.set $t1
+    loop
+      local.get $t2
+      local.get $rounds
+      i32.lt_u
+      if
         local.get $t2
-        local.get $rounds
-        i32.ge_u
-        br_if 1
-        local.get $t2
-        local.tee $value
+        local.tee $key
         i32.const 1
         i32.add
         local.set $t2
     ;; 14 |         total += field(rows[i % rows.len()]).len()
-        local.get $value
         local.get $t0
         i32.eqz
         if
           call $rt:panic'1
           unreachable
         end
+        local.get $key
         local.get $t0
         i32.rem_u
-        local.tee $value
+        local.tee $key
         local.get $t0
         i32.ge_u
         if
@@ -45,7 +44,7 @@
         end
         local.get $total
         local.get $t1
-        local.get $value
+        local.get $key
         i32.const 8
         i32.mul
         i32.add
@@ -53,10 +52,10 @@
         i32.add
         local.set $total
     ;; 13 |     for i in 0..rounds:
-        br 0
+        br 1
+    ;; 12 |     let total = 0
       end
     end
-    ;; 15 |     total
     local.get $total
   )
 )

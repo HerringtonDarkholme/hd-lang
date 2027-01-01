@@ -53,7 +53,7 @@ states its count. The emitter still reads each read's `ReadMode` and decides
 whether an exit's `Drop` of a local releases anything (`open_exit` in
 `selfhost/src/emit/own.hd`).
 
-The reasons are `crates/hd_driver/src/tir/own/reason.rs`, and the checked build's
+The reasons are `Reason` of `selfhost/src/emit/sym.hd`, and the checked build's
 verifier is `selfhost/src/tir/owned/verify.hd`. Pointer loans are `LoanBegin` and `LoanClose`
 statements the checker places from its lifetime regions: a loan begins right after its
 site (a `Ref`, a `*T` a call lends as `&T` or `&mut T`, or a call whose
@@ -115,7 +115,7 @@ check ─► decode ─► per instance (selfhost/src/program/job.hd):
 Each stage is a TIR-to-TIR pass; there is no second IR. The ownership
 passes are in `selfhost/src/own/` (`values.hd` and `storage.hd`
 for the first two). The driver sends each inlined body to the optimizer
-stage as one job (`crates/hd_driver/src/back.rs`, `selfhost/src/program/back_host.hd`). `pkg.opt.prove` and
+stage as one job (`selfhost/src/driver/run.hd`, `selfhost/src/program/back_host.hd`). `pkg.opt.prove` and
 `pkg.opt.select` run on the owned body there and only remove or
 move counts; a checked build compares the counts before and after them.
 
@@ -191,6 +191,55 @@ this with a `load_borrow` of a projection inside its owner's access scope,
 and rustc reads `&v[i]` as a borrow of `v`. Lean 4 treats a projection of
 a borrowed variable as borrowed. hd differs in the scope: it is the copy's
 live range from the existing backward walk, not a lexical scope.
+
+**What a write in a room, or to the frame, leaves alone.** Two writes that the
+body shows to reach no field of a counted object end no borrow of one
+(`room_store` and `confined` in `selfhost/src/own/derive_writes.hd`):
+
+- a store through an address made from a buffer's room pointer, which writes
+  an item of that room: `names.push(node.name)` leaves `node.next` as it is;
+- a call whose writes all go through arguments that are addresses of this
+  body's own locals: hashing a key into a local hasher leaves the key's holder.
+
+What a parameter's own `&T` or `&mut T` refers to is the caller's. A call of
+the second kind leaves it alone too, and a store of the first kind does where
+the buffer is a local of this body, which holds no value of the caller's.
+
+**Cursors.** A cursor is a local that several stores fill, each from a place: a
+root, or a link that the local itself led to, as `at` below. Object by object,
+the structure holds the count of what the local names. So while no write may
+change a link or the root's place, the local owns nothing, and neither its
+stores nor its end count (`selfhost/src/own/cursors.hd`):
+
+```text
+let at = list.next
+while true:
+    let .Some(n) = at else:
+        break
+    sum += n.value
+    at = n.next
+```
+
+- The local is the body's own, of a `Copy` type that a read loads (a pointer,
+  a string, an option of one), whose every store takes a `copy` read, or an
+  `if` or `match` whose arms are such reads.
+- Locals that read from one another walk the same structure. They are one
+  **family**, which owns nothing as a whole or not at all: `before = at; at =
+  n.next` takes no count for either.
+- A family has one bit in the backward walk, live from the first store into it
+  to the last use of it or of what was read through it. A write that reaches a
+  link or a root while that bit is live makes the family own its counts, as
+  does a store of anything but a borrow. A rule that names each link is not
+  possible: the links of later rounds have no name in the body.
+- A store into a cursor changes no object. What a read loaded from it before
+  stays valid, so such a read lives on across the store. A read whose value is
+  its place's address does not.
+
+A use that keeps what the cursor names, as `return at` does, takes its own count
+and leaves the walk alone. Swift turns a loop's owned phi into a guaranteed one
+where each value that reaches it has a guaranteed base (`OwnershipOptUtils`).
+hd asks the same of a loop's stores, and proves it of every link at once
+instead of for one base. Cost: one bit a family, and what the bindings cost.
 
 **Parameters.** A value parameter is lent in every build, as Swift's
 normal parameters are; the callee retains what it consumes. The checker's `move` of an argument
@@ -392,7 +441,7 @@ places, and no word of a target.
 | --- | --- |
 | `Crossing` | an object that an access goes through or lends: how the place reaches it, and what it needs: no loan, no exclusive loan, or nothing with the reason (`Why`) |
 | `Loan`, `Hold` | what a `LoanBegin` takes: a crossing's object, shared, exclusive or two-phase, or the loans that a call hands on; the `LoanClose`s of that begin end it |
-| `Activation` | a `LoanBegin` that makes a two-phase loan exclusive, or that only checks for a receiver whose loan the program does not need |
+| `Activation` | a `LoanBegin` that makes a two-phase loan exclusive, or that only checks for a receiver whose loan the program does not need; one whose loan is exclusive from its start has no row, and that loan's crossing names it |
 | `cancels` | the loans that end where the cancelled way out of a suspension starts, on which no `LoanClose` is |
 | `Key` | a pointer whose own loans are counted: in a local or in a counter that closures share, and whether the count has to be exact |
 
@@ -402,7 +451,8 @@ loan lends and where it may be held, and which pointer each goes through
 the link has: which loans are kept, which types they may hold, and which
 top-level bindings are objects. So it runs there, among the passes over the
 link's own copy of a body (`emit/linked.hd`), and leaves the rows in it
-(`Body.enforced`, one a sub-body). A stored body has none, since another
+(`Body.enforced`, one a sub-body). Which two-phase loans may be exclusive
+from their start is a question over these rows (`own/pointer/at_once.hd`). A stored body has none, since another
 program may answer otherwise. A body that the link left without rows takes
 no loan and checks no access.
 
@@ -412,7 +462,9 @@ The verifier has two parts. Of the body (`tir/owned/loans.hd`): a loan that
 a path begins has ended on every way out, and an activation's loan is held.
 Of the rows (`own/pointer/verify.hd`): every crossing has a row, a row that
 checks nothing has a reason that holds, every kept loan is taken as strong
-as it is, and a suspension ends what the body's walk finds held there.
+as it is, a receiver's loan is exclusive before its call only where nothing
+in between can tell, and a suspension ends what the body's walk finds held
+there.
 
 ## Pointer Loans (Model A)
 
@@ -489,6 +541,14 @@ shared loan on `o1 … o(n-1)` and, on `on`, a shared loan for `&` or an
 exclusive one for `&mut`. An argument's loans run from its evaluation to
 the return; a `&mut self` receiver is shared until the call starts. A
 loan ends after the last use of every value holding the reference.
+
+A receiver's loan is exclusive from its start where nothing up to the call
+can tell: no access that needs a check, no other loan taken or ended, no
+call, release or suspension, no panic, and no other way out. Then one check
+of the state and one write of it do, as rustc's `allow_two_phase_borrow`
+leaves a borrow that needs no reservation mutable. An object that is lent
+shared fails that one check, and panics at the call as the second step
+does; one that is lent exclusively panics at the receiver.
 
 **Checks.** Taking a shared loan checks the exclusive bit, an
 exclusive one the whole state. A write through a `*T` checks the whole

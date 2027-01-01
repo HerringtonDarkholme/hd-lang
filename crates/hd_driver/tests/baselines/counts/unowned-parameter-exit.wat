@@ -6,7 +6,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $length (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $early i32) (result i32) (local $parts i32) (local $t0 i32)
+  (func $length (param $parts.buffer.ptr i32) (param $parts.buffer.capacity i32) (param $parts.len i32) (param $early i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 4 |     if early:
     global.get $stack
     global.get $stack_limit
@@ -25,53 +25,58 @@
     local.get $t0
     i64.const 0
     i64.store $heap
+    i32.const 1
+    local.set $t1
+    local.get $t0
+    local.get $parts.buffer.ptr
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $parts.buffer.capacity
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $parts.len
+    i32.store $heap offset=16
+    local.get $early
+    if
+    ;; 5 |         return parts.len()
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"impl[T] List[T].len[string]"
+      local.set $parts.buffer.ptr
+    ;; 4 |     if early:
+      local.get $t1
+      if
+        local.get $t0
+        i32.const 8
+        i32.add
+        call $"release_value[List[string]]"
+    ;; 5 |         return parts.len()
+      end
+      local.get $parts.buffer.ptr
+      local.get $t0
+      i32.const 24
+      i32.add
+      global.set $stack
+      return
+    ;; 6 |     parts.len()
+    end
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $parts
+    call $"impl[T] List[T].len[string]"
+    local.set $parts.buffer.ptr
+    ;; 4 |     if early:
     local.get $t1
-    i32.store $heap
-    local.get $parts
-    local.get $t2
-    i32.store $heap offset=4
-    local.get $parts
-    local.get $t3
-    i32.store $heap offset=8
-    block
-      local.get $early
-      if
-    ;; 5 |         return parts.len()
-        local.get $parts
-        call $"impl[T] List[T].len[string]"
-        i32.const 0
-        local.set $t1
-    ;; 4 |     if early:
-        local.get $parts
-        if
-          local.get $parts
-          call $"release_value[List[string]]"
-        end
-    ;; 5 |         return parts.len()
-        local.set $t1
-        br 1
-    ;; 4 |     if early:
-      end
-    ;; 6 |     parts.len()
-      local.get $parts
-      call $"impl[T] List[T].len[string]"
-      local.set $t1
-    ;; 4 |     if early:
-      i32.const 0
-      local.set $t2
-      local.get $parts
-      if
-        local.get $parts
-        call $"release_value[List[string]]"
-      end
-      i32.const 0
-      local.set $parts
+    if
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"release_value[List[string]]"
     end
-    local.get $t1
+    i32.const 0
+    local.set $t1
+    local.get $parts.buffer.ptr
     local.get $t0
     i32.const 24
     i32.add

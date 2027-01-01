@@ -25,7 +25,7 @@ fn choose(p: Value) -> (Value, Value)?:
 >   local $3 $iter: &mut ListIterMut[Value] [assigned]
 >   local $4 q: &mut Value [read assigned]
 >   local $5 inner: *mut List[Value] [read assigned]
->   %0 = Retain %85 Entry local $0 #0 : ()
+>   %0 = Retain %86 Entry local $0 #0 : ()
     let .Arr(pa) = p else:
 >   %1 = Read borrow [$0] : Value
 >   %2 = Block - : ()
@@ -36,10 +36,10 @@ fn choose(p: Value) -> (Value, Value)?:
 >   %12 = SwitchTag %1 [#1 %9 %11] : never
 >   %13 = Block - : never
 >   %14 = Match %1 [%13 %2 %5] : ()
->   %20 = Box #2 #0 : ()
->   %85 = Block %84 : (Value, Value)?
->   %92 = Drop [$4] : ()
->   %93 = Block - : ()
+>   %19 = Box #2 #0 : ()
+>   %86 = Block %85 : (Value, Value)?
+>   %93 = Drop [$4] : ()
+>   %94 = Block - : ()
         return .None
 >   %3 = NewVariant #0 [] : (Value, Value)?
 >   %4 = Return %3 : never
@@ -47,54 +47,55 @@ fn choose(p: Value) -> (Value, Value)?:
 >   %15 = Ref mut local [*$1] : &mut List[Value]
 >   %16 = LoanBegin %15 #1 : ()
 >   %17 = Call std/iter/Iterable.into_iter for &mut List[Value] [&mut Value] via Impl (%15) : ListIterMut[Value]
->   %18 = LoanEnd [%15] : ()
->   %19 = LoanBegin %17 result : ()
->   %21 = Store [$2] %17 : ()
->   %22 = Ref mut local frame [$2] : &mut ListIterMut[Value]
->   %23 = Store [$3] %22 : ()
->   %24 = Read borrow [$3] : &mut ListIterMut[Value]
->   %25 = Call std/iter/Iterator.next for ListIterMut[Value] [&mut Value] via Impl (%24) : &mut Value?
+>   %18 = LoanBegin %17 result : ()
+>   %20 = Store [$2] %17 : ()
+>   %21 = Ref mut local frame [$2] : &mut ListIterMut[Value]
+>   %22 = Store [$3] %21 : ()
+>   %23 = Read borrow [$3] : &mut ListIterMut[Value]
+>   %24 = Call std/iter/Iterator.next for ListIterMut[Value] [&mut Value] via Impl (%23) : &mut Value?
 >   %57 = Block - : ()
 >   %58 = LoanClose %16 : ()
->   %59 = LoanClose %19 : ()
+>   %59 = LoanClose %18 : ()
 >   %60 = Break L0 - : never
 >   %61 = Block - : ()
->   %62 = Read move [%25 as #1 .0] : &mut Value
+>   %62 = Read move [%24 as #1 .0] : &mut Value
 >   %63 = Intrinsic Empty [] : ()
 >   %64 = Store [$4] %62 : ()
 >   %74 = Block - : never
->   %75 = Match %25 [%74 %57 %61] : ()
+>   %75 = Match %24 [%74 %57 %61] : ()
 >   %76 = Drop [$4] : ()
 >   %77 = Block - : ()
 >   %78 = Loop %77 - : ()
 >   %79 = LoanClose %16 : ()
->   %80 = LoanClose %19 : ()
+>   %80 = LoanClose %18 : ()
 >   %81 = LoanEnd [$3] : ()
 >   %82 = Drop [$2] : ()
->   %83 = Drop [$0] : ()
+>   %83 = LoanEnd [%15] : ()
+>   %84 = Drop [$0] : ()
         let .Arr(inner) = *q else:
->   %26 = Read borrow [*$4] : Value
->   %27 = Block - : ()
+>   %25 = Read borrow [*$4] : Value
+>   %26 = Block - : ()
 >   %37 = Block - : never
->   %38 = Read copy [%26 as #1 .0] : *mut List[Value]
+>   %38 = Read copy [%25 as #1 .0] : *mut List[Value]
 >   %39 = Retain %38 Value #0 : ()
 >   %40 = Store [$5] %38 : ()
 >   %42 = Block - : never
->   %45 = SwitchTag %26 [#1 %42 %44] : never
+>   %45 = SwitchTag %25 [#1 %42 %44] : never
 >   %46 = LoanClose %16 : ()
->   %47 = LoanClose %19 : ()
+>   %47 = LoanClose %18 : ()
 >   %48 = Block - : never
->   %49 = Match %26 [%48 %27 %37] : ()
+>   %49 = Match %25 [%48 %26 %37] : ()
             return .Some((p, *q))
->   %28 = Read move [$0] : Value
->   %29 = Intrinsic Empty [] : ()
->   %30 = Read copy [*$4] : Value
->   %31 = Retain %30 Value #0 : ()
->   %32 = LoanClose %16 : ()
->   %33 = LoanClose %19 : ()
->   %34 = NewTuple - [%28 %30] : (Value, Value)
->   %35 = NewVariant #1 [%34] : (Value, Value)?
->   %36 = Return %35 : never
+>   %27 = Read move [$0] : Value
+>   %28 = Intrinsic Empty [] : ()
+>   %29 = Read copy [*$4] : Value
+>   %30 = Retain %29 Value #0 : ()
+>   %31 = LoanClose %16 : ()
+>   %32 = LoanClose %18 : ()
+>   %33 = NewTuple - [%27 %29] : (Value, Value)
+>   %34 = NewVariant #1 [%33] : (Value, Value)?
+>   %35 = LoanEnd [%15] : ()
+>   %36 = Return %34 : never
         update((*inner).clone())
 >   %50 = Ref local [*$5] : &List[Value]
 >   %51 = LoanBegin %50 #0 : ()
@@ -104,8 +105,8 @@ fn choose(p: Value) -> (Value, Value)?:
 >   %55 = Drop [$5] : ()
 >   %56 = Call app/main/update[] (%52) : ()
     .None
->   %84 = NewVariant #0 [] : (Value, Value)?
+>   %85 = NewVariant #0 [] : (Value, Value)?
 >   exit sub 0 drops [$0 $2 $3 $4]
->   exit sub 0 nodes: %87 -> out, %89 -> out, %91 -> %89, %93 -> %91
->   exit sub 0 entries: %4 -> %87, %36 -> %93
+>   exit sub 0 nodes: %88 -> out, %90 -> out, %92 -> %90, %94 -> %92
+>   exit sub 0 entries: %4 -> %88, %36 -> %94
 >   storage sub 0: $2 slot

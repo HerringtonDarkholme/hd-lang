@@ -1,0 +1,597 @@
+# a remainder that is only compared with 0, against the machine's
+
+export function w $f0(w %a) {
+@s
+	%r =w rem %a, 1
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f1(w %a) {
+@s
+	%r =w urem %a, 1
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f2(w %a) {
+@s
+	%r =w rem %a, 2
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f3(w %a) {
+@s
+	%r =w urem %a, 2
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f4(w %a) {
+@s
+	%r =w rem %a, 3
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f5(w %a) {
+@s
+	%r =w urem %a, 3
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f6(w %a) {
+@s
+	%r =w rem %a, 6
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f7(w %a) {
+@s
+	%r =w urem %a, 6
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f8(w %a) {
+@s
+	%r =w rem %a, 7
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f9(w %a) {
+@s
+	%r =w urem %a, 7
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f10(w %a) {
+@s
+	%r =w rem %a, 8
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f11(w %a) {
+@s
+	%r =w urem %a, 8
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f12(w %a) {
+@s
+	%r =w rem %a, 12
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f13(w %a) {
+@s
+	%r =w urem %a, 12
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f14(w %a) {
+@s
+	%r =w rem %a, 23
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f15(w %a) {
+@s
+	%r =w urem %a, 23
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f16(w %a) {
+@s
+	%r =w rem %a, 1000
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f17(w %a) {
+@s
+	%r =w urem %a, 1000
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f18(w %a) {
+@s
+	%r =w rem %a, 2147483647
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f19(w %a) {
+@s
+	%r =w urem %a, 2147483647
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f20(w %a) {
+@s
+	%r =w rem %a, 2147483648
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f21(w %a) {
+@s
+	%r =w urem %a, 2147483648
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f22(w %a) {
+@s
+	%r =w rem %a, 2147483649
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f23(w %a) {
+@s
+	%r =w urem %a, 2147483649
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f24(w %a) {
+@s
+	%r =w rem %a, 4294967294
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f25(w %a) {
+@s
+	%r =w urem %a, 4294967294
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f26(w %a) {
+@s
+	%r =w rem %a, 4294967295
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f27(w %a) {
+@s
+	%r =w urem %a, 4294967295
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f28(w %a) {
+@s
+	%r =w rem %a, 4294967284
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f29(w %a) {
+@s
+	%r =w urem %a, 4294967284
+	%c =w ceqw %r, 0
+	ret %c
+}
+
+export function w $f30(l %a) {
+@s
+	%r =l rem %a, 1
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f31(l %a) {
+@s
+	%r =l urem %a, 1
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f32(l %a) {
+@s
+	%r =l rem %a, 2
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f33(l %a) {
+@s
+	%r =l urem %a, 2
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f34(l %a) {
+@s
+	%r =l rem %a, 3
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f35(l %a) {
+@s
+	%r =l urem %a, 3
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f36(l %a) {
+@s
+	%r =l rem %a, 6
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f37(l %a) {
+@s
+	%r =l urem %a, 6
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f38(l %a) {
+@s
+	%r =l rem %a, 7
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f39(l %a) {
+@s
+	%r =l urem %a, 7
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f40(l %a) {
+@s
+	%r =l rem %a, 8
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f41(l %a) {
+@s
+	%r =l urem %a, 8
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f42(l %a) {
+@s
+	%r =l rem %a, 12
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f43(l %a) {
+@s
+	%r =l urem %a, 12
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f44(l %a) {
+@s
+	%r =l rem %a, 23
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f45(l %a) {
+@s
+	%r =l urem %a, 23
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f46(l %a) {
+@s
+	%r =l rem %a, 1000
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f47(l %a) {
+@s
+	%r =l urem %a, 1000
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f48(l %a) {
+@s
+	%r =l rem %a, 4294967296
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f49(l %a) {
+@s
+	%r =l urem %a, 4294967296
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f50(l %a) {
+@s
+	%r =l rem %a, 12884901888
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f51(l %a) {
+@s
+	%r =l urem %a, 12884901888
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f52(l %a) {
+@s
+	%r =l rem %a, 9223372036854775807
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f53(l %a) {
+@s
+	%r =l urem %a, 9223372036854775807
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f54(l %a) {
+@s
+	%r =l rem %a, -9223372036854775808
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f55(l %a) {
+@s
+	%r =l urem %a, -9223372036854775808
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f56(l %a) {
+@s
+	%r =l rem %a, -9223372036854775807
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f57(l %a) {
+@s
+	%r =l urem %a, -9223372036854775807
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f58(l %a) {
+@s
+	%r =l rem %a, -2
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f59(l %a) {
+@s
+	%r =l urem %a, -2
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f60(l %a) {
+@s
+	%r =l rem %a, -1
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f61(l %a) {
+@s
+	%r =l urem %a, -1
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f62(l %a) {
+@s
+	%r =l rem %a, -12
+	%c =w ceql %r, 0
+	ret %c
+}
+
+export function w $f63(l %a) {
+@s
+	%r =l urem %a, -12
+	%c =w ceql %r, 0
+	ret %c
+}
+
+# an operand on the left, the opposite, and a jump on the remainder itself
+export function w $jumps(w %a) {
+@s
+	%r =w rem %a, 10
+	%c =w cnew 0, %r
+	jnz %r, @y, @n
+@y
+	%c =w add %c, 10
+@n
+	ret %c
+}
+
+# one that is also read keeps its value
+export function l $reads(l %a) {
+@s
+	%r =l rem %a, 10
+	%c =l ceql %r, 0
+	%r =l mul %r, 2
+	%r =l add %r, %c
+	ret %r
+}
+
+# >>> driver
+# #include <stdint.h>
+# #include <stdio.h>
+# typedef uint32_t w;
+# typedef uint64_t l;
+# typedef int32_t sw;
+# typedef int64_t sl;
+# static l v[40000];
+# static int nv;
+# static int same_w(int (*f)(w), int sig, w d) {
+# 	for (int i=0; i<nv; i++) {
+# 		w a = v[i];
+# 		int e = sig ? d + 1 == 0 || (sw)a % (sw)d == 0 : a % d == 0;
+# 		if (f(a) != e) { printf("%x %d %x\n", a, sig, d); return 0; }
+# 		a *= d;
+# 		if (!sig && (l)a / d * d == a && f(a) != 1) return 0;
+# 	}
+# 	return 1;
+# }
+# static int same_l(int (*f)(l), int sig, l d) {
+# 	for (int i=0; i<nv; i++) {
+# 		l a = v[i];
+# 		int e = sig ? d + 1 == 0 || (sl)a % (sl)d == 0 : a % d == 0;
+# 		if (f(a) != e) { printf("%lx %d %lx\n", (long)a, sig, (long)d); return 0; }
+# 	}
+# 	return 1;
+# }
+# #define SIG_rem 1
+# #define SIG_urem 0
+# #define T(k, o, f, d) { extern int f(k); if (!same_##k(f, SIG_##o, d)) return 1; }
+# extern int jumps(w);
+# extern l reads(l);
+# int main(void) {
+# 	static const l c[] = {1, 3, 6, 7, 12, 23, 1000, 0x7fffffff, 0x80000000,
+# 		0x80000001, 0xfffffffe, 0x300000000, 0x7fffffffffffffff};
+# 	l x = 88172645463325252;
+# 	for (int s=0; s<64; s++)
+# 		for (int i=-3; i<=3; i++)
+# 			v[nv++] = ((l)1 << s) + i;
+# 	/* multiples, and their neighbours, near the ends too */
+# 	for (int k=0; k<13; k++)
+# 		for (int j=-40; j<=40; j++)
+# 			for (int i=-1; i<=1; i++) {
+# 				v[nv++] = c[k] * j + i;
+# 				v[nv++] = 0x7fffffff / c[k] * c[k] + c[k] * j + i;
+# 				v[nv++] = 0x7fffffffffffffff / c[k] * c[k] + c[k] * j + i;
+# 				v[nv++] = UINT64_MAX / c[k] * c[k] + c[k] * j + i;
+# 			}
+# 	for (int i=0; i<20000; i++) {
+# 		x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+# 		v[nv++] = x;
+# 	}
+# 	for (int i=0; i<nv; i++) {
+# 		int m = (sw)v[i] % 10 != 0;
+# 		if (jumps(v[i]) != m * 11) return 2;
+# 		sl r = (sl)v[i] % 10;
+# 		if (reads(v[i]) != (l)(r * 2 + (r == 0))) return 3;
+# 	}
+# 	T(w, rem, f0, 1ull)
+# 	T(w, urem, f1, 1ull)
+# 	T(w, rem, f2, 2ull)
+# 	T(w, urem, f3, 2ull)
+# 	T(w, rem, f4, 3ull)
+# 	T(w, urem, f5, 3ull)
+# 	T(w, rem, f6, 6ull)
+# 	T(w, urem, f7, 6ull)
+# 	T(w, rem, f8, 7ull)
+# 	T(w, urem, f9, 7ull)
+# 	T(w, rem, f10, 8ull)
+# 	T(w, urem, f11, 8ull)
+# 	T(w, rem, f12, 12ull)
+# 	T(w, urem, f13, 12ull)
+# 	T(w, rem, f14, 23ull)
+# 	T(w, urem, f15, 23ull)
+# 	T(w, rem, f16, 1000ull)
+# 	T(w, urem, f17, 1000ull)
+# 	T(w, rem, f18, 2147483647ull)
+# 	T(w, urem, f19, 2147483647ull)
+# 	T(w, rem, f20, 2147483648ull)
+# 	T(w, urem, f21, 2147483648ull)
+# 	T(w, rem, f22, 2147483649ull)
+# 	T(w, urem, f23, 2147483649ull)
+# 	T(w, rem, f24, 4294967294ull)
+# 	T(w, urem, f25, 4294967294ull)
+# 	T(w, rem, f26, 4294967295ull)
+# 	T(w, urem, f27, 4294967295ull)
+# 	T(w, rem, f28, 4294967284ull)
+# 	T(w, urem, f29, 4294967284ull)
+# 	T(l, rem, f30, 1ull)
+# 	T(l, urem, f31, 1ull)
+# 	T(l, rem, f32, 2ull)
+# 	T(l, urem, f33, 2ull)
+# 	T(l, rem, f34, 3ull)
+# 	T(l, urem, f35, 3ull)
+# 	T(l, rem, f36, 6ull)
+# 	T(l, urem, f37, 6ull)
+# 	T(l, rem, f38, 7ull)
+# 	T(l, urem, f39, 7ull)
+# 	T(l, rem, f40, 8ull)
+# 	T(l, urem, f41, 8ull)
+# 	T(l, rem, f42, 12ull)
+# 	T(l, urem, f43, 12ull)
+# 	T(l, rem, f44, 23ull)
+# 	T(l, urem, f45, 23ull)
+# 	T(l, rem, f46, 1000ull)
+# 	T(l, urem, f47, 1000ull)
+# 	T(l, rem, f48, 4294967296ull)
+# 	T(l, urem, f49, 4294967296ull)
+# 	T(l, rem, f50, 12884901888ull)
+# 	T(l, urem, f51, 12884901888ull)
+# 	T(l, rem, f52, 9223372036854775807ull)
+# 	T(l, urem, f53, 9223372036854775807ull)
+# 	T(l, rem, f54, 9223372036854775808ull)
+# 	T(l, urem, f55, 9223372036854775808ull)
+# 	T(l, rem, f56, 9223372036854775809ull)
+# 	T(l, urem, f57, 9223372036854775809ull)
+# 	T(l, rem, f58, 18446744073709551614ull)
+# 	T(l, urem, f59, 18446744073709551614ull)
+# 	T(l, rem, f60, 18446744073709551615ull)
+# 	T(l, urem, f61, 18446744073709551615ull)
+# 	T(l, rem, f62, 18446744073709551604ull)
+# 	T(l, urem, f63, 18446744073709551604ull)
+# 	return 0;
+# }
+# <<<

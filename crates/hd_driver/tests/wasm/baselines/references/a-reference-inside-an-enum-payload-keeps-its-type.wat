@@ -3,18 +3,9 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $read_wrapped (param $wrapped i32) (result i32)
-    ;; 12 |     match wrapped:
-    block
-    ;; 13 |         .Ref(value) => value.x
-      local.get $wrapped
-      i32.load $heap
-      local.set $wrapped
-    ;; 12 |     match wrapped:
-      br 0
-      unreachable
-    end
     ;; 13 |         .Ref(value) => value.x
     local.get $wrapped
+    i32.load $heap
     i32.load $heap
   )
 )
@@ -22,18 +13,9 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $read_wrapped (param $wrapped i32) (result i32)
-    ;; 12 |     match wrapped:
-    block
-    ;; 13 |         .Ref(value) => value.x
-      local.get $wrapped
-      i32.load $heap
-      local.set $wrapped
-    ;; 12 |     match wrapped:
-      br 0
-      unreachable
-    end
     ;; 13 |         .Ref(value) => value.x
     local.get $wrapped
+    i32.load $heap
     i32.load $heap
   )
 )

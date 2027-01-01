@@ -16,6 +16,7 @@ use pkg.graph.given.{
     TESTS,
     Unit,
 }
+use pkg.modules.parts.Part
 use pkg.graph.program.{Building, program_key}
 use pkg.graph.rows.Bytes
 use pkg.modules.spelled.Spelled
@@ -76,6 +77,9 @@ impl Store for Disk:
     fn record(&mut self, set: usize, _key: Hash128) -> List[u8]:
         self.records.get(&set).map_or([], fn(r): r.clone())
 
+    fn part(&mut self, _set: usize, _part: &Part) -> bool:
+        true
+
     fn text(&mut self, m: usize) -> string:
         "Shown$m"
 
@@ -98,6 +102,7 @@ fn given(sources: &List[Source]) -> Given:
     Given {
         flags: ANALYZE | SUPPLIED_STD,
         toolchain: zero,
+        compiler: zero,
         root: zero,
         settings: zero,
         fuel: .None,
@@ -267,10 +272,10 @@ fn play_given(
                     )
                 .Runs(u, runs) => did.runs.push("$u ${string::from_utf8_lossy(runs.clone())}")
                 .Report(u, _) => did.reported.push("$u")
-                .Write(set, index, _, changed) =>
-                    if changed:
+                .Write(set, record) =>
+                    if record.changed:
                         did.jobs.push("write $set")
-                    disk.records[set] = index
+                    disk.records[set] = record.index.clone()
                 .Settled(u) =>
                     assert_equal(left[u], 0)
                     did.settled.push(u)
@@ -648,7 +653,7 @@ it("a program's key changes with each thing that a link reads"):
     other := hash("other")
     let changes: List[fn(&mut Given, &mut List[Hash128?]) -> void] = [
         same,
-        fn(g, c): g.toolchain = other,
+        fn(g, c): g.compiler = other,
         fn(g, c): g.building.steps = other,
         fn(g, c): g.building.contract = .Some(other),
         fn(g, c): g.modules[1].path = "moved",

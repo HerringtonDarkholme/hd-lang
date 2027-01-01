@@ -21,7 +21,7 @@ pub struct World:
 
 ## A world with no remote.
 pub fn world!() -> World $ FsRead + FsWrite + Sys + TestRunner:
-    unix()
+    unix("the fake `ssh` and git's helpers are shell scripts")
     at := place!(
         "world",
         [

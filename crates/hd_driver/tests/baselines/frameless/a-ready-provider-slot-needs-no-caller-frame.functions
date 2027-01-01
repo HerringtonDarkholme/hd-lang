@@ -2,6 +2,7 @@
 == @build: dev
 std/rt.text/fmt_i64#0
 std/rt.alloc/init_classes#0
+std/rt.alloc/grown#0
 std/rt.alloc/alloc_class#0
 std/rt.alloc/release_acyclic#0
 app/main/main#0
@@ -15,13 +16,11 @@ std/rt.alloc/claim#0
 app/main/read#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
-std/rt.alloc/extend#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/format/format_int#0 [i32]
 std/console/println#0 [i32]
 std/rt.alloc/alloc_large#0
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/rt.alloc/take#0
 rt:dyn_trap
@@ -44,6 +43,7 @@ rt:dec#0
 rt:dec#1
 rt:panic#4
 rt:panic#5
+rt:entry_poll
 rt:release_drain
 rt:panic#6
 rt:alloc_class/1
@@ -260,10 +260,10 @@ rt:dyn_trap
 rt:drive#0
 rt:drive#1
 rt:hd:Console/write_sync
-rt:panic#0
 rt:str
 rt:panic_with
 rt:release_known
+rt:panic#0
 rt:panic#1
 rt:new
 rt:release_ref

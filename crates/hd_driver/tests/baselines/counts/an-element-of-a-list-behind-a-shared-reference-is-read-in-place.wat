@@ -15,14 +15,13 @@
   (import "fixture" "impl[T] List[T].swap[*Cell]" (func $"impl[T] List[T].swap[*Cell]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $bound (param $cells i32) (param $x i32) (param $y i32) (result i32)
     ;; 20 |     cell := cells[y][x]
-    local.get $y
     local.get $cells
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $y
+    i32.le_u
     if
       call $rt:panic'1
       unreachable
@@ -33,7 +32,7 @@
     i32.const 12
     i32.mul
     i32.add
-    local.set $cells
+    local.tee $cells
     local.get $x
     local.get $cells
     i32.load $heap offset=8
@@ -42,7 +41,6 @@
       call $rt:panic'1
       unreachable
     end
-    local.get $cells
     i32.load $heap
     local.get $x
     i32.const 4
@@ -52,7 +50,7 @@
     ;; 21 |     cell.alive
     i32.load8_u $heap
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $block'2 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $self i32) (local $offset'2 i32) (local $before_store i32) (local $result.1'1 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $offset'1 i32) (local $grid.cells.buffer.ptr i32) (local $offset'3 i32) (local $offset'4 i32) (local $result.1'2 i32)
     ;; 37 |     grid := Grid { cells: [[box(Cell { alive: true }), box(Cell {})]] }
     global.get $stack
     global.get $stack_limit
@@ -70,204 +68,209 @@
     global.set $stack
     i32.const 20
     call $alloc
-    local.tee $block'1
+    local.tee $self
     i32.const 1
     i32.store $heap
-    local.get $block'1
+    local.get $self
     i32.const 0
     i32.store $heap offset=4
-    local.get $block'1
+    local.get $self
     i32.const 8
     i32.add
-    local.tee $block'1
+    local.tee $self
     i32.const 16
     call $alloc
-    local.tee $block'2
+    local.tee $before_store
     i32.const 1
     i32.store $heap
-    local.get $block'2
+    local.get $before_store
     i32.const 0
     i32.store $heap offset=4
-    local.get $block'2
+    local.get $before_store
     i32.const 8
     i32.add
-    local.tee $block'2
+    local.tee $before_store
     i32.const 1
     i32.const 0
     call $rt:new/class-1
-    local.tee $t1
+    local.tee $offset'1
     i32.const 1
     i32.store8 $heap
     i32.const 1
     i32.const 0
     call $rt:new/class-1
-    local.tee $t2
+    local.tee $grid.cells.buffer.ptr
     i32.const 0
     i32.store8 $heap
-    local.get $t1
+    local.get $offset'1
     i32.store $heap
-    local.get $block'2
-    local.get $t2
+    local.get $before_store
+    local.get $grid.cells.buffer.ptr
     i32.store $heap offset=4
-    local.tee $t1
-    local.get $block'2
+    local.get $before_store
     i32.store $heap
-    local.get $t1
+    local.get $self
     i32.const 2
     i32.store $heap offset=4
-    local.get $t1
+    local.get $self
     i32.const 2
     i32.store $heap offset=8
-    local.get $block'1
+    local.get $self
+    local.tee $grid.cells.buffer.ptr
     ;; 38 |     println("${nested(&grid.cells, 1, 0)} ${bound(&grid.cells, 0, 0)} ${field(&grid, 0, 0)}")
-    local.set $block'2
-    i32.const 1
-    local.get $block'2
+    local.tee $self
     i32.load $heap offset=8
-    i32.ge_u
+    i32.const 1
+    i32.le_u
     if
       call $rt:panic'1
       unreachable
     end
-    local.get $block'2
+    local.get $self
     i32.load $heap
     i32.load $heap offset=4
     i32.load8_u $heap
     if (result i32)
       i32.const 518 ;; &"true"
-      local.set $block'2
+      local.set $t1
       i32.const 4
     else
       i32.const 522 ;; &"false"
-      local.set $block'2
+      local.set $t1
       i32.const 5
     end
-    local.set $t1
-    i32.const 0
-    local.get $block'1
+    local.set $self
+    local.get $grid.cells.buffer.ptr
     i32.load $heap offset=8
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic'1
       unreachable
     end
-    local.get $block'1
+    local.get $grid.cells.buffer.ptr
     i32.load $heap
     i32.load $heap
     i32.load8_u $heap
     if (result i32)
       i32.const 518 ;; &"true"
-      local.set $t2
+      local.set $offset'2
       i32.const 4
     else
       i32.const 522 ;; &"false"
-      local.set $t2
+      local.set $offset'2
       i32.const 5
     end
-    local.set $t3
-    i32.const 0
-    local.get $block'1
+    local.set $before_store
+    local.get $grid.cells.buffer.ptr
     i32.load $heap offset=8
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic'1
       unreachable
     end
-    local.get $block'1
+    local.get $grid.cells.buffer.ptr
     i32.load $heap
     i32.load $heap
     i32.load8_u $heap
-    local.get $block'1
+    local.get $grid.cells.buffer.ptr
     i32.const 1
     i32.const 1
     call $rt:release_spilled
-    if (result i32)
+    if
       i32.const 518 ;; &"true"
-      local.set $block'1
+      local.set $result.1'1
       i32.const 4
+      local.set $t2
     else
       i32.const 522 ;; &"false"
-      local.set $block'1
+      local.set $result.1'1
       i32.const 5
+      local.set $t2
     end
-    local.set $t4
-    local.get $t1
+    local.get $self
+    local.tee $grid.cells.buffer.ptr
     i32.const 1
     i32.add
-    local.tee $t5
-    local.get $t3
+    local.tee $offset'1
+    local.get $before_store
     i32.add
-    local.tee $t6
+    local.tee $offset'3
     i32.const 1
     i32.add
-    local.tee $t7
-    local.get $t4
+    local.tee $offset'4
+    local.get $t2
     i32.add
-    local.tee $t8
+    local.tee $result.1'2
     i32.const 16
-    local.set $t9
+    local.set $t3
     if
-      local.get $t8
+      local.get $result.1'2
       i32.const 0
       call $rt:new
-      local.set $t9
+      local.set $t3
     end
-    local.get $t9
-    local.get $block'2
-    local.get $t1
-    call $rt:memory_copy/0/0
-    local.get $t9
-    local.get $t1
-    i32.add
-    i32.const 32
-    i32.store8 $heap
-    local.get $t9
-    local.get $t5
-    i32.add
-    local.get $t2
     local.get $t3
+    local.get $t1
+    local.get $self
     call $rt:memory_copy/0/0
-    local.get $t9
-    local.get $t6
+    local.get $t3
+    local.get $grid.cells.buffer.ptr
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t9
-    local.get $t7
+    local.get $t3
+    local.get $offset'1
     i32.add
-    local.get $block'1
-    local.get $t4
+    local.get $offset'2
+    local.get $before_store
     call $rt:memory_copy/0/0
-    local.get $t9
-    local.get $t8
+    local.get $t3
+    local.get $offset'3
+    i32.add
+    i32.const 32
+    i32.store8 $heap
+    local.get $t3
+    local.get $offset'4
+    i32.add
+    local.get $result.1'1
+    local.get $t2
+    call $rt:memory_copy/0/0
+    local.get $t3
+    local.get $result.1'2
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t9
-    global.get $heap_floor
-    i32.ge_u
+    local.get $t3
     if
-      local.get $t9
-      call $rt:release_known
+      local.get $t3
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t3
+        call $rt:release_known
+      end
     end
     ;; 41 |     let mut cells: List[*mut Cell] = [box(Cell { alive: true }), box(Cell {})]
     i32.const 16
     call $alloc
-    local.tee $block'1
+    local.tee $self
     i32.const 1
     i32.store $heap
-    local.get $block'1
+    local.get $self
     i32.const 0
     i32.store $heap offset=4
-    local.get $block'1
+    local.get $self
     i32.const 8
     i32.add
-    local.tee $block'1
-    i32.const 1
+    local.tee $self
     ;; 37 |     grid := Grid { cells: [[box(Cell { alive: true }), box(Cell {})]] }
+    i32.const 1
     i32.const 0
     call $rt:new/class-1
-    local.tee $block'2
+    local.tee $before_store
     ;; 41 |     let mut cells: List[*mut Cell] = [box(Cell { alive: true }), box(Cell {})]
     i32.const 1
     i32.store8 $heap
@@ -275,25 +278,23 @@
     i32.const 1
     i32.const 0
     call $rt:new/class-1
-    local.tee $t1
+    local.tee $offset'1
     ;; 41 |     let mut cells: List[*mut Cell] = [box(Cell { alive: true }), box(Cell {})]
     i32.const 0
     i32.store8 $heap
-    local.get $block'2
+    local.get $before_store
     i32.store $heap
-    local.get $block'1
-    local.get $t1
+    local.get $self
+    local.get $offset'1
     i32.store $heap offset=4
     ;; 37 |     grid := Grid { cells: [[box(Cell { alive: true }), box(Cell {})]] }
     local.get $t0
     i64.const 0
     i64.store $heap
+    ;; 41 |     let mut cells: List[*mut Cell] = [box(Cell { alive: true }), box(Cell {})]
     local.get $t0
-    ;; 41 |     let mut cells: List[*mut Cell] = [box(Cell { alive: true }), box(Cell {})]
-    local.get $block'1
-    ;; 37 |     grid := Grid { cells: [[box(Cell { alive: true }), box(Cell {})]] }
+    local.get $self
     i32.store $heap offset=8
-    ;; 41 |     let mut cells: List[*mut Cell] = [box(Cell { alive: true }), box(Cell {})]
     local.get $t0
     i32.const 2
     i32.store $heap offset=12
@@ -320,179 +321,68 @@
     i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[*Cell]"
-    local.set $block'1
+    local.set $before_store
     ;; 44 |     println("$before_swap $before_store")
     if (result i32)
       i32.const 518 ;; &"true"
-      local.set $block'2
+      local.set $self
       i32.const 4
     else
       i32.const 522 ;; &"false"
-      local.set $block'2
+      local.set $self
       i32.const 5
     end
-    local.set $t1
-    local.get $block'1
-    if (result i32)
+    local.set $offset'1
+    local.get $before_store
+    if
       i32.const 518 ;; &"true"
-      local.set $block'1
+      local.set $grid.cells.buffer.ptr
       i32.const 4
+      local.set $t1
     else
       i32.const 522 ;; &"false"
-      local.set $block'1
+      local.set $grid.cells.buffer.ptr
       i32.const 5
+      local.set $t1
     end
-    local.set $t2
-    local.get $t1
+    local.get $offset'1
+    local.tee $before_store
     i32.const 1
     i32.add
-    local.tee $t3
-    local.get $t2
+    local.tee $offset'2
+    local.get $t1
     i32.add
-    local.tee $t4
+    local.tee $result.1'1
     i32.const 16
-    local.set $t5
+    local.set $t2
     if
-      local.get $t4
+      local.get $result.1'1
       i32.const 0
       call $rt:new
-      local.set $t5
+      local.set $t2
     end
-    local.get $t5
-    local.tee $t6
-    local.get $block'2
-    local.get $t1
+    local.get $t2
+    local.get $self
+    local.get $offset'1
     call $rt:memory_copy/0/0
-    local.get $t6
-    local.get $t1
+    local.get $t2
+    local.get $before_store
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t6
-    local.get $t3
-    i32.add
-    local.get $block'1
     local.get $t2
+    local.get $offset'2
+    i32.add
+    local.get $grid.cells.buffer.ptr
+    local.get $t1
     call $rt:memory_copy/0/0
-    local.get $t5
-    local.get $t4
+    local.get $t2
+    local.get $result.1'1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 37 |     grid := Grid { cells: [[box(Cell { alive: true }), box(Cell {})]] }
-    local.get $t5
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t5
-      call $rt:release_known
-    end
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
-  )
-  (func $swapped (param $cells i32) (param $x i32) (result i32) (local $t0 i32)
-    ;; 32 |     cell := cells[x]
-    local.get $x
-    local.get $cells
-    i32.load $heap offset=8
-    i32.ge_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $cells
-    i32.load $heap
-    local.get $x
-    i32.const 4
-    i32.mul
-    i32.add
-    i32.load $heap
-    local.tee $t0
-    if
-      local.get $t0
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t0
-        call $retain_known
-      end
-    end
-    local.get $t0
-    ;; 33 |     cells.swap(0, x)
-    local.get $cells
-    i32.const 0
-    local.get $x
-    call $"impl[T] List[T].swap[*Cell]"
-    ;; 34 |     cell.alive
-    i32.load8_u $heap
-    ;; 32 |     cell := cells[x]
-    local.get $t0
-    if
-      local.get $t0
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t0
-        call $rt:release_known
-      end
-    end
-  )
-  (func $stored (param $cells i32) (param $x i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 27 |     cell := cells[x]
-    local.get $x
-    local.get $cells
-    i32.load $heap offset=8
-    i32.ge_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $cells
-    i32.load $heap
-    local.get $x
-    i32.const 4
-    i32.mul
-    i32.add
-    i32.load $heap
-    local.tee $t0
-    if
-      local.get $t0
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t0
-        call $retain_known
-      end
-    end
-    local.get $t0
-    i32.const 1
-    i32.const 0
-    call $rt:new/class-1
-    local.tee $t1
-    ;; 28 |     cells[x] = box(Cell {})
-    i32.const 0
-    i32.store8 $heap
-    local.get $x
-    local.get $cells
-    i32.load $heap offset=8
-    i32.ge_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $cells
-    i32.load $heap
-    local.get $x
-    i32.const 4
-    i32.mul
-    i32.add
-    i32.load $heap
-    local.tee $t2
+    local.get $t2
     if
       local.get $t2
       i32.const 8
@@ -503,35 +393,156 @@
         call $rt:release_known
       end
     end
+    local.get $t0
+    i32.const 24
+    i32.add
+    global.set $stack
+  )
+  (func $swapped (param $cells i32) (param $x i32) (result i32) (local $cell i32)
+    ;; 32 |     cell := cells[x]
+    local.get $cells
+    i32.load $heap offset=8
+    local.get $x
+    i32.le_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
     local.get $cells
     i32.load $heap
     local.get $x
     i32.const 4
     i32.mul
     i32.add
-    local.get $t1
-    i32.store $heap
-    ;; 29 |     cell.alive
-    i32.load8_u $heap
-    ;; 27 |     cell := cells[x]
-    local.get $t0
+    i32.load $heap
+    local.tee $cell
     if
-      local.get $t0
+      local.get $cell
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t0
+        local.get $cell
+        call $retain_known
+      end
+    end
+    ;; 33 |     cells.swap(0, x)
+    local.get $cells
+    i32.const 0
+    local.get $x
+    call $"impl[T] List[T].swap[*Cell]"
+    ;; 34 |     cell.alive
+    local.get $cell
+    i32.load8_u $heap
+    ;; 32 |     cell := cells[x]
+    local.get $cell
+    if
+      local.get $cell
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $cell
+        call $rt:release_known
+      end
+    end
+  )
+  (func $stored (param $cells i32) (param $x i32) (result i32) (local $cell i32) (local $value i32)
+    ;; 27 |     cell := cells[x]
+    local.get $cells
+    i32.load $heap offset=8
+    local.get $x
+    i32.le_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    local.get $cells
+    i32.load $heap
+    local.get $x
+    i32.const 4
+    i32.mul
+    i32.add
+    i32.load $heap
+    local.tee $value
+    if
+      local.get $value
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $value
+        call $retain_known
+      end
+    end
+    local.get $value
+    local.tee $cell
+    i32.const 1
+    i32.const 0
+    call $rt:new/class-1
+    local.tee $value
+    ;; 28 |     cells[x] = box(Cell {})
+    i32.const 0
+    i32.store8 $heap
+    local.get $value
+    local.get $x
+    local.get $cells
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    local.get $cells
+    i32.load $heap
+    local.get $x
+    i32.const 4
+    i32.mul
+    i32.add
+    i32.load $heap
+    local.tee $value
+    if
+      local.get $value
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $value
+        call $rt:release_known
+      end
+    end
+    local.get $cells
+    i32.load $heap
+    local.get $x
+    i32.const 4
+    i32.mul
+    i32.add
+    local.set $value
+    local.set $cells
+    local.get $value
+    local.get $cells
+    i32.store $heap
+    ;; 29 |     cell.alive
+    i32.load8_u $heap
+    ;; 27 |     cell := cells[x]
+    local.get $cell
+    if
+      local.get $cell
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $cell
         call $rt:release_known
       end
     end
   )
   (func $nested (param $cells i32) (param $x i32) (param $y i32) (result i32)
     ;; 17 |     cells[y][x].alive
-    local.get $y
     local.get $cells
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $y
+    i32.le_u
     if
       call $rt:panic'1
       unreachable
@@ -542,7 +553,7 @@
     i32.const 12
     i32.mul
     i32.add
-    local.set $cells
+    local.tee $cells
     local.get $x
     local.get $cells
     i32.load $heap offset=8
@@ -551,7 +562,6 @@
       call $rt:panic'1
       unreachable
     end
-    local.get $cells
     i32.load $heap
     local.get $x
     i32.const 4
@@ -562,10 +572,10 @@
   )
   (func $field (param $grid i32) (param $x i32) (param $y i32) (result i32)
     ;; 24 |     grid.cells[y][x].alive
-    local.get $y
     local.get $grid
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $y
+    i32.le_u
     if
       call $rt:panic'1
       unreachable
@@ -576,7 +586,7 @@
     i32.const 12
     i32.mul
     i32.add
-    local.set $grid
+    local.tee $grid
     local.get $x
     local.get $grid
     i32.load $heap offset=8
@@ -585,7 +595,6 @@
       call $rt:panic'1
       unreachable
     end
-    local.get $grid
     i32.load $heap
     local.get $x
     i32.const 4

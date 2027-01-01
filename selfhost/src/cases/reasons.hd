@@ -1,0 +1,96 @@
+## The count operations that a release build of each audited benchmark holds, by
+## reason (#1399, #1362), for the gate of `tools/src/conservative_site_files.hd`,
+## which reads the files that this writes:
+##
+## - `digests.tsv`: each benchmark, and a digest of its module or why it has none;
+## - `reasons.tsv`: the operations of the bodies of `app`, of `std` and of the
+##   `runtime`, by reason and action;
+## - `operations.tsv`: each operation, for a reader who asks where one is.
+##
+## Cost: two builds of each benchmark, on two threads.
+use pkg.cases.build.Goal
+use pkg.cases.builds.{Drive, Driver, Made, request, run}
+use pkg.cases.case.{Build, Program}
+use pkg.cases.suite.{Suite, below}
+use pkg.driver.request.F_MAP_INSTRUCTIONS
+use pkg.emit.unit.CountAction
+use pkg.hash.xxh3.xxh3_128
+use pkg.link.origin_map.{FunctionOrigins, reason_text}
+use pkg.testkit.benchmarks.benchmarks
+
+let OPERATIONS: string = "program\tside\titem\tfunction\targuments\toffset\torigin\taction\tsubject\treason"
+
+## Writes the files into `folder` of the checkout, and gives `reasons.tsv`.
+pub fn reasons!(driver: &dyn Driver, folder: string?) -> Result[string, string] $ Suite:
+    let mut tally: Map[(string, string, string), usize] = {}
+    let mut digests: List[string] = []
+    let mut operations: List[string] = []
+    let (built, skipped) = (0usize, 0usize)
+    for benchmark in benchmarks!()?.ok_or("no benchmark catalogue")?:
+        if !benchmark.audit:
+            continue
+        name := benchmark.hd
+        let mut program = Program {}
+        folder := name.strip_suffix("/main.hd").unwrap_or("")
+        for path in below!(folder)?.filter(fn(path): path.ends_with(".hd")):
+            text := $.use(Suite).read!(path)?.ok_or("no file `$path`")?
+            if path == name:
+                program.text = text
+            else:
+                program.files.push((path.strip_prefix("$folder/").unwrap_or(path), text))
+        plain := make(driver, &program, 0)?
+        if !plain.built.module:
+            skipped += 1
+            digests.push("bench\t$name\tskipped")
+            continue
+        built += 1
+        digest := "${xxh3_128(&driver.blob(plain.run, plain.wasm()?)?).lo:016x}"
+        digests.push("bench\t$name\t$digest")
+        for f in &make(driver, &program, F_MAP_INSTRUCTIONS)?.origins:
+            add(name, f, &mut tally, &mut operations)
+    digests.sort()
+    operations.sort()
+    let mut rows = ["part\tside\treason\taction\tcount"]
+    for (what, n) in [("built", built), ("skipped", skipped)]:
+        if n > 0:
+            rows.push("bench\t-\t$what\t-\t$n")
+    let mut counted = [for (key, n) in &tally => (*key, *n)]
+    counted.sort()
+    for ((side, reason, action), n) in counted:
+        rows.push("bench\t$side\t$reason\t$action\t$n")
+    found := rows.join("\n")
+    for folder in folder:
+        $.use(Suite).write!("$folder/reasons.tsv", "$found\n")?
+        $.use(Suite).write!("$folder/digests.tsv", "${digests.join("\n")}\n")?
+        $.use(Suite).write!("$folder/operations.tsv", "$OPERATIONS\n${operations.join("\n")}\n")?
+    .Ok(found)
+
+fn make(driver: &dyn Driver, program: &Program, flags: u32) -> Result[Made, string]:
+    let mut on = Drive { threads: 2 }
+    let mut req = request(driver, &.Program, &Build { release: true }, program, &mut on)?
+    req.flags |= flags
+    run(driver, on, &req)
+
+fn add(
+    name: string,
+    f: &FunctionOrigins,
+    tally: &mut Map[(string, string, string), usize],
+    operations: &mut List[string],
+) -> void:
+    side := match f.item:
+        .None => "runtime"
+        .Some(item) if item.starts_with("std/") => "std"
+        .Some(_) => "app"
+    item := f.item.unwrap_or(f.name)
+    args := f.type_args.join(", ")
+    for c in &f.counts:
+        action := match &c.action:
+            .Retain => "retain"
+            .Release => "release"
+            .Free => "free"
+        reason := reason_text(&c.reason)
+        *tally.get_or_insert((side, reason, action), 0) += 1
+        origin := c.origin.map(fn(at): "$at").unwrap_or("-")
+        operations.push(
+            "$name\t$side\t$item\t${f.name}\t$args\t${c.offset}\t$origin\t$action\t${c.subject}\t$reason",
+        )

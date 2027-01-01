@@ -29,7 +29,6 @@ use pkg.emit.sym.{
     Sym,
     with_parts,
 }
-use pkg.emit.unit.FrameSpill
 
 fn given(ptr: u8) -> List[Given]:
     let mut out = std_given(ptr)
@@ -296,7 +295,6 @@ fn roots(p: &Program) -> List[(string, Helper)]:
         ("str", .Str),
         ("new", .New),
         ("frame", .Frame(key(50))),
-        ("frame_ensure", .FrameEnsure(key(50))),
         ("poll_check", .PollCheck),
         ("cancel_check", .CancelCheck),
         ("cancel_child", .CancelChild),
@@ -466,16 +464,6 @@ fn program(checked: bool) -> Program:
         idle: true,
         counts_polls: true,
         frames: { key(50): 96 },
-        frame_spills: {
-            key(50): FrameSpill {
-                start: 40,
-                size: 96,
-                row: [48, 64],
-                reason: .None,
-                origin: .None,
-                names_counts: false,
-            },
-        },
     }
 
 fn programs() -> List[(string, Program)]:

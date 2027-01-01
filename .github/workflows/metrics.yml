@@ -86,6 +86,10 @@ jobs:
             echo "::notice::No complete Test evidence for $GITHUB_SHA"
           fi
 
+      # `target/dist/lib/stages` holds only the shipped `.native` images and
+      # manifest (no `.wasm`). Non-scale metrics measure that shipped layout as
+      # is, while `tools/src/metrics_scale.hd` sets `HD_STAGES=$PWD/target/stages`
+      # on its metered `HD_WORK` runs so they can compile instrumented images.
       - name: Measure
         id: metrics
         continue-on-error: true

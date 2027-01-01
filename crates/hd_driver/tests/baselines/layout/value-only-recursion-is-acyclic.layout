@@ -43,6 +43,7 @@ struct Catalog:
 >   entries.entry_capacity: usize offset=16 size=4 align=4 counted=none
 >   entries.size: usize offset=20 size=4 align=4 counted=none
 >   entries.used: usize offset=24 size=4 align=4 counted=none
+>   entries.first: usize offset=28 size=4 align=4 counted=none
 >   entries.seed: u64 offset=8 size=8 align=8 counted=none
     entries: Map[string, Catalog]
 

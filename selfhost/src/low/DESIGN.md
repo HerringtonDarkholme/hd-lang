@@ -1,12 +1,12 @@
-# Native Code From TIR
+# Code From TIR
 
-A native program's code never goes through Wasm. `pkg.low` lowers TIR to a small
-low-level IR, `low`, and QBE's input is written from that. Wasm is a separate
-backend, for Node and the browser.
+`pkg.low` lowers TIR to a small low-level IR, `low`, which both backends write their
+code from: QBE's input for a native program, which never goes through Wasm, and Wasm
+for Node and the browser.
 
 ```text
-TIR -> low -> link -> QBE                       (native)
-TIR -> Wasm units -> link -> wasm_opt -> Wasm   (Node, browser)
+TIR -> low -> link -> QBE                              (native)
+TIR -> low -> Wasm units -> link -> wasm_opt -> Wasm   (Node, browser)
 ```
 
 `low` is a function of basic blocks over typed values, as Cranelift's CLIF
@@ -37,17 +37,13 @@ depths, Wasm traps, table numbers, memory indices, an address width.
   taken, in range. QBE's reader uses them; a backend may ignore them.
 - **Optimizations run on TIR**, never on a backend's own form.
 - **The runtime's functions, and those beside a body that waits, are written
-  once**, in hd or in `low`. `low/wasm.hd` writes the Wasm backend's of the same
-  function.
+  once**, in hd or in `low`.
 
 ## Open Points
 
-1. **References in memory are 32 bits wide**, offsets from the heap's base, so that
-   layouts, std and the host's boundary are the same on both backends. Whether 64-bit
-   pointers are faster on native has not been measured.
-2. **The Wasm backend lowers a body itself** (`emit/emitter.hd`), so there are two
-   lowerings of a body, and a change of TIR's meaning has to reach both. Its end is
-   that the Wasm backend, too, writes a body from `low`.
+- **References in memory are 32 bits wide**, offsets from the heap's base, so that
+  layouts, std and the host's boundary are the same on both backends. Whether 64-bit
+  pointers are faster on native has not been measured.
 
 `qbe/wasm.hd`, `qbe/func.hd` and `qbe/instruction.hd` compile a Wasm file as well:
 `hd FILE.wasm`, a durable run, and the compiler's own stages, which stage0 writes in
@@ -58,19 +54,23 @@ Wasm.
 - `low/func.hd` is the IR with its builder and its verifier. `low/lower.hd` makes
   it from TIR, with a file each for intrinsics, strings, variants, counts and
   drops, cells and references. `low/tail.hd` makes loops of calls of the function
-  itself. `low/stored.hd` is a function's bytes. None of them knows a backend.
+  itself, and `low/thread.hd` makes `if a or b` two branches with no value between.
+  `low/stored.hd` is a function's bytes. None of them knows a backend.
 - `low/suspend.hd` is a function that waits, `low/drive.hd` what drives one, and
   `low/frame.hd` finds what such a function keeps in its frame.
 - `qbe/low.hd` writes QBE's input from it, and `qbe/inside.hd` finds which references
   are addresses of 64 bits there: those that are `INSIDE` the heap where they are
   accessed.
-- `emit/direct.hd` lowers an instance for the native engine and puts the bytes in
-  its unit. Nothing of it is written in Wasm, so what the lowering refuses is an
-  error.
+- `emit/direct.hd` lowers an instance and puts it in its unit: its bytes for the
+  native engine, or its Wasm. There is no other lowering, so what this one refuses is
+  an error.
+- `low/wasm.hd` writes Wasm from it, after `low/entries.hd` and `low/halves.hd`, with
+  the nesting of `low/blocks.hd` and the jump tables of `low/table.hd`. Only what Wasm
+  wants is decided there: what waits on the stack, which values have a local, what a
+  `br_table` answers.
 - `low/adapter.hd` writes the code of a function reference, and the function that
   gives a caller through a function value the reference to a result in memory.
-  They have no body, so `direct.made` gives them a builder over their unit, and
-  `low/wasm.hd` writes the Wasm backend's of the same function.
+  They have no body, so `direct.made` gives them a builder over their unit.
 
 **In a unit** the function is an object file's: its bytes, which start with a byte
 that is no Wasm instruction, and one instruction for each thing it names (a call, a
@@ -83,9 +83,9 @@ file, so `qbe/code.hd` reads functions of both kinds, and puts a small body of
 either in place of its calls (`qbe/uses.hd`). A call's place in a trace is that of
 its name.
 
-**A call's ABI** is the Wasm emitter's worker: one value a leaf, a reference for
+**A call's ABI** is the same on both: one value a leaf, a reference for
 a value in memory, which the caller keeps unchanged, and the last parameter for
-a result there. So either form calls the other.
+a result there.
 
 **The frame** is QBE's where only the function's own accesses name its bytes, and
 the program's stack, with its check, where a reference does. QBE decides again
@@ -104,8 +104,10 @@ code that a resumed run passed the time before is on its way, so:
   reads it back unless one that dominates it did, or set it, so between two waits it
   is in a register, and neither a wait nor a resumed run costs more for what lives
   over it. A number or an address that costs nothing is worked out again.
-- A new run has no frame until it waits. Its places are on QBE's stack first, and
+- A new run has no frame until it waits. Its places are on the stack first, and
   one copy moves them into the frame that it makes then.
+- The ways out of a cancelled run are one more switch, which a resumed run and a wait on
+  a cancelled child both go to. So a point holds no code for that but a test.
 - The function's own bytes that something may still name past a wait cannot move, so
   they lie in the frame from the start, which a new run then makes at once. The
   others stay on the stack.
@@ -118,8 +120,7 @@ A block is written after one that reaches it (the reverse of a depth-first
 postorder), because QBE's stage reads a block that only later ones reach as dead.
 
 **The functions beside the body** make a cold frame, poll it, cancel it and release
-it. `low/beside.hd` writes them once, and `low/wasm.hd` writes the Wasm backend's of
-that. Each count in them is one that the body states of its function's boundary
+it. `low/beside.hd` writes them once. Each count in them is one that the body states of its function's boundary
 (`tir/count.hd`), where the memory checker sees it. One that the body does not state is
 refused.
 
