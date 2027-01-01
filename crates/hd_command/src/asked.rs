@@ -105,6 +105,24 @@ pub(crate) enum Dispatch {
     Later(Box<dyn FnOnce() -> Result<Vec<u8>, String> + Send>),
 }
 
+/// The next event of a trace.
+fn traced(r: &mut Reader<'_>) -> hd_base::trace::Event {
+    let cat = match r.u8() {
+        0 => "phase",
+        1 => "task",
+        2 => "made",
+        _ => "read",
+    };
+    let (thread, start_us, end) = (r.u32(), r.u64(), r.u64());
+    hd_base::trace::Event {
+        cat,
+        thread,
+        start_us,
+        dur_us: end.saturating_sub(start_us),
+        name: r.str().to_owned(),
+    }
+}
+
 /// Dispatches `job` inline or onto a worker thread, right where each job is
 /// handled. `desk` has the program's session of a REPL.
 pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
@@ -138,6 +156,16 @@ pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
         "cache collect" => {
             crate::spawn_collection(&crate::cache_dir());
             Dispatch::Now(whole(&r).map(|()| Vec::new()))
+        }
+        // What the compiler in the program did and when
+        // (`selfhost/src/unified/trace.hd`).
+        "trace" => {
+            let now = r.u64();
+            let events: Vec<_> = (0..r.count()).map(|_| traced(&mut r)).collect();
+            Dispatch::Now(whole(&r).map(|()| {
+                hd_base::trace::adopt(now, events);
+                Vec::new()
+            }))
         }
         "paths" => Dispatch::Now(build::paths(&mut r)),
         "prebuilt" => build::dispatch_prebuilt(&mut r),

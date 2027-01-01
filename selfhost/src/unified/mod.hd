@@ -14,6 +14,7 @@ pub use self.{
     stages,
     sync,
     test_modules,
+    trace,
     wat,
     works,
 }
@@ -27,6 +28,7 @@ use pkg.unified.blobs.BlobSlice
 use pkg.unified.cache.Cache
 use pkg.unified.host.{Shared, new_shared, run_job}
 use pkg.unified.sources.{SourceSet, Sources}
+use pkg.unified.trace.Trace
 
 ## How each target is called in the keys of what is made for it, by its
 ## [`target_byte`](pkg.driver.request.target_byte).
@@ -68,6 +70,8 @@ pub struct Asked:
     pub deltas: List[BlobSlice] = []
     ## Whether the lines of its modules are wanted too, whatever `job` says.
     pub positions: bool = false
+    ## Notes what the run does, if there is one.
+    pub trace: Arc[Trace]? = .None
     ## A `CmdReq` of [`pkg.driver.request`].
     pub job: List[u8]
 
@@ -77,7 +81,13 @@ pub fn run(asked: &Asked, compiler: string, cache: Arc[Cache]) -> (List[u8], Arc
     std := asked.std.get()
     key := toolchain_key(compiler, TARGETS[usize(asked.target)], "a1=bounded;std=${std.hash.hex()}")
     toolchains := Toolchains { front: key, bodies: key, program: key }
-    shared := new_shared(toolchains, cache, Sources::new(asked.sets.clone()), asked.threads)
+    shared := new_shared(
+        toolchains,
+        cache,
+        Sources::new(asked.sets.clone()),
+        asked.threads,
+        asked.trace.clone(),
+    )
     let mut w = writer()
     w.u32(shared.get().root.get().blobs.push_owned(std.wire.clone()))
     w.u8(if std.set.get().identity.is_some(): 1 else: 0)

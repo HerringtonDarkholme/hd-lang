@@ -103,6 +103,8 @@ pub struct Job:
     pub coord: bool
     pub depth: u8
     pub spec: JobSpec
+    ## What a trace calls it, if there is one and it is a task.
+    pub name: List[u8] = []
 
 struct Items:
     specs: List[JobSpec]
@@ -343,12 +345,14 @@ impl Board:
         at: usize,
         key: u32,
         spec: JobSpec,
+        name: List[u8] = [],
     ) -> Result[void, string]:
         let .Some(w) = pool.get().workers.get(at) else:
             return .Err("an out-of-range worker index $at in OP_POOL_SEND")
         pool.get().ended.lock(fn(ended): ended.running += 1)
         let mut job = pool.get().job.clone()
         job.spec = spec
+        job.name = name
         mine := pool.clone()
         sent := self.state.lock(fn(state):
             if state.sent[w].is_some():
