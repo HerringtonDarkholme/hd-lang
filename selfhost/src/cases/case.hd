@@ -6,7 +6,7 @@
 ## | Directive | What it says |
 ## | --- | --- |
 ## | `@dump: VIEW...` | the views to show, each in a baseline of its own |
-## | `@build: BUILD \| BUILD` | the builds each view shows ([`Build`]); `dev` by default |
+## | `@build: BUILD \| BUILD` | the builds each view shows ([`Build`]), but `low` those for `native` alone and `wat` the others; `dev` by default |
 ## | `@file: PATH` | begins another module, up to the next `@file`; the case's own is `main.hd` |
 ## | `@main: PATH` | the file of the case's own text, for a case about package layout |
 ## | `@entry: NAME...` | executable entry modules, as a manifest names them |
@@ -52,6 +52,14 @@ pub struct Build:
     pub `tests`: bool = false
 
 impl Build:
+    ## Whether the view `dump` shows this build. That of its instructions is `low` or
+    ## `wat`, whichever it runs.
+    pub fn has(&self, dump: string) -> bool:
+        match dump:
+            "low" => self.target == "native"
+            "wat" => self.target != "native"
+            _ => true
+
     ## The build that `words` name, or none for a word that is no option.
     pub fn parse(words: string) -> Build?:
         let mut build = Build {}
@@ -126,6 +134,9 @@ pub struct Case:
     pub program: Program
     pub dumps: List[string]
     pub builds: List[(string, Build)]
+
+# Why a build is in one view and not in another.
+let HAS: string = "`low` shows `native` builds, and `wat` the others, which run Wasm"
 
 let VIEWS: List[string] = [
     "tokens",
@@ -403,9 +414,15 @@ impl Reading:
         in_std := !self.builds.is_empty() && self.builds.all(fn(b): b._1.std)
         if program.std_module.is_some() && !(in_std && self.shows_only(&["diagnostics"])):
             return .Err("`@std-module` requires only std diagnostic builds")
-        native := self.builds.all(fn(b): b._1.target == "native")
-        if self.dumps.contains(&"low") && (self.builds.is_empty() || !native):
-            return .Err("a `low` view shows the code of `native` builds alone")
+        let mut builds = self.builds.clone()
+        if builds.is_empty():
+            builds.push(("dev", Build {}))
+        for dump in &self.dumps:
+            if !builds.any(fn(b): b._1.has(*dump)):
+                return .Err("no build of the case has a `$dump` view: ${HAS}")
+        for (words, build) in &builds:
+            if !self.dumps.any(fn(d): build.has(*d)):
+                return .Err("no view of the case shows its `$words` build: ${HAS}")
         # The `fixed` view applies its edits to the case's own file names, and
         # a `std` build checks the case as a file of std.
         if self.builds.any(fn(b): b._1.std) && self.dumps.contains(&"fixed"):
@@ -489,9 +506,9 @@ tests:
 
     it("a header selects dumps, builds and modules"):
         found := case(
-            "# @dump: tir wat\n# @build: native release\n# @file: main.hd\nfn one() -> i32: +1\n# @file: other.hd\npub fn two() -> i32: +2\n",
+            "# @dump: tir low\n# @build: native release\n# @file: main.hd\nfn one() -> i32: +1\n# @file: other.hd\npub fn two() -> i32: +2\n",
         )
-        assert_equal(found.dumps.clone(), ["tir", "wat"])
+        assert_equal(found.dumps.clone(), ["tir", "low"])
         build := Build { target: "native", release: true }
         assert_equal(specs(&found), [("native release", build)])
         assert(found.program.text.contains("fn one"))
@@ -585,7 +602,9 @@ tests:
             "# @dump: tests diagnostics\n# @filter: name\n",
             "# @dump: diagnostics fixed\n# @build: std\n",
             "# @dump: low\n",
+            "# @dump: wat\n# @build: native\n",
             "# @dump: low\n# @build: native | release\n",
+            "# @dump: wat\n# @build: native | release\n",
             "# @dump: diagnostics\n# @std-module: num.hd\n",
             "# @dump: own\n# @fuel: 9\n",
             "# @dump: stdout\n# @repl: 2\n",

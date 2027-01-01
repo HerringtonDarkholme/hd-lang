@@ -1,4 +1,4 @@
-# @dump: functions stdout wat
+# @dump: functions stdout low
 # @build: native release
 # Each entry starts with fresh locals. The middle call returns early.
 fn score(data: &List[List[i32]], path: &List[(usize, usize)]) -> i32:
@@ -13,6 +13,10 @@ fn score(data: &List[List[i32]], path: &List[(usize, usize)]) -> i32:
 
 pub fn main() -> void $ Console:
     rows := [[2, 3], [4, -1]]
-    paths := [[(0usize, 1usize), (1usize, 0usize)], [(0usize, 0usize), (1usize, 1usize)], [(1usize, 0usize)]]
+    paths := [
+        [(0usize, 1usize), (1usize, 0usize)],
+        [(0usize, 0usize), (1usize, 1usize)],
+        [(1usize, 0usize)],
+    ]
     for i in 0..paths.len():
         println(score(&rows, &paths[i]))

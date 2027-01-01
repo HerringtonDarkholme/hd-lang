@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: wat low
 # @build: v8 release | native release
 # Location helpers forward once through Sys, without allocation in the wrapper.
 use std.host.{Sys, HostError, current_dir, current_exe}

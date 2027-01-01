@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 use std.fs.{FsError, FsWrite, TempDir, temp_dir}
 

@@ -1,0 +1,17 @@
+# @dump: low
+# @build: native release
+# A list lent with `&mut` to a call lives in a frame slot. `fill` has a
+# copy here, and the call that is left, `grow_one`, gets the buffer alone.
+# So the list is in variables (#2863): the scan loads each element with no
+# reload of the buffer or the length. It runs as far as the length, and
+# tests after it whether that was less than `n`.
+fn top(n: usize) -> usize:
+    let mut counts: List[u8] = [for _ in 0..n => 0]
+    counts.fill(0)
+    let best: usize = 0
+    let min_tags: u8 = 0
+    for x in 0..n:
+        if counts[x] > min_tags:
+            min_tags = counts[x]
+            best = x
+    best

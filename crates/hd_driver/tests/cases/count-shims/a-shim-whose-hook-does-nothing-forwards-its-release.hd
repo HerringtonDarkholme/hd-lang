@@ -1,4 +1,4 @@
-# @dump: wat stdout
+# @dump: wat low stdout
 # @build: std release | std native release | std release checked
 # `List[f64]`'s `Drop` hook has nothing to do once the link's passes
 # empty it, so a release of the list is that of its buffer (#3216). The

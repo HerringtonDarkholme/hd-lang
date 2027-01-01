@@ -1,4 +1,4 @@
-# @dump: stdout wat
+# @dump: stdout low
 # @build: native dev | native checked | native release
 # expected: 7 in every build; a body-local reference reads the owned capture
 fn enqueue(callback: fn() -> i32) -> i32:

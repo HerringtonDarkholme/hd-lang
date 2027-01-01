@@ -1,5 +1,4 @@
-# expected: Copy Clone wrapper remains a call rather than a copy (#3069)
-# @dump: wat
+# @dump: low
 # @build: native release
 # #2882: in release, an element access whose list and index an identical
 # earlier check covers, on every path to it, is not checked again
@@ -7,7 +6,9 @@
 # a read, a compound assignment, an access in an arm after one before
 # it, and a read then a write in a loop's body, each one check. `get`
 # inlines, but its check runs only where `j` is below the length, so the
-# index after it keeps its check.
+# index after it keeps its check. Its `copy_clone` is a call here, as native
+# code has its copies of small functions only when QBE's input is written
+# (`selfhost/src/qbe/code.hd`).
 pub fn read_write(xs: List[i64], j: usize) -> i64:
     let mut ys = xs
     c := ys[j]

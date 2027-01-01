@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 # Release: as `a-lent-state-built-from-constants-is-priced-with-its-fields`,
 # but `run` writes `mode` from its argument before the lend. That field is

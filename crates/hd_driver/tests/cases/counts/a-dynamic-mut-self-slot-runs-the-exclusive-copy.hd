@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release program
 # Release (#2948): every dynamic call of `Node.walk` passes a `*mut dyn
 # Node`, which its call loans exclusively, so the tables' `walk` slots run

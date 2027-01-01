@@ -1,5 +1,5 @@
 # expected: Copy-element List.last Clone wrapper is not inlined (#3069)
-# @dump: wat
+# @dump: wat low
 # @build: v8 release | native release
 # @helper: std/path_posix_internal/normalize
 # @helper: std/path_windows_internal/normalize

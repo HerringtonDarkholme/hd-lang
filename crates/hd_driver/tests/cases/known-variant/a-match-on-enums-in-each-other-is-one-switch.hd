@@ -1,10 +1,9 @@
-# @dump: wat stdout
+# @dump: low stdout
 # @build: native release
 # An enum in an option shares the option's tag, so a match on both asks that
 # tag once: `is_less` is one comparison for an `Ordering?` and for an
 # `Ordering??`, and values that give the same share a block. The link decides
-# it on TIR (`pkg.memory.shared_cell`), for each backend; a unit test of
-# `pkg.low.lower` counts the branches of the native one.
+# it on TIR (`pkg.memory.shared_cell`), for each backend.
 pub fn is_less(o: Ordering?) -> bool:
     match o:
         .Some(.Less) => true

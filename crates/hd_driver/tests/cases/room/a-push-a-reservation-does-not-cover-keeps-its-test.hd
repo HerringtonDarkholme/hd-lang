@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 # A push keeps its capacity test when the reservation may be used up
 # before it: a smaller count, a push between the reservation and the

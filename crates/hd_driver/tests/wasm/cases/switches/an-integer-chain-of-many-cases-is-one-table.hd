@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: native release
+# @build: v8 release
 # An equality chain of one integer over 40 or more dense constants
 # branches once (#2912): one `br_table` on the value less the least
 # case, each case's code after it, as LLVM lowers a dense `switch` to a
