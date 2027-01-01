@@ -35,6 +35,10 @@ impl SourceFile:
     pub fn name(&self) -> string:
         string::from_utf8_lossy(self.path.clone())
 
+## As [`source_file`], for what a disk holds.
+pub fn source_bytes(path: string, text: List[u8]) -> SourceFile:
+    source_file(path, string::from_utf8_lossy(text))
+
 pub fn source_file(path: string, text: string) -> SourceFile:
     SourceFile { path: path.to_utf8(), text: Arc::new(text.to_utf8()), stamp: content_stamp(text) }
 
@@ -43,6 +47,8 @@ pub fn source_file(path: string, text: string) -> SourceFile:
 pub struct SourceSet:
     pub files: List[SourceFile] = []
     pub identity: Hash128? = .None
+    ## What a run may ask for by its path and no list names: `hd.toml`.
+    pub beside: List[SourceFile] = []
 
 impl SourceSet:
     pub fn find(&self, path: string) -> (&SourceFile)?:
@@ -210,7 +216,9 @@ impl Sources:
             return .Ok(
                 match set.get().find(path):
                     .Some(f) => f.text.get().clone()
-                    .None => []
+                    .None =>
+                        beside := set.get().beside.iter().find(fn(f): f.name() == path)
+                        beside.map_or([], fn(f): f.text.get().clone())
             )
         if mode == SRC_MOD_META:
             modules := [for _ in 0..r.count() => r.u32()]
