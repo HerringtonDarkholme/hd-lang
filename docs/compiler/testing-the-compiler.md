@@ -66,6 +66,10 @@ empty (`hd_testkit/src/suite.rs`).
   pass, known, fail and unsupported counts.
 - **Skim against full parse.** `selfhost/tests/skim.hd` compares the
   declarations that the skim finds with the full parse's.
+- **Checks of whole runs.** `selfhost/src/checks` holds what no stage knows
+  alone, such as how much of a build a later one takes from the store. Each
+  check runs the real driver, as `crates/hd_driver/tests/all/checks.rs` starts
+  it. `HD_CHECK_ONLY=TEXT` runs the checks whose names have that text.
 - **Parser fuzzing.** `selfhost/tests/syntax.hd` parses random text with a
   fixed seed and budget. `tools/tasks/fuzz-programs.hd` runs generated programs
   through a selected `hd` binary.

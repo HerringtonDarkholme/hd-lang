@@ -488,7 +488,7 @@ fn run(part: &Value) {
     let ask = |suite: &Suite, asked: &Value| {
         let mut job = Job::new(suite);
         runner::job::<Value>(&CONFORMANCE, asked, &mut |request| {
-            runner::serve(&root, request, &mut |ask| job.answer(ask))
+            runner::serve(&root, request, &mut |ask, _| job.answer(ask))
         })
         .unwrap_or_else(|why| panic!("the conformance runner failed: {why}\n{asked:.300}"))
     };

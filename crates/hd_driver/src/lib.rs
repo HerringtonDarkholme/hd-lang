@@ -28,6 +28,7 @@ pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 
 mod chunks;
 pub use chunks::ChunkPrice;
+pub mod command;
 pub mod diagnostics;
 pub mod host;
 mod host_declarations;
@@ -112,8 +113,9 @@ fn with_entry(sources: &dyn SourceSet) -> Overlay<'_> {
 
 /// The hash of a source set's paths and stamps, which are its texts' hashes
 /// (the std part of the toolchain key, `crates/hd_cache/DESIGN.md` §5.3).
+/// `leaf` is a file that no other one's key holds.
 /// cost: one listing. It reads no text.
-fn sources_hash(sources: &dyn SourceSet, leaf: Option<&str>) -> Hash128 {
+pub fn sources_hash(sources: &dyn SourceSet, leaf: Option<&str>) -> Hash128 {
     let mut h = StableHasher::new("std-sources");
     for e in sources.list() {
         if leaf != Some(e.path.as_str()) {

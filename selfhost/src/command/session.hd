@@ -176,7 +176,6 @@ impl Shell:
                 DriverProgram {
                     pkg_name: "repl",
                     target: "wasm32",
-                    std_hash: self.compiler.std,
                     compiler_flags: self.compiler.flags,
                 }
 
@@ -254,7 +253,6 @@ impl Session for Shell:
         let repl_text: string? = if !afresh: self.inputs.get(&number).copied() else: .None
         req := CmdReq {
             mode: CMD_REPL_BUILD,
-            std_hash: dp.std_hash,
             package: dp.pkg_name,
             goal_kind: REQ_GOAL_REPL_INPUT,
             repl_input: u32(number),
@@ -369,7 +367,6 @@ impl Session for Shell:
             .Uses => .None
         req := CmdReq {
             mode: CMD_IDE_ANALYZE,
-            std_hash: dp.std_hash,
             package: dp.pkg_name,
             goal_kind: REQ_GOAL_REPL_INPUT,
             repl_input: u32(number),

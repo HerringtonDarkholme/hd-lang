@@ -4,7 +4,9 @@
 ##
 ## - `case`: a case's header, and the program that it makes.
 ## - `suite`: what the program that runs the cases gives them.
-## - `build`: what it says of a program that it builds.
+## - `build`: what the views read of a program that it builds.
+## - `builds`: the request that each view needs, and what the driver says.
+## - `spans`: where the bodies of a case's module come from in its text.
 ## - `dump`: a view's rows, each below the source line that it is about.
 ## - `views`: the views by name, with those that need only hd.
 ## - `bodies`: the `tir` and `own` views.
@@ -20,4 +22,4 @@
 ##
 ## `src/bin/cases_stage.hd` is the program, which `hd_testkit::stages` runs.
 ## Blessing writes baselines, never a case.
-pub use self.{build, case, run, suite, views}
+pub use self.{build, builds, case, run, suite, views}

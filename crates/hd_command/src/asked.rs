@@ -17,8 +17,10 @@ use std::time::Instant;
 
 use hd_base::wire::{Reader, Writer};
 use hd_cache::{CacheStore, Recent};
+use hd_driver::command::CommandRun;
+use hd_driver::host::RawDriverOut;
 use hd_driver::sched::pool::{After, Jobs};
-use hd_driver::{CachePlace, Host, WasmTarget, host};
+use hd_driver::{CachePlace, Host, WasmTarget};
 use hd_project::{MemorySources, SourceEntry, SourceSet};
 
 use crate::disk::DiskSources;
@@ -28,9 +30,6 @@ use crate::{Wall, lock, stdlib, test_cmd, test_run};
 pub(crate) mod build;
 mod durable;
 pub(crate) mod run;
-
-/// Trailing `driver_stage.hd` tag for command-mode driver jobs (`CMD = b'c'`).
-const CMD_TAG: u8 = b'c';
 
 /// `SetRef` wire tags mirrored in `selfhost/src/driver/request.hd`.
 const SET_REGISTERED: u8 = 0;
@@ -277,7 +276,7 @@ impl ResolvedSet {
 
     fn listed(&self) -> Vec<SourceEntry> {
         match self {
-            Self::Std(_) => stdlib::listed().map_or_else(|_| Vec::new(), <[SourceEntry]>::to_vec),
+            Self::Std(_) => stdlib::package().map_or_else(|_| Vec::new(), |std| std.listed.clone()),
             other => other.as_set().list(),
         }
     }
@@ -368,112 +367,17 @@ pub(crate) fn relativize_sets(sets_raw: &[u8], pkg_set_ids: &[usize]) -> Result<
     Ok(w.bytes)
 }
 
-/// A run of `driver_stage.hd` for a command ([`CMD_TAG`]).
-pub(crate) struct CmdRun<'a> {
-    pub(crate) sets: Vec<&'a dyn SourceSet>,
-    pub(crate) listed: Vec<Vec<SourceEntry>>,
-    pub(crate) target: WasmTarget,
-    pub(crate) deltas: &'a [Arc<[u8]>],
-    /// Whether the lines of its modules are wanted too, whatever `job` says.
-    pub(crate) positions: bool,
-    /// A `CmdReq` of `selfhost/src/driver/request.hd`.
-    pub(crate) job: &'a [u8],
-}
-
-impl CmdRun<'_> {
-    /// The run's answer, which is [`failure`]'s where the driver has none.
-    pub(crate) fn go(&self, store: &dyn CacheStore) -> Result<host::RawDriverOut, String> {
-        let std = stdlib::library()?;
-        let toolchains = hd_driver::toolchains_for(self.target, std.hash);
-        let std_wire = stdlib::pkg_wire()?;
-        let std_id = std.identity();
-        let none = MemorySources::default();
-        let clock = Wall(Instant::now());
-        let threads = crate::default_jobs();
-        let host_env = Host {
-            std,
-            render_tir: &[],
-            sources: &none,
-            store,
-            clock: &clock,
-            executor: crate::executor_of(threads),
-        };
-        let extra: Vec<_> = std::iter::once(std_wire)
-            .chain(self.deltas.iter().cloned())
-            .collect();
-        let mut out = host::run_raw(
-            &host_env,
-            toolchains,
-            self.sets.clone(),
-            self.listed.clone(),
-            &extra,
-            |ids| {
-                let mut w = Writer::default();
-                w.u32(ids[0]);
-                w.u8(u8::from(std_id.is_some()));
-                if let Some(id) = std_id {
-                    w.hash(id);
-                }
-                w.len_of(&ids[1..]);
-                for &id in &ids[1..] {
-                    w.u32(id);
-                }
-                w.u8(u8::from(self.positions));
-                w.u32(u32::try_from(threads).unwrap_or(1));
-                w.hash(toolchains.front);
-                w.hash(toolchains.bodies);
-                w.hash(toolchains.program);
-                w.bytes.extend_from_slice(self.job);
-                w.u8(CMD_TAG);
-                w.bytes
-            },
-        );
-        if hd_base::trace::on() {
-            for (kind, n) in &out.counters.misses {
-                drop(hd_base::trace::span("made", || {
-                    format!("count miss {kind} {n}")
-                }));
-            }
-        }
-        if let Some(reply) = no_answer(&out, std) {
-            out.reply = reply;
-        }
-        Ok(out)
-    }
-}
-
-/// Why the driver's answer does not count, if so: std cannot be read, a file
-/// changed while it ran, or a stage ended.
-fn no_answer(out: &host::RawDriverOut, std: &hd_driver::StandardLibrary) -> Option<Vec<u8>> {
-    use hd_base::diag::Code;
-    let bug = |stage: &str, what: &str| {
-        let why = format!("the compiler hit a bug in stage {stage} ({what}); please report it");
-        failure(Some(Code::UNSUPPORTED), &format!("internal-error: {why}"))
-    };
-    if out.std_err {
-        let why = std.read_error().unwrap_or_else(|| {
-            "std source could not be loaded; reinstall the release, or rebuild `hd_command` and repackage std".to_owned()
-        });
-        return Some(failure(Some(Code::INVALID_MANIFEST), &why));
-    }
-    if let Some(why) = &out.changed {
-        return Some(failure(None, why));
-    }
-    if let Some((_, why)) = &out.stage_stop {
-        return Some(bug(why.stage.name(), &why.what));
-    }
-    out.reply
-        .is_empty()
-        .then(|| bug("driver", "it gives no answer"))
-}
-
-/// The answer of a run that gives one error and nothing else, as `failure` of
-/// `selfhost/src/driver/cmd.hd` writes it.
-fn failure(code: Option<hd_base::diag::Code>, message: &str) -> Vec<u8> {
-    use hd_driver::diagnostics::{Diag, encode};
-    let mut reply = vec![0];
-    reply.extend(encode(&[Diag::error(code, message)]));
-    reply
+/// The answer of `run`, whose results are in `store`.
+pub(crate) fn run(run: CommandRun<'_>, store: &dyn CacheStore) -> Result<RawDriverOut, String> {
+    let none = MemorySources::default();
+    Ok(run.go(&Host {
+        std: stdlib::library()?,
+        render_tir: &[],
+        sources: &none,
+        store,
+        clock: &Wall(Instant::now()),
+        executor: crate::executor_of(crate::default_jobs()),
+    }))
 }
 
 /// A run that `hd` asks for (`put_run` of `selfhost/src/command/compile.hd`).
@@ -526,16 +430,17 @@ impl AskedRun {
         &self,
         positions: bool,
         store: &dyn CacheStore,
-    ) -> Result<host::RawDriverOut, String> {
-        CmdRun {
+    ) -> Result<RawDriverOut, String> {
+        let command = CommandRun {
+            std: stdlib::package()?,
             sets: self.sets.iter().map(ResolvedSet::as_set).collect(),
             listed: self.sets.iter().map(ResolvedSet::listed).collect(),
             target: target_of(self.wide),
             deltas: &[],
             positions,
             job: &self.job,
-        }
-        .go(store)
+        };
+        run(command, store)
     }
 }
 
@@ -812,7 +717,8 @@ mod tests {
     /// A run that ends in the middle gives a report, never nothing.
     #[test]
     fn a_run_whose_stage_ends_says_so() {
-        let run = CmdRun {
+        let broken = CommandRun {
+            std: stdlib::package().expect("std"),
             sets: Vec::new(),
             listed: Vec::new(),
             target: WasmTarget::Wasm32,
@@ -821,7 +727,7 @@ mod tests {
             // No mode has this number, so the driver stage panics.
             job: &[u8::MAX],
         };
-        let out = run.go(&hd_cache::MemoryStore::default()).expect("a run");
+        let out = run(broken, &hd_cache::MemoryStore::default()).expect("a run");
         assert!(out.stage_stop.is_some());
         assert_eq!(out.reply.first(), Some(&0), "no result");
         let said = String::from_utf8_lossy(&out.reply);

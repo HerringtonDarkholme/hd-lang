@@ -84,16 +84,9 @@ impl Spans {
         self.node_span(item, *self.nodes.get(item)?.get(inst as usize)?)
     }
 
-    /// The bytes of each instruction of the body `item`, none for a body that
-    /// no source writes.
-    pub(super) fn body(&self, item: &str) -> Vec<Option<(usize, usize)>> {
-        let nodes = self.nodes.get(item).map_or(&[][..], |nodes| nodes);
-        nodes.iter().map(|n| self.node_span(item, *n)).collect()
-    }
-
     /// The bytes of the syntax node `node`, in a body of the item `item` as a
     /// pass left it.
-    pub(super) fn node_span(&self, item: &str, node: NodeIdx) -> Option<(usize, usize)> {
+    fn node_span(&self, item: &str, node: NodeIdx) -> Option<(usize, usize)> {
         let (items, file) = self.module.as_ref()?;
         let (lo, hi) = item.starts_with(items).then(|| file.node(node))??;
         Some((lo as usize, hi as usize))

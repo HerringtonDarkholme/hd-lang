@@ -64,6 +64,8 @@ pub let CMD_REPL_BUILD: u8 = 6
 ## What each file of a package holds, and the test programs that its files are.
 pub let CMD_FILE_FLAGS: u8 = 7
 pub let CMD_TEST_PROGRAMS: u8 = 8
+## All that a run made, for the compiler's own tests.
+pub let CMD_RUN: u8 = 9
 
 ## Rust `"driver"` RPC sink kinds (`crates/hd_command/src/asked.rs`).
 pub let SINK_RAW: u8 = 0
@@ -191,20 +193,21 @@ pub fn encode_pkgs_and_hosts(packages: &List[PkgWire]) -> (List[u8], List[u8]):
             pw.hash(stamp)
         pw.u8(if p.has_id: 1 else: 0)
         pw.u8(if p.partial: 1 else: 0)
-        match &p.host:
-            .Some(hp) =>
-                hw.u8(1)
-                hw.str(hp.identity)
-                put_opt_str(&mut hw, hp.versioned_source)
-                hw.str(hp.manifest)
-                hw.u32(hp.line)
-                hw.len(hp.providers.len())
-                for prov in &hp.providers:
-                    hw.str(prov.trait_path)
-                    hw.u32(prov.line)
-                    put_opt_str(&mut hw, prov.c)
-            .None => hw.u8(0)
+        put_host(&mut hw, p.host.as_ref())
     (pw.bytes, hw.bytes)
+
+fn put_host(w: &mut Writer, host: (&HostPkgWire)?) -> void:
+    w.u8(if host.is_some(): 1 else: 0)
+    for hp in host:
+        w.str(hp.identity)
+        put_opt_str(w, hp.versioned_source)
+        w.str(hp.manifest)
+        w.u32(hp.line)
+        w.len(hp.providers.len())
+        for prov in &hp.providers:
+            w.str(prov.trait_path)
+            w.u32(prov.line)
+            put_opt_str(w, prov.c)
 
 ## Computes the `unnamed-source-set` fallback hash for `identity`.
 pub fn fallback_set_id(identity: string) -> Hash128:
@@ -225,11 +228,28 @@ pub fn pipeline_key(
         h.u8(if on: 1 else: 0)
     h.finish()
 
+## What only the compiler's own tests ask of a run.
+pub struct Probe:
+    ## The traits of a conformance runtime profile.
+    pub profile: List[string]? = .None
+    ## The steps that the check of a body may take.
+    pub body_fuel: u64? = .None
+    ## The modules of a `REQ_GOAL_FIXTURE`, whose functions all link.
+    pub fixture_modules: List[string] = []
+    ## The function that a `REQ_GOAL_SCENARIO` holds, and whether it is active.
+    pub hold: (string, bool)? = .None
+    ## The bodies to show as the checker and the ownership passes leave them, by
+    ## their paths; a path that ends in `*` shows every one that starts so.
+    pub render_tir: List[string] = []
+    ## Takes ready jobs in an order of this seed.
+    pub order_seed: u64? = .None
+    ## The reads of the store to leave out of what an entry notes, a bit for each.
+    pub forget_reads: u16 = 0
+
 ## Command-mode request encoded by `hd.hd` and decoded by `pkg.driver.cmd`
 ## inside `driver_stage.hd`.
 pub struct CmdReq:
     pub mode: u8
-    pub std_hash: Hash128 = ZERO
     pub package: string = ""
     pub goal_kind: u8 = REQ_GOAL_ANALYZE
     pub entry: string = ""
@@ -258,15 +278,17 @@ pub struct CmdReq:
     pub test_file: string? = .None
     ## The doc tests of `CMD_TEST_PROGRAMS`, by their paths.
     pub docs: List[string] = []
+    ## The `[host]` table of std, where it is the root.
+    pub std_host: HostPkgWire? = .None
+    pub probe: Probe? = .None
 
 ## Encodes `req` into the binary command-mode job payload read by `pkg.driver.cmd`.
 pub fn encode_cmd_req(req: &CmdReq) -> List[u8]:
     let mut w = writer()
     w.u8(req.mode)
-    w.hash(req.std_hash)
     w.str(req.package)
     w.u8(req.goal_kind)
-    if req.goal_kind == REQ_GOAL_PROGRAM:
+    if req.goal_kind == REQ_GOAL_PROGRAM || req.goal_kind == REQ_GOAL_SCENARIO:
         w.str(req.entry)
     else if req.goal_kind == REQ_GOAL_TESTS:
         match &req.test_modules:
@@ -335,7 +357,35 @@ pub fn encode_cmd_req(req: &CmdReq) -> List[u8]:
     w.len(req.docs.len())
     for path in &req.docs:
         w.str(*path)
+    let mut host = writer()
+    put_host(&mut host, req.std_host.as_ref())
+    w.blob(&host.bytes)
+    w.u8(if req.probe.is_some(): 1 else: 0)
+    for probe in req.probe.as_ref():
+        put_probe(&mut w, probe)
     w.bytes
+
+# As `read_probe` of [`pkg.driver.cmd`] reads it.
+fn put_probe(w: &mut Writer, probe: &Probe) -> void:
+    w.u8(if probe.profile.is_some(): 1 else: 0)
+    for traits in probe.profile.as_ref():
+        put_strs(w, traits)
+    for number in [probe.body_fuel, probe.order_seed]:
+        w.u8(if number.is_some(): 1 else: 0)
+        for number in number:
+            w.u64(number)
+    put_strs(w, &probe.fixture_modules)
+    w.u8(if probe.hold.is_some(): 1 else: 0)
+    for (func, active) in probe.hold:
+        w.str(func)
+        w.u8(if active: 1 else: 0)
+    put_strs(w, &probe.render_tir)
+    w.u32(u32(probe.forget_reads))
+
+fn put_strs(w: &mut Writer, texts: &List[string]) -> void:
+    w.len(texts.len())
+    for text in texts:
+        w.str(*text)
 
 fn put_opt_str(w: &mut Writer, s: string?) -> void:
     w.u8(if s.is_some(): 1 else: 0)

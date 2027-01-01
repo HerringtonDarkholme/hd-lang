@@ -42,6 +42,7 @@ use pkg.deps.program.{Files, HostPackage, Loaded, Program}
 use pkg.deps.sources.Sources
 use pkg.diag.record.{Report, read_reports}
 use pkg.disk.std_tree.Place
+use pkg.command.hosts.host_wire
 use pkg.driver.request.{
     ASK_ANNOTATE,
     ASK_COMPLETE,
@@ -80,7 +81,6 @@ use pkg.driver.request.{
     F_WANTS_POSITIONS,
     F_WASM64,
     HostPkgWire,
-    HostProvWire,
     PkgWire,
     REQ_GOAL_ANALYZE,
     REQ_GOAL_CHECK_TESTS,
@@ -129,7 +129,6 @@ pub struct DriverProgram:
     pub target: string = "wasm32"
     pub single_file: bool = false
     pub source_dir: string = "src"
-    pub std_hash: Hash128 = ZERO
     pub compiler_flags: u8 = 0
     pub root_set_id: u64 = 0
     pub root_identity: Hash128? = .None
@@ -150,29 +149,9 @@ pub fn content_stamp(bytes: &List[u8]) -> Hash128:
 
 ## Converts manifest `HostPackage` descriptors into wire form.
 pub fn host_wires(packages: &List[HostPackage]) -> List[HostPkgWire?]:
-    let mut out: List[HostPkgWire?] = []
-    for hp in packages:
-        let mut providers: List[HostProvWire] = []
-        let mut line: u32 = 1
-        for decl in hp.declarations.as_ref():
-            line = decl.line
-            for list in decl.providers.as_ref():
-                for entry in list:
-                    providers.push(
-                        HostProvWire { trait_path: entry.trait_path, line: entry.line, c: entry.c },
-                    )
-        out.push(
-            .Some(
-                HostPkgWire {
-                    identity: hp.identity,
-                    versioned_source: hp.versioned_source,
-                    manifest: hp.manifest,
-                    line,
-                    providers,
-                },
-            ),
-        )
-    out
+    [for hp in packages => .Some(
+        host_wire(hp.identity, hp.versioned_source, hp.manifest, hp.declarations.as_ref()),
+    )]
 
 impl DriverProgram:
     ## All registered source set handles backing this program (`[root, deps...]`).
@@ -328,7 +307,6 @@ impl DriverProgram:
         set := RegSet { id: self.root_set_id, without: without.clone(), overlays: overlays.clone() }
         req := CmdReq {
             mode,
-            std_hash: self.std_hash,
             package: self.pkg_name,
             flags: self.base_flags(false),
             max_workers: 0,
@@ -413,14 +391,14 @@ pub fn whole[T](r: &mut Reader, read: fn(&mut Reader) -> T) -> Result[T, string]
         return .Ok(answer)
     .Err("the compiler gave a malformed answer")
 
-## Reads `(std_hash, compiler_flags)` from `"compiler"`.
-fn compiler_parts!() -> Result[(Hash128, u8), string] $ Launcher:
+## The compiler's flags ([`COMP_VERIFY`] and the others), from `"compiler"`.
+fn compiler_flags!() -> Result[u8, string] $ Launcher:
     asked!(job("compiler"), fn(r):
         _ := r.str()
-        std := r.hash()
+        _ := r.hash()
         _ := r.hash()
         _ := r.u8()
-        (std, r.u8())
+        r.u8()
     )
 
 ## What `read` reads of an answer of the driver ([`pkg.driver.cmd`]), or the
@@ -513,7 +491,7 @@ pub fn open_std!(examples: bool) -> Result[Std, string] $ FsRead + Launcher:
 ## Checks std for its documentation: its reports, and without an error what its
 ## modules show.
 pub fn std_checked!() -> Result[(List[Report], (*Exported)?), string] $ Launcher:
-    let (std_hash, comp_flags) = compiler_parts!()?
+    comp_flags := compiler_flags!()?
     let mut flags: u32 = F_STD_AS_ROOT | F_DOC_SCOPES | F_HAS_CHECKED_FEAT
     if (comp_flags & COMP_DEBUG) != 0 || (comp_flags & COMP_VERIFY) != 0:
         flags |= F_VERIFY_TIR
@@ -523,7 +501,6 @@ pub fn std_checked!() -> Result[(List[Report], (*Exported)?), string] $ Launcher
         flags |= F_TRACE_ON
     req := CmdReq {
         mode: CMD_CHECK_ROLE,
-        std_hash,
         package: "std",
         goal_kind: REQ_GOAL_ANALYZE,
         flags,
@@ -571,7 +548,6 @@ pub fn examples!(
             pkgs := prog.pkgs_wire(false, false, &without, &overlays)
             req := CmdReq {
                 mode: CMD_IDE_ANALYZE,
-                std_hash: prog.std_hash,
                 package: prog.pkg_name,
                 goal_kind: REQ_GOAL_CHECK_TESTS,
                 flags: prog.base_flags(false) | F_HAS_QUERY | F_APPEND_STD,
@@ -582,7 +558,7 @@ pub fn examples!(
             }
             (sets, req)
         .None =>
-            let (std_hash, comp_flags) = compiler_parts!()?
+            comp_flags := compiler_flags!()?
             let mut mem: List[(string, List[u8])] = [("src/lib.hd", [])]
             for (path, text) in programs:
                 mem.push((path, text.to_utf8()))
@@ -600,7 +576,6 @@ pub fn examples!(
                 flags |= F_TRACE_ON
             req := CmdReq {
                 mode: CMD_IDE_ANALYZE,
-                std_hash,
                 package: "stddoc",
                 goal_kind: REQ_GOAL_CHECK_TESTS,
                 flags,
@@ -657,7 +632,6 @@ pub fn analyzed!(
         .Uses => .None
     req := CmdReq {
         mode: CMD_IDE_ANALYZE,
-        std_hash: program.std_hash,
         package: program.pkg_name,
         goal_kind: REQ_GOAL_CHECK_TESTS,
         flags: program.base_flags(false) | F_HAS_QUERY | F_APPEND_STD,
@@ -757,7 +731,6 @@ pub fn driver_program_of(
     all_files: &List[Files],
     registered: &List[(u64, Hash128?, List[Hash128])],
     target: string,
-    std_hash: Hash128,
     compiler_flags: u8,
 ) -> DriverProgram:
     own := &all_files[program.files]
@@ -783,7 +756,6 @@ pub fn driver_program_of(
         target,
         single_file: false,
         source_dir: own.source_directory,
-        std_hash,
         compiler_flags,
         root_set_id,
         root_identity,
@@ -800,18 +772,17 @@ pub fn driver_program_of(
 ## What the packages of each program of `loaded` say of their host traits, or
 ## the reports that stop the compiler before it knows.
 pub fn owned!(loaded: &Loaded) -> Result[Result[List[Owners], List[Report]], string] $ Launcher:
-    let (std_hash, comp_flags) = compiler_parts!()?
+    comp_flags := compiler_flags!()?
     reg := sets!(&Builds {}, &loaded.files, &.None)?
     let mut owners: List[Owners] = []
     for program in &loaded.programs:
         program := program.clone()?
         target := if program.target == .Some("wasm64"): "wasm64" else: "wasm32"
-        dp := driver_program_of(&program, &loaded.files, &reg, target, std_hash, comp_flags)
+        dp := driver_program_of(&program, &loaded.files, &reg, target, comp_flags)
         sets := dp.set_refs(false, false, &[], &[], true, true)
         pkgs := dp.pkgs_wire(false, false, &[], &[])
         req := CmdReq {
             mode: CMD_HOST_OWNERS,
-            std_hash,
             package: dp.pkg_name,
             goal_kind: REQ_GOAL_ANALYZE,
             flags: dp.base_flags(false) | F_METADATA_ONLY | F_APPEND_STD,
@@ -991,7 +962,6 @@ pub fn module!(
     pkgs := dp.pkgs_wire(false, false, &without, &[])
     req := CmdReq {
         mode: CMD_BUILD_MODULE,
-        std_hash: dp.std_hash,
         package: dp.pkg_name,
         goal_kind: REQ_GOAL_PROGRAM,
         entry: entry_mod,
@@ -1078,7 +1048,6 @@ pub fn package!(
     pkgs := dp.pkgs_wire(false, false, &without, &[])
     req := CmdReq {
         mode: CMD_CHECK_PKG,
-        std_hash: dp.std_hash,
         package: dp.pkg_name,
         goal_kind: REQ_GOAL_ANALYZE,
         flags,

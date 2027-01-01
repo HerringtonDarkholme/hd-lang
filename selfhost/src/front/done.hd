@@ -16,8 +16,9 @@ use pkg.resolve.diag.Diag
 use pkg.types.intern.NONE
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
-## The frames of a module's bodies, among the blobs of its check
+## A module's bodies and the frames of them, among the blobs of its check
 ## ([`FrontCheckRef.blobs`]).
+pub let CHECK_BODIES: usize = 3
 pub let CHECK_FRAMES: usize = 7
 
 ## Fixed-width fast-path header length in bytes.

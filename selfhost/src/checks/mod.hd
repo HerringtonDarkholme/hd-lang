@@ -1,0 +1,16 @@
+## What holds of whole runs of the driver over the compiler's own stages and a
+## store: how much of a build another one takes from the store, and that what it
+## takes is what it would make. No stage knows it alone, so the checks are jobs of
+## the program that runs the stage cases (`src/bin/cases_stage.hd`), which
+## `crates/hd_driver/tests/all/checks.rs` runs beside each other.
+##
+## - `bench`: what a check asks of the program that runs it.
+## - `suite`: what the builds of the stage cases share.
+pub use self.{bench, suite}
+
+use pkg.checks.bench.Bench
+use pkg.checks.suite
+
+## Every check: what it says, and what panics where that does not hold.
+pub fn checks() -> List[(string, fn(&dyn Bench) -> void)]:
+    suite::checks()

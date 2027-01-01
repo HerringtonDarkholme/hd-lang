@@ -1,0 +1,123 @@
+## The source map of a linked module as the tools that show it read it, which
+## [`pkg.link.origins`] makes.
+##
+## Cost: reading and writing it are linear in it.
+use pkg.emit.codec.{Coded, In, Out, read}
+use pkg.emit.sym.Reason
+use pkg.emit.unit.CountAction
+
+## A count that the final code has, by its bytes from the start of the
+## function's body.
+@derive(Eq, Debug)
+pub struct CountOperation:
+    pub offset: u32
+    pub origin: u32?
+    pub action: CountAction
+    ## A source type or a runtime object.
+    pub subject: string
+    pub reason: Reason
+
+@derive(Eq, Debug)
+pub enum StaticData:
+    Bytes(List[u8])
+    Named(string)
+    ## The function of each slot.
+    VTable(List[u32])
+
+@derive(Eq, Debug)
+pub struct FunctionOrigins:
+    pub index: u32
+    pub name: string
+    ## The source item's path; a function of the runtime has none.
+    pub item: string?
+    pub type_args: List[string]
+    ## The origins of the code that the emitter made.
+    pub before_opt: List[u32?]
+    pub counts: List[CountOperation]
+    ## Each instruction's bytes from the start, and its origin; the `end` that
+    ## closes the body is the last. One of a function in the low-level IR has its
+    ## number, as its place in the bytes is of no use to a reader.
+    pub instructions: List[(u32, u32?)]
+    pub locals: List[string?]
+    pub statics: List[(u32, StaticData)]
+    pub globals: List[(u32, string)]
+
+impl Coded for CountOperation:
+    fn put(&self, o: &mut Out) -> void:
+        self.offset.put(o)
+        self.origin.put(o)
+        self.action.put(o)
+        self.subject.put(o)
+        self.reason.put(o)
+
+    fn get(i: &mut In) -> CountOperation?:
+        .Some(
+            CountOperation {
+                offset: read(i)?,
+                origin: read(i)?,
+                action: read(i)?,
+                subject: read(i)?,
+                reason: read(i)?,
+            },
+        )
+
+impl Coded for StaticData:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Bytes(bytes) =>
+                o.w.u8(0)
+                bytes.put(o)
+            .Named(name) =>
+                o.w.u8(1)
+                name.put(o)
+            .VTable(slots) =>
+                o.w.u8(2)
+                slots.put(o)
+
+    fn get(i: &mut In) -> StaticData?:
+        match i.r.u8():
+            0 => .Some(.Bytes(read(i)?))
+            1 => .Some(.Named(read(i)?))
+            2 => .Some(.VTable(read(i)?))
+            _ => .None
+
+impl Coded for FunctionOrigins:
+    fn put(&self, o: &mut Out) -> void:
+        self.index.put(o)
+        self.name.put(o)
+        self.item.put(o)
+        self.type_args.put(o)
+        self.before_opt.put(o)
+        self.counts.put(o)
+        self.instructions.put(o)
+        self.locals.put(o)
+        self.statics.put(o)
+        self.globals.put(o)
+
+    fn get(i: &mut In) -> FunctionOrigins?:
+        .Some(
+            FunctionOrigins {
+                index: read(i)?,
+                name: read(i)?,
+                item: read(i)?,
+                type_args: read(i)?,
+                before_opt: read(i)?,
+                counts: read(i)?,
+                instructions: read(i)?,
+                locals: read(i)?,
+                statics: read(i)?,
+                globals: read(i)?,
+            },
+        )
+
+## Why a count stands, in the words of the `counts` view.
+pub fn reason_text(r: &Reason) -> string:
+    match r:
+        .Stored => "stored"
+        .SecondOwner => "second owner"
+        .LastUse => "last use"
+        .Overwritten => "overwritten"
+        .Cancelled => "cancelled"
+        .PointerLoan => "pointer loan"
+        .ByDesign => "by design"
+        .Conservative(site) => "conservative: $site"

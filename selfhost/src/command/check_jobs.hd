@@ -209,7 +209,6 @@ pub fn ran!(
                 flags |= F_DOC_SCOPES
             req := CmdReq {
                 mode: CMD_CHECK_ROLE,
-                std_hash: prog.std_hash,
                 package: prog.pkg_name,
                 goal_kind: if role.test_code: REQ_GOAL_CHECK_TESTS else: REQ_GOAL_ANALYZE,
                 flags,

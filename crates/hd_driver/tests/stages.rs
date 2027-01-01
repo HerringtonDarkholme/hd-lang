@@ -2,7 +2,7 @@
 //! `HD_BLESS=1` updates only `tests/baselines/`.
 
 use hd_testkit::stages::node_host::{self, Ran};
-use hd_testkit::stages::{Build, Program, program_wasm};
+use hd_testkit::stages::program_wasm;
 use std::path::Path;
 use std::time::Duration;
 
@@ -145,8 +145,7 @@ fn lone_run(wasm: &[u8], name: &str) -> Ran {
 
 /// What the program of `text` does on the shared host, and its module.
 fn shared_run(text: &str, limit: Duration) -> (Result<Ran, String>, Vec<u8>) {
-    let program = Program::new(text).expect("program");
-    let wasm = program_wasm(&program, Build::default()).expect("builds");
+    let wasm = program_wasm(text, "dev").expect("builds");
     (node_host::run(&wasm, &[], limit), wasm)
 }
 

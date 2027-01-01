@@ -1,0 +1,24 @@
+## What a check asks of the program that runs it.
+use pkg.cases.build.Goal
+use pkg.cases.builds.{Driver, Made, make}
+use pkg.cases.case.{Build, Program}
+use pkg.driver.counts.{Counts, counts}
+
+pub trait Bench < Driver:
+    ## The text of the program `name` in `programs/checks` of the tests.
+    fn program(&self, name: string) -> string
+    ## How many entries of `kind` a run found in the store, and how many it did
+    ## not.
+    fn looked(&self, run: u32, kind: string) -> (u32, u32)
+
+## The build of the one module `text`, which the compiler has nothing against.
+pub fn built(bench: &dyn Bench, goal: Goal, text: string, build: Build) -> Made:
+    program := Program::new(text).expect("a program")
+    made := make(bench, &goal, &build, &program).unwrap_or_else(fn(why): panic(why))
+    for report in &made.built.reports:
+        panic("a build reports ${report.message}")
+    made
+
+## What the back half of `made` did.
+pub fn did(made: &Made) -> Counts:
+    counts(&made.done)

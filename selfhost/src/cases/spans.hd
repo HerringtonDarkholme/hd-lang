@@ -1,0 +1,105 @@
+## Where the bodies of a case's module come from in its text.
+##
+## Cost: one parse of the module, and one read of each of its bodies.
+use pkg.syntax.parser.{Parse, parse}
+use pkg.tir.wire.read_body
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.new_pool
+use pkg.types.wire.reader
+use std.ops.Default
+
+@derive(Default)
+pub struct Spans:
+    # How the paths of the module's items start, and its syntax; none when the
+    # build has no such module.
+    module: (string, Parse)? = .None
+    # By a body's path, the syntax node of each of its instructions.
+    nodes: Map[string, List[u32]] = {}
+
+## Those of the module at `path`, whose text is `text` and whose check stored
+## `bodies` and the rows `frames` of them, in a build of the profile `release`.
+pub fn spans_of(
+    path: string,
+    text: string,
+    bodies: List[u8],
+    frames: List[u8],
+    release: bool,
+) -> Spans:
+    let (package, inner) = path.split_once(".").unwrap_or((path, ""))
+    items := if inner.is_empty(): "$package/" else: "$package/$inner/"
+    let mut spans = Spans { module: .Some((items, parse(text.to_utf8()))) }
+    let mut pool = new_pool()
+    let mut paths = Paths::new()
+    let (mut rows, mut names) = (reader(bodies), reader(frames))
+    _ := names.count()
+    for _ in 0..rows.count():
+        _ := rows.hash()
+        of := rows.u8()
+        bytes := rows.blob()
+        item := names.str()
+        names.skip_blob()
+        names.skip(1)
+        for _ in 0..names.count():
+            names.skip(4)
+            names.skip_blob()
+        runs := names.blob()
+        # A body of a configured pair is of one profile.
+        if of != 0 && of != (if release: 4u8 else: 2u8):
+            continue
+        # The nodes of a derived instance are of its template's file.
+        if !has_line(runs) || spans.nodes.contains_key(&item):
+            continue
+        for body in read_body(bytes, &mut pool, &mut paths):
+            spans.nodes[item] = body.syn
+    if !rows.ok() || !names.ok():
+        panic("the bodies of a module do not read")
+    spans
+
+# Whether the first instruction has a line ([`pkg.diag.frames`]).
+fn has_line(runs: List[u8]) -> bool:
+    let mut r = reader(runs)
+    let found = false
+    while !r.at_end():
+        let (n, line, _) = (r.small(), r.small(), r.small())
+        found = line != 0
+        if n != 0 || !r.ok():
+            break
+    found
+
+impl Spans:
+    ## The bytes of the instruction `inst` of the body `item`; none for one of
+    ## another module or that no source writes.
+    pub fn at(&self, item: string?, inst: u32?) -> (usize, usize)?:
+        item := item?
+        self.of_node(item, self.nodes.get_ref(&item)?.get(usize(inst?))?)
+
+    ## The bytes of each instruction of the body `item`, none for a body that no
+    ## source writes.
+    pub fn of_body(&self, item: string) -> List[(usize, usize)?]:
+        match self.nodes.get_ref(&item):
+            .Some(nodes) => [for node in nodes => self.of_node(item, *node)]
+            .None => []
+
+    ## The bytes of the syntax node `node`, in a body of `item` as a pass left it.
+    pub fn of_node(&self, item: string, node: u32) -> (usize, usize)?:
+        let (items, parsed) = self.module.as_ref()?
+        if node == NONE || !item.starts_with(items):
+            return .None
+        first := parsed.tree.first_token.get(usize(node))?
+        last := parsed.tree.last_token.get(usize(node))?
+        lo := parsed.tokens.start.get(usize(first))?
+        hi := parsed.tokens.end.get(usize(last))?
+        .Some((usize(lo), usize(hi)))
+
+tests:
+    use pkg.types.wire.writer
+
+    it("knows a body without a line"):
+        let mut runs = writer()
+        for k in [0u64, 7, 1, 3, 0, 0]:
+            runs.small(k)
+        assert(!has_line(runs.bytes), "a run of nothing does not count")
+        let mut runs = writer()
+        for k in [3u64, 2, 0]:
+            runs.small(k)
+        assert(has_line(runs.bytes))

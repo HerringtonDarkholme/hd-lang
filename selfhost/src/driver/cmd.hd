@@ -17,15 +17,19 @@
 ## | `CMD_REPL_BUILD` | the module of a REPL's input, and what it leaves |
 ## | `CMD_FILE_FLAGS` | what each file of a package holds |
 ## | `CMD_TEST_PROGRAMS` | the test programs that a package's files are |
+## | `CMD_RUN` | all that the run made, for the compiler's own tests |
 ##
 ## Cost: a step for each module of the run; a run without a report settles
 ## nothing, and the rows of a module are read when a line of it is wanted.
 use pkg.diag.frames.placed_wasm
 use pkg.diag.record.{Report, read_reports, write_reports}
+use pkg.diag.rows.write_rows
+use pkg.driver.counts.counts
 use pkg.driver.done.{
     Done,
     PlannedCase,
     bug,
+    found_rows,
     goal_words,
     put_opt_str,
     put_strs,
@@ -44,9 +48,11 @@ use pkg.driver.request.{
     CMD_HOST_OWNERS,
     CMD_IDE_ANALYZE,
     CMD_REPL_BUILD,
+    CMD_RUN,
     CMD_TEST_PROGRAM,
     CMD_TEST_PROGRAMS,
     F_APPEND_STD,
+    F_CHECKED,
     F_COMPUTE_CLASSES,
     F_C_TABLES,
     F_EMBED_POSITIONS,
@@ -58,17 +64,21 @@ use pkg.driver.request.{
     F_NATIVE_TARGET,
     F_OPTIMIZED,
     F_RELEASE_PROFILE,
+    F_REPORT,
     F_STD_AS_ROOT,
     F_TRACE_ON,
     F_VERIFY_OWN,
+    Probe,
+    REQ_GOAL_FIXTURE,
     REQ_GOAL_PROGRAM,
     REQ_GOAL_REPL_INPUT,
+    REQ_GOAL_SCENARIO,
     REQ_GOAL_TESTS,
     fallback_set_id,
     pipeline_key,
 }
 use pkg.driver.run.{DriverReq, SetInfo, Toolchains, run_request}
-use pkg.front.done.{CHECK_FRAMES, FrontDone, FrontWant}
+use pkg.front.done.{CHECK_FRAMES, FrontDone, FrontWant, read_front_done}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Compiler
 use pkg.modules.job.{FLAGS, TESTS, of_modules}
@@ -76,6 +86,7 @@ use pkg.modules.listing.read_packages
 use pkg.modules.paths.package_ident
 use pkg.modules.skims.skim_key
 use pkg.types.wire.{Reader, Writer, reader, writer}
+use std.collections.Set
 
 struct ParsedCmd:
     mode: u8
@@ -114,6 +125,8 @@ pub fn run_cmd(compiler: *mut dyn Compiler, job: List[u8]) -> List[u8]:
         return []
     if traced:
         emit_trace_counters(&host, &done)
+    if cmd.mode == CMD_RUN:
+        return finish_run(&host, &done)
     let .Some(front) = done.take_front(&host, want) else:
         return []
     answer(&host, &cmd, &front, &done).unwrap_or([])
@@ -255,6 +268,30 @@ fn front_want_for(cmd: &ParsedCmd) -> FrontWant:
     FrontWant { diags: true, modules: true, shown_roots: true }
 
 # ---- Mode finishers ----
+
+# All of a run, which keeps its blobs: what it found as its reports and as the
+# rows of them in the same order, the files that a row is in, by their places among
+# the modules, and the run itself ([`Done.write`]).
+fn finish_run(host: &DriverHost, done: &Done) -> List[u8]:
+    want := FrontWant { diags: true, modules: true, shown_roots: true }
+    let .Some(front) = read_front_done(host.blob_read(done.front_blob), want) else:
+        host.abort("UnitGraph", "the front coordinator's result does not read")
+        return []
+    rows := found_rows(&front, done.stop.as_ref())
+    let (order, found) = settle(host, &front, &rows)
+    let mut w = answered(&found)
+    write_rows(&[for k in &order => rows[*k].clone()], &mut w)
+    # The edits of a fix are of the file of its row.
+    let mut named: Set[usize] = Set::new()
+    for row in &rows:
+        named.insert(row.span.file)
+    files := [for file in 0..front.modules.len() if named.contains(&file) => file]
+    w.len(files.len())
+    for file in files:
+        w.u32(u32(file))
+        w.blob(&host.src_read_mod(file))
+    w.raw(&done.write())
+    w.bytes
 
 fn finish_ide(front: &FrontDone) -> List[u8]:
     let mut w = writer()
@@ -489,9 +526,9 @@ fn read_cmd(host: &DriverHost, job: List[u8]) -> ParsedCmd?:
     tc_front := r.hash()
     tc_bodies := r.hash()
     tc_program := r.hash()
+    std_hash := r.hash()
 
     mode := r.u8()
-    std_hash := r.hash()
     package := r.str()
     goal_kind := r.u8()
     let mut entry = ""
@@ -502,7 +539,7 @@ fn read_cmd(host: &DriverHost, job: List[u8]) -> ParsedCmd?:
     let mut repl_from: u32? = .None
     let mut repl_failed: List[u32] = []
     let mut repl_text: string? = .None
-    if goal_kind == REQ_GOAL_PROGRAM:
+    if goal_kind == REQ_GOAL_PROGRAM || goal_kind == REQ_GOAL_SCENARIO:
         entry = r.str()
     else if goal_kind == REQ_GOAL_TESTS:
         if r.u8() != 0:
@@ -554,6 +591,8 @@ fn read_cmd(host: &DriverHost, job: List[u8]) -> ParsedCmd?:
     want_links := r.u8() != 0
     test_file := read_opt_str(&mut r)
     docs := [for _ in 0..r.count() => r.str()]
+    std_host := r.blob()
+    probe := if r.u8() != 0: read_probe(&mut r) else: Probe {}
     if !r.ok() || !r.at_end():
         return .None
 
@@ -567,7 +606,7 @@ fn read_cmd(host: &DriverHost, job: List[u8]) -> ParsedCmd?:
         std_wire := host.blob_read(std_pkg_blob)
         open_w.u32(1)
         open_w.raw(&std_wire)
-        open_w.u8(0)
+        open_w.raw(&std_host)
         pkg_idents = ["std"]
         sets = [SetInfo { id: std_id, fallback_id: fallback_set_id("std") }]
     else if flags & F_APPEND_STD != 0:
@@ -583,19 +622,22 @@ fn read_cmd(host: &DriverHost, job: List[u8]) -> ParsedCmd?:
         open_w.raw(&listed.bytes)
         open_w.raw(&hosts_wire)
 
+    fixture := goal_kind == REQ_GOAL_FIXTURE
     goal_debug := goal_words(
         goal_kind,
         entry=entry,
-        modules=test_modules.as_ref(),
+        modules=if fixture: .Some(&probe.fixture_modules) else: test_modules.as_ref(),
         filter=test_filter,
         link=test_link,
         input=repl_input,
+        hold=probe.hold,
     )?
     profile_name := if flags & F_RELEASE_PROFILE != 0: "Release" else: "Checked"
     chunks_name := match test_chunks:
         .Some((page, relink)) => "Some(ChunkPrice { page: $page, relink: $relink })"
         .None => "None"
-    about_goal_desc := "$goal_debug $profile_name $chunks_name false false"
+    checked := flags & F_CHECKED != 0
+    about_goal_desc := "$goal_debug $profile_name $chunks_name $checked ${flags & F_REPORT != 0}"
     pkg_name := if flags & F_STD_AS_ROOT != 0: "std" else: package
 
     embed_positions := (flags & F_EMBED_POSITIONS) != 0
@@ -613,19 +655,26 @@ fn read_cmd(host: &DriverHost, job: List[u8]) -> ParsedCmd?:
         test_modules,
         test_filter,
         test_link,
+        scenario_hold: probe.hold,
+        fixture_modules: probe.fixture_modules,
         repl_input,
         repl_from,
         repl_failed,
         repl_text,
         flags: flags & ~(F_EMBED_POSITIONS | F_COMPUTE_CLASSES | F_APPEND_STD | F_STD_AS_ROOT),
+        forget_reads: probe.forget_reads,
         max_workers,
-        order: 1,
+        order: if probe.order_seed.is_some(): 2 else: 1,
+        order_seed: probe.order_seed.unwrap_or(0),
         features_native,
         features_bits,
         open_packages_wire: open_w.bytes,
         sets,
+        profile: probe.profile,
+        body_fuel: probe.body_fuel,
         check_roots,
         query,
+        render_tir: probe.render_tir,
         test_chunks,
         grants,
         session_deltas: delta_ids,
@@ -645,78 +694,48 @@ fn read_cmd(host: &DriverHost, job: List[u8]) -> ParsedCmd?:
         },
     )
 
+# As `put_probe` of [`pkg.driver.request`] writes it.
+fn read_probe(r: &mut Reader) -> Probe:
+    Probe {
+        profile: optional(r, fn(r): [for _ in 0..r.count() => r.str()]),
+        body_fuel: optional(r, fn(r): r.u64()),
+        order_seed: optional(r, fn(r): r.u64()),
+        fixture_modules: [for _ in 0..r.count() => r.str()],
+        hold: optional(r, fn(r): (r.str(), r.u8() != 0)),
+        render_tir: [for _ in 0..r.count() => r.str()],
+        forget_reads: u16(r.u32() & 0xFFFF),
+    }
+
+fn optional[T](r: &mut Reader, read: fn(&mut Reader) -> T) -> T?:
+    if r.u8() == 0: .None else: .Some(read(r))
+
 ## Emits `"made"` trace events matching `hd_driver::report::Counters::trace()`
 ## when `HD_TRACE` is active (zero work when untraced).
 fn emit_trace_counters(host: &DriverHost, done: &Done) -> void:
-    let mut decl_rows: u32 = 0
-    let mut units_emitted: List[string] = []
-    let mut owned_decoded: List[string] = []
-    let mut tir_decoded: List[string] = []
-    let mut linked_functions: u32 = 0
-    let mut units_reused: u32 = 0
-    let mut shims_emitted: u32 = 0
-    let mut link_bodies: u32 = 0
-    let mut bodies_owned: List[string] = []
-    let mut instances_owned: List[string] = []
-    let mut bodies_inlined: List[string] = []
-    let mut inlined_decoded: List[string] = []
-    let mut collected_bodies: u32 = 0
-    let mut collected_again: u32 = 0
-    let mut owned_serial_probes: u32 = 0
-    let mut batched_inlines: u32 = 0
-    let mut uncached_owned: u32 = 0
-    if !done.counters.is_empty():
-        let mut r = reader(done.counters.clone())
-        if done.linked:
-            decl_rows = r.u32()
-            units_emitted = [for _ in 0..r.count() => r.str()]
-            owned_decoded = [for _ in 0..r.count() => r.str()]
-            tir_decoded = [for _ in 0..r.count() => r.str()]
-            for _ in 0..r.count():
-                _ := (r.str(), r.u64())
-            linked_functions = r.u32()
-            units_reused = r.u32()
-            shims_emitted = r.u32()
-            link_bodies = r.u32()
-        bodies_owned = [for _ in 0..r.count() => r.str()]
-        instances_owned = [for _ in 0..r.count() => r.str()]
-        bodies_inlined = [for _ in 0..r.count() => r.str()]
-        inlined_decoded = [for _ in 0..r.count() => r.str()]
-        collected_bodies = r.u32()
-        collected_again = r.u32()
-        owned_serial_probes = r.u32()
-        batched_inlines = r.u32()
-        _ := r.u32()
-        uncached_owned = r.u32()
-    units_emitted.sort()
-    bodies_owned.sort()
-    instances_owned.sort()
-    bodies_inlined.sort()
-    inlined_decoded.sort()
-    owned_decoded.sort()
+    made := counts(done)
     for (what, names) in [
-        ("unit", &units_emitted),
-        ("body", &bodies_owned),
-        ("instance", &instances_owned),
-        ("inlined", &bodies_inlined),
-        ("decoded", &inlined_decoded),
-        ("read", &owned_decoded),
+        ("unit", &made.units_emitted),
+        ("body", &made.bodies_owned),
+        ("instance", &made.instances_owned),
+        ("inlined", &made.bodies_inlined),
+        ("decoded", &made.inlined_decoded),
+        ("read", &made.owned_decoded),
     ]:
         for name in names:
             host.trace_event(2, "made $what $name")
     for (what, n) in [
-        ("units_reused", units_reused),
-        ("linked_functions", linked_functions),
-        ("link_bodies", link_bodies),
-        ("shims_emitted", shims_emitted),
-        ("bodies_decoded", u32(tir_decoded.len())),
-        ("tir_decoded", u32(tir_decoded.len())),
-        ("uncached_owned", uncached_owned),
-        ("batched_inlines", batched_inlines),
-        ("owned_serial_probes", owned_serial_probes),
-        ("collected_bodies", collected_bodies),
-        ("collected_again", collected_again),
-        ("decl_rows", decl_rows),
+        ("units_reused", made.units_reused),
+        ("linked_functions", made.linked_functions),
+        ("link_bodies", made.link_bodies),
+        ("shims_emitted", made.shims_emitted),
+        ("bodies_decoded", u32(made.tir_decoded.len())),
+        ("tir_decoded", u32(made.tir_decoded.len())),
+        ("uncached_owned", made.uncached_owned),
+        ("batched_inlines", made.batched_inlines),
+        ("owned_serial_probes", made.owned_serial_probes),
+        ("collected_bodies", made.collected_bodies),
+        ("collected_again", made.collected_again),
+        ("decl_rows", made.decl_rows),
     ]:
         host.trace_event(2, "count $what $n")
 

@@ -8,6 +8,7 @@
 //! linked functions is a stage case under `tests/cases/` (#1975).
 
 mod checker;
+mod checks;
 mod claim_order;
 mod fixture_roots;
 mod fixture_views;

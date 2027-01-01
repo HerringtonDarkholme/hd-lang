@@ -5,15 +5,17 @@
 ## Cost: a step for each module and report. A run without a report settles
 ## nothing and reads no source.
 use pkg.diag.record.{Report, read_reports}
-use pkg.diag.rows.{write_row, write_rows}
+use pkg.diag.rows.{read_row, write_row, write_rows}
 use pkg.diag.settled.settled
 use pkg.driver.host.DriverHost
 use pkg.driver.request.{
     REQ_GOAL_ANALYZE,
     REQ_GOAL_CHECK_TESTS,
     REQ_GOAL_ENGINE,
+    REQ_GOAL_FIXTURE,
     REQ_GOAL_PROGRAM,
     REQ_GOAL_REPL_INPUT,
+    REQ_GOAL_SCENARIO,
     REQ_GOAL_TESTS,
 }
 use pkg.front.done.{FrontDone, FrontMod, FrontWant, read_front_done}
@@ -94,6 +96,29 @@ impl Done:
         w.raw(&self.counters)
         w.bytes
 
+## What [`Done.write`] wrote, which is the rest of `r`; none if it does not read.
+pub fn read_done(r: &mut Reader) -> Done?:
+    if r.u8() != 1:
+        return .None
+    let mut done = Done { front_blob: r.u32() }
+    done.wasm_blobs = [for _ in 0..r.count() => r.u32()]
+    done.chunk_cases = [for _ in 0..r.count() => r.u32()]
+    done.origins_blob = r.u32()
+    done.delta_blob = r.u32()
+    done.notes = [for _ in 0..r.count() => r.str()]
+    done.layouts = [for _ in 0..r.count() => (r.str(), r.blob())]
+    done.tir_text = [for _ in 0..r.count() => (r.str(), r.str())]
+    done.own_text = [for _ in 0..r.count() => (
+        r.str(),
+        r.str(),
+        [for _ in 0..r.count() => r.u32()],
+    )]
+    for _ in 0..r.count():
+        done.stop = .Some(read_row(&mut reader(r.blob())))
+    done.linked = r.u8() == 2
+    done.counters = r.rest()
+    if r.ok(): .Some(done) else: .None
+
 pub fn nowhere() -> Span:
     Span { file: usize(NONE), lo: 0, hi: 0 }
 
@@ -127,13 +152,17 @@ fn front_stops(front: &FrontDone) -> List[Diag]:
         out.push(bug("module-finish", what))
     out
 
-## The reports of a run: what the front stage found, why it stopped, and what
-## the back half stopped for.
-pub fn reports(host: &DriverHost, front: &FrontDone, stop: (&Diag)?) -> List[Report]:
+## The rows of a run's reports: what the front stage found, why it stopped, and
+## what the back half stopped for.
+pub fn found_rows(front: &FrontDone, stop: (&Diag)?) -> List[Diag]:
     let mut rows = [front.diags.clone()..., front_stops(front)...]
     for d in stop:
         rows.push(d.clone())
-    settle(host, front, &rows)._1
+    rows
+
+## The reports of a run, of [`found_rows`].
+pub fn reports(host: &DriverHost, front: &FrontDone, stop: (&Diag)?) -> List[Report]:
+    settle(host, front, &found_rows(front, stop))._1
 
 ## The reports of `rows`, whose places are in the modules of `front`, and the
 ## row of each.
@@ -277,6 +306,7 @@ pub fn goal_words(
     filter: string? = .None,
     link: bool = true,
     input: u32 = 0,
+    hold: (string, bool)? = .None,
 ) -> string?:
     match kind:
         _ if kind == REQ_GOAL_PROGRAM => .Some("Program { entry: \"$entry\" }")
@@ -291,6 +321,11 @@ pub fn goal_words(
         _ if kind == REQ_GOAL_CHECK_TESTS => .Some("CheckTests")
         _ if kind == REQ_GOAL_REPL_INPUT => .Some("ReplInput { input: $input }")
         _ if kind == REQ_GOAL_ENGINE => .Some("Engine")
+        _ if kind == REQ_GOAL_SCENARIO =>
+            .Some("Scenario { entry: \"$entry\", hold: ${debug(hold)} }")
+        _ if kind == REQ_GOAL_FIXTURE =>
+            named := modules.map_or("", fn(all): [for m in all => "\"$m\""].join(", "))
+            .Some("Fixture { modules: [$named] }")
         _ => .None
 
 pub fn read_opt_str(r: &mut Reader) -> string?:

@@ -303,14 +303,7 @@ fn taken!(
         own := all[program.files].clone()
         target := builds.wasm(manifest=program.target)
         tc := compiler.toolchain(target)
-        driver := driver_program_of(
-            &program,
-            all,
-            &registered,
-            target,
-            compiler.std,
-            compiler.flags,
-        )
+        driver := driver_program_of(&program, all, &registered, target, compiler.flags)
         let mut basis: Basis? = .None
         if compiler.keeps:
             hashes := &contents.hashes[program.files]
@@ -448,7 +441,6 @@ pub fn alone!(
         pkg_name: program.name,
         target,
         single_file: true,
-        std_hash: compiler.std,
         compiler_flags: compiler.flags,
         root_set_id: set_id,
         root_identity: set_identity,

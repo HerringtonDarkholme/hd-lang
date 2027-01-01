@@ -403,7 +403,6 @@ pub fn make!(
         pkgs := dp.pkgs_wire(false, partial, &without, &overlays)
         req := CmdReq {
             mode: CMD_TEST_PROGRAM,
-            std_hash: dp.std_hash,
             package: dp.pkg_name,
             goal_kind: REQ_GOAL_TESTS,
             test_modules: modules.clone(),

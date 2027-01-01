@@ -1108,8 +1108,9 @@ fn encode_u32s(ids: &[u32]) -> Vec<u8> {
 }
 
 /// Runs one raw coordinator request over [`DriverHost`] with the standard
-/// compiler stage slots (0 = coordinator, 1 = front, 2 = opt, 3 = code) and
-/// pre-registered `extra_blobs` in the root `BlobArena`.
+/// compiler stage slots (0 = coordinator, 1 = front, 2 = opt, 3 = code, and in
+/// a test build 4 = the view of a body) and pre-registered `extra_blobs` in the
+/// root `BlobArena`.
 pub fn run_raw<'a>(
     host: &'a Host<'a>,
     toolchains: Toolchains,
@@ -1119,7 +1120,10 @@ pub fn run_raw<'a>(
     build_req: impl FnOnce(&[u32]) -> Vec<u8>,
 ) -> RawDriverOut {
     host.store.runs(&toolchains.all());
-    let keep = HostKeep::standard(host.executor.threads().max(1));
+    let threads = host.executor.threads().max(1);
+    let keep = HostKeep::standard(threads);
+    #[cfg(feature = "testing")]
+    keep.register_session(4, selfhost::Session::holding_tir_view(threads));
     let extra_ids: Vec<u32> = extra_blobs
         .iter()
         .map(|b| keep.blobs.push(CacheSection::whole(Arc::clone(b))))

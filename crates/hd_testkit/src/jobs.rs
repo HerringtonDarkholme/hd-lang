@@ -19,9 +19,6 @@ enum Job<'a> {
         files: &'a [(&'a str, &'a str)],
         bundle: bool,
     },
-    Undocumented {
-        text: &'a str,
-    },
     Benchmarks,
     Modules {
         name: &'a str,
@@ -45,7 +42,7 @@ fn sure<T: DeserializeOwned>(job: &Job<'_>) -> T {
 /// The answer to `job` about the files below `root`.
 fn over<T: DeserializeOwned>(root: &Path, job: &Job<'_>) -> std::io::Result<T> {
     let ask = &mut |request: &[u8]| {
-        runner::serve(root, request, &mut |_: IgnoredAny| {
+        runner::serve(root, request, &mut |_: IgnoredAny, _| {
             Err("a job over files asks for files".to_owned())
         })
     };
@@ -67,17 +64,6 @@ pub fn std_archive(files: &[(&str, &str)], version: Option<&str>) -> Vec<u8> {
         Some(version) => hd_project::std_bundle::with_version(&bytes, version),
         None => bytes,
     }
-}
-
-/// The std module `text` for a place below other code: its documentation is
-/// plain comments. Every harness or test that puts code in front of a std
-/// module's text uses this.
-///
-/// # Panics
-/// The compiler's stage fails.
-#[must_use]
-pub(crate) fn demote_module_doc(text: &str) -> String {
-    sure(&Job::Undocumented { text })
 }
 
 /// The folders of the toolchains in `rustup toolchain list -v`'s `list`, the

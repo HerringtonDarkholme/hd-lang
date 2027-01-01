@@ -24,11 +24,13 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 
 use hd_base::wire::{Reader, Writer};
+use hd_driver::command::CommandRun;
+use hd_driver::host::RawDriverOut;
 use hd_project::SourceSet;
 #[cfg(feature = "native")]
 use hd_run::{RunEnd, journal::End};
 
-use crate::asked::{self, CmdRun, flag, number, target_of};
+use crate::asked::{self, flag, number, target_of};
 use crate::disk::DiskSources;
 use crate::engine::EngineKind;
 #[cfg(feature = "native")]
@@ -366,9 +368,9 @@ impl Shell {
         wide: bool,
         deltas: &[Arc<[u8]>],
         cmd_job: &[u8],
-    ) -> Result<hd_driver::host::RawDriverOut, String> {
+    ) -> Result<RawDriverOut, String> {
         let std = crate::stdlib::library()?;
-        let std_listed = crate::stdlib::listed()?.to_vec();
+        let package = crate::stdlib::package()?;
         let mut sets: Vec<&dyn SourceSet> = Vec::with_capacity(2 * (1 + self.deps.len()) + 1);
         let mut listed = Vec::with_capacity(sets.capacity());
         sets.push(root);
@@ -378,22 +380,23 @@ impl Shell {
             listed.push(d.list());
         }
         sets.push(std);
-        listed.push(std_listed);
+        listed.push(package.listed.clone());
         sets.push(root);
         listed.push(root.list());
         for d in &self.deps {
             sets.push(d);
             listed.push(d.list());
         }
-        CmdRun {
+        let run = CommandRun {
+            std: package,
             sets,
             listed,
             target: target_of(wide),
             deltas,
             positions: false,
             job: cmd_job,
-        }
-        .go(&self.store)
+        };
+        asked::run(run, &self.store)
     }
 
     /// Builds a REPL input via `DriverHost` (`CMD_REPL_BUILD`), storing the

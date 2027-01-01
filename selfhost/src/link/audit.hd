@@ -15,7 +15,8 @@ use pkg.emit.unit.{Func, Ins, Site}
 use pkg.emit.runtime.Hooks
 use pkg.hash.xxh3.Hash128
 use pkg.link.linker.Linker
-use pkg.link.origins.{count_note, reason_text, source_origin}
+use pkg.link.origin_map.reason_text
+use pkg.link.origins.{count_note, source_origin}
 use pkg.low.func as low
 use pkg.low.func.{TAIL, Ty}
 use pkg.low.stored.{closed, opened}
