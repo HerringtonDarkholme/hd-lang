@@ -4,7 +4,7 @@
   (import "fixture" "$test256" (func $$test256))
   (import "fixture" "rt:entry_poll" (func $rt:entry_poll (param i32) (result i32)))
   (import "fixture" "collection_due" (func $collection_due (result i32)))
-  (import "fixture" "collect" (func $collect (param i32 i32 i32)))
+  (import "fixture" "rt:collect" (func $rt:collect))
   (import "fixture" "std/rt.cycle/candidates" (global $std/rt.cycle/candidates (mut i32)))
   (import "fixture" "std/rt.alloc/head_start" (global $std/rt.alloc/head_start (mut i32)))
   (func $rt:test_poll (param $t0 i32) (param $t2 i32) (result i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
@@ -78,10 +78,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 1044 ;; &vtable[rt:cycle_trace]
-      i32.const 1056 ;; &vtable[rt:cycle_release]
-      i32.const 1068 ;; &vtable[rt:cycle_free]
-      call $collect
+      call $rt:collect
     end
     local.get $t1
   )

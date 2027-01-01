@@ -94,7 +94,7 @@ pub fn helper(h: &Helper, p: &Program) -> Unit:
         .ReleaseRef => object.release_ref(p, false)
         .ReleaseKnown => object.release_ref(p, true)
         .ReleaseDrain => object.release_drain(p)
-        .ReleasePush => object.release_push(p)
+        .FarLink => object.far_link(p)
         .CtxFind => context.ctx_find(p)
         .CtxNew => context.ctx_new(p)
         .StepForeign => context.step_foreign(p)

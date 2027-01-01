@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "hd:session:0/hd.session.f.39" (func $hd:session:0/hd.session.f.39 (param i32)))
   (import "fixture" "rt:frame_ensure" (func $rt:frame_ensure (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "hd:session:0/hd.session.f.109" (func $hd:session:0/hd.session.f.109 (param i32)))
+  (import "fixture" "hd:session:0/hd.session.f.110" (func $hd:session:0/hd.session.f.110 (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -114,7 +114,7 @@
             i32.const 0
             local.set $provider0
             global.get $session_data
-            i32.const 868
+            i32.const 832
             i32.add
             i32.const 12
             local.set $t5
@@ -214,7 +214,7 @@
                   i32.const 0
                   i32.store $heap offset=16
                   local.get $provider0.vtable
-                  call $hd:session:0/hd.session.f.109
+                  call $hd:session:0/hd.session.f.110
                 end
               end
               i32.const 0
@@ -239,13 +239,13 @@
               i32.const 0
               i32.store $heap offset=16
               local.get $provider0.vtable
-              call $hd:session:0/hd.session.f.109
+              call $hd:session:0/hd.session.f.110
             end
             i32.const 0
             local.set $t4
             local.get $t1
             i32.load $heap offset=8
-            call $hd:session:0/hd.session.f.109
+            call $hd:session:0/hd.session.f.110
             i32.const 0
             local.set $provider0
             local.get $t1
@@ -262,7 +262,7 @@
           end
           local.get $t1
           i32.load $heap offset=8
-          call $hd:session:0/hd.session.f.109
+          call $hd:session:0/hd.session.f.110
           i32.const 0
           local.set $provider0
           local.get $t1

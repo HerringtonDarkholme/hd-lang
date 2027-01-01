@@ -253,7 +253,7 @@ what the spec names as intrinsic or what only it can build.
 | references, cleanup scopes, releases at last use | `selfhost/src/emit/place.hd` for references as addresses, the ownership passes' `Drop`s for each value's and local's last use (§23.20) |
 | host codecs | `emit/rt/boundary.hd`: each boundary type's encoder and decoder over the exchange buffer, and the host method slots that call them (§23.23). `low`'s `Exchange` is an address in that buffer, which only a load, a store or a copy takes, as LLVM keeps the pointers of an address space apart |
 | checked mode | `std.rt.checked`, the counts and the allocator with their checks, and the entry wrapper's audit at its end, with checked allocation/count auditing enabled (§23.24) |
-| iterative release | `release_ref` of `emit/rt/object.hd`: nested releases enqueue through `ReleaseHead`; the outer release hands its block to `rt:release_drain`, which runs it and then the queue. The drain calls the glue of up to eight recursive types (those allocated with `CYCLIC`; `choices.hd`) directly when a block's descriptor names it, so V8 can inline it, and any other glue through the table |
+| iterative release | `release_ref` of `emit/rt/object.hd`: nested releases link their blocks into the list at `ReleaseHead`, each through its own dead header (§23.43), so a drop takes no memory; the outer release hands its block to `rt:release_drain`, which runs it and then the list. The drain calls the glue of up to eight recursive types (those allocated with `CYCLIC`; `choices.hd`) directly when a block's descriptor names it, so V8 can inline it, and any other glue through the table |
 | the cycle collector | hd in `std.rt.cycle`, called by emitted code, which runs each object's release glue as its trace (§23.28) |
 | shared loans past 31 | hd in `std.rt.loan`, called by emitted code at a full inline count; its init runs with the runtime's |
 
@@ -2058,6 +2058,13 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
   from, and no object records its place in it. `free` takes counted objects
   only (`BUFFERED` is a header bit); the wake table, a raw block, goes
   to the free without the collector test.
+- **A collection inside a drain**. A `Drop` hook that a drain runs may
+  allocate, and so collect. The blocks that the drain holds are dead, and
+  their fields may name freed ones, so a candidate loses its `CYCLIC` bit
+  when it joins the drain, as CPython untracks an object before its dealloc,
+  and the collection passes over it. `rt:collect` also sets the drain aside
+  (`Releasing`, `ReleaseHead`) until it ends, so what it traces releases no
+  count.
 - **Buffers are part of their holder**. A `std.rt.memory.Buffer`
   is a field of its holder, and its room is no object. A trace runs the
   holder's glue, whose `std.rt.Drop` calls run in every pass
@@ -3143,9 +3150,23 @@ Without a mask, a node of two pointers costs one glue call, the count calls and 
   object's count of 0 release nothing. A count above 1 comes off, or in
   a module with cycle collection goes through `rt:release_ref`, which
   makes a cycle-capable object a candidate. A last count links the
-  block onto the pending list through its count word, and the same loop
+  block onto the pending list, and the same loop
   pops it, so a structure of any depth drains in bounded native stack.
   Any other field runs its glue as before.
+- **The pending list** lies in the dead blocks' headers, so a drop takes no
+  memory. On 32 bits the count word names the next block. On 64 bits it holds
+  bits 4 to 34 of the next block's address, as a block starts on 16 bytes, over
+  a low bit that is set when both blocks lie in the same 32 GiB, as nearly all
+  do. For another region `rt:far_link` also writes bits 35 to 47 into bits 16
+  to 28 of the descriptor, which then hold nothing else that is read: a last
+  count leaves no loan, the collector does not see the block, and std's own
+  `free` finds the class. That is each address below 2^48, and bits 0 to 15 and
+  30 keep their meaning. Only the thread that took the last count writes a
+  block's header, and the list's head is a global of that thread, so two
+  threads that drop objects of one segment share no word. The list ends at
+  address 16 of the region of the drain's first block, so that its link is
+  near, and not 0, as a candidate whose count word is 0 is one that the
+  collector frees.
 - **Recursive layouts.** A mask whose allocation is marked
   `Ins::DrainGlue`, at most `DRAIN_GLUES` of them (`Masks::unrolled`),
   is compared first and its addresses run unrolled at constant offsets;

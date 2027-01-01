@@ -5,8 +5,7 @@
 # A program that starts threads shares its heap with them.
 use std.core.{Eq, Hash}
 use std.meta.Send
-use std.rt.alloc.{alloc, block_of, free_block, metadata, block_bytes}
-use std.rt.os_alloc.{current_heap, is_retired}
+use std.rt.alloc.{alloc, block_of, free_block, block_bytes, is_retired, own_heap}
 use std.rt.checked.{
     allocate as checked_allocate,
     free as checked_free,
@@ -30,8 +29,6 @@ use std.rt.memory.{
     atomic_load_usize,
     atomic_notify,
     atomic_wait_u32,
-    is_os_memory,
-    load_u16,
     load_u32,
     load_usize,
     pages,
@@ -208,12 +205,8 @@ CYCLE_HEAP := alloc(word())
 
 fn unjoined_ring() -> string:
     scratch := alloc(16)
-    let heap = current_heap()
-    if !is_os_memory():
-        registry := usize(atomic_load_u32(12))
-        heap = registry + 32 * usize(load_u16(registry + 32768 + 2 * (metadata() / 65536)))
     free_block(scratch)
-    store_usize(CYCLE_HEAP, heap)
+    store_usize(CYCLE_HEAP, own_heap())
     _ := atomic_notify(CYCLE_HEAP, u32(0xffffffff))
     opened(CYCLE_GATE)
     dropped_ring()
@@ -628,7 +621,7 @@ tests:
         heap := load_usize(CYCLE_HEAP)
         store_u32(CYCLE_GATE, 1)
         _ := atomic_notify(CYCLE_GATE, u32(0xffffffff))
-        # Existing allocator ABI: 2 is retired. The checked entry's next
+        # The checked entry's next
         # collection must now free the worker's cyclic garbage.
-        while !(if is_os_memory(): is_retired(heap) else: atomic_load_u32(heap) == 2):
+        while !is_retired(heap):
             pass

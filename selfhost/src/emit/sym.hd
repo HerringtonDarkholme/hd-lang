@@ -815,7 +815,7 @@ pub enum Helper:
     Str
     ReleaseRef
     ReleaseDrain
-    ReleasePush
+    FarLink
     RetainKnown
     ReleaseKnown
     CtxFind
@@ -1012,7 +1012,7 @@ impl Coded for Helper:
             .Str => o.w.u8(33)
             .ReleaseRef => o.w.u8(34)
             .ReleaseDrain => o.w.u8(35)
-            .ReleasePush => o.w.u8(146)
+            .FarLink => o.w.u8(146)
             .RetainKnown => o.w.u8(36)
             .ReleaseKnown => o.w.u8(37)
             .CtxFind => o.w.u8(45)
@@ -1102,7 +1102,7 @@ impl Coded for Helper:
             33 => .Some(.Str)
             34 => .Some(.ReleaseRef)
             35 => .Some(.ReleaseDrain)
-            146 => .Some(.ReleasePush)
+            146 => .Some(.FarLink)
             36 => .Some(.RetainKnown)
             37 => .Some(.ReleaseKnown)
             45 => .Some(.CtxFind)
@@ -1632,8 +1632,6 @@ pub enum Global:
     WakeBit
     AllPolls
     ReleaseHead
-    ReleaseChunk
-    ReleaseTop
     Releasing
     Tracing
     Stack
@@ -1676,8 +1674,6 @@ impl Coded for Global:
             .WakeBit => o.w.u8(24)
             .AllPolls => o.w.u8(25)
             .ReleaseHead => o.w.u8(26)
-            .ReleaseChunk => o.w.u8(39)
-            .ReleaseTop => o.w.u8(40)
             .Releasing => o.w.u8(27)
             .Tracing => o.w.u8(28)
             .Stack => o.w.u8(29)
@@ -1722,8 +1718,6 @@ impl Coded for Global:
             24 => .Some(.WakeBit)
             25 => .Some(.AllPolls)
             26 => .Some(.ReleaseHead)
-            39 => .Some(.ReleaseChunk)
-            40 => .Some(.ReleaseTop)
             27 => .Some(.Releasing)
             28 => .Some(.Tracing)
             29 => .Some(.Stack)

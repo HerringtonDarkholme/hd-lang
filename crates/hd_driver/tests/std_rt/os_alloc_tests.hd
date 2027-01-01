@@ -22,6 +22,7 @@ use std.rt.os_alloc.{
     crowded,
     current_heap,
     current_heap_id,
+    default_os_alloc,
     enough,
     find_live_block,
     first_live_huge,
@@ -77,6 +78,23 @@ fn verify_clean_teardown() -> void:
     lost := teardown_for_test()
     if lost != 0:
         panic("$lost bytes of OS mappings leaked")
+
+# Addresses that a test keeps outside the heap it looks at, which on native is
+# the heap that a list of them would be in.
+struct Notes:
+    at: usize
+    len: usize
+
+impl Notes:
+    fn new() -> Notes:
+        Notes { at: default_os_alloc(PAGE, PAGE), len: 0 }
+
+    fn push(&mut self, address: usize) -> void:
+        store_usize(self.at + self.len * word(), address)
+        self.len += 1
+
+    fn get(&self, k: usize) -> usize:
+        load_usize(self.at + k * word())
 
 fn unexpected_trace(_block: usize) -> void:
     panic("a zero-count candidate is swept, not traced")
@@ -268,15 +286,17 @@ tests:
         start()
         # Allocate 32 pages of 2 KiB (class 20, 31 slots per page -> 31*32 = 992 blocks).
         # A 2 MiB segment has 31 usable pages, so page 32 MUST spill into segment 2!
-        let mut ptrs: List[usize] = []
+        let mut ptrs = Notes.new()
         for _ in 0..992:
             ptrs.push(alloc_class(2048, 20))
         assert(live_segment_count() >= 2, "32 pages of class 20 span at least 2 segments")
-        seg1 := ptrs[0] & ~(SEG_SIZE - 1)
-        seg2 := ptrs[991] & ~(SEG_SIZE - 1)
+        seg1 := ptrs.get(0) & ~(SEG_SIZE - 1)
+        seg2 := ptrs.get(991) & ~(SEG_SIZE - 1)
         assert(seg1 != seg2, "last block sits in a second 2 MiB segment")
-        for p in &ptrs:
-            free_class(*p, 20)
+        let (first, last) = (ptrs.get(0), ptrs.get(991))
+        for k in 0..ptrs.len:
+            p := ptrs.get(k)
+            free_class(p, 20)
         reclaim()
         # Segment 2 had no cached head span (or only 1 head span stays cached),
         # so at most 1 segment remains live; the freed segment was returned to os_free!
@@ -285,25 +305,29 @@ tests:
         # Purge even the cached small-class head span -> 0 live segments!
         purge_empty_spans()
         assert_equal(live_segment_count(), 0)
-        assert_equal(block_of(ptrs[0]), 0)
-        assert_equal(block_of(ptrs[991]), 0)
+        assert_equal(block_of(first), 0)
+        assert_equal(block_of(last), 0)
         verify_clean_teardown()
 
     it("medium 4-page spans return entire segments to os_free immediately when empty"):
         start()
-        let mut blocks: List[usize] = []
+        let mut blocks = Notes.new()
         for _ in 0..8:
             blocks.push(alloc_class(32768, 32))
         assert_equal(live_segment_count(), 1)
-        for b in &blocks:
-            assert_equal(block_bytes(*b), 32768)
-            assert_equal(block_of(*b + 32767), *b)
-        for b in &blocks:
-            free_class(*b, 32)
+        for k in 0..blocks.len:
+            b := blocks.get(k)
+            assert_equal(block_bytes(b), 32768)
+            assert_equal(block_of(b + 32767), b)
+        for k in 0..blocks.len:
+            b := blocks.get(k)
+            free_class(b, 32)
         reclaim()
+        for k in 0..blocks.len:
+            b := blocks.get(k)
+            assert_equal(block_of(b), 0)
         assert_equal(live_segment_count(), 0)
         assert_equal(mappings()._1, 1)
-        assert_equal(block_of(blocks[0]), 0)
         verify_clean_teardown()
 
     it("large segment runs (> 32 KiB up to 1 MiB) coalesce, reuse buckets, and release segments"):
@@ -420,7 +444,7 @@ tests:
         assert(!enough(1), "1 candidate is not enough before crowding")
         assert(enough(SWEEP), "SWEEP candidates are always enough")
         # Allocate 65 pages (5 runs of 13 pages = 65 > FIRST_CROWD = 64).
-        let mut runs: List[usize] = []
+        let mut runs = Notes.new()
         for _ in 0..5:
             runs.push(alloc(13 * PAGE))
         assert(crowded(), "65 used pages makes heap crowded")
@@ -428,8 +452,9 @@ tests:
         settle()
         assert(!crowded(), "settle raises baseline to 2x live pages")
         assert(!enough(1), "settle resets head_start")
-        for r in &runs:
-            free_block(*r)
+        for k in 0..runs.len:
+            r := runs.get(k)
+            free_block(r)
         settle()
         assert_equal(live_segment_count(), 0)
         verify_clean_teardown()
@@ -601,15 +626,15 @@ tests:
     it("TLSF segment buckets demote full segments and promote coalesced free runs in O(1)"):
         start()
         # Fill all 31 usable pages of segment 1 with 1-page runs -> BUCKET_FULL.
-        let mut pages31: List[usize] = []
+        let mut pages31 = Notes.new()
         for _ in 0..31:
             pages31.push(alloc(PAGE))
         assert_equal(live_segment_count(), 1)
-        seg1 := pages31[0] & ~(SEG_SIZE - 1)
+        seg1 := pages31.get(0) & ~(SEG_SIZE - 1)
         # Free odd indices (1, 3, 5, ..., 29): max contiguous free run = 1 -> BUCKET 0.
         let i: usize = 1
         while i < 31:
-            free_block(pages31[i])
+            free_block(pages31.get(i))
             i = i + 2
         # Request a 4-page run: BUCKET 0 cannot fit -> skips seg1 in O(1) and maps seg2.
         run4_seg2 := alloc(4 * PAGE)
@@ -617,8 +642,8 @@ tests:
         assert(seg2 != seg1, "fragmented segment skipped in O(1)")
         assert_equal(live_segment_count(), 2)
         # Free even indices 2 and 4 -> pages 1..=5 form a 5-page run -> seg1 promotes to BUCKET 1!
-        free_block(pages31[2])
-        free_block(pages31[4])
+        free_block(pages31.get(2))
+        free_block(pages31.get(4))
         # Next 4-page run reuses seg1 directly with zero new segments!
         run4_seg1 := alloc(4 * PAGE)
         assert_equal(run4_seg1 & ~(SEG_SIZE - 1), seg1)
@@ -626,18 +651,18 @@ tests:
         # Clean up all remaining runs.
         free_block(run4_seg1)
         free_block(run4_seg2)
-        free_block(pages31[0])
+        free_block(pages31.get(0))
         i = 6
         while i < 31:
-            free_block(pages31[i])
+            free_block(pages31.get(i))
             i = i + 2
         assert_equal(live_segment_count(), 0)
         verify_clean_teardown()
 
     it("20-thread ring of foreign frees and O(1) heap retirement/adoption leaks nothing"):
         start()
-        let mut heaps: List[usize] = []
-        let mut blocks: List[usize] = []
+        let mut heaps = Notes.new()
+        let mut blocks = Notes.new()
         for _ in 0..20:
             _ := switch_heap(0)
             b := alloc(96)
@@ -646,27 +671,28 @@ tests:
         assert_equal(current_heap_id(), 20)
         # Each thread i frees thread (i + 1) % 20's block (all foreign frees!).
         for i in 0..20:
-            _ := switch_heap(heaps[i])
-            target := blocks[(i + 1) % 20]
-            assert_equal(heap_owner_of(target), heaps[(i + 1) % 20])
+            _ := switch_heap(heaps.get(i))
+            target := blocks.get((i + 1) % 20)
+            assert_equal(heap_owner_of(target), heaps.get((i + 1) % 20))
             free_block(target)
         # Retire the last 10 threads, then adopt all 10 back in O(1).
         for i in 10..20:
-            _ := switch_heap(heaps[i])
+            _ := switch_heap(heaps.get(i))
             retire()
-        let mut adopted: List[usize] = []
+        let mut adopted = Notes.new()
         for _ in 0..10:
             _ := switch_heap(0)
             p := alloc(96)
             adopted.push(current_heap())
             free_block(p)
         # Every adopted heap must be one of the 10 retired heaps (max ID stays 20).
-        for h in &adopted:
-            _ := switch_heap(*h)
+        for k in 0..adopted.len:
+            h := adopted.get(k)
+            _ := switch_heap(h)
             assert(current_heap_id() <= 20, "adopted an existing retired heap")
             purge_empty_spans()
         for i in 0..10:
-            _ := switch_heap(heaps[i])
+            _ := switch_heap(heaps.get(i))
             purge_empty_spans()
         assert_equal(live_segment_count(), 0)
         verify_clean_teardown()

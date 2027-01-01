@@ -974,6 +974,14 @@ pub fn retire() -> void:
     store_usize(rec + 7 * word(), miss_end)
     atomic_store(rec, 2)
 
+## The record of this thread's heap, which has allocated, for [`is_retired`].
+pub fn own_heap() -> usize:
+    if is_os_memory(): os_alloc.current_heap() else: record(me())
+
+## Whether the thread of `heap` has ended, and no later one has taken the heap.
+pub fn is_retired(heap: usize) -> bool:
+    if is_os_memory(): os_alloc.is_retired(heap) else: atomic_load(heap) == 2
+
 # `claim`'s first page to mark static: the `count` pages from `first`,
 # which this instance grew, become its heap's.
 fn owns(first: usize, count: usize) -> usize:
