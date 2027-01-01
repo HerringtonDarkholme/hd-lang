@@ -4,15 +4,18 @@
 ## the same on every host.
 ##
 ## Cost: linear in the bytes written.
-use pkg.hash.xxh3.{Hash128, hash_order, xxh3_128}
-use pkg.types.wire.{Writer, writer}
+use pkg.hash.xxh3.{Hash128, hash_order, xxh3_128_prefix}
+use pkg.types.bytes_out.{BytesOut, bytes_out}
 
 pub struct Stable:
-    w: Writer
+    w: BytesOut
+
+# Room for the tag and the fields of most keys.
+let ROOM: usize = 112
 
 ## A hasher of the domain `tag`.
 pub fn stable(tag: string) -> Stable:
-    let mut w = writer()
+    let mut w = bytes_out(ROOM)
     w.str(tag)
     Stable { w }
 
@@ -33,7 +36,7 @@ impl Stable:
         self.w.u64(v)
 
     pub fn hash(&mut self, h: Hash128) -> void:
-        self.w.hash(h)
+        self.w.pair(h.lo, h.hi)
 
     pub fn str(&mut self, s: string) -> void:
         self.w.str(s)
@@ -44,10 +47,10 @@ impl Stable:
     ## The bytes of `from` from `start` up to `end`, with no length before
     ## them.
     pub fn bytes(&mut self, from: &List[u8], start: usize, end: usize) -> void:
-        self.w.raw_span(from, start, end)
+        self.w.bytes(from, start, end)
 
     pub fn finish(&self) -> Hash128:
-        xxh3_128(&self.w.bytes)
+        xxh3_128_prefix(self.w.raw_bytes(), self.w.written())
 
 ## Hashes `set` into `h` in content order, each once.
 pub fn hash_set(h: &mut Stable, set: &List[Hash128]) -> void:
