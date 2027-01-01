@@ -1,0 +1,64 @@
+# a load is the other operand, but not past a store, and the result takes the register of its address,
+# of its index or of the first one
+export
+function l $fold(l %a, l %i, l %x, d %f) {
+@start
+	%o =l shl %i, 3
+	%x0 =l loadl %a
+	%r0 =l add %x, %x0
+	%p1 =l add %a, 8
+	%x1 =l loadl %p1
+	%r1 =l mul %r0, %x1
+	%p2 =l add %a, %o
+	%x2 =l loadl %p2
+	%r2 =l xor %x2, %r1
+	%p3 =l add %p2, 8
+	%x3 =l loadl %p3
+	%r3 =l and %r2, %x3
+	%p4 =l add %a, 32
+	%y =d loadd %p4
+	%g =d mul %y, %f
+	%p5 =l add %a, 40
+	%z =d loadd %p5
+	%k =d add %g, %z
+	%l =d sub %k, %f
+	%t =l dtosi %l
+	%p6 =l add %a, 48
+	%x6 =l loadl %p6
+	storel %t, %p6
+	%r6 =l or %r3, %x6
+	%r7 =l sub %r6, %t
+	ret %r7
+}
+
+# the sum of a word at an address and the address
+export
+function l $own(l %p, l %i) {
+@start
+	%o =l shl %i, 3
+	%q =l add %p, %o
+	%x =l loadl %q
+	%r =l add %i, %x
+	ret %r
+}
+
+# >>> driver
+# #include <assert.h>
+# #include <string.h>
+# extern unsigned long fold(void *, long, long, double);
+# extern long own(long *, long);
+# int main(void) {
+# 	long u[7] = {5, 42, 0x123456789abcdef, 0xffff0ffff, 0, 0, 1 << 20};
+# 	double d[2] = {1.5, 7.25};
+# 	memcpy(u + 4, d, sizeof d);
+# 	assert(fold(u, 2, 100, 3.0)
+# 		== (((105 * 42 ^ u[2]) & u[3]) | 1 << 20) - 8);
+# 	assert(u[6] == 8);
+# 	assert(own(u, 1) == 43);
+# 	return 0;
+# }
+# <<<
+# >>> code amd64
+# fold 3 ^(add|imul|xor|or|addsd) .*\(%r
+# own 2 ^(mov|add)
+# <<<

@@ -28,6 +28,7 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | Vectors, atomics, several results | `vconst`, `vpress`, `vshift`, `atomic`, `results`, `make check-vectors` | the same |
 | Traps | - a mark of the words alone: `crates/hd_engine/tests/traces.rs` | the same |
 | Sums and small products as one `lea` | `lea` | - x86-64's alone |
+| A load as an operand (`foldoperandloads`) | `memop` | - x86-64's alone |
 | One spill slot for joined values (`compact_spill_slots`) | `spill1` | `dynalloc` |
 | Late frames (`sinkvalues`, `lateframe`) | `late`, `deadphi` | `late`, `deadphi` |
 | %rbp for values (`freefp`) | `press` | - x86-64's alone |

@@ -10,6 +10,7 @@ hd's are:
 - `color.c`, which chooses registers for a whole function before `rega.c` assigns them, after [regalloc2](https://github.com/bytecodealliance/regalloc2)'s bundles, and `split.c`, which keeps a loop variable and its next value in one register, after LLVM's loop strength reduction, and moves the stores of spilled values out of paths that do not need them.
 - `hd.c`, and the operations that QBE does not have: vectors, atomics, several results and traps.
 - Sums and small products on x86-64 (`amd64/isel.c`): one `lea` instead of a multiplication and an addition.
+- A load as an operand on x86-64 (`foldoperandloads` in `amd64/isel.c`): an operation that alone uses a load reads the memory itself, unless something between the two in their block can change memory, as LLVM's selection folds a load. Where the result has another register than the operand that stays, the load goes there and the operation is between registers, so there is no copy. `O(I + P)`.
 - One spill slot for the values that copies between slots join (`postopt.c`), so that a loop does not copy a value from slot to slot.
 - Late frames (`sinkvalues` and `lateframe` in `hd.c`): a function saves registers and makes its frame only on the paths that call. `QbeLoc` says which code has a frame, and `QbeSym` how large it is, for stack traces.
 - %rbp for values (`freefp` in `hd.c`): the stack pointer stays where it is once the frame is made, so slots are at a distance from it. The arguments that a call takes on the stack have a place at the end of the frame.
