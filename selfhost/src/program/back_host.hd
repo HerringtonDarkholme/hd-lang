@@ -3160,8 +3160,7 @@ impl BackHost:
             let loc = self.body_entry(c.hash(req), c.hash(req))
             let mut w = writer()
             match loc:
-                .Some(l) =>
-                    w.take_blob(self.bytes_of(&l))
+                .Some(l) => w.take_blob(self.bytes_of(&l))
                 .None => w.len(0)
             return w.bytes
         if kind == "guards":
