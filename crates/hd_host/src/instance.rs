@@ -12,7 +12,7 @@ use hd_engine::{Store, Trap, TypedFunc, WasmBacktrace};
 
 use crate::cancel::{CancelStep, HostCancel};
 use crate::host::boundary::with_engine;
-use crate::host::{Host, Stop, complete, deadlock, deliver_batch};
+use crate::host::{GuestMemory, Host, Stop, complete, deadlock, deliver_batch};
 use crate::limits;
 
 /// A running program.
@@ -113,6 +113,41 @@ impl NativeInstance {
         Ok(this)
     }
 
+    /// Creates a [`NativeInstance`] backed by a native-pointer `instance`
+    /// (`Instance::make_native` + compact `VmCtx`), configuring its `Host` in
+    /// [`GuestMemory::Native`] mode.
+    pub(crate) fn from_native_instance(
+        store: Store<Host>,
+        engine: Arc<hd_engine::Engine>,
+        instance: hd_engine::Instance,
+        init_name: &str,
+        poll_name: &str,
+    ) -> Result<Self, StartError> {
+        let mut this = Self::stopped(store, engine);
+        this.attach_native(instance, init_name, poll_name)?;
+        Ok(this)
+    }
+
+    /// Connects a native-pointer [`hd_engine::Instance`] (with compact
+    /// `VmCtx`) to this [`NativeInstance`], switching `Host` into
+    /// [`GuestMemory::Native`] mode and binding `init_name`, `poll_name`, and
+    /// optional driver exports (`hd.wake`, `hd.cancel`, `hd.abandon`).
+    pub fn attach_native(
+        &mut self,
+        instance: hd_engine::Instance,
+        init_name: &str,
+        poll_name: &str,
+    ) -> Result<(), StartError> {
+        if instance.vmctx_ptr(&self.store).is_none() {
+            return Err(StartError::Engine(
+                "attach_native requires a native-pointer instance with a VmCtx".into(),
+            ));
+        }
+        let init = required::<(), ()>(&mut self.store, instance, init_name)?;
+        let poll = required::<i32, i32>(&mut self.store, instance, poll_name)?;
+        self.attach(instance, EntryInit::Root(init), EntryPoll::Root(poll))
+    }
+
     /// A test program's case `case` of instance `instance`: `init` runs
     /// `hd.test.init(module)` and `poll` runs `hd.test(case, ctx)`, the
     /// two exports that dispatch by number (#1902).
@@ -168,7 +203,12 @@ impl NativeInstance {
         poll: EntryPoll,
     ) -> Result<(), StartError> {
         let store = &mut self.store;
-        store.data_mut().memory = instance.get_memory(&mut *store, "hd.x");
+        if instance.vmctx_ptr(&*store).is_some() {
+            store.data_mut().attach_native(instance);
+        } else {
+            store.data_mut().guest_memory = GuestMemory::Linear;
+            store.data_mut().memory = instance.get_memory(&mut *store, "hd.x");
+        }
         // No facts body runs yet, whatever an earlier input left.
         store.data_mut().facts.clear();
         let wake = match instance.get_func(&mut *store, "hd.wake") {

@@ -10,7 +10,7 @@ use super::Stop;
 use super::boundary::{self, Data, Delivery};
 use super::call::call;
 use super::kind::{Kind, Record};
-use super::reply::{Ret, Value, bytes, int_val, usize_arg};
+use super::reply::{Ret, Value, bytes, int_val};
 use super::state::Host;
 use crate::profiles::RuntimeProfile;
 
@@ -201,9 +201,22 @@ impl Site {
 
     /// The call's arguments as a journal holds them: its scalar
     /// parameters, then the exchange buffer bytes it reads.
+    ///
+    /// In native-pointer mode (`GuestMemory::Native`), the buffer argument
+    /// crosses as `(ptr, len)` at `(i, i + 1)`: the non-deterministic ASLR
+    /// pointer at `i` is omitted while the deterministic length at `i + 1` is
+    /// recorded, matching the linear-memory journal wire format.
     fn args(&self, caller: &mut Caller<'_, Host>, params: &[Val]) -> hd_engine::Result<Vec<u8>> {
         let mut args = Vec::new();
-        for param in params {
+        let skip_ptr = caller
+            .data()
+            .is_native_memory()
+            .then_some(self.input)
+            .flatten();
+        for (idx, param) in params.iter().enumerate() {
+            if skip_ptr == Some(idx) {
+                continue;
+            }
             match param {
                 Val::I32(v) => journal::put_int_arg(&mut args, i64::from(*v)),
                 Val::I64(v) => journal::put_int_arg(&mut args, *v),
@@ -213,7 +226,7 @@ impl Site {
             }
         }
         if let Some(i) = self.input {
-            args.extend(bytes(caller, usize_arg(params, i)?)?);
+            args.extend(bytes(caller, params, i)?);
         }
         Ok(args)
     }

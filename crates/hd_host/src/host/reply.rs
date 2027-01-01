@@ -1,7 +1,7 @@
 use hd_engine::{Caller, Val, ValType};
 
-use super::Host;
 use super::Stop;
+use super::state::{GuestMemory, Host};
 use crate::codec::{Enc, Wire, encode};
 
 /// Collects due handles without writing the guest's exchange buffer.
@@ -45,24 +45,148 @@ pub(crate) fn encode_batch(handles: &[u32]) -> hd_engine::Result<(i32, Vec<u8>)>
     Ok((count, bytes))
 }
 
-/// Writes `bytes` at offset 0 of the exchange buffer, growing it to fit.
-pub(crate) fn put_bytes(
+/// Writes `bytes` for the guest to read.
+///
+/// - In [`GuestMemory::Linear`] mode: writes at offset 0 of `hd.x`, growing
+///   the Wasm memory in 64 KiB pages to fit.
+/// - In [`GuestMemory::Native`] mode: writes into `Host::reply_buf` and
+///   publishes `(ptr, len)` to the instance's compact [`hd_engine::VmCtx`]
+///   (`REPLY_PTR` / `REPLY_LEN`), with zero `hd.x` page growth or cap.
+///
+/// Cost: O(bytes.len()).
+pub fn put_bytes(
     caller: &mut impl hd_engine::AsContextMut<Data = Host>,
     bytes: &[u8],
 ) -> hd_engine::Result<i64> {
     let mut cx = caller.as_context_mut();
-    let Some(memory) = cx.data().memory else {
-        return Err(Stop::Contract("the module has no exchange buffer".into()).into());
-    };
-    let size = memory.data_size(&cx);
-    if bytes.len() > size {
-        let pages = (bytes.len() - size).div_ceil(65536) as u64;
-        if memory.grow(&mut cx, pages).is_err() {
-            return Err(Stop::HeapExhausted.into());
+    match cx.data().guest_memory {
+        GuestMemory::Native(instance) => {
+            let host = cx.data_mut();
+            host.reply_buf.clear();
+            host.reply_buf.extend_from_slice(bytes);
+            let ptr = host.reply_buf.as_mut_ptr();
+            let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+            instance
+                .set_reply(&mut cx, ptr, len)
+                .map_err(|e| Stop::Internal(format!("failed to publish native reply: {e}")))?;
+            Ok(i64::try_from(bytes.len()).unwrap_or(i64::MAX))
+        }
+        GuestMemory::Linear => {
+            let Some(memory) = cx.data().memory else {
+                return Err(Stop::Contract("the module has no exchange buffer".into()).into());
+            };
+            let size = memory.data_size(&cx);
+            if bytes.len() > size {
+                let pages = (bytes.len() - size).div_ceil(65536) as u64;
+                if memory.grow(&mut cx, pages).is_err() {
+                    return Err(Stop::HeapExhausted.into());
+                }
+            }
+            memory.data_mut(&mut cx)[..bytes.len()].copy_from_slice(bytes);
+            Ok(i64::try_from(bytes.len()).unwrap_or(i64::MAX))
         }
     }
-    memory.data_mut(&mut cx)[..bytes.len()].copy_from_slice(bytes);
-    Ok(i64::try_from(bytes.len()).unwrap_or(i64::MAX))
+}
+
+/// Validates a direct 64-bit guest pointer range `(ptr, len)` before reading
+/// or writing it: `len == 0` is always valid; otherwise `ptr` must be non-null,
+/// `ptr + len` must not overflow, and `len` must fit `isize`.
+fn validate_native_range(ptr: usize, len: usize) -> hd_engine::Result<()> {
+    if len == 0 {
+        return Ok(());
+    }
+    if ptr == 0 {
+        return Err(Stop::Contract(
+            "a host call passed a null pointer with non-zero length".into(),
+        )
+        .into());
+    }
+    if ptr.checked_add(len).is_none() || isize::try_from(len).is_err() {
+        return Err(Stop::Contract(
+            "a host call pointer and length overflow the address space".into(),
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// Reads `len` bytes directly from a 64-bit guest virtual address `ptr`,
+/// using relaxed `AtomicU8` loads when `atomic` is true (multi-threaded
+/// native programs) or a single `memcpy` when single-threaded.
+///
+/// Cost: O(len).
+#[allow(unsafe_code)]
+pub fn read_native_bytes(ptr: usize, len: usize, atomic: bool) -> hd_engine::Result<Vec<u8>> {
+    validate_native_range(ptr, len)?;
+    if len == 0 {
+        return Ok(Vec::new());
+    }
+    if atomic {
+        let mut out = Vec::with_capacity(len);
+        for offset in 0..len {
+            // SAFETY: `ptr..ptr + len` is a live guest allocation validated
+            // non-null and non-overflowing above; `AtomicU8` has `u8`'s size
+            // and 1-byte alignment, and a relaxed atomic load avoids data-race
+            // UB beside concurrent guest threads.
+            let byte = unsafe {
+                std::sync::atomic::AtomicU8::from_ptr((ptr + offset) as *mut u8)
+                    .load(std::sync::atomic::Ordering::Relaxed)
+            };
+            out.push(byte);
+        }
+        return Ok(out);
+    }
+    // SAFETY: `ptr..ptr + len` is a live guest allocation validated non-null,
+    // non-overflowing, and `<= isize::MAX` above, and no other guest thread is
+    // running concurrently (`atomic == false`).
+    Ok(unsafe { std::slice::from_raw_parts(ptr as *const u8, len) }.to_vec())
+}
+
+/// Writes `bytes` directly to a 64-bit guest virtual address `ptr`, using
+/// relaxed `AtomicU8` stores when `atomic` is true or a single `memcpy` when
+/// single-threaded.
+///
+/// Cost: O(bytes.len()).
+#[allow(unsafe_code)]
+pub fn write_native_bytes(ptr: usize, bytes: &[u8], atomic: bool) -> hd_engine::Result<()> {
+    validate_native_range(ptr, bytes.len())?;
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    if atomic {
+        for (offset, &byte) in bytes.iter().enumerate() {
+            // SAFETY: `ptr..ptr + bytes.len()` is a live writable guest buffer
+            // validated non-null and non-overflowing above; `AtomicU8` has
+            // `u8`'s size and 1-byte alignment.
+            unsafe {
+                std::sync::atomic::AtomicU8::from_ptr((ptr + offset) as *mut u8)
+                    .store(byte, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        return Ok(());
+    }
+    // SAFETY: `ptr..ptr + bytes.len()` is a live writable guest buffer
+    // validated non-null, non-overflowing, and `<= isize::MAX` above, and no
+    // other guest thread is running concurrently (`atomic == false`).
+    unsafe { std::slice::from_raw_parts_mut(ptr as *mut u8, bytes.len()) }.copy_from_slice(bytes);
+    Ok(())
+}
+
+/// The `length` bytes of the guest heap at `start` for `store`'s [`Host`]:
+/// reads directly from 64-bit pointer `start` in [`GuestMemory::Native`] mode,
+/// or from `c_heap` (`Memory` / `SharedMemory`) in [`GuestMemory::Linear`]
+/// mode.
+pub fn guest_heap_bytes(
+    store: impl hd_engine::AsContext<Data = Host>,
+    start: usize,
+    length: usize,
+) -> Option<Vec<u8>> {
+    let cx = store.as_context();
+    let host = cx.data();
+    match host.guest_memory {
+        GuestMemory::Native(_) => read_native_bytes(start, length, host.is_multithreaded()).ok(),
+        GuestMemory::Linear => heap_bytes(&cx, host.c_heap.as_ref(), start, length),
+    }
 }
 
 /// The `length` bytes of the guest heap at `start`, or `None` past its
@@ -118,20 +242,41 @@ fn shared_heap_bytes(
     )
 }
 
-/// The exchange buffer's first `len` bytes: a host call's argument. Its
-/// length crosses as a wasm32 `usize` ([`usize_arg`]).
-pub(crate) fn bytes(caller: &mut Caller<'_, Host>, len: usize) -> hd_engine::Result<Vec<u8>> {
-    let Some(memory) = caller.data().memory else {
-        return Err(Stop::Contract("the module has no exchange buffer".into()).into());
-    };
-    let data = memory.data(&*caller);
-    data.get(..len).map(<[u8]>::to_vec).ok_or_else(|| {
-        Stop::Contract("an argument length is past the exchange buffer".into()).into()
-    })
+/// Reads a host call's byte-slice argument starting at parameter index `at`.
+///
+/// - In [`GuestMemory::Linear`] mode: `params[at]` is `len` and the bytes lie
+///   at `0..len` in `hd.x`.
+/// - In [`GuestMemory::Native`] mode: `params[at]` is a 64-bit guest pointer
+///   `ptr` and `params[at + 1]` is `len`; bytes are read directly from
+///   `ptr..ptr + len` with zero `hd.x` copy-in.
+///
+/// Cost: O(len).
+pub fn bytes(
+    caller: &mut Caller<'_, Host>,
+    params: &[Val],
+    at: usize,
+) -> hd_engine::Result<Vec<u8>> {
+    match caller.data().guest_memory {
+        GuestMemory::Native(_) => {
+            let ptr = usize_arg(params, at)?;
+            let len = usize_arg(params, at + 1)?;
+            read_native_bytes(ptr, len, caller.data().is_multithreaded())
+        }
+        GuestMemory::Linear => {
+            let len = usize_arg(params, at)?;
+            let Some(memory) = caller.data().memory else {
+                return Err(Stop::Contract("the module has no exchange buffer".into()).into());
+            };
+            let data = memory.data(&*caller);
+            data.get(..len).map(<[u8]>::to_vec).ok_or_else(|| {
+                Stop::Contract("an argument length is past the exchange buffer".into()).into()
+            })
+        }
+    }
 }
 
-pub(crate) fn text(caller: &mut Caller<'_, Host>, len: usize) -> hd_engine::Result<String> {
-    Ok(String::from_utf8_lossy(&bytes(caller, len)?).into_owned())
+pub fn text(caller: &mut Caller<'_, Host>, params: &[Val], at: usize) -> hd_engine::Result<String> {
+    Ok(String::from_utf8_lossy(&bytes(caller, params, at)?).into_owned())
 }
 
 /// An import reply before the one dispatch-side exchange-buffer write.

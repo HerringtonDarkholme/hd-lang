@@ -36,7 +36,7 @@ pub(crate) fn call(
         }
         Id::TestRunnerSnapshotCheck => {
             let state = runner(caller)?;
-            let value = text(caller, usize_arg(params, 0)?)?;
+            let value = text(caller, params, 0)?;
             let message = state.snapshot_check(&value);
             caller.data().check_deadline()?;
             Ret::value(&message.map_err(Stop::Internal)?)
@@ -47,7 +47,7 @@ pub(crate) fn call(
         }
         Id::TestRunnerSkip => {
             let state = runner(caller)?;
-            state.skip(text(caller, usize_arg(params, 0)?)?);
+            state.skip(text(caller, params, 0)?);
             return Err(Stop::EndCase.into());
         }
         Id::TestExecutionRequest => {
@@ -69,13 +69,12 @@ pub(crate) fn call(
         }
         Id::TestExecutionShow => {
             let state = runner(caller)?;
-            let heap = caller.data().c_heap.clone();
             state
                 .read_buffer(|address, length| {
-                    crate::host::heap_bytes(&*caller, heap.as_ref(), address, length)
+                    crate::host::guest_heap_bytes(&*caller, address, length)
                 })
                 .map_err(Stop::Internal)?;
-            state.show(&text(caller, usize_arg(params, 0)?)?);
+            state.show(&text(caller, params, 0)?);
             Ret::void()
         }
         Id::TestEngineInput => {
@@ -89,7 +88,7 @@ pub(crate) fn call(
         }
         Id::TestEngineAnswer => {
             let io = engine(caller)?;
-            let data = crate::host::bytes(caller, usize_arg(params, 0)?)?;
+            let data = crate::host::bytes(caller, params, 0)?;
             let step = EngineStep::dec(&mut Dec::new(&data))?;
             io.lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)

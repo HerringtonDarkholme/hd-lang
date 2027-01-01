@@ -523,17 +523,76 @@ fn heap(caller: &mut hd_engine::Caller<'_, Host>) -> Result<(usize, usize), Stop
     }
 }
 
+/// How lent reference addresses in [`borrow`] map to host pointers.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum BorrowSpace {
+    /// Linear-memory Wasm heap: `at` is an offset into `[base, base + size)`.
+    Linear { base: usize, size: usize },
+    /// Direct 64-bit process pointers: `at` is already a virtual address.
+    Native,
+}
+
+/// Validates and translates a C reference/list/string pointer argument `at`
+/// spanning `bytes` bytes with required alignment `align`:
+/// - In linear mode (`Some((base, size))`): checks alignment and
+///   `at + bytes <= size`, returning `base + at`.
+/// - In native mode (`None`): checks alignment, non-null when `bytes > 0`,
+///   and `at.checked_add(bytes)`, returning `at` directly.
+pub(crate) fn place_c_ptr(
+    linear_heap: Option<(usize, usize)>,
+    at: u64,
+    bytes: u64,
+    align: u8,
+    fail: impl FnOnce(&str) -> Stop,
+) -> Result<u64, Stop> {
+    if !at.is_multiple_of(u64::from(align)) {
+        return Err(Stop::Contract(
+            crate::native::wire::fail("misaligned C pointer argument").0,
+        ));
+    }
+    if let Some((base, size)) = linear_heap {
+        at.checked_add(bytes)
+            .filter(|end| *end <= size as u64)
+            .map(|_| base as u64 + at)
+            .ok_or_else(|| fail("a pointer argument leaves the guest heap"))
+    } else {
+        if bytes > 0 && at == 0 {
+            return Err(fail("a pointer argument is null"));
+        }
+        at.checked_add(bytes)
+            .map(|_| at)
+            .ok_or_else(|| fail("a pointer argument overflows the address space"))
+    }
+}
+
+/// Validates and translates a C pointer argument in native-pointer mode
+/// (`GuestMemory::Native`): checks alignment, non-null when `bytes > 0`, and
+/// `at.checked_add(bytes)`, returning `at` directly with no `c_heap` lookup.
+#[cfg(feature = "testing")]
+pub fn place_c_ptr_native(at: u64, bytes: u64, align: u8) -> Result<u64, Stop> {
+    place_c_ptr(None, at, bytes, align, |why| Stop::Contract(why.into()))
+}
+
+/// Borrows lent reference regions directly from 64-bit native pointers
+/// (`GuestMemory::Native`), enforcing non-null (when `len > 0`), overflow
+/// checks, and the O(k log k) `&mut` non-overlap check.
+#[cfg(feature = "testing")]
+pub fn borrow_native<'a>(
+    params: &[hd_engine::Val],
+    regions: &[Region],
+) -> Result<crate::native::Borrowed<'a>, &'static str> {
+    borrow(BorrowSpace::Native, params, regions)
+}
+
 /// The spans a native call lends its provider from `regions`
-/// (`module.host.package.native-references`), each checked to lie in the
-/// guest heap of `size` bytes at `base`. A `&mut` span overlaps no other:
-/// hd's references never lend one place twice when one is mutable, and a
-/// module that does broke its contract.
+/// (`module.host.package.native-references`), validated according to `space`.
+/// A `&mut` span overlaps no other: hd's references never lend one place twice
+/// when one is mutable, and a module that does broke its contract.
 ///
 /// Cost: O(k log k) for k lent references, for the overlap check.
 #[allow(unsafe_code)]
-fn borrow<'a>(
-    base: usize,
-    size: usize,
+pub(crate) fn borrow<'a>(
+    space: BorrowSpace,
     params: &[hd_engine::Val],
     regions: &[Region],
 ) -> Result<crate::native::Borrowed<'a>, &'static str> {
@@ -549,8 +608,20 @@ fn borrow<'a>(
                 .and_then(|n| n.checked_mul(width))
                 .ok_or("a lent list's length is past the guest heap")?,
         };
-        if at.checked_add(len).is_none_or(|end| end > size) {
-            return Err("a lent reference is past the guest heap");
+        match space {
+            BorrowSpace::Linear { size, .. } => {
+                if at.checked_add(len).is_none_or(|end| end > size) {
+                    return Err("a lent reference is past the guest heap");
+                }
+            }
+            BorrowSpace::Native => {
+                if len > 0 && at == 0 {
+                    return Err("a lent reference is null");
+                }
+                if at.checked_add(len).is_none() || isize::try_from(len).is_err() {
+                    return Err("a lent reference overflows the address space");
+                }
+            }
         }
         extents.push((at, len, r.mutable));
     }
@@ -571,10 +642,20 @@ fn borrow<'a>(
     let spans = extents
         .into_iter()
         .map(|(at, len, mutable)| {
-            let ptr = (base + at) as *mut u8;
-            // SAFETY: the span lies in the guest heap (checked above),
-            // which stays mapped and unmoved while the provider runs: it
-            // has no access to the store. A `&mut` span overlaps no other
+            let ptr = match space {
+                BorrowSpace::Linear { base, .. } => (base + at) as *mut u8,
+                BorrowSpace::Native => {
+                    if len == 0 {
+                        std::ptr::NonNull::<u8>::dangling().as_ptr()
+                    } else {
+                        at as *mut u8
+                    }
+                }
+            };
+            // SAFETY: in `Linear` mode the span lies in the guest heap (checked
+            // above); in `Native` mode `ptr` is a live, non-null, non-overflowing
+            // 64-bit guest pointer (or dangling for `len == 0`) that stays
+            // mapped while the provider runs. A `&mut` span overlaps no other
             // span (checked above), and no guest code runs during the call.
             unsafe {
                 if mutable {
@@ -657,9 +738,13 @@ fn define_c(
         Parks::Never,
         move |caller, params, out| {
             let fail = |why: &str| Stop::Contract(format!("{label}: {why}"));
-            let (base, size) = heap(caller)?;
-            // An integer or address argument's bits: a Wasm64 address or
-            // `usize` is an `i64` (`types.usize.targets`).
+            let linear_heap = if caller.data().is_native_memory() {
+                None
+            } else {
+                Some(heap(caller)?)
+            };
+            // An integer or address argument's bits: a Wasm64 or native-pointer
+            // address / `usize` is an `i64` (`types.usize.targets`).
             let word = |k: usize| match params.get(k) {
                 Some(hd_engine::Val::I32(v)) => u64::from(v.cast_unsigned()),
                 Some(hd_engine::Val::I64(v)) => v.cast_unsigned(),
@@ -697,20 +782,8 @@ fn define_c(
             let mut args = Vec::with_capacity(plan_len(&params_of) + 2);
             args.push(this as u64);
             let word = |k: usize| word(k + usize::from(on_handle));
-            // An offset `at` of `bytes` bytes of a number `align` bytes wide,
-            // aligned for it and inside the heap, as an address: C may not
-            // read a misaligned number (`module.host.package.c-aligned`).
-            // The message is the JavaScript glue's.
             let place = |at: u64, bytes: u64, align: u8| -> Result<u64, Stop> {
-                if !at.is_multiple_of(u64::from(align)) {
-                    return Err(Stop::Contract(
-                        crate::native::wire::fail("misaligned C pointer argument").0,
-                    ));
-                }
-                at.checked_add(bytes)
-                    .filter(|end| *end <= size as u64)
-                    .map(|_| base as u64 + at)
-                    .ok_or_else(|| fail("a pointer argument leaves the guest heap"))
+                place_c_ptr(linear_heap, at, bytes, align, fail)
             };
             let mut k = 0;
             for p in &params_of {
@@ -817,13 +890,14 @@ fn define_c(
     Ok(())
 }
 
-/// Whether `module`'s heap is a 64-bit memory, a Wasm64 program's, where a
-/// `usize` is 8 bytes too (`types.usize.targets`). A module whose host reads
-/// its heap exports it. Cost: one export lookup.
+/// Whether `module` uses 64-bit addresses and `usize` (either a native-pointer
+/// module with a [`hd_engine::VmCtx`] or a Wasm64 linear-memory module).
+/// Cost: O(1).
 fn memory64(module: &hd_engine::Module) -> bool {
-    module
-        .get_export("hd.heap")
-        .is_some_and(|heap| heap.memory().is_some_and(hd_engine::MemoryType::is_64))
+    module.vmctx_layout().is_some()
+        || module
+            .get_export("hd.heap")
+            .is_some_and(|heap| heap.memory().is_some_and(hd_engine::MemoryType::is_64))
 }
 
 /// The guest heap regions a C call with `params` reads, and writes when
@@ -982,6 +1056,7 @@ pub(crate) fn define(
     let Some(package) = package else {
         return Ok(());
     };
+    let native_mem = module.vmctx_layout().is_some();
     let memory64 = memory64(module);
     for import in module.imports() {
         let (m, n) = (import.module(), import.name());
@@ -1045,7 +1120,7 @@ pub(crate) fn define(
         let length_at = usize::from(on_handle) + plan_len(&lent);
         let takes = match part {
             Part::Finish | Part::Release => 1,
-            _ => length_at + usize::from(buffered),
+            _ => length_at + usize::from(buffered) * if native_mem { 2 } else { 1 },
         };
         let gives = match (part, &method.result) {
             (Part::Release, _) => Some(0),
@@ -1125,17 +1200,21 @@ pub(crate) fn define(
                     }
                     Part::Call | Part::Start => {
                         let args = match input {
-                            Some(at) => bytes(caller, usize_arg(params, at)?)?,
+                            Some(at) => bytes(caller, params, at)?,
                             None => Vec::new(),
                         };
-                        // The lent spans point into the guest heap, which
-                        // no code grows or moves until the call returns.
-                        let (base, size) = if regions.is_empty() {
-                            (0, 0)
+                        // The lent spans point into the guest heap (or direct
+                        // 64-bit OS memory in native mode), which no code grows
+                        // or moves until the call returns.
+                        let space = if caller.data().is_native_memory() {
+                            BorrowSpace::Native
+                        } else if regions.is_empty() {
+                            BorrowSpace::Linear { base: 0, size: 0 }
                         } else {
-                            heap(caller)?
+                            let (base, size) = heap(caller)?;
+                            BorrowSpace::Linear { base, size }
                         };
-                        let borrowed = &mut borrow(base, size, params, &regions).map_err(fail)?;
+                        let borrowed = &mut borrow(space, params, &regions).map_err(fail)?;
                         let host = caller.data_mut();
                         let answer = if on_handle {
                             // A handle this instance issued for this trait
@@ -1222,7 +1301,7 @@ pub(crate) fn define(
 
 #[cfg(test)]
 mod tests {
-    use super::{Len, Region, borrow};
+    use super::{BorrowSpace, Len, Region, borrow};
     use hd_engine::Val;
 
     /// A list whose address is parameter `at` and whose element count is
@@ -1242,6 +1321,7 @@ mod tests {
     fn lent_spans_are_checked_before_the_provider_sees_them() {
         let mut heap = [0u32; 8];
         let (base, size) = (heap.as_mut_ptr() as usize, size_of_val(&heap));
+        let space = BorrowSpace::Linear { base, size };
         let args = |v: &[u32]| {
             v.iter()
                 .map(|n| Val::I32(n.cast_signed()))
@@ -1254,7 +1334,7 @@ mod tests {
             list(2, 3, 4, false),
             list(4, 5, 4, true),
         ];
-        let mut lent = borrow(base, size, &params, &regions).unwrap();
+        let mut lent = borrow(space, &params, &regions).unwrap();
         assert_eq!(lent.slice::<u32>(0).unwrap(), &[0, 0]);
         lent.slice_mut::<u32>(2).unwrap()[1] = 7;
         assert!(
@@ -1264,7 +1344,7 @@ mod tests {
         drop(lent);
         assert_eq!(heap[5], 7);
         let refused = |params: &[u32], regions: &[Region]| {
-            borrow(base, size, &args(params), regions).err().unwrap()
+            borrow(space, &args(params), regions).err().unwrap()
         };
         assert_eq!(
             refused(&[28, 2], &[list(0, 1, 4, false)]),
@@ -1281,15 +1361,14 @@ mod tests {
         // An empty `&mut` list overlaps nothing.
         assert!(
             borrow(
-                base,
-                size,
+                space,
                 &args(&[4, 0, 0, 2]),
                 &[list(0, 1, 4, true), list(2, 3, 4, false)]
             )
             .is_ok()
         );
         // A misaligned `u32` view fails the call.
-        let mut lent = borrow(base, size, &args(&[2, 1]), &[list(0, 1, 4, false)]).unwrap();
+        let mut lent = borrow(space, &args(&[2, 1]), &[list(0, 1, 4, false)]).unwrap();
         assert!(lent.slice::<u32>(0).is_err());
     }
 }

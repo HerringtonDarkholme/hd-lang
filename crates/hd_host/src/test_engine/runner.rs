@@ -154,9 +154,12 @@ impl NativeBodyRunner {
             }
             Err(error) => return Err(format!("{error:#}")),
         };
-        // A property case's draw buffer is in the heap, which the runner
-        // reads at `show` and after a trap (`std-testing.runner.buffer`).
-        store.data_mut().c_heap = instance.get_export(&mut store, "hd.heap");
+        // A property case's draw buffer is in the heap (or direct 64-bit OS
+        // memory in native mode), which the runner reads at `show` and after a
+        // trap (`std-testing.runner.buffer`).
+        if instance.vmctx_ptr(&store).is_none() {
+            store.data_mut().c_heap = instance.get_export(&mut store, "hd.heap");
+        }
         let mut instance = NativeInstance::from_test(
             store,
             Arc::clone(&self.prepared.engine.engine),
@@ -210,9 +213,8 @@ impl BodyRunner for NativeBodyRunner {
         instance.store.data_mut().drain_output();
         // A case that trapped before `show` leaves its nodes in its draw
         // buffer, written before the trap (`std-testing.runner.buffer`).
-        let heap = instance.store.data().c_heap.clone();
         state.read_buffer(|address, length| {
-            crate::host::heap_bytes(&instance.store, heap.as_ref(), address, length)
+            crate::host::guest_heap_bytes(&instance.store, address, length)
         })?;
         let status = i64::from(outcome.report(|text| instance.store.data_mut().err(text))?);
         let (panic, frames) = match outcome {

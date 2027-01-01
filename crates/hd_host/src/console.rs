@@ -47,7 +47,7 @@ pub(crate) fn call(
                 })));
             }
             let data = if method.id == Id::ConsoleWriteWrite {
-                let encoded = bytes(caller, usize_arg(params, 1)?)?;
+                let encoded = bytes(caller, params, 1)?;
                 Vec::<u8>::dec(&mut Dec::new(&encoded))?
             } else {
                 Vec::new()
@@ -67,7 +67,7 @@ pub(crate) fn call(
             Ret::ready(encode(&result))?
         }
         Id::ConsoleTerminalSize => {
-            let data = bytes(caller, usize_arg(params, 0)?)?;
+            let data = bytes(caller, params, 0)?;
             let stream = ConsoleStream::dec(&mut Dec::new(&data))?;
             let result = if caller.data().grants.allows("Console") {
                 if is_terminal(&stream) {
@@ -87,7 +87,7 @@ pub(crate) fn call(
             Ret::value(&result)
         }
         Id::ConsoleIsTerminal => {
-            let data = bytes(caller, usize_arg(params, 0)?)?;
+            let data = bytes(caller, params, 0)?;
             let stream = ConsoleStream::dec(&mut Dec::new(&data))?;
             let terminal = caller.data().grants.allows("Console")
                 && match stream {
@@ -98,7 +98,7 @@ pub(crate) fn call(
             Ret::value(&terminal)
         }
         Id::ConsoleWriteSync | Id::ConsoleWriteErrorSync => {
-            let line = bytes(caller, usize_arg(params, 0)?)?;
+            let line = bytes(caller, params, 0)?;
             let out = method.id == Id::ConsoleWriteSync;
             if !caller.data().grants.allows("Console") {
                 let stream = if out {

@@ -62,11 +62,16 @@ impl TestModuleExt for TestModule {
 pub trait NativeInstanceExt {
     /// The host state of the instance's store.
     fn host(&self) -> &Host;
+    /// Mutable access to the instance's store for low-level host ABI tests.
+    fn store_mut(&mut self) -> &mut hd_engine::Store<Host>;
 }
 
 impl NativeInstanceExt for NativeInstance {
     fn host(&self) -> &Host {
         self.store.data()
+    }
+    fn store_mut(&mut self) -> &mut hd_engine::Store<Host> {
+        &mut self.store
     }
 }
 
@@ -153,10 +158,19 @@ pub mod fs {
 }
 pub mod host {
     pub use crate::host::*;
+    pub mod boundary {
+        pub use crate::host::boundary::{Len, Region, put_heap, region_bytes};
+    }
     pub mod output {
         pub use crate::host::output::*;
         pub use crate::runtime::reactor::Stream;
     }
+    pub mod package {
+        pub use crate::host::package::{borrow_native, place_c_ptr_native};
+    }
+}
+pub mod session {
+    pub use crate::session::{SESSION_DATA_BASE, SessionInfo, relocate_64};
 }
 pub mod http {
     pub mod connector {
