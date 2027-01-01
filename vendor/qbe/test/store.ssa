@@ -1,0 +1,166 @@
+# a structure that is read from a list and written back with one field changed is
+# a store of that field, and a store into a field leaves the other fields of all
+# elements
+
+# elements of 12 bytes: %y of i changes, and %y of j may be that one
+export
+function $part(w %a, w %i, w %j, w %v) {
+@start
+	%h =l heap
+	%ae =l extuw %a
+	%b =l add %h, %ae
+	%ie =l extuw %i
+	%io =l mul %ie, 12
+	%p =l add %b, %io
+	%p4 =l add %p, 4
+	%p8 =l add %p, 8
+	%x =w loadw %p
+	%y =w loadw %p4
+	%z =w loadw %p8
+	%je =l extuw %j
+	%jo =l mul %je, 12
+	%q =l add %b, %jo
+	%q4 =l add %q, 4
+	storew %v, %q4
+	%y1 =w add %y, 1
+	storew %x, %p
+	storew %y1, %p4
+	storew %z, %p8
+	ret
+}
+
+# the element may be the same one, whose field the last store gives back
+export
+function $same(w %a, w %i, w %j, w %v) {
+@start
+	%h =l heap
+	%ae =l extuw %a
+	%b =l add %h, %ae
+	%ie =l extuw %i
+	%io =l mul %ie, 12
+	%p =l add %b, %io
+	%x =w loadw %p
+	%je =l extuw %j
+	%jo =l mul %je, 12
+	%q =l add %b, %jo
+	storew %v, %q
+	storew %x, %p
+	ret
+}
+
+# 12 * %j past 32 bits is no multiple of 12: with %j = 715827883 it is 4
+export
+function $wrap(w %a, w %i, w %j, w %v) {
+@start
+	%h =l heap
+	%ae =l extuw %a
+	%b =l add %h, %ae
+	%ie =l extuw %i
+	%io =l mul %ie, 12
+	%p =l add %b, %io
+	%p4 =l add %p, 4
+	%x =w loadw %p4
+	%jo =w mul %j, 12
+	%je =l extuw %jo
+	%q =l add %b, %je
+	storew %v, %q
+	storew %x, %p4
+	ret
+}
+
+# a store as wide as two fields, and elements of two sizes, 12 and 8, which
+# have 4 in common
+export
+function $wide(w %a, w %i, w %j, w %v) {
+@start
+	%h =l heap
+	%ae =l extuw %a
+	%b =l add %h, %ae
+	%ie =l extuw %i
+	%io =l mul %ie, 12
+	%p =l add %b, %io
+	%p4 =l add %p, 4
+	%p8 =l add %p, 8
+	%x =w loadw %p
+	%y =w loadw %p4
+	%z =w loadw %p8
+	%je =l extuw %j
+	%jo =l mul %je, 12
+	%q =l add %b, %jo
+	%q4 =l add %q, 4
+	%ve =l extuw %v
+	storel %ve, %q4
+	storew %x, %p
+	storew %y, %p4
+	%ko =l mul %je, 8
+	%r =l add %b, %ko
+	storew %v, %r
+	storew %z, %p8
+	ret
+}
+
+# >>> driver
+# #include <assert.h>
+# #if defined __x86_64__ || defined __aarch64__
+# typedef void fn(unsigned, unsigned, unsigned, unsigned);
+# extern fn part, same, wrap, wide;
+# static unsigned m[64];
+# static void run(fn *f, unsigned a, unsigned b, unsigned c, unsigned d) {
+# 	int i;
+# 	for (i=0; i<64; i++)
+# 		m[i] = 100 + i;
+# #ifdef __x86_64__
+# 	__asm__ volatile("push %%r15\n\tmov %5, %%r15\n\tcall *%4\n\tpop %%r15"
+# 		: "+D"(a), "+S"(b), "+d"(c), "+c"(d)
+# 		: "a"(f), "b"(m)
+# 		: "r8", "r9", "r10", "r11", "memory", "cc");
+# #else
+# 	register unsigned long x0 __asm__("x0") = a, x1 __asm__("x1") = b;
+# 	register unsigned long x2 __asm__("x2") = c, x3 __asm__("x3") = d;
+# 	register void *x8 __asm__("x8") = f, *x9 __asm__("x9") = m;
+# 	__asm__ volatile("mov x28, x9\n\tblr x8"
+# 		: "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3), "+r"(x8), "+r"(x9) :
+# 		: "x4", "x5", "x6", "x7", "x10", "x11", "x12", "x13", "x14",
+# 		"x15", "x16", "x17", "x28", "x30", "memory", "cc");
+# #endif
+# }
+# static int sum(void) {
+# 	int i, n;
+# 	for (i=n=0; i<64; i++)
+# 		n += m[i] - 100 - i;
+# 	return n;
+# }
+# int main(void) {
+# 	/* the list is at word 10 */
+# 	run(part, 40, 2, 3, 7);
+# 	assert(m[17] == 118 && m[20] == 7 && sum() == 1 + 7 - 120);
+# 	run(part, 40, 2, 2, 7);
+# 	assert(m[17] == 118 && sum() == 1);
+# 	run(same, 40, 2, 3, 7);
+# 	assert(m[19] == 7 && sum() == 7 - 119);
+# 	run(same, 40, 2, 2, 7);
+# 	assert(sum() == 0);
+# 	run(wrap, 40, 0, 1, 7);
+# 	assert(m[13] == 7 && sum() == 7 - 113);
+# 	run(wrap, 40, 0, 715827883, 7);
+# 	assert(sum() == 0);
+# 	run(wide, 40, 1, 1, 7); /* 14 and 15, then 12 */
+# 	assert(m[12] == 7 && sum() == 7 - 112);
+# 	run(wide, 40, 1, 0, 7); /* 11 and 12, then 10 */
+# 	assert(m[11] == 7 && m[12] == 0 && m[10] == 7);
+# 	run(wide, 40, 2, 4, 7); /* 23 and 24, then 18 */
+# 	assert(m[18] == 118 && m[23] == 7 && m[24] == 0);
+# 	return 0;
+# }
+# #else
+# int main(void) { return 0; }
+# #endif
+# <<<
+# >>> code amd64
+# part 2 ^mov .*,0x[0-9a-f]+\(%r
+# same 2 ^mov .*,.*\(%r
+# <<<
+# >>> code arm64
+# part 2 ^str
+# same 2 ^str
+# <<<
