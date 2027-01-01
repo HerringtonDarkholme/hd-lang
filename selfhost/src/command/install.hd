@@ -755,6 +755,8 @@ tests:
         let mut old_record = legacy.commands[&"shop"].clone()
         old_record.format = "cwasm"
         legacy.commands["shop"] = old_record
+        at := "/r/installed/${record.generation}"
+        world.write!("$at/shop.cwasm", world.text!("$at/shop.native"))
         world.write!("/r/installed/registry.json", encode_pretty(&legacy).unwrap())
         assert_equal(
             world.run!(launched, "/r shop --"),

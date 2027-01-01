@@ -153,7 +153,7 @@ tests:
         (["a.hd", "b.hd"], "101 error: `hd FILE` takes one FILE; put"),
         (["a.wasm", "--release"], "101 error: --release does not apply to FILE.wasm;"),
         (["a.NATIVE", "--durable"], "101 error: `--durable` runs a source FILE"),
-        (["a.CWASM", "--durable"], "101 error: `--durable` runs a source FILE"),
+        (["a.cwasm"], "101 usage: hd COMMAND"),
         (["x", "--", "a.hd"], "101 usage: hd COMMAND"),
         (["clean", "x"], "101 error: `hd clean` "),
         (["check", "--bad"], "101 error: `hd check` has no option `--bad`"),
