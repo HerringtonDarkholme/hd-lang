@@ -1,0 +1,6 @@
+# test: only the standard library's runtime modules may declare a C function
+# Spec 10 C Functions: module.rt.extern.std-only.
+
+@extern("c") # diagnostic: unknown-name
+fn getpid() -> i32:
+    0

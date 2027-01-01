@@ -11,9 +11,6 @@ description = "Hashes, hash tables of a fixed order, sorts and the entry codec; 
 [dependencies]
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-hashbrown = { version = "0.17.1", default-features = false }
-
 [lints]
 workspace = true
 

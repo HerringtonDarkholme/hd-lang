@@ -1,0 +1,294 @@
+## The session of a REPL in the process that compiles: its sources, the program
+## that its last input built, and what the inputs before it left. It answers the
+## jobs `session` and `repl` of [`pkg.command.session`], which say what each
+## holds.
+##
+## The program that runs this one runs the inputs, and learns nothing of how
+## they are built. For an engine in this process it gets these jobs:
+##
+## | job | holds | answer |
+## | --- | --- | --- |
+## | `session` | the engine, whether the session is a terminal's, and a 0 in four bytes | |
+## | `guest`, `run` | the input to run, if one; the numbers and texts of the session's inputs; and the built program | what `run` of `repl` answers |
+## | `guest`, `clear` | | what `clear` of `repl` answers |
+## | `guest`, `close` | | |
+##
+## `run` and `clear` come and go in the job `serving`
+## ([`pkg.command.serving`]). On Node the host has no part in a session.
+##
+## Prior art: Cling and Clang-Repl keep one incremental compiler beside an
+## executor, and hand it one module for each input.
+##
+## Cost: a build is one run over the cache, which has what the inputs before
+## this one and the packages left. An input that joins leaves a delta
+## ([`pkg.driver.session`]), whose bytes stay uncopied, as does a built program
+## until it is handed over. A change of the inputs sorts the package's files
+## once.
+use pkg.cache.files.Disk
+use pkg.host.Launcher
+use pkg.modules.paths.{Role, role_of}
+use pkg.types.wire.{Reader, Writer, reader, writer}
+use pkg.unified.{Asked, Std}
+use pkg.unified.blobs.BlobSlice
+use pkg.unified.host.Shared
+use pkg.unified.sources.{SourceFile, SourceSet, listed_set, overlay, source_file}
+use std.fs.{FsWrite, write_bytes}
+use std.mem.take
+use std.path.Path
+use pkg.unified.sync.Arc
+
+let NATIVE: u8 = 1
+
+# How the names of the last build join those before it: beside them, or in their
+# place.
+let BESIDE: u8 = 1
+let AFRESH: u8 = 2
+
+## Compiles a request: its answer, and the run that holds what it names.
+pub type Compile = fn!(Asked) -> Result[(List[u8], Arc[Shared]), string] $ Disk
+
+struct Built:
+    program: BlobSlice
+    # What the input leaves to those after it, until it joins.
+    delta: BlobSlice? = .None
+
+pub struct ReplDesk:
+    # Runs the inputs. None on Node, whose process the command itself has.
+    guests: (*mut dyn Launcher)?
+    std: Arc[Std]
+    threads: usize
+    # The package of the session as it was loaded, and what it depends on.
+    package: Arc[SourceSet]
+    deps: List[Arc[SourceSet]]
+    inputs: Map[u32, SourceFile] = {}
+    # The package with the inputs.
+    root: Arc[SourceSet]
+    # What the inputs that joined left.
+    deltas: List[BlobSlice] = []
+    built: Built? = .None
+    # Each module of the last `ask`, and its text there.
+    modules: List[(string, Arc[List[u8]])] = []
+
+## Starts a session, of which the job `session` tells, over the `sets` of the
+## command.
+pub fn open!(
+    outer: *mut dyn Launcher,
+    std: Arc[Std],
+    sets: &List[Arc[SourceSet]],
+    threads: usize,
+    r: &mut Reader,
+) -> Result[ReplDesk, string]:
+    let (engine, terminal) = (r.u8(), r.u8())
+    let (package, deps) = loaded(sets, r)?
+    whole(r)?
+    let mut guests: (*mut dyn Launcher)? = .None
+    if engine == NATIVE:
+        let mut w = job("session")
+        w.u8(engine)
+        w.u8(terminal)
+        w.len(0)
+        _ := outer.compile!(w.bytes)?
+        guests = .Some(outer)
+    .Ok(ReplDesk { guests, std, threads, package: package.clone(), deps, root: package })
+
+# The sets that a job names by their numbers: the package, and the libraries of
+# its dependencies; an empty package where it names none.
+fn loaded(
+    sets: &List[Arc[SourceSet]],
+    r: &mut Reader,
+) -> Result[(Arc[SourceSet], List[Arc[SourceSet]]), string]:
+    let mut named: List[Arc[SourceSet]] = []
+    for _ in 0..r.count():
+        id := r.u64()
+        named.push(sets.get(usize(id)).ok_or("there is no source set $id")?)
+    let .Some(package) = named.get(0) else:
+        return .Ok((Arc::new(listed_set([])), []))
+    deps := [for dep in named.iter().skip(1) => library(dep.get())]
+    .Ok((package, deps))
+
+fn library(set: &SourceSet) -> Arc[SourceSet]:
+    files := [for f in &set.files if role_of(f.name()) == Role.Lib => f.clone()]
+    let mut library = listed_set(files, set.identity)
+    library.beside = set.beside.clone()
+    Arc::new(library)
+
+# `base` with `files` over it, which to a run is the same set.
+fn with_files(base: &SourceSet, files: List[SourceFile]) -> Arc[SourceSet]:
+    let mut set = overlay(base, files)
+    set.identity = base.identity
+    set.beside = base.beside.clone()
+    Arc::new(set)
+
+impl ReplDesk:
+    ## The answer to a job `repl` that runs no input.
+    pub fn answer!(
+        &mut self,
+        r: &mut Reader,
+        sets: &List[Arc[SourceSet]],
+        compile: Compile,
+    ) -> Result[List[u8], string] $ Disk:
+        self.told(r)
+        kind := r.str()
+        match kind:
+            "build" => self.build!(r, compile)
+            "program" =>
+                path := r.str()
+                whole(r)?
+                self.write!(path)?
+                .Ok([])
+            "load" =>
+                let (package, deps) = loaded(sets, r)?
+                whole(r)?
+                self.package = package
+                self.deps = deps
+                self.joined_root()
+                .Ok([])
+            "ask" => self.ask!(r, compile)
+            "source" =>
+                module := r.str()
+                whole(r)?
+                let mut w = writer()
+                found := self.modules.iter().find(fn(m): m._0 == module)
+                w.u8(if found.is_some(): 1 else: 0)
+                for (_, text) in found:
+                    w.blob(text.get())
+                .Ok(w.bytes)
+            "close" =>
+                whole(r)?
+                for guests in self.guests:
+                    _ := guests.compile!(guest("close").bytes)?
+                .Ok([])
+            _ => .Err("a session has no job `$kind`")
+
+    ## What the host is asked for the job `repl` that `serving` holds: to run an
+    ## input, or to forget the record of their host calls.
+    pub fn guest(&mut self, r: &mut Reader) -> Result[List[u8], string]:
+        self.told(r)
+        kind := r.str()
+        if kind == "clear":
+            whole(r)?
+            return .Ok(guest(kind).bytes)
+        if kind != "run":
+            return .Err("a session runs no job `$kind`")
+        let (live, before) = (numbers(r).pop(), numbers(r).pop())
+        whole(r)?
+        built := self.built.as_ref().ok_or("nothing is built")?
+        let mut w = guest(kind)
+        w.len(if live.is_some(): 1 else: 0)
+        for n in live:
+            w.u32(n)
+        let mut shown = [for (n, file) in self.inputs.iter() if before.is_none_or(fn(b): *n < b) =>
+        (*n, file)]
+        shown.sort_by_key(fn(input): input._0)
+        w.len(shown.len())
+        for (n, file) in &shown:
+            w.u32(n)
+            w.blob(file.text.get())
+        w.bytes.reserve(built.program.len)
+        built.program.write_into(&mut w)
+        .Ok(w.bytes)
+
+    # Takes what changed since the last job, which each one starts with.
+    fn told(&mut self, r: &mut Reader) -> void:
+        joined := r.u8()
+        dropped := numbers(r)
+        kept := [for _ in 0..r.count() => (r.u32(), r.str())]
+        if joined == AFRESH:
+            self.deltas = []
+        if joined == BESIDE || joined == AFRESH:
+            for built in self.built.as_mut():
+                for delta in take(&mut built.delta):
+                    self.deltas.push(delta)
+        for n in &dropped:
+            _ := self.inputs.remove(n)
+        for (n, text) in &kept:
+            self.inputs[n] = source_file("repl#$n", text)
+        if !dropped.is_empty() || !kept.is_empty():
+            self.joined_root()
+
+    fn joined_root(&mut self) -> void:
+        self.root = with_files(
+            self.package.get(),
+            [for (_, file) in self.inputs.iter() => file.clone()],
+        )
+
+    # A request over `root`, the dependencies and std. The first two are in it
+    # again, as their tests have them.
+    fn asked(
+        &self,
+        root: &Arc[SourceSet],
+        deltas: List[BlobSlice],
+        target: u8,
+        job: List[u8],
+    ) -> Asked:
+        let mut own = [root.clone()]
+        own.extend(self.deps.clone())
+        let mut sets = own.clone()
+        sets.push(self.std.get().set.clone())
+        sets.extend(own)
+        Asked { std: self.std.clone(), sets, target, threads: self.threads, deltas, job }
+
+    fn build!(&mut self, r: &mut Reader, compile: Compile) -> Result[List[u8], string] $ Disk:
+        let (afresh, target, request) = (r.u8() == 1, r.u8(), r.blob())
+        whole(r)?
+        self.built = .None
+        deltas := if afresh: [] else: self.deltas.clone()
+        let (reply, shared) = compile!(self.asked(&self.root, deltas, target, request))?
+        let mut r = reader(reply.clone())
+        if r.u8() == 0:
+            return .Ok(reply)
+        let (program, delta) = (r.u32(), r.u32())
+        blobs := &shared.get().root.get().blobs
+        self.built = .Some(
+            Built {
+                program: blobs.get(program)?,
+                delta: if delta == 0: .None else: .Some(own(blobs.get(delta)?))
+            }
+        )
+        let mut w = writer()
+        w.u8(1)
+        w.raw(&r.rest())
+        .Ok(w.bytes)
+
+    fn ask!(&mut self, r: &mut Reader, compile: Compile) -> Result[List[u8], string] $ Disk:
+        let (file, line, target, request) = (r.str(), r.str(), r.u8(), r.blob())
+        whole(r)?
+        root := with_files(self.root.get(), [source_file(file, line)])
+        let (reply, shared) = compile!(self.asked(&root, self.deltas.clone(), target, request))?
+        let mut r = reader(reply.clone())
+        if r.u8() == 0:
+            return .Ok(reply)
+        _ := r.blob()
+        # They are in the order of their numbers in the run.
+        names := [for _ in 0..r.count() => (r.str(), r.str())._0]
+        whole(&mut r)?
+        sources := &shared.get().root.get().sources
+        self.modules = []
+        for (m, name) in names.iter().enumerate():
+            for file in sources.module(u32(m)):
+                self.modules.push((*name, file.text.clone()))
+        .Ok(reply)
+
+    fn write!(&self, path: string) -> Result[void, string] $ FsWrite:
+        built := self.built.as_ref().ok_or("nothing is built")?
+        write_bytes!(Path(path), built.program.to_list()).map_err(fn(e): "$path: $e")
+
+# What stays for the session holds no buffer that is mostly not its own.
+fn own(slice: BlobSlice) -> BlobSlice:
+    if slice.is_whole(): slice else: BlobSlice::from_list(slice.to_list())
+
+fn job(kind: string) -> Writer:
+    let mut w = writer()
+    w.str(kind)
+    w
+
+fn guest(kind: string) -> Writer:
+    let mut w = job("guest")
+    w.str(kind)
+    w
+
+fn numbers(r: &mut Reader) -> List[u32]:
+    [for _ in 0..r.count() => r.u32()]
+
+fn whole(r: &mut Reader) -> Result[void, string]:
+    if r.ok() && r.at_end(): .Ok(()) else: .Err("a malformed job for the session")

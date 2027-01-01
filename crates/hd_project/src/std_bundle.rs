@@ -1,12 +1,10 @@
-//! External std source archive, as its consumers and the build script read it.
-//! Like a compiler's sysroot archive, this is data rather than linked code.
-//! `selfhost/src/bin/std_files.hd` writes it and hashes the sorted sources
-//! once; reading validates framing, not hashes.
+//! The manifest of an installed std, as its consumers and the build script
+//! read it. `selfhost/src/bin/std_files.hd` writes it and hashes the sorted
+//! sources once; reading validates framing, not hashes.
 
 use hd_base::Hash128;
 use std::ops::Range;
 
-const MAGIC: &[u8; 8] = b"HDSTD\0\0\x01";
 /// A native manifest records, after its identity, the release version of
 /// the `hd` that built it. The first format, `MANIFEST_MAGIC_V1`, has none.
 const MANIFEST_MAGIC: &[u8; 8] = b"HDSTM\0\0\x02";
@@ -47,16 +45,6 @@ pub struct Manifest<'a, M = ()> {
     pub files: Vec<ManifestFile<'a, M>>,
 }
 
-/// Borrowed paths and texts keep decoding independent of filesystem or browser
-/// policy. The caller owns the bundle bytes for this view's lifetime.
-#[derive(Debug)]
-pub struct Bundle<'a> {
-    pub hash: Hash128,
-    pub files: Vec<(&'a str, &'a str)>,
-    /// One build-time content stamp per file, in the same manifest order.
-    pub stamps: Vec<Hash128>,
-}
-
 fn valid_path(path: &str) -> bool {
     !path.is_empty()
         && !path.bytes().any(|b| matches!(b, b'\\' | b':' | 0))
@@ -90,32 +78,6 @@ impl<'a> Reader<'a> {
             .try_into()
             .map_err(|_| "truncated std bundle integer")
     }
-}
-
-/// Decode only once when the host supplies std. Borrow all strings and trust
-/// the build-time content identity; installation verifies downloaded bytes.
-/// cost: O(B+P+F) validation, O(F) directory storage, no text copies or hashing.
-pub fn decode(bytes: &[u8]) -> Result<Bundle<'_>, &'static str> {
-    let (hash, reader) = header(bytes, *MAGIC)?;
-    let (manifest, mut reader, payload_end) = decode_directory(reader, hash, |_| Ok(()))?;
-    if u64::try_from(reader.0.len()).map_err(|_| "std bundle exceeds u64")? != payload_end {
-        return Err("std bundle payload length mismatch");
-    }
-    let mut files = Vec::new();
-    let mut stamps = Vec::new();
-    for entry in manifest.files {
-        let len =
-            usize::try_from(entry.size).map_err(|_| "std bundle text exceeds address space")?;
-        let text =
-            std::str::from_utf8(reader.take(len)?).map_err(|_| "invalid std bundle text UTF-8")?;
-        files.push((entry.path, text));
-        stamps.push(entry.stamp);
-    }
-    Ok(Bundle {
-        hash: manifest.hash,
-        files,
-        stamps,
-    })
 }
 
 /// A native manifest's identity and the release version of the `hd` that

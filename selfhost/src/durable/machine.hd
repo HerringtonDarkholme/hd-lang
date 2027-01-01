@@ -1,70 +1,45 @@
-## What a durable run needs of the machine it runs on. The program that runs
-## the stage does each of these (`crates/hd_run/src/durable/files.rs`), and
-## decides nothing: which file, in what order, and what a failure means are
-## this folder's.
+## What a durable run needs of the machine it runs on: in `hd` the files of
+## [`pkg.command.run_disk`]. Each decides nothing: which file, in what order, and
+## what a failure means are this folder's.
 ##
-## Cost: one call out of the stage each, about a microsecond beside a sync's
-## tens to thousands.
+## Cost: that of the file system, where a sync takes tens to thousands of
+## microseconds.
 use pkg.hash.xxh3.Hash128
 use pkg.host.Compiler
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
 ## Every error is the machine's own text for it.
 pub trait Machine:
-    fn exists(&mut self, path: string) -> bool
+    fn exists!(&mut self, path: string) -> Result[bool, string]
     ## A new directory that only its owner may read; an error if it is there.
-    fn make_dir(&mut self, path: string) -> Result[void, string]
+    fn make_dir!(&mut self, path: string) -> Result[void, string]
     ## Makes the file hold `bytes` alone, durably, and closes it. A new one is
     ## its owner's alone.
-    fn write(&mut self, path: string, bytes: &List[u8]) -> Result[void, string]
+    fn write!(&mut self, path: string, bytes: &List[u8]) -> Result[void, string]
     ## The same with the bytes of the program that the run starts from.
-    fn write_program(&mut self, path: string) -> Result[void, string]
-    fn read(&mut self, path: string) -> Result[List[u8], string]
+    fn write_program!(&mut self, path: string) -> Result[void, string]
+    fn read!(&mut self, path: string) -> Result[List[u8], string]
     ## Takes the file as the run's program, and gives its hash.
-    fn read_program(&mut self, path: string) -> Result[Hash128, string]
+    fn read_program!(&mut self, path: string) -> Result[Hash128, string]
     ## The names of a directory's entries.
-    fn list(&mut self, path: string) -> Result[List[string], string]
-    fn rename(&mut self, from: string, to: string) -> Result[void, string]
+    fn list!(&mut self, path: string) -> Result[List[string], string]
+    fn rename!(&mut self, from: string, to: string) -> Result[void, string]
     ## Makes a directory's entries durable.
-    fn sync_dir(&mut self, path: string) -> Result[void, string]
-    ## Opens a file that is there, to read and to append: its number, and its
-    ## length.
-    fn open(&mut self, path: string) -> Result[(u32, u64), string]
+    fn sync_dir!(&mut self, path: string) -> Result[void, string]
+    ## Opens a file to read, and to append where the machine writes: its number,
+    ## and its length. None when no such file is there.
+    fn open!(&mut self, path: string) -> Result[(u32, u64)?, string]
     ## The bytes of an open file from `at` on: `most` of them, or fewer at its
     ## end.
-    fn read_at(&mut self, file: u32, at: u64, most: usize) -> Result[List[u8], string]
+    fn read_at!(&mut self, file: u32, at: u64, most: usize) -> Result[List[u8], string]
     ## Appends `bytes` and gives back control once they are durable.
-    fn append(&mut self, file: u32, bytes: &List[u8]) -> Result[void, string]
+    fn append!(&mut self, file: u32, bytes: &List[u8]) -> Result[void, string]
     ## Cuts an open file to `len` bytes, durably.
-    fn cut(&mut self, file: u32, len: u64) -> Result[void, string]
+    fn cut!(&mut self, file: u32, len: u64) -> Result[void, string]
     ## Takes the lock file's lock, and writes this process's id in it: its
     ## number, or none while another process holds it.
-    fn lock(&mut self, path: string) -> Result[u32?, string]
-    ## Closes a file, or gives a lock back.
-    fn close(&mut self, number: u32) -> void
-
-## Suspending file-system operations for CLI run inspection and cancellation
-## (`pkg.durable.runs.{list!, cancel!, config_of!}`). Implemented by
-## `HostRunDisk` in `pkg.command.resume` over `std.fs` + `Launcher`, and by
-## `pkg.durable.model.Model` in fault-injection tests.
-pub trait RunDisk:
-    fn exists!(&mut self, path: string) -> Result[bool, string]
-    fn list!(&mut self, path: string) -> Result[List[string], string]
-    fn read!(&mut self, path: string) -> Result[List[u8], string]
-    ## Opens `path` for reading: `.Ok(.None)` only when the file does not exist;
-    ## any other I/O error returns `.Err`.
-    fn open_read!(&mut self, path: string) -> Result[(u32, u64)?, string]
-    fn read_at!(&mut self, file: u32, at: u64, most: usize) -> Result[List[u8], string]
-    ## Makes `path` hold `bytes` alone, durably (mode 0600 on Unix), and closes
-    ## it.
-    fn write!(&mut self, path: string, bytes: &List[u8]) -> Result[void, string]
-    fn rename!(&mut self, from: string, to: string) -> Result[void, string]
-    ## Makes a directory's entries durable (`fsync` on Unix, no-op on Windows).
-    fn sync_dir!(&mut self, path: string) -> Result[void, string]
-    ## Takes the exclusive lock of `path`, or `.Ok(.None)` while another
-    ## process holds it.
     fn lock!(&mut self, path: string) -> Result[u32?, string]
-    ## Closes an open file, or releases a lock handle.
+    ## Closes a file, or gives a lock back.
     fn close!(&mut self, number: u32) -> void
 
 ## The ordinary imports of the program's host.
@@ -72,10 +47,10 @@ pub trait Probe:
     ## Calls the import `module` `name` of the program's host with the bytes of
     ## its arguments, with the runtime's authority and not the program's
     ## grants, and gives its result's bytes. The guest never sees it.
-    fn probe(&mut self, module: string, name: string, args: &List[u8]) -> Result[List[u8], string]
+    fn probe!(&mut self, module: string, name: string, args: &List[u8]) -> Result[List[u8], string]
 
-## The machine of the process that runs the stage, and the host of its program
-## (`crates/hd_run/src/durable/files.rs`). A request is one of the numbers below,
+## The machine of the process that runs the durable stage, and the host of its
+## program (`crates/hd_host/tests/unit/durable_stage.rs`). A request is one of the numbers below,
 ## then its operands, as `hd_base::wire` has them, bytes last and with no
 ## length. An answer is empty for a success with nothing to say, or 0 and what it
 ## says, or 1 and the error's text.
@@ -115,7 +90,7 @@ let MALFORMED: string = "the machine's answer to a durable run does not read"
 
 impl Host:
     # What the answer to `request` says.
-    fn ask(&mut self, request: Writer) -> Result[Reader, string]:
+    fn ask!(&mut self, request: Writer) -> Result[Reader, string]:
         size := self.compiler.ask(&request.bytes)
         if size == 0:
             return .Ok(reader([]))
@@ -124,81 +99,81 @@ impl Host:
         let mut r = reader(answer)
         if r.u8() == 0: .Ok(r) else: .Err(string::from_utf8_lossy(r.rest()))
 
-    fn done(&mut self, request: Writer) -> Result[void, string]:
-        _ := self.ask(request)?
+    fn done!(&mut self, request: Writer) -> Result[void, string]:
+        _ := self.ask!(request)?
         .Ok(())
 
     # The answer to `request`, which `read` reads.
-    fn told[T](&mut self, request: Writer, read: fn(&mut Reader) -> T) -> Result[T, string]:
-        let mut r = self.ask(request)?
+    fn told![T](&mut self, request: Writer, read: fn(&mut Reader) -> T) -> Result[T, string]:
+        let mut r = self.ask!(request)?
         found := read(&mut r)
         if r.ok() && r.at_end(): .Ok(found) else: .Err(MALFORMED)
 
 impl Machine for Host:
-    fn exists(&mut self, path: string) -> bool:
-        self.told(of_path(EXISTS, path), fn(r): r.u8()) == .Ok(1)
+    fn exists!(&mut self, path: string) -> Result[bool, string]:
+        self.told!(of_path(EXISTS, path), fn(r): r.u8() == 1)
 
-    fn make_dir(&mut self, path: string) -> Result[void, string]:
-        self.done(of_path(MAKE_DIR, path))
+    fn make_dir!(&mut self, path: string) -> Result[void, string]:
+        self.done!(of_path(MAKE_DIR, path))
 
-    fn write(&mut self, path: string, bytes: &List[u8]) -> Result[void, string]:
+    fn write!(&mut self, path: string, bytes: &List[u8]) -> Result[void, string]:
         let mut w = of_path(WRITE, path)
         w.raw(bytes)
-        self.done(w)
+        self.done!(w)
 
-    fn write_program(&mut self, path: string) -> Result[void, string]:
-        self.done(of_path(WRITE_PROGRAM, path))
+    fn write_program!(&mut self, path: string) -> Result[void, string]:
+        self.done!(of_path(WRITE_PROGRAM, path))
 
-    fn read(&mut self, path: string) -> Result[List[u8], string]:
-        self.told(of_path(READ, path), fn(r): r.rest())
+    fn read!(&mut self, path: string) -> Result[List[u8], string]:
+        self.told!(of_path(READ, path), fn(r): r.rest())
 
-    fn read_program(&mut self, path: string) -> Result[Hash128, string]:
-        self.told(of_path(READ_PROGRAM, path), fn(r): r.hash())
+    fn read_program!(&mut self, path: string) -> Result[Hash128, string]:
+        self.told!(of_path(READ_PROGRAM, path), fn(r): r.hash())
 
-    fn list(&mut self, path: string) -> Result[List[string], string]:
-        self.told(of_path(LIST, path), fn(r): [for _ in 0..r.count() => r.str()])
+    fn list!(&mut self, path: string) -> Result[List[string], string]:
+        self.told!(of_path(LIST, path), fn(r): [for _ in 0..r.count() => r.str()])
 
-    fn rename(&mut self, from: string, to: string) -> Result[void, string]:
+    fn rename!(&mut self, from: string, to: string) -> Result[void, string]:
         let mut w = of_path(RENAME, from)
         w.str(to)
-        self.done(w)
+        self.done!(w)
 
-    fn sync_dir(&mut self, path: string) -> Result[void, string]:
-        self.done(of_path(SYNC_DIR, path))
+    fn sync_dir!(&mut self, path: string) -> Result[void, string]:
+        self.done!(of_path(SYNC_DIR, path))
 
-    fn open(&mut self, path: string) -> Result[(u32, u64), string]:
-        self.told(of_path(OPEN, path), fn(r): (r.u32(), r.u64()))
+    fn open!(&mut self, path: string) -> Result[(u32, u64)?, string]:
+        self.told!(of_path(OPEN, path), fn(r): Option.Some((r.u32(), r.u64())))
 
-    fn read_at(&mut self, file: u32, at: u64, most: usize) -> Result[List[u8], string]:
+    fn read_at!(&mut self, file: u32, at: u64, most: usize) -> Result[List[u8], string]:
         let mut w = of_file(READ_AT, file)
         w.u64(at)
         w.u64(u64(most))
-        self.told(w, fn(r): r.rest())
+        self.told!(w, fn(r): r.rest())
 
-    fn append(&mut self, file: u32, bytes: &List[u8]) -> Result[void, string]:
+    fn append!(&mut self, file: u32, bytes: &List[u8]) -> Result[void, string]:
         let mut w = of_file(APPEND, file)
         w.raw(bytes)
-        self.done(w)
+        self.done!(w)
 
-    fn cut(&mut self, file: u32, len: u64) -> Result[void, string]:
+    fn cut!(&mut self, file: u32, len: u64) -> Result[void, string]:
         let mut w = of_file(CUT, file)
         w.u64(len)
-        self.done(w)
+        self.done!(w)
 
-    fn lock(&mut self, path: string) -> Result[u32?, string]:
+    fn lock!(&mut self, path: string) -> Result[u32?, string]:
         held := fn(r: &mut Reader) -> u32?:
             if r.at_end(): .None else: .Some(r.u32())
-        self.told(of_path(LOCK, path), held)
+        self.told!(of_path(LOCK, path), held)
 
-    fn close(&mut self, number: u32) -> void:
+    fn close!(&mut self, number: u32) -> void:
         _ := self.done(of_file(CLOSE, number))
 
 impl Probe for Host:
-    fn probe(&mut self, module: string, name: string, args: &List[u8]) -> Result[List[u8], string]:
+    fn probe!(&mut self, module: string, name: string, args: &List[u8]) -> Result[List[u8], string]:
         let mut w = of_path(PROBE, module)
         w.str(name)
         w.raw(args)
-        self.told(w, fn(r): r.rest())
+        self.told!(w, fn(r): r.rest())
 
 tests:
     # A process that answers each request with `says`, after 0, or with an error.
@@ -221,12 +196,12 @@ tests:
     it("asks in the bytes that the process reads"):
         fixed := box(Fixed { asked: [], says: [] })
         let mut host = Host { compiler: fixed }
-        host.append(3, &[7, 8]).unwrap()
+        host.append!(3, &[7, 8]).unwrap()
         assert_equal(&fixed.asked, &[12, 3, 0, 0, 0, 7, 8])
-        assert_equal(host.lock("a"), .Ok(.None))
+        assert_equal(host.lock!("a"), .Ok(.None))
         assert_equal(&fixed.asked, &[14, 1, 0, 0, 0, 97])
         fixed.says = [0, 5, 0, 0, 0]
-        assert_equal(host.lock("a"), .Ok(.Some(5)))
-        assert_equal(host.open("a"), .Err(MALFORMED))
+        assert_equal(host.lock!("a"), .Ok(.Some(5)))
+        assert_equal(host.open!("a"), .Err(MALFORMED))
         fixed.says = [1, 110, 111]
-        assert_equal(host.read("a"), .Err("no"))
+        assert_equal(host.read!("a"), .Err("no"))

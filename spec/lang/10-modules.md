@@ -1745,9 +1745,10 @@ pub fn main() -> void:
 1. r[module.rt.modules] The runtime modules are `std.rt` and every module whose path begins with `std.rt.`.
 2. r[module.rt.std-only] Only a module of the standard library may use a runtime module, or a name declared in one.
 3. r[module.rt.std-only.error] So a use declaration in any other package whose path names a runtime module, or a name inside one, is an error. Error: `std-only-use`.
-4. r[module.rt.core-prelude] A runtime module sees only the `std.core` row of the [prelude](#prelude). It imports any other name it uses.
-5. r[module.rt.bytes] `std.rt.bytes` declares, with `pub`, each byte, text, and panic [primitive](../std/README.md#standard-library-primitives) that more than one std module calls. Each std module that calls one imports it from there, so each primitive is declared once.
-6. r[module.rt.entry] `std.rt.entry` holds the hd that reports an entry's or a test case's result. It uses std modules outside the runtime, so it is a folder of its own, `rt/entry`.
+4. r[module.rt.own-compiler] Only the build script of an implementation written in hd may let that implementation's package use runtime modules and `@extern("c")`.
+5. r[module.rt.core-prelude] A runtime module sees only the `std.core` row of the [prelude](#prelude). It imports any other name it uses.
+6. r[module.rt.bytes] `std.rt.bytes` declares, with `pub`, each byte, text, and panic [primitive](../std/README.md#standard-library-primitives) that more than one std module calls. Each std module that calls one imports it from there, so each primitive is declared once.
+7. r[module.rt.entry] `std.rt.entry` holds the hd that reports an entry's or a test case's result. It uses std modules outside the runtime, so it is a folder of its own, `rt/entry`.
 
 > **Why.** The runtime can then change how it represents values, or what
 > its functions take, without breaking any program.
@@ -1873,6 +1874,34 @@ pub fn atomic_notify(address: usize, count: u32) -> u32
 > compiler-placed static data, so std writes only pages it grew. On the
 > native target, std requests and releases aligned OS virtual-memory
 > segments directly, and static data lives in read-only OS mappings.
+
+### C Functions
+
+A runtime module may declare a function of the operating system's C
+libraries:
+
+```text type-fragment
+@extern("c")
+fn munmap(address: usize, bytes: usize) -> i32:
+    panic("extern")
+
+@extern("c", "open", fixed=2)
+fn open_file(path: usize, flags: i32, mode: u32) -> i32:
+    panic("extern")
+```
+
+1. r[module.rt.extern] A function that a [runtime module](#runtime-modules) marks `@extern("c")` is the C function of the same name in the system's libraries. The implementation supplies its body, as for [`@intrinsic`](09-traits.md#r-trait.impl.intrinsic.shape).
+2. r[module.rt.extern.std-only] Only a runtime module sees the name `extern`. In any other module, `@extern` names no binding. Error: `unknown-name`.
+3. r[module.rt.extern.arguments] After `"c"`, a second string gives the C function's name when the declaration has another. `fixed=N` says that C declares the function with N parameters and then `...`, so that the later arguments are passed as C passes those. Error: `invalid-intrinsic`.
+4. r[module.rt.extern.signature] Each parameter of the function has type `bool` or a number type: a signed or unsigned integer, `usize`, `f32`, or `f64`. After `...` it is not `f32`, which C passes as a `double`. The function's result has one of these types or is `void`. An address is a `usize`. It has no type parameter, no requirement, and no `!`. Error: `invalid-intrinsic`.
+5. r[module.rt.extern.native] A call on the [native target](04-type-system.md#r-types.usize.targets) runs the C function on the calling thread. On a Wasm target a call stops the program instance with no panic category.
+6. r[module.rt.extern.missing] A program may declare a function that the system it runs on does not have. Only a call of that function stops the process.
+
+> **Why.** Std can then use each operating system's own interface in hd,
+> with no host function between the two. Only `bool` and numbers cross, which
+> every C ABI passes in one register or stack slot each. A structure by
+> value differs between them, so std writes its bytes itself and passes
+> their address.
 
 ### Thread Intrinsics
 

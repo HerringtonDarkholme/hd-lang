@@ -16,15 +16,13 @@ in each crate's `Cargo.toml`.
 | Crate | Role | Design |
 | --- | --- | --- |
 | `hd_base` | Hashes, hash tables of a fixed order, sorts, and the codec of the wire forms; leaf crate | [Core data structures](../docs/compiler/data-structures.md#3-core-data-structures) |
-| `hd_project` | The source sets that a run reads: in memory, with unsaved text over another set, and std on disk (`deps`) or in a bundle. `selfhost/src/modules` finds the modules and units in them | [Discovery and units](../docs/compiler/resolution.md#47-discovery-module-identity-and-units), [dependencies](../spec/cli/command-line.md#dependencies) |
+| `hd_project` | The source sets that a run reads: in memory, with unsaved text over another set, and std on disk (`deps`). `selfhost/src/modules` finds the modules and units in them | [Discovery and units](../docs/compiler/resolution.md#47-discovery-module-identity-and-units), [dependencies](../spec/cli/command-line.md#dependencies) |
 | `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_host/DESIGN.md#17-host-interface-and-embedding) |
 | `hd_cache` | Cache keys, entry framing, memory and disk stores | [Cache](hd_cache/DESIGN.md#5-cache) |
 | `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_host/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
 | `hd_host` | The host of the native engine: its providers, and the runs of programs, tests and stages | [Runtime and host interface](hd_host/DESIGN.md) |
 | `hd_engine` | (the package `hd_native_engine`) hd's own engine for Wasm modules: machine code by the vendored QBE, and the runtime that runs it | [Native Engine](#native-engine) |
 | `hd_driver` | The host of a run, whose steps `selfhost/src/driver` decides: the sources, the bytes and the store (`host`), the threads (`sched`), and the instances of the stages (`selfhost`) | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview), [resolution](../docs/compiler/resolution.md), [TIR](../docs/compiler/tir.md#41311-the-typed-ir-tir), [optimizer](../docs/compiler/optimizer.md), [Wasm](../docs/compiler/wasm.md#23-linear-memory-layout), [scheduler](../docs/compiler/scheduler.md) |
-| `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
-| `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_features` | No code: the one set of features every test build asks for | [One Feature Set](#one-feature-set) |
 | `hd_testkit` | Determinism and incremental-test support, and what starts the test suites whose runners are hd (`selfhost/src/cases`, `selfhost/src/testkit`) | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_stages` | The compiler stages written in hd, as the Wasm modules the last release built, and their runner on Node | [Stage0](#stage0) |
@@ -82,7 +80,7 @@ Every build that runs is tuned for the engine that runs it
 `HD_ENGINE`, else that compiler build's default, so `hd build --engine native`
 writes a module tuned for `native`, which `hd --engine native FILE.wasm` runs.
 Every target's module runs on every engine; a mismatch costs only speed. The
-REPL builds for `native` and `hd_web` for the browser.
+REPL builds for `native`, and the playground's compiler for the browser.
 
 The REPL (`hd` with no arguments on a terminal, `selfhost/src/command/repl.hd`)
 runs on `native` only, so its line editor (`rustyline`) and Ctrl-C handler
@@ -349,7 +347,7 @@ bash scripts/build-stages.sh --hd   # what `hd` holds; without --hd, the website
   To add one, add its line and register it in `hd_stages::Program`.
 - The `std` line names no stage: that release also lexes `lib/std`, and writes
   std's manifest and the browser's bundle (`target/stages/std.files`), which
-  `hd_driver`'s build script only checks and copies.
+  `hd_driver`'s build script and `tools/src/web_build.hd` only check and copy.
 - [`selfhost/STAGE0`](../selfhost/STAGE0) pins the release by the SHA-256 of
   its archives. `scripts/stage0.sh` downloads it once, keeps it in
   `target/stage0/` and prints the path of its `hd`. With no network, set
@@ -357,8 +355,7 @@ bash scripts/build-stages.sh --hd   # what `hd` holds; without --hd, the website
 - `hd` and tests load the modules from files via `hd_stages::StageDir`
   (`HD_STAGES`, a release's `stages/` in the `lib/` beside its binary, `$HD_HOME/stages/<hash>/`
   for `cargo install`, or `target/stages/` in a checkout), verified against
-  `hd-stages.manifest`. Only `hd_web` (`feature = "page"`) embeds its packed
-  `page.wasm`. The published crates `hd_stages` and `hd_stages_code` hold those
+  `hd-stages.manifest`. The published crates `hd_stages` and `hd_stages_code` hold those
   that `hd` runs (`tools/src/publish_crates.hd`). Run
   `bash scripts/build-stages.sh --check` (also run by `.githooks/pre-commit`)
   to fail when any stage is missing or older than its sources.
@@ -381,6 +378,12 @@ runs their stages from files (`hd_stages::StageDir`): the front stage
 ([docs/compiler/resolution.md §4.13](../docs/compiler/resolution.md#413-the-stage-frame)),
 the optimizer stage and the code stage. To try an edit of one, run
 `scripts/build-stages.sh`: no Rust crate needs rebuilding.
+
+The compiler's package calls C functions and uses `std.rt`
+(`module.rt.own-compiler`), which `hd` takes from it alone and only with
+`HD_BOOTSTRAP=1` in the environment: `cd selfhost && HD_BOOTSTRAP=1 hd check`.
+`scripts/build-stages.sh` and CI set it. Its results have keys of their own in
+the cache.
 
 - **Nothing stands in for a stage.** What it fails on is an internal error
   that names the stage and the file or the unit.

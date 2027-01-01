@@ -1,7 +1,6 @@
 use pkg.doc_files.ToolError
 use pkg.spec_rules.pattern
 use pkg.spec_compare.trim
-use std.crypto.sha256.Sha256
 use std.encoding.json.{Json, decode}
 use std.fs.{
     FsRead,
@@ -10,7 +9,6 @@ use std.fs.{
     read_link,
     read_bytes,
     read_text,
-    write_text,
     write_bytes,
     copy,
     copy_dir_all,
@@ -49,23 +47,16 @@ pub fn build_output(cargo: string) -> Result[string, ToolError]:
         output = candidate
     output.ok_or(ToolError.Host("Cargo did not report the hd_driver std output"))
 
-pub fn artifact_paths(
-    cargo: string,
-    root: Path,
-    cwd: Path,
-) -> Result[List[string], ToolError] $ Sys:
+## Std's manifest in the build's output, below the checkout `root`.
+pub fn artifact_path(cargo: string, root: Path, cwd: Path) -> Result[string, ToolError] $ Sys:
     output := resolved(cwd, build_output(cargo)?)
     let .Some(relative) = output.relative_to(root) else:
         return .Err(.Host("std test artifacts must be inside the checkout"))
     if relative.is_absolute() || relative.strip_prefix(Path("..")).is_some():
         return .Err(.Host("std test artifacts must be inside the checkout"))
     windows := $.use(Sys).os().map_err(fn(error): ToolError.Host("$error"))? == "windows"
-    .Ok(
-        ["hd-std.manifest", "hd-std.bundle"].map(fn(file):
-            path := string(relative.join(*file).normalize())
-            if windows: path.replace("\\", "/") else: path
-        )
-    )
+    path := string(relative.join("hd-std.manifest").normalize())
+    .Ok(if windows: path.replace("\\", "/") else: path)
 
 pub fn remove_tree!(path: Path) -> Result[void, ToolError] $ FsRead + FsWrite:
     match lstat!(path).map_err(fn(error): ToolError.Host("$error"))?:
@@ -107,19 +98,8 @@ pub fn prepare_native!(
         .map_err(fn(error): ToolError.Host("$error"))?
     .Ok(())
 
-## Content-address the whole framed bundle and preserve it byte for byte.
-pub fn write_browser!(bundle: Path, assets: Path) -> Result[Path, ToolError] $ FsRead + FsWrite:
-    bytes := read_bytes!(bundle).map_err(fn(error): ToolError.Host("$error"))?
-    hash := Sha256::new().update(&bytes).finish().to_hex()
-    file := "hd-std-$hash.bundle"
-    target := assets.join(file)
-    copy!(bundle, target).map_err(fn(error): ToolError.Host("$error"))?
-    write_text!(assets.join("hd-std.json"), "{\"file\":\"$file\"}\n")
-        .map_err(fn(error): ToolError.Host("$error"))?
-    .Ok(target)
-
 tests:
-    use std.fs.{MemoryFs, stat, walk}
+    use std.fs.{MemoryFs, stat, walk, write_text}
     use std.host.ScriptedSys
     use std.encoding.json.encode
 
@@ -149,47 +129,25 @@ tests:
                 .is_err(),
         )
 
-    it("lists exactly the two matching sidecars and preserves POSIX backslashes"):
+    it("names std's manifest and preserves POSIX backslashes"):
         os := if string(Path("a").join("b")).contains("\\"): "windows" else: "linux"
         $.with(Sys=ScriptedSys::new({ "os": os })):
             assert_equal(
-                artifact_paths(event("/repo/build"), Path("/repo"), Path("/repo"))
+                artifact_path(event("/repo/build"), Path("/repo"), Path("/repo"))
                     .expect("artifacts"),
-                ["build/hd-std.manifest", "build/hd-std.bundle"],
+                "build/hd-std.manifest",
             )
             assert_equal(
-                artifact_paths(event("/repo"), Path("/repo"), Path("/repo")).expect("same root"),
-                ["hd-std.manifest", "hd-std.bundle"],
+                artifact_path(event("/repo"), Path("/repo"), Path("/repo")).expect("same root"),
+                "hd-std.manifest",
             )
             if os != "windows":
                 assert_equal(
-                    artifact_paths(event("/repo/build\\literal"), Path("/repo"), Path("/repo"))
+                    artifact_path(event("/repo/build\\literal"), Path("/repo"), Path("/repo"))
                         .expect("literal backslash"),
-                    ["build\\literal/hd-std.manifest", "build\\literal/hd-std.bundle"],
+                    "build\\literal/hd-std.manifest",
                 )
-            assert(artifact_paths(event("/elsewhere"), Path("/repo"), Path("/repo")).is_err())
-
-    it("content addresses whole bundle bytes and preserves metadata framing"):
-        fs := MemoryFs::new()
-        $.with(FsRead=fs, FsWrite=fs):
-            assert(create_dir_all!(Path("/repo/assets")).is_ok())
-            assert(write_bytes!(Path("/repo/input"), [0u8, 1, 2, 255]).is_ok())
-            first := write_browser!(Path("/repo/input"), Path("/repo/assets")).expect("asset")
-            assert_equal(read_bytes!(first).expect("bytes"), [0u8, 1, 2, 255])
-            name := first.file_name().expect("name")
-            assert_equal(
-                read_text!(Path("/repo/assets/hd-std.json")).expect("metadata"),
-                "{\"file\":\"$name\"}\n",
-            )
-            assert_equal(
-                write_browser!(Path("/repo/input"), Path("/repo/assets")).expect("same asset"),
-                first,
-            )
-            assert(write_bytes!(Path("/repo/input"), [1u8, 1, 2, 255]).is_ok())
-            assert(
-                write_browser!(Path("/repo/input"), Path("/repo/assets")).expect("changed asset")
-                != first,
-            )
+            assert(artifact_path(event("/elsewhere"), Path("/repo"), Path("/repo")).is_err())
 
     it("packages complete SDK trees at widths100 and1000, depth20"):
         for width in [100, 1000]:

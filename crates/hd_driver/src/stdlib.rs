@@ -1,9 +1,7 @@
-//! Host-supplied std: native files or a browser bundle, plus generated entry
-//! glue. No filesystem, download, source embedding or runtime content hashes.
+//! Host-supplied std: native files, plus generated entry glue. No filesystem, download, source embedding or runtime content hashes.
 
 use hd_base::Hash128;
 use hd_project::{SourceEntry, SourceSet};
-use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
 #[derive(Clone)]
@@ -16,55 +14,6 @@ impl StandardLibrary {
     #[must_use]
     pub fn new(source: Arc<dyn SourceSet + Send>, hash: Hash128) -> Self {
         Self { source, hash }
-    }
-
-    /// cost: O(B+P+F log F) to validate/copy text and build the ordered index;
-    /// O(log F) lookup thereafter, for text bytes B, path bytes P and files F.
-    pub fn from_bundle(bytes: &[u8], expected: Hash128) -> Result<Self, String> {
-        let bundle = hd_project::std_bundle::decode(bytes).map_err(str::to_owned)?;
-        if bundle.hash != expected {
-            return Err("std bundle does not match this compiler".to_owned());
-        }
-        let files = bundle
-            .files
-            .into_iter()
-            .zip(bundle.stamps)
-            .map(|((path, text), stamp)| (path.to_owned(), (Arc::<str>::from(text), stamp)))
-            .collect();
-        Ok(Self::new(
-            Arc::new(BundleSources {
-                files,
-                hash: bundle.hash,
-            }),
-            bundle.hash,
-        ))
-    }
-}
-
-#[derive(Clone)]
-struct BundleSources {
-    files: BTreeMap<String, (Arc<str>, Hash128)>,
-    hash: Hash128,
-}
-
-impl SourceSet for BundleSources {
-    fn list(&self) -> Vec<SourceEntry> {
-        self.files
-            .iter()
-            .map(|(path, (_, stamp))| SourceEntry {
-                path: path.clone(),
-                stamp: *stamp,
-            })
-            .collect()
-    }
-    fn read(&self, path: &str) -> Option<Arc<[u8]>> {
-        self.text(path).map(|text| Arc::from(text.as_bytes()))
-    }
-    fn text(&self, path: &str) -> Option<Arc<str>> {
-        self.files.get(path).map(|(text, _)| Arc::clone(text))
-    }
-    fn identity(&self) -> Option<Hash128> {
-        Some(self.hash)
     }
 }
 

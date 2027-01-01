@@ -57,12 +57,8 @@ pub let MEMORY_INIT: u32 = 2
 pub let DATA_DROP: u32 = 3
 pub let WAIT: u32 = 4
 pub let NOTIFY: u32 = 5
-pub let OS_ALLOC: u32 = 6
-pub let OS_FREE: u32 = 7
-pub let OS_WAIT: u32 = 8
-pub let OS_NOTIFY: u32 = 9
 ## How many arguments each has.
-pub let REQUESTS: List[u32] = [0, 3, 6, 2, 5, 4, 2, 2, 3, 2]
+pub let REQUESTS: List[u32] = [0, 3, 6, 2, 5, 4]
 
 ## A write at `TRAPS + 16 * code` stops the program with that trap. The place
 ## is in the heap's guard, so this is one instruction of a cold block, which
@@ -187,6 +183,16 @@ pub fn result_places(types: &List[u8]) -> List[i64?]:
         places.push(.Some(at))
         end = at + size
     places
+
+## The least place of an instruction that is written in place of a call. QBE
+## keeps 29 bits of a place, of which the module and these have half each.
+pub let INLINED: u32 = 0x10000000
+
+## Marker `Odbgloc` base for PC-indexed hardware traps in native OS-memory mode
+## (`TRAP_LOC | trap_code` precedes `Jhlt`, consumed by `hd_engine::compile::link`
+## to populate `Code::traps` / patch ARM64 `udf` without touching `BELOW`).
+## Fits in QBE's 29-bit `Odbgloc` payload (`< 0x2000_0000`).
+pub let TRAP_LOC: u32 = 0x1fffff00
 
 tests:
     use pkg.low.program.{BOUNDED, TABLES, TYPED, making}

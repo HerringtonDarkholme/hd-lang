@@ -1,0 +1,28 @@
+use std.testing.Choices
+
+# How many bodies this instance ran.
+let RAN: i64 = 0
+
+fn count() -> i64:
+    RAN += 1
+    RAN
+
+fn size(c: &mut Choices) -> i64:
+    c.int(0..=40)
+
+fn spin(stop: i32) -> i32:
+    let total: i32 = 0
+    while total != stop:
+        total = (total + 1) % 1000
+    total
+
+tests:
+    use std.testing.it_prop_with
+
+    it_prop_with("hangs in its replay", gen=size, cases=200, prop=fn!(n: i64):
+        if n >= 3:
+            if count() == 1:
+                _ := spin(-1)
+            panic("three")
+        _ := count()
+    )

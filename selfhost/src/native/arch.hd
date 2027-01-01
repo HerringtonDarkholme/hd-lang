@@ -1,0 +1,104 @@
+## What differs in an image between processors: what is between functions, and how code
+## names a place.
+##
+## Cost: a step for each field of the code that names one.
+use pkg.hash.le.u32_at
+
+## What an image is for.
+pub struct Target:
+    pub arm64: bool
+    ## The bytes of a page, at which the code starts.
+    pub page: usize
+
+impl Target:
+    ## The byte between functions, which no code runs: x86's `int3`, and on arm64 no
+    ## instruction at all.
+    pub fn pad(&self) -> u8:
+        if self.arm64: 0 else: 0xCC
+
+# The kinds of `vendor/qbe/qbe.h`: S is the place that the code names with what it adds, and
+# P that of the field.
+let PC32: u32 = 4 # S-P
+let PLT32: u32 = 5 # the same, for a call or a jump
+let ARM_CALL26: u32 = 9 # `bl`: (S-P)>>2
+let ARM_ADRP21: u32 = 10 # `adrp`: (S>>12)-(P>>12)
+let ARM_ADD12: u32 = 11 # `add`: S&0xFFF
+
+fn put(image: &mut List[u8], at: usize, word: u32) -> void:
+    for k in 0..4:
+        image[at + k] = u8((word >> u32(8 * k)) & 0xFF)
+
+# Whether `bits` bits hold `value`.
+fn is_within(value: i64, bits: u32) -> bool:
+    let end: i64 = 1 << (bits - 1)
+    value >= -end && value < end
+
+## Writes `to` into the field at `at`, both from the code's start on, which is at `start` in
+## `image`.
+pub fn relocate(
+    target: Target,
+    image: &mut List[u8],
+    start: usize,
+    at: usize,
+    to: i64,
+    kind: u32,
+) -> Result[void, string]:
+    field := start + at
+    from := i64(at)
+    if kind == PC32 || (kind == PLT32 && !target.arm64):
+        value := to - from
+        if !is_within(value, 32):
+            return .Err("the code is out of reach")
+        put(image, field, u32(value))
+        return .Ok(())
+    if !target.arm64:
+        return .Err("a relocation of kind $kind in code")
+    old := u32_at(image, field)
+    if kind == ARM_CALL26:
+        value := to - from
+        if value & 3 != 0 || !is_within(value, 28):
+            return .Err("arm64 branch target out of 128 MiB range")
+        put(image, field, (old & 0xFC000000) | (u32(value >> 2) & 0x03FFFFFF))
+    else if kind == ARM_ADRP21:
+        pages := (to >> 12) - (from >> 12)
+        if !is_within(pages, 21):
+            return .Err("arm64 adrp target out of 4 GiB range")
+        bits := u32(pages)
+        put(image, field, (old & 0x9F00001F) | ((bits & 3) << 29) | (((bits >> 2) & 0x7FFFF) << 5))
+    else if kind == ARM_ADD12:
+        put(image, field, (old & 0xFFC003FF) | ((u32(to) & 0xFFF) << 10))
+    else:
+        return .Err("unsupported arm64 relocation $kind")
+    .Ok(())
+
+## Puts the trap `code` into the instruction at `at` of `image`, which stops the program: on
+## arm64 it has room for a number, which a signal's handler reads there. x86's `ud2` has
+## none.
+pub fn trap_at(target: Target, image: &mut List[u8], at: usize, code: u32) -> void:
+    # `udf #0x108`, as QBE writes it.
+    if target.arm64 && u32_at(image, at) == 0x0108:
+        put(image, at, 0x0100 + code)
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    fn field(arm64: bool, old: u32, at: usize, to: i64, kind: u32) -> Result[u32, string]:
+        let mut image = List::filled(8 + at + 4, 0u8)
+        put(&mut image, 8 + at, old)
+        relocate(Target { arm64, page: 4096 }, &mut image, 8, at, to, kind)?
+        .Ok(u32_at(&image, 8 + at))
+
+    it("writes a field as the processor reads it"):
+        assert_equal(field(false, 0, 100, 60, PC32), .Ok(0xFFFFFFD8))
+        assert_equal(field(false, 0, 100, 160, PLT32), .Ok(60))
+        # bl, adrp x3, add x3, x3
+        assert_equal(field(true, 0x94000000, 8, 4, ARM_CALL26), .Ok(0x97FFFFFF))
+        assert_equal(field(true, 0x90000003, 8, 0x5678, ARM_ADRP21), .Ok(0xB0000023))
+        assert_equal(field(true, 0x91000063, 8, 0x5678, ARM_ADD12), .Ok(0x9119E063))
+
+    it("refuses a place out of reach, and a kind that the processor has not"):
+        for (kind, to) in [(PC32, +0x80000008), (ARM_CALL26, 0x8000008), (ARM_CALL26, 10)]:
+            assert(field(true, 0, 8, to, kind).is_err())
+        assert(field(true, 0, 8, 0x100001000, ARM_ADRP21).is_err())
+        for kind in [0u32, 9, 11]:
+            assert(field(false, 0, 8, 8, kind).is_err())

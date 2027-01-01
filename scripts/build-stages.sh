@@ -3,9 +3,7 @@
 # (scripts/stage0.sh), into target/stages/ where hd and tests load them
 # (`hd_stages::StageDir`). Run it before cargo in a new checkout, and after an
 # edit of a stage's inputs; run `--check` (as `.githooks/pre-commit` does) to
-# verify no stage is missing or older than its sources. With `--hd` it leaves
-# out `page`, the largest one, which only the website's compiler embeds
-# (`hd_stages`'s `page` feature).
+# verify no stage is missing or older than its sources.
 #
 # For each stage it writes to target/stages/:
 #   NAME.wasm           the module, which runs on V8 and on hd's own engine
@@ -40,12 +38,10 @@ unset HD_STAGES HD_STD
 
 root="$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)"
 mode=build
-without=
 for arg in "$@"; do
   case "$arg" in
-    --hd) without=page ;;
     --check) mode=check ;;
-    *) echo "build-stages.sh: it takes --hd, --check, or nothing" >&2; exit 1 ;;
+    *) echo "build-stages.sh: it takes --check, or nothing" >&2; exit 1 ;;
   esac
 done
 out="$root/target/stages"
@@ -124,10 +120,9 @@ manifest_files=
 while read -r name inputs; do
   [[ "$name" == *: ]] || continue
   name="${name%:}"
-  if [[ "$inputs" != *" src/bin/${name}_files.hd"* && "$name" != page ]]; then
+  if [[ "$inputs" != *" src/bin/${name}_files.hd"* ]]; then
     manifest_files+="$name.wasm"$'\n'
   fi
-  [[ "$name" != "$without" ]] || continue
   made="$name.wasm" texts=
   if [[ "$inputs" == *" src/bin/${name}_files.hd "* ]]; then made="$name.files"; fi
   if [[ "$inputs" == *" of "* ]]; then
@@ -196,7 +191,7 @@ if [[ "$mode" == check ]]; then
       [[ -n "$item" ]] || continue
       echo "build-stages.sh: $item is missing or older than its sources" >&2
     done <<< "$old_stages"
-    echo "run: bash scripts/build-stages.sh${without:+ --hd}" >&2
+    echo "run: bash scripts/build-stages.sh" >&2
     exit 1
   fi
   exit 0
@@ -208,7 +203,8 @@ fi
 hd="$(bash "$root/scripts/stage0.sh")"
 cores="${HD_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
 at_once=$((cores < 4 ? cores : 4))
-export root out hd HD_CACHE="$out/cache" HD_JOBS=$(((cores + 1) / 2))
+# hd's own package may use `std.rt` (`module.rt.own-compiler`).
+export root out hd HD_CACHE="$out/cache" HD_JOBS=$(((cores + 1) / 2)) HD_BOOTSTRAP=1
 export -f build
 # The largest first, so that none of them starts last and runs alone. When one
 # fails, the others still finish, and xargs gives the failure.

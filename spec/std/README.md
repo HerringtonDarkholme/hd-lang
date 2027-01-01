@@ -110,6 +110,7 @@ raises with a category other than `explicit-panic`.
 | `fn_call`, `fn_mut_call` | the bodies of `Fn.call` and `FnMut.call_mut`: a call through a function value's code and environment, whose layout only the compiler knows ([`fn.trait.decl`](../lang/07-functions.md#r-fn.trait.decl), [`fn.trait.mut.decl`](../lang/07-functions.md#r-fn.trait.mut.decl)) |
 | `ref_identity` | the identity of a reference's place, which `deep_equal` keys its visited pairs by; the checker reads it from the reference |
 | `mem_ref_address` | the address of a borrowed place, used for scalar scratch storage and returned by `MembersRecord.id` for a member directory's static record ([`annot.structure.members.id`](../lang/14-annotations.md#r-annot.structure.members.id)) |
+| `mem_keep` | a use of a value that an address in C's hands needs: the value is dropped after it, and only the compiler places drops |
 | `caller_location`, `caller_args` | `Location::caller()` and `Location::caller_args()` in `std.meta`: the call site of the enclosing `@track_caller` function, which only the compiler knows ([`fn.caller.location`](../lang/07-functions.md#r-fn.caller.location)) |
 | `descriptor_glue_mask` | the checked report's mask of a block descriptor's glue bits, which the compiler lays out |
 | `step_sent`, `step_pick`, `task_step_frame` | a step's frame, the step instance's dispatcher over the suspending lifted closures, and the host's run of a frame in a step instance ([Steps](remote.md#steps)): the closures' numbers and code, which only the compiler knows, and a host operation |
@@ -131,6 +132,7 @@ program calls them.
 | `map_hash_seed` in `std.rt` | `() -> u64` | a fresh map seed mixed from the run seed and a per-run counter ([`std-hash.map.seed-new`](hash.md#r-std-hash.map.seed-new)) |
 | `step_mode` | `() -> u8` | how the host runs a step of `std.durable`: 0 in place, 1 in a step instance ([Steps](remote.md#steps)), 2 not at all, in a step instance ([`std-durable.step-do.nested`](durable.md#r-std-durable.step-do.nested)); only `std.durable` calls it |
 | `snapshot_update` | `(text: string) -> bool` | the update run's side of [`snapshot`](testing.md#r-std-testing.snapshot.update): in an update run of an `it` test case it records `text` and the call's place and returns true, else it returns false; only `std.testing` calls it |
+| `host_scope` | `(capability: string) -> string` | what the program may reach by calls of the host capability that std makes itself: `*` for everything, or `=` and the entries of its grant, a NUL before each; empty where the host keeps every call, as for a journal, a replay or a test case's directory. Only std's own providers call it, and they check each call against it |
 
 **Test-runner hooks.** `std.testing` reaches the test runner through the
 host capabilities `TestRunner` and `TestExecution`

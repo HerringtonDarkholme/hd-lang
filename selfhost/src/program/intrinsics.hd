@@ -48,6 +48,7 @@ let READS_ONLY: List[string] = [
     "bytes_mismatch",
     "bytes_slice",
     "string_from_bytes",
+    "host_scope",
     "string_lower",
     "string_upper",
     "char_from_scalar",
@@ -88,7 +89,7 @@ pub fn lends_all(key: string) -> bool:
     if key == "thread_spawn":
         return false
     match memory_of(key):
-        .None => measures(key) || key == "bytes_len" || key == "bytes_at"
+        .None => measures(key) || key == "bytes_len" || key == "bytes_at" || key == "mem_keep"
         _ => true
 
 ## What a call of intrinsic `key` is to the byte buffers (`Action`). `byte`
@@ -120,6 +121,8 @@ tests:
             assert(written(key).is_none() && !reads_only(key) && !lends_all(key), reason=key)
         for key in ["mem_load_u16", "ptr_offset", "ptr_size_of"]:
             assert(reads_only(key) && lends_all(key), reason=key)
+        # A use of its argument that no pass may remove (`std.rt.keep_alive`).
+        assert(lends_all("mem_keep") && !reads_only("mem_keep"))
         # Each gives back what it is given in a form no table follows.
         assert(reads_only("ptr_mut") && !lends_all("ptr_mut") && !lends_all("thread_spawn"))
 
@@ -155,8 +158,6 @@ pub fn lowering(key: string) -> Lowering:
         "ptr_ref" => .Reference(0b1)
         "mem_copy" => .Raw(0b11)
         "mem_fill" => .Raw(0b1)
-        "os_wait_u32" => .Raw(0b1)
-        "os_notify" => .Raw(0b1)
         "ptr_read" => .Raw(0b1)
         "ptr_write" => .Raw(0b1)
         # A fence names no address.

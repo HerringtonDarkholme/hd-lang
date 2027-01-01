@@ -8,7 +8,7 @@
 //! and the session cases of `spec/conformance/cli`.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use hd_base::wire::Reader;
 use hd_driver::Host;
@@ -18,8 +18,6 @@ use hd_run::{HostSetup, Outcome};
 
 use hd_host::internals::Shared;
 use hd_host::{EngineConfig, HostIo, NativeEngine, NativeSession, Ran, thread_stack};
-use hd_stages::{Program, StageRunner as _};
-use hd_stages_native::Stages;
 use hd_testkit::stages::{Goal, Wanted, build};
 
 #[path = "session_parity_tests.rs"]
@@ -103,18 +101,9 @@ pub(crate) enum Event {
     End(End),
 }
 
-pub(crate) fn durable_stage() -> Box<dyn hd_stages::Front> {
-    static STAGES: OnceLock<Stages> = OnceLock::new();
-    let stages = STAGES.get_or_init(|| {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/stages/native");
-        Stages::kept(dir.as_ref(), &[Program::Durable], |why| panic!("{why}"))
-    });
-    stages.tool(Program::Durable).expect("durable stage")
-}
-
 /// Decodes a REPL journal through `durable` stage job `op::SESSION_DECODE`.
 pub(crate) fn decode_journal(bytes: &[u8]) -> (usize, Vec<(u32, Event)>) {
-    let stage = hd_stages::durable::session(durable_stage());
+    let stage = crate::durable_stage::of_session();
     let mut job = Vec::with_capacity(1 + bytes.len());
     job.push(op::SESSION_DECODE);
     job.extend_from_slice(bytes);
@@ -211,6 +200,7 @@ pub(crate) fn with_session(body: impl FnOnce(&mut NativeSession, &Streams) + Sen
                     out: Box::new(streams.out.clone()),
                     err: Box::new(streams.err.clone()),
                     input: None,
+                    process: false,
                 };
                 let setup = HostSetup {
                     grants: hd_run::Grants::default(),
@@ -218,7 +208,7 @@ pub(crate) fn with_session(body: impl FnOnce(&mut NativeSession, &Streams) + Sen
                     args: Vec::new(),
                     program: String::new(),
                 };
-                let journal = hd_stages::durable::session(durable_stage());
+                let journal = crate::durable_stage::of_session();
                 let mut session = engine.session(&setup, io, journal).expect("session");
                 // Tear down the session normally before resuming a failed
                 // assertion on the test thread, rather than unwinding through

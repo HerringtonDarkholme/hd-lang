@@ -594,6 +594,7 @@ fn run(
         out: Box::new(Shared::default()),
         err: Box::new(err.clone()),
         input: None,
+        process: false,
     };
     let recorder = Recorder {
         failure,
@@ -835,6 +836,7 @@ fn waited(
         out: Box::new(Shared::default()),
         err: Box::new(err.clone()),
         input: None,
+        process: false,
     };
     let mut instance = engine
         .instantiate_with_bindings(&module, &setup(), io, bindings)
@@ -1257,6 +1259,7 @@ fn opened(engine: &NativeEngine, body: &[I<'_>]) -> Opened {
         out: Box::new(Shared::default()),
         err: Box::new(err.clone()),
         input: None,
+        process: false,
     };
     let mut instance = engine
         .instantiate_with_bindings(&module, &setup(), io, bindings)

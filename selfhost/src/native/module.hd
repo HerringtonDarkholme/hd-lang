@@ -1,0 +1,156 @@
+## What the compile of a module needs to know of it besides its code: where its program is,
+## and where the engine puts an instance's part of the heap.
+##
+## Cost: a step for each section and each import.
+use pkg.hash.le.u32_at
+use pkg.low.program.{
+    FUNCTION,
+    GLOBALS,
+    GLOBAL_ROW,
+    IMPORTS,
+    IMPORT_ROW,
+    KNOWN,
+    KNOWN_ROW,
+    LIMITS_ROW,
+    MEMORIES,
+    MEMORY,
+    Program,
+    SHARED,
+    TABLE,
+    TABLES,
+    TYPED,
+    program_at,
+}
+use pkg.qbe.layout.{REL_RESULTS, STORE, TYPED_ENTRY}
+use pkg.types.wire.cursor
+
+## The custom sections' number, and that of the one with the code.
+pub let CUSTOM: u8 = 0
+pub let CODE_SECTION: u8 = 10
+
+## A section of a module: its number, and where it, what it holds, and the next one start.
+pub struct Section:
+    pub id: u8
+    pub start: usize
+    pub at: usize
+    pub end: usize
+
+## The sections of `module`, or none if it is cut.
+pub fn sections(module: &List[u8]) -> List[Section]?:
+    let mut out: List[Section] = []
+    let mut at = cursor(8, module.len())
+    while !at.at_end():
+        start := at.pos()
+        id := at.u8(module)
+        size := usize(at.small(module))
+        from := at.pos()
+        at.skip(size)
+        if !at.ok():
+            return .None
+        out.push(Section { id, start, at: from, end: from + size })
+    .Some(out)
+
+impl Section:
+    ## Where the bytes after the name of a custom section are, if it is `name`'s.
+    pub fn after(&self, module: &List[u8], name: string) -> usize?:
+        want := name.to_utf8()
+        let mut inside = cursor(self.at, self.end)
+        if self.id != CUSTOM || inside.small(module) != u64(want.len()):
+            return .None
+        at := inside.pos()
+        if is_at(module, at, self.end, &want): .Some(at + want.len()) else: .None
+
+## Where the custom section `name` of `module` has its bytes, if there is one.
+pub fn section(module: &List[u8], name: string) -> (usize, usize)?:
+    for section in sections(module)?:
+        for at in section.after(module, name):
+            return .Some((at, section.end))
+    .None
+
+fn is_at(module: &List[u8], at: usize, end: usize, want: &List[u8]) -> bool:
+    if end - at < want.len():
+        return false
+    for k in 0..want.len():
+        if module[at + k] != want[k]:
+            return false
+    true
+
+## What a program says of itself.
+pub struct Shape:
+    ## How many functions it has, how many of them are imports, and how many the outside knows.
+    pub functions: usize
+    pub imported: usize
+    pub known: usize
+    ## Where an instance's part of the heap ends, or 0 if it is in a context of its own.
+    pub end: i64
+
+# The bytes for the results that no register holds (`crates/hd_engine/src/layout.rs`).
+let RESULTS_SIZE: i64 = 16384
+# No instance's part is below this, as others of its store have theirs there.
+let BESIDE_END: i64 = -0x10000000
+
+fn rows(program: &Program, part: usize, words: usize) -> usize:
+    program.part(part)._1 / (4 * words)
+
+# How many functions and memories a program imports, and whether it imports a table.
+fn imports(bytes: &List[u8], program: &Program) -> (usize, usize, bool):
+    let (at, size) = program.part(IMPORTS)
+    let (functions, memories, with_table) = (0usize, 0usize, false)
+    for row in 0..size / (4 * IMPORT_ROW):
+        kind := u32_at(bytes, at + 4 * (IMPORT_ROW * row + 4))
+        if kind == FUNCTION:
+            functions += 1
+        else if kind == MEMORY:
+            memories += 1
+        else if kind == TABLE:
+            with_table = true
+    (functions, memories, with_table)
+
+# Whether one of a program's first `count` memories is not shared.
+fn has_unshared(bytes: &List[u8], program: &Program, count: usize) -> bool:
+    let (at, _) = program.part(MEMORIES)
+    for row in 0..count:
+        if u32_at(bytes, at + 4 * LIMITS_ROW * row) & SHARED == 0:
+            return true
+    false
+
+## The shape of the program that starts at `at`, or why no image of it can be.
+pub fn shape_of(bytes: &List[u8], at: usize) -> Result[Shape, string]:
+    program := program_at(bytes, at)
+    let (functions, memories, with_table) = imports(bytes, &program)
+    # One that has another's memory or table gets its place from the process that runs it.
+    beside := if program.os_memory: with_table else: has_unshared(bytes, &program, memories)
+    if beside:
+        return .Err("a module that shares another's memory has no image")
+    let end: i64 = 0
+    if !program.os_memory:
+        let (tables_at, tables_size) = program.part(TABLES)
+        tables := tables_size / (4 * LIMITS_ROW)
+        # At most 16 bytes for each place, above the store's part if they have room there.
+        places := (
+            rows(&program, GLOBALS, GLOBAL_ROW)
+            + rows(&program, MEMORIES, LIMITS_ROW)
+            + tables
+            + functions
+            + 2
+        )
+        size := 16 * i64(places)
+        let first = STORE
+        if -size < STORE + REL_RESULTS + RESULTS_SIZE:
+            end = STORE
+            first = STORE - size
+        # Then the table that only typed code calls through, from a multiple of 4096 on.
+        typed := if tables > 0 && u32_at(bytes, tables_at) & TYPED != 0:
+            i64(u32_at(bytes, tables_at + 4))
+        else:
+            0
+        if first - TYPED_ENTRY * typed - 4096 <= BESIDE_END:
+            return .Err("the module has too many globals and tables")
+    .Ok(
+        Shape {
+            functions: usize(u32_at(bytes, at + 8)),
+            imported: functions,
+            known: rows(&program, KNOWN, KNOWN_ROW),
+            end,
+        },
+    )

@@ -141,18 +141,18 @@ impl Limits:
         all.sort_by_key(fn(entry): entry._0)
         all
 
-    pub fn write(&self, w: &mut Writer) -> void:
-        all := self.sorted()
-        w.len(all.len())
-        for (key, limit) in all:
-            w.str(key)
+    ## Each limited trait with its scopes, or none for one that is denied, as a
+    ## durable run pins them.
+    pub fn pinned(&self) -> List[(string, List[string]?)]:
+        [for (key, limit) in self.sorted() => (
+            key,
             match limit:
-                .Only(scopes) =>
-                    w.u8(1)
-                    w.len(scopes.len())
-                    for scope in scopes:
-                        w.str(scope)
-                _ => w.u8(0)
+                .Only(scopes) => .Some(scopes)
+                _ => .None
+        )]
+
+    pub fn write(&self, w: &mut Writer) -> void:
+        put_limits(w, &self.pinned())
 
     ## As the JavaScript host reads them: `false`, or the scopes.
     pub fn json(&self) -> Json:
@@ -166,6 +166,17 @@ impl Limits:
                     _ => .Bool(false)
             )
         .Object(fields)
+
+## Writes each limited trait with its scopes, or none for one that is denied.
+pub fn put_limits(w: &mut Writer, limits: &List[(string, List[string]?)]) -> void:
+    w.len(limits.len())
+    for (key, scopes) in limits:
+        w.str(key)
+        w.u8(if scopes.is_some(): 1 else: 0)
+        for scopes in scopes.as_ref():
+            w.len(scopes.len())
+            for scope in scopes:
+                w.str(*scope)
 
 tests:
     use pkg.command.machine.FakeLauncher

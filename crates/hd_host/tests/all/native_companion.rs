@@ -706,6 +706,7 @@ fn run_values(
         out: Box::new(std::io::sink()),
         err: Box::new(err.clone()),
         input: None,
+        process: false,
     };
     let mut instance = engine
         .instantiate_with_bindings(&module, &setup(), io, bindings)
@@ -850,6 +851,7 @@ fn run_handles(body: &[wasm_encoder::Instruction<'static>]) -> (Outcome, String,
         out: Box::new(std::io::sink()),
         err: Box::new(err.clone()),
         input: None,
+        process: false,
     };
     let mut instance = engine
         .instantiate_with_bindings(&module, &setup(), io, bindings)

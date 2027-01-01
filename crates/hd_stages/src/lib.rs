@@ -2,8 +2,7 @@
 //! modules that the last release built (`scripts/build-stages.sh`). Native
 //! binaries and tests load them from files (`lib/stages/`, `$HD_HOME/stages/`,
 //! `HD_STAGES`, or `target/stages/`) through [`StageDir`], verified against
-//! `hd-stages.manifest`, so editing `selfhost/` rebuilds no Rust. Only
-//! `hd_web` (`feature = "page"`) embeds its packed `page` stage.
+//! `hd-stages.manifest`, so editing `selfhost/` rebuilds no Rust.
 //!
 //! `hd_stages_native` runs them in process, as the shipped `hd` does.
 //! [`node`] runs them in a Node process: `hd_command`'s builds without
@@ -21,8 +20,6 @@ use std::sync::OnceLock;
 use hd_base::{Hash128, SliceSort as _, hash128};
 
 pub mod columns;
-#[cfg(feature = "node")]
-pub mod durable;
 pub mod host_abi;
 #[cfg(feature = "node")]
 pub mod node;
@@ -53,17 +50,14 @@ pub enum Program {
     /// top-level compilation orchestration (`pkg.driver.run`), module discovery,
     /// diagnostics ordering/rendering, and source frame placement ([`Texts`]).
     Driver,
-    /// The playground's combined stage module (`selfhost/src/bin/page_stage.hd`),
-    /// embedded packed in `hd_web` and run natively by `hd_web`'s tests ([`testing::page`]).
-    Page,
     /// The host bindings' generators, an instance per command that writes
     /// one. No stage of a build either.
     HostAbi,
     /// One command's use of the compile cache, an instance per command
     /// (`crates/hd_cache/src/packed.rs`).
     Cache,
-    /// The engine of a durable run, an instance per run ([`durable`]). No
-    /// stage of a build.
+    /// The engine of a durable run and the record of a REPL's session, which
+    /// only `hd_host`'s tests run: `hd` has them in its own program.
     Durable,
     /// The panic line-table formatter embedded into standalone executables and
     /// mapped lazily only on a panic (`selfhost/src/bin/frames_stage.hd`).
@@ -93,10 +87,9 @@ pub enum Program {
 impl Program {
     /// The programs that a command of a shipped `hd` may run: all but those for
     /// tests, and [`Program::Hd`].
-    pub const RUN: [Program; 9] = [
+    pub const RUN: [Program; 8] = [
         Program::Cache,
         Program::Code,
-        Program::Durable,
         Program::Frames,
         Program::Front,
         Program::HdNative,
@@ -145,7 +138,6 @@ impl Program {
             Program::Opt => "opt",
             Program::Code => "code",
             Program::Driver => "driver",
-            Program::Page => "page",
             Program::HostAbi => "host_abi",
             Program::Cache => "cache",
             Program::Durable => "durable",
@@ -405,7 +397,7 @@ impl StageDir {
 
     /// [`Program::RUN`], with the program `hd` of this folder.
     #[must_use]
-    pub fn run(&self) -> [Program; 9] {
+    pub fn run(&self) -> [Program; 8] {
         Program::RUN.map(|program| match program {
             Program::HdNative => self.command(),
             other => other,

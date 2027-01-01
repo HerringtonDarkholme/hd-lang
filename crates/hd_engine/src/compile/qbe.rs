@@ -98,6 +98,16 @@ unsafe extern "C" {
     ) -> c_int;
     fn qbe_error() -> *const c_char;
     fn qbe_done();
+    fn qbe_code(il: *const u32, count: usize, out: *mut [u64; 2]) -> c_int;
+}
+
+/// The address of QBE's function `name`, for hd's own program.
+pub(crate) fn function(name: &str) -> Option<usize> {
+    match name {
+        "qbe_code" => Some(qbe_code as *const () as usize),
+        "qbe_done" => Some(qbe_done as *const () as usize),
+        _ => None,
+    }
 }
 
 /// A symbol's number, and its place. One that is not global is a constant, or

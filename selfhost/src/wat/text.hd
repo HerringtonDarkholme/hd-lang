@@ -1,0 +1,146 @@
+## The names, the strings and the numbers of Wasm's text format
+## ([WebAssembly core, 6.3](https://webassembly.github.io/spec/core/text/values.html)),
+## as `wasm-tools print` writes them.
+##
+## Cost: O(what it writes).
+use std.collections.Set
+use pkg.host_abi.sections.Span
+use pkg.types.bytes_out.{BytesOut, bytes_out}
+use pkg.types.wire.{Cursor, cursor}
+
+## A function's name: how the text refers to it, and what it says more where
+## that is not the name.
+pub struct Name:
+    pub refers: List[u8]
+    pub more: List[u8]
+
+## The functions' names, from the section `name`. One that another function has
+## too, or that is no name in a text, is written with the function's number.
+pub fn names_of(held: &List[u8], all: &List[Span]) -> Map[u32, Name]:
+    let mut names: Map[u32, Name] = {}
+    for s in all:
+        if !s.is_named(held, &["name"]):
+            continue
+        let mut c = cursor(s.from, s.to)
+        _ := text_of(held, &mut c)
+        while c.ok() && !c.at_end():
+            part := c.u8(held)
+            size := usize(c.small(held))
+            if part != 1:
+                c.skip(size)
+                continue
+            let mut used: Set[string] = Set::new()
+            for _ in 0..c.small(held):
+                index := u32(c.small(held))
+                name := text_of(held, &mut c)
+                if !c.ok():
+                    break
+                alone := used.insert(name) && name != "" && !name.starts_with("#")
+                names[index] = name_of(index, name, alone)
+    names
+
+fn name_of(index: u32, name: string, alone: bool) -> Name:
+    let mut refers = bytes_out(name.len() + 4)
+    let mut more = bytes_out(0)
+    if alone && name.bytes().all(fn(b): in_name(*b)):
+        refers.str_raw("$")
+        refers.str_raw(name)
+    else:
+        refers.str_raw("$\"")
+        if !alone:
+            refers.str_raw("#func$index ")
+            more.str_raw(" (@name \"")
+            escaped(&mut more, name)
+            more.str_raw("\")")
+        escaped(&mut refers, name)
+        refers.str_raw("\"")
+    Name { refers: refers.done(), more: more.done() }
+
+# Whether a name has `b` without quotes.
+fn in_name(b: u8) -> bool:
+    b > 0x20 && b < 0x7F && !"\"(),;[]{}".to_utf8().contains(&b)
+
+pub fn escaped(out: &mut BytesOut, text: string) -> void:
+    for c in text.chars():
+        v := c.to_u32()
+        if v >= 0x20 && v < 0x7F && c != '"' && c != '\\':
+            out.u8(u8(v))
+        else:
+            out.str_raw("\\u{${v:x}}")
+
+pub fn text_of(held: &List[u8], c: &mut Cursor) -> string:
+    n := c.small(held)
+    if n > u64(c.left()):
+        c.skip(c.left() + 1)
+        return ""
+    string::from_utf8_lossy(c.raw(held, usize(n)))
+
+pub fn signed_text(out: &mut BytesOut, n: i64) -> void:
+    if n < 0:
+        out.str_raw("-")
+    out.decimal(if n < 0: 0u64.wrapping_sub(u64(n)) else: u64(n))
+
+## The float of `bits`, with so many bits of exponent and of fraction, in
+## hexadecimal, and as `shown` in a comment.
+pub fn float(
+    out: &mut BytesOut,
+    bits: u64,
+    exponent_bits: u32,
+    fraction_bits: u32,
+    shown: string,
+) -> void:
+    mask := (u64(1) << exponent_bits) - 1
+    raised := bits >> fraction_bits & mask
+    fraction := bits & ((u64(1) << fraction_bits) - 1)
+    bias := i64(mask >> 1)
+    out.str_raw(" ")
+    if bits >> (exponent_bits + fraction_bits) & 1 == 1:
+        out.str_raw("-")
+    if raised == mask:
+        if fraction == 0:
+            out.str_raw("inf")
+        else if fraction == u64(1) << (fraction_bits - 1):
+            out.str_raw("nan")
+        else:
+            out.str_raw("nan:0x${fraction:x}")
+    else if raised == 0 && fraction == 0:
+        out.str_raw("0x0p+0")
+    else:
+        # The fraction's bits from the top.
+        let rest = fraction << (64 - fraction_bits)
+        let exponent = i64(raised) - bias
+        out.str_raw("0x1")
+        if rest != 0:
+            if raised == 0:
+                # A subnormal number has no 1 before its fraction.
+                zeros := rest.leading_zeros()
+                rest = rest << zeros << 1
+                exponent -= i64(zeros)
+            out.str_raw(".")
+            while rest != 0:
+                out.u8(hex(u8(rest >> 60)))
+                rest = rest << 4
+        out.str_raw(if exponent < 0: "p" else: "p+")
+        signed_text(out, exponent)
+    out.str_raw(" (;=")
+    out.str_raw(plain(shown))
+    out.str_raw(";)")
+
+pub fn hex(digit: u8) -> u8:
+    if digit < 10: 0x30 + digit else: 0x57 + digit
+
+# A float as `Display` shows it, with neither an exponent nor a fraction of 0.
+fn plain(shown: string) -> string:
+    let (number, raised) = shown.split_once("e").unwrap_or((shown, "0"))
+    let (whole, part) = number.split_once(".").unwrap_or((number, ""))
+    fraction := if part == "0": "" else: part
+    exponent := raised.strip_prefix("+").unwrap_or(raised).parse::[i32]().unwrap_or(0)
+    let (sign, whole) = match whole.strip_prefix("-"):
+        .Some(rest) => ("-", rest)
+        .None => ("", whole)
+    if exponent == 0:
+        return "$sign$whole${(if fraction == "": "" else: ".$fraction")}"
+    digits := "$whole$fraction"
+    if exponent < 0:
+        return "${sign}0.${"0".repeat(usize(-exponent) - whole.len())}$digits"
+    "$sign$digits${"0".repeat(usize(exponent) - fraction.len())}"

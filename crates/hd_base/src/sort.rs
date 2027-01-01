@@ -3,8 +3,8 @@
 //!
 //! The standard library's sorts are fast but large: each instantiation, a
 //! pair of element type and comparison closure, carries its own copy of
-//! driftsort or ipnsort, about 1.6 KB of the browser compiler's gzip
-//! download; replacing ninety of them cut 109 KB (#49). This sort stays
+//! driftsort or ipnsort, about 1.6 KB of a compressed binary;
+//! replacing ninety of them cut 109 KB (#49). This sort stays
 //! generic over the closure, so comparisons are still inlined, but each
 //! instantiation is small: insertion sort up to `SMALL` elements, and
 //! above that a bottom-up merge sort of `u32` positions followed by one

@@ -3,11 +3,10 @@
 //! (`docs/compiler/engines-and-test-runner.md` §19), the live-execution journal
 //! (`docs/compiler/live-execution.md` §4), and what a host and a durable run
 //! say to each other (`durable`; `docs/compiler/durable-runs.md`). No
-//! engine lives here: hd's own is in `hd_host`, the browser's in `hd_web`.
+//! engine lives here: hd's own is in `hd_host`.
 
 // Only the signal actions are unsafe: their registration (`signals`) and
-// the leaked slots they read (`groups`); and on Windows, a run's
-// byte-range lock (`durable::files`).
+// the leaked slots they read (`groups`).
 #![deny(unsafe_code)]
 
 pub mod artifact;
