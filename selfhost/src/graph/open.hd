@@ -13,6 +13,7 @@
 use std.collections.Set
 use std.mem.replace
 use pkg.diag.rows.write_rows
+use pkg.graph.flags.{OPEN_BOOTSTRAP, OPEN_SINGLE_FILE}
 use pkg.graph.project.{NONE, Owner, optional, owner}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.modules.graph.{Graph, build}
@@ -173,7 +174,8 @@ pub fn opening(bytes: List[u8], at: usize, ask: fn(string) -> List[u8]) -> Openi
     r.seek(at)
     let (mut packages, mut sets) = read_packages(&mut r)
     owners := [for _ in &packages => owner(&mut r)]
-    single_file := r.u8() != 0
+    of_run := r.u8()
+    single_file := of_run & OPEN_SINGLE_FILE != 0
     checked := r.u8() != 0
     report := r.u8() != 0
     let profile: List[string]? = if r.u8() == 0: .None else: .Some(texts(&mut r))
@@ -203,7 +205,8 @@ pub fn opening(bytes: List[u8], at: usize, ask: fn(string) -> List[u8]) -> Openi
         source: owner.source,
         traits: [for (path, _, library) in &owner.listed => (path, library)],
     }]
-    table := discover(packages)
+    let mut table = discover(packages)
+    table.bootstrap = of_run & OPEN_BOOTSTRAP != 0
     settings := Settings { single_file, profile: profile.clone(), hosts }
     known := Decided {
         keys: keys(&table, &settings),

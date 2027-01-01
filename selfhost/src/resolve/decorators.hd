@@ -24,7 +24,6 @@ use pkg.resolve.item.{
     TypeAttrs,
     Variant,
 }
-use pkg.resolve.known.runtime_module
 use pkg.resolve.literal.literal_text
 use pkg.resolve.lower.{segments, ty}
 use pkg.resolve.resolver.Res
@@ -813,7 +812,7 @@ fn check_target(l: &mut Lower, n: usize, place: &Place) -> bool:
                 )
         else if name == "extern":
             # `module.rt.extern`.
-            if !runtime_module(l.module):
+            if !l.may_call_c():
                 l.error(
                     "unknown-name",
                     span,

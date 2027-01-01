@@ -375,6 +375,12 @@ runs their stages from files (`hd_stages::StageDir`): the front stage
 the optimizer stage and the code stage. To try an edit of one, run
 `scripts/build-stages.sh`: no Rust crate needs rebuilding.
 
+The compiler's package calls C functions and uses `std.rt`
+(`module.rt.own-compiler`), which `hd` takes from it alone and only with
+`HD_BOOTSTRAP=1` in the environment: `cd selfhost && HD_BOOTSTRAP=1 hd check`.
+`scripts/build-stages.sh` and CI set it. Its results have keys of their own in
+the cache.
+
 - **Nothing stands in for a stage.** What it fails on is an internal error
   that names the stage and the file or the unit.
 - **Without `--features native`** the stages run in one Node process, which
