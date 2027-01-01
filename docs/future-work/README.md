@@ -18,10 +18,9 @@ Parked work is labelled `parked` on its own GitHub issue.
 - [Standard Library](STDLIB.md): the bar std meets and the shared module convention.
 - [Decimal](DECIMAL.md): the proposed `std.decimal` money type, with its checked package.
 
-Better native performance is a goal. Native code comes from QBE, which reads
-the program's Wasm; the next step gives QBE lowered TIR
-([docs/compiler/tir-v2.md](../compiler/tir-v2.md#lowered-tir-what-a-backend-reads))
-directly, with no Wasm between (#3384). Not planned: a general-purpose IR optimizer in
+Better native performance is a goal. Native code comes from QBE, which
+reads what `low` makes of lowered TIR, with no Wasm between
+([selfhost/src/low/DESIGN.md](../../selfhost/src/low/DESIGN.md)). Not planned: a general-purpose IR optimizer in
 hd; direct TLS streams; compile-time evaluation (`const fn` or `comptime`),
 which measured no gain that folding constant facts and inlining derived
 walks can't reach (#3186).

@@ -71,7 +71,9 @@ pub(crate) fn fail(message: &str) -> ExitCode {
 /// default main-thread stacks are 1 MiB), commands keep the dedicated
 /// `WORKER_STACK` thread.
 pub fn main() -> ExitCode {
+    #[cfg(not(target_os = "linux"))]
     work::return_freed_memory();
+    work::allow_huge_pages();
     let work = work::start();
     let trace = work::start_trace();
     #[cfg(feature = "native")]

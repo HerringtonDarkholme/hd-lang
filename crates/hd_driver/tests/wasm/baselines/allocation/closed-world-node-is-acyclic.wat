@@ -5,7 +5,7 @@
   (func $make (result i32) (local $t0 i32)
     ;; 10 |     box(Node { next: .None })
     i32.const 4
-    i32.const -2147450879
+    i32.const 32769
     call $rt:new/class-1
     local.tee $t0
     i32.const 0
