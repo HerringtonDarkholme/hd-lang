@@ -16,7 +16,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "crossing_number[fn((string)) -> string]" (func $"crossing_number[fn((string)) -> string]" (param i64 i32) (result i64)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl dyn Workers.run[u32]" (func $"impl dyn Workers.run[u32]" (param i32 i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl dyn Workers.run[string]" (func $"impl dyn Workers.run[string]" (param i32 i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
@@ -761,7 +761,7 @@
                   local.set $t5
                   i32.const 24
                   i32.const -2147450878
-                  call $rt:new/class-2
+                  call $rt:new/class-3
                   local.tee $t4
                   i32.const 41
                   i32.store $heap
@@ -978,7 +978,7 @@
                 local.set $t5
                 i32.const 24
                 i32.const -2147483646
-                call $rt:new/class-2
+                call $rt:new/class-3
                 local.tee $t3
                 i32.const 42
                 i32.store $heap

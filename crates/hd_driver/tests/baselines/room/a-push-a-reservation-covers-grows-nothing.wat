@@ -4,7 +4,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve[i64]" (func $"impl[T] List[T].reserve[i64]" (param i32 i32)))
-  (import "fixture" "rt:new/class-6" (func $rt:new/class-6 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-11" (func $rt:new/class-11 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[usize]" (func $"impl[T < Debug] Debug for List[T].debug[usize]" (param i32 i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
@@ -360,7 +360,7 @@
     end
     i32.const 88
     i32.const 1
-    call $rt:new/class-6
+    call $rt:new/class-11
     local.tee $t1
     local.get $block
     i32.store $heap
@@ -524,7 +524,7 @@
     end
     i32.const 88
     i32.const 1
-    call $rt:new/class-6
+    call $rt:new/class-11
     local.tee $t1
     local.get $block
     i32.store $heap
@@ -689,7 +689,7 @@
     end
     i32.const 88
     i32.const 1
-    call $rt:new/class-6
+    call $rt:new/class-11
     local.tee $t1
     local.get $block
     i32.store $heap
@@ -928,7 +928,7 @@
     end
     i32.const 88
     i32.const 1
-    call $rt:new/class-6
+    call $rt:new/class-11
     local.tee $t1
     local.get $block
     i32.store $heap
@@ -1092,7 +1092,7 @@
     end
     i32.const 88
     i32.const 1
-    call $rt:new/class-6
+    call $rt:new/class-11
     local.tee $t1
     local.get $block
     i32.store $heap
@@ -1264,7 +1264,7 @@
     end
     i32.const 88
     i32.const 1
-    call $rt:new/class-6
+    call $rt:new/class-11
     local.tee $t1
     local.get $block
     i32.store $heap
@@ -1428,7 +1428,7 @@
     end
     i32.const 88
     i32.const 1
-    call $rt:new/class-6
+    call $rt:new/class-11
     local.tee $t1
     local.get $block
     i32.store $heap

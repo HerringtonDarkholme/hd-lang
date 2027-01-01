@@ -17,7 +17,7 @@
   (import "fixture" "str_eq" (func $str_eq (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[string, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[string, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-7" (func $rt:new/class-7 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].swap[string]" (func $"impl[T] List[T].swap[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T] T?.expect[&string]" (func $"impl[T] T?.expect[&string]" (param i32 i32 i32) (result i32)))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
@@ -696,7 +696,7 @@
       local.set $t4
       i32.const 52
       i32.const 1
-      call $rt:new/class-4
+      call $rt:new/class-7
       local.tee $t5
       local.get $t2
       i32.store $heap offset=8

@@ -11,7 +11,7 @@
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "push_in_room[string]" (func $"push_in_room[string]" (param i32 i32 i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
@@ -275,7 +275,7 @@
             local.set $provider0
             i32.const 36
             i32.const 1
-            call $rt:new/class-3
+            call $rt:new/class-5
             local.tee $t5
             local.get $provider1.vtable
             i32.store $heap
@@ -1581,7 +1581,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
@@ -1757,7 +1757,7 @@
             i32.store $heap offset=4
             i32.const 36
             i32.const 1
-            call $rt:new/class-3
+            call $rt:new/class-5
             local.tee $provider0
             local.get $provider1.vtable
             i32.store $heap

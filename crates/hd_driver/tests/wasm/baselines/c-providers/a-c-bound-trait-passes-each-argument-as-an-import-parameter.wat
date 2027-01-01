@@ -4,7 +4,7 @@
   (import "fixture" "rt:alloc_class/1" (func $rt:alloc_class/1 (result i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "push_in_room[u8]" (func $"push_in_room[u8]" (param i32 i32)))
-  (import "fixture" "rt:alloc_class/3" (func $rt:alloc_class/3 (result i32)))
+  (import "fixture" "rt:alloc_class/4" (func $rt:alloc_class/4 (result i32)))
   (import "fixture" "push_in_room[i32]" (func $"push_in_room[i32]" (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -17,7 +17,7 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:free_class_loaded" (func $rt:free_class_loaded (param i32 i32 i32)))
+  (import "fixture" "rt:free_class_loaded" (func $rt:free_class_loaded (param i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
@@ -224,13 +224,13 @@
             i32.const 1
             local.set $t4
             local.set $t5
-            call $rt:alloc_class/3
+            call $rt:alloc_class/4
             local.tee $t5
             i32.const 1
             i32.store $heap
             local.get $t5
             local.get $t4
-            i32.const 100663296
+            i32.const 134217728
             i32.or
             i32.store $heap offset=4
             local.get $t5
@@ -333,13 +333,13 @@
             i32.const 2
             local.set $t4
             local.set $t5
-            call $rt:alloc_class/3
+            call $rt:alloc_class/4
             local.tee $t5
             i32.const 1
             i32.store $heap
             local.get $t5
             local.get $t4
-            i32.const 100663296
+            i32.const 134217728
             i32.or
             i32.store $heap offset=4
             local.get $t5
@@ -678,13 +678,13 @@
           i32.const 1
           local.set $t4
           local.set $t5
-          call $rt:alloc_class/3
+          call $rt:alloc_class/4
           local.tee $t5
           i32.const 1
           i32.store $heap
           local.get $t5
           local.get $t4
-          i32.const 100663296
+          i32.const 134217728
           i32.or
           i32.store $heap offset=4
           local.get $t5
@@ -1571,15 +1571,8 @@
             i32.const 8
             i32.sub
             local.tee $t4
-            i32.load $heap offset=4
-            local.set $t5
             local.get $t4
-            local.get $t5
-            local.get $t5
-            i32.const 1040187392
-            i32.and
-            i32.const 25
-            i32.shr_u
+            i32.load $heap offset=4
             call $rt:free_class_loaded
             i32.const 0
             local.set $frame

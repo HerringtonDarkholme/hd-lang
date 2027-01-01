@@ -2,15 +2,16 @@
 == @build: dev
 std/rt.text/fmt_i64#0
 std/rt.alloc/init_classes#0
+std/rt.alloc/alloc_from_next#0
 std/rt.alloc/alloc_class#0
 std/rt.alloc/release_acyclic#0
+std/rt.alloc/freed#0
 app/main/main#0
-std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/console/line_of#0
-std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
-std/rt.alloc/reclaim#0
+std/rt.alloc/give_back#0
+std/rt.alloc/uses#0
 std/rt.alloc/claim#0
 app/main/read#0
 std/rt.alloc/alloc#0
@@ -22,14 +23,15 @@ std/format/format_int#0 [i32]
 std/console/println#0 [i32]
 std/rt.alloc/alloc_large#0
 std/rt.alloc/allocation_pages#0
-std/rt.alloc/alloc_from_span#0
+std/rt.alloc/relist#0
+std/rt.alloc/lead#0
 std/rt.alloc/take#0
 rt:dyn_trap
 rt:drive#0
 rt:drive#1
 rt:hd:Console/write_sync
-rt:release_known
 rt:panic#0
+rt:release_known
 rt:panic_with
 rt:panic#1
 rt:release_ref
@@ -63,33 +65,32 @@ std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
 std/rt.checked/zero_count#0
 std/text/impl StringBuilder.value_at#0
+std/rt.alloc/alloc_from_next#0
 std/rt.checked/retain#0
 std/rt.checked/allocate#0
 std/rt.checked/quarantine#0
 std/rt.alloc/block_of#0
+std/rt.alloc/joins#0
 app/main/main#0
-std/rt.alloc/full#0
+std/rt.alloc/small_class_of#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 app/main/impl Read for Other.read#0
 std/rt.checked/known_payload#0
 app/main/impl Read for Ready.read#0
 std/rt.alloc/move_table#0
-std/rt.alloc/returned#0
 std/console/line_of#0
 std/text/impl StringBuilder.room_unsigned#0
 std/text/impl string.len#0
 std/rt.checked/quarantine_budget#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
-std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
-std/rt.alloc/head#0
+std/rt.alloc/give_back#0
 std/text/impl StringBuilder.room_first#0
 std/text/impl StringBuilder.unsigned_width#0
-std/rt.alloc/class_bytes#0
+std/rt.alloc/uses#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/text/impl StringBuilder.text_width#0
 std/format/impl Display for i32.to_string#0
@@ -104,7 +105,6 @@ std/rt.alloc/alloc#0
 std/rt.checked/notify#0
 std/rt.alloc/init_table#0
 std/rt.alloc/extend#0
-std/rt.alloc/span_pages#0
 std/rt.checked/fail#0
 std/rt.checked/link#0
 std/rt.alloc/start#0
@@ -125,11 +125,12 @@ std/rt.checked/release_known_acyclic#0
 std/rt.tail/text_after#0
 std/rt.alloc/alloc_large#0
 std/rt.alloc/allocation_pages#0
-std/rt.alloc/alloc_from_span#0
 std/rt.alloc/set#0
 std/text/impl StringBuilder.value_after#0
 std/rt.checked/evict#0
 std/rt.bytes/write_unsigned_sized#0
+std/rt.alloc/relist#0
+std/rt.alloc/lead#0
 std/rt.alloc/take#0
 std/rt.alloc/set_head#0
 std/rt.checked/release_acyclic#0
@@ -137,8 +138,8 @@ rt:dyn_trap
 rt:drive#0
 rt:drive#1
 rt:hd:Console/write_sync
-rt:release_known
 rt:panic#0
+rt:release_known
 rt:panic_with
 rt:release_ref
 rt:new
@@ -168,12 +169,13 @@ rt:memory_copy/0/1
 std/rt.text/fmt_i64#0
 std/rt.alloc/init_classes#0
 std/rt.alloc/grown#0
+std/rt.alloc/alloc_from_next#0
 std/rt.alloc/alloc_class#0
 std/rt.alloc/release_acyclic#0
+std/rt.alloc/freed#0
 app/main/main#0
 std/rt.alloc/move_table#0
 std/rt.alloc/retain#0
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 app/main/read#0
 std/rt.alloc/alloc#0
@@ -182,7 +184,7 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/console/println#0 [i32]
 std/rt.alloc/alloc_large#0
-std/rt.alloc/alloc_from_span#0
+std/rt.alloc/relist#0
 std/rt.alloc/take#0
 rt:dyn_trap
 rt:drive#0
@@ -211,7 +213,6 @@ rt:new
 rt:panic#7
 rt:alloc_class/1
 rt:free_class_loaded
-rt:memory_fill/0/0
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 == @build: release checked
@@ -223,10 +224,12 @@ std/rt.checked/first_live#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
+std/rt.alloc/alloc_from_next#0
 std/rt.checked/retain#0
 std/rt.checked/allocate#0
 std/rt.checked/quarantine#0
 app/main/main#0
+std/rt.alloc/small_class_of#0
 app/main/impl Read for Other.read#0
 app/main/impl Read for Ready.read#0
 std/rt.alloc/move_table#0
@@ -235,7 +238,6 @@ std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 app/main/read#0
 std/rt.entry/host_provider#0 [Console]
@@ -253,8 +255,8 @@ std/console/println#0 [i32]
 std/rt.checked/release_known_acyclic#0
 std/rt.tail/text_after#0
 std/rt.alloc/alloc_large#0
-std/rt.alloc/alloc_from_span#0
 std/rt.checked/evict#0
+std/rt.alloc/relist#0
 std/rt.alloc/take#0
 std/rt.checked/release_acyclic#0
 rt:dyn_trap

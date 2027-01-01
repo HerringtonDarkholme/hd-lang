@@ -9,7 +9,7 @@
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "push_in_room[*P]" (func $"push_in_room[*P]" (param i32 i32)))
-  (import "fixture" "rt:alloc_class/3" (func $rt:alloc_class/3 (result i32)))
+  (import "fixture" "rt:alloc_class/4" (func $rt:alloc_class/4 (result i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -683,13 +683,13 @@
       i32.const -2147483646
       local.set $t1
       local.set $t2
-      call $rt:alloc_class/3
+      call $rt:alloc_class/4
       local.tee $t2
       i32.const 1
       i32.store $heap
       local.get $t2
       local.get $t1
-      i32.const 100663296
+      i32.const 134217728
       i32.or
       i32.store $heap offset=4
       local.get $t2

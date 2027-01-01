@@ -19,15 +19,17 @@ std/rt.checked/zero_count#0
 std/core/impl[T < Hash] Hash for &T.hash#0 [string, std.rt.hash.FoldHasher]
 std/text/impl StringBuilder.value_at#0
 std/path_posix_internal/join#0
+std/rt.alloc/alloc_from_next#0
 std/rt.checked/retain#0
 std/rt.checked/allocate#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_checked#0 [string, string]
 std/rt.checked/quarantine#0
 std/host/impl ScriptedSys.new#0
 std/rt.alloc/block_of#0
+std/rt.alloc/joins#0
 app/main/main#0
+std/rt.alloc/small_class_of#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_uninit#0 [string, string]
-std/rt.alloc/full#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [string, string]
 std/iter/impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity#0 [string, string]
@@ -35,7 +37,6 @@ std/iter/impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_inser
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
-std/rt.alloc/returned#0
 std/console/line_of#0
 std/text/impl StringBuilder.room_unsigned#0
 std/text/impl string.len#0
@@ -45,22 +46,20 @@ std/rt.checked/audit#0
 std/path_windows_internal/drive#0
 std/rt.checked/skipped_test#0
 std/core/impl Eq for string.eq#0
-std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
+std/rt.alloc/give_back#0
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, string]
 std/rt.hash/impl HashBytes for string.word4#0
 std/path_windows_internal/prefix#0
-std/rt.alloc/head#0
 std/text/impl StringBuilder.room_first#0
 std/text/impl StringBuilder.unsigned_width#0
 std/path/impl Display for Path.to_string#0
-std/rt.alloc/class_bytes#0
+std/rt.alloc/uses#0
 std/rt.hash/impl HashBytes for string.word8#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/host/error Display for HostError.to_string#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].clear_index#0 [string, string]
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/text/impl StringBuilder.text_width#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert#0 [string, string]
@@ -80,7 +79,6 @@ std/rt.alloc/extend#0
 std/rt.cycle/hold_room_slow#0
 std/option/impl[T] T?.expect#0 [std.path.Path]
 std/rt.hash/impl HashBytes for string.byte#0
-std/rt.alloc/span_pages#0
 std/rt.checked/free_sized#0
 std/option/impl[T] T?.is_some#0 [std.path.Path]
 std/rt.checked/fail#0
@@ -118,7 +116,6 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity#0 [string, st
 std/rt.alloc/allocation_pages#0
 std/path_windows_internal/component_end#0
 std/host/user_directory#1
-std/rt.alloc/alloc_from_span#0
 std/text/impl string.is_empty#0
 std/result/expect_failed#0
 std/rt.alloc/set#0
@@ -130,7 +127,9 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, 
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get#0 [string, string]
 std/rt.bytes/write_unsigned_sized#0
 std/host/impl Sys for ScriptedSys.os#0
+std/rt.alloc/relist#0
 std/text/impl string.starts_with#0
+std/rt.alloc/lead#0
 std/host/impl Env for ScriptedEnv.get#0
 std/rt.alloc/take#0
 std/rt.alloc/set_head#0
@@ -147,8 +146,8 @@ rt:hd:Console/write_sync
 rt:release_ref
 rt:panic#0
 rt:panic#1
-rt:release_known
 rt:panic#2
+rt:release_known
 rt:panic_with
 rt:panic#3
 rt:new
@@ -172,8 +171,8 @@ rt:panic#8
 rt:release_drain
 rt:panic#9
 rt:entry_poll
-rt:memory_fill/0/0
 rt:memory_copy/0/0
+rt:memory_fill/0/0
 rt:memory_copy/0/1
 == @build: release checked program
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.compact_in_place#0 [string, string]
@@ -188,11 +187,13 @@ std/rt.alloc/block_bytes#0
 std/host/user_directory#0
 std/rt.checked/retained#0
 std/path_posix_internal/join#0
+std/rt.alloc/alloc_from_next#0
 std/rt.checked/retain#0
 std/rt.checked/allocate#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_checked#0 [string, string]
 std/rt.checked/quarantine#0
 app/main/main#0
+std/rt.alloc/small_class_of#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_uninit#0 [string, string]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [string, string]
 std/iter/impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert#0 [string, string]
@@ -205,7 +206,6 @@ std/path_windows_internal/prefix#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/host/error Display for HostError.to_string#0
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert#0 [string, string]
 std/rt.entry/host_provider#0 [Console]
@@ -231,12 +231,12 @@ std/rt.checked/release_known_acyclic#0
 std/rt.tail/text_after#0
 std/rt.alloc/alloc_large#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity#0 [string, string]
-std/rt.alloc/alloc_from_span#0
 std/result/expect_failed#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[string, string]]
 std/host/user_directory_root#0
 std/rt.checked/evict#0
 std/host/impl Sys for ScriptedSys.os#0
+std/rt.alloc/relist#0
 std/host/impl Env for ScriptedEnv.get#0
 std/rt.alloc/take#0
 std/rt.checked/release_acyclic#0

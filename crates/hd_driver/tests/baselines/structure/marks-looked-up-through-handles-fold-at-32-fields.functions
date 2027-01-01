@@ -23,8 +23,8 @@ std/rt.alloc/grown#0
 app/main/Plain.structure handle 0 27#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.Inspectable]
 std/rt.alloc/release_known#0
+std/rt.alloc/alloc_from_next#0
 app/main/Plain.structure handle 0 6#1
-std/rt.alloc/settle#0
 app/main/Marked.structure handle 0 7#1
 std/rt.alloc/alloc_class#0
 app/main/Plain.structure handle 0 14#0
@@ -32,6 +32,7 @@ app/main/Marked.structure handle 0 12#1
 app/main/Plain.structure handle 0 25#0
 app/main/Plain.structure handle 0 4#1
 app/main/Plain.structure handle 0 0#1
+std/rt.alloc/freed#0
 app/main/Plain.structure handle 0 23#0
 std/rt.alloc/release#0
 app/main/Marked.structure handle 0 4#0
@@ -57,6 +58,7 @@ app/main/Marked.structure handle 0 31#0
 app/main/Marked.structure handle 0 21#1
 app/main/Plain.structure handle 0 22#1
 app/main/Plain.structure handle 0 16#1
+std/rt.memory/room_extended#0
 std/rt.alloc/retain#0
 app/main/Plain.structure handle 0 18#1
 app/main/Plain.structure handle 0 15#1
@@ -72,7 +74,6 @@ app/main/Marked.structure handle 0 2#0
 app/main/Marked.structure handle 0 24#0
 app/main/Plain.structure handle 0 2#1
 std/rt.alloc/free#0
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 app/main/Plain.structure handle 0 7#0
 app/main/Plain.structure handle 0 11#1
@@ -80,6 +81,7 @@ app/main/Marked.structure handle 0 7#0
 app/main/Plain.structure handle 0 8#0
 app/main/Plain.structure handle 0 20#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.Inspectable]
+std/rt.alloc/extended#0
 app/main/derive Probe for Plain.marked#0
 app/main/Plain.structure handle 0 29#1
 app/main/Marked.structure handle 0 1#0
@@ -134,7 +136,6 @@ app/main/Plain.structure handle 0 22#0
 app/main/Marked.structure handle 0 8#0
 app/main/Marked.structure handle 0 22#0
 app/main/Marked.structure handle 0 14#0
-std/rt.alloc/alloc_from_span#0
 std/collections.list/growth_capacity#0
 app/main/Marked.structure describe#0 [app.main.AnyMark]
 std/rt.cycle/visit#0
@@ -147,6 +148,7 @@ app/main/Marked.structure handle 0 27#0
 app/main/Marked.structure handle 0 19#0
 app/main/Plain.structure handle 0 11#0
 app/main/Plain.structure handle 0 2#0
+std/rt.alloc/relist#0
 app/main/Plain.structure handle 0 5#0
 app/main/Marked.structure handle 0 29#0
 std/rt.alloc/take#0
@@ -166,14 +168,14 @@ rt:panic#3
 rt:type_info#0
 rt:panic#4
 rt:panic#5
-rt:type_info#1
 rt:panic#6
-rt:to_buf
+rt:type_info#1
 rt:panic#7
+rt:to_buf
+rt:panic#8
 rt:drop
 rt:new/class-1
-rt:new/class-3
-rt:panic#8
+rt:new/class-4
 rt:entry_init
 rt:collect_poll
 rt:dec#0
@@ -192,10 +194,8 @@ rt:cycle_free
 rt:release_drain
 rt:new
 rt:panic#12
-rt:alloc_class/3
+rt:alloc_class/4
 rt:alloc_class/1
 rt:free_class_loaded
-rt:free_class
 rt:memory_copy/0/0
-rt:memory_fill/0/0
 rt:memory_copy/0/1

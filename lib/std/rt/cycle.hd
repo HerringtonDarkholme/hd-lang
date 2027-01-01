@@ -83,12 +83,14 @@ FRAME_RUNNING := 129
 CYCLIC := 0x80000000
 BUFFERED := 0x40000000
 
-# What `visit` does with the references that `trace` finds.
+# What `visit` does with the references that `trace` finds. The stack holds one
+# with a block in the address's low bits, which are zero in each block's.
 IDLE := 0
 MARK := 1
 SCAN := 2
 RESTORE := 3
 COLLECT := 4
+BLOCK_ALIGNMENT := 8
 
 # The candidate buffer's first threshold, PHP's fixed buffer size.
 FIRST := 10000
@@ -354,8 +356,8 @@ fn scan(s: usize, trace: fn(usize) -> void) -> void:
     stack = push(stack, s + SCAN)
     while length(stack) > 0:
         e := pop(stack)
-        b := e - e % 16
-        if e % 16 == RESTORE:
+        b := e - e % BLOCK_ALIGNMENT
+        if e % BLOCK_ALIGNMENT == RESTORE:
             mode = RESTORE
             trace(b)
             mode = IDLE

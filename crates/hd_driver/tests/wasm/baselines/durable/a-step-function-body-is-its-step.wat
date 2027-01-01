@@ -19,7 +19,7 @@
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "crossing_number[fn!((i64)) -> i64]" (func $"crossing_number[fn!((i64)) -> i64]" (param i64 i32) (result i64)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "step_do[i64, {open row}]" (func $"step_do[i64, {open row}]" (param i32 i32 i32 i32 i32) (result i64 i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -596,7 +596,7 @@
             local.set $t6
             i32.const 24
             i32.const -2147450878
-            call $rt:new/class-2
+            call $rt:new/class-3
             local.tee $t6
             i32.const 21
             i32.store $heap
@@ -1587,7 +1587,7 @@
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "crossing_number[fn!((i64)) -> i64]" (func $"crossing_number[fn!((i64)) -> i64]" (param i64 i32) (result i64)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "step_do[i64, {open row}]" (func $"step_do[i64, {open row}]" (param i32 i32 i32 i32 i32) (result i64 i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
@@ -2175,7 +2175,7 @@
             local.set $t6
             i32.const 24
             i32.const -2147450878
-            call $rt:new/class-2
+            call $rt:new/class-3
             local.tee $t5
             i32.const 17
             i32.store $heap

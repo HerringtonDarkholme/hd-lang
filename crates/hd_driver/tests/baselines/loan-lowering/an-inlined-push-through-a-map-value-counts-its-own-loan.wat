@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "map_seed" (func $map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[u32, *List[u32]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[u32, *List[u32]]" (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Drop for Map[K, V].drop[u32, *List[u32]]" (func $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[u32, *List[u32]]" (param i32)))
@@ -73,7 +73,7 @@
     ;; 11 |     let mut children: Map[u32, *mut List[u32]] = {}
     i32.const 32
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-4
     local.tee $t1
     ;; 12 |     children[7] = box::[List[u32]]([])
     local.get $alignment

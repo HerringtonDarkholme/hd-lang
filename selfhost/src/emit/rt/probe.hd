@@ -79,6 +79,7 @@ pub fn runtime(checked: bool) -> Runtime:
         acyclic: (key(30), key(31)),
         small_metadata: key(16),
         small_alloc: key(17),
+        small_freed: key(57),
         loan_share: key(23),
         loan_unshare: key(24),
         loan_shared: key(25),
@@ -140,6 +141,7 @@ pub fn std_given(ptr: u8) -> List[Given]:
             (54, "bytes_index_pair", [ptr, ptr, ptr, I32, I32, ptr], [ptr]),
             (55, "bytes_index_set", [ptr, ptr, ptr, I64, I64, I64, I64], [ptr]),
             (56, "bytes_mismatch", [ptr, ptr, ptr, ptr], [ptr]),
+            (57, "small_freed", [ptr], []),
         ],
     )
 

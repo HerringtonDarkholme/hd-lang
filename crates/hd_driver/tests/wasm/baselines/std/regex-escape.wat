@@ -507,7 +507,7 @@
 )
 == @build: release
 (module
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.reserve" (func $"impl StringBuilder.reserve" (param i32 i32)))
   (import "fixture" "next_non_ascii" (func $next_non_ascii (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
@@ -678,7 +678,7 @@
     end
     i32.const 36
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-5
     local.tee $t1
     local.get $t0
     i32.store $heap

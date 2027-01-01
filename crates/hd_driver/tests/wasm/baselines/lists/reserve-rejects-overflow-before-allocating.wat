@@ -3,6 +3,7 @@
   (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].capacity[usize]" (func $"impl[T] List[T].capacity[usize]" (param i32) (result i32)))
   (import "fixture" "growth_capacity" (func $growth_capacity (param i32 i32) (result i32)))
+  (import "fixture" "room_extended" (func $room_extended (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
@@ -37,7 +38,24 @@
         br 1
       end
       i32.const 4
-      local.tee $t2
+      local.set $t2
+      local.get $t1
+      i32.load $heap
+      local.get $t1
+      i32.load $heap offset=4
+      local.get $t0
+      local.get $t2
+      call $room_extended
+      if
+        local.get $t1
+        i32.load $heap offset=4
+        local.set $t2
+        local.get $t1
+        local.get $t0
+        i32.store $heap offset=4
+        br 1
+      end
+      local.get $t2
       i32.const 0
       i32.eq
       if

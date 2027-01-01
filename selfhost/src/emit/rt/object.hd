@@ -28,8 +28,8 @@ use pkg.low.func.NO_VALUE
 ## The allocator's small classes, each block's bytes with its header, from
 ## class 1 on.
 let CLASS_BYTES: List[u32] = [
-    16, 32, 48, 64, 80, 96, 112, 128, 160, 208, 256, 320, 400, 512, 640, 800, 1024, 1280, 1600,
-    2048,
+    16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 160, 208, 256, 320, 400, 512,
+    640, 800, 1024, 1280, 1600, 2048,
 ]
 
 ## The class of a block of `size` bytes, and the class's own size.
@@ -39,9 +39,17 @@ fn small_class(size: u32) -> (u32, u32)?:
             return .Some((u32(k) + 1, CLASS_BYTES[k]))
     .None
 
-## The offset of the freed lists in std's allocator metadata, a word per
-## class. Only Wasm32 reads it inline ([`new_helper`]).
-let FREED: u32 = 640
+## Std's allocator metadata (`std.rt.alloc`) as only Wasm32 reads it inline
+## ([`new_helper`]): a word per class, the address of its head's record. The
+## record of page `p` is 16 bytes, `16 * p` bytes before the table's base.
+let HEADS: u32 = 16
+## From here a word per class from the first: its list of ready blocks.
+let READY: u32 = 680
+## In a record: the page's free list, and its counts, which are the blocks made
+## so far and, in units of `ALIVE`, the live ones.
+let FREE: u32 = 4
+let COUNTS: u32 = 12
+let ALIVE: u64 = 0x10000
 
 ## The largest 64-bit address; an address of 32 bits takes its low half.
 let ONES: u64 = 0xFFFF_FFFF_FFFF_FFFF
@@ -120,42 +128,36 @@ pub fn new_object(p: &Program, fixed: u32?, indexed: bool) -> Unit:
     b.give(&[b.past(block, HEADER)])
     b.finish()
 
-## `rt:alloc_class() -> block`: pops the class's freed list, else a free
-## slot of its head page, or bumps in the page. The page's last slot, a
-## missing page and the page lists stay in std. Nothing is called between
-## reading the tables and changing them.
+## `rt:alloc_class() -> block`: pops the class's ready blocks. Without one it
+## takes the whole free list of the class's head page as them, each live by the
+## page's count, or makes the page's next block. A head with no room, as a class with no page has, and the
+## page lists stay in std. Nothing is called between reading the tables and
+## changing them.
 pub fn alloc_class(p: &Program, class: u32, bytes: u32) -> Unit:
     let mut b = p.build("rt:alloc_class/$class", [], [I32])
-    freed := FREED + class * 4
-    let (slow, have) = (b.label(), b.label())
+    slow := b.label()
     table := b.ask_inst(p.runtime.small_metadata, &[], .I32)
     b.leave(b.is_zero(table), slow)
-    # A block on the freed list, which its page still counts.
-    last := b.load(.I32, table, freed)
-    none := b.then(last)
-    b.store(table, freed, b.load(.I32, last, 0))
-    b.give(&[last])
+    ready := READY + (class - 1) * 4
+    next := b.starts(b.load(.I32, table, ready))
+    none := b.then(b.get(next))
+    b.store(table, ready, b.load(.I32, b.get(next), 0))
+    b.give(&[b.get(next)])
     b.place(none)
-    page := b.load(.I32, table, class * 4)
-    b.leave(b.is_zero(page), slow)
-    bump := b.with(.Shl, b.load_small(.I32, page, 14, 2), 4)
-    slot := b.starts(b.load(.I32, page, 0))
+    record := b.load(.I32, table, HEADS + class * 4)
+    counts := b.load(.I32, record, COUNTS)
+    made := b.with(.And, counts, ALIVE - 1)
+    slot := b.starts(b.load(.I32, record, FREE))
     empty := b.then(b.get(slot))
-    # Pop the free list unless that leaves the page full.
-    next := b.load(.I32, b.get(slot), 0)
-    more := b.with(.LessEqualU, bump, u64(65536 - bytes))
-    b.leave(b.is_zero(b.pair(.Or, next, more)), slow)
-    b.store(page, 0, next)
-    b.jump(have)
-    # Bump unless that leaves the page full.
-    b.place(empty)
-    most := b.number(65536 - 2 * bytes)
-    b.leave(b.pair(.LessU, most, bump), slow)
-    b.store_small(page, 14, b.with(.ShrU, b.with(.Add, bump, u64(bytes)), 4), 2)
-    b.set(slot, b.pair(.Add, page, bump))
-    b.place(have)
-    b.store_small(page, 12, b.with(.Add, b.load_small(.I32, page, 12, 2), 1), 2)
+    b.store(record, FREE, b.number(0))
+    b.store(table, ready, b.load(.I32, b.get(slot), 0))
+    b.store(record, COUNTS, b.with(.Add, b.with(.Mul, made, ALIVE + 1), ALIVE))
     b.give(&[b.get(slot)])
+    b.place(empty)
+    b.leave(b.pair(.LessU, b.number(65536 / bytes - 1), made), slow)
+    b.store(record, COUNTS, b.with(.Add, counts, ALIVE + 1))
+    page := b.with(.Shl, b.pair(.Sub, table, record), 12)
+    b.give(&[b.pair(.Add, page, b.with(.Mul, made, u64(bytes)))])
     # A collection becomes due only as candidates gain blocks nothing frees,
     # so their class's pages fill and reach this path.
     b.place(slow)
@@ -172,45 +174,44 @@ fn collect_if_due(b: &mut Rt, p: &Program) -> void:
     b.cold(.Collect, &[])
     b.place(not)
 
-## The class in the descriptor `desc`.
-fn class_of(b: &mut Rt, desc: u32) -> u32:
-    own := b.with(.And, desc, u64(CLASS_MASK))
-    b.with(.ShrU, own, u64(CLASS_SHIFT))
-
 ## `rt:free_class(block)`.
 pub fn free_class(p: &Program) -> Unit:
     let mut b = p.build("rt:free_class", [I32], [])
     block := b.param(0)
     desc := b.load(.I32, block, 4)
-    b.run(.FreeClassLoaded, &[block, desc, class_of(&mut b, desc)])
+    b.run(.FreeClassLoaded, &[block, desc])
     b.finish()
 
-## `rt:free_class_loaded(block, descriptor, class)`.
+## `rt:free_class_loaded(block, descriptor)`.
 pub fn free_class_loaded(p: &Program) -> Unit:
-    let mut b = p.build("rt:free_class_loaded", [I32, I32, I32], [])
-    let (block, desc, class) = (b.param(0), b.param(1), b.param(2))
-    done := push_freed(&mut b, p, block, desc, class)
+    let mut b = p.build("rt:free_class_loaded", [I32, I32], [])
+    let (block, desc) = (b.param(0), b.param(1))
+    done := push_freed(&mut b, p, block, desc)
     b.inst(p.runtime.free, &[block])
     b.place(done)
     b.finish()
 
-## Puts the block on its class's freed list and goes to the label it gives;
-## what follows, up to where that is placed, frees any other: one of no small
-## class, or one the collector holds as a candidate.
-fn push_freed(b: &mut Rt, p: &Program, block: u32, desc: u32, class: u32) -> u32:
+## Gives the block back to its page (`std.rt.alloc.free_in`) and goes to the
+## label it gives; what follows, up to where that is placed, frees any other: one
+## of no small class, or one the collector holds as a candidate. A thread's
+## block may be another heap's, so std frees each.
+fn push_freed(b: &mut Rt, p: &Program, block: u32, desc: u32) -> u32:
     done := b.label()
-    held := b.with(.And, desc, u64(BUFFERED))
-    let small = b.pair(.And, b.with(.Unequal, class, 0), b.is_zero(held))
     if p.threads:
-        # A thread's instance has no table before its first allocation:
-        # `free` gives it its heap first.
-        table := b.ask_inst(p.runtime.small_metadata, &[], .I32)
-        small = b.pair(.And, small, b.with(.Unequal, table, 0))
-    other := b.then(small)
+        return done
+    # A class, and the bit above it clear: one comparison.
+    own := b.with(.And, desc, u64(BUFFERED | CLASS_MASK))
+    other := b.then(b.pair(.LessU, b.with(.Sub, own, 1), b.number(BUFFERED - 1)))
     table := b.ask_inst(p.runtime.small_metadata, &[], .I32)
-    list := b.pair(.Add, table, b.with(.Shl, class, 2))
-    b.store(block, 0, b.load(.I32, list, FREED))
-    b.store(list, FREED, block)
+    # 16 bytes a page of 2^16.
+    record := b.pair(.Sub, table, b.with(.And, b.with(.ShrU, block, 12), 0xFFFF0))
+    b.store(block, 0, b.load(.I32, record, FREE))
+    b.store(record, FREE, block)
+    counts := b.with(.Sub, b.load(.I32, record, COUNTS), ALIVE)
+    b.store(record, COUNTS, counts)
+    # Neither empty nor, by the top bit, full before.
+    b.leave(b.pair(.LessU, b.with(.Sub, counts, ALIVE), b.number(0x7FFF_0000)), done)
+    b.inst(p.runtime.small_freed, &[block])
     b.jump(done)
     b.place(other)
     done
@@ -232,7 +233,7 @@ fn free_block(b: &mut Rt, p: &Program, block: u32) -> void:
 ## Frees the block, whose descriptor is `desc`.
 pub fn free_loaded(b: &mut Rt, p: &Program, block: u32, desc: u32) -> void:
     if p.frees_by_class():
-        b.run(.FreeClassLoaded, &[block, desc, class_of(b, desc)])
+        b.run(.FreeClassLoaded, &[block, desc])
     else:
         b.inst(p.runtime.free, &[block])
 
@@ -425,9 +426,8 @@ pub fn release_drain(p: &Program) -> Unit:
     b.place(free)
     if !p.masks.unrolled.is_empty() && p.frees_by_class():
         # A recursive layout's object costs no call to free.
-        class := class_of(&mut b, desc)
-        freed := push_freed(&mut b, p, block, desc, class)
-        b.run(.FreeClassLoaded, &[block, desc, class])
+        freed := push_freed(&mut b, p, block, desc)
+        b.run(.FreeClassLoaded, &[block, desc])
         b.place(freed)
     else:
         free_loaded(&mut b, p, block, desc)

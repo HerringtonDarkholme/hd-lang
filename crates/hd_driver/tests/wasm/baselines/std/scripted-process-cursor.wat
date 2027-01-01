@@ -18,7 +18,7 @@
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "retain_value[Result[i32, std.process.ProcessError]]" (func $"retain_value[Result[i32, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
-  (import "fixture" "rt:new/class-14" (func $rt:new/class-14 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-21" (func $rt:new/class-21 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (func $"impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.process.Stdio?]" (func $"release_value[std.process.Stdio?]" (param i32 i32 i32 i64 i32)))
   (import "fixture" "str_append" (func $str_append (param i32 i32 i32 i32) (result i32 i32)))
@@ -2178,7 +2178,7 @@
     global.set $stack
     i32.const 408
     i32.const 2
-    call $rt:new/class-14
+    call $rt:new/class-21
     local.tee $t1
     local.get $t2
     i32.const 144
@@ -4470,7 +4470,7 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
   (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
@@ -4478,7 +4478,7 @@
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "retain_value[Result[i32, std.process.ProcessError]]" (func $"retain_value[Result[i32, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
-  (import "fixture" "rt:new/class-14" (func $rt:new/class-14 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-21" (func $rt:new/class-21 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (func $"impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.process.Stdio?]" (func $"release_value[std.process.Stdio?]" (param i32 i32 i32 i64 i32)))
   (import "fixture" "str_append" (func $str_append (param i32 i32 i32 i32) (result i32 i32)))
@@ -4842,7 +4842,7 @@
       local.set $t6
       i32.const 32
       i32.const 0
-      call $rt:new/class-3
+      call $rt:new/class-4
       local.tee $t3
       local.get $t6
       i64.store $heap
@@ -5594,7 +5594,7 @@
           local.set $t15
           i32.const 32
           i32.const 0
-          call $rt:new/class-3
+          call $rt:new/class-4
           local.tee $t3
           local.get $t15
           i64.store $heap
@@ -6403,7 +6403,7 @@
             local.set $t15
             i32.const 32
             i32.const 0
-            call $rt:new/class-3
+            call $rt:new/class-4
             local.tee $t3
             local.get $t15
             i64.store $heap
@@ -7542,7 +7542,7 @@
     global.set $stack
     i32.const 408
     i32.const 2
-    call $rt:new/class-14
+    call $rt:new/class-21
     local.tee $t1
     local.get $t2
     i32.const 144
@@ -8117,7 +8117,7 @@
       local.set $t7
       i32.const 32
       i32.const 0
-      call $rt:new/class-3
+      call $rt:new/class-4
       local.tee $t1
       local.get $t7
       i64.store $heap
@@ -8869,7 +8869,7 @@
           local.set $t16
           i32.const 32
           i32.const 0
-          call $rt:new/class-3
+          call $rt:new/class-4
           local.tee $t1
           local.get $t16
           i64.store $heap
@@ -9678,7 +9678,7 @@
             local.set $t16
             i32.const 32
             i32.const 0
-            call $rt:new/class-3
+            call $rt:new/class-4
             local.tee $t1
             local.get $t16
             i64.store $heap

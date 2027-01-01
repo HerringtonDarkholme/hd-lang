@@ -2,7 +2,7 @@
 (module
   ;; @helper std/rt.alloc/block_of: inlined or removed by this build
   (import "fixture" "heap" (memory $heap 1))
-  (func $interior (param $address i32) (result i32) (local $page_number i32) (local $entry i32) (local $class_idx i32) (local $reciprocal i64)
+  (func $interior (param $address i32) (result i32) (local $page_number i32) (local $entry i32) (local $class_idx i32) (local $t0 i64)
     ;; 8 |     block_of(address)
     local.get $address
     i32.const 16
@@ -24,38 +24,29 @@
     i32.const 1073741825
     i32.sub
     local.tee $class_idx
-    i32.const 32
+    i32.const 39
     i32.lt_u
     if
       local.get $address
       i32.const 65535
       i32.and
       local.tee $page_number
-      i32.const 16
-      i32.lt_u
-      if
-        i32.const 0
-        return
-      end
-      i32.const 132
+      i32.const 176
       i32.const 4
       local.get $class_idx
       i32.mul
       i32.add
       i32.load $heap
       local.set $entry
-      i32.const 264
+      i32.const 336
       i32.const 8
       local.get $class_idx
       i32.mul
       i32.add
       i64.load $heap
-      local.set $reciprocal
-      local.get $page_number
-      i32.const 16
-      i32.sub
+      local.set $t0
       i64.extend_i32_u
-      local.get $reciprocal
+      local.get $t0
       i64.mul
       i64.const 48
       i64.shr_u
@@ -64,8 +55,6 @@
       local.get $address
       local.get $page_number
       i32.sub
-      i32.const 16
-      i32.add
       local.get $class_idx
       local.get $entry
       i32.mul
@@ -114,43 +103,36 @@
       i32.const 1073741825
       i32.sub
       local.tee $entry
-      i32.const 32
+      i32.const 39
       i32.lt_u
       if
         local.get $page_number
         i32.const 16
         i32.shl
-        local.set $page_number
-        i32.const 132
+        local.tee $page_number
+        i32.const 176
         i32.const 4
         local.get $entry
         i32.mul
         i32.add
         i32.load $heap
         local.set $class_idx
-        i32.const 264
+        i32.const 336
         i32.const 8
         local.get $entry
         i32.mul
         i32.add
         i64.load $heap
-        local.set $reciprocal
+        local.set $t0
         local.get $address
         local.get $page_number
         i32.sub
-        i32.const 16
-        i32.sub
         i64.extend_i32_u
-        local.get $reciprocal
+        local.get $t0
         i64.mul
         i64.const 48
         i64.shr_u
         i32.wrap_i64
-        local.set $address
-        local.get $page_number
-        i32.const 16
-        i32.add
-        local.get $address
         local.get $class_idx
         i32.mul
         i32.add

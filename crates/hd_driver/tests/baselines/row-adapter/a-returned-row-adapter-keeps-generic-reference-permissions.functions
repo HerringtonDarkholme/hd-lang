@@ -10,22 +10,23 @@ std/rt.cycle/drain#0
 std/rt.cycle/suspect#0
 std/rt.alloc/block_bytes#0
 std/rt.alloc/release_known#0
+std/rt.alloc/alloc_from_next#0
 std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 app/main/read#adapter
+std/rt.alloc/freed#0
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0
 app/main/main#0
-std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/console/line_of#0
-std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
+std/rt.alloc/give_back#0
 app/main/widen#0 [&mut i32]
 std/rt.cycle/sweep#0
+std/rt.alloc/uses#0
 std/rt.alloc/free#0
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
@@ -42,17 +43,18 @@ std/rt.cycle/mark#0
 std/rt.alloc/alloc_large#0
 app/main/adapt_keys#0 [&mut i32]
 std/rt.alloc/allocation_pages#0
-std/rt.alloc/alloc_from_span#0
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0
+std/rt.alloc/relist#0
+std/rt.alloc/lead#0
 std/rt.alloc/take#0
 rt:hd:Console/write_sync
 rt:release_ref
 rt:panic_str
 rt:panic#0
 rt:ctx_find
-rt:release_known
 rt:panic#1
+rt:release_known
 rt:panic_with
 rt:panic#2
 rt:row_adapter#0
@@ -101,6 +103,7 @@ std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
 std/rt.checked/zero_count#0
 std/text/impl StringBuilder.value_at#0
+std/rt.alloc/alloc_from_next#0
 std/rt.alloc/settle#0
 std/rt.cycle/takes_part#0
 std/rt.checked/retain#0
@@ -108,13 +111,13 @@ app/main/read#adapter
 std/rt.checked/allocate#0
 std/rt.checked/quarantine#0
 std/rt.alloc/block_of#0
+std/rt.alloc/joins#0
 app/main/main#0
+std/rt.alloc/small_class_of#0
 std/rt.cycle/item#0
-std/rt.alloc/full#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
-std/rt.alloc/returned#0
 std/console/line_of#0
 std/text/impl StringBuilder.room_unsigned#0
 std/text/impl string.len#0
@@ -122,19 +125,17 @@ std/rt.checked/quarantine_budget#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
-std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
+std/rt.alloc/give_back#0
 std/rt.cycle/pop#0
 app/main/widen#0 [&mut i32]
-std/rt.alloc/head#0
 std/rt.cycle/sweep#0
 std/text/impl StringBuilder.room_first#0
 std/text/impl StringBuilder.unsigned_width#0
-std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
+std/rt.alloc/uses#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.cycle/length#0
 std/text/impl StringBuilder.text_width#0
@@ -151,7 +152,6 @@ std/rt.checked/notify#0
 std/rt.alloc/init_table#0
 std/rt.alloc/extend#0
 app/main/adapt_keys#0 [&i32]
-std/rt.alloc/span_pages#0
 std/rt.checked/fail#0
 std/rt.checked/link#0
 std/rt.alloc/start#0
@@ -178,7 +178,6 @@ std/rt.alloc/alloc_large#0
 std/rt.alloc/crowded#0
 app/main/adapt_keys#0 [&mut i32]
 std/rt.alloc/allocation_pages#0
-std/rt.alloc/alloc_from_span#0
 std/rt.cycle/visit#0
 std/rt.alloc/set#0
 std/text/impl StringBuilder.value_after#0
@@ -186,6 +185,8 @@ std/rt.checked/evict#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.bytes/write_unsigned_sized#0
+std/rt.alloc/relist#0
+std/rt.alloc/lead#0
 std/rt.alloc/take#0
 std/rt.cycle/color#0
 std/rt.alloc/set_head#0
@@ -194,8 +195,8 @@ rt:release_ref
 rt:panic_str
 rt:panic#0
 rt:ctx_find
-rt:release_known
 rt:panic#1
+rt:release_known
 rt:panic_with
 rt:panic#2
 rt:str
@@ -239,9 +240,10 @@ std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.alloc/release_known#0
-std/rt.alloc/settle#0
+std/rt.alloc/alloc_from_next#0
 std/rt.alloc/alloc_class#0
 app/main/read#adapter
+std/rt.alloc/freed#0
 std/rt.alloc/release#0
 app/main/main#0
 std/rt.alloc/move_table#0
@@ -249,7 +251,6 @@ std/rt.alloc/retain#0
 app/main/widen#0 [&mut i32]
 std/rt.cycle/sweep#0
 std/rt.alloc/free#0
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
@@ -262,10 +263,10 @@ app/main/discard#0 [&i32]
 std/rt.cycle/mark#0
 std/rt.alloc/alloc_large#0
 app/main/adapt_keys#0 [&mut i32]
-std/rt.alloc/alloc_from_span#0
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
+std/rt.alloc/relist#0
 std/rt.alloc/take#0
 rt:release_known
 rt:panic#0
@@ -303,9 +304,7 @@ rt:panic#9
 rt:drop_elems
 rt:alloc_class/1
 rt:free_class_loaded
-rt:free_class
 rt:memory_copy/0/0
-rt:memory_fill/0/0
 rt:memory_copy/0/1
 == @build: release checked
 std/console/println#0 [string]
@@ -322,12 +321,13 @@ std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
-std/rt.alloc/settle#0
+std/rt.alloc/alloc_from_next#0
 std/rt.checked/retain#0
 app/main/read#adapter
 std/rt.checked/allocate#0
 std/rt.checked/quarantine#0
 app/main/main#0
+std/rt.alloc/small_class_of#0
 std/rt.alloc/move_table#0
 std/text/impl StringBuilder.room_unsigned#0
 std/rt.checked/audit#0
@@ -337,7 +337,6 @@ app/main/widen#0 [&mut i32]
 std/rt.cycle/sweep#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 app/main/read#0
 std/rt.entry/host_provider#0 [Console]
@@ -358,11 +357,11 @@ std/rt.cycle/mark#0
 std/rt.tail/text_after#0
 std/rt.alloc/alloc_large#0
 app/main/adapt_keys#0 [&mut i32]
-std/rt.alloc/alloc_from_span#0
 std/rt.cycle/visit#0
 std/rt.checked/evict#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
+std/rt.alloc/relist#0
 std/rt.alloc/take#0
 rt:hd:Console/write_sync
 rt:str

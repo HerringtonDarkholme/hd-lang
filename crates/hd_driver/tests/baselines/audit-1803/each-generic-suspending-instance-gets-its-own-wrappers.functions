@@ -16,8 +16,9 @@ app/main/relay#0.poll
 app/main/relay#0.drop
 std/rt.alloc/grown#0
 std/rt.alloc/release_known#0
-std/rt.alloc/settle#0
+std/rt.alloc/alloc_from_next#0
 std/rt.alloc/alloc_class#0
+std/rt.alloc/freed#0
 std/rt.alloc/release#0
 app/main/main#0
 std/rt.alloc/move_table#0
@@ -25,7 +26,6 @@ std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
 std/rt.cycle/sweep#0
 std/rt.alloc/free#0
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
@@ -37,12 +37,12 @@ app/main/relay#0 [u64]
 app/main/relay#0.poll
 std/rt.cycle/mark#0
 std/rt.alloc/alloc_large#0
-std/rt.alloc/alloc_from_span#0
 std/rt.cycle/visit#0
 app/main/relay#0 [usize]
 app/main/relay#0.poll
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
+std/rt.alloc/relist#0
 std/rt.alloc/take#0
 app/main/main#0
 app/main/main#0
@@ -98,13 +98,12 @@ rt:dec#1
 rt:dec#2
 rt:dec#3
 rt:panic#10
-rt:new/class-3
-rt:alloc_class/3
-rt:new/class-4
-rt:alloc_class/4
+rt:new/class-5
+rt:alloc_class/5
+rt:new/class-7
+rt:alloc_class/7
 rt:panic#11
 rt:free_class_loaded
-rt:free_class
 rt:memory_copy/0/0
 rt:memory_fill/0/0
 rt:memory_copy/0/1

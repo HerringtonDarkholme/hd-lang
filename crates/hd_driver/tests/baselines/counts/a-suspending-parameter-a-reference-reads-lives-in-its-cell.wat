@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] List[T].new[i32]" (func $"impl[T] List[T].new[i32]" (result i32 i32 i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].len[i32]" (func $"impl[T] List[T].len[i32]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[i32]" (func $"impl[T] Buffer[T].capacity[i32]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].at[i32]" (func $"impl[T] Buffer[T].at[i32]" (param i32 i32) (result i32)))
@@ -108,7 +108,7 @@
             local.set $size
             i32.const 32
             i32.const 1
-            call $rt:new/class-3
+            call $rt:new/class-4
             local.tee $provider0
             local.get $size
             i32.store $heap
@@ -717,7 +717,7 @@
         else
           i32.const 32
           i32.const 1
-          call $rt:new/class-3
+          call $rt:new/class-4
           local.set $provider0
           local.get $t1
           local.get $provider0
@@ -1129,7 +1129,7 @@
     i32.store $heap offset=32
     i32.const 32
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-4
     local.tee $t1
     local.get $t3
     i32.store $heap

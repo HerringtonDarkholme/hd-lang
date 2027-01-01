@@ -2,16 +2,17 @@
 == @build: dev
 std/console/println#0 [string]
 std/rt.alloc/init_classes#0
+std/rt.alloc/alloc_from_next#0
 std/rt.alloc/alloc_class#0
 std/rt.bytes/write_signed_sized#0
 std/rt.alloc/release_acyclic#0
+std/rt.alloc/freed#0
 app/main/main#0
-std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/console/line_of#0
-std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
-std/rt.alloc/reclaim#0
+std/rt.alloc/give_back#0
+std/rt.alloc/uses#0
 std/rt.alloc/claim#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
@@ -21,8 +22,9 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.alloc/alloc_large#0
 std/rt.alloc/allocation_pages#0
-std/rt.alloc/alloc_from_span#0
 std/rt.bytes/write_unsigned_sized#0
+std/rt.alloc/relist#0
+std/rt.alloc/lead#0
 std/rt.alloc/take#0
 rt:dyn_trap
 rt:drive
@@ -30,8 +32,8 @@ rt:hd:Console/write_sync
 rt:release_ref
 rt:panic_str
 rt:panic#0
-rt:release_known
 rt:panic#1
+rt:release_known
 rt:panic_with
 rt:panic#2
 rt:entry_init
@@ -55,10 +57,11 @@ rt:memory_copy/0/1
 std/console/println#0 [string]
 std/rt.alloc/init_classes#0
 std/rt.alloc/grown#0
+std/rt.alloc/alloc_from_next#0
 std/rt.alloc/alloc_class#0
+std/rt.alloc/freed#0
 app/main/main#0
 std/rt.alloc/move_table#0
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
@@ -66,7 +69,7 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.alloc/alloc_large#0
-std/rt.alloc/alloc_from_span#0
+std/rt.alloc/relist#0
 std/rt.alloc/take#0
 app/main/main#0
 rt:dyn_trap
@@ -95,5 +98,4 @@ rt:panic#7
 rt:alloc_class/1
 rt:free_class_loaded
 rt:memory_copy/0/0
-rt:memory_fill/0/0
 rt:memory_copy/0/1

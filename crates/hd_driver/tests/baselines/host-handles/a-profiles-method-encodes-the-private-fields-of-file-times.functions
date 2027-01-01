@@ -64,6 +64,7 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.CheckedF
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.compact_in_place#0 [usize, usize]
 std/rt.alloc/release_known#0
 std/encoding.json/WriteEnd.structure handle 0#0
+std/rt.alloc/alloc_from_next#0
 std/rt.scan/bytes_index_pair#0
 std/collections.list/impl[T] List[T].split_off#0 [string]
 std/fs/derive Serialize for FileTimes.inline_shape#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
@@ -93,6 +94,7 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].fill_slo
 std/encoding.serde/skipped#0 [std.fs.FileTimes, std.time.Timestamp?]
 std/fs/FileTimes.structure describe#0 [std.encoding.serde.InlineFieldChildren[std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]]
 std/meta/Structure.structure tuple.structure handle 0 0#0 [(usize, usize?), usize]
+std/rt.alloc/freed#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].invalid_flatten#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.compact_in_place#0 [string, bool]
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [(usize, usize?), *Map[string, bool]]
@@ -115,6 +117,7 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V].clear_index#0 [usize, usize
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [string, usize]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get#0 [string, bool]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].fail#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
+std/rt.alloc/small_class_of#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].fail#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/rt.memory/impl[T] Buffer[T].grow#0 [(usize, usize)]
 std/encoding.serde/impl InlineFrame.ending#0
@@ -125,7 +128,6 @@ std/time/impl Date.to_iso8601#0
 std/fs/FileTimes.structure describe#0 [std.encoding.serde.InlineFieldNames]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].new#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/time/impl Serialize for Timestamp.serialize_field#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout]]
-std/rt.alloc/full#0
 std/collections.map/impl[K < Eq & Hash, V, 'a] Iterator[(&'a K, &'a V)] for MapIter[K, V, 'a].next#0 [string, bool]
 std/num/impl[N < Integer] N.checked_add#0 [i64]
 std/text/replace_text#2
@@ -179,14 +181,15 @@ std/collections.list/grow_one#0 [bool]
 std/meta/impl Facts.find#0 [std.encoding.serde.Rest]
 std/core/impl Eq for string.eq#0
 std/meta/impl Facts.find#0 [std.encoding.serde.EnumTagging]
-std/rt.alloc/unlink#0
 std/fs/FileTimes.structure handle 0 1#0
 std/collections.list/grow_one#0 [std.encoding.json.Json]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].member#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/option/impl[T] T?.map#0 [usize, usize, std.text.replace_text#closure2]
 std/encoding.serde/variant_name#0
+std/rt.memory/room_extended#0
 std/rt.alloc/retain#0
 std/encoding.serde/impl[E, 'a] InlineWriter[E, 'a].finish#0 [std.encoding.json.Irregular]
+std/rt.alloc/give_back#0
 std/core/impl[T < Hash] Hash for T?.hash#0 [usize, std.rt.hash.FoldHasher]
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [std.encoding.json.Json]
 std/fs/FileTimes.structure describe#0 [std.encoding.serde.UniqueNames]
@@ -211,13 +214,13 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_uninit#0 [(usize, 
 std/encoding.serde/impl[S, W < Serializer, 'a] SerializeWalker[S, W, 'a].annotated_member#0 [std.fs.FileTimes, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout], std.time.Timestamp?]
 std/encoding.serde/impl[S] Describer[S] for RestProbe.member#0 [std.fs.FileTimes, std.time.Timestamp?]
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [(usize, usize?), usize]
+std/rt.alloc/uses#0
 std/encoding.serde/variant_case_name#0
 std/encoding.serde/Serialize.inline_shape#adapter
 std/rt.alloc/free#0
 std/collections.list/impl[T < Clone] List[T].filled#0 [usize]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].matching_end#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [string, bool]
-std/rt.alloc/reclaim#0
 std/fs/FileTimes.structure handle 0#1
 std/encoding.serde/impl[S] Describer[S] for PlainNames.member#0 [std.fs.FileTimes, std.time.Timestamp?]
 std/core/impl[T < Hash] Hash for &T.hash#0 [usize, std.rt.hash.FoldHasher]
@@ -227,6 +230,7 @@ std/meta/Structure.walk#0 [(usize, usize?), std.core.HashWalker[(usize, usize?),
 std/text/searcher#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].open_object#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/meta/impl Facts.find#0 [std.encoding.serde.Rename]
+std/rt.alloc/extended#0
 std/int_text_internal/write_unsigned_decimal#0
 std/collections.list/impl[T, I < Unsigned] IndexSet[I, T] for List[T].index_set#0 [usize, usize]
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [string]
@@ -365,7 +369,6 @@ std/fs/derive Serialize for FileTimes.serialize#0 [std.encoding.json.TextWriter[
 std/rt.alloc/allocation_pages#0
 std/time/impl Timestamp.date#0
 std/rt.scan/bytes_index_set#1
-std/rt.alloc/alloc_from_span#0
 std/encoding.json/WriteEnd.structure walk#0 [std.core.EqualWalker[std.encoding.json.WriteEnd, &()]]
 std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].close#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
@@ -390,9 +393,11 @@ std/rt.bytes/write_unsigned_sized#0
 std/encoding.json/impl WalkChecks.add_wide#0
 std/int_text_internal/write_signed_decimal#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].null#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
+std/rt.alloc/relist#0
 std/text/pair_windows#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [string, usize]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get#0 [string, usize]
+std/rt.alloc/lead#0
 std/option/impl[T] T?.map#0 [usize, usize, std.text.replace_text#closure1]
 std/time/zero_padded#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [(usize, usize?), usize]
@@ -485,11 +490,12 @@ rt:panic#9
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:alloc_class/3
 rt:alloc_class/5
-rt:alloc_class/7
+rt:alloc_class/9
+rt:alloc_class/13
+rt:alloc_class/4
 rt:entry_poll
 rt:free_class_loaded
-rt:memory_fill/0/0
 rt:memory_copy/0/0
+rt:memory_fill/0/0
 rt:memory_copy/0/1

@@ -9,14 +9,16 @@ use std.rt.alloc.{
     block_bytes,
     block_of,
     block_size,
+    extended,
     free,
+    free_block,
     free_class,
     free_sized,
-    reclaim,
     release,
     release_known,
     retain,
     retain_known,
+    small_class_of,
 }
 use std.rt.cycle.{collect, pending}
 use std.rt.memory.{grow, load_u32, pages, store_u32, store_u8}
@@ -44,8 +46,9 @@ tests:
     it("a block's size is its class, or whole pages over 32 KiB"):
         assert(block_size(0) == 16, "the smallest class")
         assert(block_size(16) == 16, "16 bytes fit class 1")
-        assert(block_size(17) == 32, "17 bytes take class 2")
-        assert(block_size(128) == 128, "the last class in steps of 16")
+        assert(block_size(17) == 24, "17 bytes take class 2")
+        assert(block_size(25) == 32, "the next is 8 bytes more")
+        assert(block_size(128) == 128, "the last class in steps of 8")
         assert(block_size(129) == 160, "then about 25% apart")
         assert(block_size(1601) == 2048, "the last one-page class")
         assert(block_size(2049) == 2560, "the first medium class")
@@ -56,12 +59,11 @@ tests:
     it("blocks of one class come from one page, in order"):
         a := alloc(1)
         b := alloc(16)
-        assert(a % 16 == 0, "a block is 16-aligned")
-        assert(a % PAGE == 16, "a fresh page's first slot follows its header")
+        assert(a % PAGE == 0, "a fresh page's first slot is its start")
         assert(b == a + 16, "the next slot of the class")
         c := alloc(17)
         assert(c / PAGE != a / PAGE, "another class has a page of its own")
-        assert(alloc(32) == c + 32, "its next slot is 32 bytes on")
+        assert(alloc(24) == c + 24, "its next slot is 24 bytes on")
 
     it("a freed block is the next one its class gives"):
         a := alloc(24)
@@ -92,7 +94,6 @@ tests:
         assert(block_of(run + PAGE + 10) == run, "a later page of a large run")
         assert(block_of(run + 69999) == run, "the run's last byte")
         assert(block_of(16) == 0, "static data is in no block")
-        assert(block_of(a / PAGE * PAGE) == 0, "a page header is in no block")
 
     it("a large run spans whole pages"):
         run := alloc(100000)
@@ -102,17 +103,17 @@ tests:
         assert(small < run || small >= run + 2 * PAGE, "no block lies in the run")
 
     it("an empty page returns to the pool unless it heads its class"):
-        # A page holds 31 blocks of 2 KiB, so the 32nd starts a second.
+        # A page holds 32 blocks of 2 KiB, so the 33rd starts a second.
         first := alloc(2048)
         let n: usize = 1
-        while n < 31:
+        while n < 32:
             _ := alloc(2048)
             n = n + 1
         second := alloc(2048)
-        assert(second / PAGE != first / PAGE, "the 32nd block is on a new page")
-        free(first)
-        free(second)
-        assert(alloc(PAGE) == second / PAGE * PAGE, "a run reuses the empty page")
+        assert(second / PAGE != first / PAGE, "the 33rd block is on a new page")
+        for k in 0..32:
+            free(first + k * 2048)
+        assert(alloc(PAGE) == first, "a run reuses the empty page")
         a := alloc(40)
         free(a)
         assert(alloc(40) == a, "the only page of a class stays with it")
@@ -172,21 +173,18 @@ tests:
 
     it("every class-span offset uses the exact reciprocal quotient"):
         let sizes: List[usize] = [
-            16, 32, 48, 64, 80, 96, 112, 128, 160, 208, 256, 320, 400, 512, 640, 800, 1024, 1280,
-            1600, 2048, 2560, 3200, 4096, 5120, 6400, 8192, 10240, 12800, 16384, 20480, 25600,
-            32768,
+            16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 160, 208, 256, 320, 400,
+            512, 640, 800, 1024, 1280, 1600, 2048, 2560, 3200, 4096, 5120, 6400, 8192, 10240, 12800,
+            16384, 20480, 25600, 32768,
         ]
         for size in sizes:
             first := alloc(size)
             page := first / PAGE * PAGE
             let offset: usize = 0
             span := if size <= 2048: PAGE else: 4 * PAGE
-            while offset < span - 16:
-                expected := page + 16 + offset / size * size
-                assert(
-                    block_of(page + 16 + offset) == expected,
-                    "the class table gives the exact slot",
-                )
+            while offset < span:
+                expected := page + offset / size * size
+                assert(block_of(page + offset) == expected, "the class table gives the exact slot")
                 offset += 1
 
     it("known payload counts agree with interior-address counts"):
@@ -236,38 +234,105 @@ tests:
 
     it("constant classes agree with block classification"):
         let sizes: List[usize] = [
-            16, 32, 48, 64, 80, 96, 112, 128, 160, 208, 256, 320, 400, 512, 640, 800, 1024, 1280,
-            1600, 2048, 2560, 3200, 4096, 5120, 6400, 8192, 10240, 12800, 16384, 20480, 25600,
-            32768,
+            16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 160, 208, 256, 320, 400,
+            512, 640, 800, 1024, 1280, 1600, 2048, 2560, 3200, 4096, 5120, 6400, 8192, 10240, 12800,
+            16384, 20480, 25600, 32768,
         ]
         for i in 0..sizes.len():
             bytes := sizes[i]
             first := alloc_class(bytes - 1, i + 1)
             assert(block_bytes(first) == bytes, "the supplied class matches the page table")
             assert(block_of(first + bytes - 1) == first, "the entire class belongs to the block")
-            free_class(first, i + 1)
+            # Its class frees a block of a one-page span alone.
+            small := small_class_of(bytes)
+            assert(small == (if bytes <= 2048: i + 1 else: 0), "so no other has one")
+            free_class(first, small)
             second := alloc_class(bytes, i + 1)
             assert(second == first, "the freed slot is reused")
-            free_class(second, i + 1)
+            free_class(second, small)
 
-    it("constant-class frees wait on the freed list until reclaim retires empty non-head pages"):
+    it("an empty page that heads no class goes back at its last free"):
         let mut slots: List[usize] = []
-        for i in 0..32:
-            slots.push(alloc_class(2048, 20))
+        for i in 0..33:
+            slots.push(alloc_class(2048, 27))
         first := slots[0]
-        second_page := slots[31]
-        assert(first / PAGE != second_page / PAGE, "the 32nd slot crosses a page boundary")
-        free_class(first, 20)
-        assert(alloc_class(2048, 20) == first, "a freed block is reused first")
-        free_class(second_page, 20)
-        for i in 0..31:
-            free_class(slots[i], 20)
-        assert(block_of(second_page) == second_page, "a listed block's page still counts it")
-        reclaim()
-        assert(block_of(second_page) == 0, "an empty non-head page returns to the pool")
-        again := alloc_class(2048, 20)
-        assert(again / PAGE == first / PAGE, "the empty head page stays cached")
-        free_class(again, 20)
+        second := slots[32]
+        assert(first / PAGE != second / PAGE, "the 33rd slot crosses a page boundary")
+        # The second page heads the class. The first one, full, was in no list.
+        free_class(first, 27)
+        assert(block_of(first) == first, "31 blocks hold the first page")
+        for i in 1..32:
+            free_class(slots[i], 27)
+        assert(block_of(first) == 0, "the last one returns it to the pool")
+        free_class(second, 27)
+        assert(alloc_class(2048, 27) == second, "the empty head page stays with its class")
+
+    it("the pages of a class with room are its next heads, and no page is lost"):
+        # Three full pages and a head, and a free in each of the three.
+        let mut slots: List[usize] = []
+        for i in 0..100:
+            slots.push(alloc(2048))
+        for i in [5, 37, 69]:
+            free(slots[i])
+        # The head's 28 last slots, then the three holes.
+        for i in 0..28:
+            assert(alloc(2048) / PAGE == slots[99] / PAGE, "the head serves until it is full")
+        let mut holes = [slots[5], slots[37], slots[69]]
+        let mut given = [alloc(2048), alloc(2048), alloc(2048)]
+        holes.sort()
+        given.sort()
+        for i in 0..3:
+            assert(given[i] == holes[i], "then each page with room, before a new one")
+        before := pages()
+        _ := alloc(2048)
+        assert(block_of(slots[99]) == slots[99], "a full page's blocks still resolve")
+        assert(pages() <= before + 1, "a page is added once none has room")
+
+    it("a head's free blocks are handed over at once, and no page that holds one is given back"):
+        # A page's worth of blocks of 1,600 bytes, and the next page's first.
+        slots := [for i in 0..41 => alloc(1600)]
+        assert(slots[0] / PAGE != slots[40] / PAGE, "40 fill a page")
+        for i in 0..40:
+            free(slots[i])
+        assert(block_of(slots[0]) == 0, "a page with none alive goes back")
+        # The head is the second page. Two of its three are handed over.
+        second := alloc(1600)
+        third := alloc(1600)
+        free(slots[40])
+        free(second)
+        assert(alloc(1600) == second, "the last freed comes first")
+        free(third)
+        free(second)
+        assert(block_of(slots[40]) == slots[40], "the head stays with a block handed over")
+        assert(alloc(1600) == slots[40], "what was handed over goes before the later ones")
+        let mut later = [alloc(1600), alloc(1600)]
+        later.sort()
+        assert(later[0] == second && later[1] == third, "then these, and no new one")
+
+    it("a large run grows where it is, into free pages and the heap's end"):
+        first := alloc(2 * PAGE)
+        next := alloc(PAGE)
+        assert(!extended(first, 3 * PAGE), "the page after it is taken")
+        free(next)
+        assert(extended(first, 3 * PAGE), "it is free now")
+        before := pages()
+        assert(extended(first, 6 * PAGE), "the heap grows behind it")
+        assert(pages() == before + 3, "by what is missing alone")
+        assert(block_bytes(first) == 6 * PAGE, "the run has the pages")
+        assert(block_of(first + 6 * PAGE - 1) == first, "and each finds its start")
+        assert(extended(first, 5 * PAGE), "what it holds already needs nothing")
+        small := alloc(40)
+        assert(!extended(small, 80), "a block of a class does not grow")
+        free(first)
+        assert(alloc(6 * PAGE) == first, "every page of it comes back")
+
+    it("a run takes the free pages at the heap's end and adds the missing ones"):
+        _ := alloc(PAGE)
+        last := alloc(PAGE)
+        free(last)
+        before := pages()
+        assert(alloc(4 * PAGE) == last, "it starts in the free page")
+        assert(pages() == before + 3, "three pages were missing")
 
     it("medium slots cross pages and release through interior addresses"):
         let mut blocks: List[usize] = []
@@ -285,20 +350,19 @@ tests:
             free(block)
 
     it("empty medium spans return all pages to the pool"):
-        # Seven 32 KiB slots fit a four-page span after its header.
+        # Eight 32 KiB slots fit a four-page span.
         let mut blocks: List[usize] = []
-        for i in 0..8:
-            blocks.push(alloc_class(32768, 32))
+        for i in 0..9:
+            blocks.push(alloc_class(32768, 39))
         first := blocks[0] / PAGE * PAGE
-        second := blocks[7] / PAGE * PAGE
+        second := blocks[8] / PAGE * PAGE
         assert(
             second >= first + 4 * PAGE || first >= second + 4 * PAGE,
-            "the eighth slot starts a disjoint span",
+            "the ninth slot starts a disjoint span",
         )
-        free_class(blocks[7], 32)
-        for i in 0..7:
-            free_class(blocks[i], 32)
-        reclaim()
+        free_block(blocks[8])
+        for i in 0..8:
+            free_block(blocks[i])
         for i in 0..4:
             assert(block_of(first + i * PAGE + 32) == 0, "every first-span page is free")
             assert(block_of(second + i * PAGE + 32) == 0, "every second-span page is free")
@@ -307,16 +371,21 @@ tests:
         free(run)
 
     it("medium metadata survives page-table relocation"):
-        first := alloc_class(25600, 31)
+        first := alloc_class(25600, 38)
+        small := alloc(40)
+        free(small)
         _ := match grow(17000):
             .Some(before) => before
             .None => panic("the heap can reserve space for a table move")
         _ := alloc(32768)
         assert(block_bytes(first) == 25600, "the moved prefix keeps its size table")
+        assert(alloc(40) == small, "each class's head moves with the table")
         assert(block_of(first + 25599) == first, "the moved prefix keeps its reciprocal")
-        free_class(first, 31)
-        assert(alloc_class(25600, 31) == first, "the moved prefix keeps freed lists")
-        free_class(first, 31)
+        # Another block of the span, so that freeing the first empties none.
+        _ := alloc_class(25600, 38)
+        free_block(first)
+        assert(alloc_class(25600, 38) == first, "the moved records keep their free lists")
+        free_block(first)
 
     it("one hundred thousand live 2.1 KiB lists fit the heap"):
         before := pages()

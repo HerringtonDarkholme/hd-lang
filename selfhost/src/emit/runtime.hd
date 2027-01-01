@@ -67,7 +67,7 @@ let CYCLES: List[string] = [
     "marking",
 ]
 # What a module calls of the allocator whatever counts it links.
-let SMALL: List[string] = ["metadata", "alloc_class", "block_of", "block_bytes"]
+let SMALL: List[string] = ["metadata", "alloc_class", "freed", "block_of", "block_bytes"]
 let LOANS: List[string] = ["loan_share", "loan_unshare", "loan_shared"]
 let SCANS: List[string] = ["bytes_index", "bytes_index_pair", "bytes_index_set", "bytes_mismatch"]
 let TAILS: List[string] = ["text_after"]
@@ -177,9 +177,10 @@ pub struct Runtime:
     pub raw_free: Hash128
     ## `release` and `release_known` without collector hooks.
     pub acyclic: (Hash128, Hash128)
-    ## The small classes' tables, and their slow path.
+    ## The small classes' tables, and the slow ends of an allocation and a free.
     pub small_metadata: Hash128
     pub small_alloc: Hash128
+    pub small_freed: Hash128
     ## What keeps shared loans past an inline count: one more, one less, and
     ## how many there are.
     pub loan_share: Hash128
@@ -235,6 +236,7 @@ impl Runtime:
             acyclic: (of("release_acyclic"), of("release_known_acyclic")),
             small_metadata: small("metadata"),
             small_alloc: small("alloc_class"),
+            small_freed: small("freed"),
             loan_share: at[&(LOAN, "loan_share")],
             loan_unshare: at[&(LOAN, "loan_unshare")],
             loan_shared: at[&(LOAN, "loan_shared")],
@@ -309,6 +311,7 @@ impl Runtime:
             self.acyclic._1,
             self.small_metadata,
             self.small_alloc,
+            self.small_freed,
             self.loan_share,
             self.loan_unshare,
             self.loan_shared,
@@ -350,6 +353,7 @@ impl Coded for Runtime:
             acyclic: read(i)?,
             small_metadata: read(i)?,
             small_alloc: read(i)?,
+            small_freed: read(i)?,
             loan_share: read(i)?,
             loan_unshare: read(i)?,
             loan_shared: read(i)?,

@@ -5,7 +5,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "rt:alloc_class/11" (func $rt:alloc_class/11 (result i32)))
+  (import "fixture" "rt:alloc_class/18" (func $rt:alloc_class/18 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
@@ -235,13 +235,13 @@
       i32.const -2147483647
       local.set $t5
       local.set $t6
-      call $rt:alloc_class/11
+      call $rt:alloc_class/18
       local.tee $t6
       i32.const 1
       i32.store $heap
       local.get $t6
       local.get $t5
-      i32.const 369098752
+      i32.const 603979776
       i32.or
       i32.store $heap offset=4
       local.get $t6
@@ -641,7 +641,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "HostSettings.tls_roots" (func $HostSettings.tls_roots (result i32 i32 i32)))
-  (import "fixture" "rt:new/class-11" (func $rt:new/class-11 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-18" (func $rt:new/class-18 (param i32 i32) (result i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -773,7 +773,7 @@
     i32.store $heap offset=116
     i32.const 224
     i32.const -2147483647
-    call $rt:new/class-11
+    call $rt:new/class-18
     local.tee $t1
     local.get $t0
     i32.const 120

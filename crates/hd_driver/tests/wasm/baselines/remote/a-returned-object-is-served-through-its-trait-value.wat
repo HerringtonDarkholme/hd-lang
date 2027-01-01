@@ -10,7 +10,7 @@
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-14" (func $rt:new/class-14 (param i32 i32) (result i32)))
   (import "fixture" "wire_read_from[(i64)]" (func $"wire_read_from[(i64)]" (param i32) (result i32 i64)))
   (import "fixture" "rt:drive" (func $rt:drive (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
@@ -659,7 +659,7 @@
         else
           i32.const 112
           i32.const -2147483644
-          call $rt:new/class-8
+          call $rt:new/class-14
           local.set $t4
           local.get $t1
           local.get $t4
@@ -1443,7 +1443,7 @@
         else
           i32.const 112
           i32.const -2147483644
-          call $rt:new/class-8
+          call $rt:new/class-14
           local.set $t4
           local.get $t1
           local.get $t4
