@@ -1,11 +1,11 @@
-//! Puts the native std source manifest and the browser source bundle beside the
-//! build, and their identities in the compiler. Compiler binaries contain
-//! identities and compiler-generated entry glue only.
+//! Puts the native std source manifest beside the build, and its identity in
+//! the compiler. Compiler binaries contain identities and compiler-generated
+//! entry glue only.
 //!
 //! No stage runs in a build script, so it lexes nothing: the last release's
-//! build of `selfhost/src/bin/std_files.hd` wrote both
-//! (`scripts/build-stages.sh`), and `crates/hd_stages/build.rs` checks them
-//! against the checkout and passes them here.
+//! build of `selfhost/src/bin/std_files.hd` wrote it
+//! (`scripts/build-stages.sh`), and `crates/hd_stages/build.rs` checks it
+//! against the checkout and passes it here.
 
 use hd_base::SliceSort as _;
 use std::collections::BTreeSet;
@@ -59,9 +59,11 @@ fn main() {
         ))
     });
     let mut parts = Reader::new(&made);
-    let [native_manifest, browser_bundle, entry_skim] = std::array::from_fn(|_| parts.blob());
+    // The second is the texts that the playground's page fetches
+    // (`tools/src/web_build.hd`).
+    let [native_manifest, _, entry_skim] = std::array::from_fn(|_| parts.blob());
     if !(parts.ok() && parts.at_end()) {
-        stop("std's manifest and bundle are cut short");
+        stop("std's files are cut short");
     }
     let root = if published {
         staged
@@ -77,9 +79,6 @@ fn main() {
         .unwrap_or_else(|error| stop(&format!("cannot read native std manifest: {error}")));
     check_files(&root, &native);
     let native_hash = native.hash;
-    let browser_hash = std_bundle::decode(browser_bundle)
-        .unwrap_or_else(|error| stop(&format!("cannot read browser std bundle: {error}")))
-        .hash;
     // The hash of its file's text follows a skim's first part.
     let mut skim = Reader::new(entry_skim);
     skim.blob();
@@ -89,10 +88,8 @@ fn main() {
     }
     let out = std::env::var("OUT_DIR").unwrap_or_default();
     let native_path = Path::new(&out).join("hd-std.manifest");
-    let browser_path = Path::new(&out).join("hd-std.bundle");
     for (path, bytes) in [
         (&native_path, &native_manifest[..]),
-        (&browser_path, browser_bundle),
         (&Path::new(&out).join("rt_entry.skim"), entry_skim),
     ] {
         std::fs::write(path, bytes).unwrap_or_else(|error| {
@@ -100,27 +97,18 @@ fn main() {
             std::process::exit(1);
         });
     }
-    let web =
-        std::env::var("CARGO_CFG_TARGET_FAMILY").is_ok_and(|f| f.split(',').any(|f| f == "wasm"));
-    let std_hash = if web { browser_hash } else { native_hash };
     let mut entry_stamp = hd_base::StableHasher::new("source-content-stamp");
     entry_stamp.bytes(include_bytes!("src/rt_entry.hd"));
     let entry_stamp = entry_stamp.finish();
     let code = format!(
-        "pub const STD_HASH: hd_base::Hash128 = hd_base::Hash128(u128::from_le_bytes({:?}));\n\
-         pub const NATIVE_STD_HASH: hd_base::Hash128 = hd_base::Hash128(u128::from_le_bytes({:?}));\n\
-         pub const BROWSER_STD_HASH: hd_base::Hash128 = hd_base::Hash128(u128::from_le_bytes({:?}));\n\
+        "pub const NATIVE_STD_HASH: hd_base::Hash128 = hd_base::Hash128(u128::from_le_bytes({:?}));\n\
          pub const STD_ENTRY_STAMP: hd_base::Hash128 = hd_base::Hash128(u128::from_le_bytes({:?}));\n\
          pub const DEV_STD_ROOT: &str = {:?};\n\
-         pub const DEV_STD_MANIFEST: &str = {:?};\n\
-         pub const DEV_STD_BUNDLE: &str = {:?};\n",
-        std_hash.0.to_le_bytes(),
+         pub const DEV_STD_MANIFEST: &str = {:?};\n",
         native_hash.0.to_le_bytes(),
-        browser_hash.0.to_le_bytes(),
         entry_stamp.0.to_le_bytes(),
         root.to_string_lossy(),
         native_path.to_string_lossy(),
-        browser_path.to_string_lossy(),
     );
     std::fs::write(Path::new(&out).join("std_manifest.rs"), code).unwrap_or_else(|error| {
         eprintln!("cannot write std identities: {error}");

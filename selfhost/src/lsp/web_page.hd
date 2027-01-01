@@ -1,0 +1,169 @@
+## The playground's compiler between its requests: std as the page fetched it, the
+## entries of the compile cache, and the state of the REPL and of the editor.
+##
+## A request is one run of [`pkg.unified`] on the calling thread, whose driver is
+## [`pkg.lsp.web_session`]: this module writes what that reads, and keeps what it
+## gives back. The state's blobs are of one run, so between two the bytes are here.
+##
+## Cost: a request's own. The entries that stay are those of the last requests, up
+## to twice [`FRESH_BYTES`].
+use std.sync.Arc
+use pkg.driver.run.Toolchains
+use pkg.hash.xxh3.Hash128
+use pkg.lsp.web_session.{
+    DELTA_CLEAR_ALL,
+    DELTA_COMMIT_PENDING,
+    DELTA_DROP_PENDING,
+    DELTA_SET_PENDING,
+    KIND_ENGINE,
+    KIND_WIRE,
+    STATE_CLEAR,
+    STATE_SET,
+    STATUS_MALFORMED,
+    STATUS_OK,
+}
+use pkg.lsp.web_wire.error_json
+use pkg.syntax.std_manifest.read_bundle
+use pkg.types.wire.{Reader, Writer, reader, writer}
+use pkg.unified.{Std, std_of}
+use pkg.unified.blobs.{BlobArena, BlobSlice}
+use pkg.unified.cache.Cache
+use pkg.unified.host.{coordinate, new_shared}
+use pkg.unified.sources.{Sources, source_file, source_set}
+
+## How many bytes of entries the requests use before those that none of them used go.
+let FRESH_BYTES: usize = 32 << 20
+
+## What a request gives.
+pub struct Response:
+    ## One of `STATUS_*` of [`pkg.lsp.web_session`].
+    pub status: u8
+    pub json: string
+    ## The programs, one after another.
+    pub modules: List[BlobSlice] = []
+    ## The modules that the run checked.
+    pub checked: List[string] = []
+
+fn refused(why: string) -> Response:
+    Response { status: STATUS_MALFORMED, json: error_json(why) }
+
+pub struct Page:
+    std: Std
+    cache: Arc[Cache]
+    fresh_bytes: usize
+    repl: BlobSlice
+    # What each input that stays in the REPL's session left, and what the last one
+    # leaves if its outcome says that it stays.
+    deltas: List[BlobSlice] = []
+    pending: BlobSlice
+    # The last completion.
+    editor: BlobSlice
+
+## A page over the bundle of std that `bytes` are, or what is wrong with them.
+## Cost: one copy and one hash of each text.
+pub fn new_page(bytes: &List[u8], fresh_bytes: usize = FRESH_BYTES) -> Result[Page, string]:
+    bundle := read_bundle(bytes)?
+    files := [for (path, text) in &bundle.files => source_file(path, text)]
+    .Ok(
+        Page {
+            std: std_of(source_set(files, .Some(bundle.identity)), bundle.identity),
+            cache: Arc::new(Cache::in_memory()),
+            fresh_bytes,
+            repl: BlobSlice::empty(),
+            pending: BlobSlice::empty(),
+            editor: BlobSlice::empty(),
+        },
+    )
+
+impl Page:
+    ## Answers a request of [`pkg.lsp.web_wire`].
+    pub fn respond(&mut self, request: List[u8]) -> Response:
+        response := self.ask(KIND_WIRE, request).unwrap_or_else(fn(why): refused(why))
+        # Two turns hold all that the requests go back and forth between.
+        if self.cache.get().fresh_bytes() > self.fresh_bytes:
+            self.cache.get().turn()
+        response
+
+    ## The module of the property engine (`std.testing.engine`) for this std.
+    pub fn engine(&mut self) -> Response:
+        self.ask(KIND_ENGINE, []).unwrap_or_else(fn(why): refused(why))
+
+    ## The bytes that the page keeps between requests, beside the cache.
+    pub fn state_bytes(&self) -> usize:
+        let kept: usize = [for delta in &self.deltas => delta.len].sum()
+        kept + self.repl.len + self.pending.len + self.editor.len
+
+    ## How many inputs the REPL's session has.
+    pub fn kept_inputs(&self) -> usize:
+        self.deltas.len()
+
+    ## How many entries the cache has.
+    pub fn entries(&self) -> usize:
+        self.cache.get().len()
+
+    fn ask(&mut self, kind: u8, payload: List[u8]) -> Result[Response, string]:
+        # The entries are this page's alone, so nothing but std tells them apart.
+        key := self.std.hash
+        toolchains := Toolchains { front: key, bodies: key, program: key }
+        sources := Sources::new([self.std.set.clone()])
+        shared := new_shared(toolchains, self.cache.clone(), sources, 1)
+        root := shared.get().root.clone()
+        blobs := &root.get().blobs
+        let mut w = writer()
+        w.u8(kind)
+        for _ in 0..4:
+            w.hash(key)
+        w.u32(blobs.push_owned(self.std.wire.clone()))
+        w.u32(blobs.push(self.repl.clone()))
+        w.u32(blobs.push(self.editor.clone()))
+        w.len(self.deltas.len())
+        for id in blobs.push_all(self.deltas.clone()):
+            w.u32(id)
+        w.blob(&payload)
+        reply := coordinate(shared.clone(), w.bytes)
+        for stop in shared.get().stopped():
+            return .Err(stop.what())
+        self.take(blobs, reply)
+
+    # What `encode_reply` of [`pkg.lsp.web_session`] wrote.
+    fn take(&mut self, blobs: &BlobArena, reply: List[u8]) -> Result[Response, string]:
+        let mut r = reader(reply)
+        status := r.u8()
+        json := r.str()
+        modules := blobs.get_all(&[for _ in 0..r.count() => r.u32()])?
+        repl := self.changed(blobs, &mut r, STATE_SET)?
+        pending := self.changed(blobs, &mut r, DELTA_SET_PENDING)?
+        editor := self.changed(blobs, &mut r, STATE_SET)?
+        checked := [for _ in 0..r.count() => r.str()]
+        if !r.ok() || !r.at_end():
+            return .Err("the page's driver gives no answer that reads")
+        match repl:
+            (_, .Some(state)) => self.repl = state
+            (act, _) if act == STATE_CLEAR => self.repl = BlobSlice::empty()
+            _ => pass
+        match editor:
+            (_, .Some(state)) => self.editor = state
+            (act, _) if act == STATE_CLEAR => self.editor = BlobSlice::empty()
+            _ => pass
+        match pending:
+            (_, .Some(delta)) => self.pending = delta
+            (act, _) if act == DELTA_CLEAR_ALL =>
+                self.deltas = []
+                self.pending = BlobSlice::empty()
+            (act, _) if act == DELTA_COMMIT_PENDING =>
+                if !self.pending.is_empty():
+                    self.deltas.push(self.pending.clone())
+                self.pending = BlobSlice::empty()
+            (act, _) if act == DELTA_DROP_PENDING => self.pending = BlobSlice::empty()
+            _ => pass
+        .Ok(Response { status, json, modules, checked })
+
+    # An action, and the blob that follows it when it is `sets`.
+    fn changed(
+        &self,
+        blobs: &BlobArena,
+        r: &mut Reader,
+        sets: u8,
+    ) -> Result[(u8, BlobSlice?), string]:
+        act := r.u8()
+        .Ok((act, if act == sets: .Some(blobs.get(r.u32())?) else: .None))

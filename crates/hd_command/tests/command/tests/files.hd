@@ -2,11 +2,11 @@
 ## (`cli.cap.scope.path`, `std-fs.link`): nothing outside them, by name, by
 ## `..` or by a link; and what stays of a temporary directory after it.
 use pkg.session.engines
-use pkg.{place, prints, program, unix}
-use std.fs.{FsRead, FsWrite, list_dir, lstat, read_text, remove_dir_all, symlink}
+use pkg.{exits, native, place, prints, program, unix}
+use std.fs.{FsRead, FsWrite, list_dir, lstat, read_text, remove, remove_dir_all, rename, symlink}
 use std.host.{Env, Sys}
 use std.path.Path
-use std.process.Process
+use std.process.{Process, Stdio}
 use std.testing.{TestRunner, assert_equal}
 use std.time.minutes
 
@@ -36,6 +36,52 @@ it("keeps a program to the files under its grants", timeout=2minutes):
         left := list_dir!(outside).unwrap().iter().map(fn(entry): entry.name).collect::[List]()
         assert_equal(left, ["a", "in"], engine)
         assert_equal(read_text!(outside.join("a")), .Ok("secret"), engine)
+
+# The race between the check of a path and the call on it: a link that is swapped in at
+# any moment leads no call outside. The engine on Node has no calls below a handle.
+it("keeps to its grants while a directory becomes a link and back", timeout=2minutes):
+    unix("a symbolic link needs a right that a user lacks")
+    native()
+    at := place!(
+        "swapped",
+        [
+            (
+                "hd.toml",
+                "[package]\nname = \"swapped\"\n\n[capabilities]\n"
+                + "FsRead = [\"granted\"]\nFsWrite = [\"granted\"]\n",
+            ),
+            ("src/main.hd", program!("files/swapped.hd")),
+            ("granted/sub/first", ""),
+            ("outside/a", "secret"),
+            ("outside/only-outside", "secret"),
+            ("outside/tree/b/f", "secret"),
+        ],
+    )
+    outside := at.root.join("outside")
+    before := lstat!(outside.join("a")).unwrap().unwrap()
+    name := at.root.join("granted/sub")
+    aside := at.root.join("aside")
+    let mut child = at.command!(["run", "--engine", "native"])
+        .stderr(Stdio.Piped)
+        .spawn!()
+        .expect("hd")
+    # The program makes the name itself when it finds none, so each move takes that away.
+    # cost: four calls a turn until the program has seen both states often enough.
+    while !at.has!("granted/ended") && child.try_wait!().unwrap().is_none():
+        _ := remove_dir_all!(aside)
+        rename!(name, aside).unwrap()
+        while symlink!(Path("../outside"), name).is_err():
+            _ := remove_dir_all!(name)
+        remove!(name).unwrap()
+        while rename!(aside, name).is_err():
+            _ := remove_dir_all!(name)
+    exits(&child.wait!().unwrap(), 0)
+    left := list_dir!(outside).unwrap().iter().map(fn(entry): entry.name).collect::[List]()
+    assert_equal(left, ["a", "only-outside", "tree"])
+    for path in ["a", "only-outside", "tree/b/f"]:
+        assert_equal(read_text!(outside.join(path)), .Ok("secret"), path)
+    after := lstat!(outside.join("a")).unwrap().unwrap()
+    assert_equal((after.mode, after.file_id), (before.mode, before.file_id))
 
 # A directory that a program keeps, or makes without its owner, is there once the
 # program and its host have ended, and one that it lets go is not.

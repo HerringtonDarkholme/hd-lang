@@ -209,12 +209,43 @@ import `hd:prim` `name`. `selfhost/src/emit` lowers
 its call as `Helper::HostPrim`: the one string argument is written in the
 exchange buffer with its byte length as the parameter, a string result is
 decoded from the buffer like a provider's, and a scalar result
-(`snapshot_update`) is the import's own result. A program that never
-calls one has no such import. Three exist: `string_lower` and
+(`snapshot_update`, `host_scope`) is the import's own result. A program
+that never calls one has no such import. Four exist: `string_lower` and
 `string_upper`, Unicode Default Case Conversion with full mappings as the
-spec asks (`ß` gives `SS`, a final sigma by context), and
-`snapshot_update`. Float text and parsing are std code
+spec asks (`ß` gives `SS`, a final sigma by context), `snapshot_update` and
+`host_scope`. Float text and parsing are std code
 (`lib/std/float_text_internal.hd`), not primitives.
+
+**Calls that std makes itself.** A native program calls C's functions
+directly (`lib/std/rt/sys.hd`). The engine finds them by name, and in a static
+executable of Linux, where no name is known, in a list that is linked in
+(`crates/hd_engine/src/os/static_symbols.rs`). So the provider of a capability may be hd code:
+`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd` names an adapter in
+`lib/std` that the entry puts before the host's provider. At the start of a run
+the adapter asks `host_scope` once. The answer is no scope, so that the host's
+provider answers as before, on any system but Linux and macOS and if the run has
+a journal, a replay or a test case's directory (`Host::scope`). Otherwise it is
+everything, or the entries of the grant that limits the capability, which the
+adapter then checks each call against. The files of Linux and macOS are such
+calls (`OsReader`, `OsWriter` and `OsFile` of `lib/std/fs.hd`, over
+`lib/std/rt/file.hd`). Under a limited grant `lib/std/fs_sandbox_internal.hd`
+walks the path one open directory at a time, and the call acts on the last name
+below the directory that the walk opened, following no link there. So nothing
+that changes between the check and the call leads out of the grant. The host
+still has special files, whose calls may wait, and all files of Windows. A file that the
+program holds itself goes to a child process as the system's number of it in `StdioSource.id`, which
+the host opens once more before the program closes its own (`OsProcess` of
+`lib/std/process.hd`). The clocks and random bytes are such calls too (`OsClock` of
+`lib/std/time.hd`, `OsRandom` of `lib/std/random.hd`): a sleep is still one of the
+host's timers, and an `Instant` has the host's start, as a server's handlers also read the
+host's clock. So is console output, if it goes to the process's own streams
+(`HostIo::process`): `OsConsole` of `lib/std/console.hd` writes what a stream takes at
+once, and the host writes the rest, so only the host waits for a full stream. An
+adapter that keeps the host's provider has it at an address (`kept` of
+`lib/std/rt/memory.hd`), not behind a counted reference. Calls that wait at once, such as
+two sleeps, would each have a loan on one object and conflict. A provider that holds a
+reference may also be in a cycle, which links the cycle collector, 10 KB, into the
+smallest program. A Wasm program has none of this.
 
 ### 17.3 The Exchange Buffer
 

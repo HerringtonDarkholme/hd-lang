@@ -13,6 +13,7 @@ use pkg.graph.project.{
     TEST,
     USABLE,
     VERIFY,
+    BOOTSTRAP,
     WASM64,
 }
 use pkg.resolve.src.Src
@@ -123,6 +124,11 @@ fn unit_in(
     let mut answers = Answers { live: .Some(live) }
     if project.has(WASM64):
         answers.usize_bits = 64
+    # A unit's modules are all of one package.
+    answers.own_compiler = (
+        project.has(BOOTSTRAP)
+        && modules.first().is_some_and(fn(m): project.modules[m].package == 0)
+    )
     for steps in project.fuel:
         for m in modules:
             if project.modules[*m].package == 0:

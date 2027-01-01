@@ -43,8 +43,7 @@ pub fn toolchain_key(compiler: &str, target: &str, options: &str) -> Hash128 {
 
 /// `depfiles_key(p) = H("depfiles", toolchain, identity(p))`: the skims of
 /// a package whose files cannot change under one key, read once per
-/// machine instead of skimming its files on every run (§5.5). The
-/// browser std is one: its bundle has a stable source-set identity.
+/// machine instead of skimming its files on every run (§5.5).
 #[must_use]
 pub fn depfiles_key(toolchain: Hash128, identity: &str) -> Hash128 {
     let mut k = StableHasher::new("depfiles");

@@ -8,6 +8,7 @@
 use std.cmp.min
 use pkg.low.program.{
     BOUNDED,
+    C_MODULE,
     CHANGES,
     CODE,
     CODES,
@@ -94,6 +95,9 @@ pub struct Module:
     ## `starts` code (`pkg.qbe.instruction`), how often what follows ran.
     pub counts: List[f64]
     pub imported_functions: usize
+    ## Of C's functions, which are the first imports: how many arguments come
+    ## before C's `...`, if it has one.
+    pub c_functions: List[usize?]
     pub imported_globals: usize
 
 pub fn signature(params: List[u8], results: List[u8]) -> *Signature:
@@ -144,6 +148,21 @@ fn table(r: &mut Bytes, of: &Program, part: usize, row: usize) -> usize:
 fn word(r: &mut Bytes) -> u32:
     u32(r.fixed(4))
 
+# The characters `/` and `0`.
+let SLASH: u8 = 47
+let ZERO: u8 = 48
+
+# The number after the `/` of a name ([`C_MODULE`]).
+fn fixed(bytes: &List[u8], name: (usize, usize)) -> usize?:
+    let (at, size) = name
+    for k in 0..size:
+        if bytes[at + k] == SLASH:
+            let n: usize = 0
+            for i in at + k + 1..at + size:
+                n = 10 * n + usize(bytes[i] - ZERO)
+            return .Some(n)
+    .None
+
 ## Reads the program that starts at `r`'s place.
 pub fn read_module(r: &mut Bytes) -> Module:
     of := &program_at(&r.bytes, r.at)
@@ -159,10 +178,14 @@ pub fn read_module(r: &mut Bytes) -> Module:
         types.push(box(Signature { params, results, number }))
     # How many of each kind are imports, which come first.
     let mut imported: List[usize] = List::filled(4, 0)
+    c_module := C_MODULE.to_utf8()
+    let mut c_functions: List[usize?] = []
     for _ in 0..table(r, of, IMPORTS, IMPORT_ROW):
-        # After the names.
-        r.at += 16
+        module := (text + usize(word(r)), usize(word(r)))
+        name := (text + usize(word(r)), usize(word(r)))
         imported[usize(word(r))] += 1
+        if r.bytes.slice(module._0, module._0 + module._1) == c_module:
+            c_functions.push(fixed(&r.bytes, name))
     functions := [for _ in 0..table(r, of, FUNCTIONS, 1) => usize(word(r))]
     let mut bodies: List[Code] = []
     let (names, _) = of.part(REFERS)
@@ -228,6 +251,7 @@ pub fn read_module(r: &mut Bytes) -> Module:
         named,
         counts: counts(r, size),
         imported_functions: imported[usize(FUNCTION)],
+        c_functions,
         imported_globals: imported[usize(GLOBAL)],
     }
 
@@ -275,3 +299,15 @@ tests:
         assert(module.globals[1].value.is_none())
         assert_equal(module.named, [0, 1])
         assert_equal(module.counts, [5.0, 4.0, 0.0, 0.0])
+
+    it("knows C's functions, which come first, and where their `...` starts"):
+        let mut of = making()
+        text := "hd:copen/2hd:rt".to_utf8()
+        _ := of.bytes(TEXT, &text, 0, text.len())
+        of.row(IMPORTS, &[0, 4, 1, 3, FUNCTION])
+        of.row(IMPORTS, &[0, 4, 4, 6, FUNCTION])
+        of.row(IMPORTS, &[10, 5, 4, 4, FUNCTION])
+        let mut r = bytes_of(of.done())
+        module := read_module(&mut r)
+        assert_equal(module.imported_functions, 3)
+        assert_equal(module.c_functions, [.None, .Some(2)])

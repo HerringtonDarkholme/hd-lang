@@ -56,6 +56,8 @@ let INT: u32 = 2
 let LONG: u32 = 3
 let ADDRESS: u32 = 4
 let VECTOR: u32 = 5
+# The class that stands for C's `...` among a call's arguments.
+let DOTS: u32 = 6
 # Whether an instruction has a result, and where its lane is.
 let RESULT: u32 = 1 << 19
 let LANE: u32 = 20
@@ -322,15 +324,39 @@ impl Il:
     pub fn move_call(&mut self, callee: Arg, args: &List[(u8, Arg)]) -> void:
         self.call_with(4, .None, callee, args)
 
+    ## Calls a function that C compiled, which leaves anything above an i32. Its
+    ## parameters after the first `fixed`, if that says a number, are the ones of its
+    ## `...`.
+    pub fn c_call(
+        &mut self,
+        to: (u32, u8)?,
+        callee: Arg,
+        args: &List[(u8, Arg)],
+        fixed: usize?,
+    ) -> void:
+        let .Some(fixed) = fixed else:
+            return self.call_with(0, to, callee, args)
+        self.call_start(0, to, callee, args.len() + 1)
+        self.arguments(args, 0, fixed)
+        self.word(DOTS)
+        self.arguments(args, fixed, args.len())
+
     # `lane` is what `QBE_CALL` in `vendor/qbe/qbe.h` says of it.
     fn call_with(&mut self, lane: u32, to: (u32, u8)?, callee: Arg, args: &List[(u8, Arg)]) -> void:
+        self.call_start(lane, to, callee, args.len())
+        self.arguments(args, 0, args.len())
+
+    fn call_start(&mut self, lane: u32, to: (u32, u8)?, callee: Arg, count: usize) -> void:
         more := (kind(callee) << 13) | (lane << LANE)
         match to:
             .Some((to, ty)) => self.sets(to, ty, CALL, more)
             .None => self.word(CALL | more)
         self.arg(callee)
-        self.word(u32(args.len()))
-        for (ty, arg) in args:
+        self.word(u32(count))
+
+    fn arguments(&mut self, args: &List[(u8, Arg)], from: usize, to: usize) -> void:
+        for k in from..to:
+            let (ty, arg) = args[k]
             self.word(class(ty) | (kind(arg) << 4))
             self.arg(arg)
 
@@ -373,3 +399,30 @@ impl Il:
     ## The words, which leaves this empty.
     pub fn take(&mut self) -> List[u8]:
         replace(&mut self.out, bytes_out(0)).done()
+
+tests:
+    use std.testing.assert_equal
+
+    it("says where the arguments of C's `...` start"):
+        let mut il = il(1, 0)
+        args := [(I32, Arg.Const(7)), (I64, Arg.Tmp(3))]
+        il.c_call(.Some((9, I32)), .Tmp(1), &args, .Some(1))
+        # No zeros are promised above the result: its lane is 0.
+        call := CALL | (TEMPORARY << 13) | RESULT
+        assert_equal(
+            words_of(il.take()),
+            [call, 9, 1, 3, INT << 4, 7, DOTS, 1 | (TEMPORARY << 4), 3],
+        )
+        il.c_call(.None, .Tmp(1), &args, .None)
+        assert_equal(
+            words_of(il.take()),
+            [CALL | (TEMPORARY << 13), 1, 2, INT << 4, 7, 1 | (TEMPORARY << 4), 3],
+        )
+
+    fn words_of(bytes: List[u8]) -> List[u32]:
+        [for k in 0..bytes.len() / 4 => (
+            u32(bytes[4 * k])
+            | (u32(bytes[4 * k + 1]) << 8)
+            | (u32(bytes[4 * k + 2]) << 16)
+            | (u32(bytes[4 * k + 3]) << 24)
+        )]

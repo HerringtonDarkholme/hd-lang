@@ -334,6 +334,13 @@ it("sleeps and reads the clock", timeout=5minutes):
     ran := both!(&alone!("clock"), ["main.hd"])
     assert_equal(ran.stdout, "sleeping\ntrue\ntrue\n")
 
+it("serves the calls of one provider that wait at once", timeout=5minutes):
+    unix("it has no shell")
+    at := alone!("side_by_side")
+    ran := both!(&at, ["--cap", "Process=sh", "main.hd"])
+    exits(&ran, 0)
+    assert_equal(ran.stdout, "a\nb\ntrue\ntrue true\ntrue true\n")
+
 it("reads the lines of the console", timeout=5minutes):
     ran := both!(&alone!("input"), ["main.hd"], "one\r\ntwo\n\nlast")
     assert_equal(ran.stdout, "[one]\n[two]\n[]\n[last]\nend\nstill end\n")
@@ -395,6 +402,14 @@ it("keeps the ending of each line", timeout=5minutes):
         ran.stdout,
         "[97, 98, 13, 10]\n[99, 100, 101, 102, 103, 10]\n[10]\n[108, 97, 115, 116, 13]\nend\n",
     )
+
+# The system reads the bytes at their address, which is no use of the list or the
+# text that has them: an optimized program must hold that until the call is done.
+it("writes bytes that nothing else holds", timeout=5minutes):
+    at := alone!("held_writes")
+    ran := both!(&at, ["--release", "main.hd"])
+    exits(&ran, 0)
+    assert_equal(ran.stdout, ["100", "5000", "3000000"].map(fn(n): "$n true\n".repeat(3)).join(""))
 
 # `open!` reads a file larger than any whole read may be, 3 GiB, one chunk at a
 # time, and stops after 1 MiB and 16 bytes: those are the only bytes that cross
@@ -477,6 +492,22 @@ it("reads files, unless that is denied", timeout=5minutes):
     assert(ran.stdout.contains("x"), ran.stdout)
     denied := both!(&at, ["--cap", "FsRead=false", "main.hd"])
     assert_equal((denied.status, denied.stdout), (101, ""))
+
+# A native program makes the calls itself (`lib/std/rt/file.hd`) where no grant limits
+# them, and the host makes them where one does.
+it("answers each file call alike, whoever makes it", timeout=5minutes):
+    unix("a program makes the file calls of Linux and macOS alone")
+    at := alone!("files")
+    exits(&both!(&at, ["main.hd"]), 0)
+
+it("leaves the calls that a grant limits to the host", timeout=5minutes):
+    unix("a program makes the file calls of Linux and macOS alone")
+    program := program!("engine_parity/fs.hd")
+    manifest := "[package]\nname = \"limited\"\n\n[capabilities]\nConsole = true\nFsRead = [\"inside/\"]\n"
+    native()
+    at := place!("limited_files", [("hd.toml", manifest), ("src/main.hd", program)])
+    ran := both!(&at, ["run"])
+    assert(ran.stdout.contains("grant"), ran.stdout)
 
 # A section of a Wasm module, of fewer than 128 bytes.
 fn small(id: u8, bytes: List[u8]) -> List[u8]:

@@ -1,20 +1,16 @@
-import { readCompilerStd } from "../../src/std-assets.ts";
+import { readCompiler } from "../../src/std-assets.ts";
 // The worker side of the playground's REPL (src/repl-host.ts, `f1c55020:future-work/compiler/repl-plan.md`
 // job W5), driven as the page drives it: `repl-*` requests in, `repl-out`
 // and `repl` messages back. A worker the page terminates is a host whose
 // compiler and session are gone; the page then hands a fresh host the
 // journal and the texts of the inputs it holds (`repl-rebuild`).
 
-import { instantiateCompiler } from "../src/compiler-host.ts";
+import { startCompiler } from "../src/compiler-host.ts";
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { before, test } from "node:test";
 
-import { COMPILER_WASM } from "../build.ts";
-import type { CompilerExports } from "../src/compiler-wire.ts";
+import { ensureCompiler } from "../../../host/web-build.ts";
 import {
   createReplHost,
   diagnosticLine,
@@ -27,19 +23,14 @@ import {
   type ReplStarted,
 } from "../src/repl-host.ts";
 
-let wasm: Buffer;
+let module: WebAssembly.Module;
+let std: BufferSource;
 
 before(() => {
-  // The compiler wasm is a build output; build it when a fresh checkout
-  // has none (as runner.test.ts does).
-  if (!existsSync(COMPILER_WASM)) {
-    const script = join(import.meta.dirname, "../../../scripts/hd-tools.sh");
-    execFileSync("bash", [script, "build-web-compiler"], {
-      stdio: "inherit",
-      timeout: 40 * 60_000,
-    });
-  }
-  wasm = readFileSync(COMPILER_WASM);
+  ensureCompiler();
+  const built = readCompiler();
+  module = new WebAssembly.Module(built.module);
+  std = built.std;
 });
 
 /** A worker: a host over its own compiler instance, and what it posted. */
@@ -49,11 +40,8 @@ class Worker {
   /** The page's record: each input's text, and the last journal. */
   sources = new Map<number, string>();
   journal: Uint8Array | null = null;
-  private readonly host = createReplHost(
-    instantiateCompiler(new Uint8Array(wasm), readCompilerStd()).then(
-      ({ instance }) => instance.exports as unknown as CompilerExports,
-    ),
-    (message) => this.messages.push(message),
+  private readonly host = createReplHost(Promise.resolve(startCompiler(module, std)), (message) =>
+    this.messages.push(message),
   );
 
   /** Sends `request` with a fresh id; resolves to its answer. */

@@ -1,18 +1,13 @@
-//! OS-specific runtime primitives: page size, aligned virtual-memory
-//! allocation (`os_alloc`/`os_free`), direct process-address futex wait/wake
+//! OS-specific runtime primitives: page size, the addresses of C's functions
+//! (`c_function`), direct process-address futex wait/wake
 //! (`os_wait_u32`/`os_notify`), virtual memory mappings, shared memory
 //! backing, and hardware trap handling. Every other module in `hd_engine` is
 //! OS-neutral.
 #![allow(unsafe_code)]
 
 use std::sync::atomic::AtomicU32;
-use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
-
-use hd_base::HashMap;
 
 use crate::layout::TRAPS;
-use crate::memory::WaitResult;
 use crate::switch::Activation;
 use crate::{Result, Trap};
 
@@ -20,6 +15,9 @@ use crate::{Result, Trap};
 mod linux;
 #[cfg(target_os = "linux")]
 use linux as platform;
+
+#[cfg(all(target_os = "linux", any(target_env = "musl", test)))]
+mod static_symbols;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -31,11 +29,63 @@ mod windows;
 #[cfg(target_os = "windows")]
 use windows as platform;
 
+mod segments;
+
+pub use platform::page_size;
 pub(crate) use platform::{
     Map, Running, SharedBacking, futex_wait, futex_wake, prepare_stack, prepare_traps,
     reset_stack_guard,
 };
-pub use platform::{os_alloc, os_free, page_size};
+pub(crate) use segments::{Mapping, Segments};
+
+/// What `hd_platform` says: the system in the low byte, and the machine in the
+/// next (`lib/std/rt/sys.hd`).
+const PLATFORM: u32 = (if cfg!(target_os = "linux") {
+    1
+} else if cfg!(target_os = "macos") {
+    2
+} else {
+    3
+}) | (if cfg!(target_arch = "x86_64") { 1 } else { 2 }) << 8;
+
+extern "C" fn hd_platform() -> u32 {
+    PLATFORM
+}
+
+/// What a call of a function goes to that this system does not have: another
+/// system's, which std calls on that one alone.
+extern "C" fn no_such_function() -> ! {
+    // No unwinding and no lock: this is on the stack of the program.
+    std::process::abort()
+}
+
+/// The address of C's function `name`, as the system's linker knows it, or of one
+/// that stops the process if it knows none. `hd_platform` and `hd_segment` are the
+/// engine's own, and those of QBE are in an engine that compiles, for hd's own
+/// program (`selfhost/src/native/qbe.hd`).
+///
+/// cost: one lookup by name in the libraries that the process has, or in a list of
+/// some forty names where those are part of a static executable.
+pub(crate) fn c_function(name: &str) -> usize {
+    if name == "hd_platform" {
+        return hd_platform as *const () as usize;
+    }
+    if name == "hd_segment" {
+        return segments::hd_segment as *const () as usize;
+    }
+    #[cfg(feature = "compiler")]
+    if let Some(address) = crate::compile::qbe::function(name) {
+        return address;
+    }
+    #[cfg(target_env = "musl")]
+    if let Some(address) = static_symbols::address(name) {
+        return address;
+    }
+    std::ffi::CString::new(name)
+        .ok()
+        .and_then(|name| platform::symbol(&name))
+        .unwrap_or(no_such_function as *const () as usize)
+}
 
 /// Memory protection modes for [`Map::protect`].
 #[allow(
@@ -49,19 +99,9 @@ pub enum Protect {
     ReadExec,
 }
 
-/// Validates arguments for [`os_alloc`]: `bytes` must be a non-zero multiple
-/// of the OS page size fitting in `isize`, and `align` must be a power of two
-/// at least as large as the OS page size.
-pub(crate) fn valid_os_alloc_args(bytes: usize, align: usize, page: usize) -> bool {
-    bytes != 0
-        && bytes.is_multiple_of(page)
-        && isize::try_from(bytes).is_ok()
-        && align.is_power_of_two()
-        && align >= page
-}
-
-/// Waits while `*addr == expected`, for at most `timeout`, on any
-/// 4-byte-aligned process [`AtomicU32`] address (no `SharedMemory` required).
+/// Waits while `*addr == expected`, in the kernel's own table of addresses: what
+/// std's `os_notify` wakes (`lib/std/rt/sys.hd`), so the two must ask the system
+/// alike. It may end for nothing.
 ///
 /// Returns [`Trap::NullReference`] if `addr` is null or
 /// [`Trap::HeapMisaligned`] if `addr` is not 4-byte aligned.
@@ -69,40 +109,31 @@ pub(crate) fn valid_os_alloc_args(bytes: usize, align: usize, page: usize) -> bo
 /// # Safety
 /// When non-null and 4-byte aligned, `addr` must point to a live, readable
 /// [`AtomicU32`] for the entire duration of the wait.
-pub unsafe fn os_wait_u32(
-    addr: *const AtomicU32,
-    expected: u32,
-    timeout: Option<Duration>,
-) -> Result<WaitResult> {
-    if addr.is_null() {
-        return Err(Trap::NullReference.into());
-    }
-    if !(addr as usize).is_multiple_of(align_of::<AtomicU32>()) {
-        return Err(Trap::HeapMisaligned.into());
-    }
+pub unsafe fn os_wait_u32(addr: *const AtomicU32, expected: u32) -> Result<()> {
+    valid_wait(addr)?;
     // SAFETY: `addr` is non-null, 4-byte aligned, and guaranteed live by caller.
-    let word = unsafe { &*addr };
-    futex_wait(word, expected, timeout)
+    platform::address_wait(unsafe { &*addr }, expected);
+    Ok(())
 }
 
-/// Wakes up to `count` threads waiting on `addr` via [`os_wait_u32`],
-/// returning how many waiters were woken.
+/// Wakes all threads that wait on `addr` by [`os_wait_u32`] or in std.
 ///
 /// Returns [`Trap::NullReference`] if `addr` is null or
 /// [`Trap::HeapMisaligned`] if `addr` is not 4-byte aligned.
-///
-/// # Safety
-/// When non-null and 4-byte aligned, `addr` must point to a live [`AtomicU32`].
-pub unsafe fn os_notify(addr: *const AtomicU32, count: u32) -> Result<u32> {
+pub fn os_notify(addr: *const AtomicU32) -> Result<()> {
+    valid_wait(addr)?;
+    platform::address_wake(addr);
+    Ok(())
+}
+
+fn valid_wait(addr: *const AtomicU32) -> Result<()> {
     if addr.is_null() {
         return Err(Trap::NullReference.into());
     }
     if !(addr as usize).is_multiple_of(align_of::<AtomicU32>()) {
         return Err(Trap::HeapMisaligned.into());
     }
-    // SAFETY: `addr` is non-null, 4-byte aligned, and guaranteed live by caller.
-    let word = unsafe { &*addr };
-    futex_wake(word, count)
+    Ok(())
 }
 
 /// The trap of a memory fault at `address`, for code whose memory/context
@@ -118,49 +149,6 @@ pub(crate) fn fault(address: usize, heap: usize, activation: &Activation) -> u64
         return Trap::StackOverflow as u64;
     }
     Trap::MemoryOutOfBounds as u64
-}
-
-/// The segments that a program has from the system, by address. They go with the
-/// last store of it, as a Wasm memory does: a session or a run of tests starts
-/// many programs in one process.
-///
-/// Cost: one lookup for each system call that takes or gives a segment.
-#[derive(Default)]
-pub(crate) struct Segments(Mutex<HashMap<usize, usize>>);
-
-impl Segments {
-    /// As [`os_alloc`].
-    pub fn take(&self, bytes: usize, align: usize) -> *mut u8 {
-        let first = os_alloc(bytes, align);
-        if !first.is_null() {
-            self.all().insert(first as usize, bytes);
-        }
-        first
-    }
-
-    /// As [`os_free`], for a segment of this program.
-    ///
-    /// # Safety
-    /// As for that.
-    pub unsafe fn give(&self, first: *mut u8, bytes: usize) {
-        // Before its address is free for another thread's.
-        self.all().remove(&(first as usize));
-        // SAFETY: the caller's promise.
-        unsafe { os_free(first, bytes) };
-    }
-
-    fn all(&self) -> MutexGuard<'_, HashMap<usize, usize>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-impl Drop for Segments {
-    fn drop(&mut self) {
-        for (&first, &bytes) in &*self.all() {
-            // SAFETY: what runs code of the program is gone.
-            unsafe { os_free(first as *mut u8, bytes) };
-        }
-    }
 }
 
 /// Address of the bulk memory copy helper called by compiled code.

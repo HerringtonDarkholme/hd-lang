@@ -58,7 +58,8 @@ address, and deletes the bindings left unused, so the storage pass gives
 the local no slot and its fields are Wasm locals. After it, `known_ctor`
 (`pkg.opt.known_ctor`) sends an inlined body's enum constructors
 straight to the arms of the `match` that reads them (case of known
-constructor), so a `for` over a user iterator keeps no tag;
+constructor), so a `for` over a user iterator keeps no tag, nor does one
+whose pattern takes a pair apart, as over `zip`;
 `pkg.opt.always_some` makes a call that always gives `.Some` that
 constructor, by the range of its argument: `partial_cmp` of integers, and the
 character of a byte, so a `for` over a text's characters tests none;
@@ -252,7 +253,7 @@ different things). `Output` reports the target and level a build used.
 | `hd run`, `hd FILE`, standard input, `hd test`, `hd build` | the run's engine (`--engine`, else `HD_ENGINE`, else the build's default): Node builds for `V8`, `native` for `Native`. `hd build --engine native` without the feature is refused with `hd run`'s message | `--release` |
 | `hd FILE.wasm` | none: runs a prebuilt module | none |
 | REPL | the session's engine: `Native` for the terminal REPL; for `hd --repl`, the selected engine's target | dev |
-| playground, web compiler (`hd_web`) | `Browser` | dev |
+| the playground's compiler | `Browser` | dev |
 | `hd check`, `hd doc` | never emitted | none |
 | conformance | per engine: Node builds for `V8`, `native` for `Native`; compare mode builds each runnable program once per target | `HD_CONFORMANCE_PIPELINE` |
 

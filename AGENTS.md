@@ -57,6 +57,9 @@ code, the author checks each of these and says so in the report:
   it is published the code here moves to the new form; the second deletes the
   old form. A new feature is used here only once a release has it. Go and
   Rust bootstrap the same way.
+- **`HD_BOOTSTRAP=1` compiles `selfhost/`.** Its `pkg.native` uses std's
+  runtime modules and C functions, which no other package may, so `hd check`,
+  `hd test` and `hd run` there need it set (`module.rt.own-compiler`).
 
 ## Design Cost Order
 

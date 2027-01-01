@@ -509,6 +509,18 @@ pub(super) fn write(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(Vec::new())
 }
 
+/// The bytes of a module, which a durable run keeps.
+///
+/// cost: one copy of it.
+pub(super) fn bytes(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let module = number(r);
+    whole(r)?;
+    let kept = kept();
+    let module = kept.modules.get(module).and_then(Option::as_ref);
+    let module = module.ok_or("there is no such module")?;
+    module.full_metadata().map(std::borrow::Cow::into_owned)
+}
+
 /// Compiles a module to a native image at a path, with the machine code of
 /// the image that is there where it still fits; the module's number then
 /// names the image.

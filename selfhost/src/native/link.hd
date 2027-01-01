@@ -1,0 +1,354 @@
+## The code of all functions put after one another, and the tables that say what code is
+## where: an image that an engine maps and runs (`crates/hd_engine/src/code.rs`).
+##
+## First come [`MAGIC`] and thirteen more numbers of eight bytes, which say how long each
+## part is ([`Image`]), then the places of the instance's part of the heap, the tables,
+## the program without its code, and from a whole page on the code. All code comes
+## first there, then all that seldom runs, so that code which runs shares its pages and
+## cache lines with no other, then all constants.
+##
+## Cost: two passes over what the units have and one copy of it. Where each goes is known
+## before the copy, so the image is written once, at its place.
+use std.cmp.max
+use pkg.hash.le.{u32_at, u64_at}
+use pkg.native.arch.{Target, relocate, trap_at}
+use pkg.native.object.{
+    COLD,
+    LOCATION,
+    Object,
+    Part,
+    RELOCATION,
+    RODATA,
+    SYMBOL,
+    TEXT,
+    UNDEFINED,
+    object_at,
+}
+use pkg.native.unit.Unit
+use pkg.qbe.layout.{INLINED, REQUESTS, TRAP_LOC}
+use pkg.types.bytes_out.{BytesOut, bytes_out}
+
+# The bytes `hdengin8`.
+let MAGIC: u64 = 0x386E69676E656468
+let HEADER: usize = 14 * 8
+
+# A bit of a location, for code of a function that has made its frame, and the rest of
+# the location of code that has none.
+let FRAMED: u32 = 0x80000000
+let NO_LOC: u32 = 0x7FFFFFFF
+# As many of them from `TRAP_LOC` on say which trap an instruction is.
+let TRAP_COUNT: u32 = 32
+
+# The place of a function whose body is in place of the one call of it.
+let NOWHERE: u32 = 0xFFFFFFFF
+
+let TOO_LARGE: string = "the module is too large"
+let UNKNOWN: string = "an unknown symbol"
+
+## What a module's units are linked to besides them.
+pub struct Linking:
+    pub target: Target
+    ## Stands for the engine and its options, which the engine that loads the image
+    ## compares with its own.
+    pub compatibility: u64
+    ## How many functions the module has, how many of them are imports, and how many the
+    ## outside knows.
+    pub functions: usize
+    pub imported: usize
+    pub known: usize
+    ## Where the instance's part of the heap ends, and its places, each a word.
+    pub end: i64
+    pub places: List[u8]
+    ## The program without its code.
+    pub rest: List[u8]
+
+fn up(at: usize, to: usize) -> usize:
+    (at + to - 1) / to * to
+
+# Which row of `unit`'s bodies in place of calls the location `of` is in, if it is in one.
+fn body_of(unit: &Unit, of: u32) -> usize?:
+    plain := of & ~FRAMED
+    if plain == NO_LOC || plain < INLINED || is_trap(plain):
+        return .None
+    let (low, high) = (0usize, unit.site_count())
+    while low < high:
+        mid := (low + high) / 2
+        if unit.site(mid, 0) <= plain:
+            low = mid + 1
+        else:
+            high = mid
+    if low == 0: .None else: .Some(low - 1)
+
+fn is_trap(plain: u32) -> bool:
+    plain >= TRAP_LOC && plain < TRAP_LOC + TRAP_COUNT
+
+# Which of a function's bodies in place of calls code is still of, or have a call with such
+# a body. QBE leaves no code of many a small one.
+#
+# Cost: O(log bodies) a location and a body.
+fn named(unit: &Unit, object: &Object) -> List[bool]:
+    count := unit.site_count()
+    let mut named = List::filled(count, false)
+    if count == 0:
+        return named
+    bytes := unit.code.bytes.get()
+    for part in [object.locations, object.cold_locations]:
+        for row in 0..part.count:
+            for k in body_of(unit, u32_at(bytes, part.at + LOCATION * row + 4)):
+                named[k] = true
+    # The bodies' places are in their order, and a body comes after the one that calls it.
+    for back in 1..=count:
+        k := count - back
+        if named[k]:
+            for caller in body_of(unit, unit.site(k, 3)):
+                named[caller] = true
+    named
+
+# Where each unit's code goes, from the start of the code on.
+struct Places:
+    texts: List[u32]
+    colds: List[u32]
+    rodata: List[u32]
+    # Where the code that seldom runs starts, where the constants do, and where all ends.
+    hot: usize
+    text: usize
+    end: usize
+
+fn places_of(objects: &List[Object]) -> Places:
+    let at: usize = 0
+    let mut next = fn(size: usize, align: usize) -> u32:
+        at = up(at, max(align, 16))
+        start := u32(at)
+        at += size
+        start
+    texts := [for o in objects => next(o.text.count, o.align)]
+    hot := usize(next(0, 16))
+    colds := [for o in objects => next(o.cold.count, 16)]
+    text := usize(next(0, 16))
+    rodata := [for o in objects => next(o.rodata.count, 16)]
+    Places { texts, colds, rodata, hot, text, end: at }
+
+# The tables while they are made.
+struct Tables:
+    colds: BytesOut
+    locations: BytesOut
+    sites: BytesOut
+    frames: List[(u32, u32)] = []
+    traps: List[(u32, u32)] = []
+
+## The image of `units`, or why there is none.
+pub fn linked(of: &Linking, units: &List[Unit]) -> Result[List[u8], string]:
+    let mut objects: List[Object] = List::with_capacity(units.len())
+    for unit in units:
+        objects.push(object_at(&unit.code).ok_or("the code of a function is cut")?)
+    places := places_of(&objects)
+    # Offsets have 32 bits, and a location less.
+    if places.end >= 0xFFFFFFFF:
+        return .Err(TOO_LARGE)
+    let mut tables = Tables { colds: bytes_out(0), locations: bytes_out(0), sites: bytes_out(0) }
+    let mut inlined: List[u32] = List::with_capacity(units.len())
+    let next: u32 = 0
+    for unit in units:
+        inlined.push(next)
+        if unit.inlined() >= TRAP_LOC - INLINED - next:
+            return .Err(TOO_LARGE)
+        next += unit.inlined()
+    for k in 0..units.len():
+        locate(&units[k], objects[k].locations, places.texts[k], inlined[k], &mut tables)
+    for k in 0..units.len():
+        locate(&units[k], objects[k].cold_locations, places.colds[k], inlined[k], &mut tables)
+    # By symbol (`pkg.qbe.il`): the functions, the entries, of which the imports have none, then
+    # the requests.
+    let mut symbols = List::filled(of.functions + of.known + REQUESTS.len(), NOWHERE)
+    for k in 0..units.len():
+        add_sites(&units[k], &objects[k], inlined[k], &mut tables)
+        define(&units[k], &objects[k], places.texts[k], places.colds[k], &mut symbols, &mut tables)?
+    tables.frames.sort_by_key(fn(row): row._0)
+    tables.traps.sort_by_key(fn(row): row._0)
+    let mut out = head(of, &places, &symbols, &tables)
+    start := out.written()
+    copied(&mut out, units, &objects, &places, of.target)
+    let mut image = out.done()
+    for k in 0..units.len():
+        filled(&mut image, start, of.target, &units[k], &objects[k], &places, k, &symbols)?
+    for (at, trap) in &tables.traps:
+        trap_at(of.target, &mut image, start + usize(at), trap)
+    .Ok(image)
+
+# The location of a unit in the module.
+fn place(unit: &Unit, location: u32, inlined: u32) -> u32:
+    plain := location & ~FRAMED
+    if plain == NO_LOC:
+        location
+    else if plain < INLINED:
+        location + unit.body()
+    else:
+        location + inlined
+
+fn locate(unit: &Unit, part: Part, at: u32, inlined: u32, tables: &mut Tables) -> void:
+    bytes := unit.code.bytes.get()
+    tables.locations.reserve(LOCATION * part.count)
+    for row in 0..part.count:
+        offset := u32_at(bytes, part.at + LOCATION * row) + at
+        location := u32_at(bytes, part.at + LOCATION * row + 4)
+        plain := location & ~FRAMED
+        if is_trap(plain):
+            tables.traps.push((offset, plain - TRAP_LOC))
+        else:
+            tables.locations.u32(offset)
+            tables.locations.u32(place(unit, location, inlined))
+
+fn add_sites(unit: &Unit, object: &Object, inlined: u32, tables: &mut Tables) -> void:
+    for (k, is_named) in named(unit, object).iter().enumerate():
+        if *is_named:
+            out := &mut tables.sites
+            out.u32(place(unit, unit.site(k, 0), inlined))
+            out.u32(unit.site(k, 1))
+            out.u32(unit.site(k, 2))
+            out.u32(place(unit, unit.site(k, 3), inlined))
+
+# Says where the symbols are that the unit has, and where it has made its frames.
+fn define(
+    unit: &Unit,
+    object: &Object,
+    text: u32,
+    cold: u32,
+    symbols: &mut List[u32],
+    tables: &mut Tables,
+) -> Result[void, string]:
+    bytes := unit.code.bytes.get()
+    for row in 0..object.symbols.count:
+        at := object.symbols.at + SYMBOL * row
+        let (id, kind) = (u32_at(bytes, at), u32_at(bytes, at + 4))
+        let (offset, frame) = (u32_at(bytes, at + 8), u32_at(bytes, at + 12))
+        let (section, global) = (kind >> 1, kind & 1 != 0)
+        if section == TEXT:
+            tables.frames.push((text + offset, frame))
+        else if section == COLD:
+            tables.frames.push((cold + offset, frame))
+        if global && section != UNDEFINED:
+            number := usize(unit.symbol(id).ok_or(UNKNOWN)?)
+            if number >= symbols.len():
+                return .Err(UNKNOWN)
+            symbols[number] = text + offset
+        else if section == COLD:
+            tables.colds.u32(cold + offset)
+            tables.colds.u32(unit.symbol(id).ok_or(UNKNOWN)?)
+    .Ok(())
+
+# The image up to the code.
+fn head(of: &Linking, places: &Places, symbols: &List[u32], tables: &Tables) -> BytesOut:
+    entries := of.known - of.imported
+    numbers := (
+        of.places.len()
+        + 4 * (of.functions + entries)
+        + tables.colds.written()
+        + tables.locations.written()
+        + tables.sites.written()
+        + 8 * (tables.frames.len() + tables.traps.len())
+    )
+    start := up(HEADER + numbers + of.rest.len(), of.target.page)
+    let mut out = bytes_out(start + places.end)
+    for word in [
+        MAGIC,
+        of.compatibility,
+        u64(of.end),
+        u64(of.rest.len()),
+        u64(of.places.len() / 4),
+        u64(of.functions),
+        u64(entries),
+        u64(tables.colds.written() / 8),
+        u64(tables.locations.written() / 8),
+        u64(tables.sites.written() / 16),
+        u64(places.end),
+        u64(places.text),
+        u64(tables.frames.len()),
+        u64(tables.traps.len()),
+    ]:
+        out.u64(word)
+    out.bytes(&of.places, 0, of.places.len())
+    # An address is of the last function that starts at it or before it, which is none
+    # of those that have no code.
+    let mut functions = symbols.slice(0, of.functions)
+    let next = u32(places.hot)
+    for back in 1..=of.functions:
+        k := of.functions - back
+        if functions[k] == NOWHERE:
+            functions[k] = next
+        next = functions[k]
+    out.words(&functions, 0, of.functions)
+    out.words(symbols, of.functions + of.imported, of.functions + of.known)
+    for table in [&tables.colds, &tables.locations, &tables.sites]:
+        out.bytes(table.raw_bytes(), 0, table.written())
+    for table in [&tables.frames, &tables.traps]:
+        for (a, b) in table:
+            out.u32(a)
+            out.u32(b)
+    out.bytes(&of.rest, 0, of.rest.len())
+    padded(&mut out, start, 0)
+    out
+
+fn padded(out: &mut BytesOut, to: usize, with: u8) -> void:
+    while out.written() < to:
+        out.u8(with)
+
+fn copied(
+    out: &mut BytesOut,
+    units: &List[Unit],
+    objects: &List[Object],
+    places: &Places,
+    target: Target,
+) -> void:
+    start := out.written()
+    pad := target.pad()
+    for k in 0..units.len():
+        padded(out, start + usize(places.texts[k]), pad)
+        add(out, &units[k], objects[k].text)
+    padded(out, start + places.hot, pad)
+    for k in 0..units.len():
+        padded(out, start + usize(places.colds[k]), pad)
+        add(out, &units[k], objects[k].cold)
+    padded(out, start + places.text, pad)
+    for k in 0..units.len():
+        padded(out, start + usize(places.rodata[k]), 0)
+        add(out, &units[k], objects[k].rodata)
+
+fn add(out: &mut BytesOut, unit: &Unit, part: Part) -> void:
+    out.bytes(unit.code.bytes.get(), part.at, part.at + part.count)
+
+# Writes what the code of the unit `k` names into its fields.
+fn filled(
+    image: &mut List[u8],
+    start: usize,
+    target: Target,
+    unit: &Unit,
+    object: &Object,
+    places: &Places,
+    k: usize,
+    symbols: &List[u32],
+) -> Result[void, string]:
+    bytes := unit.code.bytes.get()
+    let (text, cold) = (usize(places.texts[k]), usize(places.colds[k]))
+    for row in 0..object.relocations.count:
+        field := object.relocations.at + RELOCATION * row
+        of := u32_at(bytes, field)
+        if usize(of >> 1) >= object.symbols.count:
+            return .Err(UNKNOWN)
+        symbol := object.symbols.at + SYMBOL * usize(of >> 1)
+        let (kind, offset) = (u32_at(bytes, symbol + 4), usize(u32_at(bytes, symbol + 8)))
+        to := if kind & 1 != 0:
+            number := usize(unit.symbol(u32_at(bytes, symbol)).ok_or(UNKNOWN)?)
+            there := symbols.get(number).unwrap_or(NOWHERE)
+            if there == NOWHERE:
+                return .Err(UNKNOWN)
+            usize(there)
+        else if kind >> 1 == RODATA:
+            usize(places.rodata[k]) + offset
+        else if kind >> 1 == COLD:
+            cold + offset
+        else:
+            text + offset
+        at := (if of & 1 != 0: cold else: text) + usize(u32_at(bytes, field + 4))
+        plus := i64(u64_at(bytes, field + 12))
+        relocate(target, image, start, at, i64(to) + plus, u32_at(bytes, field + 8))?
+    .Ok(())

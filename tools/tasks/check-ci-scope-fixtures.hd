@@ -26,7 +26,7 @@ fn manifest(name: string, rest: string = "") -> string:
 
 # hd_driver -> hd_base (normal), hd_testkit (dev); hd_testkit ->
 # hd_probe (a [dependencies.NAME] table); hd_base -> hd_sched (a target
-# table) and hd_wat (dev, so not followed past the root); hd_web depends
+# table) and hd_leaf (dev, so not followed past the root); hd_outer depends
 # on hd_driver and is outside the closure.
 GRAPH := [
     (
@@ -40,7 +40,7 @@ GRAPH := [
         "crates/hd_base/Cargo.toml",
         manifest(
             "hd_base",
-            "[target.'cfg(unix)'.dependencies]\nhd_sched.workspace = true\n\n[dev-dependencies]\nhd_wat = { path = \"../hd_wat\" }\n",
+            "[target.'cfg(unix)'.dependencies]\nhd_sched.workspace = true\n\n[dev-dependencies]\nhd_leaf = { path = \"../hd_leaf\" }\n",
         ),
     ),
     (
@@ -49,10 +49,10 @@ GRAPH := [
     ),
     ("crates/hd_probe/Cargo.toml", manifest("hd_probe")),
     ("crates/hd_sched/Cargo.toml", manifest("hd_sched")),
-    ("crates/hd_wat/Cargo.toml", manifest("hd_wat")),
+    ("crates/hd_leaf/Cargo.toml", manifest("hd_leaf")),
     (
-        "crates/hd_web/Cargo.toml",
-        manifest("hd_web", "[dependencies]\nhd_driver = { workspace = true }\n"),
+        "crates/hd_outer/Cargo.toml",
+        manifest("hd_outer", "[dependencies]\nhd_driver = { workspace = true }\n"),
     ),
     ("crates/README.md", "not a crate\n"),
     (
@@ -120,8 +120,8 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
     _ := git!(root, ["add", "-A"])
     _ := git!(root, ["commit", "-qm", "base"])
     _ := git!(root, ["tag", "base"])
-    # A doc-only change and an hd_web-only change skip both driver scopes.
-    for path in ["docs/notes.md", "crates/hd_web/src/lib.rs"]:
+    # A doc-only change and an hd_outer-only change skip both driver scopes.
+    for path in ["docs/notes.md", "crates/hd_outer/src/lib.rs"]:
         found := change!(script, root, path)
         assert_equal((found.conformance, found.driver_tests), ("false", "false"), reason=path)
     # A std, lockfile or workflow change runs every driver shard.
@@ -164,8 +164,8 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
             "crates/hd_testkit/src/lib.rs",
             "crates/hd_probe/src/lib.rs",
             "crates/hd_driver/src/sched.rs",
-            "crates/hd_wat/src/lib.rs",
-            "crates/hd_web/src/lib.rs",
+            "crates/hd_leaf/src/lib.rs",
+            "crates/hd_outer/src/lib.rs",
             "spec/lang/01-lexical.md",
             "spec/conformance/lang/a.hd",
             "spec/conformance/cli/doc-layout/cmd",
@@ -187,8 +187,8 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
         ("crates/hd_testkit/src/lib.rs", ("true", "true")),
         ("crates/hd_probe/src/lib.rs", ("true", "true")),
         ("crates/hd_driver/src/sched.rs", ("true", "true")),
-        ("crates/hd_wat/src/lib.rs", ("false", "false")),
-        ("crates/hd_web/src/lib.rs", ("false", "false")),
+        ("crates/hd_leaf/src/lib.rs", ("false", "false")),
+        ("crates/hd_outer/src/lib.rs", ("false", "false")),
         # Spec chapters and CLI cases feed only the driver tests: the
         # examples inventory, and the CLI files driver tests include.
         ("spec/lang/01-lexical.md", ("false", "true")),

@@ -38,6 +38,9 @@ pub let F_ARM_PRICES: u32 = 1 << 14
 pub let F_TRACE_ON: u32 = 1 << 15
 ## Native code over the system's own memory, whose addresses have 64 bits.
 pub let F_OS_MEMORY: u32 = 1 << 16
+## The root package is hd's own compiler (`module.rt.own-compiler`), which
+## [`COMP_BOOTSTRAP`] says.
+pub let F_BOOTSTRAP: u32 = 1 << 17
 pub let F_MAP_INSTRUCTIONS: u32 = 1 << 19
 pub let F_HAS_SESSION: u32 = 1 << 20
 pub let F_SESSION_LINKED: u32 = 1 << 21
@@ -111,6 +114,9 @@ pub let COMP_WAT: u8 = 1 << 1
 pub let COMP_PROFILE: u8 = 1 << 2
 pub let COMP_DEBUG: u8 = 1 << 3
 pub let COMP_TRACE: u8 = 1 << 4
+## hd's own build script runs the compiler (`HD_BOOTSTRAP`), as rustc's does with
+## `RUSTC_BOOTSTRAP`.
+pub let COMP_BOOTSTRAP: u8 = 1 << 5
 
 ## One package's host provider entry in `open_packages_wire`.
 pub struct HostProvWire:

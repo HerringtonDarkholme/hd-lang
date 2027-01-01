@@ -45,11 +45,18 @@ impl SourceFile:
     pub fn name(&self) -> string:
         string::from_utf8_lossy(self.path.clone())
 
-    # Its text, which is there or is what `Sources.fetched` read.
-    fn held(&self) -> Arc[List[u8]]?:
+    ## Its text, unless nobody has read it.
+    pub fn held(&self) -> Arc[List[u8]]?:
         match &self.text:
             .Here(text) => .Some(text.clone())
             .There(of, at) => of.get().text(at)
+
+    ## What to read so that [`SourceFile.held`] has its text.
+    pub fn wanted(&self) -> Wanted?:
+        match &self.text:
+            .There(of, at) if of.get().text(at).is_none() =>
+                .Some(Wanted { of: of.clone(), places: [at] })
+            _ => .None
 
 pub fn source_file(path: string, text: string) -> SourceFile:
     held_file(path, text.to_utf8())
@@ -139,7 +146,7 @@ fn is_source(path: string) -> bool:
 ## which a later one counts.
 pub fn listed_set(
     files: List[SourceFile],
-    identity: Hash128?,
+    identity: Hash128? = .None,
     aside: List[SourceFile] = [],
 ) -> SourceSet:
     let mut by_path: List[u32] = []
@@ -250,7 +257,8 @@ impl Sources:
             out.push(found)
         out
 
-    fn module(&self, m: u32) -> (&SourceFile)?:
+    ## The file of the run's module `m`, if it has one.
+    pub fn module(&self, m: u32) -> (&SourceFile)?:
         let (p, at) = self.bound.lock(fn(bound): bound.modules.get(usize(m)))?
         self.sets.get_ref(p)?.get().files.get_ref(at)
 

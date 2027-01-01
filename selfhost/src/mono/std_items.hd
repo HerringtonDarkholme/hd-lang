@@ -5,7 +5,7 @@
 ##
 ## Cost: one path for each item, made once, and one display of a path for each
 ## question.
-use pkg.host_abi.table.{BRIDGES, HostTrait, TABLE}
+use pkg.host_abi.table.{BRIDGES, HostTrait, OWN_PROVIDERS, TABLE}
 use pkg.mono.env.{BoundaryItems, CrossingItems, HostBoundary, HostBridge, HostItems, StepItems}
 use pkg.types.intern.{MEMBER, NONE, Paths}
 use pkg.resolve.prelude.PRELUDE
@@ -126,8 +126,10 @@ fn at_path(paths: &mut Paths, path: string) -> u32?:
     )
 
 ## The wire trait and the library's adapter of a public capability `key`,
-## whose rich state never crosses a host boundary itself.
-pub fn bridge(pool: &mut Pool, paths: &mut Paths, key: u32) -> HostBridge?:
+## whose rich state never crosses a host boundary itself. In a native program, `own`,
+## also those of a capability whose calls std makes itself, whose wire is the
+## capability.
+pub fn bridge(pool: &mut Pool, paths: &mut Paths, key: u32, own: bool) -> HostBridge?:
     let .TraitValue(def, args, _) = pool.get(key) else:
         return .None
     if args != EMPTY_LIST:
@@ -138,6 +140,10 @@ pub fn bridge(pool: &mut Pool, paths: &mut Paths, key: u32) -> HostBridge?:
             wire := at_path(paths, b.wire_path)?
             adapter := at_path(paths, b.adapter)?
             return .Some(HostBridge { wire: pool.bare_trait(wire), adapter })
+    if own:
+        for p in &OWN_PROVIDERS:
+            if p.path == path:
+                return .Some(HostBridge { wire: key, adapter: at_path(paths, p.adapter)? })
     .None
 
 fn lists(among: &List[HostTrait], path: string) -> bool:
@@ -198,14 +204,19 @@ tests:
         let mut pool = new_pool()
         http := paths.item("std", "http", "Http")
         key := pool.bare_trait(http)
-        found := bridge(&mut pool, &mut paths, key).unwrap()
+        found := bridge(&mut pool, &mut paths, key, false).unwrap()
         assert_equal(found.wire, pool.bare_trait(paths.item("std", "http", "WireHttp")))
         assert_equal(found.adapter, paths.item("std", "http", "host_provider"))
         args := pool.list(&[key])
         applied := pool.intern_ty(&.TraitValue(http, args, []))
         own := pool.bare_trait(paths.item("app", "http", "Http"))
         for other in [applied, own]:
-            assert(bridge(&mut pool, &mut paths, other).is_none())
+            assert(bridge(&mut pool, &mut paths, other, true).is_none())
+        files := pool.bare_trait(paths.item("std", "fs", "FsRead"))
+        assert(bridge(&mut pool, &mut paths, files, false).is_none())
+        mine := bridge(&mut pool, &mut paths, files, true).unwrap()
+        assert_equal(mine.wire, files)
+        assert_equal(mine.adapter, paths.item("std", "fs", "os_reader"))
 
     it("takes std's own rows first, then the packages' hosts"):
         assert_equal(crosses_by("std.time.Clock", false, false), .Abi)

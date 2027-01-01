@@ -45,14 +45,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Run and Check in the playground compile with the Rust compiler's
-      # wasm, which the UI tests and the website build need
-      # (crates/hd_web/DESIGN.md §7, W5). Set up as test.yml's checks job does.
+      # Run and Check in the playground compile with the compiler's Wasm
+      # module, which the UI tests and the website build need
+      # (website/playground/DESIGN.md). Set up as test.yml's checks job does.
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2.9.3
-
-      - name: Install browser target
-        run: rustup target add wasm32-unknown-unknown
 
       # The repo tools (build-web-compiler included) and the tour and learn-page
       # checks (website/src/learn-check.ts) run on this commit's `hd` (#3105).

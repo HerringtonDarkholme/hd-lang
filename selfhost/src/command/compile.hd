@@ -21,8 +21,10 @@
 ## | `prebuilt` | a path, and whether it is a native image | the sections of the module that say what it is ([`pkg.host_abi.module`]) and its number, or why the file cannot be read |
 ## | `paths` | paths | the real path of each, as far as it exists |
 ## | `node` | a directory, where the files of the JavaScript host are put | what starts a process for it, whether signals reach it, and the oldest Node that it runs on |
-## | `exec` | a [`Start`] | why the program does not start, if so |
-## | `resume` | a durable run's directory, id, and providers | why not, if refused |
+## | `exec` | a [`Start`] | nothing |
+## | `bytes` | a module | its bytes |
+## | `durable` | the guest of a durable run ([`pkg.command.durable_run`]) | its status |
+## | `serving`, `stage` | a job whose guest's host calls this program records ([`pkg.command.serving`]) | |
 ## | `sync-dir` | a directory path | nothing |
 ##
 ## The host keeps registered source sets and built modules until the command
@@ -35,9 +37,9 @@
 ## Cost: a job's bytes and its answer's, once each way.
 use pkg.command.basis.{Basis, Place as Where, put_place}
 use pkg.command.engine.{Engine, by_host}
-use pkg.command.limits.Limits
+use pkg.command.limits.{Limits, put_limits}
 use pkg.command.material.{Exported, Std, read_exported}
-use pkg.command.providers.Consent
+use pkg.command.providers.{Consent, put_consent}
 use pkg.deps.program.{Files, HostPackage, Loaded, Program}
 use pkg.deps.sources.Sources
 use pkg.diag.record.{Report, read_reports}
@@ -53,6 +55,7 @@ use pkg.driver.request.{
     CMD_CHECK_ROLE,
     CMD_HOST_OWNERS,
     CMD_IDE_ANALYZE,
+    COMP_BOOTSTRAP,
     COMP_DEBUG,
     COMP_TRACE,
     COMP_VERIFY,
@@ -72,6 +75,7 @@ use pkg.driver.request.{
     F_RELEASE_PROFILE,
     F_SINGLE_FILE,
     F_STD_AS_ROOT,
+    F_BOOTSTRAP,
     F_TRACE_ON,
     F_VERIFY_HITS,
     F_VERIFY_OWN,
@@ -392,6 +396,8 @@ pub fn checks_of(flags: u8) -> u32:
         f |= F_VERIFY_OWN | F_VERIFY_HITS
     if flags & COMP_TRACE != 0:
         f |= F_TRACE_ON
+    if flags & COMP_BOOTSTRAP != 0:
+        f |= F_BOOTSTRAP
     f
 
 ## The compiler's flags ([`COMP_VERIFY`] and the others), from `"compiler"`.
@@ -1144,20 +1150,6 @@ fn whether(number: u64, image: bool, said: Result[Said, Fault]) -> Prebuilt:
         return .Unknown("`$module` `$name`")
     .Built(module_of(number, image, said))
 
-## Where a durable run is kept, and what it starts from again
-## (`cli.resume.*`).
-pub struct Durable:
-    ## The directory that holds `.hd/runs`.
-    pub root: string
-    ## A package's directory; none for a file of its own.
-    pub package: string? = .None
-    ## A file of the package, or an absolute path.
-    pub file: string
-    ## The identities of the package host providers bound at start.
-    pub providers: List[string] = []
-    ## The working directory pinned for the run.
-    pub cwd: string = ""
-
 ## What provides a program's package host traits
 ## ([`pkg.command.providers.select`]).
 @derive(Clone)
@@ -1200,7 +1192,6 @@ pub struct Start:
     pub profile: string? = .None
     ## The directory it starts in; none for the command's own.
     pub here: string? = .None
-    pub durable: Durable? = .None
     ## What its end writes: with `json` the summary of these reports.
     pub json: bool = false
     pub errors: u64 = 0
@@ -1217,26 +1208,9 @@ fn put_texts(w: &mut Writer, texts: &List[string]) -> void:
     for text in texts:
         w.str(*text)
 
-fn put_config_bytes(start: &Start, run: &Durable) -> List[u8]:
-    let mut cfg = writer()
-    put_texts(&mut cfg, &run.providers)
-    cfg.str(start.name)
-    cfg.str("default")
-    cfg.str(if start.engine == .Native: "native" else: "node")
-    start.limits.write(&mut cfg)
-    start.consent.write(&mut cfg)
-    cfg.u8(if start.time_limit.is_some(): 1 else: 0)
-    for limit in start.time_limit:
-        cfg.u64(limit)
-    put_texts(&mut cfg, &start.args)
-    cfg.str(run.cwd)
-    put_text(&mut cfg, run.package)
-    put_text(&mut cfg, .Some(run.file))
-    cfg.bytes
-
-## Has `start` run as the last thing of this command, which must end now.
-## Gives a durable run's id.
-pub fn exec!(start: &Start) -> Result[string?, string] $ Launcher:
+## How `start` runs, as the host reads it (`read_next` of
+## `crates/hd_command/src/asked/run.rs`).
+pub fn setup_of(start: &Start) -> List[u8]:
     let mut setup = writer()
     setup.str(start.name)
     put_texts(&mut setup, &start.args)
@@ -1251,35 +1225,31 @@ pub fn exec!(start: &Start) -> Result[string?, string] $ Launcher:
     setup.u8(if start.json: 1 else: 0)
     setup.u64(start.errors)
     setup.u64(start.warnings)
+    setup.bytes
+
+## Has `start` run as the last thing of this command, which must end now.
+pub fn exec!(start: &Start) -> Result[void, string] $ Launcher:
     let mut w = job("exec")
-    w.blob(&setup.bytes)
+    w.blob(&setup_of(start))
     w.u64(start.module)
     put_libraries(&mut w, &start.libraries)
     put_text(&mut w, start.here)
-    match &start.durable:
-        .None => w.u8(0)
-        .Some(run) =>
-            w.u8(1)
-            w.str(run.root)
-            w.blob(&put_config_bytes(start, run))
-    asked!(w, read_text)
+    asked!(w, fn(_r): ())
 
-## Encodes a resumed run's host setup in the same wire format `exec!` uses.
+## The bytes of `module`, or of a native image the module that describes it.
+pub fn bytes_of!(module: u64) -> Result[List[u8], string] $ Launcher:
+    let mut w = job("bytes")
+    w.u64(module)
+    asked!(w, fn(r): r.rest())
+
+## The same for a durable run that goes on.
 pub fn resume_setup(config: &Config, time_limit: u64?, json: bool) -> List[u8]:
     let mut setup = writer()
     setup.str(config.program)
     put_texts(&mut setup, &config.args)
     put_engine(&mut setup, .Native)
-    setup.len(config.limits.len())
-    for (key, entries) in &config.limits:
-        setup.str(key)
-        setup.u8(if entries.is_some(): 1 else: 0)
-        for entries in entries.as_ref():
-            put_texts(&mut setup, entries)
-    setup.len(config.consent.len())
-    for (key, consents) in &config.consent:
-        setup.str(key)
-        setup.u8(if consents: 1 else: 0)
+    put_limits(&mut setup, &config.limits)
+    put_consent(&mut setup, &config.consent)
     effective := time_limit.or(config.time_limit_ms)
     setup.u8(if effective.is_some(): 1 else: 0)
     for limit in effective:
@@ -1290,46 +1260,6 @@ pub fn resume_setup(config: &Config, time_limit: u64?, json: bool) -> List[u8]:
     setup.u64(0)
     setup.u64(0)
     setup.bytes
-
-## Why a durable run is refused.
-pub enum Refusal:
-    Missing
-    For(why: string)
-
-fn read_refusal(r: &mut Reader) -> Refusal?:
-    match r.u8():
-        0 => .None
-        1 => .Some(.Missing)
-        _ => .Some(.For(r.str()))
-
-## Has a stopped run go on as the last thing of this command, which must end
-## now, unless it is refused. `providers` are the served provider identities (or
-## why none are served), `cwd` and `setup` are the pinned host configuration,
-## and `libraries` are the selected C libraries.
-pub fn resume!(
-    root: string,
-    id: string,
-    providers: Result[List[string], string],
-    cwd: string,
-    setup: List[u8],
-    libraries: List[Library],
-    artifact: u8 = 0,
-) -> Result[Refusal?, string] $ Launcher:
-    let mut w = job("resume")
-    w.str(root)
-    w.str(id)
-    match providers:
-        .Ok(names) =>
-            w.u8(0)
-            put_texts(&mut w, &names)
-        .Err(why) =>
-            w.u8(1)
-            w.str(why)
-    w.str(cwd)
-    w.blob(&setup)
-    put_libraries(&mut w, &libraries)
-    w.u8(artifact)
-    asked!(w, read_refusal)
 
 ## Syncs the directory `path` (`fsync` on Unix, no-op on Windows).
 pub fn sync_dir!(path: string) -> Result[void, string] $ Launcher:

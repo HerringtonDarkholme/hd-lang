@@ -64,6 +64,7 @@ use pkg.unified.desk.Desk
 use pkg.unified.host.Shared
 use pkg.unified.library.library
 use pkg.unified.package_sources.{Package, Packages}
+use pkg.unified.repl_desk.{ReplDesk, open}
 use pkg.unified.test_modules.{AskedRun, TestModules}
 use pkg.unified.works.{After, Works, run_all}
 
@@ -98,8 +99,18 @@ fn entry_write(text: string) -> void:
     panic("intrinsic")
 """
 
+let NO_SESSION: string = "the session ended"
+
 # The jobs of the host's engine that name modules.
-let ENGINE: List[string] = ["native", "executable", "exec", "session", "test run", "test node"]
+let ENGINE: List[string] = [
+    "native",
+    "executable",
+    "exec",
+    "bytes",
+    "serving",
+    "test run",
+    "test node",
+]
 
 pub struct Inside:
     outer: *mut dyn Launcher
@@ -118,6 +129,7 @@ pub struct Inside:
     std: Arc[Std]? = .None
     # The sources that the command registered.
     packages: Packages = Packages::new()
+    repl: (*mut ReplDesk)? = .None
     run: (*mut Run)? = .None
     # What the command built, and how much of it the host has too.
     modules: Kept = Kept::new()
@@ -204,6 +216,9 @@ impl Inside:
             "driver-batch" => .Some(self.batch!(r))
             "found" => .Some(self.found!(r))
             "keep" => .Some(self.keep!(r))
+            "session" => .Some(self.session!(r))
+            "repl" => .Some(self.repl!(r))
+            "serving" => self.serving!(r)
             "write" => .Some(self.write!(r))
             "prebuilt" => .Some(self.prebuilt!(r))
             "test begin" => .Some(self.tested.begin(r))
@@ -549,6 +564,32 @@ impl Inside:
         for answer in answers:
             w.append(answer)
         .Ok(w.bytes)
+
+    fn session!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
+        desk := open!(self.outer, self.std!()?, &self.packages.all(), self.threads(), r)?
+        self.repl = .Some(box(desk))
+        .Ok([])
+
+    fn repl!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
+        desk := self.repl.ok_or(NO_SESSION)?
+        sets := self.packages.all()
+        desk.answer!(r, &sets, fn!(asked): self.once!(asked, recent=true))
+
+    # A job whose guest asks this program something. Of these only an input of a
+    # REPL is what this process built.
+    fn serving!(*mut self, r: &mut Reader) -> Result[List[u8], string]?:
+        let mut work = reader(r.rest())
+        if work.str() != "repl":
+            return .None
+        let .Some(desk) = self.repl else:
+            return .Some(.Err(NO_SESSION))
+        match desk.guest(&mut work):
+            .Ok(work) =>
+                let mut w = writer()
+                w.str("serving")
+                w.raw(&work)
+                .Some(self.outer.compile!(w.bytes))
+            .Err(why) => .Some(.Err(why))
 
     # Runs `works` on other threads: the answer of each run, in their order.
     fn go!(

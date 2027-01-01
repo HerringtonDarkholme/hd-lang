@@ -32,6 +32,7 @@ let STORAGE_ONLY: List[string] = [
     "ptr_offset",
     "mem_string_bytes",
     "mem_ref_address",
+    "mem_keep",
     "ptr_size_of",
     "ptr_align_of",
     "ptr_needs_drop",

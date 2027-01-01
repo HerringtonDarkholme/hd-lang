@@ -86,6 +86,12 @@ pub let REFERS: usize = 17
 pub let CODE: usize = 18
 pub let PARTS: usize = 19
 
+## The module of [`IMPORTS`] whose functions are C's, by the names that the system's
+## linker has: the engine puts their addresses where it puts an import's code. After
+## the name comes `/` and how many arguments are before C's `...` if it has one. No
+## host's module has this name, and these are the first of the imports.
+pub let C_MODULE: string = "hd:c"
+
 ## The words of a row of each table.
 pub let KNOWN_ROW: usize = 4
 pub let IMPORT_ROW: usize = 5
@@ -278,11 +284,26 @@ pub fn program_at(bytes: &List[u8], at: usize) -> Program:
 ## The program in `bytes` without the parts that only the translation reads, as
 ## an engine keeps it.
 pub fn without_code(bytes: &List[u8]) -> List[u8]:
-    let (end, _) = program_at(bytes, 0).part(COUNTS)
-    let mut out = bytes.slice(0, end)
-    for k in 12 + 4 * COUNTS..12 + 4 * PARTS:
-        out[k] = 0
-    out
+    with_names(bytes, 0, bytes, 0, 0)
+
+## The same of the program in `bytes` that starts at `at`, whose functions have the
+## `names` in `from[start..end]`.
+pub fn with_names(
+    bytes: &List[u8],
+    at: usize,
+    from: &List[u8],
+    start: usize,
+    end: usize,
+) -> List[u8]:
+    let (kept, _) = program_at(bytes, at).part(NAMES)
+    let mut out = bytes_out(kept - at + up(end - start))
+    out.bytes(bytes, at, kept)
+    for part in NAMES..PARTS:
+        out.set_u32(12 + 4 * part, if part == NAMES: u32(end - start) else: 0)
+    out.bytes(from, start, end)
+    while out.written() & 3 != 0:
+        out.u8(0)
+    out.done()
 
 impl Program:
     ## The first byte of `part` and how many it has.
@@ -322,7 +343,14 @@ tests:
         program.row(EXPORTS, &[3, 3, FUNCTION, 7])
         program.row(CODES, &[0, 4, 9])
         _ := program.bytes(CODE, &"code".to_utf8(), 0, 4)
-        kept := without_code(&program.done())
+        all := program.done()
+        kept := without_code(&all)
         read := program_at(&kept, 0)
         assert_equal(read.words(&kept, EXPORTS), [3, 3, FUNCTION, 7])
         assert_equal(read.part(CODE), (kept.len(), 0))
+        # With the names that the file around it has.
+        named := with_names(&all, 0, &"a name".to_utf8(), 2, 6)
+        other := program_at(&named, 0)
+        let (at, size) = other.part(NAMES)
+        assert_equal(named.slice(at, at + size), "name".to_utf8())
+        assert_equal((other.part(CODE)._0, named.len()), (named.len(), kept.len() + 4))

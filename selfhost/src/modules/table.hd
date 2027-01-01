@@ -81,6 +81,8 @@ pub struct Table:
     pub roots: List[string]
     pub modules: List[Module] = []
     pub problems: List[Problem] = []
+    ## Whether the root package is hd's own compiler (`module.rt.own-compiler`).
+    pub bootstrap: bool = false
     ## The files listed outside their package's roots that no module under its
     ## source root reads where they are: a library's flat files, which are no
     ## modules, and a flat `lib.hd`, which is module `ROOT.lib`, not the
@@ -380,6 +382,7 @@ impl Table:
             floor: self.roots[p],
             deps: [for (key, d) in &package.requires => (package_ident(key), self.roots[d])],
             dev,
+            own_compiler: self.bootstrap && p == 0,
         }
 
     # Per package: whether it reaches package `to` through requirements.

@@ -8,6 +8,7 @@ pub(crate) mod cancel;
 pub(crate) mod checked_report;
 pub(crate) mod code_cache;
 pub(crate) mod codec;
+pub(crate) mod durable_stage;
 pub(crate) mod engine;
 pub(crate) mod fs;
 #[path = "../support/hd_source.rs"]

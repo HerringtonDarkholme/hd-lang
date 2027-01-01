@@ -297,7 +297,7 @@ export const createWebSession = (
 
 // The files of one test run in the browser (cases.ts): kept in memory and
 // gone with the run, since the playground has no disk
-// (crates/hd_web/DESIGN.md §5).
+// (website/playground/DESIGN.md §5).
 export function memoryFiles(): TestFiles {
   const texts = new Map<string, string>();
   return {

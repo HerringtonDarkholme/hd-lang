@@ -46,6 +46,7 @@ use pkg.driver.request.{
     F_METADATA_ONLY,
     F_NATIVE_TARGET,
     F_OPTIMIZED,
+    F_BOOTSTRAP,
     F_OS_MEMORY,
     F_RELEASE_PROFILE,
     F_RENDER_TIR,
@@ -102,6 +103,7 @@ use pkg.front.protocol.{
     RUN_WANTS_POSITIONS,
 }
 use pkg.graph.flags.{
+    BOOTSTRAP as PROJ_BOOTSTRAP,
     GOAL_CHECK as FRONT_GOAL_CHECK,
     GOAL_CHECK_TESTS as FRONT_GOAL_CHECK_TESTS,
     GOAL_ENGINE as FRONT_GOAL_ENGINE,
@@ -112,6 +114,8 @@ use pkg.graph.flags.{
     INTERFACES as PROJ_INTERFACES,
     LINTS as PROJ_LINTS,
     RELEASE as PROJ_RELEASE,
+    OPEN_BOOTSTRAP,
+    OPEN_SINGLE_FILE,
     VERIFY as PROJ_VERIFY,
     WASM64 as PROJ_WASM64,
 }
@@ -164,6 +168,20 @@ pub struct Toolchains:
     pub bodies: Hash128 = ZERO
     # Of units and programs: the whole compiler.
     pub program: Hash128 = ZERO
+
+impl Toolchains:
+    ## Those of a build of hd's own compiler, which takes what the compiler of every other
+    ## build refuses: no result of one is a result of the other.
+    pub fn bootstrap(&self) -> Toolchains:
+        let (mut front, mut bodies, mut program) = (
+            stable("bootstrap"),
+            stable("bootstrap"),
+            stable("bootstrap"),
+        )
+        front.hash(self.front)
+        bodies.hash(self.bodies)
+        program.hash(self.program)
+        Toolchains { front: front.finish(), bodies: bodies.finish(), program: program.finish() }
 
 pub struct DriverReq:
     pub toolchains: Toolchains = Toolchains {}
@@ -362,7 +380,10 @@ fn encode_front_start(req: &DriverReq, gates: &Gates) -> List[u8]:
 
     let mut open_w = writer()
     open_w.raw(&req.open_packages_wire)
-    open_w.u8(if req.has(F_SINGLE_FILE): 1 else: 0)
+    open_w.u8(
+        (if req.has(F_SINGLE_FILE): OPEN_SINGLE_FILE else: 0)
+        | (if req.has(F_BOOTSTRAP): OPEN_BOOTSTRAP else: 0)
+    )
     open_w.u8(if gates.checked: 1 else: 0)
     open_w.u8(if req.has(F_REPORT): 1 else: 0)
     match &req.profile:
@@ -391,6 +412,8 @@ fn encode_front_start(req: &DriverReq, gates: &Gates) -> List[u8]:
         pflags |= PROJ_LINTS
     if req.has(F_WASM64):
         pflags |= PROJ_WASM64
+    if req.has(F_BOOTSTRAP):
+        pflags |= PROJ_BOOTSTRAP
     if req.has(F_RELEASE_PROFILE):
         pflags |= PROJ_RELEASE
     about_w.u32(pflags)

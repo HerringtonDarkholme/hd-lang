@@ -42,6 +42,14 @@ pub fn read!(wanted: List[Wanted]) -> void $ FsRead:
         return
     _ := map_join!(files, READS, fn(file): read_one(file._0, file._1))
 
+## The text of `file`, which is read if nobody did; empty if it is not as its set
+## says.
+pub fn text_of!(file: &SourceFile) -> Arc[List[u8]] $ FsRead:
+    for wanted in file.wanted():
+        read!([wanted])
+    # ruled out: each file that is read, or refused, has a text after.
+    file.held().unwrap()
+
 fn read_one!(of: Arc[Later], at: usize) -> void $ FsRead:
     later := of.get()
     # Another thread's request may have read it.
@@ -156,6 +164,10 @@ impl Packages:
     ## (`cli.repl.outside`).
     pub fn empty(&mut self) -> usize:
         self.keep(source_set([]))
+
+    ## All of them, by their numbers.
+    pub fn all(&self) -> List[Arc[SourceSet]]:
+        self.sets.clone()
 
     pub fn set(&self, at: usize) -> Result[Arc[SourceSet], string]:
         self.sets.get(at).ok_or("there is no source set $at")

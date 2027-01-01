@@ -5,10 +5,9 @@
 // (`compiled`), which the run worker (run-worker.ts) runs, so stopping a
 // runaway program leaves this worker and its warm store.
 //
-// Run, Check and Test go to the Rust compiler (rust-runner.ts), whose
-// wasm, hd_web.wasm, sits beside this script; the worker loads it once and
-// says it is ready after that. Only a WAT request loads hd_wat.wasm,
-// which prints the compiler's program bytes. REPL requests go to repl-host.ts,
+// Run, Check, Test and the WAT view go to the compiler (project-runner.ts),
+// whose wasm sits beside this script with the std it was built with; the worker
+// loads them once and says it is ready after that. REPL requests go to repl-host.ts,
 // which runs the compiler's REPL session and the JS session that runs its
 // modules in this worker too. A hover or completion goes to lsp-host.ts,
 // the language server in the same compiler wasm.
@@ -23,7 +22,7 @@ import {
   type ResolveRequest,
 } from "./lsp-host.ts";
 import { createReplHost, type ReplMessage, type ReplRequest } from "./repl-host.ts";
-import { createRustRunner, type CompiledRun } from "./rust-runner.ts";
+import { createProjectRunner, type CompiledRun } from "./project-runner.ts";
 
 export type WorkerRequest =
   | {
@@ -50,7 +49,6 @@ export type WorkerMessage =
   /** A project to run, for the run worker. */
   | { readonly kind: "compiled"; readonly id: number; readonly run: CompiledRun }
   | { readonly kind: "wat"; readonly id: number; readonly result: WatResult }
-  | { readonly kind: "wat-loading"; readonly id: number }
   | PositionMessage
   | ReplMessage;
 
@@ -61,24 +59,26 @@ interface WorkerScope {
 
 const scope = self as unknown as WorkerScope;
 import { decompress } from "fzstd";
-import stdAsset from "../assets/hd-std.json" with { type: "json" };
-const rust = createRustRunner(
-  fetch(new URL("./hd_web.wasm.zst", import.meta.url)).then(async (response) => {
-    if (!response.ok) {
-      throw new Error(`hd_web.wasm.zst: HTTP ${response.status}`);
-    }
-    // It allocates what it returns, which its type does not say.
-    return decompress(new Uint8Array(await response.arrayBuffer())) as Uint8Array<ArrayBuffer>;
-  }),
-  fetch(new URL(stdAsset.file, import.meta.url)).then((response) => {
-    if (!response.ok) {
-      throw new Error(`std bundle: HTTP ${response.status}`);
-    }
-    return response.arrayBuffer();
-  }),
+import assets from "../assets/hd-std.json" with { type: "json" };
+
+/** The file `name` beside this script, whose kind is `what`. */
+async function fetched(name: string, what: string): Promise<ArrayBuffer> {
+  const response = await fetch(new URL(name, import.meta.url));
+  if (!response.ok) {
+    throw new Error(`${what}: HTTP ${response.status}`);
+  }
+  return response.arrayBuffer();
+}
+
+const runner = createProjectRunner(
+  // It allocates what it returns, which its type does not say.
+  fetched(`${assets.compiler}.zst`, "compiler").then(
+    (packed) => decompress(new Uint8Array(packed)) as Uint8Array<ArrayBuffer>,
+  ),
+  fetched(assets.file, "std bundle"),
 );
 
-const repl = createReplHost(rust.compiler, (message, transfer) =>
+const repl = createReplHost(runner.compiler, (message, transfer) =>
   scope.postMessage(message, transfer),
 );
 
@@ -87,7 +87,7 @@ scope.onmessage = async ({ data: request }) => {
     await repl.handle(request as ReplRequest);
   } else if (request.kind === "project") {
     const { id, mode, project } = request;
-    const built = await rust.compileProject(project, mode);
+    const built = await runner.compileProject(project, mode);
     if ("mode" in built) {
       scope.postMessage({ kind: "compiled", id, run: built }, [
         built.compiled.wasm.buffer as ArrayBuffer,
@@ -96,14 +96,12 @@ scope.onmessage = async ({ data: request }) => {
       scope.postMessage({ kind: "result", id, result: built });
     }
   } else if (request.kind === "hover" || request.kind === "complete") {
-    scope.postMessage(await answer(rust.compiler, request));
+    scope.postMessage(await answer(runner.compiler, request));
   } else if (request.kind === "resolve") {
-    scope.postMessage(await resolved(rust.compiler, request));
+    scope.postMessage(await resolved(runner.compiler, request));
   } else if (request.kind === "wat") {
-    const result = await rust.watProject(request.project, () =>
-      scope.postMessage({ kind: "wat-loading", id: request.id }),
-    );
+    const result = await runner.watProject(request.project);
     scope.postMessage({ kind: "wat", id: request.id, result });
   }
 };
-void rust.ready.then(() => scope.postMessage({ kind: "ready" }));
+void runner.ready.then(() => scope.postMessage({ kind: "ready" }));

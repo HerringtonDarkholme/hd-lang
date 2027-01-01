@@ -4,7 +4,7 @@
 ##
 ## Reference: CrashMonkey (Mohan et al., OSDI 2018) checks crash consistency so,
 ## from the points where a persistence operation returns.
-use pkg.durable.machine.{Machine, RunDisk}
+use pkg.durable.machine.Machine
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 
 struct Node:
@@ -123,15 +123,15 @@ impl Model:
         self.nodes[at].bytes = bytes
 
 impl Machine for Model:
-    fn exists(&mut self, path: string) -> bool:
-        self.find(path).is_some()
+    fn exists!(&mut self, path: string) -> Result[bool, string]:
+        .Ok(self.find(path).is_some())
 
-    fn make_dir(&mut self, path: string) -> Result[void, string]:
+    fn make_dir!(&mut self, path: string) -> Result[void, string]:
         self.step()?
         _ := self.insert(path, Node { dir: true })?
         .Ok(())
 
-    fn write(&mut self, path: string, bytes: &List[u8]) -> Result[void, string]:
+    fn write!(&mut self, path: string, bytes: &List[u8]) -> Result[void, string]:
         self.step()?
         at := (match self.find(path):
             .Some(at) =>
@@ -141,23 +141,23 @@ impl Machine for Model:
         self.put(at, bytes)?
         self.sync(at)
 
-    fn write_program(&mut self, path: string) -> Result[void, string]:
+    fn write_program!(&mut self, path: string) -> Result[void, string]:
         program := self.program.clone()
-        self.write(path, &program)
+        self.write!(path, &program)
 
-    fn read(&mut self, path: string) -> Result[List[u8], string]:
+    fn read!(&mut self, path: string) -> Result[List[u8], string]:
         at := self.there(path)?
         .Ok(self.nodes[at].bytes.clone())
 
-    fn read_program(&mut self, path: string) -> Result[Hash128, string]:
-        self.program = self.read(path)?
+    fn read_program!(&mut self, path: string) -> Result[Hash128, string]:
+        self.program = self.read!(path)?
         .Ok(xxh3_128(&self.program))
 
-    fn list(&mut self, path: string) -> Result[List[string], string]:
+    fn list!(&mut self, path: string) -> Result[List[string], string]:
         at := self.there(path)?
         .Ok([for name in self.nodes[at].entries.keys() => *name])
 
-    fn rename(&mut self, from: string, to: string) -> Result[void, string]:
+    fn rename!(&mut self, from: string, to: string) -> Result[void, string]:
         self.step()?
         let (dir, name) = split(from)
         source := self.there(dir)?
@@ -167,18 +167,21 @@ impl Machine for Model:
         self.nodes[target].entries[name] = node
         .Ok(())
 
-    fn sync_dir(&mut self, path: string) -> Result[void, string]:
+    fn sync_dir!(&mut self, path: string) -> Result[void, string]:
         self.step()?
         at := self.there(path)?
         self.nodes[at].kept = self.nodes[at].entries.clone()
         .Ok(())
 
-    fn open(&mut self, path: string) -> Result[(u32, u64), string]:
-        at := self.there(path)?
+    fn open!(&mut self, path: string) -> Result[(u32, u64)?, string]:
+        for why in self.fail_open.get(&path):
+            return .Err(*why)
+        let .Some(at) = self.find(path) else:
+            return .Ok(.None)
         self.open.push((at, false))
-        .Ok((u32(self.open.len() - 1), u64(self.nodes[at].bytes.len())))
+        .Ok(.Some((u32(self.open.len() - 1), u64(self.nodes[at].bytes.len()))))
 
-    fn read_at(&mut self, file: u32, at: u64, most: usize) -> Result[List[u8], string]:
+    fn read_at!(&mut self, file: u32, at: u64, most: usize) -> Result[List[u8], string]:
         node := self.open[usize(file)]._0
         from := usize(at)
         len := self.nodes[node].bytes.len()
@@ -186,7 +189,7 @@ impl Machine for Model:
         self.read += end - from
         .Ok(self.nodes[node].bytes.slice(from, end))
 
-    fn append(&mut self, file: u32, bytes: &List[u8]) -> Result[void, string]:
+    fn append!(&mut self, file: u32, bytes: &List[u8]) -> Result[void, string]:
         at := self.open[usize(file)]._0
         before := self.nodes[at].bytes.len()
         put := self.put(at, bytes)
@@ -194,13 +197,13 @@ impl Machine for Model:
         put?
         self.sync(at)
 
-    fn cut(&mut self, file: u32, len: u64) -> Result[void, string]:
+    fn cut!(&mut self, file: u32, len: u64) -> Result[void, string]:
         self.step()?
         at := self.open[usize(file)]._0
         self.nodes[at].bytes.truncate(usize(len))
         self.sync(at)
 
-    fn lock(&mut self, path: string) -> Result[u32?, string]:
+    fn lock!(&mut self, path: string) -> Result[u32?, string]:
         self.step()?
         at := self.there(path)?
         if self.nodes[at].locked:
@@ -210,69 +213,23 @@ impl Machine for Model:
         self.open.push((at, true))
         .Ok(.Some(u32(self.open.len() - 1)))
 
-    fn close(&mut self, number: u32) -> void:
+    fn close!(&mut self, number: u32) -> void:
         let (at, lock) = self.open[usize(number)]
         if lock:
             self.nodes[at].locked = false
 
-## Suspending [`RunDisk`] view over a [`Model`] (keeps `Machine` methods
-## unambiguous on `Model` while sharing its state and fault injection).
-pub struct ModelDisk:
-    pub model: *mut Model
-
-impl Model:
-    pub fn disk(*mut self) -> *mut ModelDisk:
-        box(ModelDisk { model: self })
-
-impl RunDisk for ModelDisk:
-    fn exists!(&mut self, path: string) -> Result[bool, string]:
-        .Ok(self.model.exists(path))
-
-    fn list!(&mut self, path: string) -> Result[List[string], string]:
-        self.model.list(path)
-
-    fn read!(&mut self, path: string) -> Result[List[u8], string]:
-        self.model.read(path)
-
-    fn open_read!(&mut self, path: string) -> Result[(u32, u64)?, string]:
-        for why in self.model.fail_open.get(&path):
-            return .Err(*why)
-        if self.model.find(path).is_none():
-            return .Ok(.None)
-        match self.model.open(path):
-            .Ok(opened) => .Ok(.Some(opened))
-            .Err(why) => .Err(why)
-
-    fn read_at!(&mut self, file: u32, at: u64, most: usize) -> Result[List[u8], string]:
-        self.model.read_at(file, at, most)
-
-    fn write!(&mut self, path: string, bytes: &List[u8]) -> Result[void, string]:
-        self.model.write(path, bytes)
-
-    fn rename!(&mut self, from: string, to: string) -> Result[void, string]:
-        self.model.rename(from, to)
-
-    fn sync_dir!(&mut self, path: string) -> Result[void, string]:
-        self.model.sync_dir(path)
-
-    fn lock!(&mut self, path: string) -> Result[u32?, string]:
-        self.model.lock(path)
-
-    fn close!(&mut self, number: u32) -> void:
-        self.model.close(number)
-
 tests:
     it("keeps what was synced, or all, after a crash"):
         let mut m = model()
-        m.make_dir("/srv/d").unwrap()
-        m.write("/srv/d/f", &[1, 2, 3, 4]).unwrap()
-        assert(!m.crash(false).exists("/srv/d"))
-        m.sync_dir("/srv").unwrap()
-        assert(m.crash(false).exists("/srv/d"))
-        assert(!m.crash(false).exists("/srv/d/f"))
-        m.sync_dir("/srv/d").unwrap()
-        let (file, _) = m.open("/srv/d/f").unwrap()
+        m.make_dir!("/srv/d").unwrap()
+        m.write!("/srv/d/f", &[1, 2, 3, 4]).unwrap()
+        assert_equal(m.crash(false).exists!("/srv/d"), .Ok(false))
+        m.sync_dir!("/srv").unwrap()
+        assert_equal(m.crash(false).exists!("/srv/d"), .Ok(true))
+        assert_equal(m.crash(false).exists!("/srv/d/f"), .Ok(false))
+        m.sync_dir!("/srv/d").unwrap()
+        let (file, _) = m.open!("/srv/d/f").unwrap().unwrap()
         m.fail_at = .Some(m.calls + 1)
-        assert(m.append(file, &[5, 6]).is_err())
+        assert(m.append!(file, &[5, 6]).is_err())
         assert_equal(m.crash(false).bytes("/srv/d/f"), [1, 2, 3, 4])
         assert_equal(m.crash(true).bytes("/srv/d/f"), [1, 2, 3, 4, 5])

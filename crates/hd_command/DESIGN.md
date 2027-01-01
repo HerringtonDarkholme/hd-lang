@@ -376,7 +376,10 @@ terminal REPL runs on `native`; a scripted session (`hd --repl FILE`)
 takes `--engine` and also runs on Node (`cli.repl.script.engine`). Its
 rules are `selfhost/src/lsp/repl.hd`, which says what to read, build and run
 next. `repl.rs` holds the session, on a thread of its own, and `prompt.rs` the
-terminal's line editor. On a build that runs programs on Node the program that
+terminal's line editor. Where `hd` compiles in its own process
+(`src/bin/hd_native.hd`) `selfhost/src/unified/repl_desk.hd` has the sources,
+the builds and what each leaves, and `repl.rs` runs what the job `guest` hands
+it. On a build that runs programs on Node the program that
 an input runs has the standard streams of `hd` through that program, since
 those of `hd --launcher` carry its answers.
 
@@ -415,9 +418,9 @@ those of `hd --launcher` carry its answers.
 ### 7.9 The Playground
 
 ```text
- page (main thread)          compiler worker (hd_web.wasm)    run worker (JS host)
+ page (main thread)          compiler worker (page_stage.hd)  run worker (JS host)
  ──────────────────          ─────────────────────────────    ────────────────────
- editor ─ "check" / "run" ─► Session::compile: one serial driver run
+ editor ─ "check" / "run" ─► one run of the compiler, on one thread
                              ◄── diagnostics JSON, built Wasm
  "run" ──────────────────────────────────────────────────────► instantiate on V8
                                                                 with host/web.ts
@@ -426,15 +429,15 @@ those of `hd --launcher` carry its answers.
                                                                 worker only
 ```
 
-1. The compiler worker loads `hd_web`'s Wasm and the separate std bundle
-   in parallel, then initializes std once (crates/hd_web/DESIGN.md).
-2. Each request sends every file; the session keeps its `MemoryStore`, so
-   unchanged entries are reused.
+1. The compiler worker loads the compiler's Wasm and the separate std bundle
+   in parallel, then initializes std once (website/playground/DESIGN.md).
+2. Each request sends every file; the compiler keeps its entries in memory, so
+   unchanged ones are reused.
 3. "Run" hands the built Wasm bytes to a separate program worker, which
    instantiates them with the JS host. Stopping or timing out a program
    terminates that worker only, so the compiler's warm state survives.
    The compiler worker answers Run and Test with what it built
-   (`compileProject`, website/playground/src/rust-runner.ts), and the
+   (`compileProject`, website/playground/src/project-runner.ts), and the
    page's client hands that to `run-worker.ts`. A Stop or the run limit
    during a compile still restarts the compiler worker.
 
@@ -523,14 +526,15 @@ Continuing §7.3 at step 4:
 5. Exit with the program's status: the entry's `ExitCode`, 1 for an
    `.Err`, or the profile's panic status.
 
-Under `--durable` (`selfhost/src/command/run.hd`, `asked/durable.rs`), step 3 first publishes the run
+Under `--durable` (`selfhost/src/command/durable_run.hd`, `asked/durable.rs`), step 3 first publishes the run
 under the package's `.hd/runs`, or the working directory's outside a
 package (`selfhost/src/durable/runs.hd`): the module's bytes, the resolved grant, the
 arguments, the working directory, the time limit, and the identities of
 the selected package providers with the entry whose loading selected
 them.
-`hd` prints the run's id and holds its lock while the durable
-stage (`hd_stages::durable`) journals each call, a package provider's included.
+`hd` prints the run's id, and its program stays while the guest runs: it holds
+the lock and journals each call, a package provider's included
+(`asked/talk.rs`, `selfhost/src/command/serving.hd`).
 A durable run needs `native` and the portable module. `hd resume` opens
 a stopped run, selects its providers again from the pinned package and
 checks their identities, enters its pinned directory, and runs its
@@ -586,8 +590,8 @@ replaces the pinned limit.
 
 Continuing §7.9:
 
-1. "Run" in the compiler worker: check, then `Collect` and `Link` in
-   `hd_web` with the serial scheduler. The `MemoryStore` holds `check`
+1. "Run" in the compiler worker: check, then `Collect` and `Link` on
+   its one thread. Its cache holds `check`
    and `link` entries, so a second run with no edit reads the linked
    module.
 2. Browser providers (`host/web.ts` over `host/core.ts`): `Console` to

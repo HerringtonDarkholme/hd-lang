@@ -82,8 +82,7 @@ Services, driver and runtime:
 - `hd_driver`: the host of the driver: the sources, bytes, store and threads of
   a run.
 - `hd_stages`: the compiler stages written in hd, as Wasm modules, what the
-  driver asks of a stage's runner, the runner on Node, and the engine of a
-  durable run on such a stage.
+  driver asks of a stage's runner, and the runner on Node.
 - `hd_stages_code`: no code; two of the stages' modules, in a published
   package of their own.
 - `hd_run`: the engine-neutral embedding API, the poll and wake driver, the
@@ -120,16 +119,18 @@ Tools and front ends:
   JavaScript glue, Rust companion and C header, an hd program that
   `hd_stages` holds.
 - `selfhost/src/durable`: a durable run's journal, what it records, replays
-  and repairs, and its directory, an hd program that `hd_stages` holds.
+  and repairs, and its directory, and the record of a REPL's session, in the
+  program `hd`.
   [durable-runs.md](durable-runs.md)
 - `selfhost/src/ide` and `selfhost/src/lsp`: an editor's questions, the
   language server behind `hd lsp` and the REPL's rules. The front stage
   answers the questions; the rest is an hd program that `hd_stages` holds.
   [language-server.md](language-server.md)
-- `hd_web`: the playground's compile session for `wasm32`, over an
-  in-memory store. [DESIGN.md](../../crates/hd_web/DESIGN.md)
-- `hd_wat`: the playground's lazily loaded WAT printer; independent of
-  the compiler.
+- `selfhost/src/bin/page_stage.hd`: the compiler of the playground, one hd
+  program over an in-memory cache, which the website's build makes.
+  [DESIGN.md](../../website/playground/DESIGN.md)
+- `selfhost/src/wat`: the printer of a module's text: flat for `HD_WAT`, and folded for
+  the playground.
 - `hd_testkit`: the tests' builds of the stages, test scratch directories and the
   `KNOWN_FAILURES.tsv` reader (dev only).
 
@@ -145,12 +146,11 @@ Tools and front ends:
   content fields, never a run ID. A key must cover everything its entry
   depends on, so that a hit is sound.
 - **The driver does no I/O of its own.** Sources, the cache store, the
-  number of threads and the clock come from the caller, so `hd_command`, `hd_web` and
+  number of threads and the clock come from the caller, so `hd_command` and
   the tests share one driver.
 - **`unsafe_code` is denied** workspace-wide. It is allowed per item only
   where code touches memory or the OS directly:
-  the wasm exports of `hd_web` and `hd_wat`, and in `hd_web` the borrow
-  that a running stage's questions are answered from; in `hd_run`, its run lock files, signal handlers and group slots; in `hd_command`, the counting
+  in `hd_run`, its run lock files, signal handlers and group slots; in `hd_command`, the counting
   allocator (`work.rs`), the load average and the run on `native`; in
   `hd_stages`, the Node process's owner (`node/job.rs`); in
   `hd_stages_native`, mapping a stage's image and lending a job's answers; and in `hd_host`, running

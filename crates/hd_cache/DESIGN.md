@@ -36,7 +36,7 @@ says.
 | `effects` | in a release build, what a call of one instance does as the inliner reads it, the digest of what each callee does, and what was read of the program (`selfhost/src/program/effects.hd`). Keyed as the instance's owned form is, so an edit that leaves what a body does leaves its callers' entries | the search that finds a summary, when it ends | the same |
 | `unit` | one instance's emitted unit in a dev link, before the link's finish (`docs/compiler/wasm.md` §23.41), in sections: each other instance its emission read with that instance's content hash then, checked on load; the type tables of its types; the unit. Keyed by the run (toolchain, pipeline, profile and settings), the link's program-wide facts, the instance key and the instance's content, which holds the deep hash of each non-std declaration its body, type arguments, call targets and loan rows name (`selfhost/src/program/declared.hd`), so an added function no unit reaches keeps every key | `Link`, after emitting a unit | `Link`, before emitting it |
 | `linked` | keyed by the run and the program (its package and what is built of it), not by content; the next link checks hashes, and replaces the entry when they are others. In a release build, one an instance: what the link made of its unit, step by step, each with a hash of what the step read. In a dev build of 1,024 functions or more, two: the hash of each unit of the last link from units, and what that link settled, with its module, which a later link patches (`docs/compiler/wasm.md` §23.45) | `Link`, for the units its passes ran on; a dev `Link` from units | the next `Link` of the program |
-| `collected` | the last collection of one program (`selfhost/src/program/coordinator.hd`), in sections: the instances whose bodies it asked for; each question it asked, in order, with a hash of the answer without syntax nodes; the program it gave. Keyed by the run, the program and the job that starts the collection, not by content: a build asks the questions again and compares, and replaces the entry when an answer is another | `Collect`, after collecting | the next `Collect` of the program |
+| `collected` | the last collection of one program (`selfhost/src/program/coordinator.hd`), in sections: the instances whose bodies it asked for; each question it asked, in order, with a hash of the answer without syntax nodes, and of an answer that names a package's section the deep hashes of the declarations it asked for, so an added function no body names keeps the entry; the program it gave. Keyed by the run, the program and the job that starts the collection, not by content: a build asks the questions again and compares, and replaces the entry when an answer is another | `Collect`, after collecting | the next `Collect` of the program |
 | `deep` | the row of a type at each eighth level of a type's nesting, which the bodies of `owned` entries name by its hash. Keyed by its content. A body whose rows are not all there is a miss | the optimizer's instances, as they write bodies | the readers of `owned` |
 | `clpack` | the engine's machine code of every function of one program, by the engine's key, keyed by what names the program over its edits and the engine's compilation settings; a private entry (mode 0600, read only when the reader owns it alone) | `hd_host::code_cache`, after a compile that compiled a function | the next compile of the same program for `native`, edited or not |
 
@@ -1192,7 +1192,7 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   only recognized managed names, and never touches fetched versions in
   `pkg/`.
 
-### 5.8 The Browser `CacheStore`
+### 5.8 The `CacheStore`
 
 ```rust
 pub trait CacheStore: Sync {
@@ -1205,8 +1205,8 @@ pub trait CacheStore: Sync {
 pub struct MemoryStore { entries: Mutex<HashMap<(EntryKind, Hash128), Arc<[u8]>>>, new: Mutex<Vec<..>> }
 ```
 
-- The core never awaits storage. `hd_web` keeps one `MemoryStore` per
-  worker session across compiles, so "Run" after "Check" reuses the
-  check. It drops the store once it holds more than 64 MiB.
+- The core never awaits storage. `MemoryStore` is the tests' store. The
+  playground's compiler keeps its entries in `selfhost/src/unified/cache.hd`
+  ([design](../../website/playground/DESIGN.md)).
 - Keys are the same as native. `toolchain_key` keeps a new compiler build
   from reading old entries.

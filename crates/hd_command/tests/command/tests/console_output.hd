@@ -1,0 +1,66 @@
+## What a program's standard streams take, on each engine: a native program writes to
+## them itself, and its host waits for a full one (`std-console.output`).
+use pkg.session.engines
+use pkg.{Place, exits, place, program, unix}
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys}
+use std.process.Process
+use std.testing.TestRunner
+use std.time.minutes
+
+fn made!(engine: string, name: string) -> Place $ FsRead + FsWrite + TestRunner:
+    place!("$name-$engine", [("main.hd", program!("console_output/$name.hd"))])
+
+it("writes each byte once to a pipe that fills", timeout=2minutes):
+    unix("it has no shell")
+    text := "aé漢😀".repeat(20_000)
+    lines := [for k in 0..3 => "$k$text\n"].join("")
+    errors := [for k in 0..3 => "e$k$text\n"].join("") + "end"
+    # cost: one run for each engine, whose readers begin when its pipes are full.
+    for engine in engines():
+        at := made!(engine, "streams")
+        ran := at.shell!(
+            "{ \"$0\" \"$@\" 2>&3 | { sleep 0.3; cat >out; }; } 3>&1 | { sleep 0.3; cat >err; }",
+            ["--engine", engine, "main.hd"],
+        )
+            .run!()
+            .unwrap()
+        exits(&ran, 0)
+        assert_equal(at.bytes!("err"), errors.to_utf8(), engine)
+        let mut all = (lines + text).to_utf8()
+        all.extend([u8(0xff), 0, 1])
+        assert_equal(at.bytes!("out"), all, engine)
+
+it("says that a stream takes no more", timeout=2minutes):
+    unix("it has no shell")
+    # cost: one run for each engine.
+    for engine in engines():
+        at := made!(engine, "refused")
+        # Its output's reader is gone before it starts.
+        ran := at.shell!(
+            "{ sleep 0.3; \"$0\" \"$@\" 2>err; } | true; cat err",
+            ["--engine", engine, "main.hd"],
+        )
+            .run!()
+            .unwrap()
+        assert_equal(
+            ran.stdout,
+            "Result.Err(ConsoleError.Closed) Result.Ok(()) Result.Err(IoError.Closed)\n",
+            engine,
+        )
+
+it("ends at its time limit once its full pipe is read", timeout=2minutes):
+    unix("it has no shell")
+    # cost: one run for each engine, of two seconds.
+    for engine in engines():
+        at := made!(engine, "stalled")
+        ran := at.shell!(
+            "{ \"$0\" \"$@\" 2>err; echo $? >status; } | { sleep 2; cat >out; }; cat status",
+            ["--engine", engine, "--time-limit=1s", "main.hd"],
+        )
+            .run!()
+            .unwrap()
+        exits(&ran, 0)
+        assert_equal(ran.stdout, "3\n", engine)
+        assert(at.read!("out").starts_with("line 0\nline 1\n"), engine)
+        assert(at.read!("err").contains("panic: time-limit:"), engine)
