@@ -108,12 +108,13 @@ memory, count, crossing and remaining runtime keys are listed only in
 | `caller_location`, `caller_args` | `Location::caller()` and `Location::caller_args()`, in `meta.hd` | compiler |
 | `descriptor_glue_mask` | `() -> usize`, in `rt/checked_report/mod.hd` | compiler |
 | `snapshot_update` | `(site: string) -> bool`, in `testing.hd` | host primitive |
+| `host_idle` | `(watch: i32) -> i64`, in `rt/sys.hd`; the `hd:rt` `idle` import | compiler |
 | `host_ambient` | `(capability: string) -> bool`, in `rt/sys.hd` | host primitive |
 | `panic` | `panic_with(category: string, message: string) -> void`, in `rt/bytes.hd`; `rt/alloc.hd` and `rt/checked/mod.hd` keep private copies that return `never` | compiler |
 | `facts_of` | `[F](f: F) -> Facts`, in `meta.hd` | compiler |
 | `downcast_ref`, `downcast_mut` | inherent methods of `dyn Inspectable` in `meta.hd` and `dyn Error` in `error.hd` | compiler |
 | `type_id_of` | `TypeId.of[T < Inspectable]() -> TypeId`, in `meta.hd` | compiler |
-| `block_on`, `task_cleanup_frame`, `task_abandon`, `task_pending_frame`, `task_race_frame`, `task_all_frame`, `task_wait_frame` | `task.hd`; `time.hd`, `host.hd` and `sync.hd` declare `task_wait_frame` too | compiler |
+| `block_on`, `task_cleanup_frame`, `task_abandon`, `task_pending_frame`, `task_race_frame`, `task_all_frame`, `task_wait_frame` | `task.hd`; `time.hd`, `ready_internal.hd`, `host.hd` and `sync.hd` declare `task_wait_frame` too | compiler |
 | `task_wait_cell`, `task_wait_signal`, `task_idle_hook` | `rt/wait.hd` | compiler |
 | `debug_texts`, `dbg_printer`, `dbg_write`, `repl_write` | `format.hd` | compiler |
 | `panic_message`, `task_all`, `test_case`, `entry_write` | seeded items and `rt/entry/mod.hd` | compiler |

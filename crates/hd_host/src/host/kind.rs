@@ -40,6 +40,9 @@ pub(crate) enum Rt {
         finish: bool,
     },
     PathIsWindows,
+    /// What the host has for a native program that is about to wait for the
+    /// system itself (`Host::idle`).
+    Idle,
     /// Whether this host runs a step in an instance of its own.
     StepMode,
     /// A step's run in an instance of its own: its `.start`, or its
@@ -109,7 +112,12 @@ impl Kind {
         match self {
             Self::Prim(_)
             | Self::Rt(
-                Rt::Fact | Rt::Heap | Rt::ThreadSpawn | Rt::ThreadWatch { .. } | Rt::StepMode,
+                Rt::Fact
+                | Rt::Heap
+                | Rt::ThreadSpawn
+                | Rt::ThreadWatch { .. }
+                | Rt::StepMode
+                | Rt::Idle,
             ) => Record::Skip,
             Self::Rt(Rt::Step { finish: true }) => Record::Finish,
             Self::Rt(Rt::Block) => Record::Block,
@@ -307,7 +315,7 @@ impl Kind {
 
 /// The imports no host trait owns (`rt.rs`).
 #[rustfmt::skip]
-const RUNTIME: [(&str, &str, Kind); 19] = [
+const RUNTIME: [(&str, &str, Kind); 20] = [
     ("hd:rt", "block", Kind::Rt(Rt::Block)),
     ("hd:rt", "abort", Kind::Rt(Rt::Abort)),
     ("hd:rt", "stderr", Kind::Rt(Rt::Stderr)),
@@ -323,6 +331,7 @@ const RUNTIME: [(&str, &str, Kind); 19] = [
     ("hd:rt", "step_mode", Kind::Rt(Rt::StepMode)),
     ("hd:rt", "step.start", Kind::Rt(Rt::Step { finish: false })),
     ("hd:rt", "step.finish", Kind::Rt(Rt::Step { finish: true })),
+    ("hd:rt", "idle", Kind::Rt(Rt::Idle)),
     ("hd:prim", "string_lower", Kind::Prim(Prim::Lower)),
     ("hd:prim", "string_upper", Kind::Prim(Prim::Upper)),
     ("hd:prim", "snapshot_update", Kind::Prim(Prim::SnapshotUpdate)),

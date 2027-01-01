@@ -28,6 +28,9 @@ pub fn run(l: &mut Lower, i: u32, key: &string, args: &List[u32]) -> Result[List
         "dbg_write" => line(l, "stderr", args[0])?
         "repl_write" => line(l, "stdout", args[0])?
         "step_mode" => l.given(import("step_mode", [], [I32]), &[.I32], &[])
+        "host_idle" =>
+            wake := l.one(args[0])?
+            l.given(import("idle", [I32], [I64]), &[.I64], &[wake])
         "step_foreign" =>
             let mut row: List[u32] = []
             pass_row(l, &mut row, i)?

@@ -39,6 +39,7 @@ fn class_of(module: string, name: string) -> Class:
                 # A fact of the run: a durable run's host runs steps in step
                 # instances.
                 "step_mode" => .Skip
+                "idle" => .Skip
                 "step.start" => .Step
                 "step.finish" => .Step
                 _ => .Record

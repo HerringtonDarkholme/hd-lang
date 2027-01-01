@@ -719,6 +719,7 @@ pub struct OwnProvider:
 pub let OWN_PROVIDERS: List[OwnProvider] = [
     OwnProvider { path: "std.fs.FsRead", adapter: "std.fs.os_reader" },
     OwnProvider { path: "std.fs.FsWrite", adapter: "std.fs.os_writer" },
+    OwnProvider { path: "std.time.Clock", adapter: "std.time.os_clock" },
     OwnProvider { path: "std.process.Process", adapter: "std.process.os_process" },
 ]
 
@@ -760,6 +761,9 @@ pub let RUNTIME_IMPORTS: List[string] = [
     "step_mode",
     "step.start",
     "step.finish",
+    # A native program that waits for the system itself (`lib/std/rt/reactor.hd`):
+    # how long the host has nothing for it.
+    "idle",
 ]
 
 ## The host primitives, imports of module `hd:prim`: the std intrinsics whose

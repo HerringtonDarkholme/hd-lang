@@ -1,0 +1,81 @@
+# The hd tests of std.rt.reactor: what the tasks of a native program wait for. What
+# std.time makes of it is compared with the other hosts in
+# `crates/hd_command/tests/command/tests/engine_parity.hd`.
+# `HD_CONFORMANCE_ENGINE=native HD_CONFORMANCE_ONLY=std/rt_tests/reactor_tests.hd`.
+use std.ready_internal.rings
+use std.rt.memory.is_os_memory
+use std.rt.reactor.Alarm
+use std.rt.sys.{WINDOWS, monotonic, platform}
+use std.task.{map_join, race}
+use std.testing.{assert, assert_equal}
+
+fn has_reactor() -> bool:
+    is_os_memory() && platform() != WINDOWS
+
+# Times that fall in no order, and many of them together.
+fn after(n: usize) -> i64:
+    i64(n * 7919 % 64) * 100_000
+
+fn waits!(start: i64, n: usize) -> i64:
+    until := start + after(n)
+    alarm := Alarm::at(until)
+    rings!(&alarm)
+    assert(monotonic() >= until)
+    until
+
+tests:
+    it("wakes each wait at its time and none before it"):
+        if !has_reactor():
+            return
+        start := monotonic()
+        numbers := [for n in 0..20_000usize => n]
+        # A wait may end only once every earlier one of them was due.
+        ends := map_join!(numbers, 20_000, fn!(n: usize) -> i64: waits!(start, n))
+        assert_equal(ends.len(), 20_000)
+
+    it("rings each time that came and no other"):
+        if !has_reactor():
+            return
+        start := monotonic()
+        alarms := [for n in 0..5000usize => Alarm::at(start + after(n))]
+        middle := start + 3_000_000
+        alarm := Alarm::at(middle)
+        rings!(&alarm)
+        now := monotonic()
+        for n in 0..alarms.len():
+            until := start + after(n)
+            assert(if until <= middle: !alarms[n].is_set() else: alarms[n].is_set() || until <= now)
+
+    it("forgets a wait that ends early, wherever it is among the others"):
+        if !has_reactor():
+            return
+        let mut alarms = [for n in 0..5000usize => Alarm::at(
+            monotonic() + 60_000_000_000 + after(n),
+        )]
+        # Every other one goes, from the middle out.
+        let at = alarms.len() / 2
+        while at > 0:
+            _ := alarms.swap_remove(at)
+            at -= 1
+        start := monotonic()
+        soon := Alarm::at(start + 1_000_000)
+        rings!(&soon)
+        assert(!soon.is_set())
+        assert(alarms.iter().all(fn(a): a.is_set()))
+        assert(monotonic() - start < 30_000_000_000)
+
+    it("takes a time that passed for one that is now"):
+        if !has_reactor():
+            return
+        past := Alarm::at(0)
+        rings!(&past)
+        assert(!past.is_set())
+
+    it("ends the sleep of who lost a race"):
+        if !has_reactor():
+            return
+        start := monotonic()
+        for _ in 0..1000:
+            first := race!(waits(start + 60_000_000_000, 0), waits(0, 0))
+            assert_equal(first, 0)
+        assert(monotonic() - start < 30_000_000_000)

@@ -161,6 +161,10 @@ pub fn intrinsic(
     if key == "step_mode":
         em.code.call(host("step_mode", [], [I32]))
         return em.store(i)
+    if key == "host_idle":
+        em.push(args[0])?
+        em.code.call(host("idle", [I32], [I64]))
+        return em.store(i)
     if key == "thread_spawn":
         # The block's words: the code of `run`, then of `work`.
         let word: u32 = if em.link.cx.wasm64: 8 else: 4

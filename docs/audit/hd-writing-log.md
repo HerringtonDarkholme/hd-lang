@@ -3123,3 +3123,8 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2027-01-01 | files in std (#3384) | syntax | `(a, b) := pair`. | `syntax-error` | Yes | `let (a, b) = pair`. | Opus 5.6 |
 | 2027-01-01 | files in std (#3384) | API | A module-level `let all = box(Table {})` in a runtime module. | (no diagnostic) Every program got a module initializer. | No | Start at `.None` and make the box at the first use. | Opus 5.6 |
 | 2027-01-01 | files in std (#3384) | API | `mut` in a struct field of a type that crosses to the host. | The ABI test: `mut` in lib/std/process.hd names no std type | Partly | An id in the field, and a table of the ids in std. | Opus 5.6 |
+| 2027-01-01 | reactor in std (#3384) | syntax | `0x21_FFFFu32`. | `syntax-error`: a radix literal takes no suffix | Yes | `u32(0x21_FFFF)`. | Opus 5.6 |
+| 2027-01-01 | reactor in std (#3384) | modules | A constant as the default of a struct field above the constant. | `binding-not-yet-visible` | Yes | The constants come first. | Opus 5.6 |
+| 2027-01-01 | reactor in std (#3384) | type | `for s in source` with `source: &(T?)` from `for source in &list`. | `unsatisfied-trait-bound`: a borrowed optional is not iterable | Partly | An index loop: `for s in list[at]`. | Opus 5.6 |
+| 2027-01-01 | reactor in std (#3384) | syntax | A block closure as an argument, with a comma after its body. | `syntax-error`: expected a line ending | Partly | A named function. | Opus 5.6 |
+| 2027-01-01 | reactor in std (#3384) | type | `race!(f!(), g!())` and `join!(f!(), g!())`. | `type-mismatch`: pass the cold call | Yes | `race!(f(), g())`. | Opus 5.6 |

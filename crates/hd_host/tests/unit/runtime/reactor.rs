@@ -241,6 +241,54 @@ mod tests {
         r.remove(h);
     }
 
+    /// A program that waits for its own files hears of a delivery by one
+    /// write, which says how much there was, and of nothing that ended.
+    #[cfg(unix)]
+    #[test]
+    fn a_delivery_ends_the_programs_own_wait_once() {
+        use std::io::Read;
+        use std::os::fd::AsRawFd;
+        let (mut heard, watch) = std::io::pipe().expect("a pipe");
+        let watch = watch.as_raw_fd();
+        let mut r = Reactor::new(None);
+        assert_eq!(r.idle(watch, None, None), -1, "no deadline");
+        let sleep = r.sleep(60_000_000_000);
+        let left = r.idle(watch, None, None);
+        assert!((1..=60_000_000_000).contains(&left), "{left}");
+        let soon = Instant::now() + Duration::from_secs(1);
+        assert!((1..=1_000_000_000).contains(&r.idle(watch, Some(soon), None)));
+        assert_eq!(r.idle(watch, Some(Instant::now()), None), 0);
+        let stopped = AtomicBool::new(true);
+        assert_eq!(r.idle(watch, None, Some(&stopped)), 0);
+
+        // Two deliveries after one call write once.
+        assert!(r.idle(watch, None, None) > 0);
+        let ends: Vec<_> = (0..2)
+            .map(|n| r.offload(async move { Done::Test(n) }).expect("offloads"))
+            .collect();
+        let mut bytes = [0; 16];
+        assert_eq!(heard.read(&mut bytes).expect("a write"), 8);
+        while r.inbox.queue.lock().expect("inbox").done.len() < 2 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(r.idle(watch, None, None), 0, "both are there");
+
+        // What nobody waits for any more is nothing.
+        for h in ends {
+            r.remove(h);
+        }
+        assert!(r.idle(watch, None, None) > 0);
+        let late = r.offload(async { Done::Test(3) }).expect("offloads");
+        assert_eq!(heard.read(&mut bytes).expect("a write"), 8);
+        r.remove(late);
+        assert!(r.idle(watch, None, None) > 0);
+
+        // The program ends its wait before it closes the file.
+        assert_eq!(r.idle(-1, None, None), 0);
+        r.remove(sleep);
+        assert_eq!(r.idle(watch, None, None), -1);
+    }
+
     #[test]
     fn control_abort_aborts_a_pending_task() {
         let mut host = Host::placeholder();

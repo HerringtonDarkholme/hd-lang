@@ -1,0 +1,29 @@
+# The waits of a native program's own providers (`std.time`, `std.net`, `std.process`)
+# over [`std.rt.reactor`], which knows no task type.
+use std.rt.WaitCell
+use std.rt.reactor.{Alarm, Source, Waiting, spent}
+use std.task.Suspend
+
+@intrinsic("task_wait_frame")
+fn wait_frame(cell: *mut WaitCell) -> Suspend[void]:
+    panic("intrinsic")
+
+## Waits until `alarm` rang.
+pub fn rings!(alarm: &Alarm) -> void:
+    while alarm.is_set():
+        let woken: Suspend[void] = wait_frame(alarm.cell())
+        woken!()
+
+## Waits until something changed that lets `source` be read, or with `writes` written:
+## its caller tries again, since it may have been nothing.
+pub fn changes!(source: *mut Source, writes: bool) -> void:
+    # Until the wait ends, the thread sleeps for it.
+    waiting := Waiting::new(source, writes)
+    let woken: Suspend[void] = wait_frame(waiting.cell())
+    woken!()
+
+## Lets other tasks run if this one has made many calls that waited for nothing.
+pub fn shares!() -> void:
+    if spent():
+        alarm := Alarm::at(0)
+        rings!(&alarm)

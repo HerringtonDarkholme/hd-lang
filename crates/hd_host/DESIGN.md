@@ -148,7 +148,7 @@ checks of its declared type. Their providers are fixture code:
 | scalars only, never waits | one function with Wasm parameters and results | `hd:Clock` `now() -> i64` |
 | structured values, never waits | `(len: i32) -> i32`: arguments in the exchange buffer, result length back | `hd:Env` `get` |
 | may wait | `name.start(len) -> (i32 status, i32 value)`, then `name.finish(h) -> i32` | `hd:FsRead` `read_text.start`, `read_text.finish` |
-| runtime | `hd:rt` `block() -> i32`, `abort(h)`, `stderr(len)`, `stdout(len)`, `panic()`, `fact(len)`, `hash_seed() -> i64`, `path_is_windows`, `heap`, `thread_spawn`, `thread_watch.start`/`.finish`, `step_mode`, `step.start`/`.finish` (`RUNTIME_IMPORTS` of `selfhost/src/host_abi/table.hd`) | |
+| runtime | `hd:rt` `block() -> i32`, `abort(h)`, `stderr(len)`, `stdout(len)`, `panic()`, `fact(len)`, `hash_seed() -> i64`, `path_is_windows`, `heap`, `thread_spawn`, `thread_watch.start`/`.finish`, `step_mode`, `step.start`/`.finish`, `idle(watch) -> i64` (`RUNTIME_IMPORTS` of `selfhost/src/host_abi/table.hd`) | |
 | host primitive | `hd:prim` `name`, no receiver, never waits | `string_lower` |
 
 An `i32` argument is unsigned on both hosts: a length, an address, a
@@ -231,6 +231,19 @@ program holds itself goes to a child process as the system's number of it in `St
 the host opens once more before the program closes its own (`OsProcess` of
 `lib/std/process.hd`). A Wasm program has none
 of this.
+
+**Who sleeps.** Where a native program waits for times or for its own open files, it
+sleeps itself, in `epoll_wait` or `kevent` (`lib/std/rt/reactor.hd`), and not in
+`hd:rt/block`. When every task waits, its idle hook asks `hd:rt/idle(watch)`
+(`Host::idle`): 0 if the host has a delivery or a timer that is due, else the
+nanoseconds until its next deadline (a timer of its own, the time limit, a
+cleanup's limit), or a negative number for none. From then on the next delivery
+writes 8 bytes to the open file `watch`, once, which wakes the program, and the
+hook leaves the delivery to `hd:rt/block`. `watch` below 0 ends that, before the
+program closes the file. The clock is the system's own for both sides
+(`reactor::now_ns`). Each side takes its turn when both have something, so neither
+waits for the other. Where the program waits for nothing of its own, the hook
+returns at once and the host sleeps as before.
 
 ### 17.3 The Exchange Buffer
 

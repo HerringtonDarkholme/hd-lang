@@ -66,6 +66,10 @@ pub(super) fn rt(
             caller.data_mut().abort(handle(h));
             Ret::void()
         }
+        Rt::Idle => {
+            let watch = i32::try_from(int_arg(params, 0)?).unwrap_or(-1);
+            Ret::int(caller.data_mut().idle(watch))
+        }
         // A read-only host fact, independent of grants or environment.
         Rt::PathIsWindows => Ret::int(i64::from(cfg!(windows))),
         // The run's map hash key: 64 random bits. The instance asks once

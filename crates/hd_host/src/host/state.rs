@@ -194,6 +194,9 @@ pub struct Host {
     /// A session's stop flag: set from another thread, read at every
     /// deadline check and epoch tick.
     pub(crate) interrupt: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// The deadline of a cleanup that the host bounds (`cancel.rs`), for a
+    /// program that waits itself ([`Host::idle`]).
+    pub(crate) cleanup: Option<Instant>,
     timeout_millis: Option<i64>,
     /// A REPL session's journal (`docs/compiler/live-execution.md` §4), which every host
     /// call and driver event is recorded in; `None` for every other run.
@@ -355,6 +358,7 @@ impl Host {
             base_deadline: deadline,
             time_limit,
             interrupt: None,
+            cleanup: None,
             timeout_millis: None,
             journal: None,
             replay: None,
@@ -732,7 +736,29 @@ impl Host {
     /// still wake the program.
     #[must_use]
     pub fn waiting(&self) -> bool {
-        self.reactor.waiting()
+        self.reactor.waiting() || self.check_deadline().is_err()
+    }
+
+    /// `hd:rt` `idle` ([`Reactor::idle`]), with the run's own deadlines. Held
+    /// output reaches its stream first, as before any wait.
+    pub(crate) fn idle(&mut self, watch: i32) -> i64 {
+        #[cfg(unix)]
+        {
+            if watch >= 0 {
+                self.flush();
+            }
+            let limit = match (self.deadline, self.cleanup) {
+                (Some(run), Some(cleanup)) => Some(run.min(cleanup)),
+                (run, cleanup) => run.or(cleanup),
+            };
+            self.reactor.idle(watch, limit, self.interrupt.as_deref())
+        }
+        // No program waits itself on Windows (`Host::ambient`).
+        #[cfg(not(unix))]
+        {
+            let _ = watch;
+            0
+        }
     }
 
     /// Waits for the next completion; `false` when nothing is pending.

@@ -134,7 +134,7 @@ impl std::error::Error for Stop {}
 
 /// Starts the monotonic clock, so it counts from the process's start.
 pub fn start_clock() {
-    now_ns();
+    let _ = now_ns();
 }
 
 /// The stop for a host method routed to a provider that does not handle

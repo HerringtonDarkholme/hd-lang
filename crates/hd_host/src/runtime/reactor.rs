@@ -13,16 +13,29 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::future::Future;
 use std::io::BufRead;
 use std::pin::Pin;
+#[cfg(not(unix))]
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use tokio::task::AbortHandle;
 
+/// Nanoseconds on the system's clock that only goes on, which `OsClock` of
+/// `lib/std/time.hd` reads too: a program may compare the two.
+#[cfg(unix)]
+#[must_use]
+pub fn now_ns() -> i128 {
+    let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    i128::from(now.tv_sec) * 1_000_000_000 + i128::from(now.tv_nsec)
+}
+
 /// Nanoseconds since the host first started, the clock of
 /// `performance.now()`.
+#[cfg(not(unix))]
+#[must_use]
 pub fn now_ns() -> i128 {
     static START: OnceLock<Instant> = OnceLock::new();
     i128::try_from(START.get_or_init(Instant::now).elapsed().as_nanos()).unwrap_or(i128::MAX)
@@ -193,12 +206,32 @@ pub struct Deliveries {
     pub done: Vec<(i32, Done)>,
     /// The native pending calls whose completion arrived, by handle.
     woken: Vec<i32>,
+    /// The open file that the program's own wait watches ([`Reactor::idle`]),
+    /// until something is written to it.
+    #[cfg(unix)]
+    watched: Option<i32>,
 }
 
 impl Deliveries {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.chunks.is_empty() && self.done.is_empty() && self.woken.is_empty()
+    }
+}
+
+impl Deliveries {
+    /// Ends the program's own wait, if it is in one: the 8 bytes that Linux's
+    /// `eventfd` takes, or so many in a pipe. At most one write a wait.
+    #[allow(unsafe_code)]
+    fn end_idle(&mut self) {
+        #[cfg(unix)]
+        if let Some(file) = self.watched.take() {
+            // SAFETY: the program keeps the file open until it has called
+            // `hd:rt` `idle` again, which needs the lock that this holds.
+            let file = unsafe { rustix::fd::BorrowedFd::borrow_raw(file) };
+            // A full pipe wakes as well, so a failed write loses nothing.
+            let _ = rustix::io::write(file, &1_u64.to_ne_bytes());
+        }
     }
 }
 
@@ -211,6 +244,14 @@ pub struct Inbox {
     parked: AtomicBool,
 }
 
+impl Inbox {
+    /// Wakes whoever waits for a delivery, which `queue` has now.
+    fn announce(&self, queue: &mut Deliveries) {
+        self.ready.notify_all();
+        queue.end_idle();
+    }
+}
+
 /// Wakes a reactor's wait from another thread, for a session's stop
 /// request: the waiter then reads the request's flag, which `wait_until`
 /// checks under the same lock, so the wake is never lost.
@@ -219,8 +260,8 @@ pub struct Waker(Arc<Inbox>);
 
 impl Waker {
     pub fn wake(&self) {
-        let _queue = self.0.queue.lock().unwrap_or_else(PoisonError::into_inner);
-        self.0.ready.notify_all();
+        let mut queue = self.0.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        self.0.announce(&mut queue);
     }
 
     /// Whether the reactor's thread sleeps in `wait_until` now, so a wake
@@ -249,7 +290,7 @@ impl Wake {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         queue.woken.push(self.handle);
-        self.inbox.ready.notify_all();
+        self.inbox.announce(&mut queue);
     }
 }
 
@@ -508,7 +549,7 @@ impl Reactor {
                 let done = work.await;
                 let mut queue = inbox.queue.lock().unwrap_or_else(PoisonError::into_inner);
                 queue.done.push((h, done));
-                inbox.ready.notify_all();
+                inbox.announce(&mut queue);
             }),
             _ended: sender,
         });
@@ -657,7 +698,7 @@ impl Reactor {
                     let chunk = read_chunk(&mut *input);
                     let mut queue = inbox.queue.lock().unwrap_or_else(PoisonError::into_inner);
                     queue.chunks.push_back(chunk);
-                    inbox.ready.notify_all();
+                    inbox.announce(&mut queue);
                 }
             });
             self.requests = Some(tx);
@@ -871,6 +912,60 @@ impl Reactor {
         self.inbox.parked.store(false, Ordering::SeqCst);
         drop(queue);
         true
+    }
+
+    /// What the host has for a program that is about to wait for the system
+    /// itself (`lib/std/rt/reactor.hd`): 0 if something is there now, else the
+    /// nanoseconds until its next deadline, or -1 for none. A delivery or a stop
+    /// request from then on writes to the open file `watch`, once. A `watch`
+    /// below 0 ends that: nothing writes to the last one any more.
+    ///
+    /// Something is there only if the program hears of it: the late result of
+    /// an aborted operation is dropped here, as `due` does, or a wait for
+    /// nothing else would be taken for a deadlock.
+    ///
+    /// cost: a lock for each batch of deliveries and one more, and one clock
+    /// reading if there is a deadline.
+    #[cfg(unix)]
+    pub fn idle(
+        &mut self,
+        watch: i32,
+        limit: Option<Instant>,
+        interrupt: Option<&AtomicBool>,
+    ) -> i64 {
+        let inbox = Arc::clone(&self.inbox);
+        let mut queue = loop {
+            let mut queue = inbox.queue.lock().unwrap_or_else(PoisonError::into_inner);
+            queue.watched = None;
+            if watch < 0 {
+                return 0;
+            }
+            if queue.is_empty() {
+                break queue;
+            }
+            drop(queue);
+            self.take_delivered();
+        };
+        let ops = &self.ops;
+        self.ready.retain(|(_, h)| ops.contains_key(h));
+        if !self.ready.is_empty() || interrupt.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            return 0;
+        }
+        let timer = self.timers.first().map(|&(at, _)| (at - now_ns()).max(0));
+        let limit = limit.map(|limit| {
+            i128::try_from(limit.saturating_duration_since(Instant::now()).as_nanos())
+                .unwrap_or(i128::MAX)
+        });
+        let left = match (timer, limit) {
+            (Some(timer), Some(limit)) => timer.min(limit),
+            (Some(left), None) | (None, Some(left)) => left,
+            (None, None) => -1,
+        };
+        if left != 0 {
+            queue.watched = Some(watch);
+            inbox.parked.store(true, Ordering::SeqCst);
+        }
+        i64::try_from(left).unwrap_or(i64::MAX)
     }
 
     /// Ends an operation at its `.finish` or `abort`. A pending offloaded

@@ -62,7 +62,12 @@ use std.encoding.{Serialize, Deserialize, Serializer, Deserializer, UnixSeconds,
 use std.meta.Facts
 use std.collections.Heap
 use std.ops.defer
+use std.ready_internal.rings
+use std.rt.memory.is_os_memory
 use std.rt.{WaitCell, wait_cell, wait_signal, idle_hook}
+use std.rt.reactor.{Alarm, before_idle}
+use std.rt.sys
+use std.rt.sys.{host_ambient, since_1970}
 use std.rt.{panic_with}
 
 ## A length of time, counted in whole nanoseconds and never negative.
@@ -2788,14 +2793,16 @@ impl Ord for Due:
 let mut idle_clocks: *mut Timeline? = .None
 
 # The idle hook (std.rt.wait): advances every listed timeline once, and
-# unlinks the timelines that no longer have a live sleep.
-fn advance_clocks() -> void:
+# unlinks the timelines that no longer have a live sleep. Whether it woke any.
+fn clocks_woke() -> bool:
     let mut previous: *mut Timeline? = .None
     let mut at = idle_clocks
+    let woke = false
     while true:
         match at:
-            .None => return
+            .None => return woke
             .Some(timeline) =>
+                woke = woke || timeline.earliest().is_some()
                 next := timeline.next_idle
                 if timeline.advance():
                     previous = .Some(timeline)
@@ -2806,6 +2813,10 @@ fn advance_clocks() -> void:
                         .None => idle_clocks = next
                         .Some(kept) => kept.next_idle = next
                 at = next
+    woke
+
+fn advance_clocks() -> void:
+    _ := clocks_woke()
 
 impl Timeline:
     # The earliest live pending sleep, after dropping the dead entries above it.
@@ -2847,7 +2858,11 @@ impl Timeline:
             timeline.listed = true
             timeline.next_idle = idle_clocks
             idle_clocks = .Some(timeline)
-        idle_hook(advance_clocks)
+        # A native program has more to wait for than its host's calls.
+        if is_os_memory():
+            before_idle(clocks_woke)
+        else:
+            idle_hook(advance_clocks)
         defer(fn() -> void: sleep.live = false)
         while timeline.current < deadline:
             let woken: Suspend[void] = wait_frame(cell)
@@ -2903,6 +2918,29 @@ impl Clock for ManualClock:
             return
         deadline := self.timeline.current + duration
         Timeline::wait!(self.timeline, deadline)
+
+# --- The system's own clock ---
+
+# The compiler puts this provider before the host's in a native program
+# (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`).
+fn os_clock[W < Clock & 'static](wire: W) -> *mut dyn Clock:
+    # The provider outlives this call, which the program's entry makes once.
+    if host_ambient("Clock"): box(OsClock {}) else: box(wire)
+
+struct OsClock: pass
+
+impl Clock for OsClock:
+    fn now(&self) -> Timestamp:
+        let (seconds, nanos) = since_1970()
+        Timestamp { seconds, nanos: u32(nanos) }
+
+    fn monotonic(&self) -> Instant:
+        now := sys.monotonic()
+        Instant { seconds: now / 1000000000, nanos: u32(now % 1000000000) }
+
+    fn sleep!(&mut self, duration: Duration) -> void:
+        alarm := Alarm::at(sys.monotonic().saturating_add(duration.nanos))
+        rings!(&alarm)
 
 # Duration writes exact ISO time text; Instant retains whole milliseconds,
 # and Timestamp retains its RFC 3339 text (r-std-time.serde.impls,

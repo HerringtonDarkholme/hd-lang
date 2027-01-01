@@ -28,7 +28,7 @@ use std.rt.memory.{
     store_u8,
     string_bytes,
 }
-use std.rt.sys.{LINUX, clear_error, is_arm, last_error, platform}
+use std.rt.sys.{LINUX, clear_error, is_arm, last_error, platform, signed}
 
 # --- Errors ---
 
@@ -393,10 +393,6 @@ fn here() -> i32:
 # `AT_SYMLINK_NOFOLLOW`.
 fn at_link() -> i32:
     if on_linux(): 0x100 else: 0x20
-
-# The bits of `v` as a signed number.
-fn signed(v: u64) -> i64:
-    if v <= 0x7FFF_FFFF_FFFF_FFFF: i64(v) else: -1 - i64(~v)
 
 # C's `struct timespec`, and the time of `struct statx`, which is as long.
 fn moment(at: usize, narrow: bool) -> Moment:

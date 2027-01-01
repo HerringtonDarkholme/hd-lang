@@ -485,6 +485,13 @@ it("answers each file call alike, whoever makes it", timeout=5minutes):
     at := alone!("files")
     exits(&both!(&at, ["main.hd"]), 0)
 
+# A native program sleeps itself (`lib/std/rt/reactor.hd`), and hears of what the host
+# has meanwhile.
+it("waits for times and for the host together", timeout=5minutes):
+    unix("a program waits itself on Linux and macOS alone")
+    at := alone!("waits")
+    exits(&both!(&at, ["main.hd"]), 0)
+
 it("leaves the calls that a grant limits to the host", timeout=5minutes):
     unix("a program makes the file calls of Linux and macOS alone")
     program := program!("engine_parity/fs.hd")
