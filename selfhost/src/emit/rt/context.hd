@@ -136,7 +136,7 @@ enum Task:
 ## lie in the new buffer past its length, where no drop or trace looks. The
 ## code is linear in the keys and their paths.
 pub fn row_adapter(p: &Program, row: &RowAdapter) -> Unit:
-    let mut b = p.build("rt:row_adapter", row.params.clone(), row.results.clone())
+    let mut b = p.build_to("rt:row_adapter", row.params.clone(), row.results.clone(), row.room)
     word := b.reference()
     incoming := b.param(row.params.len() - 1)
     wanted := u32(row.entries.len())
@@ -224,8 +224,10 @@ pub fn row_adapter(p: &Program, row: &RowAdapter) -> Unit:
     args.extend([for k in 1..row.params.len() - 1 => b.param(k)])
     args.push(out)
     results := match &row.code:
-        .Some(code) => b.call(.Inst(code), &args, &types(&row.results))
-        .None => b.call_at(b.load(.I32, inner, 0), &args, &types(&row.results))
+        .Some(code) => b.call_to(.Inst(code), &args, &types(&row.results), row.room)
+        .None =>
+            to := b.load(.I32, inner, 0)
+            b.call_at_to(to, &args, &types(&row.results), row.room)
     given := b.hold(results, row.room)
     b.run(.ReleaseRef, &[out])
     b.give(&given)

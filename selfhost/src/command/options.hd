@@ -82,8 +82,9 @@ pub fn options(command: Command, list: List[string]) -> Result[Options, string] 
     engine := chosen(flags.engine)?
     is_native_build := match command:
         .Build =>
-            engine.engine.in_process() && (
-                (release && build_format == .Default) || build_format == .Native
+            (
+                engine.engine.in_process()
+                && ((release && build_format == .Default) || build_format == .Native)
             )
         .Run => engine.engine.in_process()
         .File => engine.engine.in_process()

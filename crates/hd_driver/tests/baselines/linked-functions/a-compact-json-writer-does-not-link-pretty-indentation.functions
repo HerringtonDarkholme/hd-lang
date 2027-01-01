@@ -584,7 +584,6 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.compact_in_place#0 [usiz
 std/rt.alloc/release_known#0
 std/rt.scan/bytes_index_pair#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.meta.Facts]
-std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/float_text_internal/div_wide#0
 std/encoding.json/impl JsonObject.position#0

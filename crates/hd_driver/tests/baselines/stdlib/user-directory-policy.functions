@@ -202,7 +202,6 @@ std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, string]
 std/path_windows_internal/prefix#0
-std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/host/error Display for HostError.to_string#0
 std/rt.alloc/reclaim#0

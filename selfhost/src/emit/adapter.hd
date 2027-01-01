@@ -9,7 +9,7 @@ use pkg.emit.direct
 use pkg.emit.emitter.Em
 use pkg.emit.layout.{COUNTED, INPUT_THIN, INPUT_TRANSFER}
 use pkg.emit.place.memory
-use pkg.emit.request.{Adapts, CallKind, Inst, ROW_PARAMS, SUSPENDS, Target}
+use pkg.emit.request.{Adapts, CallKind, Inst, OS_MEMORY, ROW_PARAMS, SUSPENDS, Target}
 use pkg.emit.sym.{Counted, Part, Sym}
 use pkg.emit.type_counts.{ALL, REST, THIN}
 use pkg.emit.unit.Func
@@ -97,6 +97,9 @@ pub fn write(em: &mut Em, inst: Inst, gives: Adapts) -> Result[void, string]:
         results = (*em.classes_of(to.ret)?).clone()
         if em.link.cx.is_block(to.ret):
             a.room = memory(em, to.ret)?.size
+            if em.link.on(OS_MEMORY):
+                params.push(address)
+                results = []
         if gives.borrowed_result:
             a.result = counts(em, to.ret, ALL, true)?
     f := Func { name: inst.name, params, results, memory64: em.link.cx.wasm64 }

@@ -165,7 +165,8 @@ pub fn pass_args(b: &mut Rt, args: &List[HostArg], given: &List[u32]) -> List[u3
         match a:
             .Scalar(_) => out.push(v)
             .Str => out.push(v)
-            .Usize => out.push(if b.os_memory: v else: b.narrow(v))
+            .Usize =>
+                out.push(if b.os_memory: v else: b.narrow(v))
             .Span((base, len)) =>
                 word := b.reference()
                 out.push(b.ask_inst(base, &[v], word))
@@ -201,21 +202,24 @@ pub fn host_call(
     ptr := if p.memory64: I64 else: I32
     let mut params: List[u8] = [ptr]
     params.extend(arg_classes(args, ptr))
-    let mut b = p.build("rt:$module/$method", params, result_classes(res))
+    let mut b = p.build_to("rt:$module/$method", params, result_classes(res), room_of(res))
     let mut given = b.params()
     _ := given.remove(0)
     passed := pass_args(&mut b, args, &given)
     let gives: List[Ty] = match res:
         .Void => []
         .Scalar(v) => [class_ty(v)]
-        .Usize => [if p.os_memory: .I64 else: .I32]
-        .Buf(_) => if p.os_memory: [] else: [.I32]
+        .Usize =>
+            [if p.os_memory: .I64 else: .I32]
+        .Buf(_) =>
+            if p.os_memory: [] else: [.I32]
         .Handle(_) => [.I32]
     said := b.import(module.clone(), method.clone(), &passed, &gives)
     results := match res:
         .Void => []
         .Scalar(_) => said
-        .Usize => [if p.os_memory: said[0] else: b.widen(said[0])]
+        .Usize =>
+            [if p.os_memory: said[0] else: b.widen(said[0])]
         .Buf(t) => receive(&mut b, t)
         .Handle(h) => wrap_handle(&mut b, &h, said[0])
     match owned:
@@ -237,13 +241,20 @@ pub fn release_owned(
     if p.tools:
         b.note_counts(first, Note { action: .Release, subject: "host arguments", reason: .LastUse })
 
+# The bytes of a result kept by address, else 0.
+fn room_of(res: &CallRes) -> u32:
+    match res:
+        .Buf(t) => stored(t).unwrap_or(0)
+        _ => 0
+
 ## Decodes the result of type `t` at the buffer's start. One kept by address goes
-## in this function's frame: the caller copies the value before it calls more.
+## where this function's own result does, which its caller copies before it calls
+## more unless it says where that is.
 pub fn receive(b: &mut Rt, t: &LTy) -> List[u32]:
     start := b.number(0)
     match stored(t):
         .Some(size) =>
-            at := b.room(size)
+            at := b.result_room(size)
             _ := b.ask(with_parts(.Dec(t.clone())), &[start, at], .I32)
             [at]
         .None =>
@@ -268,10 +279,17 @@ pub fn handle_slot(
     all.extend(params.clone())
     if ctx:
         all.push(ptr)
-    let mut b = p.build("rt:handle_slot", all, results.clone())
+    # The slot gives what the host method does.
+    room := match inner:
+        .Shaped(of) =>
+            match &*of:
+                .HostCall(_, _, _, res, _) => room_of(res)
+                _ => 0
+        _ => 0
+    let mut b = p.build_to("rt:handle_slot", all, results.clone(), room)
     let mut args = b.params().slice(0, params.len() + 1)
     args.insert(1, b.load(.I32, args[0], 0))
-    b.give(&b.call(.Helper(inner.clone()), &args, &types(results)))
+    b.give(&b.call_to(.Helper(inner.clone()), &args, &types(results), room))
     b.finish()
 
 # The buffer.

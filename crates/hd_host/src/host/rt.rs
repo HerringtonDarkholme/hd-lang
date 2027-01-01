@@ -193,7 +193,13 @@ pub(super) fn prim(
             } else {
                 t.to_uppercase()
             };
-            Ret::value(&s)
+            // On OS memory the reply is the string's own bytes, whose length
+            // the context says; in the exchange buffer its length is before it.
+            if caller.data().is_native_memory() {
+                Ret::bytes(s.into_bytes())
+            } else {
+                Ret::value(&s)
+            }
         }
         // `std.testing.snapshot`'s hook: the failing call's text, which
         // holds its site, goes to the case's state in an update run.

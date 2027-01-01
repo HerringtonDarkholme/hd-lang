@@ -753,8 +753,12 @@ impl Em:
             self.hidden.push(u32(params.len()))
             params.push(address)
         of.results = (*self.classes_of(of.ret)?).clone()
-        # A worker writes a result kept in memory where its caller says.
-        if self.sub == 0 && self.census.gives_there:
+        # A worker writes a result kept in memory where its caller says, and so does
+        # every function over the machine's stack.
+        if (
+            self.sub == 0 && self.census.gives_there
+            || self.link.on(OS_MEMORY) && self.link.cx.is_block(of.ret)
+        ):
             of.there = .Some(u32(params.len()))
             params.push(address)
             of.results = []
@@ -1198,7 +1202,8 @@ impl Em:
     fn no_thread_value(&self, r: u32) -> bool?:
         match self.guards.os_value(r, self.link.on(OS_MEMORY)):
             .Some(v) => .Some(v)
-            .None => if self.link.on(THREADS): .None else: self.guards.value(r, false)
+            .None =>
+                if self.link.on(THREADS): .None else: self.guards.value(r, false)
 
     pub fn constant(&self, r: u32) -> bool:
         self.no_thread_value(r).is_some()
@@ -1587,8 +1592,9 @@ impl Em:
             self.work.push(.Close)
             self.work.push(.Known(to, if t == tag.OR: 1 else: 0))
             self.work.push(.Else)
-            if self.guards.value_both(a, self.link.on(THREADS), self.link.on(OS_MEMORY)) != .Some(
-                t == tag.OR,
+            if (
+                self.guards.value_both(a, self.link.on(THREADS), self.link.on(OS_MEMORY))
+                != .Some(t == tag.OR)
             ):
                 self.enter(w, i)
             return .Ok(())

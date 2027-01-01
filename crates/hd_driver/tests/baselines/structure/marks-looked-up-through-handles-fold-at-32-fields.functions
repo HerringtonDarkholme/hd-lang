@@ -24,7 +24,6 @@ app/main/Plain.structure handle 0 27#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.Inspectable]
 std/rt.alloc/release_known#0
 app/main/Plain.structure handle 0 6#1
-std/rt.alloc/settle#0
 app/main/Marked.structure handle 0 7#1
 std/rt.alloc/alloc_class#0
 app/main/Plain.structure handle 0 14#0

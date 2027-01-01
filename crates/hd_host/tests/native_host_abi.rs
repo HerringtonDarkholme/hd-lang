@@ -269,26 +269,20 @@ fn native_zero_copy_guest_read_and_large_reply_buf_vmctx_delivery() {
             &mut res,
         )
         .expect("call string_upper");
-    let expected_wire_len = res[0].i64().expect("i64 len").cast_unsigned();
-    assert!(
-        expected_wire_len > 128 * 1024,
-        "reply must exceed 64 KiB Wasm page size"
-    );
+    // Native memory takes the text itself, with no length before it.
+    let length = res[0].i64().expect("i64 len").cast_unsigned();
+    assert_eq!(length, large_input.len() as u64);
 
     // Read `(REPLY_PTR, REPLY_LEN)` directly from `VmCtx`!
     let (reply_ptr, reply_len) = instance.reply(&store).expect("native vmctx reply");
-    assert_eq!(reply_len, expected_wire_len);
+    assert_eq!(reply_len, length);
     assert!(!reply_ptr.is_null());
     let reply_usize = usize::try_from(reply_len).unwrap();
     // SAFETY: `reply_ptr..reply_ptr + reply_len` points into `Host::reply_buf`,
     // which remains live and unmodified while `store` is not mutated.
     let raw_reply = unsafe { std::slice::from_raw_parts(reply_ptr, reply_usize) };
     assert_eq!(raw_reply, store.data().reply_bytes());
-    let mut dec = hd_host::internals::codec::Dec::new(raw_reply);
-    let decoded = <String as hd_host::internals::codec::Wire>::dec(&mut dec).expect("decode");
-    assert_eq!(decoded.len(), large_input.len());
-    assert!(decoded.bytes().all(|b| b == b'A' || b == b'B'));
-    assert!(decoded.starts_with("ABAB"));
+    assert_eq!(raw_reply, "AB".repeat(64 * 1024).as_bytes());
 
     // C. Direct `put_bytes` with a 192 KiB payload, then reuse with a 16-byte payload.
     let huge: Vec<u8> = (0u32..(192 * 1024))

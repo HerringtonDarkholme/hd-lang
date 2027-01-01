@@ -91,6 +91,10 @@ pub struct Machine:
     pub shield: u32 = 0
     # The function's bytes that its result leaves in.
     last: List[u32] = []
+    # Where its result goes, if its caller says it, and the arguments of its calls that
+    # say so.
+    there: u32? = .None
+    rooms: List[u32] = []
 
 ## The machine of a function that never waits.
 pub fn none() -> Machine:
@@ -160,11 +164,12 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
         tys := l.tys(b.local_ty[usize(*p)])?
         given.push((*p, [for t in &tys => l.param(if *t == .Ptr: ref_ else: *t)]))
     passed := [for _ in &fr.row => l.param(ref_)]
+    block := l.is_block(shape.result)?
+    let there: u32? = if block && shape.gives: .Some(l.param(ref_)) else: .None
     match l.program.once(shape.result)?:
         .Always => pass
         _ => return .Err("a function that waits and runs once")
-    block := l.is_block(shape.result)?
-    l.f.results = if block: [ref_] else: l.tys(shape.result)?
+    l.f.results = if there.is_some(): [] else if block: [ref_] else: l.tys(shape.result)?
     l.f.results.push(ref_)
     let mut m = &mut l.machine
     m.on = true
@@ -184,9 +189,19 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
     m.child = vars[4]
     m.state = vars[5]
     m.row = [for _ in &fr.row => l.f.var_(ref_)]
+    match there:
+        .Some(at) =>
+            # Each run is told anew.
+            x := l.f.var_(ref_)
+            vars.push(x)
+            l.machine.there = .Some(x)
+        .None => pass
     l.machine.park = l.label()
     l.clear_vars(&vars)
     l.set(l.machine.at, from)
+    match (l.machine.there, there):
+        (.Some(x), .Some(at)) => l.set(x, at)
+        _ => pass
     # A new run makes its frame now, if anything lies there from the start.
     let (there, none, setup, resumes) = (l.label(), l.label(), l.label(), l.label())
     l.branch(l.nonzero(from), there, none)
@@ -298,6 +313,7 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
         fresh: vars,
         given: [l.machine.child],
         last: replace(&mut l.machine.last, []),
+        rooms: replace(&mut l.machine.rooms, []),
         stores: fr.stores,
         size: fr.size,
     }
@@ -376,14 +392,15 @@ pub fn leave(l: &mut Lower, vs: &List[u32]) -> Result[void, string]:
     at := frame(l)
     release_all(l, at)?
     let mut given = vs.clone()
+    there := l.machine.there
     match l.result_at:
-        .Some(from) =>
+        .Some(from) if there == .None =>
             # The frame may go with this return, and its bytes with it.
             to := l.slot(l.result)?
             l.machine.last.push(to)
             l.write(to, 0, l.result, &[from])?
             given = [l.referred(to)]
-        .None => pass
+        _ => pass
     let (cancelled, done) = (l.label(), l.label())
     l.branch(l.get(l.machine.cancelled), cancelled, done)
     l.place(cancelled)
@@ -395,6 +412,12 @@ pub fn leave(l: &mut Lower, vs: &List[u32]) -> Result[void, string]:
     _ := l.f.add(.Return, .None, &none)
     l.open = false
     l.place(done)
+    # The frame may go below, and its bytes with it.
+    match (there, l.result_at):
+        (.Some(to), .Some(from)) =>
+            l.write(l.get(to), 0, l.result, &[from])?
+            given = []
+        _ => pass
     after := only_if(l, l.nonzero(at))
     let (own_, other) = (l.label(), l.label())
     l.branch(l.get(l.machine.own), own_, other)
@@ -476,9 +499,24 @@ pub fn got(l: &mut Lower, t: u32) -> Result[Got, string]:
     tys := if block: [l.reference()] else: l.tys(t)?
     .Ok(Got { t, block, vars: [for ty in &tys => l.f.var_(*ty)] })
 
-# The types of the values that a call gives for `g`.
+# The types of the values that a call gives for `g`: none for bytes that it writes
+# where [`told`] says.
 pub fn given(l: &Lower, g: &Got) -> List[Ty]:
+    if g.block && l.os_memory:
+        return []
     [for x in &g.vars => l.f.vars[usize(*x)]]
+
+## Adds to the arguments of a call that gives `g` where its bytes go, if they lie in
+## memory and the call is over the machine's stack, where the callee's own are gone when
+## it returns.
+pub fn told(l: &mut Lower, g: &Got, args: &mut List[u32]) -> Result[void, string]:
+    if !g.block || !l.os_memory:
+        return .Ok(())
+    room := l.referred(l.slot(g.t)?)
+    l.set(g.vars[0], room)
+    l.machine.rooms.push(room)
+    args.push(room)
+    .Ok(())
 
 ## The values that `g` holds: the address of one in memory.
 pub fn gives(l: &mut Lower, g: &Got) -> List[u32]:
@@ -491,6 +529,8 @@ pub fn take(l: &mut Lower, g: &Got, vs: &List[u32]) -> Result[void, string]:
     if !g.block:
         for k in 0..vs.len():
             l.set(g.vars[k], vs[k])
+        return .Ok(())
+    if l.os_memory:
         return .Ok(())
     to := l.slot(g.t)?
     l.set(g.vars[0], l.referred(to))
@@ -705,6 +745,7 @@ pub fn run_body(l: &mut Lower, c: &Cold, of: u32, args: &List[u32], g: &Got) -> 
     tys.push(l.reference())
     let mut all = [of]
     all.extend(args.clone())
+    told(l, g, &mut all)?
     let mut vs = l.given(.Part(c.key, Part.Body), &tys, &all)
     now := vs.pop().unwrap_or(NONE)
     take(l, g, &vs)?
@@ -758,7 +799,8 @@ fn direct(l: &mut Lower, p: &Point, c: &Cold) -> Result[void, string]:
 # `g!(x)` of a callee that completes at once: a plain call of its body.
 fn ready(l: &mut Lower, i: u32, c: &Cold) -> Result[void, string]:
     g := got(l, l.b.ty[usize(i)])?
-    args := cold_args(l, i, &c.transfers)?
+    let mut args = cold_args(l, i, &c.transfers)?
+    told(l, &g, &mut args)?
     vs := l.given(.Part(c.key, Part.Body), &given(l, &g), &args)
     take(l, &g, &vs)?
     provider.release(l, i)?
@@ -769,7 +811,9 @@ fn ready(l: &mut Lower, i: u32, c: &Cold) -> Result[void, string]:
 pub fn poll(l: &mut Lower, s: u32, g: &Got) -> Result[u32, string]:
     let mut tys = [Ty.I32]
     tys.extend(given(l, g))
-    vs := call.call(l, &.Value(field(l, s, F_POLL)), &tys, &[s])
+    let mut args = [s]
+    told(l, g, &mut args)?
+    vs := call.call(l, &.Value(field(l, s, F_POLL)), &tys, &args)
     take(l, g, &vs.slice(1, vs.len()))?
     .Ok(vs[0])
 
@@ -802,7 +846,9 @@ fn method(
         .None => pass
     let mut tys = [l.reference()]
     match g:
-        .Some(g) => tys.extend(given(l, g))
+        .Some(g) =>
+            tys.extend(given(l, g))
+            told(l, g, &mut args)?
         .None => pass
     by := dynamic.slot(l, to.family, at, &to.steps, &mut args, found.values[1], &tys)
     vs := call.call(l, &by, &tys, &args)
