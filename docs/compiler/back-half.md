@@ -40,7 +40,7 @@ interfaces and does not reach around them:
                                 run the link-time cleanup ═══════════════► [link entry] = Wasm bytes
                                   │
             ┌─────────────────────┴──────────────────────────┐
-            ▼ native (hd_host)                        ▼ browser (hd_web + generated JS glue)
+            ▼ native (hd_host)                        ▼ browser (the playground's page)
    in-process module cache, clpack entries          program worker: WebAssembly.compile
    InstancePre                                      imports from the JS host
    Store per run / per test case                    poll/wake loop on the worker's event loop
@@ -124,7 +124,6 @@ and `selfhost/src/link`'s.
 | `hd_host_abi` | the host ABI description: traits, methods, codecs, wait flags, host primitive imports |
 | `hd_run` | engine-independent runtime pieces: a module's sections, grants, import checks |
 | `hd_host` | the host of `hd_engine`, providers of the default profile, the in-process module cache and the `clpack` code cache |
-| `hd_web` | the compiler in the playground's worker |
 
 The JS host's codecs and method descriptors (`host/gen/abi.ts`) are
 generated from the ABI model by `selfhost/src/host_abi/model.hd`;

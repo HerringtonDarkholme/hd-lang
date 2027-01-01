@@ -3,9 +3,7 @@
 # (scripts/stage0.sh), into target/stages/ where hd and tests load them
 # (`hd_stages::StageDir`). Run it before cargo in a new checkout, and after an
 # edit of a stage's inputs; run `--check` (as `.githooks/pre-commit` does) to
-# verify no stage is missing or older than its sources. With `--hd` it leaves
-# out `page`, the largest one, which only the website's compiler embeds
-# (`hd_stages`'s `page` feature).
+# verify no stage is missing or older than its sources.
 #
 # For each stage it writes to target/stages/:
 #   NAME.wasm           the module, which runs on V8 and on hd's own engine
@@ -32,12 +30,10 @@ unset HD_STAGES HD_STD
 
 root="$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)"
 mode=build
-without=
 for arg in "$@"; do
   case "$arg" in
-    --hd) without=page ;;
     --check) mode=check ;;
-    *) echo "build-stages.sh: it takes --hd, --check, or nothing" >&2; exit 1 ;;
+    *) echo "build-stages.sh: it takes --check, or nothing" >&2; exit 1 ;;
   esac
 done
 out="$root/target/stages"
@@ -106,10 +102,9 @@ manifest_files=
 while read -r name inputs; do
   [[ "$name" == *: ]] || continue
   name="${name%:}"
-  if [[ "$inputs" != *" src/bin/${name}_files.hd"* && "$name" != page ]]; then
+  if [[ "$inputs" != *" src/bin/${name}_files.hd"* ]]; then
     manifest_files+="$name.wasm"$'\n'
   fi
-  [[ "$name" != "$without" ]] || continue
   made="$name.wasm" texts=
   if [[ "$inputs" == *" src/bin/${name}_files.hd "* ]]; then made="$name.files"; fi
   if [[ "$inputs" == *" of "* ]]; then
@@ -118,9 +113,7 @@ while read -r name inputs; do
     inputs="${inputs%% of *}"
   fi
   # shellcheck disable=SC2086 # the inputs are words
-  found="$(printf '%s\n' $inputs | grep -v =)" swaps="$(printf '%s\n' $inputs | grep = || true)"
-  # shellcheck disable=SC2086
-  files="$(find $found -type f | LC_ALL=C sort)"
+  files="$(find $inputs -type f | LC_ALL=C sort)"
   if [[ "$mode" == check ]]; then
     record="$tmp_check"
   else
@@ -130,7 +123,6 @@ while read -r name inputs; do
   record "" STAGE0 $files > "$record"
   # shellcheck disable=SC2086
   [[ -z "$texts" ]] || record "$root/" $texts >> "$record"
-  for swap in $swaps; do printf '== %s\n' "$swap"; done >> "$record"
   if [[ "$mode" == check ]]; then
     if [[ ! -f "$out/$made" || ! -f "$out/$name.inputs" ]] || ! cmp -s "$record" "$out/$name.inputs"; then
       old_stages+="$made"$'\n'
@@ -152,7 +144,6 @@ while read -r name inputs; do
   mkdir -p "$package"
   # shellcheck disable=SC2086 # the files are words
   tar -cf - $files | tar -xf - -C "$package"
-  for swap in $swaps; do cp "${swap#*=}" "$package/${swap%%=*}"; done
   # Its manifest names no executable, since most of their modules are absent.
   awk '/^\[/ { skip = /^\[\[executable\]\]/ } !skip' hd.toml > "$package/hd.toml"
   [[ -z "$texts" ]] || printf '%s\n' "$texts" > "$package.texts"
@@ -175,7 +166,7 @@ if [[ "$mode" == check ]]; then
       [[ -n "$item" ]] || continue
       echo "build-stages.sh: $item is missing or older than its sources" >&2
     done <<< "$old_stages"
-    echo "run: bash scripts/build-stages.sh${without:+ --hd}" >&2
+    echo "run: bash scripts/build-stages.sh" >&2
     exit 1
   fi
   exit 0

@@ -1,0 +1,117 @@
+## The stages of the playground's page, which `tools/src/web_build.hd` puts in the
+## place of [`pkg.unified.stages`] there: a page has one thread and makes dev builds alone,
+## so it links whole programs and needs neither the linter nor the optimizer of
+## Wasm. Its driver is the page's own ([`pkg.lsp.web_session`]).
+##
+## A browser gives a call a small stack, so a source here chains fewer links
+## (`grammar.limit.chain`).
+##
+## Cost: a job's request and its answer are one list each, which nobody copies.
+use std.mem.take
+use pkg.driver.slots.{SLOT_CODE, SLOT_DRIVER, SLOT_FRONT, SLOT_OPT}
+use pkg.front.stage.{Front, new_front}
+use pkg.host.Compiler
+use pkg.link.host.link_chunk
+use pkg.lsp.web_session.answer_web
+use pkg.program.asker.Host as ProgramHost
+use pkg.program.job.{Stage as OptStage, new_stage as new_opt_stage}
+use pkg.program.protocol.{CODE_LINK, CODE_TRACE}
+use pkg.syntax.parser.PAGE_CHAIN_LINKS
+use pkg.unified.board.Config
+
+## How many slots there are.
+pub let SLOTS: usize = 5
+
+# How a stage asks the page's thread: each answer is kept until the stage reads
+# it.
+struct Bridge:
+    serve: fn(&List[u8]) -> List[u8]
+    last: List[u8] = []
+    # The columns that a front job gives.
+    given: List[u8] = []
+
+impl Compiler for Bridge:
+    fn ask(&mut self, request: &List[u8]) -> usize:
+        self.last = (self.serve)(request)
+        self.last.len()
+
+    fn answer(&mut self, into: &mut List[u8]) -> void:
+        # `into` has room for as many bytes as `ask` said.
+        *into = take(&mut self.last)
+
+    fn bytes(&mut self, tag: u32, column: &List[u8]) -> void:
+        if tag == 1:
+            self.given = column.clone()
+
+struct FrontSlot:
+    bridge: *mut Bridge
+    front: *mut Front
+
+## The stages that the thread has ready: a job takes one that no other job is in,
+## and gives it back.
+pub struct LocalStages:
+    serve: fn(&List[u8]) -> List[u8]
+    # Of which change of the board's configurations these are.
+    pub turn: u32 = 0
+    configs: List[Config]
+    fronts: List[FrontSlot] = []
+    opts: List[*mut OptStage] = []
+
+pub fn new_local_stages(serve: fn(&List[u8]) -> List[u8]) -> *mut LocalStages:
+    box(LocalStages { serve, configs: List::filled(SLOTS, Config {}) })
+
+impl LocalStages:
+    ## Drops the stages whose slot was configured anew, or ended, since `turn`.
+    pub fn follow(&mut self, now: (u32, List[Config])) -> void:
+        let (turn, configs) = now
+        if configs[usize(SLOT_FRONT)].turn != self.configs[usize(SLOT_FRONT)].turn:
+            self.fronts = []
+        if configs[usize(SLOT_OPT)].turn != self.configs[usize(SLOT_OPT)].turn:
+            self.opts = []
+        self.turn = turn
+        self.configs = configs
+
+    fn bridge(&self) -> *mut Bridge:
+        box(Bridge { serve: self.serve })
+
+    ## Runs one job on a stage of `slot`.
+    pub fn call(*mut self, slot: u8, payload: List[u8]) -> Result[List[u8], string]:
+        if slot == SLOT_DRIVER:
+            return .Ok(answer_web(self.bridge(), payload))
+        if slot == SLOT_FRONT:
+            stage := self.fronts.pop().unwrap_or_else(fn(): self.new_front())
+            stage.front.run(payload)
+            answer := take(&mut stage.bridge.given)
+            self.fronts.push(stage)
+            return .Ok(answer)
+        if slot == SLOT_OPT:
+            let .Some(init) = self.configs[usize(SLOT_OPT)].init.clone() else:
+                return .Err("stage slot $slot is not configured")
+            stage := self.opts.pop()
+                .unwrap_or_else(fn():
+                    host := box(ProgramHost { compiler: self.bridge() })
+                    box(new_opt_stage(host, init.to_list()))
+                )
+            answer := stage.run(payload)
+            self.opts.push(stage)
+            return .Ok(answer)
+        if slot == SLOT_CODE:
+            return self.link(payload)
+        .Err("a page has no stage slot $slot")
+
+    fn new_front(&self) -> FrontSlot:
+        bridge := self.bridge()
+        let mut front = box(new_front(bridge))
+        front.driver.chain_limit = PAGE_CHAIN_LINKS
+        FrontSlot { bridge, front }
+
+    # A link is done here whole: with one thread the compiler asks for no part of
+    # one.
+    fn link(&self, mut job: List[u8]) -> Result[List[u8], string]:
+        asked := job.pop().unwrap_or(0) & ~CODE_TRACE
+        if asked != CODE_LINK:
+            return .Err("a page does no job $asked of a link")
+        let chunk: u32 = 0
+        for _ in 0..4:
+            chunk = (chunk << 8) | u32(job.pop().unwrap_or(0))
+        .Ok(link_chunk(self.bridge(), chunk, job))

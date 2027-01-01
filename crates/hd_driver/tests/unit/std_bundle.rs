@@ -1,47 +1,13 @@
-use hd_base::StableHasher;
 use hd_project::SourceSet as _;
-use hd_project::std_bundle::{Kind, decode, decode_manifest, kind_of, manifest_identity};
+use hd_project::std_bundle::{Kind, decode_manifest, kind_of, manifest_identity};
 use hd_testkit::std_archive;
 
 #[test]
-fn the_bundle_has_the_identity_and_stamps_of_its_texts() -> Result<(), String> {
-    let bytes = std::fs::read(hd_driver::DEV_STD_BUNDLE).map_err(|error| error.to_string())?;
-    let decoded = decode(&bytes)?;
-    let mut expected = StableHasher::new("std-sources");
-    for &(path, text) in &decoded.files {
-        expected.str(path);
-        expected.bytes(text.as_bytes());
-    }
-    assert_eq!(decoded.hash, expected.finish());
-    assert_eq!(decoded.hash, hd_driver::BROWSER_STD_HASH);
-    let stamp = |(_, text): &(&str, &str)| hd_project::content_stamp(text.as_bytes());
-    assert_eq!(
-        decoded.stamps,
-        decoded.files.iter().map(stamp).collect::<Vec<_>>()
-    );
-    // Decoder strings point into the caller's one read buffer, not copies.
-    let range = bytes.as_ptr_range();
-    for (path, text) in decoded.files {
-        assert!(range.contains(&path.as_ptr()));
-        assert!(range.contains(&text.as_ptr()));
-    }
-    Ok(())
-}
-
-#[test]
-fn archive_rejects_every_truncation_and_extra_payload() {
-    let bytes = std_archive(&[("a.hd", "é\n"), ("dir/b.hd", "")], None);
-    for end in 0..bytes.len() {
-        assert!(decode(&bytes[..end]).is_err(), "truncation at {end}");
-    }
-    let mut extra = bytes;
-    extra.push(0);
-    assert!(decode(&extra).is_err());
-    assert!(decode(b"not a std bundle").is_err());
-}
-
-#[test]
-fn archive_rejects_invalid_path_sets() {
+fn a_manifest_rejects_invalid_path_sets() {
+    let read = |paths: &[&str]| {
+        let files: Vec<_> = paths.iter().map(|path| (*path, "")).collect();
+        decode_manifest(&std_archive(&files, Some("1.2.3"))).map(|manifest| manifest.files.len())
+    };
     for path in [
         "",
         "/a.hd",
@@ -53,47 +19,40 @@ fn archive_rejects_invalid_path_sets() {
         "a\\b.hd",
         "a\0.hd",
     ] {
-        assert!(
-            decode(&std_archive(&[(path, "")], None)).is_err(),
-            "{path:?}"
-        );
+        assert!(read(&[path]).is_err(), "{path:?}");
     }
     for files in [["b.hd", "a.hd"], ["a.hd", "a.hd"]] {
-        let bytes = std_archive(&files.map(|path| (path, "")), None);
-        assert!(decode(&bytes).is_err(), "{files:?}");
+        assert!(read(&files).is_err(), "{files:?}");
     }
+    assert_eq!(read(&["a.hd", "b.hd"]), Ok(2));
+    assert_eq!(read(&[]), Ok(0));
 }
 
 #[test]
-fn archive_checks_wire_directory_and_utf8() {
-    let original = std_archive(&[("a.hd", "text")], None);
-    // Wire version, count, normalized path, UTF-8 path, payload start/length,
-    // and UTF-8 body each fail independently. These offsets describe format
-    // fields, not implementation-specific allocation or compiler behavior.
+fn a_manifest_checks_its_directory_and_utf8() {
+    // With no version a manifest's directory begins after the version's
+    // length, so the offsets below are of format fields alone: wire version,
+    // version length, count, path, payload start and the skim's length.
+    let original = std_archive(&[("a.hd", "text")], Some(""));
+    assert!(decode_manifest(&original).is_ok());
     for (at, replacement) in [
-        (7, 2),
+        (7, 3),
         (24, 255),
-        (32, b'/'),
-        (32, 255),
-        (36, 1),
-        (44, 255),
-        (68, 255),
+        (28, 255),
+        (36, b'/'),
+        (36, 255),
+        (40, 1),
+        (72, 255),
     ] {
         let mut bytes = original.clone();
         bytes[at] = replacement;
-        assert!(decode(&bytes).is_err(), "mutated offset {at}");
+        assert!(decode_manifest(&bytes).is_err(), "mutated offset {at}");
     }
-    // Offset+length overflow is rejected before any native index conversion.
-    let mut overflow = std_archive(&[("a.hd", "a"), ("b.hd", "b")], None);
-    overflow[44..52].copy_from_slice(&u64::MAX.to_le_bytes());
-    overflow[76..84].copy_from_slice(&u64::MAX.to_le_bytes());
-    assert!(decode(&overflow).is_err());
-}
-
-#[test]
-fn empty_archive_roundtrips_without_special_case() -> Result<(), &'static str> {
-    assert!(decode(&std_archive(&[], None))?.files.is_empty());
-    Ok(())
+    // Offset+length overflow is rejected before any index conversion.
+    let mut overflow = original;
+    overflow[40..48].copy_from_slice(&u64::MAX.to_le_bytes());
+    overflow[48..56].copy_from_slice(&u64::MAX.to_le_bytes());
+    assert!(decode_manifest(&overflow).is_err());
 }
 
 #[test]
@@ -160,7 +119,6 @@ fn manifest_rejects_truncations_extra_bytes_and_bundle_data() {
     let mut extra = bytes.clone();
     extra.push(0);
     assert!(decode_manifest(&extra).is_err());
-    assert!(decode(&bytes).is_err());
     assert!(decode_manifest(&std_archive(&[("a.hd", "some source")], None)).is_err());
 }
 

@@ -49,8 +49,8 @@ fn publishable(crate: &Crate) -> bool:
 let LARGEST: u64 = 10_485_760
 
 # What an installed hd holds of selfhost/STAGES, by the crate whose package
-# has it: together they are above `LARGEST`. The other stages are the page's
-# and those that only tests run.
+# has it: together they are above `LARGEST`. The other stages are those
+# that only tests run.
 let STAGED: List[(string, List[string])] = [
     ("hd_stages", ["front", "hd", "driver", "durable", "frames", "host_abi", "cache"]),
     ("hd_stages_code", ["opt", "code"]),

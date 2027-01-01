@@ -56,8 +56,8 @@ target/
 /bench/coverage/summary.md
 /bench/coverage/uncovered/
 
-# The playground's compiler wasm (scripts/build-web-compiler.ts)
-website/playground/assets/hd_web.wasm
+# The playground's compiler wasm (tools/tasks/build-web-compiler.hd)
+website/playground/assets/hd-compiler-*.wasm
 website/playground/assets/hd-std.json
 website/playground/assets/hd-std-*.bundle
 website/playground/assets/hd-engine-*.wasm
@@ -102,7 +102,6 @@ examples/*/cache/
 # The owner's local Claude Code hooks and settings.
 .claude/hooks/
 .claude/settings.json
-website/playground/assets/hd_wat.wasm
 
 # Server SDK test caches the hd_command tests create in the worktree.
 /.cache-muse-*/

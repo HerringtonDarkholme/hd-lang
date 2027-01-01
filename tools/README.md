@@ -41,8 +41,6 @@ bash scripts/hd-tools.sh cli-conformance [--hd /path/to/hd]
 The launcher selects `HD` when set, then `target/release/hd`,
 `target/debug/hd`, and `hd` on PATH. It uses the in-process engine and optimized guest
 code by default, with two jobs and a ten-minute command limit.
-`build-web-compiler` has a forty-minute overall limit for its two
-fifteen-minute Cargo links and bounded optimizer.
 `fuzz-programs` keeps its debug profile and one-hour limit, and
 `cli-conformance` has an hour too.
 `HD_CACHE` selects a cache; the default is
@@ -348,10 +346,8 @@ checks with eight concurrent copies and an offline second pass. Its temporary
 trees retry removal with the writable-tree walk when cached entries
 are read-only. Local Git setup is shared with the diagnostic dependency check.
 
-`build-web-compiler` runs Cargo once for `hd_web` and once for `hd_wat`
-with the web profile, and publishes the compiler, std bundle and property
-engine using the `build-web-compiler` task. `CARGO_TARGET_DIR` selects Cargo and
-optimizer output. `HD_WEB_SIZE_REPORT=DIR` adds linked-module attribution;
-`LLVM_CXXFILT` selects its demangler. HD owns orchestration, content keys,
-link-map parsing, attribution and reports. `host/web-build.ts` supplies
-Node package resolution, zlib gzip and WebAssembly loading. Table rendering lives in hd.
+`build-web-compiler` builds the playground's compiler with the launcher's `hd` and
+writes it, std's bundle and the property engine to `website/playground/assets/`
+([design](../website/playground/DESIGN.md)). It needs current stages
+(`scripts/build-stages.sh`), whose `std.files` has the bundle. `host/web-build.ts`
+runs the compiler in Node for the property engine.

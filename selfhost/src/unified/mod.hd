@@ -36,7 +36,7 @@ pub let TARGETS: List[string] = ["wasm32", "wasm64", "native"]
 pub struct Std:
     pub set: Arc[SourceSet]
     pub hash: Hash128
-    wire: List[u8]
+    pub wire: List[u8]
 
 pub fn std_of(set: SourceSet, hash: Hash128) -> Std:
     let mut w = writer()

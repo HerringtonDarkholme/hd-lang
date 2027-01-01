@@ -1,122 +1,51 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import test from "node:test";
-import { zstdCompressSync } from "node:zlib";
-import { compilerImports } from "../src/compiler-host.ts";
+import { test } from "node:test";
 
-/** A compiler that no stage asks. */
-function compiler(memory: WebAssembly.Memory) {
-  const never = () => assert.fail("nothing is asked");
-  return { memory, hd_ask_input: never, hd_ask: never, hd_ask_output: never };
-}
+import { ensureCompiler } from "../../../host/web-build.ts";
+import { readCompiler } from "../../src/std-assets.ts";
+import { startCompiler } from "../src/compiler-host.ts";
+import {
+  GOAL,
+  STATUS,
+  encodeReplInput,
+  encodeReplStart,
+  encodeRequest,
+} from "../src/compiler-wire.ts";
 
-const stages = join(import.meta.dirname, "../../../target/stages");
-const page = join(stages, "page.wasm");
-/** The first byte of an instance's first job (`crates/hd_web/src/stage.rs`). */
-const [FRONT, OPT] = [1, 3];
+ensureCompiler();
+const { module: bytes, std } = readCompiler();
+const module = new WebAssembly.Module(bytes);
+const check = (text: string) => encodeRequest({ "src/main.hd": text }, "src/main.hd", GOAL.check);
 
-interface Stages {
-  start_stage(packed: number, packedLength: number, at: number, length: number): number;
-  run_job(stage: number, job: number, length: number): number;
-  end_stage(stage: number): void;
-  take_answer(output: number): void;
-}
-
-/** A module that is no stage: it has no `hd.init` to call. */
-const bare = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0);
-
-/** The packed frame of `module` and, after it, `bare`. */
-const frameOf = (module: Uint8Array) => zstdCompressSync(Buffer.concat([module, bare]));
-
-test("a stage does its jobs one after another, each asking the compiler inside its call", (context) => {
-  if (!existsSync(page)) {
-    context.skip("run scripts/build-stages.sh");
-    return;
+test("a std that does not read is refused before any request", () => {
+  for (const wrong of [new Uint8Array(0), std.subarray(0, std.length - 1)]) {
+    assert.throws(() => startCompiler(module, wrong), /cannot initialize compiler std/);
   }
-  const memory = new WebAssembly.Memory({ initial: 128 });
-  const encoder = new TextEncoder();
-  const [asked, given, job, out] = [1 << 22, (1 << 22) + 4096, 5 << 20, 6 << 20] as const;
-  const put = (at: number, bytes: Uint8Array) => {
-    new Uint8Array(memory.buffer, at, bytes.length).set(bytes);
-    return bytes.length;
-  };
-  const requests: string[] = [];
-  let request = 0;
-  const host = compilerImports(() => ({
-    memory,
-    hd_ask_input(length: number) {
-      request = length;
-      return asked;
-    },
-    hd_ask() {
-      requests.push(new TextDecoder().decode(new Uint8Array(memory.buffer, asked, request)));
-      // The byte 0 says that the text is the stage's to parse.
-      return put(given, encoder.encode("x := 1\n\0"));
-    },
-    hd_ask_output: () => given,
-  })).hd_web as unknown as Stages;
-  const module = readFileSync(page);
-  const packed = put(0, frameOf(module));
-  const running = host.start_stage(0, packed, 0, module.length);
-  const run = (text: string) => {
-    const length = host.run_job(running, job, put(job, encoder.encode(text)));
-    host.take_answer(out);
-    return new DataView(memory.buffer, out, length);
-  };
-  assert.equal(run(String.fromCharCode(FRONT)).byteLength, 1);
-  for (const key of ["a", "b"]) {
-    const answer = run(`syntax ${key}`);
-    assert.equal(answer.getUint8(0), 0);
-    assert.deepEqual([...tagsOf(answer)], [1]);
-  }
-  assert.equal(requests.length, 2);
-
-  // The stage panics on it, and does no job after that.
-  assert.equal(run("no job").getUint8(0), 1);
-  assert.equal(run("syntax a").getUint8(0), 1);
-  host.end_stage(running);
-
-  const empty = host.start_stage(0, packed, module.length, bare.length);
-  assert.ok(host.run_job(empty, job, 8) > 1);
-  host.take_answer(out);
-  assert.equal(new Uint8Array(memory.buffer)[out], 1);
 });
 
-test("the optimizer's stage keeps its settings between jobs, and says what does not read", (context) => {
-  if (!existsSync(page)) {
-    context.skip("run scripts/build-stages.sh");
-    return;
-  }
-  const memory = new WebAssembly.Memory({ initial: 128 });
-  const host = compilerImports(() => compiler(memory)).hd_web as unknown as Stages;
-  const module = readFileSync(page);
-  const packed = frameOf(module);
-  new Uint8Array(memory.buffer).set(packed, 0);
-  const [job, out] = [5 << 20, 6 << 20] as const;
-  const running = host.start_stage(0, packed.length, 0, module.length);
-  const run = (byte: number) => {
-    new Uint8Array(memory.buffer)[job] = byte;
-    const length = host.run_job(running, job, 1);
-    host.take_answer(out);
-    return new TextDecoder().decode(new Uint8Array(memory.buffer, out, length));
-  };
-  // The settings do not read: the stage takes them, and says so of each job.
-  assert.equal(run(OPT), "\0");
-  const first = run(9);
-  assert.match(first, /the settings do not read/);
-  assert.equal(run(9), first);
-  host.end_stage(running);
+test("a std may be a view of a larger buffer", () => {
+  const all = new Uint8Array(std.length + 5).fill(7);
+  all.set(std, 2);
+  const compiler = startCompiler(module, all.subarray(2, std.length + 2));
+  assert.equal(compiler.compile(check("x := 1\n")).status, STATUS.ok);
 });
 
-/** The tags of an answer's columns, which end where it does. */
-function tagsOf(answer: DataView): Set<number> {
-  const tags = new Set<number>();
-  let at = 1;
-  while (at < answer.byteLength) {
-    tags.add(answer.getUint32(at, true));
-    at += 8 + answer.getUint32(at + 4, true);
-  }
-  assert.equal(at, answer.byteLength);
-  return tags;
-}
+test("a request that ends the instance is refused, and the next one starts another", () => {
+  // A module whose code is cut short traps the printer, as a panic does.
+  const head = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0];
+  const cut = Uint8Array.from([...head, 1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0, 10, 9, 1, 7, 0, 0x41]);
+  const compiler = startCompiler(module, std);
+  assert.equal(compiler.compile(encodeReplStart({})).status, STATUS.ok);
+  const warm = compiler.compile(check("x := 1\n"));
+  assert.deepEqual(warm.checked, ["playground.main"]);
+  assert.deepEqual(compiler.compile(check("x := 1\n")).checked, [], "its entry is there");
+  assert.throws(() => compiler.wat(cut));
+  // The REPL's session went with the instance, and so did the entries.
+  const input = compiler.compile(encodeReplInput("1\n"));
+  assert.deepEqual(
+    [input.status, input.json],
+    [STATUS.malformed, { error: "no REPL session: start one first" }],
+  );
+  const again = compiler.compile(check("x := 1\n"));
+  assert.deepEqual([again.status, again.checked], [STATUS.ok, warm.checked]);
+});

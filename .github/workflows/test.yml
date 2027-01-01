@@ -210,7 +210,7 @@ jobs:
         id: stages
         uses: actions/cache/restore@v6
         with:
-          key: stages-v1-${{ hashFiles('selfhost/**', 'lib/std/**', 'website/playground/src/**', 'crates/hd_testkit/contracts/**', 'scripts/build-stages.sh') }}
+          key: stages-v1-${{ hashFiles('selfhost/**', 'lib/std/**', 'crates/hd_testkit/contracts/**', 'scripts/build-stages.sh') }}
           restore-keys: stages-v1-
           path: &stage-paths |
             target/stages/*.wasm
@@ -677,25 +677,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: ast-grep test --config .ast-grep/sgconfig.yml
 
-      # LLVM tools may sit beside the canonical clang binary without an
-      # unversioned llvm-cxxfilt on PATH. Select once before dependent tests.
-      - &demangler
-        name: Select LLVM demangler
-        if: ${{ !cancelled() }}
-        timeout-minutes: 1
-        shell: bash
-        run: |
-          if [[ -n "${LLVM_CXXFILT:-}" ]]; then
-            filter="$LLVM_CXXFILT"
-          else
-            clang_path="$(realpath "$(command -v clang)")"
-            filter="${clang_path%/*}/llvm-cxxfilt"
-            if [[ ! -x "$filter" ]]; then
-              filter="$(command -v llvm-cxxfilt)"
-            fi
-          fi
-          printf 'LLVM_CXXFILT=%s\n' "$filter" >> "$GITHUB_ENV"
-
       # The checks that need more memory come first, while the self-host tests
       # need little: they hold 5 GB halfway and 12 GB near their end.
       #
@@ -987,14 +968,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
-      - &browser-target
-        name: Install browser target
-        run: rustup target add wasm32-unknown-unknown
-
-      - name: Build browser-safe crates
-        if: ${{ !cancelled() }}
-        run: cargo build -p hd_base -p hd_web --target wasm32-unknown-unknown
-
       - name: Check formatting
         if: ${{ !cancelled() }}
         run: cargo fmt --all -- --check
@@ -1147,8 +1120,7 @@ jobs:
 
   # The web compiler and the site, beside Checks: in one job they made it the
   # last to end by 17 minutes (run 51882040404: 31 minutes, the next 14).
-  # It has no Rust cache of its own, as the repository's caches are full:
-  # sccache holds the crates that the web compiler builds.
+  # It compiles no Rust: this commit's `hd` builds the web compiler.
   website:
     name: Website
     needs: [dedupe, stages, build, lint]
@@ -1184,20 +1156,13 @@ jobs:
       - *node
       - *packages
       - *fetch-stages
-      - *sccache
-      - *use-sccache
-      - *browser-target
-      - *demangler
       - wait: [images]
 
-      # LTO build, then compile and run a fixture through
-      # the exports, with the size gate (crates/hd_web/DESIGN.md §7, W3).
+      # Builds the web compiler, then compiles and runs a fixture with it,
+      # with the size gate (website/playground/DESIGN.md).
       - name: Web compiler smoke test and size gate
         if: ${{ !cancelled() }}
-        env:
-          HD_WEB_SIZE_REPORT: target/web-size
-        run: |
-          pnpm run -s test:web-compiler
+        run: pnpm run -s test:web-compiler
 
       # Reuse the native SDK from Build and the web compiler from the smoke test.
       - name: Build and test the website in Chrome
@@ -1208,15 +1173,6 @@ jobs:
         run: |
           pnpm run website:build
           pnpm run website:e2e
-
-      # The same link emits a map; no second compiler build or unstripped download.
-      - name: Store web compiler size attribution
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: web-size
-          path: target/web-size/
-          retention-days: 7
 
   # CI tests in release for speed (owner, 2026-10-11: dev took 26 min,
   # release 6). Local gates stay in the dev profile, where debug
@@ -1524,7 +1480,7 @@ jobs:
             echo target/release/lib/std
             echo target/stages/hd-stages.manifest
             printf '%s\n' target/stages/*.wasm
-            bash scripts/hd-tools.sh std-assets artifacts target/ci-host-build.json
+            bash scripts/hd-tools.sh std-assets artifact target/ci-host-build.json
           } | tr -d '\r' > target/ci-files.txt
 
       - name: Pack host tests

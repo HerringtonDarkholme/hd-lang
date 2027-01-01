@@ -43,10 +43,6 @@ else
 fi
 tools_run_flags=(--release --engine native)
 tools_deadline="${HD_TOOLS_TIME_LIMIT:-10min}"
-# Two existing Cargo links may each take 15 minutes, plus Binaryen's 3.
-if [[ "$tools_task" == build-web-compiler ]]; then
-  tools_deadline="${HD_TOOLS_TIME_LIMIT:-40min}"
-fi
 # The full metrics run includes the existing ten-minute soak and suite checks.
 if [[ "$tools_task" == metrics || "$tools_task" == metrics-conformance || "$tools_task" == bench ]]; then
   tools_deadline="${HD_TOOLS_TIME_LIMIT:-90min}"

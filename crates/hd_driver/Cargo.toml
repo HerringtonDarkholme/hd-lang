@@ -21,7 +21,7 @@ test = false
 # below turns it on for test builds.
 testing = ["hd_stages/testing"]
 # Lets a run keep several threads busy (`Host::threads`). Without it a run has
-# one, which is what the browser build uses.
+# one, as `hd_host`'s tests have.
 threads = ["dep:rayon"]
 default = ["threads"]
 # Runs the tests that compare against hd's own engine. A dev-dependency

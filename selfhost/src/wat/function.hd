@@ -1,0 +1,409 @@
+## A run of instructions in Wasm's text format, folded: each instruction has those
+## that give its operands inside it
+## ([WebAssembly core, 6.5.9](https://webassembly.github.io/spec/core/text/instructions.html#folded-instructions)),
+## as the Rust crate `wasmprinter` prints them.
+##
+## The folded form opens an instruction before its operands and closes it where the
+## instruction itself is, so an instruction is a range that ends at its place. The
+## first pass finds where each range starts, from how many values the instructions
+## before it give: the operands are the expressions at the end of the block, as
+## long as each gives no more than is still missing. The ranges nest, so the second
+## pass writes them in order, without a tree and without recursion.
+##
+## Cost: two passes over the instructions, a few words for each, and the text.
+use std.text.StringBuilder
+use pkg.qbe.instruction.{Instruction, next}
+use pkg.qbe.wasm.Bytes
+use pkg.wat.names.{ATOMIC, MORE, PLAIN, VECTOR}
+use pkg.qbe.instruction.{ATOMIC as ATOMIC_FROM, MORE as MORE_FROM, VECTOR as VECTOR_FROM}
+
+let NONE: u32 = 0xFFFF_FFFF
+## How deep the lines move to the right. A deeper one stays there, as the
+## crate's do: the text of a body whose blocks nest `n` deep has `n` times as
+## many spaces otherwise.
+let DEEPEST: usize = 50
+
+let BLOCK: u32 = 0x02
+let LOOP: u32 = 0x03
+let IF: u32 = 0x04
+let ELSE: u32 = 0x05
+let END: u32 = 0x0B
+
+# The exponents of two that the accesses of memory are aligned to by themselves:
+# those of `i32.load` to `i64.store32`, of `v128.load` to `v128.store`, of a
+# lane's, and of the atomic ones, which repeat after each seven.
+let ALIGNS: List[u64] = [2, 3, 2, 3, 0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 2, 3, 2, 3, 0, 1, 0, 1, 2]
+let VECTOR_ALIGNS: List[u64] = [4, 3, 3, 3, 3, 3, 3, 0, 1, 2, 3, 4]
+let ATOMIC_ALIGNS: List[u64] = [2, 3, 0, 1, 0, 1, 2]
+
+## What the instructions name.
+pub struct Names:
+    ## The parameters and the results of each type.
+    pub types: List[(List[u8], List[u8])] = []
+    ## The type of each function, and how the text names it.
+    pub functions: List[u32] = []
+    pub named: List[string] = []
+
+## The name of a value type.
+pub fn value_type(ty: u8) -> string:
+    match ty:
+        0x7F => "i32"
+        0x7E => "i64"
+        0x7D => "f32"
+        0x7C => "f64"
+        0x7B => "v128"
+        0x70 => "funcref"
+        0x6F => "externref"
+        _ => "0x$ty"
+
+## ` (KIND T...)` for the types of values, if there are any.
+pub fn values(out: *mut StringBuilder, kind: string, types: &List[u8]) -> void:
+    if types.is_empty():
+        return
+    out.push(" ($kind")
+    for ty in types:
+        out.push(" ${value_type(*ty)}")
+    out.push(")")
+
+impl Names:
+    ## ` (param T...) (result T...)` of a type.
+    pub fn signature(&self, out: *mut StringBuilder, ty: usize) -> void:
+        values(out, "param", &self.types[ty]._0)
+        values(out, "result", &self.types[ty]._1)
+
+    fn type_of(&self, function: u64) -> &(List[u8], List[u8]):
+        &self.types[usize(self.functions[usize(function)])]
+
+    # How many values a block takes and gives.
+    fn block(&self, ty: i64) -> (usize, usize):
+        if ty >= 0:
+            let (takes, gives) = &self.types[usize(ty)]
+            (takes.len(), gives.len())
+        else:
+            (0, if ty == -64: 0 else: 1)
+
+# A block that is open: how many expressions are before it, where its own starts,
+# how many values it gives, and how many a branch to it takes.
+struct Frame:
+    below: usize
+    start: usize
+    gives: usize
+    label: usize
+
+# The instructions of a run, and the ranges that start at each: the first, which
+# is the widest, and the one after each in the same place.
+struct Run:
+    steps: List[Instruction] = []
+    first: List[u32] = []
+    after: List[u32] = []
+    # The expressions that the open blocks have so far: where each starts, and how
+    # many values it gives.
+    ready: List[(usize, usize)] = []
+    frames: List[Frame] = []
+
+impl Run:
+    # Starts the range of the last instruction before its `takes` operands.
+    fn range(&mut self, takes: usize) -> usize:
+        at := self.steps.len() - 1
+        below := self.frames[self.frames.len() - 1].below
+        let (start, missing) = (at, takes)
+        while missing > 0 && self.ready.len() > below:
+            let (from, gives) = self.ready[self.ready.len() - 1]
+            if gives == 0 || gives > missing:
+                break
+            _ := self.ready.pop()
+            missing -= gives
+            start = from
+        self.after[at] = self.first[start]
+        self.first[start] = u32(at)
+        start
+
+    # How many values a branch over `depth` blocks takes.
+    fn label(&self, depth: u64) -> usize:
+        self.frames[self.frames.len() - 1 - usize(depth)].label
+
+# Reads the instructions up to the end of the run, or says which one has no name
+# here.
+fn read(r: &mut Bytes, names: &Names, gives: usize) -> Result[Run, string]:
+    let mut run = Run {}
+    run.frames.push(Frame { below: 0, start: 0, gives, label: gives })
+    while !run.frames.is_empty():
+        step := next(r)
+        run.steps.push(step)
+        run.first.push(NONE)
+        run.after.push(NONE)
+        number := step.number
+        if number == END:
+            let .Some(frame) = run.frames.pop() else:
+                break
+            run.ready.truncate(frame.below)
+            run.ready.push((frame.start, frame.gives))
+            continue
+        if number == ELSE:
+            below := run.frames[run.frames.len() - 1].below
+            run.ready.truncate(below)
+            continue
+        if number == BLOCK || number == LOOP || number == IF:
+            let (takes, gives) = names.block(i64(step.a))
+            # What a block takes has no place inside it in the text.
+            start := run.range(if number == IF: takes + 1 else: 0)
+            label := if number == LOOP: takes else: gives
+            run.frames.push(Frame { below: run.ready.len(), start, gives, label })
+            continue
+        let (takes, gives) = match number:
+            # br
+            0x0C => (run.label(step.a), 0)
+            # br_if
+            0x0D => (run.label(step.a) + 1, run.label(step.a))
+            # br_table
+            0x0E => (run.label(last_target(r, step.from)) + 1, 0)
+            # return
+            0x0F => (run.frames[0].gives, 0)
+            # call
+            0x10 => (names.type_of(step.a)._0.len(), names.type_of(step.a)._1.len())
+            # call_indirect
+            0x11 =>
+                ty := &names.types[usize(step.a)]
+                (ty._0.len() + 1, ty._1.len())
+            # return_call
+            0x12 => (names.type_of(step.a)._0.len(), 0)
+            # return_call_indirect
+            0x13 => (names.types[usize(step.a)]._0.len() + 1, 0)
+            _ =>
+                let .Some((_, takes, gives)) = named(number) else:
+                    return .Err("the instruction before byte ${step.from} has no name here")
+                (usize(takes), usize(gives))
+        start := run.range(takes)
+        run.ready.push((start, gives))
+    .Ok(run)
+
+# An instruction's name, and how many values it takes and gives by itself.
+fn named(number: u32) -> (string, u8, u8)?:
+    let (table, from) = match number:
+        n if n >= ATOMIC_FROM => (&ATOMIC, ATOMIC_FROM)
+        n if n >= VECTOR_FROM => (&VECTOR, VECTOR_FROM)
+        n if n >= MORE_FROM => (&MORE, MORE_FROM)
+        _ => (&PLAIN, 0)
+    table.get(usize(number - from)).filter(fn(row): !row._0.is_empty())
+
+# The last target of the branch table at `from`, the one for an index past it.
+fn last_target(r: &mut Bytes, from: usize) -> u64:
+    end := r.at
+    r.at = from
+    let last: u64 = 0
+    for _ in 0..=r.index():
+        last = r.number()
+    r.at = end
+    last
+
+# Writes the text of a run, each line `depth` levels to the right, or all of it
+# in one line.
+struct Printer['a]:
+    out: *mut StringBuilder
+    names: &'a Names
+    run: Run
+    depth: usize
+    in_line: bool
+    # The blocks that are open, each with whether it is an `if`.
+    open: List[bool] = []
+
+## Writes the instructions that `r` is before up to the `end` of their run, which
+## gives `gives` values, or says which has no name here: below a line, `depth`
+## levels to the right, or in that line if there is no depth.
+pub fn instructions(
+    out: *mut StringBuilder,
+    r: &mut Bytes,
+    names: &Names,
+    gives: usize,
+    depth: usize?,
+) -> Result[void, string]:
+    run := read(r, names, gives)?
+    let mut printer = Printer {
+        out,
+        names,
+        run,
+        depth: depth.unwrap_or(0),
+        in_line: depth.is_none(),
+    }
+    printer.write(r)
+    .Ok(())
+
+## Starts a line, `depth` levels to the right.
+pub fn line(out: *mut StringBuilder, depth: usize) -> void:
+    out.push("\n")
+    for _ in 0..depth.min(DEEPEST):
+        out.push("  ")
+
+impl['a] Printer['a]:
+    fn write(&mut self, r: &mut Bytes) -> void:
+        end := r.at
+        # The last one is the run's `end`.
+        for at in 0..self.run.steps.len() - 1:
+            let one = self.run.first[at]
+            while one != NONE:
+                self.start()
+                self.instruction(r, usize(one))
+                one = self.run.after[usize(one)]
+            number := self.run.steps[at].number
+            if number == BLOCK || number == LOOP:
+                self.open.push(false)
+            else if number == IF:
+                self.open.push(true)
+                self.start()
+                self.out.push("then")
+            else if number == ELSE:
+                self.close()
+                self.start()
+                self.out.push("else")
+            else:
+                if number == END && self.open.pop() == .Some(true):
+                    self.close()
+                self.close()
+        r.at = end
+
+    fn start(&mut self) -> void:
+        if self.in_line:
+            self.out.push(" ")
+        else:
+            line(self.out, self.depth)
+        self.out.push("(")
+        self.depth += 1
+
+    fn close(&mut self) -> void:
+        self.out.push(")")
+        self.depth -= 1
+
+    # An instruction without its operands.
+    fn instruction(&mut self, r: &mut Bytes, at: usize) -> void:
+        let (out, step) = (self.out, self.run.steps[at])
+        let (number, a) = (step.number, step.a)
+        let (name, _, _) = named(number).expect("ruled out: the first pass named it")
+        out.push(name)
+        r.at = step.from
+        match number:
+            # block, loop, if
+            0x02..=0x04 =>
+                ty := i64(a)
+                if ty >= 0:
+                    out.push(" (type $ty)")
+                    self.names.signature(out, usize(ty))
+                else if ty != -64:
+                    out.push(" (result ${value_type(u8(ty + 0x80))})")
+                out.push(" ;; label = @${self.open.len() + 1}")
+            # br, br_if
+            0x0C..=0x0D => self.target(a)
+            # br_table
+            0x0E =>
+                for _ in 0..=r.index():
+                    self.target(r.number())
+            # call, return_call, ref.func
+            0x10 => self.function(a)
+            0x12 => self.function(a)
+            0xD2 => self.function(a)
+            # call_indirect, return_call_indirect
+            0x11 => self.indirect(&step)
+            0x13 => self.indirect(&step)
+            # select with its type
+            0x1C => values(out, "result", &r.name())
+            # The instructions of locals, globals and tables.
+            0x20..=0x26 => out.push(" $a")
+            0x28..=0x3E => self.access(r, &step, ALIGNS[usize(number - 0x28)])
+            # memory.size, memory.grow, memory.fill
+            0x3F..=0x40 => self.memory(a)
+            0x10B => self.memory(a)
+            # The constants.
+            0x41 => out.push(" ${i32(i64(a))}")
+            0x42 => out.push(" ${i64(a)}")
+            0x43 => out.push(" ${single(u32(a))}")
+            0x44 => out.push(" ${double(a)}")
+            # ref.null
+            0xD0 =>
+                out.push(if a == 0x70: " func" else: " extern")
+            # memory.init
+            0x108 =>
+                self.memory(step.b)
+                out.push(" $a")
+            # data.drop, elem.drop, and the instructions of one table
+            0x109 => out.push(" $a")
+            0x10D => out.push(" ${r.number()}")
+            0x10F..=0x111 => out.push(" ${r.number()}")
+            # memory.copy
+            0x10A =>
+                if a != 0 || step.b != 0:
+                    out.push(" $a ${step.b}")
+            # table.init, whose table comes second, and table.copy
+            0x10C =>
+                let (items, table) = (r.number(), r.number())
+                out.push(" $table $items")
+            0x10E => out.push(" ${r.number()} ${r.number()}")
+            0x200..=0x20B => self.access(r, &step, VECTOR_ALIGNS[usize(number - 0x200)])
+            0x20C =>
+                out.push(" i32x4")
+                for word in [a, a >> 32, step.b, step.b >> 32]:
+                    out.push(" 0x${word & 0xFFFF_FFFF:08x}")
+            # i8x16.shuffle
+            0x20D =>
+                for _ in 0..16:
+                    out.push(" ${r.u8()}")
+            # The instructions of a lane.
+            0x215..=0x222 => out.push(" ${step.b}")
+            0x254..=0x25B =>
+                self.access(r, &step, u64(number & 3))
+                out.push(" ${step.b}")
+            0x25C..=0x25D => self.access(r, &step, u64(number - 0x25A))
+            # memory.atomic.notify, and the two that wait
+            0x400..=0x402 =>
+                self.access(r, &step, if number == 0x402: 3 else: 2)
+            0x410..=0x44E => self.access(r, &step, ATOMIC_ALIGNS[usize(number - 0x410) % 7])
+            _ => pass
+
+    fn target(&self, depth: u64) -> void:
+        self.out.push(" $depth (;@${self.open.len() - usize(depth)};)")
+
+    fn function(&self, at: u64) -> void:
+        self.out.push(" ${self.names.named[usize(at)]}")
+
+    fn indirect(&self, step: &Instruction) -> void:
+        self.memory(step.b)
+        self.out.push(" (type ${step.a})")
+
+    # The memory or the table, unless it is the first.
+    fn memory(&self, at: u64) -> void:
+        if at != 0:
+            self.out.push(" $at")
+
+    # The memory, the offset and the alignment of an access, whose own one is
+    # `own`, an exponent of two.
+    fn access(&self, r: &mut Bytes, step: &Instruction, own: u64) -> void:
+        self.memory(u64(step.memory))
+        if step.a != 0:
+            self.out.push(" offset=${step.a}")
+        align := r.number() & 0x3F
+        if align != own:
+            self.out.push(" align=${1u64 << u32(align)}")
+
+fn double(bits: u64) -> string:
+    sign := if bits >> 63 == 1: "-" else: ""
+    size := bits & 0x7FFF_FFFF_FFFF_FFFF
+    fraction := size & 0xF_FFFF_FFFF_FFFF
+    if size >> 52 != 0x7FF:
+        "$sign${f64::from_bits(size)}"
+    else if fraction == 0:
+        "${sign}inf"
+    else if fraction == 1 << 51:
+        "${sign}nan"
+    else:
+        "${sign}nan:0x${fraction:x}"
+
+fn single(bits: u32) -> string:
+    sign := if bits >> 31 == 1: "-" else: ""
+    size := bits & 0x7FFF_FFFF
+    fraction := size & 0x7F_FFFF
+    if size >> 23 != 0xFF:
+        "$sign${f32::from_bits(size)}"
+    else if fraction == 0:
+        "${sign}inf"
+    else if fraction == 1 << 22:
+        "${sign}nan"
+    else:
+        "${sign}nan:0x${fraction:x}"

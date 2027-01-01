@@ -157,7 +157,9 @@ pub fn run_job(shared: &Arc[Shared], job: List[u8]) -> List[u8]:
         answer
     )
 
-fn coordinate(shared: Arc[Shared], job: List[u8]) -> List[u8]:
+## [`run_job`] on the calling thread alone. A program that starts no thread calls
+## it, so that it links none.
+pub fn coordinate(shared: Arc[Shared], job: List[u8]) -> List[u8]:
     let mut thread = new_thread(shared.clone(), 0)
     root := shared.get().root.clone()
     spec := JobSpec.Raw(BlobSlice::from_list(job))

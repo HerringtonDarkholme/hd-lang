@@ -1192,7 +1192,7 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   only recognized managed names, and never touches fetched versions in
   `pkg/`.
 
-### 5.8 The Browser `CacheStore`
+### 5.8 The `CacheStore`
 
 ```rust
 pub trait CacheStore: Sync {
@@ -1205,8 +1205,8 @@ pub trait CacheStore: Sync {
 pub struct MemoryStore { entries: Mutex<HashMap<(EntryKind, Hash128), Arc<[u8]>>>, new: Mutex<Vec<..>> }
 ```
 
-- The core never awaits storage. `hd_web` keeps one `MemoryStore` per
-  worker session across compiles, so "Run" after "Check" reuses the
-  check. It drops the store once it holds more than 64 MiB.
+- The core never awaits storage. `MemoryStore` is the tests' store. The
+  playground's compiler keeps its entries in `selfhost/src/unified/cache.hd`
+  ([design](../../website/playground/DESIGN.md)).
 - Keys are the same as native. `toolchain_key` keeps a new compiler build
   from reading old entries.
