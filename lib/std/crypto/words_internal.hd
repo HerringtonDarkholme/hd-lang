@@ -4,7 +4,7 @@
 # check for a block (`block_address`), and none for its words, as Rust's
 # `chunks_exact` and Go's `binary.BigEndian` give their digests.
 use std.meta.inline
-use std.rt.memory.{AsSpan, load_u32, load_u64, store_u32, store_u64}
+use std.rt.{AsSpan, load_u32, load_u64, store_u32, store_u64}
 use std.rt.panic_with
 
 # A left rotation of a 32-bit word.

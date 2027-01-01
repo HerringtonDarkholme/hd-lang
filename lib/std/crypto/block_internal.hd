@@ -9,7 +9,7 @@
 use std.crypto.Digest
 use std.crypto.words_internal.put_long_be
 use std.mem.take
-use std.rt.memory.{AsSpan, copy_bytes, store_u64}
+use std.rt.{AsSpan, copy_bytes, store_u64}
 
 ## A digest's chaining value and compression function.
 pub trait BlockState:
