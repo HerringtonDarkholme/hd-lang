@@ -8,6 +8,7 @@ use std.rt.file.{close_file, would_block}
 use std.rt.memory.{AsSpan, is_os_memory}
 use std.rt.socket
 use std.rt.socket.Address
+use std.rt.stream.read_list
 use std.rt.sys.{WINDOWS, platform}
 use std.testing.{assert, assert_equal}
 
@@ -154,21 +155,20 @@ tests:
         assert_equal(socket.outcome(client), .Some(0))
         assert_equal(socket.set_nodelay(client, true), 0)
         assert_equal(socket.set_keepalive(client, .Some(30)), 0)
-        assert_equal(socket.receive_list(server, 8, 0), .Err(-would_block()))
+        assert_equal(read_list(server, 8, 0), .Err(-would_block()))
         assert_equal(send(client, &"hello".to_utf8()), 5)
         assert_equal(
             soon(fn():
-                socket.receive_list(server, 2, 0)
-                    .map_or_else(fn(error): error, fn(bytes): i64(bytes.len()))
+                read_list(server, 2, 0).map_or_else(fn(error): error, fn(bytes): i64(bytes.len()))
             ),
             2,
         )
         # Into the room that reads share, and into the list itself.
-        assert_equal(socket.receive_list(server, 65536, 0), .Ok("llo".to_utf8()))
+        assert_equal(read_list(server, 65536, 0), .Ok("llo".to_utf8()))
         _ := send(client, &"again".to_utf8())
-        assert_equal(socket.receive_list(server, 65536, 65536), .Ok("again".to_utf8()))
+        assert_equal(read_list(server, 65536, 65536), .Ok("again".to_utf8()))
         socket.shut(client)
-        assert_equal(socket.receive_list(server, 8, 0), .Ok([]))
+        assert_equal(read_list(server, 8, 0), .Ok([]))
         for opened in [client, server, listener]:
             close_file(opened)
 

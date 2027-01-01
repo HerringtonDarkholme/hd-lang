@@ -733,6 +733,10 @@ pub let OWN_HANDLES: List[string] = [
     "std.net.OsNet",
     "std.net.OsStream",
     "std.net.OsUdp",
+    "std.process.OsChild",
+    "std.process.OsChildOutput",
+    "std.process.OsChildStdin",
+    "std.process.OsProcess",
 ]
 
 ## The key by which a manifest grants the std trait at `path`, the public one of
@@ -776,6 +780,9 @@ pub let RUNTIME_IMPORTS: List[string] = [
     # A native program that waits for the system itself (`lib/std/rt/reactor.hd`):
     # how long the host has nothing for it.
     "idle",
+    # What such a program says of a child process that it starts itself
+    # (`lib/std/rt/process.hd`).
+    "child",
 ]
 
 ## The host primitives, imports of module `hd:prim`: the std intrinsics whose

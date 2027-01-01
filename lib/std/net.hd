@@ -57,6 +57,7 @@ use std.rt.AsSpan
 use std.rt.file.{c_path, close_file, would_block}
 use std.rt.reactor.{Source, add}
 use std.rt.socket
+use std.rt.stream.read_list
 use std.rt.socket.Address
 use std.rt.sys.host_scope
 use std.time.{Duration, ms}
@@ -1435,7 +1436,7 @@ impl TcpStream for OsStream:
                 return match end:
                     .Ok(_) => .Ok([])
                     .Err(error) => .Err(error)
-            match socket.receive_list(opened, max, state.usual):
+            match read_list(opened, max, state.usual):
                 .Ok(bytes) =>
                     state.usual = bytes.len()
                     if bytes.is_empty():

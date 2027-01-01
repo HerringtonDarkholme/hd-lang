@@ -105,6 +105,8 @@ pub struct Source:
     writes: *mut WaitCell
     readers: u32 = 0
     writers: u32 = 0
+    ## What to call when it may be read, for a file that no task waits for any more.
+    pub then: (fn() -> void)? = .None
 
 ## A time that a task waits for.
 pub struct Timer:
@@ -135,6 +137,8 @@ struct Reactor:
     hosts: bool = false
     # How many calls a task may still make that wait for nothing ([`spent`]).
     budget: u32 = BUDGET
+    # Those heard of that have something to call ([`Source.then`]).
+    due: List[*mut Source] = []
 
 # The bytes of one change: `struct epoll_event` is packed on x86-64 alone, and
 # `struct kevent` is the same on each machine.
@@ -162,7 +166,7 @@ fn must(got: i32, what: string) -> i32:
 fn reactor() -> *mut Reactor:
     for r in all:
         return r
-    events := Buffer::[u8].new(EVENTS * event_bytes())
+    events := Buffer::[u8].new(EVENTS * event_bytes() + 16)
     # `O_CLOEXEC`: no child has it. macOS's queue is no child's anyway.
     poll := if on_linux():
         must(epoll_create1(0o2_000_000), "epoll_create1")
@@ -189,12 +193,12 @@ fn reactor() -> *mut Reactor:
 
 # --- Files ---
 
-## On macOS, keeps the open `file` from children and has its calls not wait, which
-## Linux does as it opens one.
+## Keeps the open `file` from children and has its calls not wait. A call that opens a
+## file on Linux can ask for both itself.
 pub fn unwaiting(file: i32) -> void:
     # `F_SETFD`, `FD_CLOEXEC`; `F_SETFL`, `O_NONBLOCK`.
     _ := fcntl(file, 2, 1)
-    _ := fcntl(file, 4, 4)
+    _ := fcntl(file, 4, if on_linux(): 0o4000 else: 4)
 
 impl Reactor:
     # Asks for the changes that let `file` be read, and with `writes` written too: 0 or
@@ -403,7 +407,7 @@ fn idle() -> void:
         let left = host_idle(r.watch)
         if left == 0:
             r.hosts = !r.hosts
-            if r.hosts || !r.hear(0):
+            if r.hosts || !heard(r, 0):
                 return
         else:
             for first in r.timers.first():
@@ -411,11 +415,20 @@ fn idle() -> void:
                 own := if mine < 0: 0 else: mine
                 if left < 0 || own < left:
                     left = own
-            let heard = r.hear(left)
-            heard = r.ring() || heard
-            if heard:
+            let woke = heard(r, left)
+            woke = r.ring() || woke
+            if woke:
                 r.budget = BUDGET
                 return
+
+fn heard(r: *mut Reactor, left: i64) -> bool:
+    woke := r.hear(left)
+    while true:
+        let .Some(source) = r.due.pop() else:
+            break
+        for then in source.then:
+            then()
+    woke
 
 impl Reactor:
     # Sleeps until a file changes, for `left` nanoseconds at most if that is not
@@ -441,6 +454,8 @@ impl Reactor:
             if reads && source.readers != 0:
                 wait_signal(source.reads)
                 woke = true
+            if source.then.is_some():
+                self.due.push(source)
             if writes && source.writers != 0:
                 wait_signal(source.writes)
                 woke = true
@@ -458,8 +473,7 @@ impl Reactor:
     # off.
     fn sleep(&mut self, at: usize, left: i64) -> i32:
         most := i32(EVENTS)
-        room := Buffer::[u64].new(2)
-        time := room.at(0).address
+        time := self.events.at(EVENTS * event_bytes()).address
         if left >= 0:
             store_u64(time, u64(left / NANOS))
             store_u64(time + 8, u64(left % NANOS))

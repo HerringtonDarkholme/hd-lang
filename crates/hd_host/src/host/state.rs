@@ -168,6 +168,9 @@ pub struct Host {
     /// The returned native handles this instance issued
     /// (`module.host.package.native-handles`).
     pub(crate) handles: crate::native::Handles,
+    /// The children that a native program started itself.
+    #[cfg(unix)]
+    children: crate::process::own::Children,
     #[cfg(feature = "compiler")]
     pub(crate) testing: Option<crate::testing::State>,
     /// The property engine's step under way, in the engine's own instance
@@ -348,6 +351,8 @@ impl Host {
             parked: false,
             fuel: u64::MAX,
             handles: crate::native::Handles::default(),
+            #[cfg(unix)]
+            children: crate::process::own::Children::default(),
             #[cfg(feature = "compiler")]
             testing: None,
             #[cfg(feature = "compiler")]
@@ -752,6 +757,21 @@ impl Host {
     #[must_use]
     pub fn waiting(&self) -> bool {
         self.reactor.waiting() || self.check_deadline().is_err()
+    }
+
+    /// `hd:rt` `child`: the native program has started the child `process`, which
+    /// `runs`, or has reaped it.
+    pub(crate) fn own_child(&mut self, process: i32, runs: bool) -> hd_engine::Result<()> {
+        #[cfg(unix)]
+        if runs {
+            self.children.started(process).map_err(Stop::Internal)?;
+        } else {
+            self.children.ended(process);
+        }
+        // No program starts one itself on Windows (`Host::scope`).
+        #[cfg(not(unix))]
+        let _ = (process, runs);
+        Ok(())
     }
 
     /// `hd:rt` `idle` ([`Reactor::idle`]), with the run's own deadlines. Held

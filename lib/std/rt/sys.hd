@@ -343,7 +343,16 @@ pub fn host_scope(_capability: string) -> string:
 
 ## What the host has for a program that is about to wait for the system itself: 0 if
 ## something is there now, else the nanoseconds until its next deadline, or a negative
-## number for none. From then on a delivery writes to the open file `watch`, once. Only [`std.rt.reactor`] calls it.
+## number for none. From then on a delivery writes to the open file `watch`, once.
+## Only [`std.rt.reactor`] calls it.
 @intrinsic("host_idle")
 pub fn host_idle(_watch: i32) -> i64:
+    panic("intrinsic")
+
+## Tells the host that the child `process`, which leads a group of its own, has started,
+## or with `runs` false that it has been reaped. The host kills the groups that are left
+## when the program ends, a panic included, or an unhandled signal ends it. Only
+## [`std.rt.process`] calls it.
+@intrinsic("host_child")
+pub fn host_child(_process: i32, _runs: bool) -> void:
     panic("intrinsic")

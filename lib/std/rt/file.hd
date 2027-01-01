@@ -19,6 +19,7 @@ use std.rt.hint.inline
 use std.rt.memory.{
     Buffer,
     copy_bytes,
+    keep_alive,
     fill,
     load_u16,
     load_u32,
@@ -28,6 +29,7 @@ use std.rt.memory.{
     store_u8,
     string_bytes,
 }
+use std.rt.reactor.Source
 use std.rt.sys.{LINUX, clear_error, is_arm, last_error, platform, signed}
 
 # --- Errors ---
@@ -75,10 +77,12 @@ pub fn error_text(error: i64) -> List[u8]:
         _ := linux_strerror(i32(error), at, 256)
     else:
         _ := macos_strerror(i32(error), at, 256)
-    c_text(at)
+    text := c_text(at)
+    keep_alive(&room)
+    text
 
-# The bytes at `address` before the first zero.
-fn c_text(address: usize) -> List[u8]:
+## The bytes at `address` before the first zero.
+pub fn c_text(address: usize) -> List[u8]:
     let length: usize = 0
     while load_u8(address + length) != 0:
         length += 1
@@ -196,6 +200,8 @@ pub struct Held:
     pub number: i32
     # Its id ([`route`]), or 0.
     id: u64 = 0
+    ## What tasks wait on for it, if they do.
+    pub source: (*mut Source)? = .None
 
 impl Held:
     ## The open file `number`.
@@ -205,6 +211,9 @@ impl Held:
 
     pub fn close(&mut self) -> void:
         if self.number >= 0:
+            # Who waits for it hears that it is closed.
+            for source in self.source:
+                _ := source.take()
             close_file(self.number)
             self.number = -1
             if self.id != 0:
@@ -222,6 +231,11 @@ pub fn route(held: *mut Held) -> u64:
         if held.number >= 0:
             all.files[held.id] = held
     held.id
+
+impl Held:
+    ## Whether it has an id, by which a value may ask for it still.
+    pub fn has_id(&self) -> bool:
+        self.id != 0
 
 ## Whether `id` is one of [`route`].
 pub fn is_routed(id: u64) -> bool:
@@ -308,6 +322,7 @@ pub fn open_straight(path: &Buffer[u8]) -> Directory?:
     store_u64(at + 16, 4)
     # The number is the same on every machine.
     got := openat2(437, i64(here()), start(path), at, 24)
+    keep_alive(&how)
     if got < 0: .None else: .Some(Directory { number: i32(got) })
 
 ## Closes `file`, whose number another file may have then, whatever this says.
@@ -526,12 +541,18 @@ pub fn status_at(directory: i32, path: usize, link: bool) -> Result[Status, i64]
     room := Buffer::[u8].new(STATUS)
     at := room.at(0).address
     flags := if link: at_link() else: 0
-    if on_linux():
+    got := if on_linux():
         # `STATX_BASIC_STATS | STATX_BTIME`.
-        got := said(i64(statx(directory, path, flags, 0xFFF, at)))
-        return if got < 0: .Err(got) else: .Ok(linux_status(at))
-    got := said(i64(fstatat(directory, path, at, flags)))
-    if got < 0: .Err(got) else: .Ok(macos_status(at))
+        said(i64(statx(directory, path, flags, 0xFFF, at)))
+    else:
+        said(i64(fstatat(directory, path, at, flags)))
+    found := status_in(got, at)
+    keep_alive(&room)
+    found
+
+# What a call that gave `got` has written at `at`.
+fn status_in(got: i64, at: usize) -> Result[Status, i64]:
+    if got < 0: .Err(got) else: .Ok(if on_linux(): linux_status(at) else: macos_status(at))
 
 pub fn status(path: &Place, link: bool) -> Result[Status, i64]:
     if path.error != 0:
@@ -542,13 +563,15 @@ pub fn status(path: &Place, link: bool) -> Result[Status, i64]:
 pub fn status_of(file: i32) -> Result[Status, i64]:
     room := Buffer::[u8].new(STATUS)
     at := room.at(0).address
-    if on_linux():
+    got := if on_linux():
         # The file itself, by an empty path: `AT_EMPTY_PATH`.
         store_u8(at, 0)
-        got := said(i64(statx(file, at, 0x1000, 0xFFF, at)))
-        return if got < 0: .Err(got) else: .Ok(linux_status(at))
-    got := said(i64(fstat(file, at)))
-    if got < 0: .Err(got) else: .Ok(macos_status(at))
+        said(i64(statx(file, at, 0x1000, 0xFFF, at)))
+    else:
+        said(i64(fstat(file, at)))
+    found := status_in(got, at)
+    keep_alive(&room)
+    found
 
 # --- Open files ---
 
@@ -614,7 +637,9 @@ pub fn set_times(file: i32, accessed: &(Moment?), modified: &(Moment?)) -> i64:
             .None => (0i64, omit)
         store_u64(at + k, seconds.cast_unsigned())
         store_u64(at + k + 8, nanos.cast_unsigned())
-    said(i64(futimens(file, at)))
+    got := said(i64(futimens(file, at)))
+    keep_alive(&room)
+    got
 
 pub fn set_mode_of(file: i32, mode: u32) -> i64:
     again(fn(): fchmod(file, mode))
@@ -651,14 +676,18 @@ pub fn copy_rest(from: i32, to: i32, size: u64) -> (i64, bool):
     step := if size >= u64(COPY_STEP): COPY_STEP else: usize(size) + 8192
     room := Buffer::[u8].new(step)
     at := room.at(0).address
+    let end = (0i64, false)
     while true:
         got := read_some(from, at, step)
         if got <= 0:
-            return (got, false)
+            end = (got, false)
+            break
         wrote := write_all(to, at, usize(got))
         if wrote < 0:
-            return (wrote, true)
-    (0, false)
+            end = (wrote, true)
+            break
+    keep_alive(&room)
+    end
 
 # --- Names ---
 
@@ -750,7 +779,9 @@ pub fn link_target_at(directory: i32, name: usize) -> Result[List[u8], i64]:
             return .Err(got)
         # A target that fills the room may go on.
         if usize(got) < room:
-            return .Ok(list_of(at, usize(got)))
+            target := list_of(at, usize(got))
+            keep_alive(&out)
+            return .Ok(target)
         room *= 2
     .Ok([])
 
@@ -761,7 +792,10 @@ REAL := 4096usize
 pub fn real_path(path: &Buffer[u8]) -> Result[List[u8], i64]:
     out := Buffer::[u8].new(REAL)
     at := out.at(0).address
-    if realpath(start(path), at) == 0: .Err(-i64(last_error())) else: .Ok(c_text(at))
+    got := realpath(start(path), at)
+    let found: Result[List[u8], i64] = if got == 0: .Err(-i64(last_error())) else: .Ok(c_text(at))
+    keep_alive(&out)
+    found
 
 # --- Directories ---
 
@@ -902,7 +936,9 @@ pub fn stored_name(directory: i32, name: usize) -> List[u8]?:
     length := usize(load_u32(at + 8))
     if length == 0 || offset > 1020 || length > 1020 - offset:
         return .None
-    .Some(list_of(at + 4 + offset, length - 1))
+    name := list_of(at + 4 + offset, length - 1)
+    keep_alive(&out)
+    .Some(name)
 
 # --- Trees ---
 
@@ -1061,7 +1097,9 @@ pub fn working_directory() -> Result[List[u8], i64]:
         out := Buffer::[u8].new(room)
         at := out.at(0).address
         if getcwd(at, room) != 0:
-            return .Ok(c_text(at))
+            path := c_text(at)
+            keep_alive(&out)
+            return .Ok(path)
         error := i64(last_error())
         # `ERANGE`: a path may be longer than any that a call takes.
         if error != 34:
@@ -1081,7 +1119,9 @@ pub fn temporary_directory() -> List[u8]:
         # `_CS_DARWIN_USER_TEMP_DIR`.
         length := confstr(65537, at, REAL)
         if length > 1 && length <= REAL:
-            return c_text(at)
+            path := c_text(at)
+            keep_alive(&out)
+            return path
     "/tmp".to_utf8()
 
 ## A number that no one can guess.
@@ -1089,4 +1129,6 @@ pub fn random() -> Result[u64, i64]:
     room := Buffer::[u64].new(1)
     at := room.at(0).address
     got := said(i64(getentropy(at, 8)))
-    if got < 0: .Err(got) else: .Ok(load_u64(at))
+    number := load_u64(at)
+    keep_alive(&room)
+    if got < 0: .Err(got) else: .Ok(number)

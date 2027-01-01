@@ -108,6 +108,7 @@ memory, count, crossing and remaining runtime keys are listed only in
 | `caller_location`, `caller_args` | `Location::caller()` and `Location::caller_args()`, in `meta.hd` | compiler |
 | `descriptor_glue_mask` | `() -> usize`, in `rt/checked_report/mod.hd` | compiler |
 | `snapshot_update` | `(site: string) -> bool`, in `testing.hd` | host primitive |
+| `host_child` | `(process: i32, runs: bool) -> void`, in `rt/sys.hd`; the `hd:rt` `child` import | compiler |
 | `host_idle` | `(watch: i32) -> i64`, in `rt/sys.hd`; the `hd:rt` `idle` import | compiler |
 | `host_scope` | `(capability: string) -> string`, in `rt/sys.hd` | host primitive |
 | `panic` | `panic_with(category: string, message: string) -> void`, in `rt/bytes.hd`; `rt/alloc.hd` and `rt/checked/mod.hd` keep private copies that return `never` | compiler |

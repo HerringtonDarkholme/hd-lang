@@ -35,6 +35,7 @@ functions! {
     __xpg_strerror_r
     accept
     accept4
+    access
     bind
     clock_gettime
     close
@@ -60,10 +61,12 @@ functions! {
     getentropy
     getenv
     getpeername
+    getpgrp
     getpid
     getsockname
     getsockopt
     if_nametoindex
+    kill
     linkat
     listen
     lseek
@@ -72,7 +75,20 @@ functions! {
     munmap
     openat
     pipe
+    pipe2
+    posix_spawn
+    posix_spawn_file_actions_addchdir_np
+    posix_spawn_file_actions_adddup2
+    posix_spawn_file_actions_destroy
+    posix_spawn_file_actions_init
+    posix_spawnattr_destroy
+    posix_spawnattr_init
+    posix_spawnattr_setflags
+    posix_spawnattr_setpgroup
+    posix_spawnattr_setsigdefault
+    posix_spawnattr_setsigmask
     pread
+    pthread_sigmask
     read
     readdir
     readlinkat
@@ -84,12 +100,17 @@ functions! {
     sendto
     setsockopt
     shutdown
+    sigaddset
+    sigemptyset
     socket
     statx
     strerror_r
     symlinkat
     syscall
+    tcgetpgrp
+    tcsetpgrp
     unlinkat
+    waitpid
     write
 }
 

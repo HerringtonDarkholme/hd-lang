@@ -61,6 +61,10 @@ pub fn changes_within!(
 pub fn system_text(error: i64) -> string:
     "${string::from_utf8_lossy(error_text(-error))} (os error ${-error})"
 
+## A name as a message quotes it.
+pub fn quoted(text: string) -> string:
+    "\"${text.escape_debug().replace("\\\$", "\$")}\""
+
 ## Lets other tasks run if this one has made many calls that waited for nothing.
 pub fn shares!() -> void:
     if spent():

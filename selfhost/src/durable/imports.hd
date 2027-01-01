@@ -40,6 +40,7 @@ fn class_of(module: string, name: string) -> Class:
                 # instances.
                 "step_mode" => .Skip
                 "idle" => .Skip
+                "child" => .Skip
                 "step.start" => .Step
                 "step.finish" => .Step
                 _ => .Record

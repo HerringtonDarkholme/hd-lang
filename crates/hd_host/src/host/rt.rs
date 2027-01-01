@@ -70,6 +70,12 @@ pub(super) fn rt(
             let watch = i32::try_from(int_arg(params, 0)?).unwrap_or(-1);
             Ret::int(caller.data_mut().idle(watch))
         }
+        Rt::Child => {
+            let process = i32::try_from(int_arg(params, 0)?).unwrap_or(0);
+            let runs = int_arg(params, 1)? != 0;
+            caller.data_mut().own_child(process, runs)?;
+            Ret::void()
+        }
         // A read-only host fact, independent of grants or environment.
         Rt::PathIsWindows => Ret::int(i64::from(cfg!(windows))),
         // The run's map hash key: 64 random bits. The instance asks once

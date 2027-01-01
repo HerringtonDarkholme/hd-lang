@@ -49,6 +49,18 @@ extern "C" fn hd_platform() -> u32 {
     PLATFORM
 }
 
+/// The environment as C has it, whose own name is no function (`environ`).
+#[cfg(unix)]
+#[allow(unsafe_code)]
+extern "C" fn hd_environ() -> *const *const std::ffi::c_char {
+    unsafe extern "C" {
+        static environ: *const *const std::ffi::c_char;
+    }
+    // SAFETY: C's library sets it before any code runs, and nothing changes the
+    // environment while a program does.
+    unsafe { environ }
+}
+
 /// What a call of a function goes to that this system does not have: another
 /// system's, which std calls on that one alone.
 extern "C" fn no_such_function() -> ! {
@@ -57,13 +69,18 @@ extern "C" fn no_such_function() -> ! {
 }
 
 /// The address of C's function `name`, as the system's linker knows it, or of one
-/// that stops the process if it knows none. `hd_platform` is the engine's own.
+/// that stops the process if it knows none. `hd_platform` and `hd_environ` are the
+/// engine's own.
 ///
 /// cost: one lookup by name in the libraries that the process has, or in a list of
 /// some forty names where those are part of a static executable.
 pub(crate) fn c_function(name: &str) -> usize {
     if name == "hd_platform" {
         return hd_platform as *const () as usize;
+    }
+    #[cfg(unix)]
+    if name == "hd_environ" {
+        return hd_environ as *const () as usize;
     }
     #[cfg(target_env = "musl")]
     if let Some(address) = static_symbols::address(name) {

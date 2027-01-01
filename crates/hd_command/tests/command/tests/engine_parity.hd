@@ -24,7 +24,7 @@ use std.fs.{
 use std.host.{Env, Sys}
 use std.process.{Process, ProcessOutput}
 use std.testing.TestRunner
-use std.time.{Timestamp, minutes}
+use std.time.{Timestamp, elapsed, minutes, monotonic, s}
 
 # `main.hd`, the program `name` of `programs/engine_parity`, in a directory
 # of its own.
@@ -496,6 +496,18 @@ it("waits for times and for the host together", timeout=5minutes):
 it("waits for sockets that many tasks share", timeout=5minutes):
     unix("a program opens the sockets of Linux and macOS alone")
     exits(&both!(&alone!("net_waits"), ["main.hd"]), 0)
+
+# A native program starts its children itself (`lib/std/rt/process.hd`), and the host
+# kills those that it leaves (std-process.child.panic).
+it("starts children that many tasks share, and leaves none", timeout=5minutes):
+    unix("a program starts the processes of Linux and macOS alone")
+    at := alone!("processes")
+    exits(&both!(&at, ["main.hd"]), 0)
+    # The reader of its output would wait for the child.
+    start := monotonic()
+    exits(&both!(&at, ["main.hd", "--", "end"]), 0)
+    exits(&both!(&at, ["main.hd", "--", "panic"]), 3)
+    assert(elapsed(start) < 200s, "a child outlived its program")
 
 it("leaves the calls that a grant limits to the host", timeout=5minutes):
     unix("a program makes the file calls of Linux and macOS alone")

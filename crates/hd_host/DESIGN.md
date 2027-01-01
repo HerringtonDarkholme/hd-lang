@@ -233,14 +233,22 @@ walks the path one open directory at a time, and the call acts on the last name
 below the directory that the walk opened, following no link there. So nothing
 that changes between the check and the call leads out of the grant. The host
 still has special files, whose calls may wait, and all files of Windows. A file that the
-program holds itself goes to a child process as the system's number of it in `StdioSource.id`, which
-the host opens once more before the program closes its own (`OsProcess` of
-`lib/std/process.hd`). The sockets of Linux and macOS are such calls too (`OsNet`,
+program holds itself goes to a child process of the host's as the system's number of it in
+`StdioSource.id`, which the host opens once more before the program closes its own
+(`OsProcess` of `lib/std/process.hd`). The sockets of Linux and macOS are such calls too (`OsNet`,
 `OsStream`, `OsListener` and `OsUdp` of `lib/std/net.hd`, over
 `lib/std/rt/socket.hd`), but the host looks names up, by the system's resolver on a
 thread of its own. Several tasks may wait on one such handle, as on one of the host's,
 so no loan of it is checked at run time: `OWN_HANDLES` beside `OWN_PROVIDERS` lists
-these types. A Wasm program has none of this.
+these types. The child processes of Linux and macOS are such calls as well (`OsProcess`,
+`OsChild`, `OsChildStdin` and `OsChildOutput` of `lib/std/process.hd`, over
+`lib/std/rt/process.hd`): `posix_spawn`, pipes that do not wait, and `waitpid` once the
+child's pidfd, or on macOS a `kqueue` with its process, says that it ended. The program
+tells the host of each child's start and end (`hd:rt/child`), since only the host
+outlives the program's code: it kills the groups that are left when the program ends
+or an interrupt does (`crates/hd_host/src/process/own.rs`). The host still starts a
+child that has a file of the host's own or appends under a limited grant of `FsWrite`,
+and every child of a system that refuses `pidfd_open`. A Wasm program has none of this.
 
 **Who sleeps.** Where a native program waits for times or for its own open files, it
 sleeps itself, in `epoll_wait` or `kevent` (`lib/std/rt/reactor.hd`), and not in

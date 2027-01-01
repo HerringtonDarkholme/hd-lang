@@ -11,8 +11,9 @@ use std.ops.Fn
 use std.rt.bytes.ByteBuffer
 use std.rt.file.EINTR
 use std.rt.hint.inline
-use std.rt.memory.{Buffer, copy_bytes, fill, load_u32, load_u8, store_u32, store_u8}
+use std.rt.memory.{Buffer, copy_bytes, fill, keep_alive, load_u32, load_u8, store_u32, store_u8}
 use std.rt.reactor.unwaiting
+use std.rt.stream.{MOST, room}
 use std.rt.sys.{LINUX, last_error, platform}
 
 @extern("c", "socket")
@@ -53,10 +54,6 @@ fn getsockopt(socket: i32, level: i32, name: i32, value: usize, bytes: usize) ->
 
 @extern("c")
 fn setsockopt(socket: i32, level: i32, name: i32, value: usize, bytes: u32) -> i32:
-    panic("extern")
-
-@extern("c")
-fn recv(socket: i32, to: usize, bytes: usize, flags: i32) -> i64:
     panic("extern")
 
 @extern("c", "send")
@@ -221,6 +218,7 @@ pub fn bind_to(socket: i32, address: &Address, listens: bool) -> i64:
     room := c_address(address)
     at := room.at(0).address
     bound := said(i64(c_bind(socket, at, load_u32(at + LENGTH))))
+    keep_alive(&room)
     if bound < 0 || !listens: bound else: said(i64(c_listen(socket, 511)))
 
 ## Has `socket` begin to connect to `address`: 0 once it is connected, or the error,
@@ -228,7 +226,9 @@ pub fn bind_to(socket: i32, address: &Address, listens: bool) -> i64:
 pub fn connect_to(socket: i32, address: &Address) -> i64:
     room := c_address(address)
     at := room.at(0).address
-    said(i64(c_connect(socket, at, load_u32(at + LENGTH))))
+    got := said(i64(c_connect(socket, at, load_u32(at + LENGTH))))
+    keep_alive(&room)
+    got
 
 ## `EINPROGRESS`. A connect that a signal broke off goes on as well.
 pub fn connecting(error: i64) -> bool:
@@ -244,12 +244,15 @@ pub fn outcome(socket: i32) -> i64?:
     if asked < 0:
         return .Some(said(-1))
     error := load_u32(at)
+    keep_alive(&room)
     if error != 0:
         return .Some(-i64(error))
     # Woken for nothing (Go's issue 14548): only a peer says that it is done.
     other := no_address()
     to := other.at(0).address
-    if getpeername(socket, to, to + LENGTH) < 0: .None else: .Some(0)
+    got := getpeername(socket, to, to + LENGTH)
+    keep_alive(&other)
+    if got < 0: .None else: .Some(0)
 
 ## The next connection of a socket that listens.
 pub fn accept_next(socket: i32) -> i64:
@@ -262,7 +265,9 @@ pub fn own_address(socket: i32) -> Result[Address, i64]:
     room := no_address()
     at := room.at(0).address
     got := said(i64(getsockname(socket, at, at + LENGTH)))
-    if got < 0: .Err(got) else: .Ok(address_at(at))
+    own := address_at(at)
+    keep_alive(&room)
+    if got < 0: .Err(got) else: .Ok(own)
 
 # --- Errors ---
 
@@ -293,37 +298,6 @@ pub fn set_keepalive(socket: i32, idle: u32?) -> i64:
 fn silent() -> i32:
     if on_linux(): 0x4000 else: 0
 
-# The most that one read takes, and the longest datagram.
-MOST := 65536usize
-
-struct Room:
-    bytes: Buffer[u8]
-
-# Where a read goes whose size nobody knows, once for each thread that has sockets, so
-# that a short one costs no more memory than it has.
-let all_room: *mut Room? = .None
-
-fn room() -> usize:
-    for shared in all_room:
-        return shared.bytes.at(0).address
-    shared := box(Room { bytes: Buffer::new(MOST) })
-    all_room = .Some(shared)
-    shared.bytes.at(0).address
-
-## Reads at most `most` bytes of a stream, none at its end. `usual` is how many came
-## the last time: a read of many goes to its list at once.
-pub fn receive_list(socket: i32, most: usize, usual: usize) -> Result[List[u8], i64]:
-    asked := if most < MOST: most else: MOST
-    let mut out: List[u8] = []
-    at := if asked <= 2 * usual || asked <= 256: out.spare(asked).address else: room()
-    got := again(fn(): recv(socket, at, asked, 0))
-    if got < 0:
-        return .Err(got)
-    if asked > 2 * usual && asked > 256:
-        copy_bytes(out.spare(usize(got)).address, at, usize(got))
-    out.advance(usize(got))
-    .Ok(out)
-
 ## Writes some of the `bytes` bytes at `from` to a stream: how many.
 pub fn send_some(socket: i32, from: usize, bytes: usize) -> i64:
     # macOS refuses more than an `i32` of them.
@@ -335,7 +309,9 @@ pub fn send_to(socket: i32, from: usize, bytes: usize, to: &Address) -> i64:
     room := c_address(to)
     at := room.at(0).address
     length := load_u32(at + LENGTH)
-    again(fn(): sendto(socket, from, bytes, silent(), at, length))
+    got := again(fn(): sendto(socket, from, bytes, silent(), at, length))
+    keep_alive(&room)
+    got
 
 ## The first `most` bytes of the next datagram, whose rest is lost, and its sender.
 pub fn receive_from(socket: i32, most: usize) -> Result[(List[u8], Address), i64]:
@@ -349,7 +325,9 @@ pub fn receive_from(socket: i32, most: usize) -> Result[(List[u8], Address), i64
     let mut out: List[u8] = []
     copy_bytes(out.spare(length).address, from, length)
     out.advance(length)
-    .Ok((out, address_at(at)))
+    from_whom := address_at(at)
+    keep_alive(&sender)
+    .Ok((out, from_whom))
 
 ## Ends both directions of a stream, for all who have it.
 pub fn shut(socket: i32) -> void:

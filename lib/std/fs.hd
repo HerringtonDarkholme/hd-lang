@@ -44,7 +44,7 @@ use std.path_windows_internal as windows_parts
 use std.mem.take
 use std.path_parts_internal.{parse_glob_component, glob_component_matches}
 use std.fs_sandbox_internal as sandbox
-use std.ready_internal.system_text
+use std.ready_internal.{quoted, system_text}
 use std.rt
 use std.rt.AsSpan
 use std.rt.file
@@ -3268,9 +3268,9 @@ struct OsWriter:
 struct OsTree:
     pass
 
-# `name`, whose C text is at `start`, as the file system has it.
-fn os_stored(at: &file.Directory, start: usize, name: string) -> string:
-    match file.stored_name(at.number, start):
+# `name`, whose C text is `raw`, as the file system has it.
+fn os_stored(at: &file.Directory, raw: &rt.Buffer[u8], name: string) -> string:
+    match file.stored_name(at.number, raw.at(0).address):
         .Some(found) => string::from_utf8(found).unwrap_or(name)
         .None => name
 
@@ -3284,16 +3284,15 @@ impl sandbox.Tree[file.Directory] for OsTree:
     # Cost: one system call for a directory, and two for anything else.
     fn look(&mut self, at: &file.Directory, name: string) -> sandbox.Look[file.Directory]:
         raw := file.c_path(name)
-        start := raw.at(0).address
         error := match file.open_directory(.Some(at.number), &raw):
-            .Ok(opened) => return .Dir(opened, os_stored(at, start, name))
+            .Ok(opened) => return .Dir(opened, os_stored(at, &raw, name))
             .Err(error) => error
         # A link is no directory to an open that follows none.
         if -error != file.ENOTDIR && -error != file.too_many_links():
             return if -error == file.ENOENT: .Missing else: .Failed(u32(-error))
-        match file.link_target_at(at.number, start):
+        match file.link_target_at(at.number, raw.at(0).address):
             .Ok(target) => .Link(string::from_utf8_lossy(target))
-            .Err(error) if -error == file.EINVAL => .Other(os_stored(at, start, name))
+            .Err(error) if -error == file.EINVAL => .Other(os_stored(at, &raw, name))
             .Err(error) if -error == file.ENOENT => .Missing
             .Err(error) => .Failed(u32(-error))
 
@@ -3398,7 +3397,7 @@ fn os_nul(what: string) -> FsError:
 
 # A path as a message quotes it.
 fn os_quoted(path: Path) -> string:
-    "\"${string(path).escape_debug().replace("\\\$", "\$")}\""
+    quoted(string(path))
 
 # What `error` of the call `call` on `path` is to the program. One that has no variant
 # is told with `shown`, the path or paths that the call had.
