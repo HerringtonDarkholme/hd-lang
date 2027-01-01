@@ -7,13 +7,13 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $sum (param $xs i32) (result i64)
-    ;; 8 |     i64(xs.len())
+    ;; 9 |     i64(xs.len())
     local.get $xs
     i32.load $heap offset=8
     i64.extend_i32_u
   )
   (func $lend (param $n i64) (result i64) (local $t0 i32) (local $t1 i32)
-    ;; 11 |     xs := [n, n]
+    ;; 12 |     xs := [n, n]
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -57,12 +57,12 @@
     local.get $t0
     i32.const 2
     i32.store $heap offset=16
-    ;; 12 |     sum(&xs)
+    ;; 13 |     sum(&xs)
     local.get $t0
     i32.const 8
     i32.add
     call $sum
-    ;; 11 |     xs := [n, n]
+    ;; 12 |     xs := [n, n]
     local.get $t0
     i32.const 8
     i32.add

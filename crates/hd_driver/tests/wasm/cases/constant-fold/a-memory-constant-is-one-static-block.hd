@@ -1,7 +1,8 @@
 # @dump: wat
 # @build: v8 release
-# A Memory constant stays behind its call boundary and is copied from
-# one static allocation, without expanding each level into scalar stores (#2182).
+# expected: A Memory constant stays behind its call boundary and is copied
+# from one static allocation, without expanding each level into scalar stores
+# (#2182).
 type D0 = (i32, i32)
 type D1 = (D0, D0)
 type D2 = (D1, D1)

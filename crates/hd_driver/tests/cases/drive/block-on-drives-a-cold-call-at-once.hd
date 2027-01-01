@@ -1,5 +1,5 @@
 # @dump: wat
-# A cold call through `&mut dyn Sink` that `block_on` drives at once
+# expected: A cold call through `&mut dyn Sink` that `block_on` drives at once
 # calls the drive slot (offset 4, frame and result) after the
 # forbidden-context check. `block_on` polls only after a wait.
 use std.task.block_on

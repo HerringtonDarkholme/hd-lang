@@ -1,6 +1,9 @@
 # @dump: wat
 # @build: dev | release
 # @helpers: std/regex/escape std/regex/is_meta_character
+# expected: `escape` reserves one room for the text, asks `is_meta_character`
+# for each character and writes into that room: no string is made per
+# character.
 use std.regex.escape
 
 fn literal(text: string) -> string:

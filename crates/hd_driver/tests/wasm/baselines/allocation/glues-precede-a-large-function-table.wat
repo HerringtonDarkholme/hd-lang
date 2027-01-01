@@ -14,13 +14,13 @@
   (import "fixture" "heap" (memory $heap 131))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t7 i32) (local $t8 i32) (local $g.0 i32) (local $g.1 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $t9 i32) (local $t2 i64) (local $t3 i64) (local $t6 i64)
     ;; ...
-    ;; 263 |     if sum > 0:
+    ;; 262 |     if sum > 0:
     local.get $t0
     i32.load $heap
     i32.const 0
     i32.gt_s
     if
-    ;; 264 |         target := box(Leaf { value: apply(fn(x: i32) -> i32: x + sum, +1) })
+    ;; 263 |         target := box(Leaf { value: apply(fn(x: i32) -> i32: x + sum, +1) })
       i32.const 8
       i32.const -2147450878
       call $rt:new/class-1
@@ -42,7 +42,7 @@
       local.get $t1
       local.get $g.1
       i32.store $heap offset=8
-    ;; 265 |         println("$sum ${target.value}")
+    ;; 264 |         println("$sum ${target.value}")
       local.get $t0
       i32.load $heap
       i64.extend_i32_s
@@ -115,7 +115,7 @@
     ;; ...
   )
   (func $main#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32) (local $t0 i64)
-    ;; 264 |         target := box(Leaf { value: apply(fn(x: i32) -> i32: x + sum, +1) })
+    ;; 263 |         target := box(Leaf { value: apply(fn(x: i32) -> i32: x + sum, +1) })
     local.get $x
     i64.extend_i32_s
     local.get $env

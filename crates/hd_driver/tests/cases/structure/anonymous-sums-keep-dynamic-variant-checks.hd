@@ -1,6 +1,6 @@
 # @dump: stdout wat
 # @build: release | release checked
-# Anonymous sums keep the variant proof used by structure accessors.
+# expected: Anonymous sums keep the variant proof used by structure accessors.
 # They are sums even though they have no nominal enum declaration.
 type Choice = i32 | string
 

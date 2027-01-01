@@ -9,7 +9,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t0 i32) (local $t1 i32)
-    ;; 22 |     $.with(Read=box(Ready { value: 7 })):
+    ;; 23 |     $.with(Read=box(Ready { value: 7 })):
     i32.const 4
     i32.const 0
     local.set $t0
@@ -50,19 +50,19 @@
     end
     local.get $t2
     call $rt:release_known
-    ;; 23 |         println(read!())
+    ;; 24 |         println(read!())
     local.get $t2
     i32.const 540 ;; &vtable[rt:dyn_trap, rt:drive]
     call $read
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
-    ;; 22 |     $.with(Read=box(Ready { value: 7 })):
+    ;; 23 |     $.with(Read=box(Ready { value: 7 })):
     local.get $t2
     call $rt:release_known
   )
   (func $read (param $provider0 i32) (param $provider0.vtable i32) (result i32)
-    ;; 19 |     $.use(Read).read!()
+    ;; 20 |     $.use(Read).read!()
     local.get $provider0
     call $retain
     local.get $provider0
@@ -86,21 +86,21 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
-    ;; 22 |     $.with(Read=box(Ready { value: 7 })):
+    ;; 23 |     $.with(Read=box(Ready { value: 7 })):
     i32.const 4
     i32.const 0
     call $rt:new/class-1
     local.tee $t0
     i32.const 7
     i32.store $heap
-    ;; 23 |         println(read!())
+    ;; 24 |         println(read!())
     local.get $t0
     i32.const 420 ;; &vtable[rt:dyn_trap, _]
     call $read
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
-    ;; 22 |     $.with(Read=box(Ready { value: 7 })):
+    ;; 23 |     $.with(Read=box(Ready { value: 7 })):
     local.get $t0
     if
       local.get $t0
@@ -114,7 +114,7 @@
     end
   )
   (func $read (param $provider0 i32) (param $provider0.vtable i32) (result i32)
-    ;; 19 |     $.use(Read).read!()
+    ;; 20 |     $.use(Read).read!()
     local.get $provider0
     global.get $heap_floor
     i32.ge_u

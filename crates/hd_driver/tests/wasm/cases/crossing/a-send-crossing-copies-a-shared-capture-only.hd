@@ -1,12 +1,11 @@
 # @dump: wat
 # @build: v8 release
 # @helpers: app/main/shared app/main/moved app/main/scalar
-# A closure that crosses a `Send` crossing takes each capture as its own
-# (`fn.crossing.mode.unique`). A `List` is unique, so a crossing moves it:
-# no count is taken and no check runs. `shared` reads `kept` again after
-# the crossing, so it crosses a clone, `copy`. `moved` crosses `items` at
-# its last use. `scalar` captures no buffer, and the crossing adds
-# nothing.
+# expected: A closure that crosses a `Send` crossing takes each capture as its
+# own (`fn.crossing.mode.unique`). A `List` is unique, so a crossing moves it:
+# no count is taken and no check runs. `shared` reads `kept` again after the
+# crossing, so it crosses a clone, `copy`. `moved` crosses `items` at its last
+# use. `scalar` captures no buffer, and the crossing adds nothing.
 use std.meta.Send
 
 fn run[T < Send](code: fn() -> T + Send) -> T:

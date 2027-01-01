@@ -1,5 +1,7 @@
 # @dump: own counts wat
 # @build: v8 release
+# expected: a trait value loaded through a reference is a second owner for its
+# call: one retain and one release. One passed by value is lent with no count.
 use std.error.Error
 
 fn loaded(value: &(*dyn Error)) -> string:

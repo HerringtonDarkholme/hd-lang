@@ -1,7 +1,8 @@
 # @dump: wat
 # @build: dev program | checked program | release program
 # @helpers: app/main/ready app/main/caller
-# A ready body has only its source parameters/results; no frame parameter or branches.
+# expected: A ready body has only its source parameters/results; no frame
+# parameter or branches.
 use std.meta.inline
 
 @inline(.Never)

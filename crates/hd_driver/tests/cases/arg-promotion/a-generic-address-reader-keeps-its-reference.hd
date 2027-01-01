@@ -1,6 +1,6 @@
 # @dump: own counts wat
 # @build: v8 release
-# A small generic reader may inline through its reference without
+# expected: A small generic reader may inline through its reference without
 # copying a uniquely owned receiver or its buffer (#1346).
 
 struct Room[T]:

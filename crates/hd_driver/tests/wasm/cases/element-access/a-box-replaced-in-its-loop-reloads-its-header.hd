@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: v8 release
-# The loop replaces the box its holder holds, so each read loads the
+# expected: The loop replaces the box its holder holds, so each read loads the
 # holder's box, its length and its buffer address again.
 
 struct Holder:

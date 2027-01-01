@@ -2,6 +2,9 @@
 # test: a private row infers from an intrinsic function value
 # Spec lang/07-functions.md: fn.type.generic.argument.sources.
 # Spec lang/11-requirements-and-suspension.md: req.row.omitted.inferred-private.
+# expected: `inferred` states no row, and its private row still reaches
+# `logged`: it passes `invoke` a new context that holds its `Console`, and
+# releases it after the call.
 use std.ops.Fn
 
 fn invoke[F, T, R, $ E](call: fn(&F, (T,)) -> R $ E, f: F, value: T) -> R $ E:

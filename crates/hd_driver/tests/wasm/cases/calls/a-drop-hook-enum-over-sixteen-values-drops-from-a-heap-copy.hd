@@ -1,11 +1,10 @@
 # @dump: wat
+# @helpers: std/rt.alloc/release_value
 # @build: std
-# An enum over 16 values with a `Drop` hook in a payload passes by
-# address, as such a struct does (#2170). `consume` takes it only to drop
-# it: its exit copies it into a heap frame (`rt:heap_frame`), runs the
-# enum's hook witness there, each hook under its variant's test, copies
-# it back and releases `name` and `part.id` from the address by the
-# enum's own switch walk.
+# expected: an enum over 16 values with a `Drop` hook in a payload passes by
+# address, as such a struct does (#2170). `consume` takes it only to drop it:
+# it gives the address to the enum's release, which runs each hook under its
+# variant's test and releases `name` and `part.id`.
 use std.rt.Drop
 
 struct Part:

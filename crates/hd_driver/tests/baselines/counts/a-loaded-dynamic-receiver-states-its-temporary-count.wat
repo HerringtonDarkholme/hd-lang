@@ -6,7 +6,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 0 funcref))
   (func $direct (param $value.0 i32) (param $value.1 i32) (result i32 i32)
-    ;; 9 |     value.to_string()
+    ;; 11 |     value.to_string()
     local.get $value.0
     local.get $value.1
     i32.load $heap
@@ -14,7 +14,7 @@
     return_call_indirect $table0 (param i32) (result i32 i32)
   )
   (func $loaded (param $value i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
-    ;; 6 |     value.to_string()
+    ;; 8 |     value.to_string()
     local.get $value
     i32.load $heap
     local.tee $t0

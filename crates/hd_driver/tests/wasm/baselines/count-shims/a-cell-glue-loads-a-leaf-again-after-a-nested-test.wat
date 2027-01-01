@@ -4,7 +4,7 @@
   (import "fixture" "release_value[Outer]" (func $"release_value[Outer]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $show (param $name.0 i32) (param $name.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 26 |     let value = make!(name)
+    ;; 25 |     let value = make!(name)
     local.get $name.0
     local.get $name.1
     call $make

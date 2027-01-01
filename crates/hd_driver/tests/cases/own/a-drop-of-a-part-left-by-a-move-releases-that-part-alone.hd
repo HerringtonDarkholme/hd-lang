@@ -1,8 +1,8 @@
 # @dump: own wat
-# A generic value's drop after a part moved out of it stays whole in the
-# own view (`Drop [%6]`). The `string` instance releases only the part
-# left, `b`, with one count, and never the emptied `a`.
-# Rule: module.rt.drop.glue.
+# expected: A generic value's drop after a part moved out of it stays whole in
+# the own view (`Drop [%6]`). The `string` instance releases only the part
+# left, `b`, with one count, and never the emptied `a`. Rule:
+# module.rt.drop.glue.
 struct Two[T]:
     n: i32
     a: T

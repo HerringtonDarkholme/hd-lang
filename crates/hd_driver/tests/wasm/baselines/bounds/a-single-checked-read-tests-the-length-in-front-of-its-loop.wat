@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (func $sum (param $xs i32) (param $n i32) (result i64) (local $t6 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t4 i32) (local $s i64) (local $t5 v128)
-    ;; 8 |     for i in 0..n:
+    ;; 9 |     for i in 0..n:
     local.get $xs
     i32.load $heap offset=8
     local.tee $t0
@@ -117,7 +117,7 @@
         i32.const 1
         i32.add
         local.set $t6
-    ;; 9 |         s += xs[i]
+    ;; 10 |         s += xs[i]
         local.get $s
         local.get $t2
         local.get $xs
@@ -127,7 +127,7 @@
         i64.load $heap
         i64.add
         local.set $s
-    ;; 8 |     for i in 0..n:
+    ;; 9 |     for i in 0..n:
         br 1
       end
     end
@@ -135,10 +135,10 @@
     local.get $n
     i32.lt_u
     if
-    ;; 9 |         s += xs[i]
+    ;; 10 |         s += xs[i]
       call $rt:panic
       unreachable
-    ;; 7 |     let s: i64 = 0
+    ;; 8 |     let s: i64 = 0
     end
     local.get $s
   )

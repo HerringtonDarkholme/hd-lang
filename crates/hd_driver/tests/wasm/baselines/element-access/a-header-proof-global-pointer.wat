@@ -4,13 +4,13 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $global_pointer (param $header i32) (param $n i32) (result i32) (local $raw i32) (local $i i32) (local $total i32)
     ;; ...
-    ;; 23 |     while i < n:
+    ;; 24 |     while i < n:
     loop
       local.get $i
       local.get $n
       i32.lt_u
       if
-    ;; 24 |         raw.offset(i).write(i)
+    ;; 25 |         raw.offset(i).write(i)
         local.get $raw
         local.get $i
         i32.const 4
@@ -18,27 +18,27 @@
         i32.add
         local.get $i
         i32.store $heap
-    ;; 25 |         if i >= header.length:
+    ;; 26 |         if i >= header.length:
         local.get $i
         local.get $header
         i32.load $heap
         i32.ge_u
         if
-    ;; 26 |             panic_with("index", "index")
+    ;; 27 |             panic_with("index", "index")
           call $rt:panic
           unreachable
-    ;; 27 |         total = total + i
+    ;; 28 |         total = total + i
         end
         local.get $total
         local.get $i
         i32.add
         local.set $total
-    ;; 28 |         i = i + 1
+    ;; 29 |         i = i + 1
         local.get $i
         i32.const 1
         i32.add
         local.set $i
-    ;; 23 |     while i < n:
+    ;; 24 |     while i < n:
         br 1
       end
     end

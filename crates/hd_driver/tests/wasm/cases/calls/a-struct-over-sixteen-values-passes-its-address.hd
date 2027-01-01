@@ -1,9 +1,9 @@
 # @dump: wat
-# A struct of more than 16 values that counts nothing passes to its
-# callee's worker as one address in the shadow stack (#2031). `outer`
-# passes `t.inner` on as that address plus the field's offset, loading
-# nothing, and reads `t.v` alone; `main` stores the literal's leaves in
-# a block around the call. The leaf-ABI wrapper nothing calls is gone.
+# expected: A struct of more than 16 values that counts nothing passes to its
+# callee's worker as one address in the shadow stack (#2031). `outer` passes
+# `t.inner` on as that address plus the field's offset, loading nothing, and
+# reads `t.v` alone; `main` stores the literal's leaves in a block around the
+# call. The leaf-ABI wrapper nothing calls is gone.
 struct Inner:
     a: i32
     b: i32

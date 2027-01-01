@@ -1,7 +1,8 @@
 # @dump: wat
 # @build: dev program | release program
 # @helpers: app/main/read
-# The dynamic read uses the drive slot and discards its proven-zero frame, without a suspension point.
+# expected: The dynamic read uses the drive slot and discards its proven-zero
+# frame, without a suspension point.
 use std.meta.inline
 
 trait Read:

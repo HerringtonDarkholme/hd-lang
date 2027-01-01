@@ -1,6 +1,7 @@
 # @dump: stdout wat
 # @build: std dev program | std release program
-# A pure build constant needs no local or empty guard. Other operand effects run.
+# expected: A pure build constant needs no local or empty guard. Other operand
+# effects run.
 use std.testing.assert
 
 @intrinsic("threads_reachable")

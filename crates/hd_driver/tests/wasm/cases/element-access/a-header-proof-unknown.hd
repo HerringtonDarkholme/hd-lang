@@ -2,10 +2,9 @@
 # @build: v8 release std
 use std.rt.bytes.panic_with
 
-# The header is `&mut`: a shared `&Header` is unchanged whatever the
-# loop writes, so its reads load once before the loop (#1706).
-# Unknown raw storage may alias the header. A write into one parameter's
-# buffer preserves only that parameter's header, not another parameter's.
+# expected: a raw pointer may lie in the header, so each round loads
+# `header.length` again after the write through it. The header is `&mut`: a
+# shared `&Header` is unchanged whatever the loop writes (#1706).
 use std.rt.memory.{Buffer, Ptr}
 
 struct Header:

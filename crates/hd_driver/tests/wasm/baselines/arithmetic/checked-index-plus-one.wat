@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (func $next (param $j i32) (result i32)
-    ;; 5 |     j + 1
+    ;; 6 |     j + 1
     local.get $j
     i32.const -2
     i32.gt_u

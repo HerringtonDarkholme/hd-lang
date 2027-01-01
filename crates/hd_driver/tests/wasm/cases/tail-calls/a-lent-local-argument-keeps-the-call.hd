@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: release
-# The argument is a loan of the caller's local `x`, so the call stays a
-# `call` (#2422), though the backend passes `x`'s value.
+# expected: The argument is a loan of the caller's local `x`, so the call
+# stays a `call` (#2422), though the backend passes `x`'s value.
 use std.meta.inline
 
 @inline(.Never)

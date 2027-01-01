@@ -1,8 +1,9 @@
 # @dump: wat
 # @build: dev | release
-# `add` is returned and never called: it keeps its code in each build. `local` at
-# `i32` is a plain closure (#2104): the optimizer copies it into its one call and
-# nothing reads it after, so only dev keeps it. No body names a type for `unused`.
+# expected: `add` is returned and never called: it keeps its code in each
+# build. `local` at `i32` is a plain closure (#2104): the optimizer copies it
+# into its one call and nothing reads it after, so only dev keeps it. No body
+# names a type for `unused`.
 fn identity[T](value: T, n: i32) -> T:
     if n > 0: identity(value, n - 1) else: value
 fn unused[T](value: T) -> T:

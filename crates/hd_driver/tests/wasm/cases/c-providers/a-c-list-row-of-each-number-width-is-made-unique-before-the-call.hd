@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: program
 # @c-host: main.Disk
-# A `&mut List` of each C number row crosses as its elements' address and
-# length, the list made its own first, which copies its elements at their
-# width; a method returning `void` gives the import no result
+# expected: A `&mut List` of each C number row crosses as its elements'
+# address and length, the list made its own first, which copies its elements
+# at their width; a method returning `void` gives the import no result
 # (module.host.package.c-types).
 @host
 pub trait Disk:

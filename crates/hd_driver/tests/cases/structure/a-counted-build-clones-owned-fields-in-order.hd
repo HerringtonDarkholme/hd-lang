@@ -1,7 +1,7 @@
 # @dump: wat stdout
 # @build: release
 # @helper: std/core/impl[T] Clone for T by Structure.clone
-# A non-Copy member makes this a structural build. The five-member
+# expected: A non-Copy member makes this a structural build. The five-member
 # traversal should have one list clone, no directory and no loop.
 struct Row:
     a: i64

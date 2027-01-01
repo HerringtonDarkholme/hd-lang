@@ -1,8 +1,8 @@
 # @dump: wat
 # @build: v8 release
-# A function of the program's own may change the length of the list it
-# is lent (`shorten` pops), so `counts[x]` below the clamped `e` keeps
-# its check.
+# expected: A function of the program's own may change the length of the list
+# it is lent (`shorten` pops), so `counts[x]` below the clamped `e` keeps its
+# check.
 fn shorten(xs: &mut List[u8]) -> void:
     let _ = xs.pop()
 

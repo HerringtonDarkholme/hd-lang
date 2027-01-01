@@ -1,6 +1,7 @@
 # @dump: wat
 # @build: release
-# `xs` is dropped after the call, so the call stays a `call` (#2422).
+# expected: `xs` is dropped after the call, so the call stays a `call`
+# (#2422).
 use std.meta.inline
 
 @inline(.Never)

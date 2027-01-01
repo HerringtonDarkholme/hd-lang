@@ -1,11 +1,10 @@
 # @dump: wat
+# @helpers: std/rt.alloc/release_value
 # @build: std
-# A local over 16 values with a `Drop` hook stays in a frame slot
-# (#2031): `mk`'s result is written in place, and its drop, under the
-# local's TIR flag (constant here, so the optimizer drops its test),
-# copies it into a heap frame, runs `Big`'s hook witness there
-# (`rt:hooks_at`), copies it back and releases its fields from the
-# slot.
+# expected: a local over 16 values with a `Drop` hook stays in the frame
+# (#2031): `mk` writes its result there, and the drop at the exit gives its
+# address to `Big`'s release, which runs the hooks and releases the fields.
+# Its drop flag is the constant 1 here.
 use std.rt.Drop
 
 struct Part:

@@ -1,6 +1,6 @@
 # @dump: wat
-# `r` takes an exclusive loan on the `Cell` (adds 0x200000 to its header)
-# when it is bound, and gives it back after its last use. The write
+# expected: `r` takes an exclusive loan on the `Cell` (adds 0x200000 to its
+# header) when it is bound, and gives it back after its last use. The write
 # through `p`, the loan's own pointer, compares the state with `p`'s own
 # loans; the write through `alias` compares it with 0.
 struct Cell:

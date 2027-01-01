@@ -8,7 +8,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
   (func $moved (param $o i32) (result i32) (local $t0 i32) (local $t3 i32) (local $t1 i32) (local $t2 i32) (local $t4 i64)
-    ;; 68 |     keep(o.big.part) + o.v
+    ;; 67 |     keep(o.big.part) + o.v
     i32.const 1
     local.set $t0
     local.get $o

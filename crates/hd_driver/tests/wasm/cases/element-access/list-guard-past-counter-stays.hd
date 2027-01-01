@@ -1,7 +1,8 @@
 # @dump: wat
 # @build: v8 release
-# `i + 1` may reach the length, so its guard stays; `items[i]`'s goes.
-# `len` and the buffer address load once, before the loop (#1689, #2368).
+# expected: `i + 1` may reach the length, so its guard stays; `items[i]`'s
+# goes. `len` and the buffer address load once, before the loop (#1689,
+# #2368).
 
 fn pairs(items: &List[i32]) -> i32:
     let total = +0

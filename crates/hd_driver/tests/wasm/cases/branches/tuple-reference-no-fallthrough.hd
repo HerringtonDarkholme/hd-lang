@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 dev
-# Rule 19 must know runtime call shapes before helper bodies are reached:
-# `main_like` emits no fallthrough `br 0` branches.
+# expected: Rule 19 must know runtime call shapes before helper bodies are
+# reached: `main_like` emits no fallthrough `br 0` branches.
 use std.meta.cold
 
 fn read(value: (&i32, i32)) -> i32:

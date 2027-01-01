@@ -1,5 +1,6 @@
 # @dump: wat
-# Emitter: the Wasm instructions that come from a subject (`wat`).
+# expected: `index` gives the element's address, and one `f64.load` reads the
+# field there.
 struct Body:
     x: f64
     vx: f64

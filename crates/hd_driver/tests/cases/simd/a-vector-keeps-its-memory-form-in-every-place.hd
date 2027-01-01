@@ -1,7 +1,7 @@
 # @dump: stdout wat
 # @build: std | std,release
-# A vector's memory form (types.simd.layout): `N * size_of(T)` bytes,
-# aligned to the smaller of that and 16, the same in a struct field, a
+# expected: A vector's memory form (types.simd.layout): `N * size_of(T)`
+# bytes, aligned to the smaller of that and 16, the same in a struct field, a
 # list element, a closure capture and a suspension's frame. Until stage 3
 # gives `std.simd` its bodies, the vector is read from bytes in memory.
 use std.rt.memory.{Ptr, address_of, align_of, load_u8, room, size_of, store_u8}

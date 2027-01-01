@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: release
-# Nothing calls `ready`, which has code to start it and to poll it. It never waits,
-# so there is nothing to cancel; one that waits has code for that, and to drop it
-# (`counts/a-materialized-frame-copies-its-row`).
+# expected: Nothing calls `ready`, which has code to start it and to poll it.
+# It never waits, so there is nothing to cancel; one that waits has code for
+# that, and to drop it (`counts/a-materialized-frame-copies-its-row`).
 fn ready!() -> i32: 42

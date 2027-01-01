@@ -4,7 +4,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $recursive#1 (param $env i32) (param $n i32) (param $ctx i32) (result i32) (local $t1 i32) (local $t0 i64)
-    ;; 7 |         if n == 0: 0 else: n + sum(n - 1)
+    ;; 8 |         if n == 0: 0 else: n + sum(n - 1)
     local.get $n
     i32.eqz
     if
@@ -38,7 +38,7 @@
         call $rt:panic
         unreachable
       end
-    ;; 6 |     sum := fn(n: i32) -> i32:
+    ;; 7 |     sum := fn(n: i32) -> i32:
     end
     local.get $t1
   )

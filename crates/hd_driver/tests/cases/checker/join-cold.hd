@@ -1,4 +1,7 @@
 # @dump: tir wat
+# expected: `join(ready())` runs nothing of the join: it takes `ready`'s
+# suspension into one cold frame, whose poll, cancel and drop are made beside
+# it, and returns that.
 use std.task.join
 
 fn ready!() -> usize:

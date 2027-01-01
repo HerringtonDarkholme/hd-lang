@@ -1,5 +1,5 @@
 # @dump: wat
-# A library skip forwards its string through the supplied runner and
+# expected: A library skip forwards its string through the supplied runner and
 # has an unreachable continuation, without adding a guest cleanup path.
 use std.testing.{skip, TestRunner}
 

@@ -256,7 +256,7 @@ it "m96" m96.hd:6
 it "m97" m97.hd:6
 it "m98" m98.hd:6
 it "m99" m99.hd:6
-it "main" main.hd:15
+it "main" main.hd:16
 -- results
 m1: {"status":0,"trapped":false,"stdout":"","stderr":""}
 m10: {"status":0,"trapped":false,"stdout":"","stderr":""}

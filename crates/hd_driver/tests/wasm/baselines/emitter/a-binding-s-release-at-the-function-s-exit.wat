@@ -3,7 +3,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $count (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $t0 i32)
     ;; ...
-    ;; 7 |     ys := xs
+    ;; 8 |     ys := xs
     local.get $t0
     local.get $xs.buffer.ptr
     i32.store $heap offset=8

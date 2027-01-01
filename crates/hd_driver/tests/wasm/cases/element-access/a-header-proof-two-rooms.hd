@@ -2,8 +2,8 @@
 # @build: v8 release std
 use std.rt.bytes.panic_with
 
-# Unknown raw storage may alias the header. A write into one parameter's
-# buffer preserves only that parameter's header, not another parameter's.
+# expected: two `&mut` parameters share no memory, so neither write can
+# change `first.length`, and the loop reads it once, in front of it.
 use std.rt.memory.{Buffer, Ptr}
 
 struct Header:

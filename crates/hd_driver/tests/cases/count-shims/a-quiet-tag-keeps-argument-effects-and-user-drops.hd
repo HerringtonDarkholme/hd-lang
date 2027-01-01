@@ -1,6 +1,6 @@
 # @dump: wat stdout
 # @build: std, release, checked
-# A known quiet case needs no count shim. Its argument still runs,
+# expected: A known quiet case needs no count shim. Its argument still runs,
 # and a destructor on the enum itself can observe even the empty case.
 use std.rt.Drop
 

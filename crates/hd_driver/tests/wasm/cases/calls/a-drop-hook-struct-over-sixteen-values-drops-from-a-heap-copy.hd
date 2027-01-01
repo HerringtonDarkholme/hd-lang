@@ -1,10 +1,10 @@
 # @dump: wat
+# @helpers: std/rt.alloc/release_value
 # @build: std
-# A struct over 16 values with a `Drop` hook passes by address (#2031).
-# `consume`'s exit copies its parameter into a heap frame
-# (`rt:heap_frame`, one `memory.copy`), runs `Big`'s hook witness there
-# (`rt:hooks_at`: its own hook, then `part`'s), copies it back and
-# releases `name` and `part.id` from the address.
+# expected: a struct over 16 values with a `Drop` hook passes by address
+# (#2031), and so does its release: `consume` gives the address to `Big`'s
+# release, which runs `Big`'s hook, then `part`'s, and releases `name` and
+# `part.id`.
 use std.rt.Drop
 
 struct Part:

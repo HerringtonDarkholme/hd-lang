@@ -1,8 +1,9 @@
 # @dump: wat
 # @build: release
-# `x` lives in a shadow-stack frame, and no argument of the last call
-# points into it: the frame is given back before the `return_call`
-# (#2422), and the restore after it goes.
+# expected: `x` lives in a shadow-stack frame, and no argument of the last
+# call points into it: the frame is given back before the `return_call`
+# (#2422), and the restore after it goes. Today the frame is given back, and
+# the call stays a `call`.
 use std.meta.inline
 
 @inline(.Never)

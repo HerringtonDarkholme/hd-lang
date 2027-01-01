@@ -1,5 +1,7 @@
 # @dump: wat stdout
 # @build: std checked program | std release checked program
+# expected: a program that names `path_is_windows` and never calls it asks the
+# host nothing.
 use std.rt.path_is_windows
 
 pub fn main() -> void $ Console:

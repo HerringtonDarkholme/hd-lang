@@ -1,6 +1,6 @@
 # @dump: stdout wat
 # @build: dev | checked | release | release checked
-# A known callback is captured through two nested closure bodies.
+# expected: A known callback is captured through two nested closure bodies.
 use std.meta.inline
 
 @inline(.Never)

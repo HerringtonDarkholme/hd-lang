@@ -2,7 +2,7 @@
 == @build: dev
 (module
   (func $probe_builtin (param $x f64) (result f64)
-    ;; 85 |     x.sqrt() + x.abs() + x.floor() + x.ceil() + x.trunc() + x.round_ties_even() + x.copysign(1.0)
+    ;; 87 |     x.sqrt() + x.abs() + x.floor() + x.ceil() + x.trunc() + x.round_ties_even() + x.copysign(1.0)
     local.get $x
     f64.sqrt
     local.get $x
@@ -29,7 +29,7 @@
 == @build: checked
 (module
   (func $probe_builtin (param $x f64) (result f64)
-    ;; 85 |     x.sqrt() + x.abs() + x.floor() + x.ceil() + x.trunc() + x.round_ties_even() + x.copysign(1.0)
+    ;; 87 |     x.sqrt() + x.abs() + x.floor() + x.ceil() + x.trunc() + x.round_ties_even() + x.copysign(1.0)
     local.get $x
     f64.sqrt
     local.get $x
@@ -56,7 +56,7 @@
 == @build: release
 (module
   (func $probe_builtin (param $x f64) (result f64)
-    ;; 85 |     x.sqrt() + x.abs() + x.floor() + x.ceil() + x.trunc() + x.round_ties_even() + x.copysign(1.0)
+    ;; 87 |     x.sqrt() + x.abs() + x.floor() + x.ceil() + x.trunc() + x.round_ties_even() + x.copysign(1.0)
     local.get $x
     f64.sqrt
     local.get $x

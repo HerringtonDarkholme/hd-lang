@@ -1,6 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# A copied reference keeps the old referent when its holder changes before the loop.
+# expected: A copied reference keeps the old referent when its holder changes
+# before the loop.
 struct Header['a]:
     items: &'a List[usize]
 

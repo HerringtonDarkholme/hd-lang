@@ -8,7 +8,7 @@
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $left (param $text.0 i32) (param $text.1 i32) (param $start i32) (param $end i32) (param $needle.0 i32) (param $needle.1 i32) (result i32) (local $self.1 i32) (local $size i32) (local $t0 i32)
     ;; ...
-    ;; 6 |     same := text.slice(start, end) == needle
+    ;; 8 |     same := text.slice(start, end) == needle
     local.get $t0
     i32.load $heap offset=12
     local.set $text.0

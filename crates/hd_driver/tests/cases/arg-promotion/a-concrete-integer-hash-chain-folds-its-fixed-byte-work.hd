@@ -1,7 +1,7 @@
 # @dump: own wat
 # @build: v8 release
-# The concrete integer hash chain is inline, with no call and no byte loop:
-# one four-byte word enters the sponge, and `finish` folds it.
+# expected: The concrete integer hash chain is inline, with no call and no
+# byte loop: one four-byte word enters the sponge, and `finish` folds it.
 use std.hash.hash_of
 
 fn digest(value: usize) -> u64:

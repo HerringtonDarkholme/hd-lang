@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (func $rotate (param $perm i32) (param $r i32) (local $t6 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t4 i32) (local $t5 i32)
-    ;; 6 |     for i in 0..r:
+    ;; 7 |     for i in 0..r:
     local.get $perm
     i32.load $heap offset=8
     local.tee $t0
@@ -145,7 +145,7 @@
         i32.const 1
         i32.add
         local.set $t6
-    ;; 7 |         perm[i] = perm[i + 1]
+    ;; 8 |         perm[i] = perm[i + 1]
         local.get $t2
         local.get $perm
         i32.const 8
@@ -160,7 +160,7 @@
         i32.add
         i64.load $heap
         i64.store $heap
-    ;; 6 |     for i in 0..r:
+    ;; 7 |     for i in 0..r:
         br 1
       end
     end
@@ -177,7 +177,7 @@
     i32.add
     i32.le_u
     if
-    ;; 7 |         perm[i] = perm[i + 1]
+    ;; 8 |         perm[i] = perm[i + 1]
       call $rt:panic
       unreachable
     end

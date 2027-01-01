@@ -5,7 +5,7 @@
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $grow (param $n i32) (result i64) (local $t2 i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity'2 i32) (local $xs.len i32) (local $t0 i32) (local $t1 i32) (local $xs.buffer.capacity'1 i32) (local $sum i64) (local $value i64)
     ;; ...
-    ;; 12 |     for i in 0..n:
+    ;; 11 |     for i in 0..n:
     loop
       local.get $t0
       local.get $n
@@ -16,7 +16,7 @@
         i32.const 1
         i32.add
         local.set $t0
-    ;; 13 |         sum += xs[i]
+    ;; 12 |         sum += xs[i]
         local.get $xs.buffer.capacity'1
         local.get $xs.len
         i32.ge_u
@@ -33,7 +33,7 @@
         i64.load $heap
         i64.add
         local.tee $sum
-    ;; 14 |         xs.push(sum)
+    ;; 13 |         xs.push(sum)
         local.set $value
         local.get $xs.len
         local.get $xs.buffer.capacity'2
@@ -72,7 +72,7 @@
         i32.const 1
         i32.add
         local.set $xs.len
-    ;; 12 |     for i in 0..n:
+    ;; 11 |     for i in 0..n:
         br 1
       end
     end

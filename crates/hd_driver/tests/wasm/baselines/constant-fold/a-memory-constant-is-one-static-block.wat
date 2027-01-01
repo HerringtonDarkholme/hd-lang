@@ -5,19 +5,19 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $make4 (param $t0 i32)
-    ;; 24 |     (make3(), make3())
+    ;; 25 |     (make3(), make3())
     local.get $t0
     i32.const 144 ;; &bytes[128]
     i32.const 128
     memory.copy $heap $heap
   )
   (func $make0 (result i32 i32)
-    ;; 12 |     (1, 2)
+    ;; 13 |     (1, 2)
     i32.const 1
     i32.const 2
   )
   (func $make3 (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)
-    ;; 21 |     (make2(), make2())
+    ;; 22 |     (make2(), make2())
     i32.const 1
     i32.const 2
     i32.const 1
@@ -36,7 +36,7 @@
     i32.const 2
   )
   (func $make2 (result i32 i32 i32 i32 i32 i32 i32 i32)
-    ;; 18 |     (make1(), make1())
+    ;; 19 |     (make1(), make1())
     i32.const 1
     i32.const 2
     i32.const 1
@@ -47,14 +47,14 @@
     i32.const 2
   )
   (func $make1 (result i32 i32 i32 i32)
-    ;; 15 |     (make0(), make0())
+    ;; 16 |     (make0(), make0())
     i32.const 1
     i32.const 2
     i32.const 1
     i32.const 2
   )
   (func $use (result i32) (local $t0 i32)
-    ;; 33 |     first(make4())
+    ;; 34 |     first(make4())
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -89,7 +89,7 @@
     global.set $stack
   )
   (func $first (param $v i32) (result i32) (local $t0 i32)
-    ;; 30 |     keep(v)._0._0._0._0._0
+    ;; 31 |     keep(v)._0._0._0._0._0
     global.get $stack
     global.get $stack_limit
     i32.sub

@@ -1,7 +1,8 @@
 # @dump: own wat stdout
 # @build: dev | checked | release
-# A last-use counted capture transfers its reference into the inline closure.
-# Its source local is cleared; invoking the closure reads the live string.
+# expected: A last-use counted capture transfers its reference into the inline
+# closure. Its source local is cleared; invoking the closure reads the live
+# string.
 use std.meta.cold
 use std.ops.Fn
 

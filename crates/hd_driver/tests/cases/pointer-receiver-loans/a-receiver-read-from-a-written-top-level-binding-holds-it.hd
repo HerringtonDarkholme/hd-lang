@@ -1,7 +1,7 @@
 # @dump: wat
-# A `*T` receiver read from a top-level binding some function writes
-# makes the binding an object, with a header before its slot, and takes
-# a shared call loan on it for the call (`ref.excl.alias.global`).
+# expected: A `*T` receiver read from a top-level binding some function writes
+# makes the binding an object, with a header before its slot, and takes a
+# shared call loan on it for the call (`ref.excl.alias.global`).
 struct Held:
     name: string
 

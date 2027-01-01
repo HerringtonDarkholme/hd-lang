@@ -1,4 +1,5 @@
 # @dump: wat
+# expected: with no subject mark, the view shows each function of the file.
 
 fn first(value: i32) -> i32:
     copy := value + 1

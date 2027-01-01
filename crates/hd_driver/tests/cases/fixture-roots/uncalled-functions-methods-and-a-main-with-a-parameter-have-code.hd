@@ -1,8 +1,9 @@
 # @dump: wat stdout
 # @build: dev | release
-# A `wat` case has no entry, so nothing calls its functions: each has its code,
-# a `main` that no program could start among them, and the module exports none.
-# The program of the same text is refused, whatever the case left in the cache.
+# expected: A `wat` case has no entry, so nothing calls its functions: each
+# has its code, a `main` that no program could start among them, and the
+# module exports none. The program of the same text is refused, whatever the
+# case left in the cache.
 pub struct Point:
     x: i32
 

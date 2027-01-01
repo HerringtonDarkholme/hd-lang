@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: v8 release
-# A promoted `box(e) as *dyn Trait` passed through inlined functions
-# (`BLOCK` / `SCOPE`) and a chain of more than 16 copies stays an
-# uncounted frame object in `Body.frame_objects`, with no `rt:new`,
-# `retain`, or `rt:release_ref`.
+# expected: A promoted `box(e) as *dyn Trait` passed through inlined functions
+# (`BLOCK` / `SCOPE`) and a chain of more than 16 copies stays an uncounted
+# frame object in `Body.frame_objects`, with no `rt:new`, `retain`, or
+# `rt:release_ref`.
 use std.meta.inline
 
 trait Meter:

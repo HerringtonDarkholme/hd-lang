@@ -1,9 +1,9 @@
 # @dump: wat stdout
 # @build: v8 release
 # @helper: app/main/impl HasFacts for Record by Structure.structure handle 0 0
-# The facts of a field's handle are made once: the cell keeps the buffer that
-# it fills, and the only count that the handle adds is that of the copy it
-# returns.
+# expected: The facts of a field's handle are made once: the cell keeps the
+# buffer that it fills, and the only count that the handle adds is that of the
+# copy it returns.
 use std.meta.annotate
 use std.meta.{Field, Structure, Variant, Walker}
 

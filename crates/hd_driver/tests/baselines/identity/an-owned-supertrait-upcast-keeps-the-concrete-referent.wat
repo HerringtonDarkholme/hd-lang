@@ -6,22 +6,22 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $make (result i32 i32) (local $t0 i32)
-    ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
+    ;; 14 |     let original: *dyn Error = box(UserError { count: 3 })
     i32.const 4
     i32.const 0
     call $rt:new/class-1
     local.tee $t0
     i32.const 3
     i32.store $heap
-    ;; 14 |     original
+    ;; 15 |     original
     local.get $t0
     call $retain
-    ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
+    ;; 14 |     let original: *dyn Error = box(UserError { count: 3 })
     local.get $t0
-    ;; 14 |     original
+    ;; 15 |     original
     i32.const 516 ;; &vtable[]
     i32.load $heap offset=4
-    ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
+    ;; 14 |     let original: *dyn Error = box(UserError { count: 3 })
     local.get $t0
     call $rt:release_known
   )
@@ -33,22 +33,22 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $make (result i32 i32) (local $t0 i32)
-    ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
+    ;; 14 |     let original: *dyn Error = box(UserError { count: 3 })
     i32.const 4
     i32.const 0
     call $rt:new
     local.tee $t0
     i32.const 3
     i32.store $heap
-    ;; 14 |     original
+    ;; 15 |     original
     local.get $t0
     call $retain
-    ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
+    ;; 14 |     let original: *dyn Error = box(UserError { count: 3 })
     local.get $t0
-    ;; 14 |     original
+    ;; 15 |     original
     i32.const 948 ;; &vtable[]
     i32.load $heap offset=4
-    ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
+    ;; 14 |     let original: *dyn Error = box(UserError { count: 3 })
     local.get $t0
     call $rt:release_known
   )

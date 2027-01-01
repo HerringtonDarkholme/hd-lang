@@ -4,7 +4,7 @@
   (func $first (param $xs.buffer.ptr i32) (param $xs.buffer.capacity'1 i32) (param $xs.len'1 i32) (param $c i32) (result i32) (local $t0 i32) (local $xs.len'2 i32) (local $t1 i32) (local $xs.buffer.capacity'2 i32)
     ;; ...
     if
-    ;; 9 |         ys := xs
+    ;; 10 |         ys := xs
       local.get $xs.buffer.ptr
       local.set $c
       local.get $xs.buffer.capacity'1

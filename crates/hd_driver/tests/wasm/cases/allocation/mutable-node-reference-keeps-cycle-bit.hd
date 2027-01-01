@@ -1,6 +1,7 @@
 # @dump: wat
 # @build: release
-# A mutable counted reference can write a back edge into an existing Node.
+# expected: A mutable counted reference can write a back edge into an existing
+# Node.
 
 struct Node:
     next: (*Node)?

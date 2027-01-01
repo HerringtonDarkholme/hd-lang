@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: v8 release
-# Cold construction's call-scoped loans end before the first drive.
+# expected: Cold construction's call-scoped loans end before the first drive.
 # The alias may write after construction, as it can with an unfused poll.
 use std.task.block_on
 

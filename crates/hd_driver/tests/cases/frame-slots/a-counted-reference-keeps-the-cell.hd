@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# `keep` takes a counted `*mut Tally`, which may outlive the call, so
-# `tally` keeps its counted cell.
+# expected: `keep` takes a counted `*mut Tally`, which may outlive the call,
+# so `tally` keeps its counted cell.
 struct Tally:
     n: i64
 

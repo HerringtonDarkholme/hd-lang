@@ -2,11 +2,11 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (func $second (result i32)
-    ;; 7 | fn second() -> i32: +3
+    ;; 8 | fn second() -> i32: +3
     i32.const 3
   )
   (func $first (param $value i32) (result i32)
-    ;; 4 |     copy := value + 1
+    ;; 5 |     copy := value + 1
     local.get $value
     i32.const 2147483646
     i32.gt_s
@@ -18,7 +18,7 @@
     i32.const 1
     i32.add
     local.tee $value
-    ;; 5 |     copy + 2
+    ;; 6 |     copy + 2
     i32.const 2147483645
     i32.gt_s
     if

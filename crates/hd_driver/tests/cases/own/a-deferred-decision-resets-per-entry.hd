@@ -1,5 +1,8 @@
 # @dump: own wat
 # @build: v8 release
+# expected: `xs` has one owner, so no round and no element store tests or
+# copies its buffer, although `tick` runs between the rounds; the last read of
+# `xs[0]` keeps its bounds check.
 use std.meta.inline
 
 @inline(.Never)

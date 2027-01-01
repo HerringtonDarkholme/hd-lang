@@ -1,7 +1,8 @@
 # @dump: wat
 # @repl: 4
-# A pure expression input shows the named function and its concrete signature.
-# Earlier-input declarations include both ordinary and generic functions.
+# expected: A pure expression input shows the named function and its concrete
+# signature. Earlier-input declarations include both ordinary and generic
+# functions.
 identity::[i32]
 # @input: 1
 fn double(value: i32) -> i32:

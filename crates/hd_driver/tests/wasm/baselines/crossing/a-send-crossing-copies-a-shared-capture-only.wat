@@ -10,13 +10,13 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $scalar (param $size i32) (result i32)
-    ;; 27 |     run(fn() -> i32: size + 1)
+    ;; 26 |     run(fn() -> i32: size + 1)
     local.get $size
     i32.const 1
     i32.add
   )
   (func $moved (param $size i32) (result i32) (local $t0 i32) (local $t1 i32)
-    ;; 23 |     items := [size, size]
+    ;; 22 |     items := [size, size]
     i32.const 16
     call $alloc
     local.tee $t0
@@ -34,11 +34,11 @@
     local.get $t0
     local.get $size
     i32.store $heap offset=4
-    ;; 24 |     run(fn() -> usize: items.len())
+    ;; 23 |     run(fn() -> usize: items.len())
     i32.const 2
     local.set $size
     i32.const 2
-    ;; 23 |     items := [size, size]
+    ;; 22 |     items := [size, size]
     local.tee $t1
     if
       local.get $t0
@@ -50,7 +50,7 @@
     local.get $size
   )
   (func $shared (param $items.buffer.ptr i32) (param $items.buffer.capacity i32) (param $items.len i32) (result i32) (local $t0 i32)
-    ;; 16 |     let mut kept = items
+    ;; 15 |     let mut kept = items
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -77,7 +77,7 @@
     local.get $t0
     local.get $items.len
     i32.store $heap offset=16
-    ;; 17 |     kept.push(1)
+    ;; 16 |     kept.push(1)
     local.get $t0
     i32.load $heap offset=16
     local.tee $items.buffer.ptr
@@ -104,9 +104,9 @@
     i32.const 1
     i32.add
     i32.store $heap offset=16
-    ;; 19 |     n := run(fn() -> usize: copy.len())
+    ;; 18 |     n := run(fn() -> usize: copy.len())
     local.get $t0
-    ;; 18 |     copy := kept.clone()
+    ;; 17 |     copy := kept.clone()
     local.get $t0
     i32.const 8
     i32.add
@@ -116,11 +116,11 @@
     call $"impl[T < Clone] List[T] #2.cloned[i32]"
     local.set $items.buffer.ptr
     local.set $items.buffer.capacity
-    ;; 16 |     let mut kept = items
+    ;; 15 |     let mut kept = items
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
-    ;; 19 |     n := run(fn() -> usize: copy.len())
+    ;; 18 |     n := run(fn() -> usize: copy.len())
     i32.store $heap offset=32
     local.get $t0
     local.get $items.buffer.capacity
@@ -135,7 +135,7 @@
     i32.load $heap offset=32
     local.get $t0
     i32.load $heap offset=36
-    ;; 20 |     n + kept.len()
+    ;; 19 |     n + kept.len()
     local.set $items.buffer.capacity
     local.set $items.len
     local.get $items.buffer.capacity
@@ -154,7 +154,7 @@
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[i32]"
     i32.add
-    ;; 16 |     let mut kept = items
+    ;; 15 |     let mut kept = items
     local.get $t0
     i32.const 48
     i32.add

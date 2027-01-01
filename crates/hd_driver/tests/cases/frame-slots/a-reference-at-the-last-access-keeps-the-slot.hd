@@ -1,10 +1,10 @@
 # @dump: wat
 # @build: v8 release
-# `first(&bodies)` is the last access of `bodies`, so the move pass makes
-# that reference take the local (`Ref take`) and deletes the local's drop.
-# `bodies` still lives in a slot of the frame (§23.38): no `rt:new` cell,
-# no count of the reference around `advance` in the loop. The reference's
-# drop after `first` releases the value in the slot.
+# expected: `first(&bodies)` is the last access of `bodies`, so the move pass
+# makes that reference take the local (`Ref take`) and deletes the local's
+# drop. `bodies` still lives in a slot of the frame (§23.38): no `rt:new`
+# cell, no count of the reference around `advance` in the loop. The
+# reference's drop after `first` releases the value in the slot.
 struct Body:
     x: f64
     vx: f64

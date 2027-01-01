@@ -4,14 +4,14 @@
   (import "fixture" "println[u32]" (func $"println[u32]" (param i32 i32 i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
-    ;; 20 |     println(add(4294967295u32, 1u32))
+    ;; 21 |     println(add(4294967295u32, 1u32))
     i32.const -1
     i32.const 1
     call $"add[u32]"
     local.get $provider0
     local.get $provider0.vtable
     call $"println[u32]"
-    ;; 21 |     println(add(2147483647i32, 1i32))
+    ;; 22 |     println(add(2147483647i32, 1i32))
     i32.const 2147483647
     i32.const 1
     call $"add[u32]"
@@ -20,7 +20,7 @@
     call $"println[i32]"
   )
   (func $"add[u32]" (param $left i32) (param $right i32) (result i32)
-    ;; 17 |     left.plus(right)
+    ;; 18 |     left.plus(right)
     local.get $left
     local.get $right
     i32.add
@@ -31,14 +31,14 @@
   (import "fixture" "println[u32]" (func $"println[u32]" (param i32 i32 i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
-    ;; 20 |     println(add(4294967295u32, 1u32))
+    ;; 21 |     println(add(4294967295u32, 1u32))
     i32.const -1
     i32.const 1
     call $"add[u32]"
     local.get $provider0
     local.get $provider0.vtable
     call $"println[u32]"
-    ;; 21 |     println(add(2147483647i32, 1i32))
+    ;; 22 |     println(add(2147483647i32, 1i32))
     i32.const 2147483647
     i32.const 1
     call $"add[u32]"
@@ -47,7 +47,7 @@
     call $"println[i32]"
   )
   (func $"add[u32]" (param $left i32) (param $right i32) (result i32)
-    ;; 17 |     left.plus(right)
+    ;; 18 |     left.plus(right)
     local.get $left
     local.get $right
     i32.add
@@ -58,14 +58,14 @@
   (import "fixture" "println[u32]" (func $"println[u32]" (param i32 i32 i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
-    ;; 20 |     println(add(4294967295u32, 1u32))
+    ;; 21 |     println(add(4294967295u32, 1u32))
     i32.const -1
     i32.const 1
     call $"add[u32]"
     local.get $provider0
     local.get $provider0.vtable
     call $"println[u32]"
-    ;; 21 |     println(add(2147483647i32, 1i32))
+    ;; 22 |     println(add(2147483647i32, 1i32))
     i32.const 2147483647
     i32.const 1
     call $"add[u32]"
@@ -74,7 +74,7 @@
     call $"println[i32]"
   )
   (func $"add[u32]" (param $left i32) (param $right i32) (result i32)
-    ;; 17 |     left.plus(right)
+    ;; 18 |     left.plus(right)
     local.get $left
     local.get $right
     i32.add
@@ -85,14 +85,14 @@
   (import "fixture" "println[u32]" (func $"println[u32]" (param i32 i32 i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
-    ;; 20 |     println(add(4294967295u32, 1u32))
+    ;; 21 |     println(add(4294967295u32, 1u32))
     i32.const -1
     i32.const 1
     call $"add[u32]"
     local.get $provider0
     local.get $provider0.vtable
     call $"println[u32]"
-    ;; 21 |     println(add(2147483647i32, 1i32))
+    ;; 22 |     println(add(2147483647i32, 1i32))
     i32.const 2147483647
     i32.const 1
     call $"add[u32]"
@@ -101,7 +101,7 @@
     call $"println[i32]"
   )
   (func $"add[u32]" (param $left i32) (param $right i32) (result i32)
-    ;; 17 |     left.plus(right)
+    ;; 18 |     left.plus(right)
     local.get $left
     local.get $right
     i32.add

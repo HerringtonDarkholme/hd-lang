@@ -4,7 +4,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 10 funcref))
   (func $arm (param $provider.0 i32) (param $provider.1 i32) (result i32)
-    ;; 8 |     provider.wait(.Terminate)
+    ;; 9 |     provider.wait(.Terminate)
     local.get $provider.0
     i32.const 1
     local.get $provider.1
@@ -17,7 +17,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 9 funcref))
   (func $arm (param $provider.0 i32) (param $provider.1 i32) (result i32)
-    ;; 8 |     provider.wait(.Terminate)
+    ;; 9 |     provider.wait(.Terminate)
     local.get $provider.0
     i32.const 1
     local.get $provider.1

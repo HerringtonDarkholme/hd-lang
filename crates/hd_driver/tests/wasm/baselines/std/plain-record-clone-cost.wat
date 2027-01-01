@@ -5,7 +5,7 @@
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[(u32, u32, u32, u32, u32, u32, u32, u32)]" (func $"impl[T < Clone] List[T] #2.cloned[(u32, u32, u32, u32, u32, u32, u32, u32)]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $clone_metadata (param $value i32) (result i32 i32 i32)
-    ;; 9 |     value.clone()
+    ;; 10 |     value.clone()
     local.get $value
     i32.const 0
     local.get $value
@@ -13,7 +13,7 @@
     call $"impl[T < Clone] List[T] #2.cloned[std.meta.Target]"
   )
   (func $clone_aes (param $value i32) (result i32 i32 i32)
-    ;; 12 |     value.clone()
+    ;; 13 |     value.clone()
     local.get $value
     i32.const 0
     local.get $value

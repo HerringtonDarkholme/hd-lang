@@ -2,8 +2,8 @@
 # @dump: own counts wat
 > no count operations
 # @build: v8 release
-# A reference made from a pointer, an element or a frame slot is a plain
-# address: its end is a `LoanEnd` and releases no reference count.
+# expected: A reference made from a pointer, an element or a frame slot is a
+# plain address: its end is a `LoanEnd` and releases no reference count.
 
 fn set(xs: &mut List[i32], i: usize, v: i32) -> void:
     match xs.get_mut(i):

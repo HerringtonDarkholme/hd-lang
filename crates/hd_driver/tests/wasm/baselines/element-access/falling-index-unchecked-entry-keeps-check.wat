@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (func $shift (param $items i32) (param $start i32) (local $t0 i32) (local $key i32)
-    ;; 7 |     while j > 0:
+    ;; 8 |     while j > 0:
     local.get $items
     i32.load $heap offset=8
     local.set $t0
@@ -13,7 +13,7 @@
     loop
       local.get $start
       if
-    ;; 8 |         items[j] = items[j - 1]
+    ;; 9 |         items[j] = items[j - 1]
         local.get $start
         local.get $start
         i32.const 1
@@ -45,12 +45,12 @@
         i32.add
         local.get $key
         i32.store $heap
-    ;; 9 |         j = j - 1
+    ;; 10 |         j = j - 1
         local.get $start
         i32.const 1
         i32.sub
         local.set $start
-    ;; 7 |     while j > 0:
+    ;; 8 |     while j > 0:
         br 1
       end
     end

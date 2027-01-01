@@ -4,19 +4,19 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $total (param $b i32) (result i64) (local $i i32) (local $size i32) (local $s i64)
-    ;; 14 |     while i < b.xs.len():
+    ;; 13 |     while i < b.xs.len():
     loop
       local.get $i
       local.get $b
       i32.load $heap offset=8
       i32.lt_u
       if
-    ;; 15 |         if s < 0:
+    ;; 14 |         if s < 0:
         local.get $s
         i64.const 0
         i64.lt_s
         if
-    ;; 16 |             b.xs.push(1)
+    ;; 15 |             b.xs.push(1)
           local.get $b
           i32.load $heap offset=8
           local.tee $size
@@ -41,7 +41,7 @@
           i32.const 1
           i32.add
           i32.store $heap offset=8
-    ;; 17 |         s = s + b.xs[i]
+    ;; 16 |         s = s + b.xs[i]
         end
         local.get $i
         local.get $b
@@ -61,12 +61,12 @@
         i64.load $heap
         i64.add
         local.set $s
-    ;; 18 |         i = i + 1
+    ;; 17 |         i = i + 1
         local.get $i
         i32.const 1
         i32.add
         local.set $i
-    ;; 14 |     while i < b.xs.len():
+    ;; 13 |     while i < b.xs.len():
         br 1
       end
     end

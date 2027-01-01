@@ -1,11 +1,16 @@
 # @dump: wat
+# @calls: app/main/suspended
 # @build: v8 release
-# A capturing closure passed to a callee that suspends (`!`) may be held
-# across the suspension in the callee's frame object, so its environment
+# expected: A capturing closure passed to a callee that suspends (`!`) may be
+# held across the suspension in the callee's frame object, so its environment
 # stays a counted heap object (#2918): the call allocates it (`rt:new`).
-fn later!(f: fn() -> i64) -> i64:
+use std.meta.inline
+use std.time.{Clock, Duration, sleep}
+
+@inline(.Never)
+fn later!(f: fn() -> i64) -> i64 $ Clock:
+    sleep!(Duration::milliseconds(1))
     f()
 
-fn suspended!(label: string) -> i64:
-    # subject
+fn suspended!(label: string) -> i64 $ Clock:
     later!(fn() -> i64: i64(label.len()))

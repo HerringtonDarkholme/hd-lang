@@ -1,5 +1,8 @@
 # @dump: wat
 # @build: v8 release
+# expected: a push compares the length with the room inline, and only a full
+# list calls the cold growth function. The fill in front of the loop is never
+# taken: a new list has no room for it.
 fn fill(n: usize) -> List[bool]:
     let mut flags: List[bool] = []
     # subject

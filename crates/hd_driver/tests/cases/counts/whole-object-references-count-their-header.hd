@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 dev
-# Every `*Node` refers to a whole object, so its counts read the header:
-# `rt:retain_known`, with no page-table search, in dev as in release,
+# expected: Every `*Node` refers to a whole object, so its counts read the
+# header: `rt:retain_known`, with no page-table search, in dev as in release,
 # though the program also refers to a field and an element (#988).
 struct Node:
     left: (*Node)?

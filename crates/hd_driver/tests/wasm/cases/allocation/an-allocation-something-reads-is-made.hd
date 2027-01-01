@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: release
-# #3022's neighbours: an allocation goes only when nothing reads it.
-# `escapes` returns its closure, and `called` passes one to a function
-# that is never inlined, so both build the environment that holds `x`.
-# `summed` reads its list, which stays.
+# expected: #3022's neighbours: an allocation goes only when nothing reads it.
+# `escapes` returns its closure, and `called` passes one to a function that is
+# never inlined, so both build the environment that holds `x`. `summed` reads
+# its list, which stays.
 use std.meta.inline
 
 @inline(.Never)

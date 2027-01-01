@@ -1,8 +1,8 @@
 # @dump: wat
 # @build: program release
-# A suspending entry `main!` with no await point runs as a plain function,
-# so `pkg.opt.prove` proves its counted loop (#2175): the sub-body has no
-# point a resume could enter at. The element read has no bounds check.
+# expected: A suspending entry `main!` with no await point runs as a plain
+# function, so `pkg.opt.prove` proves its counted loop (#2175): the sub-body
+# has no point a resume could enter at. The element read has no bounds check.
 use std.time.Clock
 
 pub fn main!() -> void $ Console + Clock:

@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: v8 release
-# A load through `&mut p` is read once while only other fields of `*p`
-# are written: `p.a` loads once in `apart` and in the loop of
-# `loop_apart`. A store to `p.a` itself, or through a second counted
-# reference that may be `p`, makes the next `p.a` load again.
+# expected: A load through `&mut p` is read once while only other fields of
+# `*p` are written: `p.a` loads once in `apart` and in the loop of
+# `loop_apart`. A store to `p.a` itself, or through a second counted reference
+# that may be `p`, makes the next `p.a` load again.
 struct Pair:
     a: i64
     b: i64

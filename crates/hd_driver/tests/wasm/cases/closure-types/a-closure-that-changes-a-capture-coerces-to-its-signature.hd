@@ -1,7 +1,8 @@
 # @dump: wat
-# A closure that changes a capture, bound by `:=`, has its own type; passed
-# for a `fn() -> void` parameter it becomes a closure object whose payload
-# is the value (`fn.closure.coerce`), and the shared cell of `n` with it.
+# expected: A closure that changes a capture, bound by `:=`, has its own type;
+# passed for a `fn() -> void` parameter it becomes a closure object whose
+# payload is the value (`fn.closure.coerce`), and the shared cell of `n` with
+# it.
 fn run(step: fn() -> void) -> void:
     step()
 

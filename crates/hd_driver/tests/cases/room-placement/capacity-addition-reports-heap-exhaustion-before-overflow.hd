@@ -1,5 +1,7 @@
 # @dump: stdout wat
 # @build: std | std,checked | std,checked,release
+# expected: a sum past `usize` panics with `heap-exhausted` before it can
+# wrap, also in a checked build, whose own overflow panic would come later.
 use std.rt.{collection_capacity_sum}
 
 pub fn main() -> void:

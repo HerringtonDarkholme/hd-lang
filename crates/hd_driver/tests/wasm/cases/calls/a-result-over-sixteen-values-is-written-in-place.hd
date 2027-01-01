@@ -1,9 +1,9 @@
 # @dump: wat
-# A function whose result is a struct of more than 16 values that counts
-# nothing writes it into a block its caller provides (#2031). `mk_outer`
-# passes its own block plus `inner`'s offset to `mk_inner` and stores
-# `v` alone; `mk_inner` stores each leaf of its literal in place; `main`
-# reserves the block and passes it on to `sum`, loading nothing.
+# expected: A function whose result is a struct of more than 16 values that
+# counts nothing writes it into a block its caller provides (#2031).
+# `mk_outer` passes its own block plus `inner`'s offset to `mk_inner` and
+# stores `v` alone; `mk_inner` stores each leaf of its literal in place;
+# `main` reserves the block and passes it on to `sum`, loading nothing.
 struct Inner:
     a: i32
     b: i32

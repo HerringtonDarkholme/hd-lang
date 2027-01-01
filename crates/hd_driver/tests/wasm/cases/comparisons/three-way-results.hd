@@ -1,5 +1,8 @@
 # @dump: wat
 # @build: release
+# expected: an outcome that is only tested is plain comparisons: no `Ordering`
+# is made, and a float's NaN still answers false. Today `less` and `unlike`
+# make one in memory and call the `eq` of `Ordering`.
 use std.cmp.{Ordering, max}
 
 fn less(a: u32, b: u32) -> bool:

@@ -5,14 +5,14 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $second (param $t i32) (result i32)
-    ;; 6 |     read(&t._1)
+    ;; 8 |     read(&t._1)
     local.get $t
     i32.const 4
     i32.add
     call $read
   )
   (func $first_of_local (result i32) (local $t0 i32)
-    ;; 9 |     pair := (+3, +4)
+    ;; 11 |     pair := (+3, +4)
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -36,19 +36,19 @@
     local.get $t0
     i32.const 4
     i32.store $heap offset=12
-    ;; 10 |     read(&pair._0)
+    ;; 12 |     read(&pair._0)
     local.get $t0
     i32.const 8
     i32.add
     call $read
-    ;; 9 |     pair := (+3, +4)
+    ;; 11 |     pair := (+3, +4)
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
   )
   (func $read (param $p i32) (result i32)
-    ;; 3 |     *p
+    ;; 5 |     *p
     local.get $p
     i32.load $heap
   )

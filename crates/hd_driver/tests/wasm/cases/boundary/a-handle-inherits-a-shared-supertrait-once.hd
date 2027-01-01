@@ -2,10 +2,10 @@
 # @build: checked program
 # @profile: serde-vault
 # @helpers: hd:Vault/open hd:Handle/close hd:Handle/read
-# A handle trait inherits `close` from `Closer` twice, through `Stream` and
-# directly. The inherited `close` imports from `hd:Handle`, the handle's
-# own module, once; `Closer`'s vtable is built once and shared by both
-# parents (`walk` in selfhost/src/tables/host.hd).
+# expected: A handle trait inherits `close` from `Closer` twice, through
+# `Stream` and directly. The inherited `close` imports from `hd:Handle`, the
+# handle's own module, once; `Closer`'s vtable is built once and shared by
+# both parents (`walk` in selfhost/src/tables/host.hd).
 pub trait Closer:
     fn close(&mut self) -> i32
 

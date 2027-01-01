@@ -1,9 +1,9 @@
 # @dump: wat
-# A trailing block shares `photo` through a cell (`fn.capture.cell`);
-# the block's capture ends with the call it is passed to
-# (`ref.move.capture.live`), so `show(photo)` moves the value out of the
-# frame cell: no retain of its name, and the zeros the move leaves in the
-# cell release nothing at the cell's drop.
+# expected: A trailing block shares `photo` through a cell
+# (`fn.capture.cell`); the block's capture ends with the call it is passed to
+# (`ref.move.capture.live`), so `show(photo)` moves the value out of the frame
+# cell: no retain of its name, and the zeros the move leaves in the cell
+# release nothing at the cell's drop.
 use std.meta.inline
 use std.ops.Fn
 

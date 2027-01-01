@@ -1,7 +1,8 @@
 # @dump: wat
 # @build: v8 release
-# A call that stays a call takes `c`'s address on every round, so `c` keeps
-# its frame slot: a spill there would copy every field twice per round.
+# expected: A call that stays a call takes `c`'s address on every round, so
+# `c` keeps its frame slot: a spill there would copy every field twice per
+# round.
 use std.meta.inline
 
 struct Counter:

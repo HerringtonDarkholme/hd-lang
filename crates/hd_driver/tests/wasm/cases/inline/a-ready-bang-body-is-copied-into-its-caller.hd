@@ -1,7 +1,8 @@
 # @dump: wat
 # @build: release program
 # @helpers: app/main/caller
-# A driven ready call uses the existing inliner; a cold constructor stays cold.
+# expected: A driven ready call uses the existing inliner; a cold constructor
+# stays cold.
 use std.meta.inline
 
 fn ready!(value: i32) -> i32:

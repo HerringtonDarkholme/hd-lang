@@ -1,10 +1,10 @@
 # @dump: wat
 # @build: v8 release
-# A non-escaping `box(e) as *dyn Trait` whose value stays purely a
-# promoted frame box and is passed only to callees proven to neither
-# retain nor release it lives in the caller's shadow stack frame with no
-# `rt:new` and no `retain`/`release`. Joining it with a heap `*dyn Trait`
-# or passing it to a keeping callee keeps its heap cell.
+# expected: A non-escaping `box(e) as *dyn Trait` whose value stays purely a
+# promoted frame box and is passed only to callees proven to neither retain
+# nor release it lives in the caller's shadow stack frame with no `rt:new` and
+# no `retain`/`release`. Joining it with a heap `*dyn Trait` or passing it to
+# a keeping callee keeps its heap cell.
 use std.meta.inline
 
 trait Meter:

@@ -1,7 +1,8 @@
 # @dump: wat
 # @build: release
-# The generic magnitude methods inline. Unsigned results use the original
-# width even at the signed minimum. Checked results retain the overflow flag.
+# expected: The generic magnitude methods inline. Unsigned results use the
+# original width even at the signed minimum. Checked results retain the
+# overflow flag.
 fn magnitude32(value: i32) -> u32:
     value.unsigned_abs()
 

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (func $apply (param $value i32) (result i32)
-    ;; 29 |     mix(value)
+    ;; 30 |     mix(value)
     local.get $value
     i32.const 2147483646
     i32.gt_s

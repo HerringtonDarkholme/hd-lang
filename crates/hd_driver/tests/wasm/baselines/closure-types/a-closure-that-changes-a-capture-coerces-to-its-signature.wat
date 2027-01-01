@@ -13,17 +13,17 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 9 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $bump.1 i32) (local $t0 i32) (local $t2 i32) (local $t1 i64)
-    ;; 9 |     let mut n = 0
+    ;; 10 |     let mut n = 0
     i32.const 4
     i32.const 0
     call $rt:new/class-1
     local.tee $bump.1
     i32.const 0
     i32.store $heap
-    ;; 10 |     bump := fn() -> void: n += 1
+    ;; 11 |     bump := fn() -> void: n += 1
     local.get $bump.1
     call $retain_known
-    ;; 11 |     run(bump)
+    ;; 12 |     run(bump)
     i32.const 8
     i32.const -2147450878
     call $rt:new/class-1
@@ -35,7 +35,7 @@
     i32.store $heap offset=4
     local.get $t0
     call $run
-    ;; 12 |     println("$n")
+    ;; 13 |     println("$n")
     local.get $bump.1
     i32.load $heap
     local.set $t0
@@ -65,12 +65,12 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    ;; 9 |     let mut n = 0
+    ;; 10 |     let mut n = 0
     i32.const 0
     call $rt:release_known
   )
   (func $run (param $step i32)
-    ;; 6 |     step()
+    ;; 7 |     step()
     local.get $step
     i32.const 0
     local.get $step
@@ -80,7 +80,7 @@
     call $rt:release_known
   )
   (func $main#1 (param $env i32) (param $ctx i32)
-    ;; 10 |     bump := fn() -> void: n += 1
+    ;; 11 |     bump := fn() -> void: n += 1
     local.get $env
     i32.load $heap offset=4
     local.tee $env

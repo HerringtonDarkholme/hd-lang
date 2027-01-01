@@ -1,12 +1,12 @@
 # @dump: wat
 # @build: v8 release
-# `norm` only reads through `p`, and `area` through `self`, so a release
-# build gives each a copy that takes the referent's values (§23.40,
+# expected: `norm` only reads through `p`, and `area` through `self`, so a
+# release build gives each a copy that takes the referent's values (§23.40,
 # #1151): `use_point` passes `p.x` and `p.y` with no frame slot, and
-# `total[i32]` passes `x` itself to `area'1`. The plain bodies, `norm'2`
-# and `area'2`, keep the address for function values and glue; a
-# program's link drops them when nothing calls them. Both are long
-# enough that a release build leaves them calls.
+# `total[i32]` passes `x` itself to `area'1`. The plain bodies, `norm'2` and
+# `area'2`, keep the address for function values and glue; a program's link
+# drops them when nothing calls them. Both are long enough that a release
+# build leaves them calls.
 struct Point:
     x: i32
     y: i32

@@ -1,9 +1,9 @@
 # @dump: wat
-# The `&mut self` receiver `&mut *p` takes a shared loan (0x10000) when it
-# is evaluated, so the call in the argument may still read `p`; when the
-# outer call begins the loan becomes exclusive (0x200000) after a check that
-# `p`'s own loans are all there is, and it ends when the call returns. The
-# callee writes a `Counter` through another pointer, so elision keeps the
+# expected: The `&mut self` receiver `&mut *p` takes a shared loan (0x10000)
+# when it is evaluated, so the call in the argument may still read `p`; when
+# the outer call begins the loan becomes exclusive (0x200000) after a check
+# that `p`'s own loans are all there is, and it ends when the call returns.
+# The callee writes a `Counter` through another pointer, so elision keeps the
 # loan.
 struct Counter:
     n: i32

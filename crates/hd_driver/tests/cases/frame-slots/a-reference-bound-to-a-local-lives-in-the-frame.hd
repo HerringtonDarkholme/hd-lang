@@ -1,10 +1,10 @@
 # @dump: counts wat
 # @build: v8 release
-# `r` holds a local reference to `tally` past the statement that made it.
-# The ownership passes keep `tally` alive until `r`'s last use, so `tally`
-# lives in a slot of the function's frame (docs/compiler/wasm.md
-# §23.38): no `rt:new` cell, and no count of the reference, in or out of
-# the loop. The one release is of the value in the slot.
+# expected: `r` holds a local reference to `tally` past the statement that
+# made it. The ownership passes keep `tally` alive until `r`'s last use, so
+# `tally` lives in a slot of the function's frame (docs/compiler/wasm.md
+# §23.38): no `rt:new` cell, and no count of the reference, in or out of the
+# loop. The one release is of the value in the slot.
 use std.meta.inline
 
 struct Tally:

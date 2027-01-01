@@ -1,6 +1,7 @@
 # @dump: own counts wat
 # @build: v8 release
-# Recursive := calls use code plus the current environment, with no cell.
+# expected: Recursive := calls use code plus the current environment, with no
+# cell.
 fn sum_to(limit: i32) -> i32:
     sum := fn(n: i32) -> i32:
         if n == 0: 0

@@ -1,2 +1,2 @@
 # @dump: wat
-# A module of comments builds.
+# expected: A module of comments builds.

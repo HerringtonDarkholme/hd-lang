@@ -1,9 +1,9 @@
 # @dump: wat
-# Nothing between the `&mut self` receiver `&mut *p` and its call can tell a
-# shared loan from an exclusive one, so the loan is exclusive (0x200000) when
-# it is taken: one check of the state and one write of it, and no second step
-# at the call. An object that is already lent shared panics with the cause
-# that the second step would give.
+# expected: Nothing between the `&mut self` receiver `&mut *p` and its call
+# can tell a shared loan from an exclusive one, so the loan is exclusive
+# (0x200000) when it is taken: one check of the state and one write of it, and
+# no second step at the call. An object that is already lent shared panics
+# with the cause that the second step would give.
 struct Counter:
     n: i32
 

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $spread (param $header i32) (result i32) (local $total i32) (local $t2 i32) (local $t0 i32) (local $t1 i32)
-    ;; 18 |     for _ in 0..header.count:
+    ;; 17 |     for _ in 0..header.count:
     local.get $header
     i32.load $heap offset=8
     local.set $t0
@@ -21,14 +21,14 @@
         i32.const 1
         i32.add
         local.set $t2
-    ;; 20 |         total += pair.high - pair.low
+    ;; 19 |         total += pair.high - pair.low
         local.get $total
         local.get $header
         local.get $t1
         i32.sub
         i32.add
         local.set $total
-    ;; 18 |     for _ in 0..header.count:
+    ;; 17 |     for _ in 0..header.count:
         br 1
       end
     end

@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: v8 release
-# `tally` is declared in the loop's body and `r` refers to it only within
-# the iteration (spec/lang/13-values-and-references.md#local-scope). Each
-# iteration stores its value in the same slot of the frame (§23.38), after
-# the last iteration's value is released: no `rt:new` cell.
+# expected: `tally` is declared in the loop's body and `r` refers to it only
+# within the iteration (spec/lang/13-values-and-references.md#local-scope).
+# Each iteration stores its value in the same slot of the frame (§23.38),
+# after the last iteration's value is released: no `rt:new` cell.
 struct Tally:
     n: i64
     name: string

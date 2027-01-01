@@ -1,6 +1,9 @@
 # @dump: wat diagnostics
 # @build: release
 # @helper: std/convert/impl[S < Integer, T < Integer] TryFrom[S] for T.try_from
+# expected: each generic method has the code of the range guard written by
+# hand beside it: none to widen, two compares to narrow, one to change the
+# sign.
 use std.convert.TryFrom
 use std.num.TryFromIntError
 

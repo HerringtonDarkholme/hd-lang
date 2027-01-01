@@ -2,20 +2,20 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $"impl Walker.walk" (param $self i32) (param $n i64) (result i64)
-    ;; 9 |         if n <= 0:
+    ;; 10 |         if n <= 0:
     loop
       local.get $n
       i64.const 0
       i64.gt_s
       if
-    ;; 11 |         self.walk(n - self.step)
+    ;; 12 |         self.walk(n - self.step)
         local.get $n
         local.get $self
         i64.load $heap
         i64.sub
         local.set $n
         br 1
-    ;; 10 |             return n
+    ;; 11 |             return n
       end
     end
     local.get $n

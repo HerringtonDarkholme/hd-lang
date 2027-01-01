@@ -3,7 +3,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (func $ready (param $x i32) (result i32)
-    ;; 9 |     x + 1
+    ;; 10 |     x + 1
     local.get $x
     i32.const 2147483646
     i32.gt_s
@@ -16,7 +16,7 @@
     i32.add
   )
   (func $caller (param $x i32) (result i32)
-    ;; 13 |     ready!(x)
+    ;; 14 |     ready!(x)
     local.get $x
     call $ready
   )
@@ -26,7 +26,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (func $ready (param $x i32) (result i32)
-    ;; 9 |     x + 1
+    ;; 10 |     x + 1
     local.get $x
     i32.const 2147483646
     i32.gt_s
@@ -39,7 +39,7 @@
     i32.add
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
-    ;; 16 |     println(caller!(41))
+    ;; 17 |     println(caller!(41))
     i32.const 41
     call $caller
     local.get $provider0
@@ -47,7 +47,7 @@
     call $"println[i32]"
   )
   (func $caller (param $x i32) (result i32)
-    ;; 13 |     ready!(x)
+    ;; 14 |     ready!(x)
     local.get $x
     call $ready
   )
@@ -55,13 +55,13 @@
 == @build: release program
 (module
   (func $ready (param $x i32) (result i32)
-    ;; 9 |     x + 1
+    ;; 10 |     x + 1
     local.get $x
     i32.const 1
     i32.add
   )
   (func $caller (param $x i32) (result i32)
-    ;; 13 |     ready!(x)
+    ;; 14 |     ready!(x)
     local.get $x
     call $ready
   )

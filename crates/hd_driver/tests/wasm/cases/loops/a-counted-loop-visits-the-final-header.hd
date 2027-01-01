@@ -1,7 +1,8 @@
 # @dump: wat stdout
 # @build: release | release checked
-# A header executes once more than its update. The first two functions
-# have a constant trip count. The last takes its bound from the caller.
+# expected: A header executes once more than its update. The first two
+# functions have a constant trip count. The last takes its bound from the
+# caller.
 use std.meta.inline
 
 @inline(.Never)

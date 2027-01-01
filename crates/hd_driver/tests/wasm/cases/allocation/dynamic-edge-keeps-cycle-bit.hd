@@ -1,6 +1,7 @@
 # @dump: wat
 # @build: release
-# A dynamic value can hide a back edge of any concrete reference type.
+# expected: A dynamic value can hide a back edge of any concrete reference
+# type.
 
 trait Value:
     fn value(&self) -> i32

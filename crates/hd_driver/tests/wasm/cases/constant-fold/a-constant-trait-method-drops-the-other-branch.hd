@@ -1,8 +1,8 @@
 # @dump: wat
 # @build: v8 release
-# A static trait method whose body is a constant decides `pick`'s branch
-# for each instance (#1518): after inlining, `entry` keeps only the fast
-# arm, with no call to `slow` and no test, as `if true:` would.
+# expected: A static trait method whose body is a constant decides `pick`'s
+# branch for each instance (#1518): after inlining, `entry` keeps only the
+# fast arm, with no call to `slow` and no test, as `if true:` would.
 trait Fast:
     fn regular() -> bool
 

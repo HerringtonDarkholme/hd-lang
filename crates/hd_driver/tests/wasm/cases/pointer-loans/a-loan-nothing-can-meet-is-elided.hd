@@ -1,6 +1,6 @@
 # @dump: wat
-# Nothing in `greet` writes a `Named` through a `*T`, and `rename`'s callee
-# writes only through its own `&mut self`, so neither takes a loan or
+# expected: Nothing in `greet` writes a `Named` through a `*T`, and `rename`'s
+# callee writes only through its own `&mut self`, so neither takes a loan or
 # emits a check: the code is what it is without pointer loans.
 struct Named:
     name: string

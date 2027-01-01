@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: v8 release
-# Release argument promotion (§23.40, #1151) keeps the address of a
-# parameter the body passes on whole or compares with `is`: `relay`
-# passes `p` itself to `norm`, which calls `norm`'s plain body with the
-# address, and `same_place` compares the addresses.
+# expected: Release argument promotion (§23.40, #1151) keeps the address of a
+# parameter the body passes on whole or compares with `is`: `relay` passes `p`
+# itself to `norm`, which calls `norm`'s plain body with the address, and
+# `same_place` compares the addresses.
 struct Point:
     x: i32
     y: i32

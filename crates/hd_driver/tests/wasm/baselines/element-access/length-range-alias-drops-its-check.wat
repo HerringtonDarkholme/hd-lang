@@ -2,10 +2,10 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $total (param $xs i32) (param $other i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
-    ;; 12 |     n := xs.len()
+    ;; 14 |     n := xs.len()
     local.get $xs
     i32.load $heap offset=8
-    ;; 14 |     for i in 0..n:
+    ;; 16 |     for i in 0..n:
     local.set $t0
     local.get $xs
     i32.load $heap
@@ -20,10 +20,10 @@
         i32.const 1
         i32.add
         local.set $t1
-    ;; 15 |         drain(other)
+    ;; 17 |         drain(other)
         local.get $other
         call $drain
-    ;; 16 |         sum += xs[i]
+    ;; 18 |         sum += xs[i]
         local.get $sum
         local.get $xs
         local.get $t2
@@ -33,15 +33,15 @@
         i32.load $heap
         i32.add
         local.set $sum
-    ;; 14 |     for i in 0..n:
+    ;; 16 |     for i in 0..n:
         br 1
-    ;; 12 |     n := xs.len()
+    ;; 14 |     n := xs.len()
       end
     end
     local.get $sum
   )
   (func $drain (param $other i32) (local $size i32)
-    ;; 9 |     _ := other.pop()
+    ;; 11 |     _ := other.pop()
     local.get $other
     i32.load $heap offset=8
     local.tee $size

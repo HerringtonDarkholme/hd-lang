@@ -1,5 +1,6 @@
 # @dump: wat
-# Emitter: the Wasm instructions that come from a subject (`wat`).
+# expected: a literal is the address of its bytes in static data, and its
+# length.
 struct Body:
     x: f64
     vx: f64

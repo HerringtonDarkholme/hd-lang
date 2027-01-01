@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# A call that may write the list keeps every guard and header load: the
-# proof of #1689 holds only in a body that writes no header.
+# expected: A call that may write the list keeps every guard and header load:
+# the proof of #1689 holds only in a body that writes no header.
 
 fn sum(items: &mut List[i32]) -> i32:
     let total = +0

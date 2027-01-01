@@ -1,6 +1,6 @@
 # @dump: wat
-# A flag method on a call cycle (annot.bound.recursive.flag): its code
-# reads its evaluating flag first and answers a re-entry with `true`, so
+# expected: A flag method on a call cycle (annot.bound.recursive.flag): its
+# code reads its evaluating flag first and answers a re-entry with `true`, so
 # `Tree::regular()` is `Leaf::regular()` instead of an endless recursion.
 # `Leaf::regular`, on no cycle, keeps plain code.
 trait Fast:

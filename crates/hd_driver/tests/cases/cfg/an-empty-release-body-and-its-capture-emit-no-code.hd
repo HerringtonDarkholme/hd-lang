@@ -1,5 +1,7 @@
 # @dump: wat
 # @build: release
+# expected: `require` is `pass` in a release build, so `main` makes no
+# closure, computes nothing and is empty.
 @cfg(.Debug)
 fn require(message: string = "requirement failed", condition: fn() -> bool) -> void:
     if !condition():

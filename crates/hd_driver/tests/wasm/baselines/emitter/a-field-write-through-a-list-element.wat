@@ -3,7 +3,7 @@
   (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Body, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Body, usize]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $place (param $bodies i32) (param $i i32) (param $x f64)
-    ;; 7 |     bodies[i].x = x
+    ;; 8 |     bodies[i].x = x
     local.get $bodies
     local.get $i
     call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Body, usize]"

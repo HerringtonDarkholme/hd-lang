@@ -1,7 +1,7 @@
 # @dump: wat stdout
 # @build: release
 # @helper: app/main/derive Eq for Row.eq
-# A closed walk beyond the aggregate hook copy budget still compares
+# expected: A closed walk beyond the aggregate hook copy budget still compares
 # fields directly and stops at the first mismatch (#3185).
 @derive(Eq)
 struct Row:

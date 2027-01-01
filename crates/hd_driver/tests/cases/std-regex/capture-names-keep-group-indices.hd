@@ -1,5 +1,8 @@
 # @dump: stdout wat
 # @build: dev | checked | release | release checked
+# expected: `capture_names` has a slot for each group, the whole match and the
+# unnamed group among them, so its length is 4 in every build; the list is
+# released once its length is read.
 use std.regex.Regex
 
 fn group_count(regex: &Regex) -> usize:

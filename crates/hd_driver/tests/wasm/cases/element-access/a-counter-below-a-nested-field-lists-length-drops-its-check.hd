@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: v8 release
-# A counter below the length of a list two fields into a borrowed struct
-# (`o.bag.xs`, the place `[*$0 .bag .xs]`) drops its bounds check
-# (#2187): a list place is a local and any path of fields and
-# dereferences from it.
+# expected: A counter below the length of a list two fields into a borrowed
+# struct (`o.bag.xs`, the place `[*$0 .bag .xs]`) drops its bounds check
+# (#2187): a list place is a local and any path of fields and dereferences
+# from it.
 struct Bag:
     xs: List[i64]
 

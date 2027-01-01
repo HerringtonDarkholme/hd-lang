@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# A test `i < xs.len() || s < 0` holds where `i < xs.len()` may not: the
-# read keeps its check.
+# expected: A test `i < xs.len() || s < 0` holds where `i < xs.len()` may not:
+# the read keeps its check.
 fn total(xs: &List[i64]) -> i64:
     let s = 0i64
     let i = 0usize

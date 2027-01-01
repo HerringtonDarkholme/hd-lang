@@ -1,11 +1,12 @@
 # @dump: wat tests
 # @build: tests release
 # @helpers: test_init
-# The init dispatch of an optimized test program (`hd.test.init`) splits as a
-# dev one's does (`an-init-dispatch-past-256-modules-calls-its-parts`): each
-# part has the arms of at most 256 modules, though the link leaves out the
-# inits that do nothing. The last module's case, in the second part, reads the
-# value that its own init set.
+# expected: The init dispatch of an optimized test program (`hd.test.init`)
+# splits as a dev one's does
+# (`an-init-dispatch-past-256-modules-calls-its-parts`): each part has the
+# arms of at most 256 modules, though the link leaves out the inits that do
+# nothing. The last module's case, in the second part, reads the value that
+# its own init set.
 use std.testing.assert_equal
 
 # subject

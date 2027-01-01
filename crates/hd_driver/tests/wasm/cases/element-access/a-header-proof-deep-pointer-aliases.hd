@@ -1,8 +1,8 @@
 # @dump: wat
 # @build: v8 release std
-# The header is `&mut`: a shared `&Header` is unchanged whatever the
-# loop writes, so its reads load once before the loop (#1706).
-# Conservative header proofs never cache across an unknown raw source.
+# expected: The header is `&mut`: a shared `&Header` is unchanged whatever the
+# loop writes, so its reads load once before the loop (#1706). Conservative
+# header proofs never cache across an unknown raw source.
 use std.rt.bytes.panic_with
 use std.rt.memory.Ptr
 

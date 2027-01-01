@@ -5,7 +5,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (func $f (param $x i32) (result i32) (local $t0 i32)
-    ;; 17 |     add
+    ;; 18 |     add
     i32.const 8
     i32.const 0
     call $rt:new/class-1
@@ -15,11 +15,11 @@
     local.get $t0
     local.get $x
     i32.store $heap offset=4
-    ;; 12 |     add := fn(y: i32) -> i32: x + y
+    ;; 13 |     add := fn(y: i32) -> i32: x + y
     local.get $t0
   )
   (func $f#1 (param $env i32) (param $y i32) (param $ctx i32) (result i32) (local $t0 i64)
-    ;; 12 |     add := fn(y: i32) -> i32: x + y
+    ;; 13 |     add := fn(y: i32) -> i32: x + y
     local.get $env
     i32.load $heap offset=4
     i64.extend_i32_s
@@ -39,7 +39,7 @@
     local.get $env
   )
   (func $"identity[i32]" (param $value i32) (param $n i32) (result i32)
-    ;; 7 |     if n > 0: identity(value, n - 1) else: value
+    ;; 8 |     if n > 0: identity(value, n - 1) else: value
     local.get $n
     i32.const 0
     i32.gt_s
@@ -61,7 +61,7 @@
     local.get $value
   )
   (func $"f#2[i32]" (param $env i32) (param $value i32) (param $ctx i32) (result i32)
-    ;; 13 |     fn local[T](value: T) -> T:
+    ;; 14 |     fn local[T](value: T) -> T:
     local.get $value
   )
 )
@@ -70,7 +70,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $f (param $x i32) (result i32) (local $t0 i32)
-    ;; 17 |     add
+    ;; 18 |     add
     i32.const 8
     i32.const 0
     call $rt:new/class-1
@@ -80,18 +80,18 @@
     local.get $t0
     local.get $x
     i32.store $heap offset=4
-    ;; 12 |     add := fn(y: i32) -> i32: x + y
+    ;; 13 |     add := fn(y: i32) -> i32: x + y
     local.get $t0
   )
   (func $f#1 (param $env i32) (param $y i32) (param $ctx i32) (result i32)
-    ;; 12 |     add := fn(y: i32) -> i32: x + y
+    ;; 13 |     add := fn(y: i32) -> i32: x + y
     local.get $env
     i32.load $heap offset=4
     local.get $y
     i32.add
   )
   (func $"identity[i32]" (param $value i32) (param $n i32) (result i32)
-    ;; 7 |     if n > 0: identity(value, n - 1) else: value
+    ;; 8 |     if n > 0: identity(value, n - 1) else: value
     loop
       local.get $n
       i32.const 0

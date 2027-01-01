@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: v8 release std
-# An arbitrary pointer could name the very field we read. The loop
+# expected: An arbitrary pointer could name the very field we read. The loop
 # must load it again after each write.
 use std.rt.memory.Ptr
 

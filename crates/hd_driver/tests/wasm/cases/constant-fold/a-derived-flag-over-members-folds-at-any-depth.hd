@@ -1,8 +1,8 @@
 # @dump: wat
 # @build: v8 release
-# A per-type flag made of its members' flags, as a derive writes it
-# (#1518): each copy that only makes a constant is copied as that
-# constant, so `entry` keeps only the fast arm whatever the depth.
+# expected: A per-type flag made of its members' flags, as a derive writes it
+# (#1518): each copy that only makes a constant is copied as that constant, so
+# `entry` keeps only the fast arm whatever the depth.
 trait Fast:
     fn regular() -> bool
 

@@ -1,7 +1,7 @@
 # @dump: wat
-# References: ref.expr.place; types.trait.value.reference-values.
-# A local trait borrow loads both words of the counted trait reference
-# stored inside the holder, rather than borrowing its pointer word.
+# expected: References: ref.expr.place; types.trait.value.reference-values. A
+# local trait borrow loads both words of the counted trait reference stored
+# inside the holder, rather than borrowing its pointer word.
 trait Reader:
     fn read(&self) -> i32
 

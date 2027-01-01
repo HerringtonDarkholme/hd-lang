@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: release
-# Re-entering one declaration at different type arguments may expose a
-# counted reference only in the deeper instance, so its object stays
+# expected: Re-entering one declaration at different type arguments may expose
+# a counted reference only in the deeper instance, so its object stays
 # cycle-capable.
 
 enum Edge[T]:

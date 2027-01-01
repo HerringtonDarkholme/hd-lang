@@ -1,6 +1,6 @@
 # @dump: wat
-# Emitter: an optional reference is its address, null for .None, so a
-# match tests the address and a .Some stores it alone.
+# expected: Emitter: an optional reference is its address, null for .None, so
+# a match tests the address and a .Some stores it alone.
 struct Node:
     next: (*Node)?
 

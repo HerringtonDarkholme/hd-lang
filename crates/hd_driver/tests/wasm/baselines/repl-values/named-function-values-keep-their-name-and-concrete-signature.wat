@@ -4,7 +4,7 @@
   (import "fixture" "hd:session:1/hd.session.f.16" (func $hd:session:1/hd.session.f.16 (param i32 i32 i32 i32)))
   (import "fixture" "session_data" (global $session_data i32))
   (func $app/$repl4/init.init
-    ;; 5 | identity::[i32]
+    ;; 6 | identity::[i32]
     global.get $session_data
     i32.const 8
     i32.add

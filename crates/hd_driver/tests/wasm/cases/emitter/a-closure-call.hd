@@ -1,5 +1,6 @@
 # @dump: wat
-# Emitter: the Wasm instructions that come from a subject (`wat`).
+# expected: the call passes the closure's own object, goes through the table
+# slot that the object holds, and releases `f` after it.
 struct Body:
     x: f64
     vx: f64

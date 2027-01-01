@@ -1,6 +1,7 @@
 # @dump: wat
 # @build: release
-# A counted reference to a reassigned local cell can close a Node cycle.
+# expected: A counted reference to a reassigned local cell can close a Node
+# cycle.
 
 struct Node:
     next: (*Node)?

@@ -1,6 +1,6 @@
 # @dump: wat
-# A field's offset is known when the program is built, so a path of two
-# fields and one of six are the same code.
+# expected: A field's offset is known when the program is built, so a path of
+# two fields and one of six are the same code.
 struct S0:
     item: i32
 

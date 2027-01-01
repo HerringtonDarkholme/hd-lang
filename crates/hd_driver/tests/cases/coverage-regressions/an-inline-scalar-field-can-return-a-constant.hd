@@ -1,6 +1,7 @@
 # @dump: wat stdout
 # @build: dev | checked | release | release checked
-# The planner visits scalar fields too: this wrapper's constant is not an instruction.
+# expected: The planner visits scalar fields too: this wrapper's constant is
+# not an instruction.
 use std.meta.inline
 
 pub struct Wide:

@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: release
-# A by-value `self` method with a default body, called at `&mut dyn
-# Steps`, is a direct call of the default's instance at the reference
-# type (`trait.dyn.bound.reference`): no table load, and no drop of the
-# object behind the reference.
+# expected: A by-value `self` method with a default body, called at `&mut dyn
+# Steps`, is a direct call of the default's instance at the reference type
+# (`trait.dyn.bound.reference`): no table load, and no drop of the object
+# behind the reference.
 use std.meta.inline
 
 trait Steps:

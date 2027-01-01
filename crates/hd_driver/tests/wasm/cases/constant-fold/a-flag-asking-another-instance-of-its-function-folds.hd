@@ -1,10 +1,10 @@
 # @dump: wat
 # @build: v8 release
-# A flag that asks another instance of its own function (#1445):
+# expected: A flag that asks another instance of its own function (#1445):
 # `List[Outer]`'s flag asks `Outer`'s, which asks `List[Inner]`'s, then
 # `Inner`'s and `List[i32]`'s. The inliner's cycles are instances, not
-# functions, so none of these is a cycle, every copy folds, and `entry`
-# keeps only the fast arm.
+# functions, so none of these is a cycle, every copy folds, and `entry` keeps
+# only the fast arm.
 use std.meta.{Structure, Describer, Variant, Field}
 
 trait Fast:

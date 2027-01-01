@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: release
-# The `return` runs the `defer` suite after the call, so the call stays
-# a `call` (#2422).
+# expected: The `return` runs the `defer` suite after the call, so the call
+# stays a `call` (#2422).
 use std.meta.inline
 use std.ops.defer
 

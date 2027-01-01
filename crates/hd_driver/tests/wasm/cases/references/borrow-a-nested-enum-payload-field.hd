@@ -1,7 +1,7 @@
 # @dump: wat
-# References: ref.match.borrow; Control Flow: flow.match.data.
-# The nested pattern borrows the string field through the enum payload
-# and its struct field in one place, so the final address includes both.
+# expected: References: ref.match.borrow; Control Flow: flow.match.data. The
+# nested pattern borrows the string field through the enum payload and its
+# struct field in one place, so the final address includes both.
 struct Text:
     value: string
 

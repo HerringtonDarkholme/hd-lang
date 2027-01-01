@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: dev | checked | release
-# A mutable reference inside a sole variant's payload (#2441): the match binds
-# it and reads the field through it.
+# expected: A mutable reference inside a sole variant's payload (#2441): the
+# match binds it and reads the field through it.
 struct Point:
     x: i32
 

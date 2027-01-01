@@ -369,7 +369,7 @@
     global.set $stack
   )
   (func $literal (param $text.0 i32) (param $text.1 i32) (result i32 i32)
-    ;; 7 |     escape(text)
+    ;; 10 |     escape(text)
     local.get $text.0
     local.get $text.1
     call $escape
@@ -645,7 +645,7 @@
     end
   )
   (func $literal (param $text.0 i32) (param $text.1 i32) (result i32 i32)
-    ;; 7 |     escape(text)
+    ;; 10 |     escape(text)
     local.get $text.0
     local.get $text.1
     return_call $escape

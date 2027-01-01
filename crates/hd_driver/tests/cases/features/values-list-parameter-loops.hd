@@ -1,10 +1,10 @@
 # @dump: tir own counts wat
 # @build: v8 release
-# Feature: a `&mut List` parameter written by two loops in turn, called from a
-# caller's loop with its own fresh local (bench nbody advance).
-# A List has one owner, so neither loop tests its list before it writes,
-# and nothing is counted. No element write checks its bounds: the rising
-# proof clears the counted stores.
+# expected: Feature: a `&mut List` parameter written by two loops in turn,
+# called from a caller's loop with its own fresh local (bench nbody advance).
+# A List has one owner, so neither loop tests its list before it writes, and
+# nothing is counted. No element write checks its bounds: the rising proof
+# clears the counted stores.
 pub struct Body:
     pub x: f64
     pub v: f64

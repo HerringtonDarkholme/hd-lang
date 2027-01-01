@@ -7,7 +7,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $unknown (param $unrelated.buffer.ptr i32) (param $unrelated.buffer.capacity i32) (param $unrelated.len i32) (param $value i64) (result i64) (local $t0 i32) (local $facts i32) (local $t1 i32)
     ;; ...
-    ;; 12 |     if facts.find::[EnumTagging]().is_some():
+    ;; 13 |     if facts.find::[EnumTagging]().is_some():
     local.get $t0
     local.get $facts
     call $"impl Facts.find[std.encoding.serde.EnumTagging]"
@@ -66,11 +66,11 @@
     end
     local.get $unrelated.buffer.ptr
     if (result i64)
-    ;; 13 |         value + 1
+    ;; 14 |         value + 1
       local.get $value
       i64.const 1
       i64.add
-    ;; 15 |         value + 2
+    ;; 16 |         value + 2
     else
       local.get $value
       i64.const 2

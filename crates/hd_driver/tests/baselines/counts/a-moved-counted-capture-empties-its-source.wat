@@ -7,17 +7,17 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 6 funcref))
   (func $consume (param $n i32) (result i32) (local $value.0 i32)
-    ;; 19 |     value := make(n)
+    ;; 20 |     value := make(n)
     local.get $n
     i32.const 0
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $n
     local.tee $value.0
-    ;; 20 |     callback := fn() -> usize: value.len()
+    ;; 21 |     callback := fn() -> usize: value.len()
     call $retain
     local.get $value.0
     call $rt:release_ref
-    ;; 21 |     invoke(callback)
+    ;; 22 |     invoke(callback)
     i32.const 1
     local.get $value.0
     local.get $n
@@ -25,7 +25,7 @@
     call_indirect $table0 (param i32 i32 i32) (result i32)
   )
   (func $consume#1 (param $env i32) (param $ctx i32) (result i32)
-    ;; 20 |     callback := fn() -> usize: value.len()
+    ;; 21 |     callback := fn() -> usize: value.len()
     local.get $env
     i32.load $heap offset=4
     local.tee $ctx
@@ -46,17 +46,17 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 6 funcref))
   (func $consume (param $n i32) (result i32) (local $value.0 i32)
-    ;; 19 |     value := make(n)
+    ;; 20 |     value := make(n)
     local.get $n
     i32.const 0
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $n
     local.tee $value.0
-    ;; 20 |     callback := fn() -> usize: value.len()
+    ;; 21 |     callback := fn() -> usize: value.len()
     call $retain
     local.get $value.0
     call $rt:release_ref
-    ;; 21 |     invoke(callback)
+    ;; 22 |     invoke(callback)
     i32.const 1
     local.get $value.0
     local.get $n
@@ -64,7 +64,7 @@
     call_indirect $table0 (param i32 i32 i32) (result i32)
   )
   (func $consume#1 (param $env i32) (param $ctx i32) (result i32)
-    ;; 20 |     callback := fn() -> usize: value.len()
+    ;; 21 |     callback := fn() -> usize: value.len()
     local.get $env
     i32.load $heap offset=4
     local.tee $ctx
@@ -84,19 +84,19 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 6 funcref))
   (func $consume (param $n i32) (result i32) (local $value.0 i32)
-    ;; 19 |     value := make(n)
+    ;; 20 |     value := make(n)
     local.get $n
     i32.const 0
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $n
     local.set $value.0
-    ;; 21 |     invoke(callback)
+    ;; 22 |     invoke(callback)
     i32.const 1
     local.get $value.0
     local.get $n
     i32.const 2
     call_indirect $table0 (param i32 i32 i32) (result i32)
-    ;; 19 |     value := make(n)
+    ;; 20 |     value := make(n)
     local.get $value.0
     global.get $heap_floor
     i32.ge_u
@@ -106,7 +106,7 @@
     end
   )
   (func $consume#1 (param $env i32) (param $ctx i32) (result i32)
-    ;; 20 |     callback := fn() -> usize: value.len()
+    ;; 21 |     callback := fn() -> usize: value.len()
     local.get $env
     i32.load $heap offset=8
   )

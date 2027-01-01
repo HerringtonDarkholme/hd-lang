@@ -2,8 +2,8 @@
 # @dump: counts wat
 > no count operations
 # @build: v8 release
-# TypeId itself is an uncounted descriptor address. Comparing saved ids
-# never copies, retains, releases, or scans their key/name strings.
+# expected: TypeId itself is an uncounted descriptor address. Comparing saved
+# ids never copies, retains, releases, or scans their key/name strings.
 use std.meta.TypeId
 
 fn equal(left: TypeId, right: TypeId) -> bool:

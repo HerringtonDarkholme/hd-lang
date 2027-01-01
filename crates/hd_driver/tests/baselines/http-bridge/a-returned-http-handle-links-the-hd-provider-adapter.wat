@@ -301,7 +301,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 10 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
-    ;; 13 |     _ := $.use(TransportFactory).open()
+    ;; 14 |     _ := $.use(TransportFactory).open()
     local.get $provider0
     local.get $provider0.vtable
     i32.load $heap
@@ -548,7 +548,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
-    ;; 13 |     _ := $.use(TransportFactory).open()
+    ;; 14 |     _ := $.use(TransportFactory).open()
     call $hd:pkg:e2c5daab06e2dbdd16f35ae1ffe8fdbc/open
     drop
     i32.const 0
@@ -774,7 +774,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
-    ;; 13 |     _ := $.use(TransportFactory).open()
+    ;; 14 |     _ := $.use(TransportFactory).open()
     local.get $provider0
     call $rt:hd:pkg:e2c5daab06e2dbdd16f35ae1ffe8fdbc/open
     drop

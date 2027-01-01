@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# Borrowed formal places are disjoint, but pop's allocation/count effects
-# remain conservative barriers; keep both element bounds checks.
+# expected: Borrowed formal places are disjoint, but pop's allocation/count
+# effects remain conservative barriers; keep both element bounds checks.
 fn total(items: &List[i32], other: &mut List[i32], start: usize) -> i32:
     _ := items[start]
     let sum = +0

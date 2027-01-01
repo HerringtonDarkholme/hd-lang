@@ -3,7 +3,7 @@
 (module
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
-    ;; 6 |     println("unused")
+    ;; 8 |     println("unused")
     i32.const 423 ;; &"unused"
     i32.const 6
     local.get $provider0
@@ -15,7 +15,7 @@
 (module
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
-    ;; 6 |     println("unused")
+    ;; 8 |     println("unused")
     i32.const 550 ;; &"unused"
     i32.const 6
     local.get $provider0

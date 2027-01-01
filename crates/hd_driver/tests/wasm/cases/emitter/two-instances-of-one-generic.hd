@@ -1,5 +1,6 @@
 # @dump: wat
-# Emitter: the Wasm instructions that come from a subject (`wat`).
+# expected: each type argument has its own instance: `identity[Body]`, then
+# `identity[f64]`.
 struct Body:
     x: f64
     vx: f64

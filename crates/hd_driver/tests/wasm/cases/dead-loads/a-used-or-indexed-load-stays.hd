@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# #2928's neighbours: a field whose value is used keeps its load, and an
-# element read whose index may be out of bounds keeps its bounds check
+# expected: #2928's neighbours: a field whose value is used keeps its load,
+# and an element read whose index may be out of bounds keeps its bounds check
 # even when its value is unused, since that panic is the program's.
 struct Pair:
     a: i64

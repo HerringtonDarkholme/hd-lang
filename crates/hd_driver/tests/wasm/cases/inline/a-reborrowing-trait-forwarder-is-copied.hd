@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: dev | release
-# A trait method on `&T` that reborrows its referent (`*(*self)`) and
-# passes its `&mut` parameter on is a release copy that leaves the
-# referent's own method in its place: `use_ref` calls
-# `Count for Tally.weigh`. Dev keeps the call.
+# expected: A trait method on `&T` that reborrows its referent (`*(*self)`)
+# and passes its `&mut` parameter on is a release copy that leaves the
+# referent's own method in its place: `use_ref` calls `Count for Tally.weigh`.
+# Dev keeps the call.
 trait Count:
     fn weigh(&self, state: &mut i64) -> i64
 

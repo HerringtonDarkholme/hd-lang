@@ -1,9 +1,10 @@
 # @dump: wat
 # @build: std release
-# Constant copies and fills up to 16 bytes become exact-width operations,
-# and 17 to 31 bytes the first and last 16 as overlapping `i64` pairs, the
-# dynamic helper's last class; 32 stays `memory.copy`. Dynamic lengths call
-# one shared helper. Loads precede stores even when ranges overlap.
+# expected: Constant copies and fills up to 16 bytes become exact-width
+# operations, and 17 to 31 bytes the first and last 16 as overlapping `i64`
+# pairs, the dynamic helper's last class; 32 stays `memory.copy`. Dynamic
+# lengths call one shared helper. Loads precede stores even when ranges
+# overlap.
 use std.rt.memory.{copy, fill}
 
 fn copy_eight(to: usize, from: usize) -> void:

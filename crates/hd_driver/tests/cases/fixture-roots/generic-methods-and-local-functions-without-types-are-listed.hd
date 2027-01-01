@@ -1,6 +1,7 @@
 # @dump: wat
-# Neither the method of a generic struct nor a generic function of a body has code
-# when no type is named for it: the method's struct, the subject, has none at all.
+# expected: Neither the method of a generic struct nor a generic function of a
+# body has code when no type is named for it: the method's struct, the
+# subject, has none at all.
 # subject
 struct Box[T]:
     value: T

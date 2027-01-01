@@ -1,8 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# A loop that pushes to a list in a local writes its header, so each
-# access in the loop loads the length and the buffer address again
-# (#1706).
+# expected: A loop that pushes to a list in a local writes its header, so each
+# access in the loop loads the length and the buffer address again (#1706).
 
 fn grow(n: usize) -> i64:
     let mut xs = List::[i64].new()

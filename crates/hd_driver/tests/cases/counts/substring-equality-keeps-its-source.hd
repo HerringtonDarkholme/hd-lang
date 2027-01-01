@@ -1,5 +1,7 @@
 # @dump: wat counts
 # @build: std
+# expected: the slice is compared where its bytes lie: no string is made and
+# nothing is counted, and `text` is still there for the read after it.
 
 fn left(text: string, start: usize, end: usize, needle: string) -> bool:
     # subject

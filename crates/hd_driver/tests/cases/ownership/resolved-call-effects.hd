@@ -1,6 +1,8 @@
 # @dump: wat stdout
 # @build: dev | checked | release
-# test: user method effects come from bodies; virtual calls remain conservative.
+# expected: a user's method keeps the effects of its body whatever its name, so
+# `writes` is 12 in every build, through a static, a generic and a dynamic
+# call; an `f64` method of the same name is one instruction.
 use std.meta.inline
 
 let writes = +0

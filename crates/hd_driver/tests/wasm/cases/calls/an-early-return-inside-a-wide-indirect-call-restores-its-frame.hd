@@ -1,5 +1,5 @@
 # @dump: wat
-# A wide indirect callee restores its frame before the early return.
+# expected: A wide indirect callee restores its frame before the early return.
 type D0 = (i32, i32)
 type D1 = (D0, D0)
 type D2 = (D1, D1)

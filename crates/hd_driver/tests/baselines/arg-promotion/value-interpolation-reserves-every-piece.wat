@@ -4,7 +4,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $render (param $n i64) (result i32 i32) (local $t0 i32) (local $result.1 i32) (local $at i32)
-    ;; 7 |     "w${n}"
+    ;; 8 |     "w${n}"
     local.get $n
     call $unsigned_width
     local.set $at

@@ -8,7 +8,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 11 funcref))
   (func $inferred#1 (param $env i32) (param $t0 i32) (param $t2 i32) (param $ctx i32) (result i32) (local $t1 i32)
-    ;; 15 |     invoke(Fn::call, logged, +15)
+    ;; 18 |     invoke(Fn::call, logged, +15)
     local.get $ctx
     i64.const 6502919983801278103
     call $rt:ctx_find
@@ -47,7 +47,7 @@
     local.get $t0
   )
   (func $inferred (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
-    ;; 15 |     invoke(Fn::call, logged, +15)
+    ;; 18 |     invoke(Fn::call, logged, +15)
     i32.const 1
     i32.const 0
     call $rt:ctx_new

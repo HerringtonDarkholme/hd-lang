@@ -1,6 +1,7 @@
 # @dump: wat
 # @build: release
-# A method call in tail position is a `return_call` (#2422).
+# expected: a method's call of itself in tail position is a jump back to the
+# method's start (#2422).
 struct Walker:
     step: i64
 

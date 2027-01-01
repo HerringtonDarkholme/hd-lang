@@ -3,13 +3,13 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (func $unknown (param $header i32) (param $raw i32) (param $n i32) (result i32) (local $i i32) (local $total i32)
-    ;; 22 |     while i < n:
+    ;; 21 |     while i < n:
     loop
       local.get $i
       local.get $n
       i32.lt_u
       if
-    ;; 23 |         raw.offset(i).write(i)
+    ;; 22 |         raw.offset(i).write(i)
         local.get $raw
         local.get $i
         i32.const 4
@@ -17,27 +17,27 @@
         i32.add
         local.get $i
         i32.store $heap
-    ;; 24 |         if i >= header.length:
+    ;; 23 |         if i >= header.length:
         local.get $i
         local.get $header
         i32.load $heap
         i32.ge_u
         if
-    ;; 25 |             panic_with("index", "index")
+    ;; 24 |             panic_with("index", "index")
           call $rt:panic
           unreachable
-    ;; 26 |         total += i
+    ;; 25 |         total += i
         end
         local.get $total
         local.get $i
         i32.add
         local.set $total
-    ;; 27 |         i = i + 1
+    ;; 26 |         i = i + 1
         local.get $i
         i32.const 1
         i32.add
         local.set $i
-    ;; 22 |     while i < n:
+    ;; 21 |     while i < n:
         br 1
       end
     end

@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# The clamp's `else` arm stores `e` too, past `n`, so `e <= n` does not
-# hold after it: `counts[x]` below `e` keeps its check.
+# expected: The clamp's `else` arm stores `e` too, past `n`, so `e <= n` does
+# not hold after it: `counts[x]` below `e` keeps its check.
 fn otherwise(n: usize, wide: bool) -> usize:
     let counts: List[u8] = [for _ in 0..n => 0]
     let found: usize = 0

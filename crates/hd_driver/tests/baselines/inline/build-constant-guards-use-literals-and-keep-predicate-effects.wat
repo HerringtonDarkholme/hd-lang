@@ -5,7 +5,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; ...
-    ;; 33 |     left := tick(&mut counter) && threaded()
+    ;; 34 |     left := tick(&mut counter) && threaded()
     local.get $t0
     i32.const 8
     i32.add
@@ -34,7 +34,7 @@
     local.get $t3
     i32.store8 $heap offset=120
     ;; ...
-    ;; 36 |     omitted := threaded() && tick(&mut counter)
+    ;; 37 |     omitted := threaded() && tick(&mut counter)
     local.get $t0
     i32.const 0
     i32.store8 $heap offset=88

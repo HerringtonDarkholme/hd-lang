@@ -1,9 +1,9 @@
 # @dump: wat
-# A local of a struct over 16 values that counts nothing stays in memory
-# (#2031): `copy` gives `a` and `b` slots of one frame block, reserved at
-# entry and given back at the exit; `mk` writes `a` in place, `b = a` is
-# one `memory.copy`, and each read of `a` or `b` passes on to `sum` as
-# the slot's address, with no leaf loaded or stored.
+# expected: A local of a struct over 16 values that counts nothing stays in
+# memory (#2031): `copy` gives `a` and `b` slots of one frame block, reserved
+# at entry and given back at the exit; `mk` writes `a` in place, `b = a` is
+# one `memory.copy`, and each read of `a` or `b` passes on to `sum` as the
+# slot's address, with no leaf loaded or stored.
 struct Big:
     a: i32
     b: i32

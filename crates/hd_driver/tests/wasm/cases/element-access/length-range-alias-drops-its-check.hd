@@ -1,7 +1,9 @@
 # @dump: wat
 # @build: v8 release
-# What `xs` refers to is frozen for the call (`ref.excl.shared`), so its length still bounds `i`: the loop needs no check of `xs[i]`.
-# `drain` stays a call, and pops from another list or panics (`ref.excl.alias.conflict`).
+# expected: What `xs` refers to is frozen for the call (`ref.excl.shared`), so
+# its length still bounds `i`: the loop needs no check of `xs[i]`. `drain`
+# stays a call, and pops from another list or panics
+# (`ref.excl.alias.conflict`).
 use std.meta.inline
 
 @inline(.Never)

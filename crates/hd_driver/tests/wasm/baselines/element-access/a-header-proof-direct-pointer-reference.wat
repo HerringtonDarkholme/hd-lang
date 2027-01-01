@@ -4,13 +4,13 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $direct_pointer_reference (param $header i32) (param $pointers i32) (param $n i32) (result i32) (local $i i32) (local $total i32)
     ;; ...
-    ;; 20 |     while i < n:
+    ;; 21 |     while i < n:
     loop
       local.get $i
       local.get $n
       i32.lt_u
       if
-    ;; 21 |         raw.offset(i).write(i)
+    ;; 22 |         raw.offset(i).write(i)
         local.get $pointers
         local.get $i
         i32.const 4
@@ -18,27 +18,27 @@
         i32.add
         local.get $i
         i32.store $heap
-    ;; 22 |         if i >= header.length:
+    ;; 23 |         if i >= header.length:
         local.get $i
         local.get $header
         i32.load $heap
         i32.ge_u
         if
-    ;; 23 |             panic_with("index", "index")
+    ;; 24 |             panic_with("index", "index")
           call $rt:panic
           unreachable
-    ;; 24 |         total = total + i
+    ;; 25 |         total = total + i
         end
         local.get $total
         local.get $i
         i32.add
         local.set $total
-    ;; 25 |         i = i + 1
+    ;; 26 |         i = i + 1
         local.get $i
         i32.const 1
         i32.add
         local.set $i
-    ;; 20 |     while i < n:
+    ;; 21 |     while i < n:
         br 1
       end
     end

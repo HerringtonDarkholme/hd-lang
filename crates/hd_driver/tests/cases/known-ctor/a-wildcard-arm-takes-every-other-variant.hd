@@ -1,7 +1,7 @@
 # @dump: stdout wat
 # @build: release
-# #2367: `make`'s three constructors reach the match through two joined
-# `if`s; `.Text` jumps to its arm with `text` bound, and the other two
+# expected: #2367: `make`'s three constructors reach the match through two
+# joined `if`s; `.Text` jumps to its arm with `text` bound, and the other two
 # jump to the wildcard's. Prints 5, 0, 0.
 use std.console.println
 

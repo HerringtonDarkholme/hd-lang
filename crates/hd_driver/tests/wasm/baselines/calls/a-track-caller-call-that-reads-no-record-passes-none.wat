@@ -2,7 +2,7 @@
 (module
   (import "fixture" "twice" (func $twice (param i32) (result i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
-    ;; 14 |     println(twice(+3))
+    ;; 15 |     println(twice(+3))
     i32.const 3
     call $twice
     ;; ...

@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# #2928: the `Split.next` shape. A match binds a struct payload and uses
-# one of its fields, so only that field is loaded; the payload's other
+# expected: #2928: the `Split.next` shape. A match binds a struct payload and
+# uses one of its fields, so only that field is loaded; the payload's other
 # fields are never read.
 use std.meta.inline
 

@@ -7,7 +7,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $"impl Disposable for Res.dispose" (param $self i32) (local $size i32)
-    ;; 12 |         self.log.push(1)
+    ;; 13 |         self.log.push(1)
     local.get $self
     i32.load $heap
     local.tee $self
@@ -58,16 +58,16 @@
     end
   )
   (func $twice (param $n i64) (result i64)
-    ;; 16 |     n * 2
+    ;; 17 |     n * 2
     local.get $n
     i64.const 2
     i64.mul
   )
   (func $guarded (param $log i32) (param $n i64) (result i64)
-    ;; 20 |     twice(n)
+    ;; 21 |     twice(n)
     local.get $n
     call $twice
-    ;; 19 |     using r = Res { log: log }
+    ;; 20 |     using r = Res { log: log }
     global.get $forbid
     i32.const 1
     i32.add

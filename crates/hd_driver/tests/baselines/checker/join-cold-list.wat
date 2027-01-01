@@ -4,7 +4,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 18 funcref))
   (func $later_list (param $tasks.buffer.ptr i32) (param $tasks.buffer.capacity i32) (param $tasks.len i32) (result i32)
-    ;; 6 |     join(tasks...)
+    ;; 8 |     join(tasks...)
     i32.const 680 ;; &vtable[std/task/all_list#adapter]
     local.get $tasks.buffer.ptr
     local.get $tasks.buffer.capacity

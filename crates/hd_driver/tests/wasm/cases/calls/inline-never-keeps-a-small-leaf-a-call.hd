@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# `@inline(.Never)`: the leaf is small enough to copy, but its call stays
-# a call, so the function keeps a body V8 can optimize between calls.
+# expected: `@inline(.Never)`: the leaf is small enough to copy, but its call
+# stays a call, so the function keeps a body V8 can optimize between calls.
 use std.meta.inline
 
 @inline(.Never)

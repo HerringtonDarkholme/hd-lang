@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: v8 release
-# A counter below the length of a list in a field of a borrowed struct
-# drops its bounds check, in the `while` form shown and the `for i in
-# 0..b.xs.len()` form below alike (#2187): nothing in the loop changes
-# `b.xs`, whose region row keys the place `[*$0 .xs]`.
+# expected: A counter below the length of a list in a field of a borrowed
+# struct drops its bounds check, in the `while` form shown and the `for i in
+# 0..b.xs.len()` form below alike (#2187): nothing in the loop changes `b.xs`,
+# whose region row keys the place `[*$0 .xs]`.
 struct Bag:
     xs: List[i64]
 

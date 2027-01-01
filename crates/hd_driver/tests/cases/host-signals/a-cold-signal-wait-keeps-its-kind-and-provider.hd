@@ -1,6 +1,7 @@
 # @dump: wat
 # @build: dev | checked
-# A cold signal wait passes its kind and provider to the suspension constructor.
+# expected: A cold signal wait passes its kind and provider to the suspension
+# constructor.
 use std.host.Signals
 
 # subject

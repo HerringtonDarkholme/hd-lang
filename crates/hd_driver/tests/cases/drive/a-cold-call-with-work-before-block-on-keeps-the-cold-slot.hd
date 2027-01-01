@@ -1,5 +1,5 @@
 # @dump: wat
-# Control: work between the cold call and `block_on` keeps the cold
+# expected: Control: work between the cold call and `block_on` keeps the cold
 # slot (offset 0, one frame), so the first poll still runs at `block_on`.
 use std.task.block_on
 

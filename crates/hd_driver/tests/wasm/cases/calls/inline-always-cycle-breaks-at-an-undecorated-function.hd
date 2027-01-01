@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# A cycle through an undecorated function breaks at that function; the
-# `@inline(.Always)` call still copies.
+# expected: A cycle through an undecorated function breaks at that function;
+# the `@inline(.Always)` call still copies.
 use std.meta.inline
 
 @inline(.Always)

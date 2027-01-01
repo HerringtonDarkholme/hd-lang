@@ -4,10 +4,10 @@
   (import "fixture" "binding" (global $binding (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $global_bound (param $anchor i32) (param $n i32) (result i32) (local $i i32) (local $total i32) (local $t0 i32) (local $t1 i32)
-    ;; 19 |     while i < n:
+    ;; 20 |     while i < n:
     local.get $n
     if
-    ;; 20 |         if i >= GLOBAL.length:
+    ;; 21 |         if i >= GLOBAL.length:
       global.get $binding
       i32.load $heap
       local.set $t0
@@ -15,15 +15,15 @@
       local.get $t0
       i32.ge_u
       if
-    ;; 21 |             panic_with("index", "index")
+    ;; 22 |             panic_with("index", "index")
         call $rt:panic
         unreachable
-    ;; 22 |         total = total + i
+    ;; 23 |         total = total + i
       end
-    ;; 23 |         i = i + 1
+    ;; 24 |         i = i + 1
       i32.const 1
       local.set $i
-    ;; 19 |     while i < n:
+    ;; 20 |     while i < n:
       local.get $n
       local.set $t1
       local.get $n
@@ -38,17 +38,17 @@
         local.get $t1
         i32.lt_u
         if
-    ;; 22 |         total = total + i
+    ;; 23 |         total = total + i
           local.get $total
           local.get $i
           i32.add
           local.set $total
-    ;; 23 |         i = i + 1
+    ;; 24 |         i = i + 1
           local.get $i
           i32.const 1
           i32.add
           local.set $i
-    ;; 19 |     while i < n:
+    ;; 20 |     while i < n:
           br 1
         end
       end
@@ -56,7 +56,7 @@
       local.get $n
       i32.lt_u
       if
-    ;; 21 |             panic_with("index", "index")
+    ;; 22 |             panic_with("index", "index")
         call $rt:panic
         unreachable
       end

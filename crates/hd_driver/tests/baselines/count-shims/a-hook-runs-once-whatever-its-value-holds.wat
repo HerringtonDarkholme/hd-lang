@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled))
   (func $take_empty (result i32)
-    ;; 32 |     0
+    ;; 31 |     0
     call $rt:release_spilled
     i32.const 0
   )

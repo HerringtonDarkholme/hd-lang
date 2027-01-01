@@ -1,5 +1,6 @@
 # @dump: wat
-# Emitter: the Wasm instructions that come from a subject (`wat`).
+# expected: the call passes the text's address and length, then the two words
+# of the provider.
 struct Body:
     x: f64
     vx: f64

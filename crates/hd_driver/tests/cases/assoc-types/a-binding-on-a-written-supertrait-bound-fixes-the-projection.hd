@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: release
-# `IndexMut[K]` elaborates `Index[K]` with no binding; the written
+# expected: `IndexMut[K]` elaborates `Index[K]` with no binding; the written
 # `Index[K, Out = i32]` beside it still fixes `T::Out` (#2156), so the
 # compound assignment through `index_mut` is a plain i32 add.
 use std.ops.{Index, IndexMut}

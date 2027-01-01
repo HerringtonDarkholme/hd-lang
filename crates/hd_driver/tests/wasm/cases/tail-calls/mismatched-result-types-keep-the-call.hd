@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: release
-# `stop` returns nothing and `diverge` an `i64`, so the call stays a
+# expected: `stop` returns nothing and `diverge` an `i64`, so the call stays a
 # `call` (#2422).
 use std.meta.inline
 

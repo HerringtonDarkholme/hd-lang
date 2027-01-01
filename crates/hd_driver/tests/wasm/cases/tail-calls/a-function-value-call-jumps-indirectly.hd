@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: release
-# A call through a function value is a `return_call_indirect` (#2422),
-# and a closure's own call in tail position is a `return_call`.
+# expected: A call through a function value is a `return_call_indirect`
+# (#2422), and a closure's own call in tail position is a `return_call`.
 use std.meta.inline
 
 fn apply(f: fn(i64) -> i64, n: i64) -> i64:

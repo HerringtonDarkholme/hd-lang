@@ -2,8 +2,9 @@
 # @build: v8 release std
 use std.rt.bytes.panic_with
 
-# A conditional read cannot supply an uninitialized cached header value.
-# Four nested inline fields exceed the compact header-key path; keep the check.
+# expected: `root` is a shared reference, so the length loads once, four
+# fields deep: the loop runs to the least of it and `n`, and the check
+# stands after the loop.
 struct Header:
     length: usize
 
@@ -23,7 +24,6 @@ fn deep(root: &Four, n: usize) -> usize:
     let i: usize = 0
     let total: usize = 0
     while i < n:
-        # subject
         if i >= root.inner.inner.inner.header.length:
             panic_with("index", "index")
         total += i

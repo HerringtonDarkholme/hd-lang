@@ -5,7 +5,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $count (param $n i64) (result i64) (local $t0 i32) (local $i i64)
-    ;; 16 |     let mut c = Counter { hits: 0, misses: 0 }
+    ;; 17 |     let mut c = Counter { hits: 0, misses: 0 }
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -29,32 +29,32 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
-    ;; 18 |     while i < n:
+    ;; 19 |     while i < n:
     loop
       local.get $i
       local.get $n
       i64.lt_s
       if
-    ;; 19 |         bump(&mut c)
+    ;; 20 |         bump(&mut c)
         local.get $t0
         i32.const 8
         i32.add
         call $bump
-    ;; 20 |         c.misses += 1
+    ;; 21 |         c.misses += 1
         local.get $t0
         local.get $t0
         i64.load $heap offset=16
         i64.const 1
         i64.add
         i64.store $heap offset=16
-    ;; 21 |         i += 1
+    ;; 22 |         i += 1
         local.get $i
         i64.const 1
         i64.add
         local.set $i
-    ;; 18 |     while i < n:
+    ;; 19 |     while i < n:
         br 1
-    ;; 22 |     c.hits + c.misses
+    ;; 23 |     c.hits + c.misses
       end
     end
     local.get $t0
@@ -62,14 +62,14 @@
     local.get $t0
     i64.load $heap offset=16
     i64.add
-    ;; 16 |     let mut c = Counter { hits: 0, misses: 0 }
+    ;; 17 |     let mut c = Counter { hits: 0, misses: 0 }
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
   (func $bump (param $c i32)
-    ;; 13 |     c.hits += 1
+    ;; 14 |     c.hits += 1
     local.get $c
     local.get $c
     i64.load $heap

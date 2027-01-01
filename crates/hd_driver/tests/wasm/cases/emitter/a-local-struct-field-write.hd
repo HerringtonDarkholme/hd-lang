@@ -1,5 +1,6 @@
 # @dump: wat
-# Emitter: the Wasm instructions that come from a subject (`wat`).
+# expected: the fields of a local struct are Wasm values: the write loads and
+# stores nothing.
 struct Body:
     x: f64
     vx: f64

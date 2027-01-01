@@ -1,7 +1,8 @@
 # @dump: wat
 # @repl: 2
 # @c-host: provider.Disk
-# An open session keeps the slot of a C method that a later input may call.
+# expected: An open session keeps the slot of a C method that a later input
+# may call.
 use pkg.provider.Disk
 fn read(disk: *dyn Disk) -> i32:
     disk.used()

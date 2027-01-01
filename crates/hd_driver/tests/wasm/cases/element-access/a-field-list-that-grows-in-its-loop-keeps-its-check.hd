@@ -1,9 +1,8 @@
 # @dump: wat
 # @build: v8 release
-# A counter below the length of a field's list keeps its bounds check
-# when the loop may push onto that list: its header changes, so the
-# hoisting pass writes no region row for `[*$0 .xs]` (#2187's
-# neighbour).
+# expected: A counter below the length of a field's list keeps its bounds
+# check when the loop may push onto that list: its header changes, so the
+# hoisting pass writes no region row for `[*$0 .xs]` (#2187's neighbour).
 struct Bag:
     xs: List[i64]
 

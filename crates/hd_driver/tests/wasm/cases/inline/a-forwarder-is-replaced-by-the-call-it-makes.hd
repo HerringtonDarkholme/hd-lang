@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: dev | release
-# A release copy of a function whose only work is one direct call,
+# expected: A release copy of a function whose only work is one direct call,
 # passing a `&T` and a `&mut T` parameter whole, leaves that call in its
 # place: `use_whole` calls `sum` and no `whole`. Dev keeps the call.
 struct Pair:

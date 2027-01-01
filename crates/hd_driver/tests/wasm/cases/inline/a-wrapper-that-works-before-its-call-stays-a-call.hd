@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: release
-# A wrapper that works before its one call stays a call: copying it
+# expected: A wrapper that works before its one call stays a call: copying it
 # would add its work, not replace one call with another.
 struct Pair:
     a: i64

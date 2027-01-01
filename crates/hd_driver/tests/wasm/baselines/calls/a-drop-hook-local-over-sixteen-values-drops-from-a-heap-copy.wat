@@ -2,13 +2,16 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "mk" (func $mk (param i32 i32)))
-  (import "fixture" "release_value[std.rt_tests.stage_case.Big]" (func $"release_value[std.rt_tests.stage_case.Big]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "impl Drop for Outer.drop" (func $"impl Drop for Outer.drop" (param i32)))
+  (import "fixture" "impl Drop for Part.drop" (func $"impl Drop for Part.drop" (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "impl Drop for Big.drop" (func $"impl Drop for Big.drop" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $local (param $x i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i64)
-    ;; 65 |     let b = mk(x)
+    ;; 64 |     let b = mk(x)
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -26,19 +29,19 @@
     local.get $x
     local.get $t0
     call $mk
-    ;; 66 |     b.f2 + b.f3
+    ;; 65 |     b.f2 + b.f3
     local.get $t0
     i32.load $heap offset=24
     local.set $x
     local.get $t0
     i32.load $heap offset=28
     local.set $t1
-    ;; 65 |     let b = mk(x)
+    ;; 64 |     let b = mk(x)
     i32.const 1
     if
       local.get $t0
       call $"release_value[std.rt_tests.stage_case.Big]"
-    ;; 66 |     b.f2 + b.f3
+    ;; 65 |     b.f2 + b.f3
     end
     local.get $x
     i64.extend_i32_s
@@ -54,12 +57,43 @@
     if
       call $rt:panic'2
       unreachable
-    ;; 65 |     let b = mk(x)
+    ;; 64 |     let b = mk(x)
     end
     local.get $x
     local.get $t0
     i32.const 80
     i32.add
     global.set $stack
+  )
+  (func $"release_value[std.rt_tests.stage_case.Outer]" (param $t0 i32)
+    ;; (no span)
+    local.get $t0
+    call $"impl Drop for Outer.drop"
+    local.get $t0
+    call $"release_value[std.rt_tests.stage_case.Big]"
+    local.get $t0
+    i32.const 80
+    i32.add
+    call $"release_value[std.rt_tests.stage_case.Part]"
+  )
+  (func $"release_value[std.rt_tests.stage_case.Part]" (param $t0 i32)
+    ;; (no span)
+    local.get $t0
+    call $"impl Drop for Part.drop"
+    local.get $t0
+    i32.load $heap
+    call $rt:release_ref
+  )
+  (func $"release_value[std.rt_tests.stage_case.Big]" (param $t0 i32)
+    ;; (no span)
+    local.get $t0
+    call $"impl Drop for Big.drop"
+    local.get $t0
+    i32.load $heap
+    call $rt:release_ref
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"release_value[std.rt_tests.stage_case.Part]"
   )
 )

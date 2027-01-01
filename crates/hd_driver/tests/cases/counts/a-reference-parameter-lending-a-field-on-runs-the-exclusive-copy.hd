@@ -1,12 +1,12 @@
 # @dump: wat
 # @build: v8 release
-# `total` loops over `items` while it writes through `count`; its
-# exclusive copy borrows the list with no count. `sum_bag` lends
-# `&bag.names`, a field of its reference parameter's referent, which
-# stage 7 keeps exclusive when `bag` is. So `sum_bag` has an exclusive
-# copy that calls `total`'s, and `run`, which lends a local, calls it.
-# `run_element` lends an element, so it calls the plain `sum_bag`, which
-# calls the plain `total`, which still counts the list.
+# expected: `total` loops over `items` while it writes through `count`; its
+# exclusive copy borrows the list with no count. `sum_bag` lends `&bag.names`,
+# a field of its reference parameter's referent, which stage 7 keeps exclusive
+# when `bag` is. So `sum_bag` has an exclusive copy that calls `total`'s, and
+# `run`, which lends a local, calls it. `run_element` lends an element, so it
+# calls the plain `sum_bag`, which calls the plain `total`, which still counts
+# the list.
 use std.meta.inline
 
 struct Bag:

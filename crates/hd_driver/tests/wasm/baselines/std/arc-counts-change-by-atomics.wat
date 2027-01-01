@@ -41,7 +41,7 @@
     end
   )
   (func $clone_count (param $arc i32) (result i32) (local $t0 i32)
-    ;; 13 |     copy := arc.clone()
+    ;; 14 |     copy := arc.clone()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -68,11 +68,11 @@
     i64.const 0
     i64.store $heap
     i32.store $heap offset=8
-    ;; 14 |     count := Arc::strong_count(&copy)
+    ;; 15 |     count := Arc::strong_count(&copy)
     local.get $t0
     i32.load $heap offset=8
     i32.atomic.load $heap
-    ;; 13 |     copy := arc.clone()
+    ;; 14 |     copy := arc.clone()
     local.get $t0
     i32.const 8
     i32.add

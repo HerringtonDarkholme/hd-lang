@@ -4,7 +4,7 @@
   (import "fixture" "rt:memory_fill/0/0" (func $rt:memory_fill/0/0 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $fill_seventeen (param $to i32) (param $byte i32) (local $t1 i32) (local $t0 i64)
-    ;; 22 |     fill(to, byte, 17)
+    ;; 23 |     fill(to, byte, 17)
     local.get $to
     local.get $byte
     i32.const 255
@@ -27,20 +27,20 @@
     i64.store $heap align=1
   )
   (func $copy_dynamic (param $to i32) (param $from i32) (param $count i32)
-    ;; 25 |     copy(to, from, count)
+    ;; 26 |     copy(to, from, count)
     local.get $to
     local.get $from
     local.get $count
     call $rt:memory_copy/0/0
   )
   (func $fill_four (param $to i32)
-    ;; 13 |     fill(to, 0xab, 4)
+    ;; 14 |     fill(to, 0xab, 4)
     local.get $to
     i32.const -1414812757
     i32.store $heap align=1
   )
   (func $copy_twenty_seven (param $to i32) (param $from i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $t3 i64) (local $t4 i64)
-    ;; 19 |     copy(to, from, 27)
+    ;; 20 |     copy(to, from, 27)
     local.get $to
     local.get $from
     local.set $t0
@@ -68,28 +68,28 @@
     i64.store $heap align=1
   )
   (func $copy_eight (param $to i32) (param $from i32)
-    ;; 10 |     copy(to, from, 8)
+    ;; 11 |     copy(to, from, 8)
     local.get $to
     local.get $from
     i64.load $heap align=1
     i64.store $heap align=1
   )
   (func $copy_thirty_two (param $to i32) (param $from i32)
-    ;; 31 |     copy(to, from, 32)
+    ;; 32 |     copy(to, from, 32)
     local.get $to
     local.get $from
     i32.const 32
     memory.copy $heap $heap
   )
   (func $fill_dynamic (param $to i32) (param $byte i32) (param $count i32)
-    ;; 28 |     fill(to, byte, count)
+    ;; 29 |     fill(to, byte, count)
     local.get $to
     local.get $byte
     local.get $count
     call $rt:memory_fill/0/0
   )
   (func $copy_fifteen (param $to i32) (param $from i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $t3 i32) (local $t4 i32)
-    ;; 16 |     copy(to, from, 15)
+    ;; 17 |     copy(to, from, 15)
     local.get $to
     local.get $from
     local.set $t0

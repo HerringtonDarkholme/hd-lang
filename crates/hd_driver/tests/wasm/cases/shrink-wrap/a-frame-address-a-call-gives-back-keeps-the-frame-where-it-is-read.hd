@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: v8 release
-# A frame address that a call gives back stays reserved wherever the
+# expected: A frame address that a call gives back stays reserved wherever the
 # result is read (rule 26): `inside` reads it only under its `if`, so its
-# frame is reserved there; `after` reads it past the `if`, so its frame
-# stays reserved at entry.
+# frame is reserved there; `after` reads it past the `if`, so its frame stays
+# reserved at entry.
 use std.meta.inline
 
 @inline(.Never)

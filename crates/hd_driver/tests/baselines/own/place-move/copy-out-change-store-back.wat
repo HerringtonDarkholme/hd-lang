@@ -7,7 +7,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $copy_out (param $xs i32) (param $i'1 i32) (local $i'2 i32) (local $c.name.0 i32) (local $c.name.1 i32) (local $c.items i32) (local $c.b i64) (local $c.a i64)
-    ;; 16 |     let mut c = xs[i]
+    ;; 17 |     let mut c = xs[i]
     local.get $xs
     i32.load $heap offset=8
     local.get $i'1
@@ -36,11 +36,11 @@
     local.set $c.items
     local.get $i'2
     i64.load $heap offset=8
-    ;; 17 |     c.a += 1
+    ;; 18 |     c.a += 1
     i64.const 1
     i64.add
     local.tee $c.a
-    ;; 18 |     xs[i] = c
+    ;; 19 |     xs[i] = c
     local.get $i'1
     local.set $i'2
     drop

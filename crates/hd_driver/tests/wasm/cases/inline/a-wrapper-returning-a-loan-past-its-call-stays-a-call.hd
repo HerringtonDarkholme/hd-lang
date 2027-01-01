@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: release
-# A wrapper that returns a loan its call does not give (`pair`, held
+# expected: A wrapper that returns a loan its call does not give (`pair`, held
 # past the call) stays a call: the copy would hold the loan longer.
 struct Pair:
     a: i64

@@ -1,5 +1,5 @@
 # @dump: wat
-# `@inline(.Always)` copies a call that computes an omitted default.
+# expected: `@inline(.Always)` copies a call that computes an omitted default.
 use std.meta.inline
 
 @inline(.Always)

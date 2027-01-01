@@ -7,7 +7,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $ready.poll (param $t0 i32) (result i32 i32) (local $t1 i32)
-    ;; 8 |     value + 1
+    ;; 9 |     value + 1
     local.get $t0
     call $rt:poll_check
     if
@@ -59,7 +59,7 @@
     i32.store $heap offset=12
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
-    ;; 15 |     _ := ready(0)
+    ;; 16 |     _ := ready(0)
     call $rt:frame
     local.tee $t0
     i32.const 0
@@ -77,7 +77,7 @@
         call $rt:release_known
       end
     end
-    ;; 16 |     println(caller!(41))
+    ;; 17 |     println(caller!(41))
     i32.const 41
     call $caller
     local.get $provider0
@@ -85,7 +85,7 @@
     call $"println[i32]"
   )
   (func $caller (param $value i32) (result i32)
-    ;; 12 |     ready!(value)
+    ;; 13 |     ready!(value)
     local.get $value
     i32.const 1
     i32.add

@@ -1,4 +1,6 @@
 # @dump: wat
+# expected: `&t._1` is a place, as a field is: the tuple's address plus the
+# element's offset, with no copy of the element.
 fn read(p: &i32) -> i32:
     *p
 

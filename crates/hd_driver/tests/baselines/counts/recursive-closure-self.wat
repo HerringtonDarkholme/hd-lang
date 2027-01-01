@@ -3,11 +3,11 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 1 funcref))
   (func $sum_to#1 (param $env i32) (param $n i32) (param $ctx i32) (result i32) (local $t0 i32)
-    ;; 6 |         if n == 0: 0
+    ;; 7 |         if n == 0: 0
     local.get $n
     i32.eqz
     if
-    ;; 7 |         else: n + sum(n - 1)
+    ;; 8 |         else: n + sum(n - 1)
     else
       local.get $n
       local.get $env
@@ -19,14 +19,14 @@
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32) (result i32)
       i32.add
-    ;; 6 |         if n == 0: 0
+    ;; 7 |         if n == 0: 0
       local.set $t0
-    ;; 5 |     sum := fn(n: i32) -> i32:
+    ;; 6 |     sum := fn(n: i32) -> i32:
     end
     local.get $t0
   )
   (func $sum_to (param $limit i32) (result i32)
-    ;; 8 |     sum(limit)
+    ;; 9 |     sum(limit)
     i32.const 228 ;; &vtable[sum_to#1]
     local.get $limit
     i32.const 0

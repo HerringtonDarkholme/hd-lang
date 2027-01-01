@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: v8 release
-# A closure bound to a name has its own type; passing it for a `fn`
-# parameter its callee only calls makes its function object in the
-# caller's frame (#2918): the closure's value is copied there behind a
-# zero count word, and the binding keeps the captures until the call ends.
+# expected: A closure bound to a name has its own type; passing it for a `fn`
+# parameter its callee only calls makes its function object in the caller's
+# frame (#2918): the closure's value is copied there behind a zero count word,
+# and the binding keeps the captures until the call ends.
 use std.meta.inline
 
 @inline(.Never)

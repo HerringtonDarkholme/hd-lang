@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: dev | release
-# A generic function that forwards to its parameter's trait method is a
-# release copy, and so is the `&T` method it reaches, which reborrows:
+# expected: A generic function that forwards to its parameter's trait method
+# is a release copy, and so is the `&T` method it reaches, which reborrows:
 # `use_generic` calls `Count for Tally.weigh`. Dev keeps the call.
 trait Count:
     fn weigh(&self, state: &mut i64) -> i64

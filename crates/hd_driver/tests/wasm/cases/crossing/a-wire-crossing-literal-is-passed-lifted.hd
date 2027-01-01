@@ -1,12 +1,12 @@
 # @dump: wat
 # @build: v8 release
 # @helpers: app/main/demo app/main/run
-# A closure literal for a `Wire` crossing parameter is lifted to a
-# function of its captures (`fn.crossing.lift`): the caller moves the
-# captures into one tuple and passes the literal's code, a closure of the
-# tuple that calls the lifted function for `false` and gives the frame
-# (`crossing_frame`, out of line) for `true`. The callee's call passes
-# `false` and reads the `Ok`, so a call that runs here encodes nothing.
+# expected: A closure literal for a `Wire` crossing parameter is lifted to a
+# function of its captures (`fn.crossing.lift`): the caller moves the captures
+# into one tuple and passes the literal's code, a closure of the tuple that
+# calls the lifted function for `false` and gives the frame (`crossing_frame`,
+# out of line) for `true`. The callee's call passes `false` and reads the
+# `Ok`, so a call that runs here encodes nothing.
 use std.meta.Wire
 
 struct Image:

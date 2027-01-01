@@ -1,7 +1,7 @@
 # @dump: tir wat stdout
 # @build: release
-# Both loops obtain an ordinary cursor. The saved item is the value before
-# the update, including when continue skips the rest of the loop body.
+# expected: Both loops obtain an ordinary cursor. The saved item is the value
+# before the update, including when continue skips the rest of the loop body.
 use std.meta.inline
 
 struct Window:

@@ -1,9 +1,9 @@
 # @dump: own wat
 # @build: v8 release
-# ref.clone.copy: a Copy type with no Clone implementation of its own
-# clones by copying, so `copied` and `cloned` emit the same code: one
-# retain of the counted reference, no call of a clone shim. (A `List` is
-# not `Copy`; a `*List` is.)
+# expected: ref.clone.copy: a Copy type with no Clone implementation of its
+# own clones by copying, so `copied` and `cloned` emit the same code: one
+# retain of the counted reference, no call of a clone shim. (A `List` is not
+# `Copy`; a `*List` is.)
 use std.meta.inline
 
 @inline(.Never)

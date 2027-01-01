@@ -1,7 +1,8 @@
 # @dump: wat
 # @build: release
-# The rotation reads `perm[i + 1]` and writes `perm[i]`. The loop runs to the
-# least of `r`, the length, and one less than it, and has neither check.
+# expected: The rotation reads `perm[i + 1]` and writes `perm[i]`. The loop
+# runs to the least of `r`, the length, and one less than it, and has neither
+# check.
 fn rotate(perm: &mut List[i64], r: usize) -> void:
     for i in 0..r:
         perm[i] = perm[i + 1]

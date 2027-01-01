@@ -3,7 +3,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $make (result i32 i32) (local $t0 i32)
-    ;; 15 |     box(DynNode { next: .None })
+    ;; 16 |     box(DynNode { next: .None })
     i32.const 8
     i32.const -2147483647
     call $rt:new/class-1
@@ -17,7 +17,7 @@
     i32.const 220 ;; &vtable[]
   )
   (func $"impl Value for DynNode.value" (param $self i32) (result i32)
-    ;; 12 |     fn value(&self) -> i32: +1
+    ;; 13 |     fn value(&self) -> i32: +1
     i32.const 1
   )
 )

@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: release
-# A user value enum nested five times holds no reference, so the object
-# that stores it is acyclic, as five nested optionals are.
+# expected: A user value enum nested five times holds no reference, so the
+# object that stores it is acyclic, as five nested optionals are.
 
 enum Wrap[T]:
     Held(value: T)

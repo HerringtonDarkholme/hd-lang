@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# `i` changes after `items[i]` checked it, before `j` takes it: the loop's
-# accesses keep their checks.
+# expected: `i` changes after `items[i]` checked it, before `j` takes it: the
+# loop's accesses keep their checks.
 fn shift(items: &mut List[i32], start: usize) -> i32:
     let i: usize = start
     key := items[i]

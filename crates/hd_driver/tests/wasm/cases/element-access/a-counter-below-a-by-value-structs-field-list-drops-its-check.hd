@@ -1,8 +1,8 @@
 # @dump: wat
 # @build: v8 release
-# A counter below the length of a list in a field of a struct held by
-# value (`bag.xs`, the place `[$0 .xs]`, no dereference) drops its
-# bounds check (#2187).
+# expected: A counter below the length of a list in a field of a struct held
+# by value (`bag.xs`, the place `[$0 .xs]`, no dereference) drops its bounds
+# check (#2187).
 struct Bag:
     xs: List[i64]
 

@@ -9,7 +9,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $group_count (param $regex i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 7 |     regex.capture_names().len()
+    ;; 10 |     regex.capture_names().len()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -70,7 +70,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $group_count (param $regex i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 7 |     regex.capture_names().len()
+    ;; 10 |     regex.capture_names().len()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -126,7 +126,7 @@
   (import "fixture" "impl Regex.capture_names" (func $"impl Regex.capture_names" (param i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (func $group_count (param $regex i32) (result i32)
-    ;; 7 |     regex.capture_names().len()
+    ;; 10 |     regex.capture_names().len()
     local.get $regex
     call $"impl Regex.capture_names"
     local.tee $regex
@@ -139,7 +139,7 @@
   (import "fixture" "impl Regex.capture_names" (func $"impl Regex.capture_names" (param i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (func $group_count (param $regex i32) (result i32)
-    ;; 7 |     regex.capture_names().len()
+    ;; 10 |     regex.capture_names().len()
     local.get $regex
     call $"impl Regex.capture_names"
     local.tee $regex

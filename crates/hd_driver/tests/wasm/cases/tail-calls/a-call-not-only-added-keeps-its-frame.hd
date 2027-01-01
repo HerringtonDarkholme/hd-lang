@@ -1,10 +1,10 @@
 # @dump: wat
 # @build: release
-# Neighbours of #2915 that keep their recursive call: a float sum, whose
-# adds do not reassociate; a result multiplied, or subtracted from; an
-# operand that prints, which a jump would run before the next call's
-# work; an operand read from memory after the call; and an `i8` sum,
-# whose release add is narrowed after it.
+# expected: Neighbours of #2915 that keep their recursive call: a float sum,
+# whose adds do not reassociate; a result multiplied, or subtracted from; an
+# operand that prints, which a jump would run before the next call's work; an
+# operand read from memory after the call; and an `i8` sum, whose release add
+# is narrowed after it.
 struct Cell:
     value: i64
     next: (*Cell)?

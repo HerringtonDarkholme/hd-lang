@@ -6,7 +6,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $most (param $a i64) (param $b i64) (result i64)
-    ;; 41 |     max(a, b)
+    ;; 44 |     max(a, b)
     local.get $a
     local.get $b
     local.get $b
@@ -15,14 +15,14 @@
     select
   )
   (func $ints (param $a i64) (param $b i64) (result i32)
-    ;; 18 |     gen(&a, &b)
+    ;; 21 |     gen(&a, &b)
     local.get $b
     local.get $a
     i64.lt_s
     i32.eqz
   )
   (func $two (param $a.0 i32) (param $a.1 i64) (param $b.0 i32) (param $b.1 i64) (result i32) (local $t0 i32)
-    ;; 21 |     a < b
+    ;; 24 |     a < b
     i32.const 1
     local.set $t0
     local.get $a.0
@@ -67,14 +67,14 @@
     local.get $a.1
     local.get $b.1
     i64.lt_s
-    ;; 24 |     match a._0.cmp(&b._0).then(a._1.cmp(&b._1)):
+    ;; 27 |     match a._0.cmp(&b._0).then(a._1.cmp(&b._1)):
     local.get $a.0
     local.get $b.0
     i32.lt_u
     local.get $a.0
     local.get $b.0
     i32.eq
-    ;; 25 |         .Less => true
+    ;; 28 |         .Less => true
     select
   )
   (func $less (param $a i32) (param $b i32) (result i32) (local $t0 i32)
@@ -96,7 +96,7 @@
     local.get $t0
     i64.const 0
     i64.store $heap
-    ;; 6 |     a.cmp(&b) == .Less
+    ;; 9 |     a.cmp(&b) == .Less
     local.get $t0
     local.get $b
     local.get $a
@@ -112,7 +112,7 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
-    ;; 6 |     a.cmp(&b) == .Less
+    ;; 9 |     a.cmp(&b) == .Less
     local.get $t0
     i32.const 0
     i32.store8 $heap offset=24
@@ -130,7 +130,7 @@
     global.set $stack
   )
   (func $some (param $a f64) (param $b f64) (result i32)
-    ;; 37 |         .Some(_) => 2
+    ;; 40 |         .Some(_) => 2
     local.get $a
     local.get $a
     f64.eq
@@ -139,7 +139,7 @@
     f64.eq
     i32.and
     if (result i32)
-    ;; 36 |         .Some(.Less) => 1
+    ;; 39 |         .Some(.Less) => 1
       i32.const 1
       i32.const 2
       local.get $a
@@ -152,13 +152,13 @@
     end
   )
   (func $floats (param $a f64) (param $b f64) (result i32)
-    ;; 15 |     gen(&a, &b)
+    ;; 18 |     gen(&a, &b)
     local.get $b
     local.get $a
     f64.ge
   )
   (func $three (param $a i32) (param $b i32) (result i32) (local $t0 i32)
-    ;; 30 |         .Less => a
+    ;; 33 |         .Less => a
     local.get $a
     local.get $b
     i32.eq
@@ -172,7 +172,7 @@
     else
       local.get $t0
       if (result i32)
-    ;; 32 |         .Greater => a * b
+    ;; 35 |         .Greater => a * b
         local.get $a
         local.get $b
         i32.add
@@ -203,7 +203,7 @@
     local.get $t0
     i64.const 0
     i64.store $heap
-    ;; 9 |     a.cmp(&b) != .Equal
+    ;; 12 |     a.cmp(&b) != .Equal
     local.get $t0
     local.get $b
     local.get $a
@@ -219,7 +219,7 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
-    ;; 9 |     a.cmp(&b) != .Equal
+    ;; 12 |     a.cmp(&b) != .Equal
     local.get $t0
     i32.const 1
     i32.store8 $heap offset=24

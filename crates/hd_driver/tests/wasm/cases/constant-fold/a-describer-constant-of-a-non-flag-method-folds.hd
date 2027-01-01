@@ -1,10 +1,9 @@
 # @dump: wat
 # @build: v8 release
-# A static method with no parameters and a `Result` result, so not a
+# expected: A static method with no parameters and a `Result` result, so not a
 # flag method, that runs a describer over a type's members (#1445): the
-# release copy of `Outer::rank` takes its instance's own structure
-# folds, its calls copied, and makes one constant, so `entry` keeps only
-# the fast arm.
+# release copy of `Outer::rank` takes its instance's own structure folds, its
+# calls copied, and makes one constant, so `entry` keeps only the fast arm.
 use std.meta.{Structure, Describer, Variant, Field}
 
 trait Fast:

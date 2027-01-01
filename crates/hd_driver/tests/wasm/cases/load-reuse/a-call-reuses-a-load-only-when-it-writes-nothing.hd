@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: v8 release
-# A call between two loads of `p.a` keeps the first only when its
-# callee writes nothing a caller reaches (its write summary): `square`
-# does, so `p.a` loads once in `call_pure`; `bump` writes through its
-# `&mut` parameter, so `call_writes` loads `p.a` again after it.
+# expected: A call between two loads of `p.a` keeps the first only when its
+# callee writes nothing a caller reaches (its write summary): `square` does,
+# so `p.a` loads once in `call_pure`; `bump` writes through its `&mut`
+# parameter, so `call_writes` loads `p.a` again after it.
 use std.meta.inline
 
 struct Pair:

@@ -11,12 +11,12 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $shrink (param $items i32)
-    ;; 10 |     items.shrink_to_fit()
+    ;; 11 |     items.shrink_to_fit()
     local.get $items
     call $"impl[T] List[T] #2.shrink_to_fit[string]"
   )
   (func $capacity (param $items i32) (result i32)
-    ;; 7 |     items.capacity()
+    ;; 8 |     items.capacity()
     local.get $items
     call $"impl[T] List[T].capacity[string]"
   )

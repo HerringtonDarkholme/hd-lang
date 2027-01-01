@@ -4,7 +4,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $"adapt[i32, i32]" (param $callback i32) (result i32) (local $t0 i32)
-    ;; 32 |     callback
+    ;; 33 |     callback
     i32.const 8
     i32.const -2147450878
     call $rt:new/class-1
@@ -22,7 +22,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $"adapt[i32, i32]" (param $callback i32) (result i32) (local $t0 i32)
-    ;; 32 |     callback
+    ;; 33 |     callback
     i32.const 8
     i32.const -2147450878
     call $rt:new
@@ -40,7 +40,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $"adapt[i32, i32]" (param $callback i32) (result i32) (local $t0 i32)
-    ;; 32 |     callback
+    ;; 33 |     callback
     i32.const 8
     i32.const -2147450878
     call $rt:new/class-1
@@ -58,7 +58,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $"adapt[i32, i32]" (param $callback i32) (result i32) (local $t0 i32)
-    ;; 32 |     callback
+    ;; 33 |     callback
     i32.const 8
     i32.const -2147450878
     call $rt:new

@@ -1,7 +1,8 @@
 # @dump: wat
 # @build: v8 release
-# A spread can add any concrete fact at run time, so the fixed-absence pass
-# must leave the `EnumTagging` search and both branches in the WAT subject.
+# expected: A spread can add any concrete fact at run time, so the
+# fixed-absence pass must leave the `EnumTagging` search and both branches in
+# the WAT subject.
 use std.meta.Inspectable
 use std.encoding.EnumTagging
 use std.meta.Facts

@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# A counted store into a field's list through `&mut` (`[*$0 .xs [%i]]`)
-# below that list's length drops its bounds check, as its reads do.
+# expected: A counted store into a field's list through `&mut` (`[*$0 .xs
+# [%i]]`) below that list's length drops its bounds check, as its reads do.
 struct Bag:
     xs: List[i64]
 

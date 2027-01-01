@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# An inner loop that stores into a local's cell writes it for the outer
-# loop too, so the outer loop reads `c.n` each time (#1706).
+# expected: An inner loop that stores into a local's cell writes it for the
+# outer loop too, so the outer loop reads `c.n` each time (#1706).
 struct Counter:
     n: usize
 

@@ -1,7 +1,8 @@
 # @dump: wat counts
 # @build: v8 release
-# Loading either a local or counted trait reference for a local result
-# borrows its payload. Only an explicit ownership retain acquires a count.
+# expected: Loading either a local or counted trait reference for a local
+# result borrows its payload. Only an explicit ownership retain acquires a
+# count.
 use std.meta.cold
 
 trait Base:

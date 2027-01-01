@@ -1,8 +1,8 @@
 # @dump: own wat
-# #2432: `q` lives on `$coll`, a copy read through `pa`, so the move
-# pass counts its read as a use of the borrow `pa` holds, which lives on
-# `p`. `p` returns as a copy (`Read copy [$0]`), not a move under a live
-# borrow of it.
+# expected: #2432: `q` lives on `$coll`, a copy read through `pa`, so the move
+# pass counts its read as a use of the borrow `pa` holds, which lives on `p`.
+# `p` returns as a copy (`Read copy [$0]`), not a move under a live borrow of
+# it.
 enum Value:
     Null
     Arr(a: *mut List[Value])

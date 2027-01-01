@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# A capturing closure whose callee stores it or returns it leaves the
-# caller's frame, so its environment stays a counted heap object (#2918):
+# expected: A capturing closure whose callee stores it or returns it leaves
+# the caller's frame, so its environment stays a counted heap object (#2918):
 # each call allocates it (`rt:new`) and gives it the captured string.
 use std.meta.inline
 

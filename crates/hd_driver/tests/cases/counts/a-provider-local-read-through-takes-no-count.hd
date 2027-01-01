@@ -1,8 +1,8 @@
 # @dump: own wat counts
 # @build: v8 release
-# `sink` borrows the row's provider, which the caller holds for the whole body,
-# and a `&dyn` counts nothing: neither `line` nor `swapped`, which assigns its
-# local, takes a count.
+# expected: `sink` borrows the row's provider, which the caller holds for the
+# whole body, and a `&dyn` counts nothing: neither `line` nor `swapped`, which
+# assigns its local, takes a count.
 trait Sink:
     fn put(&mut self, text: string) -> void
 

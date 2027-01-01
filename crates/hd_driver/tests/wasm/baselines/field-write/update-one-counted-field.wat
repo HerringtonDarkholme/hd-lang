@@ -4,7 +4,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $name_next (param $state i32) (param $key.0 i32) (param $key.1 i32)
-    ;; 15 |     state.pending = key
+    ;; 14 |     state.pending = key
     local.get $state
     i32.load $heap
     local.get $state

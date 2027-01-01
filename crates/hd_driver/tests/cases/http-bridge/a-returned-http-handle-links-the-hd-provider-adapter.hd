@@ -2,7 +2,8 @@
 # @build: dev program | checked program | release program | release checked program
 # @host: main.TransportFactory
 # @helper: std/http/host_provider
-# A package host returns the wire handle; HD wraps it with its Http adapter.
+# expected: A package host returns the wire handle; HD wraps it with its Http
+# adapter.
 use std.http.Http
 
 @host

@@ -5,7 +5,7 @@
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $fill (param $n i32) (result i32 i32 i32) (local $flags.buffer.ptr i32) (local $flags.buffer.capacity i32) (local $flags.len i32) (local $t1 i32) (local $size i32) (local $t2 i32) (local $t0 i64)
     ;; ...
-    ;; 6 |     for _ in 0..n:
+    ;; 9 |     for _ in 0..n:
     local.get $n
     if
       local.get $n
@@ -37,7 +37,7 @@
         i32.const 1
         i32.add
         local.set $t1
-    ;; 7 |         flags.push(true)
+    ;; 10 |         flags.push(true)
         local.get $flags.len
         local.set $size
         local.get $flags.len
@@ -73,7 +73,7 @@
         i32.const 1
         i32.add
         local.set $flags.len
-    ;; 6 |     for _ in 0..n:
+    ;; 9 |     for _ in 0..n:
         br 1
       end
     end

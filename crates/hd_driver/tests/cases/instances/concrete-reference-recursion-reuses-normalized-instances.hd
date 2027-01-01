@@ -1,6 +1,7 @@
 # @dump: stdout wat
 # @build: dev | checked
-# Finite concrete calls share unobserved reference permissions, including cycles.
+# expected: Finite concrete calls share unobserved reference permissions,
+# including cycles.
 fn shared[T](n: i32) -> i32:
     if n == 0:
         return 0

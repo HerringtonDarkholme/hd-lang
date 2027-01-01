@@ -3,7 +3,7 @@
 (module
   (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
   (func $main
-    ;; 6 |     _ := collection_capacity_sum(~usize(0), 1)
+    ;; 8 |     _ := collection_capacity_sum(~usize(0), 1)
     i32.const -1
     i32.const 1
     call $collection_capacity_sum
@@ -14,7 +14,7 @@
 (module
   (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
   (func $main
-    ;; 6 |     _ := collection_capacity_sum(~usize(0), 1)
+    ;; 8 |     _ := collection_capacity_sum(~usize(0), 1)
     i32.const -1
     i32.const 1
     call $collection_capacity_sum
@@ -25,7 +25,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (func $main
-    ;; 6 |     _ := collection_capacity_sum(~usize(0), 1)
+    ;; 8 |     _ := collection_capacity_sum(~usize(0), 1)
     call $rt:panic
     unreachable
   )

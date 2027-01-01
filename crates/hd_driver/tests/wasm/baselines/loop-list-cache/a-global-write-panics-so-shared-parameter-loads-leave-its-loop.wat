@@ -4,7 +4,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $read_after_global_resize (param $read i32) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $i i32) (local $size i32)
-    ;; 10 |     for i in 0..3:
+    ;; 11 |     for i in 0..3:
     local.get $read
     i32.load $heap offset=8
     local.set $t0
@@ -21,7 +21,7 @@
         i32.const 1
         i32.add
         local.set $t1
-    ;; 11 |         GLOBAL.push(i)
+    ;; 12 |         GLOBAL.push(i)
         i32.const 44 ;; &GLOBAL
         i32.load $heap offset=8
         local.tee $size
@@ -46,7 +46,7 @@
         i32.const 1
         i32.add
         i32.store $heap offset=8
-    ;; 12 |         total += read[3 + i]
+    ;; 13 |         total += read[3 + i]
         i32.const 3
         local.get $i
         i32.add
@@ -66,7 +66,7 @@
         i32.load $heap
         i32.add
         local.set $total
-    ;; 10 |     for i in 0..3:
+    ;; 11 |     for i in 0..3:
         br 1
       end
     end

@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# A counted store into a local list (`[$xs [%i]] <- ..`) below its own
-# length drops its bounds check: the rising proof clears stores as reads.
+# expected: A counted store into a local list (`[$xs [%i]] <- ..`) below its
+# own length drops its bounds check: the rising proof clears stores as reads.
 fn ramp(n: usize) -> i64:
     let mut xs: List[i64] = []
     for k in 0..n:

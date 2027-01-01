@@ -12,7 +12,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $copied (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $t0 i32)
-    ;; 21 |     ys := (xs.clone(), xs)
+    ;; 23 |     ys := (xs.clone(), xs)
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -63,26 +63,26 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    ;; 22 |     ys._0.len() + ys._1.len()
+    ;; 24 |     ys._0.len() + ys._1.len()
     local.get $xs.buffer.capacity
     call $rt:release_spilled'1
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
     i32.add
-    ;; 21 |     ys := (xs.clone(), xs)
+    ;; 23 |     ys := (xs.clone(), xs)
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
   (func $known (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32)
-    ;; 10 |     xs
+    ;; 12 |     xs
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
     local.get $xs.len
   )
   (func $ring (param $r i32) (result i32) (local $held i32)
-    ;; 28 |     let mut held = r
+    ;; 30 |     let mut held = r
     local.get $r
     if
       local.get $r
@@ -98,7 +98,7 @@
     i32.const -2147450879
     call $rt:new/class-1
     local.tee $held
-    ;; 29 |     held = box(Ring { next: .Some(r) })
+    ;; 31 |     held = box(Ring { next: .Some(r) })
     local.get $r
     i32.store $heap
     local.get $r
@@ -114,11 +114,11 @@
         call $rt:release_known
       end
     end
-    ;; 28 |     let mut held = r
+    ;; 30 |     let mut held = r
     local.get $held
   )
   (func $dropped (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $s.0 i32) (param $s.1 i32) (result i32)
-    ;; 18 |     ys.len() + t.len()
+    ;; 20 |     ys.len() + t.len()
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
     local.get $xs.len
@@ -128,7 +128,7 @@
     i32.add
   )
   (func $other (param $s.0 i32) (param $s.1 i32) (result i32 i32)
-    ;; 13 |     s
+    ;; 15 |     s
     local.get $s.0
     local.get $s.1
   )

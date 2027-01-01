@@ -1,8 +1,8 @@
 # @dump: wat stdout
 # @build: v8 release
 # @helper: app/main/derive Probe for Marked.count
-# The first fact is a `Label`, so the downcast to `Label` of a template's
-# direct read needs no type check, and `count` is a constant.
+# expected: The first fact is a `Label`, so the downcast to `Label` of a
+# template's direct read needs no type check, and `count` is a constant.
 use std.meta.{annotate, Structure, Field, Variant, Describer}
 
 @annotate(.Field)

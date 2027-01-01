@@ -1,6 +1,6 @@
 # @dump: wat
-# A case declares its trait and binds none: `get` takes it as a parameter, and
-# `Token` needs no codec, as nothing sends it to a host.
+# expected: A case declares its trait and binds none: `get` takes it as a
+# parameter, and `Token` needs no codec, as nothing sends it to a host.
 struct Token:
     value: i32
 trait Service:

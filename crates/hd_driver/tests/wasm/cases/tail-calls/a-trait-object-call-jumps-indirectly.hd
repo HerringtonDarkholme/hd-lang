@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: release
-# A trait object's method call is a `return_call_indirect` to its slot
-# (#2422); the slot's adapter then jumps to the method.
+# expected: A trait object's method call is a `return_call_indirect` to its
+# slot (#2422); the slot's adapter then jumps to the method.
 trait Step:
     fn next(&self, n: i64) -> i64
 

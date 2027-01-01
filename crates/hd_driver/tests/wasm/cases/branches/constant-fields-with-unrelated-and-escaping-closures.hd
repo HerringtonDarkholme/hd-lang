@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: v8 release
-# The unrelated closure remains an argument to a non-inlined call, but
-# captures no part of the record: its immutable boolean member decides
-# the branch after a sibling write. The neighbour passes a writer that
-# captures the record to an opaque consumer, so its branch must remain.
+# expected: The unrelated closure remains an argument to a non-inlined call,
+# but captures no part of the record: its immutable boolean member decides the
+# branch after a sibling write. The neighbour passes a writer that captures
+# the record to an opaque consumer, so its branch must remain.
 use std.meta.inline
 
 struct Record:

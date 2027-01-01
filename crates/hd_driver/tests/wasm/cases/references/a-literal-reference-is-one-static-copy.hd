@@ -1,8 +1,8 @@
 # @dump: wat counts
 # @build: v8 release
-# `&` of a constant literal is the address of its value in static data
-# (`ref.static.literal`): no allocation and no count, and two references to
-# one value share one copy. A string's record holds its text's address.
+# expected: `&` of a constant literal is the address of its value in static
+# data (`ref.static.literal`): no allocation and no count, and two references
+# to one value share one copy. A string's record holds its text's address.
 fn nine() -> &'static i32:
     &9
 

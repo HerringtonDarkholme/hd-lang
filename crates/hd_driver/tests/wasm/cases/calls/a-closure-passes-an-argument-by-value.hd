@@ -1,8 +1,8 @@
 # @dump: wat
 # @build: release
-# The link asks for a function and for each closure in it, and both requests
-# name the closure's call. `write` takes its receiver by value, so the closure
-# passes the three words of `mark` and gives it no memory.
+# expected: The link asks for a function and for each closure in it, and both
+# requests name the closure's call. `write` takes its receiver by value, so
+# the closure passes the three words of `mark` and gives it no memory.
 struct Mark:
     at: u32
     part: u32

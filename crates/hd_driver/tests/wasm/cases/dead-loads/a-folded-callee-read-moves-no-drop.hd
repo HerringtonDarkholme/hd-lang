@@ -1,10 +1,10 @@
 # @dump: wat
 # @build: release checked
-# A call through a closure field of a `:=` binding runs the closure's
-# code in place, and its callee read goes (#3279). Each Weak below lives
-# past that call, so the read was not its last use. Through `&T`, the
-# deleted read's root is a local reference, which ends no life. Through
-# a `&Table` parameter or a boxed `*Table`, the call stays a call.
+# expected: A call through a closure field of a `:=` binding runs the
+# closure's code in place, and its callee read goes (#3279). Each Weak below
+# lives past that call, so the read was not its last use. Through `&T`, the
+# deleted read's root is a local reference, which ends no life. Through a
+# `&Table` parameter or a boxed `*Table`, the call stays a call.
 use std.sync.Arc
 
 pub struct Table:

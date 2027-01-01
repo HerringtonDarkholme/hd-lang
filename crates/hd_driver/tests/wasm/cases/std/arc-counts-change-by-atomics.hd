@@ -3,10 +3,11 @@
 # @helper: std/sync/impl[T] Clone for Arc[T].clone
 # @helper: std/sync/impl[T] Arc[T].strong_count
 # @helper: std/sync/impl[T] Drop for Arc[T].drop
-# `std.sync.Arc` changes its counts by the atomics of `std.rt.memory`, in
-# place: a clone is one `i32.atomic.rmw.add` on the block's strong count,
-# a drop one `i32.atomic.rmw.sub` with an `atomic.fence` before the last
-# drop frees the value, and `strong_count` one `i32.atomic.load`.
+# expected: `std.sync.Arc` changes its counts by the atomics of
+# `std.rt.memory`, in place: a clone is one `i32.atomic.rmw.add` on the
+# block's strong count, a drop one `i32.atomic.rmw.sub` with an `atomic.fence`
+# before the last drop frees the value, and `strong_count` one
+# `i32.atomic.load`.
 use std.sync.Arc
 
 fn clone_count(arc: &Arc[i64]) -> usize:

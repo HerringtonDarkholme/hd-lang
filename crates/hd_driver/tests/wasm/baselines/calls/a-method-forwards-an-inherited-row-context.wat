@@ -6,7 +6,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 10 funcref))
   (func $"run[{open row}]" (param $task i32) (param $ctx i32) (local $t0 i32)
-    ;; 24 |     h := Holder { job: task.job }
+    ;; 25 |     h := Holder { job: task.job }
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -27,21 +27,21 @@
     local.get $t0
     local.get $task
     i32.store $heap offset=8
-    ;; 25 |     h.call(1)
+    ;; 26 |     h.call(1)
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
     local.get $ctx
     call $"impl[$ R] Holder[$ R].call[{open row}]"
-    ;; 24 |     h := Holder { job: task.job }
+    ;; 25 |     h := Holder { job: task.job }
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
   )
   (func $"impl[$ R] Holder[$ R].call[{open row}]" (param $self i32) (param $n i32) (param $ctx i32)
-    ;; 19 |         (self.job)(n)
+    ;; 20 |         (self.job)(n)
     local.get $self
     i32.load $heap
     local.tee $self

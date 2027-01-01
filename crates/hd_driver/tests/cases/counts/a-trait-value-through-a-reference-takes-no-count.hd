@@ -1,8 +1,8 @@
 # @dump: own wat counts
 # @build: v8 release
-# A `&dyn` parameter is its own words: reading its trait value for a call
-# reads the parameter, which nothing can store over. The caller's count holds
-# the object for the whole call, so neither dyn call takes one.
+# expected: A `&dyn` parameter is its own words: reading its trait value for a
+# call reads the parameter, which nothing can store over. The caller's count
+# holds the object for the whole call, so neither dyn call takes one.
 trait Score:
     fn value(&self, n: i64) -> i64
 

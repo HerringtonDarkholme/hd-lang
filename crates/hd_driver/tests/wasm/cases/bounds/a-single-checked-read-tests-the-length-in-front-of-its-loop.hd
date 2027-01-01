@@ -1,8 +1,9 @@
 # @dump: wat
 # @build: release
-# The loop increments its counter before the body and reads a copy of it. The
-# read of `xs` has no check: the loop runs to the least of `n` and the length,
-# and a way out of it below `n` is the panic. The loop has one copy.
+# expected: The loop increments its counter before the body and reads a copy
+# of it. The read of `xs` has no check: the loop runs to the least of `n` and
+# the length, and a way out of it below `n` is the panic. The loop has one
+# copy.
 fn sum(xs: &List[i64], n: usize) -> i64:
     let s: i64 = 0
     for i in 0..n:

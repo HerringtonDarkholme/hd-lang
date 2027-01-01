@@ -3,11 +3,11 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $keep_mutable (param $node i32) (result i32)
-    ;; 9 |     node
+    ;; 10 |     node
     local.get $node
   )
   (func $make (result i32) (local $t0 i32)
-    ;; 12 |     box(Node { next: .None })
+    ;; 13 |     box(Node { next: .None })
     i32.const 4
     i32.const -2147450879
     call $rt:new/class-1

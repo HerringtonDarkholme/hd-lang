@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: release
-# When two concrete types coerce to the same dyn trait family, the slot stays
-# an indirect call through the vtable even in release builds.
+# expected: When two concrete types coerce to the same dyn trait family, the
+# slot stays an indirect call through the vtable even in release builds.
 trait Op:
     fn apply(&self, x: i64) -> i64
 

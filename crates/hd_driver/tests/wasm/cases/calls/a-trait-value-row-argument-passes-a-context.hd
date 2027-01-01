@@ -1,6 +1,6 @@
 # @dump: wat
-# A call through `dyn Runnable[$ Console]` passes its slot a context of
-# the row argument's keys, built from the caller's provider.
+# expected: A call through `dyn Runnable[$ Console]` passes its slot a context
+# of the row argument's keys, built from the caller's provider.
 trait Runnable[$ R]:
     fn run(&self) -> i32 $ R
 

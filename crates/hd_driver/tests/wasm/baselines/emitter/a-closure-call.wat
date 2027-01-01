@@ -4,7 +4,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 0 funcref))
   (func $apply (param $f i32) (param $x i32) (result i32)
-    ;; 7 |     f(x)
+    ;; 8 |     f(x)
     local.get $f
     local.get $x
     i32.const 0

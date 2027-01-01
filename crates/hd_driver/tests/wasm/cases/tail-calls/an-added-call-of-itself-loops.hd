@@ -1,12 +1,12 @@
 # @dump: wat
 # @build: release
-# A call of the function itself whose result only wrapping adds take on
-# the way out is a jump back to the function's start (#2915): the adds'
-# other operands go into an accumulator that every `return` adds. A
-# linear sum; `fib` and a tree sum, which keep the first call and loop
-# the second; an operand read after the call (`n * 2`), which the jump
-# computes before the parameters change; an early `return`; and
-# `wrapping_add`, which wraps in every build.
+# expected: A call of the function itself whose result only wrapping adds take
+# on the way out is a jump back to the function's start (#2915): the adds'
+# other operands go into an accumulator that every `return` adds. A linear
+# sum; `fib` and a tree sum, which keep the first call and loop the second; an
+# operand read after the call (`n * 2`), which the jump computes before the
+# parameters change; an early `return`; and `wrapping_add`, which wraps in
+# every build.
 use std.num.Integer
 
 struct Node:

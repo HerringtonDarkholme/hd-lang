@@ -1,6 +1,6 @@
 # @dump: stdout wat
 # @build: dev | checked | release | release checked
-# A void default supplies no scalar constant to the caller.
+# expected: A void default supplies no scalar constant to the caller.
 use std.meta.inline
 
 @inline(.Never)

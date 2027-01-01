@@ -2,8 +2,8 @@
 # @dump: own counts wat
 > no count operations
 # @build: v8 release
-# Two possible closures keep the call indirect. Each borrows its local
-# reference parameters without a referent count (#1343).
+# expected: Two possible closures keep the call indirect. Each borrows its
+# local reference parameters without a referent count (#1343).
 use std.meta.inline
 
 @inline(.Never)

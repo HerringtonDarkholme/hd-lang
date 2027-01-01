@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: release
-# An instance of a generic function jumps as any function does (#2422):
-# to itself, and from its caller.
+# expected: An instance of a generic function jumps as any function does
+# (#2422): to itself, and from its caller.
 fn count[T](x: T, n: i64) -> i64:
     if n == 0:
         return 0

@@ -1,8 +1,8 @@
 # @dump: wat
 # @build: v8 release
-# Instances whose bodies are the same bytes are one function (#2619):
-# `pick[i32]` folds into `pick[u32]`, and both calls name it. So do the
-# two `twice` instances, once their `pick` callees have folded, and the
+# expected: Instances whose bodies are the same bytes are one function
+# (#2619): `pick[i32]` folds into `pick[u32]`, and both calls name it. So do
+# the two `twice` instances, once their `pick` callees have folded, and the
 # two recursive `count` instances, whose calls to themselves match.
 use std.meta.inline
 

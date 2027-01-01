@@ -1,6 +1,7 @@
 # @dump: stdout tir wat
 # @build: dev | checked
-# A fresh owned trait value widens through its materialized data and vtable.
+# expected: A fresh owned trait value widens through its materialized data and
+# vtable.
 use std.error.Error
 use std.meta.{Inspectable, TypeId}
 

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (func $"widened[&Child]" (param $value i32) (result i32 i32)
-    ;; 15 |     value
+    ;; 16 |     value
     local.get $value
     i32.load $heap
     local.get $value

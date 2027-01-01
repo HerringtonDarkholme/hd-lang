@@ -1,8 +1,8 @@
 # @dump: wat
 # @build: dev | release
-# `NONE` and `turn` live in memory, since a reference takes each. No code
-# writes `NONE`, so a read of it is its value; `turn` is loaded, as `step`
-# writes it.
+# expected: `NONE` and `turn` live in memory, since a reference takes each. No
+# code writes `NONE`, so a read of it is its value; `turn` is loaded, as
+# `step` writes it.
 use std.meta.inline
 
 let NONE: u32 = 0xFFFF_FFFF

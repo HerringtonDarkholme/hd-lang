@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: dev | checked
-# The pipe `take_stdout` returns holds its own count, so the child moves
-# out of its cell into `wait!`, though the reader suspends on the pipe
+# expected: The pipe `take_stdout` returns holds its own count, so the child
+# moves out of its cell into `wait!`, though the reader suspends on the pipe
 # after it (#2613): no copy or retain of the `Child` here.
 use std.io.{BufReader, Read}
 use std.process.{Child, Command, Process}

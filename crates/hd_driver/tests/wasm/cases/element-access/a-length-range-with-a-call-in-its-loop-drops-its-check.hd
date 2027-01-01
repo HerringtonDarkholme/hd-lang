@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# `for i in 0..xs.len()` with a call that reaches no list in its loop:
-# the hoisting pass lists `*xs` stable, so `xs[i]` drops its check.
+# expected: `for i in 0..xs.len()` with a call that reaches no list in its
+# loop: the hoisting pass lists `*xs` stable, so `xs[i]` drops its check.
 fn depth(n: i64) -> i64:
     if n <= 0:
         return 0

@@ -3,7 +3,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (func $f (param $x i32) (result i32)
-    ;; 14 |     x + 7
+    ;; 15 |     x + 7
     local.get $x
     i32.const 2147483640
     i32.gt_s
@@ -16,11 +16,11 @@
     i32.add
   )
   (func $main (param $x i32) (result i32)
-    ;; 17 |     Point { x: x }
+    ;; 18 |     Point { x: x }
     local.get $x
   )
   (func $"impl Point.next" (param $self i32) (result i32)
-    ;; 11 |         self.x + 1
+    ;; 12 |         self.x + 1
     local.get $self
     i32.const 2147483646
     i32.gt_s
@@ -36,17 +36,17 @@
 == @build: release
 (module
   (func $f (param $x i32) (result i32)
-    ;; 14 |     x + 7
+    ;; 15 |     x + 7
     local.get $x
     i32.const 7
     i32.add
   )
   (func $main (param $x i32) (result i32)
-    ;; 17 |     Point { x: x }
+    ;; 18 |     Point { x: x }
     local.get $x
   )
   (func $"impl Point.next" (param $self i32) (result i32)
-    ;; 11 |         self.x + 1
+    ;; 12 |         self.x + 1
     local.get $self
     i32.const 1
     i32.add

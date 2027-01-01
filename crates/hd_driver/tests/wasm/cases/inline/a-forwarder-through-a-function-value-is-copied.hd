@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: dev | release
-# A release forwarder whose one call is through a function value read
-# through its reference parameter is copied: `use_ops` calls through the
+# expected: A release forwarder whose one call is through a function value
+# read through its reference parameter is copied: `use_ops` calls through the
 # value, and no `run`. Dev keeps the call.
 use std.meta.inline
 

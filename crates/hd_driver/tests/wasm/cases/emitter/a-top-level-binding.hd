@@ -1,5 +1,5 @@
 # @dump: wat
-# Emitter: the Wasm instructions that come from a subject (`wat`).
+# expected: a scalar binding that no reference takes is a Wasm global.
 struct Body:
     x: f64
     vx: f64

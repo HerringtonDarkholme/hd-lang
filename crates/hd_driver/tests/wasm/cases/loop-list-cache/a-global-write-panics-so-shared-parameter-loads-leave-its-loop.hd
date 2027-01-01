@@ -1,7 +1,8 @@
 # @dump: wat
 # @build: v8 release
-# A caller that lends `GLOBAL` as `read` holds it for the whole call, so the
-# push panics (`ref.excl.alias.global`): the header loads leave the loop.
+# expected: A caller that lends `GLOBAL` as `read` holds it for the whole
+# call, so the push panics (`ref.excl.alias.global`): the header loads leave
+# the loop.
 let mut GLOBAL = [0, 1, 2]
 
 fn read_after_global_resize(read: &List[usize]) -> usize:

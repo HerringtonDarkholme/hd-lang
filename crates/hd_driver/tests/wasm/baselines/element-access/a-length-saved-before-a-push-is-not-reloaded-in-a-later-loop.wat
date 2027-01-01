@@ -2,7 +2,7 @@
 (module
   (func $saved_length (param $xs i32) (param $k i32) (result i32) (local $n i32) (local $s i32) (local $t0 i32)
     ;; ...
-    ;; 11 |     for _ in 0..k:
+    ;; 12 |     for _ in 0..k:
     loop
       local.get $t0
       local.get $k
@@ -12,12 +12,12 @@
         i32.const 1
         i32.add
         local.set $t0
-    ;; 12 |         s = s + n
+    ;; 13 |         s = s + n
         local.get $s
         local.get $n
         i32.add
         local.set $s
-    ;; 11 |     for _ in 0..k:
+    ;; 12 |     for _ in 0..k:
         br 1
       end
     end

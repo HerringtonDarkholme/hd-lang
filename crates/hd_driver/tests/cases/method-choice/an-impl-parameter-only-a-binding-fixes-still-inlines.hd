@@ -1,8 +1,8 @@
 # @dump: wat
 # @build: release
-# `Size for Feed[I]` has a parameter, `T`, that its head does not name:
-# only the binding `Item = T` on `I`'s bound fixes it. The optimizer finds
-# a chosen impl's arguments as selection does, so `T` is `i32` here and
+# expected: `Size for Feed[I]` has a parameter, `T`, that its head does not
+# name: only the binding `Item = T` on `I`'s bound fixes it. The optimizer
+# finds a chosen impl's arguments as selection does, so `T` is `i32` here and
 # `size` is inlined into `total`, as an impl without the binding would be.
 trait Supplier:
     type Item

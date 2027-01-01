@@ -1,8 +1,8 @@
 # @dump: stdout wat
 # @build: dev | checked | release | release checked
-# expected: `main` passes `finish` its struct and, after it, the row's
-# provider: a call that hands a wide argument over by address still forwards
-# each parameter that follows.
+# expected: `finish` takes the address of its struct, then both words of the
+# row's provider, each once: a wide argument passed by address drops no
+# parameter that follows it.
 struct Options:
     indent: i64? = .None
     color: bool = false

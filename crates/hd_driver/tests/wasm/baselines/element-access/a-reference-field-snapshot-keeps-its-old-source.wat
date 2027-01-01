@@ -3,20 +3,20 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (func $replaced (param $header i32) (param $next i32) (param $n i32) (result i32) (local $old i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 v128) (local $t3 v128)
-    ;; 8 |     old := header.items
+    ;; 9 |     old := header.items
     local.get $header
     i32.load $heap
     local.set $old
-    ;; 9 |     header.items = next
+    ;; 10 |     header.items = next
     local.get $header
     local.get $next
     i32.store $heap
-    ;; 11 |     for i in 0..n:
+    ;; 12 |     for i in 0..n:
     local.get $n
     if
       i32.const 1
       local.set $header
-    ;; 12 |         total += old[i]
+    ;; 13 |         total += old[i]
       local.get $old
       i32.load $heap offset=8
       local.set $next
@@ -35,7 +35,7 @@
       i32.load $heap
       i32.add
       local.set $total
-    ;; 11 |     for i in 0..n:
+    ;; 12 |     for i in 0..n:
       local.get $n
       i32.const 1
       local.get $n
@@ -120,7 +120,7 @@
           i32.const 1
           i32.add
           local.set $header
-    ;; 12 |         total += old[i]
+    ;; 13 |         total += old[i]
           local.get $t0
           local.get $next
           i32.ge_u
@@ -137,12 +137,12 @@
           i32.load $heap
           i32.add
           local.set $total
-    ;; 11 |     for i in 0..n:
+    ;; 12 |     for i in 0..n:
           br 1
         end
       end
     end
-    ;; 8 |     old := header.items
+    ;; 9 |     old := header.items
     local.get $total
   )
 )

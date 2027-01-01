@@ -1,6 +1,7 @@
 # @dump: wat
 # @build: dev program | release program
-# Unreachable operators collect neither helpers nor their static tables.
+# expected: Unreachable operators collect neither helpers nor their static
+# tables.
 fn unused64(x: f64, y: f64) -> (f64, f64):
     (x ** y, x % y)
 

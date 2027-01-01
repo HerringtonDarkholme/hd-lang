@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: v8 release
-# The cost of `for x in xs` over a `&List`, through the `Iterable`
-# impl of `&List[T]`. The cursor updates only its index. Read the
-# length and base once before the loop, then load each element without
-# a call or a copy of the list.
+# expected: The cost of `for x in xs` over a `&List`, through the `Iterable`
+# impl of `&List[T]`. The cursor updates only its index. Read the length and
+# base once before the loop, then load each element without a call or a copy
+# of the list.
 
 fn sum(xs: &List[i64]) -> i64:
     let mut total: i64 = 0

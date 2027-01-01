@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: v8 release
-# `read` shares `tally`, but `read` never leaves the frame and `&mut tally`
-# is lent to one call, so `tally` lives in a frame slot, not a counted
-# cell (#1399 19a4). `call` keeps `read` a value: an inlined one would
-# leave `tally` no cell at all (#3018).
+# expected: `read` shares `tally`, but `read` never leaves the frame and `&mut
+# tally` is lent to one call, so `tally` lives in a frame slot, not a counted
+# cell (#1399 19a4). `call` keeps `read` a value: an inlined one would leave
+# `tally` no cell at all (#3018).
 use std.meta.inline
 struct Tally:
     n: i64

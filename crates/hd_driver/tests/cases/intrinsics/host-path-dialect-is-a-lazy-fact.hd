@@ -1,8 +1,8 @@
 # @dump: wat
 # @helper: path_is_windows
 # @build: std checked program | std release checked program
-# expected: each `path_is_windows()` reads the host's answer through the
-# runtime, and the answer is the same in every call.
+# expected: the first `path_is_windows()` asks the host and keeps the answer
+# in a global, 0 for none yet; each later call reads the global alone.
 use std.rt.path_is_windows
 use std.meta.inline
 use std.process.ExitCode

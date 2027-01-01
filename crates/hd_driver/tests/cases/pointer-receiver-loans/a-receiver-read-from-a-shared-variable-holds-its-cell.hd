@@ -1,7 +1,7 @@
 # @dump: wat
-# A `*T` receiver read from a variable a closure shares takes a shared
-# call loan on the variable's cell for the call, as a `&T` argument does
-# (`ref.excl.alias.path-pointer`); the closure's store checks it.
+# expected: A `*T` receiver read from a variable a closure shares takes a
+# shared call loan on the variable's cell for the call, as a `&T` argument
+# does (`ref.excl.alias.path-pointer`); the closure's store checks it.
 struct Held:
     name: string
 

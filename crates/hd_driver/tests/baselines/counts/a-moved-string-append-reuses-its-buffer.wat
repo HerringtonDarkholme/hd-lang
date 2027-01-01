@@ -6,7 +6,7 @@
     loop
       ;; ...
       if
-    ;; 10 |         out = out + "abcdefgh"
+    ;; 11 |         out = out + "abcdefgh"
         local.get $out.0
         local.get $out.1
         i32.const 620 ;; &"abcdefgh"

@@ -4,7 +4,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
   (func $make (param $counter i32) (param $n i32) (param $t1 i32) (local $t0 i32)
-    ;; 32 |         f0: scalar(counter),
+    ;; 33 |         f0: scalar(counter),
     local.get $counter
     i32.load $heap
     local.tee $t0
@@ -29,7 +29,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
   (func $make (param $counter i32) (param $n i32) (param $t1 i32) (local $t0 i32)
-    ;; 32 |         f0: scalar(counter),
+    ;; 33 |         f0: scalar(counter),
     local.get $counter
     i32.load $heap
     local.tee $t0
@@ -53,7 +53,7 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (func $make (param $counter i32) (param $n i32) (param $t0 i32)
-    ;; 32 |         f0: scalar(counter),
+    ;; 33 |         f0: scalar(counter),
     local.get $counter
     local.get $counter
     i32.load $heap
@@ -67,7 +67,7 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (func $make (param $counter i32) (param $n i32) (param $t0 i32)
-    ;; 32 |         f0: scalar(counter),
+    ;; 33 |         f0: scalar(counter),
     local.get $counter
     local.get $counter
     i32.load $heap

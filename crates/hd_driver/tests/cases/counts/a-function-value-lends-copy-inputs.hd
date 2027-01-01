@@ -1,8 +1,8 @@
 # @dump: own counts wat
 # @build: v8 release
-# #1376: the common function-value ABI lends Copy arguments. Unknown calls
-# still write and may keep frame identities; owning targets take their own
-# counts through adapters or closure entry. Noncopy values still transfer.
+# expected: #1376: the common function-value ABI lends Copy arguments. Unknown
+# calls still write and may keep frame identities; owning targets take their
+# own counts through adapters or closure entry. Noncopy values still transfer.
 
 struct Handler:
     callback: fn(string) -> usize

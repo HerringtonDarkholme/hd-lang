@@ -1,7 +1,7 @@
 # @dump: stdout wat
 # @build: v8 release | v8 release checked
-# Only the synthesized lookup has a proven payload. The other downcast
-# in the same specialized caller must distinguish both dynamic types.
+# expected: Only the synthesized lookup has a proven payload. The other
+# downcast in the same specialized caller must distinguish both dynamic types.
 use std.meta.{Facts, Inspectable, inline}
 
 @inline(.Never)

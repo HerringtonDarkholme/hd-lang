@@ -1,9 +1,9 @@
 # @dump: wat stdout
 # @build: v8 release
 # @helper: app/main/derive Probe for Marked.count
-# The second fact is a `Mark`, so the downcast to `Label` of a template's
-# direct read keeps its type check: `a-downcast-of-a-known-fact-has-no-check`
-# without its answer.
+# expected: The second fact is a `Mark`, so the downcast to `Label` of a
+# template's direct read keeps its type check:
+# `a-downcast-of-a-known-fact-has-no-check` without its answer.
 use std.meta.{annotate, Structure, Field, Variant, Describer}
 
 @annotate(.Field)

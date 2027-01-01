@@ -1,7 +1,7 @@
 # @dump: wat
-# A shared cell of a union of scalars and strings holds no reference, so
-# the cell is acyclic; the closure environment holding the cell keeps the
-# bit.
+# expected: A shared cell of a union of scalars and strings holds no
+# reference, so the cell is acyclic; the closure environment holding the cell
+# keeps the bit.
 
 type Choice = i32 | string
 

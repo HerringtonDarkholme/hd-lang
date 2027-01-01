@@ -5,18 +5,18 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $twice (param $n i64) (result i64)
-    ;; 15 |     n * 2
+    ;; 16 |     n * 2
     local.get $n
     i64.const 2
     i64.mul
   )
   (func $scoped_frame (param $n i64) (result i64) (local $t0 i32)
-    ;; 19 |     if n > 5:
+    ;; 20 |     if n > 5:
     local.get $n
     i64.const 5
     i64.gt_s
     if
-    ;; 18 |     let mut k = n
+    ;; 19 |     let mut k = n
       global.get $stack
       global.get $stack_limit
       i32.sub
@@ -31,38 +31,38 @@
       i32.sub
       local.tee $t0
       global.set $stack
-    ;; 20 |         let mut x = n
+    ;; 21 |         let mut x = n
       local.get $t0
       i64.const 0
       i64.store $heap
       local.get $t0
       local.get $n
       i64.store $heap offset=8
-    ;; 21 |         k = bump(&mut x)
+    ;; 22 |         k = bump(&mut x)
       local.get $t0
       i32.const 8
       i32.add
       call $bump
       local.set $n
-    ;; 18 |     let mut k = n
+    ;; 19 |     let mut k = n
       local.get $t0
       i32.const 16
       i32.add
       global.set $stack
-    ;; 22 |     twice(k)
+    ;; 23 |     twice(k)
     end
     local.get $n
     call $twice
   )
   (func $bump (param $r i32) (result i64)
-    ;; 10 |     *r = *r + 1
+    ;; 11 |     *r = *r + 1
     local.get $r
     local.get $r
     i64.load $heap
     i64.const 1
     i64.add
     i64.store $heap
-    ;; 11 |     *r
+    ;; 12 |     *r
     local.get $r
     i64.load $heap
   )

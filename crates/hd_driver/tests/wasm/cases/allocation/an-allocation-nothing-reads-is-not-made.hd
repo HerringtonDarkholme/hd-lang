@@ -1,8 +1,8 @@
 # @dump: wat
 # @build: release
-# #3022: in release, `require` is `pass`. Once it is inlined, nothing
-# reads its condition closure, so `checked` builds no environment and is
-# `x + 1`. A list literal and a copy-update literal that only an ignored
+# expected: #3022: in release, `require` is `pass`. Once it is inlined,
+# nothing reads its condition closure, so `checked` builds no environment and
+# is `x + 1`. A list literal and a copy-update literal that only an ignored
 # parameter receives are not made either.
 use std.contract.require
 

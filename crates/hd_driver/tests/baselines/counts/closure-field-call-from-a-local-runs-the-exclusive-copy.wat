@@ -4,7 +4,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 0 funcref))
   (func $"impl Mapper.apply'1" (param $self i32) (param $x i32) (result i32)
-    ;; 19 |         (self.transform)(x)
+    ;; 18 |         (self.transform)(x)
     local.get $self
     i32.load $heap
     local.tee $self
@@ -15,7 +15,7 @@
     return_call_indirect $table0 (param i32 i32 i32) (result i32)
   )
   (func $"impl Mapper.apply'2" (param $self i32) (param $x i32) (result i32)
-    ;; 19 |         (self.transform)(x)
+    ;; 18 |         (self.transform)(x)
     local.get $self
     local.get $x
     i32.const 0
@@ -24,7 +24,7 @@
     return_call_indirect $table0 (param i32 i32 i32) (result i32)
   )
   (func $run (param $m i32) (param $x i32) (result i32)
-    ;; 22 |     m.apply(x)
+    ;; 21 |     m.apply(x)
     local.get $m
     local.get $x
     call $"impl Mapper.apply'2"
@@ -41,7 +41,7 @@
     end
   )
   (func $run_counted (param $m i32) (param $x i32) (result i32)
-    ;; 25 |     m.apply(x)
+    ;; 24 |     m.apply(x)
     local.get $m
     local.get $x
     return_call $"impl Mapper.apply'1"

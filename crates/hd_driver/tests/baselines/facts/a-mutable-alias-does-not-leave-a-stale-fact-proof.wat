@@ -7,7 +7,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $mutated (param $value i64) (result i64) (local $t0 i32) (local $items.buffer.ptr i32) (local $items.buffer.capacity i32) (local $items.len i32) (local $t1 i32) (local $t2 i32)
     ;; ...
-    ;; 17 |     if facts.find::[EnumTagging]().is_some():
+    ;; 18 |     if facts.find::[EnumTagging]().is_some():
     local.get $t0
     local.get $t0
     i32.load $heap offset=40
@@ -69,11 +69,11 @@
     end
     local.get $items.buffer.ptr
     if (result i64)
-    ;; 18 |         value + 1
+    ;; 19 |         value + 1
       local.get $value
       i64.const 1
       i64.add
-    ;; 20 |         value + 2
+    ;; 21 |         value + 2
     else
       local.get $value
       i64.const 2

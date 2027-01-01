@@ -1,4 +1,6 @@
 # @dump: tir wat
+# expected: `join(tasks...)` starts nothing: it moves the list into one cold
+# suspension of the join engine and returns that.
 use std.task.join
 
 fn later_list(tasks: List[Suspend[usize]]) -> Suspend[List[usize]]:
