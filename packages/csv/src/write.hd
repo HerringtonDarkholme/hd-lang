@@ -1,0 +1,210 @@
+use std.encoding.{Serialize, Serializer, member_name}
+use std.meta.{Facts, Member, VariantInfo}
+use std.text.StringBuilder
+use pkg.error.CsvError
+use pkg.read.delimiter_byte
+
+## Writes `rows` as a table, which [`decode`](pkg.decode) reads back.
+##
+## Structs get a header row with the names of their fields, unless `headers` is false. Tuples and lists
+## have no names, so if they need a header row, it is the first of them. No rows at all give no text, not
+## even a header row. `.None` is an empty field.
+##
+## # Errors
+##
+## All rows must have the same number of fields, at least one, and each field a single value.
+##
+## # Examples
+##
+## ```hd
+## use pkg.encode
+##
+## assert_equal(encode([["a", "b,c"], ["", "\"hi\""]]), .Ok("a,\"b,c\"\n,\"\"\"hi\"\"\"\n"))
+## assert_equal(encode([(1.5, true)], delimiter='\t', line_end="\r\n"), .Ok("1.5\ttrue\r\n"))
+## ```
+pub fn encode[T < Serialize, I < Iterable[T]](
+    rows: I,
+    delimiter: char = ',',
+    headers: bool = true,
+    line_end: string = "\n",
+) -> Result[string, CsvError]:
+    let mut out = Writer::new(delimiter, headers, line_end)
+    for row in rows:
+        out.write(row)?
+    .Ok(out.build())
+
+## Writes a table row by row, with the options of [`encode`].
+##
+## # Examples
+##
+## ```hd
+## use pkg.Writer
+##
+## let mut out = Writer::new()
+## out.write(("city", "amount")).unwrap()
+## out.write(("Oslo", 3)).unwrap()
+## assert_equal(out.build(), "city,amount\nOslo,3\n")
+## ```
+pub struct Writer:
+    row: RowWriter
+    headers: bool
+    line_end: string
+    width: usize = 0
+
+impl Writer:
+    ## An empty table.
+    ##
+    ## # Panics
+    ##
+    ## A `delimiter` that is a quote, a line end or no ASCII character panics.
+    pub fn new(delimiter: char = ',', headers: bool = true, line_end: string = "\n") -> Writer:
+        row := RowWriter { out: StringBuilder::new(), delimiter: delimiter_byte(delimiter) }
+        Writer { row, headers, line_end }
+
+    ## Adds one row. After an error the table is as it was before.
+    pub fn write[T < Serialize](&mut self, row: T) -> Result[void, CsvError]:
+        start := self.row.out.len()
+        written := self.write_row(row, start)
+        if written.is_err():
+            self.row.out.truncate(start)
+        written
+
+    fn write_row[T < Serialize](&mut self, row: T, start: usize) -> Result[void, CsvError]:
+        self.row.begin(names=self.headers && self.width == 0)
+        row.serialize(&mut self.row)?
+        found := self.row.width
+        if found == 0 || self.width != 0 && found != self.width:
+            return .Err(.Width(self.row.number, if self.width == 0: 1 else: self.width, found))
+        # Readers pass over an empty line, so a lone empty field needs quotes.
+        if self.row.out.len() == start:
+            self.row.out.push("\"\"")
+        self.row.out.push(self.line_end)
+        self.width = found
+        if !self.row.names.is_empty():
+            first := self.row.out.split_off(start)
+            self.row.names_row()
+            self.row.out.push(self.line_end)
+            self.row.out.push(first)
+        .Ok(())
+
+    ## The table as text, which leaves the writer empty.
+    pub fn build(&mut self) -> string:
+        self.width = 0
+        self.row.number = 0
+        self.row.out.build()
+
+# Writes the fields of one row after the other, and keeps their names if the header row needs them.
+struct RowWriter:
+    out: *mut StringBuilder
+    delimiter: u8
+    number: usize = 0
+    width: usize = 0
+    open: bool = false
+    wants_names: bool = false
+    names: List[string] = []
+    facts: Facts? = .None
+
+impl RowWriter:
+    fn begin(&mut self, names: bool) -> void:
+        self.number += 1
+        self.width = 0
+        self.open = false
+        self.wants_names = names
+        self.names.clear()
+
+    fn names_row(&mut self) -> void:
+        self.width = 0
+        for name in self.names.clone():
+            self.push(name)
+
+    fn start(&mut self, what: string) -> Result[void, CsvError]:
+        if self.open:
+            return .Err(.NotARow(self.number, "$what in a field"))
+        self.open = true
+        .Ok(())
+
+    fn cell(&mut self, text: string) -> Result[void, CsvError]:
+        if !self.open:
+            return .Err(.NotARow(self.number, "one value alone"))
+        self.push(text)
+        .Ok(())
+
+    fn push(&mut self, text: string) -> void:
+        if self.width > 0:
+            self.out.push_ascii(self.delimiter)
+        self.width += 1
+        if !self.needs_quotes(text):
+            return self.out.push(text)
+        self.out.push_ascii(34)
+        let from: usize = 0
+        for (at, byte) in text.bytes().enumerate():
+            if byte == 34:
+                # The quote ends this piece and begins the next one, so it is there twice.
+                self.out.push(text.slice(from, at + 1))
+                from = at
+        self.out.push(text.slice(from, text.len()))
+        self.out.push_ascii(34)
+
+    fn needs_quotes(&self, text: string) -> bool:
+        delimiter := self.delimiter
+        for byte in text.bytes():
+            if byte == delimiter || byte == 34 || byte == 10 || byte == 13:
+                return true
+        false
+
+impl Serializer for RowWriter:
+    type Error = CsvError
+
+    fn invalid(&mut self, expected: string) -> CsvError:
+        .NotARow(self.number, expected)
+
+    fn null(&mut self) -> Result[void, CsvError]:
+        self.cell("")
+    fn bool(&mut self, value: bool) -> Result[void, CsvError]:
+        self.cell("$value")
+    fn int(&mut self, value: i64) -> Result[void, CsvError]:
+        self.cell("$value")
+    fn uint(&mut self, value: u64) -> Result[void, CsvError]:
+        self.cell("$value")
+    fn float(&mut self, value: f64) -> Result[void, CsvError]:
+        self.cell("$value")
+    fn text(&mut self, value: string) -> Result[void, CsvError]:
+        self.cell(value)
+
+    fn begin_list(&mut self, len: usize) -> Result[void, CsvError]:
+        self.start("a list")
+    fn end_list(&mut self) -> Result[void, CsvError]:
+        .Ok(())
+
+    fn begin_map(&mut self, len: usize) -> Result[void, CsvError]:
+        .Err(.NotARow(self.number, "a map, whose order no header can keep"))
+    fn key(&mut self, key: string) -> Result[void, CsvError]:
+        .Ok(())
+    fn end_map(&mut self) -> Result[void, CsvError]:
+        .Ok(())
+
+    fn begin_variant(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, CsvError]:
+        if !v.of_data:
+            return self.cell(v.name)
+        if self.wants_names:
+            self.facts = .Some(facts)
+        self.start("a struct")
+
+    fn begin_newtype_variant(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, CsvError]:
+        .Err(.NotARow(self.number, "a variant with a value"))
+
+    fn begin_tuple_variant(
+        &mut self,
+        facts: Facts,
+        v: &VariantInfo,
+        len: usize,
+    ) -> Result[void, CsvError]:
+        .Err(.NotARow(self.number, "a variant with values"))
+
+    fn member(&mut self, m: &Member) -> Result[void, CsvError]:
+        if self.wants_names:
+            self.names.push(member_name(m, self.facts.clone().unwrap()))
+        .Ok(())
+
+    fn end_variant(&mut self) -> Result[void, CsvError]:
+        .Ok(())

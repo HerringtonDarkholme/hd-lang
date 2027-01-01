@@ -1,0 +1,35 @@
+## Reads and writes CSV: rows of fields with commas between, as spreadsheets and databases exchange them.
+##
+## [`decode`] turns text into a list of your type, and [`encode`] turns a list into text. A row is a
+## struct with `@derive(Serialize, Deserialize)`, whose fields the header row names, or a tuple or a list,
+## whose fields go by position. [`rows`] and [`Writer`] take one row at a time, and [`records`] gives the
+## fields as plain text.
+##
+## # Examples
+##
+## ```hd
+## use pkg.{decode, encode}
+## use std.encoding.{Deserialize, Serialize}
+##
+## @derive(Serialize, Deserialize, Debug, Eq)
+## struct Order:
+##     id: u32
+##     customer: string
+##     discount: f64?
+##
+## text := "id,customer,discount\n7,\"Lee, Ada\",0.5\n8,Bo,\n"
+## orders := decode::[Order](text).unwrap()
+## assert_equal(&orders[0], &Order { id: 7, customer: "Lee, Ada", discount: .Some(0.5) })
+## assert_equal(orders[1].discount, .None)
+## assert_equal(encode(&orders), .Ok(text))
+## ```
+##
+## # The format
+##
+## It is that of RFC 4180. A field that holds the delimiter, a quote or a line end stands in double
+## quotes, and a quote in it is written twice. Reading also takes what other programs write: any of the
+## three line ends, blank lines, a byte order mark, and quotes inside a field that does not begin with one.
+
+pub use self.error.{CsvError}
+pub use self.read.{Records, Rows, decode, records, rows}
+pub use self.write.{Writer, encode}

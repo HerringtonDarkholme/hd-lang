@@ -1,0 +1,122 @@
+use pkg.{CsvError, Writer, decode, encode, records, rows}
+use std.encoding.{Deserialize, Serialize, rename_all, skip}
+use std.testing.{Choices, it_each, it_prop_with}
+
+@derive(Eq, Debug, Serialize, Deserialize)
+enum Size:
+    Small
+    Large
+
+@derive(Eq, Debug, Serialize, Deserialize)
+@rename_all(.CamelCase)
+struct Item:
+    item_name: string
+    size: Size
+    price: i64
+    weight: f64?
+    fresh: bool
+    @skip()
+    seen: u32 = 0
+
+fn tea() -> Item:
+    Item { item_name: "tea, green", size: .Small, price: -250, weight: .None, fresh: true }
+
+@derive(Eq, Debug, Deserialize)
+struct Loose:
+    b: i32
+    a: string?
+    c: u32 = 9
+
+fn table(c: &mut Choices) -> List[List[string]]:
+    width := c.int(1..=4)
+    [for _ in 0..c.int(1..=6) => [for _ in 0..width => cell(c)]]
+
+# Text in which the characters that matter are common.
+fn cell(c: &mut Choices) -> string:
+    c.list(5, fn(c: &mut Choices): c.choose(["\"", ",", "\n", "\r", "a", "é", " ", ";"])).join("")
+
+it_prop_with("reading gives back what was written", gen=table, prop=fn!(rows: List[List[string]]):
+    for line_end in ["\n", "\r\n", "\r"]:
+        for delimiter in [',', ';']:
+            text := encode(&rows, delimiter, line_end=line_end).unwrap()
+            assert_equal(&decode::[List[string]](text, delimiter, headers=false).unwrap(), &rows)
+)
+
+it("structs by the names of the columns"):
+    text := encode([tea()]).unwrap()
+    assert_equal(text, "itemName,size,price,weight,fresh\n\"tea, green\",Small,-250,,true\n")
+    assert_equal(decode::[Item](text), .Ok([tea()]))
+    assert_equal(encode([tea()], headers=false).unwrap(), "\"tea, green\",Small,-250,,true\n")
+    assert_equal(decode::[Item]("\"tea, green\",Small,-250,,true", headers=false), .Ok([tea()]))
+
+it("columns in any order, more of them, or fewer"):
+    assert_equal(decode::[Loose]("x,c,b\n1,2,3\n"), .Ok([Loose { b: 3, a: .None, c: 2 }]))
+    assert_equal(
+        decode::[Loose]("a,b\n,3\nq,4\n"),
+        .Ok([Loose { b: 3, a: .None }, Loose { b: 4, a: .Some("q") }]),
+    )
+    assert_equal(decode::[Loose]("a,b,a\nx,1,y\n"), .Ok([Loose { b: 1, a: .Some("x") }]))
+    assert_equal(decode::[Loose]("a,c\n1,2\n"), .Err(.MissingColumn("b")))
+
+it("no rows"):
+    assert_equal(decode::[Item](""), .Ok([]))
+    assert_equal(decode::[Item]("itemName\n"), .Ok([]))
+    assert_equal(encode(List::[Item]::new()), .Ok(""))
+
+it_each(
+    "what other programs write",
+    [
+        ("a,b\r\n1,2\r\n", [["a", "b"], ["1", "2"]]),
+        ("a,b\r1,2", [["a", "b"], ["1", "2"]]),
+        ("\n\na,b\n\n\n1,2\n\n", [["a", "b"], ["1", "2"]]),
+        ("\u{FEFF}a,b\n", [["a", "b"]]),
+        ("a,\n,b\n", [["a", ""], ["", "b"]]),
+        ("a\"b,\"c\"d\n", [["a\"b", "cd"]]),
+        ("\"\"\n\"x\ny\"\n", [[""], ["x\ny"]]),
+        (" a , \"b\"\n", [[" a ", " \"b\""]]),
+    ],
+    body=fn!(row: (string, List[List[string]])):
+        assert_equal(decode::[List[string]](row._0, headers=false), .Ok(row._1))
+)
+
+it_each(
+    "errors say where",
+    [
+        ("a,b\n1\n", CsvError.Width(2, 2, 1)),
+        ("a,b\n\n\"x\ny\",1\n1,2,3\n", CsvError.Width(5, 2, 3)),
+        ("a,b\n1,\"2\n\n", CsvError.UnclosedQuote(2)),
+        ("a,b\r\"1\r\n\r\",2\r3\r", CsvError.Width(5, 2, 1)),
+    ],
+    body=fn!(row: (string, CsvError)): assert_equal(decode::[List[string]](row._0), .Err(row._1))
+)
+
+it("a field of another type"):
+    assert_equal(
+        decode::[(i32, bool)]("n,ok\n1,true\n2,maybe\n"),
+        .Err(.WrongType(3, "ok", "bool", "maybe")),
+    )
+    assert_equal(
+        decode::[(i32, bool)]("1,true\n2,maybe\n", headers=false),
+        .Err(.WrongType(2, "2", "bool", "maybe")),
+    )
+    assert(decode::[Item]("itemName,size,price,weight,fresh\nx,Huge,1,,true\n").is_err())
+    assert_equal(decode::[u8]("a\n1\n").err().unwrap(), .NotARow(2, "u8"))
+
+it("values that are no rows"):
+    let mut out = Writer::new()
+    out.write(("a", 1)).unwrap()
+    assert_equal(out.write(("a", [1, 2])), .Err(.NotARow(2, "a list in a field")))
+    assert_equal(out.write(("a", 1, 2)), .Err(.Width(3, 2, 3)))
+    assert_equal(out.write(7), .Err(.NotARow(4, "one value alone")))
+    out.write(("b", 2)).unwrap()
+    assert_equal(out.build(), "a,1\nb,2\n")
+    assert_equal(encode([List::[string]::new()]), .Err(.Width(1, 1, 0)))
+
+it("reading goes on after a bad row"):
+    found := [for row in rows::[(string, u8)]("a,b\nx,1\ny,999\nz\nw,4\n") if row.is_ok(
+    ) => row.unwrap()._1]
+    assert_equal(found, [1, 4])
+    assert_equal(records("a,b\n1\n", flexible=true).count(), 2)
+
+it("a delimiter that cannot be one", expect_panic="explicit-panic"):
+    _ := records("", delimiter='"')
