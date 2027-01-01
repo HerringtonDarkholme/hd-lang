@@ -6,7 +6,7 @@
 use pkg.cache.keys.depfiles_key
 use pkg.hash.xxh3.Hash128
 use pkg.hash.stable.Stable
-use pkg.types.wire.Writer
+use pkg.types.wire.{Reader, Writer}
 use std.ops.Fn
 
 ## Where the cache has a result.
@@ -72,6 +72,9 @@ pub fn put_place(w: &mut Writer, place: &Place) -> void:
     w.hash(place.toolchain)
     w.hash(place.key)
     w.u8(if place.program: 1 else: 0)
+
+pub fn read_place(r: &mut Reader) -> Place:
+    Place { toolchain: r.hash(), key: r.hash(), program: r.u8() == 1 }
 
 ## Writes the place of what a job makes, which the compiler then keeps itself.
 pub fn put_maybe(w: &mut Writer, place: &(Place?)) -> void:

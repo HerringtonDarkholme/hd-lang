@@ -2,6 +2,7 @@
 ## command's words and gives the exit status (`cli.exit.*`).
 pub use self.{
     add,
+    basis,
     build,
     cache,
     check,

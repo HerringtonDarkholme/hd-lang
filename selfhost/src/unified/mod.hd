@@ -1,6 +1,19 @@
 ## The compiler in one process: what a request of [`pkg.driver.request`] asks is
 ## answered by calls of the compiler's stages, on as many threads as it is given.
-pub use self.{blobs, board, cache, clerk, desk, host, kv, sources, stages}
+pub use self.{
+    artifact,
+    blobs,
+    board,
+    cache,
+    clerk,
+    desk,
+    host,
+    kv,
+    sources,
+    stages,
+    test_modules,
+    wat,
+}
 
 use std.sync.Arc
 use pkg.cache.keys.toolchain_key
@@ -44,6 +57,8 @@ pub struct Asked:
     pub threads: usize
     ## A `CmdReq` of [`pkg.driver.request`].
     pub job: List[u8]
+    ## Whether it gives the lines of its modules even if the job asks none.
+    pub positions: bool = false
 
 ## Runs a request with `compiler`, the hash of this compiler, in its entries'
 ## keys. What it gives holds the blobs that the answer names.
@@ -59,7 +74,7 @@ pub fn run(asked: Asked, compiler: string, cache: Arc[Cache]) -> (List[u8], Arc[
         w.hash(id)
     # No blobs of an earlier input, and no lines beyond what the job asks.
     w.len(0)
-    w.u8(0)
+    w.u8(if asked.positions: 1 else: 0)
     w.len(asked.threads)
     for _ in 0..3:
         w.hash(key)
