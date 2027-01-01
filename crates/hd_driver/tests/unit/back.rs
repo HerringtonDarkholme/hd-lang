@@ -6,20 +6,17 @@
 //! 2. New domain-agnostic `DriverHost` primitives (`OP_BLOB_HASH`,
 //!    `OP_BLOB_SCAN`, `OP_HKV_GET`/`PUT`, `OP_KV_SLOT`, `CACHE_INLINE_MASK`,
 //!    `PUT_BATCH | PUT_MIXED`, `RT_CACHE_COUNT`) including freed-blob errors.
-//! 3. Back-half host-call scaling (`n` vs `4n` functions) and zero leaked
-//!    `BlobArena` bytes after a full `Goal::Program` build.
+//! 3. Zero leaked `BlobArena` bytes after a whole build.
 //! 4. Runtime/std memory invariants (`ROOM_BYTES`, `shared_pages`).
 
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
-use std::sync::Arc;
 
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
-use hd_cache::{CacheStore, EntryKind, MemoryStore, decode_entry, encode_entry};
-use hd_driver::testing::{TestHost, host_op, with_host_blob_bytes, with_host_call_counts};
-use hd_driver::{Executor, Goal, Host, Packages, build_packages};
+use hd_cache::MemoryStore;
+use hd_driver::testing::{TestHost, host_op, with_host_blob_bytes};
 use hd_project::MemorySources;
+use hd_testkit::stages::{Wanted, build};
 
 const KIND_OWNED: u8 = 9;
 
@@ -335,184 +332,19 @@ fn back_host_primitives_work_and_reject_freed_blobs() {
     th.serve(&cc.bytes).expect("RT_CACHE_COUNT");
 }
 
-/// Back-half host-call counts stay batched per round (growing far below 4x when
-/// function count quadruples), and zero `BlobArena` bytes leak after build end.
+/// A whole build frees every blob that it made.
 #[test]
-fn back_half_host_calls_scale_with_rounds_and_leak_zero_blobs() {
-    let measure = |n: usize| -> (usize, usize) {
-        let mut src = String::new();
-        for i in 0..n {
-            let _ = writeln!(src, "fn fn_{i}(x: i64) -> i64:\n    x + {i}\n");
-        }
-        src.push_str("pub fn main() -> void:\n    let mut s: i64 = 0\n");
-        for i in 0..n {
-            let _ = writeln!(src, "    s += fn_{i}(s)");
-        }
-        let mut sources = MemorySources::default();
-        sources.insert("main.hd", &src);
-        let store = hd_testkit::warm_std_store();
-        let host = hd_testkit::serial_host(&sources, &store);
-        let ((out, calls), end_live, _peak) = with_host_blob_bytes(|| {
-            with_host_call_counts(|| {
-                build_packages(
-                    &host,
-                    "scale_back",
-                    &Packages::default(),
-                    &Goal::Program {
-                        entry: "main".to_owned(),
-                    },
-                )
-            })
-        });
-        assert!(!out.diags.has_errors(), "{}", out.render());
-        assert!(out.wasm.is_some(), "expected linked wasm");
-        drop(out);
-        let total: usize = calls.iter().sum();
-        (total, end_live)
+fn a_build_leaks_no_blob() {
+    let (none, store) = (MemorySources::default(), hd_testkit::warm_std_store());
+    let of = Wanted {
+        files: &[("main.hd", "pub fn main() -> void:\n    pass\n")],
+        build: "dev",
+        ..Wanted::default()
     };
-
-    let (calls_10, live_10) = measure(10);
-    let (calls_40, live_40) = measure(40);
-    assert_eq!(
-        live_10, 0,
-        "BlobArena leaked {live_10} bytes on 10-fn build"
-    );
-    assert_eq!(
-        live_40, 0,
-        "BlobArena leaked {live_40} bytes on 40-fn build"
-    );
-    assert!(
-        calls_40 < calls_10 * 2,
-        "expected batched host calls across 4x functions: 10 fns = {calls_10}, 40 fns = {calls_40}"
-    );
-}
-
-/// A `first_use` std module whose stored `Check` bodies section does not
-/// decode must abort the build via `ensure_mod_bodies` rather than silently
-/// treating its functions as bodiless.
-#[test]
-fn corrupt_std_module_check_entry_aborts_build() {
-    struct DamagedStdCheck<'a> {
-        inner: &'a dyn CacheStore,
-        memory: MemoryStore,
-        target_key: Hash128,
-        damaged: Arc<[u8]>,
-    }
-
-    impl CacheStore for DamagedStdCheck<'_> {
-        fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
-            if kind == EntryKind::Check && *key == self.target_key {
-                return Some(Arc::clone(&self.damaged));
-            }
-            if matches!(
-                kind,
-                EntryKind::Owned | EntryKind::Link | EntryKind::Collected | EntryKind::Effects
-            ) {
-                return None;
-            }
-            self.memory
-                .get(kind, key)
-                .or_else(|| self.inner.get(kind, key))
-        }
-
-        fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]) {
-            self.memory.put(kind, key, bytes);
-        }
-
-        fn touch(&self, kind: EntryKind, key: &Hash128) {
-            self.inner.touch(kind, key);
-        }
-
-        fn abandon(&self, kind: EntryKind, key: &Hash128) {
-            self.inner.abandon(kind, key);
-        }
-    }
-
-    let mut sources = MemorySources::default();
-    sources.insert(
-        "main.hd",
-        "use std.text.StringBuilder\n\n\
-         pub fn main() -> void:\n\
-         \x20\x20\x20\x20let mut b = StringBuilder::new()\n\
-         \x20\x20\x20\x20b.push(\"hi\")\n\
-         \x20\x20\x20\x20_ := b.build()\n",
-    );
-    let warm = hd_testkit::warm_std_store();
-    let probe_host = hd_testkit::serial_host(&sources, &warm);
-    let probe = build_packages(
-        &probe_host,
-        "corrupt_std",
-        &Packages::default(),
-        &Goal::Program {
-            entry: "main".to_owned(),
-        },
-    );
-    assert!(probe.wasm.is_some(), "{}", probe.render());
-    let target_key = probe
-        .counters
-        .check_keys
-        .iter()
-        .find_map(|(m, k)| (m == "std.text").then_some(*k))
-        .expect("std.text check key");
-    let raw = warm
-        .get(EntryKind::Check, &target_key)
-        .expect("std.text check entry in warm std store");
-    let (hdr, secs) = decode_entry(&raw).expect("std.text check entry decodes");
-    assert!(secs.len() >= 4 && !secs[3].1.is_empty(), "std.text bodies");
-    // Truncated body table (count = 1, 1 byte trailing): valid cache framing
-    // so `front` accepts the entry, but `OP_BLOB_SCAN` in `ensure_mod_bodies`
-    // answers 0.
-    let bad_bodies: &[u8] = &[1, 0, 0, 0, 0xFF];
-    let rebuilt_secs: Vec<(u16, u32, &[u8])> = secs
-        .iter()
-        .enumerate()
-        .map(|(i, (meta, payload))| {
-            let bytes = if i == 3 { bad_bodies } else { *payload };
-            (meta.kind, meta.rows, bytes)
-        })
-        .collect();
-    let damaged: Arc<[u8]> = encode_entry(
-        EntryKind::Check,
-        hdr.layout,
-        hdr.key,
-        hdr.toolchain,
-        hdr.flags,
-        &rebuilt_secs,
-    )
-    .into();
-
-    for executor in [
-        hd_driver::Executor::Serial(hd_driver::sched::SerialOrder::Fifo),
-        Executor::Pool(2),
-    ] {
-        let store = DamagedStdCheck {
-            inner: &warm,
-            memory: MemoryStore::default(),
-            target_key,
-            damaged: Arc::clone(&damaged),
-        };
-        let host = Host {
-            executor,
-            ..hd_testkit::serial_host(&sources, &store)
-        };
-        let out = build_packages(
-            &host,
-            "corrupt_std",
-            &Packages::default(),
-            &Goal::Program {
-                entry: "main".to_owned(),
-            },
-        );
-        let rendered = out.render();
-        assert!(
-            out.wasm.is_none(),
-            "damaged std check entry must not produce wasm"
-        );
-        assert!(
-            rendered.contains("a module's check entry did not decode"),
-            "expected decode-abort error, got:\n{rendered}"
-        );
-    }
+    let (wasm, live, _) =
+        with_host_blob_bytes(|| build(&hd_testkit::serial_host(&none, &store), &[], &of).module());
+    assert!(!wasm.is_empty());
+    assert_eq!(live, 0);
 }
 
 /// The range proofs bound a list's length by `ROOM_BYTES` of

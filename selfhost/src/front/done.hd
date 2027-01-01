@@ -77,6 +77,8 @@ pub struct FrontWant:
     pub doc_exports: bool = false
     pub test_plan: bool = false
     pub modules_checked: bool = false
+    ## What the run made, for the compiler's own tests.
+    pub counted: bool = false
 
 ## Complete `FrontDone` summary produced by `front_stage`.
 pub struct FrontDone:
@@ -606,21 +608,25 @@ pub fn read_front_done(bytes: List[u8], want: FrontWant) -> FrontDone?:
             _ := r.u32()
 
     # Counters.
-    if want.modules_checked:
+    if want.modules_checked || want.counted:
         out.modules_checked = [for _ in 0..r.count() => r.str()]
     else:
         skip_strs(&mut r)
-    skip_strs(&mut r)
-    skip_strs(&mut r)
-    for _ in 0..r.count():
-        _ := r.str()
-        _ := r.hash()
-    for _ in 0..r.count():
-        _ := r.str()
-        _ := r.hash()
-    _ := r.u32()
-    _ := r.u32()
-    _ := r.u32()
+    if want.counted:
+        out.ifaces_built = [for _ in 0..r.count() => r.str()]
+        out.parsed = [for _ in 0..r.count() => r.str()]
+        out.check_keys = [for _ in 0..r.count() => (r.str(), r.hash())]
+        out.deep_hashes = [for _ in 0..r.count() => (r.str(), r.hash())]
+    else:
+        skip_strs(&mut r)
+        skip_strs(&mut r)
+        for _ in 0..2:
+            for _ in 0..r.count():
+                _ := r.str()
+                _ := r.hash()
+    out.computed_header = usize(r.u32())
+    out.computed_order = usize(r.u32())
+    out.computed_coherence = usize(r.u32())
 
     if !r.ok() || !r.at_end():
         return .None

@@ -1,7 +1,7 @@
 ## A command makes the same of a package on any number of threads: its programs,
 ## what it stores and what it reports. The orders that no command can choose, of
-## one thread's tasks and of a hash table, are `task_orders.rs` of `hd_driver`,
-## which builds some of these programs.
+## one thread's tasks and of a hash table, are `selfhost/src/checks/order.hd`, which
+## builds some of these programs.
 use pkg.cached.{ANY, CHECK, COLLECTED, DEPFILES, Kept, LINK, forge, linked}
 use pkg.checked.{Package, package}
 use pkg.{Place, checkout, exits, manifest, place, program}

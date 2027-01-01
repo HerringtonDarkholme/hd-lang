@@ -1,0 +1,266 @@
+## The builds of a case: the request that each needs, made as the program `hd` makes
+## its own ([`pkg.driver.request`]), and what the driver says of them.
+##
+## Cost: a build takes what the driver does, and each byte of a module that is made
+## twice or noted is read once.
+use pkg.cases.builds.{Drive, Driver, Said, listed, said}
+use pkg.command.hosts.host_wire
+use pkg.conformance.suite.{Build, Diagnostic, TestCase}
+use pkg.driver.done.test_plan
+use pkg.driver.request.{
+    CMD_RUN,
+    CmdReq,
+    F_APPEND_STD,
+    F_CHECKED,
+    F_HAS_CHECKED_FEAT,
+    F_HAS_FIXTURES_FEAT,
+    F_HAS_HOSTS,
+    F_NATIVE_TARGET,
+    F_OPTIMIZED,
+    F_REPORT,
+    F_STD_AS_ROOT,
+    F_VERIFY_HITS,
+    F_VERIFY_OWN,
+    F_VERIFY_TIR,
+    F_WANTS_CHECKED_OR_VERIFY,
+    F_WANTS_POSITIONS,
+    F_WASM64,
+    HostPkgWire,
+    PkgWire,
+    Probe,
+    REQ_GOAL_CHECK_TESTS,
+    REQ_GOAL_PROGRAM,
+    REQ_GOAL_SCENARIO,
+    REQ_GOAL_TESTS,
+}
+use pkg.front.done.FrontWant
+use pkg.resolve.src.Span
+use std.text.StringBuilder
+
+# What a build makes of `build`, over what. A file of std is a leaf of it, so the
+# builds share the rest. Every build verifies what the ownership passes make (#851).
+fn request(build: &Build, threads: usize, audit: bool, again: bool) -> (Drive, CmdReq):
+    in_std := build.package == "std"
+    flag := fn(on: bool, bit: u32) -> u32:
+        if on: bit else: 0
+    flags := (
+        F_WANTS_POSITIONS
+        | F_HAS_FIXTURES_FEAT
+        | F_HAS_CHECKED_FEAT
+        | F_VERIFY_OWN
+        | F_WANTS_CHECKED_OR_VERIFY
+        | flag(build.checked, F_CHECKED | F_REPORT)
+        | flag(build.checked || build.verify_tir, F_VERIFY_TIR)
+        | flag(audit, F_VERIFY_HITS)
+        | flag(build.engine == "native", F_NATIVE_TARGET)
+        | flag(build.optimized, F_OPTIMIZED)
+        | flag(build.target == "wasm64", F_WASM64)
+        | (if in_std: F_STD_AS_ROOT else: F_APPEND_STD)
+    )
+    native := build.engine == "native"
+    let mut req = CmdReq {
+        mode: CMD_RUN,
+        package: build.package,
+        flags,
+        max_workers: 0,
+        features_native: [native, native, native],
+    }
+    let mut probe = Probe { profile: build.profile.clone(), label: build.label, relinks: again }
+    match &build.goal:
+        .Check => req.goal_kind = REQ_GOAL_CHECK_TESTS
+        .Program(entry) =>
+            req.goal_kind = REQ_GOAL_PROGRAM
+            req.entry = entry
+        .Tests(module) =>
+            req.goal_kind = REQ_GOAL_TESTS
+            req.test_modules = .Some([module])
+        .Scenario(entry, held) =>
+            req.goal_kind = REQ_GOAL_SCENARIO
+            req.entry = entry
+            probe.hold = held.as_ref().map(fn(held): (held.name, held.active))
+    req.probe = .Some(probe)
+
+    let mut on = Drive {
+        threads: u32(threads),
+        timed: build.timings,
+        wasm64: build.target == "wasm64",
+    }
+    if in_std:
+        on.std = build.files.clone()
+        on.leaf = .Some(build.primary)
+        return (on, req)
+    # Cases share one store and usually the same package and entry. The label keeps
+    # each program's packs for its own build again.
+    let mut root = build.files.clone()
+    req.packages = [
+        PkgWire {
+            name: build.package,
+            identity: build.label,
+            requires: [for (k, dep) in build.deps.iter().enumerate() => (dep._0, k + 1)],
+            files: listed(&mut root),
+        },
+    ]
+    on.sets = [root]
+    for (k, (name, files)) in build.deps.iter().enumerate():
+        let mut files = files.clone()
+        # A shipped library's manifest declares its host traits.
+        ships := files.any(fn(file): file._0 == "hd.toml")
+        declared := build.declared.get(k).flatten().filter(fn(_it): ships)
+        if declared.as_ref().is_some_and(fn(it): it.providers.is_some()):
+            req.flags |= F_HAS_HOSTS
+        let host: HostPkgWire? = if ships:
+            .Some(host_wire(name, .None, "dep.$name/hd.toml", declared.as_ref()))
+        else:
+            .None
+        req.packages.push(PkgWire { name, identity: name, files: listed(&mut files), host })
+        on.sets.push(files)
+    (on, req)
+
+## What one run of the driver gave.
+pub struct Gave:
+    said: Said
+    pub diagnostics: List[Diagnostic]
+    ## Each diagnostic with the bytes that it is of.
+    pub rendered: string
+    ## The run and the blob of its module.
+    pub wasm: (u32, u32)?
+
+impl Gave:
+    pub fn run(&self) -> u32:
+        self.said.run
+
+fn one(
+    driver: &dyn Driver,
+    build: &Build,
+    threads: usize,
+    audit: bool,
+    again: bool,
+) -> Result[Gave, string]:
+    let (on, req) = request(build, threads, audit, again)
+    said := said(driver, on, &req, FrontWant { modules: true, test_plan: true })?
+    wasm := said.done.wasm_blobs.first().map(fn(blob): (said.run, blob))
+    .Ok(Gave { wasm, diagnostics: diagnostics(&said), rendered: rendered(&said), said })
+
+fn file(said: &Said, at: usize) -> string?:
+    said.front.modules.get(at).map(fn(m): m.shown)
+
+fn diagnostics(said: &Said) -> List[Diagnostic]:
+    [for (report, row) in said.reports.iter().zip(&said.rows) => Diagnostic {
+        code: row.code,
+        message: row.message,
+        error: report.is_error(),
+        internal: report.code.is_none(),
+        file: file(said, row.span.file),
+        lo: usize(row.span.lo),
+    }]
+
+fn place(said: &Said, span: &Span) -> string:
+    "${file(said, span.file).unwrap_or("?")}:${span.lo}..${span.hi}"
+
+fn rendered(said: &Said) -> string:
+    out := StringBuilder::new()
+    for (report, row) in said.reports.iter().zip(&said.rows):
+        code := report.code.map(fn(code): "$code: ").unwrap_or("")
+        severity := if report.is_error(): "error" else: "warning"
+        out.push("$severity: ${place(said, &row.span)}: $code${report.message}\n")
+        for label in &row.labels:
+            out.push("  note: ${place(said, &label.span)}: ${label.message}\n")
+    out.build()
+
+## The test cases of a build of tests.
+pub fn cases(gave: &Gave) -> Result[List[TestCase], string]:
+    front := &gave.said.front
+    plan := test_plan(&front.test_plan_blob, &front.modules)
+        .ok_or("the plan of the test cases does not read")?
+    .Ok(
+        [for case in plan => TestCase {
+            file: case.file,
+            kind: case.kind,
+            ignored: case.ignore.is_some(),
+            expect_panic: case.expect_panic,
+            run: case.run,
+        }],
+    )
+
+## Builds `build`, and again when it is asked, and says what came of it.
+pub fn made(driver: &dyn Driver, build: &Build) -> Result[Gave, string]:
+    # The build again reads each entry that this one hits, and those that it makes.
+    # So it audits them all, and an audit here would be a second one.
+    first := one(driver, build, build.threads, build.audit && build.again.is_none(), false)?
+    for threads in build.again:
+        again := one(driver, build, threads, build.audit, true)?
+        for how in differ(driver, &first, &again)?:
+            return .Err(
+                "determinism: the builds on ${build.threads} threads (cold) and on $threads (warm) differ: $how",
+            )
+    .Ok(first)
+
+# How two builds of one program differ, if they do: emission must not depend on the
+# number of threads, the order in which goals end, or what the store has (#2479,
+# #2485).
+fn differ(driver: &dyn Driver, first: &Gave, again: &Gave) -> Result[string?, string]:
+    let (a, b) = match (first.wasm, again.wasm):
+        (.Some(a), .Some(b)) => (driver.blob(a._0, a._1)?, driver.blob(b._0, b._1)?)
+        (.None, .Some(_)) => return .Ok(.Some("only the second made a module: ${first.rendered}"))
+        (.Some(_), .None) => return .Ok(.Some("only the first made a module: ${again.rendered}"))
+        # Only the reports say that the second one's audit failed.
+        _ if first.rendered == again.rendered => return .Ok(.None)
+        _ => return .Ok(.Some("they report ${first.rendered}\nand ${again.rendered}"))
+    if a == b:
+        return .Ok(.None)
+    let at: usize = 0
+    while a.get(at).is_some() && a.get(at) == b.get(at):
+        at += 1
+    .Ok(.Some("${a.len()} and ${b.len()} bytes, first differing at byte $at"))
+
+tests:
+    use std.testing.assert_equal
+
+    # A driver whose runs leave these modules.
+    struct Left:
+        blobs: List[List[u8]]
+
+    impl Driver for Left:
+        fn drive(&self, _on: Drive, _job: List[u8]) -> Result[(u32, List[u8]), string]:
+            .Err("no run")
+
+        fn blob(&self, run: u32, _blob: u32) -> Result[List[u8], string]:
+            .Ok(self.blobs[usize(run)].clone())
+
+        fn printed(
+            &self,
+            _run: u32,
+            _blob: u32,
+            _end: usize,
+        ) -> Result[List[(u64, string)], string]:
+            .Ok([])
+
+        fn std_text(&self, _path: string) -> Result[string, string]:
+            .Err("no std")
+
+    fn gave(run: u32, module: bool, rendered: string) -> Gave:
+        Gave {
+            said: Said { run, reports: [], rows: [] },
+            diagnostics: [],
+            rendered,
+            wasm: if module: .Some((run, 0)) else: .None
+        }
+
+    it("two builds differ by their modules, or without one by what they report"):
+        left := Left { blobs: [[1, 2, 3], [1, 2, 3], [1, 2], [1, 4, 3]] }
+        how := fn(left: &Left, a: Gave, b: Gave) -> string:
+            differ(left, &a, &b).unwrap().unwrap_or("alike")
+        for (run, said) in [
+            (1u32, "alike"),
+            (2, "3 and 2 bytes, first differing at byte 2"),
+            (3, "3 and 3 bytes, first differing at byte 1"),
+        ]:
+            assert_equal(how(&left, gave(0, true, "x"), gave(run, true, "y")), said)
+        assert_equal(how(&left, gave(0, false, "x"), gave(1, false, "x")), "alike")
+        assert_equal(how(&left, gave(0, false, "x"), gave(1, false, "y")), "they report x\nand y")
+        said := how(&left, gave(0, false, "x"), gave(1, true, ""))
+        assert_equal(said, "only the second made a module: x")
+        assert_equal(
+            how(&left, gave(0, true, ""), gave(1, false, "y")),
+            "only the first made a module: y",
+        )

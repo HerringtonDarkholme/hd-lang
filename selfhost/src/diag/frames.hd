@@ -65,7 +65,10 @@ pub fn placed(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> List[u8]:
 
 ## The section `hd.positions` of the module `wasm` and the class of each of its
 ## functions, of which `lines` and `origins` say what is wanted; the other is
-## empty. `release` is the build's profile, and the rest is as [`placed`] has it.
+## empty. With `count_sites` the section is instead `hd.count.sites` of a checked
+## build's module, or nothing where it counts nothing, and a name that is not "" stands
+## for the file `main.hd`. `release` is the build's profile, and the rest is as
+## [`placed`] has it.
 ##
 ## Cost: one pass over the module's tables for both.
 pub fn placed_wasm(
@@ -75,11 +78,14 @@ pub fn placed_wasm(
     lines: bool,
     origins: bool,
     ask: fn(&List[u8]) -> List[u8],
+    count_sites: string? = .None,
 ) -> (List[u8], string):
     let mut places = Places { ask, profile: if release: RELEASE else: CHECKED }
     for (body, name) in cases:
         _ := places.cases.get_or_insert(body, name)
-    module := tables(&mut reader(wasm))
+    let mut module = tables(&mut reader(wasm))
+    for label in count_sites:
+        return (sites(take(&mut module.sites), label, &mut places), "")
     section := if lines: positions(&module, &mut places) else: []
     found := if origins: classes(&module, &mut places) else: []
     (section, string::from_utf8_lossy(found))

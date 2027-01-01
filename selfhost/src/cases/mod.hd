@@ -2,10 +2,12 @@
 ## each with what the compiler's stages show for it in a baseline under
 ## `tests/baselines/<topic>/` (#675).
 ##
+## - `asks`: what a program asks of the process that runs it.
 ## - `case`: a case's header, and the program that it makes.
 ## - `suite`: what the program that runs the cases gives them.
 ## - `build`: what the views read of a program that it builds.
 ## - `builds`: the request that each view needs, and what the driver says.
+## - `wanted`: the builds that the tests in Rust ask for.
 ## - `spans`: where the bodies of a case's module come from in its text.
 ## - `dump`: a view's rows, each below the source line that it is about.
 ## - `views`: the views by name, with those that need only hd.
@@ -22,4 +24,4 @@
 ##
 ## `src/bin/cases_stage.hd` is the program, which `hd_testkit::stages` runs.
 ## Blessing writes baselines, never a case.
-pub use self.{build, builds, case, run, suite, views}
+pub use self.{asks, build, builds, case, reasons, run, spans, suite, views, wanted}

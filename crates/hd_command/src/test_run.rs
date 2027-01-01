@@ -6,13 +6,13 @@
 //! what each job holds).
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Mutex, mpsc};
 
 use hd_base::wire::{Reader, Writer};
 
-use crate::asked::{flag, whole};
+use crate::asked::{flag, module, whole};
+use crate::lock;
 use crate::test_cmd::{Package, package};
-use crate::{Wall, lock};
 
 #[cfg(not(feature = "native"))]
 #[path = "test_run/absent.rs"]
@@ -78,7 +78,7 @@ pub(crate) fn here(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// where the test programs go too.
 pub(crate) fn on_node(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let package = package()?;
-    let property = flag(r);
+    let property = property(r)?;
     let directory = PathBuf::from(r.str());
     let programs: Vec<_> = (0..r.count()).map(|_| r.u32() as usize).collect();
     whole(r)?;
@@ -87,11 +87,11 @@ pub(crate) fn on_node(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
             let path = directory.join(name);
             std::fs::write(&path, wasm).map_err(|e| format!("{}: {e}", path.display()))
         };
-        if property {
-            write("engine.wasm", &property_engine(&package)?)?;
+        if let Some(engine) = property {
+            write("engine.wasm", &engine)?;
         }
-        for (i, program) in programs.into_iter().enumerate() {
-            write(&format!("program-{i}.wasm"), module(&package, program)?)?;
+        for (i, at) in programs.into_iter().enumerate() {
+            write(&format!("program-{i}.wasm"), program(&package, at)?)?;
         }
         let closed = crate::node::run_batch(&directory, package.root(), &mut |line| {
             tell.event(LINE, |w| w.str(line));
@@ -133,25 +133,13 @@ pub(crate) fn tested(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 }
 
 /// The module of a test program.
-fn module(package: &Package, program: usize) -> Result<&[u8], String> {
-    let built = package.built.get(program);
+fn program(package: &Package, at: usize) -> Result<&[u8], String> {
+    let built = package.built.get(at);
     let wasm = built.and_then(|built| built.wasm.as_deref());
     wasm.ok_or_else(|| "internal: a test program was not built".to_owned())
 }
 
-/// The property engine (`std.testing.engine`), built once per toolchain and
-/// kept in the cache.
-fn property_engine(package: &Package) -> Result<Arc<[u8]>, String> {
-    let none = hd_project::MemorySources::default();
-    let store = crate::disk_store();
-    let clock = Wall(std::time::Instant::now());
-    let host = hd_driver::Host {
-        std: package.std(),
-        render_tir: &[],
-        sources: &none,
-        store: &store,
-        clock: &clock,
-        executor: crate::executor(),
-    };
-    hd_driver::engine_wasm(&host, hd_driver::OptLevel::Optimized)
+/// The module of the property engine (`std.testing.engine`), if a property runs.
+fn property(r: &mut Reader<'_>) -> Result<Option<Vec<u8>>, String> {
+    flag(r).then(|| Ok(module(r)?.wasm)).transpose()
 }

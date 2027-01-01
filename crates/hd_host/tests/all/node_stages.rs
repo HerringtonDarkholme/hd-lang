@@ -5,29 +5,26 @@
 use std::process::Command;
 
 use hd_driver::selfhost::{Ported, install};
-use hd_driver::{BuildProfile, Goal, OptLevel, Packages};
+use hd_testkit::stages::{Wanted, build};
 
 /// Set in the process whose stages run on Node: the file it writes.
 const ON_NODE: &str = "HD_TEST_STAGES_ON_NODE";
 
 /// The modules of one program, unoptimized and optimized.
 fn modules() -> Vec<u8> {
-    let mut sources = hd_project::MemorySources::default();
-    sources.insert("main.hd", include_str!("../../../../examples/contracts.hd"));
+    let sources = hd_project::MemorySources::default();
     let store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&sources, &store);
-    let module = |level| {
-        let packages = Packages {
-            level,
-            build_profile: BuildProfile::Checked,
-            ..Packages::default()
+    let files = &[("main.hd", include_str!("../../../../examples/contracts.hd"))];
+    let module = |of| {
+        let of = Wanted {
+            files,
+            build: of,
+            ..Wanted::default()
         };
-        let entry = "main".into();
-        let built = hd_driver::build_packages(&host, "app", &packages, &Goal::Program { entry });
-        assert!(built.diags.is_empty(), "{}", built.render());
-        built.wasm.expect("a module")
+        build(&host, &[], &of).module()
     };
-    [module(OptLevel::Dev), module(OptLevel::Optimized)].concat()
+    [module("dev"), module("release checked")].concat()
 }
 
 /// cost: one more process of this binary, one of Node and four builds of a

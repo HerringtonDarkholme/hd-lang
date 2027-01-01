@@ -1,24 +1,169 @@
-## What a check asks of the program that runs it.
+## What a check asks of the program that runs it, and the runs that it makes.
+use pkg.cases.asks.Asks
 use pkg.cases.build.Goal
-use pkg.cases.builds.{Driver, Made, make}
+use pkg.cases.builds.{Drive, Driver, Made, Store, function_index, request, run}
 use pkg.cases.case.{Build, Program}
 use pkg.driver.counts.{Counts, counts}
+use pkg.driver.request.{CmdReq, F_VERIFY_HITS, F_VERIFY_OWN, F_WANTS_CHECKED_OR_VERIFY, Probe}
+use std.encoding.{Deserialize, Serialize}
+
+## An entry of a store.
+@derive(Deserialize, Eq, Clone, Debug)
+pub struct Entry:
+    pub kind: string
+    pub key: string
+    ## The hash of its bytes.
+    pub holds: string
 
 pub trait Bench < Driver:
-    ## The text of the program `name` in `programs/checks` of the tests.
-    fn program(&self, name: string) -> string
+    ## The text of a file by its path from the folder of the tests.
+    fn file(&self, path: string) -> string
     ## How many entries of `kind` a run found in the store, and how many it did
     ## not.
     fn looked(&self, run: u32, kind: string) -> (u32, u32)
+    ## How many requests of each opcode ([`pkg.driver.protocol`]) a run made.
+    fn calls(&self, run: u32) -> List[u32]
+    ## The files that a run read of each package, std last.
+    fn files(&self, run: u32) -> List[List[string]]
+    ## The entries that runs wrote to `store` since the last call, in the order
+    ## that they were written in.
+    fn stored(&self, store: &Store) -> List[Entry]
+    ## Writes the entries of the kinds `kinds` that runs wrote to `from`, or all, to
+    ## `to`.
+    fn copy(&self, from: &Store, to: &Store, kinds: List[string]) -> void
+    fn entry(&self, store: &Store, kind: string, key: string) -> List[u8]
+    fn put(&self, store: &Store, kind: string, key: string, bytes: List[u8]) -> void
+    ## The status of a program run on Node, a colon, and what it wrote.
+    fn output(&self, run: u32, blob: u32) -> string
 
-## The build of the one module `text`, which the compiler has nothing against.
-pub fn built(bench: &dyn Bench, goal: Goal, text: string, build: Build) -> Made:
-    program := Program::new(text).expect("a program")
-    made := make(bench, &goal, &build, &program).unwrap_or_else(fn(why): panic(why))
-    for report in &made.built.reports:
-        panic("a build reports ${report.message}")
-    made
+# What only a check asks.
+@derive(Serialize)
+enum Ask:
+    ## The JSON of how many entries of a kind a run found in the store, and how
+    ## many it did not.
+    Looked(run: u32, kind: string)
+    ## The JSON of how many requests of each opcode a run made.
+    Calls(run: u32)
+    ## The JSON of the files that a run read of each package, std last.
+    Files(run: u32)
+    ## The JSON of each [`Entry`] that runs wrote to a store since the last ask.
+    Stored(store: Store)
+    ## Writes the entries of the kinds `kinds` that runs wrote to `from`, or all,
+    ## to `to`.
+    Copy(from: Store, to: Store, kinds: List[string])
+    Entry(store: Store, kind: string, key: string)
+    ## Writes the bytes that follow.
+    Put(store: Store, kind: string, key: string)
+
+impl Bench for Asks:
+    fn file(&self, path: string) -> string:
+        self.read(path).unwrap().expect(path)
+
+    fn looked(&self, run: u32, kind: string) -> (u32, u32):
+        self.known(Ask.Looked(run, kind))
+
+    fn calls(&self, run: u32) -> List[u32]:
+        self.known(Ask.Calls(run))
+
+    fn files(&self, run: u32) -> List[List[string]]:
+        self.known(Ask.Files(run))
+
+    fn stored(&self, store: &Store) -> List[Entry]:
+        self.known(Ask.Stored(store.clone()))
+
+    fn copy(&self, from: &Store, to: &Store, kinds: List[string]) -> void:
+        _ := self.given(Ask.Copy(from.clone(), to.clone(), kinds)).unwrap()
+
+    fn entry(&self, store: &Store, kind: string, key: string) -> List[u8]:
+        self.given(Ask.Entry(store.clone(), kind, key)).unwrap()
+
+    fn put(&self, store: &Store, kind: string, key: string, bytes: List[u8]) -> void:
+        _ := self.given(Ask.Put(store.clone(), kind, key), bytes).unwrap()
+
+    fn output(&self, run: u32, blob: u32) -> string:
+        match self.execute(run, blob, false, .None).unwrap():
+            .Ended(exit, stdout, stderr) =>
+                "$exit:${string::from_utf8_lossy(stdout)}${string::from_utf8_lossy(stderr)}"
+            .Overran => panic("it overran its time")
+            .Failed(why) => panic(why)
+
+## The text of `programs/checks/NAME` in the folder of the tests.
+pub fn text(bench: &dyn Bench, name: string) -> string:
+    bench.file("programs/checks/$name")
+
+## The text of a file of the checkout.
+pub fn checkout(bench: &dyn Bench, path: string) -> string:
+    bench.file("../../../$path")
+
+## The package of `files`, by path, whose first one has `main`.
+pub fn package(files: List[(string, string)]) -> Program:
+    let mut files = files
+    let (main, text) = files.remove(0)
+    Program { text, main, files }
+
+pub fn module(text: string) -> Program:
+    package([("main.hd", text)])
+
+## A run to make, whose request a check may change.
+@derive(Clone)
+pub struct Job:
+    pub on: Drive
+    pub req: CmdReq
+
+## The run that makes `goal` of `program`. It verifies what it takes from the store
+## or makes only where `build` is checked.
+pub fn job(bench: &dyn Bench, goal: Goal, program: &Program, build: Build, store: Store) -> Job:
+    let mut on = Drive { store }
+    let mut req = request(bench, &goal, &build, program, &mut on).unwrap()
+    verifies := F_VERIFY_OWN | F_WANTS_CHECKED_OR_VERIFY
+    req.flags -= req.flags & (F_VERIFY_HITS | (if build.checked: 0 else: verifies))
+    Job { on, req }
+
+## [`job`] for the program of `main`.
+pub fn program(bench: &dyn Bench, program: &Program, build: Build, store: Store) -> Job:
+    job(bench, .Program, program, build, store)
+
+impl Job:
+    pub fn with(self, flags: u32) -> Job:
+        Job { ...self, req: CmdReq { ...self.req, flags: self.req.flags | flags } }
+
+    pub fn probe(&mut self) -> &mut Probe:
+        self.req.probe.as_mut().expect("the request of a check has one")
+
+    ## What the run makes, and says.
+    pub fn tried(&self, bench: &dyn Bench) -> Made:
+        run(bench, self.on.clone(), &self.req).unwrap()
+
+    ## The same, which reports nothing.
+    pub fn made(&self, bench: &dyn Bench) -> Made:
+        made := self.tried(bench)
+        for report in &made.built.reports:
+            panic("a build reports ${report.message}")
+        made
+
+## The module of `made`.
+pub fn wasm(bench: &dyn Bench, made: &Made) -> List[u8]:
+    bench.blob(made.run, made.wasm().unwrap()).unwrap()
 
 ## What the back half of `made` did.
 pub fn did(made: &Made) -> Counts:
     counts(&made.done)
+
+## The instructions of each function that `made` has, by its index, each with the
+## bytes before it in the function's body.
+##
+## Cost: the module is printed once.
+pub fn instructions(bench: &dyn Bench, made: &Made) -> Map[u32, List[(u32, string)]]:
+    let mut out: Map[u32, List[(u32, string)]] = {}
+    let body: (u32, u64)? = .None
+    for (at, line) in made.lines(bench).unwrap():
+        if line.starts_with("(data "):
+            break
+        index := function_index(line)
+        if index.is_some():
+            body = .Some((index.unwrap(), at))
+            out[index.unwrap()] = []
+        else if !line.starts_with("(local "):
+            for (index, start) in body:
+                out.get_or_insert(index, []).push((u32(at - start), line))
+    out

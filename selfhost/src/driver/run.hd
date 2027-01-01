@@ -188,6 +188,7 @@ pub struct DriverReq:
     pub repl_text: string? = .None
     pub flags: u32 = 0
     pub forget_reads: u16 = 0
+    pub relinks: bool = false
     pub max_workers: u32 = 1
     pub order: u8 = 1
     pub order_seed: u64 = 0
@@ -1159,7 +1160,8 @@ fn run_back(
     # Fast path B: warm `hd run` / `hd test` cached `EntryKind::Link` hit!
     # Never parses `FrontDone` and never instantiates `opt_stage` or `code_stage`.
     stored_link := (
-        !req.has(F_MAP_INSTRUCTIONS)
+        !req.relinks
+        && !req.has(F_MAP_INSTRUCTIONS)
         && !req.has(F_HAS_SESSION)
         && req.goal_kind != REQ_GOAL_FIXTURE
     )

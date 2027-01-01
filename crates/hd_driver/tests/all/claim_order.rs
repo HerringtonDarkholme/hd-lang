@@ -8,8 +8,25 @@ use std::thread::ThreadId;
 use hd_base::{Hash128, HashMap};
 use hd_cache::{CacheStore, EntryKind, MemoryStore};
 use hd_driver::sched::SerialOrder;
-use hd_driver::{Executor, Goal, Host, build};
+use hd_driver::{Executor, Host};
 use hd_project::MemorySources;
+use hd_testkit::stages::{Built, Goal, Wanted, build};
+
+/// Builds the package of `files` for `goal` with `store`.
+fn built(store: &dyn CacheStore, executor: Executor, files: &[(&str, &str)], goal: Goal) -> Built {
+    let none = MemorySources::default();
+    let host = Host {
+        executor,
+        ..hd_testkit::serial_host(&none, store)
+    };
+    let of = Wanted {
+        files,
+        build: "dev",
+        goal,
+        ..Wanted::default()
+    };
+    build(&host, &[], &of)
+}
 
 #[derive(Default)]
 struct Claims {
@@ -90,21 +107,9 @@ fn a_worker_publishes_its_check_before_waiting_for_an_unrelated_module() {
         Executor::Serial(SerialOrder::Shuffled(1981)),
         Executor::Pool(2),
     ] {
-        let mut sources = MemorySources::default();
-        sources.insert("main.hd", include_str!("programs/claim_order/main.hd"));
+        let files = &[("main.hd", include_str!("programs/claim_order/main.hd"))];
         let store = Claims::default();
-        let host = Host {
-            executor,
-            ..hd_testkit::serial_host(&sources, &store)
-        };
-        let out = build(
-            &host,
-            "app",
-            &Goal::Program {
-                entry: "main".into(),
-            },
-        );
-        assert!(out.wasm.is_some(), "{}", out.render());
+        let _ = built(&store, executor, files, Goal::Program).module();
         assert!(store.pending.lock().unwrap().is_empty());
     }
 }
@@ -119,24 +124,16 @@ fn a_rejected_parse_abandons_its_claim_before_the_next_query() {
         Executor::Serial(SerialOrder::Shuffled(1981)),
         Executor::Pool(2),
     ] {
-        let mut sources = MemorySources::default();
-        sources.insert(
-            "main.hd",
-            include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../spec/conformance/cli/check-fix-elif-continuations/src/lib.hd"
-            )),
-        );
+        let text = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../spec/conformance/cli/check-fix-elif-continuations/src/lib.hd"
+        ));
         let store = Claims {
             rejected_parse: true,
             ..Claims::default()
         };
-        let host = Host {
-            executor,
-            ..hd_testkit::serial_host(&sources, &store)
-        };
-        let out = build(&host, "app", &Goal::Analyze);
-        assert!(out.diags.has_errors(), "the rejected-input path must run");
+        let out = built(&store, executor, &[("main.hd", text)], Goal::Check);
+        assert!(!out.reports.is_empty(), "the rejected-input path must run");
         assert!(
             store.pending.lock().unwrap().is_empty(),
             "no unfinished parse claim"
@@ -187,20 +184,18 @@ impl CacheStore for Stops {
 #[test]
 fn a_computation_that_stops_before_its_put_ends_its_claim() {
     for stop in [None, Some(EntryKind::Check), Some(EntryKind::Graph)] {
-        let mut sources = MemorySources::default();
-        sources.insert("main.hd", include_str!("programs/claim_order/stops.hd"));
-        sources.insert("util/util.hd", "pub fn one() -> i32: 1\n");
+        let files = &[
+            ("main.hd", include_str!("programs/claim_order/stops.hd")),
+            ("util/util.hd", "pub fn one() -> i32: 1\n"),
+        ];
         let store = Stops {
             inner: MemoryStore::default(),
             held: Mutex::default(),
             stop,
         };
-        let host = Host {
-            executor: Executor::Serial(SerialOrder::Fifo),
-            ..hd_testkit::serial_host(&sources, &store)
-        };
+        let serial = Executor::Serial(SerialOrder::Fifo);
         let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            build(&host, "app", &Goal::Analyze)
+            built(&store, serial, files, Goal::Check)
         }));
         assert_eq!(
             stopped.is_err(),

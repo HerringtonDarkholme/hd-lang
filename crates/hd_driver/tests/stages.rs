@@ -36,8 +36,6 @@ fn on_native(wasm: &[u8], tests: Option<&str>) -> Result<Ran, String> {
         Some(run::TestCase {
             file: String::new(),
             kind: parts.next()?.to_owned(),
-            ignored: false,
-            expect_panic: None,
             run,
         })
     };

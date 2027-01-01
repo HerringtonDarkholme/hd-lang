@@ -291,6 +291,8 @@ fn encode(answered: &Answered, out: &mut Encoder<'_>) -> HostResult<()> {
 
 #[cfg(test)]
 mod tests {
+    use hd_testkit::stages::Wanted;
+
     use super::*;
 
     /// The lock files that the engine gives a program: what
@@ -299,83 +301,22 @@ mod tests {
     fn a_program_locks_files() -> Result<(), String> {
         let root = std::env::temp_dir();
         let dir = hd_testkit::Scratch::new(&root.to_string_lossy(), "hd-launcher-native");
-        for (file, text) in [
-            (
-                "src/main.hd",
-                include_str!("../../tests/command/programs/launcher/locks.hd"),
-            ),
-            (
-                "src/host.hd",
-                include_str!("../../../../selfhost/src/host.hd"),
-            ),
-            ("provider.mjs", "export default {};\n"),
-        ] {
-            let path = dir.join(file);
-            std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
-            std::fs::write(path, text).expect("write");
-        }
-        let sources = crate::disk::DiskSources::of(
-            &dir.to_string_lossy(),
-            "src",
-            &["src/host.hd".to_owned(), "src/main.hd".to_owned()],
-            None,
-        );
-        let provider = |trait_path: &str, line| hd_project::HostProvider {
-            trait_path: trait_path.to_owned(),
-            path: Some("provider.mjs".to_owned()),
-            c: None,
-            malformed: None,
-            line,
-        };
-        let host_pkg = hd_driver::HostPackage {
-            package: 0,
-            identity: ".".to_owned(),
-            versioned_source: None,
-            declarations: Some(hd_project::HostDeclarations {
-                line: 4,
-                providers: Some(vec![
-                    provider("host.Compiler", 5),
-                    provider("host.Launcher", 6),
-                    provider("host.Page", 7),
-                ]),
-            }),
-            manifest: "hd.toml".to_owned(),
-        };
-        let packages = hd_driver::Packages {
-            host_packages: vec![host_pkg],
-            host_declaration_sources: vec![&sources],
-            grants: Some([
-                ["Args", "Clock", "Console", "pkg.host.Launcher"]
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect(),
-                Vec::new(),
-            ]),
-            build_profile: hd_driver::BuildProfile::Release,
-            target: hd_driver::EngineTarget::Native,
-            level: hd_driver::OptLevel::Optimized,
-            // Its image is made of a Wasm module, as that of `hd` itself is.
-            features: Some(hd_driver::HostTargets::fixed(
-                hd_driver::WasmFeatures::default(),
-            )),
-            ..hd_driver::Packages::default()
-        };
-        let store = crate::disk_store();
-        let std = crate::stdlib::library()?;
-        let clock = crate::Wall(std::time::Instant::now());
-        let host = hd_driver::Host {
-            std,
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &clock,
-            executor: crate::executor(),
-        };
-        let goal = hd_driver::Goal::Program {
-            entry: "main".to_owned(),
-        };
-        let out = hd_driver::build_packages(&host, "locks", &packages, &goal);
-        let wasm = out.wasm.ok_or_else(|| format!("{:?}", out.reports))?;
+        let wasm = hd_testkit::stages::module(&Wanted {
+            files: &[
+                (
+                    "src/main.hd",
+                    include_str!("../../tests/command/programs/launcher/locks.hd"),
+                ),
+                (
+                    "src/host.hd",
+                    include_str!("../../../../selfhost/src/host.hd"),
+                ),
+            ],
+            // Its image is made of a module for V8, as that of `hd` itself is.
+            build: "release",
+            hosts: &["host.Compiler", "host.Launcher", "host.Page"],
+            ..Wanted::default()
+        });
         let contract = hd_host_abi::schema::from_wasm(&wasm)?.ok_or("no contract")?;
         let image = dir.join("locks.native");
         let bytes = crate::engine::program_image(&wasm, hd_base::hash128(&wasm))?;

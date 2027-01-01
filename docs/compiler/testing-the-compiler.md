@@ -7,8 +7,7 @@ Part of the [compiler design](ARCHITECTURE.md).
 ### 8.1 Determinism
 
 What a build makes depends on neither the order of its tasks nor the order
-of a hash table: `crates/hd_driver/tests/all/task_orders.rs` compares the
-bytes over both. `any_jobs.hd` of the command's tests compares what
+of a hash table: `selfhost/src/checks/order.hd` compares the bytes over both. `any_jobs.hd` of the command's tests compares what
 `hd build --jobs N` and `hd check --jobs N` make. With
 `HD_CONFORMANCE_DETERMINISM=1` the conformance suite builds each case again
 and compares the modules.
@@ -31,11 +30,10 @@ A test of `hd_driver` or `hd_host` picks its store by what it checks:
 
 | The test checks | Store |
 | --- | --- |
-| what a build produces, and nothing about reuse | `warm_store()` in `crates/hd_driver/tests/all/main.rs`, one for all such tests |
 | what an edit reuses or makes again, or the program's own cold work | `hd_testkit::warm_std_store()`, empty over std's interfaces and checked bodies |
 | std's own checks, a claim or the order a build runs in | `MemoryStore::default()`, empty |
 
-The std under the first two is built once a test binary, whose first
+The std under the first is built once a test binary, whose first
 process keeps it in `target/tests-kept`: on macOS, CI runs each test of the
 host crates in a process of its own. It holds no owned
 body, unit, loan facts or link, so each test still makes those itself. A
@@ -57,8 +55,9 @@ empty (`hd_testkit/src/suite.rs`).
   `engine`, `reason`); a listed case that passes fails too, so the list
   is the exact spec sync. The runner is hd (`selfhost/src/conformance`):
   it chooses the cases, reads their headers, judges what they do, compares
-  the engines and reports. The Rust test is its host, which reads the
-  repository's files, builds a program and runs a built one.
+  the engines and reports. It builds each program through the driver, as
+  `hd` does. The Rust test is its host, which reads the repository's files,
+  drives the stages and runs a built program.
 - **CLI tier against the binary.** The CLI cases
   (`spec/conformance/cli-cases.tsv`) run by
   `bash scripts/hd-tools.sh cli-conformance` against the built `hd` binary,

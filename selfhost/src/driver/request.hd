@@ -245,6 +245,10 @@ pub struct Probe:
     pub order_seed: u64? = .None
     ## The reads of the store to leave out of what an entry notes, a bit for each.
     pub forget_reads: u16 = 0
+    ## What the count report of a checked build names `main.hd`, or "".
+    pub label: string = ""
+    ## Links the program again, and leaves the store's linked one as it is.
+    pub relinks: bool = false
 
 ## Command-mode request encoded by `hd.hd` and decoded by `pkg.driver.cmd`
 ## inside `driver_stage.hd`.
@@ -381,6 +385,8 @@ fn put_probe(w: &mut Writer, probe: &Probe) -> void:
         w.u8(if active: 1 else: 0)
     put_strs(w, &probe.render_tir)
     w.u32(u32(probe.forget_reads))
+    w.str(probe.label)
+    w.u8(if probe.relinks: 1 else: 0)
 
 fn put_strs(w: &mut Writer, texts: &List[string]) -> void:
     w.len(texts.len())

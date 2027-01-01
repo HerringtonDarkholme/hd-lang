@@ -100,21 +100,11 @@ pub fn forget_reads(kinds: &[ReadKind]) {
     ARMED.with(|a| a.forget.store(bits, Ordering::Relaxed));
 }
 
-/// A stage as the keys of a run's entries tell it from the others
-/// (`crate::toolchains`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyedStage {
-    /// The driver or the front stage.
-    Front,
-    Opt,
-    Code,
-}
-
-/// Keys the next builds on this thread as another build of `stage` would be,
-/// or as this one for `None`.
-pub fn edit_stage(stage: Option<KeyedStage>) {
-    let tag = stage.map_or(0, |stage| stage as u8 + 1);
-    ARMED.with(|a| a.edited.store(tag, Ordering::Relaxed));
+/// Keys the next builds on this thread as another build of a stage would: 1 for
+/// the driver or the front stage, 2 for the optimizer and 3 for the emitter; 0 as
+/// this one.
+pub fn edit_stage(stage: u8) {
+    ARMED.with(|a| a.edited.store(stage, Ordering::Relaxed));
 }
 
 pub(crate) fn edited_stage() -> Option<Until> {

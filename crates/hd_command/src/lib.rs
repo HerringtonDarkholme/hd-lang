@@ -11,8 +11,6 @@ mod asked;
 mod disk;
 mod engine;
 mod launcher;
-#[cfg(all(test, feature = "native"))]
-mod lsp_job_tests;
 mod node;
 mod selfhost;
 #[cfg(test)]
@@ -462,10 +460,6 @@ fn load_average() -> Option<f64> {
 #[cfg(not(unix))]
 fn load_average() -> Option<f64> {
     None
-}
-
-pub(crate) fn executor() -> Executor {
-    executor_of(default_jobs())
 }
 
 /// The executor of `threads` threads: a pool, or the serial one for 1.

@@ -169,11 +169,12 @@ impl CacheStore for Entries {
 #[cfg(test)]
 mod tests {
     use super::{Entries, folder, suite_store};
+    use crate::stages::{self, Built, Wanted};
     use crate::{Scratch, std_library, std_sources};
     use hd_base::Hash128;
     use hd_cache::packed::Store;
-    use hd_driver::testing::{KeyedStage, edit_stage};
-    use hd_driver::{Goal, Host, Output, StandardLibrary};
+    use hd_driver::testing::edit_stage;
+    use hd_driver::{Host, StandardLibrary};
     use std::sync::Arc;
 
     fn scratch(name: &str) -> Scratch {
@@ -182,22 +183,23 @@ mod tests {
     }
 
     /// The build of a program in a run of its own, as in a process of its own.
-    fn run(std: &StandardLibrary, kept: &Scratch, printed: &str) -> Output {
+    fn run(std: &StandardLibrary, kept: &Scratch, printed: &str) -> Built {
         run_by(std.hash, std, kept, printed)
     }
 
     /// The same by the compiler `build`.
-    fn run_by(build: Hash128, std: &StandardLibrary, kept: &Scratch, printed: &str) -> Output {
+    fn run_by(build: Hash128, std: &StandardLibrary, kept: &Scratch, printed: &str) -> Built {
         let store = suite_store();
         let _kept = store.inner().keep_in(&kept.join("store"), build);
-        let mut sources = hd_project::MemorySources::default();
         let main = format!("pub fn main() -> void $ Console:\n    println(\"{printed}\")\n");
-        sources.insert("main.hd", &main);
-        let goal = Goal::Program {
-            entry: "main".into(),
+        let none = hd_project::MemorySources::default();
+        let of = Wanted {
+            files: &[("main.hd", &main)],
+            build: "dev",
+            ..Wanted::default()
         };
-        let out = hd_driver::build(&Host::serial(std, &sources, &store.run()), "app", &goal);
-        assert!(out.diags.is_empty(), "{}", out.render());
+        let out = stages::build(&Host::serial(std, &none, &store.run()), &[], &of);
+        assert!(out.reports.is_empty(), "{:?}", out.reports);
         out
     }
 
@@ -210,17 +212,17 @@ mod tests {
     fn a_later_run_finds_std_until_std_changes() {
         let kept = scratch("a_later_run_finds_std");
         let first = run(std_library(), &kept, "one");
-        assert!(first.counters.modules_checked.len() > 50);
+        assert!(first.did.modules_checked.len() > 50);
 
         let again = run(std_library(), &kept, "one");
         assert_eq!(again.wasm, first.wasm);
-        assert!(again.counters.modules_checked.is_empty());
-        assert!(again.counters.bodies_owned.is_empty());
+        assert!(again.did.modules_checked.is_empty());
+        assert!(again.did.bodies_owned.is_empty());
         assert_eq!(again.counters.hit("link"), 0);
-        assert!(again.counters.units_emitted.is_empty());
+        assert!(again.did.units_emitted.is_empty());
 
         let other = run(std_library(), &kept, "two");
-        assert_eq!(other.counters.modules_checked, ["app.main"]);
+        assert_eq!(other.did.modules_checked, ["app.main"]);
         assert!(other.wasm.is_some() && other.wasm != first.wasm);
 
         let mut edited = std_sources();
@@ -229,15 +231,12 @@ mod tests {
         edited.insert(file, &format!("{text}\nfn added() -> i32: 1\n"));
         let edited = StandardLibrary::new(Arc::new(edited), Hash128(1));
         let changed = run(&edited, &kept, "one");
-        assert_eq!(
-            changed.counters.modules_checked,
-            first.counters.modules_checked
-        );
+        assert_eq!(changed.did.modules_checked, first.did.modules_checked);
         assert_eq!(changed.counters.hit("check"), 0);
         assert_eq!(changed.counters.hit("owned"), 0);
         // It leaves the entries of the std before.
         let back = run(std_library(), &kept, "one");
-        assert!(back.counters.modules_checked.is_empty());
+        assert!(back.did.modules_checked.is_empty());
     }
 
     /// The first run after an edit of the optimizer or the emitter checks no
@@ -246,22 +245,20 @@ mod tests {
     /// one's too. After an edit of the front stage it checks them all.
     #[test]
     fn a_run_after_an_edit_of_a_later_stage_checks_nothing() {
+        let [front, opt, code] = [1, 2, 3];
         let kept = scratch("a_run_after_an_edit_of_a_later_stage");
         let by = |build, stage| {
             edit_stage(stage);
             let out = run_by(Hash128(build), std_library(), &kept, "one");
-            edit_stage(None);
-            (
-                out.counters.modules_checked.len(),
-                out.counters.bodies_owned.len(),
-            )
+            edit_stage(0);
+            (out.did.modules_checked.len(), out.did.bodies_owned.len())
         };
-        let (modules, bodies) = by(1, None);
+        let (modules, bodies) = by(1, 0);
         assert!(modules > 50 && bodies > 10);
-        assert_eq!(by(2, Some(KeyedStage::Opt)), (0, bodies));
-        assert_eq!(by(3, Some(KeyedStage::Code)), (0, 0));
-        assert_eq!(by(4, Some(KeyedStage::Opt)), (0, 0));
-        assert_eq!(by(5, Some(KeyedStage::Front)), (modules, bodies));
+        assert_eq!(by(2, opt), (0, bodies));
+        assert_eq!(by(3, code), (0, 0));
+        assert_eq!(by(4, opt), (0, 0));
+        assert_eq!(by(5, front), (modules, bodies));
     }
 
     /// An engine that is built again has a folder of its own, so a broken one

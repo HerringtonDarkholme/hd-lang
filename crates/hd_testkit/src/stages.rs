@@ -8,8 +8,10 @@
 mod cases;
 mod drives;
 pub mod node_host;
-pub mod spans;
-pub use cases::{program_wasm, run_checks, run_dir, show};
+pub use cases::{
+    Built, Did, Goal, Wanted, build, count_reasons, module, program_wasm, run_checks, run_dir, show,
+};
+pub use drives::{Ask, Drives, shared_store};
 
 /// Runs a module made for hd's own engine, or its test cases, as
 /// [`node_host::run`] and [`node_host::run_tests`] do others. The caller gives

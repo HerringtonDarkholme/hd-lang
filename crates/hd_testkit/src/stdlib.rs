@@ -1,5 +1,6 @@
 //! Shared native std fixture loaded from the same manifest as the CLI, and a
 //! small std of a test's own.
+use crate::stages::{self, Goal, Wanted};
 use hd_base::Hash128;
 use hd_cache::{CacheStore, EntryKind, MemoryStore};
 use hd_project::{MemorySources, Overlay, SourceSet};
@@ -201,19 +202,20 @@ fn stored(bytes: &[u8]) -> MemoryStore {
 
 fn build_std() -> MemoryStore {
     let store = MemoryStore::default();
-    let mut sources = MemorySources::default();
-    sources.insert("main.hd", include_str!("warm_std.hd"));
+    let none = MemorySources::default();
     let entries = StdEntries(&store);
     // A test build has interface records of its own.
-    for goal in [
-        hd_driver::Goal::Program {
-            entry: "main".into(),
-        },
-        hd_driver::Goal::CheckTests,
-    ] {
-        // No test's package, so no test finds this program's own entries.
-        let out = hd_driver::build(&serial_host(&sources, &entries), "warm_std", &goal);
-        assert!(out.diags.is_empty(), "{}", out.render());
+    for (build, goal) in [("dev", Goal::Program), ("dev tests", Goal::Check)] {
+        // No test has this program, so none finds its own entries.
+        let files = &[("main.hd", include_str!("warm_std.hd"))];
+        let of = Wanted {
+            files,
+            build,
+            goal,
+            ..Wanted::default()
+        };
+        let out = stages::build(&serial_host(&none, &entries), &[], &of);
+        assert!(out.reports.is_empty(), "{:?}", out.reports);
     }
     store
 }
@@ -253,12 +255,13 @@ pub fn engine_wasm() -> &'static [u8] {
     static ENGINE: OnceLock<Vec<u8>> = OnceLock::new();
     ENGINE.get_or_init(|| {
         crate::kept::kept("engine", || {
-            let store = hd_cache::MemoryStore::default();
-            let none = MemorySources::default();
-            let host = crate::serial_host(&none, &store);
-            hd_driver::engine_wasm(&host, hd_driver::OptLevel::Optimized)
-                .expect("the property engine builds")
-                .to_vec()
+            let (store, none) = (MemoryStore::default(), MemorySources::default());
+            let of = Wanted {
+                build: "release",
+                goal: Goal::Engine,
+                ..Wanted::default()
+            };
+            stages::build(&serial_host(&none, &store), &[], &of).module()
         })
     })
 }
@@ -283,64 +286,4 @@ pub fn engine_file() -> &'static std::path::Path {
         }
         path
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{build_std, serial_host, warm_std_store};
-    use hd_cache::{CacheStore, EntryKind, MemoryStore};
-    use hd_driver::{Goal, OptLevel, Output, Packages, build_packages};
-
-    fn hello(store: &dyn CacheStore, level: OptLevel, goal: &Goal) -> Output {
-        let mut sources = hd_project::MemorySources::default();
-        sources.insert(
-            "main.hd",
-            "pub fn main() -> void $ Console:\n    println(\"${[+1, +2].len()}\")\n",
-        );
-        let packages = Packages {
-            level,
-            ..Packages::default()
-        };
-        let out = build_packages(&serial_host(&sources, store), "app", &packages, goal);
-        assert!(out.diags.is_empty(), "{}", out.render());
-        out
-    }
-
-    /// A build over the shared std checks the program's module alone, and
-    /// gives the interfaces, the check keys and the module of a build from
-    /// an empty store, whose own std entries are the shared ones, byte for
-    /// byte. So a test loses nothing by reading std from there. A stage case,
-    /// whose build shows one module, reads the same entries.
-    #[test]
-    fn the_shared_std_is_the_one_an_empty_store_makes() {
-        let shared = build_std();
-        let program = Goal::Program {
-            entry: "main".into(),
-        };
-        let fixture = Goal::Fixture {
-            modules: vec!["main".into()],
-        };
-        let [dev, optimized] = OptLevel::ALL;
-        for (level, goal) in [(dev, &program), (optimized, &program), (dev, &fixture)] {
-            let empty = MemoryStore::default();
-            let cold = hello(&empty, level, goal);
-            let warm = hello(&warm_std_store(), level, goal);
-            assert!(cold.counters.modules_checked.len() > 50);
-            assert_eq!(warm.counters.modules_checked, ["app.main"]);
-            assert_eq!(warm.counters.ifaces_built, ["app.main"]);
-            assert_eq!(warm.counters.check_keys, cold.counters.check_keys);
-            assert_eq!(warm.ifaces, cold.ifaces);
-            assert!(warm.wasm.is_some() && warm.wasm == cold.wasm, "{level:?}");
-            // What only the passes and the link make is no part of it.
-            assert_eq!(warm.counters.bodies_owned, cold.counters.bodies_owned);
-            assert_eq!(warm.counters.units_emitted, cold.counters.units_emitted);
-            for (module, key) in &cold.counters.check_keys {
-                if module.starts_with("std") {
-                    let made = empty.get(EntryKind::Check, key);
-                    assert!(made.is_some(), "{module}");
-                    assert!(made == shared.get(EntryKind::Check, key), "{module}");
-                }
-            }
-        }
-    }
 }

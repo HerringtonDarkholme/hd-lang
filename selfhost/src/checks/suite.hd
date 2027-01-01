@@ -1,7 +1,8 @@
 ## The builds of the stage cases, which share one store.
 use pkg.cases.build.Goal
+use pkg.cases.builds.{Made, make}
 use pkg.cases.case.Build
-use pkg.checks.bench.{Bench, built, did}
+use pkg.checks.bench.{Bench, did, module, text}
 use pkg.hash.xxh3.xxh3_128
 use std.testing.{assert, assert_equal}
 
@@ -12,15 +13,22 @@ pub fn checks() -> List[(string, fn(&dyn Bench) -> void)]:
         ("a stored body is shown as a made one", shown_alike),
     ]
 
+# The build of a case whose text is `text`.
+fn built(bench: &dyn Bench, goal: Goal, text: string, build: Build) -> Made:
+    made := make(bench, &goal, &build, &module(text)).unwrap()
+    for report in &made.built.reports:
+        panic("a build reports ${report.message}")
+    made
+
 # The program that prints `n`.
 fn printing(bench: &dyn Bench, n: usize) -> string:
-    bench.program("stored_std.hd").replace("42", "$n")
+    text(bench, "stored_std.hd").replace("42", "$n")
 
 # The cases that compare and those that do not both verify what they make, and take
 # std's bodies and units from the store.
 fn compares(bench: &dyn Bench) -> void:
-    text := bench.program("stored_std.hd")
-    audit := [for n in 0..400 => xxh3_128(&text.replace("42", "$n").to_utf8()).lo % 4 == 0]
+    source := text(bench, "stored_std.hd")
+    audit := [for n in 0..400 => xxh3_128(&source.replace("42", "$n").to_utf8()).lo % 4 == 0]
     share := [for on in &audit if *on => *on].len()
     assert(share > 60 && share < 140, "$share of 400 cases compare")
     audited := audit.position(fn(on): *on).expect("one compares")
@@ -56,7 +64,7 @@ fn shown_alike(bench: &dyn Bench) -> void:
     for release in [false, true]:
         let mut all: List[(u32, List[(string, string, List[u32])])] = []
         for _ in 0..2:
-            made := built(bench, .Emit, bench.program("generic_local.hd"), Build { release })
+            made := built(bench, .Emit, text(bench, "generic_local.hd"), Build { release })
             all.push((bench.looked(made.run, "owned")._0, made.done.own_text.clone()))
         assert(all[1]._0 > all[0]._0, "the second build takes more from the store")
         assert(all[0]._1.iter().any(fn(shown): shown._0.contains("#")))

@@ -316,22 +316,13 @@ impl DriverProgram:
 
     ## Common `DriverRequest` flag bits shared across CLI modes.
     pub fn base_flags(&self, release_profile: bool) -> u32:
-        verify := (self.compiler_flags & COMP_VERIFY) != 0
-        is_debug := (self.compiler_flags & COMP_DEBUG) != 0
-        trace := (self.compiler_flags & COMP_TRACE) != 0
-        let mut f: u32 = F_HAS_CHECKED_FEAT
+        let mut f: u32 = checks_of(self.compiler_flags)
         if self.single_file:
             f |= F_SINGLE_FILE
         if self.target == "wasm64":
             f |= F_WASM64
         if release_profile:
             f |= F_RELEASE_PROFILE
-        if is_debug || verify:
-            f |= F_VERIFY_TIR
-        if verify:
-            f |= F_VERIFY_OWN | F_VERIFY_HITS | F_WANTS_CHECKED_OR_VERIFY
-        if trace:
-            f |= F_TRACE_ON
         if self.has_hosts():
             f |= F_HAS_HOSTS
         f
@@ -390,6 +381,18 @@ pub fn whole[T](r: &mut Reader, read: fn(&mut Reader) -> T) -> Result[T, string]
     if r.ok() && r.at_end():
         return .Ok(answer)
     .Err("the compiler gave a malformed answer")
+
+## The flags of what the compiler `flags` ([`COMP_VERIFY`]) checks and traces of
+## each run.
+pub fn checks_of(flags: u8) -> u32:
+    let mut f: u32 = F_HAS_CHECKED_FEAT
+    if flags & (COMP_DEBUG | COMP_VERIFY) != 0:
+        f |= F_VERIFY_TIR
+    if flags & COMP_VERIFY != 0:
+        f |= F_VERIFY_OWN | F_VERIFY_HITS | F_WANTS_CHECKED_OR_VERIFY
+    if flags & COMP_TRACE != 0:
+        f |= F_TRACE_ON
+    f
 
 ## The compiler's flags ([`COMP_VERIFY`] and the others), from `"compiler"`.
 fn compiler_flags!() -> Result[u8, string] $ Launcher:
@@ -491,14 +494,7 @@ pub fn open_std!(examples: bool) -> Result[Std, string] $ FsRead + Launcher:
 ## Checks std for its documentation: its reports, and without an error what its
 ## modules show.
 pub fn std_checked!() -> Result[(List[Report], (*Exported)?), string] $ Launcher:
-    comp_flags := compiler_flags!()?
-    let mut flags: u32 = F_STD_AS_ROOT | F_DOC_SCOPES | F_HAS_CHECKED_FEAT
-    if (comp_flags & COMP_DEBUG) != 0 || (comp_flags & COMP_VERIFY) != 0:
-        flags |= F_VERIFY_TIR
-    if (comp_flags & COMP_VERIFY) != 0:
-        flags |= F_VERIFY_OWN | F_VERIFY_HITS | F_WANTS_CHECKED_OR_VERIFY
-    if (comp_flags & COMP_TRACE) != 0:
-        flags |= F_TRACE_ON
+    flags := F_STD_AS_ROOT | F_DOC_SCOPES | checks_of(compiler_flags!()?)
     req := CmdReq {
         mode: CMD_CHECK_ROLE,
         package: "std",
@@ -558,7 +554,6 @@ pub fn examples!(
             }
             (sets, req)
         .None =>
-            comp_flags := compiler_flags!()?
             let mut mem: List[(string, List[u8])] = [("src/lib.hd", [])]
             for (path, text) in programs:
                 mem.push((path, text.to_utf8()))
@@ -567,13 +562,7 @@ pub fn examples!(
                 content_stamp(bytes),
             )]
             wire_files.sort_by_key(fn(e): e._0)
-            let mut flags: u32 = F_HAS_QUERY | F_APPEND_STD | F_HAS_CHECKED_FEAT
-            if (comp_flags & COMP_DEBUG) != 0 || (comp_flags & COMP_VERIFY) != 0:
-                flags |= F_VERIFY_TIR
-            if (comp_flags & COMP_VERIFY) != 0:
-                flags |= F_VERIFY_OWN | F_VERIFY_HITS | F_WANTS_CHECKED_OR_VERIFY
-            if (comp_flags & COMP_TRACE) != 0:
-                flags |= F_TRACE_ON
+            flags := F_HAS_QUERY | F_APPEND_STD | checks_of(compiler_flags!()?)
             req := CmdReq {
                 mode: CMD_IDE_ANALYZE,
                 package: "stddoc",
@@ -983,7 +972,8 @@ pub fn module!(
 pub fn read_text(r: &mut Reader) -> string?:
     if r.u8() == 0: .None else: .Some(r.str())
 
-fn read_module(r: &mut Reader) -> Result[Module, string]:
+## The [`Module`] that an answer to `SINK_ARTIFACT` holds after its reports.
+pub fn read_module(r: &mut Reader) -> Result[Module, string]:
     image := r.u8() == 1
     said := read_said(r)
     text := read_text(r)

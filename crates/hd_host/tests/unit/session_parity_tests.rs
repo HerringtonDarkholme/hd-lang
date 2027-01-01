@@ -15,8 +15,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{Repl, build_linked_input, repl, text, with_session};
-use hd_base::EngineTarget::V8;
+use super::{Repl, repl, text, with_session};
 use hd_host::internals::SessionExt;
 use hd_run::Outcome;
 use hd_testkit::Scratch;
@@ -79,10 +78,10 @@ fn a_session_runs_and_replays_the_same_on_node() {
     let mut texts = std::collections::BTreeMap::new();
     // The rebuild's base: every input above in one linked module, and
     // what it holds for the input after it.
-    let mut base_added = None;
+    let mut base_delta = Vec::new();
     with_session(|session, io| {
         let mut repl = repl(session);
-        repl.target = V8;
+        repl.engine = "dev";
         for input in INPUTS {
             let built = repl.build(input);
             let (number, wasm) = (built.number, built.wasm.clone());
@@ -114,22 +113,12 @@ fn a_session_runs_and_replays_the_same_on_node() {
         );
         write(&dir, "after", number.to_string().as_bytes());
         let last = *numbers.last().expect("inputs");
-        let failed: Vec<u32> = repl.failed().into_iter().filter(|n| *n <= last).collect();
-        let start = hd_driver::Session::linked();
-        let mut base = build_linked_input(&repl.files, &repl.store, &start, &failed, last, V8);
-        assert!(base.diags.is_empty(), "{}", base.render());
-        base_wasm = base.wasm.take().expect("the base");
-        write(&dir, "base.wasm", &base_wasm);
-        let mut metadata = start;
-        metadata.add(base.session_added.take().expect("linked metadata"));
-        let next = build_linked_input(&repl.files, &repl.store, &metadata, &failed, number, V8);
-        assert!(next.diags.is_empty(), "{}", next.render());
-        write(
-            &dir,
-            "after-rebuilt.wasm",
-            next.wasm.as_ref().expect("the next input"),
-        );
-        base_added = Some(metadata);
+        let base = repl.build_from((1, last), &[]);
+        write(&dir, "base.wasm", &base.wasm);
+        let next = repl.build_from((number, number), std::slice::from_ref(&base.delta));
+        write(&dir, "after-rebuilt.wasm", &next.wasm);
+        base_wasm = base.wasm;
+        base_delta = vec![base.delta];
     });
     let inputs: Vec<String> = numbers.iter().map(u32::to_string).collect();
     write(&dir, "inputs", inputs.join("\n").as_bytes());
@@ -173,11 +162,12 @@ fn a_session_runs_and_replays_the_same_on_node() {
             but_modules(&journal),
             "the rebuilt journal differs from the Node journal it replayed"
         );
-        repl.target = V8;
-        repl.metadata = base_added.take().expect("the base's metadata");
+        repl.engine = "dev";
+        repl.deltas.clone_from(&base_delta);
         repl.next = *numbers.last().expect("inputs");
         for (n, t) in &texts {
-            repl.files.insert(&hd_project::repl_file(*n), t);
+            repl.files
+                .insert(*n, (hd_project::repl_file(*n), t.clone()));
             // The panicking input stays, hidden from later inputs.
             repl.kept.insert(*n, (t.clone(), !t.contains("[3]")));
         }

@@ -31,7 +31,7 @@ include!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../target/stages/bindings.files"
 ));
-pub use jobs::{BenchmarkCase, benchmark_cases, benchmark_sources, std_archive};
+pub use jobs::{BenchmarkCase, benchmark_cases, benchmark_files, std_archive};
 pub use stdlib::{
     OverlayStore, copy_std_fixture, engine_file, engine_wasm, fresh_std_library, serial_host,
     std_library, std_sources, std_with, warm_std_store,

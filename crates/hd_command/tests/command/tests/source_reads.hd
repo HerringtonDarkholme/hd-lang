@@ -2,7 +2,7 @@
 ## asks for no source file and as few entries of the cache at any size of its package,
 ## and one after an edit of k files asks for those k (`crates/hd_cache/DESIGN.md` §5.5,
 ## #1503). What a check sees of a changed file is `stat_manifest.hd`; what the build of
-## the next input of a REPL reads is `crates/hd_driver/tests/all/pathological.rs`.
+## the next input of a REPL reads is `selfhost/src/checks/sizes.hd`.
 use pkg.checked.{Package, package}
 use pkg.linear.MAIN
 use pkg.report.{counted, counter, names}

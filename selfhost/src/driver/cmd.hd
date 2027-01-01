@@ -100,6 +100,7 @@ struct ParsedCmd:
     packages: List[u8]
     embed_positions: bool
     compute_classes: bool
+    label: string
 
 ## The answer to a job of `driver_stage.hd` (`CMD`); empty after an abort, which
 ## the host reports.
@@ -126,6 +127,10 @@ pub fn run_cmd(compiler: *mut dyn Compiler, job: List[u8]) -> List[u8]:
     if traced:
         emit_trace_counters(&host, &done)
     if cmd.mode == CMD_RUN:
+        if cmd.req.flags & F_REPORT != 0:
+            add_places(&host, &cmd, &mut done, sites=.Some(cmd.label))
+        if cmd.embed_positions:
+            add_places(&host, &cmd, &mut done, sites=.None)
         return finish_run(&host, &done)
     let .Some(front) = done.take_front(&host, want) else:
         return []
@@ -268,6 +273,28 @@ fn front_want_for(cmd: &ParsedCmd) -> FrontWant:
     FrontWant { diags: true, modules: true, shown_roots: true }
 
 # ---- Mode finishers ----
+
+# Gives each module of a run the lines of its panics, or with `sites` those of the
+# counts that it reports.
+fn add_places(host: &DriverHost, cmd: &ParsedCmd, done: &mut Done, sites: string?) -> void:
+    want := FrontWant { modules: true, positions: true, check_frames: true }
+    let .Some(front) = read_front_done(host.blob_read(done.front_blob), want) else:
+        return
+    for blob in &mut done.wasm_blobs:
+        let mut wasm = host.blob_read(*blob)
+        let (section, _) = place(
+            host,
+            cmd,
+            &front,
+            &[],
+            wasm.clone(),
+            lines=true,
+            origins=false,
+            sites=sites,
+        )
+        if !section.is_empty():
+            wasm.extend(section)
+            *blob = host.blob_put(&wasm)
 
 # All of a run, which keeps its blobs: what it found as its reports and as the
 # rows of them in the same order, the files that a row is in, by their places among
@@ -663,6 +690,7 @@ fn read_cmd(host: &DriverHost, job: List[u8]) -> ParsedCmd?:
         repl_text,
         flags: flags & ~(F_EMBED_POSITIONS | F_COMPUTE_CLASSES | F_APPEND_STD | F_STD_AS_ROOT),
         forget_reads: probe.forget_reads,
+        relinks: probe.relinks,
         max_workers,
         order: if probe.order_seed.is_some(): 2 else: 1,
         order_seed: probe.order_seed.unwrap_or(0),
@@ -691,6 +719,7 @@ fn read_cmd(host: &DriverHost, job: List[u8]) -> ParsedCmd?:
             packages: listed.bytes,
             embed_positions,
             compute_classes,
+            label: probe.label,
         },
     )
 
@@ -704,6 +733,8 @@ fn read_probe(r: &mut Reader) -> Probe:
         hold: optional(r, fn(r): (r.str(), r.u8() != 0)),
         render_tir: [for _ in 0..r.count() => r.str()],
         forget_reads: u16(r.u32() & 0xFFFF),
+        label: r.str(),
+        relinks: r.u8() != 0,
     }
 
 fn optional[T](r: &mut Reader, read: fn(&mut Reader) -> T) -> T?:
@@ -750,6 +781,7 @@ fn place(
     wasm: List[u8],
     lines: bool,
     origins: bool,
+    sites: string? = .None,
 ) -> (List[u8], string):
     compiler := host.compiler
     let mut rows: Map[string, (string, string, u32, List[u8])] = {}
@@ -763,7 +795,9 @@ fn place(
             file := display_file(cmd.source_dir, info.shown)
             rows[info.path] = (info.printed, file, frames, info.code_lines.clone())
     release := cmd.req.flags & F_RELEASE_PROFILE != 0
-    placed_wasm(wasm, release, cases, lines=lines, origins=origins, ask=fn(request):
+    placed_wasm(wasm, release, cases, lines=lines, origins=origins, count_sites=sites, ask=fn(
+        request,
+    ):
         asked := string::from_utf8_lossy(request.clone())
         let .Some(path) = asked.strip_prefix("module ") else:
             return []

@@ -2,31 +2,26 @@
 # (`src/testkit`), which only `hd_testkit` runs, an instance per job. No build
 # of `hd` holds it.
 #
-# It asks for its next job, a JSON [`Job`], and gives the answer in column 1,
-# JSON too. An empty job ends it. While one runs it asks for what it needs of
-# the suite: a JSON [`Ask`], a newline, and the text of a write or the request of
-# a run of the driver ([`pkg.cases.builds`]). An answer starts with a byte, 1 for
-# what was asked, 0 for nothing of that name and 2 for a failure, whose message
-# follows.
+# A job is a JSON [`Job`], and what it asks is for [`pkg.cases.asks`].
 #
 # Cost: a job is one case, so it takes what its views do, one request per
 # baseline, and one or two for each view of a build. The first job reads the
 # folders of the cases and the last those of the baselines.
+use pkg.cases.asks.{Asks, json, read}
 use pkg.cases.build.{Asked, Body, Built, Goal, Module, Ran as Output}
-use pkg.cases.builds.{Drive, Driver, Made, make}
+use pkg.cases.builds.{Driver, Made, make}
 use pkg.cases.case.{Build, Program, parse}
+use pkg.cases.reasons.reasons
 use pkg.cases.run.{Ran, finish, plan, run_case}
 use pkg.cases.suite.Suite
 use pkg.cases.views.view
-use pkg.checks.bench.Bench
+use pkg.cases.wanted.{Wanted, built}
 use pkg.checks.checks
 use pkg.host.Compiler
 use pkg.testkit.benchmarks.{benchmarks, modules}
 use pkg.testkit.std_files.std_archive
 use pkg.testkit.toolchains.toolchains
-use pkg.types.wire.reader
-use std.encoding.json.{decode, encode}
-use std.encoding.{Deserialize, Serialize}
+use std.encoding.Deserialize
 
 @derive(Deserialize)
 enum Job:
@@ -39,9 +34,11 @@ enum Job:
     ## A view of the first build of the case that `text` writes: a `Result`, of
     ## its text.
     Show(text: string, view: string)
-    ## The module of the program `text` as `build` says: a `Result`, of its run and
-    ## its blob.
-    Compile(text: string, build: string)
+    ## What a test in Rust builds: a `Result`, of what [`built`] gives.
+    Build(of: Wanted)
+    ## The count operations of the checkout's benchmarks, by reason: a `Result`, of
+    ## a table. Writes its files into a folder of it ([`pkg.cases.reasons`]).
+    Reasons(folder: string?)
     ## The names of the checks ([`pkg.checks`]).
     Checks
     ## Does one, which panics where it does not hold: nothing.
@@ -56,29 +53,6 @@ enum Job:
     ## The folders of the Rust toolchains that `rustup` lists, the best first.
     Toolchains(list: string, build: string?)
 
-@derive(Serialize)
-enum Ask:
-    Read(path: string)
-    ## The JSON of each name in a folder and whether it is a folder.
-    List(path: string)
-    Write(path: string)
-    Remove(path: string)
-    ## A run of the driver, of the request that follows: its number, and its
-    ## answer.
-    Drive(on: Drive)
-    ## The bytes of a blob that a run left.
-    Blob(run: u32, blob: u32)
-    ## The JSON of each line that the first `end` bytes of a module print as, and
-    ## of the byte it starts at.
-    Printed(run: u32, blob: u32, end: usize)
-    ## The text of a module of std.
-    StdText(path: string)
-    ## The JSON of how many entries of a kind a run found in the store, and how
-    ## many it did not.
-    Looked(run: u32, kind: string)
-    ## An [`Output`] of a module, on hd's own engine or on Node.
-    Execute(run: u32, blob: u32, native: bool, chosen: string?)
-
 # The suite, as the program that runs the stage serves it.
 struct Host:
     asks: Asks
@@ -92,57 +66,6 @@ struct Kept:
     text: string
     files: List[(string, string)]
     made: Made
-
-# What the program that runs the stage answers.
-struct Asks:
-    compiler: *mut dyn Compiler
-
-enum Answer:
-    Given(bytes: List[u8])
-    Nothing
-    Failed(why: string)
-
-impl Asks:
-    fn ask(&self, asked: Ask, rest: List[u8] = []) -> Answer:
-        let mut request = json(asked)
-        request.push(10)
-        request.extend(rest)
-        let mut answer = List::filled(self.compiler.ask(&request), u8(0))
-        self.compiler.answer(&mut answer)
-        rest := answer.slice(1, answer.len())
-        match answer[0]:
-            1 => .Given(rest)
-            0 => .Nothing
-            _ => .Failed(string::from_utf8_lossy(rest))
-
-    fn given(&self, asked: Ask, rest: List[u8] = []) -> Result[List[u8], string]:
-        match self.ask(asked, rest):
-            .Given(bytes) => .Ok(bytes)
-            .Nothing => .Err("no such file")
-            .Failed(why) => .Err(why)
-
-impl Driver for Asks:
-    fn drive(&self, on: Drive, job: List[u8]) -> Result[(u32, List[u8]), string]:
-        let mut r = reader(self.given(.Drive(on), job)?)
-        .Ok((r.u32(), r.rest()))
-
-    fn blob(&self, run: u32, blob: u32) -> Result[List[u8], string]:
-        if blob == 0: .Ok([]) else: self.given(.Blob(run, blob))
-
-    fn printed(&self, run: u32, blob: u32, end: usize) -> Result[List[(u64, string)], string]:
-        self.given(.Printed(run, blob, end)).map(fn(bytes): read(bytes))
-
-    fn std_text(&self, path: string) -> Result[string, string]:
-        self.given(.StdText(path)).map(fn(bytes): string::from_utf8_lossy(bytes))
-
-impl Bench for Asks:
-    fn program(&self, name: string) -> string:
-        self.given(.Read("programs/checks/$name"))
-            .map(fn(bytes): string::from_utf8_lossy(bytes))
-            .unwrap_or_else(fn(why): panic("$name: $why"))
-
-    fn looked(&self, run: u32, kind: string) -> (u32, u32):
-        self.given(.Looked(run, kind)).map(fn(bytes): read(bytes)).expect("a run has counts")
 
 impl Host:
     # The build of `program`, made once.
@@ -170,25 +93,16 @@ impl Host:
 
 impl Suite for Host:
     fn read!(&self, path: string) -> Result[string?, string]:
-        match self.asks.ask(.Read(path)):
-            .Given(bytes) =>
-                match string::from_utf8(bytes):
-                    .Ok(text) => .Ok(.Some(text))
-                    .Err(_) => .Err("it is not UTF-8")
-            .Nothing => .Ok(.None)
-            .Failed(why) => .Err(why)
+        self.asks.read(path)
 
     fn list!(&self, path: string) -> Result[List[(string, bool)]?, string]:
-        match self.asks.ask(.List(path)):
-            .Given(bytes) => .Ok(.Some(read(bytes)))
-            .Nothing => .Ok(.None)
-            .Failed(why) => .Err(why)
+        self.asks.list(path)
 
     fn write!(&mut self, path: string, text: string) -> Result[void, string]:
-        self.asks.given(.Write(path), text.to_utf8()).map(fn(_rest): ())
+        self.asks.write(path, text)
 
     fn remove!(&mut self, path: string) -> Result[void, string]:
-        self.asks.given(.Remove(path)).map(fn(_rest): ())
+        self.asks.remove(path)
 
     fn built!(&mut self, goal: Goal, build: Build, program: Program) -> Result[Built, string]:
         self.made(goal, &build, &program).map(fn(kept): kept.made.built.clone())
@@ -220,14 +134,7 @@ impl Suite for Host:
     ) -> Result[Output, string]:
         made := &self.made(goal, &build, &program)?.made
         native := build.target == "native"
-        self.asks.given(.Execute(made.run, made.wasm()?, native, chosen))
-            .map(fn(bytes): read(bytes))
-
-fn json[T < Serialize](value: T) -> List[u8]:
-    encode(value).expect("no job holds a number JSON cannot").to_utf8()
-
-fn read[T < Deserialize](bytes: List[u8]) -> T:
-    decode(string::from_utf8_lossy(bytes)).expect("the harness writes what the runner reads")
+        self.asks.execute(made.run, made.wasm()?, native, chosen)
 
 fn answer!(asks: Asks, job: Job) -> List[u8] $ Suite:
     match job:
@@ -235,7 +142,8 @@ fn answer!(asks: Asks, job: Job) -> List[u8] $ Suite:
         .Run(path, bless) => json(run_case!(path, bless))
         .Finish(ran, whole, bless) => json(finish!(ran, whole, bless))
         .Show(text, view) => json(show!(text, view))
-        .Compile(text, build) => json(compile(asks, text, build))
+        .Build(of) => json(built(&asks, of))
+        .Reasons(folder) => json(reasons!(&asks, folder))
         .Checks => json([for check in checks() => check._0])
         .Check(name) =>
             check := checks().into_iter().find(fn(check): check._0 == name)
@@ -250,20 +158,8 @@ fn show!(text: string, name: string) -> Result[string, string] $ Suite:
     case := parse(text)?
     view!(name, case.builds[0]._1.clone(), &case.program)
 
-fn compile(asks: Asks, text: string, build: string) -> Result[(u32, u32), string]:
-    at := Build::parse(build).ok_or("unknown build `$build`")?
-    made := make(&asks, &.Program, &at, &Program::new(text)?)?
-    for report in &made.built.reports:
-        return .Err("${report.code.unwrap_or("")}: ${report.message}")
-    .Ok((made.run, made.wasm()?))
-
 pub fn main!() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
-    while true:
-        let mut job = List::filled(compiler.ask(&"next".to_utf8()), u8(0))
-        if job.is_empty():
-            return
-        compiler.answer(&mut job)
-        asks := Asks { compiler }
+    while (job := Asks { compiler }.job()).is_some():
         $.with(Suite=box(Host { asks: Asks { compiler } })):
-            compiler.bytes(1, &answer!(asks, read(job)))
+            compiler.bytes(1, &answer!(Asks { compiler }, read(job.unwrap())))

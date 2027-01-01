@@ -16,16 +16,12 @@
 //!    - `ClaimGuard` resets unfinished claims on job drop; `OP_CLAIM_FINISH`
 //!      shares `Blob` `Arc`s so `OP_CLAIM` hits atomically and survives blob free
 //!      or concurrent eviction cleanly.
-//! 4. Host-call scaling: calls follow build rounds, not function count (`n` vs
-//!    `4n` functions) or unbatched module count (`n` vs `4n` modules).
-//! 5. Long-session memory stability: 100 edits hold the exact same bytes after
+//! 4. Long-session memory stability: 100 edits hold the exact same bytes after
 //!    edit 100 as after edit 10, with 0 leaked `BlobArena` bytes.
-//! 6. Partial or total worker thread spawn failure completes without hanging.
-//! 7. Unreadable REPL `leaves` reports a stage bug instead of vanishing.
-//! 8. One failed front instance reports once across subsequent callers.
+//! 5. Partial or total worker thread spawn failure completes without hanging.
+//! 6. One failed front instance reports once across subsequent callers.
 
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
 use std::sync::Arc;
 
 use hd_base::Hash128;
@@ -33,10 +29,10 @@ use hd_base::wire::{Reader, Writer};
 use hd_cache::MemoryStore;
 use hd_driver::testing::{
     TestHost, host_op, probe_session_ended_by, with_front_spawn_limit, with_host_blob_bytes,
-    with_host_call_counts,
 };
-use hd_driver::{Executor, Goal, Packages, build_packages};
+use hd_driver::{Executor, Host};
 use hd_project::MemorySources;
+use hd_testkit::stages::{Goal, Wanted, build};
 
 fn parse_int(raw: &str) -> u32 {
     let clean: String = raw.chars().filter(|&c| c != '_').collect();
@@ -484,97 +480,6 @@ fn driver_host_blob_lifecycle_and_atomic_claim_raii() {
     assert_eq!(th.serve(&claim.bytes).unwrap(), [host_op::CLAIM_WON]);
 }
 
-/// Counts host calls for `n` vs `4n` functions and `n` vs `4n` modules:
-/// - 4x functions in a module produces ZERO extra host calls (cold and warm).
-/// - 4x modules in a package keeps round-batched ops (`OP_SRC_BIND`,
-///   `OP_CACHE_GET` incl. `doc_scopes` with `CACHE_PARALLEL`, `OP_BLOB_GATHER`,
-///   `OP_BLOB_FREE`) O(rounds) rather than scaling with module count.
-#[test]
-fn host_calls_follow_rounds_not_functions_or_unbatched_modules() {
-    let make_fn_pkg = |n: usize| {
-        let mut src = String::new();
-        for i in 0..n {
-            let _ = writeln!(src, "pub fn f{i}(x: i32) -> i32:\n    x + {i}\n");
-        }
-        let _ = writeln!(src, "pub fn main() -> void:\n    _ := f0(1)\n");
-        let mut sources = MemorySources::default();
-        sources.insert("src/main.hd", &src);
-        sources
-    };
-    let run_check = |sources: &MemorySources, store: &MemoryStore, doc_scopes: bool| {
-        let host = hd_testkit::serial_host(sources, store);
-        let pkgs = Packages {
-            doc_scopes,
-            ..Packages::default()
-        };
-        let (out, counts) =
-            with_host_call_counts(|| build_packages(&host, "app", &pkgs, &Goal::Analyze));
-        assert!(
-            !out.diags.has_errors(),
-            "unexpected errors: {:?}",
-            out.diags
-        );
-        counts
-    };
-
-    // 1. n vs 4n functions: exact same host call count (cold AND warm).
-    let (src_8, src_32) = (make_fn_pkg(8), make_fn_pkg(32));
-    let (store_8, store_32) = (MemoryStore::default(), MemoryStore::default());
-    let cold_8 = run_check(&src_8, &store_8, false);
-    let cold_32 = run_check(&src_32, &store_32, false);
-    assert_eq!(
-        cold_8.iter().sum::<usize>(),
-        cold_32.iter().sum::<usize>(),
-        "cold host calls must not grow with function count (8 vs 32 fns)"
-    );
-    let warm_8 = run_check(&src_8, &store_8, false);
-    let warm_32 = run_check(&src_32, &store_32, false);
-    assert_eq!(
-        warm_8.iter().sum::<usize>(),
-        warm_32.iter().sum::<usize>(),
-        "warm host calls must not grow with function count (8 vs 32 fns)"
-    );
-
-    // 2. n=4 vs 4n=16 modules (warm check with doc_scopes enabled):
-    //    `OP_SRC_BIND`, `OP_CACHE_GET` (doc_scopes batched via `CACHE_PARALLEL`),
-    //    `OP_BLOB_GATHER`, `OP_BLOB_FREE` stay constant in module count.
-    let make_mod_pkg = |n: usize| {
-        let mut sources = MemorySources::default();
-        let mut main = String::new();
-        for i in 0..n {
-            let _ = writeln!(main, "use pkg.m{i}.v{i}");
-            sources.insert(
-                &format!("src/m{i}.hd"),
-                &format!("pub fn v{i}() -> i32:\n    {i}\n"),
-            );
-        }
-        main.push_str("\npub fn main() -> void:\n    _ := v0()\n");
-        sources.insert("src/main.hd", &main);
-        sources
-    };
-    let (m4, m16) = (make_mod_pkg(4), make_mod_pkg(16));
-    let (stm4, stm16) = (MemoryStore::default(), MemoryStore::default());
-    let _ = run_check(&m4, &stm4, true);
-    let _ = run_check(&m16, &stm16, true);
-    let wm4 = run_check(&m4, &stm4, true);
-    let wm16 = run_check(&m16, &stm16, true);
-
-    for (name, op) in [
-        ("OP_SRC_BIND", host_op::OP_SRC_BIND),
-        ("OP_CACHE_GET", host_op::OP_CACHE_GET),
-        ("OP_BLOB_GATHER", host_op::OP_BLOB_GATHER),
-        ("OP_BLOB_FREE", host_op::OP_BLOB_FREE),
-    ] {
-        assert_eq!(
-            wm4[usize::from(op)],
-            wm16[usize::from(op)],
-            "warm {name} calls should be O(rounds), not O(modules): 4 mods={}, 16 mods={}",
-            wm4[usize::from(op)],
-            wm16[usize::from(op)]
-        );
-    }
-}
-
 /// Long-session memory stability: 100 edits over one persistent `MemoryStore`
 /// hold the exact same store bytes and peak `BlobArena` bytes after edit 100
 /// as after edit 10, and leave zero live `BlobArena` bytes retained after each run.
@@ -585,24 +490,20 @@ fn long_session_100_edits_holds_bounded_bytes() {
     let (mut peak_at_10, mut peak_at_100) = (0usize, 0usize);
     for edit in 1..=100usize {
         let variant = edit % 4;
-        let mut sources = MemorySources::default();
-        sources.insert(
-            "src/main.hd",
-            &format!("use pkg.helper.val\n\npub fn main() -> void:\n    _ := val() + {variant}\n"),
-        );
-        sources.insert(
-            "src/helper.hd",
-            &format!("pub fn val() -> i32:\n    {}\n", 10 + variant),
-        );
-        let host = hd_testkit::serial_host(&sources, &store);
+        let main =
+            format!("use pkg.helper.val\n\npub fn main() -> void:\n    _ := val() + {variant}\n");
+        let helper = format!("pub fn val() -> i32:\n    {}\n", 10 + variant);
+        let of = Wanted {
+            files: &[("src/main.hd", &main), ("src/helper.hd", &helper)],
+            build: "dev",
+            goal: Goal::Check,
+            ..Wanted::default()
+        };
+        let none = MemorySources::default();
+        let host = hd_testkit::serial_host(&none, &store);
         let ((), live_after, peak) = with_host_blob_bytes(|| {
-            let out = build_packages(&host, "app", &Packages::default(), &Goal::Analyze);
-            assert!(
-                !out.diags.has_errors(),
-                "edit {edit} failed: {:?}",
-                out.diags
-            );
-            drop(out);
+            let out = build(&host, &[], &of);
+            assert!(out.reports.is_empty(), "edit {edit}: {:?}", out.reports);
         });
         assert_eq!(live_after, 0, "leaked BlobArena bytes after edit {edit}");
         if edit == 10 {
@@ -624,38 +525,28 @@ fn long_session_100_edits_holds_bounded_bytes() {
     );
 }
 
-fn multi_module_sources() -> MemorySources {
-    let mut sources = MemorySources::default();
-    sources.insert(
-        "src/main.hd",
-        "use pkg.a.val_a\nuse pkg.b.val_b\nuse pkg.sub.c.val_c\n\npub fn main() -> void:\n    _ := val_a() + val_b() + val_c()\n",
-    );
-    sources.insert("src/a.hd", "pub fn val_a() -> i32:\n    10\n");
-    sources.insert("src/b.hd", "pub fn val_b() -> i32:\n    20\n");
-    sources.insert("src/sub/mod.hd", "pub use self.{c}\n");
-    sources.insert("src/sub/c.hd", "pub fn val_c() -> i32:\n    12\n");
-    sources
-}
-
 fn build_multi_module(threads: usize) -> Vec<u8> {
-    let sources = multi_module_sources();
-    let store = MemoryStore::default();
-    let mut host = hd_testkit::serial_host(&sources, &store);
-    host.executor = Executor::Pool(threads);
-    let out = build_packages(
-        &host,
-        "app",
-        &Packages::default(),
-        &Goal::Program {
-            entry: "main".to_owned(),
-        },
-    );
-    assert!(
-        !out.diags.has_errors(),
-        "unexpected errors at threads={threads}: {:?}",
-        out.diags
-    );
-    out.wasm.expect("expected compiled wasm")
+    let files = &[
+        (
+            "src/main.hd",
+            "use pkg.a.val_a\nuse pkg.b.val_b\nuse pkg.sub.c.val_c\n\npub fn main() -> void:\n    _ := val_a() + val_b() + val_c()\n",
+        ),
+        ("src/a.hd", "pub fn val_a() -> i32:\n    10\n"),
+        ("src/b.hd", "pub fn val_b() -> i32:\n    20\n"),
+        ("src/sub/mod.hd", "pub use self.{c}\n"),
+        ("src/sub/c.hd", "pub fn val_c() -> i32:\n    12\n"),
+    ];
+    let (none, store) = (MemorySources::default(), MemoryStore::default());
+    let host = Host {
+        executor: Executor::Pool(threads),
+        ..hd_testkit::serial_host(&none, &store)
+    };
+    let of = Wanted {
+        files,
+        build: "dev",
+        ..Wanted::default()
+    };
+    build(&host, &[], &of).module()
 }
 
 /// If the second worker thread fails to start, the coordinator runs with the

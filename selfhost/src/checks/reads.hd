@@ -1,0 +1,129 @@
+## Each kind of read that a release build notes with a form that it keeps (#3303,
+## `pkg.program.red_green`) has an edit that changes that kind's answer alone for
+## one reader, whose own body and key stay as they are. A warm build makes the reader
+## again, and its module is a cold build's. With the kind left out of what an entry
+## notes, the warm build takes the reader's stale form: it is not made again, or the
+## compiler finds the stale form and ends the build. So the check fails when a read
+## is left out.
+use pkg.cases.builds.{Made, Store}
+use pkg.cases.case.Build
+use pkg.checks.bench.{Bench, checkout, did, package, program, text, wasm}
+use pkg.driver.request.F_RELEASE_PROFILE
+use std.testing.assert
+
+pub fn checks() -> List[(string, fn(&dyn Bench) -> void)]:
+    [for (at, edit) in edits().iter().enumerate() => (
+        "a body keeps its read of ${edit.what}",
+        fn(bench: &dyn Bench) -> void: noted(bench, &edits()[at])
+    )]
+
+# What an edit has made again.
+enum How:
+    # The passes own the body again.
+    Owned
+    # The same of an instance.
+    Instance
+    # The walk inlines it again.
+    Inlined
+
+struct Edit:
+    what: string
+    # Its bit in [`pkg.driver.request.Probe.forget_reads`].
+    bit: u16
+    # The module `m1.hd` before the edit and after it; "" for a program of one
+    # module, `main` of both.
+    lib: (string, string)
+    main: (string, string)
+    reader: string = "app/main/main"
+    how: How = .Inlined
+    native: bool = false
+
+# A copy of `lent` that is exclusive has a mask that moves with the lent bit, and a
+# `read` entry is a recursive component's own, so no edit changes those alone.
+fn edits() -> List[Edit]:
+    of := fn(what: string, bit: u16, lib: (string, string), main: string) -> Edit:
+        Edit { what, bit, lib, main: (main, main) }
+    [
+        # `note` starts writing a global.
+        Edit { ...of("memory", 0, ("memory_pure", "memory_writes"), "memory_main"), how: .Owned },
+        # `poke` writes the field that `around` holds over the call.
+        Edit {
+            ...of("fields", 1, ("fields_b", "fields_a"), "fields_main"),
+            reader: "app/main/around",
+            how: .Owned,
+        },
+        # `touch` starts keeping its string.
+        Edit { ...of("lent", 3, ("/m1_reads", "/m1_keeps"), "lends_main"), how: .Owned },
+        # `pick` returns its other parameter. The one that it does not return leaves
+        # it through `same`, so what `pick` keeps stays the same.
+        Edit { ...of("a loan", 4, ("loan_first", "loan_second"), "loan_main"), how: .Owned },
+        # `a` copies `scale`'s body, which changes.
+        Edit { ...of("a body", 5, ("/m1_scale3", "/m1_scale5"), "/copies"), reader: "app/main/a" },
+        # `reset` starts reassigning the binding that `first` folds through.
+        Edit {
+            ...of("constants", 6, ("/ops_plus", "/ops_swap"), "/ops_main"),
+            reader: "app/m1/first",
+        },
+        # `score` gets a second caller. The release profile for `native` gives a sole
+        # caller its bonus.
+        Edit {
+            ...of("callers", 7, ("", ""), ""),
+            main: ("caller_one", "caller_two"),
+            native: true,
+        },
+        # `Outer`, which `keep[Outer]` gets as its type argument and its generic body
+        # never names, gets a field with drop glue beside the one that `main` reads, so
+        # what the instance drops changes.
+        Edit {
+            ...of("a declaration", 8, ("decl_plain", "decl_dropped"), "decl_main"),
+            reader: "app/main/keep",
+            how: .Instance,
+        },
+        # The same edit, which only the digest of the declarations that `main` names
+        # tells to `tag`'s instances, a lifted generic local function's, made from
+        # `main`'s body: their forms name no `Outer`, so they are in fact the same.
+        Edit {
+            ...of("its declarations", 9, ("decl_plain", "decl_dropped"), "body_decls_main"),
+            how: .Instance,
+        },
+        # `at` starts to pass the loan of an element to its caller.
+        of("a loan's guard", 10, ("guard_field", "guard_element"), "guard_main"),
+    ]
+
+# The program before the edit or after it. A name that starts with a slash is a
+# program of the command's tests.
+fn built(bench: &dyn Bench, edit: &Edit, after: bool, store: string, forget: u16) -> Made:
+    read := fn(bench: &dyn Bench, name: string) -> string:
+        match name.strip_prefix("/"):
+            .Some(name) =>
+                checkout(bench, "crates/hd_command/tests/command/programs/remade/release/$name.hd")
+            .None => text(bench, "reads/$name.hd")
+    let mut files = [("main.hd", read(bench, if after: edit.main._1 else: edit.main._0))]
+    if edit.lib._0 != "":
+        files.push(("m1.hd", read(bench, if after: edit.lib._1 else: edit.lib._0)))
+    target := if edit.native: "native" else: "v8"
+    at := Build { release: true, target }
+    let mut job = program(bench, &package(files), at, Store.OverStd(store))
+    if !edit.native:
+        job.req.flags &= ~F_RELEASE_PROFILE
+    job.probe().forget_reads = forget
+    job.tried(bench)
+
+fn made(edit: &Edit, made: &Made) -> bool:
+    did := did(made)
+    names := match edit.how:
+        .Owned => did.bodies_owned
+        .Instance => did.instances_owned
+        .Inlined => did.bodies_inlined
+    names.contains(&edit.reader)
+
+fn noted(bench: &dyn Bench, edit: &Edit) -> void:
+    warm := fn(bench: &dyn Bench, edit: &Edit, store: string, forget: u16) -> Made:
+        _ := built(bench, edit, false, store, forget)
+        built(bench, edit, true, store, forget)
+    kept := warm(bench, edit, "noted", 0)
+    assert(made(edit, &kept), "the edit does not make ${edit.reader} again")
+    cold := built(bench, edit, true, "cold", 0)
+    assert(wasm(bench, &kept) == wasm(bench, &cold), "not a cold build's module")
+    stale := warm(bench, edit, "left out", u16(1) << edit.bit)
+    assert(!stale.built.module || !made(edit, &stale), "left out, yet it is made again")

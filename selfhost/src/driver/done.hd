@@ -379,3 +379,11 @@ tests:
         )
         assert_equal(goal_words(REQ_GOAL_PROGRAM, entry="m"), .Some("Program { entry: \"m\" }"))
         assert_equal(goal_words(200), .None)
+
+    it("says a broken invariant is the compiler's bug, and missing code is not"):
+        broken := "it breaks invariant 14 at %1: reserved slot never filled"
+        assert_equal(
+            bug("body", broken).message,
+            "internal-error: the compiler hit a bug in stage body ($broken); please report it",
+        )
+        assert_equal(unsupported("emit", "x").message, "stage emit: x is not supported")

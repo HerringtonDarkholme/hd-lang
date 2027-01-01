@@ -3,6 +3,7 @@ use pkg.cases.case.{Build, Program}
 use pkg.cases.dump.Dump
 use pkg.diag.record.{Place as Placed, Report as Record}
 use pkg.resolve.diag.Diag
+use pkg.resolve.src.Span as Bytes
 use std.encoding.{Deserialize, Serialize}
 
 ## What a program is built for.
@@ -51,8 +52,6 @@ pub struct Built:
 ##
 ## Cost: O(their text).
 pub fn joined(reports: List[Record], rows: List[Diag], files: &List[string]) -> List[Report]:
-    if reports.len() != rows.len():
-        panic("${reports.len()} reports have ${rows.len()} rows")
     [for (report, row) in reports.into_iter().zip(rows) => join(report, row, files)]
 
 fn join(report: Record, row: Diag, files: &List[string]) -> Report:

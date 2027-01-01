@@ -96,7 +96,7 @@ pub fn benchmark_cases(root: &Path) -> std::io::Result<Vec<BenchmarkCase>> {
 ///
 /// # Errors
 /// A file cannot be read.
-pub(crate) fn benchmark_files(path: &Path) -> std::io::Result<Vec<(String, String)>> {
+pub fn benchmark_files(path: &Path) -> std::io::Result<Vec<(String, String)>> {
     let folder = path.parent();
     let name = path.file_name().and_then(|name| name.to_str());
     let (Some(folder), Some(name)) = (folder, name) else {
@@ -105,21 +105,9 @@ pub(crate) fn benchmark_files(path: &Path) -> std::io::Result<Vec<(String, Strin
     over(folder, &Job::Modules { name })
 }
 
-/// [`benchmark_files`] as a package's sources.
-///
-/// # Errors
-/// As [`benchmark_files`].
-pub fn benchmark_sources(path: &Path) -> std::io::Result<hd_project::MemorySources> {
-    let mut sources = hd_project::MemorySources::default();
-    for (name, text) in benchmark_files(path)? {
-        sources.insert(&name, &text);
-    }
-    Ok(sources)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{benchmark_cases, benchmark_files, benchmark_sources};
+    use super::{benchmark_cases, benchmark_files};
     use std::path::Path;
 
     /// The jobs over the files of the checkout; what they make of them is
@@ -146,7 +134,7 @@ mod tests {
         );
         let missing = benchmark_cases(&root.join("examples")).err();
         assert!(missing.is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound));
-        assert!(benchmark_sources(&root.join("examples/none.hd")).is_err());
+        assert!(benchmark_files(&root.join("examples/none.hd")).is_err());
         Ok(())
     }
 }

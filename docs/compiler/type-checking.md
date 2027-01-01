@@ -2991,6 +2991,6 @@ What bounds each case:
 | --- | --- |
 | conformance fixtures (`spec/conformance`) | accept or reject and the code of each diagnostic, through the portable command contract; failures in `KNOWN_FAILURES.tsv` |
 | solver unit tests (`selfhost/src/types/solver.hd`) | head index, commit and stall, memo publication, heights and cycles, the per-body charge, sealed rows, tuple templates, instantiation schemes |
-| memo invariance (`any_jobs.hd` of `crates/hd_command/tests/command/tests/`, and `crates/hd_driver/tests/all/task_orders.rs`) | two modules asking one open goal with different closures get their own answers, whichever runs first and on any thread count |
+| memo invariance (`any_jobs.hd` of `crates/hd_command/tests/command/tests/`, and `selfhost/src/checks/order.hd`) | two modules asking one open goal with different closures get their own answers, whichever runs first and on any thread count |
 | command tests (`any_jobs.hd` and `reports.hd` of `crates/hd_command/tests/command/tests/`) | header answers on any number of threads and after edits |
 | stage cases (`crates/*/tests/cases/<topic>/`: `header-goals`, `sealed-rows`, `trials` and others) | the diagnostics or run output of one source: header goals, compiler-supplied rows, the instantiation choice |

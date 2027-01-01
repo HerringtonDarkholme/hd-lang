@@ -22,7 +22,6 @@ static PACKAGE: Mutex<Option<Arc<Package>>> = Mutex::new(None);
 /// A package with its test programs kept for execution.
 pub(crate) struct Package {
     root: PathBuf,
-    std: &'static hd_driver::StandardLibrary,
     /// Current-process source set IDs (`[root, deps...]`), used to check
     /// disk-change safety on `test keep` and to rebuild lazy `test frames`.
     set_ids: Vec<usize>,
@@ -62,10 +61,6 @@ pub(crate) struct Built {
 impl Package {
     pub(crate) fn root(&self) -> &std::path::Path {
         &self.root
-    }
-
-    pub(crate) fn std(&self) -> &'static hd_driver::StandardLibrary {
-        self.std
     }
 
     /// Lazily resolves the panic line table of program `p` on its first trap.
@@ -127,10 +122,8 @@ pub(crate) fn begin(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let root = PathBuf::from(r.str());
     let set_ids: Vec<usize> = (0..r.count()).map(|_| number(r)).collect();
     whole(r)?;
-    let std = crate::stdlib::library()?;
     *lock(&PACKAGE) = Some(Arc::new(Package {
         root,
-        std,
         set_ids,
         built: Vec::new(),
     }));
@@ -212,10 +205,8 @@ pub(crate) fn kept(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     crate::publish_last(store);
     let there = built.is_some();
     if let Some(built) = built {
-        let std = crate::stdlib::library()?;
         *lock(&PACKAGE) = Some(Arc::new(Package {
             root,
-            std,
             set_ids,
             built,
         }));

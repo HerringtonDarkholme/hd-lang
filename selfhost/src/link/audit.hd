@@ -1,6 +1,6 @@
 ## The count audit of a checked build: std's hooks around each count, each load
 ## and each store of a word on the heap, so its report can say which counts
-## changed nothing that the program saw (`crates/hd_driver/src/wasm/count_audit.rs`).
+## changed nothing that the program saw (`pkg.diag.frames`).
 ##
 ## It instruments the final code, after the last pass that removes a count. The
 ## program holds only each site's number: what a site is goes in the section

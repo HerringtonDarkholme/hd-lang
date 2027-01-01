@@ -6,8 +6,8 @@
 ## | kind | holds | answer |
 ## | --- | --- | --- |
 ## | `test classes` | a package's number | what a property's failure finds its origin by, of each of its test programs |
-## | `test run` | that, a [`Run`] and its cases | nothing: they run on `native` |
-## | `test node` | that, whether a property runs, and the directory and the programs of a [`Batch`] | nothing: they run on Node |
+## | `test run` | that, a [`Run`], its cases and the property engine ([`pkg.command.property`]) | nothing: they run on `native` |
+## | `test node` | that, the property engine if a property runs, and the directory and the programs of a [`Batch`] | nothing: they run on Node |
 ## | `tested` | | what happened since the last one, at least one thing |
 ##
 ## Cost: one step for each case and result. An answer to `tested` has all that
@@ -30,6 +30,7 @@ use pkg.command.node.{
     batch,
     started,
 }
+use pkg.command.property.property_engine
 use pkg.command.providers.Consent
 use pkg.command.test_jobs.{
     Case,
@@ -206,7 +207,7 @@ impl Running:
             "${temporary.join("$place")}",
         )]
         if run.engine.in_process():
-            return self.in_process!(&run, native, placed)
+            return self.in_process!(&run, native, placed, property)
         shared := Shared {
             jobs: run.jobs,
             time_limit: run.time_limit,
@@ -218,7 +219,7 @@ impl Running:
         }
         batch := batch!(placed, &shared)?
         let mut w = job("test node")
-        put_flag(&mut w, property)
+        put_property!(&mut w, property)?
         w.str(batch.directory())
         w.len(batch.programs.len())
         for program in &batch.programs:
@@ -231,6 +232,7 @@ impl Running:
         run: &Run,
         native: List[Child],
         placed: List[Placed],
+        property: bool,
     ) -> Result[void, string] $ Launcher:
         let mut w = job("test run")
         put_flag(&mut w, run.durable)
@@ -267,6 +269,7 @@ impl Running:
             for text in [case.snapshot.shown, one.regressions, case.snapshot.slug]:
                 w.str(text)
             put_flag(&mut w, case.snapshot.update)
+        put_property!(&mut w, property)?
         asked!(w, fn(_r): ())
 
     ## What happened in the run since the last call, which waits until something
@@ -391,6 +394,13 @@ fn of_host(run: &Run, case: &Case, one: &Chosen, place: usize, root: string, own
             shrink_fresh: run.shrink_fresh,
         }
     }
+
+# The number of the property engine, if a property runs.
+fn put_property!(w: &mut Writer, runs: bool) -> Result[void, string] $ Launcher:
+    put_flag(w, runs)
+    if runs:
+        w.u64(property_engine!()?)
+    .Ok(())
 
 fn classes!() -> Result[List[string], string] $ Launcher:
     asked!(job("test classes"), texts)

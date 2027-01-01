@@ -7,9 +7,11 @@
 //! one request per baseline, and one or two per view.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use hd_driver::{Counters, Host};
 use hd_stages::testing::CASES;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::Native;
@@ -34,14 +36,128 @@ enum Job<'a> {
         text: &'a str,
         view: &'a str,
     },
-    Compile {
-        text: &'a str,
-        build: &'a str,
+    Build {
+        of: &'a Wanted<'a>,
+    },
+    Reasons {
+        folder: Option<&'a str>,
     },
     Checks,
     Check {
         name: &'a str,
     },
+}
+
+/// What a test in Rust builds (`Wanted` of `selfhost/src/cases/wanted.hd`).
+#[derive(Serialize, Default)]
+pub struct Wanted<'a> {
+    /// Each file of the package by its path: the program is `main.hd`, or else the
+    /// first.
+    pub files: &'a [(&'a str, &'a str)],
+    /// In the words of a case's `@build`.
+    pub build: &'a str,
+    pub goal: Goal,
+    /// The host traits that the package's manifest declares.
+    pub hosts: &'a [&'a str],
+    /// The paths of the host traits of a runtime profile; of no profile without.
+    pub profile: &'a [&'a str],
+    /// Whether a checked build reports its counts, and what the report names
+    /// `main.hd`.
+    pub report: bool,
+    pub label: &'a str,
+    /// Whether the module has the lines of its panics, as one that a host runs does.
+    pub positions: bool,
+    pub wasm64: bool,
+}
+
+/// What it is built for (`For` of `selfhost/src/cases/wanted.hd`).
+#[derive(Serialize, Default)]
+pub enum Goal {
+    /// The program of `main`.
+    #[default]
+    Program,
+    /// What `hd check` says of it.
+    Check,
+    /// The module of the input `number` of a session, whose files are those of the
+    /// inputs to it, with those from `from` on. Those of `failed` did not end well.
+    Input {
+        from: u32,
+        number: u32,
+        failed: Vec<u32>,
+    },
+    /// The engine that gives the cases of properties their values.
+    Engine,
+}
+
+/// What such a build gives.
+pub struct Built {
+    /// Each report, as `CODE: MESSAGE`.
+    pub reports: Vec<String>,
+    pub wasm: Option<Vec<u8>>,
+    /// What an input leaves for the next one.
+    pub delta: Option<Arc<[u8]>>,
+    /// How much of it the store had.
+    pub counters: Counters,
+    pub did: Did,
+}
+
+impl Built {
+    /// Its module.
+    ///
+    /// # Panics
+    /// The build reports something.
+    #[must_use]
+    pub fn module(self) -> Vec<u8> {
+        assert!(self.reports.is_empty(), "{}", self.reports.join("\n"));
+        self.wasm.expect("a module")
+    }
+}
+
+/// What a build did, by name.
+#[derive(Deserialize)]
+pub struct Did {
+    pub modules_checked: Vec<String>,
+    pub bodies_owned: Vec<String>,
+    pub units_emitted: Vec<String>,
+}
+
+/// Builds `of` on `host`, whose sources it does not read, after the inputs of a
+/// session that left `deltas`.
+///
+/// # Panics
+/// The driver gives no answer that reads.
+#[must_use]
+pub fn build(host: &Host<'_>, deltas: &[Arc<[u8]>], of: &Wanted<'_>) -> Built {
+    built(Drives::on(host, deltas), of).unwrap_or_else(|why| panic!("{why}"))
+}
+
+/// What [`build`] gives of a job's answer.
+type Answered = (u32, Vec<String>, u32, u32, Did);
+
+fn built(mut drives: Drives<'_>, of: &Wanted<'_>) -> Result<Built, String> {
+    let (run, reports, wasm, delta, did) =
+        runner::job::<Result<Answered, String>>(&CASES, &Job::Build { of }, &mut |request| {
+            drives.serve(Path::new(""), no_engine, request)
+        })??;
+    let run = run as usize;
+    let blob = |id| (id != 0).then(|| drives.blob(run, id)).transpose();
+    Ok(Built {
+        reports,
+        wasm: blob(wasm)?.map(|wasm| wasm.to_vec()),
+        delta: blob(delta)?,
+        counters: drives.counters(run)?,
+        did,
+    })
+}
+
+/// The module that `of` builds over the store of the stage cases.
+///
+/// # Panics
+/// The build reports something.
+#[must_use]
+pub fn module(of: &Wanted<'_>) -> Vec<u8> {
+    let built = built(Drives::default(), of);
+    built.unwrap_or_else(|why| panic!("{why}")).module()
 }
 
 /// The module of the program `text` built as `build` says, in the words of a
@@ -50,12 +166,14 @@ enum Job<'a> {
 /// # Errors
 /// The build reports something, or writes no Wasm: what it reports.
 pub fn program_wasm(text: &str, build: &str) -> Result<Vec<u8>, String> {
-    let mut drives = Drives::default();
-    let asked = &Job::Compile { text, build };
-    let (run, blob) = runner::job::<Result<_, String>>(&CASES, asked, &mut |request| {
-        drives.serve(Path::new(""), no_engine, request)
-    })??;
-    drives.blob(run, blob).map(|wasm| wasm.to_vec())
+    let of = Wanted {
+        files: &[("main.hd", text)],
+        build,
+        ..Wanted::default()
+    };
+    let made = built(Drives::default(), &of)?;
+    let why = made.reports.join("\n");
+    made.wasm.filter(|_| why.is_empty()).ok_or(why)
 }
 
 /// Only a case of a `native` build runs on the engine that its caller gives.
@@ -159,6 +277,17 @@ fn run(
     let mut drives = Drives::default();
     let serve = &mut |request: &[u8]| drives.serve(tests, native, request);
     runner::job::<Result<_, String>>(&CASES, &finish, serve)?
+}
+
+/// Counts the operations of the benchmarks of the checkout `root` by reason
+/// (`selfhost/src/cases/reasons.hd`), and writes the files of that below `folder`.
+///
+/// # Errors
+/// Why it cannot.
+pub fn count_reasons(root: &Path, folder: Option<&str>) -> Result<String, String> {
+    let mut drives = Drives::default();
+    let ask = &mut |request: &[u8]| drives.serve(root, no_engine, request);
+    runner::job::<Result<_, String>>(&CASES, &Job::Reasons { folder }, ask)?
 }
 
 /// The view `view` of the first build of the case that `text` writes.

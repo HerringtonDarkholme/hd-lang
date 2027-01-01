@@ -4,13 +4,41 @@
 ## the program that runs the stage cases (`src/bin/cases_stage.hd`), which
 ## `crates/hd_driver/tests/all/checks.rs` runs beside each other.
 ##
-## - `bench`: what a check asks of the program that runs it.
+## - `bench`: what a check asks of the program that runs it, and its runs.
 ## - `suite`: what the builds of the stage cases share.
-pub use self.{bench, suite}
+## - `editor`: what a question about a name checks again.
+## - `keys`: what the entries of a build are keyed by.
+## - `library`: std as the root of a check, and as what a program depends on.
+## - `reads`: what a body made for a release keeps of what it was made of.
+## - `order`: that the order of the work does not show.
+## - `owned`: the bodies that the ownership passes make, and their prices.
+## - `origins`: where the instructions of a module come from.
+## - `sizes`: what a build does of a larger program.
+pub use self.{bench, editor, keys, library, order, origins, owned, reads, sizes, suite}
 
 use pkg.checks.bench.Bench
+use pkg.checks.editor
+use pkg.checks.keys
+use pkg.checks.library
+use pkg.checks.order
+use pkg.checks.origins
+use pkg.checks.owned
+use pkg.checks.reads
+use pkg.checks.sizes
 use pkg.checks.suite
 
 ## Every check: what it says, and what panics where that does not hold.
 pub fn checks() -> List[(string, fn(&dyn Bench) -> void)]:
-    suite::checks()
+    let mut all = suite::checks()
+    for more in [
+        editor::checks(),
+        keys::checks(),
+        library::checks(),
+        order::checks(),
+        origins::checks(),
+        owned::checks(),
+        reads::checks(),
+        sizes::checks(),
+    ]:
+        all.extend(more)
+    all
