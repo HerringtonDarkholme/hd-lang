@@ -1,0 +1,309 @@
+# the outcome of an unsigned comparison that is added or taken away is the carry
+# flag on x86-64, whether the program has it as a number or as a branch
+
+export
+function l $add(l %p, l %a, l %b, l %c) {
+@start
+	%s =l add %a, %b
+	%k =w cultl %s, %a
+	%t =l add %s, %c
+	%j =w cultl %t, %s
+	jnz %k, @one, @two
+@one
+	jmp @two
+@two
+	%kl =l phi @start 0, @one 1
+	jnz %j, @three, @four
+@three
+	jmp @four
+@four
+	%jl =l phi @two 0, @three 1
+	storel %t, %p
+	%h =l loadl $high
+	%u =l add %h, %kl
+	%v =l add %u, %jl
+	ret %v
+}
+
+export
+function l $sub(l %x, l %a, l %b) {
+@start
+	%k =w cugtl %a, %b
+	%kl =l extuw %k
+	%y =l sub %x, %kl
+	ret %y
+}
+
+export
+function l $addge(l %x, l %a, l %b) {
+@start
+	%k =w cugel %a, %b
+	%kl =l extuw %k
+	%y =l add %kl, %x
+	ret %y
+}
+
+export
+function w $suble(w %x, w %a, w %b) {
+@start
+	%k =w culew %a, %b
+	%y =w sub %x, %k
+	ret %y
+}
+
+export
+function w $from(w %x, w %a) {
+@start
+	%k =w cugtw 7, %a
+	%y =w sub %k, %x
+	ret %y
+}
+
+export
+function w $small(w %x, w %a) {
+@start
+	%k =w cugtw 7, %a
+	%y =w add %k, %x
+	ret %y
+}
+
+export
+function w $issigned(w %x, w %a, w %b) {
+@start
+	%k =w csltw %a, %b
+	%y =w add %x, %k
+	ret %y
+}
+
+# the jump needs the flags of the sum itself
+export
+function w $zero(w %x, w %a, w %b) {
+@start
+	%k =w cultw %a, %b
+	%y =w add %x, %k
+	jnz %y, @not, @is
+@not
+	ret %y
+@is
+	ret 77
+}
+
+# a comparison that has another use is no carry
+export
+function w $twice(w %x, w %a, w %b) {
+@start
+	%k =w cultw %a, %b
+	%y =w add %x, %k
+	%z =w xor %y, %k
+	ret %z
+}
+
+export
+function l $isnot(l %a, l %b) {
+@start
+	%k =w cultl %a, %b
+	jnz %k, @one, @two
+@one
+	jmp @two
+@two
+	%r =l phi @start 1, @one 0
+	ret %r
+}
+
+# a comparison of floating point is false for what has no order, and so is not turned
+export
+function l $notfp(d %a, d %b) {
+@start
+	%k =w cltd %a, %b
+	jnz %k, @one, @two
+@one
+	jmp @two
+@two
+	%r =l phi @start 1, @one 0
+	ret %r
+}
+
+data $high = { l 40 }
+
+# the carry of the sum before it needs no comparison, and the sum may have no
+# other use
+export
+function l $digits(l %p, l %a, l %b, l %c, l %h) {
+@start
+	%s =l add %a, %b
+	%t =l add %s, %c
+	storel %t, %p
+	%k =w cultl %s, %b
+	%kl =l extuw %k
+	%u =l add %h, %kl
+	%j =w cugtl %s, %t
+	%jl =l extuw %j
+	%v =l add %u, %jl
+	ret %v
+}
+
+export
+function w $carryonly(w %a, w %b, w %h) {
+@start
+	%s =w add %a, %b
+	%k =w cultw %s, %a
+	%v =w sub %h, %k
+	ret %v
+}
+
+# a difference goes up to the comparison of its two, or has it before
+export
+function l $borrow(l %p, l %a, l %b, l %c, l %h) {
+@start
+	%k =w cultl %a, %b
+	%kl =l extuw %k
+	%u =l add %h, %kl
+	%d =l sub %a, %b
+	%e =l sub %d, %c
+	%j =w cugtl %e, %d
+	%jl =l extuw %j
+	%v =l sub %u, %jl
+	storel %e, %p
+	ret %v
+}
+
+# the difference has the register of what is taken away
+export
+function l $second(l %h, l %b, l %a) {
+@start
+	%d =l sub %a, %b
+	%k =w cugel %a, %b
+	%kl =l extuw %k
+	%u =l add %h, %kl
+	%v =l call $both(l %u, l %d)
+	ret %v
+}
+
+export
+function l $loaded(l %p, l %q, l %c, l %h) {
+@start
+	%a =l loadl %p
+	%b =l loadl %q
+	%d =l sub %a, %b
+	%k =w cultl %a, %b
+	%kl =l extuw %k
+	%u =l add %h, %kl
+	%x =l loadl %q
+	%s =l add %d, %x
+	%j =w cultl %s, %x
+	%jl =l extuw %j
+	%v =l add %u, %jl
+	storel %s, %p
+	ret %v
+}
+
+# a difference with a constant is no sum here
+export
+function w $seven(w %a, w %h) {
+@start
+	%d =w sub %a, 7
+	%k =w cultw %a, 7
+	%u =w add %h, %k
+	%v =w xor %u, %d
+	ret %v
+}
+
+# half of the sum is no carry of it
+export
+function l $half(l %a, l %b, l %h) {
+@start
+	%s =l add %a, %b
+	%k =w cultw %s, %a
+	%kl =l extuw %k
+	%u =l add %h, %kl
+	%v =l xor %u, %s
+	ret %v
+}
+
+# nor is the carry of a sum that takes a carry itself
+export
+function l $chain(l %a, l %b, l %c, l %h) {
+@start
+	%k =w cultl %a, %b
+	%kl =l extuw %k
+	%s =l add %c, %kl
+	%j =w cultl %s, %c
+	%jl =l extuw %j
+	%u =l add %h, %jl
+	%v =l xor %u, %s
+	ret %v
+}
+
+# >>> driver
+# #include <assert.h>
+# typedef unsigned long long L;
+# typedef unsigned W;
+# extern L add(L *, L, L, L), sub(L, L, L), addge(L, L, L), isnot(L, L), notfp(double, double);
+# extern W suble(W, W, W), from(W, W), small(W, W), issigned(W, W, W);
+# extern W zero(W, W, W), twice(W, W, W);
+# extern L digits(L *, L, L, L, L), borrow(L *, L, L, L, L), second(L, L, L), half(L, L, L), chain(L, L, L, L);
+# extern W carryonly(W, W, W), seven(W, W);
+# extern L loaded(L *, L *, L, L);
+# L both(L a, L b) { return a * 3 ^ b; }
+# int main(void) {
+# 	static const L v[] = {0, 1, 2, 6, 7, 8, ~0ull, ~0ull - 1, 1ull << 63, 1ull << 31, 0xffffffffull};
+# 	int i, j, k, n = sizeof v / sizeof v[0];
+# 	for (i=0; i<n; i++) for (j=0; j<n; j++) for (k=0; k<n; k++) {
+# 		L a = v[i], b = v[j], c = v[k], t;
+# 		W x = a, y = b, z = c;
+# 		unsigned __int128 s = (unsigned __int128)a + b + c;
+# 		assert(add(&t, a, b, c) == 40 + (L)(s >> 64) && t == (L)s);
+# 		assert(sub(a, b, c) == a - (b > c) && addge(a, b, c) == a + (b >= c));
+# 		assert(suble(x, y, z) == x - (y <= z));
+# 		assert(from(x, y) == (7 > y) - x && small(x, y) == x + (7 > y));
+# 		assert(issigned(x, y, z) == x + ((int)y < (int)z));
+# 		assert(zero(x, y, z) == (x + (y < z) ? x + (y < z) : 77));
+# 		assert(twice(x, y, z) == ((x + (y < z)) ^ (y < z)));
+# 		assert(digits(&t, a, b, c, 9) == 9 + (L)(s >> 64) && t == (L)s);
+# 		assert(carryonly(x, y, z) == z - (x + y < x));
+# 		assert(borrow(&t, a, b, c, 9) == 9 + (L)(a < b) - (a - b < c) && t == a - b - c);
+# 		assert(second(c, b, a) == both(c + (a >= b), a - b));
+# 		t = a, s = b, b = loaded(&t, &b, c, 9);
+# 		assert(b == 9 + (a < (L)s) + (a < (L)s) && t == a), b = s;
+# 		assert(seven(x, y) == (y + (x < 7) ^ x - 7));
+# 		assert(half(a, b, c) == (c + ((W)(a + b) < (W)a) ^ (a + b)));
+# 		assert(chain(a, b, c, 9) == (9 + (c + (a < b) < c) ^ (c + (a < b))));
+# 		assert(isnot(a, b) == !(a < b) && notfp(a, b) == !((double)a < (double)b));
+# 	}
+# 	assert(notfp(0.0/0.0, 1) == 1);
+# 	return 0;
+# }
+# <<<
+# >>> code amd64
+# add 2 ^adc
+# add 0 ^(set|test|cmov)
+# add 2 ^cmp
+# digits 2 ^adc
+# digits 0 ^cmp
+# carryonly 1 ^sbb
+# carryonly 0 ^cmp
+# borrow 1 ^adc
+# borrow 1 ^sbb
+# borrow 0 ^cmp
+# second 1 ^sub .*,%rdx
+# second 1 ^sbb
+# second 0 ^(cmp|neg)
+# seven 1 ^adc
+# seven 0 ^cmp
+# half 1 ^cmp
+# chain 2 ^cmp
+# sub 1 ^sbb .*0x0,
+# addge 1 ^sbb .*0xffffffff
+# suble 1 ^adc .*0xffffffff
+# small 1 ^adc
+# issigned 0 ^(adc|sbb)
+# zero 0 ^(adc|sbb)
+# twice 0 ^(adc|sbb)
+# isnot 1 ^cmp
+# isnot 0 ^test
+# <<<
+# >>> code arm64
+# add 2 ^cmp
+# add 2 ^cset
+# isnot 1 ^cmp
+# <<<

@@ -61,6 +61,9 @@ static struct {
 } omap[] = {
 	{ Oadd,     Ka, "+add%k %1, %=" },
 	{ Osub,     Ka, "-sub%k %1, %=" },
+	{ Oxadc,    Ki, "-adc%k %1, %=" },
+	{ Oxsbb,    Ki, "-sbb%k %1, %=" },
+	{ Oxsub,    Ki, "-sub%k %1, %=" },
 	{ Oand,     Ki, "+and%k %1, %=" },
 	{ Oor,      Ki, "+or%k %1, %=" },
 	{ Oxor,     Ki, "+xor%k %1, %=" },
@@ -651,6 +654,15 @@ Nolea:
 			break;
 		}
 		goto Table;
+	case Oxsub:
+		/* a - b is a + ~b + 1, whose carry is the opposite */
+		if (!req(i.to, i.arg[1]) || req(i.arg[0], i.to))
+			goto Table;
+		emitf("not%k %=", &i, e);
+		emits("stc", e);
+		emitf("adc%k %0, %=", &i, e);
+		emits("cmc", e);
+		break;
 	case Oneg:
 		if (!req(i.to, i.arg[0]))
 			emitf("mov%k %0, %=", &i, e);
@@ -1219,7 +1231,8 @@ emitblks(E *e, int *rclob, int nclr)
 			&& fn->con[i->arg[0].val].bits.i == 0)
 				*i = (Ins){.op = Oxor, .cls = Kw,
 					.to = i->to, .arg = {i->to, i->to}};
-			if (INRANGE(i->op, Oflag, Oflag1) || isxsel(i->op))
+			if (INRANGE(i->op, Oflag, Oflag1) || isxsel(i->op)
+			|| i->op == Oxadc || i->op == Oxsbb)
 				live = 1;
 			else if (amd64_op[i->op].zflag || i->op == Ocall)
 				live = 0;

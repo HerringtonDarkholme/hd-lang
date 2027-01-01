@@ -1218,7 +1218,7 @@ pr_init_flags(void)
 			|| op == Ofloor || op == Oceil || op == Oftrunc
 			|| op == Oxandn
 			|| INRANGE(op, Oaadd, Oabic)
-			|| op == Oxcmp || op == Oxtest
+			|| op == Oxcmp || op == Oxtest || op == Oxadc || op == Oxsub || op == Oxsbb
 			|| op == Oacmp || op == Oacmpsx || op == Oacmn || op == Oatst || op == Oafcmp
 			|| isload(op) || isstore(op)
 			|| INRANGE(op, Oextsb, Ocast)

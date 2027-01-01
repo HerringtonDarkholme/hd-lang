@@ -281,6 +281,10 @@ rangesof(Color *cs, Blk *b)
 		/* a load into the result goes before what commutes with it */
 		if (tied == 1 && rtype(i->arg[1]) == RMem)
 			tied = 0;
+		/* a sum whose flags are used is no lea */
+		if (i->op == Oadd && k+1 < (int)b->nins && i[1].op == Ocopy
+		&& req(i[1].to, R) && req(i[1].arg[0], i->to))
+			tied = 1;
 		a0 = rtype(i->arg[0]) == RTmp && !isreg(i->arg[0])
 			&& cs->open[i->arg[0].val] == -1;
 		a1 = rtype(i->arg[1]) == RTmp && !isreg(i->arg[1])

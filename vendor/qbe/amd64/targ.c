@@ -18,7 +18,7 @@ amd64_tied(int op)
 	switch (op) {
 	case Omul: case Oand: case Oor: case Oxor:
 		return 1;
-	case Osub: case Odiv: case Oneg:
+	case Osub: case Odiv: case Oneg: case Oxadc: case Oxsub: case Oxsbb:
 	case Osar: case Oshr: case Oshl: case Orotl: case Orotr:
 		return 2;
 	}

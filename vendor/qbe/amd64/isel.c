@@ -669,6 +669,202 @@ Found:
 		}
 }
 
+/* A sum or a difference with the outcome of an unsigned comparison, as in the
+ * long addition of digits: y + (a < b). */
+typedef struct Carry Carry;
+struct Carry {
+	Ins *cmp, *ext;
+	Ref arg[2]; /* a and b */
+	Ref y;
+	int k, neg; /* the class of a and b, and whether it is a >= b */
+};
+
+static int
+carry(Carry *c, Ins *i, Blk *b, Fn *fn)
+{
+	Ref r;
+	int n, op;
+
+	if ((i->op != Oadd && i->op != Osub)
+	|| KBASE(i->cls) != 0 || rtype(i->to) != RTmp)
+		return 0;
+	for (n=1; n>=(i->op == Osub); n--) {
+		c->y = i->arg[1-n];
+		if (!inreg(c->y, fn) || isreg(c->y))
+			continue;
+		c->ext = 0;
+		c->cmp = soledef(i->arg[n], b, fn);
+		if (c->cmp && c->cmp->op == Oextuw) {
+			c->ext = c->cmp;
+			c->cmp = soledef(c->ext->arg[0], b, fn);
+		}
+		if (!c->cmp || !iscmp(c->cmp->op, &c->k, &op))
+			continue;
+		c->arg[0] = c->cmp->arg[0];
+		c->arg[1] = c->cmp->arg[1];
+		if (op == Ciugt || op == Ciule) {
+			r = c->arg[0];
+			c->arg[0] = c->arg[1];
+			c->arg[1] = r;
+			op = cmpop(op);
+		}
+		c->neg = op == Ciuge;
+		if (op == Ciult || op == Ciuge)
+			return 1;
+	}
+	return 0;
+}
+
+/* 1 more than the index in b of what defines r, or 0 */
+static uint
+defin(Ref r, Blk *b, Fn *fn)
+{
+	Ins *d;
+
+	d = isreg(r) ? 0 : fn->tmp[r.val].def;
+	return d && d >= b->ins && d < &b->ins[b->nins] ? d - b->ins + 1 : 0;
+}
+
+/* whether the carry flag after d is the comparison of c: a sum is below each
+ * of its parts, or a difference has a < b */
+static int
+setscarry(Ins *d, Carry *c)
+{
+	if (d->cls != c->k)
+		return 0;
+	if (d->op == Oadd)
+		return req(c->arg[0], d->to)
+			&& (req(c->arg[1], d->arg[0]) || req(c->arg[1], d->arg[1]));
+	return d->op == Osub && req(c->arg[0], d->arg[0])
+		&& (req(c->arg[1], d->arg[1]) || req(c->arg[1], d->to));
+}
+
+/* An addition goes right before what takes its carry, where the flag still is:
+ * the later of the two goes up to the earlier one, if all that it needs is
+ * there by then.  O(I). */
+static void
+placecarries(Fn *fn)
+{
+	Blk *b;
+	Ins *i, *d, *ins;
+	Carry c, c1;
+	uint *sub, *wait; /* the last difference from a temporary, and its carry */
+	uint *pair; /* an addition and what takes its carry */
+	uint n, m, y; /* 1 more than an index in b, all of them */
+
+	sub = alloc(fn->ntmp * sizeof sub[0]);
+	wait = alloc(fn->ntmp * sizeof wait[0]);
+	for (b=fn->start; b; b=b->link) {
+		pair = 0;
+		for (n=1; n<=b->nins; n++) {
+			i = &b->ins[n-1];
+			if (carry(&c, i, b, fn)) {
+				if (rtype(c.arg[0]) != RTmp)
+					continue;
+				m = defin(c.arg[0], b, fn);
+				if (!m || m >= n || !setscarry(&b->ins[m-1], &c)) {
+					m = sub[c.arg[0].val];
+					if (!m || m >= n || !setscarry(&b->ins[m-1], &c)) {
+						wait[c.arg[0].val] = n;
+						continue;
+					}
+				}
+				if (carry(&c1, &b->ins[m-1], b, fn) || (pair && pair[m]))
+					continue;
+				y = defin(c.y, b, fn);
+				if (pair && pair[y] && pair[y] < y)
+					y = pair[y];
+				if (y > m)
+					continue;
+			} else if (i->op == Osub && rtype(i->arg[0]) == RTmp) {
+				/* its operands are there where they are compared */
+				sub[i->arg[0].val] = n;
+				m = wait[i->arg[0].val];
+				if (!m || m >= n || (pair && pair[m])
+				|| !carry(&c, &b->ins[m-1], b, fn) || !setscarry(i, &c))
+					continue;
+			} else
+				continue;
+			if (!pair)
+				pair = alloc((b->nins+1) * sizeof pair[0]);
+			pair[n] = m;
+			pair[m] = n;
+			pair[c.cmp - b->ins + 1] = c.cmp - b->ins + 1;
+			if (c.ext)
+				pair[c.ext - b->ins + 1] = c.ext - b->ins + 1;
+		}
+		if (!pair)
+			continue;
+		ins = d = alloc(b->nins * sizeof ins[0]);
+		for (n=1; n<=b->nins; n++) {
+			m = pair[n];
+			if (!m)
+				*d++ = b->ins[n-1];
+			if (m <= n)
+				continue;
+			if (!carry(&c, i = &b->ins[m-1], b, fn))
+				carry(&c, i = &b->ins[n-1], b, fn);
+			*d++ = b->ins[i == &b->ins[n-1] ? m-1 : n-1];
+			*d++ = *c.cmp;
+			if (c.ext)
+				*d++ = *c.ext;
+			*d++ = *i;
+		}
+		assert(d == &ins[b->nins]);
+		idup(b, ins, b->nins);
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (rtype(i->to) == RTmp && !isreg(i->to)) {
+				fn->tmp[i->to.val].def = i;
+				if (lowof && lowof[i->to.val])
+					fn->tmp[lowof[i->to.val]].def = i;
+			}
+	}
+}
+
+/* It takes the carry flag: `cmp b, a; adc $0, y`, or the flag that the sum or
+ * the difference before it left.  LLVM's combineAddOrSubToADCOrSBB. */
+static int
+selcarry(Ins *i, Blk *b, Ins *ip, Fn *fn)
+{
+	Carry c, c1;
+	Ins *d, *f;
+	int plus;
+
+	/* a jump or a select takes the flags, see flagi() */
+	for (f=curi; f<&insb[NIns]; f++)
+		if (f->op == Ocopy && req(f->to, R)) {
+			if (req(f->arg[0], i->to))
+				return 0;
+		} else if (!amd64_op[f->op].lflag)
+			break;
+	if (!carry(&c, i, b, fn))
+		return 0;
+	for (d=ip-1; d>=b->ins && (d->op==Onop || d==c.cmp || d==c.ext); d--)
+		;
+	if (d < b->ins || !setscarry(d, &c) || carry(&c1, d, b, fn))
+		d = 0;
+	if (!d && rtype(c.arg[0]) == RCon)
+		return 0;
+	/* y + (a >= b) is y + 1 - (a < b) */
+	plus = (i->op == Oadd) != c.neg;
+	emit(plus ? Oxadc : Oxsbb, i->cls, i->to, c.y, getcon(-c.neg, fn));
+	if (c.ext)
+		*c.ext = (Ins){.op = Onop};
+	*c.cmp = (Ins){.op = Onop};
+	if (!d) {
+		selcmp(c.arg, c.k, 0, fn);
+		return 1;
+	}
+	/* d keeps its flags for it */
+	emit(Ocopy, d->cls, R, d->to, R);
+	chuse(c.arg[0], -1, fn);
+	chuse(c.arg[1], -1, fn);
+	chuse(d->to, +1, fn);
+	if (d->op == Osub)
+		d->op = Oxsub;
+	return 1;
+}
+
 /* A multiplication by a power of 2, or by 3, 5 or 9 times one, takes
  * shifts and sums, which are faster. */
 static int
@@ -1025,10 +1221,11 @@ sel(Ins i, Blk *b, Ins *ip, AddrNums *tn, Fn *fn)
 			i.arg[1] = getcon(k == Kw ? (int32_t)v : v, fn);
 			if (selsum(&i, b, fn))
 				break;
-		}
+		} else if (selcarry(&i, b, ip, fn))
+			break;
 		goto Emit;
 	case Oadd:
-		if (selsum(&i, b, fn))
+		if (selcarry(&i, b, ip, fn) || selsum(&i, b, fn))
 			break;
 		goto Emit;
 	case Omul:
@@ -1044,7 +1241,7 @@ sel(Ins i, Blk *b, Ins *ip, AddrNums *tn, Fn *fn)
 	case Oand:
 	case Oor:
 	case Oxor:
-	case Oxtest:
+	case Oxtest: case Oxsub:
 	case Ostosi:
 	case Odtosi:
 	case Oswtof:
@@ -2119,6 +2316,7 @@ amd64_isel(Fn *fn)
 	}
 
 	pairhalves(fn);
+	placecarries(fn);
 
 	/* process basic blocks */
 	isel_total_nins = 0;

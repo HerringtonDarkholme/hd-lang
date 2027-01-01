@@ -53,12 +53,13 @@ struct Mn {
  * gives the size. */
 static const Mn mns[] = {
 	{"add", FAlu, .opc=0}, {"or", FAlu, .opc=1}, {"and", FAlu, .opc=4},
+	{"adc", FAlu, .opc=2}, {"sbb", FAlu, .opc=3},
 	{"sub", FAlu, .opc=5}, {"xor", FAlu, .opc=6}, {"cmp", FAlu, .opc=7},
 	{"test", FTest}, {"mov", FMov},
 	{"lea", FRm, .opc=0x8d},
 	{"imul", FImul}, {"xchg", FXchg}, {"lock", FLit, .opc=0xf0},
 	{"xadd", FXadd, .map=1, .opc=0xc0}, {"cmpxchg", FXadd, .map=1, .opc=0xb0},
-	{"neg", FUn, .opc=3}, {"mul", FUn, .opc=4},
+	{"not", FUn, .opc=2}, {"neg", FUn, .opc=3}, {"mul", FUn, .opc=4},
 	{"div", FUn, .opc=6}, {"idiv", FUn, .opc=7},
 	{"rol", FShift, .opc=0}, {"ror", FShift, .opc=1},
 	{"shl", FShift, .opc=4}, {"shr", FShift, .opc=5}, {"sar", FShift, .opc=7},
@@ -66,6 +67,7 @@ static const Mn mns[] = {
 	{"callq", FCall, .opc=2}, {"jmpq", FCall, .opc=4},
 	{"bswap", FBswap},
 	{"cltd", FLit, .opc=0x99}, {"cqto", FLit, .opc=0x99, .w=1},
+	{"stc", FLit, .opc=0xf9}, {"cmc", FLit, .opc=0xf5},
 	{"ret", FLit, .opc=0xc3}, {"leave", FLit, .opc=0xc9},
 	{"ud2", FLit, .map=1, .opc=0x0b},
 	{"movslq", FExt, .map=0, .opc=0x63, .sz=4, .w=1},
