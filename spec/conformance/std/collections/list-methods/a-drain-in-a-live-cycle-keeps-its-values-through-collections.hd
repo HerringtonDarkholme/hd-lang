@@ -1,0 +1,76 @@
+# test: a collection that looks at a live ring of boxes takes nothing from the drains, splices and searches that the ring holds
+# Spec std/collections: std-collections.list.drain. Spec lang/10: module.rt.drop.trace.
+# expect-stdout: w1 2
+# expect-stdout: 1 one
+# expect-stdout: 2 two
+# expect-stdout: v2!
+# expect-stdout: b2
+# expect-stdout: v0! v1! new v4! v5!
+use std.collections.{ListDrain, MapDrain}
+use std.regex.{Matches, Regex}
+
+struct Node['a, S]:
+    next: (*mut Node['a, S])? = .None
+    words: ListDrain[*string, 'a]
+    named: MapDrain[u32, *string, 'a]
+    # A splice, which has no name here.
+    swapped: S
+    found: Matches
+
+struct Link:
+    next: (*mut Link)? = .None
+
+# Enough dropped rings that the collector runs.
+fn rings(rounds: i32) -> void:
+    for _ in 0..rounds:
+        knot := box(Link {})
+        other := box(Link { next: .Some(knot) })
+        knot.next = .Some(other)
+
+fn boxes(letter: string) -> List[*string]:
+    [for n in 0..6 => box("$letter$n")]
+
+pub fn main() -> void $ Console:
+    let mut words = boxes("w")
+    let mut more = boxes("x")
+    let mut named: Map[u32, *string] = { 1: box("one"), 2: box("two") }
+    let mut others: Map[u32, *string] = { 3: box("three") }
+    let mut left = ["v0", "v1", "v2", "v3", "v4", "v5"].map(fn(v): "$v!")
+    let mut right = left.clone()
+    digits := Regex::new("[a-c][0-9]").unwrap()
+    look(
+        box(
+            Node {
+                words: words.drain(1..4),
+                named: named.drain(),
+                swapped: left.splice(2..4, ["new"]),
+                found: digits.find_all("a1 b2"),
+            },
+        ),
+        box(
+            Node {
+                words: more.drain(2..3),
+                named: others.drain(),
+                swapped: right.splice(0..1, ["old"]),
+                found: digits.find_all("c3"),
+            },
+        ),
+    )
+    println(left.join(" "))
+
+fn look[S < Iterator[string]](a: *mut Node[S], b: *mut Node[S]) -> void $ Console:
+    a.next = .Some(b)
+    b.next = .Some(a)
+    _ := a.found.next()
+    for _ in 0..3:
+        # A release that leaves a count makes a candidate.
+        let mut held: List[*mut Node[S]] = [a, b]
+        held.clear()
+        rings(20000)
+    println("${a.words.next().unwrap()} ${a.words.len()}")
+    for (k, v) in &mut a.named:
+        println("$k $v")
+    println(a.swapped.next().unwrap())
+    println(a.found.next().unwrap().text)
+    a.next = .None
+    b.next = .None

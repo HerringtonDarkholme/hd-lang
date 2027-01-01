@@ -21,7 +21,7 @@ use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.bounds.CHOICE_BUILTIN
 use pkg.check.lends.Lent
 use pkg.check.unknown.unknown_in_literal
-use pkg.resolve.src.Span
+use pkg.resolve.src.{Span, Src}
 use pkg.resolve.literal.{decode_piece_spanned, strip_piece_offset}
 use pkg.check.literals.prefixed
 use pkg.syntax.kind.{FIELD_EXPR, INTERPOLATION, PAREN_EXPR, STRING_EXPR}
@@ -278,6 +278,20 @@ fn write_piece(ck: &mut Ck, at: u32, offset: u32, p: &Piece, n: usize) -> Result
             _ := helper(ck, "room_float", &[at, offset, text, flags, len], VOID, n)?
         .Fill(fill, count) => _ := helper(ck, "room_fill", &[at, offset, fill, count], VOID, n)?
     .Ok(())
+
+## Whether the string literal `n` is its text alone: it has no prefix, which is a
+## call, and shows no value, as `"${x}"` and `"$x"` do.
+pub fn is_plain(src: &Src, n: usize) -> bool:
+    if !src.children(n).is_empty() || !src.first_ident(n).is_none():
+        return false
+    for t in src.each_token(n):
+        if src.tkind(t) != .Some(STRING) || !src.text(t).starts_with("\""):
+            return false
+        for p in decode_piece_spanned(strip_piece_offset(src.text(t), STRING)._0):
+            match p.piece:
+                .Name(_) => return false
+                .Text(_) => pass
+    true
 
 # The text and values of the literal `n` in source order.
 fn interpolate(ck: &mut Ck, n: usize, out: &mut Pieces) -> Result[void, Declined]:

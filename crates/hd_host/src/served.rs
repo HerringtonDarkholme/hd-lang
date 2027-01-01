@@ -425,10 +425,20 @@ fn serve(
         input: None,
         process: false,
     };
+    // Its providers are hd's. Each field by name, as in `standalone.rs`: an
+    // executable without the host's has this function too.
     let options = crate::RunOptions {
-        serving: Some(shared),
+        profile: crate::RuntimeProfile::Default,
+        cancel: None,
+        #[cfg(feature = "compiler")]
+        sample: None,
+        network: crate::Network::NONE,
+        c: &[],
+        program: None,
+        engine: None,
+        bindings: None,
         of_hd: true,
-        ..Default::default()
+        serving: Some(shared),
     };
     // SAFETY: the image is one that this hd made, and its writers replace it.
     let end = unsafe { crate::run_native(&native, setup, io, &options) }?;

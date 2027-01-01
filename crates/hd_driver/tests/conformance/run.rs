@@ -10,8 +10,8 @@ pub enum Work {
 
 #[derive(Deserialize)]
 pub struct TestCase {
-    /// Which program of the native engine holds the case.
-    #[cfg_attr(not(feature = "native"), expect(dead_code))]
+    /// The native engine alone asks it, for the rights that the case has.
+    #[cfg(feature = "native")]
     pub file: String,
     pub kind: String,
     pub run: Option<(u32, u32)>,

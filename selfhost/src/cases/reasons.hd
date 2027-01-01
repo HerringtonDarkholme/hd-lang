@@ -33,11 +33,11 @@ pub fn reasons!(driver: &dyn Driver, folder: string?) -> Result[string, string] 
         let mut program = Program {}
         folder := name.strip_suffix("/main.hd").unwrap_or("")
         for path in below!(folder)?.filter(fn(path): path.ends_with(".hd")):
-            text := $.use(Suite).read!("$folder/$path")?.ok_or("no file `$path`")?
-            if path == "main.hd":
+            text := $.use(Suite).read!(path)?.ok_or("no file `$path`")?
+            if path == name:
                 program.text = text
             else:
-                program.files.push((path, text))
+                program.files.push((path.strip_prefix("$folder/").unwrap_or(path), text))
         plain := make(driver, &program, 0)?
         if !plain.built.module:
             skipped += 1
