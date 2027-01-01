@@ -1,0 +1,78 @@
+# both halves of a product are one multiplication on x86-64
+
+export
+function l $wide(l %p, l %a, l %b) {
+@start
+	%lo =l mul %a, %b
+	%hi =l umulh %a, %b
+	storel %lo, %p
+	ret %hi
+}
+
+export
+function l $swide(l %p, l %a, l %b) {
+@start
+	%hi =l smulh %a, %b
+	%lo =l mul %b, %a
+	storel %lo, %p
+	ret %hi
+}
+
+export
+function l $square(l %a) {
+@start
+	%hi =l umulh %a, %a
+	%lo =l mul %a, %a
+	%r =l xor %hi, %lo
+	ret %r
+}
+
+export
+function l $tenth(l %a) {
+@start
+	%hi =l umulh %a, 14757395258967641293
+	%lo =l mul %a, 14757395258967641293
+	%r =l xor %hi, %lo
+	ret %r
+}
+
+# the lower half alone goes on, and the two products of %a are apart
+export
+function l $others(l %a, l %b, l %c) {
+@start
+	%h =l umulh %a, %b
+	%x =l mul %a, %c
+	%l =l mul %a, %b
+	%r =l xor %x, %l
+	%s =l add %r, %h
+	ret %s
+}
+
+# >>> driver
+# #include <assert.h>
+# typedef unsigned long long L;
+# typedef unsigned __int128 U;
+# extern L wide(L *, L, L), swide(L *, L, L), square(L), tenth(L), others(L, L, L);
+# int main(void) {
+# 	static const L v[] = {0, 1, 7, ~0ull, ~0ull - 5, 1ull << 63, 0x123456789abcdefull};
+# 	int i, j, k, n = sizeof v / sizeof v[0];
+# 	for (i=0; i<n; i++) for (j=0; j<n; j++) {
+# 		L a = v[i], b = v[j], t, m = 14757395258967641293ull;
+# 		U p = (U)a * b, q = (U)a * a, r = (U)a * m;
+# 		__int128 s = (__int128)(long long)a * (long long)b;
+# 		assert(wide(&t, a, b) == (L)(p >> 64) && t == (L)p);
+# 		assert(swide(&t, a, b) == (L)(s >> 64) && t == (L)s);
+# 		assert(square(a) == ((L)(q >> 64) ^ (L)q) && tenth(a) == ((L)(r >> 64) ^ (L)r));
+# 		for (k=0; k<n; k++)
+# 			assert(others(a, b, v[k]) == (a * v[k] ^ (L)p) + (L)(p >> 64));
+# 	}
+# 	return 0;
+# }
+# <<<
+# >>> code amd64
+# wide 1 ^i?mul
+# swide 1 ^i?mul
+# square 1 ^i?mul
+# tenth 1 ^i?mul
+# others 2 ^i?mul
+# <<<

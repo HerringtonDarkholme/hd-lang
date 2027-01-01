@@ -610,6 +610,65 @@ selsum(Ins *i, Blk *b, Fn *fn)
 	return 1;
 }
 
+/* the lower half of a product, by its upper half; 0 without one */
+static THREAD int *lowof;
+
+/* One multiplication gives both halves of a product: mul, and umulh or smulh,
+ * of the same two in a block are one, where the first one is.  O(I). */
+static void
+pairhalves(Fn *fn)
+{
+	Blk *b;
+	Ins *i, *j;
+	uint *at; /* 1 more than the last multiplication of a temporary */
+	uint n;
+	int a;
+
+	lowof = 0;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Oumulh || i->op == Osmulh)
+				goto Found;
+	return;
+Found:
+	at = alloc(fn->ntmp * sizeof at[0]);
+	lowof = alloc(fn->ntmp * sizeof lowof[0]);
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if (i->cls != Kl || (i->op != Omul
+			&& i->op != Oumulh && i->op != Osmulh))
+				continue;
+			a = rtype(i->arg[0]) != RTmp || (rtype(i->arg[1]) == RTmp
+				&& i->arg[1].val > i->arg[0].val);
+			if (rtype(i->arg[a]) != RTmp || isreg(i->arg[a]))
+				continue;
+			n = at[i->arg[a].val];
+			at[i->arg[a].val] = i - b->ins + 1;
+			if (!n || n > i - b->ins)
+				continue;
+			j = &b->ins[n-1];
+			if ((j->op == Omul) == (i->op == Omul) || j->cls != Kl
+			|| !((req(j->arg[0], i->arg[0]) && req(j->arg[1], i->arg[1]))
+			  || (req(j->arg[0], i->arg[1]) && req(j->arg[1], i->arg[0]))))
+				continue;
+			if (rtype(i->to) != RTmp || rtype(j->to) != RTmp)
+				continue;
+			chuse(i->arg[0], -1, fn);
+			chuse(i->arg[1], -1, fn);
+			if (i->op == Omul)
+				lowof[j->to.val] = i->to.val;
+			else {
+				lowof[i->to.val] = j->to.val;
+				*j = *i;
+			}
+			fn->tmp[i->to.val].def = fn->tmp[j->to.val].def = j;
+			/* the lower half is a use of it */
+			chuse(j->to, +1, fn);
+			*i = (Ins){.op = Onop};
+			at[j->arg[a].val] = 0;
+		}
+}
+
 /* A multiplication by a power of 2, or by 3, 5 or 9 times one, takes
  * shifts and sums, which are faster. */
 static int
@@ -783,7 +842,10 @@ sel(Ins i, Blk *b, Ins *ip, AddrNums *tn, Fn *fn)
 			i.arg[0] = r0;
 		}
 		emit(Ocopy, k, i.to, TMP(RDX), R);
-		emit(Ocopy, k, R, TMP(RAX), R);
+		r0 = R;
+		if (lowof && rtype(i.to) == RTmp && lowof[i.to.val])
+			r0 = TMP(lowof[i.to.val]);
+		emit(Ocopy, k, r0, TMP(RAX), R);
 		r1 = r0 = i.arg[1];
 		if (rtype(r1) == RCon || rslot(r1, fn) != -1)
 			r0 = newtmp("isel", k, fn);
@@ -2055,6 +2117,8 @@ amd64_isel(Fn *fn)
 			fn->slot += pad;
 		}
 	}
+
+	pairhalves(fn);
 
 	/* process basic blocks */
 	isel_total_nins = 0;
