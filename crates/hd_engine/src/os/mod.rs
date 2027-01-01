@@ -29,8 +29,8 @@ mod windows;
 #[cfg(target_os = "windows")]
 use windows as platform;
 
-pub mod tls;
 mod segments;
+pub mod tls;
 
 pub use platform::page_size;
 pub(crate) use platform::{

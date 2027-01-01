@@ -29,6 +29,14 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `std.http` requests of a program on the `native` engine are hd's own code now, not
+  the host's (#3384). An answer whose head ends its lines with a line feed alone is
+  `HttpError.Connect`, as it already was on Node; the server has to send CR LF
+  ([RFC 9112 §2.2](https://www.rfc-editor.org/rfc/rfc9112.html#section-2.2) lets a
+  client refuse it). The texts in `HttpError.Connect` and `HttpError.Tls` of a broken
+  answer or a certificate differ: match the variant, not its text. An answer may have
+  more than 128 headers, and a request with an empty body no longer says
+  `transfer-encoding: chunked`.
 - Native builds on the `native` engine now default to the `native` target
   (direct 64-bit OS virtual memory and 64-bit `usize`) instead of `wasm32`
   (`types.usize.width`, `types.usize.targets`, `cli.target.select`, #3384).

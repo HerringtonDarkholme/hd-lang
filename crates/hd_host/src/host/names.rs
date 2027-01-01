@@ -108,7 +108,7 @@ fn records(found: &[SocketAddr]) -> Vec<u8> {
             SocketAddr::V6(v6) => (v6.ip().to_bits(), v6.scope_id(), 1u32),
         };
         out.extend_from_slice(&((bits >> 64) as u64).to_ne_bytes());
-        out.extend_from_slice(&(bits as u64).to_ne_bytes());
+        out.extend_from_slice(&((bits & u128::from(u64::MAX)) as u64).to_ne_bytes());
         out.extend_from_slice(&scope.to_ne_bytes());
         out.extend_from_slice(&v6.to_ne_bytes());
     }

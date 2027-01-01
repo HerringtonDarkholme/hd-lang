@@ -3,31 +3,41 @@
 ## caller ends, and a server that sees its client leave.
 use pkg.session.engines
 use pkg.{place, program, unix}
-use std.fs.{FsRead, FsWrite}
+use std.fs.{FsRead, FsWrite, read_text}
 use std.host.{Env, Sys}
+use std.path.Path
 use std.process.Process
 use std.testing.{TestRunner, assert_equal}
 use std.time.minutes
 
-# Runs the program `name` of `programs` on each engine, under `grants`. Its
-# output on `native` has the second of `differs` for the first.
+# Runs the program `name` of `programs` on each engine, under `grants`, with `files`
+# beside it.
 fn runs!(
     name: string,
     grants: string,
-    differs: (string, string) = ("", ""),
+    files: List[(string, string)] = [],
 ) -> void $ Env + FsRead + FsWrite + Process + TestRunner:
     package := "[package]\nname = \"$name\"\n\n[capabilities]\nClock = true\nConsole = true\n"
-    at := place!(name, [("hd.toml", package + grants), ("src/main.hd", program!("$name/main.hd"))])
+    main := program!("$name/main.hd")
+    at := place!(name, [("hd.toml", package + grants), ("src/main.hd", main), files...])
     # cost: one run for each engine.
     for engine in engines():
         ran := at.hd!(["run", "--engine", engine])
         said := program!("$name/main.txt")
-        same := engine == "node" || differs._0 == ""
-        assert_equal(
-            (ran.stdout, ran.status),
-            (if same: said else: said.replace(differs._0, differs._1), 0),
-            "$engine: ${ran.stderr}",
-        )
+        assert_equal((ran.stdout, ran.status), (said, 0), "$engine: ${ran.stderr}")
+
+# The certificates and keys of `https/server.js` and of its client.
+PEMS := [
+    "chain",
+    "client-chain",
+    "client-key",
+    "client-root",
+    "ec-key",
+    "expired",
+    "root",
+    "rsa",
+    "rsa-key",
+]
 
 it("waits on sockets and gives up on them", timeout=2minutes):
     runs!("sockets", "Http = [\"127.0.0.1\"]\nNet = [\"127.0.0.1\"]\n")
@@ -38,6 +48,13 @@ it("holds sockets to their grants and bounds", timeout=2minutes):
 
 it("reads answers and follows redirects", timeout=4minutes):
     grants := "Http = [\"127.0.0.1\", \"127.1\", \"localhost\"]\nNet = [\"127.0.0.1\"]\n"
-    # The HTTP library of the engine `native` stops at 128 headers.
-    differs := ("1001 headers: 1002", "1001 headers: 0")
-    runs!("http", grants + "Process = [\"node\"]\n", differs)
+    runs!("http", grants + "Process = [\"node\"]\n")
+
+it("trusts no server but the ones that its certificates vouch for", timeout=4minutes):
+    let mut files = [("server.js", program!("https/server.js"))]
+    # cost: one read for each of a few files.
+    for name in &PEMS:
+        pem := read_text!(Path("../../../hd_engine/tests/tls/$name.pem")).expect(*name)
+        files.push(("pem/$name.pem", pem))
+    grants := "FsRead = [\"pem\"]\nHttp = [\"127.0.0.1\", \"localhost\"]\n"
+    runs!("https", grants + "Process = [\"node\"]\n", files)

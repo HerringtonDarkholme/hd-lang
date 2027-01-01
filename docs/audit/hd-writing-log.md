@@ -3205,3 +3205,9 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2027-01-01 | REPL sessions on OS memory (#3384) | syntax | `data: u32? = …` for an annotated binding. | `missing-let` | Yes | `let data: u32? = …`. | Opus 5.6 |
 | 2027-01-01 | REPL sessions on OS memory (#3384) | types | `fn f(a: int) -> int`. | `unknown-type`: no type named `int` | Yes | `i32`. | Opus 5.6 |
 | 2027-01-01 | REPL sessions on OS memory (#3384) | syntax | `let mut y = 3` at a REPL prompt. | `mut-on-primitive` | Yes | `let y = 3`. | Opus 5.6 |
+| 2027-01-01 | HTTP client in std (#3384) | syntax | `x := f(y)` broken before a `.method` or an operand on the next line, without parentheses, three times. | `syntax-error`: a continued expression needs parentheses around the whole expression | Yes | A local for the first part. | Opus 5.6 |
+| 2027-01-01 | HTTP client in std (#3384) | syntax | `[x for x in xs]` and `[for x in xs: x]`. | `syntax-error` | No: it does not show the form | `[for x in xs => x]`. | Opus 5.6 |
+| 2027-01-01 | HTTP client in std (#3384) | syntax | `fn(_): value` for a parameter that is not read. | `syntax-error`: expected a closure parameter name, found '_' | Yes | A name. | Opus 5.6 |
+| 2027-01-01 | HTTP client in std (#3384) | type | `InvalidContentEncoding(coding)` where a list's iterator gives `&string`. | `type-mismatch`: in argument: expected string, found &string | Yes | `*coding`. | Opus 5.6 |
+| 2027-01-01 | HTTP client in std (#3384) | api | `list.spare(n)` and `i64::max_value()` without their traits. | `unknown-method`: `ByteBuffer` supplies it but is not available here, add a `use` for it | Yes | The `use`. | Opus 5.6 |
+| 2027-01-01 | HTTP client in std (#3384) | ownership | `for name in PEMS:` over a top-level list. | `move-out-of-place`: cannot move out of top-level binding | Yes | `&PEMS`. | Opus 5.6 |
