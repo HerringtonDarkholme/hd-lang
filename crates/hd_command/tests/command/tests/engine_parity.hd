@@ -414,7 +414,7 @@ it("stops early in a large file", timeout=5minutes):
 # limit of 128 descriptors the program opens a file 2048 times
 # (`std-fs.open.dispose-access`).
 it("releases the descriptors of disposed files", timeout=5minutes):
-    unix("`ulimit` sets the limit")
+    unix("`ulimit` limits no program of Windows")
     at := alone!("disposed_files_release_their_descriptors")
     at.write!([("one.txt", "x")])
     for engine in ["node", "native"]:
@@ -661,7 +661,6 @@ it("compiles only what an edit changed in a run and in a run of a .wasm file", t
 # pairs added (a later pair for a name wins) and starts in the command's
 # directory, and a directory that does not exist is an error naming it.
 it("starts a child in its command's environment and directory", timeout=5minutes):
-    unix("the child is `sh`")
     at := alone!("command_env_dir")
     create_dir_all!(at.root.join("kid")).unwrap()
     ran := both!(&at, ["--cap", "Process=sh", "main.hd"], env=[("HD_CMD_KEPT", "inherited")])

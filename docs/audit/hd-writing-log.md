@@ -3143,3 +3143,5 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2027-01-01 | std additions (#3384) | modules | `Rev[RangeIter[T], T]` in `std.ops` with no import. | `unknown-type`: `Rev` | Yes | `use std.iter.Rev`. | Opus 5.6 |
 | 2027-01-01 | std additions (#3384) | ownership | `assert_equal(words.slice(0), words)`, then `words` again. | `use-of-moved-value`: `words` was moved before this use | Yes | `assert_equal(&words.slice(0), &words)`. | Opus 5.6 |
 | 2027-01-01 | std additions (#3384) | domains | A range loop and `checked_mul` in code that a `Deque` literal may run. | `crossing-top-level-binding` at a closure in another module of std's tests; the binding and the path to it are not named | No | Plain `usize` operators and a `while`. | Opus 5.6 |
+| 2027-01-01 | command tests on Windows (#3384) | syntax | `r"\\?\"`, a raw string that ends in a backslash. | `unterminated-string` | partly | A plain string, `"\\\\?\\"`. | Opus 5.6 |
+| 2027-01-01 | command tests on Windows (#3384) | command | `hd test a.hd b.hd`. | `hd test` takes at most one FILE | Yes | One run for each file. | Opus 5.6 |

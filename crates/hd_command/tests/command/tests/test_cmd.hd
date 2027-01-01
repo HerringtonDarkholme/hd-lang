@@ -3,7 +3,7 @@
 ## returns an error (`module.testing.err-runner-source-report`), `--filter`, a
 ## warm second run, and the same output on one thread and on several
 ## (`cli.jobs.result`).
-use pkg.{Place, checkout, exits, has_native, manifest, native, place, std_lines, unix}
+use pkg.{Place, checkout, exits, has_native, manifest, native, place, std_lines}
 use pkg.cached.{Kept, linked}
 use pkg.checked.own_name
 use pkg.report.names
@@ -122,7 +122,6 @@ it("lists test objects and then the summary as JSON"):
 # with nothing on standard error would name no failing case and no reason
 # (#3269).
 it("fails with its reason when standard output refuses the report"):
-    unix("a shell joins the command to a reader that ends")
     at := sample!()
     # The reader of the pipe ends at once, so every write to it fails.
     script := "{ \"\$0\" \"\$@\"; echo \"status \$?\" >&2; } | :"
