@@ -202,7 +202,7 @@ pub(crate) fn with_engine<T>(
 }
 
 /// Writes `delivery` to the guest and publishes what it holds.
-fn deliver(caller: &mut Caller<'_, Host>, delivery: Delivery) -> hd_engine::Result<()> {
+pub(crate) fn deliver(caller: &mut Caller<'_, Host>, delivery: Delivery) -> hd_engine::Result<()> {
     if let Some(bytes) = delivery.payload {
         put_bytes(caller, &bytes)?;
     }

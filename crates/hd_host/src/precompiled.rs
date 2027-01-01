@@ -4,19 +4,53 @@
 //! cache (`code_cache::compile_image`).
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use hd_base::Hash128;
 use hd_run::{LoadError, artifact::Native};
 
 use crate::{EngineConfig, Module, NativeEngine, RuntimeProfile};
 
+/// Fast cache of the 4 standard precompiled engines (`(epochs, metered)` with
+/// default stack and no external profiler), bypassing `cache::ondemand`'s
+/// `HashMap` and `ModuleCache` which precompiled `.native` loads never use.
+fn fast_engine(config: EngineConfig) -> Result<NativeEngine, String> {
+    if config.profiler.is_none()
+        && config.compilation_jobs == 1
+        && !config.linked
+        && config.max_wasm_stack == EngineConfig::default().max_wasm_stack
+    {
+        static FAST: [OnceLock<Result<Arc<hd_engine::Engine>, String>>; 4] = [
+            OnceLock::new(),
+            OnceLock::new(),
+            OnceLock::new(),
+            OnceLock::new(),
+        ];
+        let slot = (usize::from(config.epochs) << 1) | usize::from(config.metered);
+        let engine = FAST[slot]
+            .get_or_init(|| {
+                hd_engine::Engine::new(&crate::engine_config(config))
+                    .map(Arc::new)
+                    .map_err(|e| format!("{e:#}"))
+            })
+            .as_ref()
+            .map(Arc::clone)
+            .map_err(Clone::clone)?;
+        return Ok(NativeEngine {
+            config,
+            engine,
+            profile: RuntimeProfile::Default,
+        });
+    }
+    engine_of(config)
+}
+
 /// The engine of release images: a plain run's has no epoch checks, one with
 /// a time limit or sampling needs them. The choice is in the image's key
 /// ([`precompile_key`]): an image of one choice never loads into the other's
 /// engine.
 fn engine(jobs: usize, epochs: bool) -> Result<NativeEngine, String> {
-    engine_of(EngineConfig {
+    fast_engine(EngineConfig {
         compilation_jobs: jobs,
         epochs,
         ..EngineConfig::default()
@@ -26,7 +60,7 @@ fn engine(jobs: usize, epochs: bool) -> Result<NativeEngine, String> {
 /// The engine of the compiler's own stages: a plain run's, without the
 /// program's profiler (`EngineConfig::profiler`).
 pub(crate) fn stage_engine(jobs: usize, metered: bool) -> Result<NativeEngine, String> {
-    engine_of(EngineConfig {
+    fast_engine(EngineConfig {
         compilation_jobs: jobs,
         epochs: false,
         profiler: None,
@@ -230,15 +264,16 @@ unsafe fn load_on(
         ));
     };
     let package = engine
-        .package_for(&native.metadata, &module)
+        .package_for_summary(&native.metadata, native.summary, &module)
         .map_err(|e| match e {
             LoadError::NotHd(message) | LoadError::Engine(message) => message,
         })?;
-    let module = Module(
-        Arc::new(module),
-        crate::checked_report::Report::read(&native.metadata),
-        package,
-    );
+    let report = native
+        .summary
+        .has_cycles
+        .then(|| crate::checked_report::Report::read(&native.metadata))
+        .flatten();
+    let module = Module(Arc::new(module), report, package);
     Ok((engine, module))
 }
 

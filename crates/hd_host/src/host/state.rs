@@ -242,6 +242,12 @@ impl StepHost {
 #[allow(unsafe_code)]
 unsafe impl Send for Host {}
 
+fn empty_c_libraries() -> std::sync::Arc<[crate::native::c::Library]> {
+    static EMPTY: std::sync::OnceLock<std::sync::Arc<[crate::native::c::Library]>> =
+        std::sync::OnceLock::new();
+    std::sync::Arc::clone(EMPTY.get_or_init(|| std::sync::Arc::from(Vec::new())))
+}
+
 impl Host {
     #[must_use]
     pub fn new(
@@ -271,7 +277,7 @@ impl Host {
             deadline,
             fixture: crate::profiles::State::default(),
             natives: Vec::new(),
-            c_libraries: std::sync::Arc::from(Vec::new()),
+            c_libraries: empty_c_libraries(),
             c_providers: Vec::new(),
             c_handles: Vec::new(),
             c_heap: None,

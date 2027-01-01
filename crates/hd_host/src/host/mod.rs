@@ -59,7 +59,7 @@ pub fn imports(profile: crate::RuntimeProfile) -> Vec<(&'static str, String)> {
 }
 pub use boundary::Wrapped;
 pub use link::{deadlock, define, unsupported_message};
-pub(crate) use link::{define_session, define_test};
+pub(crate) use link::{define_session, define_test, resolve_plain};
 pub(crate) use output::OutputError;
 pub(crate) use reply::{Ret, bytes, deliver_batch, handle, int_arg, text, usize_arg};
 pub use reply::{complete, heap_bytes};

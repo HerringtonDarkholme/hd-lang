@@ -44,7 +44,7 @@ pub use compile::{StageFiles, keep_stage, stage_image};
 pub use engine::{CodeStore, Config, Engine, Profiler};
 pub use error::{Error, OutOfMemory, Result};
 pub use instance::{Export, Extern, Global, Instance, Memory, MemoryAccessError, Table};
-pub use linker::{InstancePre, Linker};
+pub use linker::{DirectImport, InstancePre, Linker};
 pub use memory::{SharedMemory, WaitResult};
 pub use profile::GuestProfiler;
 pub use store::{

@@ -396,6 +396,55 @@ fn hd_jobs_one_runs_a_ten_thousand_call_chain_in_check_fmt_and_repl() {
     );
 }
 
+#[cfg(feature = "native")]
+#[test]
+fn hd_runs_prebuilt_native_directly_with_args_and_panic_frames() {
+    let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "direct-prebuilt-native");
+    std::fs::write(
+        scratch.join("hd.toml"),
+        "[package]\nname = \"app\"\n\n[capabilities]\nConsole = true\nArgs = true\n",
+    )
+    .expect("write hd.toml");
+    std::fs::create_dir_all(scratch.join("src")).expect("create src");
+    let source = "use std.cli.{Args, args}\npub fn main() -> void $ Console + Args:\n    got := args()\n    if got.len() > 0 && got[0] == \"boom\":\n        panic(\"kaboom\")\n    println(\"ok:${got.len()}\")\n";
+    std::fs::write(scratch.join("src/main.hd"), source).expect("write src/main.hd");
+    let built = hd(&scratch, &["build", "--release", "--engine", "native"]);
+    assert!(
+        built.status.success(),
+        "build failed: {}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let image = "build/release/app.native";
+
+    // Plain run with `-- ARGS` uses the direct `.native` fast path.
+    let ok = hd(&scratch, &["--engine", "native", image, "--", "a", "b"]);
+    assert!(
+        ok.status.success(),
+        "run failed: {}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&ok.stdout), "ok:2\n");
+
+    // Panic still prints source line frames from cold metadata.
+    let panicked = hd(&scratch, &["--engine", "native", image, "--", "boom"]);
+    assert_eq!(panicked.status.code(), Some(3));
+    let stderr = String::from_utf8_lossy(&panicked.stderr);
+    assert!(stderr.contains("kaboom"), "{stderr}");
+    assert!(stderr.contains("src/main.hd:5"), "{stderr}");
+
+    // `--cap` falls back cleanly through the CLI stage and refuses to start.
+    let denied = hd(
+        &scratch,
+        &["--engine", "native", "--cap", "Args=false", image],
+    );
+    assert_eq!(denied.status.code(), Some(101));
+    let denied_err = String::from_utf8_lossy(&denied.stderr);
+    assert!(
+        denied_err.contains("denied-capability") && denied_err.contains("Args"),
+        "{denied_err}"
+    );
+}
+
 mod in_hd;
 #[cfg(feature = "native")]
 mod native_companion;

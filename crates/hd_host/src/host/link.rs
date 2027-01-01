@@ -2,7 +2,9 @@ use hd_base::HashSet;
 use hd_base::wire::{Reader, Writer};
 use hd_host_abi::messages;
 
-use hd_engine::{Caller, FuncType, Linker, Val, ValType};
+use hd_engine::{
+    Caller, DirectImport, FuncType, ImportType, Linker, StoreContextMut, Val, ValType,
+};
 use hd_run::durable::op;
 use hd_run::journal::{self, Recorder, read_handles, tag};
 
@@ -25,6 +27,94 @@ pub fn deadlock(host: &mut Host) -> hd_engine::Error {
 #[must_use]
 pub fn capability(module: &str) -> Option<&str> {
     module.strip_prefix("hd:")
+}
+
+/// Resolves a single import for a plain (non-durable, non-session,
+/// non-package-hosted) run directly without building `Linker` hash maps,
+/// `defined` sets, or `boundary::Site` string allocations.
+///
+/// cost: O(1) per import, zero hash tables or string clones.
+pub(crate) fn resolve_plain(
+    ctx: &mut StoreContextMut<'_, Host>,
+    import: &ImportType<'_>,
+    profile: RuntimeProfile,
+) -> hd_engine::Result<DirectImport<Host>> {
+    let (m, n) = (import.module(), import.name());
+    let Some(kind) = Kind::with_profile(m, n, profile) else {
+        return Err(hd_engine::Error::msg(unsupported_message(m, n)));
+    };
+    if matches!(kind, Kind::Rt(super::kind::Rt::Heap)) {
+        let Some(ty) = import.ty().memory().cloned() else {
+            return Err(hd_engine::Error::msg(format!(
+                "the import `{m}` `{n}` is not a memory"
+            )));
+        };
+        let heap = match ctx.data().workers.heap.clone() {
+            Some(heap) => heap,
+            None => hd_engine::SharedMemory::new(ctx.engine(), ty)?,
+        };
+        ctx.data_mut().workers.heap = Some(heap.clone());
+        return Ok(DirectImport::Extern(heap.into()));
+    }
+    let Some(ty) = import.ty().func().cloned() else {
+        return Err(hd_engine::Error::msg(format!(
+            "the import `{m}` `{n}` is not a function"
+        )));
+    };
+    let mut rvals = [ValType::I32; 2];
+    let mut rlen: usize = 0;
+    let mut extra = false;
+    for v in ty.results() {
+        if rlen < 2 {
+            rvals[rlen] = v;
+        } else {
+            extra = true;
+        }
+        rlen += 1;
+    }
+    let valid_results = !extra && kind.takes_results(&rvals[..rlen]);
+    let record_skip = kind.record() == Record::Skip;
+    Ok(DirectImport::SyncFunc(
+        ty,
+        Box::new(move |mut caller, params, out| {
+            if !valid_results {
+                return Err(
+                    Stop::Contract("host import has an unexpected signature".into()).into(),
+                );
+            }
+            if !record_skip {
+                caller.data_mut().calls += 1;
+            }
+            let Ret {
+                value,
+                payload,
+                directory,
+                server,
+            } = call(kind, &mut caller, params)?;
+            match (value, out) {
+                (Value::Void, []) => {}
+                (Value::Int(v), [one]) => *one = int_val(rvals[0], v),
+                (Value::F64(v), [one]) => *one = Val::F64(v.to_bits()),
+                (Value::Pair(s, v), [a, b]) => {
+                    *a = int_val(rvals[0], i64::from(s));
+                    *b = int_val(rvals[1], i64::from(v));
+                }
+                _ => {
+                    return Err(
+                        Stop::Contract("host import has an unexpected signature".into()).into(),
+                    );
+                }
+            }
+            boundary::deliver(
+                &mut caller,
+                Delivery {
+                    payload,
+                    directory,
+                    server,
+                },
+            )
+        }),
+    ))
 }
 
 /// Defines each import of `module` in `linker` not already in `defined`,

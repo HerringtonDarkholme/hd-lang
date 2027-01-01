@@ -32,7 +32,8 @@ pub use grant::{
 };
 pub use hd_base::path::{canonicalize, plain_path};
 pub use imports::{
-    cut_section, line_sections, metadata_projection, module_exports, module_imports, sections_of,
+    StartupSummary, cut_section, line_sections, metadata_projection, module_exports,
+    module_imports, sections_of,
 };
 
 /// A frame of an engine's backtrace: function index, module byte offset.

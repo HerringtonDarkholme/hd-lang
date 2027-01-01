@@ -152,8 +152,9 @@ impl Kind {
     /// that never waits by its own name, one that may by `.start` and
     /// `.finish`.
     fn host(module: &str, name: &str) -> Option<Kind> {
+        let target = Trait::from_key(module.strip_prefix("hd:")?)?;
         METHODS.iter().find_map(|method| {
-            if method.trait_.module() != module {
+            if method.trait_ != target {
                 return None;
             }
             let finish = if method.waits {
@@ -220,16 +221,16 @@ impl Kind {
     }
 
     fn of(module: &str, name: &str) -> Option<Kind> {
+        if matches!(module, "hd:rt" | "hd:prim") {
+            return RUNTIME
+                .iter()
+                .find(|(m, n, _)| *m == module && *n == name)
+                .map(|(_, _, kind)| *kind);
+        }
         if Self::runner(module) {
             return None;
         }
-        if let Some(kind) = Self::host(module, name) {
-            return Some(kind);
-        }
-        RUNTIME
-            .iter()
-            .find(|(m, n, _)| *m == module && *n == name)
-            .map(|(_, _, kind)| *kind)
+        Self::host(module, name)
     }
 
     /// The module and name of every import a run with `profile` defines:
