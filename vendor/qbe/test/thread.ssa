@@ -114,11 +114,160 @@ function w $null(w %a) {
 	ret 20
 }
 
+# a && b, where b reads at p only if a holds: the way that knows a to be 0 jumps
+# past b, and the other way leaves b alone to test
+export
+function w $word(l %p, w %n, l %q) {
+@start
+	%a =w ceqw %n, 2
+	jnz %a, @here, @there
+@here
+	%at =l copy %p
+	jmp @read
+@there
+	%at =l copy %q
+@read
+	%h =w loaduh %at
+	%b =w ceqw %h, 26217
+	%c =w and %a, %b
+	jnz %c, @yes, @no
+@yes
+	ret 1
+@no
+	ret 0
+}
+
+# the same of a condition that may be another number than 1, and a value that
+# the block reads and something after it takes
+export
+function w $bits(l %p, w %n, l %q) {
+@start
+	%a =w and %n, 6
+	jnz %a, @here, @there
+@here
+	%at =l copy %p
+	jmp @read
+@there
+	%at =l copy %q
+@read
+	%h =w loadub %at
+	%c =w and %a, %h
+	jnz %c, @yes, @no
+@yes
+	%r =w add %h, 100
+	ret %r
+@no
+	ret %h
+}
+
+# one of three numbers, as for the first items of two tuples: if it is 1 then
+# another one takes its place, and then each is tested for. A way that sets it
+# goes at once to its end
+export
+function w $ways(w %a, w %b, w %c, w %d) {
+@start
+	%x =w csltw %a, %b
+	jnz %x, @below, @notbelow
+@below
+	%r =w copy 0
+	jmp @first
+@notbelow
+	%x =w csltw %b, %a
+	jnz %x, @above, @same
+@above
+	%r =w copy 2
+	jmp @first
+@same
+	%r =w copy 1
+@first
+	%o =w copy %r
+	%t =w ceqw %o, 1
+	jnz %t, @again, @which
+@again
+	%x =w csltw %d, %c
+	%y =w csltw %c, %d
+	%x =w add %x, 1
+	%o =w sub %x, %y
+@which
+	%t =w ceqw %o, 3
+	jnz %t, @never, @known
+@never
+	hlt
+@known
+	jnz %o, @two, @zero
+@two
+	ret 12
+@zero
+	ret 10
+}
+
+# what is known in front of a loop leaves the loop its one way in
+export
+function w $loop(w %n) {
+@start
+	%i =w copy 0
+	%s =w copy 0
+@test
+	%c =w csltw %i, 5
+	jnz %c, @body, @end
+@body
+	%s =w add %s, %n
+	%i =w add %i, 1
+	jmp @test
+@end
+	ret %s
+}
+
+# one of two words: a block that loads goes on to one that tests, and the way
+# that knows the answer passes both
+export
+function w $either(l %p, w %n, l %q) {
+@start
+	%a =w ceqw %n, 2
+	jnz %a, @here, @there
+@here
+	%at =l copy %p
+	jmp @read
+@there
+	%at =l copy %q
+@read
+	%h =w loaduh %at
+	%b =w ceqw %h, 26217
+	%r =w and %a, %b
+	jnz %r, @found, @more
+@found
+	%r =w copy 1
+	jmp @which
+@more
+	%a =w ceqw %n, 3
+	jnz %a, @here3, @there3
+@here3
+	%at =l copy %p
+	jmp @read3
+@there3
+	%at =l copy %q
+@read3
+	%h =w loaduh %at
+	%b =w ceqw %h, 29295
+	%r =w and %a, %b
+	jmp @which
+@which
+	%t =w copy %r
+	jnz %t, @yes, @no
+@yes
+	ret 1
+@no
+	ret 0
+}
+
 # >>> driver
 # #include <math.h>
 # extern int both(int, int), not(long, long, double, double);
 # extern int null(int);
 # extern int less(double, double), truth(int, char *);
+# extern int ways(int, int, int, int), loop(int);
+# extern int either(void *, int, void *);
+# extern int word(void *, int, void *), bits(void *, int, void *);
 # int main() {
 # 	char b[2] = {0, 1};
 # 	if (both(0, 9) != 20 || both(5, 9) != 10 || both(5, 7) != 20) return 1;
@@ -128,7 +277,24 @@ function w $null(w %a) {
 # 	if (not(3, 2, NAN, 1) != 076) return 5;
 # 	if (less(1, 2) != 1 || less(2, 1) != 0 || less(NAN, 1) != 0) return 6;
 # 	if (truth(0, b) != 10 || truth(256, b+1) != 101) return 7;
-# 	if (null(0) != 10 || null(8) != 20) return 8;
+# 	if (null(0) != 10 || null(8) != 20) return 20;
+# 	if (word("if", 2, 0) != 1 || word("of", 2, 0) != 0) return 8;
+# 	if (word(0, 3, "if") != 0) return 9;
+# 	if (bits("\4", 4, 0) != 104 || bits("\2", 4, 0) != 2) return 10;
+# 	if (bits(0, 1, "\7") != 7) return 11;
+# 	if (ways(1, 1, 1, 2) != 10 || ways(1, 1, 2, 2) != 12) return 13;
+# 	if (ways(1, 2, 0, 0) != 10 || ways(2, 1, 0, 0) != 12) return 14;
+# 	if (loop(7) != 35) return 15;
+# 	if (either("if", 2, 0) != 1 || either("or", 3, "of") != 1) return 17;
+# 	if (either("or", 2, "or") != 0 || either(0, 4, "or") != 0) return 18;
+# #if defined(OBJ) && defined(__x86_64__)
+# 	/* two compares and their jumps, no setcc */
+# 	unsigned char *f = (unsigned char *)word, *q;
+# 	for (q=f; *q!=0xc3; q++)
+# 		if (q[0] == 0x0f && (q[1] & 0xf0) == 0x90) return 12;
+# 	for (q=(unsigned char *)either; *q!=0xc3; q++)
+# 		if (q[0] == 0x0f && (q[1] & 0xf0) == 0x90) return 19;
+# #endif
 # 	return 0;
 # }
 # <<<

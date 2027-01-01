@@ -21,7 +21,7 @@ in each crate's `Cargo.toml`.
 | `hd_cache` | Cache keys, entry framing, memory and disk stores | [Cache](hd_cache/DESIGN.md#5-cache) |
 | `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_host/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
 | `hd_host` | The host of the native engine: its providers, and the runs of programs, tests and stages | [Runtime and host interface](hd_host/DESIGN.md) |
-| `hd_engine` | hd's own engine for Wasm modules: machine code by the vendored QBE, and the runtime that runs it | [Native Engine](#native-engine) |
+| `hd_engine` | (the package `hd_native_engine`) hd's own engine for Wasm modules: machine code by the vendored QBE, and the runtime that runs it | [Native Engine](#native-engine) |
 | `hd_driver` | The host of a run, whose steps `selfhost/src/driver` decides: the sources, the bytes and the store (`host`) and the threads (`sched`); and what tests and tools read of a typed body (`tir`) and of the module (`wasm`) | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview), [resolution](../docs/compiler/resolution.md), [TIR](../docs/compiler/tir.md#41311-the-typed-ir-tir), [optimizer](../docs/compiler/optimizer.md), [Wasm](../docs/compiler/wasm.md#23-linear-memory-layout), [scheduler](../docs/compiler/scheduler.md) |
 | `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |
@@ -103,7 +103,7 @@ run unchanged.
 ```sh
 cargo test --workspace --all-features    # everything, as CI runs it
 cargo test --features native             # default members plus the engine
-cargo test -p hd_engine                  # each instruction against Node, and traces
+cargo test -p hd_native_engine           # each instruction against Node, and traces
 cargo test -p hd_host            # the host alone
 HD_CONFORMANCE_ENGINE=native cargo test --features native -p hd_driver --test conformance
 ```

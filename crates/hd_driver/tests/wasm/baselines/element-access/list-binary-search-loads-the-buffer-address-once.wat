@@ -36,34 +36,19 @@
           i32.lt_u
           local.get $t0
           local.get $x
-          i32.eq
-          i32.const 1
-          i32.shl
-          i32.or
+          i32.gt_u
           local.set $t0
-          block
-            block
-              block
-                block
-                  local.get $t0
-                  i32.const 1
-                  i32.and
-                  br_if 0
-                  local.get $t0
-                  br_if 2
-                  br 1
-                end
-                local.get $middle
-                i32.const 1
-                i32.add
-                local.set $left
-                br 2
-              end
-              local.get $middle
-              local.set $right
-              br 1
-            end
-            br 3
+          if
+            local.get $middle
+            i32.const 1
+            i32.add
+            local.set $left
+          else
+            local.get $t0
+            i32.eqz
+            br_if 3
+            local.get $middle
+            local.set $right
           end
           br 0
         end

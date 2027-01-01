@@ -8,6 +8,7 @@
 use std.collections.Set
 use std.testing.{assert, assert_equal}
 
+use pkg.opt.always_some
 use pkg.opt.builds.optimizes
 use pkg.hash.xxh3.Hash128
 use pkg.inline.allocations.{CallMemory, Memory as Allocations, remove_allocations}
@@ -26,6 +27,7 @@ use pkg.opt.known_variant.state.Check
 use pkg.opt.pipeline.pipeline
 use pkg.opt.sroa.run as split
 use pkg.opt.steps.{
+    ALWAYS_SOME,
     CONSTANT_LOCALS,
     CONTROL,
     DISCARD_DEAD,
@@ -50,6 +52,7 @@ use pkg.opt.steps.{
     SPECIALIZE,
     SROA,
     TAG_MAP,
+    THREE_WAY,
     UNROLL,
     gates,
     H_THREADED,
@@ -61,6 +64,8 @@ use pkg.opt.structures.env.Cx
 use pkg.opt.structures.fake.Nothing
 use pkg.opt.structures.specialize.drop_unread_records
 use pkg.opt.tag_map
+use pkg.opt.three_way
+use pkg.opt.three_way.Order
 use pkg.opt.types.Types
 use pkg.opt.unroll
 use pkg.own.full_copy.motion
@@ -120,6 +125,10 @@ pub trait Questions:
     fn fold_initializers(&self, pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128
     ## The name of the local that holds a constructor's payload.
     fn ctor_payload(&self) -> u32
+    ## What a call of `callee` that gives a `t` says of the order of two numbers.
+    fn order(&self, callee: &Callee, t: u32) -> Order?
+    ## Whether a call of `callee` gives the `char?` of a number.
+    fn scalar(&self, callee: &Callee) -> bool
 
 pub struct Cleaner:
     pub cx: Cx
@@ -429,9 +438,17 @@ impl Cleaner:
         )
         bits := self.usize_bits()
         let hash = self.prune_result_guards(b, first)?
+        ask := self.ask
+        order := fn(c: &Callee, t: u32) -> Order?: ask.order(c, t)
+        # What its fold sweeps after these two.
+        let ordered = false
+        if optimizes() && gates.runs_on(ALWAYS_SOME, base):
+            ordered = always_some.run(b, order, fn(c: &Callee) -> bool: ask.scalar(c))?
         if optimizes() && gates.runs_on(SROA, base):
             types := Known { ask: self.ask, cx: self.cx.clone(), pool: .Some(pool) }
             _ := split(b, &types, gates.knobs().cold_spill)?
+        if optimizes() && gates.runs_on(THREE_WAY, base):
+            ordered = three_way.run(b, order, bits)? || ordered
         types := Known { ask: self.ask, cx: self.cx.clone() }
         # A match on an inlined body's constructors jumps to its arms.
         if optimizes() && gates.runs_on(KNOWN_CTOR, base):
@@ -451,6 +468,7 @@ impl Cleaner:
                 writes := fn(c: &Callee) -> bool: ask.declared_write(c)
                 access := fn(c: &Callee) -> Check?: check(&cx, c)
                 known = known_variant.run(b, writes, access, bits)
+            known = known || ordered
             changed = self.fold(b, known, &mut values)
             # Only the final instance grows: a priced copy cannot expand again
             # in each parent. Running after the first fold lets constant
@@ -568,6 +586,12 @@ struct Given:
     guards: List[u32] = []
 
 impl Questions for Given:
+    fn order(&self, _callee: &Callee, _t: u32) -> Order?:
+        .None
+
+    fn scalar(&self, _callee: &Callee) -> bool:
+        false
+
     fn holds_drop(&self, _t: u32) -> bool:
         false
 

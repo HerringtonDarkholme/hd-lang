@@ -49,94 +49,57 @@
       i32.store $heap offset=16
       loop
         block
-          local.get $t2
-          local.get $t3
-          i32.ge_u
-          if
-            i32.const 1114112
-            local.set $t1
-            br 1
-          end
-          local.get $t2
-          local.get $t4
-          i32.ge_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $t5
-          local.get $t2
-          i32.add
-          i32.load8_u $heap
-          local.tee $t1
-          i32.const 128
-          i32.lt_u
-          if
-            local.get $t2
-            i32.const 1
-            i32.add
-            local.set $t2
-            local.get $t1
-            i32.const 1114111
-            i32.le_u
-            local.get $t1
-            i32.const 55296
-            i32.sub
-            i32.const 2047
-            i32.gt_u
-            i32.and
-            local.set $t6
-            local.get $t1
-            i32.const 1114112
-            local.get $t6
-            select
-            local.set $t1
-            br 1
-          end
-          local.get $t5
-          local.get $t4
-          local.get $t2
-          local.get $t1
-          call $next_non_ascii
-          local.set $t1
-          local.set $t2
-          local.get $t1
-          i32.const 1114111
-          i32.le_u
-          local.get $t1
-          i32.const 55296
-          i32.sub
-          i32.const 2047
-          i32.gt_u
-          i32.and
-          local.set $t6
-          local.get $t1
-          i32.const 1114112
-          local.get $t6
-          select
-          local.set $t1
-        end
-        block
           block
+            block
+              block
+                local.get $t2
+                local.get $t3
+                i32.ge_u
+                br_if 2
+                local.get $t2
+                local.get $t4
+                i32.ge_u
+                if
+                  call $rt:panic'2
+                  unreachable
+                end
+                local.get $t5
+                local.get $t2
+                i32.add
+                i32.load8_u $heap
+                local.tee $t1
+                i32.const 128
+                i32.lt_u
+                if
+                  local.get $t2
+                  i32.const 1
+                  i32.add
+                  local.set $t2
+                  br 2
+                end
+                local.get $t5
+                local.get $t4
+                local.get $t2
+                local.get $t1
+                call $next_non_ascii
+                local.set $t1
+                local.set $t2
+                br 1
+              end
+            end
             local.get $t1
-            i32.const 1114112
-            i32.ne
-            i32.eqz
-            br_if 0
-            local.get $t1
-            local.tee $t6
             i32.const 128
             i32.lt_u
             if (result i32)
               i32.const 1
             else
-              local.get $t6
+              local.get $t1
               i32.const 2048
               i32.lt_u
               if (result i32)
                 i32.const 2
               else
-                local.get $t6
+                local.get $t1
                 i32.const 65536
                 i32.lt_u
                 local.set $t6
@@ -178,17 +141,19 @@
             i32.store $heap offset=16
             br 1
           end
-          local.get $t0
-          i32.const 8
-          i32.add
-          call $"impl ByteBuffer for List[u8].take_text"
-          local.get $t0
-          i32.const 8
-          i32.add
-          call $"impl[T] Drop for Buffer[T].drop[u8]"
-          local.set $t1
-          local.set $t6
-          br 2
+          block
+            local.get $t0
+            i32.const 8
+            i32.add
+            call $"impl ByteBuffer for List[u8].take_text"
+            local.get $t0
+            i32.const 8
+            i32.add
+            call $"impl[T] Drop for Buffer[T].drop[u8]"
+            local.set $t1
+            local.set $t6
+            br 3
+          end
         end
         br 0
       end
@@ -259,94 +224,57 @@
       i32.store $heap offset=16
       loop
         block
-          local.get $t2
-          local.get $t3
-          i32.ge_u
-          if
-            i32.const 1114112
-            local.set $t1
-            br 1
-          end
-          local.get $t2
-          local.get $t4
-          i32.ge_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $t5
-          local.get $t2
-          i32.add
-          i32.load8_u $heap
-          local.tee $t1
-          i32.const 128
-          i32.lt_u
-          if
-            local.get $t2
-            i32.const 1
-            i32.add
-            local.set $t2
-            local.get $t1
-            i32.const 1114111
-            i32.le_u
-            local.get $t1
-            i32.const 55296
-            i32.sub
-            i32.const 2047
-            i32.gt_u
-            i32.and
-            local.set $t6
-            local.get $t1
-            i32.const 1114112
-            local.get $t6
-            select
-            local.set $t1
-            br 1
-          end
-          local.get $t5
-          local.get $t4
-          local.get $t2
-          local.get $t1
-          call $next_non_ascii
-          local.set $t1
-          local.set $t2
-          local.get $t1
-          i32.const 1114111
-          i32.le_u
-          local.get $t1
-          i32.const 55296
-          i32.sub
-          i32.const 2047
-          i32.gt_u
-          i32.and
-          local.set $t6
-          local.get $t1
-          i32.const 1114112
-          local.get $t6
-          select
-          local.set $t1
-        end
-        block
           block
+            block
+              block
+                local.get $t2
+                local.get $t3
+                i32.ge_u
+                br_if 2
+                local.get $t2
+                local.get $t4
+                i32.ge_u
+                if
+                  call $rt:panic'2
+                  unreachable
+                end
+                local.get $t5
+                local.get $t2
+                i32.add
+                i32.load8_u $heap
+                local.tee $t1
+                i32.const 128
+                i32.lt_u
+                if
+                  local.get $t2
+                  i32.const 1
+                  i32.add
+                  local.set $t2
+                  br 2
+                end
+                local.get $t5
+                local.get $t4
+                local.get $t2
+                local.get $t1
+                call $next_non_ascii
+                local.set $t1
+                local.set $t2
+                br 1
+              end
+            end
             local.get $t1
-            i32.const 1114112
-            i32.ne
-            i32.eqz
-            br_if 0
-            local.get $t1
-            local.tee $t6
             i32.const 128
             i32.lt_u
             if (result i32)
               i32.const 1
             else
-              local.get $t6
+              local.get $t1
               i32.const 2048
               i32.lt_u
               if (result i32)
                 i32.const 2
               else
-                local.get $t6
+                local.get $t1
                 i32.const 65536
                 i32.lt_u
                 local.set $t6
@@ -388,17 +316,19 @@
             i32.store $heap offset=16
             br 1
           end
-          local.get $t0
-          i32.const 8
-          i32.add
-          call $"impl ByteBuffer for List[u8].take_text"
-          local.get $t0
-          i32.const 8
-          i32.add
-          call $"release_value[std.rt.memory.Buffer[u8]]"
-          local.set $t1
-          local.set $t6
-          br 2
+          block
+            local.get $t0
+            i32.const 8
+            i32.add
+            call $"impl ByteBuffer for List[u8].take_text"
+            local.get $t0
+            i32.const 8
+            i32.add
+            call $"release_value[std.rt.memory.Buffer[u8]]"
+            local.set $t1
+            local.set $t6
+            br 3
+          end
         end
         br 0
       end
