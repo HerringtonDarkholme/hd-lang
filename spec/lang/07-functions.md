@@ -104,9 +104,17 @@ fn invalid(flag: bool) -> i32:
 ```text mixed lang/functions/declarations/void-body-drops-its-last-value.hd|lang/functions/declarations/void-body-ends-in-a-must-use-value.hd
 fn first() -> i32?: .Some(1)
 
-fn note(seen: &mut Map[string, i32]) -> void:
-    seen["a"] = 1
-    seen.len()  # valid: the length is dropped
+struct Counter:
+    n: i32
+
+impl Counter:
+    fn next(&mut self) -> i32:
+        self.n += 1
+        self.n
+
+fn twice(counter: &mut Counter) -> void:
+    counter.next()
+    counter.next()  # valid: the number is dropped
 
 fn skip() -> void:
     first()  # error: discarded-must-use-value
@@ -976,12 +984,13 @@ struct Point:
     x: i32
     y: i32
 
-fn sums(pairs: List[(i32, i32)], points: List[Point]) -> List[i32]:
-    _ := pairs.map(fn((a, b)): a + b)
-    points.map(fn(Point { x, y }): x + y)
+fn on[T, R](value: T, f: fn(T) -> R) -> R:
+    f(value)
 
-fn firsts(found: List[i32?]) -> List[i32]:
-    found.map(fn(.Some(x)): x)  # error: refutable-let-pattern
+fn first() -> i32:
+    _ := on((1, 2), fn((a, b)): a + b)
+    _ := on(Point { x: 3, y: 4 }, fn(Point { x, y }): x * y)
+    on(.Some(1), fn(.Some(x)): x)  # error: refutable-let-pattern
 ```
 
 1. r[fn.closure.param-pattern] A parameter pattern matches the argument as a `let` pattern matches an initializer of the parameter's type, under [Let Patterns](06-control-flow.md#let-patterns).

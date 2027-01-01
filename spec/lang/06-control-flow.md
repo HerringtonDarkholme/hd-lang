@@ -160,10 +160,17 @@ fn size(shape: Shape) -> i32:
 4. r[flow.if.let.irrefutable] An [irrefutable](#r-flow.let.irrefutable) pattern in a let condition is an error, with or without `else`. Error: `unreachable-match-arm`.
 
 ```text mixed lang/control-flow/conditional-expressions/if-let-irrefutable.hd|lang/control-flow/conditional-expressions/if-let-on-a-bool.hd
-fn invalid(pair: (i32, i32), ready: bool) -> i32:
-    if let (low, high) = pair:  # error: unreachable-match-arm
-        return low + high
-    if let .Some(x) = ready:    # error: missing-contextual-enum-type
+struct Point:
+    x: i32
+    y: i32
+
+fn sum(point: Point) -> i32:
+    if let Point { x, y } = point:  # error: unreachable-match-arm
+        return x + y
+    0
+
+fn read(ready: bool) -> i32:
+    if let .Some(x) = ready:  # error: missing-contextual-enum-type
         return x
     0
 ```

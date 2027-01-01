@@ -449,7 +449,7 @@ fn read(id: i32) -> i32:
 2. r[names.let-condition.not-outside] No other part of the `if` or `while` sees them: not the matched expression, a later condition, a later branch or `else`. Nor does what follows it. The name means there what it means outside the whole expression.
 
 ```text mixed lang/names/local-bindings/let-condition-scope.hd|lang/names/local-bindings/let-condition-name-in-else.hd
-fn invalid(found: i32?) -> i32:
+fn other(found: i32?) -> i32:
     if let .Some(value) = found:
         value
     else:

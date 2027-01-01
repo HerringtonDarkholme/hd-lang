@@ -1864,8 +1864,10 @@ fn names(scores: Map[string, i32]) -> List[string]:
 > so a same-line suite may hold the loop.
 
 ```text error-fragment lang/grammar/control-flow-expressions/let-condition-after-and.hd
-if ready && let .Some(line) = next:  # error: syntax-error
-    println(line)
+fn read(ready: bool, next: i32?) -> i32:
+    if ready && let .Some(n) = next:  # error: syntax-error
+        return n
+    0
 ```
 
 > **Why.** One pattern and one value make one test, whose end is the `:`.
