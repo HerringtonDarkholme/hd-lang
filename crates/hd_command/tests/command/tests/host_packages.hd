@@ -187,8 +187,10 @@ it("chooses the instructions by the engine of the provider", timeout=3minutes):
             assert_equal(own, !portable_code, "$command with $provider")
         assert_equal(!modules.is_empty(), links, "$command with $provider")
         # One link gives the program for each engine.
-        made := names!(trace).filter(fn(name): name == "link: program").len()
-        assert_equal(made, if checks: 1 else: 0, "$command with $provider")
+        did := names!(trace)
+        made := did.filter(fn(name): name == "link: program").len()
+        missed := did.filter(fn(name): name.starts_with("count miss")).join(", ")
+        assert_equal(made, if checks: 1 else: 0, "$command with $provider: $missed")
         if portable.is_empty():
             portable = modules
         else if portable_code:
