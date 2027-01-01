@@ -84,6 +84,7 @@ use pkg.tir.tag.{
     DROP,
     FLAG_CLEAR,
     FLAG_SET,
+    LOAN_CLOSE,
     HOLE,
     MATCH,
     OWN_LOANS,
@@ -168,7 +169,11 @@ fn block_len(b: &Body, blk: u32) -> u32:
 fn statement_syn(b: &Body, blk: u32, pos: u32) -> u32:
     if pos >= block_len(b, blk):
         return b.syn[usize(blk)]
-    b.syn[usize(b.extra[usize(b.a[usize(blk)]) + 1 + usize(pos)])]
+    b.syn[usize(stated(b, blk, pos))]
+
+# Statement `pos` of `blk`, which has one there.
+fn stated(b: &Body, blk: u32, pos: u32) -> u32:
+    b.extra[usize(b.a[usize(blk)]) + 1 + usize(pos)]
 
 fn value_place(b: &mut Body, v: u32) -> u32:
     push_record(b, &[ROOT_VALUE, v])
@@ -256,11 +261,14 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, 
         &*ops,
         fn(op: &Use) -> bool: op.role != .Dropped && owned[usize(op.value)]
     )
-    rooted_accesses(b, &cache.topo, &*ops, &mut acc)
+    roots := read_locals(b, &cache.topo)
+    rooted_accesses(b, &cache.topo, &*ops, &roots, &mut acc)
     t := nest(b, &cache.topo)
+    lent_until := loan_ends(b, &cache.topo, &t)
+    loan_accesses(b, &cache.topo, &lent_until, &roots, &framed, &mut acc)
     let mut drops = Drops {}
-    values(b, &cache.topo, &t, cx, &mut at, &owned, &uses, &mut drops, &mut ed)?
-    locals(b, &cache.topo, &t, cx, acc, &mut drops, &mut ed)
+    values(b, &cache.topo, &t, cx, &mut at, &owned, &uses, &lent_until, &mut drops, &mut ed)?
+    locals(b, &cache.topo, &t, cx, acc, &lent_until, &mut drops, &mut ed)
     # Youngest first where several follow one statement, so a binding that
     # borrows from an older value is dropped before that value.
     drops.after.sort_by_key(fn(a: &After) -> (u32, u32, u32): (a.blk, a.pos, ~a.age))
@@ -342,18 +350,37 @@ fn sources(b: &Body, named: &Named, uses: &UseRows, i: usize) -> List[u32]:
 # Rust walks the chain again from each value on it.
 fn lent_spans(
     b: &Body,
+    topo: &Topology,
     t: &Nest,
     cx: *dyn OwnCx,
     named: &Named,
     owned: &List[bool],
     uses: &UseRows,
+    ends: &LoanEnds,
 ) -> List[Span]:
     let mut out: List[Span] = [for _ in 0..b.len() => Span {}]
     decides := deciders(b, cx)
     let k = b.len()
     while k > 0:
         k -= 1
+        for (first, last) in ends.of(k):
+            out[k].join(t.entry[usize(first)], t.entry[usize(last)])
+        # A loan that a later round of a loop ends, or the code after it, outlives
+        # the value: what it lends is kept by a local then.
+        if out[k].lo <= out[k].hi:
+            around := topo.blk[k]
+            if (
+                around == NONE
+                || out[k].lo < t.entry[usize(around)]
+                || out[k].hi > t.exit[usize(around)]
+            ):
+                out[k] = Span {}
         if !owned[k]:
+            # What a loan goes through, up to the value that owns it.
+            if out[k].lo <= out[k].hi && (b.tags[k] == READ || b.tags[k] == REF):
+                let (lo, hi) = (out[k].lo, out[k].hi)
+                for r in view(b, b.a[k]).value():
+                    out[usize(r)].join(lo, hi)
             continue
         for x in uses.from(word(k))..uses.to(word(k)):
             u := usize(uses.user[x])
@@ -378,10 +405,11 @@ fn values(
     at: &mut Shared,
     owned: &List[bool],
     uses: &UseRows,
+    ends: &LoanEnds,
     drops: &mut Drops,
     ed: &mut Edits,
 ) -> Result[void, string]:
-    let mut spans = lent_spans(b, t, cx, &*at.of(b, cx), owned, uses)
+    let mut spans = lent_spans(b, topo, t, cx, &*at.of(b, cx), owned, uses, ends)
     # Rule 7: a raw use of an address made from a value's own memory uses
     # that value.
     for (v, i) in viewed_values(b, cx, at):
@@ -423,7 +451,7 @@ fn values(
             )
             ed.rewrite(u, op.at, copy)
         place := value_place(b, v)
-        after(b, drops, &h, v, place)
+        after(b, ends, drops, &h, v, place)
         drops.items.push(Item { blk: h.blk, what: v, first: h.first, last: h.last })
     .Ok(())
 
@@ -436,12 +464,12 @@ fn consumed(b: &Body, topo: &Topology, cx: *dyn OwnCx, own: u32, u: u32, op: &Us
         return .None
     .Some(if tail: block_len(b, own) else: topo.pos[usize(u)])
 
-fn after(b: &Body, drops: &mut Drops, h: &Home, age: u32, what: u32) -> void:
+fn after(b: &Body, ends: &LoanEnds, drops: &mut Drops, h: &Home, age: u32, what: u32) -> void:
     len := block_len(b, h.blk)
     drops.after.push(
         After {
             blk: h.blk,
-            pos: if h.last + 1 < len: h.last + 1 else: len,
+            pos: if h.last + 1 < len: ends.after(b, h.blk, h.last + 1) else: len,
             age,
             what,
             syn: statement_syn(b, h.blk, h.last),
@@ -521,6 +549,7 @@ fn locals(
     t: &Nest,
     cx: *dyn OwnCx,
     named: List[(u32, u32, u32)],
+    ends: &LoanEnds,
     drops: &mut Drops,
     ed: &mut Edits,
 ) -> void:
@@ -558,7 +587,7 @@ fn locals(
                 end += 1
             placed[usize(l)] = s
             if owned[usize(l)]:
-                place_local(b, topo, t, &acc, k, end, entry[usize(l)] == s, drops)
+                place_local(b, topo, t, &acc, k, end, entry[usize(l)] == s, ends, drops)
             k = end
         # An entry local with no access is dropped at its body's start.
         for y in e0..e:
@@ -579,6 +608,7 @@ fn place_local(
     from: usize,
     to: usize,
     entry: bool,
+    ends: &LoanEnds,
     drops: &mut Drops,
 ) -> void:
     let (s, l, first) = acc[from]
@@ -597,7 +627,7 @@ fn place_local(
     h := match inner:
         .Some(h) => h
         .None => home_in(b, topo, t, root, first, &span)
-    after(b, drops, &h, if entry: 0 else: first, l | BARE_LOCAL)
+    after(b, ends, drops, &h, if entry: 0 else: first, l | BARE_LOCAL)
     drops.exits.push((s, l))
     if !entry:
         drops.items.push(Item { blk: h.blk, what: l | BARE_LOCAL, first: 0, last: h.last })
@@ -711,9 +741,9 @@ fn rooted_accesses(
     b: &Body,
     topo: &Topology,
     ops: &OperandTable,
+    roots: &List[u32],
     acc: &mut List[(u32, u32, u32)],
 ) -> void:
-    roots := read_locals(b, topo)
     for i in 0..b.len():
         if topo.blk[i] == NONE:
             continue
@@ -727,6 +757,94 @@ fn rooted_accesses(
             v := usize(ops.uses[k].value)
             if b.tags[v] == READ && b.b[v] == READ_BORROW && roots[v] < OPEN:
                 acc.push((topo.sub[i], roots[v], word(i)))
+
+# Per value that a `LoanBegin` lends, the first and the last `LoanClose` of its
+# loans in the tree's order, or `NONE`. Empty for a body that ends no loan.
+#
+# A loan's end writes to each object that the place of the value lent goes
+# through, and to the one it points to, so none of them may go before it: what
+# keeps them for the value keeps them until then, as rustc's borrow of `(*w).files`
+# is live until its `StorageDead`. A value that is a counted pointer of its own
+# lends nothing that `frame` follows, and the local it was read through had its
+# last use where it was read.
+#
+# The loans of one statement end together, so each `Drop` at any of their ends
+# follows all of them, youngest first as after any other statement.
+# cost: a pass over the body.
+struct LoanEnds:
+    first: List[u32] = []
+    last: List[u32] = []
+    # Per `LoanClose`, the position after the ones that follow it.
+    past: List[u32] = []
+
+fn loan_ends(b: &Body, topo: &Topology, t: &Nest) -> LoanEnds:
+    if !b.tags.contains(&LOAN_CLOSE):
+        return LoanEnds {}
+    none := List::filled(b.len(), NONE)
+    let mut out = LoanEnds { first: none.clone(), last: none.clone(), past: none }
+    for x in 0..b.len():
+        if b.tags[x] != LOAN_CLOSE || topo.blk[x] == NONE:
+            continue
+        site := usize(b.a[usize(b.a[x])])
+        let (first, last) = (out.first[site], out.last[site])
+        if first == NONE || t.entry[x] < t.entry[usize(first)]:
+            out.first[site] = word(x)
+        if last == NONE || t.entry[x] > t.entry[usize(last)]:
+            out.last[site] = word(x)
+        # The first of a run finds its end for all.
+        let (blk, from) = (topo.blk[x], topo.pos[x])
+        if from != 0 && b.tags[usize(stated(b, blk, from - 1))] == LOAN_CLOSE:
+            continue
+        len := block_len(b, blk)
+        let end = from + 1
+        while end < len && b.tags[usize(stated(b, blk, end))] == LOAN_CLOSE:
+            end += 1
+        for pos in from..end:
+            out.past[usize(stated(b, blk, pos))] = end
+    out
+
+impl LoanEnds:
+    # The loans of value `v` end at, first and last; none for most values.
+    fn of(&self, v: usize) -> (u32, u32)?:
+        first := self.first.get(v)?
+        if first == NONE: .None else: .Some((first, self.last[v]))
+
+    # Where a `Drop` goes that may go before statement `pos` of `blk`.
+    fn after(&self, b: &Body, blk: u32, pos: u32) -> u32:
+        match self.past.get(usize(stated(b, blk, pos))):
+            .Some(past) =>
+                if past == NONE: pos else: past
+            .None => pos
+
+    # Value `v` is read through local `l`, which its loans' ends then access.
+    fn note(&self, topo: &Topology, v: usize, l: u32, acc: &mut List[(u32, u32, u32)]) -> void:
+        for (first, last) in self.of(v):
+            acc.push((topo.sub[usize(first)], l, first))
+            acc.push((topo.sub[usize(last)], l, last))
+
+# The ends of each loan, as accesses of the locals that its value is read through.
+fn loan_accesses(
+    b: &Body,
+    topo: &Topology,
+    ends: &LoanEnds,
+    roots: &List[u32],
+    framed: &List[FrameUse],
+    acc: &mut List[(u32, u32, u32)],
+) -> void:
+    if ends.first.is_empty():
+        return
+    for u in framed:
+        ends.note(topo, usize(u.inst), u.local, acc)
+    for v in 0..b.len():
+        if b.tags[v] != READ && b.tags[v] != REF || ends.first[v] == NONE:
+            continue
+        p := view(b, b.a[v])
+        match p.root:
+            .Local(l) => ends.note(topo, v, l, acc)
+            .Value(u) =>
+                if roots[usize(u)] < OPEN:
+                    ends.note(topo, v, roots[usize(u)], acc)
+            _ => pass
 
 # The local the chain of reads ending at each value starts at. A place's
 # root value comes first, so one pass extends each producer's answer.

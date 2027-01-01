@@ -10,10 +10,10 @@ app/main/read
   %4 = Call app/main/impl Tally.whole[] (%3) : &Part
   %5 = Store [$1] %4 : ()
   %6 = Ref local [*$1 .s] : &string
-  %7 = Drop [$1] : ()
-  %8 = LoanBegin %6 #0 : ()
-  %9 = Call std/text/impl string.len[] (%6) : usize
-  %10 = LoanClose %8 : ()
-  %11 = LoanEnd [%6] : ()
+  %7 = LoanBegin %6 #0 : ()
+  %8 = Call std/text/impl string.len[] (%6) : usize
+  %9 = LoanClose %7 : ()
+  %10 = LoanEnd [%6] : ()
+  %11 = Drop [$1] : ()
   %12 = Drop [$2] : ()
-  %13 = Block %9 : usize
+  %13 = Block %8 : usize
