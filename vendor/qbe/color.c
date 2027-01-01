@@ -301,7 +301,9 @@ rangesof(Color *cs, Blk *b)
 		if (a0 && (tied || isxsel(i->op)
 		|| (i->op == Ocopy && i->imm != ApartCopy)))
 			addpair(cs, s, k1);
-		if (i->op == Ocopy && s == -1 && r != -1)
+		/* where a copy goes, or the register of a fixed result, which
+		 * nothing else can hold up to there */
+		if (s == -1 && r != -1 && (i->op == Ocopy || a0))
 			addreg(cs, k1, r);
 	}
 	p = b->chunk * 64;

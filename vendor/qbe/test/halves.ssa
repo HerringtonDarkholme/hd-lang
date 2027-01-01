@@ -48,11 +48,49 @@ function l $others(l %a, l %b, l %c) {
 	ret %s
 }
 
+# what is multiplied goes where the upper half comes: no other value can be there
+export
+function l $mac(l %r, l %a, l %b, l %n, l %u, l %v, l %w, l %x, l %y) {
+@start
+	%ae =l add %a, %n
+@loop
+	%p =l phi @start %a, @loop %p1
+	%q =l phi @start %r, @loop %q1
+	%c =l phi @start 0, @loop %c2
+	%d =l loadl %p
+	%lo =l mul %d, %b
+	%hi =l umulh %d, %b
+	%o =l loadl %q
+	%s =l add %lo, %o
+	%k =w cultl %s, %lo
+	%kl =l extuw %k
+	%c1 =l add %hi, %kl
+	%t =l add %s, %c
+	%j =w cultl %t, %s
+	%jl =l extuw %j
+	%c2 =l add %c1, %jl
+	storel %t, %q
+	%p1 =l add %p, 8
+	%q1 =l add %q, 8
+	%z =w cnel %p1, %ae
+	jnz %z, @loop, @end
+@end
+	%e0 =l xor %c2, %u
+	%e1 =l add %e0, %v
+	%e2 =l xor %e1, %w
+	%e3 =l add %e2, %x
+	%e4 =l xor %e3, %y
+	%e5 =l add %e4, %b
+	%e6 =l xor %e5, %r
+	ret %e6
+}
+
 # >>> driver
 # #include <assert.h>
 # typedef unsigned long long L;
 # typedef unsigned __int128 U;
 # extern L wide(L *, L, L), swide(L *, L, L), square(L), tenth(L), others(L, L, L);
+# extern L mac(L *, const L *, L, L, L, L, L, L, L);
 # int main(void) {
 # 	static const L v[] = {0, 1, 7, ~0ull, ~0ull - 5, 1ull << 63, 0x123456789abcdefull};
 # 	int i, j, k, n = sizeof v / sizeof v[0];
@@ -66,6 +104,14 @@ function l $others(l %a, l %b, l %c) {
 # 		for (k=0; k<n; k++)
 # 			assert(others(a, b, v[k]) == (a * v[k] ^ (L)p) + (L)(p >> 64));
 # 	}
+# 	L r[7], t[7], c = 0;
+# 	for (i=0; i<n; i++) {
+# 		U p = (U)v[i] * v[6] + (r[i] = v[n-1-i]) + c;
+# 		t[i] = p, c = p >> 64;
+# 	}
+# 	assert(mac(r, v, v[6], 8*n, 1, 2, 3, 4, 5) == (((((c ^ 1) + 2 ^ 3) + 4 ^ 5) + v[6]) ^ (L)r));
+# 	for (i=0; i<n; i++)
+# 		assert(r[i] == t[i]);
 # 	return 0;
 # }
 # <<<
@@ -75,4 +121,6 @@ function l $others(l %a, l %b, l %c) {
 # square 1 ^i?mul
 # tenth 1 ^i?mul
 # others 2 ^i?mul
+# mac 1 ^mul .*%rdx
+# mac 2 ^adc
 # <<<

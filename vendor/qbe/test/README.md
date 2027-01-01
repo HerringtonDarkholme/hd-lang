@@ -22,7 +22,7 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | Machine code without an assembler (`obj.c`, `enc.c`) | all as objects, `make forms`, `make check-same` | all as objects, `make forms` |
 | The IL as words (`words.c`) | `make check-words` | `make check-words` |
 | Several threads at once | `crates/hd_engine/tests`, which compile on several | the same |
-| Registers for a whole function (`color.c`) | `arms`, `euclc`, `lea`, `loopaddr`, `thread` | `euclc` |
+| Registers for a whole function (`color.c`) | `arms`, `euclc`, `halves`, `lea`, `loopaddr`, `thread` | `euclc` |
 | A loop variable and its next value in one register (`phisplit`, `loopsplit`) | `abi1`, `loopvar` | `abi1` |
 | Stores of spilled values on the paths that need them (`placestores`) | `late` | `late` |
 | Vectors, atomics, several results | `vconst`, `vpress`, `vshift`, `atomic`, `results`, `make check-vectors` | the same |
