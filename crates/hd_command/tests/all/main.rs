@@ -420,18 +420,7 @@ fn standalone_build_reuse_moved_scopes_denied_and_host_packages() {
     .expect("hd.toml");
     std::fs::write(
         pkg.join("src/main.hd"),
-        r#"use std.cli.Args
-use std.fs.{FsRead, read_text}
-use std.path.Path
-
-pub fn main!() -> void $ Args + Console + FsRead:
-    args := $.use(Args).list()
-    target := args.get(0).unwrap_or("")
-    match read_text!(Path(target)):
-        .Ok(text) => println("OK:$text")
-        .Err(.NotGranted(_)) => println("NOT_GRANTED")
-        .Err(e) => println("ERR:$e")
-"#,
+        include_str!("../command/programs/standalone/reads_one_file.hd"),
     )
     .expect("main.hd");
 
@@ -517,7 +506,7 @@ pub fn main!() -> void $ Args + Console + FsRead:
     .expect("hd.toml");
     std::fs::write(
         deny_pkg.join("src/main.hd"),
-        "use std.host.Env\n\npub fn main() -> void $ Console + Env:\n    println($.use(Env).get(\"HOME\").unwrap_or(\"none\"))\n",
+        include_str!("../command/programs/standalone/reads_home.hd"),
     )
     .expect("main.hd");
     let deny_built = run_hd(&deny_pkg, &["build", "--release", "--engine", "native"]);
@@ -581,12 +570,12 @@ pub fn main!() -> void $ Args + Console + FsRead:
         .expect("hd.toml");
         std::fs::write(
             fpkg.join("src/main.hd"),
-            "pub fn main() -> void $ Console:\n    println(\"pkg\")\n",
+            include_str!("../command/programs/standalone/prints_pkg.hd"),
         )
         .expect("main.hd");
         std::fs::write(
             fpkg.join("src/a.hd"),
-            "pub fn main() -> void $ Console:\n    println(\"file\")\n",
+            include_str!("../command/programs/standalone/prints_file.hd"),
         )
         .expect("a.hd");
         if single_first {
