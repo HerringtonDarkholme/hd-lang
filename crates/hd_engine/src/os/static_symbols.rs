@@ -52,6 +52,7 @@ functions! {
     getentropy
     getenv
     getpid
+    getrandom
     linkat
     lseek
     mkdirat
@@ -59,6 +60,7 @@ functions! {
     munmap
     openat
     pread
+    pwritev2
     read
     readdir
     readlinkat

@@ -18,6 +18,7 @@ use std.rt.bytes.{ByteBuffer, bytes_len}
 use std.rt.hint.inline
 use std.rt.memory.{
     Buffer,
+    address_of,
     copy_bytes,
     fill,
     load_u16,
@@ -42,6 +43,7 @@ pub let EXDEV: i64 = 18
 pub let ENOTDIR: i64 = 20
 pub let EISDIR: i64 = 21
 pub let EINVAL: i64 = 22
+pub let EPIPE: i64 = 32
 
 fn on_linux() -> bool:
     platform() == LINUX
@@ -393,6 +395,27 @@ pub fn read_rest_at(file: i32, out: &mut List[u8], offset: u64, most: usize) -> 
         at = at.saturating_add(u64(got))
         left -= usize(got)
     0
+
+@extern("c")
+fn pwritev2(file: i32, pieces: usize, count: i32, offset: i64, flags: i32) -> i64:
+    panic("extern")
+
+# `struct iovec`.
+struct Piece:
+    from: usize
+    bytes: usize
+
+## Writes what `file` takes of the `bytes` bytes at the address `from` without waiting,
+## and gives how many those are. An error is also that it can't say: [`would_block`] for
+## now, and any other for good, as on macOS, which has no such call.
+##
+## Cost: one system call.
+pub fn write_now(file: i32, from: usize, bytes: usize) -> i64:
+    if !on_linux():
+        return -EINVAL
+    piece := Piece { from, bytes }
+    # -1 is the file's own position, and 8 is `RWF_NOWAIT`.
+    said(pwritev2(file, address_of(&piece), 1, -1, 8))
 
 ## Writes the `bytes` bytes at the address `from` and gives 0 or the error.
 ##
@@ -1055,6 +1078,10 @@ fn confstr(name: i32, out: usize, bytes: usize) -> usize:
     panic("extern")
 
 @extern("c")
+fn getrandom(out: usize, bytes: usize, flags: u32) -> i64:
+    panic("extern")
+
+@extern("c")
 fn getentropy(out: usize, bytes: usize) -> i32:
     panic("extern")
 
@@ -1090,7 +1117,26 @@ pub fn temporary_directory() -> List[u8]:
 
 ## A number that no one can guess.
 pub fn random() -> Result[u64, i64]:
-    room := Buffer::[u64].new(1)
-    at := room.at(0).address
-    got := said(i64(getentropy(at, 8)))
-    if got < 0: .Err(got) else: .Ok(load_u64(at))
+    let number: u64 = 0
+    got := fill_random(address_of(&number), 8)
+    if got < 0: .Err(got) else: .Ok(load_u64(address_of(&number)))
+
+## Fills `bytes` bytes at `to` with what no one can guess.
+##
+## Cost: one system call, and on macOS one for each 256 bytes, the most that it gives.
+pub fn fill_random(to: usize, bytes: usize) -> i64:
+    let at = to
+    let left = bytes
+    while left != 0:
+        some := if on_linux() || left < 256: left else: 256usize
+        got := if on_linux(): getrandom(at, some, 0) else: i64(getentropy(at, some))
+        if got < 0:
+            error := i64(last_error())
+            if error == EINTR:
+                continue
+            return -error
+        # `getentropy` gives 0 for all of them.
+        done := if on_linux(): usize(got) else: some
+        at += done
+        left -= done
+    0

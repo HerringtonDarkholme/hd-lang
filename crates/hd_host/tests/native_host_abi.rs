@@ -141,6 +141,7 @@ fn captured_io() -> (HostIo, Shared, Shared) {
         out: Box::new(out.clone()),
         err: Box::new(err.clone()),
         input: None,
+        process: false,
     };
     (io, out, err)
 }

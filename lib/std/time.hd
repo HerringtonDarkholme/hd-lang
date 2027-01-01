@@ -64,6 +64,8 @@ use std.collections.Heap
 use std.ops.defer
 use std.rt.{WaitCell, wait_cell, wait_signal, idle_hook}
 use std.rt.{panic_with}
+use std.rt.memory.{Kept, Ptr, kept}
+use std.rt.sys.{host_scope, running_time, wall_time}
 
 ## A length of time, counted in whole nanoseconds and never negative.
 ##
@@ -3223,3 +3225,47 @@ tests:
             reason="last nanosecond",
         )
     )
+
+# --- The system's own clocks ---
+
+# How far the host's monotonic clock is ahead of the system's, whose start is another: an
+# `Instant` of one is then one of the other, as a server's handlers read the host's.
+let os_ahead: i64 = 0
+let os_more: u32 = 0
+
+# The compiler puts this provider before the host's in a native program
+# (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`).
+fn os_clock[W < Clock & 'static](wire: W) -> *mut dyn Clock:
+    # The provider outlives this call, which the program's entry makes once.
+    if host_scope("Clock") != "*":
+        return box(wire)
+    let (seconds, nanos) = running_time()
+    there := wire.monotonic()
+    os_ahead = there.seconds - seconds
+    more := i64(there.nanos) - i64(nanos)
+    if more < 0:
+        os_ahead -= 1
+    os_more = u32(if more < 0: more + 1_000_000_000 else: more)
+    box(OsClock { wire: kept(wire) })
+
+# Reads the clocks itself. It sleeps by one of the host's timers, which other tasks run
+# beside.
+struct OsClock[W]:
+    wire: Ptr[Kept[W]]
+
+impl[W < Clock] Clock for OsClock[W]:
+    # Cost: one call of C's, which makes no system call.
+    fn now(&self) -> Timestamp:
+        let (seconds, nanos) = wall_time()
+        Timestamp { seconds, nanos }
+
+    fn monotonic(&self) -> Instant:
+        let (seconds, nanos) = running_time()
+        sum := nanos + os_more
+        if sum < 1_000_000_000:
+            Instant { seconds: seconds + os_ahead, nanos: sum }
+        else:
+            Instant { seconds: seconds + os_ahead + 1, nanos: sum - 1_000_000_000 }
+
+    fn sleep!(&mut self, duration: Duration) -> void:
+        self.wire.as_mut().value.sleep!(duration)

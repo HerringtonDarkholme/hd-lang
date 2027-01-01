@@ -239,6 +239,7 @@ fn run(library: &Library, init: &[I<'_>]) -> (Outcome, String) {
         out: Box::new(Shared::default()),
         err: Box::new(err.clone()),
         input: None,
+        process: false,
     };
     let setup = HostSetup {
         grants: Grants::with_consent(
@@ -426,6 +427,7 @@ fn refused(wasm: &[u8], libraries: &[Library]) -> (String, Vec<u8>) {
         out: Box::new(out.clone()),
         err: Box::new(Shared::default()),
         input: None,
+        process: false,
     };
     let setup = HostSetup {
         grants: Grants::with_consent(

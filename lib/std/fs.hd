@@ -47,6 +47,7 @@ use std.fs_sandbox_internal as sandbox
 use std.rt
 use std.rt.AsSpan
 use std.rt.file
+use std.rt.memory.{Kept, Ptr, kept}
 use std.rt.sys.host_scope
 use std.time.Timestamp
 
@@ -3243,22 +3244,28 @@ fn os_grant(capability: string) -> OsGrant?:
     .Some(OsGrant { scope: .Some(sandbox.Scope::new(&entries, false)), base })
 
 fn os_reader[W < FsRead & 'static](wire: W) -> *mut dyn FsRead:
-    # Both providers outlive this call, which the program's entry makes once.
+    # The provider outlives this call, which the program's entry makes once.
     match os_grant("FsRead"):
-        .Some(reads) => box(OsReader { wire: box(wire), reads })
+        .Some(reads) => box(OsReader { wire: kept(wire), reads })
         .None => box(wire)
 
 fn os_writer[W < FsWrite & 'static](wire: W) -> *mut dyn FsWrite:
     match (os_grant("FsWrite"), os_grant("FsRead")):
-        (.Some(writes), .Some(reads)) => box(OsWriter { wire: box(wire), writes, reads })
+        (.Some(writes), .Some(reads)) =>
+            wire := kept(wire)
+            # A host's provider is no more than its name, so a copy of it is one too.
+            let shared: *mut dyn FsWrite = box(wire.read().value)
+            box(OsWriter { wire, shared: kept(shared), writes, reads })
         _ => box(wire)
 
-struct OsReader:
-    wire: *mut dyn FsRead
+struct OsReader[W]:
+    wire: Ptr[Kept[W]]
     reads: OsGrant
 
-struct OsWriter:
-    wire: *mut dyn FsWrite
+struct OsWriter[W]:
+    wire: Ptr[Kept[W]]
+    # The same as a reference, which `open_options!` takes.
+    shared: Ptr[Kept[*mut dyn FsWrite]]
     writes: OsGrant
     # What a file may be read by, which `copy!` and a readable file need.
     reads: OsGrant
@@ -3526,18 +3533,18 @@ fn os_read(reads: &OsGrant, path: Path) -> Result[List[u8]?, FsError]:
     file.close_file(opened)
     if got < 0: .Err(os_failed(got, path, "read")) else: .Ok(.Some(out))
 
-impl FsRead for OsReader:
+impl[W < FsRead] FsRead for OsReader[W]:
     fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
         match os_read(&self.reads, path)?:
             .Some(bytes) => .Ok(bytes)
-            .None => self.wire.read_bytes!(path)
+            .None => self.wire.as_mut().value.read_bytes!(path)
 
     fn read_text!(&self, path: Path) -> Result[string, FsError]:
         match os_read(&self.reads, path)?:
             .Some(bytes) =>
                 # The text takes over the bytes, which are only checked.
                 string::from_utf8(bytes).map_err(fn(_error): FsError.InvalidUtf8(path))
-            .None => self.wire.read_text!(path)
+            .None => self.wire.as_mut().value.read_text!(path)
 
     # Cost: the directory's own calls and one status for each name; O(n log n) to sort.
     fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
@@ -3583,7 +3590,7 @@ impl FsRead for OsReader:
 
     fn open!(&self, path: Path) -> Result[*mut dyn File, FsError]:
         let .Some((opened, status)) = os_opened(&self.reads, path)? else:
-            return self.wire.open!(path)
+            return self.wire.as_mut().value.open!(path)
         # The open file outlives this call.
         .Ok(box(OsFile { file: file.Held::new(opened), path, kind: status.kind(), readable: true }))
 
@@ -3660,7 +3667,7 @@ fn os_temporary(
             break
     .Err(os_failed(got, Path(root), "mkdir"))
 
-impl OsWriter:
+impl[W] OsWriter[W]:
     # The directory at `path`, to be removed by its name: the system refuses `.`.
     fn tree(&self, path: Path) -> Result[file.Place, FsError]:
         text := string(path)
@@ -3759,11 +3766,11 @@ fn os_make_below(path: Path, place: sandbox.Place[file.Directory]) -> Result[voi
             .Err(error) => return .Err(os_failed(error, path, "mkdir"))
     .Ok(())
 
-impl FsWrite for OsWriter:
+impl[W < FsWrite] FsWrite for OsWriter[W]:
     fn open_options!(*mut self, path: Path, options: OpenOptions) -> Result[*mut dyn File, FsError]:
         at := self.to_open(path, &options)?
         if os_special(&at):
-            return self.wire.open_options!(path, options)
+            return self.shared.as_ref().value.open_options!(path, options)
         got := file.open_file(
             &at,
             &file.Opening {
@@ -3795,29 +3802,29 @@ impl FsWrite for OsWriter:
         if os_write_bytes(&self.writes, path, &bytes, false)?:
             .Ok(())
         else:
-            self.wire.write_bytes!(path, bytes)
+            self.wire.as_mut().value.write_bytes!(path, bytes)
 
     fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
         if os_write_bytes(&self.writes, path, &bytes, true)?:
             .Ok(())
         else:
-            self.wire.append_bytes!(path, bytes)
+            self.wire.as_mut().value.append_bytes!(path, bytes)
 
     fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
         if os_write_text(&self.writes, path, text, false)?:
             .Ok(())
         else:
-            self.wire.write_text!(path, text)
+            self.wire.as_mut().value.write_text!(path, text)
 
     fn append_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
         if os_write_text(&self.writes, path, text, true)?:
             .Ok(())
         else:
-            self.wire.append_text!(path, text)
+            self.wire.as_mut().value.append_text!(path, text)
 
     fn create!(&mut self, path: Path) -> Result[(*mut dyn FileWriter)?, FsError]:
         let .Some(opened) = os_writable(&self.writes, path, false)? else:
-            return self.wire.create!(path)
+            return self.wire.as_mut().value.create!(path)
         # The open file outlives this call.
         .Ok(
             .Some(
@@ -3874,7 +3881,7 @@ impl FsWrite for OsWriter:
         source := self.reads.place(from, true, "source path")?
         target := self.writes.place(to, true, "destination path")?
         if os_special(&source) || os_special(&target):
-            return self.wire.copy!(from, to)
+            return self.wire.as_mut().value.copy!(from, to)
         os_copy(from, &source, to, &target)
 
     fn set_readonly!(&mut self, path: Path, readonly: bool) -> Result[void, FsError]:

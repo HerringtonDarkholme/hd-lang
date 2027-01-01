@@ -206,15 +206,30 @@ struct Time:
 fn futex_number() -> i64:
     if is_arm(): 98 else: 202
 
+# What the clock `number` of a system that is not Windows says: seconds, and the
+# nanoseconds after them.
+fn clock(number: i32) -> (i64, u32):
+    time := Time { seconds: 0, nanos: 0 }
+    at := address_of(&time)
+    _ := clock_gettime(number, at)
+    (i64(load_u64(at)), u32(load_u64(at + 8)))
+
+## The time since 1970 on Linux and macOS, in seconds and nanoseconds.
+pub fn wall_time() -> (i64, u32):
+    clock(0)
+
+## The time on a clock that never goes back, on Linux and macOS, and does not count the
+## time that the machine slept: `CLOCK_MONOTONIC`, and `CLOCK_UPTIME_RAW` on macOS.
+pub fn running_time() -> (i64, u32):
+    clock(if platform() == LINUX: 1 else: 8)
+
 # Nanoseconds on a clock that only goes on.
 fn now() -> i64:
     system := platform()
     if system == WINDOWS:
         return i64(GetTickCount64()) * 1_000_000
-    time := Time { seconds: 0, nanos: 0 }
-    at := address_of(&time)
-    _ := clock_gettime(if system == LINUX: 1 else: 6, at)
-    i64(load_u64(at)) * NANOS + i64(load_u64(at + 8))
+    let (seconds, nanos) = clock(if system == LINUX: 1 else: 6)
+    seconds * NANOS + i64(nanos)
 
 fn at_most(n: i64, most: i64) -> i64:
     if n < most: n else: most

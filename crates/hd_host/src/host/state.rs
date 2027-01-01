@@ -44,6 +44,9 @@ pub struct HostIo {
     pub err: Box<dyn Write + Send>,
     /// Standard input, or `None` when it is closed (end of input at once).
     pub input: Option<Box<dyn BufRead + Send>>,
+    /// Whether `out` and `err` are the process's own, which a native program may then
+    /// write to itself.
+    pub process: bool,
 }
 
 /// Standard input buffered lazily on first read so programs that never touch
@@ -81,6 +84,7 @@ impl HostIo {
             out: super::output::process_stdout(),
             err: super::output::process_stderr(),
             input: Some(Box::new(LazyStdin(None))),
+            process: true,
         }
     }
 }
@@ -107,6 +111,8 @@ pub struct Host {
     // Drop the reactor first: it cancels pending output before the writer joins.
     pub reactor: Reactor,
     output: super::output::Output,
+    /// Whether `output` writes to the process's own streams ([`HostIo::process`]).
+    own_streams: bool,
     /// Standard output not yet written.
     pub(crate) out: Vec<u8>,
     pub memory: Option<Memory>,
@@ -267,6 +273,7 @@ impl StepHost {
             out: Box::new(std::io::sink()),
             err: Box::new(std::io::sink()),
             input: None,
+            process: false,
         };
         let mut host = Host::new(
             closed,
@@ -318,6 +325,7 @@ impl Host {
         let deadline = time_limit.and_then(|limit| Instant::now().checked_add(limit));
         Host {
             output: super::output::Output::new(io.out, io.err),
+            own_streams: io.process,
             out: Vec::new(),
             memory: None,
             guest_memory: GuestMemory::Linear,
@@ -381,6 +389,7 @@ impl Host {
             out: Box::new(std::io::sink()),
             err: Box::new(std::io::sink()),
             input: None,
+            process: false,
         };
         Host::new(
             io,
@@ -412,7 +421,8 @@ impl Host {
             && !self.in_step
             && self.journal.is_none()
             && self.replay.is_none()
-            && self.environment.is_none();
+            && self.environment.is_none()
+            && (self.own_streams || key != "Console");
         if !own {
             return String::new();
         }

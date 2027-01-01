@@ -1,0 +1,17 @@
+# Writes more to both streams than a pipe holds, as text and as bytes, with characters
+# that a pipe which is nearly full takes in part.
+use std.console.{Console, println}
+use std.io.Write
+
+pub fn main!() -> void $ Console:
+    c := $.use(Console)
+    text := "aé漢😀".repeat(20_000)
+    for k in 0..3:
+        println("$k$text")
+        c.write_error_sync("e$k${text}\n").unwrap()
+    out := c.stdout()
+    out.write!(text.to_utf8()).unwrap()
+    out.write!([u8(0xff), 0, 1]).unwrap()
+    out.write!([]).unwrap()
+    out.flush!().unwrap()
+    c.stderr().write!("end".to_utf8()).unwrap()

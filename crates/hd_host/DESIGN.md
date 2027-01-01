@@ -235,8 +235,17 @@ that changes between the check and the call leads out of the grant. The host
 still has special files, whose calls may wait, and all files of Windows. A file that the
 program holds itself goes to a child process as the system's number of it in `StdioSource.id`, which
 the host opens once more before the program closes its own (`OsProcess` of
-`lib/std/process.hd`). A Wasm program has none
-of this.
+`lib/std/process.hd`). The clocks and random bytes are such calls too (`OsClock` of
+`lib/std/time.hd`, `OsRandom` of `lib/std/random.hd`): a sleep is still one of the
+host's timers, and an `Instant` has the host's start, as a server's handlers also read the
+host's clock. So is console output, if it goes to the process's own streams
+(`HostIo::process`): `OsConsole` of `lib/std/console.hd` writes what a stream takes at
+once, and the host writes the rest, so only the host waits for a full stream. An
+adapter that keeps the host's provider has it at an address (`kept` of
+`lib/std/rt/memory.hd`), not behind a counted reference. Calls that wait at once, such as
+two sleeps, would each have a loan on one object and conflict. A provider that holds a
+reference may also be in a cycle, which links the cycle collector, 10 KB, into the
+smallest program. A Wasm program has none of this.
 
 ### 17.3 The Exchange Buffer
 

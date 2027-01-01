@@ -238,3 +238,34 @@ tests:
         if !has_files():
             return
         assert(file.random().unwrap() != file.random().unwrap())
+
+    it("writes what a stream takes at once"):
+        if !has_files() || platform() != LINUX:
+            return
+        bytes := [for k in 0..70_000usize => u8(k % 251)]
+        from := bytes.span_base().address
+        at := folder("now")
+        path := "$at/f"
+        opened := i32(open_file(&spot(path), &Opening { write: true, create: true }))
+        # A file system that can't say gives an error, and has nothing of it.
+        got := file.write_now(opened, from, 1000)
+        assert(got == 1000 || got < 0)
+        file.close_file(opened)
+        reading := i32(open_file(&spot(path), &Opening { read: true }))
+        assert(file.write_now(reading, from, 1) < 0)
+        file.close_file(reading)
+        assert_equal(file.remove(&spot(path), false), 0)
+        assert_equal(file.remove(&spot(at), true), 0)
+
+    it("fills with random bytes, and no more"):
+        if !has_files():
+            return
+        # 256 is the most that one call of macOS gives.
+        for size in [0usize, 1, 8, 255, 256, 257, 1000, 100_000]:
+            let mut bytes = List::filled(size + 1, u8(7))
+            assert_equal(file.fill_random(bytes.span_base().address, size), 0)
+            assert_equal(bytes[size], 7)
+            # Each has a chance of one in 2 to the 128th to be the same.
+            if size > 16:
+                assert(bytes.slice(0, 16) != bytes.slice(size - 16, size))
+        assert(file.random().unwrap() != file.random().unwrap())

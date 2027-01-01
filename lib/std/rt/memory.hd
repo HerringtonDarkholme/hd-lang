@@ -261,6 +261,19 @@ impl[T] Ptr[T]:
     pub fn offset(self, count: usize) -> Ptr[T]:
         panic("intrinsic")
 
+## A value that [`kept`] moved to the heap.
+pub struct Kept[T]:
+    pub value: T
+
+## Moves `value` to the heap for the rest of the run, where no reference counts it and
+## no loan on it is checked: `as_mut` lends it to each of the calls that wait at once.
+## It is for a host's provider behind one of std's own, which the host serves such calls
+## of. As an address, it puts what holds it on no cycle.
+pub fn kept[T](value: T) -> Ptr[Kept[T]]:
+    at := Ptr::[Kept[T]] { address: room(1, size_of::[Kept[T]](), align_of::[Kept[T]]()) }
+    at.write(Kept { value })
+    at
+
 ## The number of heap bytes one value of `T` takes.
 @intrinsic("ptr_size_of")
 pub fn size_of[T]() -> usize:
