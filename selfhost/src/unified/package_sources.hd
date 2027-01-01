@@ -194,14 +194,16 @@ impl Packages:
             set = set.edited(opened(&of.overlays))
         .Ok(Arc::new(set))
 
-    ## Why what was made of the sets `of` does not count, if a file of one was
-    ## not as the command found it when it was read.
-    pub fn changed(&self, of: &List[usize]) -> Result[Wrong?, string]:
-        for at in of:
-            for later in self.set(*at)?.get().later():
-                for wrong in later.get().wrong():
-                    return .Ok(.Some(wrong))
-        .Ok(.None)
+    pub fn len(&self) -> usize:
+        self.sets.len()
+
+    ## The sets of which a file was not as the command found it when it was read,
+    ## so that nothing made of them is to be kept.
+    pub fn changed(&self) -> List[usize]:
+        [for (at, set) in self.sets.iter().enumerate() if set.get()
+            .later()
+            .is_some_and(fn(later): later.get().wrong().is_some()) =>
+        at]
 
 # Where a file that discovery lists at `path` is below its package's directory,
 # whose source root is `root`.
@@ -268,7 +270,7 @@ tests:
                 assert_equal(read_of!(&set, "hd.toml"), ("[package]", .None))
                 assert_equal(read_of!(&set, "src/none.hd"), ("", .None))
         assert_equal(files.asked.clone(), ["read /w/code/a/deep.hd", "read /w/hd.toml"])
-        assert(all.changed(&[at]).unwrap().is_none())
+        assert(all.changed().is_empty())
 
     it("reads nothing that the command has read"):
         files := disk!()
@@ -317,18 +319,16 @@ tests:
                 .None => remove_file!(Path("/w/code/lib.hd")).unwrap()
         let mut all = Packages::new()
         at := all.add(package())
-        other := all.empty()
+        _ := all.empty()
         set := all.set(at).unwrap()
         why := "`code/lib.hd` changed while the command ran; run it again"
         $.with(FsRead=files):
             assert_equal(read_of!(&set, "tests/a.hd"), ("tests/a.hd", .None))
-            assert(all.changed(&[other, at]).unwrap().is_none())
+            assert(all.changed().is_empty())
             assert_equal(read_of!(&set, "src/lib.hd"), ("", .Some(why)))
             # Any run that asks for it, now or later.
             assert_equal(read_of!(&set, "src/lib.hd"), ("", .Some(why)))
-        wrong := all.changed(&[other, at]).unwrap().unwrap()
-        assert_equal((wrong.code(), wrong.why()), ("", why))
-        assert(all.changed(&[other]).unwrap().is_none() && all.changed(&[9]).is_err())
+        assert_equal(all.changed(), [at])
     )
 
     it("a file that is no UTF-8 is what its bytes say, and read as text"):

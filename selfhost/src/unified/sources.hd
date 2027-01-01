@@ -94,17 +94,21 @@ impl SourceSet:
 
     pub fn find(&self, path: string) -> (&SourceFile)?:
         want := path.to_utf8()
-        let at = self.files.len()
-        if self.by_path.is_empty():
-            at = self.files.partition_point(fn(f): f.path < want)
-        else:
-            files := &self.files
-            n := self.by_path.partition_point(fn(n): files[usize(*n)].path < want)
-            at = self.by_path.get(n).map(fn(n): usize(n)).unwrap_or(at)
-        if at < self.files.len() && self.files[at].path == want:
+        for at in self.place(&want):
             return self.files.get_ref(at)
         beside := self.aside.partition_point(fn(f): f.path < want)
         self.aside.get_ref(beside).filter(fn(f): f.path == want)
+
+    # Where the file at `path` is among `files`.
+    fn place(&self, path: &List[u8]) -> usize?:
+        files := &self.files
+        let at = files.len()
+        if self.by_path.is_empty():
+            at = files.partition_point(fn(f): f.path < *path)
+        else:
+            n := self.by_path.partition_point(fn(n): files[usize(*n)].path < *path)
+            at = self.by_path.get(n).map(fn(n): usize(n)).unwrap_or(at)
+        if at < files.len() && files[at].path == *path: .Some(at) else: .None
 
     ## The sources that `keep` takes, by their paths.
     pub fn kept(&self, keep: fn(string) -> bool) -> SourceSet:
@@ -114,27 +118,17 @@ impl SourceSet:
             self.aside.clone(),
         )
 
-    ## Its files with `files` over them, as an editor has them open: one that
-    ## it lists keeps its place. A new source has its place by its path, and so
-    ## have then all others. A file that is no source is aside.
+    ## It with `files` over it, as an editor has them open ([`overlay`]). A file
+    ## that is no source is aside.
     pub fn edited(&self, files: List[SourceFile]) -> SourceSet:
-        let mut out = self.files.clone()
-        let mut places: Map[List[u8], usize] = {}
-        for (at, f) in out.iter().enumerate():
-            places[f.path.clone()] = at
+        let mut sources: List[SourceFile] = []
         let mut aside = self.aside.clone()
-        let added = false
         for file in files:
-            match places.get(&file.path).copied():
-                .Some(at) => out[at] = file
-                .None if is_source(file.name()) =>
-                    places[file.path.clone()] = out.len()
-                    out.push(file)
-                    added = true
-                .None => aside.push(file)
-        if added:
-            out.sort_by(fn(a, b): a.path.cmp(&b.path))
-        listed_set(out, self.identity, aside)
+            if is_source(file.name()):
+                sources.push(file)
+            else:
+                aside.push(file)
+        SourceSet { ...overlay(self, sources), identity: self.identity, aside: by_paths(aside) }
 
 # Whether a file that an editor or the REPL has open is a source of its package,
 # as `DriverProgram.filtered_root` of [`pkg.command.compile`] says of it too.
@@ -170,10 +164,19 @@ fn by_paths(mut files: List[SourceFile]) -> List[SourceFile]:
         out.push(file)
     out
 
-## `base` with `files` over it, in the order of their paths.
+## `base` with `files` over it, a set of no name. Each has the place of the one of
+## its path. If there is none, all files are then in the order of their paths, as
+## `filtered_root` of [`pkg.command.compile`] has them.
 pub fn overlay(base: &SourceSet, files: List[SourceFile]) -> SourceSet:
     let mut all = base.files.clone()
-    all.extend(files)
+    let mut more: List[SourceFile] = []
+    for file in files:
+        match base.place(&file.path):
+            .Some(at) => all[at] = file
+            .None => more.push(file)
+    if more.is_empty():
+        return listed_set(all, .None, base.aside.clone())
+    all.extend(more)
     SourceSet { ...source_set(all), aside: base.aside.clone() }
 
 ## The `.hd` files under `root`.

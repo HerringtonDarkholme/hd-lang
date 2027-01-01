@@ -171,7 +171,7 @@ fn prepare_resume!(
     let .Ok(program) = read_bytes!(Path(program_path)) else:
         return (.Ok([]), cwd, setup, [], artifact)
     let sections = match sections_of(
-        program,
+        &program,
         &[IMPORTS, EXPORTS],
         &["hd.capabilities", "hd.build", "hd.c"],
     ):

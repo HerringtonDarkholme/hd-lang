@@ -1,6 +1,7 @@
 ## The compiler in one process: what a request of [`pkg.driver.request`] asks is
 ## answered by calls of the compiler's stages, on as many threads as it is given.
 pub use self.{
+    artifact,
     blobs,
     board,
     cache,
@@ -14,6 +15,8 @@ pub use self.{
     package_sources,
     sources,
     stages,
+    test_modules,
+    wat,
     works,
 }
 
