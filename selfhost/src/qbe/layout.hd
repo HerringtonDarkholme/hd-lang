@@ -184,6 +184,16 @@ pub fn result_places(types: &List[u8]) -> List[i64?]:
         end = at + size
     places
 
+## The least place of an instruction that is written in place of a call. QBE
+## keeps 29 bits of a place, of which the module and these have half each.
+pub let INLINED: u32 = 0x10000000
+
+## Marker `Odbgloc` base for PC-indexed hardware traps in native OS-memory mode
+## (`TRAP_LOC | trap_code` precedes `Jhlt`, consumed by `hd_engine::compile::link`
+## to populate `Code::traps` / patch ARM64 `udf` without touching `BELOW`).
+## Fits in QBE's 29-bit `Odbgloc` payload (`< 0x2000_0000`).
+pub let TRAP_LOC: u32 = 0x1fffff00
+
 tests:
     use pkg.low.program.{BOUNDED, TABLES, TYPED, making}
     use pkg.qbe.module.read_module

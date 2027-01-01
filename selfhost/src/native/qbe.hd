@@ -1,0 +1,43 @@
+## QBE, which is C (`vendor/qbe`): the words of a function to its machine code, on
+## the thread that asks.
+##
+## QBE trusts its input, as an assembler does. What it is given here is the
+## compiler's own (`pkg.qbe`).
+##
+## Cost: the code is copied once, out of the memory that QBE keeps for the thread.
+use std.rt.bytes.ByteBuffer
+use std.rt.memory.{AsSpan, address_of, copy_bytes, keep_alive}
+use pkg.native.object.{Slice, whole}
+
+@extern("c", "qbe_code")
+fn code(words: usize, count: usize, out: usize) -> i32:
+    panic("extern")
+
+@extern("c", "qbe_done")
+fn done() -> void:
+    panic("extern")
+
+fn list_of(address: usize, size: usize) -> List[u8]:
+    let mut out = List::[u8].with_capacity(size)
+    to := out.spare(size)
+    copy_bytes(to.address, address, size)
+    out.advance(size)
+    out
+
+## The machine code of the function whose `count` words are in `from`, from the byte
+## `at` on (`pkg.native.object`), or why there is none.
+pub fn code_of(from: &List[u8], at: usize, count: usize) -> Result[Slice, string]:
+    # ruled out: the caller cut the words out of the list.
+    if at > from.len() || from.len() - at < 4 * count:
+        panic("words past the end of their list")
+    let mut out: (u64, u64) = (0, 0)
+    failed := code(from.span_base().address + at, count, address_of(&mut out)) != 0
+    keep_alive(from)
+    given := list_of(usize(out._0), usize(out._1))
+    if failed:
+        return .Err("QBE refused a function: ${string::from_utf8_lossy(given)}")
+    .Ok(whole(given))
+
+## Frees what QBE keeps for this thread, which does so as its last work.
+pub fn end_thread() -> void:
+    done()

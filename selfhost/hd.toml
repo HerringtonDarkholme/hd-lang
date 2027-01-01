@@ -63,6 +63,12 @@ module = "bin.qbe_stage"
 name = "qbe-files"
 module = "bin.qbe_files"
 
+# Not a stage: makes machine code as `pkg.native` does, to compare with the engine's.
+# It builds only with `HD_BOOTSTRAP=1` (`module.rt.own-compiler`).
+[[executable]]
+name = "native-image"
+module = "bin.native_image"
+
 # Not a stage: writes the Rust companions that the compiler's tests compile.
 [[executable]]
 name = "bindings-files"

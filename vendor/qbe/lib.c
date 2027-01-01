@@ -330,6 +330,104 @@ qbe_compile_words(const char *target, const uint32_t *il, size_t n,
 	return libcompile(target, 0, il, n, obj);
 }
 
+/* What qbe_code gives, one block of words and then bytes. */
+static THREAD uint32_t *flat;
+static THREAD size_t capflat;
+
+/* Whether the linker of hd's images knows how to fill in r. */
+static int
+knownrel(QbeRel *r)
+{
+	if (r->sec != QBE_TEXT && r->sec != QBE_COLD)
+		return 0;
+	if (strncmp(T.name, "arm64", 5) == 0)
+		return r->kind == 4 || (r->kind >= 9 && r->kind <= 11);
+	return r->kind == 4 || r->kind == 5;
+}
+
+int
+qbe_code(const uint32_t *il, size_t n, uint64_t out[2])
+{
+	static const int part[3] = {QBE_TEXT, QBE_COLD, QBE_RODATA};
+	QbeObj o;
+	QbeSym *s;
+	QbeRel *r;
+	uint32_t *w;
+	unsigned char *b;
+	uint64_t size;
+	size_t k;
+
+	out[0] = (uintptr_t)errmsg;
+	if (libcompile(0, 0, il, n, &o)) {
+		out[1] = strlen(errmsg);
+		return 1;
+	}
+	size = 8 * 4 + 16 * (uint64_t)o.nsym + 20 * (uint64_t)o.nrel
+		+ 8 * ((uint64_t)o.nloc + o.ncloc);
+	for (k=0; k<3; k++)
+		size += o.size[part[k]];
+	if (size > UINT32_MAX) {
+		snprintf(errmsg, sizeof errmsg, "its code is too large");
+		out[1] = strlen(errmsg);
+		return 1;
+	}
+	if (size > capflat) {
+		free(flat);
+		capflat = size < 4096 ? 4096 : size + size / 2;
+		flat = malloc(capflat);
+		if (!flat) {
+			capflat = 0;
+			snprintf(errmsg, sizeof errmsg, "no memory");
+			out[1] = strlen(errmsg);
+			return 1;
+		}
+	}
+	w = flat;
+	for (k=0; k<3; k++)
+		*w++ = o.size[part[k]];
+	*w++ = o.align[QBE_TEXT];
+	*w++ = o.nsym;
+	*w++ = o.nrel;
+	*w++ = o.nloc;
+	*w++ = o.ncloc;
+	for (s=o.sym; s<o.sym+o.nsym; s++) {
+		*w++ = s->id;
+		*w++ = s->sec << 1 | (s->global != 0);
+		*w++ = s->off;
+		*w++ = s->frame;
+	}
+	for (r=o.rel; r<o.rel+o.nrel; r++) {
+		if (!knownrel(r)) {
+			snprintf(errmsg, sizeof errmsg,
+				"a relocation of kind %u in code", r->kind);
+			out[1] = strlen(errmsg);
+			return 1;
+		}
+		*w++ = r->sym << 1 | (r->sec == QBE_COLD);
+		*w++ = r->off;
+		*w++ = r->kind;
+		*w++ = (uint64_t)r->add;
+		*w++ = (uint64_t)r->add >> 32;
+	}
+	for (k=0; k<o.nloc; k++) {
+		*w++ = o.loc[k].off;
+		*w++ = o.loc[k].loc;
+	}
+	for (k=0; k<o.ncloc; k++) {
+		*w++ = o.cloc[k].off;
+		*w++ = o.cloc[k].loc;
+	}
+	b = (unsigned char *)w;
+	for (k=0; k<3; k++)
+		if (o.size[part[k]]) {
+			memcpy(b, o.sec[part[k]], o.size[part[k]]);
+			b += o.size[part[k]];
+		}
+	out[0] = (uintptr_t)flat;
+	out[1] = size;
+	return 0;
+}
+
 const char *
 qbe_error()
 {
@@ -347,4 +445,7 @@ qbe_done()
 	regafree();
 	wordsreset();
 	objfree();
+	free(flat);
+	flat = 0;
+	capflat = 0;
 }

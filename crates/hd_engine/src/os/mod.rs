@@ -61,7 +61,8 @@ extern "C" fn no_such_function() -> ! {
 
 /// The address of C's function `name`, as the system's linker knows it, or of one
 /// that stops the process if it knows none. `hd_platform` and `hd_segment` are the
-/// engine's own.
+/// engine's own, and those of QBE are in an engine that compiles, for hd's own
+/// program (`selfhost/src/native/qbe.hd`).
 ///
 /// cost: one lookup by name in the libraries that the process has, or in a list of
 /// some forty names where those are part of a static executable.
@@ -71,6 +72,10 @@ pub(crate) fn c_function(name: &str) -> usize {
     }
     if name == "hd_segment" {
         return segments::hd_segment as *const () as usize;
+    }
+    #[cfg(feature = "compiler")]
+    if let Some(address) = crate::compile::qbe::function(name) {
+        return address;
     }
     #[cfg(target_env = "musl")]
     if let Some(address) = static_symbols::address(name) {
