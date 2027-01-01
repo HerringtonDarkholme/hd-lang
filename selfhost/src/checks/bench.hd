@@ -4,7 +4,7 @@ use pkg.cases.build.Goal
 use pkg.cases.builds.{Drive, Driver, Made, Store, function_index, request, run}
 use pkg.cases.case.{Build, Program}
 use pkg.driver.counts.{Counts, counts}
-use pkg.driver.request.{CmdReq, F_VERIFY_HITS, F_VERIFY_OWN, F_WANTS_CHECKED_OR_VERIFY, Probe}
+use pkg.driver.request.{CmdReq, F_VERIFY_HITS, F_VERIFY_OWN, Probe}
 use std.encoding.{Deserialize, Serialize}
 
 ## An entry of a store.
@@ -115,8 +115,7 @@ pub struct Job:
 pub fn job(bench: &dyn Bench, goal: Goal, program: &Program, build: Build, store: Store) -> Job:
     let mut on = Drive { store }
     let mut req = request(bench, &goal, &build, program, &mut on).unwrap()
-    verifies := F_VERIFY_OWN | F_WANTS_CHECKED_OR_VERIFY
-    req.flags -= req.flags & (F_VERIFY_HITS | (if build.checked: 0 else: verifies))
+    req.flags -= req.flags & (F_VERIFY_HITS | (if build.checked: 0 else: F_VERIFY_OWN))
     Job { on, req }
 
 ## [`job`] for the program of `main`.

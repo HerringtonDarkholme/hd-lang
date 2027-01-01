@@ -12,9 +12,8 @@ const ON_NODE: &str = "HD_TEST_STAGES_ON_NODE";
 
 /// The modules of one program, unoptimized and optimized.
 fn modules() -> Vec<u8> {
-    let sources = hd_project::MemorySources::default();
     let store = hd_testkit::warm_std_store();
-    let host = hd_testkit::serial_host(&sources, &store);
+    let host = hd_testkit::serial_host(&store);
     let files = &[("main.hd", include_str!("../../../../examples/contracts.hd"))];
     let module = |of| {
         let of = Wanted {

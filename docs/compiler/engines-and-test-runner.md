@@ -240,7 +240,7 @@ as chunks (4 cores).
   copy of the code its cases share, from the run's cached `owned` bodies,
   at ℓ per shared function. A chunk of k cases that reach
   F functions, of which its first case alone reaches S, costs each case
-  b × F + (c + ℓ × S) / k. `hd_driver::ChunkPrice::MEASURED` holds c / b
+  b × F + (c + ℓ × S) / k. `CHUNK_PAGE` and `CHUNK_RELINK` of `selfhost/src/driver/request.hd` are c / b
   and ℓ / b in function-instances.
 - **The partition** (`selfhost/src/mono/chunks.hd`). The collection of every case
   also chooses the cuts. The reach graph has
@@ -338,8 +338,8 @@ grants, arguments, seed, snapshot paths and temporary directory.
 
 - The property engine, `lib/std/testing/engine.hd`, plans the cases
   ([`std-testing.runner.engine`](../../spec/std/testing.md#r-std-testing.runner.engine)):
-  `hd test` builds it once per toolchain (`hd_driver::engine_wasm`,
-  `Goal::Engine`, kept in the cache) and runs one instance of it per
+  `hd test` builds it once per toolchain (the goal
+  `REQ_GOAL_ENGINE`, kept in the cache) and runs one instance of it per
   worker, outside the test pool (`testing/engine.rs`, `PropertyEngine`
   in `host/cases.ts`). The host drives it a step at a time through
   `TestEngine` (`input`, `answer`): a property's start, then each case's

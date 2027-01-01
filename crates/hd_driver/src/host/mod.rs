@@ -24,7 +24,6 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLo
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::work::{Counter, add};
-use hd_base::{NotImplemented, Stage};
 use hd_project::{SourceEntry, SourceSet};
 
 use blobs::BlobArena;
@@ -34,7 +33,7 @@ use pool::{PoolBoard, PoolGuard};
 use sources::SourceState;
 
 use crate::toolchains::Toolchains;
-use crate::{CacheSection, Counters, Host, lock, selfhost, u32_of};
+use crate::{Bug, CacheSection, Counters, Host, lock, selfhost, stage_of, u32_of};
 
 /// Maximum synchronous cross-stage coordinator nesting depth (`OP_STAGE_CALL`
 /// and `OP_PAR_MAP(PAR_COORD)`).
@@ -231,7 +230,7 @@ pub(crate) struct JobCtx<'s> {
     pub(crate) depth: u8,
     claims: Vec<ClaimGuard>,
     owed: Vec<Owed<'s>>,
-    pub(crate) failed: Option<NotImplemented>,
+    pub(crate) failed: Option<Bug>,
 }
 
 impl<'s> JobCtx<'s> {
@@ -387,19 +386,6 @@ impl HostKeep {
             s.end();
         }
     }
-
-    pub(crate) fn ended_by(&self, e: &NotImplemented) -> Option<bool> {
-        let all: Vec<Arc<selfhost::Session>> = rlock(&self.slots)
-            .iter()
-            .filter_map(|s| s.session.clone())
-            .collect();
-        for s in all {
-            if let Some(first) = s.ended_by(e) {
-                return Some(first);
-            }
-        }
-        None
-    }
 }
 
 /// Coordinator-only context active while a coordinator instance is running.
@@ -421,8 +407,7 @@ pub(crate) struct DriverHost<'a> {
     pub(crate) root_run: Arc<RunState<'a>>,
     runs: RwLock<Vec<Arc<RunState<'a>>>>,
     changed_err: OnceLock<String>,
-    pub(crate) stage_of: fn(&str) -> Stage,
-    pub(crate) stage_stop: Mutex<Option<(Stage, NotImplemented)>>,
+    pub(crate) bug: Mutex<Option<Bug>>,
     aborted: AtomicBool,
     pub(crate) active_pool: Mutex<Option<Arc<PoolBoard>>>,
     pub(crate) counters: Mutex<Box<Counters>>,
@@ -435,7 +420,6 @@ impl<'a> DriverHost<'a> {
         keep: Arc<HostKeep>,
         sets: Vec<&'a dyn SourceSet>,
         listed: Vec<Vec<SourceEntry>>,
-        stage_of: fn(&str) -> Stage,
     ) -> Self {
         let root_run = Arc::new(RunState {
             blobs: Arc::clone(&keep.blobs),
@@ -450,8 +434,7 @@ impl<'a> DriverHost<'a> {
             root_run,
             runs: RwLock::default(),
             changed_err: OnceLock::new(),
-            stage_of,
-            stage_stop: Mutex::default(),
+            bug: Mutex::default(),
             aborted: AtomicBool::new(false),
             active_pool: Mutex::default(),
             counters: Mutex::default(),
@@ -472,8 +455,8 @@ impl<'a> DriverHost<'a> {
             || self.aborted.load(Ordering::Acquire)
     }
 
-    pub(crate) fn record_stop(&self, stage: Stage, bug: NotImplemented) {
-        lock(&self.stage_stop).get_or_insert((stage, bug));
+    pub(crate) fn record_stop(&self, bug: Bug) {
+        lock(&self.bug).get_or_insert(bug);
         self.aborted.store(true, Ordering::Release);
         if let Some(board) = lock(&self.active_pool).as_ref() {
             board.abort();
@@ -502,7 +485,7 @@ impl<'a> DriverHost<'a> {
         held: &mut selfhost::Held<'_>,
         job: &mut JobCtx<'a>,
         payload: Vec<u8>,
-        stage: Stage,
+        stage: &'static str,
         label: &str,
         stage_label: &'static str,
     ) -> Option<Vec<u8>> {
@@ -511,7 +494,7 @@ impl<'a> DriverHost<'a> {
                 payload,
                 &mut |req| self.serve_or_abort(None, job, stage_label, req),
                 |why| {
-                    NotImplemented::bug(
+                    Bug::new(
                         stage,
                         format!("the {stage_label} stage failed on {label}: {why}"),
                     )
@@ -521,12 +504,12 @@ impl<'a> DriverHost<'a> {
         let ans = match res {
             Ok(b) => Some(b),
             Err(e) => {
-                self.record_stop(stage, e);
+                self.record_stop(e);
                 None
             }
         };
         if let Some(bug) = job.failed.take() {
-            self.record_stop(bug.stage, bug);
+            self.record_stop(bug);
             return None;
         }
         ans.filter(|_| !self.should_stop_in(&job.run))
@@ -534,10 +517,10 @@ impl<'a> DriverHost<'a> {
 
     /// Runs `start` on slot 0's coordinator stage instance inside a thread scope
     /// so `OP_POOL_START` can safely spawn borrowed worker threads with zero `unsafe`.
-    pub(crate) fn run_coordinator(&self, start: Vec<u8>) -> Result<Vec<u8>, NotImplemented> {
+    pub(crate) fn run_coordinator(&self, start: Vec<u8>) -> Result<Vec<u8>, Bug> {
         let session = self.keep.slot_session(0).map_err(|why| {
-            let stage = (self.stage_of)("");
-            NotImplemented::bug(stage, format!("the stage: {why}"))
+            let stage = stage_of("");
+            Bug::new(stage, format!("the stage: {why}"))
         })?;
         self.run_coord_nested(&session, Arc::clone(&self.root_run), 0, true, start)
     }
@@ -551,10 +534,10 @@ impl<'a> DriverHost<'a> {
         depth: u8,
         allow_pool: bool,
         start: Vec<u8>,
-    ) -> Result<Vec<u8>, NotImplemented> {
+    ) -> Result<Vec<u8>, Bug> {
         let coord_session = session.single();
         #[cfg(feature = "threads")]
-        let res = if allow_pool && self.host.executor.threads() > 1 {
+        let res = if allow_pool && self.host.threads() > 1 {
             std::thread::scope(|scope| {
                 let coord = CoordCtx {
                     pool: RefCell::new(PoolGuard::new(self)),
@@ -584,7 +567,7 @@ impl<'a> DriverHost<'a> {
         run: Arc<RunState<'a>>,
         depth: u8,
         start: Vec<u8>,
-    ) -> Result<Vec<u8>, NotImplemented> {
+    ) -> Result<Vec<u8>, Bug> {
         let coord = CoordCtx {
             pool: RefCell::new(PoolGuard::new(self)),
             scope: None,
@@ -600,7 +583,7 @@ impl<'a> DriverHost<'a> {
         run: Arc<RunState<'a>>,
         start: Vec<u8>,
         coord: &CoordCtx<'s, 'a, 'scope>,
-    ) -> Result<Vec<u8>, NotImplemented> {
+    ) -> Result<Vec<u8>, Bug> {
         let base_runs = rlock(&self.runs).len();
         let stage_label = stages.label();
         let _span = hd_base::trace::span("phase", || "coordinator".to_owned());
@@ -627,10 +610,10 @@ impl<'a> DriverHost<'a> {
                 |why| {
                     let cur = coord.own.borrow();
                     let (stage, name) = match cur.as_ref() {
-                        Some(j) => ((self.stage_of)(&j.task_kind), j.name.as_str()),
-                        None => ((self.stage_of)(""), "coordinator"),
+                        Some(j) => (stage_of(&j.task_kind), j.name.as_str()),
+                        None => (stage_of(""), "coordinator"),
                     };
-                    NotImplemented::bug(
+                    Bug::new(
                         stage,
                         format!("the {stage_label} stage failed on the job `{name}`: {why}"),
                     )
@@ -648,7 +631,7 @@ impl<'a> DriverHost<'a> {
         .into_iter()
         .flatten()
         {
-            self.record_stop(bug.stage, bug);
+            self.record_stop(bug);
         }
         let leftover: Vec<_> = wlock(&self.runs).drain(base_runs..).collect();
         for run in leftover.into_iter().rev() {
@@ -669,11 +652,10 @@ impl<'a> DriverHost<'a> {
         match self.serve(coord, job, req) {
             Ok(bytes) => bytes,
             Err(what) => {
-                let stage = (self.stage_of)("");
-                let bug =
-                    NotImplemented::bug(stage, format!("the {stage_label} stage sent {what}"));
+                let stage = stage_of("");
+                let bug = Bug::new(stage, format!("the {stage_label} stage sent {what}"));
                 job.failed.get_or_insert_with(|| bug.clone());
-                self.record_stop(bug.stage, bug);
+                self.record_stop(bug);
                 Vec::new()
             }
         }
@@ -901,12 +883,12 @@ impl<'a> DriverHost<'a> {
             let mut held = match session.hold() {
                 Ok(h) => h,
                 Err(bug) => {
-                    self.record_stop(bug.stage, bug);
+                    self.record_stop(bug);
                     return Ok(vec![0]);
                 }
             };
             let mut leaf_job = JobCtx::with_run(Arc::clone(run), depth + 1);
-            let default_stage = (self.stage_of)("");
+            let default_stage = stage_of("");
             let Some(bytes) = self.run_stage_job(
                 &mut held,
                 &mut leaf_job,
@@ -921,8 +903,8 @@ impl<'a> DriverHost<'a> {
         } else {
             let run = || self.run_coord_nested(&session, Arc::clone(run), depth + 1, true, payload);
             #[cfg(feature = "threads")]
-            let res = if use_pool && self.host.executor.threads() > 1 {
-                crate::sched::pool::run(self.host.executor.threads(), |_| run())
+            let res = if use_pool && self.host.threads() > 1 {
+                crate::sched::pool::run(self.host.threads(), |_| run())
             } else {
                 run()
             };
@@ -934,7 +916,7 @@ impl<'a> DriverHost<'a> {
             match res {
                 Ok(bytes) => bytes,
                 Err(bug) => {
-                    self.record_stop(bug.stage, bug);
+                    self.record_stop(bug);
                     return Ok(vec![0]);
                 }
             }
@@ -1005,7 +987,7 @@ impl<'a> DriverHost<'a> {
                 }
                 let ok = co.own.borrow_mut().take().is_some_and(|mut j| {
                     if let Some(bug) = j.failed.take() {
-                        self.record_stop(bug.stage, bug);
+                        self.record_stop(bug);
                         return false;
                     }
                     if self.should_stop_in(&j.run) {
@@ -1024,8 +1006,8 @@ impl<'a> DriverHost<'a> {
                 if stage_name.is_empty() {
                     return Err("an empty stage name in RT_ABORT".to_owned());
                 }
-                let stage = (self.stage_of)(&stage_name);
-                self.record_stop(stage, NotImplemented::bug(stage, msg));
+                let stage = stage_of(&stage_name);
+                self.record_stop(Bug::new(stage, msg));
                 Ok(Vec::new())
             }
             op::RT_CACHE_COUNT => {
@@ -1090,7 +1072,7 @@ impl<'a> DriverHost<'a> {
 pub struct RawDriverOut {
     pub reply: Vec<u8>,
     pub blobs: Arc<BlobArena>,
-    pub stage_stop: Option<(Stage, NotImplemented)>,
+    pub bug: Option<Bug>,
     pub changed: Option<String>,
     pub std_err: bool,
     pub counters: Counters,
@@ -1120,7 +1102,7 @@ pub fn run_raw<'a>(
     build_req: impl FnOnce(&[u32]) -> Vec<u8>,
 ) -> RawDriverOut {
     host.store.runs(&toolchains.all());
-    let threads = host.executor.threads().max(1);
+    let threads = host.threads();
     let keep = HostKeep::standard(threads);
     #[cfg(feature = "testing")]
     keep.register_session(4, selfhost::Session::holding_tir_view(threads));
@@ -1129,20 +1111,13 @@ pub fn run_raw<'a>(
         .map(|b| keep.blobs.push(CacheSection::whole(Arc::clone(b))))
         .collect();
     let req = build_req(&extra_ids);
-    let driver = DriverHost::new(
-        host,
-        toolchains,
-        Arc::clone(&keep),
-        sets,
-        listed,
-        crate::stage_of,
-    );
+    let driver = DriverHost::new(host, toolchains, Arc::clone(&keep), sets, listed);
     let reply = driver.run_coordinator(req);
     keep.end_stages();
     RawDriverOut {
-        stage_stop: lock(&driver.stage_stop)
+        bug: lock(&driver.bug)
             .take()
-            .or_else(|| reply.as_ref().err().cloned().map(|e| (e.stage, e))),
+            .or_else(|| reply.as_ref().err().cloned()),
         changed: driver.changed().map(str::to_owned),
         std_err: host.std.has_read_errors(),
         counters: std::mem::take(&mut *lock(&driver.counters)),
@@ -1163,7 +1138,7 @@ pub struct TestHost<'a> {
 impl<'a> TestHost<'a> {
     #[must_use]
     pub fn new(host: &'a Host<'a>) -> Self {
-        let threads = host.executor.threads().max(1);
+        let threads = host.threads();
         let keep = Arc::new(HostKeep::new(selfhost::Session::holding(threads), threads));
         let driver = DriverHost::new(
             host,
@@ -1171,7 +1146,6 @@ impl<'a> TestHost<'a> {
             keep,
             Vec::new(),
             Vec::new(),
-            |_| Stage::UnitGraph,
         );
         let job = JobCtx::with_run(Arc::clone(&driver.root_run), 0);
         Self { driver, job }
@@ -1233,7 +1207,7 @@ impl<'a> TestHost<'a> {
             .driver
             .run_coord_nested(&session, Arc::clone(&self.driver.root_run), 0, true, start)
             .map_err(|e| e.what);
-        if let Some((_, bug)) = lock(&self.driver.stage_stop).take() {
+        if let Some(bug) = lock(&self.driver.bug).take() {
             return Err(bug.what);
         }
         res

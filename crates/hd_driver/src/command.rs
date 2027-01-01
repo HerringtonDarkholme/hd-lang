@@ -6,12 +6,10 @@
 
 use std::sync::Arc;
 
-use hd_base::diag::Code;
 use hd_base::wire::Writer;
 use hd_base::{Hash128, WasmTarget};
 use hd_project::{SourceEntry, SourceSet};
 
-use crate::diagnostics::{Diag, encode};
 use crate::host::{RawDriverOut, run_raw};
 use crate::{Host, toolchains_for};
 
@@ -23,10 +21,10 @@ const TAG: u8 = b'c';
 pub struct StdPackage {
     pub hash: Hash128,
     pub listed: Vec<SourceEntry>,
-    id: Option<Hash128>,
+    pub id: Option<Hash128>,
     /// As `encode_pkgs_and_hosts` of `selfhost/src/driver/request.hd` writes a
     /// package.
-    wire: Arc<[u8]>,
+    pub wire: Arc<[u8]>,
 }
 
 impl StdPackage {
@@ -86,7 +84,7 @@ impl CommandRun<'_> {
             .chain(self.deltas)
             .cloned()
             .collect();
-        let threads = u32::try_from(host.executor.threads()).unwrap_or(1);
+        let threads = u32::try_from(host.threads()).unwrap_or(1);
         let request = |ids: &[u32]| {
             let mut w = Writer::default();
             w.u32(ids[0]);
@@ -128,19 +126,19 @@ impl CommandRun<'_> {
 fn no_answer(out: &RawDriverOut, host: &Host<'_>) -> Option<Vec<u8>> {
     let bug = |stage: &str, what: &str| {
         let why = format!("the compiler hit a bug in stage {stage} ({what}); please report it");
-        failure(Some(Code::UNSUPPORTED), &format!("internal-error: {why}"))
+        failure("unsupported", &format!("internal-error: {why}"))
     };
     if out.std_err {
         let why = host.std.read_error().unwrap_or_else(|| {
             "std source could not be loaded; reinstall the release, or rebuild `hd_command` and repackage std".to_owned()
         });
-        return Some(failure(Some(Code::INVALID_MANIFEST), &why));
+        return Some(failure("invalid-manifest", &why));
     }
     if let Some(why) = &out.changed {
-        return Some(failure(None, why));
+        return Some(failure("", why));
     }
-    if let Some((_, why)) = &out.stage_stop {
-        return Some(bug(why.stage.name(), &why.what));
+    if let Some(why) = &out.bug {
+        return Some(bug(why.stage, &why.what));
     }
     out.reply
         .is_empty()
@@ -149,8 +147,24 @@ fn no_answer(out: &RawDriverOut, host: &Host<'_>) -> Option<Vec<u8>> {
 
 /// The answer of a run that gives one error and nothing else, as `failure` of
 /// `selfhost/src/driver/cmd.hd` writes it.
-fn failure(code: Option<Code>, message: &str) -> Vec<u8> {
+fn failure(code: &str, message: &str) -> Vec<u8> {
     let mut reply = vec![0];
-    reply.extend(encode(&[Diag::error(code, message)]));
+    reply.extend(error_report(code, message));
     reply
+}
+
+/// The list of one error that has no place, as `write_reports` of
+/// `selfhost/src/diag/record.hd` writes it. `code` is empty for an error that
+/// has none.
+#[must_use]
+pub fn error_report(code: &str, message: &str) -> Vec<u8> {
+    let mut w = Writer::default();
+    w.u32(1);
+    w.str(code);
+    w.u8(0);
+    w.str(message);
+    // No file, no line or column of its start or its end, and no fix or label.
+    w.bytes.extend([0; 5]);
+    w.u32(0);
+    w.bytes
 }

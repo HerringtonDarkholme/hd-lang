@@ -1,35 +1,20 @@
-# The unified driver & text-tool stage (#3384), replacing `lex_stage.hd` 1-for-1.
+# The driver of a run (`pkg.driver.cmd`), and the jobs that word a report, name
+# the frames of a panic, or name the functions of a module or a profile
+# (`pkg.diag`), which `hd` asks outside a run.
 #
-# Serves both:
-# - `d`: top-level compilation driver (`pkg.driver.run.run_driver`), sequencing
-#   `front_stage` -> fast-path exit / cached `Link` -> `opt_stage` -> `code_stage`
-#   over the single domain-agnostic `DriverHost`.
-# - `m`, `r`, `p`, `l`, `u`, `f`, `n`, `s`: lightweight module discovery,
-#   diagnostics ordering/rendering, source frame placement, and Wasm name
-#   sections (`pkg.modules.job`, `pkg.diag.*`).
-#
-# Imports ONLY lightweight `pkg.driver.*`, `pkg.diag.*`, `pkg.modules.*`, and
-# `pkg.syntax.*` (never `pkg.check`, `pkg.opt`, `pkg.emit`, `pkg.link`,
-# `pkg.low`, or `pkg.qbe`) so `driver.wasm` stays small and instantiates fast.
-use pkg.diag.frames.placed
+# It uses none of `pkg.check`, `pkg.opt`, `pkg.emit`, `pkg.link`, `pkg.low` and
+# `pkg.qbe`, so `driver.wasm` is small and starts fast.
 use pkg.diag.function_names.{name_profile, name_section}
 use pkg.diag.line_table.{RawFrame, defined_names, line_table}
 use pkg.diag.record.read_reports
 use pkg.diag.render.{Summary, Tests, lines, summary_line}
-use pkg.diag.settled.settled
 use pkg.driver.cmd.run_cmd
-use pkg.driver.run.run_driver
 use pkg.host.Compiler
 use pkg.host_abi.sections.{Section, read_section}
-use pkg.modules.job.answer_modules
 use pkg.types.wire.{Reader, reader}
 
-# The bytes `c`, `d`, `m`, `r`, `p`, `l`, `u`, `f`, `n`, `s`.
+# The bytes `c`, `l`, `u`, `f`, `n`, `s`.
 let CMD: u8 = 0x63
-let DRIVER: u8 = 0x64
-let MODULES: u8 = 0x6D
-let REPORTS: u8 = 0x72
-let PLACES: u8 = 0x70
 let LINES: u8 = 0x6C
 let SUMMARY: u8 = 0x75
 let FRAMES: u8 = 0x66
@@ -40,15 +25,9 @@ pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
     while true:
         let mut job = asked(compiler, &"next".to_utf8())
-        ask := fn(request: &List[u8]) -> List[u8]: asked(compiler, request)
         answer := match job.pop():
             .None => return
             .Some(what) if what == CMD => run_cmd(compiler, job)
-            .Some(what) if what == DRIVER => run_driver(compiler, job)
-            .Some(what) if what == MODULES =>
-                answer_modules(job, fn(request): asked(compiler, &request.to_utf8()))
-            .Some(what) if what == REPORTS => settled(job, ask)
-            .Some(what) if what == PLACES => placed(job, ask)
             .Some(what) if what == LINES => lines_job(job)
             .Some(what) if what == SUMMARY => summary_job(job)
             .Some(what) if what == FRAMES => frames_job(job)

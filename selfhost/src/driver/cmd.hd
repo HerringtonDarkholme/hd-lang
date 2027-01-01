@@ -738,8 +738,7 @@ fn read_probe(r: &mut Reader) -> Probe:
 fn optional[T](r: &mut Reader, read: fn(&mut Reader) -> T) -> T?:
     if r.u8() == 0: .None else: .Some(read(r))
 
-## Emits `"made"` trace events matching `hd_driver::report::Counters::trace()`
-## when `HD_TRACE` is active (zero work when untraced).
+## Emits the `"made"` trace events when `HD_TRACE` is active (zero work when untraced).
 fn emit_trace_counters(host: &DriverHost, done: &Done) -> void:
     made := counts(done)
     for (what, names) in [

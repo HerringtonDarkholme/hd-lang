@@ -1,14 +1,11 @@
-## The jobs of the `driver` stage (`src/bin/driver_stage.hd`) about the files of one
-## package, which a tool asks before it builds any: `crates/hd_driver/src/lib.rs`
-## is the other side. A build asks the front stage (`pkg.graph.open`).
+## What a tool asks about the files of one package before it builds any
+## (`pkg.driver.cmd`). A build asks the front stage (`pkg.graph.open`).
 ##
 ## A job is one byte that says what it asks, then the package
-## (`pkg.modules.listing`). Its answer ends with the record of the package's
-## skims to write, if any: each part, its slot and its bytes, and then the
-## index, with no slot. The stage asks for what it does not know, in words:
-## `skims 0`, for the index of the package's record, and `skims 0 SLOT`, for a
-## part of it; and `text` and a place in its list of files, for the text of a file that the
-## record does not have, whose skim it makes.
+## (`pkg.modules.listing`). It asks for what it does not know, in words:
+## `skims 0`, for the index of the package's record of its skims, and
+## `skims 0 SLOT`, for a part of it; and `text` and a place in its list of files,
+## for the text of a file that the record does not have, whose skim it makes.
 use pkg.modules.listing.{read_packages, texts}
 use pkg.modules.skims.{Skims, asked_skims, new_skims, read_skim}
 use pkg.modules.table.{Table, discover}
@@ -25,20 +22,8 @@ pub let TESTS: u8 = 0x65
 ## documentation that includes a file.
 pub let FLAGS: u8 = 0x66
 
-## The answer to `job`, which ends with the record to write. `ask` gives the
-## answer to a request.
-pub fn answer_modules(job: List[u8], ask: fn(string) -> List[u8]) -> List[u8]:
-    let (answer, records) = of_modules(job, ask)
-    let mut w = writer()
-    w.raw(&answer)
-    w.len(records.len())
-    for (slot, bytes) in &records:
-        w.str(slot)
-        w.blob(bytes)
-    w.bytes
-
-## The answer to `job`, and the parts of the record to write, each with its
-## slot.
+## The answer to `job`, and the parts of the package's record to write, each with
+## its slot, then the index, with no slot.
 pub fn of_modules(
     job: List[u8],
     ask: fn(string) -> List[u8],

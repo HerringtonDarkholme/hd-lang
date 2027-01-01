@@ -408,9 +408,7 @@ jobs:
       # check's `hd` (with the planted quadratic loop, off unless
       # HD_PLANT_QUADRATIC is set) and the ownership counts' count_ops come
       # from this one build. A checked build links the checked report only when it
-      # asks (`Packages::report`, #2308), so `--all-features` emits the
-      # modules a build without `checked-report` does. They are kept in
-      # target/tools. The list of test binaries (package directory, target,
+      # asks (#2308). They are kept in target/tools. The list of test binaries (package directory, target,
       # executable) goes with them, for scripts/ci-tests.sh. `--timings`
       # writes each unit's compile time (target/cargo-timings), kept below, so
       # a slow unit is read from the run, never estimated.

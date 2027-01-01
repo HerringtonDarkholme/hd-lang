@@ -60,7 +60,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use hd_cache::packed;
-use hd_driver::{Clock, Executor};
+use hd_driver::Clock;
 
 /// `cli.exit.hd-failure`: `hd` itself failed, or rejected its command line.
 pub(crate) const HD_FAILURE: u8 = 101;
@@ -540,15 +540,6 @@ fn load_average() -> Option<f64> {
 #[cfg(not(unix))]
 fn load_average() -> Option<f64> {
     None
-}
-
-/// The executor of `threads` threads: a pool, or the serial one for 1.
-pub(crate) fn executor_of(threads: usize) -> Executor {
-    if threads > 1 {
-        Executor::Pool(threads)
-    } else {
-        Executor::Serial(hd_driver::sched::SerialOrder::Priority)
-    }
 }
 
 pub(crate) use hd_stages::node::publish;

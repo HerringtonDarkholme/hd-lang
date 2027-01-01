@@ -9,7 +9,7 @@ use pkg.hash.xxh3.Hash128
 use pkg.modules.paths.package_ident
 use pkg.types.wire.{Writer, writer}
 
-## Top-level `DriverRequest` goal tags (mirroring `crates/hd_driver/src/lib.rs`).
+## Top-level `DriverRequest` goal tags.
 pub let REQ_GOAL_PROGRAM: u8 = 0
 pub let REQ_GOAL_TESTS: u8 = 1
 pub let REQ_GOAL_SCENARIO: u8 = 2
@@ -36,9 +36,6 @@ pub let F_VERIFY_HITS: u32 = 1 << 12
 pub let F_VERIFY_STORED: u32 = 1 << 13
 pub let F_ARM_PRICES: u32 = 1 << 14
 pub let F_TRACE_ON: u32 = 1 << 15
-pub let F_HAS_FIXTURES_FEAT: u32 = 1 << 16
-pub let F_HAS_CHECKED_FEAT: u32 = 1 << 17
-pub let F_WANTS_CHECKED_OR_VERIFY: u32 = 1 << 18
 pub let F_MAP_INSTRUCTIONS: u32 = 1 << 19
 pub let F_HAS_SESSION: u32 = 1 << 20
 pub let F_SESSION_LINKED: u32 = 1 << 21
@@ -77,7 +74,7 @@ pub let SET_REGISTERED: u8 = 0
 pub let SET_STD: u8 = 1
 pub let SET_MEM: u8 = 2
 
-## `hd_driver::ide::Ask` wire tags.
+## What an editor asks ([`pkg.ide`]).
 pub let ASK_COMPLETE: u8 = 1
 pub let ASK_REFERS: u8 = 2
 pub let ASK_USES: u8 = 3

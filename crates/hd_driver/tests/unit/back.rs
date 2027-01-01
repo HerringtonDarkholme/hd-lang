@@ -15,7 +15,6 @@ use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_cache::MemoryStore;
 use hd_driver::testing::{TestHost, host_op, with_host_blob_bytes};
-use hd_project::MemorySources;
 use hd_testkit::stages::{Wanted, build};
 
 const KIND_OWNED: u8 = 9;
@@ -154,9 +153,8 @@ fn protocol_constants_match_selfhost_back_protocol_hd() {
 /// `PUT_BATCH | PUT_MIXED`, `RT_CACHE_COUNT`) and freed-blob error checks.
 #[test]
 fn back_host_primitives_work_and_reject_freed_blobs() {
-    let sources = MemorySources::default();
     let store = MemoryStore::default();
-    let host = hd_testkit::serial_host(&sources, &store);
+    let host = hd_testkit::serial_host(&store);
     let mut th = TestHost::new(&host);
 
     // 1. Put a record-table blob and test `OP_BLOB_SCAN` + `OP_BLOB_HASH`.
@@ -335,14 +333,14 @@ fn back_host_primitives_work_and_reject_freed_blobs() {
 /// A whole build frees every blob that it made.
 #[test]
 fn a_build_leaks_no_blob() {
-    let (none, store) = (MemorySources::default(), hd_testkit::warm_std_store());
+    let store = hd_testkit::warm_std_store();
     let of = Wanted {
         files: &[("main.hd", "pub fn main() -> void:\n    pass\n")],
         build: "dev",
         ..Wanted::default()
     };
     let (wasm, live, _) =
-        with_host_blob_bytes(|| build(&hd_testkit::serial_host(&none, &store), &[], &of).module());
+        with_host_blob_bytes(|| build(&hd_testkit::serial_host(&store), &[], &of).module());
     assert!(!wasm.is_empty());
     assert_eq!(live, 0);
 }
@@ -388,18 +386,29 @@ fn room_bytes_match_std() {
 /// may have, so `owner_entry` needs no bound check.
 #[test]
 fn shared_pages_match_the_declared_heap() {
-    use hd_base::WasmTarget;
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/std/rt/alloc.hd");
-    let text = std::fs::read_to_string(path).expect("std's allocator");
-    let start = text.find("fn shared_pages(").expect("its `shared_pages`");
-    let body = text[start..].lines().nth(1).expect("a one-line body");
+    let text = |path: &str| {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../");
+        std::fs::read_to_string(format!("{root}{path}")).expect(path)
+    };
+    let std = text("lib/std/rt/alloc.hd");
+    let start = std.find("fn shared_pages(").expect("its `shared_pages`");
+    let body = std[start..].lines().nth(1).expect("a one-line body");
     let pages: Vec<u64> = body
         .split_whitespace()
         .filter_map(|word| u64::from_str_radix(word.strip_prefix("0x")?, 16).ok())
         .collect();
+    let link = text("selfhost/src/link/write.hd");
+    let heap = link.lines().find(|l| l.contains("What.Memory(7, "));
+    // The most pages that each of its two `Memory(flags, least, most)` declares.
+    let declared: Vec<u64> = heap
+        .expect("the heap that the linker declares")
+        .split("Memory(")
+        .filter_map(|m| m.split_once(')')?.0.split(", ").nth(2))
+        .filter_map(|most| most.replace('_', "").parse().ok())
+        .collect();
     assert_eq!(
-        pages,
-        [WasmTarget::Wasm64, WasmTarget::Wasm32].map(hd_driver::wasm::shared_heap_pages),
+        pages, declared,
         "a shared heap's pages on Wasm64, then on Wasm32: {body}"
     );
+    assert_eq!(pages.len(), 2);
 }

@@ -192,13 +192,12 @@ mod tests {
         let store = suite_store();
         let _kept = store.inner().keep_in(&kept.join("store"), build);
         let main = format!("pub fn main() -> void $ Console:\n    println(\"{printed}\")\n");
-        let none = hd_project::MemorySources::default();
         let of = Wanted {
             files: &[("main.hd", &main)],
             build: "dev",
             ..Wanted::default()
         };
-        let out = stages::build(&Host::serial(std, &none, &store.run()), &[], &of);
+        let out = stages::build(&Host::serial(std, &store.run()), &[], &of);
         assert!(out.reports.is_empty(), "{:?}", out.reports);
         out
     }

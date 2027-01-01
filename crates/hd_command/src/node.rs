@@ -14,7 +14,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 #[cfg(not(feature = "native"))]
-use hd_driver::diagnostics::quote;
+use hd_base::json::quote;
 
 use hd_stages::node::{HOST, NODE_ENGINE, NodeChild, no_node, spawn};
 

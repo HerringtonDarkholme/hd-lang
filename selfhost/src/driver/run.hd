@@ -37,8 +37,6 @@ use pkg.driver.request.{
     F_CHECKED,
     F_C_TABLES,
     F_DOC_SCOPES,
-    F_HAS_CHECKED_FEAT,
-    F_HAS_FIXTURES_FEAT,
     F_HAS_GRANTS,
     F_HAS_HOSTS,
     F_HAS_QUERY,
@@ -58,7 +56,6 @@ use pkg.driver.request.{
     F_VERIFY_OWN,
     F_VERIFY_STORED,
     F_VERIFY_TIR,
-    F_WANTS_CHECKED_OR_VERIFY,
     F_WANTS_POSITIONS,
     F_WASM64,
     REQ_GOAL_ANALYZE,
@@ -355,123 +352,6 @@ fn write_u32s(w: &mut Writer, xs: &List[u32]) -> void:
     w.len(xs.len())
     for x in xs:
         w.u32(*x)
-
-fn read_req(bytes: List[u8]) -> DriverReq?:
-    let mut r = reader(bytes)
-    toolchains := Toolchains { front: r.hash(), bodies: r.hash(), program: r.hash() }
-    std_hash := r.hash()
-    package := r.str()
-    package_ident := r.str()
-    pkg_idents := [for _ in 0..r.count() => r.str()]
-    goal_kind := r.u8()
-    goal_debug := r.str()
-    about_goal_desc := r.str()
-    let mut entry = ""
-    let mut test_modules: List[string]? = .None
-    let mut test_filter: string? = .None
-    let mut test_link = true
-    let mut scenario_hold: (string, bool)? = .None
-    let mut fixture_modules: List[string] = []
-    let mut repl_input: u32 = 0
-    let mut repl_from: u32? = .None
-    let mut repl_failed: List[u32] = []
-    let mut repl_text: string? = .None
-    if goal_kind == REQ_GOAL_PROGRAM:
-        entry = r.str()
-    else if goal_kind == REQ_GOAL_TESTS:
-        test_modules = if r.u8() != 0: .Some([for _ in 0..r.count() => r.str()]) else: .None
-        test_filter = read_opt_str(&mut r)
-        test_link = r.u8() != 0
-    else if goal_kind == REQ_GOAL_SCENARIO:
-        entry = r.str()
-        if r.u8() != 0:
-            scenario_hold = .Some((r.str(), r.u8() != 0))
-    else if goal_kind == REQ_GOAL_FIXTURE:
-        fixture_modules = [for _ in 0..r.count() => r.str()]
-    else if goal_kind == REQ_GOAL_REPL_INPUT:
-        repl_input = r.u32()
-        if r.u8() != 0:
-            repl_from = .Some(r.u32())
-        repl_failed = [for _ in 0..r.count() => r.u32()]
-        repl_text = read_opt_str(&mut r)
-    flags := r.u32()
-    f_lo := u16(r.u8())
-    f_hi := u16(r.u8())
-    forget_reads := f_lo | (f_hi << 8)
-    max_workers := r.u32()
-    order := r.u8()
-    order_seed := if order == 2: r.u64() else: 0u64
-    features_native := [r.u8() != 0, r.u8() != 0, r.u8() != 0]
-    features_bits := [r.u8(), r.u8(), r.u8()]
-    open_packages_wire := r.blob()
-    let mut sets: List[SetInfo] = []
-    for _ in 0..r.count():
-        let id: Hash128? = if r.u8() != 0: .Some(r.hash()) else: .None
-        fallback_id := r.hash()
-        fetched := r.u8() != 0
-        partial := r.u8() != 0
-        sets.push(SetInfo { id, fallback_id, fetched, partial })
-    let profile: List[string]? = if r.u8() != 0:
-        .Some([for _ in 0..r.count() => r.str()])
-    else:
-        .None
-    let body_fuel: u64? = if r.u8() != 0: .Some(r.u64()) else: .None
-    let check_roots: List[string]? = if r.u8() != 0:
-        .Some([for _ in 0..r.count() => r.str()])
-    else:
-        .None
-    let query: (u8, u32, string)? = if flags & F_HAS_QUERY != 0:
-        .Some((r.u8(), r.u32(), r.str()))
-    else:
-        .None
-    render_tir := [for _ in 0..r.count() => r.str()]
-    let test_chunks: (u64, u64)? = if r.u8() != 0: .Some((r.u64(), r.u64())) else: .None
-    let mut grants: List[List[string]] = []
-    if flags & F_HAS_GRANTS != 0:
-        for _ in 0..2:
-            grants.push([for _ in 0..r.count() => r.str()])
-    session_deltas := [for _ in 0..r.count() => r.u32()]
-    if !r.ok() || !r.at_end():
-        return .None
-    .Some(
-        DriverReq {
-            toolchains,
-            std_hash,
-            package,
-            package_ident,
-            pkg_idents,
-            goal_kind,
-            goal_debug,
-            about_goal_desc,
-            entry,
-            test_modules,
-            test_filter,
-            test_link,
-            scenario_hold,
-            fixture_modules,
-            repl_input,
-            repl_from,
-            repl_failed,
-            repl_text,
-            flags,
-            forget_reads,
-            max_workers,
-            order,
-            order_seed,
-            features_native,
-            features_bits,
-            open_packages_wire,
-            sets,
-            profile,
-            body_fuel,
-            check_roots,
-            query,
-            render_tir,
-            test_chunks,
-            grants,
-            session_deltas,
-        },
-    )
 
 fn encode_front_start(req: &DriverReq, gates: &Gates) -> List[u8]:
     is_repl := req.goal_kind == REQ_GOAL_REPL_INPUT
@@ -1086,13 +966,6 @@ fn encode_build_request(
         w.len(0)
     w.bytes
 
-## Top-level entry point called by `driver_stage.hd` for binary driver jobs.
-pub fn run_driver(compiler: *mut dyn Compiler, job: List[u8]) -> List[u8]:
-    let .Some(req) = read_req(job) else:
-        DriverHost { compiler }.abort("UnitGraph", "the driver request does not read")
-        return []
-    run_request(compiler, &req).map_or([], fn(done): done.write())
-
 ## Runs `req`; none after an abort, which the host reports. A caller that wants
 ## more of the front stage's result than the back half does names it in `want`.
 pub fn run_request(
@@ -1226,17 +1099,9 @@ fn build(
     done: &mut Done,
 ) -> bool:
     has_session := req.has(F_HAS_SESSION)
-    if !req.has(F_HAS_CHECKED_FEAT) && req.has(F_WANTS_CHECKED_OR_VERIFY):
-        what := "checked builds require hd_driver's checked-builds feature"
-        done.stop = .Some(unsupported("collect", what))
-        return true
     if !front.done.leaves_blob.is_empty() && !validate_leaves(&front.done.leaves_blob):
         what := "the front stage failed on the session: what its inputs leave does not read"
         done.stop = .Some(bug("package-result", what))
-        return true
-    if req.goal_kind == REQ_GOAL_FIXTURE && !req.has(F_HAS_FIXTURES_FEAT):
-        what := "fixture emission requires hd_driver's fixtures feature"
-        done.stop = .Some(unsupported("collect", what))
         return true
     let .Some((goal, cases)) = back_goal(req, front) else:
         return true

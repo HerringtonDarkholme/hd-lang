@@ -62,7 +62,6 @@ use pkg.driver.request.{
     F_C_TABLES,
     F_DOC_SCOPES,
     F_EMBED_POSITIONS,
-    F_HAS_CHECKED_FEAT,
     F_HAS_GRANTS,
     F_HAS_HOSTS,
     F_HAS_QUERY,
@@ -77,7 +76,6 @@ use pkg.driver.request.{
     F_VERIFY_HITS,
     F_VERIFY_OWN,
     F_VERIFY_TIR,
-    F_WANTS_CHECKED_OR_VERIFY,
     F_WANTS_POSITIONS,
     F_WASM64,
     HostPkgWire,
@@ -327,8 +325,7 @@ impl DriverProgram:
             f |= F_HAS_HOSTS
         f
 
-    ## Computes the 3-slot `features_native` vector (`[default, native_host, external_host]`)
-    ## mirroring `hd_driver::Packages::wasm_features`.
+    ## Computes the 3-slot `features_native` vector (`[default, native_host, external_host]`).
     pub fn features_for(&self, how: &How) -> List[bool] $ Launcher:
         match how.features:
             .Own =>
@@ -385,11 +382,11 @@ pub fn whole[T](r: &mut Reader, read: fn(&mut Reader) -> T) -> Result[T, string]
 ## The flags of what the compiler `flags` ([`COMP_VERIFY`]) checks and traces of
 ## each run.
 pub fn checks_of(flags: u8) -> u32:
-    let mut f: u32 = F_HAS_CHECKED_FEAT
+    let mut f: u32 = 0
     if flags & (COMP_DEBUG | COMP_VERIFY) != 0:
         f |= F_VERIFY_TIR
     if flags & COMP_VERIFY != 0:
-        f |= F_VERIFY_OWN | F_VERIFY_HITS | F_WANTS_CHECKED_OR_VERIFY
+        f |= F_VERIFY_OWN | F_VERIFY_HITS
     if flags & COMP_TRACE != 0:
         f |= F_TRACE_ON
     f

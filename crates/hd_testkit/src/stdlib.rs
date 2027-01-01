@@ -68,13 +68,10 @@ pub fn fresh_std_library() -> hd_driver::StandardLibrary {
 }
 
 /// [`hd_driver::Host::serial`] over [`std_library`]: the host most tests
-/// build, varying a field with `Host { executor, ..serial_host(s, st) }`.
+/// build, varying a field with `Host { threads, ..serial_host(store) }`.
 #[must_use]
-pub fn serial_host<'a>(
-    sources: &'a dyn hd_project::SourceSet,
-    store: &'a dyn hd_cache::CacheStore,
-) -> hd_driver::Host<'a> {
-    hd_driver::Host::serial(std_library(), sources, store)
+pub fn serial_host(store: &dyn CacheStore) -> hd_driver::Host<'_> {
+    hd_driver::Host::serial(std_library(), store)
 }
 
 /// The kinds of entry that [`warm_std_store`] shares: std's interfaces, its
@@ -202,7 +199,6 @@ fn stored(bytes: &[u8]) -> MemoryStore {
 
 fn build_std() -> MemoryStore {
     let store = MemoryStore::default();
-    let none = MemorySources::default();
     let entries = StdEntries(&store);
     // A test build has interface records of its own.
     for (build, goal) in [("dev", Goal::Program), ("dev tests", Goal::Check)] {
@@ -214,7 +210,7 @@ fn build_std() -> MemoryStore {
             goal,
             ..Wanted::default()
         };
-        let out = stages::build(&serial_host(&none, &entries), &[], &of);
+        let out = stages::build(&serial_host(&entries), &[], &of);
         assert!(out.reports.is_empty(), "{:?}", out.reports);
     }
     store
@@ -255,13 +251,13 @@ pub fn engine_wasm() -> &'static [u8] {
     static ENGINE: OnceLock<Vec<u8>> = OnceLock::new();
     ENGINE.get_or_init(|| {
         crate::kept::kept("engine", || {
-            let (store, none) = (MemoryStore::default(), MemorySources::default());
+            let store = MemoryStore::default();
             let of = Wanted {
                 build: "release",
                 goal: Goal::Engine,
                 ..Wanted::default()
             };
-            stages::build(&serial_host(&none, &store), &[], &of).module()
+            stages::build(&serial_host(&store), &[], &of).module()
         })
     })
 }

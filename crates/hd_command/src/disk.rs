@@ -266,9 +266,6 @@ impl SourceSet for DiskSources {
             "`{file}` changed while the command ran; run it again"
         ))
     }
-    fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
-        Some(Arc::new(self.clone()))
-    }
 }
 
 /// The bytes of `path` if it is a regular file (after links), else `None`

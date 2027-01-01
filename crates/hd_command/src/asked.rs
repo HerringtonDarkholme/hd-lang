@@ -369,14 +369,11 @@ pub(crate) fn relativize_sets(sets_raw: &[u8], pkg_set_ids: &[usize]) -> Result<
 
 /// The answer of `run`, whose results are in `store`.
 pub(crate) fn run(run: CommandRun<'_>, store: &dyn CacheStore) -> Result<RawDriverOut, String> {
-    let none = MemorySources::default();
     Ok(run.go(&Host {
         std: stdlib::library()?,
-        render_tir: &[],
-        sources: &none,
         store,
         clock: &Wall(Instant::now()),
-        executor: crate::executor_of(crate::default_jobs()),
+        threads: crate::default_jobs(),
     }))
 }
 
@@ -649,7 +646,6 @@ pub(crate) fn whole(r: &Reader<'_>) -> Result<(), String> {
 }
 
 /// The module that a job names, which nothing names after it.
-#[cfg(feature = "native")]
 pub(crate) fn module(r: &mut Reader<'_>) -> Result<build::Module, String> {
     build::kept().take(number(r))
 }
@@ -732,7 +728,7 @@ mod tests {
             job: &[u8::MAX],
         };
         let out = run(broken, &hd_cache::MemoryStore::default()).expect("a run");
-        assert!(out.stage_stop.is_some());
+        assert!(out.bug.is_some());
         assert_eq!(out.reply.first(), Some(&0), "no result");
         let said = String::from_utf8_lossy(&out.reply);
         assert!(

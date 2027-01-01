@@ -44,7 +44,7 @@ stored.
 ### 7.2 `hd check FILE`
 
 The driver checks FILE's module, its doc tests and the modules they use,
-deeply (`Packages::check_roots`). It builds the
+deeply (`check_roots` of a `DriverReq`). It builds the
 interfaces of their closures' units, including all modules of each unit.
 The overlaps of units that do not name each other are found over those
 interfaces. `selfhost/src/command/check_plan.hd` keeps the reports of the
@@ -395,12 +395,12 @@ those of `hd --launcher` carry its answers.
 4. Each input builds a linked module importing the initialized storage
    and functions of earlier inputs. Only its numbered `hd.init.N` and
    `hd.poll.N` entries run live. The build checks and owns that input
-   alone (`Packages::inputs_from` is its own number): the earlier
+   alone (`repl_from` is its own number): the earlier
    inputs' interfaces and checked entries come from the session
-   (`hd_driver::Session`), so an input's build and the memory it leaves
+   (`selfhost/src/driver/session.hd`), so an input's build and the memory it leaves
    do not grow with the inputs before it. A completed outcome commits the new
    compiler ABI. A panic keeps its mutations and code, with its declarations
-   hidden from later inputs (`Packages::failed_inputs`); a stop or cancel
+   hidden from later inputs (`repl_failed`); a stop or cancel
    commits neither code nor bindings, and the next input restores the last
    completed boundary.
 5. `:reload` reads the package from disk and compiles a fresh linked base

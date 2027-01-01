@@ -32,8 +32,6 @@ use pkg.driver.request.{
     CmdReq,
     F_APPEND_STD,
     F_CHECKED,
-    F_HAS_CHECKED_FEAT,
-    F_HAS_FIXTURES_FEAT,
     F_HAS_HOSTS,
     F_HAS_SESSION,
     F_MAP_INSTRUCTIONS,
@@ -47,7 +45,6 @@ use pkg.driver.request.{
     F_VERIFY_HITS,
     F_VERIFY_OWN,
     F_VERIFY_TIR,
-    F_WANTS_CHECKED_OR_VERIFY,
     F_WANTS_POSITIONS,
     F_WASM64,
     HostPkgWire,
@@ -215,10 +212,7 @@ pub fn request(
     lists_hosts := program.host.as_ref().is_some_and(fn(h): h.providers.is_some())
     req.flags = (
         F_WANTS_POSITIONS
-        | F_HAS_FIXTURES_FEAT
-        | F_HAS_CHECKED_FEAT
         | F_VERIFY_OWN
-        | F_WANTS_CHECKED_OR_VERIFY
         | flag(session, F_HAS_SESSION | F_SESSION_LINKED)
         | flag(alone, F_RENDER_TIR)
     )

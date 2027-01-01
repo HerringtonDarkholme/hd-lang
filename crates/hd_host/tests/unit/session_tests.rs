@@ -306,8 +306,7 @@ impl Repl<'_> {
             },
             ..Wanted::default()
         };
-        let none = hd_project::MemorySources::default();
-        let out = build(&Host::serial(self.std, &none, &self.store), deltas, &of);
+        let out = build(&Host::serial(self.std, &self.store), deltas, &of);
         assert!(out.reports.is_empty(), "{number}: {:?}", out.reports);
         Linked {
             wasm: out.wasm.expect("a module"),

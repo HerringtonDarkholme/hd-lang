@@ -1,5 +1,5 @@
 ## A diagnostic whose places are bytes of the run's files, as the compiler's
-## programs and `hd_driver` pass it (`crates/hd_base/src/diag/buf.rs`).
+## stages pass it.
 use pkg.resolve.diag.{Diag, Label, Severity}
 use pkg.resolve.src.Span
 use pkg.syntax.lexer.{Edit, Fix}

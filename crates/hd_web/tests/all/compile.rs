@@ -181,11 +181,8 @@ fn a_body_edit_reuses_the_store() {
     let warm = s.respond(&request(&[("src/main.hd", edited)], "src/main.hd", 0));
     assert_eq!(warm.status, STATUS_OK, "{}", warm.json);
     assert_eq!(&warm.wasm[..4], b"\0asm");
-    assert!(
-        cold.counters.modules_checked.len() > 1,
-        "std is checked cold"
-    );
-    assert_eq!(warm.counters.modules_checked, ["playground.main"]);
+    assert!(cold.modules_checked.len() > 1, "std is checked cold");
+    assert_eq!(warm.modules_checked, ["playground.main"]);
     assert!(
         warm.counters.hit("check") >= 1,
         "std's check entries reused"

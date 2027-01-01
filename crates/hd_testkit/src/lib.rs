@@ -24,7 +24,6 @@ pub mod stages;
 mod stdlib;
 mod suite;
 pub use flight::{FlightRun, SingleFlight};
-pub use hd_stages::testing::install_lexer;
 
 // `host_binding!`, written by `selfhost/src/bin/bindings_files.hd`.
 include!(concat!(
@@ -37,21 +36,6 @@ pub use stdlib::{
     std_library, std_sources, std_with, warm_std_store,
 };
 pub use suite::{Entries, SuiteStore, may_keep, suite_store};
-
-/// What the driver keeps of the file `text`.
-///
-/// # Panics
-/// The front stage fails.
-#[must_use]
-pub fn file(text: &str) -> hd_base::syntax::columns::File {
-    hd_driver::selfhost::file(text).unwrap_or_else(|why| panic!("{why}"))
-}
-
-/// The skim of `text`, as the driver makes it.
-#[must_use]
-pub fn file_skim(text: &str) -> Vec<u8> {
-    file(text).skim().to_vec()
-}
 
 /// The Rust companion (`cli.host.package.native-artifact-companion`) of the
 /// encoded package host `contract`, as `hd build` writes it.

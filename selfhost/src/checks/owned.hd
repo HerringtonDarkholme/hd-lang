@@ -10,7 +10,6 @@ use pkg.driver.request.{
     F_VERIFY_HITS,
     F_VERIFY_OWN,
     F_VERIFY_STORED,
-    F_WANTS_CHECKED_OR_VERIFY,
 }
 use pkg.types.wire.{Reader, reader}
 use std.cmp.max
@@ -29,8 +28,6 @@ pub fn checks() -> List[(string, fn(&dyn Bench) -> void)]:
         ("a body of std costs about what it emits", priced),
     ]
 
-let VERIFIES: u32 = F_VERIFY_OWN | F_WANTS_CHECKED_OR_VERIFY
-
 # How many bodies a run owned: each that the store had not, and those that have no
 # entry, which are glue and exclusive copies.
 fn owned(bench: &dyn Bench, made: &Made) -> u32:
@@ -42,7 +39,7 @@ fn audits(bench: &dyn Bench) -> void:
         of := fn(bench: &dyn Bench, label: string, audit: bool, store: string) -> Made:
             files := module(source.replace("__LABEL__", label))
             job := program(bench, &files, Build { checked }, Store.Own("$checked $store"))
-            job.with(VERIFIES | (if audit: F_VERIFY_HITS else: 0)).made(bench)
+            job.with(F_VERIFY_OWN | (if audit: F_VERIFY_HITS else: 0)).made(bench)
         first := of(bench, "first", true, "a")
         assert(did(&first).elaborated_verified > 0)
         # A changed root collects and links again. Its instances of std have the same
@@ -110,7 +107,7 @@ fn stored(bench: &dyn Bench, programs: &List[string], threads: u32, flags: u32) 
 fn kept(bench: &dyn Bench, threads: u32) -> void:
     names := ["json", "integer-map-count", "task-pipeline", "string-builder", "plugins"]
     programs := [for name in names => benchmark(bench, name)]
-    made := stored(bench, &programs, threads, VERIFIES)
+    made := stored(bench, &programs, threads, F_VERIFY_OWN)
     assert(made > 380, "$made bodies")
 
 # `List.into_iter`, and base64's decoding, which reaches it. A body that moves its
@@ -122,7 +119,10 @@ fn moved(bench: &dyn Bench) -> void:
 # The profile selects checked arithmetic, not a checked build.
 fn verifies(bench: &dyn Bench) -> void:
     files := module(text(bench, "owned/list-into-iter.hd"))
-    for (at, (checked, flags)) in [(false, 0u32), (false, VERIFIES), (true, 0)].iter().enumerate():
+    for (at, (checked, flags)) in (
+        [(false, 0u32), (false, F_VERIFY_OWN), (true, 0)].iter()
+            .enumerate()
+    ):
         for profile in [0u32, F_RELEASE_PROFILE]:
             job := program(bench, &files, Build { checked }, Store.Own("$at $profile"))
             made := job.with(flags | profile).made(bench)

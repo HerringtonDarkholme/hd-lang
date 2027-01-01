@@ -4,8 +4,8 @@
 ##
 ## Cost: a step for each module and report. A run without a report settles
 ## nothing and reads no source.
-use pkg.diag.record.{Report, read_reports}
-use pkg.diag.rows.{read_row, write_row, write_rows}
+use pkg.diag.record.Report
+use pkg.diag.rows.{read_row, write_rows}
 use pkg.diag.settled.settled
 use pkg.driver.host.DriverHost
 use pkg.driver.request.{
@@ -19,7 +19,6 @@ use pkg.driver.request.{
     REQ_GOAL_TESTS,
 }
 use pkg.front.done.{FrontDone, FrontMod, FrontWant, read_front_done}
-use pkg.modules.packages.ShownRoot
 use pkg.resolve.diag.Diag
 use pkg.resolve.src.Span
 use pkg.types.intern.NONE
@@ -64,7 +63,7 @@ impl Done:
         made := [self.wasm_blobs.clone()..., self.origins_blob, self.delta_blob]
         host.blob_free(&[for id in made if id != 0 && !keep.contains(&id) => id])
 
-    ## The form that `decode_driver_done` of `crates/hd_driver/src/lib.rs` reads.
+    ## The form that [`read_done`] reads, for the compiler's own tests.
     pub fn write(&self) -> List[u8]:
         let mut w = writer()
         w.u8(1)
@@ -176,45 +175,13 @@ pub fn settle(
     compiler := host.compiler
     files := [for m in &front.modules => m.shown]
     modules := [for m in &front.modules => m.path]
-    settle_rows(
+    settled(
         &files,
         &modules,
         &front.shown_roots,
         rows,
         fn(m): DriverHost { compiler }.src_read_mod(m)
     )
-
-## [`settle`] over files and modules of a caller's own. `text` gives the text of
-## a file.
-pub fn settle_rows(
-    files: &List[string],
-    modules: &List[string],
-    roots: &List[ShownRoot],
-    rows: &List[Diag],
-    text: fn(usize) -> List[u8],
-) -> (List[usize], List[Report]):
-    if rows.is_empty():
-        return ([], [])
-    let mut w = writer()
-    put_strs(&mut w, files)
-    put_strs(&mut w, modules)
-    w.len(roots.len())
-    for root in roots:
-        w.str(root.root)
-        w.str(root.ident)
-        put_opt_str(&mut w, root.key)
-    w.len(rows.len())
-    for d in rows:
-        write_row(d, &mut w)
-    answer := settled(w.bytes, fn(request):
-        asked := string::from_utf8_lossy(request.clone())
-        match asked.strip_prefix("text ").and_then(fn(n): n.parse::[usize]().ok()):
-            .Some(m) => text(m)
-            .None => []
-    )
-    let mut r = reader(answer)
-    order := [for _ in 0..r.count() => usize(r.u32())]
-    (order, read_reports(&mut r))
 
 ## A test case as the front stage planned it.
 @derive(Clone)

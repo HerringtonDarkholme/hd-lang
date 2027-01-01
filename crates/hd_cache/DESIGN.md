@@ -26,7 +26,7 @@ says.
 | `iface` | nothing: a unit's interface is its row of its source set's `depfiles` record. The kind keeps old disk indexes valid | none | none |
 | `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), its test cases and what each of its entry points needs of the host (`selfhost/src/check/starts.hd`), the module's flow (what its statements and functions read and call), `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text), its part of its unit's checks, and the C tables of its host traits; a REPL input adds its bindings | `ModuleFinish` | output, the jobs of several modules, D2, `hd check --tests`, `hd test` |
 | `lint` | a root module's lint findings, under its `check_key` and the linter's identity; a hit skips the analysis walk | `ModulePrep` when the lint hook runs on the module | `ModulePrep` |
-| `uses` | a module's uses index, under its `check_key`: what each name it spells refers to, which references read | `ModulePrep` when the run records uses | hover, definition, references (`hd_driver::ide`) |
+| `uses` | a module's uses index, under its `check_key`: what each name it spells refers to, which references read | `ModulePrep` when the run records uses | hover, definition, references (`selfhost/src/ide`) |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
 | `graph` | empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | a set's last `UnitIface` or `HeaderCheck` | `UnitGraph` |
 | `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per directory of packages, what each file holds; per job of a command, its answer (§5.5), but for a program, which is a `link` entry; per job about a build's modules, its answer and the hash of each read (`hd_driver::modules`) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
@@ -920,14 +920,11 @@ It works as follows.
   by a hash that the part starts with. When another run has put its own part
   in that slot, the rows that were there are made again. The driver keeps the
   bytes of the rows and never moves them through the stage.
-- **Texts on demand.** Module texts are read on first use
-  (`hd_driver::Texts`): by a check that misses its entry, a parse whose
-  `parse` entry misses, a module that may opt in to a user derivation
-  template, a file whose skim holds a fence (`hd test`'s doc tests). The
-  output keeps the same cells and reads a text the run never read
-  through `SourceSet::detach`, for a diagnostic's position, a panic's
-  line (the position pool tells modules apart by their skims' hashes)
-  or a missing capability's row.
+- **Texts on demand.** Module texts are read on first use (`Texts` in
+  `crates/hd_driver/src/texts.rs`), once a run: by a check that misses its
+  entry, a parse whose `parse` entry misses, a module that may opt in to a user
+  derivation template, a file whose skim holds a fence (`hd test`'s doc tests),
+  and a diagnostic's position.
 - **New and deleted files.** The listing finds them: a new path has no
   row and is read; a deleted one is not listed, and its row is dropped.
   A renamed unit is new paths. Directory modification times would

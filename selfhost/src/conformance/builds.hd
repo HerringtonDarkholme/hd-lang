@@ -12,8 +12,6 @@ use pkg.driver.request.{
     CmdReq,
     F_APPEND_STD,
     F_CHECKED,
-    F_HAS_CHECKED_FEAT,
-    F_HAS_FIXTURES_FEAT,
     F_HAS_HOSTS,
     F_NATIVE_TARGET,
     F_OPTIMIZED,
@@ -22,7 +20,6 @@ use pkg.driver.request.{
     F_VERIFY_HITS,
     F_VERIFY_OWN,
     F_VERIFY_TIR,
-    F_WANTS_CHECKED_OR_VERIFY,
     F_WANTS_POSITIONS,
     F_WASM64,
     HostPkgWire,
@@ -45,10 +42,7 @@ fn request(build: &Build, threads: usize, audit: bool, again: bool) -> (Drive, C
         if on: bit else: 0
     flags := (
         F_WANTS_POSITIONS
-        | F_HAS_FIXTURES_FEAT
-        | F_HAS_CHECKED_FEAT
         | F_VERIFY_OWN
-        | F_WANTS_CHECKED_OR_VERIFY
         | flag(build.checked, F_CHECKED | F_REPORT)
         | flag(build.checked || build.verify_tir, F_VERIFY_TIR)
         | flag(audit, F_VERIFY_HITS)

@@ -18,15 +18,6 @@ use pkg.types.wire.{Reader, Writer, reader, writer}
 use std.mem.take
 use std.ops.Default
 
-## What a job wants of a module: `hd.positions`, the resolved line table that
-## a panic's report reads ([`pkg.diag.line_table`]).
-let POSITIONS: u8 = 1
-## A letter for each function, by which a property's failure finds its origin
-## (`std-testing.prop.origin`).
-let CLASSES: u8 = 2
-## `hd.count.sites`, the lines of a checked build's count sites.
-let SITES: u8 = 3
-
 # The bit of an anchor that names an inlined frame (`pkg.tir.body.INLINED`).
 let INLINED: u32 = 1 << 31
 # The flags of a body's row: its frames are left out (`fn.caller.frames`), and
@@ -36,41 +27,19 @@ let CHECKED: u8 = 2
 let RELEASE: u8 = 4
 let PROFILES: u8 = CHECKED | RELEASE
 
-## The answer to `job`: what it wants, the profile's flag (2 for a checked
-## build, 4 for a release one), the name that a count site gives the file
-## `main.hd`, or "", the test cases as the path of each one's body and its
-## name, then the module.
+## The section `hd.positions` of the module `wasm` and the class of each of its
+## functions, of which `lines` and `origins` say what is wanted; the other is
+## empty. With `count_sites` the section is instead `hd.count.sites` of a checked
+## build's module, or nothing where it counts nothing, and a name that is not "" stands
+## for the file `main.hd`. `release` is the build's profile, and `cases` has the
+## path of each test case's body and its name.
 ##
 ## `ask` answers `module` and a path with that module's printed path, its
 ## file, its bodies' rows and the line of each of its code lines, or with
 ## nothing where the build has no such module.
 ##
-## Cost: one pass over the module's tables. A module of the build is asked for
-## once, when the first anchor names it, and a body's row is read once.
-pub fn placed(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> List[u8]:
-    let mut r = reader(job)
-    let (what, profile, label) = (r.u8(), r.u8(), r.str())
-    let mut places = Places { ask, profile }
-    for _ in 0..r.count():
-        body := r.str()
-        _ := places.cases.get_or_insert(body, r.str())
-    if !r.ok():
-        panic("a module to place does not read")
-    let mut module = tables(&mut r)
-    match what:
-        _ if what == POSITIONS => positions(&module, &mut places)
-        _ if what == CLASSES => classes(&module, &mut places)
-        _ if what == SITES => sites(take(&mut module.sites), label, &mut places)
-        _ => panic("$what is asked of a module's places")
-
-## The section `hd.positions` of the module `wasm` and the class of each of its
-## functions, of which `lines` and `origins` say what is wanted; the other is
-## empty. With `count_sites` the section is instead `hd.count.sites` of a checked
-## build's module, or nothing where it counts nothing, and a name that is not "" stands
-## for the file `main.hd`. `release` is the build's profile, and the rest is as
-## [`placed`] has it.
-##
-## Cost: one pass over the module's tables for both.
+## Cost: one pass over the module's tables for both. A module of the build is
+## asked for once, when the first anchor names it, and a body's row is read once.
 pub fn placed_wasm(
     wasm: List[u8],
     release: bool,
@@ -555,24 +524,30 @@ tests:
         out.append(custom("hd.inlined", calls.bytes))
         out.bytes
 
-    # What `placed` gives for `what` of `module` in a build of `rows`, and how
-    # often it asked.
-    fn of(what: u8, profile: u8, rows: &List[Row], module: &List[u8]) -> (List[u8], usize):
-        let mut w = writer()
-        w.u8(what)
-        w.u8(profile)
-        w.str("")
-        w.len(1)
-        w.str("pkg/case")
-        w.str("adds \"b\" \\")
-        w.raw(module)
+    # What a test asks of a module.
+    @derive(Eq)
+    enum What:
+        Positions
+        Classes
+        Sites
+
+    # `what` of `module` in a build of `rows`, and how often it asked.
+    fn of(what: What, release: bool, rows: &List[Row], module: &List[u8]) -> (List[u8], usize):
         known := shop(rows)
         let asked: *mut usize = box(0)
         ask := fn(request: &List[u8]) -> List[u8]:
             *asked += 1
             if *request == "module pkg".to_utf8(): known.clone() else: []
-        found := placed(w.bytes, ask)
-        (found, *asked)
+        let (section, classes) = placed_wasm(
+            module.clone(),
+            release,
+            &[("pkg/case", "adds \"b\" \\")],
+            what == What.Positions,
+            what == What.Classes,
+            ask,
+            count_sites=if what == What.Sites: .Some("") else: .None
+        )
+        (if what == What.Classes: classes.to_utf8() else: section, *asked)
 
     # The section `hd.positions` in words: a line for each function, each row
     # with inlined frames and each row at a literal's default type.
@@ -610,7 +585,12 @@ tests:
         # one two lines below the first code line, and one before it.
         runs := [2, 3, 0, 1, 0, 0, 1, 2, 2, 1, 1, 3]
         module := linked(&["pkg/f#0", "pkg/case#1", "pkg/missing", "glue"], &[0, 3, 4, 5, 9], &[])
-        let (found, asked) = of(POSITIONS, 2, &[("f", 0, runs), ("case", 0, [1, 2, 0])], &module)
+        let (found, asked) = of(
+            .Positions,
+            false,
+            &[("f", 0, runs), ("case", 0, [1, 2, 0])],
+            &module,
+        )
         assert_equal(
             told(&found),
             [
@@ -624,7 +604,7 @@ tests:
         for n in [8, 32]:
             let rows: List[Row] = [for k in 0..n => ("f$k", 0, [1, 2, 0])]
             module := linked(&[for k in 0..4 * n => "pkg/f${k % n}#$k"], &[0], &[])
-            let (found, asked) = of(POSITIONS, 2, &rows, &module)
+            let (found, asked) = of(.Positions, false, &rows, &module)
             assert_equal((told(&found).len(), asked), (4 * n, 1))
             # The texts of the section: the file, and each name once.
             let mut r = reader(found)
@@ -644,14 +624,14 @@ tests:
             ("last", HIDDEN, at),
         ]
         module := linked(&["pkg/first", "pkg/empty", "pkg/bad", "pkg/last"], &[0], &[])
-        assert_equal(told(&of(POSITIONS, 2, &rows, &module)._0), ["1 lib.hd shop.first [7]"])
-        classes := string::from_utf8_lossy(of(CLASSES, 2, &rows, &module)._0)
+        assert_equal(told(&of(.Positions, false, &rows, &module)._0), ["1 lib.hd shop.first [7]"])
+        classes := string::from_utf8_lossy(of(.Classes, false, &rows, &module)._0)
         assert_equal(classes, "huuuh")
 
     it("takes the body of a configured pair that the profile has"):
         let rows: List[Row] = [("f", 2, [1, 2, 0]), ("f", 4, [1, 3, 0])]
-        for (profile, line) in [(2, 5), (4, 10)]:
-            found := of(POSITIONS, profile, &rows, &linked(&["pkg/f"], &[0], &[]))._0
+        for (release, line) in [(false, 5), (true, 10)]:
+            found := of(.Positions, release, &rows, &linked(&["pkg/f"], &[0], &[]))._0
             assert_equal(told(&found), ["1 lib.hd shop.f [$line]"])
 
     it("gives an inlined call's frames before those of its caller"):
@@ -664,7 +644,7 @@ tests:
         inlined := [("pkg/twice", 3, 4), ("pkg/hidden", 0, INLINED), ("pkg/add", 2, INLINED | 1)]
         module := linked(&["pkg/main"], &[1, INLINED | 2], &inlined)
         assert_equal(
-            told(&of(POSITIONS, 2, &rows, &module)._0),
+            told(&of(.Positions, false, &rows, &module)._0),
             [
                 "1 lib.hd shop.main [5, 5]",
                 "inlined 1 1 lib.hd shop.add 11, lib.hd shop.twice 6",
@@ -675,7 +655,7 @@ tests:
 
     it("gives std's functions and its property cases classes of their own"):
         names := ["std/testing/prop_case#0", "std/testing/assert", "", "stdish/f"]
-        found := of(CLASSES, 2, &[], &linked(&names, &[0], &[]))._0
+        found := of(.Classes, false, &[], &linked(&names, &[0], &[]))._0
         assert_equal(string::from_utf8_lossy(found), "hpshu")
 
     it("puts a count of a function's entry at the first line of its body"):
@@ -689,7 +669,7 @@ tests:
             w.str("why")
         let mut module = linked(&[], &[], &[])
         module.extend(custom("hd.count.anchors", w.bytes))
-        found := of(SITES, 2, &[("f", 0, [1, 0, 0, 1, 3, 0, 1, 2, 0])], &module)._0
+        found := of(.Sites, false, &[("f", 0, [1, 0, 0, 1, 3, 0, 1, 2, 0])], &module)._0
         let mut r = reader(found)
         r.skip(2)
         assert_equal(text(&mut r), "hd.count.sites")

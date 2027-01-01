@@ -15,10 +15,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_cache::{CacheStore as _, MemoryStore};
+use hd_driver::Host;
 use hd_driver::selfhost::{self, Front, StageRunner, UnitColumns};
 use hd_driver::testing::host_op;
-use hd_driver::{Executor, Host};
-use hd_project::MemorySources;
 use hd_stages::Program;
 use hd_testkit::stages::{Goal, Wanted, build};
 
@@ -388,12 +387,12 @@ fn check(files: &[(String, String)], threads: usize, bug: Bug) -> Checked {
     *locked(&BUG) = bug;
     locked(&DONE).clear();
     STARTED.store(0, Ordering::Relaxed);
-    let (none, store) = (MemorySources::default(), MemoryStore::default());
+    let store = MemoryStore::default();
     // Its import index is the run's to build.
     let std = hd_testkit::fresh_std_library();
     let host = Host {
-        executor: Executor::Pool(threads),
-        ..Host::serial(&std, &none, &store)
+        threads,
+        ..Host::serial(&std, &store)
     };
     let files: Vec<_> = files.iter().map(|(p, text)| (&p[..], &text[..])).collect();
     let of = Wanted {

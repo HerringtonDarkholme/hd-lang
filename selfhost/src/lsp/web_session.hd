@@ -4,7 +4,7 @@
 ##
 ## Owns all 12 browser goals in one hop (Run, Check, Test, ReplStart, ReplInput,
 ## ReplOutcome, ReplRebuild, Hover, Complete, Resolve, Parse, plus Engine),
-## calling `pkg.driver.run.run_driver` directly in-process inside per-build
+## calling `pkg.driver.run.run_request` directly in-process inside per-build
 ## scoped sub-runs (`OP_RUN_BEGIN` / `OP_RUN_END`) so each build has its own
 ## isolated `KvBoard` and frees all unkept blobs and temporary source sets on
 ## completion.
@@ -17,7 +17,8 @@ use std.collections.{Map, Set}
 use std.text.StringBuilder
 use pkg.diag.record.{Place, Report, read_reports, write_reports}
 use pkg.diag.render.push_quoted
-use pkg.driver.done.{PlannedCase, goal_words, put_opt_str, reports, settle_rows, test_plan}
+use pkg.diag.settled.settled
+use pkg.driver.done.{PlannedCase, goal_words, put_opt_str, reports, test_plan}
 use pkg.driver.host.{DriverHost, RunSet}
 use pkg.driver.request.{
     F_HAS_QUERY,
@@ -334,7 +335,7 @@ pub fn parse_reports(path: string, text: string) -> List[Report]:
         severity: .Error,
         labels: [],
     }]
-    settle_rows(&[path], &[], &[], &rows, fn(_m): text.to_utf8())._1
+    settled(&[path], &[], &[], &rows, fn(_m): text.to_utf8())._1
 
 # ---- Goal 0 (Run), Goal 1 (Check), Goal 2 (Test), Engine ----
 
@@ -653,7 +654,7 @@ fn handle_repl_outcome(host: &DriverHost, env: &WebEnv, input: u32, outcome: u8)
         repl_delta_action: delta_action,
     }
 
-## Keeps every error, plus only warnings located in `file` (`hd_driver::diagnostics::for_input`).
+## Keeps every error, plus only warnings located in `file`.
 pub fn filter_for_input(reports: &List[Report], file: string) -> List[Report]:
     [for d in reports if d.is_error() || d.place.file == .Some(file) => d.clone()]
 
@@ -1096,8 +1097,7 @@ fn ended(host: &DriverHost, req: &DriverReq, ide_only: bool) -> BuildOutcome?:
 
 # ---- Direct JSON formatting ----
 
-## Property test base seed (64-bit FNV-1a shifted right by 1, matching
-## `hd_driver::TestCase::base_seed`).
+## Property test base seed (64-bit FNV-1a shifted right by 1).
 pub fn base_seed(kind: string, name: string) -> i64?:
     if kind != "it_prop" && kind != "it_prop_with":
         return .None

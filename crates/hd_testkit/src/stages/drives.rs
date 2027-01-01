@@ -12,7 +12,7 @@ use hd_cache::{CacheStore, EntryKind, MemoryStore};
 use hd_driver::command::{CommandRun, StdPackage};
 use hd_driver::host::RawDriverOut;
 use hd_driver::testing::{edit_stage, with_host_call_counts};
-use hd_driver::{Counters, Executor, Host, WasmTarget};
+use hd_driver::{Counters, Host, WasmTarget};
 use hd_project::{MemorySources, SourceEntry, SourceSet};
 use serde::{Deserialize, Serialize};
 
@@ -212,9 +212,6 @@ impl SourceSet for Seen<'_> {
     fn partial(&self) -> bool {
         self.files.partial()
     }
-    fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
-        self.files.detach()
-    }
 }
 
 impl Seen<'_> {
@@ -398,19 +395,16 @@ impl<'a> Drives<'a> {
         let deltas = (on.deltas.iter()).map(|(run, blob)| self.blob(*run, *blob));
         let mut deltas = deltas.collect::<Result<Vec<_>, _>>()?;
         deltas.extend(self.deltas.iter().cloned());
-        let none = MemorySources::default();
         let shared = shared_store().run();
         if on.store != Store::Shared {
             self.own(&on.store)?;
         }
-        let mut host = crate::serial_host(&none, &shared);
+        let mut host = crate::serial_host(&shared);
         let wall = Wall(Instant::now());
         if on.timed {
             host.clock = &wall;
         }
-        if on.threads > 1 {
-            host.executor = Executor::Pool(on.threads);
-        }
+        host.threads = on.threads;
         if let Some(own) = self.own.get(&on.store) {
             host.store = &own.store;
         }

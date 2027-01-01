@@ -19,7 +19,6 @@
 //! 4. Long-session memory stability: 100 edits hold the exact same bytes after
 //!    edit 100 as after edit 10, with 0 leaked `BlobArena` bytes.
 //! 5. Partial or total worker thread spawn failure completes without hanging.
-//! 6. One failed front instance reports once across subsequent callers.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -27,11 +26,8 @@ use std::sync::Arc;
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_cache::MemoryStore;
-use hd_driver::testing::{
-    TestHost, host_op, probe_session_ended_by, with_front_spawn_limit, with_host_blob_bytes,
-};
-use hd_driver::{Executor, Host};
-use hd_project::MemorySources;
+use hd_driver::Host;
+use hd_driver::testing::{TestHost, host_op, with_front_spawn_limit, with_host_blob_bytes};
 use hd_testkit::stages::{Goal, Wanted, build};
 
 fn parse_int(raw: &str) -> u32 {
@@ -123,9 +119,8 @@ fn protocol_constants_match_selfhost_protocol_hd() {
 /// coordinator request records a stage bug and triggers `OP_SRC_STATUS`.
 #[test]
 fn unknown_front_requests_record_stage_bug_and_stop() {
-    let sources = MemorySources::default();
     let store = MemoryStore::default();
-    let host = hd_testkit::serial_host(&sources, &store);
+    let host = hd_testkit::serial_host(&store);
 
     let mut bad_blob_read = Writer::default();
     bad_blob_read.u8(host_op::OP_BLOB_READ);
@@ -358,9 +353,8 @@ fn unknown_front_requests_record_stage_bug_and_stop() {
 /// RAII directly from `tests/unit/` via `TestHost`.
 #[test]
 fn driver_host_blob_lifecycle_and_atomic_claim_raii() {
-    let sources = MemorySources::default();
     let store = MemoryStore::default();
-    let host = hd_testkit::serial_host(&sources, &store);
+    let host = hd_testkit::serial_host(&store);
     let mut th = TestHost::new(&host);
 
     // 1. Never-made BlobId is an error in read, gather, split, and free.
@@ -499,8 +493,7 @@ fn long_session_100_edits_holds_bounded_bytes() {
             goal: Goal::Check,
             ..Wanted::default()
         };
-        let none = MemorySources::default();
-        let host = hd_testkit::serial_host(&none, &store);
+        let host = hd_testkit::serial_host(&store);
         let ((), live_after, peak) = with_host_blob_bytes(|| {
             let out = build(&host, &[], &of);
             assert!(out.reports.is_empty(), "edit {edit}: {:?}", out.reports);
@@ -536,10 +529,10 @@ fn build_multi_module(threads: usize) -> Vec<u8> {
         ("src/sub/mod.hd", "pub use self.{c}\n"),
         ("src/sub/c.hd", "pub fn val_c() -> i32:\n    12\n"),
     ];
-    let (none, store) = (MemorySources::default(), MemoryStore::default());
+    let store = MemoryStore::default();
     let host = Host {
-        executor: Executor::Pool(threads),
-        ..hd_testkit::serial_host(&none, &store)
+        threads,
+        ..hd_testkit::serial_host(&store)
     };
     let of = Wanted {
         files,
@@ -567,17 +560,6 @@ fn all_workers_failing_to_start_falls_back_to_serial() {
     assert_eq!(actual, expected);
 }
 
-/// After a front stage instance fails, `Session::ended_by` reports the first
-/// caller once and keeps every subsequent caller quiet.
-#[test]
-fn one_failed_front_instance_reports_once_across_callers() {
-    assert_eq!(
-        probe_session_ended_by(3),
-        Some((1, 3)),
-        "expected one report and three silenced follow-up callers"
-    );
-}
-
 /// Scoped sub-runs (`OP_RUN_BEGIN` / `OP_RUN_END`) give each run its own
 /// `BlobArena`, `KvBoard`, and `SourceState`, isolate claims across runs,
 /// share caller blobs zero-copy into the child, move kept blobs back to the
@@ -585,9 +567,8 @@ fn one_failed_front_instance_reports_once_across_callers() {
 /// blobs grow strictly with what is kept.
 #[test]
 fn scoped_subruns_isolate_claims_and_reclaim_unkept_blobs_over_100_runs() {
-    let sources = MemorySources::default();
     let store = MemoryStore::default();
-    let host = hd_testkit::serial_host(&sources, &store);
+    let host = hd_testkit::serial_host(&store);
 
     let begin_mem_req = |base: Option<u32>, files: &[(&str, &str)], shared: &[u32]| {
         let mut w = Writer::default();
