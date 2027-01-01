@@ -29,6 +29,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+## v0.0.17 — 2026-12-31
+
 - `hd build --release --engine native` and `hd install --engine native` now
   write `NAME.native` in place of `NAME.cwasm` (`cli.build.artifact.native`,
   #3384); `hd run --release` reads `NAME.native`, and `hd FILE.native` runs it.

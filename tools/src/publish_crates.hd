@@ -287,8 +287,17 @@ fn smoke!(
             return .Err(.Host("the installed stages tree $stage_tree must hold no .wasm: $name"))
         if name.ends_with(".native"):
             native_stages += 1
-    if stat!(stage_tree.join("hd-stages.manifest")).map_err(fn(error): ToolError.Host("$error"))?.is_none() || native_stages == 0:
-        return .Err(.Host("the installed stages tree $stage_tree must hold hd-stages.manifest and .native images"))
+    if (
+        stat!(stage_tree.join("hd-stages.manifest"))
+            .map_err(fn(error): ToolError.Host("$error"))?
+            .is_none()
+        || native_stages == 0
+    ):
+        return .Err(
+            .Host(
+                "the installed stages tree $stage_tree must hold hd-stages.manifest and .native images",
+            ),
+        )
     using! dirs = Directories::new(false)
     elsewhere := dirs.create!("install")?
     source := """use std.regex.Regex
