@@ -266,6 +266,9 @@ impl OwnCx for TestCx:
                 return true
         false
 
+    fn may_refer(&self, ty: u32) -> bool:
+        self.holds_ref(ty)
+
     fn holds_suspension(&self, ty: u32) -> bool:
         false
 

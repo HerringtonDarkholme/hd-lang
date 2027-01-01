@@ -165,6 +165,9 @@ pub trait OwnCx:
     fn holds_coll(&self, ty: u32) -> bool
     ## Whether a value of `ty` may hold a reference.
     fn holds_ref(&self, ty: u32) -> bool
+    ## Whether a value of `ty`, or one in memory that it owns, may hold a
+    ## reference.
+    fn may_refer(&self, ty: u32) -> bool
     ## Whether a value of `ty` may hold a suspension.
     fn holds_suspension(&self, ty: u32) -> bool
     ## Either of the two.

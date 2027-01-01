@@ -540,6 +540,35 @@ impl Types:
                 _ => work.extend(self.lay(u).parts_of(u))
         false
 
+    ## Whether a value of `t`, or one in memory that it owns, may hold a
+    ## reference: what `t` is made of has one. Unlike [`holds_ref`], it goes
+    ## through the fields of a declared type, and through a raw pointer to what
+    ## lies there. Cost: a visit of each type and declaration that `t` names; a
+    ## field is read as declared, as the arguments are visited on their own.
+    pub fn may_refer(&mut self, t: u32) -> bool:
+        if self.open(t):
+            return true
+        let mut seen: Set[u32] = Set::new()
+        let mut work = [t]
+        while true:
+            let .Some(u) = work.pop() else:
+                break
+            if !seen.insert(u):
+                continue
+            match self.pool.get(u):
+                .Prim(_) => pass
+                .Param(_, _) => pass
+                .Adt(.Declared(def), args) =>
+                    if def == self.names.suspend:
+                        return true
+                    work.extend(self.pool.list_items(args))
+                    work.extend(self.env.data_fields(def).unwrap_or([]))
+                    for v in self.env.enum_declared(def).unwrap_or([]):
+                        work.extend(v)
+                .Adt(_, args) => work.extend(self.pool.list_items(args))
+                _ => return true
+        false
+
     ## Whether a value of `t` lives by address where the backend lays it out.
     ## There a closure's own type is the tuple of its code and captures, so a
     ## type that fits in locals here and holds one may not there.
@@ -853,6 +882,10 @@ tests:
         assert(types.holds_suspension(waiting) && !types.holds_ref(waiting))
         assert(types.counted_refs_only(pair) && !types.holds_local_ref(pair))
         assert(!types.counted_refs_only(at(&p, SUSPEND, [whole])))
+        # A pointer to what holds no reference leads to none.
+        raw := at(&p, PTR, [whole])
+        found := [for t in [i, ptr, pair, raw, waiting] => types.may_refer(t)]
+        assert_equal(found, [false, false, true, true, true])
 
     it("a value with a closure may live by address where its captures do"):
         p := few()

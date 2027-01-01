@@ -493,7 +493,7 @@ pub fn cell_uses(
             box_bits = box_bits.with(t.bit[usize(*l)])
     if t.cands.is_empty():
         return
-    t.box_bits = box_bits
+    t.boxes(b, cx, box_bits)
     # A copied local's slot is its closure's environment.
     let mut lent_bits = NOWHERE
     for l in &t.cands:
@@ -657,6 +657,7 @@ fn escape_step(
     i: usize,
     live: u64,
     dyn_param_mask: u64,
+    plain_mask: u64,
     val: &mut List[u64],
     loc: &mut List[u64],
     break_bits: &mut List[u64],
@@ -669,10 +670,13 @@ fn escape_step(
     if inert_escape_tag(tag):
         return (false, NONE, NONE)
     if tag == READ:
-        m := place_root_bits(b, b.a[i], val, loc) & live
+        ty := b.ty[i]
+        # What holds no reference never leads back to a plain object.
+        let m = place_root_bits(b, b.a[i], val, loc) & live
+        if m & plain_mask != 0 && !cx.may_refer(ty):
+            m &= ~plain_mask
         if m == 0:
             return (false, NONE, NONE)
-        ty := b.ty[i]
         if (
             b.b[i] != READ_BORROW
             && !cx.plain_reference(ty)
@@ -831,6 +835,8 @@ fn escape_step(
                                 res |= m
                         else:
                             *escaped |= m
+        if res & plain_mask != 0 && !cx.may_refer(b.ty[i]):
+            res &= ~plain_mask
         grew := res & ~val[i] != 0
         if grew:
             val[i] |= res
@@ -882,6 +888,8 @@ pub fn parameter_escapes(b: &Body, cx: *dyn OwnCx, base_kept: u64) -> u64:
     let base = base_kept
     let mut target_mask: u64 = 0
     let mut dyn_param_mask: u64 = 0
+    # The parameters that refer to an object whose type holds no reference.
+    let mut plain_mask: u64 = 0
     let mut loc: List[u64] = List::filled(locals_n, 0)
     for k in 0..list.len():
         if k >= 64:
@@ -898,6 +906,8 @@ pub fn parameter_escapes(b: &Body, cx: *dyn OwnCx, base_kept: u64) -> u64:
         target_mask |= bit
         if is_counted_dyn(cx, ty):
             dyn_param_mask |= bit
+        else if cx.reference_target(ty).is_some_and(fn(target): !cx.may_refer(target)):
+            plain_mask |= bit
         loc[l] = bit
     if target_mask == 0:
         return base
@@ -933,6 +943,7 @@ pub fn parameter_escapes(b: &Body, cx: *dyn OwnCx, base_kept: u64) -> u64:
             i,
             live,
             dyn_param_mask,
+            plain_mask,
             &mut val,
             &mut loc,
             &mut break_bits,
@@ -1005,6 +1016,7 @@ pub fn parameter_escapes(b: &Body, cx: *dyn OwnCx, base_kept: u64) -> u64:
             i,
             live,
             dyn_param_mask,
+            plain_mask,
             &mut val,
             &mut loc,
             &mut break_bits,

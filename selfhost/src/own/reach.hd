@@ -135,13 +135,20 @@ pub struct Reach:
     ## Frame cells only: candidate bits for promoted `box(e)` locals, which
     ## may be captured by non-escaping non-suspending closures.
     pub box_bits: Origins = NOWHERE
+    ## Those of `box_bits` whose type holds no reference (`OwnCx.may_refer`).
+    ## What is read out of such a box never leads back to it: a raw address
+    ## read there is of memory that the box owns, which ends with it wherever
+    ## the box lies. So only a reference lets one escape.
+    plain: Origins = NOWHERE
+    # What `OwnCx.may_refer` said of each type asked.
+    refers: *mut Map[u32, bool]
     ## The verifier's query, of loans alone: a number lives on nothing,
     ## whatever it was counted from or read out of. A pass must take it for
     ## a possible address of that storage.
     pub loans_only: bool = false
 
 pub fn new_reach() -> Reach:
-    Reach { at: box(no_names()), work: box(new_worklist()) }
+    Reach { at: box(no_names()), work: box(new_worklist()), refers: box({}) }
 
 # The place word of value `v` when it reads all of a local.
 fn whole_local_read(b: &Body, v: u32) -> u32?:
@@ -250,6 +257,56 @@ impl Reach:
     # locals (which may sit inside non-generic structs/enums holding `*T`).
     fn carries_origin(&self, cx: *dyn OwnCx, ty: u32) -> bool:
         holds(cx, ty) || !self.box_bits.is_empty() && cx.counted(ty)
+
+    ## Makes `bits` the promoted boxes among the candidates.
+    pub fn boxes(&mut self, b: &Body, cx: *dyn OwnCx, bits: Origins) -> void:
+        let mut plain: List[usize] = []
+        for k in bits.bits():
+            # ruled out: a candidate of no local; `pkg.own.frame_cells` makes
+            # each box one of a local.
+            l := usize(self.cands[k])
+            if !self.may_refer(cx, b.local_ty[l]):
+                plain.push(k)
+        self.box_bits = bits
+        self.plain = origins_of(&plain)
+
+    fn may_refer(&self, cx: *dyn OwnCx, ty: u32) -> bool:
+        match self.refers.get(&ty):
+            .Some(known) => return *known
+            .None => pass
+        found := cx.may_refer(ty)
+        let mut known = self.refers
+        known[ty] = found
+        found
+
+    # What a value of `ty` may point into, of `m`: no plain box, when it holds
+    # no reference.
+    fn typed(&self, cx: *dyn OwnCx, ty: u32, m: Origins) -> Origins:
+        if m.meets(&self.plain) && !self.may_refer(cx, ty): m.without(&self.plain) else: m
+
+    # What a result of type `result` has of `held`, which the place that `op`
+    # refers to holds: no plain box, when that place holds no reference. A raw
+    # address made from the place is of memory that the box owns, so the box
+    # lives as long as it. Any other result owns all that it has.
+    fn lent_by(&self, b: &Body, cx: *dyn OwnCx, op: &Use, held: Origins, result: u32) -> Origins:
+        if result != NONE && raw_address(cx, result):
+            return held
+        match cx.reference_target(b.ty[usize(op.value)]):
+            .Some(target) => self.typed(cx, target, held)
+            .None => held
+
+    # Adds `m` to what value `i` may point into. A raw address never leads
+    # back to a plain box, which still has to live as long as it (`lent_by`).
+    fn grow_value(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, m: Origins) -> bool:
+        led := self.typed(cx, b.ty[i], m)
+        let changed = self.grow_fact(F_VALUE, i, led)
+        if raw_address(cx, b.ty[i]) && self.grow_fact(F_DEPENDENCY, i, m.without(&led)):
+            changed = true
+        changed
+
+    # The promoted boxes that raw address `v` may lead back to.
+    fn leaked(&self, v: u32) -> Origins:
+        self.addressed(v).within(&self.box_bits).without(&self.plain)
 
     # What value `v` lives on or points into.
     fn lives_on(&self, v: u32) -> Origins:
@@ -536,9 +593,10 @@ impl Reach:
         ops := &*self.at.operands
         let mut m = NOWHERE
         for k in ops.at(i):
-            match self.unlent_arg(b, i, &ops.uses[k]):
-                .Some(held) => m = m.with(held)
-                .None => m = m.with(self.lives_on(ops.uses[k].value))
+            op := &ops.uses[k]
+            match self.unlent_arg(b, i, op):
+                .Some(held) => m = m.with(self.lent_by(b, cx, op, held, b.ty[i]))
+                .None => m = m.with(self.lives_on(op.value))
         m = m.with(self.lent_from(b, i))
         blocks.clear()
         for_blocks(b, i, blocks)
@@ -607,7 +665,7 @@ impl Reach:
                 found._0.with(found._1)
             else:
                 found._1
-            return self.grow_fact(F_VALUE, i, m)
+            return self.grow_value(b, cx, i, m)
         if tag == STORE:
             m := self.of(w)
             addr_w := !self.box_bits.is_empty() && !is_const(w) && self.at.addresses.addr[usize(w)]
@@ -625,7 +683,7 @@ impl Reach:
             if direct == NONE && !self.box_bits.is_empty():
                 if !m.is_empty() && self.escapes(m.within(&self.box_bits)):
                     changed = true
-                if addr_w && self.escapes(self.addressed(w).within(&self.box_bits)):
+                if addr_w && self.escapes(self.leaked(w)):
                     changed = true
             return changed
         if tag == CLOSURE:
@@ -658,7 +716,7 @@ impl Reach:
             if op.role == .Consume:
                 consumed = consumed.with(o)
             match self.unlent_arg(b, i, op):
-                .Some(held) => m = m.with(held)
+                .Some(held) => m = m.with(self.lent_by(b, cx, op, held, NONE))
                 .None =>
                     if counted_result:
                         match arg_of(op):
@@ -685,7 +743,7 @@ impl Reach:
                 for k in ops.at(i):
                     v := ops.uses[k].value
                     if !is_const(v) && named.addresses.addr[usize(v)]:
-                        m = m.with(self.addressed(v).within(&self.box_bits))
+                        m = m.with(self.leaked(v))
             return self.escapes(m)
         let changed = false
         if self.cells:
@@ -711,7 +769,7 @@ impl Reach:
                 if more.is_empty():
                     break
                 m = m.with(more)
-        self.grow_fact(F_VALUE, i, m) || changed
+        self.grow_value(b, cx, i, m) || changed
 
     fn closure(&mut self, b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
         rec := usize(b.b[i]) + 1
@@ -763,9 +821,16 @@ impl Reach:
                     if cx.call_memory(&c) == .Address(k) || raw:
                         return self.of(op.value)
                 .None => return self.of(op.value)
-        match cx.reference_target(b.ty[v]):
+        target := cx.reference_target(b.ty[v])
+        match target:
             .Some(t) if !self.carries_origin(cx, t) => return NOWHERE
             _ => pass
+        kept := self.held_through(b, cx, op)
+        target.map(fn(t): self.typed(cx, t, kept)).unwrap_or(kept)
+
+    # What may escape of what reference `op` leads to, where it is a local one.
+    fn held_through(&self, b: &Body, cx: *dyn OwnCx, op: &Use) -> Origins:
+        v := usize(op.value)
         tag := b.tags[v]
         if tag == REF && b.b[v] & REF_LOCAL != 0:
             return match self.place(b, b.a[v]):
@@ -781,6 +846,15 @@ impl Reach:
             return self.holdings(&o)
         self.of(op.value)
 
+    # Whether call `i` gives the address that reference `op` holds, which no
+    # type tells from any other number.
+    fn takes_address(&self, b: &Body, cx: *dyn OwnCx, i: usize, op: &Use) -> bool:
+        if self.plain.is_empty():
+            return false
+        let .Some(k) = arg_of(op) else:
+            return false
+        b.callee(i).is_some_and(fn(c): cx.call_memory(&c) == .Address(k))
+
     # What a frame cell's closure is passed to may keep it.
     fn kept_by(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &OperandTable) -> bool:
         tag := b.tags[i]
@@ -788,7 +862,7 @@ impl Reach:
         for x in ops.at(i):
             op := &ops.uses[x]
             let mut o = NOWHERE
-            if tag == INTRINSIC:
+            if tag == INTRINSIC || tag == CALL && self.takes_address(b, cx, i, op):
                 o = self.of(op.value)
             else if is_call_tag(tag):
                 match arg_of(op):
@@ -807,7 +881,7 @@ impl Reach:
                                         .is_some_and(fn(c): cx.call_reads_storage_only(&c))
                                 )
                             ):
-                                box_esc = box_esc.with(self.addressed(op.value))
+                                box_esc = box_esc.with(self.leaked(op.value))
                             full.without(&self.box_bits).with(box_esc.within(&self.box_bits))
                     .Some(_) if (
                         !self.box_bits.is_empty()
@@ -953,7 +1027,7 @@ impl Reach:
                 && usize(*r) < self.at.addresses.addr.len()
                 && self.at.addresses.addr[usize(*r)]
             ):
-                m = m.with(self.addressed(*r).within(&self.box_bits))
+                m = m.with(self.leaked(*r))
             self.escapes(m)
 
     ## The candidates instruction `i` uses through what may point into

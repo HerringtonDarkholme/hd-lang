@@ -735,6 +735,12 @@ impl OwnCx for Owning:
     fn holds_ref(&self, ty: u32) -> bool:
         self.has(ty, HOLDS_REF)
 
+    fn may_refer(&self, ty: u32) -> bool:
+        if ty == POISON:
+            return true
+        let mut types = self.build.types()
+        types.may_refer(ty)
+
     fn holds_suspension(&self, ty: u32) -> bool:
         self.has(ty, HOLDS_SUSPENSION)
 
