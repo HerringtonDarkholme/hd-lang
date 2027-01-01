@@ -302,11 +302,7 @@ impl Next {
         let mut reporter = self.reporter;
         let ended = crate::engine::run(
             self.engine,
-            match &self.module.native {
-                Some(native) => hd_run::artifact::Image::Native(native),
-                None if self.module.linked => hd_run::artifact::Image::Linked(&self.module.wasm),
-                None => hd_run::artifact::Image::Wasm(&self.module.wasm),
-            },
+            &self.module,
             &self.host,
             self.site.map(crate::node::Scratch),
             &self.c,

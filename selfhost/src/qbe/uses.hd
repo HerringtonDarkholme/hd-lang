@@ -22,6 +22,8 @@ use pkg.qbe.wasm.Bytes
 
 ## The most that a function may cost to be written in place of every call.
 pub let MOST: usize = 15
+## The bits of what a caller sees of a function ([`Uses.seen`]).
+pub let SEEN: u32 = 5
 
 # The most that one with a single call may, and the most that a function may
 # with all bodies that are written in it, as QBE takes longer over an
@@ -220,6 +222,12 @@ impl Uses:
 
     pub fn cost(&self, function: usize) -> usize:
         usize(self.uses[function].cost)
+
+    ## All that a function which calls `function` learns here, but for a module with
+    ## counts, in [`SEEN`] bits: whether it is moved, or its cost up to where a call
+    ## of it stays a call.
+    pub fn seen(&self, function: usize) -> u32:
+        if self.is_moved(function): 0 else: min(self.uses[function].cost, u32(MOST) + 1)
 
     ## Whether the body of `function` is written in place of the one call of
     ## it, and nowhere else.

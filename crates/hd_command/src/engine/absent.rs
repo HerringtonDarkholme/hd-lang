@@ -10,7 +10,7 @@ fn missing<T>() -> Result<T, String> {
 }
 
 pub(crate) fn run(
-    _image: hd_run::artifact::Image<'_>,
+    _module: &crate::asked::build::Module,
     _host: &HostSetup,
     _c: &[crate::node::CLibrary],
     _sampling: Option<&std::path::Path>,

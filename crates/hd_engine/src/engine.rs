@@ -29,6 +29,9 @@ pub enum Profiler {
 pub trait CodeStore {
     fn get(&mut self, key: &[u8]) -> Option<&[u8]>;
     fn insert(&mut self, key: &[u8], code: Vec<u8>);
+    /// Learns that so many more functions were translated, to find out their
+    /// keys: the others are as the last module had them.
+    fn translated(&mut self, _functions: usize) {}
     /// What the last module was linked of, which [`CodeStore::get`] has the
     /// code of.
     fn last(&self) -> Option<&[u8]>;

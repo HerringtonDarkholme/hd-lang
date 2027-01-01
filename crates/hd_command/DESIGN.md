@@ -502,9 +502,10 @@ Continuing §7.3 at step 4:
 1. Check (§7.5), build the program in the dev pipeline, or with
    `--release` in the optimized pipeline and the release profile, and
    compile it in process; the engine takes each function's machine code
-   from the module's `clpack` entry when an earlier run compiled it
+   from the program's `clpack` entry when an earlier run compiled it
    (docs/compiler/engines-and-test-runner.md §18.2), so a warm run
-   of the same module translates and compiles none. This describes the
+   of the same module translates and compiles none, and a run after an
+   edit only what changed. This describes the
    portable-Wasm path. Built native release artifacts instead map the
    precompiled image without reading Wasm (§20.3); their unsafe
    loading contract is confined to the native-artifact boundary.

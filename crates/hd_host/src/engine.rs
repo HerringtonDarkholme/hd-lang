@@ -456,6 +456,16 @@ pub struct Module(
 
 impl NativeEngine {
     pub fn load(&self, wasm: &[u8], _cache: &dyn CacheStore) -> Result<Module, LoadError> {
+        self.load_of(None, wasm)
+    }
+
+    /// [`NativeEngine::load`] of a program that `program` names over its
+    /// edits: only the functions that changed since its last run compile.
+    pub fn load_of(
+        &self,
+        program: Option<hd_base::Hash128>,
+        wasm: &[u8],
+    ) -> Result<Module, LoadError> {
         if wasm.get(..4) != Some(b"\0asm") {
             return Err(LoadError::NotHd("not a Wasm module".into()));
         }
@@ -463,7 +473,7 @@ impl NativeEngine {
         let shared = cache::ondemand(&self.config).map_err(LoadError::Engine)?;
         shared
             .cache
-            .get_or_compile(&shared.engine, wasm)
+            .get_or_compile(&shared.engine, program, wasm)
             .map(|module| Module(module, crate::checked_report::Report::read(wasm), package))
             .map_err(|e| LoadError::Engine(format!("{e:#}")))
     }

@@ -32,12 +32,13 @@ pub(crate) fn code_cache() -> Option<host::CodeCache> {
 /// the guest starts (`host::RunOptions::c`).
 #[allow(unsafe_code)]
 pub(super) fn run(
-    image: hd_run::artifact::Image<'_>,
+    module: &crate::asked::build::Module,
     host: &HostSetup,
     c: &[crate::node::CLibrary],
     sampling: Option<&std::path::Path>,
     durable: Option<&super::DurableEngine>,
 ) -> Result<RunEnd, String> {
+    let image = module.image();
     let io = host::HostIo::process();
     let libraries = libraries(c);
     let named = |profile: Vec<u8>| match image {
@@ -56,6 +57,7 @@ pub(super) fn run(
         }),
         c: &libraries,
         engine: durable,
+        program: module.program,
         ..Default::default()
     };
     match image {
