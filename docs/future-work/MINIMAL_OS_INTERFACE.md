@@ -1,0 +1,370 @@
+# Minimal OS Interface
+
+Status: proposal, 2027-01-01; domain: compiler internals, runtime and host; not accepted. Addresses [#3384](https://github.com/HerringtonDarkholme/hd-lang/issues/3384).
+
+## Proposal
+
+Native hd programs call the operating system from hd. Four small surfaces are all that is not hd:
+
+1. `@extern("c")`: a declaration in `std.rt` that is a C function. User code cannot write it.
+2. A TLS shim in C, over a TLS library. hd never has its own cryptography.
+3. A trap shim in C, which turns a signal or a Windows exception into one call of hd.
+4. A stack switch in assembly, for the JIT and the REPL. A standalone program needs none.
+
+Files, sockets, processes, HTTP and the event loop above them are ordinary hd, and their Rust is deleted.
+`@extern("c")` and its companion `host_ambient` are **new compiler-known names and need the owner's yes**.
+
+```text
+# lib/std/rt/sys.hd, which only std can import
+@extern("c")
+fn munmap(address: usize, bytes: usize) -> i32:
+    panic("extern")
+
+# C's name differs, and C declares two parameters and then `...`
+@extern("c", "open", fixed=2)
+fn c_open(path: usize, flags: i32, mode: u32) -> i32:
+    panic("extern")
+```
+
+A call is a load of the address and an indirect call, on the program's own stack.
+
+## Open questions
+
+1. Accept `@extern("c")` as a std-only decorator? **Recommendation: yes.** No ordinary hd can reach a C function, so no library can replace it. It adds one decorator and one low instruction.
+2. Accept `host_ambient(capability)`, which tells std whether anything limits a capability? **Recommendation: yes.** It is what lets std skip the host without skipping a grant, a journal or a replay.
+3. May std check grants inside the program's own process, once the Rust providers go? **Recommendation: yes for hd code.** The type system keeps user code away from `std.rt`. A package with C providers must then count as holding every grant, as its C code can already do anything ([appendix A](#capability-enforcement)).
+4. Which TLS library? **Recommendation: one library on every system, linked into the runtime, with Mozilla's roots as today.** Apple's Secure Transport has no TLS 1.3, Schannel has it only from Windows 11, and a static musl binary cannot load `libssl` ([appendix A](#tls)).
+5. May the TLS shim move bytes, and not own the socket? **Recommendation: yes.** The five functions of the brief take an `fd`. Their `connect` cannot pause in a handshake, say why it failed, or take a client identity. Seven functions over buffers can.
+6. May the trap shim pass the address of a register block as its fourth word? **Recommendation: yes.** Division by zero, the stack check and the backtrace need more than `pc`.
+7. What gives `hd FILE.wasm` and `--target wasm32` files and sockets on the native engine? **Recommendation: run them on Node.** Otherwise the Rust providers must stay for them.
+8. How does a static musl runtime find C functions? **Recommendation: a linked table of name and address.** `dlsym` finds nothing there.
+9. Is 300 to 500 KB the target for a program without TLS? **Recommendation: yes, and about 0.5 MB more with it.** TLS alone is that large.
+
+## Problems it solves
+
+| Program | Today | With this |
+| --- | --- | --- |
+| `hd build` of hello world | the full runtime is 4.57 MB, 2.33 MB of it HTTP, TLS and sockets | only the hd that the program calls is linked |
+| reading 50,000 small pieces of a file | each read leaves the program for Rust: 27.0 ms | the program calls `read`: 12.3 ms |
+| a change to how a file is opened | the rule is in Rust for native and in JavaScript for Node | native's half is hd, tested with `tests:` blocks |
+| allocating a 64 KiB segment | a host request to Rust, which calls `mmap` | hd calls `mmap` |
+
+Sizes are stripped Linux x86-64 `hd-runtime-min` and `hd-runtime-min-offline` at `dd30032a`. Times are from `lane/hd-fs-sys`, release, Linux x86-64.
+
+## How it works
+
+**The C call.** The declaration names a symbol and a signature of `bool`, integers and floats. An address is a `usize`.
+Structures, strings and references cannot cross: std writes a structure's bytes itself and passes their address.
+`low` keeps the call as one instruction. QBE gives it the C convention of the target, with `...` after `fixed` parameters.
+
+```text
+hd call  ->  low: call_c "munmap"  ->  QBE: call %address(l, l)  ->  C
+                                        %address: a slot filled once at load
+```
+
+Each name is resolved once per module, when the program loads. A name that the system lacks stops the program only if it is called. On Wasm a call stops the instance, and std asks first.
+
+**Who may call.** `std.rt` modules are invisible outside std ([`module.rt.std-only`](../../spec/lang/10-modules.md#r-module.rt.std-only)). `@extern` is an unknown name there too. The user's own C stays behind [C providers](../compiler/native-ffi.md).
+
+**Where a grant is checked.** A user calls a capability trait such as `FsRead`. The std provider behind it decides once:
+
+```text
+host_ambient("FsRead") is true    nothing limits it: std calls C
+otherwise                         the limited path: grants, journal, replay, test directory
+```
+
+The limited path is Rust's today. It moves to hd as its rules do. The [path walk](#phases) is the first of them: it is one walk which both checks the grant and opens the file, so no link can change between the two.
+
+**TLS.** The shim turns plain bytes into TLS records and back, in memory. hd owns the socket, the timeouts and the waiting.
+
+```c
+typedef struct hd_tls hd_tls;
+hd_tls *hd_tls_open(const hd_tls_config *config);        /* role, host, ALPN, roots, identity */
+ptrdiff_t hd_tls_feed(hd_tls *, const uint8_t *, size_t);  /* records from the socket */
+ptrdiff_t hd_tls_drain(hd_tls *, uint8_t *, size_t);       /* records for the socket */
+ptrdiff_t hd_tls_read(hd_tls *, uint8_t *, size_t);        /* plain bytes; also steps the handshake */
+ptrdiff_t hd_tls_write(hd_tls *, const uint8_t *, size_t);
+ptrdiff_t hd_tls_info(hd_tls *, int what, uint8_t *, size_t); /* chosen ALPN, error text */
+void hd_tls_close(hd_tls *);
+```
+
+A result above 0 is bytes, 0 is the end, and -1, -2 and -3 are "feed me", "drain me" and an error.
+
+**Traps.** The shim saves the registers in a block on the signal stack and calls one hd function:
+
+```text
+fn on_trap(kind: u32, fault_address: usize, pc: usize, block: usize) -> u32:
+    panic("the body is hd")
+```
+
+The result is 0 to pass the signal on, or 1 to resume. hd writes `resume_pc`, `resume_sp` and the trap code into the block. The search of the trap table, the guard check and the backtrace are hd.
+This is the one function that C calls in hd. It needs a second, smaller hook: an hd function with the C convention. Phase C4 brings it, and it is asked for then.
+
+**The stack switch.** `hd_ctx_switch(from, to)` stays assembly: about 35 lines on arm64, 45 on x86-64 and 60 on Windows. A standalone program suspends by stackless coroutines and has none.
+
+## Cost
+
+| Part | Removed (Rust code lines) | Added |
+| --- | ---: | --- |
+| C call (built on a lane) | 172 lines net in `crates/`, tests included | 327 lines `rt/sys.hd`, one decorator, one `low` instruction |
+| Files | 2,814 | 773 lines built, the path walk (830 with tests), Windows and trees to come |
+| Processes, sockets, event loop | 4,532 | about 3,500 lines of hd (estimate) |
+| HTTP client and server | 2,609, with `ureq`, `hyper` and `tokio` | about 1,800 lines of hd, 250 of C, a TLS library (estimate) |
+| Traps and OS layer of the engine | 1,635 | about 150 lines of C, 600 of hd (estimate) |
+| One C call | a host request: 33 ns | 3 ns (a wait that returns at once) |
+| Program start | | address lookup, about 5 µs in all |
+| Wasm output and web compiler | | none: programs for Wasm do not change; the web compiler gains only the signature check |
+
+Removing HTTP and TLS alone leaves 2.24 MB. Under 500 KB also needs Rust's standard library, its backtrace reader and the module loader to go. That is after phase C4, and no one has measured it.
+
+## Appendix A. Stress test
+
+### Calls of C
+
+| Case | What happens | What the design does |
+| --- | --- | --- |
+| `open(path, flags, mode)` on Apple silicon | [arguments after `...` go on the stack](https://developer.apple.com/documentation/xcode/writing-arm64-code-for-apple-platforms); called as a plain function, `mode` is garbage | `fixed=2`, which QBE writes as `...` |
+| `printf` with an `f32` | C promotes it to `double`, a fixed signature does not | an `f32` after `fixed` is refused |
+| a structure by value on Win64 | passed by address if it is not 1, 2, 4 or 8 bytes; SysV splits it over registers | not expressible |
+| a narrow result such as `u16` | C leaves the upper bits undefined | the result is cut to its bits |
+| `errno` after another C call | any call may change it, and the clock and allocator are calls now | std reads it in the next statement: `last_error()` after the call, nothing between |
+| `errno` across a suspension | the task may resume on another thread, whose `errno` it is not | no `!` function between the call and `last_error()`; a review rule, not a checked one |
+| C on a small stack | C has no stack check and would run over the guard page | the caller touches the stack 64 KiB below its frame first |
+| `getaddrinfo` | blocks for seconds, and NSS modules can use more than 64 KiB | runs on a worker thread with a system stack |
+| glibc and `futex` | glibc exports no such function: a probe gives address 0 | std calls `syscall` with the number |
+| a static musl runtime | `dlsym` gave 0 for `mmap`, `open`, `syscall` and `getaddrinfo`, and `dlopen` of `libssl` failed | question 8: main's offline runtime is such a binary, and the lane was cut before it |
+| a signal in the middle of `read` | `EINTR` | std calls again, except for `close`, whose descriptor is gone on Linux |
+| `SIGPIPE` on a closed socket | kills the process | Rust's start code ignores it today. hd's start must, or use `MSG_NOSIGNAL` |
+
+### Signals
+
+- **Nothing on the handler's path may allocate, lock, count a reference or suspend.** `on_trap` reads tables and integers by address only. A stage test of its `low` must find no allocation and no release in it.
+- **The stack may be the fault.** The handler runs on an alternate stack of at least 64 KiB, as now. `on_trap` must have no stack check of its own.
+- **A fault inside `on_trap`** would enter it again without end, since today's handler sets `SA_NODEFER`. The shim keeps one flag for the thread and lets the second fault kill the process.
+- **A fault outside hd code** belongs to another handler. `on_trap` returns 0 if `sp` is outside the running program's stack, and the shim calls the handler that was there before.
+- **Division by zero and overflow** raise the same `SIGFPE` on x86-64. Today's handler decodes the instruction and reads its operand's register. With only `pc`, hd could not tell them apart, hence question 6.
+- **Windows** has no signal stack. The vectored handler runs on the faulting stack, which needs the guard room that the engine reserves today.
+
+### TLS
+
+| Case | What happens | What the design does |
+| --- | --- | --- |
+| `SSL_read` wants to write (TLS 1.2 renegotiation, 1.3 key update) | a task that waits to read hangs | a code for each direction |
+| OpenSSL after "want write" | the same call [must be repeated with the same bytes](https://docs.openssl.org/3.2/man3/SSL_get_error/) | the shim writes to memory, which always has room |
+| a handshake that never ends | `connect(fd)` in one call blocks the thread and the other tasks | the handshake is stepped by `read`, and hd's timer ends it |
+| an expired or wrong certificate | a null pointer cannot say why, but std reports the reason | `hd_tls_info` gives the text and a stable kind |
+| no ALPN match | the client must see what was chosen | `hd_tls_info` |
+| a client certificate and extra roots | std has both: `tls(roots=…, identity=…)` | in the config |
+| the peer closes TCP without `close_notify` | a truncated body looks complete | `read` gives an error, not 0. HTTP accepts it only where a length proves the body whole |
+| macOS | Secure Transport [cannot use TLS 1.3](https://support.apple.com/guide/security/sec100a75d12), and [curl removed it in 8.15](https://github.com/curl/curl/blob/master/docs/DEPRECATE.md). Network.framework owns its connection and takes no `fd` | neither fits; question 4 |
+| Windows 10 | Schannel has TLS 1.3 [only from Windows 11](https://learn.microsoft.com/en-us/windows/win32/secauthn/protocols-in-tls-ssl--schannel-ssp-) | today's rustls has it, so the system's library would be a step back |
+
+The size of a library that fits, linked with client, server and certificates, `-Os`, sections collected, Linux x86-64:
+
+| Library | Size | TLS 1.3 | Note |
+| --- | ---: | --- | --- |
+| Mbed TLS 3.6.2, default build | 518 KB | yes | C; buffers in and out by callback |
+| rustls, `ring` and webpki, inside today's runtime | about 790 KB of code | yes | no change of behavior; a C interface exists (`rustls-ffi`) |
+| OpenSSL 3.0.13, static | 5.0 MB above an empty static program | yes | `libssl` from the system costs nothing but fails in a static binary |
+
+Keeping rustls behind the shim first is the smallest step. A change of library is then a change of one file.
+
+### Sandbox paths
+
+The path walk runs against a model of a file system, and the tests change the tree between its steps.
+
+| Case | What the walk does |
+| --- | --- |
+| `data/link/x`, where `link` goes to `/etc` | the target is checked against the grant before it is opened |
+| `link` is replaced after the check | the walk holds the directory it checked and opens the name in it without following links |
+| `a/../b`, where `a` is a link | `..` goes to the parent that the walk holds, as the kernel does, and not to the text's |
+| a loop of links | stops after 40, as Linux does |
+| `COM¹`, `NUL.txt`, `C:x`, `file:stream`, `name. ` on Windows | refused. `cap-std` missed the first: [CVE-2024-51756](https://nvd.nist.gov/vuln/detail/CVE-2024-51756) |
+| a zero byte in a path | refused; C would cut the name there, after the check |
+| a name that is not UTF-8 | refused, as an hd `string` cannot hold it. Rust's provider follows such a link today |
+
+### Capability enforcement
+
+- **hd code.** It cannot name `std.rt.sys`, forge an address, or declare `@extern`. Conformance cases hold this: `lang/modules/runtime-modules/extern-user.hd` and `std-only-use*.hd`.
+- **The grants themselves** become data of the program. They must live where no safe hd code can write, and std must copy none of them into a value that it gives to users.
+- **A bug in the compiler or in std's `unsafe` parts** is then a way around a grant. Today a Rust boundary is behind it, though C providers run in the same process as well.
+- **Child processes** hold no grants of hd in either design. `Process` is as strong as the user.
+- **Not a sandbox for hostile machine code.** Whoever needs that runs the program as Wasm on Node or under the system's own sandbox. This is question 3.
+- **Journals.** Durable runs, the REPL's replay, `--trace` and test directories record calls at the host boundary. A direct C call passes them by. So `host_ambient` is false for all of them. When the limited path is hd, it records at the trait, where the arguments still have types.
+
+## Appendix B. Prior art
+
+**Go, `runtime/sys_darwin.go`.** The runtime calls `libSystem` itself, by a trampoline for each function, and only the runtime may ([source](https://github.com/golang/go/blob/master/src/runtime/sys_darwin.go)).
+
+```go
+//go:nosplit
+func mmap(addr unsafe.Pointer, n uintptr, prot, flags, fd int32, off uint32) (unsafe.Pointer, int) {
+	args := struct { /* … */ }{addr, n, prot, flags, fd, off, nil, 0}
+	libcCall(unsafe.Pointer(abi.FuncPCABI0(mmap_trampoline)), unsafe.Pointer(&args))
+	return args.ret1, args.ret2
+}
+```
+
+hd takes the rule that only the runtime may call. It needs no trampolines: QBE knows the C convention. Go calls the kernel directly on Linux; hd calls libc on every system, so one mechanism serves all.
+
+**Go, `sigtramp` and `sigtrampgo`.** The assembly changes convention and nothing else. The decision is Go code that may not split its stack or write with a barrier ([assembly](https://github.com/golang/go/blob/master/src/runtime/sys_linux_amd64.s), [Go](https://github.com/golang/go/blob/master/src/runtime/signal_unix.go)).
+
+```go
+//go:nosplit
+//go:nowritebarrierrec
+func sigtrampgo(sig uint32, info *siginfo, ctx unsafe.Pointer) {
+	if sigfwdgo(sig, info, ctx) {
+		return
+	}
+	c := &sigctxt{info, ctx}
+	// …
+```
+
+hd takes the split, and that the whole context is passed, not a few words. `nowritebarrierrec` is checked by Go's compiler through all callees. hd's test of `on_trap` is the same check.
+
+**Zig, `std.c` and `std.posix`.** Any code may declare C functions. `std.posix` turns `errno` into an error set beside the call ([source](https://github.com/ziglang/zig/blob/0.14.1/lib/std/posix.zig)).
+
+```zig
+pub extern "c" fn open(path: [*:0]const u8, oflag: O, ...) c_int;
+
+const rc = mmap_sym(ptr, length, prot, @bitCast(flags), fd, @bitCast(offset));
+if (rc != std.c.MAP_FAILED) return /* the slice */;
+switch (@as(E, @enumFromInt(system._errno().*))) {
+    .NOMEM => return error.OutOfMemory,
+    // …
+}
+```
+
+hd takes the shape of a thin table of functions with error mapping above it. It rejects the open door: in hd this would be a way around every grant.
+
+**Odin.** A `foreign` block names a library and its functions ([source](https://github.com/odin-lang/Odin/blob/master/core/sys/windows/kernel32.odin)).
+
+```odin
+foreign import kernel32 "system:Kernel32.lib"
+
+@(default_calling_convention="system")
+foreign kernel32 {
+	GetLastError :: proc() -> DWORD ---
+}
+```
+
+hd names no library: std uses libc and `kernel32` alone, and the TLS and trap shims are in the runtime.
+
+**LuaJIT.** C declarations are parsed at run time and called from compiled traces with no wrapper ([tutorial](https://luajit.org/ext_ffi_tutorial.html)).
+
+```lua
+ffi.cdef[[
+int poll(struct pollfd *fds, unsigned long nfds, int timeout);
+]]
+ffi.C.poll(nil, 0, s*1000)
+```
+
+It shows that a JIT can call C at the cost of a C call. Its manual also warns that the FFI is unsafe for untrusted code, which is why hd keeps it in std.
+
+**Go, `os.Root`.** It opens one directory at a time and handles links itself ([source](https://github.com/golang/go/blob/master/src/os/root_openat.go)).
+
+```go
+if parts[i] == ".." {
+	// Resolve one or more parent ("..") path components.
+	// … remove them from the path and start over from the beginning.
+	restarts++
+```
+
+hd's walk is the same idea. It keeps the handles above it, so a `..` is a step back and not a restart, and it checks a grant at each step, where Go has one root.
+
+**rustls-ffi.** TLS as a machine over buffers, with the socket left to the caller ([header](https://github.com/rustls/rustls-ffi/blob/main/librustls/src/rustls.h)).
+
+```c
+rustls_io_result rustls_connection_read_tls(struct rustls_connection *conn,
+                                            rustls_read_callback callback,
+                                            void *userdata, size_t *out_n);
+rustls_result rustls_connection_process_new_packets(struct rustls_connection *conn);
+bool rustls_connection_wants_write(const struct rustls_connection *conn);
+```
+
+hd takes this model for the shim, with buffers in place of callbacks, so that C never calls hd.
+
+## Appendix C. Alternatives
+
+- **Keep the Rust providers.** No new compiler names. Every native program carries 2.3 MB of network code, and each rule is written in Rust and JavaScript, not in hd.
+- **Let users write `@extern("c")`.** Any package could then pass every grant. C providers already serve users, and they are declared in `hd.toml`.
+- **System calls by number, with no libc.** Linux alone promises stable numbers. macOS and Windows would need the C call anyway.
+- **A list of intrinsics, one for each OS function.** About 150 names that the compiler must know, against one decorator.
+- **WASI as the interface.** It has no `mmap`, no futex on a word and no process start, and would put a second layer under std.
+- **The five `fd` functions of the brief.** They are shorter to call, and serve a blocking program well. hd's client and server wait on many sockets with one thread.
+- **Write TLS in hd.** Rejected by the owner: constant time and audits are not ours to take on.
+- **All traps as explicit checks.** No signal is needed, but each memory access pays for the check that the guard page does for nothing.
+
+## Appendix D. Today in hd
+
+Counted at main `dd30032a`, total lines and then lines without blanks and `//` comments, tests not included.
+
+| Directory | Files | Lines | Code | What it does |
+| --- | ---: | ---: | ---: | --- |
+| `hd_host/src/fs` | 8 | 3,475 | 2,814 | files, grants by path (`sandbox.rs`, with `cap-std`), durable writes |
+| `hd_host/src/process` | 8 | 2,976 | 2,482 | start, pipes, lookup in `PATH` |
+| `hd_host/src/net` | 5 | 1,405 | 1,146 | TCP, UDP, names |
+| `hd_host/src/runtime` | 5 | 1,245 | 904 | the event loop |
+| `hd_host/src/http` | 6 | 1,597 | 1,332 | client: `ureq` 3 and `rustls` 0.23 with `ring` |
+| `hd_host/src/server` | 2 | 1,341 | 1,277 | server: `hyper` 1 on a `tokio` thread |
+| `hd_host/src/sys`, console, time, network | 9 | 728 | 594 | terminal, clock, grants of hosts |
+| `hd_host/src/native` | 5 | 2,613 | 1,926 | C providers of packages; stays |
+| `hd_engine/src/os` | 4 | 1,950 | 1,571 | memory, signals, exceptions |
+| `hd_engine/src/arch`, `switch.rs`, `trap.rs` | 5 | 1,063 | 809 | registers, stack switch, trap codes |
+
+The brief of #3384 had lower counts for the first rows and named `reqwest`. The client is `ureq`.
+
+What fills the 4.57 MB runtime (symbols of an unstripped build, 3.42 MB of code): `hd_host` 853 KB, `rustls`, `ring` and `webpki` about 790 KB, `core`, `alloc` and `std` 770 KB, `tokio` 264 KB, `ureq`, `hyper` and `http` 239 KB. Without the network, 2.24 MB stay.
+
+**`lane/native-std-sys`** (`9f6a87e4`) already has phase B, on the 64-bit memory lane that waits for its own answer. I read it and did not run it.
+
+- `@extern("c")`, `"symbol"` and `fixed=N`, with the rules `module.rt.extern.*` in the spec and their conformance cases.
+- `lib/std/rt/sys.hd`: platform, last error, `mmap`, `VirtualAlloc2`, futex, `__ulock_wait`, `WaitOnAddress`, clocks.
+- The host requests for memory and the `OsAlloc` and `OsFree` instructions are deleted.
+- C's functions are the first imports of the module, under `hd:c`. The engine fills their addresses by `dlsym` or `GetProcAddress`.
+- Panics keep their frames beside a C call, by a section `hd.c.functions`.
+- Measured there: hello world 6.92 to 7.01 ms, 300,000 strings 18.16 to 17.92 ms. Linux x86-64 only.
+
+**`lane/hd-fs-sys`** (`d01c0355`) has most of phase C1: `lib/std/rt/file.hd`, and providers for `FsRead` and `FsWrite` that ask `host_ambient`. The Rust ones stay behind them for limited grants, Windows, trees and special files. `Process` has an adapter only to hand over files that hd opened; it still starts processes in Rust.
+
+| Release, Linux x86-64, ms | Rust | hd |
+| --- | ---: | ---: |
+| write, read 2,000 small files | 16.9, 7.5 | 14.0, 5.1 |
+| stat, list them | 4.2, 28.4 | 1.8, 14.9 |
+| write 64 MB, read it 5 times | 100, 293 | 53, 114 |
+| 50,000 small reads, writes | 27.0, 31.0 | 12.3, 13.6 |
+
+**`lane/std-sandbox-http1`** has the path walk, `lib/std/fs_sandbox_internal.hd`, as plain hd that main's compiler builds. 13 test cases pass in the three profiles. Nothing uses it yet.
+
+## Appendix E. Details
+
+**Compiler**
+
+- Position: names and signatures are checked in `resolve`; `low` has one call instruction; `qbe` writes the C convention; `wasm` writes a stop.
+- Invariant: a C call is an effect that no pass moves, joins or removes. It reads and writes any memory.
+- Complexity: one table of names for each module, linear in the declarations used.
+- Cache: the symbol, signature and `fixed` are part of the declaration's hash. Addresses are never cached.
+- Diagnostics: `unknown-name` outside `std.rt`, `invalid-intrinsic` for a wrong signature or argument.
+- Rollback: the host functions stay until each provider's replacement is verified, and go in the same commit.
+
+**Runtime and host**
+
+- Parity: the trait's conformance cases run on Node and native alike, and so decide whether a replacement is right.
+- Suspension: a call that may block is made on a socket or pipe that does not block, or on a worker thread. A cancelled task leaves its event loop entry before its buffer goes.
+- Failure: each handle closes in a `Drop`. `close` is called once, and its error is reported only by an explicit close.
+- Platforms: Linux, macOS and Windows on x86-64 and arm64. Each phase names those it ran on.
+
+### Phases
+
+Each Rust provider is deleted in the commit that replaces it. Each step is one to a few hours.
+
+| Phase | Lane | Work | Done when |
+| --- | --- | --- | --- |
+| A | `lane/minimal-os-design` | this document | the questions are answered |
+| B | `lane/native-std-sys` | C calls, memory, waits, clocks | built; then the table for static musl, arm64, macOS, Windows |
+| C1 | `lane/hd-fs-sys` | limited grants by the path walk, trees, special files, Windows | `cap-std` and `hd_host/src/fs` are gone, and the three link-race tests pass |
+| C2 | `lane/hd-proc-net-reactor` | `epoll`, `kqueue`, IOCP; sockets; names; processes | `process`, `net` and `runtime` are gone |
+| C3 | `lane/hd-http-native-tls` | HTTP/1.1 in hd, the TLS shim | `ureq`, `hyper` and `tokio` are gone; smuggling and split-input cases pass |
+| C4 | `lane/hd-trap-shim` | the trap shim, `on_trap`, the C convention for it | every trap case passes on each system |
+
+C1 and C2 need B. C3 needs C2, but its parser needs nothing and is next on `lane/std-sandbox-http1`.

@@ -17,6 +17,7 @@ Parked work is labelled `parked` on its own GitHub issue.
 
 - [Standard Library](STDLIB.md): the bar std meets and the shared module convention.
 - [Decimal](DECIMAL.md): the proposed `std.decimal` money type, with its checked package.
+- [Minimal OS Interface](MINIMAL_OS_INTERFACE.md): the proposed C calls, TLS shim and trap shim under std, so that files, processes, sockets and HTTP are hd on native.
 
 Better native performance is a goal. Native code comes from QBE, which
 reads what `low` makes of lowered TIR, with no Wasm between
