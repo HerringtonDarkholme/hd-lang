@@ -1884,22 +1884,23 @@ libraries:
 fn munmap(address: usize, bytes: usize) -> i32:
     panic("extern")
 
-@extern("c", symbol="open", fixed=2)
+@extern("c", "open", fixed=2)
 fn open_file(path: usize, flags: i32, mode: u32) -> i32:
     panic("extern")
 ```
 
 1. r[module.rt.extern] A function that a [runtime module](#runtime-modules) marks `@extern("c")` is the C function of the same name in the system's libraries. The implementation supplies its body, as for [`@intrinsic`](09-traits.md#r-trait.impl.intrinsic.shape).
 2. r[module.rt.extern.std-only] Only a runtime module sees the name `extern`. In any other module, `@extern` names no binding. Error: `unknown-name`.
-3. r[module.rt.extern.arguments] After `"c"`, `symbol="NAME"` gives the C function's name when the declaration has another. `fixed=N` says that C declares the function with N parameters and then `...`, so that the later arguments are passed as C passes those. Error: `invalid-intrinsic`.
-4. r[module.rt.extern.signature] Each parameter of the function has type `i32`, `u32`, `i64`, `u64`, or `usize`. Its result has one of these types or is `void`. It has no type parameter, no requirement, and no `!`. Error: `invalid-intrinsic`.
+3. r[module.rt.extern.arguments] After `"c"`, a second string gives the C function's name when the declaration has another. `fixed=N` says that C declares the function with N parameters and then `...`, so that the later arguments are passed as C passes those. Error: `invalid-intrinsic`.
+4. r[module.rt.extern.signature] Each parameter of the function has type `bool` or a number type: a signed or unsigned integer, `usize`, `f32`, or `f64`. After `...` it is not `f32`, which C passes as a `double`. The function's result has one of these types or is `void`. An address is a `usize`. It has no type parameter, no requirement, and no `!`. Error: `invalid-intrinsic`.
 5. r[module.rt.extern.native] A call on the [native target](04-type-system.md#r-types.usize.targets) runs the C function on the calling thread. On a Wasm target a call stops the program instance with no panic category.
 6. r[module.rt.extern.missing] A program may declare a function that the system it runs on does not have. Only a call of that function stops the process.
 
 > **Why.** Std can then use each operating system's own interface in hd,
-> with no host function between the two. Integers alone cross, so the
-> compiler needs no layout of C's types: std writes a structure's bytes
-> itself, and passes their address.
+> with no host function between the two. Only `bool` and numbers cross, which
+> every C ABI passes in one register or stack slot each. A structure by
+> value differs between them, so std writes its bytes itself and passes
+> their address.
 
 ### Thread Intrinsics
 

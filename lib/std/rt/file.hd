@@ -54,11 +54,11 @@ pub fn would_block() -> i64:
 pub fn timed_out() -> i64:
     if on_linux(): 110 else: 60
 
-@extern("c", symbol="__xpg_strerror_r")
+@extern("c", "__xpg_strerror_r")
 fn linux_strerror(error: i32, out: usize, bytes: usize) -> i32:
     panic("extern")
 
-@extern("c", symbol="strerror_r")
+@extern("c", "strerror_r")
 fn macos_strerror(error: i32, out: usize, bytes: usize) -> i32:
     panic("extern")
 
@@ -126,7 +126,7 @@ fn open(path: usize, flags: i32, mode: u32) -> i32:
 fn openat(directory: i32, path: usize, flags: i32, mode: u32) -> i32:
     panic("extern")
 
-@extern("c", symbol="close")
+@extern("c", "close")
 fn c_close(file: i32) -> i32:
     panic("extern")
 
@@ -237,15 +237,15 @@ pub fn close_file(file: i32) -> void:
 
 # --- Reading and writing ---
 
-@extern("c", symbol="read")
+@extern("c", "read")
 fn c_read(file: i32, to: usize, bytes: usize) -> i64:
     panic("extern")
 
-@extern("c", symbol="pread")
+@extern("c", "pread")
 fn c_pread(file: i32, to: usize, bytes: usize, offset: i64) -> i64:
     panic("extern")
 
-@extern("c", symbol="write")
+@extern("c", "write")
 fn c_write(file: i32, from: usize, bytes: usize) -> i64:
     panic("extern")
 
@@ -669,7 +669,7 @@ pub fn real_path(path: &Buffer[u8]) -> Result[List[u8], i64]:
 
 # --- Directories ---
 
-@extern("c", fixed=1, symbol="syscall")
+@extern("c", "syscall", fixed=1)
 fn getdents64(number: i64, directory: i64, out: usize, bytes: usize) -> i64:
     panic("extern")
 

@@ -3123,3 +3123,6 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2027-01-01 | files in std (#3384) | syntax | `(a, b) := pair`. | `syntax-error` | Yes | `let (a, b) = pair`. | Opus 5.6 |
 | 2027-01-01 | files in std (#3384) | API | A module-level `let all = box(Table {})` in a runtime module. | (no diagnostic) Every program got a module initializer. | No | Start at `.None` and make the box at the first use. | Opus 5.6 |
 | 2027-01-01 | files in std (#3384) | API | `mut` in a struct field of a type that crosses to the host. | The ABI test: `mut` in lib/std/process.hd names no std type | Partly | An id in the field, and a table of the ids in std. | Opus 5.6 |
+| 2027-01-01 | C functions in std (#3384) | syntax | `b"text\0"` for bytes. | `syntax-error` | Partly | `"text\0".to_utf8()`. | Opus 5.6 |
+| 2027-01-01 | C functions in std (#3384) | API | `char(byte)`. | `not-callable`: `char` is not a function: only numeric types convert by a constructor-style call | Yes | Compare the bytes. | Opus 5.6 |
+| 2027-01-01 | C functions in std (#3384) | ownership | `vs[0] = x` of a `let vs`. | `not-writable`: bind it with `let mut` | Yes | `let mut vs`. | Opus 5.6 |

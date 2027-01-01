@@ -200,7 +200,14 @@ fn c_call(l: &mut Lower, i: u32, name: string, args: &List[u32]) -> Result[List[
     if !l.os_memory:
         return elsewhere(l, t, NO_C)
     results := [for ty in &tys => class_of(*ty)]
-    .Ok(l.given(.Import(Import { module: C_MODULE, name, params, results }), &tys, &given))
+    let mut vs = l.given(.Import(Import { module: C_MODULE, name, params, results }), &tys, &given)
+    # C leaves the bits of a register above a narrow result as they are, where hd
+    # has a value of 32 bits. A caller's narrow arguments are such values, which
+    # is what every C ABI asks at most.
+    if !vs.is_empty():
+        n := l.num(t)?
+        vs[0] = l.cut(vs[0], &n)
+    .Ok(vs)
 
 # The values of call `i` of `key` if it is one on strings, their bytes or
 # characters, or one of the few that the host or the counts answer.

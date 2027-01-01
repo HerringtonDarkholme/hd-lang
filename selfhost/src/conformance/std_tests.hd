@@ -4,14 +4,16 @@
 use pkg.conformance.case.{Fixture, crash}
 use pkg.conformance.judge.{Judge, Ran}
 use pkg.conformance.settings.Settings
-use pkg.conformance.suite.{Suite, below, names, text}
+use pkg.conformance.suite.{Files, Suite, below, names, text}
 use pkg.doc.examples.documentation
 use pkg.modules.paths.module_below
 use std.encoding.{Deserialize, Serialize}
 
 let STD: string = "lib/std"
 # Files that join std as `rt_tests/NAME`, in a unit above its root one, since
-# they use the root modules, which the runtime's unit does not reach.
+# they use the root modules, which the runtime's unit does not reach. A file
+# `rt/X_probe.hd` here joins the tests of `X_tests.hd` as `rt/X_probe`, a runtime
+# module, for what only one may declare.
 let RUNTIME: string = "crates/hd_driver/tests/std_rt"
 
 # Those that ask the checked runtime what is allocated.
@@ -74,6 +76,15 @@ fn chosen(paths: List[string], prefix: string, settings: &Settings) -> Result[Li
         return .Err("HD_CONFORMANCE_ONLY selects no module of $prefix/")
     .Ok(chosen)
 
+# The probe module of the tests at `path` if they have one, and `std.rt` with its
+# name, which lets other modules of std use it.
+fn probe!(path: string) -> Result[Files, string] $ Suite:
+    name := path.replace("rt_tests/", "").replace("_tests.hd", "_probe")
+    let .Some(probe) = $.use(Suite).read!("$RUNTIME/rt/$name.hd")? else:
+        return .Ok([])
+    root := text!("$STD/rt/mod.hd")?
+    .Ok([("rt/$name.hd", probe), ("rt/mod.hd", "${root}pub use std.rt.{$name}\n")])
+
 ## Runs the tests of `module` as the suite runs a case's.
 pub fn run_module!(settings: Settings, module: Module) -> Ran $ Suite:
     engine := settings.engines.judge()
@@ -81,13 +92,15 @@ pub fn run_module!(settings: Settings, module: Module) -> Ran $ Suite:
     file := match module.path.strip_prefix("rt_tests/"):
         .Some(name) => "$RUNTIME/$name"
         .None => "$STD/${module.path}"
-    let ran: Result[usize, string] = match text!(file):
-        .Err(why) => .Err(crash(why))
-        .Ok(source) =>
+    let ran: Result[usize, string] = match (text!(file), probe!(module.path)):
+        (.Err(why), _) => .Err(crash(why))
+        (_, .Err(why)) => .Err(crash(why))
+        (.Ok(source), .Ok(beside)) =>
             f := Fixture {
                 ...Fixture::single(source, module.checked),
                 package: "std",
                 primary: module.path,
+                files: beside,
             }
             judge.std_tests!(&f)
     match &ran:
