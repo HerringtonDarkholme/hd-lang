@@ -7,7 +7,7 @@
 ## (`src/library.hd`); no binary is checked in.
 use pkg.durable.held
 use pkg.library.{build, file, hash, target}
-use pkg.{UNTRIED, Place, exits, native, place, prints, program, tested, unix}
+use pkg.{Place, exits, native, place, prints, program, tested}
 use std.encoding.json.{Json, encode_pretty, parse}
 use std.fs.{FsRead, FsWrite, read_bytes, read_text, rename, stat, write_bytes, write_text}
 use std.host.{Env, Sys}
@@ -337,7 +337,6 @@ it("cancels a read in a race and runs its abort slot once", timeout=10minutes):
 # finished call from the journal, and refuses a run whose pinned provider is
 # not the one the package now selects.
 it("journals a provider's calls in a durable run and pins it", timeout=10minutes):
-    unix(UNTRIED)
     at := package!(
         "durable",
         [

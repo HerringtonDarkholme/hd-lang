@@ -582,16 +582,18 @@ it("builds for `native` what every engine runs", timeout=5minutes):
         assert_equal((ran.status, ran.stdout), (0, "ok\n"), "$engine $module: ${ran.stderr}")
 
 # The `clpack` entries of the cache of `at`: path, identity and modification
-# time, by path. Each is its owner's alone.
-fn code_packs!(at: &Place) -> List[(string, FileId?, Timestamp?)] $ FsRead:
+# time, by path. Each is its owner's alone, by a mode that Windows does not have.
+fn code_packs!(at: &Place) -> List[(string, FileId?, Timestamp?)] $ FsRead + Sys:
     folder := at.cache.join("obj/clpack")
     if stat!(folder).unwrap().is_none():
         return []
+    windows := $.use(Sys).os() == .Ok("windows")
     let mut packs = []
     # cost: one step per entry.
     for shard in list_dir!(folder).unwrap():
         for pack in list_dir!(shard.path).unwrap():
-            assert_equal(pack.mode.map(fn(mode): mode & 0o777), .Some(0o600), "${pack.path}")
+            if !windows:
+                assert_equal(pack.mode.map(fn(mode): mode & 0o777), .Some(0o600), "${pack.path}")
             packs.push(("${pack.path}", pack.file_id, pack.modified))
     packs.sorted_by_key(fn(pack): pack._0)
 
@@ -599,7 +601,6 @@ fn code_packs!(at: &Place) -> List[(string, FileId?, Timestamp?)] $ FsRead:
 # `hd test` and `hd run` on `native` publish owner-only `clpack` entries, and a
 # warm one compiles no function, so it publishes none.
 it("compiles no function in a warm run", timeout=10minutes):
-    unix("the entries are the owner's through their mode")
     at := alone!("code_cache")
     at.own_objects!()
     let last = 0
@@ -626,7 +627,6 @@ it("compiles no function in a warm run", timeout=10minutes):
     assert_equal(code_packs!(&at).len(), last)
 
 it("compiles only what an edit changed in a run and in a run of a .wasm file", timeout=10minutes):
-    unix("the entries are the owner's through their mode")
     native()
     main := program!("engine_parity/code_cache.hd")
     at := place!("edited", [("hd.toml", prints("shop")), ("src/main.hd", main.clone())])
