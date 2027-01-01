@@ -89,7 +89,8 @@ function w $pair(l %p, w %n) {
 	ret 1000
 }
 
-# the sum of what passes two tests: the block that adds goes on to the head
+# the sum of what passes two tests: no way through the loop has a jump more, so
+# the block that adds goes on to the loop's test, which is at its end
 export
 function l $kept(l %p, w %n, l %x) {
 @start
@@ -311,10 +312,12 @@ function w $joins(l %p, w %n) {
 # <<<
 # >>> code amd64
 # kept 1 ^jmp
+# kept 1 ; add [^;]*; cmp [^;]*; jb
 # kept 0 ; add [^;]*; [^;]*nop
 # <<<
 # >>> code arm64
 # kept 1 ^b [^.]
+# kept 1 ; add [^;]*; cmp [^;]*; b\.
 # kept 0 ; add [^;]*; nop
 # <<<
 #

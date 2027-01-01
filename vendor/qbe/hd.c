@@ -2981,8 +2981,10 @@ lateframe(Fn *fn)
  * instead loses little, so a loop's test is at its end, whether or not there
  * are other ways out; and the way into the loop can go on to its first block,
  * which counts if the loop runs few times. LLVM's rotateLoopWithProfile() and
- * findBestLoopTop() weigh the same. A chain is looked over once for each loop
- * that it closes, as fillloop() does it. */
+ * findBestLoopTop() weigh the same. Like LLVM, which has the first of them for
+ * weights alone, a guess opens a loop where it can be left, if there is such a
+ * place. A chain is looked over for each loop that it closes, as fillloop()
+ * does it. */
 enum { Cold = 1, Head = 2 };
 
 typedef struct Edge Edge;
@@ -3101,9 +3103,10 @@ enters(Blk *b, Blk *s)
 
 /* What is lost if s does not come right after b in a ring that starts with
  * head: b can have its other way there, and s the way into the loop, if they
- * are at an end of another chain. */
+ * are at an end of another chain. If b has no such way, a jump stays in the
+ * loop, which costs `jump` more. */
 static float
-loss(Fn *fn, Chain *ch, float *run, char *st, Blk *b, Blk *s, uint head)
+loss(Fn *fn, Chain *ch, float *run, char *st, Blk *b, Blk *s, uint head, float jump)
 {
 	Blk *o, *p;
 	float w, w1, in;
@@ -3113,6 +3116,8 @@ loss(Fn *fn, Chain *ch, float *run, char *st, Blk *b, Blk *s, uint head)
 	w = saved(run, st, b, s);
 	if (o && o->id != head && st[o->id] & Head)
 		w -= saved(run, st, b, o);
+	else
+		w += jump;
 	in = 0;
 	for (n=0; n<s->npred; n++) {
 		p = s->pred[n];
@@ -3130,7 +3135,7 @@ loss(Fn *fn, Chain *ch, float *run, char *st, Blk *b, Blk *s, uint head)
 static void
 joinchains(Fn *fn, Chain *ch, float *run, char *st, Edge *e)
 {
-	float w, w1;
+	float w, w1, jump;
 	uint k, m, n, end;
 
 	if (ch[e->from].next != fn->nblk || !(st[e->to] & Head))
@@ -3138,11 +3143,18 @@ joinchains(Fn *fn, Chain *ch, float *run, char *st, Edge *e)
 	k = ch[e->from].end;
 	end = ch[e->to].end;
 	if (k == e->to) {
-		w = loss(fn, ch, run, st, fn->rpo[e->from], fn->rpo[k], k);
+		/* a guess does not know the ways in a loop that run most, so
+		 * the jump could be on each turn */
+		jump = 0;
+		if (fn->start->weight <= 0)
+			for (m=k; m<fn->nblk; m=ch[m].next)
+				if (1.5f * run[m] > jump)
+					jump = 1.5f * run[m];
+		w = loss(fn, ch, run, st, fn->rpo[e->from], fn->rpo[k], k, jump);
 		end = e->from;
 		for (m=k; m!=e->from; m=n) {
 			n = ch[m].next;
-			w1 = loss(fn, ch, run, st, fn->rpo[m], fn->rpo[n], k);
+			w1 = loss(fn, ch, run, st, fn->rpo[m], fn->rpo[n], k, jump);
 			if (w1 < w) {
 				w = w1;
 				end = m;
