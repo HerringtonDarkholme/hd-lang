@@ -118,13 +118,34 @@ impl Positions {
             w.str(body);
             w.str(name);
         }
-        w.bytes.extend_from_slice(wasm);
+        put_tables(&mut w.bytes, wasm);
         hd_base::syntax::places(&w.bytes, &mut |ask| {
             let path = std::str::from_utf8(ask).ok();
             let path = path.and_then(|ask| ask.strip_prefix("module "));
             let module = path.and_then(|path| self.modules.get(path));
             module.map_or_else(Vec::new, |module| module.answer(show))
         })
+    }
+}
+
+/// Puts `wasm` without its code and its data, the most of it: the stage reads
+/// its custom sections alone.
+///
+/// cost: one step for each section, and a copy of those.
+fn put_tables(out: &mut Vec<u8>, wasm: &[u8]) {
+    const HEAD: usize = 8;
+    out.extend_from_slice(wasm.get(..HEAD).unwrap_or(wasm));
+    let mut at = HEAD;
+    while let Some(&id) = wasm.get(at) {
+        let start = at;
+        at += 1;
+        let size = hd_base::leb::get(wasm, &mut at, 32).and_then(|size| usize::try_from(size).ok());
+        // What is cut is cut for the stage too, which says so.
+        let end = size.map_or(wasm.len(), |size| at.saturating_add(size).min(wasm.len()));
+        if id == 0 {
+            out.extend_from_slice(&wasm[start..end]);
+        }
+        at = end;
     }
 }
 
