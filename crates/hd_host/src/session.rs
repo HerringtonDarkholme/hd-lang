@@ -80,7 +80,7 @@ pub struct SessionInfo {
 }
 
 /// Where the compiler counts the addresses of a module's data from.
-const SESSION_DATA_BASE: u64 = 16;
+const SESSION_DATA_BASE: u32 = 16;
 
 fn leb(bytes: &[u8], at: &mut usize) -> Result<usize, String> {
     hd_base::leb::get(bytes, at, 32)
@@ -582,7 +582,7 @@ impl NativeSession {
             info,
             number,
             source,
-            data: SESSION_DATA_BASE,
+            data: u64::from(SESSION_DATA_BASE),
             keeps_code: true,
         });
         linked.sources = inputs;
@@ -944,7 +944,7 @@ impl NativeSession {
                     .map_err(|e| e.to_string())?;
                 let value = u32::from_le_bytes(word)
                     .wrapping_add(data32)
-                    .wrapping_sub(SESSION_DATA_BASE as u32);
+                    .wrapping_sub(SESSION_DATA_BASE);
                 memory
                     .write(&mut *store, at, &value.to_le_bytes())
                     .map_err(|e| e.to_string())?;
