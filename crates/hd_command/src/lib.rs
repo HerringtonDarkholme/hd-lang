@@ -36,6 +36,18 @@ mod jobs_tests {
             assert_eq!(load, None);
         }
     }
+
+    #[test]
+    fn what_has_ended_keeps_no_core_busy() {
+        let others = super::running_others;
+        assert_eq!(others("2.17 2.50 1.98 1/169 16045\n"), Some(0.0));
+        assert_eq!(others("0.20 0.10 0.05 9/412 7\n"), Some(8.0));
+        assert_eq!(others("0.20 0.10 0.05 0/412 7\n"), Some(0.0));
+        assert_eq!(others("0.20 0.10"), None);
+        assert_eq!(others(""), None);
+        let (busy, load) = (super::busy_cores(), super::load_average());
+        assert_eq!(busy.is_some(), load.is_some());
+    }
 }
 #[cfg(any(unix, windows))]
 mod process_job;
@@ -452,20 +464,45 @@ pub(crate) fn default_jobs() -> usize {
         .filter(|n| *n >= 1)
         .unwrap_or_else(|| {
             let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-            free_cores(u32::try_from(cores).unwrap_or(u32::MAX), load_average())
+            // Read once: later this command's own threads run too.
+            static BUSY: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+            let busy = *BUSY.get_or_init(busy_cores);
+            free_cores(u32::try_from(cores).unwrap_or(u32::MAX), busy)
         })
 }
 
-/// `cli.jobs.default`: the cores less the 1-minute load average, rounded,
-/// at least 1 and at most 8, so N concurrent `hd` processes do not each
-/// start a pool on every core (#1802 draft 67). With no load average, as
-/// on Windows, every core, at most 8.
-fn free_cores(cores: u32, load: Option<f64>) -> usize {
-    let busy = load.unwrap_or(0.0);
+/// `cli.jobs.default`: the cores less the busy ones, rounded, at least 1 and
+/// at most 8, so N concurrent `hd` processes do not each start a pool on every
+/// core (#1802 draft 67). Where the system says nothing, as Windows, every core,
+/// at most 8.
+fn free_cores(cores: u32, busy: Option<f64>) -> usize {
+    let busy = busy.unwrap_or(0.0);
     (0..cores)
         .filter(|&k| f64::from(k) + 0.5 > busy)
         .count()
         .clamp(1, 8)
+}
+
+/// How many cores other processes keep busy: the 1-minute load average, or on
+/// Linux the threads that run or wait for a core now, where those are fewer.
+///
+/// The average still holds what ended up to some minutes ago, so a command right
+/// after another of `hd` took half of the cores of an idle machine. The count
+/// alone would leave out a build that waits for a file in this very moment.
+///
+/// cost: one read of a file that the kernel writes on the spot.
+fn busy_cores() -> Option<f64> {
+    let load = load_average()?;
+    let running = std::fs::read_to_string("/proc/loadavg");
+    let others = running.ok().and_then(|line| running_others(&line));
+    Some(others.map_or(load, |others| load.min(others)))
+}
+
+/// The other running threads that `/proc/loadavg` counts, as `proc(5)` has it:
+/// before the slash of its fourth field, with the one that reads it.
+fn running_others(line: &str) -> Option<f64> {
+    let (running, _) = line.split_whitespace().nth(3)?.split_once('/')?;
+    Some(f64::from(running.parse::<u32>().ok()?.saturating_sub(1)))
 }
 
 /// The system's 1-minute load average, as `uptime` shows it.
