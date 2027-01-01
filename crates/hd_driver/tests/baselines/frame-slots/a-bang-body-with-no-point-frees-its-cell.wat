@@ -4,7 +4,7 @@
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $helper'1 (result i32 i32)
-    ;; 15 |     sink.set("helper")
+    ;; 14 |     let mut sink = Sink { text: "" }
     i32.const 401 ;; &"helper"
     i32.const 6
   )

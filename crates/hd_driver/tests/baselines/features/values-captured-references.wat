@@ -23,40 +23,38 @@
     local.get $xs
     i32.load $heap offset=8
   )
-  (func $demo (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
+  (func $demo (param $s.0 i32) (param $s.1 i32) (result i32) (local $origin i32)
     ;; 17 |     origin := box(Point { name: s, x: 0 })
     i32.const 12
     i32.const 1
     call $rt:new/class-2
-    local.tee $t0
+    local.tee $origin
     local.get $s.0
     i32.store $heap
-    local.get $t0
+    local.get $origin
     local.get $s.1
     i32.store $heap offset=4
-    local.get $t0
+    local.get $origin
     i32.const 0
     i32.store $heap offset=8
-    local.get $t0
     ;; 18 |     step := bump(origin)
-    local.tee $s.0
+    local.get $origin
     if
-      local.get $s.0
+      local.get $origin
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $s.0
+        local.get $origin
         call $retain_known
       end
     end
-    local.get $s.0
+    local.get $origin
     call $bump
     local.tee $s.0
     ;; 19 |     step()
-    local.tee $s.1
     i32.const 0
-    local.get $s.1
+    local.get $s.0
     i32.load $heap
     call_indirect $table0 (param i32 i32)
     ;; 20 |     step()
@@ -79,19 +77,19 @@
       end
     end
     ;; 21 |     origin.x
-    local.get $t0
+    local.get $origin
     i32.load $heap offset=8
     ;; 17 |     origin := box(Point { name: s, x: 0 })
-    local.get $t0
+    local.get $origin
     if
-      local.get $t0
+      local.get $origin
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t0
+        local.get $origin
         call $rt:release_known
       end
     end

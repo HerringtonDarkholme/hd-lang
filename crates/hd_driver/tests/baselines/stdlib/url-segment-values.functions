@@ -125,7 +125,6 @@ std/collections.list/impl[T] List[T].with_capacity#0 [usize]
 std/collections.list/impl ByteBuffer for List[u8].take_text#0
 std/rt.checked/freed#0
 std/option/impl[T] T?.unwrap_or#0 [(string, string)]
-std/rt.memory/impl[T] Buffer[T].capacity#0 [u8]
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [string]
@@ -147,7 +146,6 @@ std/url_internal/message_form_parse#0
 std/url/impl UrlWire for Url.escaped_path#0
 std/url/encode_component#0
 std/rt.alloc/span_pages#0
-std/url/Url.query_error#0
 std/url_internal/client_url_parts#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/rt.checked/free_sized#0
@@ -444,18 +442,18 @@ rt:panic#0
 rt:panic#1
 rt:panic#2
 rt:panic#3
-rt:panic#4
 rt:panic_with
-rt:panic#5
+rt:panic#4
 rt:release_ref
 rt:release_spilled#0
 rt:release_spilled#1
+rt:panic#5
 rt:panic#6
-rt:panic#7
 rt:release_spilled#2
 rt:release_spilled#3
-rt:panic#8
+rt:panic#7
 rt:release_spilled#4
+rt:panic#8
 rt:panic#9
 rt:release_spilled#5
 rt:panic#10

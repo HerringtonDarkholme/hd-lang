@@ -213,6 +213,7 @@ file of its own.
 | [`result.md`](result.md) | `std.result` | `std-result` | the methods `and_then`, `map_err`, `unwrap_or`, `map`, `ok`, `err`, `is_ok`, `is_err`, and `expect` of `Result[T, E]` |
 | [`num.md`](num.md) | `std.num` | `std-num` | checked, wrapping, and saturating integer methods, `abs_diff`, and the bit counts on every integer type; `is_nan` and `is_finite`; integer parsing with `ParseNumberError`; float parsing; `to_fixed` and `to_precision` |
 | [`complex.md`](complex.md) | `std.num` | `std-complex` | complex values with `f32` or `f64` components, arithmetic, scalar operations, methods and the imaginary suffix |
+| [`bigint.md`](bigint.md) | `std.bigint` | `std-bigint` | whole numbers of any size: arithmetic, division, powers and divisors, bits, text in any base, conversions and the suffix `n` |
 | [`error.md`](error.md) | `std.error` | `std-error` | the cause chain `chain`, what `root_cause` and `find` return, the boundary-safe `ErrorReport`, `report_of`, and `Result.context` with private error wrappers |
 | [`encoding.md`](encoding.md) | `std.encoding`, `std.encoding.hex`, `std.encoding.base64` | `std-encoding` | hex and base64 text for bytes: `hex_encode`, `hex_decode`, the enum `Base64` with `encode` and `decode`, and `DecodeError` |
 | [`crypto-rand.md`](crypto-rand.md) | `std.crypto.rand` | `std-crypto-rand` | Secure bytes from the default random provider |

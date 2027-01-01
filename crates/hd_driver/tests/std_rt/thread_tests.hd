@@ -5,7 +5,7 @@
 # A program that starts threads shares its heap with them.
 use std.core.{Eq, Hash}
 use std.meta.Send
-use std.rt.alloc.{alloc, block_of, free_block, metadata, block_bytes}
+use std.rt.alloc.{alloc, block_of, free_block, block_bytes, is_retired, own_heap}
 use std.rt.checked.{
     allocate as checked_allocate,
     free as checked_free,
@@ -19,18 +19,23 @@ use std.rt.thread.{
     new_block,
     run_here,
     release as release_thread,
+    state_of,
     take as take_thread,
     wait as wait_thread,
 }
 use std.rt.memory.{
     atomic_add_u32,
     atomic_load_u32,
+    atomic_load_usize,
     load_u16,
     load_u32,
+    load_usize,
     pages,
     Ptr,
     store_u32,
+    store_usize,
     string_bytes,
+    word,
 }
 use std.rt.sys.{atomic_notify, atomic_wait_u32}
 use std.rt.unique
@@ -45,8 +50,8 @@ COUNTER := alloc(16)
 # How many blocks each side allocates, and the addresses of the main
 # thread's blocks and of a thread's.
 COUNT := 20000
-MINE := alloc(4 * COUNT)
-THEIRS := alloc(4 * COUNT)
+MINE := alloc(word() * COUNT)
+THEIRS := alloc(word() * COUNT)
 
 # Allocates COUNT blocks, each holding `first` plus its number, and keeps
 # their addresses at `list`.
@@ -55,14 +60,14 @@ fn allocate(list: usize, first: usize) -> void:
     while i < COUNT:
         block := alloc(48)
         store_u32(block, u32(first + i))
-        store_u32(list + 4 * i, u32(block))
+        store_usize(list + word() * i, block)
         i = i + 1
 
 # Whether every block at `list` still holds `first` plus its number.
 fn intact(list: usize, first: usize) -> bool:
     let i: usize = 0
     while i < COUNT:
-        if load_u32(usize(load_u32(list + 4 * i))) != u32(first + i):
+        if load_u32(load_usize(list + word() * i)) != u32(first + i):
             return false
         i = i + 1
     true
@@ -70,7 +75,7 @@ fn intact(list: usize, first: usize) -> bool:
 fn release(list: usize) -> void:
     let i: usize = 0
     while i < COUNT:
-        free_block(usize(load_u32(list + 4 * i)))
+        free_block(load_usize(list + word() * i))
         i = i + 1
 
 # Waits until both threads arrive, so that what follows runs at once.
@@ -130,7 +135,7 @@ fn count_at(address: usize) -> u32:
 
 # The buffer a list holds, and the bytes a string views.
 fn buffer[T](items: &List[T]) -> usize:
-    usize(load_u32(address_of(items)))
+    load_usize(address_of(items))
 
 fn bytes_of(text: &string) -> usize:
     string_bytes(*text).address
@@ -151,7 +156,7 @@ fn first_key(entries: &Map[string, string]) -> usize:
 
 # The table a map holds.
 fn table[K < Eq & Hash, V](entries: &Map[K, V]) -> usize:
-    usize(load_u32(address_of(entries)))
+    load_usize(address_of(entries))
 
 # The forms a capture may hold a buffer in.
 struct Held:
@@ -196,14 +201,12 @@ fn on_thread(s: &mut Scope, value: i32) -> i32:
 # A cancellation probe waits for the actual allocator-retirement state,
 # not a notification sent while the worker still owns its candidates.
 CYCLE_GATE := alloc(4)
-CYCLE_HEAP := alloc(4)
+CYCLE_HEAP := alloc(word())
 
 fn unjoined_ring() -> string:
     scratch := alloc(16)
-    registry := usize(atomic_load_u32(12))
-    id := load_u16(registry + 32768 + 2 * (metadata() / 65536))
     free_block(scratch)
-    store_u32(CYCLE_HEAP, u32(id))
+    store_usize(CYCLE_HEAP, own_heap())
     _ := atomic_notify(CYCLE_HEAP, u32(0xffffffff))
     opened(CYCLE_GATE)
     dropped_ring()
@@ -232,13 +235,13 @@ fn shared_result() -> List[string]:
 fn deferred_candidate_work(width: usize) -> void:
     saved := detach()
     count := 20 * width
-    addresses := alloc(4 * count)
+    addresses := alloc(word() * count)
     for round in 0..20:
         for i in 0..width:
             block := alloc(16)
             store_u32(block, 1)
             store_u32(block + 4, 0x80000001)
-            store_u32(addresses + 4 * (round * width + i), u32(block))
+            store_usize(addresses + word() * (round * width + i), block)
             suspect(block)
         defer_candidates(detach())
     assert(pending() == 0)
@@ -248,26 +251,32 @@ fn deferred_candidate_work(width: usize) -> void:
     defer_candidates(0)
     let removals: usize = 0
     for i in 0..count:
-        block := usize(load_u32(addresses + 4 * i))
+        block := load_usize(addresses + word() * i)
         removals += unregister(block)
         assert(pending() == count - i - 1)
         assert(unregister(block) == 0)
     assert(removals == count, "constant work for each adopted candidate")
     free_block(detach())
     for i in 0..count:
-        block := usize(load_u32(addresses + 4 * i))
+        block := load_usize(addresses + word() * i)
         assert(load_u32(block + block_bytes(block) - 4) == 0)
         assert((load_u32(block + 4) & 0x40000000) == 0)
         free_block(block)
     free_block(addresses)
     _ := adopt(saved)
 
+# Where the block of a thread has its hand-off word, the collector's candidates
+# and the value of its work (`std.rt.thread`).
+HANDOFF := 7 * word()
+CANDIDATES := 8 * word()
+RESULT := 8 * word() + 16
+
 tests:
     it("an inline result is separated from the current collector's garbage"):
         block := new_block::[List[string]]()
-        Ptr::[fn() -> List[string]] { address: block + 20 }.write(shared_result)
+        Ptr::[fn() -> List[string]] { address: block + 5 * word() }.write(shared_result)
         run_here::[List[string]](block)
-        payload := usize(load_u32(block + 48))
+        payload := load_usize(block + RESULT)
         assert(load_u32(payload - 8) == 1, "a movable result must own its buffer")
         result := take_thread::[List[string]](block)
         release_thread(block)
@@ -279,14 +288,14 @@ tests:
         amount := pending()
         candidates := detach()
         block := new_block::[usize]()
-        store_u32(block + 28, 1)
-        store_u32(block + 32, u32(candidates))
-        Ptr::[usize] { address: block + 48 }.write(7)
+        store_u32(block + HANDOFF, 1)
+        store_usize(block + CANDIDATES, candidates)
+        Ptr::[usize] { address: block + RESULT }.write(7)
         abandon::[usize](block)
-        assert(load_u32(block + 28) == 3)
-        assert(load_u32(block + 32) == 0)
+        assert(load_u32(block + HANDOFF) == 3)
+        assert(load_usize(block + CANDIDATES) == 0)
         assert(pending() == amount)
-        store_u32(block + 16, 5)
+        store_u32(state_of(block), 5)
         release_thread(block)
         _ := adopt(saved)
 
@@ -297,10 +306,10 @@ tests:
         candidates := detach()
         block := new_block::[usize]()
         # Ended worker, with both scope and handle owners remaining.
-        store_u32(block + 16, 9)
-        store_u32(block + 28, 1)
-        store_u32(block + 32, u32(candidates))
-        Ptr::[usize] { address: block + 48 }.write(7)
+        store_u32(state_of(block), 9)
+        store_u32(block + HANDOFF, 1)
+        store_usize(block + CANDIDATES, candidates)
+        Ptr::[usize] { address: block + RESULT }.write(7)
         assert(wait_thread(block))
         assert(pending() == 0, "a waiter must not steal the result consumer's candidates")
         release_thread(block)
@@ -325,8 +334,8 @@ tests:
         block := new_block::[usize]()
         # Internal thread-block ABI: ENDED plus its last OWNER, and the
         # ended instance's candidate buffer in the spare handoff word.
-        store_u32(block + 16, 5)
-        store_u32(block + 32, u32(candidates))
+        store_u32(state_of(block), 5)
+        store_usize(block + CANDIDATES, candidates)
         assert(pending() == 0)
         release_thread(block)
         assert(pending() == amount)
@@ -418,14 +427,14 @@ tests:
             s.spawn(fn() -> void: release(MINE)).join()
         )
         before := pages()
-        first := load_u32(MINE)
+        first := load_usize(MINE)
         allocate(MINE, COUNT)
         assert_equal(pages(), before)
         assert(intact(MINE, COUNT))
         let reused = false
         let i: usize = 0
         while i < COUNT:
-            reused = reused || load_u32(MINE + 4 * i) == first
+            reused = reused || load_usize(MINE + word() * i) == first
             i = i + 1
         assert(reused)
 
@@ -433,19 +442,19 @@ tests:
         blocks := live()
         bytes := live_bytes()
         budget := quarantine_budget()
-        store_u32(COUNTER, u32(checked_allocate(40)))
+        store_usize(COUNTER, checked_allocate(40))
         grown := live_bytes()
         assert(grown > bytes, "the block counts in every thread's live bytes")
         scope(fn(s: &mut Scope) -> void:
-            s.spawn(fn() -> void: checked_free(usize(load_u32(COUNTER)))).join()
+            s.spawn(fn() -> void: checked_free(load_usize(COUNTER))).join()
         )
         assert_equal(live_bytes(), bytes, reason="a free on another thread takes it back")
         assert_equal(live(), blocks)
         scope(fn(s: &mut Scope) -> void:
-            s.spawn(fn() -> void: store_u32(COUNTER, u32(checked_allocate(40)))).join()
+            s.spawn(fn() -> void: store_usize(COUNTER, checked_allocate(40))).join()
         )
         assert_equal(live_bytes(), grown, reason="a thread's block counts after it ends")
-        checked_free(usize(load_u32(COUNTER)))
+        checked_free(load_usize(COUNTER))
         assert_equal(live_bytes(), bytes)
         assert_equal(live(), blocks)
         assert_equal(quarantine_budget(), budget, reason="the budget reads the same count")
@@ -604,16 +613,15 @@ tests:
 
     it("a cancelled background's dropped cycles survive until a collector adopts them"):
         store_u32(CYCLE_GATE, 0)
-        store_u32(CYCLE_HEAP, 0)
+        store_usize(CYCLE_HEAP, 0)
         won := race!(background(fn() -> string: unjoined_ring()), now("cancelled"))
         assert_equal(won, "cancelled")
-        while atomic_load_u32(CYCLE_HEAP) == 0:
-            _ := atomic_wait_u32(CYCLE_HEAP, 0, -1)
-        registry := usize(atomic_load_u32(12))
-        record := registry + 32 * usize(atomic_load_u32(CYCLE_HEAP))
+        while atomic_load_usize(CYCLE_HEAP) == 0:
+            _ := atomic_wait_u32(CYCLE_HEAP, 0, 1000000)
+        heap := load_usize(CYCLE_HEAP)
         store_u32(CYCLE_GATE, 1)
         _ := atomic_notify(CYCLE_GATE, u32(0xffffffff))
-        # Existing allocator ABI: 2 is retired. The checked entry's next
+        # The checked entry's next
         # collection must now free the worker's cyclic garbage.
-        while atomic_load_u32(record) != 2:
+        while !is_retired(heap):
             pass

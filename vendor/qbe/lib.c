@@ -150,6 +150,8 @@ compile(Fn *fn, FILE *outf)
 	gvn(fn);
 	fieldaddrs(fn);
 	simplcfg(fn);
+	if (joinsame(fn))
+		fillcfg(fn);
 	movebytes(fn);
 	filluse(fn);
 	filldom(fn);
@@ -185,6 +187,7 @@ compile(Fn *fn, FILE *outf)
 		filluse(fn);
 	hdopt(fn);
 	if (T.gpr0 == 1 && !T.arm64) {
+		unsignedfp(fn);
 		splitpaths(fn);
 		freefp(fn);
 	} else if (T.arm64)

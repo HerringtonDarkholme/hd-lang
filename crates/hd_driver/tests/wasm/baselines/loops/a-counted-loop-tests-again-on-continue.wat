@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $count (param $xs i32) (param $n i32) (result i32) (local $hits i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32)
+  (func $count (param $xs i32) (param $n i32) (result i32) (local $hits i32) (local $t1 i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32)
     ;; 7 |     for row in 0..n:
     local.get $xs
     i32.load $heap offset=8
@@ -10,117 +10,95 @@
     local.get $xs
     i32.load $heap
     local.set $xs
-    block
-      loop
-        block
-          block
-            local.get $t1
-            local.get $n
-            i32.ge_u
-            br_if 3
-            local.get $t1
-            local.tee $value
+    loop
+      local.get $t1
+      local.get $n
+      i32.lt_u
+      if
+        local.get $t1
+        local.tee $t2
+        i32.const 1
+        i32.add
+        local.set $t1
+        local.get $t2
+    ;; 8 |         for i in 0..9:
+        i32.const 9
+        local.set $t3
+        i32.const 1
+        local.set $t4
+    ;; 9 |             if xs[row][i] == 0:
+        local.get $t0
+        i32.ge_u
+        if
+          call $rt:panic
+          unreachable
+        end
+        local.get $xs
+    ;; 7 |     for row in 0..n:
+        local.get $t2
+    ;; 9 |             if xs[row][i] == 0:
+        i32.const 12
+        i32.mul
+        i32.add
+        local.tee $t2
+        local.get $t2
+        i32.load $heap offset=8
+        local.set $t2
+        i32.const 0
+        local.get $t2
+        i32.ge_u
+        if
+          call $rt:panic
+          unreachable
+        end
+        i32.load $heap
+        local.set $t5
+    ;; 8 |         for i in 0..9:
+        i32.const 9
+        local.get $t2
+        i32.ge_u
+        if
+          local.get $t2
+          local.set $t3
+        end
+        loop
+          local.get $t4
+          local.get $t3
+          i32.lt_u
+          if
+            local.get $t4
+            local.tee $t2
             i32.const 1
             i32.add
-            local.set $t1
-    ;; 8 |         for i in 0..9:
-            i32.const 9
-            local.set $t2
-            block
-              block
-                block
-                  i32.const 1
-                  local.set $t3
+            local.set $t4
     ;; 9 |             if xs[row][i] == 0:
-                  local.get $value
-                  local.get $t0
-                  i32.ge_u
-                  if
-                    call $rt:panic
-                    unreachable
-                  end
-                  local.get $xs
-                  local.get $value
-                  i32.const 12
-                  i32.mul
-                  i32.add
-                  local.tee $value
-                  i32.load $heap offset=8
-                  local.tee $t4
-                  local.set $t5
-                  i32.const 0
-                  local.get $t4
-                  i32.ge_u
-                  if
-                    call $rt:panic
-                    unreachable
-                  end
-                  local.get $value
-                  i32.load $heap
-                  local.tee $value
-                  local.set $t4
-                  local.get $value
-                  i32.load $heap
-                  i32.eqz
-                  br_if 2
-    ;; 8 |         for i in 0..9:
-                  br 1
-                end
-              end
-            end
-            local.get $t2
             local.get $t5
-            i32.ge_u
-            if
-              local.get $t5
-              local.set $t2
-            end
-            block
-              loop
-                local.get $t3
-                local.get $t2
-                i32.ge_u
-                br_if 1
-                local.get $t3
-                local.tee $value
-                i32.const 1
-                i32.add
-                local.set $t3
-    ;; 9 |             if xs[row][i] == 0:
-                local.get $t4
-                local.get $value
-                i32.const 4
-                i32.mul
-                i32.add
-                i32.load $heap
-                i32.eqz
-                br_if 0
+            local.get $t2
+            i32.const 4
+            i32.mul
+            i32.add
+            i32.load $heap
+            i32.eqz
+            br_if 1
     ;; 11 |             hits += i
-                local.get $hits
-                local.get $value
-                i32.add
-                local.set $hits
+            local.get $hits
+            local.get $t2
+            i32.add
+            local.set $hits
     ;; 8 |         for i in 0..9:
-                br 0
-              end
-            end
-            local.get $t3
-            i32.const 9
-            i32.lt_u
-            if
-    ;; 9 |             if xs[row][i] == 0:
-              call $rt:panic
-              unreachable
-    ;; 8 |         for i in 0..9:
-            end
-    ;; 7 |     for row in 0..n:
             br 1
           end
         end
-        br 0
+        local.get $t4
+        i32.const 9
+        i32.ge_u
+        br_if 1
+    ;; 9 |             if xs[row][i] == 0:
+        call $rt:panic
+        unreachable
+    ;; 6 |     let mut hits: usize = 0
       end
     end
-    ;; 12 |     hits
     local.get $hits
   )
 )

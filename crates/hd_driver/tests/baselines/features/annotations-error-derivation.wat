@@ -17,7 +17,7 @@
     i32.const 0
     i32.const 0
   )
-  (func $"error Display for LoadError.to_string" (param $self i32) (result i32 i32) (local $text.0 i32) (local $t0 i32) (local $t1 i32)
+  (func $"error Display for LoadError.to_string" (param $self i32) (result i32 i32) (local $path.0 i32) (local $t0 i32) (local $t1 i32)
     ;; 27 |     @error("cannot read $path")
     local.get $self
     i32.load $heap
@@ -26,25 +26,26 @@
     ;; 29 |         path: string,
       local.get $self
       i32.load $heap offset=12
+      local.tee $path.0
       local.get $self
       i32.load $heap offset=16
+      local.tee $self
     ;; 27 |     @error("cannot read $path")
-      local.set $self
-      local.tee $text.0
+      local.set $t0
       global.get $heap_floor
       i32.ge_u
       if
-        local.get $text.0
+        local.get $path.0
         call $retain
       end
       i32.const 12
       local.get $self
       i32.add
-      local.tee $t0
+      local.tee $self
       i32.const 400 ;; &""
       local.set $t1
       if
-        local.get $t0
+        local.get $self
         i32.const 0
         call $rt:new
         local.set $t1
@@ -58,63 +59,66 @@
       local.get $t1
       i32.const 12
       i32.add
-      local.get $text.0
-      local.get $self
+      local.get $path.0
+      local.get $t0
       call $rt:memory_copy/0/0
-      local.get $text.0
+      local.get $path.0
       global.get $heap_floor
       i32.ge_u
       if
-        local.get $text.0
+        local.get $path.0
         call $rt:release_ref
       end
-      local.get $t1
-    else
+      local.get $self
     ;; 33 |     @error("bad config")
+    else
       local.get $self
       i32.load $heap
       i32.const 1
       i32.eq
-      if
+      if (result i32)
         i32.const 413 ;; &"bad config"
-        local.set $text.0
+        local.set $t1
         i32.const 10
-        local.set $t0
-      else
     ;; 40 |         @from
+      else
         local.get $self
         i32.const 4
         i32.add
         call $"error Display for FsError.to_string"
+        local.set $path.0
+        local.set $t1
     ;; 33 |     @error("bad config")
-        local.set $t0
-        local.set $text.0
-      end
+        local.get $path.0
     ;; 27 |     @error("cannot read $path")
-      local.get $text.0
-    end
+      end
     ;; 25 | @error
-    local.get $t0
+    end
+    ;; 27 |     @error("cannot read $path")
+    local.set $self
+    ;; 25 | @error
+    local.get $t1
+    local.get $self
   )
-  (func $"impl Display for YamlError.to_string" (param $self i32) (result i32 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
+  (func $"impl Display for YamlError.to_string" (param $self i32) (result i32 i32) (local $t0 i32) (local $result.1 i32) (local $destination i32) (local $value'2 i64) (local $value'1 i64)
     ;; 15 |         "bad yaml at line ${self.line}"
     local.get $self
     i64.load $heap
     local.tee $value'1
-    local.tee $value'2
-    local.tee $value'3
+    local.set $value'2
+    local.get $value'1
     i64.const 0
     i64.lt_s
     if (result i64)
       i64.const 0
-      local.get $value'3
+      local.get $value'1
       i64.const 1
       i64.add
       i64.sub
       i64.const 1
       i64.add
     else
-      local.get $value'3
+      local.get $value'1
     end
     call $unsigned_width
     local.get $value'2
@@ -125,28 +129,28 @@
     i32.const 17
     local.get $self
     i32.add
-    local.tee $t0
+    local.tee $result.1
     i32.const 400 ;; &""
-    local.set $t1
+    local.set $t0
     if
-      local.get $t0
+      local.get $result.1
       i32.const 0
       call $rt:new
-      local.set $t1
+      local.set $t0
     end
-    local.get $t1
+    local.get $t0
     i64.const 2334393380926157921
     i64.store $heap offset=9 align=1
-    local.get $t1
+    local.get $t0
     i64.const 2336362572109866081
     i64.store $heap offset=1 align=1
-    local.get $t1
+    local.get $t0
     i64.const 7308895158390776096
     i64.store $heap offset=8 align=1
-    local.get $t1
+    local.get $t0
     i64.const 7813008101420065122
     i64.store $heap align=1
-    local.get $t1
+    local.get $t0
     i32.const 17
     i32.add
     local.set $destination
@@ -169,29 +173,27 @@
     local.get $self
     i32.add
     local.set $self
-    block
-      loop
-        local.get $self
-        i32.const 1
-        i32.sub
-        local.tee $self
-        local.get $value'2
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'2
-        i64.const 10
-        i64.div_u
-        local.tee $value'2
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    loop
+      local.get $self
+      i32.const 1
+      i32.sub
+      local.tee $self
+      local.get $value'2
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $value'2
+      i64.const 10
+      i64.div_u
+      local.tee $value'2
+      i64.const 0
+      i64.ne
+      br_if 0
     end
     local.get $value'1
     i64.const 0
@@ -201,8 +203,8 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t1
     local.get $t0
+    local.get $result.1
   )
   (func $parse (param $text.0 i32) (param $text.1 i32) (result i32 i64)
     ;; 45 |     if text.len() > 3:
@@ -243,11 +245,11 @@
       local.get $self
       i32.const 4
       i32.add
-      i32.const 368 ;; &vtable[]
     ;; 27 |     @error("cannot read $path")
       local.set $t0
-    else
+      i32.const 368 ;; &vtable[]
     ;; 33 |     @error("bad config")
+    else
       local.get $self
       i32.load $heap
       i32.const 1
@@ -257,61 +259,42 @@
         local.get $self
         i32.const 8
         i32.add
-        i32.const 380 ;; &vtable[]
     ;; 33 |     @error("bad config")
         local.set $t0
+        i32.const 380 ;; &vtable[]
       else
-    ;; 40 |         @from
         i32.const 0
-    ;; 33 |     @error("bad config")
-      end
     ;; 27 |     @error("cannot read $path")
+      end
+    ;; 25 | @error
     end
+    ;; 27 |     @error("cannot read $path")
+    local.set $self
     ;; 25 | @error
     local.get $t0
+    local.get $self
   )
-  (func $load (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i64 i32 i32) (local $t0 i64)
+  (func $load (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i64 i32 i32)
     ;; 50 |     value := parse(text)?
-    block
-      block
-        block
-          block
-            local.get $text.1
-            i32.const 3
-            i32.gt_u
-            if
-              i64.const 1
-              local.set $t0
-              br 3
-            end
-            br 1
-          end
-        end
-        br 1
-      end
-      block
-        i32.const 1
-        i32.const 0
-        local.get $t0
-        i64.const 4294967295
-        i64.and
-        i32.wrap_i64
-        local.get $t0
-        local.get $t0
-        i64.const 32
-        i64.shr_u
-        i64.const 4294967295
-        i64.and
-        i32.wrap_i64
-        i32.const 0
-        return
-      end
+    local.get $text.1
+    i32.const 3
+    i32.gt_u
+    if
+      i32.const 1
+      i32.const 0
+      i32.const 1
+      i64.const 1
+      i32.const 0
+      i32.const 0
+      return
     end
+    ;; 51 |     .Ok(value)
     i32.const 3
     i32.const 0
     i32.const 0
     i64.const 0
     i32.const 0
+    ;; 50 |     value := parse(text)?
     i32.const 0
   )
   (func $"error From 1.0 for LoadError.from" (param $value i64) (result i32 i32 i32 i64 i32 i32)
@@ -319,45 +302,42 @@
     i32.const 1
     i32.const 0
     local.get $value
-    i64.const 4294967295
-    i64.and
     i32.wrap_i64
     local.get $value
     local.get $value
     i64.const 32
     i64.shr_u
-    i64.const 4294967295
-    i64.and
     i32.wrap_i64
     i32.const 0
   )
-  (func $"error Display for FsError.to_string" (param $self i32) (result i32 i32) (local $text.0 i32) (local $t0 i32) (local $t1 i32)
+  (func $"error Display for FsError.to_string" (param $self i32) (result i32 i32) (local $path.0 i32) (local $t0 i32) (local $t1 i32)
     ;; 21 |     @error("not found: $path")
     local.get $self
     i32.load $heap
-    if
+    if (result i32)
     ;; 22 |     NotFound(path: string)
       local.get $self
       i32.load $heap
+      local.tee $path.0
       local.get $self
       i32.load $heap offset=4
+      local.tee $self
     ;; 21 |     @error("not found: $path")
-      local.set $self
-      local.tee $text.0
+      local.set $t0
       global.get $heap_floor
       i32.ge_u
       if
-        local.get $text.0
+        local.get $path.0
         call $retain
       end
       i32.const 11
       local.get $self
       i32.add
-      local.tee $t0
+      local.tee $self
       i32.const 400 ;; &""
       local.set $t1
       if
-        local.get $t0
+        local.get $self
         i32.const 0
         call $rt:new
         local.set $t1
@@ -374,24 +354,27 @@
       local.get $t1
       i32.const 11
       i32.add
-      local.get $text.0
-      local.get $self
+      local.get $path.0
+      local.get $t0
       call $rt:memory_copy/0/0
-      local.get $text.0
+      local.get $path.0
       global.get $heap_floor
       i32.ge_u
       if
-        local.get $text.0
+        local.get $path.0
         call $rt:release_ref
       end
+      local.get $self
     else
       i32.const 451 ;; &"Busy"
       local.set $t1
       i32.const 4
-      local.set $t0
+    ;; 19 | @error
     end
+    ;; 21 |     @error("not found: $path")
+    local.set $self
     ;; 19 | @error
     local.get $t1
-    local.get $t0
+    local.get $self
   )
 )

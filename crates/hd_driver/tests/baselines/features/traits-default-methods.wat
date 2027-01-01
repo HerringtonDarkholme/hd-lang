@@ -6,7 +6,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $qualified (param $l.name.0 i32) (param $l.name.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $qualified (param $l.name.0 i32) (param $l.name.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 31 |     Describe::headline(&l).len()
     i32.const 2
     local.get $l.name.1
@@ -15,25 +15,28 @@
     i32.const 0
     call $rt:new
     local.tee $t1
-    local.tee $t2
     i32.const 8234
     i32.store16 $heap align=1
-    local.get $t2
+    local.get $t1
     i32.const 2
     i32.add
     local.get $l.name.0
     local.get $l.name.1
     call $rt:memory_copy/0/0
     local.get $t1
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $t1
-      call $rt:release_known
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t1
+        call $rt:release_known
+      end
     end
     local.get $t0
   )
-  (func $direct (param $l.name.0 i32) (param $l.name.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $direct (param $l.name.0 i32) (param $l.name.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 22 |     l.headline().len()
     i32.const 2
     local.get $l.name.1
@@ -42,21 +45,24 @@
     i32.const 0
     call $rt:new
     local.tee $t1
-    local.tee $t2
     i32.const 8234
     i32.store16 $heap align=1
-    local.get $t2
+    local.get $t1
     i32.const 2
     i32.add
     local.get $l.name.0
     local.get $l.name.1
     call $rt:memory_copy/0/0
     local.get $t1
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $t1
-      call $rt:release_known
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t1
+        call $rt:release_known
+      end
     end
     local.get $t0
   )
@@ -64,20 +70,18 @@
     ;; 19 |         self.name
     local.get $self
     i32.load $heap
+    local.tee $t0
     local.get $self
     i32.load $heap offset=4
-    local.set $self
-    local.tee $t0
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t0
       call $retain
     end
-    local.get $t0
-    local.get $self
   )
-  (func $use_generic (param $l.name.0 i32) (param $l.name.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $use_generic (param $l.name.0 i32) (param $l.name.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 28 |     generic(l)
     i32.const 2
     local.get $l.name.1
@@ -86,21 +90,24 @@
     i32.const 0
     call $rt:new
     local.tee $t1
-    local.tee $t2
     i32.const 8234
     i32.store16 $heap align=1
-    local.get $t2
+    local.get $t1
     i32.const 2
     i32.add
     local.get $l.name.0
     local.get $l.name.1
     call $rt:memory_copy/0/0
     local.get $t1
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $t1
-      call $rt:release_known
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t1
+        call $rt:release_known
+      end
     end
     local.get $t0
   )

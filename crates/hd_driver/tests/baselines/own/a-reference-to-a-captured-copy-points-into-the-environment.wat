@@ -16,140 +16,112 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $make (param $p.x i32) (param $p.name.0 i32) (param $p.name.1 i32) (result i32) (local $t0 i32)
     ;; 18 |     fn() -> string: "${peek(&p)} ${first(&p.name)}"
-    block
-      i32.const 16
-      i32.const 1
-      call $rt:new/class-2
-      local.tee $t0
-      i32.const 2
-      i32.store $heap
-      local.get $t0
-      local.get $p.x
-      i32.store $heap offset=12
-      local.get $t0
-      local.get $p.name.0
-      i32.store $heap offset=4
-      local.get $t0
-      local.get $p.name.1
-      i32.store $heap offset=8
-      local.get $t0
-      call $rt:retain_fields
-      local.get $t0
-      local.get $p.name.0
-      call $rt:release_ref
-      i32.const 0
-      local.set $p.x
-      i32.const 0
-      local.tee $p.name.0
-      i32.const 0
-      local.set $p.name.1
-      call $rt:release_ref
-      local.set $p.x
-    end
+    i32.const 16
+    i32.const 1
+    call $rt:new/class-2
+    local.tee $t0
+    i32.const 1
+    i32.store $heap
+    local.get $t0
     local.get $p.x
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $p.name.0
+    i32.store $heap offset=4
+    local.get $t0
+    local.get $p.name.1
+    i32.store $heap offset=8
+    local.get $t0
+    call $rt:retain_fields
+    local.get $p.name.0
+    call $rt:release_ref
+    i32.const 0
+    call $rt:release_ref
+    local.get $t0
   )
-  (func $make#1 (param $env i32) (param $ctx i32) (result i32 i32) (local $p.name.1 i32) (local $t0 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64) (local $t6 i32) (local $t7 i32)
+  (func $make#1 (param $env i32) (param $ctx i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t1 i32) (local $t2 i32) (local $t6 i32) (local $t7 i32) (local $t0 i64) (local $t5 i64)
     ;; 18 |     fn() -> string: "${peek(&p)} ${first(&p.name)}"
-    local.get $env
-    i32.load $heap offset=12
-    local.set $ctx
     local.get $env
     i32.load $heap offset=4
     local.tee $ctx
-    local.get $env
-    i32.load $heap offset=8
-    local.set $p.name.1
     call $retain
-    block
-      local.get $env
-      i32.const 4
-      i32.add
-      call $peek
-      i32.const 0
-      local.set $p.name.1
-      i64.extend_i32_s
-      local.tee $t0
-      call $"impl StringBuilder.signed_width"
-      local.set $t1
-      local.get $env
-      i32.const 4
-      i32.add
-      call $first
-      local.set $env
-      local.tee $t2
-      local.tee $t3
-      call $retain
-      i32.const 0
-      local.set $p.name.1
-      local.get $ctx
-      call $rt:release_ref
-      i32.const 0
-      local.set $ctx
-      i32.const 0
-      local.set $ctx
-      i32.const 0
-      local.set $p.name.1
-      local.get $t3
-      local.get $env
-      call $"impl StringBuilder.text_width"
-      i32.const 0
-      local.get $t1
-      i32.add
-      local.tee $ctx
-      local.tee $p.name.1
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $p.name.1
-      i32.const 1
-      i32.add
-      local.tee $p.name.1
-      i64.extend_i32_u
-      local.set $t4
-      i64.extend_i32_u
-      local.set $t5
-      local.get $t4
-      local.get $t5
-      i64.add
-      local.tee $t4
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t4
-      i32.wrap_i64
-      call $"impl StringBuilder.value_new"
-      local.set $t3
-      local.tee $t6
-      local.tee $t7
-      call $retain
-      local.get $t7
-      local.get $t3
-      call $"impl StringBuilder.value_at"
-      local.tee $t7
-      i32.const 0
-      local.get $t0
-      local.get $t1
-      call $"impl StringBuilder.room_signed"
-      local.get $t7
-      local.get $ctx
-      i32.const 322 ;; &" "
-      i32.const 1
-      call $"impl StringBuilder.room_text"
-      local.get $t7
-      local.get $p.name.1
-      local.get $t2
-      local.get $env
-      call $"impl StringBuilder.room_text"
-      local.get $t6
-      local.set $env
+    local.get $env
+    i32.const 4
+    i32.add
+    call $peek
+    i64.extend_i32_s
+    local.tee $t0
+    call $"impl StringBuilder.signed_width"
+    local.set $t1
+    local.get $env
+    i32.const 4
+    i32.add
+    call $first
+    local.set $env
+    local.tee $t2
+    local.set $t3
+    local.get $env
+    local.set $t4
+    local.get $t2
+    call $retain
+    local.get $ctx
+    call $rt:release_ref
+    local.get $t2
+    local.get $env
+    call $"impl StringBuilder.text_width"
+    local.set $env
+    i32.const 0
+    local.get $t1
+    i32.add
+    local.tee $t2
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $t2
+    i32.const 1
+    i32.add
+    local.tee $ctx
+    i64.extend_i32_u
+    local.get $env
+    i64.extend_i32_u
+    i64.add
+    local.tee $t5
+    i32.wrap_i64
+    local.tee $env
+    i64.extend_i32_u
+    local.get $t5
+    i64.ne
+    if
+      call $rt:panic
+      unreachable
     end
     local.get $env
+    call $"impl StringBuilder.value_new"
+    local.set $env
+    local.tee $t6
+    call $retain
+    local.get $t6
+    local.get $env
+    call $"impl StringBuilder.value_at"
+    local.tee $t7
+    i32.const 0
+    local.get $t0
+    local.get $t1
+    call $"impl StringBuilder.room_signed"
+    local.get $t7
+    local.get $t2
+    i32.const 322 ;; &" "
+    i32.const 1
+    call $"impl StringBuilder.room_text"
+    local.get $t7
+    local.get $ctx
     local.get $t3
+    local.get $t4
+    call $"impl StringBuilder.room_text"
+    local.get $t6
+    local.get $env
   )
 )

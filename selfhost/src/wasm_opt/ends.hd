@@ -115,7 +115,6 @@ fn cost(body: &List[Ins], n: usize) -> usize:
             || c == op.BR
             || names_local(c)
             || number_const(c)
-            || c == STATIC
         )
         if !free:
             all += 1
@@ -139,7 +138,6 @@ pub fn read_whole(f: &Func, optimized: bool) -> bool:
         c := code(i)
         plain := (
             number_const(c)
-            || c == STATIC
             || c == GLOBAL_GET
             || c == op.LOCAL_GET
             || c == op.END

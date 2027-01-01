@@ -10,44 +10,43 @@
     local.get $t0
     i64.mul
   )
-  (func $total_area (param $t0 i32) (param $t2 i32) (param $front i32) (result i64) (local $sum i64) (local $t3 i32) (local $t1 i32)
+  (func $total_area (param $squares.buffer.ptr i32) (param $squares.buffer.capacity i32) (param $squares.len i32) (result i64) (local $sum i64) (local $t1 i32) (local $t0 i32)
     ;; 25 |     total(&squares)
-    local.get $t0
-    local.tee $t1
-    local.get $t2
-    local.set $t3
-    local.get $front
+    local.get $squares.buffer.ptr
     local.set $t0
-    local.set $t2
-    block
-      loop
-        local.get $t0
-        i32.eqz
-        br_if 1
-        local.get $t2
-        local.tee $front
+    local.get $squares.buffer.capacity
+    local.set $t1
+    local.get $t0
+    local.set $squares.buffer.ptr
+    local.get $squares.len
+    local.set $squares.buffer.capacity
+    loop
+      local.get $squares.buffer.capacity
+      if
+        local.get $squares.buffer.ptr
+        local.tee $squares.len
         i32.const 8
         i32.add
-        local.set $t2
-        local.get $t0
+        local.set $squares.buffer.ptr
+        local.get $squares.buffer.capacity
         i32.const 1
         i32.sub
-        local.set $t0
+        local.set $squares.buffer.capacity
         local.get $sum
-        local.get $front
+        local.get $squares.len
         i64.load $heap
-        local.get $front
+        local.get $squares.len
         i64.load $heap
         i64.mul
         i64.add
         local.set $sum
-        br 0
+        br 1
       end
     end
-    local.get $t3
+    local.get $t1
     if
+      local.get $t0
       local.get $t1
-      local.get $t3
       i32.const 8
       i32.mul
       call $free_room

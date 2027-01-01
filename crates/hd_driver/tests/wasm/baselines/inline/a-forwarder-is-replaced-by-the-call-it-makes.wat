@@ -4,41 +4,36 @@
   (import "fixture" "whole" (func $whole (param i32 i32) (result i64)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $use_whole (param $t0 i64) (param $t1 i64) (result i64) (local $t2 i64) (local $pair i32) (local $out i32)
+  (func $use_whole (param $pair.a i64) (param $pair.b i64) (result i64) (local $t0 i32) (local $t1 i64)
     ;; ...
-    block
-      ;; ...
     ;; 22 |     whole(&pair, &mut out) + out
-      local.get $pair
-      local.get $out
-      call $whole
-      local.set $t0
-      i32.const 0
-      local.set $pair
-      i32.const 0
-      local.set $pair
-      i32.const 0
-      local.set $pair
-      local.get $out
-      i64.load $heap
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i64.add
-      local.set $t2
-      local.get $t0
-      local.get $t2
-      i64.xor
-      local.get $t1
-      local.get $t2
-      i64.xor
-      i64.and
-      i64.const 0
-      i64.lt_s
-      if
-        call $rt:panic
-        unreachable
-      end
+    local.get $t0
+    i32.const 24
+    i32.add
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $whole
+    local.set $pair.a
+    local.get $t0
+    i64.load $heap offset=8
+    local.set $pair.b
+    local.get $pair.a
+    local.get $pair.b
+    i64.add
+    local.set $t1
+    local.get $pair.a
+    local.get $t1
+    i64.xor
+    local.get $pair.b
+    local.get $t1
+    i64.xor
+    i64.and
+    i64.const 0
+    i64.lt_s
+    if
+      call $rt:panic
+      unreachable
     end
     ;; ...
   )
@@ -47,13 +42,11 @@
 (module
   (func $use_whole (param $pair.a i64) (param $pair.b i64) (result i64) (local $out i64) (local $i i64)
     ;; 22 |     whole(&pair, &mut out) + out
-    block
-      loop
-        local.get $i
-        local.get $pair.a
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $pair.a
+      i64.lt_s
+      if
         local.get $out
         local.get $pair.b
         i64.add
@@ -62,7 +55,7 @@
         i64.const 1
         i64.add
         local.set $i
-        br 0
+        br 1
       end
     end
     local.get $out

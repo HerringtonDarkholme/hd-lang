@@ -14,28 +14,29 @@
       i32.const 0
       i64.const 0
       return
-    ;; 16 |         if self.at >= self.end:
-    end
-    i32.const 1
-    ;; 18 |         value := self.at * 3
-    local.get $t0
-    i64.const 3
-    i64.mul
     ;; 19 |         self.at += 1
+    end
     local.get $self
     local.get $t0
     i64.const 1
     i64.add
     i64.store $heap offset=8
+    ;; 18 |         value := self.at * 3
+    i32.const 1
+    local.get $t0
+    i64.const 3
+    i64.mul
   )
-  (func $total (param $n i64) (result i64) (local $s i64) (local $t0 i64) (local $x i64)
+  (func $total (param $n i64) (result i64) (local $s i64) (local $t0 i64)
     ;; 24 |     for x in Cursor { end: n, at: 0 }:
-    block
-      loop
-        local.get $t0
-        local.get $n
-        i64.ge_s
-        br_if 1
+    loop
+      local.get $t0
+      local.get $n
+      i64.lt_s
+      if
+    ;; 25 |         s += x
+        local.get $s
+    ;; 24 |     for x in Cursor { end: n, at: 0 }:
         local.get $t0
         i64.const 3
         i64.mul
@@ -43,17 +44,14 @@
         i64.const 1
         i64.add
         local.set $t0
-        local.set $x
     ;; 25 |         s += x
-        local.get $s
-        local.get $x
         i64.add
         local.set $s
     ;; 24 |     for x in Cursor { end: n, at: 0 }:
-        br 0
+        br 1
+    ;; 23 |     let mut s: i64 = 0
       end
     end
-    ;; 26 |     s
     local.get $s
   )
 )

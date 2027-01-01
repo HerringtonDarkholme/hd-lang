@@ -22,6 +22,7 @@ let CHECKED: List[string] = ["rt_tests/room_tests.hd", "rt_tests/loop_exit_tests
 # Those that also run checked in a run that is not, for what a test of owned
 # values must cover.
 let CHECKED_TOO: List[string] = [
+    "rt_tests/drain_tests.hd",
     "rt_tests/drop_tests.hd",
     "rt_tests/dyn_call_tests.hd",
     "rt_tests/inline_drop_tests.hd",

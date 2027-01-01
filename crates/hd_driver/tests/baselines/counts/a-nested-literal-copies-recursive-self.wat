@@ -9,22 +9,15 @@
     local.get $env
     i32.load $heap offset=4
     local.set $ctx
-    ;; 7 |         if n == 0:
+    ;; 6 |     sum := fn(n: i32) -> i32:
     local.get $n
     i32.eqz
-    ;; 6 |     sum := fn(n: i32) -> i32:
     if (result i32)
-    ;; 8 |             seed
       local.get $ctx
-    ;; 6 |     sum := fn(n: i32) -> i32:
     else
-    ;; 9 |         else:
       local.get $n
-    ;; 6 |     sum := fn(n: i32) -> i32:
       local.get $env
-    ;; 11 |             n + next()
       local.get $n
-    ;; 6 |     sum := fn(n: i32) -> i32:
       i32.const 1
       i32.sub
       i32.const 0
@@ -32,34 +25,35 @@
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32) (result i32)
       i32.add
+    ;; 12 |     sum(limit)
     end
   )
-  (func $nested_sum (param $seed i32) (param $limit i32) (result i32) (local $t0 i32)
+  (func $nested_sum (param $seed i32) (param $limit i32) (result i32) (local $sum i32)
     ;; 12 |     sum(limit)
     i32.const 8
     i32.const 0
     call $rt:new/class-1
-    local.tee $t0
+    local.tee $sum
     i32.const 0
     i32.store $heap
-    local.get $t0
+    local.get $sum
     local.get $seed
     i32.store $heap offset=4
-    local.get $t0
     ;; (no span)
+    local.get $sum
     local.get $limit
     i32.const 0
-    local.get $t0
+    local.get $sum
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32) (result i32)
-    local.get $t0
+    local.get $sum
     if
-      local.get $t0
+      local.get $sum
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t0
+        local.get $sum
         call $rt:release_known
       end
     end

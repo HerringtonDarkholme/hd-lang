@@ -52,6 +52,7 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | Shifted operands, `bic`, `uxtw`, `ubfx`, `neg`, `csel` with zero | - arm64's alone | `shiftalu`, `calldead`, `sink` |
 | Jump threading before SSA (`threadvars`) | `thread` | `thread` |
 | Jump threading after it (`threadjmp`) | `thread2` | `thread2` |
+| Ways to a join with the same values (`joinsame`) | `joinsame` | `joinsame` |
 | Values that are 0 or 1 (`isw1`, `opposite`, `truth`) | `thread`, `truth` | `thread`, `truth` |
 | A load marked `QBE_FREE` goes | - a mark of the words alone: `ops.hd`, whose loads have it, sees a wrong one, not one that stays | the same |
 | Short copies (`movebytes`) | `move` | `move` |

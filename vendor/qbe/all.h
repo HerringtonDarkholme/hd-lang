@@ -1088,6 +1088,7 @@ int fillloop(Fn *);
 void simpljmp(Fn *);
 int ifgraph(Blk *, Blk **, Blk **, Blk **);
 void simplcfg(Fn *);
+int joinsame(Fn *);
 int threadjmp(Fn *);
 int threadvars(Fn *);
 
@@ -1151,6 +1152,7 @@ int hdopt(Fn *);
 void splitpaths(Fn *);
 void hdlayout(Fn *);
 void freefp(Fn *);
+void unsignedfp(Fn *);
 void sinkvalues(Fn *);
 Ins *tailcall(Blk *);
 Ins *lastcall(Blk *);

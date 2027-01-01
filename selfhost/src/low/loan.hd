@@ -1,8 +1,10 @@
 ## Pointer loans and the checks of an access through a `*T`: each row of
-## `Body.enforced` as it is, over the state that every counted object keeps in
-## its descriptor (`pkg.emit.loan` says what it holds). A loan adds to the state
-## of each object it holds, its end takes that off, and a check compares the
-## state with the loans that the function took itself through the same pointer.
+## `Body.enforced` as it is, which `pkg.own.pointer.enforce` decided. Every counted
+## object keeps its loans in its descriptor, as Rust's `RefCell` keeps a borrow count
+## beside its value: a count of shared loans and one bit for an exclusive one. A loan
+## adds to the state of each object it holds, its end takes that off, and a check
+## compares the state with the loans that the function took itself through the same
+## pointer.
 ##
 ## Cost: O(1) a row, and the steps of a place for each object on its way.
 use pkg.emit.layout.HEADER
@@ -133,7 +135,7 @@ fn crossing(l: &mut Lower, i: u32, k: usize, c: &Crossing) -> Result[void, strin
     )
     if c.activation != NONE:
         stop := l.label()
-        l.stops.push((stop, WRITTEN_AS_SELF, c.activation))
+        l.stops.push((stop, WRITTEN_AS_SELF, c.activation, c.activation))
         l.jump(stop)
         l.place(sound)
     if erased:

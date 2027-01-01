@@ -16,7 +16,6 @@
   )
   (func $ordinary (param $callback i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 8 |     callback()
-    local.get $callback
     i32.const 1
     i32.const 0
     call $rt:ctx_new
@@ -36,6 +35,7 @@
       local.get $provider0
       call $retain
     end
+    local.get $callback
     local.get $t0
     local.get $callback
     i32.load $heap
@@ -50,7 +50,6 @@
   )
   (func $cold (param $callback i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 11 |     callback()
-    local.get $callback
     i32.const 1
     i32.const 0
     call $rt:ctx_new
@@ -70,6 +69,7 @@
       local.get $provider0
       call $retain
     end
+    local.get $callback
     local.get $t0
     local.get $callback
     i32.load $heap
@@ -84,7 +84,6 @@
   )
   (func $through_row (param $callback i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 20 |     forward(callback)
-    local.get $callback
     i32.const 1
     i32.const 0
     call $rt:ctx_new
@@ -104,6 +103,7 @@
       local.get $provider0
       call $retain
     end
+    local.get $callback
     local.get $t0
     local.get $callback
     i32.load $heap

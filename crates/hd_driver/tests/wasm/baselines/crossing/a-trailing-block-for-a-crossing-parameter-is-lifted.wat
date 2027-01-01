@@ -31,8 +31,8 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 25 funcref))
-  (func $send (param $shared.len i32) (param $shared.buffer.ptr'1 i32) (param $shared.buffer.ptr'2 i32) (result i32) (local $words i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t5 i64)
+  (import "fixture" "table0" (table $table0 24 funcref))
+  (func $send (param $words.buffer.ptr i32) (param $words.buffer.capacity i32) (param $words.len i32) (result i32) (local $t1 i32) (local $t3 i32) (local $shared.buffer.ptr i32) (local $shared.buffer.capacity i32) (local $shared.len i32) (local $t0 i32) (local $t2 i32) (local $t4 i64)
     ;; 26 |     shared := words.clone()
     global.get $stack
     global.get $stack_limit
@@ -51,267 +51,243 @@
     local.get $t0
     i64.const 0
     i64.store $heap
+    i32.const 1
+    local.set $t1
+    local.get $t0
+    local.get $words.buffer.ptr
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $words.buffer.capacity
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $words.len
+    i32.store $heap offset=16
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $words
-    local.get $shared.len
+    call $"impl[T < Clone] Clone for List[T].clone[string]"
+    local.set $words.buffer.ptr
+    local.set $words.buffer.capacity
+    local.set $words.len
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
+    ;; 28 |         shared.len()
+    local.get $t0
+    local.get $words.len
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $words.buffer.capacity
+    i32.store $heap offset=36
+    local.get $t0
+    local.get $words.buffer.ptr
+    i32.store $heap offset=40
+    local.get $t0
+    i32.const 32
+    i32.add
+    call $"unique[List[string]]"
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $words.buffer.ptr
+    local.get $t0
+    i32.load $heap offset=36
+    local.set $words.buffer.capacity
+    local.get $t0
+    i32.load $heap offset=40
+    local.set $words.len
+    i32.const 16
+    i32.const 1
+    call $rt:new/class-2
+    local.tee $t2
+    i32.const 16
     i32.store $heap
-    local.get $words
-    local.get $shared.buffer.ptr'1
+    local.get $t2
+    local.get $words.buffer.ptr
     i32.store $heap offset=4
-    local.get $words
-    local.get $shared.buffer.ptr'2
+    local.get $t2
+    local.get $words.buffer.capacity
     i32.store $heap offset=8
-    block
-      local.get $words
-      call $"impl[T < Clone] Clone for List[T].clone[string]"
-      local.set $shared.len
-      local.set $shared.buffer.ptr'1
-      i32.const 0
-      local.set $shared.buffer.ptr'2
-    ;; 28 |         shared.len()
-      local.get $shared.buffer.ptr'1
-      local.get $shared.len
-      local.set $shared.buffer.ptr'2
-      local.set $t1
-      local.set $t2
-      i32.const 0
-      local.set $shared.buffer.ptr'1
-      i32.const 0
-      local.set $shared.buffer.ptr'1
-      i32.const 0
-      local.set $shared.len
+    local.get $t2
+    local.get $words.len
+    i32.store $heap offset=12
     ;; 26 |     shared := words.clone()
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=24
-      local.get $t0
-      i32.const 32
-      i32.add
-      local.tee $shared.len
+    i32.const 0
+    if
+      local.get $shared.buffer.ptr
+      local.get $shared.buffer.capacity
+      local.get $shared.len
+      call $rt:release_spilled'1
+      i32.const 0
+      local.set $shared.buffer.ptr
+      i32.const 0
+      local.set $shared.buffer.capacity
+      i32.const 0
+      local.set $shared.len
     ;; 28 |         shared.len()
-      local.get $t2
-      i32.store $heap
-      local.get $shared.len
-      local.get $t1
-      i32.store $heap offset=4
-      local.get $shared.len
-      local.get $shared.buffer.ptr'2
-      i32.store $heap offset=8
-      local.get $shared.len
-      call $"unique[List[string]]"
-      i32.const 0
-      local.set $shared.buffer.ptr'1
-      local.get $shared.len
-      i32.load $heap
-      local.get $shared.len
-      i32.load $heap offset=4
-      local.get $shared.len
-      i32.load $heap offset=8
-      local.set $shared.len
-      local.set $shared.buffer.ptr'1
-      local.set $shared.buffer.ptr'2
-      i32.const 1
-      local.set $t1
-      i32.const 16
-      i32.const 1
-      call $rt:new/class-2
-      local.tee $t1
-      i32.const 17
-      i32.store $heap
-      local.get $t1
-      local.get $shared.buffer.ptr'2
-      i32.store $heap offset=4
-      local.get $t1
-      local.get $shared.buffer.ptr'1
-      i32.store $heap offset=8
-      local.get $t1
-      local.get $shared.len
-      i32.store $heap offset=12
-      i32.const 0
-      local.set $shared.buffer.ptr'2
-      i32.const 0
-      local.set $shared.buffer.ptr'1
-      i32.const 0
-      local.set $shared.len
-      local.get $t1
-      i32.const 0
-      local.tee $t1
-    ;; 26 |     shared := words.clone()
-      if
-        local.get $shared.buffer.ptr'2
-        local.get $shared.buffer.ptr'1
-        local.get $shared.len
-        call $rt:release_spilled'1
-        i32.const 0
-        local.set $shared.buffer.ptr'2
-        i32.const 0
-        local.set $shared.buffer.ptr'1
-        i32.const 0
-        local.set $shared.len
-      end
-    ;; 28 |         shared.len()
-      i32.const 0
-      local.set $t1
-    ;; 27 |     count := run_send():
-      call $"run_send[usize]"
-      local.set $t2
-    ;; 29 |     count + words.len()
-      local.get $words
-      call $"impl[T] List[T].len[u8]"
-      local.set $t3
-      i32.const 0
-      local.set $t4
-      local.get $words
-      if
-        local.get $words
-        call $"release_value[List[string]]"
-      end
-      i32.const 0
-      local.set $words
-      local.get $t2
-      i64.extend_i32_u
-      local.get $t3
-      i64.extend_i32_u
-      i64.add
-      local.tee $t5
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t5
-      i32.wrap_i64
-    ;; 26 |     shared := words.clone()
-      local.get $t1
-      if
-        local.get $shared.buffer.ptr'2
-        local.get $shared.buffer.ptr'1
-        local.get $shared.len
-        call $rt:release_spilled'1
-      end
-      local.set $shared.len
     end
-    local.get $shared.len
+    i32.const 0
+    local.set $t3
+    ;; 27 |     count := run_send():
+    local.get $t2
+    call $"run_send[usize]"
+    local.set $words.len
+    ;; 29 |     count + words.len()
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T] List[T].len[u8]"
+    local.set $words.buffer.capacity
+    local.get $t1
+    if
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"release_value[List[string]]"
+    end
+    i32.const 0
+    local.set $t1
+    local.get $words.len
+    i64.extend_i32_u
+    local.get $words.buffer.capacity
+    i64.extend_i32_u
+    i64.add
+    local.tee $t4
+    i32.wrap_i64
+    local.tee $words.buffer.ptr
+    i64.extend_i32_u
+    local.get $t4
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
+    ;; 26 |     shared := words.clone()
+    end
+    local.get $t3
+    if
+      local.get $shared.buffer.ptr
+      local.get $shared.buffer.capacity
+      local.get $shared.len
+      call $rt:release_spilled'1
+    end
+    local.get $words.buffer.ptr
     local.get $t0
     i32.const 48
     i32.add
     global.set $stack
   )
-  (func $wire#2 (param $env i32) (param $t5 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t8 i32) (local $t7 i32) (local $t6 i32)
+  (func $wire#2 (param $env i32) (param $t8 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t6 i32) (local $t7 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t5 i64)
     ;; 23 |         base + i32(words.len())
     local.get $env
-    i32.load $heap offset=4
+    i32.const -8
+    i32.add
     local.set $ctx
     local.get $env
-    i32.load $heap offset=8
+    i32.load $heap offset=4
     local.set $t0
     local.get $env
-    i32.load $heap offset=12
+    i32.load $heap offset=8
     local.set $t1
     local.get $env
-    i32.load $heap offset=16
+    i32.load $heap offset=12
     local.set $t2
     local.get $env
-    i32.load $heap offset=20
+    i32.load $heap offset=16
     local.set $t3
     local.get $env
-    i64.load $heap offset=24
+    i32.load $heap offset=20
     local.set $t4
     local.get $env
-    i32.const 4
-    i32.sub
-    local.tee $env
-    local.get $env
-    i32.load $heap
+    i64.load $heap offset=24
+    local.set $t5
+    local.get $ctx
+    local.get $ctx
+    i32.load $heap offset=4
     i32.const -65536
     i32.and
-    i32.store $heap
-    block
-      i32.const 1
-      local.set $env
-      local.get $t5
-      if
-        local.get $t0
-        local.get $t1
-        local.get $t2
-        local.get $t3
-        local.set $t5
-        local.set $t6
-        local.set $t7
-        local.set $t8
-        i32.const 0
-        local.set $t0
-        i32.const 0
-        local.set $t1
-        i32.const 0
-        local.set $t2
-        i32.const 0
-        local.set $t3
-        i32.const 0
-        local.set $env
-        local.get $t4
-        local.get $t8
-        local.get $t7
-        local.get $t6
-        local.get $t5
-        call $"crossing_frame[(i32, List[string])]"
-        local.set $t5
-        local.set $t6
-        local.set $t7
-        i32.const 1
-        local.set $t8
-      else
-        local.get $t0
-        local.get $t1
-        local.get $t2
-        local.get $t3
-        local.set $t5
-        local.set $t6
-        local.set $t7
-        local.set $t8
-        i32.const 0
-        local.set $t0
-        i32.const 0
-        local.set $t1
-        i32.const 0
-        local.set $t2
-        i32.const 0
-        local.set $t3
-        i32.const 0
-        local.set $env
-        local.get $ctx
-        local.get $t8
-        local.get $t7
-        local.get $t6
-        local.get $t5
-        i32.const 0
-        local.get $ctx
-        i32.load $heap
-        call_indirect $table0 (param i32 i32 i32 i32 i32 i32) (result i32)
-        local.set $t5
-        i32.const 0
-        local.get $t5
-        i32.const 0
-        i32.const 0
-        local.set $t5
-        local.set $t6
-        local.set $t7
-        local.set $t8
-      end
+    i32.store $heap offset=4
+    local.get $t1
+    local.set $env
+    local.get $t2
+    local.set $ctx
+    local.get $t3
+    local.set $t6
+    local.get $t4
+    local.set $t7
+    local.get $t8
+    if
+      local.get $env
+      local.set $t4
       local.get $ctx
-      call $rt:release_known
+      local.set $t3
+      local.get $t6
+      local.set $t2
+      local.get $t7
+      local.set $t1
+      i32.const 0
+      local.set $env
       i32.const 0
       local.set $ctx
+      i32.const 0
+      local.set $t6
+      i32.const 0
+      local.set $t7
+      local.get $t5
+      local.get $t4
+      local.get $t3
+      local.get $t2
+      local.get $t1
+      call $"crossing_frame[(i32, List[string])]"
+      local.set $t1
+      local.set $t2
+      local.set $t3
+      i32.const 1
+      local.set $t8
+    else
+      local.get $env
+      local.set $t1
+      local.get $ctx
+      local.set $t2
+      local.get $t6
+      local.set $t3
+      local.get $t7
+      local.set $t4
+      i32.const 0
+      local.set $env
+      i32.const 0
+      local.set $ctx
+      i32.const 0
+      local.set $t6
+      i32.const 0
+      local.set $t7
+      local.get $t0
+      local.get $t1
+      local.get $t2
+      local.get $t3
+      local.get $t4
+      i32.const 0
+      local.get $t0
+      i32.load $heap
+      call_indirect $table0 (param i32 i32 i32 i32 i32 i32) (result i32)
+      local.set $t4
+      i32.const 0
+      local.set $t8
+      local.get $t4
+      local.set $t3
+      i32.const 0
+      local.set $t2
+      i32.const 0
+      local.set $t1
     end
+    local.get $t0
+    call $rt:release_known
+    i32.const 0
+    local.set $t0
     local.get $t8
-    local.get $t7
-    local.get $t6
-    local.get $t5
+    local.get $t3
+    local.get $t2
+    local.get $t1
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $t5 i64) (local $t6 i32) (local $t7 i64) (local $t8 i64) (local $t9 i64) (local $t10 i32) (local $t11 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t4 i64) (local $t6 i64) (local $t7 i64)
     ;; 32 |     println("${wire(40, ["a", "b"])} ${send(["c"])}")
     global.get $stack
     global.get $stack_limit
@@ -327,164 +303,143 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 2
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $t4
-      local.get $t3
-      i32.store $heap
-      local.get $t4
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $t4
-      local.get $t1
-      i32.store $heap offset=8
-      local.get $t4
-      i32.const 1104 ;; &"a"
-      i32.const 1
-      call $"push_in_room[string]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.const 1105 ;; &"b"
-      i32.const 1
-      call $"push_in_room[string]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.load $heap
-      local.get $t4
-      i32.load $heap offset=4
-      local.get $t4
-      i32.load $heap offset=8
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      i32.const 40
-      local.get $t3
-      local.get $t2
-      local.get $t1
-      call $wire
-      i64.extend_i32_s
-      local.tee $t5
-      call $"impl StringBuilder.signed_width"
-      local.set $t1
-      i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
-      local.set $t2
-      local.set $t3
-      local.set $t4
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=24
-      local.get $t0
-      i32.const 32
-      i32.add
-      local.tee $t6
-      local.get $t4
-      i32.store $heap
-      local.get $t6
-      local.get $t3
-      i32.store $heap offset=4
-      local.get $t6
-      local.get $t2
-      i32.store $heap offset=8
-      local.get $t6
-      i32.const 1106 ;; &"c"
-      i32.const 1
-      call $"push_in_room[string]"
-      i32.const 0
-      local.set $t2
-      local.get $t6
-      i32.load $heap
-      local.get $t6
-      i32.load $heap offset=4
-      local.get $t6
-      i32.load $heap offset=8
-      local.set $t2
-      local.set $t3
-      local.get $t3
-      local.get $t2
-      call $send
-      i64.extend_i32_u
-      local.tee $t7
-      call $"impl StringBuilder.unsigned_width"
-      local.tee $t2
-      i32.const 0
-      local.get $t1
-      i32.add
-      local.tee $t3
-      local.tee $t4
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t4
-      i32.const 1
-      i32.add
-      local.tee $t4
-      i64.extend_i32_u
-      local.set $t8
-      i64.extend_i32_u
-      local.set $t9
-      local.get $t8
-      local.get $t9
-      i64.add
-      local.tee $t8
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t8
-      i32.wrap_i64
-      call $"impl StringBuilder.value_new"
-      local.set $t6
-      local.tee $t10
-      local.tee $t11
-      call $retain
-      local.get $t11
-      local.get $t6
-      call $"impl StringBuilder.value_at"
-      local.tee $t11
-      i32.const 0
-      local.get $t5
-      local.get $t1
-      call $"impl StringBuilder.room_signed"
-      local.get $t11
-      local.get $t3
-      i32.const 1107 ;; &" "
-      i32.const 1
-      call $"impl StringBuilder.room_text"
-      local.get $t11
-      local.get $t4
-      local.get $t7
-      local.get $t2
-      call $"impl StringBuilder.room_unsigned"
-      local.get $t10
-      local.get $t6
-      local.get $provider0
-      local.get $provider0.vtable
-      call $"println[string]"
+    i32.const 2
+    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=36
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=40
+    local.get $t0
+    i32.const 32
+    i32.add
+    i32.const 1104 ;; &"a"
+    i32.const 1
+    call $"push_in_room[string]"
+    local.get $t0
+    i32.const 32
+    i32.add
+    i32.const 1105 ;; &"b"
+    i32.const 1
+    call $"push_in_room[string]"
+    i32.const 40
+    local.get $t0
+    i32.load $heap offset=32
+    local.get $t0
+    i32.load $heap offset=36
+    local.get $t0
+    i32.load $heap offset=40
+    call $wire
+    i64.extend_i32_s
+    local.tee $t4
+    call $"impl StringBuilder.signed_width"
+    local.set $t1
+    i32.const 1
+    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
+    local.set $t2
+    local.set $t3
+    local.set $t5
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 1106 ;; &"c"
+    i32.const 1
+    call $"push_in_room[string]"
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
+    call $send
+    i64.extend_i32_u
+    local.tee $t6
+    call $"impl StringBuilder.unsigned_width"
+    local.set $t2
+    i32.const 0
+    local.get $t1
+    i32.add
+    local.tee $t3
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic'2
+      unreachable
     end
+    local.get $t3
+    i32.const 1
+    i32.add
+    local.tee $t5
+    i64.extend_i32_u
+    local.get $t2
+    i64.extend_i32_u
+    i64.add
+    local.tee $t7
+    i32.wrap_i64
+    local.tee $t8
+    i64.extend_i32_u
+    local.get $t7
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t8
+    call $"impl StringBuilder.value_new"
+    local.set $t8
+    local.tee $t9
+    call $retain
+    local.get $t9
+    local.get $t8
+    call $"impl StringBuilder.value_at"
+    local.tee $t10
+    i32.const 0
+    local.get $t4
+    local.get $t1
+    call $"impl StringBuilder.room_signed"
+    local.get $t10
+    local.get $t3
+    i32.const 1107 ;; &" "
+    i32.const 1
+    call $"impl StringBuilder.room_text"
+    local.get $t10
+    local.get $t5
+    local.get $t6
+    local.get $t2
+    call $"impl StringBuilder.room_unsigned"
+    local.get $t9
+    local.get $t8
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[string]"
     local.get $t0
     i32.const 48
     i32.add
     global.set $stack
   )
-  (func $wire#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $ctx i32) (result i32) (local $t4 i64) (local $t5 i64)
+  (func $wire#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $ctx i32) (result i32) (local $t4 i64)
     ;; 23 |         base + i32(words.len())
     i32.const 44
     i32.const 2
@@ -522,57 +477,34 @@
     local.get $env
     i32.const 1
     i32.store $heap offset=40
-    block
-      local.get $env
-      i32.load $heap
-      local.get $env
-      i32.load $heap offset=4
-      local.set $t0
-      local.get $env
-      i32.load $heap offset=8
-      local.set $t0
-      local.get $env
-      i32.load $heap offset=12
-      local.set $t0
-      local.set $t0
-      local.get $env
-      i32.const 4
-      i32.add
-      call $"impl[T] List[T].len[u8]"
-      local.set $t1
-      i32.const 0
-      local.set $t2
-      local.get $env
-      call $rt:release_known
-      i32.const 0
-      local.set $env
-      local.get $t1
-      local.get $t0
-      i64.extend_i32_s
-      local.set $t4
-      i64.extend_i32_s
-      local.set $t5
-      local.get $t4
-      local.get $t5
-      i64.add
-      local.tee $t4
-      i64.const 2147483647
-      i64.gt_s
-      local.get $t4
-      i64.const -2147483648
-      i64.lt_s
-      i32.or
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t4
-      i32.wrap_i64
-      local.set $env
-    end
     local.get $env
+    i32.load $heap
+    local.set $t0
+    local.get $env
+    i32.const 4
+    i32.add
+    call $"impl[T] List[T].len[u8]"
+    local.set $t1
+    local.get $env
+    call $rt:release_known
+    local.get $t0
+    i64.extend_i32_s
+    local.get $t1
+    i64.extend_i32_s
+    i64.add
+    local.tee $t4
+    i32.wrap_i64
+    local.tee $t1
+    i64.extend_i32_s
+    local.get $t4
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t1
   )
-  (func $"run_wire[i32]" (param $code i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t1 i32) (local $t0 i32)
+  (func $"run_wire[i32]" (param $code i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 16 |     code()
     local.get $code
     i32.const 0
@@ -599,53 +531,48 @@
     call $rt:release_known
     local.get $t2
   )
-  (func $send#1 (param $env i32) (param $ctx i32) (result i32) (local $shared.buffer.capacity i32) (local $shared.len i32) (local $t0 i32) (local $t1 i32)
+  (func $send#1 (param $env i32) (param $ctx i32) (result i32) (local $shared.buffer.ptr i32) (local $shared.buffer.capacity i32) (local $shared.len i32)
     ;; 28 |         shared.len()
     local.get $env
-    i32.load $heap offset=4
+    i32.const -8
+    i32.add
     local.set $ctx
+    local.get $env
+    i32.load $heap offset=4
+    local.set $shared.buffer.ptr
     local.get $env
     i32.load $heap offset=8
     local.set $shared.buffer.capacity
     local.get $env
     i32.load $heap offset=12
     local.set $shared.len
-    local.get $env
-    i32.const 4
-    i32.sub
-    local.tee $t0
-    local.get $t0
-    i32.load $heap
+    local.get $ctx
+    local.get $ctx
+    i32.load $heap offset=4
     i32.const -65536
     i32.and
-    i32.store $heap
-    block
-      i32.const 1
-      local.set $t0
-      local.get $env
-      i32.const 4
-      i32.add
-      call $"impl[T] List[T].len[u8]"
-      local.set $env
-      i32.const 0
-      local.set $t1
-      local.get $t0
-      if
-        local.get $ctx
-        local.get $shared.buffer.capacity
-        local.get $shared.len
-        call $rt:release_spilled'1
-        i32.const 0
-        local.set $ctx
-        i32.const 0
-        local.set $shared.buffer.capacity
-        i32.const 0
-        local.set $shared.len
-      end
-      i32.const 0
-      local.set $t0
-    end
+    i32.store $heap offset=4
+    local.get $shared.len
+    local.set $ctx
     local.get $env
+    i32.const 4
+    i32.add
+    call $"impl[T] List[T].len[u8]"
+    local.set $shared.len
+    i32.const 1
+    if
+      local.get $shared.buffer.ptr
+      local.get $shared.buffer.capacity
+      local.get $ctx
+      call $rt:release_spilled'1
+      i32.const 0
+      local.set $shared.buffer.ptr
+      i32.const 0
+      local.set $shared.buffer.capacity
+      i32.const 0
+      local.set $ctx
+    end
+    local.get $shared.len
   )
   (func $"run_send[usize]" (param $code i32) (result i32)
     ;; 19 |     code()
@@ -657,102 +584,69 @@
     local.get $code
     call $rt:release_known
   )
-  (func $wire (param $base i32) (param $words.buffer.ptr i32) (param $words.buffer.capacity i32) (param $words.len i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t3 i64)
-    ;; 22 |     run_wire():
-    block
+  (func $wire (param $base i32) (param $words.buffer.ptr i32) (param $words.buffer.capacity i32) (param $words.len i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t1 i32) (local $t0 i64)
     ;; 23 |         base + i32(words.len())
-      local.get $words.buffer.ptr
-      local.get $words.buffer.capacity
-      local.get $words.len
-      local.set $t0
-      local.set $t1
-      local.set $t2
-      i32.const 0
-      local.set $words.buffer.ptr
-      i32.const 0
-      local.set $words.buffer.capacity
-      i32.const 0
-      local.set $words.len
-      i32.const 1
-      local.set $words.buffer.ptr
-      i32.const 1052 ;; &vtable[wire#1]
-      local.tee $words.buffer.ptr
-      local.tee $words.buffer.capacity
-      call $retain_known
-      i64.const 0
-      local.get $words.buffer.capacity
-      call $"crossing_number[fn((i32, List[string])) -> i32]"
-      local.set $t3
-      i32.const 32
-      i32.const -2147483645
-      call $rt:new/class-3
-      local.tee $words.buffer.capacity
-      i32.const 21
-      i32.store $heap
-      local.get $words.buffer.capacity
-      local.get $words.buffer.ptr
-      i32.store $heap offset=4
-      local.get $words.buffer.capacity
-      local.get $base
-      i32.store $heap offset=8
-      local.get $words.buffer.capacity
-      local.get $t2
-      i32.store $heap offset=12
-      local.get $words.buffer.capacity
-      local.get $t1
-      i32.store $heap offset=16
-      local.get $words.buffer.capacity
-      local.get $t0
-      i32.store $heap offset=20
-      local.get $words.buffer.capacity
-      local.get $t3
-      i64.store $heap offset=24
-      i32.const 0
-      local.tee $words.buffer.ptr
-      i32.const 0
-      local.set $base
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
-      local.get $words.buffer.capacity
-      i32.const 0
-      local.tee $words.buffer.ptr
-    ;; 22 |     run_wire():
-      if
-        local.get $base
-        local.get $t2
-        local.get $t1
-        local.get $t0
-        call $rt:release_spilled'3
-        i32.const 0
-        local.set $base
-        i32.const 0
-        local.set $t2
-        i32.const 0
-        local.set $t1
-        i32.const 0
-        local.set $t0
-      end
-    ;; 23 |         base + i32(words.len())
-      i32.const 0
-      local.set $words.buffer.ptr
-    ;; 22 |     run_wire():
-      call $"run_wire[i32]"
-      local.set $words.buffer.capacity
-      local.get $words.buffer.ptr
-      if
-        local.get $base
-        local.get $t2
-        local.get $t1
-        local.get $t0
-        call $rt:release_spilled'3
-      end
-      call $rt:release_known
-    end
+    i32.const 1052 ;; &vtable[wire#1]
+    call $retain_known
+    i64.const 0
+    i32.const 1052 ;; &vtable[wire#1]
+    call $"crossing_number[fn((i32, List[string])) -> i32]"
+    local.set $t0
+    i32.const 32
+    i32.const -2147483645
+    call $rt:new/class-3
+    local.tee $t1
+    i32.const 19
+    i32.store $heap
+    local.get $t1
+    i32.const 1052 ;; &vtable[wire#1]
+    i32.store $heap offset=4
+    local.get $t1
+    local.get $base
+    i32.store $heap offset=8
+    local.get $t1
+    local.get $words.buffer.ptr
+    i32.store $heap offset=12
+    local.get $t1
     local.get $words.buffer.capacity
+    i32.store $heap offset=16
+    local.get $t1
+    local.get $words.len
+    i32.store $heap offset=20
+    local.get $t1
+    local.get $t0
+    i64.store $heap offset=24
+    ;; 22 |     run_wire():
+    i32.const 0
+    if
+      local.get $t2
+      local.get $t3
+      local.get $t4
+      local.get $t5
+      call $rt:release_spilled'3
+      i32.const 0
+      local.set $t2
+      i32.const 0
+      local.set $t3
+      i32.const 0
+      local.set $t4
+      i32.const 0
+      local.set $t5
+    end
+    local.get $t1
+    call $"run_wire[i32]"
+    local.set $base
+    i32.const 0
+    if
+      local.get $t2
+      local.get $t3
+      local.get $t4
+      local.get $t5
+      call $rt:release_spilled'3
+    end
+    local.get $t6
+    call $rt:release_known
+    local.get $base
   )
 )
 == @build: release
@@ -762,7 +656,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[string]" (func $"impl[T < Clone] List[T] #2.cloned[string]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "unique_list[string]" (func $"unique_list[string]" (param i32)))
-  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
@@ -772,12 +666,10 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
   (import "fixture" "crossing_number[fn((i32, List[string])) -> i32]" (func $"crossing_number[fn((i32, List[string])) -> i32]" (param i64 i32) (result i64)))
-  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $send (param $shared.len i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
+  (func $send (param $words.buffer.ptr i32) (param $words.buffer.capacity i32) (param $words.len i32) (result i32) (local $t0 i32)
     ;; 26 |     shared := words.clone()
     global.get $stack
     global.get $stack_limit
@@ -797,53 +689,52 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $shared.len
+    local.get $words.buffer.ptr
     i32.store $heap offset=8
     local.get $t0
-    local.get $t1
+    local.get $words.buffer.capacity
     i32.store $heap offset=12
     local.get $t0
-    local.get $t2
+    local.get $words.len
     i32.store $heap offset=16
+    ;; 28 |         shared.len()
     local.get $t0
-    i32.load $heap offset=16
-    local.set $shared.len
-    local.get $t0
+    ;; 26 |     shared := words.clone()
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    local.get $shared.len
+    local.get $t0
+    i32.load $heap offset=16
     call $"impl[T < Clone] List[T] #2.cloned[string]"
-    local.set $shared.len
-    local.set $t1
+    local.set $words.buffer.ptr
+    local.set $words.buffer.capacity
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
-    i32.store $heap offset=32
     ;; 28 |         shared.len()
+    i32.store $heap offset=32
     local.get $t0
-    local.get $t1
+    local.get $words.buffer.capacity
     i32.store $heap offset=36
     local.get $t0
-    local.get $shared.len
+    local.get $words.buffer.ptr
     i32.store $heap offset=40
     local.get $t0
     i32.const 32
     i32.add
     call $"unique_list[string]"
     local.get $t0
+    i32.load $heap offset=40
+    local.set $words.buffer.ptr
+    local.get $t0
     i32.load $heap offset=32
     local.get $t0
     i32.load $heap offset=36
-    local.get $t0
-    i32.load $heap offset=40
-    local.tee $shared.len
     ;; 29 |     count + words.len()
-    call $rt:release_spilled'1
-    ;; 27 |     count := run_send():
-    local.get $shared.len
-    ;; 29 |     count + words.len()
+    local.get $words.buffer.ptr
+    call $rt:release_spilled
+    local.get $words.buffer.ptr
     local.get $t0
     i32.load $heap offset=16
     local.get $t0
@@ -861,7 +752,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $block'2 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $destination i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $width i32) (local $destination i32) (local $t0 i32) (local $shared.len i32) (local $offset'1 i32) (local $offset'2 i32) (local $result.1 i32) (local $value'2 i64) (local $value'1 i64) (local $remaining i64)
     ;; 32 |     println("${wire(40, ["a", "b"])} ${send(["c"])}")
     global.get $stack
     global.get $stack_limit
@@ -879,82 +770,80 @@
     global.set $stack
     i32.const 24 ;; &""
     call $alloc
-    local.tee $block'1
+    local.tee $shared.len
     i32.const 1
     i32.store $heap
-    local.get $block'1
+    local.get $shared.len
     i32.const 0
     i32.store $heap offset=4
-    local.get $block'1
+    local.get $shared.len
     i32.const 8
     i32.add
-    local.tee $block'1
-    local.tee $block'2
+    local.tee $shared.len
     i32.const 472 ;; &"a"
     i32.store $heap
-    local.get $block'2
+    local.get $shared.len
     i32.const 1
     i32.store $heap offset=4
-    local.get $block'1
+    local.get $shared.len
     i32.const 8
     i32.add
-    local.tee $block'2
+    local.tee $offset'1
     i32.const 473 ;; &"b"
     i32.store $heap
-    local.get $block'2
+    local.get $offset'1
     i32.const 1
     i32.store $heap offset=4
     i32.const 40
-    local.get $block'1
+    local.get $shared.len
     i32.const 2
     i32.const 2
     call $wire
     i64.extend_i32_s
     local.tee $value'1
-    local.tee $value'2
-    local.tee $value'3
+    local.set $value'2
+    local.get $value'1
     i64.const 0
     i64.lt_s
     if (result i64)
       i64.const 0
-      local.get $value'3
+      local.get $value'1
       i64.const 1
       i64.add
       i64.sub
       i64.const 1
       i64.add
     else
-      local.get $value'3
+      local.get $value'1
     end
     call $unsigned_width
     local.get $value'2
     i64.const 0
     i64.lt_s
     i32.add
-    local.tee $block'1
+    local.tee $width
     i32.const 16
     call $alloc
-    local.tee $block'2
+    local.tee $shared.len
     i32.const 1
     i32.store $heap
-    local.get $block'2
+    local.get $shared.len
     i32.const 0
     i32.store $heap offset=4
-    local.get $block'2
+    local.get $shared.len
     i32.const 8
     i32.add
-    local.tee $block'2
-    local.tee $t1
+    local.tee $shared.len
     i32.const 474 ;; &"c"
     i32.store $heap
-    local.get $t1
+    local.get $shared.len
     i32.const 1
     i32.store $heap offset=4
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $block'2
+    local.get $shared.len
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -963,40 +852,41 @@
     i32.const 1
     i32.store $heap offset=16
     local.get $t0
-    i32.load $heap offset=16
-    local.set $block'2
-    local.get $t0
-    local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    local.get $block'2
+    local.get $t0
+    i32.load $heap offset=16
     call $"impl[T < Clone] List[T] #2.cloned[string]"
-    local.set $block'2
-    local.set $t1
+    local.set $shared.len
+    local.set $offset'1
+    local.set $offset'2
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
+    local.get $t0
+    local.get $offset'2
     i32.store $heap offset=32
     local.get $t0
-    local.get $t1
+    local.get $offset'1
     i32.store $heap offset=36
     local.get $t0
-    local.get $block'2
+    local.get $shared.len
     i32.store $heap offset=40
     local.get $t0
     i32.const 32
     i32.add
     call $"unique_list[string]"
     local.get $t0
+    i32.load $heap offset=40
+    local.set $shared.len
+    local.get $t0
     i32.load $heap offset=32
     local.get $t0
     i32.load $heap offset=36
-    local.get $t0
-    i32.load $heap offset=40
-    local.tee $block'2
-    call $rt:release_spilled'1
-    local.get $block'2
+    local.get $shared.len
+    call $rt:release_spilled
+    local.get $shared.len
     local.get $t0
     i32.load $heap offset=16
     i32.add
@@ -1011,24 +901,22 @@
     i64.extend_i32_u
     local.tee $value'2
     call $unsigned_width
-    local.set $block'2
-    local.tee $t1
+    local.set $shared.len
+    local.tee $offset'1
     i32.const 1
     i32.add
-    local.tee $t2
-    local.get $block'2
+    local.tee $offset'2
+    local.get $shared.len
     i32.add
-    local.tee $t3
+    local.tee $result.1
     i32.const 24 ;; &""
-    local.set $t4
+    local.set $destination
     if
-      local.get $t3
+      local.get $result.1
       i32.const 0
       call $rt:new
-      local.set $t4
+      local.set $destination
     end
-    local.get $t4
-    local.set $destination
     local.get $value'1
     i64.const 0
     i64.lt_s
@@ -1043,34 +931,32 @@
     else
       local.get $value'1
     end
-    local.set $value'3
+    local.set $remaining
     local.get $destination
-    local.get $block'1
+    local.get $width
     i32.add
-    local.set $block'1
-    block
-      loop
-        local.get $block'1
-        i32.const 1
-        i32.sub
-        local.tee $block'1
-        local.get $value'3
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'3
-        i64.const 10
-        i64.div_u
-        local.tee $value'3
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    local.set $width
+    loop
+      local.get $width
+      i32.const 1
+      i32.sub
+      local.tee $width
+      local.get $remaining
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $remaining
+      i64.const 10
+      i64.div_u
+      local.tee $remaining
+      i64.const 0
+      i64.ne
+      br_if 0
     end
     local.get $value'1
     i64.const 0
@@ -1080,52 +966,54 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t4
-    local.get $t1
+    local.get $destination
+    local.get $offset'1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t4
-    local.get $t2
+    local.get $destination
+    local.get $offset'2
     i32.add
-    local.get $block'2
+    local.get $shared.len
     i32.add
-    local.set $block'1
-    block
-      loop
-        local.get $block'1
-        i32.const 1
-        i32.sub
-        local.tee $block'1
-        local.get $value'2
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'2
-        i64.const 10
-        i64.div_u
-        local.tee $value'2
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    local.set $shared.len
+    loop
+      local.get $shared.len
+      i32.const 1
+      i32.sub
+      local.tee $shared.len
+      local.get $value'2
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $value'2
+      i64.const 10
+      i64.div_u
+      local.tee $value'2
+      i64.const 0
+      i64.ne
+      br_if 0
     end
-    local.get $t4
-    local.get $t3
+    local.get $destination
+    local.get $result.1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t4
-    global.get $heap_floor
-    i32.ge_u
+    local.get $destination
     if
-      local.get $t4
-      call $rt:release_known
+      local.get $destination
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $destination
+        call $rt:release_known
+      end
     end
     local.get $t0
     i32.const 48
@@ -1194,29 +1082,12 @@
     call $"crossing_number[fn((i32, List[string])) -> i32]"
     drop
     ;; 22 |     run_wire():
-    i32.const 0
     i32.const 468 ;; &vtable[wire#1]
-    ;; 23 |         base + i32(words.len())
     local.get $base
     local.get $words.buffer.ptr
     local.get $words.buffer.capacity
     local.get $words.len
-    ;; 22 |     run_wire():
     i32.const 0
     call $wire#1
-    local.set $base
-    local.tee $words.buffer.ptr
-    i32.const 1
-    i32.sub
-    i32.const 1
-    i32.lt_u
-    if
-      local.get $words.buffer.ptr
-      local.get $base
-      i32.const 0
-      i32.const 0
-      call $rt:release_spilled'2
-    end
-    local.get $base
   )
 )

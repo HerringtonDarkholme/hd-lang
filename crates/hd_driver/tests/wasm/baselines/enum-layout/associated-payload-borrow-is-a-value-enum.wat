@@ -2,30 +2,14 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $rewrite_plain (param $holder i32) (param $replacement i32)
-    ;; 35 |     match holder:
-    block
-      block
-        block
     ;; 36 |         .Full(value) => *value = replacement
-          local.get $holder
-          i32.load $heap
-          i32.eqz
-          br_if 1
-          local.get $holder
-          i32.const 4
-          i32.add
-          local.set $holder
-          br 0
+    local.get $holder
+    i32.load $heap
+    if
+      local.get $holder
+      local.get $replacement
+      i32.store $heap offset=4
     ;; 35 |     match holder:
-          unreachable
-        end
-    ;; 36 |         .Full(value) => *value = replacement
-        local.get $holder
-        local.get $replacement
-        i32.store $heap
-    ;; 35 |     match holder:
-        return
-      end
     end
   )
 )

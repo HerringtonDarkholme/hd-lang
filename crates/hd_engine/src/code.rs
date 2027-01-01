@@ -64,15 +64,22 @@ pub(crate) struct Inner {
     c_functions: OnceLock<Box<[usize]>>,
 }
 
-fn native_parts(meta: &Meta, rest: &[u8]) -> Result<(Option<VmCtxLayout>, Rodata, usize)> {
+fn native_parts(
+    meta: &Meta,
+    end: i64,
+    rest: &[u8],
+) -> Result<(Option<VmCtxLayout>, Rodata, usize)> {
     if !meta.native_mem {
         return Ok((None, Rodata::default(), 0));
     }
-    let vmctx_layout = VmCtxLayout::new(
-        meta.globals.len(),
-        meta.tables.len(),
-        meta.imported_funcs as usize,
-    )
+    let (globals, tables) = (meta.globals.len(), meta.tables.len());
+    let functions = meta.imported_funcs as usize;
+    let vmctx_layout = if is_beside(end) {
+        VmCtxLayout::beside(usize::try_from(end)?, globals, tables, functions)
+    } else {
+        let typed = meta.typed.map(|count| count as usize);
+        VmCtxLayout::new(globals, tables, functions, typed)
+    }
     .ok_or_else(|| Error::msg("native module VmCtx layout overflow"))?;
     let bytes = Program::of(rest)?
         .part(crate::compile::program::BYTES)?
@@ -419,7 +426,7 @@ impl Module {
                 .chain(traps.iter().flat_map(|&(off, code)| [off, u32::from(code)]))
                 .flat_map(u32::to_le_bytes),
         );
-        let (vmctx_layout, rodata, rodata_rw_offset) = native_parts(&meta, &rest)?;
+        let (vmctx_layout, rodata, rodata_rw_offset) = native_parts(&meta, layout.end, &rest)?;
         let inner = Inner {
             engine: engine.clone(),
             meta,
@@ -566,6 +573,7 @@ impl Module {
             meta.globals.len(),
             meta.tables.len(),
             meta.imported_funcs as usize,
+            None,
         )
         .ok_or_else(|| Error::msg("native module VmCtx layout overflow"))?;
 
@@ -783,7 +791,8 @@ impl Module {
         let rest = rest..rest + header.rest as usize;
         let meta = Meta::read(Program::of(&bytes[rest.clone()])?)?;
         let layout = Layout::new(&meta, places, part_end).ok_or_else(|| refuse("cut"))?;
-        let (vmctx_layout, rodata, rodata_rw_offset) = native_parts(&meta, &bytes[rest.clone()])?;
+        let (vmctx_layout, rodata, rodata_rw_offset) =
+            native_parts(&meta, part_end, &bytes[rest.clone()])?;
         let inner = Inner {
             engine: engine.clone(),
             meta,

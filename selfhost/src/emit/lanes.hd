@@ -1,7 +1,6 @@
-## What the two lowerings of `std.simd` vectors share: which operation of
-## SIMD128 does an operator on the lanes of a shape, and the bytes of the
-## constants and shuffles. `pkg.emit.vector` writes them as Wasm and
-## `pkg.low.vector` as `Op.Vector`, whose `imm` holds the same number.
+## Which operation of SIMD128 does an operator on the lanes of a shape, and the bytes
+## of the constants and shuffles of `std.simd` vectors, for `pkg.low.vector`, whose
+## `Op.Vector` holds the operation's number.
 ##
 ## Cost: O(1) an answer.
 use pkg.low.lanes.{

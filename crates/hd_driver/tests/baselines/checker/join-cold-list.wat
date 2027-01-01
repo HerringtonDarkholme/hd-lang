@@ -3,20 +3,17 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 18 funcref))
-  (func $later_list (param $tasks.buffer.ptr i32) (param $tasks.buffer.capacity i32) (param $tasks.len i32) (result i32) (local $t0 i32)
+  (func $later_list (param $tasks.buffer.ptr i32) (param $tasks.buffer.capacity i32) (param $tasks.len i32) (result i32)
     ;; 6 |     join(tasks...)
-    local.get $tasks.buffer.ptr
-    local.set $t0
     i32.const 680 ;; &vtable[std/task/all_list#adapter]
-    local.tee $tasks.buffer.ptr
-    local.get $t0
+    local.get $tasks.buffer.ptr
     local.get $tasks.buffer.capacity
     local.get $tasks.len
     i32.const 0
-    local.get $tasks.buffer.ptr
+    i32.const 680 ;; &vtable[std/task/all_list#adapter]
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32)
-    local.get $tasks.buffer.ptr
+    i32.const 680 ;; &vtable[std/task/all_list#adapter]
     call $rt:release_known
   )
 )

@@ -16,6 +16,7 @@
 use std.collections.Set
 use std.mem.replace
 use std.ops.FnMut
+use pkg.hash.stable.ZERO
 use pkg.hash.xxh3.Hash128
 use pkg.program.build.Build
 use pkg.program.facts.ItemFacts
@@ -350,6 +351,8 @@ impl Choosing:
             return
         build := &self.build
         let mut req = writer()
+        req.hash(if build.settings.package_is_std: ZERO else: build.settings.shared_toolchain)
+        req.u8(if build.verify_hits: 1 else: 0)
         req.len(wanted.len())
         for d in &wanted:
             req.hash(build.paths.hash(*d))

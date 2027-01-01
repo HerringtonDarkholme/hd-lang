@@ -15,32 +15,25 @@
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 10 funcref))
-  (func $"store.into[List[string]]" (param $value.buffer.ptr i32) (param $value.buffer.capacity i32) (param $value.len i32) (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32)
+  (func $"store.into[List[string]]" (param $value.buffer.ptr i32) (param $value.buffer.capacity i32) (param $value.len i32) (param $t0 i32) (result i32) (local $t1 i32)
     ;; 7 | fn store[T](value: T, into: &mut List[T] = &mut []) -> usize:
-    i32.const 4
-    local.set $value.buffer.ptr
-    block
-      block
-        br 1
-      end
-    end
     local.get $t0
     i32.load $heap
-    local.tee $value.buffer.capacity
+    local.tee $value.buffer.ptr
     local.get $t0
     i32.load $heap offset=4
-    local.set $value.len
+    local.set $value.buffer.capacity
     local.get $t0
     i32.load $heap offset=8
-    local.set $t1
+    local.set $value.len
     local.get $t0
     i32.load $heap offset=12
-    local.set $t2
+    local.set $t1
     local.get $t0
     i32.const 1
     i32.store $heap
     local.get $t0
-    local.get $value.buffer.ptr
+    i32.const 4
     i32.store $heap offset=4
     local.get $t0
     i32.const 0
@@ -53,10 +46,10 @@
     i32.const 1
     i32.lt_u
     if
+      local.get $value.buffer.ptr
       local.get $value.buffer.capacity
       local.get $value.len
       local.get $t1
-      local.get $t2
       call $rt:release_spilled'1
     end
     local.get $t0
@@ -83,7 +76,7 @@
     local.get $into
     i32.load $heap offset=8
   )
-  (func $pair (param $first.0 i32) (param $first.1 i32) (param $second.0 i32) (param $second.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $pair (param $first.0 i32) (param $first.1 i32) (param $second.0 i32) (param $second.1 i32) (result i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -99,21 +92,13 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    ;; 27 |     store_pair(first, second)
-    local.get $first.0
-    local.get $first.1
-    local.get $second.0
-    local.get $second.1
-    ;; (no span)
     local.get $t0
     i64.const 0
     i64.store $heap
+    ;; 27 |     store_pair(first, second)
     local.get $t0
-    ;; 27 |     store_pair(first, second)
     i32.const 0
-    ;; (no span)
     i32.store $heap offset=8
-    ;; 27 |     store_pair(first, second)
     local.get $t0
     i32.const 0
     i32.store $heap offset=12
@@ -123,17 +108,19 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=20
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $store_pair.into
-    local.set $t1
     local.get $first.0
     local.get $first.1
     local.get $second.0
     local.get $second.1
+    local.get $first.0
+    local.get $first.1
+    local.get $second.0
+    local.get $second.1
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $store_pair.into
     ;; (no span)
-    local.get $t1
     i32.const 0
     call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32)
     local.set $first.0
@@ -155,7 +142,7 @@
     i32.add
     global.set $stack
   )
-  (func $scalar (param $value i32) (result i32) (local $t0 i32)
+  (func $scalar (param $value i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -171,19 +158,13 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    ;; 30 |     store(value)
-    local.get $value
-    local.get $value
-    ;; (no span)
     local.get $t0
     i64.const 0
     i64.store $heap
+    ;; 30 |     store(value)
     local.get $t0
-    ;; 30 |     store(value)
     i32.const 0
-    ;; (no span)
     i32.store $heap offset=8
-    ;; 30 |     store(value)
     local.get $t0
     i32.const 0
     i32.store $heap offset=12
@@ -193,22 +174,26 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=20
-    local.get $t0
-    i32.const 8
-    i32.add
     global.get $forbid
     i32.const 1
     i32.add
     global.set $forbid
+    local.get $value
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"store.into[i32]"
+    local.set $t1
     global.get $forbid
     i32.const -1
     i32.add
     global.set $forbid
     ;; (no span)
+    local.get $value
+    local.get $t1
     i32.const 2
     call_indirect $table0 (param i32 i32) (result i32)
-    local.set $value
+    local.set $t1
     local.get $t0
     i32.load $heap offset=8
     i32.const 1
@@ -225,7 +210,7 @@
         call $"impl[T] Drop for Buffer[T].drop[i32]"
       end
     end
-    local.get $value
+    local.get $t1
     local.get $t0
     i32.const 24
     i32.add
@@ -247,19 +232,13 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    ;; 18 |     store(value)
-    local.get $value.0
-    local.get $value.1
-    ;; (no span)
     local.get $t0
     i64.const 0
     i64.store $heap
+    ;; 18 |     store(value)
     local.get $t0
-    ;; 18 |     store(value)
     i32.const 0
-    ;; (no span)
     i32.store $heap offset=8
-    ;; 18 |     store(value)
     local.get $t0
     i32.const 0
     i32.store $heap offset=12
@@ -269,26 +248,28 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=20
-    local.get $t0
-    i32.const 8
-    i32.add
     global.get $forbid
     i32.const 1
     i32.add
     global.set $forbid
+    local.get $value.0
+    local.get $value.1
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"store.into[string]"
+    local.set $t1
     global.get $forbid
     i32.const -1
     i32.add
     global.set $forbid
-    local.set $t1
+    ;; (no span)
     local.get $value.0
     local.get $value.1
-    ;; (no span)
     local.get $t1
     i32.const 3
     call_indirect $table0 (param i32 i32 i32) (result i32)
-    local.set $value.0
+    local.set $t1
     local.get $t0
     i32.load $heap offset=8
     i32.const 1
@@ -301,72 +282,17 @@
       i32.add
       call $"release_value[List[string]?]"
     end
-    local.get $value.0
+    local.get $t1
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $"store.into[i32]" (param $value i32) (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $"store.into[i32]" (param $value i32) (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 7 | fn store[T](value: T, into: &mut List[T] = &mut []) -> usize:
-    i32.const 4
-    local.set $value
-    block
-      block
-        br 1
-      end
-    end
     local.get $t0
     i32.load $heap
-    local.tee $t1
-    local.get $t0
-    i32.load $heap offset=4
-    local.set $t2
-    local.get $t0
-    i32.load $heap offset=8
-    local.set $t3
-    local.get $t0
-    i32.load $heap offset=12
-    local.set $t4
-    local.get $t0
-    i32.const 1
-    i32.store $heap
-    local.get $t0
-    local.get $value
-    i32.store $heap offset=4
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    i32.const 1
-    i32.sub
-    i32.const 1
-    i32.lt_u
-    if
-      local.get $t1
-      local.get $t2
-      local.get $t3
-      local.get $t4
-      call $rt:release_spilled'2
-    end
-    local.get $t0
-    i32.const 4
-    i32.add
-  )
-  (func $"store.into[string]" (param $value.0 i32) (param $value.1 i32) (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
-    ;; 7 | fn store[T](value: T, into: &mut List[T] = &mut []) -> usize:
-    i32.const 4
-    local.set $value.0
-    block
-      block
-        br 1
-      end
-    end
-    local.get $t0
-    i32.load $heap
-    local.tee $value.1
+    local.tee $value
     local.get $t0
     i32.load $heap offset=4
     local.set $t1
@@ -380,7 +306,7 @@
     i32.const 1
     i32.store $heap
     local.get $t0
-    local.get $value.0
+    i32.const 4
     i32.store $heap offset=4
     local.get $t0
     i32.const 0
@@ -393,10 +319,51 @@
     i32.const 1
     i32.lt_u
     if
-      local.get $value.1
+      local.get $value
       local.get $t1
       local.get $t2
       local.get $t3
+      call $rt:release_spilled'2
+    end
+    local.get $t0
+    i32.const 4
+    i32.add
+  )
+  (func $"store.into[string]" (param $value.0 i32) (param $value.1 i32) (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32)
+    ;; 7 | fn store[T](value: T, into: &mut List[T] = &mut []) -> usize:
+    local.get $t0
+    i32.load $heap
+    local.tee $value.0
+    local.get $t0
+    i32.load $heap offset=4
+    local.set $value.1
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $t1
+    local.get $t0
+    i32.load $heap offset=12
+    local.set $t2
+    local.get $t0
+    i32.const 1
+    i32.store $heap
+    local.get $t0
+    i32.const 4
+    i32.store $heap offset=4
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    i32.const 1
+    i32.sub
+    i32.const 1
+    i32.lt_u
+    if
+      local.get $value.0
+      local.get $value.1
+      local.get $t1
+      local.get $t2
       call $rt:release_spilled'3
     end
     local.get $t0
@@ -437,32 +404,25 @@
     local.get $into
     i32.load $heap offset=8
   )
-  (func $store_pair.into (param $first.0 i32) (param $first.1 i32) (param $second.0 i32) (param $second.1 i32) (param $t0 i32) (result i32) (local $t1 i32)
+  (func $store_pair.into (param $first.0 i32) (param $first.1 i32) (param $second.0 i32) (param $second.1 i32) (param $t0 i32) (result i32)
     ;; 12 | fn store_pair(first: string, second: string, into: &mut List[string] = &mut []) -> usize:
-    i32.const 4
-    local.set $first.0
-    block
-      block
-        br 1
-      end
-    end
     local.get $t0
     i32.load $heap
-    local.tee $first.1
+    local.tee $first.0
     local.get $t0
     i32.load $heap offset=4
-    local.set $second.0
+    local.set $first.1
     local.get $t0
     i32.load $heap offset=8
-    local.set $second.1
+    local.set $second.0
     local.get $t0
     i32.load $heap offset=12
-    local.set $t1
+    local.set $second.1
     local.get $t0
     i32.const 1
     i32.store $heap
     local.get $t0
-    local.get $first.0
+    i32.const 4
     i32.store $heap offset=4
     local.get $t0
     i32.const 0
@@ -475,10 +435,10 @@
     i32.const 1
     i32.lt_u
     if
+      local.get $first.0
       local.get $first.1
       local.get $second.0
       local.get $second.1
-      local.get $t1
       call $rt:release_spilled'3
     end
     local.get $t0
@@ -501,20 +461,13 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    ;; 21 |     store(values)
-    local.get $values.buffer.ptr
-    local.get $values.buffer.capacity
-    local.get $values.len
-    ;; (no span)
     local.get $t0
     i64.const 0
     i64.store $heap
+    ;; 21 |     store(values)
     local.get $t0
-    ;; 21 |     store(values)
     i32.const 0
-    ;; (no span)
     i32.store $heap offset=8
-    ;; 21 |     store(values)
     local.get $t0
     i32.const 0
     i32.store $heap offset=12
@@ -524,27 +477,30 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=20
-    local.get $t0
-    i32.const 8
-    i32.add
     global.get $forbid
     i32.const 1
     i32.add
     global.set $forbid
+    local.get $values.buffer.ptr
+    local.get $values.buffer.capacity
+    local.get $values.len
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"store.into[List[string]]"
+    local.set $t1
     global.get $forbid
     i32.const -1
     i32.add
     global.set $forbid
-    local.set $t1
+    ;; (no span)
     local.get $values.buffer.ptr
     local.get $values.buffer.capacity
     local.get $values.len
-    ;; (no span)
     local.get $t1
     i32.const 7
     call_indirect $table0 (param i32 i32 i32 i32) (result i32)
-    local.set $values.buffer.ptr
+    local.set $t1
     local.get $t0
     i32.load $heap offset=8
     i32.const 1
@@ -557,7 +513,7 @@
       i32.add
       call $"release_value[List[List[string]]?]"
     end
-    local.get $values.buffer.ptr
+    local.get $t1
     local.get $t0
     i32.const 24
     i32.add

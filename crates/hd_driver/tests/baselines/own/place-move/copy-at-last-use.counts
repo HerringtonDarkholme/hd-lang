@@ -37,7 +37,7 @@ fn into_a_field(h: &mut Holder, b: Big) -> void:
     c := b
     h.big = c
 > app/main/into_a_field
->   release counted reference (overwritten)
+>   release app.main.Big [name.0] (overwritten)
 
 fn into_an_element(xs: &mut List[Big], b: Big) -> void:
     c := b

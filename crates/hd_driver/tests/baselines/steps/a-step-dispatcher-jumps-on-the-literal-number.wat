@@ -22,23 +22,25 @@
   (import "fixture" "owner" (global $owner (mut i32)))
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 98 funcref))
-  (func $main (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $n i32) (local $t0 i32)
+  (import "fixture" "table0" (table $table0 97 funcref))
+  (func $main (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; ...
     block
       block
-        ;; ...
         block
           block
             block
               block
                 ;; ...
+                if
+                  ;; ...
     ;; 21 |     println(got)
-                local.get $n
+                end
                 local.get $t0
-                i32.load $heap
-                local.get $t0
-                i32.load $heap offset=4
+                local.get $t1
+                i32.load $heap offset=24
+                local.get $t1
+                i32.load $heap offset=28
                 call $"println[i32]"
                 ;; ...
               end
@@ -54,228 +56,199 @@
     end
     ;; ...
   )
-  (func $"step_pick[{open row}]" (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32)
-    block
+  (func $"step_pick[{open row}]" (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t5 i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32)
     ;; (no span)
-      i32.const 1
+    i32.const 1
+    local.set $t0
+    local.get $t1
+    i32.eqz
+    if
+      local.get $t2
+      local.set $t1
+      local.get $t3
+      local.set $t4
+      local.get $t5
+      local.set $t6
+      i32.const 0
+      local.set $t2
+      i32.const 0
+      local.set $t3
+      i32.const 0
+      local.set $t5
+      i32.const 0
       local.set $t0
-      block
-        block
-          block
-            block
-              local.get $t1
-              i32.eqz
-              br_if 0
-              local.get $t1
-              i32.const 1
-              i32.eq
-              br_if 1
-              br 2
-            end
-            local.get $t2
-            local.get $t3
-            local.get $t4
-            local.set $t1
-            local.set $t5
-            local.set $t6
-            i32.const 0
-            local.set $t2
-            i32.const 0
-            local.set $t3
-            i32.const 0
-            local.set $t4
-            i32.const 0
-            local.set $t0
-            local.get $t6
-            local.get $t5
-            local.get $t1
-            local.set $t7
-            local.set $t8
-            local.tee $t9
-            local.get $t8
-            i32.const 0
-            local.set $t10
-            i32.const 0
-            local.set $t11
-            local.get $t10
-            local.get $t11
-            local.set $t9
-            local.set $t8
-            local.get $t7
-            i32.const 0
-            local.get $t8
-            local.get $t9
-            call $"wire_read[(i32)]"
-            local.set $t2
-            if
-              i32.const 4492 ;; &vtable[std/remote/crossing_absent#adapter]
-              local.set $t3
-              local.get $ctx
-              i64.const -5451866295234159286
-              call $rt:ctx_find
-              local.tee $t4
-              i32.load $heap offset=24
-              local.set $t0
-              local.get $t4
-              i32.load $heap offset=28
-              local.set $t4
-              local.get $t3
-              local.get $t2
-              i32.const 1
-              i32.const 0
-              call $rt:ctx_new
-              local.tee $t2
-              i64.const -5451866295234159286
-              i64.store $heap offset=16
-              local.get $t2
-              local.get $t0
-              i32.store $heap offset=24
-              local.get $t2
-              local.get $t4
-              i32.store $heap offset=28
-              local.get $t0
-              call $retain
-              local.get $t2
-              local.set $t7
-              local.set $t8
-              local.set $t9
-              call $rt:frame'1
-              local.tee $t9
-              local.get $t7
-              call $retain
-              local.get $t7
-              i32.store $heap offset=28
-              local.get $t9
-              local.get $t8
-              i32.store $heap offset=24
-              local.get $t9
-              local.get $t2
-              call $rt:release_ref
-              local.get $t3
-              call $rt:release_known
-              i32.const 0
-              local.set $t3
-              local.set $t7
-              call $rt:frame'2
-              local.tee $t8
-              local.get $t7
-              i32.store $heap offset=24
-              local.get $t8
-              local.set $t1
-              i32.const 1
-              local.set $ctx
-            else
-              i32.const 0
-              local.set $t7
-              i32.const 0
-              local.set $t8
-              local.get $t7
-              local.get $t8
-              local.set $t1
-              local.set $ctx
-            end
-            br 2
-          end
-          local.get $t2
-          local.get $t3
-          local.get $t4
-          local.set $t1
-          local.set $ctx
-          local.set $t5
+      local.get $t1
+      local.get $t4
+      local.get $t6
+      local.set $t7
+      local.set $t8
+      local.set $t9
+      i32.const 0
+      i32.const 0
+      local.set $t10
+      local.set $t11
+      local.get $t9
+      local.get $t8
+      local.get $t7
+      i32.const 0
+      local.get $t11
+      local.get $t10
+      call $"wire_read[(i32)]"
+      local.set $t6
+      if
+        local.get $ctx
+        i64.const -5451866295234159286
+        call $rt:ctx_find
+        local.tee $t4
+        i32.load $heap offset=24
+        local.set $t1
+        local.get $t4
+        i32.load $heap offset=28
+        local.set $t4
+        i32.const 1
+        i32.const 0
+        call $rt:ctx_new
+        local.tee $ctx
+        i64.const -5451866295234159286
+        i64.store $heap offset=16
+        local.get $ctx
+        local.get $t1
+        i32.store $heap offset=24
+        local.get $ctx
+        local.get $t4
+        i32.store $heap offset=28
+        local.get $t1
+        call $retain
+        i32.const 4504 ;; &vtable[std/remote/crossing_absent#adapter]
+        local.get $t6
+        local.get $ctx
+        local.set $t7
+        local.set $t8
+        local.set $t9
+        call $rt:frame'1
+        local.tee $t9
+        local.get $t7
+        call $retain
+        local.get $t7
+        i32.store $heap offset=28
+        local.get $t9
+        local.get $t8
+        i32.store $heap offset=24
+        local.get $t9
+        local.set $t1
+        local.get $ctx
+        call $rt:release_ref
+        i32.const 4504 ;; &vtable[std/remote/crossing_absent#adapter]
+        call $rt:release_known
+        i32.const 1
+        local.set $ctx
+        local.get $t1
+        local.set $t7
+        call $rt:frame'2
+        local.tee $t8
+        local.get $t7
+        i32.store $heap offset=24
+        local.get $t8
+        local.set $t4
+      else
+        i32.const 0
+        i32.const 0
+        local.set $t1
+        local.set $ctx
+        local.get $t1
+        local.set $t4
+      end
+    else
+      local.get $t1
+      i32.const 1
+      i32.eq
+      if
+        local.get $t2
+        local.set $t1
+        local.get $t3
+        local.set $ctx
+        local.get $t5
+        local.set $t4
+        i32.const 0
+        local.set $t2
+        i32.const 0
+        local.set $t3
+        i32.const 0
+        local.set $t5
+        i32.const 0
+        local.set $t0
+        local.get $t1
+        local.get $ctx
+        local.get $t4
+        local.set $t7
+        local.set $t8
+        local.set $t9
+        i32.const 0
+        i32.const 0
+        local.set $t10
+        local.set $t11
+        local.get $t9
+        local.get $t8
+        local.get $t7
+        i32.const 0
+        local.get $t11
+        local.get $t10
+        call $"wire_read[()]"
+        if
+          i32.const 4492 ;; &vtable[std/remote/crossing_absent#adapter]
           i32.const 0
-          local.set $t2
-          i32.const 0
-          local.set $t3
-          i32.const 0
-          local.set $t4
-          i32.const 0
-          local.set $t0
-          local.get $t5
-          local.get $ctx
-          local.get $t1
           local.set $t7
           local.set $t8
-          local.tee $t9
-          local.get $t8
-          i32.const 0
-          local.set $t10
-          i32.const 0
-          local.set $t11
-          local.get $t10
-          local.get $t11
-          local.set $t9
-          local.set $t8
+          call $rt:frame'3
+          local.tee $t8
           local.get $t7
-          i32.const 0
+          call $retain
+          local.get $t7
+          i32.store $heap offset=24
           local.get $t8
-          local.get $t9
-          call $"wire_read[()]"
-          if
-            i32.const 4504 ;; &vtable[std/remote/crossing_absent#adapter]
-            local.tee $t1
-            i32.const 0
-            local.set $t7
-            local.set $t8
-            call $rt:frame'3
-            local.tee $t8
-            local.get $t7
-            call $retain
-            local.get $t7
-            i32.store $heap offset=24
-            local.get $t8
-            local.get $t1
-            call $rt:release_known
-            i32.const 0
-            local.set $t1
-            local.set $t7
-            call $rt:frame'4
-            local.tee $t8
-            local.get $t7
-            i32.store $heap offset=24
-            local.get $t8
-            local.set $t1
-            i32.const 1
-            local.set $ctx
-          else
-            i32.const 0
-            local.set $t7
-            i32.const 0
-            local.set $t8
-            local.get $t7
-            local.get $t8
-            local.set $t1
-            local.set $ctx
-          end
-          br 1
+          local.set $t4
+          i32.const 4492 ;; &vtable[std/remote/crossing_absent#adapter]
+          call $rt:release_known
+          i32.const 1
+          local.set $ctx
+          local.get $t4
+          local.set $t7
+          call $rt:frame'4
+          local.tee $t8
+          local.get $t7
+          i32.store $heap offset=24
+          local.get $t8
+          local.set $t4
+        else
+          i32.const 0
+          i32.const 0
+          local.set $t4
+          local.set $ctx
         end
+      else
         i32.const 0
-        local.set $t7
         i32.const 0
-        local.set $t8
-        local.get $t7
-        local.get $t8
-        local.set $t1
+        local.set $t4
+        local.set $ctx
         local.get $t0
         if
           local.get $t2
           local.get $t3
-          local.get $t4
+          local.get $t5
           call $rt:release_spilled
           i32.const 0
           local.set $t2
           i32.const 0
           local.set $t3
           i32.const 0
-          local.set $t4
+          local.set $t5
         end
         i32.const 0
         local.set $t0
-        local.set $ctx
-        br 0
       end
     end
     local.get $ctx
-    local.get $t1
+    local.get $t4
   )
   (func $rt:entry_poll'1 (param $t0 i32) (result i32) (local $t1 i32)
     ;; (no span)

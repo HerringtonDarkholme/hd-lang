@@ -3,105 +3,103 @@
   (import "fixture" "str_append" (func $str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $take (param $page i32) (param $stop i32) (local $t1 i32) (local $t0 i32) (local $size i32) (local $start i32) (local $self.0 i32)
+  (func $take (param $page i32) (param $stop i32) (local $self.0 i32) (local $start i32) (local $size i32) (local $t0 i32) (local $t1 i32)
     ;; 15 |     page.text += page.input.slice(page.from, stop)
     local.get $page
     i32.load $heap offset=8
+    local.set $t0
     local.get $page
     i32.load $heap offset=12
-    local.set $t0
     local.set $t1
-    local.get $page
-    i32.load $heap
-    local.get $page
-    i32.load $heap offset=4
-    local.set $size
     local.get $page
     i32.load $heap offset=16
     local.set $start
+    local.get $page
+    i32.load $heap
     local.set $self.0
-    block
-      local.get $start
+    local.get $page
+    i32.load $heap offset=4
+    local.set $size
+    local.get $start
+    local.get $stop
+    i32.gt_u
+    if
+    else
       local.get $stop
-      i32.gt_u
-      i32.eqz
+      local.get $size
+      i32.le_u
       if
-        local.get $stop
-        local.get $size
-        i32.gt_u
-        i32.eqz
-        br_if 1
-      end
-      i32.const 0
-      call_indirect $table0 
-      unreachable
-    end
-    block
-      block
-        local.get $start
-        if
-          local.get $start
-          local.get $size
-          i32.lt_u
-          if
+        block
+          block
+            local.get $start
+            if
+              local.get $start
+              local.get $size
+              i32.lt_u
+              if
+                local.get $self.0
+                local.get $start
+                i32.add
+                i32.load8_u $heap
+                i32.const 192
+                i32.and
+                i32.const 128
+                i32.ne
+                br_if 2
+                br 3
+              end
+            end
+          end
+          block
+            local.get $stop
+            local.get $size
+            i32.lt_u
+            if
+              local.get $self.0
+              local.get $stop
+              i32.add
+              i32.load8_u $heap
+              i32.const 192
+              i32.and
+              i32.const 128
+              i32.eq
+              br_if 1
+            end
+            local.get $page
+            local.get $t0
+            local.get $t1
             local.get $self.0
             local.get $start
             i32.add
-            i32.load8_u $heap
-            i32.const 192
-            i32.and
-            i32.const 128
-            i32.eq
-            br_if 2
+            i32.const 384 ;; &""
+            local.get $start
+            local.get $stop
+            i32.ne
+            select
+            local.get $stop
+            local.get $start
+            i32.sub
+            call $str_append
+            local.set $start
+            i32.store $heap offset=8
+            local.get $page
+            local.get $start
+            i32.store $heap offset=12
+    ;; 16 |     page.from = stop
+            local.get $page
+            local.get $stop
+            i32.store $heap offset=16
+    ;; 15 |     page.text += page.input.slice(page.from, stop)
+            return
           end
         end
-        local.get $stop
-        local.get $size
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $self.0
-        local.get $stop
-        i32.add
-        i32.load8_u $heap
-        i32.const 192
-        i32.and
-        i32.const 128
-        i32.eq
-        i32.eqz
-        br_if 1
+        i32.const 0
+        call_indirect $table0 
+        unreachable
       end
-      i32.const 1
-      call_indirect $table0 
-      unreachable
     end
-    local.get $self.0
-    local.get $start
-    i32.add
-    i32.const 384 ;; &""
-    local.get $start
-    local.get $stop
-    i32.ne
-    select
-    local.get $stop
-    local.get $start
-    i32.sub
-    local.set $size
-    local.set $start
-    local.get $page
-    local.get $t1
-    local.get $t0
-    local.get $start
-    local.get $size
-    call $str_append
-    local.set $t0
-    i32.store $heap offset=8
-    local.get $page
-    local.get $t0
-    i32.store $heap offset=12
-    ;; 16 |     page.from = stop
-    local.get $page
-    local.get $stop
-    i32.store $heap offset=16
+    i32.const 1
+    call_indirect $table0 
+    unreachable
   )
 )

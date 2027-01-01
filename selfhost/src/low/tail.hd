@@ -29,15 +29,15 @@ struct Way:
 ## Makes the marked calls of `f` loops, or leaves the mark only where the
 ## function returns what the call gives.
 pub fn run(f: &mut Func) -> void:
+    if !f.known.any(fn(k): k & TAIL != 0):
+        return
     let mut calls: List[(usize, usize)] = []
     for b in 0..f.blocks.len():
         for i in usize(f.blocks[b])..f.block_end(b):
             if f.known[i] & TAIL != 0:
                 calls.push((i, b))
-    if calls.is_empty():
-        return
     out := returned(f)
-    can_loop := !f.op.contains(&Op.Slot)
+    can_loop := !f.has_slot()
     let mut loops: Map[u32, Way] = Map::new()
     let sums = false
     for (i, b) in &calls:
@@ -194,7 +194,7 @@ fn way_out(f: &Func, out: &List[List[u32]?], i: usize, b: usize) -> Way?:
 # which are variables from then on. If `sums`, it keeps a sum of what the ways
 # out add.
 fn looped(f: &Func, loops: &Map[u32, Way], sums: bool) -> Func:
-    let mut to = Func { params: f.params.clone(), results: f.results.clone(), vars: f.vars.clone() }
+    let mut to = Func::like(f)
     to.follow(f, 0)
     params := [for t in &f.params => to.var_(*t)]
     sum := if sums: to.var_(f.results[0]) else: NO_VALUE
@@ -203,7 +203,7 @@ fn looped(f: &Func, loops: &Map[u32, Way], sums: bool) -> Func:
     _ := to.block()
     let start: usize = 0
     while f.op[start] == .Param:
-        copy(f, start, &mut moved, &mut to)
+        moved[start] = to.copy(f, start, &moved)
         start += 1
     for k in 0..start:
         _ := to.add(.Set, .None, &[moved[k]], imm=u64(params[usize(f.imm[k])]))
@@ -228,7 +228,7 @@ fn looped(f: &Func, loops: &Map[u32, Way], sums: bool) -> Func:
                     let (first, last) = f.operands(i)
                     let mut given = [for a in f.args.slice(first, last) => moved[usize(a)]]
                     for c in &w.code:
-                        copy(f, usize(*c), &mut moved, &mut to)
+                        moved[usize(*c)] = to.copy(f, usize(*c), &moved)
                     for a in &w.added:
                         add(&mut to, sum, moved[usize(*a)], true)
                     for k in 0..given.len():
@@ -241,7 +241,7 @@ fn looped(f: &Func, loops: &Map[u32, Way], sums: bool) -> Func:
                 v := add(&mut to, sum, moved[usize(f.args[at])], false)
                 _ := to.add(.Return, .None, &[v])
                 break
-            copy(f, i, &mut moved, &mut to)
+            moved[i] = to.copy(f, i, &moved)
             if i + 1 == end:
                 let (yes, no) = f.next[b]
                 last := to.next.len() - 1
@@ -261,14 +261,6 @@ fn add(to: &mut Func, sum: u32, v: u32, stays: bool) -> u32:
     if stays:
         _ := to.add(.Set, .None, &[new], imm=u64(sum))
     new
-
-# Writes instruction `i` of `f` at the end of `to`.
-fn copy(f: &Func, i: usize, moved: &mut List[u32], to: &mut Func) -> void:
-    let (from, end) = f.operands(i)
-    args := [for a in f.args.slice(from, end) => moved[usize(a)]]
-    v := to.add(f.op[i], f.ty[i], &args, imm=f.imm[i], size=f.size[i])
-    to.known[usize(v)] = f.known[i]
-    moved[i] = v
 
 tests:
     it("reads no variable that only its calls set"):

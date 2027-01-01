@@ -4,6 +4,7 @@
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[*mut Ring]" (func $"impl[T < Clone] List[T] #2.cloned[*mut Ring]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T] Drop for List[T].drop[*Ring]" (func $"impl[T] Drop for List[T].drop[*Ring]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[*Ring]" (func $"impl[T] Drop for Buffer[T].drop[*Ring]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
@@ -11,7 +12,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $replace (param $held.len i32) (param $held.buffer.capacity i32) (param $held.buffer.ptr i32) (result i32 i32 i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $replace (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t0 i32)
     ;; 12 |     let mut held = xs.clone()
     global.get $stack
     global.get $stack_limit
@@ -31,43 +32,38 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $held.len
+    local.get $xs.buffer.ptr
     i32.store $heap offset=8
     local.get $t0
-    local.get $held.buffer.capacity
+    local.get $xs.buffer.capacity
     i32.store $heap offset=12
     local.get $t0
-    local.get $held.buffer.ptr
+    local.get $xs.len
     i32.store $heap offset=16
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $held.len
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    local.get $held.len
+    local.get $t0
+    i32.load $heap offset=16
     call $"impl[T < Clone] List[T] #2.cloned[*mut Ring]"
-    local.set $held.len
-    local.set $held.buffer.capacity
-    local.set $held.buffer.ptr
     ;; 13 |     held = [xs[0]]
     i32.const 12
     call $alloc
-    local.tee $block
+    local.tee $xs.buffer.ptr
     i32.const 1
     i32.store $heap
-    local.get $block
+    local.get $xs.buffer.ptr
     i32.const 0
     i32.store $heap offset=4
-    local.get $block
+    local.get $xs.buffer.ptr
     i32.const 8
     i32.add
-    local.tee $block
-    i32.const 0
+    local.tee $xs.buffer.capacity
     local.get $t0
     i32.load $heap offset=16
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic'2
       unreachable
@@ -75,27 +71,18 @@
     local.get $t0
     i32.load $heap offset=8
     i32.load $heap
-    local.tee $t1
-    local.set $t2
-    block
-      local.get $t2
-      i32.eqz
-      br_if 0
-      local.get $t2
+    local.tee $xs.buffer.ptr
+    if
+      local.get $xs.buffer.ptr
       i32.const 8
       i32.sub
-      local.tee $t2
       i32.load $heap
-      local.tee $t3
-      i32.eqz
-      br_if 0
-      local.get $t2
-      local.get $t3
-      i32.const 1
-      i32.add
-      i32.store $heap
+      if
+        local.get $xs.buffer.ptr
+        call $retain_known
+      end
     end
-    local.get $t1
+    local.get $xs.buffer.ptr
     i32.store $heap
     local.get $t0
     i32.const 8
@@ -105,16 +92,13 @@
     i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[*Ring]"
-    local.get $block
     ;; 12 |     let mut held = xs.clone()
-    local.get $held.buffer.ptr
-    local.get $held.buffer.capacity
-    local.get $held.len
     call $rt:release_spilled
     ;; 13 |     held = [xs[0]]
-    i32.const 1
-    i32.const 1
+    local.get $xs.buffer.capacity
     ;; 12 |     let mut held = xs.clone()
+    i32.const 1
+    i32.const 1
     local.get $t0
     i32.const 24
     i32.add

@@ -1,0 +1,471 @@
+# Magnitudes: whole numbers of at least zero, as 64-bit digits in a list, the smallest first. The last
+# digit is never 0, so zero is the empty list and every number has one form. All functions here take and
+# give that form, except where one says that it changes a list in place.
+#
+# The methods are the usual ones, in the order num-bigint and GMP use them: long multiplication, then
+# Karatsuba's; long division (Knuth, volume 2, 4.3.1, algorithm D) with a reciprocal of the top digit in
+# place of a division by it (Möller and Granlund, "Improved division by invariant integers"), then
+# Burnikel and Ziegler's "Fast recursive division"; Lehmer's greatest common divisor, as in Go's math/big.
+use std.cmp.min
+use std.meta.{cold, inline}
+use std.num.Integer
+
+# Below this many digits, long multiplication beats Karatsuba's.
+KARATSUBA := 40
+
+# Below this many digits, long division beats the recursive one.
+RECURSIVE_DIVISION := 160
+
+MAX := u64(0xFFFF_FFFF_FFFF_FFFF)
+
+@inline(.Always)
+fn one_if(condition: bool) -> u64:
+    (if condition: 1 else: 0)
+
+pub fn trimmed(mut digits: List[u64]) -> List[u64]:
+    let len = digits.len()
+    while len > 0 && digits[len - 1] == 0:
+        len -= 1
+    digits.truncate(len)
+    digits
+
+pub fn of(value: u64) -> List[u64]:
+    (if value == 0: [] else: [value])
+
+pub fn compare(a: &List[u64], b: &List[u64]) -> Ordering:
+    if a.len() != b.len():
+        return a.len().cmp(&b.len())
+    for at in (0..a.len()).into_iter().rev():
+        if a[at] != b[at]:
+            return a[at].cmp(&b[at])
+    .Equal
+
+pub fn bit_length(digits: &List[u64]) -> usize:
+    match digits.last():
+        .Some(top) => digits.len() * 64 - usize(top.leading_zeros())
+        .None => 0
+
+pub fn trailing_zeros(digits: &List[u64]) -> usize:
+    for (at, digit) in digits.enumerate():
+        if *digit != 0:
+            return at * 64 + usize(digit.trailing_zeros())
+    0
+
+# Adds `b`, moved up by `at` digits, to `out` in place. `out` has at least `at + b.len()` digits, and gets
+# one more if the sum needs it.
+fn add_at(out: &mut List[u64], at: usize, b: &List[u64]) -> void:
+    let carry: u64 = 0
+    let place = at
+    for digit in b:
+        first := out[place].wrapping_add(*digit)
+        second := first.wrapping_add(carry)
+        carry = one_if(first < *digit) + one_if(second < first)
+        out[place] = second
+        place += 1
+    while carry != 0:
+        if place == out.len():
+            out.push(1)
+            return
+        out[place] = out[place].wrapping_add(1)
+        carry = one_if(out[place] == 0)
+        place += 1
+
+# Takes `b` from `out` in place. `out` is at least `b`. The result may end in zeros.
+fn take(out: &mut List[u64], b: &List[u64]) -> void:
+    let borrow: u64 = 0
+    let place = 0
+    for digit in b:
+        have := out[place]
+        first := have.wrapping_sub(*digit)
+        second := first.wrapping_sub(borrow)
+        borrow = one_if(have < *digit) + one_if(first < borrow)
+        out[place] = second
+        place += 1
+    while borrow != 0:
+        borrow = one_if(out[place] == 0)
+        out[place] = out[place].wrapping_sub(1)
+        place += 1
+
+pub fn sum(a: &List[u64], b: &List[u64]) -> List[u64]:
+    if a.len() < b.len():
+        return sum(b, a)
+    let mut out = a.clone()
+    add_at(&mut out, 0, b)
+    out
+
+# `a - b`, where `a` is at least `b`.
+pub fn difference(a: &List[u64], b: &List[u64]) -> List[u64]:
+    let mut out = a.clone()
+    take(&mut out, b)
+    trimmed(out)
+
+# `a * factor + extra`.
+pub fn scaled(a: &List[u64], factor: u64, extra: u64) -> List[u64]:
+    let mut out = List::with_capacity(a.len() + 1)
+    let carry = extra
+    for digit in a:
+        let (low, high) = factor.widening_mul(*digit)
+        value := low.wrapping_add(carry)
+        carry = high + one_if(value < low)
+        out.push(value)
+    out.push(carry)
+    trimmed(out)
+
+pub fn product(a: &List[u64], b: &List[u64]) -> List[u64]:
+    if a.len() < b.len():
+        return product(b, a)
+    if b.len() == 1:
+        return scaled(a, b[0], 0)
+    if b.len() < KARATSUBA:
+        return long_product(a, b)
+    let mut out = List::filled(a.len() + b.len(), 0u64)
+    if a.len() >= 2 * b.len():
+        # Pieces of `a` as long as `b`, since Karatsuba's method wants two numbers of one length.
+        let at = 0
+        while at < a.len():
+            add_at(&mut out, at, &product(&part(a, at, at + b.len()), b))
+            at += b.len()
+        return trimmed(out)
+    half := a.len().div_ceil(2)
+    let (a_low, a_high) = (part(a, 0, half), part(a, half, a.len()))
+    let (b_low, b_high) = (part(b, 0, half), part(b, half, b.len()))
+    low := product(&a_low, &b_low)
+    high := product(&a_high, &b_high)
+    # (a_low + a_high) * (b_low + b_high) holds both of those and the two products between.
+    let mut middle = product(&sum(&a_low, &a_high), &sum(&b_low, &b_high))
+    take(&mut middle, &low)
+    take(&mut middle, &high)
+    add_at(&mut out, 0, &low)
+    add_at(&mut out, 2 * half, &high)
+    add_at(&mut out, half, &trimmed(middle))
+    trimmed(out)
+
+fn long_product(a: &List[u64], b: &List[u64]) -> List[u64]:
+    let mut out = List::filled(a.len() + b.len(), 0u64)
+    for (at, factor) in b.enumerate():
+        let carry: u64 = 0
+        let place = at
+        for digit in a:
+            let (low, high) = factor.widening_mul(*digit)
+            first := low.wrapping_add(out[place])
+            above := high.wrapping_add(one_if(first < low))
+            second := first.wrapping_add(carry)
+            carry = above.wrapping_add(one_if(second < first))
+            out[place] = second
+            place += 1
+        out[place] = carry
+    trimmed(out)
+
+pub fn power(base: &List[u64], exponent: u32) -> List[u64]:
+    let mut out: List[u64] = [1]
+    let bit = 32 - exponent.leading_zeros()
+    while bit > 0:
+        bit -= 1
+        out = product(&out, &out)
+        if (exponent >> bit) & 1 == 1:
+            out = product(&out, base)
+    out
+
+# The digits from `start` up to `end`, or as many of them as there are.
+fn part(digits: &List[u64], start: usize, end: usize) -> List[u64]:
+    stop := min(end, digits.len())
+    if start >= stop: [] else: trimmed(digits.slice(start, stop))
+
+# `high`, moved up by `places` digits, plus `low`, which has no more than that.
+fn joined(high: &List[u64], low: &List[u64], places: usize) -> List[u64]:
+    if high.is_empty():
+        return low.clone()
+    let mut out = List::with_capacity(places + high.len())
+    for digit in low:
+        out.push(*digit)
+    out.resize(places, 0)
+    for digit in high:
+        out.push(*digit)
+    out
+
+pub fn shifted_left(digits: &List[u64], count: usize) -> List[u64]:
+    if digits.is_empty():
+        return []
+    bits := u32(count % 64)
+    let mut out = List::with_capacity(digits.len() + count / 64 + 1)
+    out.resize(count / 64, 0)
+    let below: u64 = 0
+    for digit in digits:
+        out.push((*digit << bits) | below)
+        # Two shifts, because one by 64 would be too far when `bits` is 0.
+        below = (*digit >> 1) >> (63 - bits)
+    out.push(below)
+    trimmed(out)
+
+pub fn shifted_right(digits: &List[u64], count: usize) -> List[u64]:
+    bits := u32(count % 64)
+    let mut out = part(digits, count / 64, digits.len())
+    if bits > 0:
+        for at in 0..out.len():
+            above := if at + 1 < out.len(): out[at + 1] else: 0
+            out[at] = (out[at] >> bits) | (above << (64 - bits))
+    trimmed(out)
+
+# What dividing by one digit takes: the digit moved up until its top bit is set, and floor((2^128 - 1) /
+# that) - 2^64, by which a multiplication finds the quotient.
+pub struct Divisor:
+    digit: u64
+    shift: u32
+    inverse: u64
+
+impl Divisor:
+    pub fn new(digit: u64) -> Divisor:
+        shift := digit.leading_zeros()
+        top := digit << shift
+        # (2^128 - 1) / top - 2^64 is (2^128 - 1 - 2^64 * top) / top. This divides it in two steps of
+        # 32 bits, each with a guess from the top half that is at most two too high.
+        let rest = ~top
+        let inverse: u64 = 0
+        let (top_high, top_low) = (top >> 32, top & 0xFFFF_FFFF)
+        for _ in 0..2:
+            let guess = rest / top_high
+            let left = rest % top_high
+            while guess >> 32 != 0 || guess * top_low > (left << 32 | 0xFFFF_FFFF):
+                guess -= 1
+                left += top_high
+                if left >> 32 != 0:
+                    break
+            inverse = inverse << 32 | guess
+            rest = (rest << 32 | 0xFFFF_FFFF).wrapping_sub(guess.wrapping_mul(top))
+        Divisor { digit: top, shift, inverse }
+
+    # The quotient and the rest of `high * 2^64 + low` by the moved digit, where `high` is below it.
+    @inline(.Always)
+    fn divide(&self, high: u64, low: u64) -> (u64, u64):
+        let (fraction, whole) = self.inverse.widening_mul(high)
+        below := fraction.wrapping_add(low)
+        let quotient = whole.wrapping_add(high)
+            .wrapping_add(one_if(below < fraction))
+            .wrapping_add(1)
+        let rest = low.wrapping_sub(quotient.wrapping_mul(self.digit))
+        if rest > below:
+            quotient = quotient.wrapping_sub(1)
+            rest = rest.wrapping_add(self.digit)
+        if rest >= self.digit:
+            return self.one_more(quotient, rest)
+        (quotient, rest)
+
+    # Hardly ever needed, so it stays out of the loops.
+    @cold
+    fn one_more(&self, quotient: u64, rest: u64) -> (u64, u64):
+        (quotient.wrapping_add(1), rest - self.digit)
+
+    # The same for a digit as it is, where `rest` is that of the digits above it, moved up.
+    @inline(.Always)
+    fn step(&self, shift: u32, rest: u64, digit: u64) -> (u64, u64):
+        if shift == 0:
+            self.divide(rest, digit)
+        else:
+            self.divide(rest | digit >> (64 - shift), digit << shift)
+
+    # Divides `digits` in place and gives the rest. Afterwards `digits` may end in a zero.
+    pub fn divide_all(&self, digits: &mut List[u64]) -> u64:
+        let rest: u64 = 0
+        for at in (0..digits.len()).into_iter().rev():
+            (digits[at], rest) = self.step(self.shift, rest, digits[at])
+        rest >> self.shift
+
+    # Four times `divide_all`, with the first rest first. Each step of a division waits for the one before
+    # it, so four divisions that run one digit apart take little longer than one.
+    pub fn divide_all_by_four(&self, digits: &mut List[u64]) -> (u64, u64, u64, u64):
+        if self.shift == 0: self.four(0, digits) else: self.four(self.shift, digits)
+
+    @inline(.Always)
+    fn four(&self, shift: u32, digits: &mut List[u64]) -> (u64, u64, u64, u64):
+        let (a, b, c, d): (u64, u64, u64, u64) = (0, 0, 0, 0)
+        for at in (0..digits.len()).into_iter().rev():
+            let digit = digits[at]
+            (digit, a) = self.step(shift, a, digit)
+            (digit, b) = self.step(shift, b, digit)
+            (digit, c) = self.step(shift, c, digit)
+            (digits[at], d) = self.step(shift, d, digit)
+        (a >> shift, b >> shift, c >> shift, d >> shift)
+
+# The quotient and the rest of `a` by `b`, which is not zero.
+pub fn divided(a: &List[u64], b: &List[u64]) -> (List[u64], List[u64]):
+    if compare(a, b) == .Less:
+        return ([], a.clone())
+    if b.len() == 1:
+        let mut quotient = a.clone()
+        rest := Divisor::new(b[0]).divide_all(&mut quotient)
+        return (trimmed(quotient), of(rest))
+    shift := usize(b[b.len() - 1].leading_zeros())
+    let (top, by) = (shifted_left(a, shift), shifted_left(b, shift))
+    short := b.len() < RECURSIVE_DIVISION || a.len() - b.len() < RECURSIVE_DIVISION
+    let (quotient, rest) = if short: long_division(&top, &by) else: blocks(&top, &by)
+    (quotient, shifted_right(&rest, shift))
+
+# Algorithm D. `b` has two digits or more, and its top bit is set.
+fn long_division(a: &List[u64], b: &List[u64]) -> (List[u64], List[u64]):
+    if compare(a, b) == .Less:
+        return ([], a.clone())
+    len := b.len()
+    top := Divisor::new(b[len - 1])
+    next := b[len - 2]
+    let mut rest = List::with_capacity(a.len() + 1)
+    rest.extend(a.clone())
+    rest.push(0)
+    let mut quotient = List::filled(rest.len() - len, 0u64)
+    for at in (0..quotient.len()).into_iter().rev():
+        quotient[at] = quotient_digit(&mut rest, at, b, &top, next)
+    rest.truncate(len)
+    (trimmed(quotient), trimmed(rest))
+
+# One digit of the quotient: takes `b`, moved up by `at` digits, as often as it fits from `rest`.
+fn quotient_digit(rest: &mut List[u64], at: usize, b: &List[u64], top: &Divisor, next: u64) -> u64:
+    let (high, middle, low) = (rest[at + b.len()], rest[at + b.len() - 1], rest[at + b.len() - 2])
+    if high == 0 && middle < top.digit:
+        return 0
+    let (guess, left) = (MAX, middle.wrapping_add(top.digit))
+    # The guess from the two top digits is at most two too high, and the third digit shows nearly always.
+    let may_be_high = left >= middle
+    if high < top.digit:
+        (guess, left) = top.divide(high, middle)
+        may_be_high = true
+    while may_be_high:
+        let (product_low, product_high) = guess.widening_mul(next)
+        if product_high < left || product_high == left && product_low <= low:
+            break
+        guess -= 1
+        left = left.wrapping_add(top.digit)
+        may_be_high = left >= top.digit
+    if take_scaled(rest, at, b, guess):
+        # One too high after all: put `b` back once.
+        guess -= 1
+        let carry: u64 = 0
+        let place = at
+        for digit in b:
+            first := rest[place].wrapping_add(*digit)
+            second := first.wrapping_add(carry)
+            carry = one_if(first < *digit) + one_if(second < first)
+            rest[place] = second
+            place += 1
+        rest[place] = rest[place].wrapping_add(carry)
+    guess
+
+# Takes `b * factor`, moved up by `at` digits, from `out` in place, and says whether that was too much.
+fn take_scaled(out: &mut List[u64], at: usize, b: &List[u64], factor: u64) -> bool:
+    let borrow: u64 = 0
+    let place = at
+    for digit in b:
+        let (low, high) = factor.widening_mul(*digit)
+        have := out[place]
+        first := have.wrapping_sub(low)
+        above := high.wrapping_add(one_if(have < low))
+        second := first.wrapping_sub(borrow)
+        borrow = above.wrapping_add(one_if(first < borrow))
+        out[place] = second
+        place += 1
+    have := out[place]
+    out[place] = have.wrapping_sub(borrow)
+    have < borrow
+
+# Burnikel and Ziegler's division: `a` in blocks as long as `b`, which first gets zeros below until its
+# length halves evenly down to where long division is faster.
+fn blocks(a: &List[u64], b: &List[u64]) -> (List[u64], List[u64]):
+    let step = 1
+    while b.len().div_ceil(step) >= RECURSIVE_DIVISION:
+        step *= 2
+    len := b.len().div_ceil(step) * step
+    zeros := len - b.len()
+    top := joined(a, &[], zeros)
+    by := joined(b, &[], zeros)
+    let mut quotient: List[u64] = []
+    let mut rest: List[u64] = []
+    for at in (0..top.len().div_ceil(len)).into_iter().rev():
+        let (digits, left) = two_by_one(
+            &joined(&rest, &part(&top, at * len, (at + 1) * len), len),
+            &by,
+            len,
+        )
+        quotient = joined(&quotient, &digits, len)
+        rest = left
+    (quotient, part(&rest, zeros, rest.len()))
+
+# `a` by `b`, which has `len` digits, where the quotient has no more than `len`.
+fn two_by_one(a: &List[u64], b: &List[u64], len: usize) -> (List[u64], List[u64]):
+    if len % 2 == 1 || len < RECURSIVE_DIVISION:
+        return long_division(a, b)
+    half := len / 2
+    let (high, left) = three_by_two(&part(a, half, a.len()), b, half)
+    let (low, rest) = three_by_two(&joined(&left, &part(a, 0, half), half), b, half)
+    (joined(&high, &low, half), rest)
+
+# `a` of three halves by `b` of two, where the quotient has no more than one.
+fn three_by_two(a: &List[u64], b: &List[u64], half: usize) -> (List[u64], List[u64]):
+    top := part(a, half, a.len())
+    b_high := part(b, half, b.len())
+    let mut quotient: List[u64] = []
+    let mut left: List[u64] = []
+    if compare(&part(&top, half, top.len()), &b_high) == .Less:
+        (quotient, left) = two_by_one(&top, &b_high, half)
+    else:
+        quotient = List::filled(half, MAX)
+        left = difference(&sum(&top, &b_high), &joined(&b_high, &[], half))
+    let mut rest = joined(&left, &part(a, 0, half), half)
+    over := product(&quotient, &part(b, 0, half))
+    while compare(&rest, &over) == .Less:
+        quotient = difference(&quotient, &[1])
+        rest = sum(&rest, b)
+    (quotient, difference(&rest, &over))
+
+pub fn greatest_common_divisor(mut a: List[u64], mut b: List[u64]) -> List[u64]:
+    if compare(&a, &b) == .Less:
+        (a, b) = (b, a)
+    while b.len() > 1:
+        step := lehmer_step(&a, &b)
+        if step.b_to_a == 0:
+            # The top digits say nothing, mostly because `a` is much longer.
+            let (_, rest) = divided(&a, &b)
+            a = b
+            b = rest
+        else:
+            let (next_a, next_b) = (
+                apart(&scaled(&a, step.a_to_a, 0), &scaled(&b, step.b_to_a, 0)),
+                apart(&scaled(&a, step.a_to_b, 0), &scaled(&b, step.b_to_b, 0)),
+            )
+            a = next_a
+            b = next_b
+    if b.is_empty():
+        return a
+    let (_, rest) = divided(&a, &b)
+    let (x, y) = (b[0], rest.first().unwrap_or(0))
+    while y != 0:
+        (x, y) = (y, x % y)
+    [x]
+
+fn apart(a: &List[u64], b: &List[u64]) -> List[u64]:
+    if compare(a, b) == .Less: difference(b, a) else: difference(a, b)
+
+# The digit at `at`, moved up by `shift` bits, with the top bits of the digit below it.
+fn window(digits: &List[u64], at: usize, shift: u32) -> u64:
+    digit := digits.get(at).unwrap_or(0)
+    below := digits.get(at - 1).unwrap_or(0)
+    digit << shift | (below >> 1) >> (63 - shift)
+
+# Several steps of Euclid's method at once: the next `a` is the distance of `a * a_to_a` and `b * b_to_a`,
+# and the next `b` that of `a * a_to_b` and `b * b_to_b`.
+struct Lehmer:
+    a_to_a: u64
+    b_to_a: u64
+    a_to_b: u64
+    b_to_b: u64
+
+# Runs the steps on the 64 top bits alone, as long as Collins's condition shows that all bits would give
+# the same quotients. `a` is at least `b`, which has two digits or more.
+fn lehmer_step(a: &List[u64], b: &List[u64]) -> Lehmer:
+    shift := a[a.len() - 1].leading_zeros()
+    let (x, y) = (window(a, a.len() - 1, shift), window(b, a.len() - 1, shift))
+    let (u0, u1, u2): (u64, u64, u64) = (0, 1, 0)
+    let (v0, v1, v2): (u64, u64, u64) = (0, 0, 1)
+    while y >= v2 && x - y >= v1 + v2:
+        quotient := x / y
+        (x, y) = (y, x % y)
+        (u0, u1, u2) = (u1, u2, u1 + quotient * u2)
+        (v0, v1, v2) = (v1, v2, v1 + quotient * v2)
+    Lehmer { a_to_a: u0, b_to_a: v0, a_to_b: u1, b_to_b: v1 }

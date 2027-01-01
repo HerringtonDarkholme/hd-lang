@@ -71,7 +71,7 @@ fn cut(list: *mut Cell) -> i64:
 >   retain *mut app.main.Cell (stored)
             break
         at.next = .None
->   release counted reference (overwritten)
+>   release *mut app.main.Cell? (overwritten)
         at = n
 >   release *mut app.main.Cell (overwritten)
         sum += at.value

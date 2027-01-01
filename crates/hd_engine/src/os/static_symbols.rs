@@ -71,6 +71,7 @@ functions! {
     linkat
     listen
     lseek
+    madvise
     mkdirat
     mmap
     munmap

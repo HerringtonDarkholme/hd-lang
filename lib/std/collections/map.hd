@@ -74,8 +74,8 @@ use std.rt.{
 
 # Adds one occupied entry into a freshly cleared probe index.
 @inline(.Always)
-fn index_into(base: usize, gmask: usize, hash: usize, entry: usize) -> void:
-    let g = (hash >> 7) & gmask
+fn index_into(base: usize, gmask: usize, hash: u32, entry: usize) -> void:
+    let g = usize(hash >> 7) & gmask
     while true:
         at := base + g * 40
         empties := load_u64(at) & 0x8080808080808080
@@ -88,7 +88,8 @@ fn index_into(base: usize, gmask: usize, hash: usize, entry: usize) -> void:
 
 enum MapSlot[K < Eq & Hash, V]:
     Deleted
-    Occupied(hash: usize, key: K, value: V)
+    # `hash_key` gives 32 bits, so an entry keeps no more on a 64-bit target.
+    Occupied(hash: u32, key: K, value: V)
 
 impl[K < Eq & Hash, V] !Copy for MapSlot[K, V]
 
@@ -514,9 +515,9 @@ impl[K < Eq & Hash, V] Map[K, V]:
             return .None
         gmask := self.group_mask()
         base := self.index_base()
-        hash := usize(hash_key(key, self.seed))
+        hash := hash_key(key, self.seed)
         pattern := u64(hash & 127) * 0x0101010101010101
-        let g = (hash >> 7) & gmask
+        let g = usize(hash >> 7) & gmask
         while true:
             at := base + g * 40
             ctrl := load_u64(at)
@@ -541,9 +542,9 @@ impl[K < Eq & Hash, V] Map[K, V]:
             return .None
         gmask := self.group_mask()
         base := self.index_base()
-        hash := usize(hash_key(key, self.seed))
+        hash := hash_key(key, self.seed)
         pattern := u64(hash & 127) * 0x0101010101010101
-        let g = (hash >> 7) & gmask
+        let g = usize(hash >> 7) & gmask
         while true:
             at := base + g * 40
             ctrl := load_u64(at)
@@ -592,9 +593,9 @@ impl[K < Eq & Hash, V] Map[K, V]:
             self.grow()
         gmask := self.group_mask()
         base := self.index_base()
-        hash := usize(hash_key(&key, self.seed))
+        hash := hash_key(&key, self.seed)
         pattern := u64(hash & 127) * 0x0101010101010101
-        let g = (hash >> 7) & gmask
+        let g = usize(hash >> 7) & gmask
         while true:
             at := base + g * 40
             ctrl := load_u64(at)
@@ -644,7 +645,7 @@ impl[K < Eq & Hash, V] Map[K, V]:
         let write: usize = 0
         let index: usize = 0
         while index < self.used:
-            let hash: usize? = match self.slots.at(index).as_ref():
+            let hash: u32? = match self.slots.at(index).as_ref():
                 .Occupied(found, _, _) => .Some(found)
                 .Deleted => .None
             match hash:
@@ -670,7 +671,7 @@ impl[K < Eq & Hash, V] Map[K, V]:
             base := next.index_base()
             let index: usize = 0
             while index < self.used:
-                let hash: usize? = match self.slots.at(index).as_ref():
+                let hash: u32? = match self.slots.at(index).as_ref():
                     .Occupied(found, _, _) => .Some(found)
                     .Deleted => .None
                 match hash:
@@ -758,7 +759,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
     ##
     ## Takes O(1) time on average, and the key is hashed once.
     ##
-    ## Copy the value out with `.map(fn(value): *value)`.
+    ## Copy the value out with `.copied()`, as in
+    ## `stock.get(&"jam").copied().unwrap_or(0)`.
     ##
     ## # Panics
     ##

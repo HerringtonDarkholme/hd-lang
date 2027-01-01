@@ -18,51 +18,48 @@
     end
     local.get $x.0
   )
-  (func $make_dyn (param $t0 i32) (param $t2 i32) (result i32) (local $t1 i32)
+  (func $make_dyn (param $d.n.0 i32) (param $d.n.1 i32) (result i32) (local $t0 i32)
     ;; 20 |     call_dyn(&d)
-    local.get $t0
-    local.tee $t1
-    local.get $t2
-    local.set $t0
-    local.tee $t2
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t2
-      call $retain
-    end
-    local.get $t2
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t2
-      call $rt:release_ref
-    end
-    local.get $t1
-    local.tee $t2
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t2
-      call $rt:release_ref
-    end
-    local.get $t0
-  )
-  (func $"impl Named for Dog.name" (param $self i32) (result i32 i32) (local $t0 i32)
-    ;; 14 |         self.n
-    local.get $self
-    i32.load $heap
-    local.get $self
-    i32.load $heap offset=4
-    local.set $self
+    local.get $d.n.0
     local.tee $t0
+    local.get $d.n.1
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t0
       call $retain
     end
-    local.get $t0
+    local.set $d.n.1
+    local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t0
+      call $rt:release_ref
+    end
+    local.get $d.n.1
+    local.get $d.n.0
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $d.n.0
+      call $rt:release_ref
+    end
+  )
+  (func $"impl Named for Dog.name" (param $self i32) (result i32 i32) (local $t0 i32)
+    ;; 14 |         self.n
     local.get $self
+    i32.load $heap
+    local.tee $t0
+    local.get $self
+    i32.load $heap offset=4
+    local.get $t0
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t0
+      call $retain
+    end
   )
 )

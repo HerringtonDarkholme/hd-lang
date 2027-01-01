@@ -210,7 +210,7 @@
     local.get $provider0.vtable
     call $"println[string]"
   )
-  (func $borrowed20 (param $x i32) (result i32 i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $borrowed20 (param $x i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t1 i64)
     ;; 52 |     let value = make20(x)
     global.get $stack
     global.get $stack_limit
@@ -226,60 +226,44 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $x
-      local.get $t0
-      i32.const 8
-      i32.add
-      call $make20
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.set $x
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-    ;; 53 |     "${value.f0}"
-      i32.load $heap
-      i32.const 0
-      local.set $x
-      i64.extend_i32_s
-      local.tee $t1
-      i32.const 0
-      local.set $x
-      call $"impl StringBuilder.signed_width"
-      local.tee $x
-      local.set $t2
-      i32.const 0
-      local.get $t2
-      i32.add
-      call $"impl StringBuilder.value_new"
-      local.set $t2
-      local.tee $t3
-      local.tee $t4
-      call $retain
-      local.get $t4
-      local.get $t2
-      call $"impl StringBuilder.value_at"
-      i32.const 0
-      local.get $t1
-      local.get $x
-      call $"impl StringBuilder.room_signed"
-    ;; 52 |     let value = make20(x)
-      local.get $t3
-      local.set $x
-    end
     local.get $x
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $make20
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    ;; 53 |     "${value.f0}"
+    local.get $t0
+    i32.load $heap offset=8
+    i64.extend_i32_s
+    local.tee $t1
+    call $"impl StringBuilder.signed_width"
+    local.set $x
+    i32.const 0
+    local.get $x
+    i32.add
+    call $"impl StringBuilder.value_new"
+    local.set $t2
+    local.tee $t3
+    call $retain
+    local.get $t3
+    local.get $t2
+    call $"impl StringBuilder.value_at"
+    i32.const 0
+    local.get $t1
+    local.get $x
+    call $"impl StringBuilder.room_signed"
+    ;; 52 |     let value = make20(x)
+    local.get $t3
     local.get $t2
     local.get $t0
     i32.const 88
     i32.add
     global.set $stack
   )
-  (func $borrowed40 (param $x i32) (result i32 i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $borrowed40 (param $x i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t1 i64)
     ;; 142 |     let value = make40(x)
     global.get $stack
     global.get $stack_limit
@@ -295,53 +279,37 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $x
-      local.get $t0
-      i32.const 8
-      i32.add
-      call $make40
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.set $x
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-    ;; 143 |     "${value.f0}"
-      i32.load $heap
-      i32.const 0
-      local.set $x
-      i64.extend_i32_s
-      local.tee $t1
-      i32.const 0
-      local.set $x
-      call $"impl StringBuilder.signed_width"
-      local.tee $x
-      local.set $t2
-      i32.const 0
-      local.get $t2
-      i32.add
-      call $"impl StringBuilder.value_new"
-      local.set $t2
-      local.tee $t3
-      local.tee $t4
-      call $retain
-      local.get $t4
-      local.get $t2
-      call $"impl StringBuilder.value_at"
-      i32.const 0
-      local.get $t1
-      local.get $x
-      call $"impl StringBuilder.room_signed"
-    ;; 142 |     let value = make40(x)
-      local.get $t3
-      local.set $x
-    end
     local.get $x
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $make40
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    ;; 143 |     "${value.f0}"
+    local.get $t0
+    i32.load $heap offset=8
+    i64.extend_i32_s
+    local.tee $t1
+    call $"impl StringBuilder.signed_width"
+    local.set $x
+    i32.const 0
+    local.get $x
+    i32.add
+    call $"impl StringBuilder.value_new"
+    local.set $t2
+    local.tee $t3
+    call $retain
+    local.get $t3
+    local.get $t2
+    call $"impl StringBuilder.value_at"
+    i32.const 0
+    local.get $t1
+    local.get $x
+    call $"impl StringBuilder.room_signed"
+    ;; 142 |     let value = make40(x)
+    local.get $t3
     local.get $t2
     local.get $t0
     i32.const 168

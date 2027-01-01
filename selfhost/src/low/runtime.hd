@@ -5,7 +5,6 @@
 ##
 ## Cost: O(1) an instruction, and what [`Rt.finish`] says.
 use pkg.emit.code.{ABSOLUTE, Code, new_code}
-use pkg.emit.frame.EXHAUSTED
 use pkg.emit.layout.Leaf
 use pkg.emit.op
 use pkg.emit.op.with
@@ -20,6 +19,9 @@ use pkg.low.stored.closed
 use pkg.low.variant.{class_of, class_ty}
 use pkg.low.wide
 use pkg.low.wasm.{Names, Note, write}
+
+## The panic of a call that finds no room for its frame.
+pub let EXHAUSTED: string = "stack-exhausted: the call stack ran out; check for recursion that never ends"
 
 ## What a function of the runtime is written for.
 @derive(Clone)
@@ -42,6 +44,9 @@ pub struct Rt:
     program: For
     # The value of each parameter.
     given: List[u32] = []
+    # Where the function's result goes and its bytes, if its caller says it
+    # ([`Rt.goes_there`]).
+    there: (u32, u32)? = .None
 
 ## A function named `name` that takes and gives values of the layouts' classes
 ## `params` and `results`.
@@ -91,7 +96,7 @@ impl Rt:
         let mut b = self.ended()
         if b.program.native && wide.needed(&b.f):
             b.f = wide.run(&b.f, b.reference(), b.program.os_memory)
-        slots := b.f.op.contains(&Op.Slot) && !b.program.os_memory
+        slots := b.f.has_slot() && !b.program.os_memory
         first := b.names.from.len()
         if slots:
             top := b.code.global(.Stack)
@@ -126,9 +131,16 @@ impl Rt:
         self.place(other)
         after
 
-    ## Returns `vs`.
+    ## Returns `vs`. The last of them goes where the caller says it, if it does.
     pub fn give(&mut self, vs: &List[u32]) -> void:
-        _ := self.f.add(.Return, .None, vs)
+        let mut vs = vs.clone()
+        if vs.len() > self.f.results.len():
+            let .Some((to, size)) = self.there else:
+                panic("a function gives more than its results")
+            from := vs.pop().unwrap_or(to)
+            if from != to:
+                self.copy(to, from, size)
+        _ := self.f.add(.Return, .None, &vs)
         self.open = false
 
     ## Stops the program for `why`.
@@ -138,6 +150,8 @@ impl Rt:
 
     ## Stops the program for `why` if `on` is not 0.
     pub fn stop_if(&mut self, on: u32, why: string) -> void:
+        if self.whole(on) == .Some(0):
+            return
         let (at, after) = (self.label(), self.label())
         self.branch(on, at, after)
         self.note(self.f.op.len() - 1, SELDOM)
@@ -229,11 +243,81 @@ impl Rt:
     ## copied to one of this function, whose bytes stay as they are until the next
     ## call. A `room` of 0 is a value in others.
     pub fn hold(&mut self, vs: List[u32], room: u32) -> List[u32]:
-        if room == 0:
+        if room == 0 || self.by_caller(room):
             return vs
         at := self.room(room)
         self.copy(at, vs[0], room)
         [at]
+
+    # Results kept by address.
+
+    ## Whether the caller says where a result of `room` bytes goes, in an argument
+    ## after all others: on the machine's stack, as in C's ABI, where the bytes of a
+    ## function are gone when it returns. Else the function gives the reference to its
+    ## own, which are whole until the next call. A `room` of 0 is a value in others.
+    pub fn by_caller(&self, room: u32) -> bool:
+        room != 0 && self.program.os_memory
+
+    ## Has the last parameter, which is none of [`Rt.params`] from here on, be where
+    ## the function's result of `room` bytes goes, if its caller says it.
+    pub fn goes_there(&mut self, room: u32) -> void:
+        if self.by_caller(room):
+            self.there = self.given.pop().map(fn(at): (at, room))
+
+    ## Bytes for a result of `size`: where it goes, or else the function's own.
+    pub fn result_room(&mut self, size: u32) -> u32:
+        match self.there:
+            .Some((at, _)) => at
+            .None => self.room(size)
+
+    ## Calls `s`, whose last result takes `room` bytes if it is kept by address. Where
+    ## this function says where those go, they go to `at`, or to where its own result
+    ## does, and else to bytes of its own.
+    pub fn call_to(
+        &mut self,
+        s: Sym,
+        args: &List[u32],
+        tys: &List[Ty],
+        room: u32,
+        at: u32? = .None,
+    ) -> List[u32]:
+        if !self.by_caller(room):
+            return self.call(s, args, tys)
+        let (all, rest, to) = self.and_room(args, tys, room, at)
+        let mut vs = self.call(s, &all, &rest)
+        vs.push(to)
+        vs
+
+    ## The same of the function at `slot` of the table.
+    pub fn call_at_to(
+        &mut self,
+        slot: u32,
+        args: &List[u32],
+        tys: &List[Ty],
+        room: u32,
+        at: u32? = .None,
+    ) -> List[u32]:
+        if !self.by_caller(room):
+            return self.call_at(slot, args, tys)
+        let (all, rest, to) = self.and_room(args, tys, room, at)
+        let mut vs = self.call_at(slot, &all, &rest)
+        vs.push(to)
+        vs
+
+    fn and_room(
+        &mut self,
+        args: &List[u32],
+        tys: &List[Ty],
+        room: u32,
+        at: u32?,
+    ) -> (List[u32], List[Ty], u32):
+        to := match at:
+            .Some(at) => at
+            .None => self.result_room(room)
+        let (mut all, mut rest) = (args.clone(), tys.clone())
+        all.push(to)
+        _ := rest.pop()
+        (all, rest, to)
 
     # What the unit names.
 

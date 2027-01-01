@@ -4,10 +4,10 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $byte_at (param $bytes i32) (param $index i32) (result i32)
     ;; 6 |     bytes[index]
-    local.get $index
     local.get $bytes
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $index
+    i32.le_u
     if
       call $rt:panic
       unreachable

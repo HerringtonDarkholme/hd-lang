@@ -3,9 +3,10 @@
 ## `cli.cap.table.keys.with-package-host`).
 ##
 ## Cost: one lookup per trait asked about. The first name of a package's trait
-## reads the exports of the root package and of the packages it requires once.
+## reads once what the root package and the packages it requires export, of the
+## units that declare such a trait or have a `pub use`.
 use pkg.graph.owners.{Bound, Known, Listed, Owning, imported_from, known_by, write_owners}
-use pkg.graph.project.Project
+use pkg.graph.project.{Project, REEXPORTS}
 use pkg.host_abi.c.{Table, decode}
 use pkg.host_abi.schema.{Identity, VERSION}
 use pkg.host_abi.table.capability_key
@@ -74,6 +75,7 @@ impl Named:
         let mut names = self.store.names
         project := self.project
         let mut listed: Set[u32] = Set::new()
+        let mut homes: Set[string] = Set::new()
         let mut out: Map[u32, Set[string]] = {}
         for (k, p) in project.packages.iter().enumerate():
             for owner in p.host.as_ref():
@@ -81,6 +83,7 @@ impl Named:
                     let (module, name) = placed(p.root, path)
                     def := names.item(module, name)
                     listed.insert(def)
+                    homes.insert(module)
                     if k == 0:
                         out.get_or_insert(def, Set::new()).insert("pkg.$path")
         # What each package's root is called in the root package.
@@ -91,6 +94,13 @@ impl Named:
         for unit in &project.units:
             root := project.packages[unit.package].root
             let .Some(called) = prefixes.get(&root) else:
+                continue
+            # Another exports only what is its own.
+            may_export := unit.modules.any(
+                fn(m):
+                    project.modules[*m].has(REEXPORTS) || homes.contains(&project.modules[*m].path)
+            )
+            if !may_export:
                 continue
             if !self.store.open(&mut world, unit.path):
                 continue

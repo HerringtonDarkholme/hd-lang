@@ -93,7 +93,7 @@ pub fn run(l: &mut Lower, i: u32) -> Result[void, string]:
                     result := b.ty[usize(i)]
                     if l.is_block(result)?:
                         return .Err("a runtime's function that gives a block")
-                    called(l, i, .Function(symbol), &args, result, false)?
+                    called(l, i, .Function(symbol), &args, result, .None)?
         .Builtin(self_ty, op, reads) => l.vals[i] = builtin(&mut *l, i, self_ty, op, reads, &given)?
     .Ok(())
 
@@ -102,16 +102,32 @@ pub enum To:
     Function(symbol: u32)
     Value(slot: u32)
 
-# Calls `to`, which gives a `ret`, for call `i` with the values `args`. One that
-# lies in memory goes where the last argument says when the function `gives` it
-# there.
+## Adds to `args` where the result of call `i` goes, a `ret`, if that lies in memory and
+## the function `gives` it where its last argument says: the address. Every function
+## over the machine's stack does, as in C's ABI, for its own bytes are gone when it
+## returns; over linear memory one called by its type gives the reference to them.
+fn there(
+    l: &mut Lower,
+    i: u32,
+    args: &mut List[u32],
+    ret: u32,
+    gives: bool,
+) -> Result[u32?, string]:
+    if !(gives || l.os_memory) || !l.is_block(ret)?:
+        return .Ok(.None)
+    room := l.place_of(i, ret)?
+    args.push(l.referred(room))
+    .Ok(.Some(room))
+
+# Calls `to`, which gives a `ret`, for call `i` with the values `args`, among them
+# where the result goes, `room`, if the function writes it there.
 fn called(
     l: &mut Lower,
     i: u32,
     to: To,
     args: &List[u32],
     ret: u32,
-    gives: bool,
+    room: u32?,
 ) -> Result[void, string]:
     if l.b.ty[usize(i)] == pool.NEVER:
         _ := call(l, &to, &[], args)
@@ -124,15 +140,16 @@ fn called(
             l.note(usize(vs[0]), TAIL)
         l.vals[i] = vs
         return .Ok(())
-    room := l.slot(ret)?
-    if gives:
-        let mut all = args.clone()
-        all.push(l.referred(room))
-        _ := call(l, &to, &[], &all)
-    else:
-        from := call(l, &to, &[l.reference()], args)
-        l.write(room, 0, ret, &from)?
-    l.vals[i] = [room]
+    at := match room:
+        .Some(at) =>
+            _ := call(l, &to, &[], args)
+            at
+        .None =>
+            at := l.place_of(i, ret)?
+            from := call(l, &to, &[l.reference()], args)
+            l.write(at, 0, ret, &from)?
+            at
+    l.vals[i] = [at]
     .Ok(())
 
 ## Calls `to`, which takes the values `args` and gives values of the types `tys`.
@@ -175,7 +192,8 @@ fn function(l: &mut Lower, i: u32, to: &Callee, given: &List[u32]) -> Result[voi
     if to.forbids:
         l.forbid(1)
     at := u32(l.f.op.len())
-    called(l, i, .Function(to.symbol), &args, to.ret, to.gives)?
+    room := there(l, i, &mut args, to.ret, to.gives)?
+    called(l, i, .Function(to.symbol), &args, to.ret, room)?
     if !l.open:
         return .Ok(())
     if to.cold:
@@ -262,7 +280,8 @@ pub fn value(l: &mut Lower, i: u32, callee: u32) -> Result[void, string]:
         .None =>
             at := l.address(env)
             To.Value(l.f.add(.LoadU, .Some(.I32), &[at], size=4))
-    called(l, i, to, &args, ret, false)?
+    room := there(l, i, &mut args, ret, false)?
+    called(l, i, to, &args, ret, room)?
     if !l.open:
         return .Ok(())
     provider.release(l, i)
@@ -283,9 +302,10 @@ fn method(l: &mut Lower, i: u32, to: &DynCall, given: &List[u32]) -> Result[void
         provider.pass_row(l, &mut args, i)?
     table := found.values[1]
     ret := l.b.ty[usize(i)]
-    results := if l.is_block(ret)?: [l.reference()] else: l.tys(ret)?
+    room := there(l, i, &mut args, ret, false)?
+    results := if room.is_some(): [] else if l.is_block(ret)?: [l.reference()] else: l.tys(ret)?
     by := dynamic.slot(l, to.family, to.slot, &to.steps, &mut args, table, &results)
-    called(l, i, by, &args, ret, false)?
+    called(l, i, by, &args, ret, room)?
     if l.b.ty[usize(i)] == pool.NEVER:
         return .Ok(())
     if found.loaded:

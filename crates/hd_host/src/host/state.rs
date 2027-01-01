@@ -1,7 +1,6 @@
 use hd_base::HashSet;
 use hd_host_abi::messages;
 use std::io::{BufRead, Write};
-use std::sync::atomic::AtomicU64;
 use std::time::{Duration, Instant};
 
 use hd_engine::Memory;
@@ -123,9 +122,6 @@ pub struct Host {
     /// `put_bytes` writes here and publishes `(ptr, len)` into `VmCtx`
     /// (`REPLY_PTR` / `REPLY_LEN`), removing `hd.x` growth and page caps.
     pub(crate) reply_buf: Vec<u8>,
-    /// The static data of a session's later native modules, whose addresses
-    /// their code and the program's values hold as long as the store lives.
-    pub(crate) session_data: Vec<Box<[AtomicU64]>>,
     /// The labels of the facts bodies running, innermost last
     /// (`hd:rt` `fact`): a panic report names the innermost.
     pub(crate) facts: Vec<String>,
@@ -336,7 +332,6 @@ impl Host {
             memory: None,
             guest_memory: GuestMemory::Linear,
             reply_buf: Vec::new(),
-            session_data: Vec::new(),
             facts: Vec::new(),
             reported: false,
             panic: None,

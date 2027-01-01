@@ -4,8 +4,9 @@
   (func $bound (param $k i64) (result i64) (local $t0 i32)
     ;; ...
     ;; 20 |     let mut tally = Tally { n: 0, name: "tally" }
+    local.get $t0
     i64.const 0
-    ;; ...
+    i64.store $heap offset=16
     local.get $t0
     i32.const 295 ;; &"tally"
     i32.store $heap offset=8

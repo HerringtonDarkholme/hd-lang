@@ -26,9 +26,12 @@ fn fetch!(key: string) -> string:
     pause!()
 > app/main/fetch
 >   release counted reference (last use)
+>   release string (last use)
 >   release counted reference (last use)
 >   release string (last use)
->   release string (last use)
+> app/main/fetch
+>   release string (cancelled)
+>   release counted reference (last use)
 > app/main/fetch
 >   release string (cancelled)
     key + "?"
@@ -36,28 +39,31 @@ fn fetch!(key: string) -> string:
 fn tagged!() -> usize $ Tag:
     pause!()
 > app/main/tagged
->   release counted reference (last use)
->   release counted reference (last use)
->   release string (last use)
-> app/main/tagged
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/tagged
 >   retain counted reference (stored)
+>   release counted reference (last use)
+>   retain counted reference (stored)
+>   release counted reference (last use)
+> app/main/tagged
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/tagged
 >   retain counted reference (stored)
     $.use(Tag).name().len()
+>   release string (last use)
 
 fn later!(key: string) -> usize:
     let mut pending = fetch(key)
 > app/main/later
 >   release string (last use)
+> app/main/later
+>   release string (cancelled)
+>   release counted reference (last use)
     pending!().len()
+>   release counted reference (last use)
+>   release Suspend[string] (last use)
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
 >   release Suspend[string] (cancelled)
->   release Suspend[string] (last use)
 
 fn blocking(key: string) -> usize:
     match block_on(fetch(key)):
@@ -83,8 +89,8 @@ fn bound!(s: string) -> usize:
 >   release counted reference (last use)
         tagged()
     pending!()
->   retain counted reference (stored)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release Suspend[usize] (cancelled)
 
@@ -100,7 +106,7 @@ fn pause!() -> void:
 > app/main/pause
 >   release counted reference (last use)
     step!()
->   retain counted reference (stored)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release Suspend[()] (cancelled)

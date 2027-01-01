@@ -19,9 +19,9 @@ app/main/read
   %7 = Store [*$11] %6 : ()
   %8 = Release %7 Operation #3 : ()
   %9 = Ref local [*$11 as #1 .0 *] : &Part
-  %10 = Drop [$11] : ()
-  %11 = LoanBegin %9 #0 : ()
-  %12 = LoanClose %11 transfer : ()
+  %10 = LoanBegin %9 #0 : ()
+  %11 = LoanClose %10 transfer : ()
+  %12 = Drop [$11] : ()
   %13 = Block %9 : &Part
   %14 = Closure #1 : fn(&mut (*Part?)) -> &Part
   %15 = Store [$4] %14 : ()
@@ -29,9 +29,9 @@ app/main/read
   %17 = Retain %24 Entry local $5 #0 : ()
   %18 = Drop [$5] : ()
   %19 = Ref local [*$1] : &Part
-  %20 = Drop [$1] : ()
-  %21 = LoanBegin %19 #0 : ()
-  %22 = LoanClose %21 transfer : ()
+  %20 = LoanBegin %19 #0 : ()
+  %21 = LoanClose %20 transfer : ()
+  %22 = Drop [$1] : ()
   %23 = Drop [$1] : ()
   %24 = Block %19 : &Part
   %25 = Closure #2 : fn(&Part) -> &Part

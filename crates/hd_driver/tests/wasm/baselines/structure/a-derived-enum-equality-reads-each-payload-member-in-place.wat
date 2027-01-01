@@ -3,373 +3,152 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"derive Eq for Seg.eq" (param $self i32) (param $other i32) (result i32) (local $value'2 i32) (local $w'2 i32) (local $value'1 i32) (local $w'1 i32) (local $t0 i32)
+  (func $"derive Eq for Seg.eq" (param $self i32) (param $other i32) (result i32) (local $w'3 i32) (local $value i32) (local $w'1 i32) (local $t0 i32) (local $w'2 i32)
     block
-      block
-        block
-          block
-            block
     ;; (no span)
-              local.get $self
-              i32.load $heap
-              br_if 0
-              block
-                block
-                  block
-                    local.get $other
-                    i32.load $heap
-                    i32.eqz
-                    br_if 2
-                    br 1
-                  end
-                end
-                block
-                  br 6
-                end
-              end
-              local.get $self
-              i32.const 8
-              i32.add
-              local.set $value'1
-              block
-                block
-                  block
-                    block
-                      block
-                        local.get $other
-                        i32.load $heap
-                        br_if 0
-                        local.get $other
-                        i32.const 8
-                        i32.add
-                        local.set $w'1
-                        br 1
-                      end
-                      call $rt:panic'1
-                      unreachable
-                    end
-                    block
-                      block
-                        block
-                          br 1
-                        end
-                      end
-                      block
-                        block
-                          block
-                            local.get $value'1
-                            f64.load $heap
-                            local.get $w'1
-                            f64.load $heap
-                            f64.eq
-                            br_if 2
-                            br 1
-                          end
-                        end
-                        block
-                          br 2
-                        end
-                      end
-                      local.get $value'1
-                      i32.const 8
-                      i32.add
-                      local.set $value'1
-                      block
-                        block
-                          block
-                            local.get $w'1
-                            i32.const 8
-                            i32.add
-                            local.set $w'1
-                            local.get $value'1
-                            f64.load $heap
-                            local.get $w'1
-                            f64.load $heap
-                            f64.eq
-                            br_if 2
-                            br 1
-                          end
-                        end
-                        block
-                          br 2
-                        end
-                      end
-                      i32.const 1
-                      local.set $value'2
-                    end
-                    local.get $value'2
-                    br_if 2
-                    br 1
-                  end
-                end
-                block
-                  br 6
-                end
-              end
-              br 1
-            end
-            block
-              block
-                block
-                  local.get $other
-                  i32.load $heap
-                  br_if 2
-                  br 1
-                end
-              end
-              block
-                br 5
-              end
-            end
-            local.get $self
-            i32.const 8
-            i32.add
-            local.set $value'2
-            block
-              block
-                block
-                  block
-                    block
-                      block
-                        local.get $other
-                        i32.load $heap
-                        br_if 0
-                        br 1
-                      end
-                      local.get $other
-                      i32.const 8
-                      i32.add
-                      local.set $w'2
-                      br 1
-                    end
-                    call $rt:panic'2
-                    unreachable
-                  end
-                  block
-                    block
-                      block
-                        br 1
-                      end
-                    end
-                    block
-                      block
-                        block
-                          local.get $value'2
-                          f64.load $heap
-                          local.get $w'2
-                          f64.load $heap
-                          f64.eq
-                          br_if 2
-                          br 1
-                        end
-                      end
-                      block
-                        br 2
-                      end
-                    end
-                    local.get $value'2
-                    i32.const 8
-                    i32.add
-                    local.set $value'2
-                    block
-                      block
-                        block
-                          local.get $w'2
-                          i32.const 8
-                          i32.add
-                          local.set $w'2
-                          local.get $value'2
-                          f64.load $heap
-                          local.get $w'2
-                          f64.load $heap
-                          f64.eq
-                          br_if 2
-                          br 1
-                        end
-                      end
-                      block
-                        br 2
-                      end
-                    end
-                    i32.const 1
-                    local.set $value'1
-                  end
-                  local.get $value'1
-                  br_if 2
-                  br 1
-                end
-              end
-              block
-                br 5
-              end
-            end
-            local.get $self
-            i32.const 24
-            i32.add
-            local.set $value'2
-            block
-              block
-                block
-                  block
-                    block
-                      block
-                        local.get $other
-                        i32.load $heap
-                        br_if 0
-                        br 1
-                      end
-                      local.get $other
-                      i32.const 24
-                      i32.add
-                      local.set $value'1
-                      br 1
-                    end
-                    call $rt:panic'2
-                    unreachable
-                  end
-                  block
-                    block
-                      block
-                        br 1
-                      end
-                    end
-                    block
-                      block
-                        block
-                          local.get $value'2
-                          f64.load $heap
-                          local.get $value'1
-                          f64.load $heap
-                          f64.eq
-                          br_if 2
-                          br 1
-                        end
-                      end
-                      block
-                        br 2
-                      end
-                    end
-                    local.get $value'2
-                    i32.const 8
-                    i32.add
-                    local.set $value'2
-                    block
-                      block
-                        block
-                          local.get $value'1
-                          i32.const 8
-                          i32.add
-                          local.set $value'1
-                          local.get $value'2
-                          f64.load $heap
-                          local.get $value'1
-                          f64.load $heap
-                          f64.eq
-                          br_if 2
-                          br 1
-                        end
-                      end
-                      block
-                        br 2
-                      end
-                    end
-                    i32.const 1
-                    local.set $w'1
-                  end
-                  local.get $w'1
-                  br_if 2
-                  br 1
-                end
-              end
-              block
-                br 5
-              end
-            end
-            local.get $self
-            i32.const 40
-            i32.add
-            local.set $self
-            block
-              block
-                block
-                  block
-                    block
-                      block
-                        local.get $other
-                        i32.load $heap
-                        br_if 0
-                        br 1
-                      end
-                      local.get $other
-                      i32.const 40
-                      i32.add
-                      local.set $other
-                      br 1
-                    end
-                    call $rt:panic'2
-                    unreachable
-                  end
-                  block
-                    block
-                      block
-                        br 1
-                      end
-                    end
-                    block
-                      block
-                        block
-                          local.get $self
-                          f64.load $heap
-                          local.get $other
-                          f64.load $heap
-                          f64.eq
-                          br_if 2
-                          br 1
-                        end
-                      end
-                      block
-                        br 2
-                      end
-                    end
-                    local.get $self
-                    i32.const 8
-                    i32.add
-                    local.set $self
-                    block
-                      block
-                        block
-                          local.get $other
-                          i32.const 8
-                          i32.add
-                          local.set $other
-                          local.get $self
-                          f64.load $heap
-                          local.get $other
-                          f64.load $heap
-                          f64.eq
-                          br_if 2
-                          br 1
-                        end
-                      end
-                      block
-                        br 2
-                      end
-                    end
-                    i32.const 1
-                    local.set $t0
-                  end
-                  local.get $t0
-                  br_if 2
-                  br 1
-                end
-              end
-              block
-                br 5
-              end
-            end
-          end
-          br 1
+      local.get $self
+      i32.load $heap
+      i32.eqz
+      if
+        local.get $other
+        i32.load $heap
+        br_if 1
+        local.get $self
+        i32.const 8
+        i32.add
+        local.tee $value
+        local.get $other
+        i32.load $heap
+        if
+          call $rt:panic'1
+          unreachable
         end
+        local.get $other
+        i32.const 8
+        i32.add
+        local.set $w'1
+        f64.load $heap
+        local.get $w'1
+        f64.load $heap
+        f64.eq
+        if
+          local.get $value
+          f64.load $heap offset=8
+          local.get $w'1
+          f64.load $heap offset=8
+          f64.eq
+          if
+            i32.const 1
+            local.set $w'2
+          end
+        end
+        local.get $w'2
+        i32.eqz
+        br_if 1
+      else
+        local.get $other
+        i32.load $heap
+        i32.eqz
+        br_if 1
+        local.get $self
+        i32.const 8
+        i32.add
+        local.tee $w'2
+        local.get $other
+        i32.load $heap
+        i32.eqz
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $other
+        i32.const 8
+        i32.add
+        local.set $w'3
+        f64.load $heap
+        local.get $w'3
+        f64.load $heap
+        f64.eq
+        if
+          local.get $w'2
+          f64.load $heap offset=8
+          local.get $w'3
+          f64.load $heap offset=8
+          f64.eq
+          if
+            i32.const 1
+            local.set $value
+          end
+        end
+        local.get $value
+        i32.eqz
+        br_if 1
+        local.get $self
+        i32.const 24
+        i32.add
+        local.tee $value
+        local.get $other
+        i32.load $heap
+        i32.eqz
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $other
+        i32.const 24
+        i32.add
+        local.set $w'2
+        f64.load $heap
+        local.get $w'2
+        f64.load $heap
+        f64.eq
+        if
+          local.get $value
+          f64.load $heap offset=8
+          local.get $w'2
+          f64.load $heap offset=8
+          f64.eq
+          if
+            i32.const 1
+            local.set $w'1
+          end
+        end
+        local.get $w'1
+        i32.eqz
+        br_if 1
+        local.get $self
+        i32.const 40
+        i32.add
+        local.tee $self
+        local.get $other
+        i32.load $heap
+        i32.eqz
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $other
+        i32.const 40
+        i32.add
+        local.set $other
+        f64.load $heap
+        local.get $other
+        f64.load $heap
+        f64.eq
+        if
+          local.get $self
+          f64.load $heap offset=8
+          local.get $other
+          f64.load $heap offset=8
+          f64.eq
+          if
+            i32.const 1
+            local.set $t0
+          end
+        end
+        local.get $t0
+        i32.eqz
+        br_if 1
       end
       i32.const 1
       return

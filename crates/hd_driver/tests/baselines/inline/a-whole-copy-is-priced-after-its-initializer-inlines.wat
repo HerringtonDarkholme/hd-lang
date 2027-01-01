@@ -5,36 +5,35 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $partial (param $seed i64) (param $value i64) (result i64)
-    ;; 46 |     let mut state = fresh(seed, value)
-    local.get $seed
     ;; 47 |     state.update(value)
+    local.get $seed
     i64.const 31
     i64.mul
     local.get $value
     i64.add
-    ;; 46 |     let mut state = fresh(seed, value)
     local.get $seed
     local.get $value
-    ;; 47 |     state.update(value)
     i64.add
     ;; 48 |     state.pair.left + state.pair.right
     i64.add
   )
-  (func $"impl State.update" (param $self i32) (param $value i64) (local $old.mode i32) (local $old.count i32) (local $old.pair.left i64) (local $old.pair.right i64)
+  (func $"impl State.update" (param $self i32) (param $value i64) (local $old.mode'2 i32) (local $old.count i32) (local $old.mode'1 i32) (local $old.pair.left i64) (local $old.pair.right i64)
     ;; 21 |         let old = *self
     local.get $self
     i32.load $heap offset=16
+    local.tee $old.mode'1
+    local.set $old.mode'2
     local.get $self
     i32.load $heap offset=20
+    local.set $old.count
     local.get $self
     i64.load $heap
+    local.set $old.pair.left
     local.get $self
     i64.load $heap offset=8
     local.set $old.pair.right
-    local.set $old.pair.left
-    local.set $old.count
-    local.tee $old.mode
     ;; 22 |         if old.mode == 0:
+    local.get $old.mode'1
     i32.eqz
     if
     ;; 23 |             self.pair.left = old.pair.left * 31 + value
@@ -45,10 +44,9 @@
       local.get $value
       i64.add
       i64.store $heap
-    ;; 22 |         if old.mode == 0:
-    else
     ;; 24 |         else if old.mode == 1:
-      local.get $old.mode
+    else
+      local.get $old.mode'2
       i32.const 1
       i32.eq
       if
@@ -60,10 +58,9 @@
         i64.const 1099511628211
         i64.mul
         i64.store $heap
-    ;; 24 |         else if old.mode == 1:
-      else
     ;; 26 |         else if old.mode == 2:
-        local.get $old.mode
+      else
+        local.get $old.mode'2
         i32.const 2
         i32.eq
         if
@@ -75,10 +72,9 @@
           local.get $value
           i64.xor
           i64.store $heap
-    ;; 26 |         else if old.mode == 2:
-        else
     ;; 28 |         else if old.mode == 3:
-          local.get $old.mode
+        else
+          local.get $old.mode'2
           i32.const 3
           i32.eq
           if
@@ -92,10 +88,9 @@
             i64.const 2862933555777941757
             i64.mul
             i64.store $heap
-    ;; 28 |         else if old.mode == 3:
-          else
     ;; 30 |         else if old.mode == 4:
-            local.get $old.mode
+          else
+            local.get $old.mode'2
             i32.const 4
             i32.eq
             if
@@ -109,9 +104,8 @@
               i64.const 3202034522624059733
               i64.mul
               i64.store $heap
-    ;; 30 |         else if old.mode == 4:
-            else
     ;; 33 |             self.pair.left = old.pair.left + value * 3
+            else
               local.get $self
               local.get $old.pair.left
               local.get $value
@@ -119,26 +113,22 @@
               i64.mul
               i64.add
               i64.store $heap
-    ;; 30 |         else if old.mode == 4:
-            end
-    ;; 28 |         else if old.mode == 3:
-          end
-    ;; 26 |         else if old.mode == 2:
-        end
-    ;; 24 |         else if old.mode == 1:
-      end
-    ;; 22 |         if old.mode == 0:
-    end
     ;; 34 |         if old.count > 8:
+            end
+          end
+        end
+      end
+    end
     local.get $old.count
     i32.const 8
     i32.gt_u
     if
     ;; 35 |             self.pair.left = self.pair.left ^ (self.pair.left >> 29)
       local.get $self
-      local.get $self
       i64.load $heap
-      local.tee $value
+      local.set $value
+      local.get $self
+      local.get $value
       local.get $value
       i64.const 29
       i64.shr_u
@@ -153,17 +143,17 @@
       i64.store $heap
     ;; 37 |             self.pair.left = self.pair.left ^ (self.pair.left >> 32)
       local.get $self
-      local.get $self
       i64.load $heap
-      local.tee $value
+      local.set $value
+      local.get $self
+      local.get $value
       local.get $value
       i64.const 32
       i64.shr_u
       i64.xor
       i64.store $heap
-    ;; 34 |         if old.count > 8:
-    end
     ;; 38 |         self.pair.right = old.pair.left + old.pair.right
+    end
     local.get $self
     local.get $old.pair.left
     local.get $old.pair.right
@@ -178,14 +168,12 @@
     local.get $right
   )
   (func $constant (param $value i64) (result i64)
-    ;; 41 |     let mut state = fresh(3, 4)
-    i64.const 93
     ;; 42 |     state.update(value)
+    i64.const 93
     local.get $value
     i64.add
-    ;; 41 |     let mut state = fresh(3, 4)
-    i64.const 7
     ;; 43 |     state.pair.left + state.pair.right
+    i64.const 7
     i64.add
   )
   (func $changed (param $mode i32) (param $value i64) (result i64) (local $t0 i32)

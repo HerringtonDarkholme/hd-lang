@@ -88,7 +88,7 @@ mod cache_section_tests {
         let sections = cache_sections(&entry, key, toolchain).expect("valid entry");
         assert_eq!(sections.len(), 3);
         for section in &sections {
-            assert!(Arc::ptr_eq(section.backing(), &entry));
+            assert!(std::ptr::eq(section.backing(), &raw const *entry));
         }
         assert_eq!(sections[0].as_ref(), b"first");
         assert_eq!(sections[1].as_ref(), b"");

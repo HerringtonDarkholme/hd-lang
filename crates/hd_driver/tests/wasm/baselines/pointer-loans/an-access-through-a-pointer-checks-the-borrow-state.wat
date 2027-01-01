@@ -11,143 +11,109 @@
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $lend_lead (param $t i32) (param $other i32) (local $t1 i32) (local $held i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32)
+  (func $lend_lead (param $t i32) (param $other i32) (local $held i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 30 |     held := &mut t.lead
-    block
-      local.get $t
-      i32.const 4
-      i32.sub
-      local.tee $held
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      local.get $t0
-      i32.ne
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $t
-      local.get $t1
-      if
-        local.get $t1
-        local.get $t1
-        i32.load $heap
-        i32.const 2097152
-        i32.sub
-        i32.store $heap
-        local.get $t0
-        i32.const 2097152
-        i32.sub
-        local.set $t0
-      end
-      local.get $held
-      local.tee $t1
-      local.get $t1
-      i32.load $heap
-      i32.const 2097152
-      i32.add
-      i32.store $heap
-      local.get $t0
-      i32.const 2097152
-      i32.add
-      local.set $t0
-      local.set $held
-    ;; 31 |     other.lead = box(User { name: "d", age: +0 })
-      i32.const 593 ;; &"d"
-      i32.const 1
-      i32.const 0
-      local.set $t2
-      local.set $t3
-      local.set $t4
-    ;; 30 |     held := &mut t.lead
-      i32.const 12
-      i32.const 1
-      call $rt:new/class-2
-      local.tee $t5
-    ;; 31 |     other.lead = box(User { name: "d", age: +0 })
-      local.get $t4
-      i32.store $heap
-      local.get $t5
-      local.get $t3
-      i32.store $heap offset=4
-      local.get $t5
-      local.get $t2
-      i32.store $heap offset=8
-      local.get $t5
-      local.set $t2
-      i32.const 0
-      local.set $t5
-      local.get $other
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $other
-      i32.load $heap
-      local.get $other
-      local.get $t2
-      i32.store $heap
-      call $rt:release_known
-    ;; 32 |     *held = box(User { name: "c", age: +0 })
-      i32.const 594 ;; &"c"
-      i32.const 1
-      i32.const 0
-      local.set $t2
-      local.set $t3
-      local.set $t4
-    ;; 30 |     held := &mut t.lead
-      i32.const 12
-      i32.const 1
-      call $rt:new/class-2
-      local.tee $t5
-    ;; 32 |     *held = box(User { name: "c", age: +0 })
-      local.get $t4
-      i32.store $heap
-      local.get $t5
-      local.get $t3
-      i32.store $heap offset=4
-      local.get $t5
-      local.get $t2
-      i32.store $heap offset=8
-      local.get $t5
-      local.set $t2
-      i32.const 0
-      local.set $t5
-      local.get $held
-      i32.load $heap
-      local.get $held
-      local.get $t2
-      i32.store $heap
-      call $rt:release_known
-      local.get $t1
-      if
-        local.get $t1
-        local.get $t1
-        i32.load $heap
-        i32.const 2097152
-        i32.sub
-        i32.store $heap
-        local.get $t0
-        i32.const 2097152
-        i32.sub
-        local.set $t0
-        i32.const 0
-        local.set $t1
-      end
-    ;; 30 |     held := &mut t.lead
-      i32.const 0
-      local.set $held
-      local.get $t
-      call $rt:release_known
-      local.get $other
-      call $rt:release_known
+    local.get $t
+    i32.const 4
+    i32.sub
+    local.tee $t0
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    if
+      call $rt:panic'1
+      unreachable
     end
+    local.get $t
+    local.set $held
+    local.get $t1
+    if
+      local.get $t1
+      local.get $t1
+      i32.load $heap
+      i32.const 2097152
+      i32.sub
+      i32.store $heap
+    end
+    local.get $t0
+    local.set $t1
+    local.get $t0
+    local.get $t0
+    i32.load $heap
+    i32.const 2097152
+    i32.add
+    i32.store $heap
+    i32.const 12
+    i32.const 1
+    call $rt:new/class-2
+    local.tee $t0
+    ;; 31 |     other.lead = box(User { name: "d", age: +0 })
+    i32.const 593 ;; &"d"
+    i32.store $heap
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=4
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=8
+    local.get $other
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    local.get $other
+    i32.load $heap
+    local.set $t2
+    local.get $other
+    local.get $t0
+    i32.store $heap
+    local.get $t2
+    call $rt:release_known
+    ;; 30 |     held := &mut t.lead
+    i32.const 12
+    i32.const 1
+    call $rt:new/class-2
+    local.tee $t2
+    ;; 32 |     *held = box(User { name: "c", age: +0 })
+    i32.const 594 ;; &"c"
+    i32.store $heap
+    local.get $t2
+    i32.const 1
+    i32.store $heap offset=4
+    local.get $t2
+    i32.const 0
+    i32.store $heap offset=8
+    local.get $held
+    i32.load $heap
+    local.set $t0
+    local.get $held
+    local.get $t2
+    i32.store $heap
+    local.get $t0
+    call $rt:release_known
+    local.get $t1
+    if
+      local.get $t1
+      local.get $t1
+      i32.load $heap
+      i32.const 2097152
+      i32.sub
+      i32.store $heap
+      i32.const 0
+      local.set $t1
+    ;; 30 |     held := &mut t.lead
+    end
+    i32.const 0
+    local.set $held
+    local.get $t
+    call $rt:release_known
+    local.get $other
+    call $rt:release_known
   )
   (func $plain (param $p i32)
     ;; 47 |     p.name = "b"
@@ -202,292 +168,276 @@
   )
   (func $read (param $t i32) (result i32) (local $t0 i32)
     ;; 38 |     t.lead.age
-    block
-      local.get $t
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 2097152
-      i32.and
-      if
-        call $rt:panic'3
-        unreachable
-      end
-      local.get $t
-      i32.load $heap
-      local.tee $t0
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 2097152
-      i32.and
-      if
-        call $rt:panic'4
-        unreachable
-      end
-      local.get $t0
-      i32.load $heap offset=8
-      local.get $t
-      call $rt:release_known
-      local.set $t
+    local.get $t
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    if
+      call $rt:panic'3
+      unreachable
     end
     local.get $t
+    i32.load $heap
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    if
+      call $rt:panic'4
+      unreachable
+    end
+    local.get $t
+    i32.load $heap
+    i32.load $heap offset=8
+    local.set $t0
+    local.get $t
+    call $rt:release_known
+    local.get $t0
   )
-  (func $lend (param $t i32) (param $other i32) (result i32 i32) (local $held i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $lend (param $t i32) (param $other i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $held i32) (local $t3 i32)
     ;; 20 |     held := &t.lead.name
-    block
-      local.get $t
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 2097152
-      i32.and
-      if
-        call $rt:panic'3
-        unreachable
-      end
-      local.get $t
-      i32.load $heap
-      local.tee $t0
-      i32.const 4
-      i32.sub
-      local.tee $t1
-      i32.load $heap
-      i32.const 2097152
-      i32.and
-      local.get $t2
-      i32.const 2097152
-      i32.and
-      i32.ne
-      if
-        call $rt:panic'4
-        unreachable
-      end
-      local.get $t0
-      local.get $held
-      if
-        local.get $held
-        i32.load $heap
-        local.tee $t0
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
-        if
-          local.get $held
-          call $loan_unshare
-        else
-          local.get $held
-          local.get $t0
-          i32.const 65536
-          i32.sub
-          i32.store $heap
-        end
-        local.get $t2
-        i32.const 65536
-        i32.sub
-        local.set $t2
-      end
+    local.get $t
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    if
+      call $rt:panic'3
+      unreachable
+    end
+    local.get $t
+    i32.load $heap
+    i32.const 4
+    i32.sub
+    local.tee $t0
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    local.get $t1
+    i32.const 2097152
+    i32.and
+    i32.ne
+    if
+      call $rt:panic'4
+      unreachable
+    end
+    local.get $t
+    i32.load $heap
+    local.set $held
+    local.get $t2
+    if
       local.get $t1
-      local.tee $held
+      i32.const 65536
+      i32.sub
+      local.set $t1
+      local.get $t2
       i32.load $heap
-      local.tee $t0
+      local.tee $t3
       i32.const 2031616
       i32.and
       i32.const 2031616
       i32.eq
       if
-        local.get $held
-        call $loan_share
+        local.get $t2
+        call $loan_unshare
       else
-        local.get $held
-        local.get $t0
+        local.get $t2
+        local.get $t3
         i32.const 65536
-        i32.add
+        i32.sub
         i32.store $heap
       end
-      local.get $t2
+    end
+    local.get $t0
+    local.set $t2
+    local.get $t1
+    i32.const 65536
+    i32.add
+    local.set $t1
+    local.get $t0
+    i32.load $heap
+    local.tee $t3
+    i32.const 2031616
+    i32.and
+    i32.const 2031616
+    i32.eq
+    if
+      local.get $t0
+      call $loan_share
+    else
+      local.get $t0
+      local.get $t3
       i32.const 65536
       i32.add
-      local.set $t2
-    ;; 21 |     other.name = "b"
-      local.get $other
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $other
-      i32.const 595 ;; &"b"
-      i32.const 1
-      local.set $t0
-      local.set $t1
-      i32.load $heap
-      local.get $other
-      i32.load $heap offset=4
-      local.set $t3
-      local.get $other
-      local.get $t1
       i32.store $heap
-      local.get $other
-      local.get $t0
-      i32.store $heap offset=4
-      call $rt:release_ref
+    end
+    ;; 21 |     other.name = "b"
+    local.get $other
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $other
+    i32.load $heap
+    local.set $t0
+    local.get $other
+    i32.const 595 ;; &"b"
+    i32.store $heap
+    local.get $other
+    i32.const 1
+    i32.store $heap offset=4
+    local.get $t0
+    call $rt:release_ref
     ;; 22 |     *held
-      local.tee $t0
+    local.get $held
+    i32.load $heap
+    local.set $t0
+    local.get $held
+    i32.load $heap offset=4
+    local.set $t3
+    local.get $t0
+    call $retain
+    local.get $t2
+    if
+      local.get $t1
+      i32.const 65536
+      i32.sub
+      local.set $t1
+      local.get $t2
       i32.load $heap
-      local.get $t0
-      i32.load $heap offset=4
-      local.set $t0
-      local.tee $t1
-      call $retain
-      local.get $held
+      local.tee $held
+      i32.const 2031616
+      i32.and
+      i32.const 2031616
+      i32.eq
       if
-        local.get $held
-        i32.load $heap
-        local.tee $t3
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
-        if
-          local.get $held
-          call $loan_unshare
-        else
-          local.get $held
-          local.get $t3
-          i32.const 65536
-          i32.sub
-          i32.store $heap
-        end
         local.get $t2
+        call $loan_unshare
+      else
+        local.get $t2
+        local.get $held
         i32.const 65536
         i32.sub
-        local.set $t2
-        i32.const 0
-        local.set $held
-      end
-    ;; 20 |     held := &t.lead.name
-      i32.const 0
-      local.set $held
-      local.get $t
-      call $rt:release_known
-      local.get $other
-      call $rt:release_known
-    end
-    local.get $t1
-    local.get $t0
-  )
-  (func $lend_mut (param $t i32) (param $other i32) (local $held i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
-    ;; 25 |     held := &mut t.lead.age
-    block
-      local.get $t
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 2097152
-      i32.and
-      if
-        call $rt:panic'3
-        unreachable
-      end
-      local.get $t
-      i32.load $heap
-      local.tee $t0
-      i32.const 4
-      i32.sub
-      local.tee $t1
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      local.get $t2
-      i32.ne
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.get $held
-      if
-        local.get $held
-        local.get $held
-        i32.load $heap
-        i32.const 2097152
-        i32.sub
         i32.store $heap
-        local.get $t2
-        i32.const 2097152
-        i32.sub
-        local.set $t2
       end
-      local.get $t1
-      local.tee $held
-      local.get $held
-      i32.load $heap
-      i32.const 2097152
-      i32.add
-      i32.store $heap
-      local.get $t2
-      i32.const 2097152
-      i32.add
+      i32.const 0
       local.set $t2
-    ;; 26 |     other.age = +4
-      i32.const 4
-      local.get $other
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.set $t0
-      local.get $other
-      i32.load $heap offset=8
-      local.set $t1
-      local.get $other
-      local.get $t0
-      i32.store $heap offset=8
-    ;; 27 |     *held = +1
-      i32.const 1
-      local.set $t0
-      local.tee $t1
-      i32.load $heap
-      local.set $t3
-      local.get $t1
-      local.get $t0
-      i32.store $heap
-      local.get $held
-      if
-        local.get $held
-        local.get $held
-        i32.load $heap
-        i32.const 2097152
-        i32.sub
-        i32.store $heap
-        local.get $t2
-        i32.const 2097152
-        i32.sub
-        local.set $t2
-        i32.const 0
-        local.set $held
-      end
-    ;; 25 |     held := &mut t.lead.age
-      i32.const 0
-      local.set $held
-      local.get $t
-      call $rt:release_known
-      local.get $other
-      call $rt:release_known
+    ;; 20 |     held := &t.lead.name
     end
+    i32.const 0
+    local.set $held
+    local.get $t
+    call $rt:release_known
+    local.get $other
+    call $rt:release_known
+    local.get $t0
+    local.get $t3
+  )
+  (func $lend_mut (param $t i32) (param $other i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $held i32)
+    ;; 25 |     held := &mut t.lead.age
+    local.get $t
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    if
+      call $rt:panic'3
+      unreachable
+    end
+    local.get $t
+    i32.load $heap
+    i32.const 4
+    i32.sub
+    local.tee $t0
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    local.get $t1
+    i32.ne
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t
+    i32.load $heap
+    i32.const 8
+    i32.add
+    local.set $held
+    local.get $t2
+    if
+      local.get $t1
+      i32.const 2097152
+      i32.sub
+      local.set $t1
+      local.get $t2
+      local.get $t2
+      i32.load $heap
+      i32.const 2097152
+      i32.sub
+      i32.store $heap
+    end
+    local.get $t0
+    local.set $t2
+    local.get $t1
+    i32.const 2097152
+    i32.add
+    local.set $t1
+    local.get $t0
+    local.get $t0
+    i32.load $heap
+    i32.const 2097152
+    i32.add
+    i32.store $heap
+    ;; 26 |     other.age = +4
+    local.get $other
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $other
+    i32.const 4
+    i32.store $heap offset=8
+    ;; 27 |     *held = +1
+    local.get $held
+    i32.const 1
+    i32.store $heap
+    local.get $t2
+    if
+      local.get $t1
+      i32.const 2097152
+      i32.sub
+      local.set $t1
+      local.get $t2
+      local.get $t2
+      i32.load $heap
+      i32.const 2097152
+      i32.sub
+      i32.store $heap
+      i32.const 0
+      local.set $t2
+    ;; 25 |     held := &mut t.lead.age
+    end
+    i32.const 0
+    local.set $held
+    local.get $t
+    call $rt:release_known
+    local.get $other
+    call $rt:release_known
   )
   (func $set (param $slot i32)
     ;; 44 |     *slot = +3

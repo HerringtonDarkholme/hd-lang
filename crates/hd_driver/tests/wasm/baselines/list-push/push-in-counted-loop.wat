@@ -3,80 +3,78 @@
   (import "fixture" "rt:memory_fill/0/0" (func $rt:memory_fill/0/0 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $fill (param $n i32) (result i32 i32 i32) (local $alignment i32) (local $flags.buffer.capacity i32) (local $flags.len i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $flags i32)
+  (func $fill (param $n i32) (result i32 i32 i32) (local $flags.buffer.ptr i32) (local $flags.buffer.capacity i32) (local $flags.len i32) (local $t1 i32) (local $size i32) (local $t2 i32) (local $t0 i64)
     ;; ...
     ;; 6 |     for _ in 0..n:
-    i32.const 0
-    local.tee $t0
-    local.tee $t1
     local.get $n
-    i32.lt_u
     if
       local.get $n
       i64.extend_i32_u
-      local.get $t1
-      i64.extend_i32_u
-      i64.sub
-      local.set $t2
+      local.set $t0
       i32.const 0
-      local.get $t2
+      local.get $t0
       i64.const 0
       i64.le_u
       i32.and
       if
-        local.get $t2
+        local.get $t0
         i32.wrap_i64
         local.set $flags.len
-        local.get $alignment
+        i32.const 1
         i32.const 1
         local.get $flags.len
         call $rt:memory_fill/0/0
         local.get $n
-        local.set $t0
+        local.set $t1
       end
     end
-    block
-      loop
-        local.get $t0
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t0
+    loop
+      local.get $t1
+      local.get $n
+      i32.lt_u
+      if
+        local.get $t1
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t1
     ;; 7 |         flags.push(true)
-        local.get $flags.buffer.capacity
         local.get $flags.len
-        i32.le_u
+        local.set $size
+        local.get $flags.len
+        local.get $flags.buffer.capacity
+        i32.ge_u
         if
-          local.get $flags
-          local.get $alignment
-          i32.store $heap
-          local.get $flags
+          local.get $t2
+          local.get $flags.buffer.ptr
+          i32.store $heap offset=8
+          local.get $t2
           local.get $flags.buffer.capacity
-          i32.store $heap offset=4
-          local.get $flags
+          i32.store $heap offset=12
+          local.get $t2
+          i32.const 8
+          i32.add
           i32.const 0
           call_indirect $table0 (param i32)
-          local.get $flags
-          i32.load $heap
-          local.get $flags
-          i32.load $heap offset=4
+          local.get $t2
+          i32.load $heap offset=8
+          local.get $t2
+          i32.load $heap offset=12
+          local.set $flags.len
+          local.set $flags.buffer.ptr
+          local.get $flags.len
           local.set $flags.buffer.capacity
-          local.set $alignment
         end
-        local.get $alignment
-        local.get $flags.len
+        local.get $flags.buffer.ptr
+        local.get $size
         i32.add
         i32.const 1
         i32.store8 $heap
-        local.get $flags.len
+        local.get $size
         i32.const 1
         i32.add
         local.set $flags.len
     ;; 6 |     for _ in 0..n:
-        br 0
+        br 1
       end
     end
     ;; ...

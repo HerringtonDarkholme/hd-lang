@@ -11,27 +11,26 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "release_value[std.rt.memory.Buffer[i64]]" (func $"release_value[std.rt.memory.Buffer[i64]]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $escaping (result i64) (local $count i32) (local $held.run.1 i32)
+  (func $escaping (result i64) (local $t0 i32) (local $held.run.1 i32)
     ;; 47 |     let count: i64 = 0
     i32.const 8
     i32.const 0
     call $rt:new
-    local.tee $count
+    local.tee $t0
     i64.const 0
     i64.store $heap
     ;; 48 |     let mut held = keep(fn(x: i64): count += x + 1)
-    local.get $count
+    local.get $t0
     if
-      local.get $count
+      local.get $t0
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $count
+        local.get $t0
         call $rt:retain_known
       else
         call $skipped_test
@@ -39,12 +38,12 @@
     else
       call $skipped_test
     end
-    i32.const 1
-    local.get $count
+    i32.const 0
+    local.get $t0
     call $"keep[escaping#closure1]"
     local.tee $held.run.1
-    ;; 49 |     drive(held.run, 4)
     i64.const 4
+    ;; 49 |     drive(held.run, 4)
     call $"drive[escaping#closure1]"
     ;; 50 |     (held.run)(100)
     local.get $held.run.1
@@ -69,17 +68,17 @@
       call $skipped_test
     end
     ;; 51 |     count
-    local.get $count
+    local.get $t0
     i64.load $heap
     ;; 47 |     let count: i64 = 0
-    local.get $count
+    local.get $t0
     if
-      local.get $count
+      local.get $t0
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $count
+        local.get $t0
         call $rt:release_known
       else
         call $skipped_test
@@ -88,24 +87,24 @@
       call $skipped_test
     end
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value'1 i64) (local $value'2 i64) (local $width'1 i32) (local $value'3 i64) (local $width'2 i32) (local $value'4 i64) (local $width'3 i32) (local $value'5 i64) (local $width'4 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $destination'1 i32) (local $at'1 i32) (local $t5 i32) (local $destination'2 i32) (local $at'2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $width'1 i32) (local $width'2 i32) (local $width'3 i32) (local $destination'1 i32) (local $offset'4 i32) (local $destination'2 i32) (local $t0 i32) (local $width'4 i32) (local $offset'1 i32) (local $offset'2 i32) (local $offset'3 i32) (local $result.1'1 i32) (local $result.1'2 i32) (local $value'2 i64) (local $value'1 i64) (local $value'3 i64) (local $value'4 i64) (local $remaining i64)
     ;; 81 |     println("${written_then_read()} ${shared_by_two()} ${escaping()}")
     call $written_then_read
     local.tee $value'1
-    local.tee $value'2
-    local.tee $value'3
+    local.set $value'2
+    local.get $value'1
     i64.const 0
     i64.lt_s
     if (result i64)
       i64.const 0
-      local.get $value'3
+      local.get $value'1
       i64.const 1
       i64.add
       i64.sub
       i64.const 1
       i64.add
     else
-      local.get $value'3
+      local.get $value'1
     end
     call $unsigned_width
     local.get $value'2
@@ -115,20 +114,20 @@
     local.set $width'1
     call $shared_by_two
     local.tee $value'2
-    local.tee $value'3
-    local.tee $value'4
+    local.set $value'3
+    local.get $value'2
     i64.const 0
     i64.lt_s
     if (result i64)
       i64.const 0
-      local.get $value'4
+      local.get $value'2
       i64.const 1
       i64.add
       i64.sub
       i64.const 1
       i64.add
     else
-      local.get $value'4
+      local.get $value'2
     end
     call $unsigned_width
     local.get $value'3
@@ -138,20 +137,20 @@
     local.set $width'2
     call $escaping
     local.tee $value'3
-    local.tee $value'4
-    local.tee $value'5
+    local.set $value'4
+    local.get $value'3
     i64.const 0
     i64.lt_s
     if (result i64)
       i64.const 0
-      local.get $value'5
+      local.get $value'3
       i64.const 1
       i64.add
       i64.sub
       i64.const 1
       i64.add
     else
-      local.get $value'5
+      local.get $value'3
     end
     call $unsigned_width
     local.get $value'4
@@ -160,28 +159,28 @@
     i32.add
     local.set $width'3
     local.get $width'1
+    local.tee $width'4
     i32.const 1
     i32.add
-    local.tee $width'4
+    local.tee $offset'1
     local.get $width'2
     i32.add
-    local.tee $t0
+    local.tee $offset'2
     i32.const 1
     i32.add
-    local.tee $t1
+    local.tee $offset'3
     local.get $width'3
     i32.add
-    local.tee $t2
+    local.tee $result.1'1
     i32.const 24 ;; &""
-    local.set $t3
-    if
-      local.get $t2
-      call $rt:str
-      local.set $t3
-    end
-    local.get $t3
-    local.tee $t4
     local.set $destination'1
+    if
+      local.get $result.1'1
+      call $rt:str
+      local.set $destination'1
+    end
+    local.get $destination'1
+    local.set $offset'4
     local.get $value'1
     i64.const 0
     i64.lt_s
@@ -200,30 +199,28 @@
     local.get $destination'1
     local.get $width'1
     i32.add
-    local.set $at'1
-    block
-      loop
-        local.get $at'1
-        i32.const 1
-        i32.sub
-        local.tee $at'1
-        local.get $value'4
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'4
-        i64.const 10
-        i64.div_u
-        local.tee $value'4
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    local.set $width'1
+    loop
+      local.get $width'1
+      i32.const 1
+      i32.sub
+      local.tee $width'1
+      local.get $value'4
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $value'4
+      i64.const 10
+      i64.div_u
+      local.tee $value'4
+      i64.const 0
+      i64.ne
+      br_if 0
     end
     local.get $value'1
     i64.const 0
@@ -233,13 +230,13 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t4
-    local.get $width'1
+    local.get $offset'4
+    local.get $width'4
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t4
-    local.get $width'4
+    local.get $offset'4
+    local.get $offset'1
     i32.add
     local.set $width'1
     local.get $value'2
@@ -261,29 +258,27 @@
     local.get $width'2
     i32.add
     local.set $width'2
-    block
-      loop
-        local.get $width'2
-        i32.const 1
-        i32.sub
-        local.tee $width'2
-        local.get $value'1
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'1
-        i64.const 10
-        i64.div_u
-        local.tee $value'1
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    loop
+      local.get $width'2
+      i32.const 1
+      i32.sub
+      local.tee $width'2
+      local.get $value'1
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $value'1
+      i64.const 10
+      i64.div_u
+      local.tee $value'1
+      i64.const 0
+      i64.ne
+      br_if 0
     end
     local.get $value'2
     i64.const 0
@@ -293,13 +288,13 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t4
-    local.get $t0
+    local.get $offset'4
+    local.get $offset'2
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t4
-    local.get $t1
+    local.get $offset'4
+    local.get $offset'3
     i32.add
     local.set $width'1
     local.get $value'3
@@ -321,29 +316,27 @@
     local.get $width'3
     i32.add
     local.set $width'2
-    block
-      loop
-        local.get $width'2
-        i32.const 1
-        i32.sub
-        local.tee $width'2
-        local.get $value'1
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'1
-        i64.const 10
-        i64.div_u
-        local.tee $value'1
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    loop
+      local.get $width'2
+      i32.const 1
+      i32.sub
+      local.tee $width'2
+      local.get $value'1
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $value'1
+      i64.const 10
+      i64.div_u
+      local.tee $value'1
+      i64.const 0
+      i64.ne
+      br_if 0
     end
     local.get $value'3
     i64.const 0
@@ -353,17 +346,23 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t3
-    local.get $t2
+    local.get $destination'1
+    local.get $result.1'1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t3
-    global.get $heap_floor
-    i32.ge_u
+    local.get $destination'1
     if
-      local.get $t3
-      call $rt:release_known
+      local.get $destination'1
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $destination'1
+        call $rt:release_known
+      else
+        call $skipped_test
+      end
     else
       call $skipped_test
     end
@@ -393,117 +392,66 @@
     i32.const 3
     call $sum_counted
     local.set $width'1
+    local.set $value'1
+    local.get $width'1
+    local.set $width'2
     ;; 83 |     let (bumped, calls) = sum_bumped([3, 4, 5])
     i32.const 32
     call $allocate
-    local.tee $width'2
+    local.tee $width'1
     i32.const 1
     i32.store $heap
-    local.get $width'2
+    local.get $width'1
     i32.const 0
     i32.store $heap offset=4
-    local.get $width'2
+    local.get $width'1
     i32.const 8
     i32.add
-    local.tee $width'2
+    local.tee $width'1
     i64.const 3
     i64.store $heap
-    local.get $width'2
+    local.get $width'1
     i64.const 4
     i64.store $heap offset=8
-    local.get $width'2
+    local.get $width'1
     i64.const 5
     i64.store $heap offset=16
-    local.get $width'2
+    local.get $width'1
     i32.const 3
     i32.const 3
     call $sum_bumped
-    local.set $width'2
-    local.set $value'1
-    ;; 84 |     println("$total $seen $bumped $calls")
-    local.tee $value'2
-    local.tee $value'3
-    local.tee $value'4
-    i64.const 0
-    i64.lt_s
-    if (result i64)
-      i64.const 0
-      local.get $value'4
-      i64.const 1
-      i64.add
-      i64.sub
-      i64.const 1
-      i64.add
-    else
-      local.get $value'4
-    end
-    call $unsigned_width
-    local.get $value'3
-    i64.const 0
-    i64.lt_s
-    i32.add
-    local.set $width'3
-    local.get $width'1
-    i64.extend_i32_u
-    local.tee $value'3
-    call $unsigned_width
     local.set $width'1
+    local.set $value'2
+    local.get $width'1
+    local.set $width'3
+    ;; 84 |     println("$total $seen $bumped $calls")
     local.get $value'1
-    local.tee $value'4
-    local.tee $value'5
     i64.const 0
     i64.lt_s
     if (result i64)
       i64.const 0
-      local.get $value'5
+      local.get $value'1
       i64.const 1
       i64.add
       i64.sub
       i64.const 1
       i64.add
     else
-      local.get $value'5
+      local.get $value'1
     end
     call $unsigned_width
-    local.get $value'4
+    local.get $value'1
     i64.const 0
     i64.lt_s
     i32.add
     local.set $width'4
     local.get $width'2
     i64.extend_i32_u
-    local.tee $value'4
+    local.tee $value'3
     call $unsigned_width
-    local.set $width'2
-    local.get $width'3
-    i32.const 1
-    i32.add
-    local.tee $t0
-    local.get $width'1
-    i32.add
-    local.tee $t1
-    i32.const 1
-    i32.add
-    local.tee $t2
-    local.get $width'4
-    i32.add
-    local.tee $t3
-    i32.const 1
-    i32.add
-    local.tee $t4
-    local.get $width'2
-    i32.add
-    local.tee $destination'1
-    i32.const 24 ;; &""
-    local.set $at'1
-    if
-      local.get $destination'1
-      call $rt:str
-      local.set $at'1
-    end
-    local.get $at'1
-    local.tee $t5
-    local.set $destination'2
+    local.set $width'1
+    local.get $value'2
+    local.set $value'4
     local.get $value'2
     i64.const 0
     i64.lt_s
@@ -518,36 +466,88 @@
     else
       local.get $value'2
     end
-    local.set $value'5
-    local.get $destination'2
+    call $unsigned_width
+    local.get $value'4
+    i64.const 0
+    i64.lt_s
+    i32.add
+    local.set $width'2
+    local.get $width'3
+    i64.extend_i32_u
+    local.tee $value'4
+    call $unsigned_width
+    local.set $width'3
+    local.get $width'4
+    local.tee $offset'1
+    i32.const 1
+    i32.add
+    local.tee $offset'2
+    local.get $width'1
+    i32.add
+    local.tee $offset'3
+    i32.const 1
+    i32.add
+    local.tee $result.1'1
+    local.get $width'2
+    i32.add
+    local.tee $destination'1
+    i32.const 1
+    i32.add
+    local.tee $offset'4
     local.get $width'3
     i32.add
-    local.set $at'2
-    block
-      loop
-        local.get $at'2
-        i32.const 1
-        i32.sub
-        local.tee $at'2
-        local.get $value'5
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'5
-        i64.const 10
-        i64.div_u
-        local.tee $value'5
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    local.tee $result.1'2
+    i32.const 24 ;; &""
+    local.set $destination'2
+    if
+      local.get $result.1'2
+      call $rt:str
+      local.set $destination'2
     end
-    local.get $value'2
+    local.get $destination'2
+    local.set $t0
+    local.get $value'1
+    i64.const 0
+    i64.lt_s
+    if (result i64)
+      i64.const 0
+      local.get $value'1
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+    else
+      local.get $value'1
+    end
+    local.set $remaining
+    local.get $destination'2
+    local.get $width'4
+    i32.add
+    local.set $width'4
+    loop
+      local.get $width'4
+      i32.const 1
+      i32.sub
+      local.tee $width'4
+      local.get $remaining
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $remaining
+      i64.const 10
+      i64.div_u
+      local.tee $remaining
+      i64.const 0
+      i64.ne
+      br_if 0
+    end
+    local.get $value'1
     i64.const 0
     i64.lt_s
     if
@@ -555,94 +555,90 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t5
-    local.get $width'3
+    local.get $t0
+    local.get $offset'1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t5
     local.get $t0
+    local.get $offset'2
     i32.add
     local.get $width'1
     i32.add
     local.set $width'1
-    block
-      loop
-        local.get $width'1
-        i32.const 1
-        i32.sub
-        local.tee $width'1
-        local.get $value'3
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'3
-        i64.const 10
-        i64.div_u
-        local.tee $value'3
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    loop
+      local.get $width'1
+      i32.const 1
+      i32.sub
+      local.tee $width'1
+      local.get $value'3
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $value'3
+      i64.const 10
+      i64.div_u
+      local.tee $value'3
+      i64.const 0
+      i64.ne
+      br_if 0
     end
-    local.get $t5
-    local.get $t1
+    local.get $t0
+    local.get $offset'3
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t5
-    local.get $t2
+    local.get $t0
+    local.get $result.1'1
     i32.add
     local.set $width'1
-    local.get $value'1
+    local.get $value'2
     i64.const 0
     i64.lt_s
     if (result i64)
       i64.const 0
-      local.get $value'1
+      local.get $value'2
       i64.const 1
       i64.add
       i64.sub
       i64.const 1
       i64.add
     else
-      local.get $value'1
+      local.get $value'2
     end
-    local.set $value'2
+    local.set $value'1
     local.get $width'1
-    local.get $width'4
+    local.get $width'2
     i32.add
-    local.set $width'3
-    block
-      loop
-        local.get $width'3
-        i32.const 1
-        i32.sub
-        local.tee $width'3
-        local.get $value'2
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'2
-        i64.const 10
-        i64.div_u
-        local.tee $value'2
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    local.set $width'2
+    loop
+      local.get $width'2
+      i32.const 1
+      i32.sub
+      local.tee $width'2
+      local.get $value'1
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $value'1
+      i64.const 10
+      i64.div_u
+      local.tee $value'1
+      i64.const 0
+      i64.ne
+      br_if 0
     end
-    local.get $value'1
+    local.get $value'2
     i64.const 0
     i64.lt_s
     if
@@ -650,66 +646,68 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t5
-    local.get $t3
+    local.get $t0
+    local.get $destination'1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t5
-    local.get $t4
+    local.get $t0
+    local.get $offset'4
     i32.add
-    local.get $width'2
+    local.get $width'3
     i32.add
     local.set $width'1
-    block
-      loop
-        local.get $width'1
-        i32.const 1
-        i32.sub
-        local.tee $width'1
-        local.get $value'4
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'4
-        i64.const 10
-        i64.div_u
-        local.tee $value'4
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    loop
+      local.get $width'1
+      i32.const 1
+      i32.sub
+      local.tee $width'1
+      local.get $value'4
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $value'4
+      i64.const 10
+      i64.div_u
+      local.tee $value'4
+      i64.const 0
+      i64.ne
+      br_if 0
     end
-    local.get $at'1
-    local.get $destination'1
+    local.get $destination'2
+    local.get $result.1'2
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 81 |     println("${written_then_read()} ${shared_by_two()} ${escaping()}")
-    local.get $at'1
-    global.get $heap_floor
-    i32.ge_u
+    local.get $destination'2
     if
-      local.get $at'1
-      call $rt:release_known
+      local.get $destination'2
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $destination'2
+        call $rt:release_known
+      else
+        call $skipped_test
+      end
     else
       call $skipped_test
     end
   )
   (func $"drive[written_then_read#closure1]" (param $f.0 i32) (param $f.1 i32) (param $n i64) (local $i i64)
     ;; 20 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i64.lt_s
+      if
     ;; 21 |         f(i)
         local.get $f.1
         local.get $f.1
@@ -723,7 +721,8 @@
         i64.add
         local.set $i
     ;; 20 |     while i < n:
-        br 0
+        br 1
+    ;; 19 |     let i: i64 = 0
       end
     end
   )
@@ -742,7 +741,7 @@
     local.get $v
     i64.load $heap
   )
-  (func $sum_counted (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i64 i32) (local $t0 i32)
+  (func $sum_counted (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64 i32) (local $t0 i32)
     ;; 65 |     let seen: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -760,38 +759,38 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap
+    i64.store $heap offset=16
     local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
+    local.get $xs.buffer.ptr
+    i32.store $heap offset=24
     local.get $t0
-    local.get $t2
-    i32.store $heap offset=12
+    local.get $xs.buffer.capacity
+    i32.store $heap offset=28
     local.get $t0
-    local.get $t3
-    i32.store $heap offset=16
+    local.get $xs.len
+    i32.store $heap offset=32
     local.get $t0
     i64.const 0
-    i64.store $heap offset=24
+    i64.store $heap
     local.get $t0
     i32.const 0
-    i32.store $heap offset=32
+    i32.store $heap offset=8
     ;; 66 |     total := total_of(&xs, fn(v: &i64) -> i64:
     local.get $t0
-    i32.const 8
+    i32.const 24
     i32.add
-    i32.const 2
+    i32.const 1
     local.get $t0
-    i32.const 32
+    i32.const 8
     i32.add
     call $"total_of[sum_counted#closure1]"
     local.get $t0
-    i32.const 8
+    i32.const 24
     i32.add
     call $"release_value[std.rt.memory.Buffer[i64]]"
     ;; 70 |     (total, seen)
     local.get $t0
-    i32.load $heap offset=32
+    i32.load $heap offset=8
     ;; 65 |     let seen: usize = 0
     local.get $t0
     i32.const 40
@@ -809,7 +808,7 @@
     i64.mul
     i64.store $heap
   )
-  (func $"total_of[sum_bumped#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $total i64) (local $self.end i32) (local $t0 i32) (local $t1 i32) (local $index i32)
+  (func $"total_of[sum_bumped#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $index i32) (local $total i64)
     ;; 59 |     let total: i64 = 0
     global.get $stack
     global.get $stack_limit
@@ -825,138 +824,140 @@
     i32.sub
     local.tee $f.0
     global.set $stack
+    local.get $f.0
+    i64.const 0
+    i64.store $heap
     ;; 60 |     for v in xs.span().iter():
     local.get $xs
     i32.load $heap offset=8
-    local.tee $self.end
-    i32.const 0
-    i32.sub
+    local.tee $index
     local.set $t0
-    block
-      loop
-        local.get $t1
-        local.get $t0
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.get $t1
+    local.get $index
+    local.set $t1
+    loop
+      local.get $t2
+      local.get $t1
+      i32.lt_u
+      if
+        local.get $t2
+        local.set $index
+        local.get $t2
         i32.const 1
         i32.add
-        local.set $t1
-        local.tee $index
-        local.get $self.end
+        local.set $t2
+        local.get $index
+        local.get $t0
         i32.const 0
         i32.sub
-        i32.ge_u
-        br_if 1
-        local.get $index
-        local.get $xs
-        i32.load $heap offset=8
-        i32.ge_u
+        i32.lt_u
         if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $xs
-        i32.load $heap
-        local.get $index
-        i32.const 8
-        i32.mul
-        i32.add
-        local.set $index
+          local.get $index
+          local.get $xs
+          i32.load $heap offset=8
+          i32.ge_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $xs
+          i32.load $heap
+          local.get $index
+          i32.const 8
+          i32.mul
+          i32.add
+          local.set $index
     ;; 61 |         total += f(v)
-        local.get $f.0
-        local.get $f.1
-        i32.store $heap offset=12
-        local.get $total
-        local.get $f.0
-        i32.const 8
-        i32.add
-        local.get $index
-        i32.const 0
-        call $sum_bumped#1
-        i64.add
-        local.set $total
+          local.get $f.0
+          local.get $f.1
+          i32.store $heap offset=12
+          local.get $total
+          local.get $f.0
+          i32.const 8
+          i32.add
+          local.get $index
+          i32.const 0
+          call $sum_bumped#1
+          i64.add
+          local.set $total
     ;; 60 |     for v in xs.span().iter():
-        br 0
+          br 2
+        end
       end
     end
-    ;; 62 |     total
-    local.get $total
     ;; 59 |     let total: i64 = 0
+    local.get $total
     local.get $f.0
     i32.const 16
     i32.add
     global.set $stack
   )
-  (func $"total_of[sum_counted#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $total i64) (local $t0 i32) (local $t1 i32) (local $self i32)
+  (func $"total_of[sum_counted#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $total i64)
     ;; 60 |     for v in xs.span().iter():
     local.get $xs
     i32.load $heap offset=8
     local.tee $f.0
-    i32.const 0
-    i32.sub
     local.set $t0
-    block
-      loop
-        local.get $t1
-        local.get $t0
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.get $t1
+    local.get $f.0
+    local.set $t1
+    loop
+      local.get $t2
+      local.get $t1
+      i32.lt_u
+      if
+        local.get $t2
+        local.set $f.0
+        local.get $t2
         i32.const 1
         i32.add
-        local.set $t1
-        local.tee $self
+        local.set $t2
         local.get $f.0
+        local.get $t0
         i32.const 0
         i32.sub
-        i32.ge_u
-        br_if 1
-        local.get $self
-        local.get $xs
-        i32.load $heap offset=8
-        i32.ge_u
+        i32.lt_u
         if
-          call $rt:panic'2
-          unreachable
+          local.get $f.0
+          local.get $xs
+          i32.load $heap offset=8
+          i32.ge_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $xs
+          i32.load $heap
+          local.get $f.0
+          i32.const 8
+          i32.mul
+          i32.add
+          local.set $f.0
+    ;; 61 |         total += f(v)
+          local.get $f.1
+          local.get $f.1
+          i32.load $heap
+          i32.const 1
+          i32.add
+          i32.store $heap
+          local.get $total
+          local.get $f.0
+          i64.load $heap
+          i64.add
+          local.set $total
+    ;; 60 |     for v in xs.span().iter():
+          br 2
         end
-    ;; 61 |         total += f(v)
-        local.get $total
-    ;; 60 |     for v in xs.span().iter():
-        local.get $xs
-        i32.load $heap
-        local.get $self
-        i32.const 8
-        i32.mul
-        i32.add
-    ;; 61 |         total += f(v)
-        local.get $f.1
-        local.get $f.1
-        i32.load $heap
-        i32.const 1
-        i32.add
-        i32.store $heap
-        i64.load $heap
-        i64.add
-        local.set $total
-    ;; 60 |     for v in xs.span().iter():
-        br 0
       end
     end
-    ;; 62 |     total
+    ;; 59 |     let total: i64 = 0
     local.get $total
   )
   (func $"drive[escaping#closure1]" (param $f.0 i32) (param $f.1 i32) (param $n i64) (local $i i64)
     ;; 20 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i64.lt_s
+      if
     ;; 21 |         f(i)
         local.get $f.1
         local.get $f.1
@@ -972,7 +973,8 @@
         i64.add
         local.set $i
     ;; 20 |     while i < n:
-        br 0
+        br 1
+    ;; 19 |     let i: i64 = 0
       end
     end
   )
@@ -1009,7 +1011,7 @@
     i64.const 0
     i64.store $heap offset=8
     ;; 38 |     drive(fn(x: i64): total += x, 5)
-    i32.const 3
+    i32.const 2
     local.get $t0
     i32.const 8
     i32.add
@@ -1046,13 +1048,11 @@
   )
   (func $"alternate[shared_by_two#closure1, shared_by_two#closure2]" (param $f.0 i32) (param $f.1 i32) (param $g.0 i32) (param $g.1 i32) (param $n i64) (local $i i64)
     ;; 27 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i64.lt_s
+      if
     ;; 28 |         f(i)
         local.get $f.1
         local.get $f.1
@@ -1073,7 +1073,8 @@
         i64.add
         local.set $i
     ;; 27 |     while i < n:
-        br 0
+        br 1
+    ;; 26 |     let i: i64 = 0
       end
     end
   )
@@ -1120,11 +1121,11 @@
     i64.const 1
     i64.store $heap offset=8
     ;; 43 |     alternate(fn(x: i64): count += x, fn(x: i64): count *= 2, 3)
-    i32.const 4
+    i32.const 3
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 5
+    i32.const 4
     local.get $t0
     i32.const 8
     i32.add
@@ -1139,7 +1140,7 @@
     i32.add
     global.set $stack
   )
-  (func $sum_bumped (param $seen i32) (param $t1 i32) (param $t2 i32) (result i64 i32) (local $t0 i32)
+  (func $sum_bumped (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64 i32) (local $t0 i32)
     ;; 73 |     let mut seen: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -1159,29 +1160,29 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $seen
+    local.get $xs.buffer.ptr
     i32.store $heap offset=8
     local.get $t0
-    local.get $t1
+    local.get $xs.buffer.capacity
     i32.store $heap offset=12
     local.get $t0
-    local.get $t2
+    local.get $xs.len
     i32.store $heap offset=16
     i32.const 4
     i32.const 0
     call $rt:new
-    local.tee $seen
+    local.tee $xs.buffer.ptr
     i32.const 0
     i32.store $heap
     ;; 74 |     total := total_of(&xs, fn(v: &i64) -> i64:
-    local.get $seen
+    local.get $xs.buffer.ptr
     if
-      local.get $seen
+      local.get $xs.buffer.ptr
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $seen
+        local.get $xs.buffer.ptr
         call $rt:retain_known
       else
         call $skipped_test
@@ -1192,17 +1193,17 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 6
-    local.get $seen
+    i32.const 5
+    local.get $xs.buffer.ptr
     call $"total_of[sum_bumped#closure1]"
-    local.get $seen
+    local.get $xs.buffer.ptr
     if
-      local.get $seen
+      local.get $xs.buffer.ptr
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $seen
+        local.get $xs.buffer.ptr
         call $rt:release_known
       else
         call $skipped_test
@@ -1215,16 +1216,16 @@
     i32.add
     call $"release_value[std.rt.memory.Buffer[i64]]"
     ;; 78 |     (total, seen)
-    local.get $seen
+    local.get $xs.buffer.ptr
     i32.load $heap
-    local.get $seen
+    local.get $xs.buffer.ptr
     if
-      local.get $seen
+      local.get $xs.buffer.ptr
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $seen
+        local.get $xs.buffer.ptr
         call $rt:release_known
       else
         call $skipped_test

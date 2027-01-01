@@ -68,12 +68,8 @@ pub trait Crew:
 ## What the passes of every function read.
 pub struct Shared:
     pub env: Env
-    ## Whether `x * 2.0` becomes `x + x`.
-    pub double: bool = true
     ## What the link lowers after these passes.
     pub limits: Limits = Limits {}
-    ## Whether counts take their fast paths in place.
-    pub inline: bool = false
     pub kept: Counts = Counts {}
     ## Whether a worker keeps the functions that the link reads no more of than
     ## what they name, until [`Parts.ends`].
@@ -221,7 +217,7 @@ impl Part:
         for item in &mut group.items:
             f := &mut item.f
             if !f.cleaned:
-                alone.run(f, env, self.shared.double)
+                alone.run(f, env)
                 self.check.after(&"constants and locals", f, env)
 
     fn values(&self, group: &Group) -> List[Values]:
@@ -300,9 +296,7 @@ impl Part:
             f := &mut item.f
             if counts.drop_quiet(f, &self.quiet):
                 locals.run(f, env)
-            if self.shared.inline && counts.inline(f, env, self.shared.kept.acyclic):
-                locals.run(f, env)
-            self.check.after(&"counts in place", f, env)
+            self.check.after(&"calls that do nothing", f, env)
 
     # The rules of each function that `reached` marks, by item, once its counts
     # are final, and its last passes when the link lowers nothing of it. The
@@ -457,13 +451,7 @@ impl Shared:
     # What the passes read beside the program's facts, for a hash.
     fn settings(&self) -> List[u8]:
         let mut o = new_out()
-        for on in [
-            self.double,
-            self.inline,
-            self.reenters,
-            self.kept.acyclic,
-            self.kept.known_inlined,
-        ]:
+        for on in [self.reenters, self.kept.acyclic]:
             on.put(&mut o)
         for n in [self.limits.width, self.limits.locals]:
             u64(n).put(&mut o)
@@ -920,10 +908,7 @@ impl Part:
         shared.env.put(o)
         shared.kept.skipped.put(o)
         for on in [
-            shared.double,
-            shared.inline,
             shared.kept.acyclic,
-            shared.kept.known_inlined,
             shared.stays,
             shared.reenters,
             shared.compares,
@@ -954,10 +939,7 @@ impl Part:
 fn received_part(i: &mut In) -> Part?:
     let mut shared = Shared { env: read(i)? }
     shared.kept.skipped = read(i)?
-    shared.double = read(i)?
-    shared.inline = read(i)?
     shared.kept.acyclic = read(i)?
-    shared.kept.known_inlined = read(i)?
     shared.stays = read(i)?
     shared.reenters = read(i)?
     shared.compares = read(i)?
@@ -984,10 +966,7 @@ fn received_part(i: &mut In) -> Part?:
 # The rules of one function, once its counts are final.
 fn rules(f: &mut Func, shared: &Shared, vtables: &List[VTable], check: &mut Check) -> void:
     env := &shared.env
-    if blocks.run(f, env):
-        locals.run(f, env)
-    check.after(&"blocks", f, env)
-    if constant.run(f, vtables, shared.double):
+    if constant.run(f, vtables):
         clean(f, env)
     check.after(&"constants of vtables", f, env)
     if frame_sroa.run(f, env):
@@ -1043,7 +1022,7 @@ tests:
         _ := part.constants()
         for item in &mut part.groups[0].items:
             made := text(&item.f)
-            assert(!literals(&mut item.f, &env, true) && !blocks.run(&mut item.f, &env))
+            assert(!literals(&mut item.f, &env) && !blocks.run(&mut item.f, &env))
             assert_equal(text(&item.f), made)
 
     # The passes that read one function alone are half of what a link runs, and

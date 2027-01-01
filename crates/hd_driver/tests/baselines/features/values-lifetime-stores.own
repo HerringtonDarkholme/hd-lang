@@ -73,7 +73,7 @@ fn index['a](by: &mut Map[string, &'a User], u: &'a User) -> void:
 >   local $7 value: &User [read]
 >   local $9 gmask: usize [:= read assigned]
 >   local $10 base: usize [:= read assigned]
->   local $11 hash: usize [:= read assigned]
+>   local $11 hash: u32 [:= read assigned]
 >   local $12 pattern: u64 [:= read assigned]
 >   local $13 g: usize [read assigned mutated]
 >   local $14 at: usize [:= read assigned]
@@ -81,7 +81,7 @@ fn index['a](by: &mut Map[string, &'a User], u: &'a User) -> void:
 >   local $16 v: u64 [:= read assigned]
 >   local $17 m: u64 [read assigned mutated]
 >   local $18 entry: usize [:= read assigned]
->   local $19 found_hash: usize [read assigned]
+>   local $19 found_hash: u32 [read assigned]
 >   local $20 found: &mut string [read assigned]
 >   local $21 current: &mut (&User) [read assigned]
 >   local $23 j: usize [:= read assigned]
@@ -691,15 +691,15 @@ fn index['a](by: &mut Map[string, &'a User], u: &'a User) -> void:
 >   %529 = Block - : u32
 >   %530 = Scope %529 [] : u32
 >   %531 = LoanEnd [$38] : ()
->   %532 = Prim Conv [%530] : usize
->   %533 = Store [$11] %532 : ()
->   %534 = Read copy [$11] : usize
->   %535 = Prim BitAnd [%534 127:usize] : usize
->   %536 = Prim Conv [%535] : u64
->   %537 = Prim Mul wraps [%536 72340172838076673:u64] : u64
->   %538 = Store [$12] %537 : ()
->   %539 = Read copy [$11] : usize
->   %540 = Prim Shr proven [%539 7:u32] : usize
+>   %532 = Store [$11] %530 : ()
+>   %533 = Read copy [$11] : u32
+>   %534 = Prim BitAnd [%533 127:u32] : u32
+>   %535 = Prim Conv [%534] : u64
+>   %536 = Prim Mul wraps [%535 72340172838076673:u64] : u64
+>   %537 = Store [$12] %536 : ()
+>   %538 = Read copy [$11] : u32
+>   %539 = Prim Shr proven [%538 7:u32] : u32
+>   %540 = Prim Conv [%539] : usize
 >   %541 = Read copy [$9] : usize
 >   %542 = Prim BitAnd [%540 %541] : usize
 >   %543 = Store [$13] %542 : ()
@@ -746,8 +746,8 @@ fn index['a](by: &mut Map[string, &'a User], u: &'a User) -> void:
 >   %584 = Scope %583 [] : Ptr[MapSlot[string, &User]]
 >   %585 = Call std/rt.memory/impl[T] Ptr[T].as_mut[MapSlot[string, &User]] (%584) : &mut MapSlot[string, &User]
 >   %586 = Block - : ()
->   %587 = Read copy [$19] : usize
->   %588 = Read copy [$11] : usize
+>   %587 = Read copy [$19] : u32
+>   %588 = Read copy [$11] : u32
 >   %589 = Prim Eq [%587 %588] : bool
 >   %590 = Read borrow [$20] : &mut string
 >   %591 = Coerce %590 [Weaken -] : &string
@@ -827,7 +827,7 @@ fn index['a](by: &mut Map[string, &'a User], u: &'a User) -> void:
 >   %669 = Block - : never
 >   %670 = Ref mut local [*%585 as #1 .1] : &mut string
 >   %671 = Ref mut local [*%585 as #1 .2] : &mut (&User)
->   %672 = Read copy [*%585 as #1 .0] : usize
+>   %672 = Read copy [*%585 as #1 .0] : u32
 >   %673 = Store [$19] %672 : ()
 >   %674 = Store [$20] %670 : ()
 >   %675 = Store [$21] %671 : ()
@@ -870,7 +870,7 @@ fn index['a](by: &mut Map[string, &'a User], u: &'a User) -> void:
 >   %714 = Break L2 %713 : never
 >   %715 = Block - : Ptr[MapSlot[string, &User]]
 >   %716 = Scope %715 [] : Ptr[MapSlot[string, &User]]
->   %717 = Read copy [$11] : usize
+>   %717 = Read copy [$11] : u32
 >   %718 = Read copy [$6] : string
 >   %719 = Retain %718 Value #0 : ()
 >   %720 = Read copy [$7] : &User
@@ -884,8 +884,8 @@ fn index['a](by: &mut Map[string, &'a User], u: &'a User) -> void:
 >   %728 = Read copy [$14] : usize
 >   %729 = Read copy [$23] : usize
 >   %730 = Prim Add wraps [%728 %729] : usize
->   %731 = Read copy [$11] : usize
->   %732 = Prim BitAnd [%731 127:usize] : usize
+>   %731 = Read copy [$11] : u32
+>   %732 = Prim BitAnd [%731 127:u32] : u32
 >   %733 = Prim Conv [%732] : u8
 >   %734 = Call std/rt.memory/store_u8[] (%730, %733) : ()
 >   %735 = Read copy [$14] : usize
@@ -948,7 +948,7 @@ fn total(a: User, b: User) -> usize:
 >   local $43 value: &User [read]
 >   local $45 gmask: usize [:= read assigned]
 >   local $46 base: usize [:= read assigned]
->   local $47 hash: usize [:= read assigned]
+>   local $47 hash: u32 [:= read assigned]
 >   local $48 pattern: u64 [:= read assigned]
 >   local $49 g: usize [read assigned mutated]
 >   local $50 at: usize [:= read assigned]
@@ -956,7 +956,7 @@ fn total(a: User, b: User) -> usize:
 >   local $52 v: u64 [:= read assigned]
 >   local $53 m: u64 [read assigned mutated]
 >   local $54 entry: usize [:= read assigned]
->   local $55 found_hash: usize [read assigned]
+>   local $55 found_hash: u32 [read assigned]
 >   local $56 found: &mut string [read assigned]
 >   local $57 current: &mut (&User) [read assigned]
 >   local $59 j: usize [:= read assigned]
@@ -1688,15 +1688,15 @@ fn total(a: User, b: User) -> usize:
 >   %649 = Block - : u32
 >   %650 = Scope %649 [] : u32
 >   %651 = LoanEnd [$74] : ()
->   %652 = Prim Conv [%650] : usize
->   %653 = Store [$47] %652 : ()
->   %654 = Read copy [$47] : usize
->   %655 = Prim BitAnd [%654 127:usize] : usize
->   %656 = Prim Conv [%655] : u64
->   %657 = Prim Mul wraps [%656 72340172838076673:u64] : u64
->   %658 = Store [$48] %657 : ()
->   %659 = Read copy [$47] : usize
->   %660 = Prim Shr proven [%659 7:u32] : usize
+>   %652 = Store [$47] %650 : ()
+>   %653 = Read copy [$47] : u32
+>   %654 = Prim BitAnd [%653 127:u32] : u32
+>   %655 = Prim Conv [%654] : u64
+>   %656 = Prim Mul wraps [%655 72340172838076673:u64] : u64
+>   %657 = Store [$48] %656 : ()
+>   %658 = Read copy [$47] : u32
+>   %659 = Prim Shr proven [%658 7:u32] : u32
+>   %660 = Prim Conv [%659] : usize
 >   %661 = Read copy [$45] : usize
 >   %662 = Prim BitAnd [%660 %661] : usize
 >   %663 = Store [$49] %662 : ()
@@ -1743,8 +1743,8 @@ fn total(a: User, b: User) -> usize:
 >   %704 = Scope %703 [] : Ptr[MapSlot[string, &User]]
 >   %705 = Call std/rt.memory/impl[T] Ptr[T].as_mut[MapSlot[string, &User]] (%704) : &mut MapSlot[string, &User]
 >   %706 = Block - : ()
->   %707 = Read copy [$55] : usize
->   %708 = Read copy [$47] : usize
+>   %707 = Read copy [$55] : u32
+>   %708 = Read copy [$47] : u32
 >   %709 = Prim Eq [%707 %708] : bool
 >   %710 = Read borrow [$56] : &mut string
 >   %711 = Coerce %710 [Weaken -] : &string
@@ -1824,7 +1824,7 @@ fn total(a: User, b: User) -> usize:
 >   %789 = Block - : never
 >   %790 = Ref mut local [*%705 as #1 .1] : &mut string
 >   %791 = Ref mut local [*%705 as #1 .2] : &mut (&User)
->   %792 = Read copy [*%705 as #1 .0] : usize
+>   %792 = Read copy [*%705 as #1 .0] : u32
 >   %793 = Store [$55] %792 : ()
 >   %794 = Store [$56] %790 : ()
 >   %795 = Store [$57] %791 : ()
@@ -1867,7 +1867,7 @@ fn total(a: User, b: User) -> usize:
 >   %834 = Break L22 %833 : never
 >   %835 = Block - : Ptr[MapSlot[string, &User]]
 >   %836 = Scope %835 [] : Ptr[MapSlot[string, &User]]
->   %837 = Read copy [$47] : usize
+>   %837 = Read copy [$47] : u32
 >   %838 = Read move [$42] : string
 >   %839 = Intrinsic Empty [] : ()
 >   %840 = Read copy [$43] : &User
@@ -1881,8 +1881,8 @@ fn total(a: User, b: User) -> usize:
 >   %848 = Read copy [$50] : usize
 >   %849 = Read copy [$59] : usize
 >   %850 = Prim Add wraps [%848 %849] : usize
->   %851 = Read copy [$47] : usize
->   %852 = Prim BitAnd [%851 127:usize] : usize
+>   %851 = Read copy [$47] : u32
+>   %852 = Prim BitAnd [%851 127:u32] : u32
 >   %853 = Prim Conv [%852] : u8
 >   %854 = Call std/rt.memory/store_u8[] (%850, %853) : ()
 >   %855 = Read copy [$50] : usize
@@ -1960,14 +1960,14 @@ fn total(a: User, b: User) -> usize:
 >   %926 = Ref local [**%925 .name] : &string
 >   %927 = LoanBegin %926 #0 : ()
 >   %928 = Store [$15] %926 : ()
->   %929 = LoanEnd [%925] : ()
->   %930 = Read borrow [*$15] : string
->   %931 = Call std/core/bytes_len[] (%930) : usize
->   %932 = Break L6 %931 : never
->   %933 = Block - : usize
->   %934 = Scope %933 [] : usize
->   %935 = LoanClose %927 : ()
->   %936 = Drop [$15] : ()
+>   %929 = Read borrow [*$15] : string
+>   %930 = Call std/core/bytes_len[] (%929) : usize
+>   %931 = Break L6 %930 : never
+>   %932 = Block - : usize
+>   %933 = Scope %932 [] : usize
+>   %934 = LoanClose %927 : ()
+>   %935 = Drop [$15] : ()
+>   %936 = LoanEnd [%925] : ()
 >   %937 = Block - : ()
 >   %938 = Block - : ()
 >   %939 = Block - : ()
@@ -2002,17 +2002,17 @@ fn total(a: User, b: User) -> usize:
 >   %968 = Ref local [**%967 .name] : &string
 >   %969 = LoanBegin %968 #0 : ()
 >   %970 = Store [$7] %968 : ()
->   %971 = LoanEnd [%967] : ()
->   %972 = Read borrow [*$7] : string
->   %973 = Call std/core/bytes_len[] (%972) : usize
->   %974 = Break L1 %973 : never
->   %975 = Block - : usize
->   %976 = Scope %975 [] : usize
->   %977 = LoanClose %969 : ()
->   %978 = Drop [$7] : ()
+>   %971 = Read borrow [*$7] : string
+>   %972 = Call std/core/bytes_len[] (%971) : usize
+>   %973 = Break L1 %972 : never
+>   %974 = Block - : usize
+>   %975 = Scope %974 [] : usize
+>   %976 = LoanClose %969 : ()
+>   %977 = Drop [$7] : ()
+>   %978 = LoanEnd [%967] : ()
 >   %979 = Drop [$3] : ()
 >   %980 = Drop [$1] : ()
->   %981 = Prim Add wraps [%934 %976] : usize
+>   %981 = Prim Add wraps [%933 %975] : usize
 >   %982 = Read copy [$5 .size] : usize
 >   %983 = Break L0 %982 : never
 >   %984 = Block - : usize

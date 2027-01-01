@@ -3,8 +3,8 @@
   (import "fixture" "derive Scan for Record.count_facts" (func $"derive Scan for Record.count_facts" (param i32) (result i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "Record.structure handle 0 0#once.1" (global $"Record.structure handle 0 0#once.1" (mut i32)))
-  (import "fixture" "Record.structure handle 0 0#once" (global $"Record.structure handle 0 0#once" (mut i32)))
+  (import "fixture" "binding.1" (global $binding.1 (mut i32)))
+  (import "fixture" "binding" (global $binding (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $"Record.structure handle 0 0#2" (param $env i32) (param $ctx i32) (result i32 i32)
     ;; (no span)
@@ -20,42 +20,35 @@
     i32.add
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[usize]"
+    call $"println[usize]"
   )
   (func $"Record.structure handle 0 0#1" (param $env i32) (param $p0 i32) (param $ctx i32) (result i32)
     ;; (no span)
     local.get $p0
   )
-  (func $"Record.structure handle 0 0" (result i32) (local $alignment i32)
+  (func $"Record.structure handle 0 0" (result i32) (local $t0 i32)
     ;; (no span)
-    global.get $"Record.structure handle 0 0#once.1"
+    global.get $binding.1
     i32.const 1
     i32.eq
     if
-      global.get $"Record.structure handle 0 0#once"
-      local.tee $alignment
+      global.get $binding
+      local.tee $t0
       if
-        local.get $alignment
+        local.get $t0
         i32.const 8
         i32.sub
         i32.load $heap
         if
-          local.get $alignment
+          local.get $t0
           call $retain_known
         end
       end
-      local.get $alignment
+      local.get $t0
       return
     end
-    i32.const 4
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
     i32.const 376
-    local.get $alignment
+    i32.const 4
     i32.store $heap
     i32.const 376
     i32.const 0
@@ -115,9 +108,9 @@
     i32.const 360 ;; &vtable[Record.structure handle 0 0#2]
     i32.store $heap offset=4
     i32.const 416
-    global.set $"Record.structure handle 0 0#once"
+    global.set $binding
     i32.const 1
-    global.set $"Record.structure handle 0 0#once.1"
+    global.set $binding.1
     i32.const 416
   )
 )

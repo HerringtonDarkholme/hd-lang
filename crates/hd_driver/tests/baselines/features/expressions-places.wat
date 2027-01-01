@@ -9,14 +9,14 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $call_receiver (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $s.0 i32) (param $s.1 i32) (local $t0 i32)
     ;; 19 |     pick(xs, 0).name = s
-    local.get $xs.buffer.ptr
-    i32.const 0
     local.get $xs.len
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic
       unreachable
     end
+    local.get $xs.buffer.ptr
     i32.load $heap
     local.tee $t0
     if
@@ -30,14 +30,15 @@
       end
     end
     local.get $t0
-    i32.load $heap
-    local.get $t0
     local.get $s.0
+    local.get $t0
+    i32.load $heap
+    local.set $s.0
     i32.store $heap
     local.get $t0
     local.get $s.1
     i32.store $heap offset=4
-    local.tee $s.0
+    local.get $s.0
     global.get $heap_floor
     i32.ge_u
     if
@@ -111,18 +112,17 @@
     end
   )
   (func $tuple_slot (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32 i32)
-    ;; 11 |     let mut p = (a, b)
-    local.get $a.0
     ;; 12 |     p._0 = s
+    local.get $a.0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $a.0
       call $rt:release_ref
     end
+    ;; 11 |     let mut p = (a, b)
     local.get $s.0
     local.get $s.1
-    ;; 11 |     let mut p = (a, b)
     local.get $b.0
     local.get $b.1
   )

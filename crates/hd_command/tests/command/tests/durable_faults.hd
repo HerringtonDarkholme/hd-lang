@@ -57,6 +57,13 @@ impl Finished:
     fn file(&self, name: string) -> string:
         ".hd/runs/${self.id}/$name"
 
+    # The name and the path of the program that the run pins: the machine's or Wasm's.
+    fn program_name!(&self) -> string $ FsRead:
+        if self.at.has!(self.file("program.native")): "program.native" else: "program.wasm"
+
+    fn program!(&self) -> string $ FsRead:
+        self.file(self.program_name!())
+
     fn put!(&self, name: string, bytes: &List[u8]) -> void $ FsWrite:
         write_bytes!(self.at.root.join(self.file(name)), bytes.clone()).unwrap()
 
@@ -327,7 +334,7 @@ it("refuses a run by what it needs of another hd, and cancels it", timeout=5minu
     assert_equal(run.config!().get("providers"), .Some(providers))
 
 # `cli.resume.refused.damaged`: a run whose journal is another run's, or whose
-# `program.wasm` is not the module that `run.json` pins, is refused and left as
+# program is not the module that `run.json` pins, is refused and left as
 # it was.
 it("refuses a run with another run's journal or program", timeout=5minutes):
     run := finished!("two_lines", [])
@@ -339,12 +346,12 @@ it("refuses a run with another run's journal or program", timeout=5minutes):
     assert_equal(run.listed!().status, "corrupt")
     # Its own journal again, with another program's bytes.
     run.cut!(run.answered())
-    pinned := run.at.bytes!(run.file("program.wasm"))
+    pinned := run.at.bytes!(run.program!())
     changed := [pinned.clone()..., 0]
-    run.put!("program.wasm", &changed)
+    run.put!(run.program_name!(), &changed)
     refused(&run.resume!([]), "not the program")
-    assert(run.at.bytes!(run.file("program.wasm")) == changed, "the program is unchanged")
-    run.put!("program.wasm", &pinned)
+    assert(run.at.bytes!(run.program!()) == changed, "the program is unchanged")
+    run.put!(run.program_name!(), &pinned)
     ends(&run.resume!([]), "two\nthree\n")
 
 # `cli.resume.diverged`: a program that makes another call than the record at a
@@ -357,7 +364,7 @@ it("refuses a resume that diverges from the record, and keeps it", timeout=5minu
     other := finished!("two_lines_other", [])
     count := run.answered()
     run.cut!(count)
-    run.put!("program.wasm", &other.at.bytes!(other.file("program.wasm")))
+    run.put!(run.program_name!(), &other.at.bytes!(other.program!()))
     _ := run.pin!(run.config!(), "program_hash", other.config!().get("program_hash").unwrap())
     ran := run.resume!([])
     refused(&ran, "durable run ${run.id}: diverged at row 1: ")
@@ -381,7 +388,7 @@ it("refuses a resume whose program ends before the record", timeout=5minutes):
     run := finished!("two_lines", [])
     other := finished!("quick", [])
     run.cut!(run.answered())
-    run.put!("program.wasm", &other.at.bytes!(other.file("program.wasm")))
+    run.put!(run.program_name!(), &other.at.bytes!(other.program!()))
     _ := run.pin!(run.config!(), "program_hash", other.config!().get("program_hash").unwrap())
     ran := run.resume!([])
     refused(

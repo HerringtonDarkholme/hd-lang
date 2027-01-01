@@ -25,7 +25,7 @@ use std.format.DebugWriter
 use std.meta.inline
 use std.rt
 use std.mem.replace
-use std.iter.FromIterator
+use std.iter.{FromIterator, FromListLiteral}
 use std.ops.{FnMut, Range}
 use std.rt.{panic_with}
 
@@ -60,6 +60,15 @@ pub struct Deque[T]:
     head: usize
     count: usize
 
+# Twice `capacity`, at least 4, or `minimum` when that does not fit. In plain
+# `usize` operators: a list literal may build a deque, and what a literal may
+# run is asked of each closure that crosses to another thread
+# (r-fn.crossing.global), where a generic method runs what any type answers.
+fn doubled(capacity: usize, minimum: usize) -> usize:
+    if capacity < 4:
+        return 4
+    if capacity > ~usize(0) / 2: minimum else: capacity * 2
+
 impl[T] Deque[T]:
     ## Returns an empty deque.
     pub fn new() -> Deque[T]:
@@ -77,7 +86,7 @@ impl[T] Deque[T]:
         if minimum <= self.slots.len():
             return
         let capacity = self.slots.len()
-        capacity = if capacity < 4: 4 else: capacity.checked_mul(2).unwrap_or(minimum)
+        capacity = doubled(capacity, minimum)
         capacity = if minimum > capacity: minimum else: capacity
         self.grow(List::[T?].with_capacity(capacity), capacity)
 
@@ -210,18 +219,15 @@ impl[T] Deque[T]:
         capacity := self.slots.len()
         if self.count < capacity:
             return
-        size := if capacity < 4:
-            4
-        else:
-            capacity.checked_mul(2).unwrap_or(rt.collection_capacity_sum(self.count, 1))
+        size := doubled(capacity, rt.collection_capacity_sum(self.count, 1))
         self.grow([], size)
 
     @inline(.Always)
     fn grow(&mut self, mut grown: List[T?], capacity: usize) -> void:
         # cost: move live elements once in logical order, then initialize
         # remaining ring slots once. No repeated grow-to-fit rebuilds.
-        for index in 0..self.count:
-            at := self.slot(index)
+        while grown.len() < self.count:
+            at := self.slot(grown.len())
             grown.push(replace(&mut self.slots[at], .None))
         while grown.len() < capacity:
             grown.push(.None)
@@ -615,6 +621,14 @@ impl[T] FromIterator[T] for Deque[T]:
                 .None => break
         queue.count = queue.slots.len()
         queue
+
+# The written items, front to back (r-std-collections.deque.literal).
+impl[T] FromListLiteral[T] for Deque[T]:
+    fn literal_with_capacity(capacity: usize) -> Deque[T]:
+        Deque::with_capacity(capacity)
+
+    fn literal_push(&mut self, item: T) -> void:
+        self.push_back(item)
 
 # Equal lengths and equal elements front to back, as `List`'s `Eq`
 # (r-std-collections.deque.eq); the ring layout does not matter.

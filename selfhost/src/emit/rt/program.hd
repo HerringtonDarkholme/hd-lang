@@ -6,7 +6,7 @@ use pkg.emit.code.{I32, I64}
 use pkg.emit.runtime.Runtime
 use pkg.emit.sym.{LTy, Sym}
 use pkg.emit.tables.ConstInit
-use pkg.emit.unit.{FrameSpill, StoredBinding}
+use pkg.emit.unit.StoredBinding
 use pkg.hash.xxh3.Hash128
 use pkg.low.runtime.{For, Rt, new_rt}
 
@@ -59,10 +59,8 @@ pub struct Program:
     pub tools: bool = false
     ## A test build counts the polls of the tasks that wait together.
     pub counts_polls: bool = false
-    ## The frame of each suspending instance: its bytes, and what a cold call
-    ## saves in it. An instance in `ready` completes at once.
+    ## The frame of each suspending instance: its bytes. An instance in `ready` completes at once.
     pub frames: Map[Hash128, u32] = Map::new()
-    pub frame_spills: Map[Hash128, FrameSpill] = Map::new()
     pub ready: Set[Hash128] = Set::new()
     pub masks: Masks = Masks {}
     ## The release glues the drain calls directly.
@@ -102,6 +100,18 @@ impl Program:
                 retains: self.runtime.retain,
             },
         )
+
+    ## A new function of the runtime, whose last result takes `room` bytes if it is
+    ## kept by address, else 0: its caller may say where they go ([`Rt.by_caller`]).
+    pub fn build_to(&self, name: string, params: List[u8], results: List[u8], room: u32) -> Rt:
+        if room == 0 || !self.os_memory:
+            return self.build(name, params, results)
+        let (mut params, mut results) = (params, results)
+        params.push(self.pointer())
+        _ := results.pop()
+        let mut b = self.build(name, params, results)
+        b.goes_there(room)
+        b
 
     pub fn checked(&self) -> bool:
         self.runtime.checked.is_some()

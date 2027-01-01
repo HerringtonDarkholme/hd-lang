@@ -7,12 +7,12 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl HasFacts for Record by Structure.structure member facts 0 0" (func $"impl HasFacts for Record by Structure.structure member facts 0 0" (result i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
-  (import "fixture" "impl HasFacts for Record by Structure.structure handle 0 0#once.1" (global $"impl HasFacts for Record by Structure.structure handle 0 0#once.1" (mut i32)))
-  (import "fixture" "impl HasFacts for Record by Structure.structure handle 0 0#once" (global $"impl HasFacts for Record by Structure.structure handle 0 0#once" (mut i32)))
+  (import "fixture" "tracing" (global $tracing (mut i32)))
+  (import "fixture" "binding.1" (global $binding.1 (mut i32)))
+  (import "fixture" "binding" (global $binding (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $second i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $second i32) (local $t0 i32) (local $first i32) (local $t1 i32) (local $t2 i32) (local $offset i32) (local $result.1 i32)
     ;; 45 |     first := inspect_field()
     i32.const 751 ;; &"name"
     i32.const 4
@@ -32,69 +32,76 @@
       local.set $t0
       i32.const 5
     end
-    local.set $t1
+    local.set $first
     local.get $second
-    if (result i32)
+    if
       i32.const 755 ;; &"true"
       local.set $second
       i32.const 4
+      local.set $t1
     else
       i32.const 759 ;; &"false"
       local.set $second
       i32.const 5
+      local.set $t1
     end
-    local.set $t2
-    local.get $t1
+    local.get $first
     i32.const 1
     i32.add
-    local.tee $t3
-    local.get $t2
+    local.tee $offset
+    local.get $t1
     i32.add
-    local.tee $t4
+    local.tee $result.1
     i32.const 24 ;; &""
-    local.set $t5
+    local.set $t2
     if
-      local.get $t4
+      local.get $result.1
       i32.const 0
       call $rt:new
-      local.set $t5
+      local.set $t2
     end
-    local.get $t5
+    local.get $t2
     local.get $t0
-    local.get $t1
+    local.get $first
     call $rt:memory_copy/0/0
-    local.get $t5
-    local.get $t1
+    local.get $t2
+    local.get $first
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t5
-    local.get $t3
+    local.get $t2
+    local.get $offset
     i32.add
     local.get $second
-    local.get $t2
+    local.get $t1
     call $rt:memory_copy/0/0
-    local.get $t5
-    local.get $t4
+    local.get $t2
+    local.get $result.1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 45 |     first := inspect_field()
-    local.get $t5
-    global.get $heap_floor
-    i32.ge_u
+    local.get $t2
     if
-      local.get $t5
-      call $rt:release_known
+      local.get $t2
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      global.get $tracing
+      i32.or
+      if
+        local.get $t2
+        call $rt:release_known
+      end
     end
   )
   (func $"impl HasFacts for Record by Structure.structure handle 0 0" (result i32) (local $t0 i32)
     ;; (no span)
-    global.get $"impl HasFacts for Record by Structure.structure handle 0 0#once.1"
+    global.get $binding.1
     i32.const 1
     i32.eq
     if
-      global.get $"impl HasFacts for Record by Structure.structure handle 0 0#once"
+      global.get $binding
       local.tee $t0
       if
         local.get $t0
@@ -113,8 +120,8 @@
     i32.const 1
     i32.add
     global.set $forbid
-    i32.const 696
     call $"impl HasFacts for Record by Structure.structure member facts 0 0"
+    local.set $t0
     global.get $forbid
     i32.const -1
     i32.add
@@ -128,6 +135,8 @@
     i32.const 696
     i32.const 0
     i32.store $heap offset=24
+    i32.const 696
+    local.get $t0
     i32.store $heap offset=28
     i32.const 696
     i32.const 0
@@ -154,9 +163,9 @@
     i32.const 644 ;; &vtable[impl HasFacts for Record by Structure.structure handle 0 0#2]
     i32.store $heap offset=4
     i32.const 696
-    global.set $"impl HasFacts for Record by Structure.structure handle 0 0#once"
+    global.set $binding
     i32.const 1
-    global.set $"impl HasFacts for Record by Structure.structure handle 0 0#once.1"
+    global.set $binding.1
     i32.const 696
   )
   (func $"impl HasFacts for Record by Structure.structure handle 0 0#1" (param $env i32) (param $p0 i32) (param $ctx i32) (result i32)

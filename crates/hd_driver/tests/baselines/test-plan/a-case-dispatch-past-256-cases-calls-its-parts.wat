@@ -4,9 +4,9 @@
   (import "fixture" "$test256" (func $$test256))
   (import "fixture" "rt:entry_poll" (func $rt:entry_poll (param i32) (result i32)))
   (import "fixture" "collection_due" (func $collection_due (result i32)))
-  (import "fixture" "collect" (func $collect (param i32 i32 i32)))
-  (import "fixture" "std/rt.cycle/candidates" (global $std/rt.cycle/candidates (mut i32)))
-  (import "fixture" "std/rt.alloc/head_start" (global $std/rt.alloc/head_start (mut i32)))
+  (import "fixture" "rt:collect" (func $rt:collect))
+  (import "fixture" "binding'1" (global $binding'1 (mut i32)))
+  (import "fixture" "binding'2" (global $binding'2 (mut i32)))
   (func $rt:test_poll (param $t0 i32) (param $t2 i32) (result i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; (no span)
     local.get $t0
@@ -60,28 +60,20 @@
       i32.const -1
       i32.eq
       if
-        i32.const 0
-        local.set $t3
-        global.get $std/rt.cycle/candidates
-        global.get $std/rt.alloc/head_start
+        global.get $binding'1
+        global.get $binding'2
         i32.add
         i32.const 64
         i32.ge_u
-        if
+        if (result i32)
           call $collection_due
-          local.set $t3
         else
           i32.const 0
-          local.set $t3
         end
-        local.get $t3
         i32.eqz
         br_if 1
       end
-      i32.const 1064 ;; &vtable[rt:cycle_trace]
-      i32.const 1076 ;; &vtable[rt:cycle_release]
-      i32.const 1088 ;; &vtable[rt:cycle_free]
-      call $collect
+      call $rt:collect
     end
     local.get $t1
   )

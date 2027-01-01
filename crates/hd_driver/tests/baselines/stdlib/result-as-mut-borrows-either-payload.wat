@@ -8,41 +8,24 @@
     call $"impl[T, E] Result[T, E].as_mut[Item, Item]"
   )
   (func $"impl[T, E] Result[T, E].as_mut[Item, Item]" (param $t0 i32) (result i32 i32) (local $t1 i32)
-    block
-      block
-        block
     ;; (no span)
-          local.get $t0
-          i32.load $heap
-          i32.eqz
-          if
-            local.get $t0
-            i32.const 4
-            i32.add
-            local.set $t0
-            br 1
-          else
-            local.get $t0
-            i32.const 4
-            i32.add
-            local.set $t0
-            br 2
-          end
-          unreachable
-        end
-        local.get $t0
-        local.set $t1
-        i32.const 0
-        local.set $t0
-        br 1
-      end
-      local.get $t0
-      local.set $t1
-      i32.const 1
-      local.set $t0
-    end
     local.get $t0
+    i32.load $heap
+    i32.eqz
+    if (result i32)
+      local.get $t0
+      i32.const 4
+      i32.add
+    else
+      i32.const 1
+      local.set $t1
+      local.get $t0
+      i32.const 4
+      i32.add
+    end
+    local.set $t0
     local.get $t1
+    local.get $t0
   )
 )
 == @build: checked
@@ -54,110 +37,73 @@
     call $"impl[T, E] Result[T, E].as_mut[Item, Item]"
   )
   (func $"impl[T, E] Result[T, E].as_mut[Item, Item]" (param $t0 i32) (result i32 i32) (local $t1 i32)
-    block
-      block
-        block
     ;; (no span)
-          local.get $t0
-          i32.load $heap
-          i32.eqz
-          if
-            local.get $t0
-            i32.const 4
-            i32.add
-            local.set $t0
-            br 1
-          else
-            local.get $t0
-            i32.const 4
-            i32.add
-            local.set $t0
-            br 2
-          end
-          unreachable
-        end
-        local.get $t0
-        local.set $t1
-        i32.const 0
-        local.set $t0
-        br 1
-      end
-      local.get $t0
-      local.set $t1
-      i32.const 1
-      local.set $t0
-    end
     local.get $t0
+    i32.load $heap
+    i32.eqz
+    if (result i32)
+      local.get $t0
+      i32.const 4
+      i32.add
+    else
+      i32.const 1
+      local.set $t1
+      local.get $t0
+      i32.const 4
+      i32.add
+    end
+    local.set $t0
     local.get $t1
+    local.get $t0
   )
 )
 == @build: release
 (module
   ;; @helper std/result/impl[T, E] Result[T, E].as_mut: inlined or removed by this build
   (import "fixture" "heap" (memory $heap 1))
-  (func $view (param $value i32) (result i32 i32) (local $error i32)
+  (func $view (param $value i32) (result i32 i32) (local $t0 i32)
     ;; 12 |     value.as_mut()
     local.get $value
-    local.set $error
-    block
-      block
-        local.get $value
-        i32.load $heap
-        i32.eqz
-        if
-          local.get $error
-          i32.const 4
-          i32.add
-          local.set $value
-          br 1
-        else
-          local.get $error
-          i32.const 4
-          i32.add
-          local.set $error
-          br 2
-        end
-      end
-      i32.const 0
+    i32.load $heap
+    i32.eqz
+    if (result i32)
       local.get $value
-      return
+      i32.const 4
+      i32.add
+    else
+      i32.const 1
+      local.set $t0
+      local.get $value
+      i32.const 4
+      i32.add
     end
-    i32.const 1
-    local.get $error
+    local.set $value
+    local.get $t0
+    local.get $value
   )
 )
 == @build: release checked
 (module
   ;; @helper std/result/impl[T, E] Result[T, E].as_mut: inlined or removed by this build
   (import "fixture" "heap" (memory $heap 1))
-  (func $view (param $value i32) (result i32 i32) (local $error i32)
+  (func $view (param $value i32) (result i32 i32) (local $t0 i32)
     ;; 12 |     value.as_mut()
     local.get $value
-    local.set $error
-    block
-      block
-        local.get $value
-        i32.load $heap
-        i32.eqz
-        if
-          local.get $error
-          i32.const 4
-          i32.add
-          local.set $value
-          br 1
-        else
-          local.get $error
-          i32.const 4
-          i32.add
-          local.set $error
-          br 2
-        end
-      end
-      i32.const 0
+    i32.load $heap
+    i32.eqz
+    if (result i32)
       local.get $value
-      return
+      i32.const 4
+      i32.add
+    else
+      i32.const 1
+      local.set $t0
+      local.get $value
+      i32.const 4
+      i32.add
     end
-    i32.const 1
-    local.get $error
+    local.set $value
+    local.get $t0
+    local.get $value
   )
 )

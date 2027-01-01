@@ -13,9 +13,8 @@
     ;; 7 |         return 0
       i64.const 0
       return
-    ;; 6 |     if n == 0:
-    end
     ;; 8 |     walk!(n - 1)
+    end
     local.get $n
     i64.const 1
     i64.sub

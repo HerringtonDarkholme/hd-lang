@@ -30,12 +30,14 @@ mod windows;
 use windows as platform;
 
 pub mod tls;
+mod segments;
 
 pub use platform::page_size;
 pub(crate) use platform::{
     Map, Running, SharedBacking, futex_wait, futex_wake, prepare_stack, prepare_traps,
     reset_stack_guard,
 };
+pub(crate) use segments::{Mapping, Segments};
 
 /// What `hd_platform` says: the system in the low byte, and the machine in the
 /// next (`lib/std/rt/sys.hd`).
@@ -83,6 +85,9 @@ pub(crate) fn c_function(name: &str) -> usize {
     #[cfg(unix)]
     if name == "hd_environ" {
         return hd_environ as *const () as usize;
+    }
+    if name == "hd_segment" {
+        return segments::hd_segment as *const () as usize;
     }
     if let Some(address) = tls::function(name) {
         return address;

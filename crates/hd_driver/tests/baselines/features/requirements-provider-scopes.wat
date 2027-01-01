@@ -6,19 +6,19 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $lexical (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
+  (func $lexical (param $s.0 i32) (param $s.1 i32) (result i32) (local $tag.0 i32)
     ;; 38 |     $.with(Tag=Named { label: s }):
     i32.const 8
     i32.const 1
     call $rt:new/class-1
-    local.tee $t0
+    local.tee $tag.0
     local.get $s.0
     i32.store $heap
-    local.get $t0
+    local.get $tag.0
     local.get $s.1
     i32.store $heap offset=4
-    local.get $t0
     ;; 40 |         apply(fn() -> usize: tag.name().len())
+    local.get $tag.0
     call $"impl Tag for Named.name"
     local.set $s.0
     local.tee $s.1
@@ -29,14 +29,17 @@
       call $rt:release_ref
     end
     ;; 38 |     $.with(Tag=Named { label: s }):
-    local.get $t0
-    global.get $heap_floor
-    i32.ge_u
+    local.get $tag.0
     if
-      local.get $t0
-      call $rt:release_known
+      local.get $tag.0
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $tag.0
+        call $rt:release_known
+      end
     end
-    ;; 40 |         apply(fn() -> usize: tag.name().len())
     local.get $s.0
   )
   (func $read_tag (param $provider0 i32) (param $provider0.vtable i32) (result i32)
@@ -64,8 +67,8 @@
     local.get $t0
     local.get $s.1
     i32.store $heap offset=4
-    local.get $t0
     ;; 26 |         read_tag()
+    local.get $t0
     call $"impl Tag for Named.name"
     local.set $s.0
     local.tee $s.1
@@ -77,31 +80,32 @@
     end
     ;; 25 |     $.with(Tag=Named { label: s }):
     local.get $t0
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $t0
-      call $rt:release_known
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t0
+        call $rt:release_known
+      end
     end
-    ;; 26 |         read_tag()
     local.get $s.0
   )
   (func $"impl Tag for Named.name" (param $self i32) (result i32 i32) (local $t0 i32)
     ;; 19 |         self.label
     local.get $self
     i32.load $heap
+    local.tee $t0
     local.get $self
     i32.load $heap offset=4
-    local.set $self
-    local.tee $t0
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t0
       call $retain
     end
-    local.get $t0
-    local.get $self
   )
   (func $unrelated_provider (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 45 |     $.with(Tag=Named { label: s }):
@@ -121,8 +125,8 @@
     local.get $t0
     local.get $s.1
     i32.store $heap offset=4
-    local.get $t0
     ;; 46 |         read_tag() + f()
+    local.get $t0
     call $"impl Tag for Named.name"
     local.set $s.0
     local.tee $t1
@@ -132,18 +136,22 @@
       local.get $t1
       call $rt:release_ref
     end
-    local.get $s.0
-    local.get $s.1
-    ;; 45 |     $.with(Tag=Named { label: s }):
-    i32.add
-    local.get $t0
     ;; (no span)
-    global.get $heap_floor
-    i32.ge_u
+    local.get $t0
     if
       local.get $t0
-      call $rt:release_known
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t0
+        call $rt:release_known
+      end
     end
+    ;; 45 |     $.with(Tag=Named { label: s }):
+    local.get $s.0
+    local.get $s.1
+    i32.add
   )
   (func $nested (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32)
     ;; 29 |     $.with(Tag=Named { label: a }):
@@ -156,8 +164,8 @@
     local.get $t0
     local.get $a.1
     i32.store $heap offset=4
-    local.get $t0
     ;; 30 |         outer := read_tag()
+    local.get $t0
     call $"impl Tag for Named.name"
     local.set $a.0
     local.tee $a.1
@@ -177,38 +185,43 @@
     local.get $a.1
     local.get $b.1
     i32.store $heap offset=4
-    local.get $a.1
     ;; 32 |             outer + read_tag()
+    local.get $a.1
     call $"impl Tag for Named.name"
     local.set $b.0
-    local.set $b.1
-    ;; 30 |         outer := read_tag()
-    local.get $a.0
-    ;; 32 |             outer + read_tag()
-    local.get $b.0
-    local.get $b.1
+    local.tee $b.1
     global.get $heap_floor
     i32.ge_u
     if
       local.get $b.1
       call $rt:release_ref
     end
-    i32.add
-    ;; 31 |         $.with(Tag=Named { label: b }):
-    local.get $a.1
     ;; 29 |     $.with(Tag=Named { label: a }):
-    global.get $heap_floor
-    i32.ge_u
+    local.get $a.1
     if
       local.get $a.1
-      call $rt:release_known
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $a.1
+        call $rt:release_known
+      end
     end
     local.get $t0
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $t0
-      call $rt:release_known
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t0
+        call $rt:release_known
+      end
     end
+    ;; 32 |             outer + read_tag()
+    local.get $a.0
+    local.get $b.0
+    i32.add
   )
 )

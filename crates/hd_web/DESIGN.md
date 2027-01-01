@@ -144,9 +144,9 @@ documentation. **Parse**
 compile does, without std or a check: the website asks it of every
 fenced block, to know which are hd.
 
-**REPL goals** drive one REPL session per worker through
-`Session::repl_start`, `repl_input`, `repl_rebuild_input_as` and
-`repl_outcome`. Each request builds or settles one module; JS links it.
+**REPL goals** drive one REPL session per worker
+(`handle_repl_start`, `handle_repl_input` and `handle_repl_outcome` in
+`selfhost/src/lsp/web_session.hd`). Each request builds or settles one module; JS links it.
 
 | Goal byte | Request after the goal byte | Response JSON | Output kind 1 |
 | --- | --- | --- | --- |

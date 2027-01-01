@@ -26,11 +26,9 @@
       end
     end
     ;; 29 |     _ := pairs.next_back()
-    block
-      loop
-        local.get $left
-        i32.eqz
-        br_if 1
+    loop
+      local.get $left
+      if
         local.get $calls
         local.get $calls
         i32.load $heap
@@ -41,16 +39,14 @@
         i32.const 1
         i32.sub
         local.set $left
-        br 0
+        br 1
       end
     end
-    block
-      loop
-        local.get $right
-        local.get $left
-        i32.gt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $right
+      local.get $left
+      i32.gt_u
+      if
         local.get $calls
         local.get $calls
         i32.load $heap
@@ -61,26 +57,21 @@
         i32.const 1
         i32.sub
         local.set $right
-        br 0
-      end
-    end
-    local.get $calls
-    local.get $calls
-    i32.load $heap
-    i32.const 1
-    i32.add
-    i32.store $heap
-    local.get $calls
-    local.get $calls
-    i32.load $heap
-    i32.const 1
-    i32.add
-    i32.store $heap
-    block
-      block
         br 1
       end
     end
+    local.get $calls
+    local.get $calls
+    i32.load $heap
+    i32.const 1
+    i32.add
+    i32.store $heap
+    local.get $calls
+    local.get $calls
+    i32.load $heap
+    i32.const 1
+    i32.add
+    i32.store $heap
     ;; 28 |     let mut pairs = Cursor { calls: calls }.zip(Cursor { calls: calls })
     local.get $calls
     call $rt:release_known

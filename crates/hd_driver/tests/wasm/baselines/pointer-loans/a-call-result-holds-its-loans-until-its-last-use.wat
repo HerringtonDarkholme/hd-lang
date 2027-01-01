@@ -14,112 +14,94 @@
     call $retain_known
     local.get $self
   )
-  (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $r i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $r i32) (local $t3 i32)
     ;; 15 |     r := &mut p.slot().value
-    block
-      local.get $p
-      call $"impl Outer.slot"
-      local.tee $t0
-      i32.const 4
-      i32.sub
-      local.tee $t1
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      local.get $t2
-      i32.ne
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t0
-      local.get $r
-      if
-        local.get $r
-        local.get $r
-        i32.load $heap
-        i32.const 2097152
-        i32.sub
-        i32.store $heap
-        local.get $t2
-        i32.const 2097152
-        i32.sub
-        local.set $t2
-      end
-      local.get $t1
-      local.tee $r
-      local.get $r
-      i32.load $heap
-      i32.const 2097152
-      i32.add
-      i32.store $heap
-      local.get $t2
-      i32.const 2097152
-      i32.add
-      local.set $t2
-    ;; 16 |     alias.value = "b"
-      local.get $alias
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $alias
-      i32.const 323 ;; &"b"
-      i32.const 1
-      local.set $t1
-      local.set $t3
-      i32.load $heap
-      local.get $alias
-      i32.load $heap offset=4
-      local.set $t4
-      local.get $alias
-      local.get $t3
-      i32.store $heap
-      local.get $alias
-      local.get $t1
-      i32.store $heap offset=4
-      call $rt:release_ref
-    ;; 17 |     *r
-      local.tee $t1
-      i32.load $heap
-      local.get $t1
-      i32.load $heap offset=4
-      local.set $t1
-      local.tee $t3
-      call $retain
-      local.get $r
-      if
-        local.get $r
-        local.get $r
-        i32.load $heap
-        i32.const 2097152
-        i32.sub
-        i32.store $heap
-        local.get $t2
-        i32.const 2097152
-        i32.sub
-        local.set $t2
-        i32.const 0
-        local.set $r
-      end
-    ;; 15 |     r := &mut p.slot().value
-      i32.const 0
-      local.set $r
-      local.get $t0
-      call $rt:release_known
-      i32.const 0
-      local.set $t0
-      local.get $p
-      call $rt:release_known
-      local.get $alias
-      call $rt:release_known
+    local.get $p
+    call $"impl Outer.slot"
+    local.tee $t0
+    i32.const 4
+    i32.sub
+    local.tee $t1
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    if
+      call $rt:panic
+      unreachable
     end
-    local.get $t3
+    local.get $t0
+    local.set $r
+    local.get $t2
+    if
+      local.get $t2
+      local.get $t2
+      i32.load $heap
+      i32.const 2097152
+      i32.sub
+      i32.store $heap
+    end
     local.get $t1
+    local.set $t2
+    local.get $t1
+    local.get $t1
+    i32.load $heap
+    i32.const 2097152
+    i32.add
+    i32.store $heap
+    ;; 16 |     alias.value = "b"
+    local.get $alias
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $alias
+    i32.load $heap
+    local.set $t1
+    local.get $alias
+    i32.const 323 ;; &"b"
+    i32.store $heap
+    local.get $alias
+    i32.const 1
+    i32.store $heap offset=4
+    local.get $t1
+    call $rt:release_ref
+    ;; 17 |     *r
+    local.get $r
+    i32.load $heap
+    local.set $t1
+    local.get $r
+    i32.load $heap offset=4
+    local.set $t3
+    local.get $t1
+    call $retain
+    local.get $t2
+    if
+      local.get $t2
+      local.get $t2
+      i32.load $heap
+      i32.const 2097152
+      i32.sub
+      i32.store $heap
+      i32.const 0
+      local.set $t2
+    ;; 15 |     r := &mut p.slot().value
+    end
+    i32.const 0
+    local.set $r
+    local.get $t0
+    call $rt:release_known
+    i32.const 0
+    local.set $t0
+    local.get $p
+    call $rt:release_known
+    local.get $alias
+    call $rt:release_known
+    local.get $t1
+    local.get $t3
   )
 )

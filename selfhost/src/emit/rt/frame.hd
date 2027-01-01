@@ -156,53 +156,6 @@ pub fn frame(p: &Program, key: Hash128) -> Unit:
     b.give(&[at])
     b.finish()
 
-## `rt:frame_ensure(frame, base, counted, parked) -> (frame, counted)`: the
-## frame, made if there is none, with the cold call's saved locals moved into
-## it from `base`. A frame made for the slots alone takes their counts only
-## when it leaves the run (`parked`).
-pub fn ensure(p: &Program, key: Hash128) -> Unit:
-    ptr := p.pointer()
-    let mut b = p.build("rt:frame_ensure", [ptr, ptr, I32, I32], [ptr, I32])
-    let (given, base, parked) = (b.param(0), b.param(1), b.param(3))
-    let .Some(spill) = p.frame_spills.get_ref(&key) else:
-        b.give(&[given, b.param(2)])
-        return b.finish()
-    f := &mut b.code.f
-    f.names_counts = spill.names_counts
-    f.reason = spill.reason.clone()
-    match &spill.origin:
-        .Some((item, root, sources)) =>
-            f.count_origin_base = .Some(u32(sources))
-            f.origin_item = .Some(item.clone())
-            f.origin_root = .Some(root)
-            f.origin_at = .Some(root)
-            f.origins = .Some([])
-        .None => pass
-    let (at, counted) = (b.var_(b.ty(given)), b.var_(.I32))
-    b.set(at, given)
-    b.set(counted, b.param(2))
-    made := b.then(b.is_zero(given))
-    b.set(at, b.ask(.Frame(key), &[], b.reference()))
-    new := b.get(at)
-    state.mark(&mut b, new, RUNNING, true)
-    b.move_(b.past(new, spill.start), base, b.size(u64(spill.size - spill.start)))
-    b.set(counted, b.number(1))
-    b.place(made)
-    leaves := b.then(b.pair(.And, parked, b.get(counted)))
-    first := b.f.op.len()
-    for field in &spill.row:
-        value := b.load(b.reference(), b.get(at), *field)
-        b.count(.Inst(p.runtime.retain), &[value], true, .Some(.Address))
-    reason := spill.reason.clone().unwrap_or(Reason.Conservative("drop"))
-    b.note_counts(
-        first,
-        Note { action: .Retain, subject: "counted reference", reason, source: true },
-    )
-    b.set(counted, b.number(0))
-    b.place(leaves)
-    b.give(&[b.get(at), b.get(counted)])
-    b.finish()
-
 ## `rt:poll_check(frame) -> pending`: whether the poll answers Pending at
 ## once. A poll of an active frame or of a completed one panics; of a
 ## cancelled one that unwinds it continues the cleanup.

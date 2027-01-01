@@ -64,10 +64,10 @@ fn give(f: fn(Both[*List[i64]]) -> usize, x: *List[i64]) -> usize:
 
 pub fn main() -> void $ Console:
     let sum: usize = 0
-    for _ in 0..12:
 > app/main/main
+>   release string (last use)
+    for _ in 0..12:
 >   release counted reference (overwritten)
         sum += give(borrows, box(List.with_capacity(50_000_000)))
 >   release fn(app.main.Both[*List[i64]]) -> usize (last use)
     println("$sum")
->   release string (last use)

@@ -1,0 +1,56 @@
+# test: sums, differences and products of any length are exact
+# Spec std BigInt: std-bigint.ops, std-bigint.ops.i64.
+use std.bigint.{BigInt, n}
+use std.testing.{Choices, it_prop_with}
+
+# Up to `most` digits of 64 bits, where zeros and ones are as common as others: they make the carries.
+fn number(c: &mut Choices, most: usize) -> BigInt:
+    let out = 0n
+    for _ in 0..c.int(0..=most):
+        digit := if c.bool():
+            c.choose([0u64, 1, 0xFFFF_FFFF_FFFF_FFFF, 0x8000_0000_0000_0000])
+        else:
+            c.draw::[u64]()
+        out = (out << 64) + BigInt::from(digit)
+    if c.bool(): -out else: out
+
+fn pair(c: &mut Choices) -> (BigInt, BigInt):
+    (number(c, 12), number(c, 6))
+
+fn square_of_sum(a: BigInt, b: BigInt) -> BigInt:
+    (a + b) * (a + b)
+
+fn twice_plus_one(a: BigInt) -> BigInt:
+    a * 2 + 1
+
+tests:
+    it_prop_with("the rules of a ring", gen=pair, prop=fn!(x: (BigInt, BigInt)):
+        let (a, b) = x
+        c := a - b
+        assert_equal(a + b, b + a)
+        assert_equal(c + b, a)
+        assert_equal(a * b, b * a)
+        assert_equal((a + b) * c, a * a - b * b)
+        assert_equal(-(-a), a)
+        assert_equal(a.cmp(&b), c.cmp(&0n))
+    )
+
+    it_prop_with(
+        "small numbers work as i64 does",
+        gen=fn(c: &mut Choices): (c.draw::[i32](), c.draw::[i32]()),
+        prop=fn!(x: (i32, i32)):
+            let (a, b) = (i64(x._0), i64(x._1))
+            let (big_a, big_b) = (BigInt::from(a), BigInt::from(b))
+            assert_equal((big_a * big_b).to_i64(), .Some(a * b))
+            assert_equal((big_a - big_b).to_i64(), .Some(a - b))
+            assert_equal((big_a & big_b).to_i64(), .Some(a & b))
+            assert_equal((big_a ^ big_b).to_i64(), .Some(a ^ b))
+            assert_equal(big_a.to_f64(), f64(a))
+            if b != 0:
+                assert_equal((big_a / b).to_i64(), .Some(a / b))
+                assert_equal((big_a % b).to_i64(), .Some(a % b))
+    )
+
+    it("operators with an i64"):
+        assert_equal(square_of_sum(10n.pow(20), 1n), 10n.pow(40) + 2n * 10n.pow(20) + 1)
+        assert_equal(twice_plus_one(2n.pow(90)), 2n.pow(91) + 1)

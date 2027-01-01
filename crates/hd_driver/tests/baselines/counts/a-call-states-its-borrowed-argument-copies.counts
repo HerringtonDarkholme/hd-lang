@@ -7,18 +7,18 @@ use std.meta.cold
 @cold
 fn store[T](value: T, into: &mut List[T] = &mut []) -> usize:
 > app/main/store.into
->   release counted reference (overwritten)
+>   release List[List[string]]? (overwritten)
 > app/main/store.into
->   release counted reference (overwritten)
+>   release List[i32]? (overwritten)
 > app/main/store.into
->   release counted reference (overwritten)
+>   release List[string]? (overwritten)
     into.push(value)
     into.len()
 
 @cold
 fn store_pair(first: string, second: string, into: &mut List[string] = &mut []) -> usize:
 > app/main/store_pair.into
->   release counted reference (overwritten)
+>   release List[string]? (overwritten)
     into.push(first)
     into.push(second)
     into.len()

@@ -3,10 +3,14 @@
 //! gets a handle and completes later, when its time comes (`Clock.sleep`,
 //! `Console.write` and `write_error`) or when another thread delivers its result into
 //! the inbox: a chunk of standard input (`ConsoleInput.read_line` and
-//! `read_all`, read by a thread of its own), or the `Done` of an operation offloaded to the
+//! `read_all`), or the `Done` of an operation offloaded to the
 //! `hd-io` runtime (`io.rs`). So the program never blocks inside a
 //! host call. The driver and `hd:rt` `block` wait here for the next
 //! completion: a timer's deadline or a delivery, whichever comes first.
+//! Standard input has a reader thread, but a wait that only input can end
+//! reads it itself ([`Reactor::read_here`]): a program that reads, works
+//! and prints starts no thread, as with libuv's loop, where a wait for one
+//! descriptor is one system call.
 
 use hd_base::SliceSort as _;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -294,6 +298,67 @@ impl Wake {
     }
 }
 
+/// Input that arrived and no read has taken yet.
+///
+/// cost: each byte is copied and looked at for a line's end once, however
+/// short the lines of a chunk are and however many chunks a line has.
+#[derive(Default)]
+struct Buffered {
+    bytes: Vec<u8>,
+    /// How many of `bytes` reads have taken.
+    taken: usize,
+    /// Where the search for the next line's end goes on: none is before it.
+    searched: usize,
+}
+
+impl Buffered {
+    fn rest(&self) -> &[u8] {
+        &self.bytes[self.taken..]
+    }
+
+    fn add(&mut self, chunk: Vec<u8>) {
+        if self.taken == self.bytes.len() {
+            *self = Buffered {
+                bytes: chunk,
+                ..Buffered::default()
+            };
+            return;
+        }
+        // At most one part of a line, or what a read of bytes left, moves.
+        self.bytes.drain(..self.taken);
+        self.searched = self.searched.saturating_sub(self.taken);
+        self.taken = 0;
+        self.bytes.extend(chunk);
+    }
+
+    /// The next bytes, at most `most`: the buffer itself if that is all of it.
+    fn take(&mut self, most: usize) -> Vec<u8> {
+        if most < self.rest().len() {
+            let some = self.rest()[..most].to_vec();
+            self.taken += most;
+            self.searched = self.searched.max(self.taken);
+            return some;
+        }
+        let mut all = std::mem::take(self);
+        all.bytes.drain(..all.taken);
+        all.bytes
+    }
+
+    /// The next line without its ending, if its end has arrived.
+    fn line(&mut self) -> Option<Vec<u8>> {
+        let Some(length) = (self.bytes[self.searched..].iter()).position(|&b| b == b'\n') else {
+            self.searched = self.bytes.len();
+            return None;
+        };
+        let end = self.searched + length;
+        let line = &self.bytes[self.taken..end];
+        let line = line.strip_suffix(b"\r").unwrap_or(line).to_vec();
+        self.taken = end + 1;
+        self.searched = self.taken;
+        Some(line)
+    }
+}
+
 pub struct Reactor {
     ops: BTreeMap<i32, Op>,
     next_handle: i32,
@@ -311,7 +376,7 @@ pub struct Reactor {
     pub inbox: Arc<Inbox>,
     /// Embedded named children own signals independently of the host OS process.
     pub(crate) signal_domain: Option<hd_run::signals::Domain>,
-    /// Standard input, until the reader thread takes it.
+    /// Standard input, until a reader thread takes it.
     input: Option<Box<dyn BufRead + Send>>,
     /// Asks the reader thread for one more chunk.
     requests: Option<Sender<()>>,
@@ -319,7 +384,7 @@ pub struct Reactor {
     reads: VecDeque<(i32, Want)>,
     /// What the reader thread delivered and no read has taken yet, so an
     /// aborted read loses no input.
-    buffered: Vec<u8>,
+    buffered: Buffered,
     /// Whether the input has ended (or is closed): no more chunks come.
     at_end: bool,
     /// Whether a chunk was asked of the reader thread and not delivered.
@@ -342,7 +407,7 @@ impl Reactor {
             input,
             requests: None,
             reads: VecDeque::new(),
-            buffered: Vec::new(),
+            buffered: Buffered::default(),
             asked: false,
         }
     }
@@ -434,6 +499,9 @@ impl Reactor {
     pub fn await_woken(&mut self, h: i32) {
         loop {
             self.take_delivered();
+            if self.unasked() {
+                self.request();
+            }
             let Some(op) = self.ops.get_mut(&h) else {
                 return;
             };
@@ -637,37 +705,32 @@ impl Reactor {
         h
     }
 
-    /// Completes the oldest waiting reads that the buffered input answers,
-    /// then asks the reader thread for more when a read still waits.
+    /// Whether a read waits for input that nobody was asked for yet: the
+    /// next wait reads it or asks the reader thread, and `due` asks that
+    /// thread if another operation may keep the program from waiting.
+    fn unasked(&self) -> bool {
+        !self.reads.is_empty() && !self.asked && !self.at_end
+    }
+
+    /// Completes the oldest waiting reads that the buffered input answers.
     fn serve(&mut self) {
         while let Some(&(h, want)) = self.reads.front() {
             let line = if want == Want::All {
                 if !self.at_end {
                     break;
                 }
-                Some(std::mem::take(&mut self.buffered))
+                Some(self.buffered.take(usize::MAX))
             } else if let Want::Bytes(max) = want {
                 // Bytes as soon as any are buffered; empty only at the end.
-                if self.buffered.is_empty() && !self.at_end && max > 0 {
+                if self.buffered.rest().is_empty() && !self.at_end && max > 0 {
                     break;
                 }
-                // A read that takes everything buffered takes the buffer
-                // itself, with no copy.
-                if max >= self.buffered.len() {
-                    Some(std::mem::take(&mut self.buffered))
-                } else {
-                    Some(self.buffered.drain(..max).collect())
-                }
-            } else if let Some(at) = self.buffered.iter().position(|&b| b == b'\n') {
-                let mut line: Vec<u8> = self.buffered.drain(..=at).collect();
-                line.pop();
-                if line.last() == Some(&b'\r') {
-                    line.pop();
-                }
+                Some(self.buffered.take(max))
+            } else if let Some(line) = self.buffered.line() {
                 Some(line)
             } else if self.at_end {
                 // A last line with no ending, or the end of input.
-                let rest = std::mem::take(&mut self.buffered);
+                let rest = self.buffered.take(usize::MAX);
                 (!rest.is_empty()).then_some(rest)
             } else {
                 break;
@@ -675,8 +738,35 @@ impl Reactor {
             self.reads.pop_front();
             self.deliver(h, Ok(line.or_else(|| (want == Want::All).then(Vec::new))));
         }
-        if !self.reads.is_empty() && !self.asked && !self.at_end {
-            self.request();
+    }
+
+    /// Reads the next chunk of input on this thread, if nothing but input can
+    /// end the wait: each operation not completed is a read that waits, and no
+    /// reader thread has the input. A thread of the program that the program
+    /// waits for is an operation too (`Rt::ThreadWatch`). Whether it read.
+    fn read_here(&mut self) -> bool {
+        if self.open != self.reads.len() {
+            return false;
+        }
+        let Some(input) = &mut self.input else {
+            return false;
+        };
+        let chunk = read_chunk(&mut **input);
+        self.take_chunk(chunk);
+        self.serve();
+        true
+    }
+
+    fn take_chunk(&mut self, chunk: Result<Vec<u8>, i32>) {
+        match chunk {
+            Ok(bytes) if bytes.is_empty() => self.at_end = true,
+            Ok(bytes) => self.buffered.add(bytes),
+            // A failed read fails the oldest waiting read only.
+            Err(code) => {
+                if let Some((h, _)) = self.reads.pop_front() {
+                    self.deliver(h, Err(code));
+                }
+            }
         }
     }
 
@@ -736,16 +826,7 @@ impl Reactor {
         };
         for chunk in chunks {
             self.asked = false;
-            match chunk {
-                Ok(bytes) if bytes.is_empty() => self.at_end = true,
-                Ok(bytes) => self.buffered.extend(bytes),
-                // A failed read fails the oldest waiting read only.
-                Err(code) => {
-                    if let Some((h, _)) = self.reads.pop_front() {
-                        self.deliver(h, Err(code));
-                    }
-                }
-            }
+            self.take_chunk(chunk);
         }
         self.serve();
         for (h, done) in done {
@@ -780,6 +861,9 @@ impl Reactor {
 
     /// Completes every due operation, oldest first, and returns its handle.
     pub fn due(&mut self) -> Vec<i32> {
+        if self.unasked() && self.open != self.reads.len() {
+            self.request();
+        }
         self.take_delivered();
         let now = now_ns();
         let mut due = std::mem::take(&mut self.ready);
@@ -816,7 +900,7 @@ impl Reactor {
     /// is pending, a deadlock.
     #[cfg(feature = "testing")]
     #[must_use]
-    pub fn wait(&self) -> bool {
+    pub fn wait(&mut self) -> bool {
         self.wait_until(None, None)
     }
 
@@ -862,12 +946,18 @@ impl Reactor {
     /// Like `wait`, but wakes no later than the program's wall deadline,
     /// and at once when `interrupt` is set, before or during the wait, by
     /// a thread that then uses `waker`.
-    pub fn wait_until(&self, limit: Option<Instant>, interrupt: Option<&AtomicBool>) -> bool {
+    pub fn wait_until(&mut self, limit: Option<Instant>, interrupt: Option<&AtomicBool>) -> bool {
         if !self.waiting() {
             return false;
         }
         if !self.ready.is_empty() {
             return true;
+        }
+        if self.unasked() {
+            if limit.is_none() && interrupt.is_none() && self.read_here() {
+                return true;
+            }
+            self.request();
         }
         let deadline = self.timers.first().map(|&(at, _)| at);
         let queue = self

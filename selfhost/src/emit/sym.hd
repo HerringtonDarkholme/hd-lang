@@ -815,7 +815,7 @@ pub enum Helper:
     Str
     ReleaseRef
     ReleaseDrain
-    ReleasePush
+    FarLink
     RetainKnown
     ReleaseKnown
     CtxFind
@@ -826,7 +826,6 @@ pub enum Helper:
     LebPut
     LebGet
     Frame(Hash128)
-    FrameEnsure(Hash128)
     PollCheck
     CancelCheck
     CancelEnter
@@ -964,8 +963,8 @@ pub enum Shaped:
     PackageHandleRelease(module: string)
     Enc(LTy)
     Dec(LTy)
-    PendingCold(results: List[u8])
-    PendingPoll(results: List[u8])
+    PendingCold(results: List[u8], room: u32)
+    PendingPoll(results: List[u8], room: u32)
     Race(part: u8, results: List[u8], counted: Counted, room: u32)
     RaceDrop(results: List[u8], counted: Counted, room: u32)
     All(part: u8, elem: Elem)
@@ -1013,7 +1012,7 @@ impl Coded for Helper:
             .Str => o.w.u8(33)
             .ReleaseRef => o.w.u8(34)
             .ReleaseDrain => o.w.u8(35)
-            .ReleasePush => o.w.u8(146)
+            .FarLink => o.w.u8(146)
             .RetainKnown => o.w.u8(36)
             .ReleaseKnown => o.w.u8(37)
             .CtxFind => o.w.u8(45)
@@ -1025,9 +1024,6 @@ impl Coded for Helper:
             .LebGet => o.w.u8(94)
             .Frame(x) =>
                 o.w.u8(97)
-                x.put(o)
-            .FrameEnsure(x) =>
-                o.w.u8(98)
                 x.put(o)
             .PollCheck => o.w.u8(99)
             .CancelCheck => o.w.u8(100)
@@ -1104,7 +1100,7 @@ impl Coded for Helper:
             33 => .Some(.Str)
             34 => .Some(.ReleaseRef)
             35 => .Some(.ReleaseDrain)
-            146 => .Some(.ReleasePush)
+            146 => .Some(.FarLink)
             36 => .Some(.RetainKnown)
             37 => .Some(.ReleaseKnown)
             45 => .Some(.CtxFind)
@@ -1115,7 +1111,6 @@ impl Coded for Helper:
             93 => .Some(.LebPut)
             94 => .Some(.LebGet)
             97 => .Some(.Frame(read(i)?))
-            98 => .Some(.FrameEnsure(read(i)?))
             99 => .Some(.PollCheck)
             100 => .Some(.CancelCheck)
             101 => .Some(.CancelEnter)
@@ -1356,12 +1351,14 @@ impl Coded for Shaped:
             .Dec(x) =>
                 o.w.u8(96)
                 x.put(o)
-            .PendingCold(results) =>
+            .PendingCold(results, room) =>
                 o.w.u8(124)
                 results.put(o)
-            .PendingPoll(results) =>
+                room.put(o)
+            .PendingPoll(results, room) =>
                 o.w.u8(125)
                 results.put(o)
+                room.put(o)
             .Race(part, results, counted, room) =>
                 o.w.u8(135)
                 part.put(o)
@@ -1454,8 +1451,8 @@ fn shaped(kind: u8, i: &mut In) -> Shaped?:
             91 => .PackageHandleRelease(read(i)?)
             95 => .Enc(read(i)?)
             96 => .Dec(read(i)?)
-            124 => .PendingCold(read(i)?)
-            125 => .PendingPoll(read(i)?)
+            124 => .PendingCold(read(i)?, read(i)?)
+            125 => .PendingPoll(read(i)?, read(i)?)
             135 => .Race(read(i)?, read(i)?, read(i)?, read(i)?)
             136 => .RaceDrop(read(i)?, read(i)?, read(i)?)
             137 => .All(read(i)?, read(i)?)
@@ -1633,8 +1630,6 @@ pub enum Global:
     WakeBit
     AllPolls
     ReleaseHead
-    ReleaseChunk
-    ReleaseTop
     Releasing
     Tracing
     Stack
@@ -1645,7 +1640,11 @@ pub enum Global:
     PathDialect
     HeldLocks
     StepRoots
+    ## No address below it is a counted object's. Over OS memory, which has no such
+    ## address, how many bytes from [`Global.StaticData`] on are static data.
     HeapFloor
+    ## Over OS memory, the address of the module's static data.
+    StaticData
     LoanResult
     ExchangePtr
     ExchangeCap
@@ -1673,8 +1672,6 @@ impl Coded for Global:
             .WakeBit => o.w.u8(24)
             .AllPolls => o.w.u8(25)
             .ReleaseHead => o.w.u8(26)
-            .ReleaseChunk => o.w.u8(39)
-            .ReleaseTop => o.w.u8(40)
             .Releasing => o.w.u8(27)
             .Tracing => o.w.u8(28)
             .Stack => o.w.u8(29)
@@ -1692,6 +1689,7 @@ impl Coded for Global:
             .HeldLocks => o.w.u8(35)
             .StepRoots => o.w.u8(36)
             .HeapFloor => o.w.u8(37)
+            .StaticData => o.w.u8(43)
             .LoanResult => o.w.u8(38)
             .ExchangePtr => o.w.u8(41)
             .ExchangeCap => o.w.u8(42)
@@ -1718,8 +1716,6 @@ impl Coded for Global:
             24 => .Some(.WakeBit)
             25 => .Some(.AllPolls)
             26 => .Some(.ReleaseHead)
-            39 => .Some(.ReleaseChunk)
-            40 => .Some(.ReleaseTop)
             27 => .Some(.Releasing)
             28 => .Some(.Tracing)
             29 => .Some(.Stack)
@@ -1731,6 +1727,7 @@ impl Coded for Global:
             35 => .Some(.HeldLocks)
             36 => .Some(.StepRoots)
             37 => .Some(.HeapFloor)
+            43 => .Some(.StaticData)
             38 => .Some(.LoanResult)
             41 => .Some(.ExchangePtr)
             42 => .Some(.ExchangeCap)

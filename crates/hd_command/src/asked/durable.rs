@@ -22,7 +22,11 @@ fn is_native_os_mem(bytes: &[u8]) -> bool {
     hd_run::sections_of(bytes, &[], &["hd.program"]).is_ok_and(|sections| {
         sections
             .iter()
-            .any(|(_, body)| body.get(..4) == Some(b"hdp2"))
+            // A custom section's body starts with its name.
+            .any(|(_, body)| {
+                body.get(1 + "hd.program".len()..)
+                    .is_some_and(|b| b.starts_with(b"hdp2"))
+            })
     })
 }
 

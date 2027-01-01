@@ -3,10 +3,10 @@
   (import "fixture" "signed_width" (func $signed_width (param i64) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
+  (import "fixture" "rt:panic_str" (func $rt:panic_str (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 3 funcref))
-  (func $hours (param $count i64) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $hours (param $count i64) (result i64) (local $t1 i32) (local $t0 i32) (local $result.1 i32)
     ;; 14 |     h(count).as_milliseconds()
     local.get $count
     i64.const 0
@@ -18,36 +18,35 @@
       i32.const 25
       local.get $t0
       i32.add
-      local.tee $t1
+      local.tee $result.1
       i32.const 328 ;; &""
-      local.set $t2
+      local.set $t1
       if
-        local.get $t1
+        local.get $result.1
         i32.const 0
         call $rt:new
-        local.set $t2
+        local.set $t1
       end
-      local.get $t2
+      local.get $t1
       i64.const 2322296575628370720
       i64.store $heap offset=17 align=1
-      local.get $t2
+      local.get $t1
       i64.const 7311146993653867886
       i64.store $heap offset=9 align=1
-      local.get $t2
+      local.get $t1
       i64.const 8532478930725465632
       i64.store $heap offset=8 align=1
-      local.get $t2
+      local.get $t1
       i64.const 6998708670128660584
       i64.store $heap align=1
-      local.get $t2
+      local.get $t1
       i32.const 25
       local.get $count
       local.get $t0
       call $"impl StringBuilder.room_signed"
-      local.get $t2
       local.get $t1
-      i32.const 0
-      call_indirect $table0 (param i32 i32)
+      local.get $result.1
+      call $rt:panic_str
       unreachable
     end
     local.get $count
@@ -63,7 +62,7 @@
     i64.const 1000000
     i64.div_s
   )
-  (func $seconds (param $count i64) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $seconds (param $count i64) (result i64) (local $t1 i32) (local $t0 i32) (local $result.1 i32)
     ;; 11 |     Duration::seconds(count).as_milliseconds()
     local.get $count
     i64.const 0
@@ -75,28 +74,27 @@
       i32.const 41
       local.get $t0
       i32.add
-      local.tee $t1
+      local.tee $result.1
       i32.const 328 ;; &""
-      local.set $t2
+      local.set $t1
       if
-        local.get $t1
+        local.get $result.1
         i32.const 0
         call $rt:new
-        local.set $t2
+        local.set $t1
       end
-      local.get $t2
+      local.get $t1
       i32.const 354 ;; &"Duration::seconds with a negative count: "
       i32.const 41
       memory.copy $heap $heap
-      local.get $t2
+      local.get $t1
       i32.const 41
       local.get $count
       local.get $t0
       call $"impl StringBuilder.room_signed"
-      local.get $t2
       local.get $t1
-      i32.const 0
-      call_indirect $table0 (param i32 i32)
+      local.get $result.1
+      call $rt:panic_str
       unreachable
     end
     local.get $count
@@ -114,11 +112,11 @@
   )
   (func $sum (param $a i64) (param $b i64) (result i64)
     ;; 17 |     (a + b).as_milliseconds()
-    local.get $b
     i64.const 9223372036854775807
     local.get $a
     i64.sub
-    i64.gt_s
+    local.get $b
+    i64.lt_s
     if
       call $rt:panic
       unreachable

@@ -127,8 +127,11 @@ jobs:
         run: |
           mkdir -p target
           bash scripts/build-stages.sh
-          cargo build -j 2 --locked --profile dist -p hd_command --features dist --bin hd --target "$TARGET" --message-format=json-render-diagnostics > target/hd-release-build.jsonl
+          # shellcheck disable=SC2046 # flags are words
+          cargo rustc -j 2 --locked --profile dist -p hd_command --features dist --bin hd --target "$TARGET" --message-format=json-render-diagnostics \
+            -- $(bash scripts/hd-profile.sh --flags "$TARGET") > target/hd-release-build.jsonl
           cargo build -j 2 --locked --profile runtime -p hd_host --no-default-features --features runtime-bin --bin hd-runtime-min --bin hd-runtime-min-offline --target "$TARGET"
+          bash scripts/static-runtime.sh
           node scripts/bootstrap-tools-std.ts target/hd-release-build.jsonl
           echo "$PWD/target/$TARGET/dist" >> "$GITHUB_PATH"
           echo "HD_STD=$PWD/target/tools-bootstrap/lib/std" >> "$GITHUB_ENV"

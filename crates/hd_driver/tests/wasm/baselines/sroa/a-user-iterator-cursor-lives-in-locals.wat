@@ -15,8 +15,9 @@
       i32.const 0
       i64.const 0
       return
-    ;; 15 |         if self.at >= self.list.len():
+    ;; 17 |         value := self.list[self.at]
     end
+    ;; 15 |         if self.at >= self.list.len():
     i32.const 1
     ;; 17 |         value := self.list[self.at]
     local.get $self
@@ -34,63 +35,63 @@
     i32.add
     i32.store $heap offset=4
   )
-  (func $total (param $xs i32) (result i64) (local $s i64) (local $t4 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 v128) (local $t5 i32) (local $x i64)
+  (func $total (param $xs i32) (result i64) (local $t4 i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $s i64) (local $t3 v128)
     ;; 23 |     for x in Cursor { list: xs, at: 0 }:
     local.get $xs
     i32.load $heap offset=8
     local.tee $t0
+    local.set $t1
     local.get $xs
     i32.load $heap
     local.tee $xs
-    local.set $t1
-    local.tee $t2
+    local.set $t2
+    local.get $t0
     i32.const 2
     i32.ge_u
     if
       v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
       local.set $t3
-      block
-        loop
-          local.get $t3
-          local.get $xs
-          local.get $t4
-          i32.const 8
-          i32.mul
-          i32.add
-          v128.load $heap
-          local.get $t4
-          i32.const 2
-          i32.add
-          local.set $t4
-          i64x2.add
-          local.set $t3
-          local.get $t2
-          i32.const 2
-          i32.sub
-          local.tee $t5
-          local.set $t2
-          local.get $t5
-          i32.const 2
-          i32.lt_u
-          br_if 1
-          br 0
-        end
+      loop
+        local.get $t3
+        local.get $xs
+        local.get $t4
+        i32.const 8
+        i32.mul
+        i32.add
+        v128.load $heap
+        local.get $t4
+        i32.const 2
+        i32.add
+        local.set $t4
+        i64x2.add
+        local.set $t3
+        local.get $t0
+        i32.const 2
+        i32.sub
+        local.tee $t0
+        i32.const 2
+        i32.ge_u
+        br_if 0
       end
+      i64.const 0
       local.get $t3
       local.get $t3
       v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
       i8x16.swizzle
       i64x2.add
       i64x2.extract_lane 0
+      i64.add
       local.set $s
     end
-    block
-      loop
-        local.get $t4
-        local.get $t0
-        i32.ge_u
-        br_if 1
-        local.get $t1
+    loop
+      local.get $t4
+      local.get $t1
+      i32.lt_u
+      if
+    ;; 24 |         s += x
+        local.get $s
+    ;; 23 |     for x in Cursor { list: xs, at: 0 }:
+        local.get $t2
         local.get $t4
         i32.const 8
         i32.mul
@@ -100,17 +101,14 @@
         i32.const 1
         i32.add
         local.set $t4
-        local.set $x
     ;; 24 |         s += x
-        local.get $s
-        local.get $x
         i64.add
         local.set $s
     ;; 23 |     for x in Cursor { list: xs, at: 0 }:
-        br 0
+        br 1
       end
     end
-    ;; 25 |     s
+    ;; 22 |     let mut s: i64 = 0
     local.get $s
   )
 )

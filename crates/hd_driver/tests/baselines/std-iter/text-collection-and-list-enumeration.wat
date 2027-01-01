@@ -18,7 +18,7 @@
     local.get $values.len
     return_call $"impl FromIterator[char] for string.from_iter[std.collections.list.ListIntoIter[char]]"
   )
-  (func $"impl FromIterator[char] for string.from_iter[std.collections.list.ListIntoIter[char]]" (param $t4 i32) (param $t7 i32) (param $t2 i32) (param $t3 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32)
+  (func $"impl FromIterator[char] for string.from_iter[std.collections.list.ListIntoIter[char]]" (param $t4 i32) (param $t6 i32) (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t3 i32) (local $t5 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -34,172 +34,131 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 1
-      local.set $t1
-      block
-        block
-          br 1
-        end
-      end
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    loop
       local.get $t1
-      i32.store $heap offset=8
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=12
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=16
-      loop
-        block
-          block
-            local.get $t2
-            local.get $t3
-            i32.ge_u
-            br_if 0
-            local.get $t4
-            local.get $t2
-            local.get $t2
-            i32.const 1
-            i32.add
-            local.set $t2
+      local.get $t2
+      i32.lt_u
+      if
+        local.get $t1
+        local.set $t3
+        local.get $t1
+        i32.const 1
+        i32.add
+        local.set $t1
+        local.get $t4
+        local.get $t3
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        local.tee $t3
+        local.set $t5
+        local.get $t3
+        i32.const 128
+        i32.lt_u
+        if
+          i32.const 1
+          local.set $t5
+        else
+          local.get $t5
+          i32.const 2048
+          i32.lt_u
+          if (result i32)
+            i32.const 2
+          else
+            i32.const 3
             i32.const 4
-            i32.mul
-            i32.add
-            i32.load $heap
-            local.tee $t1
-            i32.const 128
-            i32.lt_u
-            if (result i32)
-              i32.const 1
-            else
-              local.get $t1
-              i32.const 2048
-              i32.lt_u
-              if (result i32)
-                i32.const 2
-              else
-                local.get $t1
-                i32.const 65536
-                i32.lt_u
-                local.set $t5
-                i32.const 3
-                i32.const 4
-                local.get $t5
-                select
-              end
-            end
-            local.tee $t5
-            local.tee $t6
-            local.get $t0
-            i32.load $heap offset=12
-            local.get $t0
-            i32.load $heap offset=16
-            i32.sub
-            i32.gt_u
-            if
-              local.get $t0
-              i32.const 8
-              i32.add
-              local.get $t6
-              call $"impl List[u8].grow_bytes"
-            end
-            local.get $t0
-            i32.load $heap offset=16
-            local.set $t6
-            local.get $t1
-            local.get $t0
-            i32.load $heap offset=8
-            local.get $t6
-            i32.add
-            call $write_char_sized
-            local.get $t0
-            local.get $t0
-            i32.load $heap offset=16
             local.get $t5
-            i32.add
-            i32.store $heap offset=16
-            br 1
+            i32.const 65536
+            i32.lt_u
+            select
           end
-          block
-            local.get $t0
-            i32.const 8
-            i32.add
-            call $"impl ByteBuffer for List[u8].take_text"
-            local.get $t7
-            if
-              local.get $t4
-              local.get $t7
-              i32.const 4
-              i32.mul
-              call $free_room
-            end
-            local.get $t0
-            i32.const 8
-            i32.add
-            call $"impl[T] Drop for Buffer[T].drop[u8]"
-            local.set $t1
-            local.set $t5
-            br 3
-          end
+          local.set $t5
         end
-        br 0
+        local.get $t5
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $t0
+        i32.load $heap offset=16
+        i32.sub
+        i32.gt_u
+        if
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $t5
+          call $"impl List[u8].grow_bytes"
+        end
+        local.get $t3
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $t0
+        i32.load $heap offset=16
+        i32.add
+        call $write_char_sized
+        local.get $t0
+        local.get $t0
+        i32.load $heap offset=16
+        local.get $t5
+        i32.add
+        i32.store $heap offset=16
+        br 1
       end
     end
-    local.get $t5
-    local.get $t1
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl ByteBuffer for List[u8].take_text"
+    local.get $t6
+    if
+      local.get $t4
+      local.get $t6
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T] Drop for Buffer[T].drop[u8]"
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $indexed (param $cursor.source.remaining i32) (param $t3 i32) (param $t1 i32) (result i32 i32) (local $t2 i32) (local $t0 i32)
+  (func $indexed (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $t0 i32)
     ;; 9 |     let mut cursor = values.enumerate()
-    local.get $cursor.source.remaining
-    local.set $t0
-    local.get $t1
-    local.set $cursor.source.remaining
+    local.get $values.len
     ;; 10 |     match cursor.next():
-    block
-      block
-        block
-          block
-            block
-              block
-                local.get $cursor.source.remaining
-                i32.eqz
-                br_if 2
-                br 1
-              end
-            end
-            block
-              br 2
-            end
-          end
-          block
-            br 2
-          end
-        end
-        i32.const 1
-        local.set $t2
-        br 1
-      end
+    i32.eqz
+    if
+    else
+      i32.const 1
+      local.set $t0
     end
     ;; 9 |     let mut cursor = values.enumerate()
-    local.get $t3
+    local.get $values.buffer.capacity
     if
-      local.get $t0
-      local.get $t3
+      local.get $values.buffer.ptr
+      local.get $values.buffer.capacity
       i32.const 4
       i32.mul
       call $free_room
     end
     ;; 10 |     match cursor.next():
-    local.get $t2
+    local.get $t0
     i32.const 0
   )
 )
@@ -223,7 +182,7 @@
     local.get $values.len
     return_call $"impl FromIterator[char] for string.from_iter[std.collections.list.ListIntoIter[char]]"
   )
-  (func $"impl FromIterator[char] for string.from_iter[std.collections.list.ListIntoIter[char]]" (param $t4 i32) (param $t7 i32) (param $t2 i32) (param $t3 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32)
+  (func $"impl FromIterator[char] for string.from_iter[std.collections.list.ListIntoIter[char]]" (param $t4 i32) (param $t6 i32) (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t3 i32) (local $t5 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -239,128 +198,108 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 1
-      local.set $t1
-      block
-        block
-          br 1
-        end
-      end
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    loop
       local.get $t1
-      i32.store $heap offset=8
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=12
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=16
-      loop
-        block
-          block
-            local.get $t2
-            local.get $t3
-            i32.ge_u
-            br_if 0
-            local.get $t4
-            local.get $t2
-            local.get $t2
-            i32.const 1
-            i32.add
-            local.set $t2
+      local.get $t2
+      i32.lt_u
+      if
+        local.get $t1
+        local.set $t3
+        local.get $t1
+        i32.const 1
+        i32.add
+        local.set $t1
+        local.get $t4
+        local.get $t3
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        local.tee $t3
+        local.set $t5
+        local.get $t3
+        i32.const 128
+        i32.lt_u
+        if
+          i32.const 1
+          local.set $t5
+        else
+          local.get $t5
+          i32.const 2048
+          i32.lt_u
+          if (result i32)
+            i32.const 2
+          else
+            i32.const 3
             i32.const 4
-            i32.mul
-            i32.add
-            i32.load $heap
-            local.set $t1
-            local.get $t1
-            i32.const 128
-            i32.lt_u
-            if (result i32)
-              i32.const 1
-            else
-              local.get $t1
-              i32.const 2048
-              i32.lt_u
-              if (result i32)
-                i32.const 2
-              else
-                local.get $t1
-                i32.const 65536
-                i32.lt_u
-                local.set $t5
-                i32.const 3
-                i32.const 4
-                local.get $t5
-                select
-              end
-            end
-            local.tee $t5
-            local.tee $t6
-            local.get $t0
-            i32.load $heap offset=12
-            local.get $t0
-            i32.load $heap offset=16
-            i32.sub
-            i32.gt_u
-            if
-              local.get $t0
-              i32.const 8
-              i32.add
-              local.get $t6
-              call $"impl List[u8].grow_bytes"
-            end
-            local.get $t0
-            i32.load $heap offset=16
-            local.set $t6
-            local.get $t1
-            local.get $t0
-            i32.load $heap offset=8
-            local.get $t6
-            i32.add
-            call $write_char_sized
-            local.get $t0
-            local.get $t0
-            i32.load $heap offset=16
             local.get $t5
-            i32.add
-            i32.store $heap offset=16
-            br 1
+            i32.const 65536
+            i32.lt_u
+            select
           end
-          block
-            local.get $t0
-            i32.const 8
-            i32.add
-            call $"impl ByteBuffer for List[u8].take_text"
-            local.get $t4
-            local.get $t7
-            local.get $t2
-            local.get $t3
-            call $rt:release_spilled
-            local.get $t0
-            i32.const 8
-            i32.add
-            call $"release_value[std.rt.memory.Buffer[u8]]"
-            local.set $t1
-            local.set $t5
-            br 3
-          end
+          local.set $t5
         end
-        br 0
+        local.get $t5
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $t0
+        i32.load $heap offset=16
+        i32.sub
+        i32.gt_u
+        if
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $t5
+          call $"impl List[u8].grow_bytes"
+        end
+        local.get $t3
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $t0
+        i32.load $heap offset=16
+        i32.add
+        call $write_char_sized
+        local.get $t0
+        local.get $t0
+        i32.load $heap offset=16
+        local.get $t5
+        i32.add
+        i32.store $heap offset=16
+        br 1
       end
     end
-    local.get $t5
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl ByteBuffer for List[u8].take_text"
+    local.get $t4
+    local.get $t6
     local.get $t1
+    local.get $t2
+    call $rt:release_spilled
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"release_value[std.rt.memory.Buffer[u8]]"
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $indexed (param $cursor.source.remaining i32) (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t3 i32)
+  (func $indexed (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 9 |     let mut cursor = values.enumerate()
     global.get $stack
     global.get $stack_limit
@@ -380,42 +319,22 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $cursor.source.remaining
+    local.get $values.buffer.ptr
     i32.store $heap offset=8
     local.get $t0
-    local.get $t1
+    local.get $values.buffer.capacity
     i32.store $heap offset=12
     local.get $t0
-    local.get $t2
+    local.get $values.len
     i32.store $heap offset=16
     local.get $t0
     i32.load $heap offset=16
-    local.set $cursor.source.remaining
     ;; 10 |     match cursor.next():
-    block
-      block
-        block
-          block
-            block
-              block
-                local.get $cursor.source.remaining
-                i32.eqz
-                br_if 2
-                br 1
-              end
-            end
-            block
-              br 2
-            end
-          end
-          block
-            br 2
-          end
-        end
-        i32.const 1
-        local.set $t3
-        br 1
-      end
+    i32.eqz
+    if
+    else
+      i32.const 1
+      local.set $t1
     end
     ;; 9 |     let mut cursor = values.enumerate()
     local.get $t0
@@ -423,7 +342,7 @@
     i32.add
     call $"release_value[std.rt.memory.Buffer[i32]]"
     ;; 10 |     match cursor.next():
-    local.get $t3
+    local.get $t1
     i32.const 0
     ;; 9 |     let mut cursor = values.enumerate()
     local.get $t0

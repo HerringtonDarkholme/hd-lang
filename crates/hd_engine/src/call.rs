@@ -9,7 +9,7 @@ use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use crate::layout::{EVERY_REQUEST, REQUEST, Request};
-use crate::os::Running;
+use crate::os::{Mapping, Running};
 use crate::store::{
     AsContextMut, Caller, ContextBacking, Core, Inner, Link, StoreContextMut, UpdateDeadline,
 };
@@ -379,6 +379,7 @@ async fn drive<T: 'static>(
     let stack = nested.top & !15;
     let mut left = {
         let _running = Running::new(activation);
+        let _mapping = Mapping::new(&store.core.segments);
         // SAFETY: the entry is of the function's type, and the instance and
         // the stack are of this store, which nothing else has.
         unsafe { enter(activation, stack, entry, callee, buffer, ctx_ptr) }
@@ -421,6 +422,7 @@ async fn drive<T: 'static>(
             }
         }
         let _running = Running::new(activation);
+        let _mapping = Mapping::new(&store.core.segments);
         // SAFETY: the code has left to call the host, which has answered.
         left = unsafe { resume(activation) };
     }

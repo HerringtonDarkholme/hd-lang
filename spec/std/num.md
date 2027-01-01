@@ -19,6 +19,8 @@ This chapter defines the numeric APIs of `std.num`:
 - Euclidean division and `div_ceil`;
 - `is_power_of_two` and `next_power_of_two` on the unsigned integers;
 - `midpoint`, the average that never overflows;
+- `min`, `max` and `clamp` on the integers;
+- `to_int`, which makes 1 or 0 of a `bool`;
 - `is_nan`, `is_finite` and `is_infinite` on `f32` and `f64`;
 - `min` and `max`, which ignore a single NaN;
 - `total_cmp`, the total order of floats;
@@ -977,6 +979,48 @@ fn middle(low: usize, high: usize) -> usize:
 
 > **Why.** The name and the rounding are Rust's. A binary search's
 > `(low + high) / 2` overflows near the top of the range, and this does not.
+
+## Integer Minimum, Maximum And Clamp
+
+`min`, `max` and `clamp` keep an integer on one side of a bound, or between
+two:
+
+```text complete std/num/integer-minimum-maximum-and-clamp/num-integer-bounds.hd
+fn window(at: usize, size: usize) -> usize:
+    (at + 16).min(size)
+
+fn percent(value: i32) -> i32:
+    value.clamp(0, 100)
+```
+
+| Rule | Method | Result |
+| --- | --- | --- |
+| r[std-num.integer.min] `min` | `fn min(self, other: N) -> N` | the lesser of `self` and `other` |
+| r[std-num.integer.max] `max` | `fn max(self, other: N) -> N` | the greater of `self` and `other` |
+| r[std-num.integer.clamp] `clamp` | `fn clamp(self, low: N, high: N) -> N` | `self`, or `low` when it is below `low`, or `high` when it is above `high` |
+
+1. r[std-num.integer.bounds.widths] `min`, `max` and `clamp` are methods of every integer type, signed or unsigned.
+2. r[std-num.integer.clamp.order] `clamp` panics when `low` is greater than `high`. Panic: `explicit-panic`.
+
+> **Why.** The names and the panic are those of Rust's `Ord`. The floats have
+> `min` and `max` as methods too, and [`std.cmp`](cmp.md) keeps its functions
+> for every other ordered type.
+
+## Boolean To Integer
+
+`to_int` counts a condition:
+
+```text complete std/num/boolean-to-integer/bool-to-int.hd
+fn digits(n: u32, negative: bool) -> u32:
+    n + negative.to_int()
+```
+
+1. r[std-num.bool.to-int] `bool` has the method `fn to_int[N < Integer](self) -> N`. It returns `1` for `true` and `0` for `false`.
+2. r[std-num.bool.to-int.target] The expected type chooses `N`, as does a type argument: `flag.to_int::[u8]()`.
+
+> **Why.** A `bool` [never converts implicitly](../lang/04-type-system.md#r-types.num.no-implicit),
+> so that a count is not a condition by accident. Rust writes
+> `usize::from(flag)`, and Python `int(flag)`.
 
 ## Float Rounding
 

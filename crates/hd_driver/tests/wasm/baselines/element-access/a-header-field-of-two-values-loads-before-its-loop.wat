@@ -8,31 +8,28 @@
     local.set $t0
     local.get $header
     i32.load $heap
+    local.set $t1
     local.get $header
     i32.load $heap offset=4
     local.set $header
-    local.set $t1
-    block
-      loop
-        local.get $t2
-        local.get $t0
-        i32.ge_u
-        br_if 1
+    loop
+      local.get $t2
+      local.get $t0
+      i32.lt_u
+      if
         local.get $t2
         i32.const 1
         i32.add
         local.set $t2
     ;; 20 |         total += pair.high - pair.low
         local.get $total
-    ;; 19 |         pair := header.pair
         local.get $header
         local.get $t1
-    ;; 20 |         total += pair.high - pair.low
         i32.sub
         i32.add
         local.set $total
     ;; 18 |     for _ in 0..header.count:
-        br 0
+        br 1
       end
     end
     ;; ...

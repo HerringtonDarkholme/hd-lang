@@ -14,9 +14,8 @@
       local.get $t0
       call $make
       return
-    ;; 82 |     if c:
-    end
     ;; 84 |     make(x + 9)
+    end
     local.get $x
     i64.const 9223372036854775798
     i64.gt_s
@@ -31,140 +30,117 @@
     call $make
   )
   (func $classify (param $s.0 i32) (param $s.1 i64) (param $s.2 i64) (param $t0 i32) (local $t1 i64)
-    ;; 57 |     match s:
-    block
-      block
-        block
-          block
     ;; 58 |         .Dot => make(0)
-            block
-              block
-                block
-                  local.get $s.0
-                  i32.eqz
-                  br_if 3
-                  local.get $s.0
-                  i32.const 1
-                  i32.eq
-                  br_if 0
-                  br 1
-                end
-                br 3
-              end
-              br 3
-            end
-    ;; 57 |     match s:
-            unreachable
-          end
-    ;; 58 |         .Dot => make(0)
-          i64.const 0
-          local.get $t0
-          call $make
-    ;; 57 |     match s:
-          br 2
-        end
+    local.get $s.0
+    i32.eqz
+    if
+      i64.const 0
+      local.get $t0
+      call $make
+    else
+      local.get $s.0
+      i32.const 1
+      i32.eq
+      if
     ;; 59 |         .Line(n) => make(n)
         local.get $s.1
         local.get $t0
         call $make
-    ;; 57 |     match s:
-        br 1
-      end
     ;; 64 |                 c: w * h,
-      local.get $s.1
-      local.get $s.2
-      i64.mul
-      local.set $t1
-      local.get $s.1
-      i64.const 2147483648
-      i64.add
-      local.get $s.2
-      i64.const 2147483648
-      i64.add
-      i64.or
-      i64.const 32
-      i64.shr_u
-      i64.eqz
-      if (result i32)
-        i32.const 0
       else
+        local.get $s.1
+        local.get $s.2
+        i64.mul
+        local.set $t1
         local.get $s.1
         i64.const 2147483648
         i64.add
+        local.get $s.2
+        i64.const 2147483648
+        i64.add
+        i64.or
         i64.const 32
         i64.shr_u
-        i64.eqz
-        local.set $s.0
-        local.get $t1
-        local.get $s.2
-        local.get $s.1
-        local.get $s.0
-        select
-        i64.div_s
-        local.get $s.1
-        local.get $s.2
-        local.get $s.0
-        select
+        i64.const 0
         i64.ne
-      end
-      if
-        call $rt:panic'1
-        unreachable
-      end
+        if
+          local.get $s.1
+          i64.const 2147483648
+          i64.add
+          i64.const 32
+          i64.shr_u
+          i64.eqz
+          local.set $s.0
+          local.get $t1
+          local.get $s.2
+          local.get $s.1
+          local.get $s.0
+          select
+          i64.div_s
+          local.get $s.1
+          local.get $s.2
+          local.get $s.0
+          select
+          i64.ne
+          if
+            call $rt:panic'1
+            unreachable
     ;; 61 |             Wide {
-      local.get $t0
-      local.get $s.1
-      i64.store $heap
-      local.get $t0
-      local.get $s.2
-      i64.store $heap offset=8
-      local.get $t0
-      local.get $t1
-      i64.store $heap offset=16
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=24
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=32
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=40
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=48
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=56
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=64
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=72
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=80
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=88
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=96
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=104
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=112
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=120
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=128
+          end
+        end
+        local.get $t0
+        local.get $s.1
+        i64.store $heap
+        local.get $t0
+        local.get $s.2
+        i64.store $heap offset=8
+        local.get $t0
+        local.get $t1
+        i64.store $heap offset=16
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=24
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=32
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=40
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=48
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=56
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=64
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=72
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=80
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=88
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=96
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=104
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=112
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=120
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=128
     ;; 57 |     match s:
-      br 0
+      end
     end
   )
   (func $kept (param $c i32) (param $x i64) (param $t1 i32) (local $t0 i32)
@@ -201,8 +177,8 @@
       i64.add
       local.get $t0
       call $make
-    end
     ;; 88 |     if w.a > 0: w else: make(0)
+    end
     local.get $t0
     i64.load $heap
     i64.const 0
@@ -216,8 +192,8 @@
       i64.const 0
       local.get $t1
       call $make
-    end
     ;; 87 |     let w = if c: make(x) else: make(x + 1)
+    end
     local.get $t0
     i32.const 136
     i32.add
@@ -245,7 +221,7 @@
       call $make
     end
   )
-  (func $make (param $x i64) (param $t3 i32) (local $t0 i64) (local $t1 i64) (local $t2 i64)
+  (func $make (param $x i64) (param $t1 i32) (local $t0 i64)
     ;; 35 |         b: x + 1,
     local.get $x
     i64.const 9223372036854775806
@@ -267,67 +243,66 @@
     if
       call $rt:panic'1
       unreachable
+    ;; 33 |     Wide {
     end
+    local.get $t1
+    local.get $x
+    i64.store $heap
+    local.get $t1
+    local.get $t0
+    i64.store $heap offset=8
+    ;; 36 |         c: x * 3,
+    local.get $t1
     local.get $x
     i64.const 3
     i64.mul
-    local.set $t1
+    ;; 33 |     Wide {
+    i64.store $heap offset=16
+    local.get $t1
+    local.get $x
+    i64.store $heap offset=24
+    local.get $t1
+    local.get $x
+    i64.store $heap offset=32
+    local.get $t1
+    local.get $x
+    i64.store $heap offset=40
+    local.get $t1
+    local.get $x
+    i64.store $heap offset=48
+    local.get $t1
+    local.get $x
+    i64.store $heap offset=56
+    local.get $t1
+    local.get $x
+    i64.store $heap offset=64
+    local.get $t1
+    local.get $x
+    i64.store $heap offset=72
+    local.get $t1
+    local.get $x
+    i64.store $heap offset=80
+    local.get $t1
+    local.get $x
+    i64.store $heap offset=88
+    local.get $t1
+    local.get $x
+    i64.store $heap offset=96
+    local.get $t1
+    local.get $x
+    i64.store $heap offset=104
+    local.get $t1
+    local.get $x
+    i64.store $heap offset=112
+    local.get $t1
+    local.get $x
+    i64.store $heap offset=120
     ;; 50 |         q: x ^ 5,
+    local.get $t1
     local.get $x
     i64.const 5
     i64.xor
-    local.set $t2
     ;; 33 |     Wide {
-    local.get $t3
-    local.get $x
-    i64.store $heap
-    local.get $t3
-    local.get $t0
-    i64.store $heap offset=8
-    local.get $t3
-    local.get $t1
-    i64.store $heap offset=16
-    local.get $t3
-    local.get $x
-    i64.store $heap offset=24
-    local.get $t3
-    local.get $x
-    i64.store $heap offset=32
-    local.get $t3
-    local.get $x
-    i64.store $heap offset=40
-    local.get $t3
-    local.get $x
-    i64.store $heap offset=48
-    local.get $t3
-    local.get $x
-    i64.store $heap offset=56
-    local.get $t3
-    local.get $x
-    i64.store $heap offset=64
-    local.get $t3
-    local.get $x
-    i64.store $heap offset=72
-    local.get $t3
-    local.get $x
-    i64.store $heap offset=80
-    local.get $t3
-    local.get $x
-    i64.store $heap offset=88
-    local.get $t3
-    local.get $x
-    i64.store $heap offset=96
-    local.get $t3
-    local.get $x
-    i64.store $heap offset=104
-    local.get $t3
-    local.get $x
-    i64.store $heap offset=112
-    local.get $t3
-    local.get $x
-    i64.store $heap offset=120
-    local.get $t3
-    local.get $t2
     i64.store $heap offset=128
   )
 )

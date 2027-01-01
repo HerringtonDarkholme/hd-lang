@@ -1217,6 +1217,47 @@ impl[N < Integer] N:
         # A negative remainder is above `-|other|`, so neither step overflows.
         if other < N::zero(): remainder - other else: remainder + other
 
+    ## Returns the smaller of two integers.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(3.min(5), 3)
+    ## ```
+    @inline
+    pub fn min(self, other: N) -> N:
+        if other < self: other else: self
+
+    ## Returns the larger of two integers.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(3.max(5), 5)
+    ## ```
+    @inline
+    pub fn max(self, other: N) -> N:
+        if other > self: other else: self
+
+    ## Returns the integer, or the nearer bound when it is outside
+    ## `low..=high`.
+    ##
+    ## # Panics
+    ##
+    ## Panics when `low` is greater than `high`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(12.clamp(0, 9), 9)
+    ## assert_equal((-3).clamp(0, 9), 0)
+    ## ```
+    @inline
+    pub fn clamp(self, low: N, high: N) -> N:
+        if low > high:
+            panic("clamp: low must not exceed high")
+        self.max(low).min(high)
+
     ## Returns the average, rounded down, without overflowing.
     ##
     ## # Examples

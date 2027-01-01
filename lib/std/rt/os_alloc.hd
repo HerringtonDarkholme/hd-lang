@@ -1,6 +1,6 @@
 # std.rt.os_alloc: the 64-bit OS-pointer heap allocator
 # (docs/future-work/NATIVE_MEMORY_MODEL.md), hd over std.rt.memory and four
-# minimal OS primitives (`OsHooks`: `os_alloc`, `os_free`, `os_wait_u32`,
+# minimal OS primitives (`os_alloc`, `os_free`, `os_wait_u32`,
 # `os_notify`). A runtime module, so only std may use it
 # (spec/lang/10-modules.md#r-module.rt.std-only).
 #
@@ -27,11 +27,15 @@
 # - `alloc` / `alloc_class` small fast path: O(1) (freed list pop or span bump).
 # - `take_pages(count)` (1..=16 pages): O(1) worst-case (at most 4 bucket heads
 #   + O(log count) <= 4 bit-parallel run-finding ops).
-# - `alloc_huge(bytes)` (> 1 MiB): 1 `os_alloc` + O(bytes / 2 MiB) radix writes.
-# - `block_of` / `owner_of` / `block_bytes`: O(1) lock-free (3 atomic loads in
-#   radix tree + 1 segment/huge header load; zero loops, even for > 4 GiB).
+# - `alloc_huge(bytes)` (> 1 MiB): a kept mapping or 1 `os_alloc`, and
+#   O(bytes / 2 MiB) radix writes.
+# - `block_of` / `owner_of`: O(1) lock-free (1 load of the directory, or 3 the
+#   first time in 1 GiB, and 1 of a segment's or a huge block's header).
+# - `block_bytes` and `free_block` take a block's start, whose low 21 bits say
+#   where its mapping starts: no load of the directory.
 # - `free_block`: O(1) local or O(1) lock-free Treiber push to owner heap;
-#   empty segments and huge blocks clear radix entries before `os_free`.
+#   empty segments and huge blocks clear their radix entries, and their mappings
+#   are kept for the next ones (`take_extent`).
 # - `retire` / adopt: O(1) intrusive retired-heap stack (no thread count cap).
 # - `find_live_block`: O(live segments + bumped slots + live huge blocks),
 #   never scanning unmapped virtual address space.
@@ -58,11 +62,13 @@ use std.rt.memory.{
     load_u16,
     load_u32,
     load_u64,
+    load_u8,
     load_usize,
     pages,
     store_u16,
     store_u32,
     store_u64,
+    store_u8,
     store_usize,
     word,
 }
@@ -151,40 +157,66 @@ G_LIVE_SEG_COUNT_OFF := 80
 G_LIVE_HUGE_COUNT_OFF := 88
 G_ALL_HEAPS_OFF := 96
 G_RTREE_NODES_OFF := 104
+# The bytes of the segments and huge blocks in use, and the most that what is
+# mapped may be (`take_extent`).
+G_IN_USE_OFF := 112
+G_MOST_OFF := 120
 G_CLASS_SIZES_OFF := 128
 G_CLASS_RECIPS_OFF := 256
 # 512-byte scratch bitset (4096 bits = max slots per 64 KiB page) for O(N)
 # free-slot filtering in `find_live_block` with zero heap allocation.
 G_SCAN_BITMAP_OFF := 512
 
-# HeapRecord layout (one 4 KiB OS page per active thread; recycled on retire).
-H_ID_OFF := 0
-H_STATE_OFF := 8
-H_REMOTE_FREED_OFF := 16
-H_NEXT_RETIRED_OFF := 24
-H_NEXT_ALL_OFF := 32
-H_USED_PAGES_OFF := 40
-H_CROWD_PAST_OFF := 48
-H_HEAD_START_OFF := 56
-H_FULL_SEGS_OFF := 64
-# 4 bucket heads at offsets 72, 80, 88, 96 (8 bytes each).
-H_BUCKETS_OFF := 72
-# 33 class span list heads (index 1..=32) at offset 128 (8 bytes each).
-H_CLASS_HEADS_OFF := 128
-# 33 per-class deferred freed lists (index 1..=32) at offset 400 (8 bytes each).
-H_FREED_LISTS_OFF := 400
+# The mappings kept for reuse (`take_extent`): their bytes, the newest and the
+# oldest, and the lists by size, from 3 of one size each to 4 for each doubling.
+G_KEPT_OFF := 1024
+G_NEWEST_OFF := 1032
+G_OLDEST_OFF := 1040
+# How many mappings the system gave and got back, and the bytes of the others.
+G_MAPS_OFF := 1048
+G_UNMAPS_OFF := 1992
+G_MAPPED_OFF := 2000
+G_BINS_OFF := 1056
+BINS := 103
+# What is known of each size, a byte: nothing, that a mapping of it went back to
+# the system, or that one was asked for after that.
+G_SIZES_OFF := 1888
+GONE := 1u8
+RECURS := 2u8
 
-# The four minimal OS primitives backing the native allocator.
-## Platform hook table for OS virtual memory allocation and futex wait/notify.
-pub struct OsHooks:
-    ## Allocates `bytes` zeroed RW bytes aligned to `align` (power of two); 0 on failure.
-    pub os_alloc: fn(usize, usize) -> usize
-    ## Releases a mapping previously returned by `os_alloc(bytes, align)`.
-    pub os_free: fn(usize, usize) -> void
-    ## Waits while `*addr == expected` up to `timeout_ns` (< 0 = infinite): 0 woken, 1 not-equal, 2 timeout.
-    pub os_wait_u32: fn(usize, u32, i64) -> u32
-    ## Wakes up to `count` waiters at `addr` and returns how many were woken.
-    pub os_notify: fn(usize, u32) -> u32
+# The header of a mapping that is kept. Its size is where a huge block has it.
+KEPT_NEWER_OFF := 0
+KEPT_MAPPED_OFF := 8
+KEPT_OLDER_OFF := 16
+KEPT_PREV_OFF := 24
+KEPT_NEXT_OFF := 32
+
+# HeapRecord layout (one 4 KiB OS page per active thread; recycled on retire).
+# Its first part is laid out as `std.rt.alloc`'s metadata is on linear memory,
+# so compiled code allocates and frees a block of a known class in the same
+# way in both (`selfhost/src/emit/rt/object.hd`): the 33 class span lists from
+# word 0 and the 33 freed lists from word 160, by class.
+H_CLASS_HEADS_OFF := 0
+H_FREED_LISTS_OFF := 1280
+H_ID_OFF := 1600
+H_STATE_OFF := 1608
+H_REMOTE_FREED_OFF := 1616
+H_NEXT_RETIRED_OFF := 1624
+H_NEXT_ALL_OFF := 1632
+H_USED_PAGES_OFF := 1640
+H_CROWD_PAST_OFF := 1648
+H_HEAD_START_OFF := 1656
+H_FULL_SEGS_OFF := 1664
+# 4 bucket heads, 8 bytes each.
+H_BUCKETS_OFF := 1672
+# The directory leaves this thread used last, 16 entries of (the 1 GiB region's
+# number, its leaf's address), by the number's low 4 bits. This is jemalloc's
+# `rtree_ctx` (RTREE_CTX_NCACHE): a leaf is never freed or moved, so an entry
+# never goes stale, and a lookup that hits is one compare and one load of the
+# directory. Regions next to each other have entries of their own.
+H_LEAVES_OFF := 1792
+LEAVES := 16
+NO_REGION := ~u64(0)
 
 # Module state: starts at 0 / .None so the module requires no static initializer.
 # `global_state` is a per-thread fast-path cache of `shared_global_state`, which
@@ -192,10 +224,9 @@ pub struct OsHooks:
 let global_state: usize = 0
 let shared_global_state: usize = 0
 let cur_heap: usize = 0
-let active_hooks: OsHooks? = .None
 
-# Linear-memory fallback bump/reuse pool used when no custom `OsHooks` are
-# installed (e.g. direct execution on Wasm before Phase 4 wires OS intrinsics).
+# Linear-memory fallback bump/reuse pool where there are no OS primitives: on
+# Wasm, where the allocator's tests run too.
 let fb_small_ptr: usize = 0
 let fb_small_end: usize = 0
 let fb_small_free: usize = 0
@@ -293,34 +324,6 @@ pub fn default_os_notify(addr: usize, count: u32) -> u32:
         return 0
     atomic_notify(addr, count)
 
-@inline(.Always)
-fn call_os_alloc(bytes: usize, align: usize) -> usize:
-    match &active_hooks:
-        .Some(h) => (h.os_alloc)(bytes, align)
-        .None => default_os_alloc(bytes, align)
-
-@inline(.Always)
-fn call_os_free(ptr: usize, bytes: usize) -> void:
-    match &active_hooks:
-        .Some(h) => (h.os_free)(ptr, bytes)
-        .None => default_os_free(ptr, bytes)
-
-@inline(.Always)
-fn call_os_wait_u32(addr: usize, expected: u32, timeout_ns: i64) -> u32:
-    match &active_hooks:
-        .Some(h) => (h.os_wait_u32)(addr, expected, timeout_ns)
-        .None => default_os_wait_u32(addr, expected, timeout_ns)
-
-@inline(.Always)
-fn call_os_notify(addr: usize, count: u32) -> u32:
-    match &active_hooks:
-        .Some(h) => (h.os_notify)(addr, count)
-        .None => default_os_notify(addr, count)
-
-## Installs custom OS hooks before first allocation.
-pub fn install_hooks(h: OsHooks) -> void:
-    active_hooks = .Some(h)
-
 # 3-state futex mutex (Ulrich Drepper): 0 unlocked, 1 locked uncontended,
 # 2 locked with waiters. Uncontended acquire/release executes 0 syscalls.
 fn mutex_lock(lock_addr: usize) -> void:
@@ -337,13 +340,13 @@ fn mutex_lock(lock_addr: usize) -> void:
     if state != 2:
         state = atomic_swap_u32(lock_addr, 2)
     while state != 0:
-        _ := call_os_wait_u32(lock_addr, 2, -1i64)
+        _ := default_os_wait_u32(lock_addr, 2, -1i64)
         state = atomic_swap_u32(lock_addr, 2)
 
 fn mutex_unlock(lock_addr: usize) -> void:
     if atomic_sub_u32(lock_addr, 1) != 1:
         atomic_store_u32(lock_addr, 0)
-        _ := call_os_notify(lock_addr, 1)
+        _ := default_os_notify(lock_addr, 1)
 
 ## Acquires the 3-state futex mutex at `lock_addr` (test hook).
 pub fn futex_lock_for_test(lock_addr: usize) -> void:
@@ -374,6 +377,31 @@ fn bump_at(span: usize) -> usize:
 fn slots() -> usize:
     4 * word()
 
+# The system gives `bytes`, and takes them back; `g` counts both.
+fn map(g: usize, bytes: usize, align: usize) -> usize:
+    at := default_os_alloc(bytes, align)
+    if at != 0:
+        _ := atomic_add_u64(g + G_MAPS_OFF, 1)
+        _ := atomic_add_u64(g + G_MAPPED_OFF, u64(bytes))
+    at
+
+fn unmap(g: usize, at: usize, bytes: usize) -> void:
+    _ := atomic_add_u64(g + G_UNMAPS_OFF, 1)
+    _ := atomic_add_u64(g + G_MAPPED_OFF, u64(0).wrapping_sub(u64(bytes)))
+    default_os_free(at, bytes)
+
+## How many mappings the system gave, how many it got back, and the bytes of the
+## others, but for the allocator's state itself.
+pub fn mappings() -> (usize, usize, usize):
+    g := get_global()
+    if g == 0:
+        return (0, 0, 0)
+    (
+        usize(atomic_load_u64(g + G_MAPS_OFF)),
+        usize(atomic_load_u64(g + G_UNMAPS_OFF)),
+        usize(atomic_load_u64(g + G_MAPPED_OFF)),
+    )
+
 # GlobalState initialization (once per process; cached per thread).
 @inline(.Always)
 fn get_global() -> usize:
@@ -402,7 +430,7 @@ fn ensure_global() -> usize:
 @inline(.Never)
 fn init_global() -> usize:
     if !threaded():
-        g := call_os_alloc(RADIX_NODE_BYTES, RADIX_NODE_BYTES)
+        g := default_os_alloc(RADIX_NODE_BYTES, RADIX_NODE_BYTES)
         if g == 0:
             panic_with("heap-exhausted", "cannot allocate global allocator state")
         init_classes(g)
@@ -411,17 +439,17 @@ fn init_global() -> usize:
     slot := address_of(&shared_global_state)
     let at = atomic_load_usize(slot)
     if at == 0 && atomic_compare_exchange_usize(slot, 0, 1) == 0:
-        g := call_os_alloc(RADIX_NODE_BYTES, RADIX_NODE_BYTES)
+        g := default_os_alloc(RADIX_NODE_BYTES, RADIX_NODE_BYTES)
         if g == 0:
             atomic_store_usize(slot, 0)
-            _ := call_os_notify(slot, u32(0xffffffff))
+            _ := default_os_notify(slot, u32(0xffffffff))
             panic_with("heap-exhausted", "cannot allocate global allocator state")
         init_classes(g)
         atomic_store_usize(slot, g)
-        _ := call_os_notify(slot, u32(0xffffffff))
+        _ := default_os_notify(slot, u32(0xffffffff))
         at = g
     while at <= 1:
-        _ := call_os_wait_u32(slot, 1, -1i64)
+        _ := default_os_wait_u32(slot, 1, -1i64)
         at = atomic_load_usize(slot)
     global_state = at
     at
@@ -474,32 +502,46 @@ pub fn rtree_nodes_count() -> usize:
     if g == 0: 0 else: load_usize(g + G_RTREE_NODES_OFF)
 
 fn alloc_radix_node(g: usize) -> usize:
-    node := call_os_alloc(RADIX_NODE_BYTES, RADIX_NODE_BYTES)
+    node := map(g, RADIX_NODE_BYTES, RADIX_NODE_BYTES)
     if node == 0:
         panic_with("heap-exhausted", "cannot allocate radix directory node")
     store_usize(g + G_RTREE_NODES_OFF, load_usize(g + G_RTREE_NODES_OFF) + 1)
     node
 
-## Lock-free O(1) lookup in the 3-level radix directory for any 64-bit address.
-## Returns 0 for null, >= 2^48, unmapped, static, stack, or arbitrary integers.
+## The directory's entry for any 64-bit address, lock-free and O(1): 0 for null,
+## >= 2^48, unmapped, static, stack, or arbitrary integers.
 @inline(.Always)
 pub fn rtree_lookup_u64(addr: u64) -> u64:
+    h := cur_heap
+    if h != 0:
+        region := addr >> 30
+        at := h + H_LEAVES_OFF + 16 * (usize(region) & (LEAVES - 1))
+        if load_u64(at) == region:
+            return atomic_load_u64(load_usize(at + 8) + 8 * (usize(addr >> 21) & 0x1ff))
+    rtree_walk(addr)
+
+# `rtree_lookup_u64` from the root, which notes the leaf for the next lookup.
+@inline(.Never)
+fn rtree_walk(addr: u64) -> u64:
     g := get_global()
     if g == 0 || addr == 0 || addr >= VA_LIMIT:
         return 0
     root := usize(atomic_load_u64(g + G_RTREE_ROOT_OFF))
     if root == 0:
         return 0
-    l1_idx := usize((addr >> 39) & 0x1ff)
-    l2 := usize(atomic_load_u64(root + l1_idx * 8))
+    l2 := usize(atomic_load_u64(root + 8 * usize(addr >> 39)))
     if l2 == 0:
         return 0
-    l2_idx := usize((addr >> 30) & 0x1ff)
-    l3 := usize(atomic_load_u64(l2 + l2_idx * 8))
+    l3 := usize(atomic_load_u64(l2 + 8 * (usize(addr >> 30) & 0x1ff)))
     if l3 == 0:
         return 0
-    l3_idx := usize((addr >> 21) & 0x1ff)
-    atomic_load_u64(l3 + l3_idx * 8)
+    h := cur_heap
+    if h != 0:
+        region := addr >> 30
+        at := h + H_LEAVES_OFF + 16 * (usize(region) & (LEAVES - 1))
+        store_u64(at, region)
+        store_usize(at + 8, l3)
+    atomic_load_u64(l3 + 8 * (usize(addr >> 21) & 0x1ff))
 
 # Ensures the L3 leaf covering `addr` exists (caller holds `G_RTREE_LOCK`).
 fn rtree_ensure_leaf_locked(g: usize, addr: u64) -> usize:
@@ -748,12 +790,16 @@ fn init_heap() -> usize:
         cur_heap = h
         return h
     # No retired heap available: allocate a fresh 4 KiB HeapRecord.
-    h = call_os_alloc(RADIX_NODE_BYTES, RADIX_NODE_BYTES)
+    h = map(g, RADIX_NODE_BYTES, RADIX_NODE_BYTES)
     if h == 0:
         panic_with("heap-exhausted", "cannot allocate thread heap record")
     id := usize(atomic_add_u64(g + G_NEXT_HEAP_ID_OFF, 1)) + 1
     store_usize(h + H_ID_OFF, id)
     store_usize(h + H_STATE_OFF, 1)
+    let k: usize = 0
+    while k < LEAVES:
+        store_u64(h + H_LEAVES_OFF + 16 * k, NO_REGION)
+        k = k + 1
     mutex_lock(g + G_LIST_LOCK_OFF)
     store_usize(h + H_NEXT_ALL_OFF, load_usize(g + G_ALL_HEAPS_OFF))
     store_usize(g + G_ALL_HEAPS_OFF, h)
@@ -778,6 +824,10 @@ pub fn retire() -> void:
 ## Current active `HeapRecord` address (0 before first allocation).
 pub fn current_heap() -> usize:
     cur_heap
+
+## Whether the thread of `heap` has ended, and no later one has taken the heap.
+pub fn is_retired(heap: usize) -> bool:
+    atomic_load_usize(heap + H_STATE_OFF) == 2
 
 ## Current active heap's 1-based ID (0 before first allocation).
 pub fn current_heap_id() -> usize:
@@ -824,17 +874,133 @@ fn account_returned(h: usize, count: usize) -> void:
     used := load_usize(h + H_USED_PAGES_OFF)
     store_usize(h + H_USED_PAGES_OFF, if used > count: used - count else: 0)
 
-# Allocates a fresh 2 MiB aligned segment, initializes its header, links it
+# The list of the kept mappings of `bytes`: `size` is in chunks of 2 MiB.
+fn bin_of(bytes: usize) -> usize:
+    chunks := bytes / SEG_SIZE
+    if chunks < 4:
+        return chunks - 1
+    doubling := usize(63 - u64(chunks).leading_zeros())
+    3 + 4 * (doubling - 2) + ((chunks >> (doubling - 2)) & 3)
+
+@inline(.Always)
+fn bin_at(g: usize, bin: usize) -> usize:
+    g + G_BINS_OFF + 8 * bin
+
+@inline(.Always)
+fn size_at(g: usize, bin: usize) -> usize:
+    g + G_SIZES_OFF + bin
+
+# Takes the kept mapping at `base` out of its two lists. The caller holds the
+# list lock.
+fn unkeep(g: usize, base: usize) -> void:
+    bytes := load_usize(base + KEPT_MAPPED_OFF)
+    newer := load_usize(base + KEPT_NEWER_OFF)
+    older := load_usize(base + KEPT_OLDER_OFF)
+    store_usize(if newer != 0: newer + KEPT_OLDER_OFF else: g + G_NEWEST_OFF, older)
+    store_usize(if older != 0: older + KEPT_NEWER_OFF else: g + G_OLDEST_OFF, newer)
+    prev := load_usize(base + KEPT_PREV_OFF)
+    next := load_usize(base + KEPT_NEXT_OFF)
+    store_usize(if prev != 0: prev + KEPT_NEXT_OFF else: bin_at(g, bin_of(bytes)), next)
+    if next != 0:
+        store_usize(next + KEPT_PREV_OFF, prev)
+    store_usize(g + G_KEPT_OFF, load_usize(g + G_KEPT_OFF) - bytes)
+
+# Gives the oldest kept mappings back to the system until at most `G_MOST` is
+# mapped, or, for `all`, each of them. Each costs what keeping it saved.
+fn trim(g: usize, all: bool) -> void:
+    while true:
+        mutex_lock(g + G_LIST_LOCK_OFF)
+        oldest := load_usize(g + G_OLDEST_OFF)
+        mapped := load_usize(g + G_IN_USE_OFF) + load_usize(g + G_KEPT_OFF)
+        goes := oldest != 0 && (all || mapped > load_usize(g + G_MOST_OFF))
+        if goes:
+            unkeep(g, oldest)
+            store_u8(size_at(g, bin_of(load_usize(oldest + KEPT_MAPPED_OFF))), GONE)
+        mutex_unlock(g + G_LIST_LOCK_OFF)
+        if !goes:
+            return
+        unmap(g, oldest, load_usize(oldest + KEPT_MAPPED_OFF))
+
+# A mapping of at least `bytes`, a multiple of 2 MiB, for a segment or a huge
+# block, and its size: a kept one if it fits, with at most a quarter to spare,
+# else a new one. Gives 0 when the system has no more.
+#
+# A new mapping costs two system calls and a fault for each page it touches,
+# which for a large block is most of what the program does with it. So a freed
+# one is kept, as jemalloc keeps dirty extents and mimalloc delays its purge, but
+# only if its size was asked for again after one of it was freed, which is how
+# 2Q (Johnson and Shasha, VLDB 1994) admits a page to its cache: the blocks that
+# a growing list leaves are each too small for the next. What is mapped, in use
+# or kept, is never more than the most that was in use. That bound goes down by
+# 1/32 of what is over the present use with each mapping taken, so a peak that
+# does not come back is given up.
+#
+# Cost: O(1), and the release of the mappings that `trim` gives back.
+fn take_extent(bytes: usize) -> (usize, usize):
+    g := ensure_global()
+    mutex_lock(g + G_LIST_LOCK_OFF)
+    bin := bin_of(bytes)
+    let base = load_usize(bin_at(g, bin))
+    if base == 0 || load_usize(base + KEPT_MAPPED_OFF) < bytes:
+        # Any of the next size up fits.
+        base = if bin >= 3 && bin + 1 < BINS: load_usize(bin_at(g, bin + 1)) else: 0
+    if load_u8(size_at(g, bin)) == GONE:
+        store_u8(size_at(g, bin), RECURS)
+    let size = bytes
+    if base != 0:
+        size = load_usize(base + KEPT_MAPPED_OFF)
+        unkeep(g, base)
+    used := load_usize(g + G_IN_USE_OFF) + size
+    store_usize(g + G_IN_USE_OFF, used)
+    most := load_usize(g + G_MOST_OFF)
+    store_usize(g + G_MOST_OFF, if most > used: most - (most - used) / 32 else: used)
+    mutex_unlock(g + G_LIST_LOCK_OFF)
+    trim(g, false)
+    if base == 0:
+        base = map(g, bytes, SEG_SIZE)
+        if base == 0:
+            trim(g, true)
+            base = map(g, bytes, SEG_SIZE)
+    (base, size)
+
+# Keeps the mapping of `bytes` at `base`, which the directory no longer has, for
+# the next `take_extent`, or gives it back. Cost: O(1).
+fn give_extent(g: usize, base: usize, bytes: usize) -> void:
+    mutex_lock(g + G_LIST_LOCK_OFF)
+    store_usize(g + G_IN_USE_OFF, load_usize(g + G_IN_USE_OFF) - bytes)
+    size := size_at(g, bin_of(bytes))
+    if load_u8(size) != RECURS:
+        store_u8(size, GONE)
+        mutex_unlock(g + G_LIST_LOCK_OFF)
+        unmap(g, base, bytes)
+        return
+    newest := load_usize(g + G_NEWEST_OFF)
+    store_usize(base + KEPT_NEWER_OFF, 0)
+    store_usize(base + KEPT_MAPPED_OFF, bytes)
+    store_usize(base + KEPT_OLDER_OFF, newest)
+    store_usize(if newest != 0: newest + KEPT_NEWER_OFF else: g + G_OLDEST_OFF, base)
+    store_usize(g + G_NEWEST_OFF, base)
+    head := bin_at(g, bin_of(bytes))
+    next := load_usize(head)
+    store_usize(base + KEPT_PREV_OFF, 0)
+    store_usize(base + KEPT_NEXT_OFF, next)
+    if next != 0:
+        store_usize(next + KEPT_PREV_OFF, base)
+    store_usize(head, base)
+    store_usize(g + G_KEPT_OFF, load_usize(g + G_KEPT_OFF) + bytes)
+    mutex_unlock(g + G_LIST_LOCK_OFF)
+
+# Takes a 2 MiB aligned segment, initializes its header, links it
 # into `G_LIVE_SEGS`, and publishes `seg | TAG_SEGMENT` in the radix tree.
 fn alloc_segment(h: usize) -> usize:
     g := ensure_global()
-    seg := call_os_alloc(SEG_SIZE, SEG_SIZE)
+    seg := take_extent(SEG_SIZE)._0
     if seg == 0:
         panic_with("heap-exhausted", "an allocation does not fit the heap")
     if (seg & SEG_MASK) != 0:
         panic_with("heap-exhausted", "os_alloc returned an unaligned segment")
+    fill(seg, 0, SEG_PAGES_OFF + 8 * (USABLE_PAGES_PER_SEG + 1))
     atomic_store_usize(seg + SEG_OWNER_OFF, h)
-    store_usize(seg + SEG_USED_PAGES_OFF, 0)
     store_usize(seg + SEG_BUCKET_OFF, BUCKET_NONE)
     # Pages 1..=31 are free; page 0 is reserved for this segment header.
     store_u32(seg + SEG_FREE_MASK_OFF, 0xfffffffe)
@@ -881,7 +1047,7 @@ fn take_pages(h: usize, count: usize) -> (usize, usize):
     (seg, first_idx)
 
 # Returns `count` (1..=16) pages starting at `first_idx` in `seg` back to `h`.
-# If the entire segment becomes empty, clears its radix entry and calls `os_free`.
+# If the entire segment becomes empty, clears its radix entry and gives its mapping back (`give_extent`).
 fn return_pages(h: usize, seg: usize, first_idx: usize, count: usize) -> void:
     let j: usize = 0
     while j < count:
@@ -895,7 +1061,7 @@ fn return_pages(h: usize, seg: usize, first_idx: usize, count: usize) -> void:
         unlink_seg_from_heap(h, seg)
         unlink_global_seg(g, seg)
         rtree_clear_range_u64(u64(seg), u64(SEG_SIZE))
-        call_os_free(seg, SEG_SIZE)
+        give_extent(g, seg, SEG_SIZE)
         return
     run_bits := ((u32(1) << u32(count)) - 1) << u32(first_idx)
     new_mask := load_u32(seg + SEG_FREE_MASK_OFF) | run_bits
@@ -1042,9 +1208,10 @@ fn alloc_huge(h: usize, size: usize) -> usize:
     usable_bytes := usable_pages * PAGE
     if usable_bytes > ~usize(0) - HUGE_HEADER_SIZE - SEG_MASK:
         panic_with("heap-exhausted", "an allocation does not fit the address space")
-    mapped_bytes := ((usable_bytes + HUGE_HEADER_SIZE) + SEG_MASK) & ~SEG_MASK
     reclaim()
-    run_base := call_os_alloc(mapped_bytes, SEG_SIZE)
+    let (run_base, mapped_bytes) = take_extent(
+        ((usable_bytes + HUGE_HEADER_SIZE) + SEG_MASK) & ~SEG_MASK,
+    )
     if run_base == 0:
         panic_with("heap-exhausted", "an allocation does not fit the heap")
     if (run_base & SEG_MASK) != 0:
@@ -1080,33 +1247,28 @@ fn push_remote_free(owner_heap: usize, address: usize) -> void:
             return
 
 ## Frees the block at `address`, which `alloc` gave and which is not yet freed.
+## A huge block starts past the header of its own mapping, where a segment has its
+## header and no block, so the address says which it is, without the directory.
 @allocator(.Free)
 pub fn free_block(address: usize) -> void:
-    entry := rtree_lookup_u64(u64(address))
-    tag := entry & TAG_MASK
-    if tag == TAG_NONE:
-        return
     h := cur_heap
-    if tag == TAG_SEGMENT:
-        seg := usize(entry & ~TAG_MASK)
-        owner := atomic_load_usize(seg + SEG_OWNER_OFF)
-        if owner != h:
+    base := address & ~SEG_MASK
+    if address - base >= PAGE:
+        owner := atomic_load_usize(base + SEG_OWNER_OFF)
+        if owner == h:
+            free_segment_block_local(h, base, address)
+        else:
             push_remote_free(owner, address)
-            return
-        free_segment_block_local(h, seg, address)
-    else if tag == TAG_HUGE:
-        run_base := usize(entry & ~TAG_MASK)
-        owner := atomic_load_usize(run_base + HUGE_OWNER_OFF)
-        if owner != h:
+    else:
+        owner := atomic_load_usize(base + HUGE_OWNER_OFF)
+        if owner == h:
+            free_huge_local(h, base)
+        else:
             push_remote_free(owner, address)
-            return
-        free_huge_local(h, run_base)
 
 fn free_segment_block_local(h: usize, seg: usize, address: usize) -> void:
     g := get_global()
     let page_idx = (address - seg) >> 16
-    if page_idx == 0:
-        return
     let pdesc = load_u64(seg_page_addr(seg, page_idx))
     if pdesc >= 3 * PAGE_TAG_UNIT:
         page_idx = usize(pdesc & PAGE_CONT_PAGE_MASK)
@@ -1142,10 +1304,8 @@ fn free_segment_block_local(h: usize, seg: usize, address: usize) -> void:
             # reopened full spans.
             if next != 0 && load_u16(live_at(next)) == 0:
                 unlink_span(h, next, class)
-                next_entry := rtree_lookup_u64(u64(next))
-                if (next_entry & TAG_MASK) == TAG_SEGMENT:
-                    next_seg := usize(next_entry & ~TAG_MASK)
-                    return_pages(h, next_seg, (next - next_seg) >> 16, span_pages(class))
+                next_seg := next & ~SEG_MASK
+                return_pages(h, next_seg, (next - next_seg) >> 16, span_pages(class))
                 next = class_head(h, class)
             store_usize(next_page(span), next)
             store_usize(previous_page(span), 0)
@@ -1164,7 +1324,7 @@ fn free_huge_local(h: usize, run_base: usize) -> void:
     unlink_global_huge(g, run_base)
     rtree_clear_range_u64(u64(run_base), u64(mapped_bytes))
     account_returned(h, usable_pages)
-    call_os_free(run_base, mapped_bytes)
+    give_extent(g, run_base, mapped_bytes)
 
 ## Compiler-private ABI: puts `address` onto its class's deferred freed list.
 pub fn free_class(address: usize, class: usize) -> void:
@@ -1248,7 +1408,7 @@ pub fn reclaim() -> void:
         class = class + 1
 
 ## Releases even the cached empty head spans of small classes (`1..=20`),
-## returning any resulting completely empty segments to `os_free`.
+## and gives every mapping that holds no block back to the system.
 pub fn purge_empty_spans() -> void:
     h := cur_heap
     if h == 0:
@@ -1261,13 +1421,11 @@ pub fn purge_empty_spans() -> void:
             next := load_usize(next_page(span))
             if load_u16(live_at(span)) == 0:
                 unlink_span(h, span, class)
-                entry := rtree_lookup_u64(u64(span))
-                if (entry & TAG_MASK) == TAG_SEGMENT:
-                    seg := usize(entry & ~TAG_MASK)
-                    page_idx := (span - seg) >> 16
-                    return_pages(h, seg, page_idx, 1)
+                seg := span & ~SEG_MASK
+                return_pages(h, seg, (span - seg) >> 16, 1)
             span = next
         class = class + 1
+    trim(get_global(), true)
 
 # ============================================================================
 # Lock-Free O(1) Interior Pointer Resolution & Reference Counting
@@ -1277,49 +1435,49 @@ pub fn purge_empty_spans() -> void:
 fn block_of_fast(address: usize) -> usize:
     entry := rtree_lookup_u64(u64(address))
     tag := entry & TAG_MASK
-    if tag == TAG_NONE:
-        return 0
     if tag == TAG_SEGMENT:
-        seg := usize(entry & ~TAG_MASK)
-        page_idx := (address - seg) >> 16
-        if page_idx == 0:
-            return 0
-        pdesc := atomic_load_u64(seg_page_addr(seg, page_idx))
-        g := get_global()
+        # The entry only says that a segment is here: its base comes from the
+        # address, so the loads below do not wait for the entry's.
+        seg := address & ~SEG_MASK
+        # Page 0's entry, the segment header's, is 0, as a free page's is.
+        pdesc := atomic_load_u64(seg_page_addr(seg, (address >> 16) & 31))
         # Hot path 1: first page of a class span (1..=32).
         class_idx := pdesc.wrapping_sub(PAGE_TAG_UNIT + 1)
         if class_idx < 32:
             in_page := address & (PAGE - 1)
             if in_page < slots():
                 return 0
+            g := get_global()
             bytes := class_size_val(g, usize(class_idx))
             reciprocal := class_recip_val(g, usize(class_idx))
             slot := usize((u64(in_page - slots()) * reciprocal) >> 48)
             return (address - in_page) + slots() + slot * bytes
-        # Hot path 2: continuation page of a segment large run (> 32 KiB).
-        if pdesc >= 3 * PAGE_TAG_UNIT + PAGE_LARGE_CONT_BIT:
-            return seg + usize(pdesc & PAGE_CONT_PAGE_MASK) * PAGE
-        # Hot path 3: first page of a segment large run.
-        if pdesc >= 2 * PAGE_TAG_UNIT && pdesc < 3 * PAGE_TAG_UNIT:
-            return seg + page_idx * PAGE
-        # Hot path 4: continuation page of a medium span (classes 21..=32).
-        if pdesc >= 3 * PAGE_TAG_UNIT:
-            first_idx := usize(pdesc & PAGE_CONT_PAGE_MASK)
-            e2 := atomic_load_u64(seg_page_addr(seg, first_idx))
-            m_idx := e2.wrapping_sub(PAGE_TAG_UNIT + 1)
-            if m_idx < 32:
-                span := seg + first_idx * PAGE
-                bytes := class_size_val(g, usize(m_idx))
-                reciprocal := class_recip_val(g, usize(m_idx))
-                slot := usize((u64(address - span - slots()) * reciprocal) >> 48)
-                return span + slots() + slot * bytes
-        return 0
+        return block_of_run(address, seg, pdesc)
     if tag == TAG_HUGE:
         run_base := usize(entry & ~TAG_MASK)
         block := run_base + HUGE_HEADER_SIZE
-        usable := load_usize(run_base + HUGE_USABLE_OFF)
-        if address >= block && address < block + usable:
+        if address >= block && address < block + load_usize(run_base + HUGE_USABLE_OFF):
             return block
+    0
+
+# `block_of` in a page of `seg` that starts no class span.
+@inline(.Never)
+fn block_of_run(address: usize, seg: usize, pdesc: u64) -> usize:
+    # A later page of a large run, then a run's first page.
+    if pdesc >= 3 * PAGE_TAG_UNIT + PAGE_LARGE_CONT_BIT:
+        return seg + usize(pdesc & PAGE_CONT_PAGE_MASK) * PAGE
+    if pdesc >= 2 * PAGE_TAG_UNIT && pdesc < 3 * PAGE_TAG_UNIT:
+        return address & ~(PAGE - 1)
+    # A later page of a medium span (classes 21..=32).
+    if pdesc >= 3 * PAGE_TAG_UNIT:
+        first_idx := usize(pdesc & PAGE_CONT_PAGE_MASK)
+        m_idx := atomic_load_u64(seg_page_addr(seg, first_idx)).wrapping_sub(PAGE_TAG_UNIT + 1)
+        if m_idx < 32:
+            g := get_global()
+            span := seg + first_idx * PAGE
+            reciprocal := class_recip_val(g, usize(m_idx))
+            slot := usize((u64(address - span - slots()) * reciprocal) >> 48)
+            return span + slots() + slot * class_size_val(g, usize(m_idx))
     0
 
 ## The start address of the live heap block containing `address`, or 0 for
@@ -1420,28 +1578,18 @@ pub fn release_known_acyclic(address: usize) -> usize:
 ## The usable byte size of the live block at `block` (works for local, foreign,
 ## small, medium, large, and huge blocks).
 pub fn block_bytes(block: usize) -> usize:
-    entry := rtree_lookup_u64(u64(block))
-    tag := entry & TAG_MASK
-    if tag == TAG_SEGMENT:
-        seg := usize(entry & ~TAG_MASK)
-        page_idx := (block - seg) >> 16
-        if page_idx == 0:
-            return 0
-        let pdesc = atomic_load_u64(seg_page_addr(seg, page_idx))
-        if pdesc >= 3 * PAGE_TAG_UNIT:
-            pdesc = atomic_load_u64(seg_page_addr(seg, usize(pdesc & PAGE_CONT_PAGE_MASK)))
-        class_idx := pdesc.wrapping_sub(PAGE_TAG_UNIT + 1)
-        if class_idx < 32:
-            class_size_val(get_global(), usize(class_idx))
-        else if pdesc >= 2 * PAGE_TAG_UNIT && pdesc < 3 * PAGE_TAG_UNIT:
-            usize(pdesc & PAGE_LOW_MASK) * PAGE
-        else:
-            0
-    else if tag == TAG_HUGE:
-        run_base := usize(entry & ~TAG_MASK)
-        load_usize(run_base + HUGE_USABLE_OFF)
+    base := block & ~SEG_MASK
+    page_idx := (block - base) >> 16
+    if page_idx == 0:
+        return load_usize(base + HUGE_USABLE_OFF)
+    let pdesc = atomic_load_u64(seg_page_addr(base, page_idx))
+    if pdesc >= 3 * PAGE_TAG_UNIT:
+        pdesc = atomic_load_u64(seg_page_addr(base, usize(pdesc & PAGE_CONT_PAGE_MASK)))
+    class_idx := pdesc.wrapping_sub(PAGE_TAG_UNIT + 1)
+    if class_idx < 32:
+        class_size_val(get_global(), usize(class_idx))
     else:
-        0
+        usize(pdesc & PAGE_LOW_MASK) * PAGE
 
 ## The usable byte size of the block that `alloc(size)` returns: its size class
 ## up to 32 KiB, or whole 64 KiB pages above 32 KiB.
@@ -1611,24 +1759,26 @@ fn scan_span_live(g: usize, span: usize, class_idx: usize, predicate: fn(usize) 
 # Test Lifecycle Helpers (Complete OS-Memory Teardown & Hook Reset)
 # ============================================================================
 
-## Tears down every OS mapping owned by this allocator (segments, huge blocks,
-## radix nodes, heap records, and global state) and resets hooks. Only safe
-## when no concurrent threads are running (test teardown).
-pub fn teardown_for_test() -> void:
+## Gives back every OS mapping that the allocator has (segments, huge blocks,
+## radix nodes, heap records and global state), and says how many bytes of them
+## it did not find: 0. For tests, where no other thread runs.
+pub fn teardown_for_test() -> usize:
+    let lost: usize = 0
     g := get_global()
     if g != 0:
+        trim(g, true)
         # 1. Free all live huge blocks.
         let run_base = load_usize(g + G_LIVE_HUGES_OFF)
         while run_base != 0:
             next := load_usize(run_base + HUGE_GLOBAL_NEXT_OFF)
             mapped := load_usize(run_base + HUGE_MAPPED_OFF)
-            call_os_free(run_base, mapped)
+            unmap(g, run_base, mapped)
             run_base = next
         # 2. Free all live segments.
         let seg = load_usize(g + G_LIVE_SEGS_OFF)
         while seg != 0:
             next := load_usize(seg + SEG_GLOBAL_NEXT_OFF)
-            call_os_free(seg, SEG_SIZE)
+            unmap(g, seg, SEG_SIZE)
             seg = next
         # 3. Free all 4 KiB radix tree nodes (L3 -> L2 -> L1).
         root := usize(atomic_load_u64(g + G_RTREE_ROOT_OFF))
@@ -1641,29 +1791,25 @@ pub fn teardown_for_test() -> void:
                     while j < RADIX_FANOUT:
                         l3 := usize(load_u64(l2 + j * 8))
                         if l3 != 0:
-                            call_os_free(l3, RADIX_NODE_BYTES)
+                            unmap(g, l3, RADIX_NODE_BYTES)
                         j = j + 1
-                    call_os_free(l2, RADIX_NODE_BYTES)
+                    unmap(g, l2, RADIX_NODE_BYTES)
                 i = i + 1
-            call_os_free(root, RADIX_NODE_BYTES)
+            unmap(g, root, RADIX_NODE_BYTES)
         # 4. Free all allocated HeapRecords.
         let h = load_usize(g + G_ALL_HEAPS_OFF)
         while h != 0:
             next := load_usize(h + H_NEXT_ALL_OFF)
-            call_os_free(h, RADIX_NODE_BYTES)
+            unmap(g, h, RADIX_NODE_BYTES)
             h = next
+        lost = mappings()._2
         # 5. Free GlobalState itself.
-        call_os_free(g, RADIX_NODE_BYTES)
+        default_os_free(g, RADIX_NODE_BYTES)
     if threaded():
         atomic_store_usize(address_of(&shared_global_state), 0)
     global_state = 0
     cur_heap = 0
-    active_hooks = .None
-
-## Resets allocator state and installs fresh `OsHooks` for an isolated test.
-pub fn reset_for_test(h: OsHooks) -> void:
-    teardown_for_test()
-    active_hooks = .Some(h)
+    lost
 
 @intrinsic("panic")
 fn panic_with(category: string, message: string) -> never:

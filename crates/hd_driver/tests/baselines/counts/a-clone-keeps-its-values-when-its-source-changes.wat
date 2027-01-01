@@ -2,82 +2,53 @@
 == @build: dev
 (module
   (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
+  (import "fixture" "rt:panic_with" (func $rt:panic_with (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[string]" (func $"impl[T] Buffer[T].at[string]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
-  (func $replace_list (param $values i32) (local $at i32) (local $value.0 i32) (local $value.1 i32) (local $previous.0 i32) (local $t0 i32)
+  (func $replace_list (param $values i32) (local $value.0 i32) (local $value.1'1 i32) (local $key i32) (local $previous.0 i32) (local $value.1'2 i32)
     ;; 13 |     values[0] = "changed"
-    block
-      i32.const 0
-      local.set $at
-      i32.const 821 ;; &"changed"
-      i32.const 7
-      local.set $value.1
-      local.set $value.0
-      block
-        block
-          i32.const 0
-          local.set $at
-          block
-            block
-              br 0
-            end
-          end
-          local.get $at
-          local.get $values
-          call $"impl[T] List[T].len[string]"
-          i32.ge_u
-          if
-            i32.const 322 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 341 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 1
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $values
-          local.get $at
-          call $"impl[T] Buffer[T].at[string]"
-          i32.const 0
-          local.set $previous.0
-          local.tee $previous.0
-          i32.load $heap
-          local.get $previous.0
-          i32.load $heap offset=4
-          local.set $previous.0
-          local.set $previous.0
-          local.get $values
-          local.get $at
-          call $"impl[T] Buffer[T].at[string]"
-          local.set $values
-          i32.const 0
-          local.set $at
-          local.get $value.0
-          local.get $value.1
-          local.set $at
-          local.set $t0
-          i32.const 0
-          local.set $value.0
-          i32.const 0
-          local.set $value.1
-          local.get $values
-          local.get $t0
-          i32.store $heap
-          local.get $values
-          local.get $at
-          i32.store $heap offset=4
-          local.get $previous.0
-          call $rt:release_ref
-          i32.const 0
-          local.set $previous.0
-          i32.const 0
-          local.set $previous.0
-          br 0
-        end
-      end
+    i32.const 821 ;; &"changed"
+    local.set $value.0
+    i32.const 7
+    local.set $value.1'1
+    local.get $values
+    call $"impl[T] List[T].len[string]"
+    i32.const 0
+    i32.le_u
+    if
+      i32.const 322 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 341 ;; &"list index out of bounds"
+      i32.const 24
+      call $rt:panic_with
+      unreachable
     end
+    local.get $values
+    local.get $key
+    call $"impl[T] Buffer[T].at[string]"
+    i32.load $heap
+    local.set $previous.0
+    local.get $values
+    local.get $key
+    call $"impl[T] Buffer[T].at[string]"
+    local.set $values
+    local.get $value.0
+    local.set $key
+    local.get $value.1'1
+    local.set $value.1'2
+    i32.const 0
+    local.set $value.0
+    i32.const 0
+    local.set $value.1'1
+    local.get $values
+    local.get $key
+    i32.store $heap
+    local.get $values
+    local.get $value.1'2
+    i32.store $heap offset=4
+    local.get $previous.0
+    call $rt:release_ref
   )
 )
 == @build: native release
@@ -88,10 +59,10 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $replace_list (param $values i32) (local $t0 i32)
     ;; 13 |     values[0] = "changed"
-    i32.const 0
     local.get $values
     i32.load $heap offset=8
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -125,10 +96,10 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $replace_list (param $values i32) (local $t0 i32)
     ;; 13 |     values[0] = "changed"
-    i32.const 0
     local.get $values
     i32.load $heap offset=8
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -163,10 +134,10 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $replace_list (param $values i32) (local $t0 i32)
     ;; 13 |     values[0] = "changed"
-    i32.const 0
     local.get $values
     i32.load $heap offset=8
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic
       unreachable
