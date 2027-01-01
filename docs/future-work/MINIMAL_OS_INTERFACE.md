@@ -12,7 +12,7 @@ Native hd programs call the operating system from hd. Four small surfaces are al
 4. A stack switch in assembly, for the JIT and the REPL. A standalone program needs none.
 
 Files, sockets, processes, HTTP and the event loop above them are ordinary hd, and their Rust is deleted.
-`@extern("c")` and its companion `host_scope` are new compiler-known names. The owner accepted both on 2027-01-01.
+`@extern("c")` and its companion `host_scope` are new compiler-known names, and so is `on_trap` below. The owner accepted all three on 2027-01-01.
 
 ```text
 # lib/std/rt/sys.hd, which only std can import
@@ -30,7 +30,7 @@ A call is a load of the address and an indirect call, on the program's own stack
 
 ## Questions
 
-The owner gave each answer on 2027-01-01. Question 5 is asked again, and question 10 is new.
+The owner gave each answer on 2027-01-01. Question 5 is asked again.
 
 1. Accept `@extern("c")` as a std-only decorator? **Yes.** No ordinary hd can reach a C function, so no library can replace it. It adds one decorator and one low instruction.
 2. Accept `host_scope(capability) -> string`, which tells std whether anything limits a capability and gives a limited grant's entries? **Yes.** Std can then skip the host without skipping a grant, a journal or a replay. It replaces `host_ambient`, which said only yes or no.
@@ -41,7 +41,7 @@ The owner gave each answer on 2027-01-01. Question 5 is asked again, and questio
 7. What gives `hd FILE.wasm` and `--target wasm32` files and sockets on the native engine? **Run them on Node.** Otherwise the Rust providers must stay for them.
 8. How does a static musl runtime find C functions? **A linked table of name and address.** `dlsym` finds nothing there.
 9. Is 300 to 500 KB the target for a program without TLS? **Yes, and TLS adds little to it.** The library is the system's, and the shim is about 11 KB.
-10. May the compiler know `std.rt.trap.on_trap` by name, and export it from each native program as `hd.trap`? **Asked; recommended: yes.** The engine must find this one function in every native program. User code cannot name it, and a program for Wasm has neither the function nor the export.
+10. May the compiler know `std.rt.trap.on_trap` by name, and export it from each native program as `hd.trap`? **Yes.** The engine must find this one function in every native program. User code cannot name it, and a program for Wasm has neither the function nor the export.
 
 ## Problems it solves
 
@@ -393,6 +393,6 @@ Each Rust provider is deleted in the commit that replaces it. Each step is one t
 | C1 | `lane/hd-fs-sys` | limited grants and trees are built; then special files, records and replay, Windows | `cap-std` and `hd_host/src/fs` are gone, and the three link-race tests pass |
 | C2 | `lane/hd-proc-net-reactor` | `epoll`, `kqueue`, IOCP; sockets; names; processes | `process`, `net` and `runtime` are gone |
 | C3 | `lane/hd-http-native-tls` | HTTP/1.1 in hd, the TLS shim (both built, not joined) | `ureq`, `hyper` and `tokio` are gone; smuggling and split-input cases pass |
-| C4 | `lane/hd-trap-shim` | the trap shim, `on_trap`, `hd.trap` | built; then question 10, and every trap case on a real arm64, macOS and Windows |
+| C4 | `lane/hd-trap-shim` | the trap shim, `on_trap`, `hd.trap` | built; then every trap case on a real arm64, macOS and Windows |
 
 C1 and C2 need B. C3 needs C2, but its parser needs nothing and is on `lane/std-sandbox-http1`.
