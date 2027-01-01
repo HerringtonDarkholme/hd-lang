@@ -1,24 +1,13 @@
-## In-process compile cache (`MemoryCache`) and optional disk persistence
-## (`save_dir!` / `load_dir!` over standard `$ FsRead + FsWrite`) for
-## `pkg.unified`.
+## The entries of a compile cache, in the memory of the process, for all the
+## threads of its runs: `OP_CACHE_*` of [`pkg.driver.protocol`].
 ##
-## Mirrors `crates/hd_driver/src/host/cache.rs` and `crates/hd_driver/src/values.rs`
-## (`CachePlace`) in pure hd:
-## - Keys entries by `(EntryKind index 0..=15, Hash128)` plus `CACHE_RAW` (255).
-## - Stores sections as shared `*List[u8]` so cache hits push zero-copy
-##   [`BlobSlice`] handles into [`BlobArena`].
-## - Enforces the exact 3-tier [`Toolchains`] discipline (`front` / `bodies` /
-##   `program`), so editing one compiler stage keeps entries made by earlier
-##   stages.
-## - Optional disk persistence encodes/decodes standard HDCE files via
-##   `pkg.cache.entry.{entry_encode, entry_decode}` and `pkg.cache.key`.
+## An entry holds the key of the compiler that made it, and one that another
+## compiler made is no hit, so that a change of one stage leaves what the stages
+## before it made.
 ##
-## Cost: O(1) map lookup per key; zero byte copies on zero-copy `BlobArena`
-## hits; O(entry bytes) on inline reads/writes and disk persistence.
-use std.fs.{FsRead, FsWrite, create_dir_all, list_dir, read_bytes, write_bytes}
-use std.path.Path
-use pkg.cache.entry.{Entry, Section, entry_decode, entry_encode}
-use pkg.cache.key.{Key, kind_of, parse_hash}
+## Cost: a request takes the lock once. An entry's bytes are those of the blobs
+## that it came from, uncopied, unless they are a part of something larger.
+use std.sync.{Arc, Mutex}
 use pkg.driver.protocol.{
     CACHE_COUNT,
     CACHE_INLINE,
@@ -30,400 +19,214 @@ use pkg.driver.protocol.{
     PUT_BATCH,
     PUT_FREE_BLOBS,
     PUT_FROM_BLOBS,
-    PUT_INLINE,
     PUT_KEEP_BLOBS,
     PUT_MIXED,
 }
 use pkg.driver.run.Toolchains
 use pkg.hash.xxh3.Hash128
-use pkg.types.wire.{Reader, Writer, writer}
+use pkg.types.wire.{Reader, writer}
 use pkg.unified.blobs.{BlobArena, BlobSlice, write_sections}
 
-## Layout version written into persisted HDCE cache files.
-let HDCE_LAYOUT: u16 = 52
+## How many kinds of entry there are (`pkg.cache.key.Kind`).
+pub let KINDS: u8 = 16
 
-## Number of `EntryKind` variants (`pkg.cache.key.Kind`: `0..16`).
-let KIND_COUNT: u8 = 16
-
-struct CachedEntry:
+@derive(Clone)
+struct Held:
     toolchain: Hash128
-    sections: List[*List[u8]]
+    sections: Arc[List[BlobSlice]]
 
-## Returns which toolchain key covers `kind_tag` (`0..16`), matching
-## `crates/hd_driver/src/toolchains.rs`.
-pub fn toolchain_for_kind(tc: &Toolchains, kind_tag: u8) -> Result[Hash128, string]:
-    if kind_tag >= KIND_COUNT:
-        return .Err("an unknown cache entry kind $kind_tag")
-    # 0=Iface, 1=Check, 2=Graph, 3=Depfiles, 6=Parse, 7=Lint, 10=Uses -> front
-    if (
-        kind_tag == 0
-        || kind_tag == 1
-        || kind_tag == 2
-        || kind_tag == 3
-        || kind_tag == 6
-        || kind_tag == 7
-        || kind_tag == 10
-    ):
-        return .Ok(tc.front)
-    # 8=Owned, 11=Decls, 12=Effects, 14=Deep, 15=Collected -> bodies
-    if kind_tag == 8 || kind_tag == 11 || kind_tag == 12 || kind_tag == 14 || kind_tag == 15:
-        return .Ok(tc.bodies)
-    # 4=Clpack, 5=Link, 9=Unit, 13=Linked -> program
-    .Ok(tc.program)
+## Which compiler's key covers entries of `kind`.
+pub fn toolchain_for_kind(tc: &Toolchains, kind: u8) -> Result[Hash128, string]:
+    match kind:
+        # Iface, Check, Graph, Depfiles, Parse, Lint, Uses, and the raw ones.
+        _ if [0u8, 1, 2, 3, 6, 7, 10, CACHE_RAW].contains(&kind) => .Ok(tc.front)
+        # Owned, Decls, Effects, Deep, Collected.
+        _ if [8u8, 11, 12, 14, 15].contains(&kind) => .Ok(tc.bodies)
+        # Clpack, Link, Unit, Linked.
+        _ if kind < KINDS => .Ok(tc.program)
+        _ => .Err("an unknown cache entry kind $kind")
 
-## Pure-hd in-memory compile cache serving `OP_CACHE_*` directly in-process.
 pub struct MemoryCache:
-    entries: Map[(u8, Hash128), CachedEntry] = {}
-    raw: Map[Hash128, (Hash128, *List[u8])] = {}
-    pub hits: usize = 0
-    pub misses: usize = 0
-    pub kind_hits: Map[u8, usize] = {}
-    pub kind_misses: Map[u8, usize] = {}
+    entries: Mutex[Map[(u8, Hash128), Held]]
+    counts: Mutex[List[(usize, usize)]]
 
-pub fn new_memory_cache() -> *mut MemoryCache:
-    box(MemoryCache {})
+# A section of an entry that a request puts.
+enum Put:
+    Own(BlobSlice)
+    Blob(u32)
+    Cut(u32, usize, usize)
+
+fn in_mask(mask: u16, at: usize) -> bool:
+    at < 16 && ((mask >> u16(at)) & 1) != 0
+
+# An entry outlives its run, so it holds no buffer that is mostly not its own.
+fn kept(slice: BlobSlice) -> BlobSlice:
+    if slice.is_empty() || slice.is_whole(): slice else: BlobSlice::from_list(slice.to_list())
 
 impl MemoryCache:
-    ## Total cached entries (structured + raw).
+    pub fn new() -> MemoryCache:
+        MemoryCache {
+            entries: Mutex::new({}),
+            counts: Mutex::new(List::filled(usize(KINDS), (0usize, 0usize))),
+        }
+
     pub fn len(&self) -> usize:
-        self.entries.len() + self.raw.len()
+        self.entries.lock(fn(entries): entries.len())
 
-    ## Resets hit/miss counters (preserving cached entries).
-    pub fn reset_stats(&mut self) -> void:
-        self.hits = 0
-        self.misses = 0
-        self.kind_hits = {}
-        self.kind_misses = {}
+    ## The hits and the misses of each kind, so far.
+    pub fn counts(&self) -> List[(usize, usize)]:
+        self.counts.lock(fn(counts): counts.clone())
 
-    ## Records `hits` and `misses` for `kind_tag` (also used by `RT_CACHE_COUNT`).
-    pub fn record_counts(&mut self, kind_tag: u8, hits: usize, misses: usize) -> void:
-        if hits > 0:
-            self.hits += hits
-            prev := self.kind_hits.get(&kind_tag).copied().unwrap_or(0)
-            self.kind_hits[kind_tag] = prev + hits
-        if misses > 0:
-            self.misses += misses
-            prev := self.kind_misses.get(&kind_tag).copied().unwrap_or(0)
-            self.kind_misses[kind_tag] = prev + misses
+    pub fn record_counts(&self, kind: u8, hits: usize, misses: usize) -> void:
+        self.counts.lock(fn(counts):
+            let (h, m) = counts[usize(kind)]
+            counts[usize(kind)] = (h + hits, m + misses)
+        )
 
-    ## Serves `OP_CACHE_GET`.
     pub fn op_get(
-        &mut self,
+        &self,
         tc: &Toolchains,
-        blobs: &mut BlobArena,
+        blobs: &BlobArena,
         r: &mut Reader,
     ) -> Result[List[u8], string]:
-        kind_tag := r.u8()
+        kind := r.u8()
         flags := r.u8()
-        lo := u16(r.u8())
-        hi := u16(r.u8())
-        mask := lo | (hi << 8)
-        count := r.count()
-        keys := [for _ in 0..count => r.hash()]
+        mask := u16(r.u8()) | (u16(r.u8()) << 8)
+        keys := [for _ in 0..r.count() => r.hash()]
         if !r.ok() || !r.at_end():
             return .Err("a malformed OP_CACHE_GET request")
+        want := toolchain_for_kind(tc, kind)?
+        found := self.entries.lock(fn(entries):
+            [for key in &keys => entries.get(&(kind, *key))
+                .filter(fn(e): e.toolchain == want)
+                .map(fn(e): e.sections.clone())]
+        )
+        if flags & CACHE_COUNT != 0 && kind != CACHE_RAW:
+            hits := found.iter().filter(fn(e): e.is_some()).count()
+            self.record_counts(kind, hits, found.len() - hits)
         inline := flags & CACHE_INLINE != 0
-        inline_mask := flags & CACHE_INLINE_MASK != 0
-        count_lookups := flags & CACHE_COUNT != 0
+        masked := flags & CACHE_INLINE_MASK != 0
+        # The sections that the answer names by a number.
+        let mut named: List[BlobSlice] = []
+        let size = found.len() + 4
+        for entry in &found:
+            for sections in entry.as_ref():
+                size += 4
+                for (i, s) in sections.get().iter().enumerate():
+                    size += 8 + (if inline || masked && in_mask(mask, i): s.len else: 0)
+                    if masked && in_mask(mask, i) == inline:
+                        named.push(s.clone())
+        ids := blobs.push_all(named)
+        let n: usize = 0
         let mut w = writer()
-
-        if kind_tag == CACHE_RAW:
-            want_tc := tc.front
-            let mut kept_ids: List[u32] = []
-            for key in keys:
-                match self.raw.get(&key):
-                    .Some((entry_tc, data)) if entry_tc == want_tc =>
-                        sec := BlobSlice::whole(data)
-                        w.u8(1)
-                        if inline && inline_mask:
-                            w.u32(1)
-                            w.u32(u32(sec.len))
-                            sec.write_into(&mut w)
-                            if (mask & 1) != 0:
-                                kept_ids.push(blobs.push_slice(sec))
-                        else if inline:
-                            w.u32(1)
-                            w.u32(u32(sec.len))
-                            sec.write_into(&mut w)
-                        else if inline_mask:
-                            w.u32(1)
-                            if (mask & 1) != 0:
-                                w.u32(u32(sec.len))
-                                sec.write_into(&mut w)
-                            else:
-                                w.u32(blobs.push_slice(sec))
-                                w.u32(u32(sec.len))
-                        else:
-                            write_sections(&mut w, blobs, &[sec], mask)
-                    _ => w.u8(0)
-            if inline && inline_mask:
-                for id in &kept_ids:
-                    w.u32(*id)
-                w.len(kept_ids.len())
-            return .Ok(w.bytes)
-
-        want_tc := toolchain_for_kind(tc, kind_tag)?
-        let hits: usize = 0
-        let misses: usize = 0
-        let mut kept_ids: List[u32] = []
-        for key in keys:
-            match self.entries.get(&(kind_tag, key)):
-                .Some(entry) if entry.toolchain == want_tc =>
-                    hits += 1
-                    w.u8(1)
-                    secs := &entry.sections
-                    if inline && inline_mask:
-                        w.len(secs.len())
-                        for (i, s) in secs.iter().enumerate():
-                            buf := *s
-                            w.blob(&*buf)
-                            if i < 16 && ((mask >> u16(i)) & 1) != 0:
-                                kept_ids.push(blobs.push_shared(buf))
-                    else if inline:
-                        w.len(secs.len())
-                        for s in secs:
-                            buf := *s
-                            w.blob(&*buf)
-                    else if inline_mask:
-                        w.len(secs.len())
-                        for (i, s) in secs.iter().enumerate():
-                            buf := *s
-                            if i < 16 && ((mask >> u16(i)) & 1) != 0:
-                                w.blob(&*buf)
-                            else:
-                                w.u32(blobs.push_shared(buf))
-                                w.u32(u32(buf.len()))
-                    else:
-                        slices := [for s in secs => BlobSlice::whole(*s)]
-                        write_sections(&mut w, blobs, &slices, mask)
-                _ =>
-                    misses += 1
-                    w.u8(0)
-        if inline && inline_mask:
-            for id in &kept_ids:
+        w.bytes.reserve(size)
+        for entry in &found:
+            let .Some(sections) = entry else:
+                w.u8(0)
+                continue
+            w.u8(1)
+            if !inline && !masked:
+                write_sections(&mut w, blobs, sections.get(), mask)
+                continue
+            w.len(sections.get().len())
+            for (i, s) in sections.get().iter().enumerate():
+                if !inline && !in_mask(mask, i):
+                    w.u32(ids[n])
+                    n += 1
+                w.u32(u32(s.len))
+                if inline || in_mask(mask, i):
+                    s.write_into(&mut w)
+        if inline && masked:
+            for id in &ids:
                 w.u32(*id)
-            w.len(kept_ids.len())
-        if count_lookups:
-            self.record_counts(kind_tag, hits, misses)
+            w.len(ids.len())
         .Ok(w.bytes)
 
-    ## Serves `OP_CACHE_PUT`.
+    ## Serves `OP_CACHE_PUT`. A run that has to `stop` leaves no entry.
     pub fn op_put(
-        &mut self,
+        &self,
         tc: &Toolchains,
-        blobs: &mut BlobArena,
-        should_stop: bool,
+        blobs: &BlobArena,
+        stop: bool,
         r: &mut Reader,
     ) -> Result[List[u8], string]:
-        kind_tag := r.u8()
+        kind := r.u8()
         flags := r.u8()
-        from_blobs := flags & PUT_FROM_BLOBS != PUT_INLINE
-        free_blobs := flags & PUT_FREE_BLOBS != 0
-        keep_blobs := flags & PUT_KEEP_BLOBS != 0
-
-        if flags & PUT_BATCH != 0:
-            want_tc := toolchain_for_kind(tc, kind_tag)?
-            mixed := flags & PUT_MIXED != 0
-            entry_count := r.count()
-            let mut to_free: List[u32] = []
-            let mut parsed: List[(Hash128, List[*List[u8]])] = List::with_capacity(entry_count)
-            for _ in 0..entry_count:
-                key := r.hash()
-                sc := r.count()
-                let mut secs: List[*List[u8]] = List::with_capacity(sc)
-                for _ in 0..sc:
-                    if mixed:
-                        tag := r.u8()
-                        if tag == MIXED_INLINE:
-                            secs.push(box(r.blob()))
-                        else if tag == MIXED_BLOB:
-                            id := r.u32()
-                            b := blobs.get(id)?
-                            secs.push(box(b.to_list()))
-                            if free_blobs && id != 0:
-                                to_free.push(id)
-                        else if tag == MIXED_SLICE:
-                            id := r.u32()
-                            off := usize(r.u32())
-                            len := usize(r.u32())
-                            b := blobs.get(id)?
-                            let .Some(s) = b.sub(off, len) else:
-                                return .Err(
-                                    "out-of-range slice $off..+$len for blob $id in OP_CACHE_PUT",
-                                )
-                            secs.push(box(s.to_list()))
-                            if free_blobs && id != 0:
-                                to_free.push(id)
-                        else:
-                            return .Err("an unknown OP_CACHE_PUT section tag $tag")
-                    else if from_blobs:
-                        id := r.u32()
-                        b := blobs.get(id)?
-                        secs.push(box(b.to_list()))
-                        if free_blobs && id != 0:
-                            to_free.push(id)
-                    else:
-                        secs.push(box(r.blob()))
-                parsed.push((key, secs))
-            if !r.ok() || !r.at_end():
-                return .Err("a malformed OP_CACHE_PUT request")
-            if !should_stop:
-                for (key, secs) in parsed:
-                    self.entries[(kind_tag, key)] = CachedEntry {
-                        toolchain: want_tc,
-                        sections: secs,
-                    }
-            if !to_free.is_empty():
-                deduped := dedup_u32(to_free)
-                blobs.free(&deduped)?
-            return .Ok([])
-
-        key := r.hash()
-        count := r.count()
-        let mut ids: List[u32] = []
-        let mut inline_secs: List[*List[u8]] = []
-        if from_blobs:
-            ids = [for _ in 0..count => r.u32()]
-        else:
-            inline_secs = [for _ in 0..count => box(r.blob())]
+        toolchain := toolchain_for_kind(tc, kind)?
+        batch := flags & PUT_BATCH != 0
+        mixed := batch && flags & PUT_MIXED != 0
+        named := flags & PUT_FROM_BLOBS != 0
+        let mut entries: List[(Hash128, List[Put])] = []
+        for _ in 0..(if batch: r.count() else: 1):
+            key := r.hash()
+            let mut sections: List[Put] = []
+            for _ in 0..r.count():
+                tag := if mixed: r.u8() else: (if named: MIXED_BLOB else: MIXED_INLINE)
+                if tag == MIXED_INLINE:
+                    sections.push(.Own(BlobSlice::from_list(r.blob())))
+                else if tag == MIXED_BLOB:
+                    sections.push(.Blob(r.u32()))
+                else if tag == MIXED_SLICE:
+                    sections.push(.Cut(r.u32(), usize(r.u32()), usize(r.u32())))
+                else:
+                    return .Err("an unknown OP_CACHE_PUT section tag $tag")
+            if kind == CACHE_RAW:
+                sections.truncate(1)
+                if sections.is_empty():
+                    sections.push(.Own(BlobSlice::empty()))
+            entries.push((key, sections))
         if !r.ok() || !r.at_end():
             return .Err("a malformed OP_CACHE_PUT request")
-
-        if kind_tag == CACHE_RAW:
-            want_tc := tc.front
-            if from_blobs:
-                first := match ids.first():
-                    .Some(id) => blobs.get(id)?.to_list()
-                    .None => []
-                if !should_stop:
-                    self.raw[key] = (want_tc, box(first))
-                if free_blobs:
-                    blobs.free(&ids)?
-            else if !should_stop:
-                first := inline_secs.first().unwrap_or(box([]))
-                self.raw[key] = (want_tc, first)
+        let mut ids: List[u32] = []
+        for (_, sections) in &entries:
+            for s in sections:
+                match s:
+                    .Own(_) => pass
+                    .Blob(id) => ids.push(id)
+                    .Cut(id, _, _) => ids.push(id)
+        held := blobs.get_all(&ids)?
+        let n: usize = 0
+        let mut made: List[(Hash128, Arc[List[BlobSlice]])] = List::with_capacity(entries.len())
+        for (key, sections) in &entries:
+            let mut out: List[BlobSlice] = List::with_capacity(sections.len())
+            for s in sections:
+                match s:
+                    .Own(slice) => out.push(slice.clone())
+                    .Blob(_) =>
+                        out.push(kept(held[n].clone()))
+                        n += 1
+                    .Cut(id, off, len) =>
+                        let .Some(slice) = held[n].sub(off, len) else:
+                            return .Err(
+                                "out-of-range slice $off..+$len for blob $id in OP_CACHE_PUT",
+                            )
+                        out.push(kept(slice))
+                        n += 1
+            made.push((key, Arc::new(out)))
+        if !stop:
+            self.entries.lock(fn(entries):
+                for (key, sections) in &made:
+                    _ := entries.insert((kind, key), Held { toolchain, sections: sections.clone() })
+            )
+        if flags & PUT_FREE_BLOBS != 0:
+            ids.sort()
+            ids.dedup()
+            blobs.free(&ids)?
+        if batch || named || kind == CACHE_RAW || flags & PUT_KEEP_BLOBS == 0:
             return .Ok([])
-
-        want_tc := toolchain_for_kind(tc, kind_tag)?
-        if from_blobs:
-            let mut secs: List[*List[u8]] = List::with_capacity(ids.len())
-            for id in &ids:
-                b := blobs.get(*id)?
-                secs.push(if b.start == 0 && b.len == b.bytes.len(): b.bytes else: box(b.to_list()))
-            if !should_stop:
-                self.entries[(kind_tag, key)] = CachedEntry { toolchain: want_tc, sections: secs }
-            if free_blobs:
-                blobs.free(&ids)?
-            return .Ok([])
-
-        if !should_stop:
-            self.entries[(kind_tag, key)] = CachedEntry {
-                toolchain: want_tc,
-                sections: inline_secs.clone(),
-            }
-        if !keep_blobs:
-            return .Ok([])
+        out := blobs.push_all(made[0]._1.get().clone())
         let mut w = writer()
-        w.len(inline_secs.len())
-        for s in &inline_secs:
-            w.u32(blobs.push_shared(*s))
+        w.len(out.len())
+        for id in &out:
+            w.u32(*id)
         .Ok(w.bytes)
 
-    ## Serves `OP_CACHE_ABANDON` (in-memory single-process cache has no cross-process claim).
+    ## Serves `OP_CACHE_ABANDON`. Nothing waits for an entry of this cache.
     pub fn op_abandon(&self, r: &mut Reader) -> Result[List[u8], string]:
-        kind_tag := r.u8()
+        kind := r.u8()
         _ := r.hash()
         if !r.ok() || !r.at_end():
             return .Err("a malformed OP_CACHE_ABANDON request")
-        if kind_tag >= KIND_COUNT:
-            return .Err("an unknown cache entry kind $kind_tag")
+        if kind >= KINDS:
+            return .Err("an unknown cache entry kind $kind")
         .Ok([])
-
-    ## Persists all entries to `dir` as standard HDCE files (`pkg.cache.entry`)
-    ## using standard `$ FsWrite`. Returns the number of files written.
-    pub fn save_dir!(&self, dir: Path) -> Result[usize, string] $ FsWrite:
-        create_dir_all!(dir).map_err(fn(e): "cache create_dir_all: $e")?
-        let written: usize = 0
-        for ((kind_tag, hash), cached) in &self.entries:
-            let .Some(kind) = kind_of(u16(kind_tag)) else:
-                continue
-            let mut secs: List[Section] = []
-            for (i, s) in cached.sections.iter().enumerate():
-                buf := *s
-                secs.push(Section { part: u16(i), rows: 0, bytes: (*buf).clone() })
-            entry := Entry {
-                key: Key { kind, hash },
-                layout: HDCE_LAYOUT,
-                toolchain: cached.toolchain,
-                flags: 0,
-                sections: secs,
-            }
-            name := "${kind_tag}_${hash.hex()}.hdce"
-            write_bytes!(dir.join(name), entry_encode(&entry))
-                .map_err(fn(e): "cache write $name: $e")?
-            written += 1
-        for (hash, (tc_hash, bytes)) in &self.raw:
-            let .Some(kind) = kind_of(3u16) else:
-                continue
-            entry := Entry {
-                key: Key { kind, hash: *hash },
-                layout: HDCE_LAYOUT,
-                toolchain: tc_hash,
-                flags: 1,
-                sections: [Section { part: 0, rows: 0, bytes: (*bytes).clone() }],
-            }
-            name := "raw_${hash.hex()}.hdce"
-            write_bytes!(dir.join(name), entry_encode(&entry))
-                .map_err(fn(e): "cache write $name: $e")?
-            written += 1
-        .Ok(written)
-
-    ## Loads persisted HDCE files from `dir` using standard `$ FsRead`.
-    pub fn load_dir!(dir: Path) -> Result[*mut MemoryCache, string] $ FsRead:
-        cache := new_memory_cache()
-        let entries = match list_dir!(dir):
-            .Ok(es) => es
-            .Err(_) => return .Ok(cache)
-        for e in &entries:
-            let .Some(stem) = e.name.strip_suffix(".hdce") else:
-                continue
-            let .Some(bytes) = read_bytes!(e.path).ok() else:
-                continue
-            match stem.strip_prefix("raw_"):
-                .Some(hex) =>
-                    let .Some(hash) = parse_hash(hex) else:
-                        continue
-                    let .Some(kind) = kind_of(3u16) else:
-                        continue
-                    for decoded in entry_decode(&bytes, Key { kind, hash }):
-                        if decoded.layout == HDCE_LAYOUT && !decoded.sections.is_empty():
-                            cache.raw[hash] = (
-                                decoded.toolchain,
-                                box(decoded.sections[0].bytes.clone()),
-                            )
-                    continue
-                .None => pass
-            let .Some(sep) = stem.find("_") else:
-                continue
-            let .Some(kind_tag) = stem.slice(0, sep).parse::[u8]().ok() else:
-                continue
-            let .Some(hash) = parse_hash(stem.slice(sep + 1, stem.len())) else:
-                continue
-            let .Some(kind) = kind_of(u16(kind_tag)) else:
-                continue
-            for decoded in entry_decode(&bytes, Key { kind, hash }):
-                if decoded.layout == HDCE_LAYOUT:
-                    secs := [for s in decoded.sections => box(s.bytes)]
-                    cache.entries[(kind_tag, hash)] = CachedEntry {
-                        toolchain: decoded.toolchain,
-                        sections: secs,
-                    }
-        .Ok(cache)
-
-fn dedup_u32(mut xs: List[u32]) -> List[u32]:
-    xs.sort()
-    let mut out: List[u32] = []
-    for x in xs:
-        if out.last() != .Some(x):
-            out.push(x)
-    out

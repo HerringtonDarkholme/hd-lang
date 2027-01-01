@@ -1,18 +1,11 @@
-## In-memory and disk (`$ FsRead`) source sets (`MemorySources`, `DiskSources`)
-## and `OP_SRC_*` handler for `pkg.unified`.
+## The sources of a run's packages, which its threads share: `OP_SRC_*` of
+## [`pkg.driver.protocol`].
 ##
-## Mirrors `crates/hd_driver/src/host/sources.rs` in pure hd:
-## - Every source set holds sorted UTF-8 files with `content_stamp` hashes and
-##   optional precomputed skims (`pkg.syntax.file_skim`).
-## - Supports in-memory sets, `OP_RUN_BEGIN` `RUN_SET_MEM` overlays, and
-##   recursive directory loading over standard `$ FsRead` (`load_dir_sources!`,
-##   `load_std_sources!`).
-## - Lazily registers each module's shared `*List[u8]` text into [`BlobArena`]
-##   once per run (`SRC_MOD_BLOB_AND_BYTES`) with zero byte copies.
-##
-## Cost: O(files) to index or encode `open_packages_wire`; O(1) per source read.
+## Cost: a file is found by its place in its set, or by its path in a binary
+## search. Its text goes into the run's blobs once, uncopied.
 use std.fs.{EntryKind, FsRead, list_dir, read_text}
 use std.path.Path
+use std.sync.{Arc, Mutex}
 use pkg.driver.protocol.{
     RUN_SET_MEM,
     RUN_SET_PARENT,
@@ -24,293 +17,262 @@ use pkg.driver.protocol.{
 use pkg.hash.stable.stable
 use pkg.hash.xxh3.Hash128
 use pkg.syntax.std_manifest.content_stamp
-use pkg.types.wire.{Reader, Writer, writer}
-use pkg.unified.blobs.BlobArena
+use pkg.types.wire.{Reader, writer}
+use pkg.unified.blobs.{BlobArena, BlobSlice}
 
-## Virtual path of compiler-supplied `std.rt.entry` (`hd_driver::ENTRY_PATH`).
+## The path of `std.rt.entry`, which the compiler supplies.
 pub let RT_ENTRY_PATH: string = "rt/entry/mod.hd"
 
-## One file in a source set.
+@derive(Clone)
 pub struct SourceFile:
-    pub path: string
-    pub bytes: *List[u8]
+    path: List[u8]
+    pub text: Arc[List[u8]]
     pub stamp: Hash128
+    ## What the parser found of it before, if that is known.
     pub skim: List[u8]? = .None
 
-## Immutable source set (in-memory or preloaded from disk).
-pub struct SourceSetData:
-    pub files: Map[string, SourceFile] = {}
-    pub ordered: List[string] = []
+impl SourceFile:
+    pub fn name(&self) -> string:
+        string::from_utf8_lossy(self.path.clone())
+
+pub fn source_file(path: string, text: string) -> SourceFile:
+    SourceFile { path: path.to_utf8(), text: Arc::new(text.to_utf8()), stamp: content_stamp(text) }
+
+## The files of a package, in the order of their paths.
+@derive(Clone)
+pub struct SourceSet:
+    pub files: List[SourceFile] = []
     pub identity: Hash128? = .None
 
-impl SourceSetData:
-    ## Returns the bytes of `path`, if present.
-    pub fn read(&self, path: string) -> (*List[u8])?:
-        self.files.get(&path).map(fn(f): f.bytes)
+impl SourceSet:
+    pub fn find(&self, path: string) -> (&SourceFile)?:
+        want := path.to_utf8()
+        at := self.files.partition_point(fn(f): f.path < want)
+        self.files.get_ref(at).filter(fn(f): f.path == want)
 
-    ## Returns the precomputed skim of `path`, if present.
-    pub fn precomputed_skim(&self, path: string) -> List[u8]?:
-        self.files.get(&path).and_then(fn(f): f.skim.clone())
+## The set of `files`. Of two that have one path, the later counts.
+pub fn source_set(mut files: List[SourceFile], identity: Hash128? = .None) -> SourceSet:
+    files.sort_by(fn(a, b): a.path.cmp(&b.path))
+    let mut out: List[SourceFile] = List::with_capacity(files.len())
+    for file in files:
+        if out.last_ref().is_some_and(fn(last): last.path == file.path):
+            _ := out.pop()
+        out.push(file)
+    SourceSet { files: out, identity }
 
-    ## Number of files in this source set.
-    pub fn len(&self) -> usize:
-        self.ordered.len()
+## `base` with `files` over it.
+pub fn overlay(base: &SourceSet, files: List[SourceFile]) -> SourceSet:
+    let mut all = base.files.clone()
+    all.extend(files)
+    source_set(all)
 
-## Builds an in-memory [`SourceSetData`] from `(relative_path, text)` pairs.
-pub fn memory_sources(files: &List[(string, string)], identity: Hash128? = .None) -> SourceSetData:
-    let mut map: Map[string, SourceFile] = {}
-    let mut paths: List[string] = []
-    for (path, text) in files:
-        if !map.contains_key(&path):
-            paths.push(path)
-        map[path] = SourceFile {
-            path: path,
-            bytes: box(text.to_utf8()),
-            stamp: content_stamp(text),
-        }
-    paths.sort()
-    SourceSetData { files: map, ordered: paths, identity }
-
-## Builds a new [`SourceSetData`] overlaying `files` on top of `base`.
-pub fn overlay_sources(base: &SourceSetData, files: &List[(string, string)]) -> SourceSetData:
-    let mut map = base.files.clone()
-    let mut paths = base.ordered.clone()
-    for (path, text) in files:
-        if !map.contains_key(&path):
-            paths.push(path)
-        map[path] = SourceFile {
-            path: path,
-            bytes: box(text.to_utf8()),
-            stamp: content_stamp(text),
-        }
-    paths.sort()
-    SourceSetData { files: map, ordered: paths, identity: .None }
-
-## Recursively loads all `.hd` files beneath `root` using standard `$ FsRead`.
-pub fn load_dir_sources!(root: Path) -> Result[SourceSetData, string] $ FsRead:
-    let mut collected: List[(string, string)] = []
+## The `.hd` files under `root`.
+pub fn load_dir_sources!(root: Path) -> Result[SourceSet, string] $ FsRead:
+    let mut files: List[SourceFile] = []
     let mut stack: List[(Path, string)] = [(root, "")]
-    while !stack.is_empty():
+    while true:
         let .Some((dir, prefix)) = stack.pop() else:
             break
-        entries := list_dir!(dir).map_err(fn(e): "cannot list $dir: $e")?
-        for e in &entries:
-            rel := if prefix.is_empty(): e.name else: "$prefix/${e.name}"
+        for e in list_dir!(dir).map_err(fn(e): "cannot list $dir: $e")?:
+            path := if prefix.is_empty(): e.name else: "$prefix/${e.name}"
             match e.kind:
-                .Directory => stack.push((e.path, rel))
-                .File if e.name.ends_with(".hd") =>
-                    file_path := e.path
-                    text := read_text!(file_path).map_err(fn(err): "cannot read $file_path: $err")?
-                    collected.push((rel, text))
+                .Directory => stack.push((e.path, path))
+                .File if path.ends_with(".hd") =>
+                    text := read_text!(e.path).map_err(fn(why): "cannot read ${e.path}: $why")?
+                    files.push(source_file(path, text))
                 _ => pass
-    .Ok(memory_sources(&collected))
+    .Ok(source_set(files))
 
-## Loads the standard library source tree from `std_dir`, adding the virtual
-## `rt/entry/mod.hd` file from `rt_entry_text` if not already present.
-pub fn load_std_sources!(
-    std_dir: Path,
-    rt_entry_text: string,
-) -> Result[SourceSetData, string] $ FsRead:
-    base := load_dir_sources!(std_dir)?
-    let mut set = if base.files.contains_key(&RT_ENTRY_PATH):
-        base
-    else:
-        overlay_sources(&base, &[(RT_ENTRY_PATH, rt_entry_text)])
-    set.identity = .Some(std_sources_hash(&set))
+## Std's sources under `dir`, and the file of `std.rt.entry`, whose text is
+## `entry`.
+pub fn load_std_sources!(dir: Path, entry: string) -> Result[SourceSet, string] $ FsRead:
+    let mut set = load_dir_sources!(dir)?
+    if set.find(RT_ENTRY_PATH).is_none():
+        set = overlay(&set, [source_file(RT_ENTRY_PATH, entry)])
+    let mut h = stable("std-sources")
+    for f in &set.files:
+        h.str(f.name())
+        h.hash(f.stamp)
+    set.identity = .Some(h.finish())
     .Ok(set)
 
-## Computes the content hash of a std source set (`hd_driver::sources_hash`).
-pub fn std_sources_hash(set: &SourceSetData) -> Hash128:
-    let mut h = stable("std-sources")
-    for path in &set.ordered:
-        for f in set.files.get(path):
-            h.str(f.path)
-            h.hash(f.stamp)
-    h.finish()
+# What the modules of a run are: for each its set and its place there, and the
+# number of its text among the run's blobs, or 0 before it has one.
+struct Bound:
+    modules: List[(usize, usize)] = []
+    blobs: List[u32] = []
 
-## One package entry encoded into `DriverReq.open_packages_wire`.
-pub struct PackageSpec:
-    pub name: string
-    pub identity: string
-    pub library: bool = false
-    pub requires: List[(string, usize)] = []
-    pub entries: List[string] = []
-    pub dev_requires: List[(string, usize)] = []
-    pub set_index: usize = 0
-    pub recorded: bool = false
-    pub partial: bool = false
+pub struct Sources:
+    sets: List[Arc[SourceSet]]
+    bound: Mutex[Bound]
 
-## Encodes `packages` (and zero `[host]` declarations) into the exact
-## `open_packages_wire` format consumed by `pkg.graph.open.opening`.
-pub fn encode_open_packages(packages: &List[PackageSpec], sets: &List[SourceSetData]) -> List[u8]:
-    let mut w = writer()
-    w.len(packages.len())
-    for p in packages:
-        w.str(p.name)
-        w.str(p.identity)
-        w.u8(if p.library: 1 else: 0)
-        w.len(p.requires.len())
-        for (key, idx) in &p.requires:
-            w.str(key)
-            w.len(idx)
-        w.len(p.entries.len())
-        for e in &p.entries:
-            w.str(*e)
-        w.len(p.dev_requires.len())
-        for (key, idx) in &p.dev_requires:
-            w.str(key)
-            w.len(idx)
-        set := &sets[p.set_index]
-        w.len(set.ordered.len())
-        for path in &set.ordered:
-            w.str(*path)
-        for path in &set.ordered:
-            stamp := set.files[path].stamp
-            w.hash(stamp)
-        w.u8(if p.recorded: 1 else: 0)
-        w.u8(if p.partial: 1 else: 0)
-    # Zero `[host]` owner tables per package.
-    for _ in packages:
-        w.u8(0)
-    w.bytes
+impl Sources:
+    pub fn new(sets: List[Arc[SourceSet]]) -> Sources:
+        Sources { sets, bound: Mutex::new(Bound {}) }
 
-## Per-run source sets and lazy module-to-file bindings (`OP_SRC_*`).
-pub struct SourceState:
-    pub sets: List[SourceSetData]
-    bound: List[(usize, string)] = []
-    text_blobs: List[u32] = []
+    fn set(&self, id: u32) -> Result[Arc[SourceSet], string]:
+        self.sets.get(usize(id)).ok_or("an unknown source set id $id")
 
-pub fn new_source_state(sets: List[SourceSetData]) -> *mut SourceState:
-    box(SourceState { sets })
+    fn module(&self, m: u32) -> (&SourceFile)?:
+        let (p, at) = self.bound.lock(fn(bound): bound.modules.get(usize(m)))?
+        self.sets.get_ref(p)?.get().files.get_ref(at)
 
-impl SourceState:
-    ## Builds a child run's [`SourceState`] from the `sets` array of `OP_RUN_BEGIN`.
-    pub fn child_for_run(&self, r: &mut Reader) -> Result[*mut SourceState, string]:
-        count := r.count()
-        let mut child_sets: List[SourceSetData] = List::with_capacity(count)
-        for _ in 0..count:
+    ## The sources of a run inside this one, from the sets of `OP_RUN_BEGIN`.
+    pub fn child(&self, r: &mut Reader) -> Result[Sources, string]:
+        let mut sets: List[Arc[SourceSet]] = []
+        for _ in 0..r.count():
             kind := r.u8()
             if kind == RUN_SET_PARENT:
-                id := usize(r.u32())
-                let .Some(s) = self.sets.get(id) else:
-                    return .Err("an unknown source set id $id")
-                child_sets.push(s.clone())
+                sets.push(self.set(r.u32())?)
             else if kind == RUN_SET_MEM:
-                has_base := r.u8()
-                let base_set: SourceSetData? = if has_base == 0:
-                    .None
-                else if has_base == 1:
-                    bid := usize(r.u32())
-                    let .Some(s) = self.sets.get(bid) else:
-                        return .Err("an unknown source set id $bid")
-                    .Some(s.clone())
-                else:
-                    return .Err("an unknown RUN_SET_MEM base flag $has_base")
-                let mut files: List[(string, string)] = []
+                over := r.u8()
+                if over > 1:
+                    return .Err("an unknown RUN_SET_MEM base flag $over")
+                base := if over == 1: self.set(r.u32())? else: Arc::new(SourceSet {})
+                let mut files: List[SourceFile] = []
                 for _ in 0..r.count():
-                    p := r.str()
-                    b := r.blob()
-                    files.push((p, string::from_utf8_lossy(b)))
-                match base_set:
-                    .Some(base) => child_sets.push(overlay_sources(&base, &files))
-                    .None => child_sets.push(memory_sources(&files))
+                    path := r.str()
+                    files.push(source_file(path, string::from_utf8_lossy(r.blob())))
+                sets.push(Arc::new(overlay(base.get(), files)))
             else:
                 return .Err("an unknown OP_RUN_BEGIN set kind $kind")
-        .Ok(new_source_state(child_sets))
+        .Ok(Sources::new(sets))
 
-    ## Serves `OP_SRC_BIND`.
-    pub fn op_bind(&mut self, r: &mut Reader) -> Result[List[u8], string]:
-        count := r.count()
-        let mut bound: List[(usize, string)] = List::with_capacity(count)
-        for _ in 0..count:
-            p := usize(r.u32())
-            at := usize(r.u32())
-            path := self.sets.get(p).and_then(fn(s): s.ordered.get(at)).unwrap_or("")
-            bound.push((p, path))
+    pub fn op_bind(&self, r: &mut Reader) -> Result[List[u8], string]:
+        modules := [for _ in 0..r.count() => (usize(r.u32()), usize(r.u32()))]
         if !r.ok() || !r.at_end():
             return .Err("a malformed OP_SRC_BIND request")
-        self.text_blobs = List::filled(bound.len(), 0u32)
-        self.bound = bound
+        self.bound.lock(
+            fn(bound):
+                *bound = Bound {
+                    modules: modules.clone(),
+                    blobs: List::filled(modules.len(), 0u32),
+                }
+        )
         .Ok([])
 
-    ## Serves `OP_SRC_LIST`.
     pub fn op_list(&self, r: &mut Reader) -> Result[List[u8], string]:
-        set_id := usize(r.u32())
+        id := r.u32()
         if !r.ok() || !r.at_end():
             return .Err("a malformed OP_SRC_LIST request")
         let mut w = writer()
-        let .Some(set) = self.sets.get(set_id) else:
+        let .Ok(set) = self.set(id) else:
             w.u8(0)
             w.u32(0)
             return .Ok(w.bytes)
-        match set.identity:
-            .Some(id) =>
-                w.u8(1)
-                w.hash(id)
-            .None => w.u8(0)
-        w.len(set.ordered.len())
-        for path in &set.ordered:
-            w.str(*path)
+        w.u8(if set.get().identity.is_some(): 1 else: 0)
+        for id in set.get().identity:
+            w.hash(id)
+        w.len(set.get().files.len())
+        for f in &set.get().files:
+            w.blob(&f.path)
         .Ok(w.bytes)
 
-    ## Direct module text read helper for in-process callers.
-    pub fn read_mod_bytes(&self, m: usize) -> List[u8]:
-        let .Some((p, path)) = self.bound.get(m) else:
-            return []
-        match self.sets.get(p).and_then(fn(s): s.read(path)):
-            .Some(bytes) => bytes.clone()
-            .None => []
-
-    ## Serves `OP_SRC_READ`.
-    pub fn op_read(&mut self, blobs: &mut BlobArena, r: &mut Reader) -> Result[List[u8], string]:
+    pub fn op_read(&self, blobs: &BlobArena, r: &mut Reader) -> Result[List[u8], string]:
         mode := r.u8()
+        malformed := "a malformed OP_SRC_READ request"
         if mode == SRC_MOD_BYTES:
-            m := usize(r.u32())
+            m := r.u32()
             if !r.ok() || !r.at_end():
-                return .Err("a malformed OP_SRC_READ request")
-            return .Ok(self.read_mod_bytes(m))
+                return .Err(malformed)
+            return .Ok(
+                match self.module(m):
+                    .Some(f) => f.text.get().clone()
+                    .None => []
+            )
         if mode == SRC_MOD_BLOB_AND_BYTES:
-            m := usize(r.u32())
+            m := r.u32()
             if !r.ok() || !r.at_end():
-                return .Err("a malformed OP_SRC_READ request")
-            let .Some((p, path)) = self.bound.get(m) else:
+                return .Err(malformed)
+            let .Some(f) = self.module(m) else:
                 return .Ok([0u8, 0, 0, 0])
-            let .Some(bytes) = self.sets.get(p).and_then(fn(s): s.read(path)) else:
-                return .Ok([0u8, 0, 0, 0])
-            let id = self.text_blobs[m]
-            if id == 0 && !bytes.is_empty():
-                id = blobs.push_shared(bytes)
-                self.text_blobs[m] = id
+            let id = self.bound.lock(fn(bound): bound.blobs[usize(m)])
+            if id == 0:
+                # Of two threads that are here at once, the first's number counts.
+                next := blobs.push(BlobSlice::whole(f.text.clone()))
+                id = self.bound.lock(fn(bound):
+                    if bound.blobs[usize(m)] == 0:
+                        bound.blobs[usize(m)] = next
+                    bound.blobs[usize(m)]
+                )
             let mut w = writer()
-            w.bytes.reserve(4 + bytes.len())
+            w.bytes.reserve(4 + f.text.get().len())
             w.u32(id)
-            w.raw(&*bytes)
+            w.raw(f.text.get())
             return .Ok(w.bytes)
         if mode == SRC_SET_PATH:
-            set_id := usize(r.u32())
+            id := r.u32()
             path := r.str()
             if !r.ok() || !r.at_end():
-                return .Err("a malformed OP_SRC_READ request")
+                return .Err(malformed)
+            let .Ok(set) = self.set(id) else:
+                return .Ok([])
             return .Ok(
-                match self.sets.get(set_id).and_then(fn(s): s.read(path)):
-                    .Some(b) => b.clone()
+                match set.get().find(path):
+                    .Some(f) => f.text.get().clone()
                     .None => []
             )
         if mode == SRC_MOD_META:
-            mods := [for _ in 0..r.count() => usize(r.u32())]
+            modules := [for _ in 0..r.count() => r.u32()]
             if !r.ok() || !r.at_end():
-                return .Err("a malformed OP_SRC_READ request")
+                return .Err(malformed)
             let mut w = writer()
-            w.len(mods.len())
-            for m in mods:
-                let meta = match self.bound.get(m):
-                    .Some((p, path)) =>
-                        self.sets.get(p).and_then(fn(s): s.precomputed_skim(path))
-                    .None => .None
-                match meta:
-                    .Some(bytes) =>
+            w.len(modules.len())
+            for m in &modules:
+                match self.module(*m).and_then(fn(f): f.skim.as_ref()):
+                    .Some(skim) =>
                         w.u8(1)
-                        w.blob(&bytes)
+                        w.blob(skim)
                     .None => w.u8(0)
             return .Ok(w.bytes)
         .Err("an unknown OP_SRC_READ mode $mode")
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.types.bytes_out.byte_slice
+    use pkg.types.wire.reader
+
+    fn bind(sources: &Sources, modules: &List[(u32, u32)]) -> void:
+        let mut w = writer()
+        w.len(modules.len())
+        for (set, at) in modules:
+            w.u32(set)
+            w.u32(at)
+        assert_equal(sources.op_bind(&mut reader(w.bytes)), .Ok([]))
+
+    fn read(sources: &Sources, blobs: &BlobArena, mode: u8, m: u32) -> List[u8]:
+        let mut w = writer()
+        w.u8(mode)
+        w.u32(m)
+        sources.op_read(blobs, &mut reader(w.bytes)).unwrap()
+
+    it("reads the text of a module, and numbers it once"):
+        set := Arc::new(source_set([source_file("b.hd", "bb"), source_file("a.hd", "a")]))
+        sources := Sources::new([set])
+        blobs := BlobArena::new()
+        for round in 0..40:
+            bind(&sources, &[(0, 1), (0, 0)])
+            assert_equal(read(&sources, &blobs, SRC_MOD_BYTES, 0), "bb".to_utf8())
+            first := read(&sources, &blobs, SRC_MOD_BLOB_AND_BYTES, 1)
+            assert_equal(byte_slice(&first, 4, first.len()), "a".to_utf8())
+            assert_equal(first, read(&sources, &blobs, SRC_MOD_BLOB_AND_BYTES, 1))
+            assert_equal(read(&sources, &blobs, SRC_MOD_BYTES, 9), [])
+
+    it("gives a run inside this one its sets, with files of its own over them"):
+        set := Arc::new(source_set([source_file("b.hd", "bb"), source_file("a.hd", "a")]))
+        sources := Sources::new([set])
+        for round in 0..40:
+            let mut w = writer()
+            w.len(2)
+            w.u8(RUN_SET_PARENT)
+            w.u32(0)
+            w.u8(RUN_SET_MEM)
+            w.u8(1)
+            w.u32(0)
+            w.len(1)
+            w.str("a.hd")
+            w.str("new")
+            inner := sources.child(&mut reader(w.bytes)).unwrap()
+            bind(&inner, &[(0, 0), (1, 0), (1, 1)])
+            texts := [for m in 0..3u32 => read(&inner, &BlobArena::new(), SRC_MOD_BYTES, m)]
+            assert_equal(texts, ["a".to_utf8(), "new".to_utf8(), "bb".to_utf8()])

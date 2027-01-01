@@ -1,52 +1,23 @@
-## In-process unified stage dispatcher (`LocalStages`) for `pkg.unified`.
+## The compiler's stages as one thread of `pkg.unified` runs them: each job of
+## [`pkg.driver.slots`] is a call.
 ##
-## Replaces `crates/hd_stages`, `crates/hd_stages_native`, `crates/hd_native`,
-## and the `hd.x` exchange buffer with direct hd function calls across all 9
-## compiler stages inside ONE process:
-##
-## | Slot / Helper | Replaces (`src/bin/`) | Direct hd module |
-## | --- | --- | --- |
-## | `SLOT_DRIVER` (0) | `driver_stage.hd` | `pkg.driver.cmd.run_cmd` |
-## | `SLOT_FRONT` (1) | `front_stage.hd` | `pkg.front.stage.new_front` + `pkg.lint.run.analyze` |
-## | `SLOT_OPT` (2) | `opt_stage.hd` | `pkg.program.job.new_stage` |
-## | `SLOT_CODE` (3) | `code_stage.hd` | `pkg.link.host.link_chunk` / `pkg.emit.emitter.answer` / `pkg.wasm_opt.parts.new_worker` |
-## | `SLOT_TIR_VIEW` (4) | `tir_view_stage.hd` | `pkg.tir.render.render_kept` + `pkg.tir.wire.read_shared` |
-## | `dispatch_frames` | `frames_stage.hd` | `pkg.diag.line_table.line_table` |
-## | `dispatch_host_abi` | `host_abi_stage.hd` | `pkg.host_abi.jobs.answer` |
-## | `dispatch_durable` | `durable_stage.hd` | `pkg.durable.jobs.jobs` |
-## | `dispatch_qbe_*` | `qbe_stage.hd` | `pkg.qbe.jobs.{program_of, open}` |
-## | `dispatch_format` | `format.hd` | `pkg.fmt.format.format` |
-##
-## Warm stage instances (`Front`, `Opt`, `Code`) are pooled per slot as a stack
-## of idle instances (matching `selfhost::Session::hold`), so nested calls at
-## `depth + 1` acquire a separate instance with zero re-entrancy collisions and
-## zero redundant initialization.
-##
-## Cost: O(1) warm instance acquire/release; zero inter-stage IPC or Wasm
-## boundary copies.
+## Cost: a job's request and its answer are one list each, which nobody copies.
 use std.mem.take
-use pkg.diag.line_table.{RawFrame, line_table}
 use pkg.driver.host.DriverHost
 use pkg.driver.protocol.READ_ALL
 use pkg.driver.cmd.run_cmd
 use pkg.driver.slots.{SLOT_CODE, SLOT_DRIVER, SLOT_FRONT, SLOT_OPT, SLOT_TIR_VIEW}
-use pkg.durable.jobs.{Jobs as DurableJobs, jobs as new_durable_jobs}
-use pkg.durable.machine.Host as DurableHost
 use pkg.emit.emitter
-use pkg.fmt.format.format as format_hd
 use pkg.front.stage.{Front, new_front}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Compiler
-use pkg.host_abi.jobs.answer as answer_host_abi
-use pkg.host_abi.sections.Section
+use pkg.unified.board.Config
 use pkg.link.host.link_chunk
 use pkg.lint.run.analyze as lint_analyze
 use pkg.program.asker.Host as ProgramHost
 use pkg.program.job.{Stage as OptStage, new_stage as new_opt_stage}
 use pkg.program.protocol.{CODE_LINK, CODE_PART, CODE_TRACE, CODE_UNITS}
-use pkg.qbe.jobs.{Open as QbeOpen, open as qbe_open, program_of as qbe_program_of}
 use pkg.resolve.item.{Field, decode_into}
-use pkg.syntax.lexer.Diagnostic as LexDiagnostic
 use pkg.tir.render.{TYPE_BYTES, render_kept}
 use pkg.tir.wire.read_shared
 use pkg.types.intern.{ITEM, MODULE, NONE, PACKAGE, Paths}
@@ -55,53 +26,32 @@ use pkg.types.show.within
 use pkg.types.wire.{DeepRows, deep, learn_rows, reader}
 use pkg.wasm_opt.parts.{Worker as WasmOptWorker, new_worker as new_wasm_opt_worker}
 
-## Per-instance `Compiler` bridge rebound before each in-process stage call so
-## nested `OP_STAGE_CALL` / `OP_PAR_MAP` frames never collide on `last_answer`
-## or column outputs (`col1` / `col2`).
+## How many slots there are.
+pub let SLOTS: usize = 5
+
+## How a stage asks the thread that it runs on: each answer is kept until the
+## stage reads it.
 pub struct FrameBridge:
-    pub serve_fn: fn(u8, bool, &List[u8]) -> List[u8]
-    pub depth: u8 = 0
-    pub is_coord: bool = false
-    last_answer: List[u8] = []
-    pub col1: List[u8] = []
-    pub col2: List[u8] = []
+    serve: fn(&List[u8]) -> List[u8]
+    last: List[u8] = []
+    # The columns that a front job gives.
+    given: List[u8] = []
 
-pub fn new_frame_bridge(
-    serve_fn: fn(u8, bool, &List[u8]) -> List[u8],
-    depth: u8 = 0,
-    is_coord: bool = false,
-) -> *mut FrameBridge:
-    box(FrameBridge { serve_fn, depth, is_coord })
-
-impl FrameBridge:
-    pub fn reset(&mut self, depth: u8, is_coord: bool) -> void:
-        self.depth = depth
-        self.is_coord = is_coord
-        self.last_answer = []
-        self.col1 = []
-        self.col2 = []
-
-    pub fn take_col1(&mut self) -> List[u8]:
-        take(&mut self.col1)
+pub fn new_bridge(serve: fn(&List[u8]) -> List[u8]) -> *mut FrameBridge:
+    box(FrameBridge { serve })
 
 impl Compiler for FrameBridge:
     fn ask(&mut self, request: &List[u8]) -> usize:
-        ans := (self.serve_fn)(self.depth, self.is_coord, request)
-        n := ans.len()
-        self.last_answer = ans
-        n
+        self.last = (self.serve)(request)
+        self.last.len()
 
     fn answer(&mut self, into: &mut List[u8]) -> void:
-        n := if into.len() < self.last_answer.len(): into.len() else: self.last_answer.len()
-        for i in 0..n:
-            into[i] = self.last_answer[i]
-        self.last_answer = []
+        # `into` has room for as many bytes as `ask` said.
+        *into = take(&mut self.last)
 
     fn bytes(&mut self, tag: u32, column: &List[u8]) -> void:
         if tag == 1:
-            self.col1 = column.clone()
-        else if tag == 2:
-            self.col2 = column.clone()
+            self.given = column.clone()
 
 struct FrontSlot:
     bridge: *mut FrameBridge
@@ -116,18 +66,19 @@ struct CodeSlot:
     worker: *mut WasmOptWorker
     units_asker: *mut ProgramHost
 
-## In-process pool of all 5 `DriverHost` stage slots (`0..=4`), dispatching
-## directly as ordinary hd function calls.
+## The stages that one thread has ready: a job takes one that no other job of the
+## thread is in, and gives it back.
 pub struct LocalStages:
-    serve_fn: fn(u8, bool, &List[u8]) -> List[u8]
+    serve: fn(&List[u8]) -> List[u8]
+    # Of which change of the board's configurations these are.
+    pub turn: u32 = 0
+    configs: List[Config]
     front_pool: List[FrontSlot] = []
-    opt_init: List[u8]? = .None
     opt_pool: List[OptSlot] = []
     code_pool: List[CodeSlot] = []
-    pub slot_calls: List[usize] = [0, 0, 0, 0, 0]
 
-pub fn new_local_stages(serve_fn: fn(u8, bool, &List[u8]) -> List[u8]) -> *mut LocalStages:
-    box(LocalStages { serve_fn })
+pub fn new_local_stages(serve: fn(&List[u8]) -> List[u8]) -> *mut LocalStages:
+    box(LocalStages { serve, configs: List::filled(SLOTS, Config {}) })
 
 fn pop_u32_tail(job: &mut List[u8]) -> u32:
     b3 := job.pop().unwrap_or(0)
@@ -137,111 +88,65 @@ fn pop_u32_tail(job: &mut List[u8]) -> u32:
     u32(b0) | (u32(b1) << 8) | (u32(b2) << 16) | (u32(b3) << 24)
 
 impl LocalStages:
-    ## Configures `slot` with startup `init_bytes` (`OP_STAGE_CONFIG`).
-    pub fn configure(&mut self, slot: u8, init_bytes: List[u8]) -> Result[void, string]:
-        if slot == SLOT_OPT:
-            self.opt_pool = []
-            self.opt_init = .Some(init_bytes)
-            return .Ok(pass)
-        if slot == SLOT_CODE:
-            self.code_pool = []
-            return .Ok(pass)
-        if slot == SLOT_FRONT:
-            self.front_pool = []
-            return .Ok(pass)
-        .Err("stage slot $slot is not available")
+    ## Drops the stages whose slot was configured anew, or ended, since `turn`.
+    pub fn follow(&mut self, now: (u32, List[Config])) -> void:
+        let (turn, configs) = now
+        for slot in 0..SLOTS:
+            if configs[slot].turn == self.configs[slot].turn:
+                continue
+            if slot == usize(SLOT_FRONT):
+                self.front_pool = []
+            else if slot == usize(SLOT_OPT):
+                self.opt_pool = []
+            else if slot == usize(SLOT_CODE):
+                self.code_pool = []
+        self.turn = turn
+        self.configs = configs
 
-    ## Drops idle pooled instances of `slot` (`OP_STAGE_END`).
-    pub fn end_slot(&mut self, slot: u8) -> void:
-        if slot == SLOT_FRONT:
-            self.front_pool = []
-        else if slot == SLOT_OPT:
-            self.opt_pool = []
-        else if slot == SLOT_CODE:
-            self.code_pool = []
-
-    ## Drops idle pooled instances across all slots.
-    pub fn end_all(&mut self) -> void:
-        self.front_pool = []
-        self.opt_pool = []
-        self.code_pool = []
-
-    ## Returns whether `slot` is ready to run jobs.
-    pub fn is_configured(&self, slot: u8) -> bool:
-        if slot == SLOT_DRIVER || slot == SLOT_FRONT || slot == SLOT_CODE || slot == SLOT_TIR_VIEW:
-            return true
-        if slot == SLOT_OPT:
-            return self.opt_init.is_some()
-        false
-
-    ## Executes one synchronous job on `slot` at nesting `depth`, returning the
-    ## stage's reply bytes directly in-process. Takes `*mut self` so no `&mut`
-    ## borrow of `LocalStages` stays live across nested `OP_STAGE_CALL` /
-    ## `OP_PAR_MAP` re-entrancy.
-    pub fn call_slot(
-        *mut self,
-        slot: u8,
-        depth: u8,
-        is_coord: bool,
-        payload: List[u8],
-    ) -> Result[List[u8], string]:
-        if usize(slot) < self.slot_calls.len():
-            self.slot_calls[usize(slot)] += 1
-        serve_fn := self.serve_fn
+    ## Runs one job on a stage of `slot`.
+    pub fn call(*mut self, slot: u8, payload: List[u8]) -> Result[List[u8], string]:
         if slot == SLOT_DRIVER:
-            bridge := box(FrameBridge { serve_fn, depth, is_coord })
-            return .Ok(run_cmd(bridge, payload))
+            return .Ok(run_cmd(new_bridge(self.serve), payload))
         if slot == SLOT_FRONT:
-            let inst = match self.front_pool.pop():
-                .Some(s) => s
-                .None =>
-                    bridge := box(FrameBridge { serve_fn, depth, is_coord })
+            inst := self.front_pool.pop()
+                .unwrap_or_else(fn():
+                    bridge := new_bridge(self.serve)
                     FrontSlot {
                         bridge,
                         front: box(new_front(bridge, .Some(fn(m): lint_analyze(m))))
                     }
-            let mut bridge = inst.bridge
-            let mut front = inst.front
-            bridge.reset(depth, is_coord)
-            front.run(payload)
-            ans := bridge.take_col1()
+                )
+            inst.front.run(payload)
+            ans := take(&mut inst.bridge.given)
             self.front_pool.push(inst)
             return .Ok(ans)
         if slot == SLOT_OPT:
-            let inst = match self.opt_pool.pop():
-                .Some(s) => s
-                .None =>
-                    let .Some(init) = self.opt_init.clone() else:
-                        return .Err("stage slot $slot is not configured")
-                    bridge := box(FrameBridge { serve_fn, depth, is_coord })
-                    OptSlot {
-                        bridge,
-                        stage: box(new_opt_stage(box(ProgramHost { compiler: bridge }), init)),
-                    }
-            let mut bridge = inst.bridge
-            let stage = inst.stage
-            bridge.reset(depth, is_coord)
-            ans := stage.run(payload)
+            let .Some(init) = self.configs[usize(SLOT_OPT)].init.clone() else:
+                return .Err("stage slot $slot is not configured")
+            inst := self.opt_pool.pop()
+                .unwrap_or_else(fn():
+                    bridge := new_bridge(self.serve)
+                    host := box(ProgramHost { compiler: bridge })
+                    OptSlot { bridge, stage: box(new_opt_stage(host, init.to_list())) }
+                )
+            ans := inst.stage.run(payload)
             self.opt_pool.push(inst)
             return .Ok(ans)
         if slot == SLOT_CODE:
-            let inst = match self.code_pool.pop():
-                .Some(s) => s
-                .None =>
-                    bridge := box(FrameBridge { serve_fn, depth, is_coord })
+            inst := self.code_pool.pop()
+                .unwrap_or_else(fn():
+                    bridge := new_bridge(self.serve)
                     CodeSlot {
                         bridge,
                         worker: box(new_wasm_opt_worker()),
                         units_asker: box(ProgramHost { compiler: bridge }),
                     }
-            let mut bridge = inst.bridge
-            bridge.reset(depth, is_coord)
+                )
             ans := run_code_job(&inst, payload)
             self.code_pool.push(inst)
             return .Ok(ans)
         if slot == SLOT_TIR_VIEW:
-            bridge := box(FrameBridge { serve_fn, depth, is_coord })
-            host := DriverHost { compiler: bridge }
+            host := DriverHost { compiler: new_bridge(self.serve) }
             return .Ok(render_tir_view(&host, payload).to_utf8())
         .Err("stage slot $slot is not configured")
 
@@ -383,34 +288,3 @@ pub fn render_tir_view(host: &DriverHost, job: List[u8]) -> string:
                 known[(t, k)] = .Some(
                     (paths.symbols.resolve(f.name), pool.subst_owner(f.ty, def, &args)),
                 )
-
-# ---- Direct in-process standalone stage dispatchers ----
-
-## Direct in-process panic stack frame formatting (`frames_stage.hd`).
-pub fn dispatch_frames(secs: &List[Section], trap: &List[RawFrame]) -> string:
-    match line_table(secs):
-        .Ok(table) =>
-            let mut table = table
-            lines := table.trace(trap).lines(fn(frame): .Some((frame.file, frame.line)))
-            lines.map(fn(line): "    $line\n").join("")
-        .Err(_) => ""
-
-## Direct in-process host-ABI codegen (`host_abi_stage.hd`).
-pub fn dispatch_host_abi(job: List[u8]) -> Result[string, string]:
-    answer_host_abi(job)
-
-## Direct in-process durable journal session (`durable_stage.hd`).
-pub fn dispatch_durable(compiler: *mut dyn Compiler) -> DurableJobs:
-    new_durable_jobs(box(DurableHost { compiler }))
-
-## Direct in-process Wasm -> Low program conversion (`qbe_stage.hd` `w`).
-pub fn dispatch_qbe_program(wasm_bytes: List[u8]) -> Result[List[u8], string]:
-    qbe_program_of(wasm_bytes)
-
-## Direct in-process QBE IL lowering session (`qbe_stage.hd` `m`/`g`/`f`/`e`).
-pub fn dispatch_qbe_open(module_job: List[u8]) -> QbeOpen:
-    qbe_open(module_job)
-
-## Direct in-process canonical source formatter (`format.hd`).
-pub fn dispatch_format(source: string) -> Result[string, List[LexDiagnostic]]:
-    format_hd(source.to_utf8())

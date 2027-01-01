@@ -33,15 +33,19 @@ impl Front:
             answer := run_coordinator(&mut self.cache, self.host, self.driver.chain_limit, job, 10)
             self.compiler.bytes(1, &answer)
             return
+        # The answer first: a job asks the compiler too.
         for asked in after("report\n", &job):
-            self.compiler.bytes(1, &reported(asked, self.driver, self.cache.store))
+            answer := reported(asked, self.driver, self.cache.store)
+            self.compiler.bytes(1, &answer)
             return
         for key in after("syntax ", &job):
             file := self.driver.standalone_file(string::from_utf8_lossy(key))
-            self.compiler.bytes(1, &file.columns())
+            answer := file.columns()
+            self.compiler.bytes(1, &answer)
             return
         line := string::from_utf8_lossy(job)
-        self.compiler.bytes(1, &self.work(line).unwrap_or_else(fn(): self.asked(line)))
+        answer := self.work(line).unwrap_or_else(fn(): self.asked(line))
+        self.compiler.bytes(1, &answer)
 
     fn begin(&mut self, job: &Job) -> void:
         gone := self.driver.begin(job)

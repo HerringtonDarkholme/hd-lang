@@ -1,76 +1,68 @@
 ## The compiler in one process: what a request of [`pkg.driver.request`] asks is
-## answered by calls of the compiler's stages.
-pub use self.{blobs, cache, host, kv, sources, stages}
+## answered by calls of the compiler's stages, on as many threads as it is given.
+pub use self.{blobs, board, cache, host, kv, sources, stages}
 
+use std.sync.Arc
 use pkg.cache.keys.toolchain_key
 use pkg.driver.run.Toolchains
 use pkg.hash.xxh3.Hash128
 use pkg.types.wire.writer
-use pkg.unified.blobs.BlobArena
 use pkg.unified.cache.MemoryCache
-use pkg.unified.host.new_unified_host
-use pkg.unified.sources.SourceSetData
+use pkg.unified.host.{Shared, new_shared, run_job}
+use pkg.unified.sources.{SourceSet, Sources}
 
 ## Std, as a run has it: its files, the hash that its entries' keys hold, and
 ## its package as `encode_pkgs_and_hosts` of [`pkg.driver.request`] writes one.
 pub struct Std:
-    pub set: SourceSetData
+    pub set: Arc[SourceSet]
     pub hash: Hash128
     wire: List[u8]
 
-pub fn std_of(set: SourceSetData, hash: Hash128) -> Std:
+pub fn std_of(set: SourceSet, hash: Hash128) -> Std:
     let mut w = writer()
     w.str("std")
     w.str("std")
     w.u8(0)
+    # What it requires, its entries and what its tests require.
     for _ in 0..3:
         w.u32(0)
-    w.len(set.ordered.len())
-    for path in &set.ordered:
-        w.str(*path)
-    for path in &set.ordered:
-        stamp := set.files[path].stamp
-        w.hash(stamp)
+    w.len(set.files.len())
+    for f in &set.files:
+        w.str(f.name())
+    for f in &set.files:
+        w.hash(f.stamp)
     w.u8(if set.identity.is_some(): 1 else: 0)
     w.u8(0)
-    Std { set, hash, wire: w.bytes }
+    Std { set: Arc::new(set), hash, wire: w.bytes }
 
-pub struct Run:
+## A request, and what it runs over.
+pub struct Asked:
     pub std: *Std
-    pub sets: List[SourceSetData]
+    ## The sources of each package of the request, std's too.
+    pub sets: List[Arc[SourceSet]]
     pub target: string
+    pub threads: usize
+    ## A `CmdReq` of [`pkg.driver.request`].
     pub job: List[u8]
 
-pub struct Ran:
-    pub reply: List[u8]
-    pub blobs: *mut BlobArena
-    pub stopped: (string, string)?
-    pub work: Map[u8, u64]
-    pub calls: List[usize]
-
-pub fn run(asked: Run, compiler: string, cache: *mut MemoryCache) -> Ran:
-    options := "a1=bounded;std=${asked.std.hash.hex()}"
-    key := toolchain_key(compiler, asked.target, options)
-    toolchains := Toolchains { front: key, bodies: key, program: key }
-    host := new_unified_host(toolchains, cache, asked.sets)
+## Runs a request with `compiler`, the hash of this compiler, in its entries'
+## keys. What it gives holds the blobs that the answer names.
+pub fn run(asked: Asked, compiler: string, cache: Arc[MemoryCache]) -> (List[u8], Arc[Shared]):
     std := asked.std
+    key := toolchain_key(compiler, asked.target, "a1=bounded;std=${std.hash.hex()}")
+    toolchains := Toolchains { front: key, bodies: key, program: key }
+    shared := new_shared(toolchains, cache, Sources::new(asked.sets), asked.threads)
     let mut w = writer()
-    w.u32(host.root_blobs().push_owned(std.wire.clone()))
-    w.u8(if std.set.identity.is_some(): 1 else: 0)
-    for id in std.set.identity:
+    w.u32(shared.get().root.get().blobs.push_owned(std.wire.clone()))
+    w.u8(if std.set.get().identity.is_some(): 1 else: 0)
+    for id in std.set.get().identity:
         w.hash(id)
+    # No blobs of an earlier input, and no lines beyond what the job asks.
     w.len(0)
     w.u8(0)
-    w.u32(1)
+    w.len(asked.threads)
     for _ in 0..3:
         w.hash(key)
     w.hash(std.hash)
     w.raw(&asked.job)
-    reply := host.run_command(w.bytes)
-    Ran {
-        reply,
-        blobs: host.root_blobs(),
-        work: host.work_counts.clone(),
-        calls: host.slot_calls(),
-        stopped: if host.stopped: .Some((host.abort_stage, host.abort_msg)) else: .None,
-    }
+    (run_job(&shared, w.bytes), shared)
