@@ -142,6 +142,10 @@ pub fn pass_args(b: &mut Rt, args: &List[HostArg], given: &List[u32]) -> List[u3
     let mut scalars: List[(u32, &HostArg)] = []
     for a in args:
         match a:
+            .Str if b.os_memory =>
+                scalars.push((given[k], a))
+                scalars.push((given[k + 1], a))
+                k += 2
             .Str =>
                 length = b.ask(.ToBuf, &given.slice(k, k + 2), .I32)
                 encoded = true
@@ -160,7 +164,8 @@ pub fn pass_args(b: &mut Rt, args: &List[HostArg], given: &List[u32]) -> List[u3
     for (v, a) in scalars:
         match a:
             .Scalar(_) => out.push(v)
-            .Usize => out.push(b.narrow(v))
+            .Str => out.push(v)
+            .Usize => out.push(if b.os_memory: v else: b.narrow(v))
             .Span((base, len)) =>
                 word := b.reference()
                 out.push(b.ask_inst(base, &[v], word))
@@ -168,7 +173,11 @@ pub fn pass_args(b: &mut Rt, args: &List[HostArg], given: &List[u32]) -> List[u3
             # ruled out: the first loop wrote these.
             _ => panic("a structured argument among the scalars")
     if encoded:
-        out.push(length)
+        if b.os_memory:
+            out.push(b.global(.ExchangePtr, b.reference()))
+            out.push(b.widen(length))
+        else:
+            out.push(length)
     out
 
 fn result_classes(res: &CallRes) -> List[u8]:
@@ -199,12 +208,14 @@ pub fn host_call(
     let gives: List[Ty] = match res:
         .Void => []
         .Scalar(v) => [class_ty(v)]
-        _ => [.I32]
+        .Usize => [if p.os_memory: .I64 else: .I32]
+        .Buf(_) => if p.os_memory: [] else: [.I32]
+        .Handle(_) => [.I32]
     said := b.import(module.clone(), method.clone(), &passed, &gives)
     results := match res:
         .Void => []
         .Scalar(_) => said
-        .Usize => [b.widen(said[0])]
+        .Usize => [if p.os_memory: said[0] else: b.widen(said[0])]
         .Buf(t) => receive(&mut b, t)
         .Handle(h) => wrap_handle(&mut b, &h, said[0])
     match owned:
@@ -269,11 +280,47 @@ pub fn handle_slot(
 pub fn fit(p: &Program) -> Unit:
     let mut b = p.build("rt:fit", [I32], [])
     end := b.param(0)
-    room(&mut b, end)
+    if !p.os_memory:
+        room(&mut b, end)
+        return b.finish()
+    cap := b.global(.ExchangeCap, .I32)
+    after := b.then(b.pair(.LessU, cap, end))
+    doubled := b.with(.Shl, cap, 1)
+    min_cap := b.number(4096)
+    base_cap := b.f.add(.Select, .Some(.I32), &[b.pair(.LessU, doubled, min_cap), min_cap, doubled])
+    next_cap := b.f.add(.Select, .Some(.I32), &[b.pair(.LessU, base_cap, end), end, base_cap])
+    next_ptr := b.ask_inst(p.runtime.alloc, &[b.widen(next_cap)], b.reference())
+    old_ptr := b.global(.ExchangePtr, b.reference())
+    has_old := b.then(b.nonzero(old_ptr))
+    b.move_(next_ptr, old_ptr, cap)
+    b.inst(p.runtime.raw_free, &[old_ptr])
+    b.place(has_old)
+    b.set_global(.ExchangePtr, next_ptr)
+    b.set_global(.ExchangeCap, next_cap)
+    b.place(after)
     b.finish()
+
+# The address in the encode buffer at offset `at` (`I32`).
+fn enc_at_addr(b: &mut Rt, at: u32) -> u32:
+    if b.os_memory:
+        base := b.global(.ExchangePtr, b.reference())
+        b.address(b.pair(.Add, base, b.widen(at)))
+    else:
+        b.exchange(at)
+
+# The address in the decode/reply buffer at offset `at` (`I32`).
+fn dec_at_addr(b: &mut Rt, at: u32) -> u32:
+    if b.os_memory:
+        reply := b.f.add(.ReplyPtr, .Some(.Ptr), &[])
+        b.f.add(.Offset, .Some(.Ptr), &[reply, b.long_of(at)])
+    else:
+        b.exchange(at)
 
 # The bytes that the buffer has, an `I32`.
 fn buffer_size(b: &mut Rt) -> u32:
+    if b.os_memory:
+        len := b.f.add(.ReplyLen, .Some(.I64), &[])
+        return b.f.add(.Narrow, .Some(.I32), &[len])
     pages := b.f.add(.Pages, .Some(.I64), &[], imm=u64(EXCHANGE))
     b.with(.Shl, b.f.add(.Narrow, .Some(.I32), &[pages]), 16)
 
@@ -301,7 +348,7 @@ pub fn leb_put(p: &Program) -> Unit:
 
 # Writes the low byte of variable `rest`, with `more`, where `at` is.
 fn put_byte(b: &mut Rt, at: u32, rest: u32, more: u64) -> void:
-    to := b.exchange(b.get(at))
+    to := enc_at_addr(b, b.get(at))
     low := b.f.add(.Narrow, .Some(.I32), &[b.get(rest)])
     byte := if more == 0: low else: b.with(.Or, low, more)
     _ := b.f.add(.Store, .None, &[to, byte], size=1)
@@ -318,7 +365,8 @@ pub fn leb_get(p: &Program) -> Unit:
     b.place(again)
     size := buffer_size(&mut b)
     b.leave(b.pair(.LessEqualU, size, b.get(at)), malformed)
-    byte := b.f.add(.LoadU, .Some(.I32), &[b.exchange(b.get(at))], size=1)
+    pos := b.get(at)
+    byte := b.f.add(.LoadU, .Some(.I32), &[dec_at_addr(&mut b, pos)], size=1)
     last := b.with(.Equal, b.get(shift), 63)
     more := b.pair(.LessU, b.number(1), byte)
     b.leave(b.pair(.And, last, more), malformed)
@@ -479,7 +527,8 @@ impl['a] Codec['a]:
 
     fn enc_float(&mut self, v: u32, bytes: u32) -> void:
         self.run(.Fit, &[self.with(.Add, self.here(), u64(bytes))])
-        to := self.exchange(self.here())
+        pos := self.here()
+        to := enc_at_addr(&mut self.Rt, pos)
         _ := self.f.add(.Store, .None, &[to, v], size=u8(bytes))
         self.skip(bytes)
 
@@ -637,7 +686,8 @@ impl['a] Codec['a]:
 
     fn dec_float(&mut self, ty: Ty, bytes: u32) -> u32:
         self.check_room(self.number(bytes))
-        from := self.exchange(self.here())
+        pos := self.here()
+        from := dec_at_addr(&mut self.Rt, pos)
         x := self.f.add(.LoadU, .Some(ty), &[from], size=u8(bytes))
         self.skip(bytes)
         x

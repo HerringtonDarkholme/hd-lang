@@ -472,15 +472,48 @@ pub fn new_string_after(len: usize, first: string, taken: usize) -> string:
 fn panic_with(category: string, message: string) -> never:
     panic("intrinsic")
 
+@intrinsic("mem_is_os")
+## Whether this target runs on direct 64-bit OS pointers rather than Wasm linear memory.
+pub fn is_os_memory() -> bool:
+    panic("intrinsic")
+
+@intrinsic("os_alloc")
+## Allocates `bytes` zeroed RW bytes aligned to `align` (power of two, >= page size), or 0 on failure.
+pub fn os_alloc(bytes: usize, align: usize) -> usize:
+    panic("intrinsic")
+
+@intrinsic("os_free")
+## Releases a mapping previously returned by `os_alloc(bytes, align)`.
+pub fn os_free(ptr: usize, bytes: usize) -> void:
+    panic("intrinsic")
+
+@intrinsic("os_wait_u32")
+## Waits while `*addr == expected` up to `timeout_ns` (< 0 = infinite): 0 woken, 1 not-equal, 2 timeout.
+pub fn os_wait_u32(addr: usize, expected: u32, timeout_ns: i64) -> u32:
+    panic("intrinsic")
+
+@intrinsic("os_notify")
+## Wakes up to `count` waiters at `addr` and returns how many were woken.
+pub fn os_notify(addr: usize, count: u32) -> u32:
+    panic("intrinsic")
+
 @intrinsic("mem_atomic_wait_u32")
-## Waits while the 4 bytes from `address` hold `expected`, until a notify there wakes it or `timeout` nanoseconds pass, never for a negative `timeout`: 0 when woken, 1 when they held another value, 2 when the time passed. Only a heap that threads share may wait.
-pub fn atomic_wait_u32(address: usize, expected: u32, timeout: i64) -> u32:
+fn wasm_atomic_wait_u32(address: usize, expected: u32, timeout: i64) -> u32:
     panic("intrinsic")
 
 @intrinsic("mem_atomic_notify")
-## Wakes at most `count` of the waits at `address`, oldest first, and gives how many it woke.
-pub fn atomic_notify(address: usize, count: u32) -> u32:
+fn wasm_atomic_notify(address: usize, count: u32) -> u32:
     panic("intrinsic")
+
+## Waits while the 4 bytes from `address` hold `expected`, until a notify there wakes it or `timeout` nanoseconds pass, never for a negative `timeout`: 0 when woken, 1 when they held another value, 2 when the time passed. Only a heap that threads share may wait.
+@inline(.Always)
+pub fn atomic_wait_u32(address: usize, expected: u32, timeout: i64) -> u32:
+    if is_os_memory(): os_wait_u32(address, expected, timeout) else: wasm_atomic_wait_u32(address, expected, timeout)
+
+## Wakes at most `count` of the waits at `address`, oldest first, and gives how many it woke.
+@inline(.Always)
+pub fn atomic_notify(address: usize, count: u32) -> u32:
+    if is_os_memory(): os_notify(address, count) else: wasm_atomic_notify(address, count)
 
 @intrinsic("mem_atomic_store_u32")
 ## Writes `value` to the 4 bytes from `address` as one atomic step; `address` is a multiple of 4.

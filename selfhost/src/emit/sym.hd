@@ -1644,6 +1644,8 @@ pub enum Global:
     StepRoots
     HeapFloor
     LoanResult
+    ExchangePtr
+    ExchangeCap
 
 impl Coded for Global:
     fn put(&self, o: &mut Out) -> void:
@@ -1688,6 +1690,8 @@ impl Coded for Global:
             .StepRoots => o.w.u8(36)
             .HeapFloor => o.w.u8(37)
             .LoanResult => o.w.u8(38)
+            .ExchangePtr => o.w.u8(41)
+            .ExchangeCap => o.w.u8(42)
 
     fn get(i: &mut In) -> Global?:
         match i.r.u8():
@@ -1725,6 +1729,8 @@ impl Coded for Global:
             36 => .Some(.StepRoots)
             37 => .Some(.HeapFloor)
             38 => .Some(.LoanResult)
+            41 => .Some(.ExchangePtr)
+            42 => .Some(.ExchangeCap)
             _ => .None
 
 impl Sym:

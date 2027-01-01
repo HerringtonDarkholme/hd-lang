@@ -45,7 +45,9 @@ windows-sys = { version = "=0.61.2", features = [
 cc = "1"
 
 [dev-dependencies]
-# The pinned Node.
+# The pinned Node and driver for end-to-end native-pointer compilation tests.
+hd_driver = { path = "../hd_driver" }
+hd_project = { path = "../hd_project" }
 hd_testkit = { path = "../hd_testkit" }
 tempfile = "=3.27.0"
 wasm-encoder = { version = "0.261.0", default-features = false, features = ["std"] }

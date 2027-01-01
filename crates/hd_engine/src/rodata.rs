@@ -44,12 +44,27 @@ impl Rodata {
     /// fixup in one O(fixups) linear pass, and marks the pages read-only
     /// (`Protect::ReadOnly`).
     pub fn instantiate(&self, resolve_func: impl Fn(u32) -> Result<u64>) -> Result<MappedRodata> {
+        self.instantiate_with_rw(0, resolve_func)
+    }
+
+    /// Like [`Rodata::instantiate`], but when `rw_offset > 0` protects only the
+    /// page-aligned prefix `[0..rw_offset)` as `Protect::ReadOnly` and leaves
+    /// `[rw_offset..len)` as `Protect::ReadWrite` for writable static slots
+    /// (ELF `RELRO` + `.data`/`.bss` split sharing one `RODATA_BASE` register).
+    pub fn instantiate_with_rw(
+        &self,
+        rw_offset: usize,
+        resolve_func: impl Fn(u32) -> Result<u64>,
+    ) -> Result<MappedRodata> {
         let len = self.bytes.len();
         if len == 0 {
-            if !self.fixups.is_empty() {
+            if !self.fixups.is_empty() || rw_offset != 0 {
                 return Err(Error::msg("rodata fixup offset out of bounds"));
             }
             return Ok(MappedRodata { map: None, len: 0 });
+        }
+        if rw_offset > len || (rw_offset > 0 && !rw_offset.is_multiple_of(crate::os::page_size())) {
+            return Err(Error::msg("rodata rw_offset misaligned or out of bounds"));
         }
         let map = Map::reserve(len)?;
         map.open(0, len)?;
@@ -76,7 +91,8 @@ impl Rodata {
             };
             buf[start..end].copy_from_slice(&value.to_le_bytes());
         }
-        map.protect(0, len, Protect::ReadOnly)?;
+        let ro_len = if rw_offset > 0 { rw_offset } else { len };
+        map.protect(0, ro_len, Protect::ReadOnly)?;
         Ok(MappedRodata {
             map: Some(map),
             len,

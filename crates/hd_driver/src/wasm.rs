@@ -46,5 +46,6 @@ pub const fn shared_heap_pages(target: hd_base::WasmTarget) -> u64 {
     match target {
         hd_base::WasmTarget::Wasm32 => 1 << 16,
         hd_base::WasmTarget::Wasm64 => 1 << 18,
+        hd_base::WasmTarget::Native => 0,
     }
 }

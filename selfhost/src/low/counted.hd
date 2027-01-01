@@ -72,6 +72,10 @@ pub fn one[C < Counts](c: &mut C, way: &Counted, lies: &Lies, retain: bool, star
 pub fn address[C < Counts](c: &mut C, v: u32, known: bool, retain: bool) -> void:
     if !c.in_place():
         return called(c, v, known, retain)
+    if !known && c.build().os_memory:
+        # Under ASLR, OS pointers cannot be filtered by a linear HeapFloor;
+        # os_alloc's lock-free 3-level radix directory checks any address in O(1).
+        return called(c, v, false, retain)
     after := c.build().label()
     if known:
         in_header(c, v, retain, after)

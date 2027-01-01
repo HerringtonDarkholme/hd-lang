@@ -644,8 +644,11 @@ impl Instance {
         }
 
         // Instantiate `.rodata`, apply all 64-bit fixups in O(fixups), and
-        // protect read-only before publishing `rodata_base` in `VmCtx`.
-        let rodata = inner.rodata.instantiate(|func| inner.function_addr(func))?;
+        // protect read-only (keeping any writable static tail RW) before
+        // publishing `rodata_base` in `VmCtx`.
+        let rodata = inner
+            .rodata
+            .instantiate_with_rw(inner.rodata_rw_offset, |func| inner.function_addr(func))?;
         let rodata_base = rodata.base() as u64;
 
         let vmctx = VmCtx::for_layout(vmctx_layout)?;
@@ -666,9 +669,13 @@ impl Instance {
                 unsafe { place.cast::<u64>().write(data.place as u64) };
                 data
             } else {
-                let value = &inner.native_globals[k - own];
+                let value = if let Some(&value) = inner.native_globals.get(k - own) {
+                    value
+                } else {
+                    eval_constant(&globals, &inner.meta.starts[k - own], Some(rodata_base))?
+                };
                 // SAFETY: `place` is a 16-byte-aligned slot inside this `VmCtx`.
-                unsafe { write(value, place) };
+                unsafe { write(&value, place) };
                 GlobalData {
                     ty: ty.clone(),
                     place,
@@ -693,6 +700,30 @@ impl Instance {
             store: core.id,
             index,
         };
+        for element in &inner.meta.elements {
+            let Some((table, offset)) = &element.active else {
+                continue;
+            };
+            let offset = match eval_constant(
+                &core.instances[index as usize].globals,
+                offset,
+                Some(rodata_base),
+            )? {
+                Val::I32(k) => u64::from(k.cast_unsigned()),
+                Val::I64(k) => k.cast_unsigned(),
+                _ => return Err(Error::msg("a segment's offset is no integer")),
+            };
+            let table = core.instances[index as usize].tables[*table as usize] as usize;
+            let end = offset.saturating_add(element.items.len() as u64);
+            if end > u64::from(core.tables[table].length) {
+                return Err(Trap::TableOutOfBounds.into());
+            }
+            for (k, item) in (offset as u32..).zip(&element.items) {
+                let entry = item.map(|(func, number)| core.entry_of(index, func, number));
+                let entry = entry.unwrap_or_default();
+                core.tables[table].set(k, entry)?;
+            }
+        }
         for table in core.instances[index as usize].tables.clone() {
             core.show_table(table);
         }
@@ -783,38 +814,52 @@ impl Instance {
 
     /// The value of a constant expression.
     fn value(self, core: &Core, steps: &Constant) -> Result<Val> {
-        let bad = || Error::msg("a global's first value is no number");
-        let mut stack: Vec<Val> = Vec::new();
-        for step in steps {
-            let value = match *step {
-                Step::I32(k) => Val::I32(k.cast_signed()),
-                Step::I64(k) => Val::I64(k.cast_signed()),
-                Step::F32(k) => Val::F32(k),
-                Step::F64(k) => Val::F64(k),
-                Step::V128(k) => Val::V128(k.into()),
-                Step::Global(global) => {
-                    let data = &self.data(core).globals[global as usize];
-                    let ty = *data.ty.content();
-                    // SAFETY: the store owns the place, and no code runs.
-                    Val::from_raw(ty, unsafe { read(ty, data.place) })
-                }
-                step => {
-                    let (b, a) = (stack.pop().ok_or_else(bad)?, stack.pop().ok_or_else(bad)?);
-                    match (step, a, b) {
-                        (Step::I32Add, Val::I32(a), Val::I32(b)) => Val::I32(a.wrapping_add(b)),
-                        (Step::I32Sub, Val::I32(a), Val::I32(b)) => Val::I32(a.wrapping_sub(b)),
-                        (Step::I32Mul, Val::I32(a), Val::I32(b)) => Val::I32(a.wrapping_mul(b)),
-                        (Step::I64Add, Val::I64(a), Val::I64(b)) => Val::I64(a.wrapping_add(b)),
-                        (Step::I64Sub, Val::I64(a), Val::I64(b)) => Val::I64(a.wrapping_sub(b)),
-                        (Step::I64Mul, Val::I64(a), Val::I64(b)) => Val::I64(a.wrapping_mul(b)),
-                        _ => return Err(bad()),
-                    }
-                }
-            };
-            stack.push(value);
-        }
-        stack.pop().ok_or_else(bad)
+        eval_constant(&self.data(core).globals, steps, None)
     }
+}
+
+/// Evaluates a constant expression against `globals` (and optional
+/// `rodata_base` for native OS-memory `Step::Rodata` initializers).
+fn eval_constant(
+    globals: &[GlobalData],
+    steps: &Constant,
+    rodata_base: Option<u64>,
+) -> Result<Val> {
+    let bad = || Error::msg("a global's first value is no number");
+    let mut stack: Vec<Val> = Vec::new();
+    for step in steps {
+        let value = match *step {
+            Step::I32(k) => Val::I32(k.cast_signed()),
+            Step::I64(k) => Val::I64(k.cast_signed()),
+            Step::F32(k) => Val::F32(k),
+            Step::F64(k) => Val::F64(k),
+            Step::V128(k) => Val::V128(k.into()),
+            Step::Rodata(offset) => {
+                let base = rodata_base.ok_or_else(bad)?;
+                Val::I64(base.wrapping_add(u64::from(offset)).cast_signed())
+            }
+            Step::Global(global) => {
+                let data = &globals[global as usize];
+                let ty = *data.ty.content();
+                // SAFETY: the store owns the place, and no code runs.
+                Val::from_raw(ty, unsafe { read(ty, data.place) })
+            }
+            step => {
+                let (b, a) = (stack.pop().ok_or_else(bad)?, stack.pop().ok_or_else(bad)?);
+                match (step, a, b) {
+                    (Step::I32Add, Val::I32(a), Val::I32(b)) => Val::I32(a.wrapping_add(b)),
+                    (Step::I32Sub, Val::I32(a), Val::I32(b)) => Val::I32(a.wrapping_sub(b)),
+                    (Step::I32Mul, Val::I32(a), Val::I32(b)) => Val::I32(a.wrapping_mul(b)),
+                    (Step::I64Add, Val::I64(a), Val::I64(b)) => Val::I64(a.wrapping_add(b)),
+                    (Step::I64Sub, Val::I64(a), Val::I64(b)) => Val::I64(a.wrapping_sub(b)),
+                    (Step::I64Mul, Val::I64(a), Val::I64(b)) => Val::I64(a.wrapping_mul(b)),
+                    _ => return Err(bad()),
+                }
+            }
+        };
+        stack.push(value);
+    }
+    stack.pop().ok_or_else(bad)
 }
 
 /// Writes how the instance's code calls each function that it imports.

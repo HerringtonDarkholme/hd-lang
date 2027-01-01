@@ -8,6 +8,7 @@ use pkg.types.wire.Reader
 
 pub struct Settings:
     pub wasm64: bool = false
+    pub os_memory: bool = false
     pub whole: bool = false
     pub release: bool = false
     pub checked: bool = false
@@ -63,6 +64,7 @@ pub fn read_settings(r: &mut Reader) -> Settings:
     let mut package_is_std = false
     let mut shared_toolchain = ZERO
     let mut collection_base = ZERO
+    let mut os_memory = false
     if !r.at_end():
         verify_stored = r.u8() != 0
         forget_reads = u16(r.u32())
@@ -72,10 +74,13 @@ pub fn read_settings(r: &mut Reader) -> Settings:
         package_is_std = r.u8() != 0
         shared_toolchain = r.hash()
         collection_base = r.hash()
+        if !r.at_end():
+            os_memory = r.u8() != 0
     chosen := box(pipeline(native, optimized))
     whole := chosen.has(F_SUMMARIES)
     Settings {
         wasm64,
+        os_memory,
         whole,
         release,
         checked,

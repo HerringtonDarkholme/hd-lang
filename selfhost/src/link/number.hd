@@ -317,7 +317,7 @@ pub fn settle(l: &mut Linker, options: &Options) -> Result[Settled, string]:
         globals = by_key(&globals, fn(g): global_key(&l.m.globals[g]))
         for k in 0..globals.len():
             w.global[globals[k]] = u32(k)
-    if options.epoch.is_some():
+    if options.epoch.is_some() && !l.p.os_memory:
         for g in [Global.Stack, Global.StackLimit]:
             match l.m.globals.iter().position(fn(x): *x == g):
                 .Some(k) => name_global(&mut w, &mut globals, u32(k))
@@ -444,7 +444,7 @@ pub fn settle(l: &mut Linker, options: &Options) -> Result[Settled, string]:
         match &l.m.funcs[*id]:
             .Some(f) => w.functions.push(w.type_of(&f.params, &f.results))
             .None => pass
-    if l.p.threads:
+    if l.p.threads && !l.p.os_memory:
         w.functions.push(w.type_of(&[], &[]))
 
     # A session's later modules may name any of its data.
@@ -486,7 +486,7 @@ pub fn settle(l: &mut Linker, options: &Options) -> Result[Settled, string]:
             table,
             exports,
             added,
-            start: if l.p.threads: .Some(heap_init) else: .None,
+            start: if l.p.threads && !l.p.os_memory: .Some(heap_init) else: .None,
             spaced,
         }
     )
@@ -512,7 +512,7 @@ fn names_of(l: &Linker, w: &Numbers, defined: &List[u32], heap_init: u32) -> Lis
             taken[f.name.clone()] = k + 1
             name = "$name#$k"
         out.push((w.index[*id], name))
-    if l.p.threads:
+    if l.p.threads && !l.p.os_memory:
         out.push((heap_init, "rt:heap_init"))
     out
 
@@ -581,16 +581,17 @@ fn exported(
         for g in globals:
             if wanted && l.m.globals[*g] == global:
                 out.push(Export { name, kind: GLOBAL, index: w.global[*g] })
-    out.push(Export { name: "hd.x", kind: MEMORY, index: EXCHANGE })
-    # A host that lends references reads them in the heap, as the count audit
-    # does, and a test runner reads a case's draws there after a trap too.
-    let heap = options.lends || reports(&l.p)
-    for id in imports:
-        match &l.m.names[*id]:
-            .Import(i) => heap = heap || i.module == "hd:TestExecution"
-            _ => pass
-    if heap:
-        out.push(Export { name: "hd.heap", kind: MEMORY, index: u32(HEAP) })
+    if !l.p.os_memory:
+        out.push(Export { name: "hd.x", kind: MEMORY, index: EXCHANGE })
+        # A host that lends references reads them in the heap, as the count audit
+        # does, and a test runner reads a case's draws there after a trap too.
+        let heap = options.lends || reports(&l.p)
+        for id in imports:
+            match &l.m.names[*id]:
+                .Import(i) => heap = heap || i.module == "hd:TestExecution"
+                _ => pass
+        if heap:
+            out.push(Export { name: "hd.heap", kind: MEMORY, index: u32(HEAP) })
     let mut added: Session? = .None
     match &options.epoch:
         .Some(epoch) =>
@@ -676,7 +677,7 @@ pub fn function_types(l: &Linker, imports: &List[u32], defined: &List[u32]) -> S
         match &l.m.funcs[*id]:
             .Some(f) => _ := has.insert((f.params.clone(), f.results.clone()))
             .None => pass
-    if l.p.threads:
+    if l.p.threads && !l.p.os_memory:
         _ := has.insert(([], []))
     has
 

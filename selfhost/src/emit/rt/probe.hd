@@ -198,6 +198,7 @@ pub fn global_class(g: &Global, memory64: bool) -> u8:
         .ReleaseTop => I32
         .Releasing => I32
         .Tracing => I32
+        .ExchangeCap => I32
         _ => ptr
 
 impl Link:

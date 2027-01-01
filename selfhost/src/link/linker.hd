@@ -93,7 +93,7 @@ pub struct Linker:
 
 ## An empty module for program `p`.
 pub fn new_linker(p: Program) -> Linker:
-    Linker { data: no_data(p.memory64), p }
+    Linker { data: no_data(p.memory64, p.os_memory), p }
 
 ## Whether `s` is a function that a unit defines, not a helper or an import.
 pub fn is_instance(s: &Sym) -> bool:

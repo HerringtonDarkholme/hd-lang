@@ -50,8 +50,31 @@ pub(crate) struct Inner {
     pub vmctx_layout: Option<VmCtxLayout>,
     /// Immutable `.rodata` bytes and load-time 64-bit pointer fixups.
     pub rodata: Rodata,
+    /// Byte offset where writable static slots begin inside `.rodata`, or 0 if
+    /// all `.rodata` pages are read-only.
+    pub rodata_rw_offset: usize,
     /// Initial values for defined globals in a native-pointer module.
     pub native_globals: Box<[Val]>,
+}
+
+fn native_parts(meta: &Meta, rest: &[u8]) -> Result<(Option<VmCtxLayout>, Rodata, usize)> {
+    if !meta.native_mem {
+        return Ok((None, Rodata::default(), 0));
+    }
+    let vmctx_layout = VmCtxLayout::new(
+        meta.globals.len(),
+        meta.tables.len(),
+        meta.imported_funcs as usize,
+    )
+    .ok_or_else(|| Error::msg("native module VmCtx layout overflow"))?;
+    let bytes = Program::of(rest)?
+        .part(crate::compile::program::BYTES)?
+        .into();
+    let rodata = Rodata {
+        bytes,
+        fixups: meta.rodata_fixups.clone(),
+    };
+    Ok((Some(vmctx_layout), rodata, meta.rodata_rw_offset))
 }
 
 /// Export target in a [`NativeModuleSpec`].
@@ -388,6 +411,7 @@ impl Module {
                 .chain(traps.iter().flat_map(|&(off, code)| [off, u32::from(code)]))
                 .flat_map(u32::to_le_bytes),
         );
+        let (vmctx_layout, rodata, rodata_rw_offset) = native_parts(&meta, &rest)?;
         let inner = Inner {
             engine: engine.clone(),
             meta,
@@ -399,8 +423,9 @@ impl Module {
             numbers: Bytes::Own(numbers.into()),
             tables,
             records: None,
-            vmctx_layout: None,
-            rodata: Rodata::default(),
+            vmctx_layout,
+            rodata,
+            rodata_rw_offset,
             native_globals: Box::default(),
         };
         Module::register(inner)
@@ -570,6 +595,7 @@ impl Module {
             records: None,
             vmctx_layout: Some(vmctx_layout),
             rodata: spec.rodata,
+            rodata_rw_offset: 0,
             native_globals: native_globals.into_boxed_slice(),
         };
         Module::register(inner)
@@ -603,9 +629,9 @@ impl Module {
     /// The module as bytes that [`Module::deserialize`] takes.
     pub fn serialize(&self) -> Result<Vec<u8>> {
         let inner = &*self.0;
-        if inner.vmctx_layout.is_some() {
+        if inner.vmctx_layout.is_some() && inner.rest().is_empty() {
             return Err(Error::msg(
-                "native-pointer module serialization is not supported yet",
+                "synthetic native-pointer module serialization is not supported",
             ));
         }
         let count = |n: usize| n as u64;
@@ -716,6 +742,7 @@ impl Module {
         let rest = rest..rest + header.rest as usize;
         let meta = Meta::read(Program::of(&bytes[rest.clone()])?)?;
         let layout = Layout::new(&meta, places, part_end).ok_or_else(|| refuse("cut"))?;
+        let (vmctx_layout, rodata, rodata_rw_offset) = native_parts(&meta, &bytes[rest.clone()])?;
         let inner = Inner {
             engine: engine.clone(),
             meta,
@@ -727,8 +754,9 @@ impl Module {
             numbers: Bytes::Mapped(numbers),
             tables,
             records: None,
-            vmctx_layout: None,
-            rodata: Rodata::default(),
+            vmctx_layout,
+            rodata,
+            rodata_rw_offset,
             native_globals: Box::default(),
         };
         Module::register(inner)

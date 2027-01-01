@@ -84,6 +84,8 @@ pub trait Program:
     ## the target engine, as LLVM's inliner asks `TargetTransformInfo`.
     fn local_readers(&self) -> bool
     fn usize_bits(&self) -> u32
+    fn os_memory(&self) -> bool:
+        false
 
     ## Declarations.
     fn inline_hint(&self, def: u32) -> Hint

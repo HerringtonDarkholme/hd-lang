@@ -7,6 +7,7 @@
 use crate::{Error, Result};
 
 const MAGIC: [u8; 4] = *b"hdp1";
+const MAGIC_NATIVE: [u8; 4] = *b"hdp2";
 
 /// The parts, by number.
 pub const KNOWN: usize = 0;
@@ -45,11 +46,16 @@ fn word(bytes: &[u8], at: usize) -> Result<u32> {
 
 impl<'a> Program<'a> {
     pub fn of(bytes: &'a [u8]) -> Result<Program<'a>> {
-        if bytes.starts_with(&MAGIC) {
+        if bytes.starts_with(&MAGIC) || bytes.starts_with(&MAGIC_NATIVE) {
             Ok(Program(bytes))
         } else {
             Err(Error::msg("not a linked program"))
         }
+    }
+
+    /// Whether this linked program uses direct 64-bit native OS pointers (`hdp2`).
+    pub fn is_native_mem(self) -> bool {
+        self.0.starts_with(&MAGIC_NATIVE)
     }
 
     /// The function that runs as an instance starts, if one does.
@@ -72,7 +78,7 @@ impl<'a> Program<'a> {
         Ok(at..at + word(self.0, SIZES + 4 * part)? as usize)
     }
 
-    fn part(self, part: usize) -> Result<&'a [u8]> {
+    pub(crate) fn part(self, part: usize) -> Result<&'a [u8]> {
         self.0.get(self.place(part)?).ok_or_else(cut)
     }
 

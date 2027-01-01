@@ -131,6 +131,7 @@ pub let F_HAS_HOSTS: u32 = 1 << 24
 pub let F_NATIVE_TARGET: u32 = 1 << 25
 pub let F_OPTIMIZED: u32 = 1 << 26
 pub let F_RENDER_TIR: u32 = 1 << 27
+pub let F_OS_MEMORY: u32 = 1 << 28
 
 # `DriverDone` top-level status tags.
 pub let DRIVER_STOPPED: u8 = 0
@@ -325,6 +326,7 @@ fn encode_settings(
     let mut base = stable("collection-base-v1")
     hash_run_settings(req, gates, decided_pkg, decided_settings, &mut base)
     base.u8(if req.has(F_WASM64): 1 else: 0)
+    base.u8(if req.has(F_OS_MEMORY): 1 else: 0)
     base.u8(if gates.release: 1 else: 0)
     base.u8(if gates.checked: 1 else: 0)
     base.u8(if req.has(F_REPORT): 1 else: 0)
@@ -354,6 +356,7 @@ fn encode_settings(
     w.u8(if req.package == "std": 1 else: 0)
     w.hash(shared_toolchain)
     w.hash(collection_base)
+    w.u8(if req.has(F_OS_MEMORY): 1 else: 0)
     w.bytes
 
 fn read_opt_str(r: &mut Reader) -> string?:

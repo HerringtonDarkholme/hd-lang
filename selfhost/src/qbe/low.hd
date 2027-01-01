@@ -16,7 +16,7 @@
 ## Cost: O(1) an instruction, but for its operands.
 use std.cmp.max
 use pkg.low.lanes.{CONST, SHUFFLE}
-use pkg.low.program.{FUNCTION, HELD, NUMBER, SIGNATURE}
+use pkg.low.program.{FUNCTION, HELD, NUMBER, RODATA, SIGNATURE}
 use pkg.low.func.{COLD, EXCHANGE, Func as Code, INSIDE, NEVER, NO_VALUE, Op, TAIL, Ty}
 use pkg.low.stored.restored
 use pkg.qbe.code.{call, call_value, vector}
@@ -25,7 +25,19 @@ use pkg.qbe.il as q
 use pkg.qbe.il.Arg
 use pkg.qbe.inside.{Places, of as of_place, places, asks_null}
 use pkg.qbe.instruction.{Instruction, VECTOR}
-use pkg.qbe.layout.{MEMORY_GROW, MEMORY_INIT, NOTIFY, WAIT}
+use pkg.qbe.layout.{
+    MEMORY_GROW,
+    MEMORY_INIT,
+    NOTIFY,
+    OS_ALLOC,
+    OS_FREE,
+    OS_NOTIFY,
+    OS_WAIT,
+    REL_REPLY_LEN,
+    REL_REPLY_PTR,
+    REL_RODATA_BASE,
+    WAIT,
+}
 use pkg.qbe.ops
 
 # The longest copy that is written out: twice what a call takes to set up.
@@ -59,12 +71,19 @@ enum Name:
     ## So many bytes past what such a variable holds: a reference to a piece of
     ## the static data of a session's input, whose place is found when it runs.
     Past(place: i64, shared: bool, bytes: u32)
+    ## Byte offset inside the instance's `.rodata` mapping (native OS-memory).
+    Rodata(offset: u32)
 
 # A function's body and what its code has of it.
 struct Body['a]:
     f: &'a Code
     # Whether the heap (memory 0) uses 64-bit addresses.
     wide: bool
+    # Whether the module uses direct 64-bit native OS pointers (`hdp2`).
+    os_memory: bool
+    # Whether the body has any `Op.Slot` (prevents tail calls from popping a
+    # frame that holds a live stack slot).
+    has_slots: bool
     # What the names are that it has numbers for, and the location of the first.
     names: List[Name]
     first: u32
@@ -192,12 +211,16 @@ pub fn direct(f: &mut Func, names: (usize, usize)) -> Result[void, string]:
     # First comes which name is the first of its stack's three, from 1 on, or 0
     # if it needs no stack.
     stack := u32(f.r.number())
-    wide := f.env.module.memories.first().unwrap_or(false)
+    os_memory := f.env.module.os_memory
+    wide := os_memory || f.env.module.memories.first().unwrap_or(false)
     code := restored(&f.r.bytes, f.r.at)
+    has_slots := code.op.contains(&Op.Slot)
     inside := places(&code, wide)
     let mut b = Body {
         f: &code,
         wide,
+        os_memory,
+        has_slots,
         names: read_names(&mut *f, names),
         first: f.shift,
         stack,
@@ -215,7 +238,7 @@ pub fn direct(f: &mut Func, names: (usize, usize)) -> Result[void, string]:
         size_arg: .Const(0),
         place: .Const(0),
     }
-    if code.op.contains(&Op.Slot):
+    if has_slots && !os_memory:
         b.open(&mut *f)
     for k in 0..code.blocks.len():
         # Block 0 goes on from what is before the body.
@@ -255,6 +278,8 @@ fn read_names(f: &mut Func, rows: (usize, usize)) -> List[Name]:
             .Type(n)
         else if kind == NUMBER:
             .Number(a | (b << 32))
+        else if kind == RODATA:
+            .Rodata(u32(a))
         else:
             place := env.layout.globals[n]
             shared := n < env.module.imported_globals
@@ -436,6 +461,9 @@ impl['a] Body['a]:
             .Named =>
                 match self.names[usize(imm)]:
                     .Number(bits) => .Const(i64(bits))
+                    .Rodata(offset) =>
+                        base := f.field(f.store_off(REL_RODATA_BASE))
+                        if offset == 0: base else: f.two(given, ops.ADD, base, .Const(i64(offset)))
                     .Global(place, shared) =>
                         at := self.variable(f, place, shared)
                         f.load(given, ops.LOAD, at)
@@ -493,18 +521,40 @@ impl['a] Body['a]:
                         on := f.two(q.I32, same, b, .Const(-1))
                         f.choose(on, given, .Const(1), b)
                 f.two(given, ops.REM, a, by)
-            .Heap => f.heap
-            .Exchange => f.base(usize(EXCHANGE))
+            .Heap =>
+                if self.os_memory:
+                    return .Err("Op.Heap in native OS-memory program")
+                f.heap
+            .Exchange =>
+                if self.os_memory:
+                    return .Err("Op.Exchange in native OS-memory program")
+                f.base(usize(EXCHANGE))
             .Slot =>
-                to := f.temporary()
-                f.il.slot(to, self.size, u32(max(imm, 1)))
-                self.place = .Tmp(to)
-                f.two(given, ops.ADD, self.frame, self.place)
+                if self.os_memory:
+                    to := f.temporary()
+                    align_op := if code.size[i] > 8: ops.ALLOC16 else: ops.ALLOC8
+                    f.il.native_slot(to, align_op, u32(max(imm, 1)))
+                    .Tmp(to)
+                else:
+                    to := f.temporary()
+                    f.il.slot(to, self.size, u32(max(imm, 1)))
+                    self.place = .Tmp(to)
+                    f.two(given, ops.ADD, self.frame, self.place)
             .RefOf =>
-                far := match self.far[usize(code.args[from])]:
-                    .Some(far) => far
-                    .None => f.two(q.I64, ops.SUB, a, f.heap)
-                if given == q.I64: far else: f.one(given, ops.TRUNCL, far)
+                if self.os_memory:
+                    a
+                else:
+                    far := match self.far[usize(code.args[from])]:
+                        .Some(far) => far
+                        .None => f.two(q.I64, ops.SUB, a, f.heap)
+                    if given == q.I64: far else: f.one(given, ops.TRUNCL, far)
+            .PtrOf => a
+            .OsAlloc => f.os_request(OS_ALLOC, [a, b])
+            .OsFree =>
+                _ := f.os_request(OS_FREE, [a, b])
+                none
+            .ReplyPtr => f.field(f.store_off(REL_REPLY_PTR))
+            .ReplyLen => f.field(f.store_off(REL_REPLY_LEN))
             .Copy =>
                 if imm <= INLINE_COPY:
                     f.il.blit(b, a, u32(imm))
@@ -523,6 +573,8 @@ impl['a] Body['a]:
                     _ => f.fill(a, b, c)
                 none
             .Data =>
+                if self.os_memory:
+                    return .Err("Op.Data in native OS-memory program")
                 to := f.two(q.I64, ops.SUB, a, f.heap)
                 let (data, size) = (Arg.Const(i64(imm >> 32)), Arg.Const(i64(imm & 0xFFFF_FFFF)))
                 _ := f.request(MEMORY_INIT, [.Const(0), data, to, .Const(0), size])
@@ -555,7 +607,7 @@ impl['a] Body['a]:
                 height := f.stack.len() - count
                 # A panic's or cold call stays a call, not its body.
                 stops := code.op[i + 1] == .Stop || code.known[i] & COLD != 0
-                last := code.known[i] & TAIL != 0 && self.size == NO_VALUE
+                last := code.known[i] & TAIL != 0 && !self.has_slots
                 call(f, self.function(imm), last, stops)?
                 self.take(f, height)
             .CallValue =>
@@ -564,22 +616,37 @@ impl['a] Body['a]:
                 f.at = self.first + u32(imm)
                 self.push(f, from + 1, to)
                 height := f.stack.len() - (count - 1)
-                last := code.known[i] & TAIL != 0 && self.size == NO_VALUE
+                last := code.known[i] & TAIL != 0 && !self.has_slots
                 call_value(f, a, f.env.module.types[of], last)
                 self.take(f, height)
             .Poll =>
                 if f.env.epochs:
                     f.check_epoch()
                 none
-            .AtomicWait => sleep_or_wake(f, WAIT, a, [(q.I32, b), (q.I64, c)])
-            .AtomicWake => sleep_or_wake(f, NOTIFY, a, [(q.I32, b)])
+            .AtomicWait =>
+                if self.os_memory:
+                    done := f.os_request(OS_WAIT, [a, f.wide(Value { ty: q.I32, arg: b }), c])
+                    f.one(q.I32, ops.TRUNCL, done)
+                else:
+                    sleep_or_wake(f, WAIT, a, [(q.I32, b), (q.I64, c)])
+            .AtomicWake =>
+                if self.os_memory:
+                    done := f.os_request(OS_NOTIFY, [a, f.wide(Value { ty: q.I32, arg: b })])
+                    f.one(q.I32, ops.TRUNCL, done)
+                else:
+                    sleep_or_wake(f, NOTIFY, a, [(q.I32, b)])
             .Fence =>
                 f.fence()
                 none
             .Pages =>
+                if self.os_memory:
+                    return .Err("Op.Pages in native OS-memory program")
                 bytes := f.length(usize(imm))
                 f.two(given, ops.SHR, bytes, .Const(16))
-            .Grow => f.request(MEMORY_GROW, [.Const(i64(imm)), a])
+            .Grow =>
+                if self.os_memory:
+                    return .Err("Op.Grow in native OS-memory program")
+                f.request(MEMORY_GROW, [.Const(i64(imm)), a])
             .Jump =>
                 yes := self.label(f, code.next[k]._0)
                 f.il.jump(yes)

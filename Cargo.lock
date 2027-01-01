@@ -652,6 +652,8 @@ dependencies = [
  "cc",
  "fxprof-processed-profile",
  "hd_base",
+ "hd_driver",
+ "hd_project",
  "hd_testkit",
  "libc",
  "rayon",

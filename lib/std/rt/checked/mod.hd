@@ -27,6 +27,7 @@ use std.rt.memory.{
     atomic_load_usize,
     atomic_sub_usize,
     fill,
+    is_os_memory,
     load_u32,
     load_u64,
     load_usize,
@@ -35,6 +36,7 @@ use std.rt.memory.{
     store_usize,
     word,
 }
+use std.rt.os_alloc.find_live_block
 
 POISON := 0xdededede
 FRESH := 0xa5a5a5a5
@@ -377,6 +379,12 @@ pub fn audit(expected: usize) -> void:
 # block holds POISON (past its first word, once std.rt.alloc has it back),
 # and an unwritten one FRESH or the zeros of a new page.
 fn first_live() -> usize:
+    if is_os_memory():
+        return find_live_block(
+            fn(at: usize) -> bool:
+                count := usize(load_u32(at))
+                count != 0 && count != POISON && count != FRESH && !freed(at)
+        )
     end := pages() * 65536
     let at: usize = 16
     while at < end:

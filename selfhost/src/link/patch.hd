@@ -511,6 +511,9 @@ impl['a] Numbered for Kept['a]:
     fn memory64(&self) -> bool:
         self.base.memory64
 
+    fn os_memory(&self) -> bool:
+        self.base.os_memory
+
     fn function(&self, id: u32) -> u32:
         self.base.index[id]
 

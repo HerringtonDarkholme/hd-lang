@@ -27,6 +27,8 @@ pub struct For:
     pub memory64: bool = false
     ## The native backend.
     pub native: bool = false
+    ## Direct 64-bit OS pointers (`Target::Native`).
+    pub os_memory: bool = false
     ## Counts are done in place, where [`Counts.in_place`] says it.
     pub in_place: bool = false
     ## Std's function that retains a reference.
@@ -52,7 +54,7 @@ pub fn new_rt(name: string, params: &List[u8], results: &List[u8], program: For)
 ## that `code` has.
 pub fn over(code: Code, program: For) -> Rt:
     let (params, results) = (code.f.params.clone(), code.f.results.clone())
-    let mut b = Rt { Build: new_build(program.memory64), code, program }
+    let mut b = Rt { Build: new_build(program.memory64, program.os_memory), code, program }
     b.f.params = [for v in &params => class_ty(*v)]
     b.f.results = [for v in &results => class_ty(*v)]
     for k in 0..params.len():
@@ -89,7 +91,7 @@ impl Rt:
         let mut b = self.ended()
         if b.program.native && wide.needed(&b.f):
             b.f = wide.run(&b.f, b.reference())
-        slots := b.f.op.contains(&Op.Slot)
+        slots := b.f.op.contains(&Op.Slot) && !b.program.os_memory
         first := b.names.from.len()
         if slots:
             top := b.code.global(.Stack)

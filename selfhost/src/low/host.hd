@@ -52,6 +52,10 @@ pub fn run(l: &mut Lower, i: u32, key: &string, args: &List[u32]) -> Result[List
 fn line(l: &mut Lower, to: string, r: u32) -> Result[List[u32], string]:
     text := l.values(r)?
     end := l.text_of("\n")?
+    if l.os_memory:
+        for vs in [text, end]:
+            l.call(import(to, [I64, I64], []), &vs)
+        return .Ok([])
     for vs in [text, end]:
         length := l.given(.Helper(Helper.ToBuf), &[.I32], &vs)
         l.call(import(to, [I32], []), &length)

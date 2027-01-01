@@ -125,11 +125,13 @@ pub enum WasmTarget {
     Wasm32,
     /// 64-bit addresses, Wasm memory64 (`types.usize.width.wasm64`).
     Wasm64,
+    /// 64-bit direct OS pointers on `hd_engine` (no Wasm linear memory).
+    Native,
 }
 
 impl WasmTarget {
-    /// Both targets, for tables that must cover them all.
-    pub const ALL: [Self; 2] = [Self::Wasm32, Self::Wasm64];
+    /// All targets, for tables that must cover them all.
+    pub const ALL: [Self; 3] = [Self::Wasm32, Self::Wasm64, Self::Native];
 
     /// The target's name, as `types.usize.targets` spells it, and in the
     /// toolchain key.
@@ -138,6 +140,7 @@ impl WasmTarget {
         match self {
             Self::Wasm32 => "wasm32",
             Self::Wasm64 => "wasm64",
+            Self::Native => "native",
         }
     }
 
@@ -145,6 +148,18 @@ impl WasmTarget {
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|t| t.name() == name)
+    }
+
+    /// Whether `usize` and addresses are 64 bits wide (`Wasm64` or `Native`).
+    #[must_use]
+    pub const fn is_64(self) -> bool {
+        matches!(self, Self::Wasm64 | Self::Native)
+    }
+
+    /// Whether the target uses direct 64-bit OS pointers rather than Wasm linear memory.
+    #[must_use]
+    pub const fn is_os_memory(self) -> bool {
+        matches!(self, Self::Native)
     }
 
     /// Whether the heap is a 64-bit memory (Wasm memory64).

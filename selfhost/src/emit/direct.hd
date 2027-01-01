@@ -33,6 +33,7 @@ use pkg.emit.request.{
     NO_INLINE,
     OPTIMIZED,
     ORIGINS,
+    OS_MEMORY,
     READY,
     ROW_PARAMS,
     SUSPENDS,
@@ -228,6 +229,7 @@ pub fn made(em: &mut Em, f: Func, write: fn(&mut Rt) -> void) -> Func:
     program := For {
         memory64: em.link.cx.wasm64,
         native: machine,
+        os_memory: em.link.on(OS_MEMORY),
         in_place: machine && em.link.on(OPTIMIZED) && !em.link.on(CHECKED),
         retains: em.link.runtime.retain,
     }
@@ -299,7 +301,7 @@ impl['a] Names['a]:
         let reference: low.Ty = if self.em.link.cx.wasm64: .I64 else: .I32
         f := if wide.needed(&whole): wide.run(&whole, reference) else: whole
         let stack: u64 = 0
-        if f.op.contains(&low.Op.Slot):
+        if f.op.contains(&low.Op.Slot) && !self.em.link.on(OS_MEMORY):
             stack = u64(self.names.from.len()) + 1
             self.stack()
         if self.em.link.on(ORIGINS):
@@ -441,6 +443,8 @@ impl['a] Program for Names['a]:
             .Intrinsic(key, targs) =>
                 if key == "threads_reachable":
                     return .Ok(.Number(if self.em.link.on(THREADS): 1 else: 0))
+                if key == "mem_is_os":
+                    return .Ok(.Number(if self.em.link.on(OS_MEMORY): 1 else: 0))
                 return .Ok(.Intrinsic(key.clone(), targs.clone()))
             .Builtin(t, which, reads, _) =>
                 return match which:
@@ -577,7 +581,7 @@ impl['a] Program for Names['a]:
         .Ok((self.call(.Helper(h)), parts))
 
     fn known(&mut self, v: u32) -> bool?:
-        self.em.guards.value(v, self.em.link.on(THREADS))
+        self.em.guards.value_both(v, self.em.link.on(THREADS), self.em.link.on(OS_MEMORY))
 
     fn stops(&mut self, i: u32, why: string) -> u32:
         self.em.anchor_at(i)

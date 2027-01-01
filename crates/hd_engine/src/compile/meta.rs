@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use super::program::{self, Program, cut};
+use crate::rodata::{Fixup, FixupTarget};
 use crate::types::{ExternType, FuncType, GlobalType, MemoryType, TableType, ValType};
 use crate::{Error, Result};
 
@@ -14,6 +15,8 @@ pub enum Step {
     F32(u32),
     F64(u64),
     V128(u128),
+    /// Byte offset into the instance's `.rodata` mapping (native OS-memory).
+    Rodata(u32),
     Global(u32),
     I32Add,
     I32Sub,
@@ -81,6 +84,13 @@ pub struct Meta {
     pub data: Vec<Data>,
     /// The place in `known` of the function that runs first.
     pub start: Option<u32>,
+    /// Whether this program uses direct 64-bit native OS pointers (`hdp2`).
+    pub native_mem: bool,
+    /// Load-time 64-bit pointer fixups inside `.rodata` (`hdp2`).
+    pub rodata_fixups: Box<[Fixup]>,
+    /// Byte offset where writable static slots begin inside `.rodata`, or 0 if
+    /// all `.rodata` pages are read-only (`hdp2`).
+    pub rodata_rw_offset: usize,
 }
 
 pub fn bad(error: impl std::fmt::Display) -> Error {
@@ -127,6 +137,7 @@ fn step(op: u32, a: u32, long: u64) -> Result<Step> {
         0x42 => Step::I64(long),
         0x43 => Step::F32(a),
         0x44 => Step::F64(long),
+        0x45 => Step::Rodata(a),
         0x23 => Step::Global(a),
         0x6A => Step::I32Add,
         0x6B => Step::I32Sub,
@@ -195,6 +206,7 @@ impl Meta {
     pub fn read(program: Program<'_>) -> Result<Meta> {
         let mut m = Meta {
             functions: program.functions()?,
+            native_mem: program.is_native_mem(),
             ..Meta::default()
         };
         for [function, at, params, results] in program.rows(program::KNOWN)? {
@@ -261,22 +273,41 @@ impl Meta {
                 items: part(&items, item, of)?.to_vec(),
             });
         }
-        if tables.iter().any(|row| row[0] & TYPED != 0) {
+        if !m.native_mem && tables.iter().any(|row| row[0] & TYPED != 0) {
             m.typed = Some(m.typed_table().ok_or_else(|| {
                 bad("a table that no call looks into is not the program's own and full")
             })?);
         }
-        let bytes = program.place(program::BYTES)?;
-        for [head, memory, first, second, at, size] in program.rows(program::DATA)? {
-            program.slice(program::BYTES, at, size)?;
-            let at = bytes.start + at as usize;
-            m.data.push(Data {
-                active: match head & 1 {
-                    0 => None,
-                    _ => Some((memory, constant(head, first, second, &steps)?)),
-                },
-                bytes: at..at + size as usize,
-            });
+        if m.native_mem {
+            let mut fixups = Vec::new();
+            for [kind, a, b] in program.rows(program::DATA)? {
+                match kind {
+                    0 => fixups.push(Fixup {
+                        offset: a,
+                        target: FixupTarget::Rodata(b),
+                    }),
+                    1 => fixups.push(Fixup {
+                        offset: a,
+                        target: FixupTarget::Func(b),
+                    }),
+                    2 => m.rodata_rw_offset = a as usize,
+                    _ => return Err(cut()),
+                }
+            }
+            m.rodata_fixups = fixups.into_boxed_slice();
+        } else {
+            let bytes = program.place(program::BYTES)?;
+            for [head, memory, first, second, at, size] in program.rows(program::DATA)? {
+                program.slice(program::BYTES, at, size)?;
+                let at = bytes.start + at as usize;
+                m.data.push(Data {
+                    active: match head & 1 {
+                        0 => None,
+                        _ => Some((memory, constant(head, first, second, &steps)?)),
+                    },
+                    bytes: at..at + size as usize,
+                });
+            }
         }
         Ok(m)
     }

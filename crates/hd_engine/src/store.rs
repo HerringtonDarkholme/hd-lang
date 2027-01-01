@@ -552,6 +552,16 @@ impl<T: 'static> Caller<'_, T> {
     pub fn get_fuel(&self) -> Result<u64> {
         self.store.0.core.fuel()
     }
+
+    /// Writes the host reply buffer `(ptr, len)` into the calling native-pointer
+    /// instance's [`VmCtx`] (`REPLY_PTR` / `REPLY_LEN`).
+    pub fn set_reply(&mut self, ptr: *mut u8, len: u64) -> Result<()> {
+        crate::Instance {
+            store: self.store.0.core.id,
+            index: self.instance,
+        }
+        .set_reply(&mut *self, ptr, len)
+    }
 }
 
 /// Anything that a store can be read by.

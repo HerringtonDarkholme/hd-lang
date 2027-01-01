@@ -163,7 +163,7 @@ pub fn link(input: Input) -> Result[Linked, string]:
         .Some(why) => return .Err(why)
         .None => pass
     l.reach()
-    if input.session.is_some():
+    if input.session.is_some() && !input.os_memory:
         for g in [Global.Stack, Global.StackLimit]:
             _ := l.global(&g)
     options := Options {
@@ -211,6 +211,7 @@ fn linker(input: &mut Input, r: &Runtime) -> Linker:
     let mut p = Program {
         runtime: r.clone(),
         memory64: input.memory64,
+        os_memory: input.os_memory,
         native: input.native,
         threads: input.threads,
         optimized: input.optimized,
@@ -251,7 +252,8 @@ fn linker(input: &mut Input, r: &Runtime) -> Linker:
     l.m.inits = input.inits.clone()
     # The optimizer names these itself, by the module's numbers.
     _ := l.global(&.Tracing)
-    _ := l.global(&.HeapFloor)
+    if !input.os_memory:
+        _ := l.global(&.HeapFloor)
     l
 
 # Merges the units; gives the `@cold` instances.

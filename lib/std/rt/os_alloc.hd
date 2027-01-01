@@ -55,10 +55,15 @@ use std.rt.memory.{
     atomic_wait_u32,
     fill,
     grow,
+    is_os_memory,
     load_u16,
     load_u32,
     load_u64,
     load_usize,
+    os_alloc,
+    os_free,
+    os_notify,
+    os_wait_u32,
     pages,
     store_u16,
     store_u32,
@@ -197,8 +202,17 @@ let fb_small_end: usize = 0
 let fb_small_free: usize = 0
 let fb_seg_free: usize = 0
 
-## Default linear-memory `os_alloc` fallback (for Wasm execution and testing).
+## Default `os_alloc`: calls the OS intrinsic on native OS memory, or falls back
+## to Wasm linear memory for Wasm execution and testing.
 pub fn default_os_alloc(bytes: usize, align: usize) -> usize:
+    if is_os_memory():
+        if bytes == 0:
+            return 0
+        # Round up to 64 KiB (`PAGE`), satisfying 4 KiB (Linux x86-64),
+        # 16 KiB (macOS ARM64), and 64 KiB (Windows / ARM64 Linux) OS pages.
+        mapped := (bytes + PAGE - 1) & ~(PAGE - 1)
+        a := if align < PAGE: PAGE else: align
+        return os_alloc(mapped, a)
     if bytes == 0:
         return 0
     if align <= PAGE && bytes <= PAGE:
@@ -244,8 +258,15 @@ pub fn default_os_alloc(bytes: usize, align: usize) -> usize:
     aligned_page := (first + align_pages - 1) & ~(align_pages - 1)
     aligned_page * PAGE
 
-## Default linear-memory `os_free` fallback.
+## Default `os_free`: calls the OS intrinsic on native OS memory, or falls back
+## to Wasm linear memory.
 pub fn default_os_free(ptr: usize, bytes: usize) -> void:
+    if is_os_memory():
+        if ptr == 0 || bytes == 0:
+            return
+        mapped := (bytes + PAGE - 1) & ~(PAGE - 1)
+        os_free(ptr, mapped)
+        return
     if ptr == 0:
         return
     if bytes == RADIX_NODE_BYTES:
@@ -255,14 +276,20 @@ pub fn default_os_free(ptr: usize, bytes: usize) -> void:
         store_usize(ptr, fb_seg_free)
         fb_seg_free = ptr
 
-## Default `os_wait_u32` fallback over `std.rt.memory.atomic_wait_u32`.
+## Default `os_wait_u32`: calls the OS intrinsic on native OS memory, or falls
+## back to `std.rt.memory.atomic_wait_u32`.
 pub fn default_os_wait_u32(addr: usize, expected: u32, timeout_ns: i64) -> u32:
+    if is_os_memory():
+        return os_wait_u32(addr, expected, timeout_ns)
     if !threaded():
         return 1
     atomic_wait_u32(addr, expected, timeout_ns)
 
-## Default `os_notify` fallback over `std.rt.memory.atomic_notify`.
+## Default `os_notify`: calls the OS intrinsic on native OS memory, or falls back
+## to `std.rt.memory.atomic_notify`.
 pub fn default_os_notify(addr: usize, count: u32) -> u32:
+    if is_os_memory():
+        return os_notify(addr, count)
     if !threaded():
         return 0
     atomic_notify(addr, count)

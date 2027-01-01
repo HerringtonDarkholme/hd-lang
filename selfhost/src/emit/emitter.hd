@@ -68,6 +68,7 @@ use pkg.emit.request.{
     OPEN_WORLD,
     OPTIMIZED,
     ORIGINS,
+    OS_MEMORY,
     ROW_PARAMS,
     SUSPENDS,
     THREADS,
@@ -1192,10 +1193,12 @@ impl Em:
             .None => return .Err("a value of no locals")
         .Ok(())
 
-    ## The value of `r` when the build fixes it in a program without threads:
+    ## The value of `r` when the build fixes it (no threads, or `mem_is_os`):
     ## no local holds it.
     fn no_thread_value(&self, r: u32) -> bool?:
-        if self.link.on(THREADS): .None else: self.guards.value(r, false)
+        match self.guards.os_value(r, self.link.on(OS_MEMORY)):
+            .Some(v) => .Some(v)
+            .None => if self.link.on(THREADS): .None else: self.guards.value(r, false)
 
     pub fn constant(&self, r: u32) -> bool:
         self.no_thread_value(r).is_some()
@@ -1584,7 +1587,9 @@ impl Em:
             self.work.push(.Close)
             self.work.push(.Known(to, if t == tag.OR: 1 else: 0))
             self.work.push(.Else)
-            if self.guards.value(a, self.link.on(THREADS)) != .Some(t == tag.OR):
+            if self.guards.value_both(a, self.link.on(THREADS), self.link.on(OS_MEMORY)) != .Some(
+                t == tag.OR,
+            ):
                 self.enter(w, i)
             return .Ok(())
         if t == tag.IF:
@@ -1595,7 +1600,7 @@ impl Em:
                     self.enter(arms.get(if on: 0 else: 1).unwrap_or(NONE), i)
                     return .Ok(())
                 .None => pass
-            taken := self.guards.value(a, self.link.on(THREADS))
+            taken := self.guards.value_both(a, self.link.on(THREADS), self.link.on(OS_MEMORY))
             self.push(a)?
             susp.resume_branch(self, i, arms[0])
             self.open_if()

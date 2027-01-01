@@ -14,7 +14,7 @@ use pkg.emit.op.{Op, mem}
 use pkg.emit.own.{count_locals, take}
 use pkg.emit.place
 use pkg.emit.provider
-use pkg.emit.request.{OPTIMIZED, THREADS}
+use pkg.emit.request.{OPTIMIZED, OS_MEMORY, THREADS}
 use pkg.emit.closure.GLUE
 use pkg.emit.sym.{Global, Helper, Import, Sym, with_parts}
 use pkg.emit.text
@@ -115,6 +115,11 @@ pub fn intrinsic(
     if key == "threads_reachable":
         if !em.constant(i):
             em.code.i32(if em.link.on(THREADS): 1 else: 0)
+            em.store(i)?
+        return .Ok(())
+    if key == "mem_is_os":
+        if !em.constant(i):
+            em.code.i32(if em.link.on(OS_MEMORY): 1 else: 0)
             em.store(i)?
         return .Ok(())
     if key == "panic":

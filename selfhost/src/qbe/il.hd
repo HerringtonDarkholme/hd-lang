@@ -76,13 +76,16 @@ pub struct Site:
     ## The location of the call.
     pub caller: u32
 
-# What a body has on the program's stack: how much, or a slot of it.
+# What a body has on the program's stack: how much, or a slot of it, or a
+# native stack allocation hoisted to block 0 for QBE `mem.c`.
 enum Frame:
     ## The temporary that is the number of bytes.
     All(to: u32)
     ## The one that is how far the slot is from their start, that number, and how
     ## many bytes it has.
     Slot(to: u32, of: u32, size: u32)
+    ## Native hardware stack allocation (`ALLOC8` / `ALLOC16`), hoisted to block 0.
+    NativeSlot(to: u32, align_op: u32, size: u32)
 
 ## Some functions, as words.
 pub struct Il:
@@ -199,6 +202,8 @@ impl Il:
                 match frame:
                     .All(to) => self.none(to, I32, ops.FRAME)
                     .Slot(to, of, size) => self.two(to, I64, ops.SLOT, .Tmp(of), .Const(i64(size)))
+                    .NativeSlot(to, align_op, size) =>
+                        self.one(to, I64, align_op, .Const(i64(size)))
             self.out.bytes(&code, 0, code.len())
         length := (self.out.written() - self.record) / 4
         self.out.set_u32(self.record + 4, u32(length))
@@ -214,6 +219,11 @@ impl Il:
     ## `of` counts. It is only added to where that is.
     pub fn slot(&mut self, to: u32, of: u32, size: u32) -> void:
         self.frames.push(.Slot(to, of, size))
+
+    ## `to` is the 64-bit address of `size` bytes on the native hardware stack,
+    ## hoisted to block 0 so QBE `mem.c` promotes non-escaping slots to registers.
+    pub fn native_slot(&mut self, to: u32, align_op: u32, size: u32) -> void:
+        self.frames.push(.NativeSlot(to, align_op, size))
 
     ## Says after a function's end where its body is in the module, which its
     ## symbols are, and which bodies are in it in place of calls, whose

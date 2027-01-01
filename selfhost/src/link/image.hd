@@ -24,10 +24,12 @@ use pkg.low.program.{
     CONST_64,
     CONST_F32,
     CONST_F64,
+    CONST_RODATA,
     CONST_VECTOR,
     DATA,
     ELEMENTS,
     EXPORTS,
+    FIXUP_RODATA,
     FUNCTION,
     FUNCTIONS,
     GLOBAL,
@@ -44,6 +46,8 @@ use pkg.low.program.{
     PARTS,
     REFERS,
     REFER_ROW,
+    RODATA,
+    RODATA_RW_OFFSET,
     SIGNATURE,
     SIGNATURES,
     STEPPED,
@@ -72,8 +76,8 @@ pub struct Bodies:
     ## Where those of each do.
     pub starts: List[u32] = []
 
-pub fn bodies() -> Bodies:
-    Bodies { to: making() }
+pub fn bodies(os_memory: bool = false) -> Bodies:
+    Bodies { to: making(os_memory) }
 
 fn low(bits: u64) -> u32:
     u32(bits & 0xFFFF_FFFF)
@@ -88,10 +92,12 @@ fn name[N < Numbered](r: &Reloc, by: &mut N) -> List[u32]:
         .CallCount(count, _) => [FUNCTION, by.function(count.to), 0]
         .GlobalGet(g) => [HELD, by.global(g), 0]
         .GlobalSet(g) => [GLOBAL, by.global(g), 0]
-        .Static(at) => [NUMBER, by.address(&at), 0]
+        .Static(at) =>
+            if by.os_memory(): [RODATA, by.address(&at), 0] else: [NUMBER, by.address(&at), 0]
         .Static64(at) => [NUMBER, by.address(&at._0), by.address(&at._1)]
         .CallIndirect(signature, _) => [SIGNATURE, by.ty(signature), 0]
-        .VTable(k) => [NUMBER, by.vtable(k), 0]
+        .VTable(k) =>
+            if by.os_memory(): [RODATA, by.vtable(k), 0] else: [NUMBER, by.vtable(k), 0]
         .Op(_) => [NUMBER, low(word(&r.ins)), high(word(&r.ins))]
         i => [NUMBER, by.slot(&i).wrapping_add(r.plus), 0]
 
@@ -169,12 +175,17 @@ impl Bodies:
         let mut steps: List[u32] = []
         if start.ty == V128:
             steps = [CONST_VECTOR, a, high(start.bits), CONST_VECTOR, 0, 0]
-        match data:
-            .Some(data) if start.address =>
-                past := start.bits - u64(STATIC_BASE)
-                let (number, add) = if memory64: (CONST_64, ADD_64) else: (CONST_32, ADD_32)
-                steps = [VARIABLE, data, 0, number, low(past), high(past), add, 0, 0]
-            _ => pass
+        if self.to.os_memory && start.address:
+            op = CONST_RODATA
+            a = low(start.bits)
+            b = 0
+        else:
+            match data:
+                .Some(data) if start.address =>
+                    past := start.bits - u64(STATIC_BASE)
+                    let (number, add) = if memory64: (CONST_64, ADD_64) else: (CONST_32, ADD_32)
+                    steps = [VARIABLE, data, 0, number, low(past), high(past), add, 0, 0]
+                _ => pass
         if !steps.is_empty():
             op = STEPPED
             a = u32(self.to.size(STEPS) / (4 * STEP_ROW))
@@ -194,8 +205,10 @@ impl Bodies:
         threads: bool,
         memory64: bool,
         checked: bool,
+        os_memory: bool = false,
     ) -> Result[List[u8], string]:
         let mut out = self
+        out.to.os_memory = os_memory
         n := &s.numbers
         let mut all: List[List[u8]] = []
         let mut signatures: List[List[u32]] = []
@@ -217,7 +230,8 @@ impl Bodies:
             .Some((length, fixed)) => out.to.row(TABLES, &table_row(length, fixed, checked))
             .None => pass
         # The heap and the exchange buffer, which a later module has from the first.
-        if data.is_none():
+        # Native OS-memory modules have zero Wasm linear memories.
+        if !os_memory && data.is_none():
             if !threads:
                 wide := if memory64: WIDE else: 0
                 out.to.row(MEMORIES, &[wide, s.memory.pages, 0, 0, 0])
@@ -249,8 +263,28 @@ impl Bodies:
             )
             for function in &n.slots:
                 out.to.row(ITEMS, &[*function, signatures[n.functions[*function]][3]])
-        out.data(&s.layout.bytes, &s.segments, data, threads, memory64)
+        if os_memory:
+            out.rodata(s)
+        else:
+            out.data(&s.layout.bytes, &s.segments, data, threads, memory64)
         .Ok(out.to.done())
+
+    # Writes native `.rodata` bytes (with `STATIC_BASE` null-guard prefix so
+    # symbol offsets match byte offsets directly) and 64-bit load-time fixups.
+    fn rodata(&mut self, s: &Settled) -> void:
+        if s.layout.bytes.is_empty():
+            return
+        prefix := List::filled(usize(STATIC_BASE), u8(0))
+        _ := self.to.bytes(BYTES, &prefix, 0, prefix.len())
+        _ := self.to.bytes(BYTES, &s.layout.bytes, 0, s.layout.bytes.len())
+        if s.layout.rw_offset > 0:
+            self.to.row(DATA, &[RODATA_RW_OFFSET, s.layout.rw_offset, 0])
+        for w in &s.layout.pointers:
+            target := s.layout.read_ptr(*w)
+            self.to.row(DATA, &[FIXUP_RODATA, STATIC_BASE + *w, u32(target)])
+        for w in &s.words:
+            target := s.layout.read_ptr(*w)
+            self.to.row(DATA, &[FIXUP_RODATA, STATIC_BASE + *w, u32(target)])
 
     # Adds the static data in `segments` of `bytes`, as [`data_rows`] says.
     fn data(

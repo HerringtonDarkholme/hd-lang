@@ -5,7 +5,7 @@
 use pkg.emit.code.{I32, I64}
 use pkg.emit.rt.program.Program
 use pkg.emit.unit.Unit
-use pkg.low.func.EXCHANGE
+use pkg.low.func.{EXCHANGE, Ty}
 use pkg.low.runtime.Rt
 use pkg.low.variant.class_ty
 
@@ -53,6 +53,9 @@ fn say(b: &mut Rt, text: &string) -> void:
 
 ## Writes the string `text` to standard error.
 fn stderr(b: &mut Rt, text: &List[u32]) -> void:
+    if b.os_memory:
+        _ := b.host("stderr", text, &[])
+        return
     length := b.ask(.ToBuf, text, .I32)
     _ := b.host("stderr", &[length], &[])
 
@@ -88,10 +91,20 @@ pub fn narrow_length(b: &mut Rt, v: u32) -> u32:
 
 ## Copies `n` bytes from reference `from` to `at` in the exchange buffer.
 pub fn copy_out(b: &mut Rt, at: u32, from: u32, n: u32) -> void:
+    if b.os_memory:
+        base := b.global(.ExchangePtr, b.reference())
+        to := b.pair(.Add, base, b.widen(at))
+        b.move_(to, from, n)
+        return
     b.move_(b.exchange(at), from, n)
 
 ## Copies `n` bytes from `at` in the exchange buffer to reference `to`.
 pub fn copy_in(b: &mut Rt, to: u32, at: u32, n: u32) -> void:
+    if b.os_memory:
+        reply := b.f.add(.ReplyPtr, .Some(.Ptr), &[])
+        from := b.f.add(.Offset, .Some(.Ptr), &[reply, b.long_of(at)])
+        _ := b.f.add(.Move, .None, &[b.address(to), from, b.long_of(n)])
+        return
     b.move_(to, b.exchange(at), n)
 
 ## Grows the exchange buffer to hold `len` bytes, by the 64-KiB pages it needs
@@ -116,6 +129,23 @@ pub fn host_prim(p: &Program, name: &string, result: u8?) -> Unit:
         .Some(v) => [v]
         .None => [ptr, ptr]
     let mut b = p.build("rt:prim/$name", [ptr, ptr], results)
+    if p.os_memory:
+        let gives: List[Ty] = match result:
+            .Some(v) => [class_ty(v)]
+            .None => []
+        said := b.import("hd:prim", name.clone(), &b.params(), &gives)
+        if result.is_some():
+            b.give(&said)
+            return b.finish()
+        reply_ptr := b.f.add(.ReplyPtr, .Some(.Ptr), &[])
+        reply_len := b.f.add(.ReplyLen, .Some(.I64), &[])
+        some := b.then(b.is_zero(reply_len))
+        b.give(&b.string_(&""))
+        b.place(some)
+        out := b.ask(.Str, &[reply_len], b.reference())
+        _ := b.f.add(.Move, .None, &[b.address(out), reply_ptr, reply_len])
+        b.give(&[out, reply_len])
+        return b.finish()
     given := b.ask(.ToBuf, &b.params(), .I32)
     said := b.import("hd:prim", name.clone(), &[given], &[class_ty(result.unwrap_or(I32))])[0]
     if result.is_some():

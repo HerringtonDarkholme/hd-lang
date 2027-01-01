@@ -10,7 +10,7 @@
 use pkg.emit.facts.{Facts, statements}
 use pkg.emit.layout.{Cx, Discr, Flat, HEADER, Leaf, Mem, Part, outermost}
 use pkg.emit.literals.Literals
-use pkg.emit.request.{CHECKED, OPTIMIZED, ORIGINS}
+use pkg.emit.request.{CHECKED, OPTIMIZED, ORIGINS, OS_MEMORY}
 use pkg.emit.runtime.Runtime
 use pkg.emit.slots.Slots
 use pkg.emit.sym.{Counted, Global, Sym, TypeIdParts, with_parts}
@@ -360,7 +360,7 @@ pub fn new_lower['a](
         counting,
         sub: shape.sub,
         loans: b.lent_values.clone().into_iter().collect(),
-        Build: new_build(program.cx().wasm64),
+        Build: new_build(program.cx().wasm64, program.on(OS_MEMORY)),
         program,
         result: shape.result,
         targets: b.label_inst.clone().into_iter().collect(),

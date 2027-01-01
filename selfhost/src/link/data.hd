@@ -58,6 +58,9 @@ struct Literal:
 ## The static data that a link has so far.
 pub struct Data:
     pub memory64: bool = false
+    ## Direct 64-bit native OS-pointer layout: partition immutable data + vtables
+    ## before a 64 KiB-aligned writable tail (`Slot`/`Room`) for ELF-style RELRO.
+    pub os_memory: bool = false
     data: List[Datum] = []
     ## The rank of the code whose requests come now.
     pub rank: u8 = TOOLCHAIN
@@ -111,14 +114,21 @@ pub struct Layout:
     pub pointers: List[u32] = []
     ## The address of the gap that [`Data.lay_out`] was asked for.
     pub gap: u32 = STATIC_BASE
+    ## Byte offset from 0 (including `STATIC_BASE`) where writable static data
+    ## (`Slot`/`Room`) begins in `os_memory` mode, 64 KiB-aligned; 0 when the
+    ## entire static region is read-only.
+    pub rw_offset: u32 = 0
     ## The address of each table that [`Data.spread_out`] was given.
     pub tables: List[u32] = []
     # The addresses that marking looked up, for the test of its cost.
     looked: usize = 0
 
 ## No data yet.
-pub fn no_data(memory64: bool = false) -> Data:
-    Data { memory64 }
+pub fn no_data(memory64: bool = false, os_memory: bool = false) -> Data:
+    Data { memory64, os_memory }
+
+fn is_writable(d: &Datum) -> bool:
+    d.slot.is_some() || d.of._1 != 0
 
 fn zero(data: u32) -> DataAddr:
     DataAddr { data, offset: 0 }
@@ -324,6 +334,27 @@ impl Data:
             (d.rank, NONE - d.align, d.seq)
         )
         gap_align := self.ptr_bytes()
+        if self.os_memory:
+            let (rw, ro) = order.partition(fn(k): is_writable(&self.data[*k]))
+            let gone = gap == 0
+            for k in &ro:
+                d := &self.data[*k]
+                if !gone && d.rank == ROOT:
+                    out.gap = out.zeros(gap, gap_align)
+                    gone = true
+                out.at[*k] = out.put(d)
+            if !gone:
+                out.gap = out.zeros(gap, gap_align)
+            if !rw.is_empty():
+                cur := STATIC_BASE + u32(out.bytes.len())
+                aligned := (cur + 65535) & ~65535
+                if aligned > cur:
+                    _ := out.zeros(aligned - cur, 1)
+                out.rw_offset = aligned
+                for k in &rw:
+                    out.at[*k] = out.put(&self.data[*k])
+            self.point(&order, &mut out)
+            return out
         let gone = gap == 0
         for k in &order:
             d := &self.data[*k]
@@ -340,6 +371,45 @@ impl Data:
     ## leaves them ([`spread`]).
     pub fn spread_out(&self, tables: List[Thing]) -> Layout:
         n := self.data.len()
+        if self.os_memory:
+            let mut ro_ids: List[usize] = []
+            let mut rw_ids: List[usize] = []
+            for k in 0..n:
+                if is_writable(&self.data[k]):
+                    rw_ids.push(k)
+                else:
+                    ro_ids.push(k)
+            let mut things = [for k in &ro_ids => Thing {
+                key: self.key(&self.data[*k]),
+                size: self.data[*k].slot.unwrap_or(u32(self.data[*k].bytes.len())),
+                align: self.data[*k].align,
+            }]
+            ro_count := things.len()
+            things.extend(tables)
+            places := spread(&things)
+            let mut out = Layout { memory64: self.memory64, at: List::filled(n, NONE) }
+            let mut order: List[usize] = []
+            for k in &places.order:
+                out.reserve(places.at[*k])
+                if usize(*k) < ro_count:
+                    id := ro_ids[usize(*k)]
+                    order.push(id)
+                    out.at[id] = out.put(&self.data[id])
+                else:
+                    _ := out.zeros(things[*k].size, 1)
+            out.reserve(places.end)
+            out.tables = [for k in ro_count..things.len() => STATIC_BASE + places.at[k]]
+            if !rw_ids.is_empty():
+                cur := STATIC_BASE + u32(out.bytes.len())
+                aligned := (cur + 65535) & ~65535
+                if aligned > cur:
+                    _ := out.zeros(aligned - cur, 1)
+                out.rw_offset = aligned
+                for id in &rw_ids:
+                    order.push(*id)
+                    out.at[*id] = out.put(&self.data[*id])
+            self.point(&order, &mut out)
+            return out
         let mut things = [for d in &self.data => Thing {
             key: self.key(d),
             size: d.slot.unwrap_or(u32(d.bytes.len())),
@@ -399,7 +469,8 @@ impl Data:
             for (offset, target) in &self.data[*k].pointers:
                 word := out.at[*k] - STATIC_BASE + offset
                 out.write_ptr(word, u64(out.resolve(&target)))
-                out.pointers.push(word)
+                if target.data != ABSOLUTE:
+                    out.pointers.push(word)
 
 ## What a symbol is, whatever else the program has: its content, or its owner
 ## `of`. `content` hashes the bytes of a symbol. Two records may differ only in
@@ -501,7 +572,7 @@ impl Layout:
             v |= u32(self.bytes[at + k]) << (8 * k)
         v
 
-    fn read_ptr(&self, at: u32) -> u64:
+    pub fn read_ptr(&self, at: u32) -> u64:
         width := if self.memory64: 8u32 else: 4
         let v: u64 = 0
         for k in 0u32..width:

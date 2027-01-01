@@ -91,16 +91,33 @@ pub fn intrinsic(
             v := l.f.add(op, if writes: .None else: .Some(ty), &vs, size=bytes)
             return .Ok(.Some(if writes: [] else: [v]))
         .None => pass
-    if key == "mem_atomic_wait_u32" || key == "mem_atomic_notify":
+    if (
+        key == "mem_atomic_wait_u32"
+        || key == "mem_atomic_notify"
+        || key == "os_wait_u32"
+        || key == "os_notify"
+    ):
         # Its count of threads, or the word that it expects and how long it
         # waits.
         from := l.one(args[0])?
         let mut vs = [l.address(from)]
         for a in args.slice(1, args.len()):
             vs.push(l.one(a)?)
-        waits := key == "mem_atomic_wait_u32"
+        waits := key == "mem_atomic_wait_u32" || key == "os_wait_u32"
         v := l.f.add(if waits: .AtomicWait else: .AtomicWake, .Some(.I32), &vs, size=4)
         return .Ok(.Some([v]))
+    if key == "mem_is_os":
+        return .Ok(.Some([l.f.number(.I32, if l.os_memory: 1 else: 0)]))
+    if key == "os_alloc":
+        bytes := l.wide(l.one(args[0])?)
+        align := l.wide(l.one(args[1])?)
+        ptr := l.f.add(.OsAlloc, .Some(.I64), &[bytes, align])
+        return .Ok(.Some([l.index(ptr)]))
+    if key == "os_free":
+        ptr := l.wide(l.one(args[0])?)
+        bytes := l.wide(l.one(args[1])?)
+        _ := l.f.add(.OsFree, .None, &[ptr, bytes])
+        return .Ok(.Some([]))
     if key == "mem_atomic_fence":
         _ := l.f.add(.Fence, .None, &[])
         return .Ok(.Some([]))

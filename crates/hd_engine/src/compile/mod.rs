@@ -151,8 +151,11 @@ pub struct Compiled {
 }
 
 /// Where the instance's part of the heap ends, which can be another place at
-/// each call.
+/// each call. Native OS-memory modules use positive `VmCtx` offsets (`end = 0`).
 fn end_of(meta: &Meta) -> Result<i64> {
+    if meta.native_mem {
+        return Ok(0);
+    }
     layout::end(meta).ok_or_else(|| bad("the module has too many globals and tables"))
 }
 
@@ -354,6 +357,11 @@ pub fn of_words(meta: &Meta, parts: &[Vec<u32>]) -> Result<Code> {
     link(meta, &units?.into_iter().flatten().collect::<Vec<_>>())
 }
 
+/// Marker `Odbgloc` base emitted by `selfhost/src/qbe/func.hd` right before
+/// `Jhlt` in native OS-memory mode (`TRAP_LOC | trap_code`).
+const TRAP_LOC: u32 = 0x7000_0000;
+const TRAP_LOC_END: u32 = TRAP_LOC + 32;
+
 /// The place of a function whose body is in place of the one call of it.
 const NOWHERE: u32 = u32::MAX;
 
@@ -366,7 +374,7 @@ fn named<'a>(object: &qbe::Object, sites: &'a [Site]) -> impl Iterator<Item = &'
     // The bodies' places are in their order, and a body comes after the one
     // that calls it.
     let of = |wasm: u32| match wasm & !FRAMED {
-        NO_LOC | 0..INLINED => None,
+        NO_LOC | 0..INLINED | TRAP_LOC..TRAP_LOC_END => None,
         wasm => sites
             .partition_point(|site| site.place <= wasm)
             .checked_sub(1),
@@ -426,11 +434,27 @@ fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
         0..INLINED => wasm + units[k].place.body,
         _ => wasm + inlined[k],
     };
+    let mut traps: Vec<(u32, u8)> = Vec::new();
     let mut locate = |k: usize, at: u32, locs: &[Loc]| {
-        code.locs.extend(locs.iter().map(|loc| Loc {
-            offset: loc.offset + at,
-            wasm: wasm(k, loc.wasm),
-        }));
+        for loc in locs {
+            let raw = loc.wasm & !FRAMED;
+            if (TRAP_LOC..TRAP_LOC_END).contains(&raw) {
+                let pc_off = loc.offset + at;
+                let trap_code = (raw - TRAP_LOC) as u8;
+                traps.push((pc_off, trap_code));
+                #[cfg(target_arch = "aarch64")]
+                if let Some(slot) = code.image.get_mut(pc_off as usize..pc_off as usize + 4)
+                    && *slot == 0x0108u32.to_le_bytes()
+                {
+                    slot.copy_from_slice(&(0x0100u32 + u32::from(trap_code)).to_le_bytes());
+                }
+                continue;
+            }
+            code.locs.push(Loc {
+                offset: loc.offset + at,
+                wasm: wasm(k, loc.wasm),
+            });
+        }
     };
     for (k, unit) in units.iter().enumerate() {
         locate(k, texts[k], &unit.object.locs);
@@ -438,6 +462,7 @@ fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
     for (k, unit) in units.iter().enumerate() {
         locate(k, colds[k], &unit.object.cold_locs);
     }
+    code.traps = traps.into_boxed_slice();
     let unknown = || bad("an unknown symbol");
     for (k, Unit { object, place, .. }) in units.iter().enumerate() {
         code.sites

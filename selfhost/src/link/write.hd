@@ -246,7 +246,7 @@ pub fn write(
     let mut w = Writer {}
     imports := outside(l, &s, previous)
     keeps := s.spaced && base.is_some()
-    let mut native: Bodies? = if l.p.native: .Some(bodies()) else: .None
+    let mut native: Bodies? = if l.p.native: .Some(bodies(l.p.os_memory)) else: .None
     let mut code = code_of(l, &s, keeps, native.as_mut())?
     if s.start.is_some():
         start := heap_start(&s.segments, s.memory.pages, l.p.memory64, l.p.native)
@@ -255,7 +255,7 @@ pub fn write(
             .None => code.body(&start)
 
     w.custom(&"hd.build", [1, if l.p.optimized: 1 else: 0])
-    if l.p.threads && l.p.memory64:
+    if l.p.threads && l.p.memory64 && !l.p.os_memory:
         w.custom(&"hd.memory64", [])
     for (name, bytes) in &options.sections:
         w.custom(&name, bytes.clone())
@@ -268,7 +268,15 @@ pub fn write(
             w.exports(&s.exports)
             w.custom(&STARTS, starts_of(&native.starts))
             data := previous.map(fn(_p): n.global[n.session_data])
-            program := native.program(&s, &imports, data, l.p.threads, l.p.memory64, l.p.checked())?
+            program := native.program(
+                &s,
+                &imports,
+                data,
+                l.p.threads,
+                l.p.memory64,
+                l.p.checked(),
+                l.p.os_memory,
+            )?
             w.custom(&PROGRAM, program)
         .None => w.program(l, &s, &imports, previous, replace(&mut code.bytes, bytes_out(0)).done())
     if !code.lines.is_empty():
@@ -286,6 +294,7 @@ pub fn write(
         .Some(base) =>
             base.module = w.out.clone()
             base.memory64 = l.p.memory64
+            base.os_memory = l.p.os_memory
             base.threads = l.p.threads
             base.pages = s.memory.pages
             base.first = u32(s.imports.len())
@@ -385,7 +394,7 @@ fn outside(l: &Linker, s: &Settled, previous: (&Session)?) -> List[Outside]:
                 what := What.Function(n.functions[n.index[*id]])
                 out.push(Outside { module: i.module.clone(), name: i.name.clone(), what })
             _ => pass
-    if l.p.threads:
+    if l.p.threads && !l.p.os_memory:
         # All the pages that its addresses reach; an engine sets a lower limit.
         what := if l.p.memory64: What.Memory(7, 1, 262_144) else: .Memory(3, 1, 65_536)
         out.push(Outside { module: "hd:rt", name: "heap", what })
@@ -608,6 +617,7 @@ impl Code:
 ## The numbers that a module's code has for what a relocation names.
 pub trait Numbered:
     fn memory64(&self) -> bool
+    fn os_memory(&self) -> bool
     fn function(&self, id: u32) -> u32
     fn global(&self, id: u32) -> u32
     fn ty(&mut self, signature: u32) -> u32
@@ -650,6 +660,9 @@ struct Written['a]:
 impl['a] Numbered for Written['a]:
     fn memory64(&self) -> bool:
         self.l.p.memory64
+
+    fn os_memory(&self) -> bool:
+        self.l.p.os_memory
 
     fn function(&self, id: u32) -> u32:
         self.s.numbers.index[id]

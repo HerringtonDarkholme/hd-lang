@@ -14,17 +14,18 @@ use pkg.qbe.ops
 use pkg.qbe.rows
 use pkg.qbe.il.{Arg, F32, F64, I32, I64, Il, Site, V128, il}
 use pkg.qbe.layout.{
-    COPY,
-    DEADLINE,
-    EPOCH,
-    FILL,
     GO_ON,
     Layout,
     MEMORY_BOUNDS,
     PAST_64,
-    RAN,
     REACH_64,
-    RESULTS,
+    REL_COPY,
+    REL_DEADLINE,
+    REL_EPOCH,
+    REL_FILL,
+    REL_RAN,
+    REL_RESULTS,
+    STORE,
     TRAPS,
     result_places,
 }
@@ -119,6 +120,11 @@ pub struct Outer:
 ## The least place of an instruction that is written in place of a call. QBE
 ## keeps 29 bits of a place, of which the module and these have half each.
 pub let INLINED: u32 = 0x10000000
+
+## Marker `Odbgloc` base for PC-indexed hardware traps in native OS-memory mode
+## (`TRAP_LOC | trap_code` precedes `Jhlt`, consumed by `hd_engine::compile::link`
+## to populate `Code::traps` / patch ARM64 `udf` without touching `BELOW`).
+pub let TRAP_LOC: u32 = 0x70000000
 
 pub struct Func:
     pub env: *Env
@@ -421,10 +427,26 @@ impl Func:
         self.stop(trap, .None)
         self.label(go, self.ran)
 
-    ## Ends the block with a write that the engine knows. `next`, zero or one,
-    ## is added to the trap's code.
+    ## Ends the block with a write that the engine knows (or `ud2`/`udf` +
+    ## `TRAP_LOC` in native OS-memory mode). `next`, zero or one, is added to
+    ## the trap's code.
     pub fn stop(&mut self, trap: i64, next: Arg?) -> void:
         self.mark()
+        if self.env.module.os_memory:
+            match next:
+                .Some(next) =>
+                    let (one, zero) = (self.new_label(), self.new_label())
+                    self.branch(next, one, zero)
+                    self.label(zero, 0.0)
+                    self.il.at(TRAP_LOC | u32(trap))
+                    self.il.stop()
+                    self.label(one, 0.0)
+                    self.il.at(TRAP_LOC | u32(trap + 1))
+                    self.il.stop()
+                .None =>
+                    self.il.at(TRAP_LOC | u32(trap))
+                    self.il.stop()
+            return
         place := TRAPS + 16 * trap
         to := match next:
             .Some(next) =>
@@ -437,6 +459,11 @@ impl Func:
             .None => self.place(place)
         self.il.store(ops.STOREB, .Const(0), to)
         self.il.stop()
+
+    ## The byte offset from `self.heap` (`r15`/`x28`) of store field `rel`:
+    ## positive `rel` in compact `VmCtx` mode, `STORE + rel` below linear memory.
+    pub fn store_off(&self, rel: i64) -> i64:
+        if self.env.module.os_memory: rel else: STORE + rel
 
     ## The address `offset` from the heap's.
     pub fn place(&mut self, offset: i64) -> Arg:
@@ -523,14 +550,14 @@ impl Func:
     ## drops the load of the address where it writes the copy out.
     pub fn copy(&mut self, to: Arg, from: Arg, size: Arg) -> void:
         self.mark()
-        at := self.place(COPY)
+        at := self.place(self.store_off(REL_COPY))
         callee := self.load(I64, ops.LOAD, at)
         self.il.move_call(callee, &[(I64, to), (I64, from), (I64, size)])
 
     ## Writes `byte` into `size` bytes from `to` on.
     pub fn fill(&mut self, to: Arg, byte: Arg, size: Arg) -> void:
         self.mark()
-        callee := self.field(FILL)
+        callee := self.field(self.store_off(REL_FILL))
         self.il.call(.None, callee, &[(I64, to), (I32, byte), (I64, size)])
 
     ## Has the engine do `request` for the instance.
@@ -544,17 +571,26 @@ impl Func:
         self.il.call(.Some((to, I64)), .Request(request), &given)
         .Tmp(to)
 
+    ## Has the engine do an OS request (`OsAlloc`, `OsFree`, `OsWait`, `OsNotify`)
+    ## without prepending an instance index (`crates/hd_engine/src/call.rs`).
+    pub fn os_request(&mut self, request: u32, args: List[Arg]) -> Arg:
+        self.mark()
+        given := [for arg in &args => (I64, *arg)]
+        to := self.temporary()
+        self.il.call(.Some((to, I64)), .Request(request), &given)
+        .Tmp(to)
+
     ## Orders the accesses of memory before it and after it. Any locked operation
     ## does, and nothing reads this one's place.
     pub fn fence(&mut self) -> void:
-        at := self.place(RESULTS)
+        at := self.place(self.store_off(REL_RESULTS))
         _ := self.two(I64, ops.ATADD64, .Const(0), at)
 
     ## Asks the engine whether to go on, if its epoch passed the deadline.
     pub fn check_epoch(&mut self) -> void:
-        place := self.field(EPOCH)
+        place := self.field(self.store_off(REL_EPOCH))
         now := self.one(I64, ops.LOAD, place)
-        deadline := self.field(DEADLINE)
+        deadline := self.field(self.store_off(REL_DEADLINE))
         past := self.two(I32, ops.CUGEL, now, deadline)
         let (ask, go) = (self.new_label(), self.new_label())
         self.il.branch(past, ask, go)
@@ -573,7 +609,7 @@ impl Func:
 
     ## Counts the instructions since the last time, which run together.
     pub fn count(&mut self) -> void:
-        place := self.place(RAN)
+        place := self.place(self.store_off(REL_RAN))
         before := self.one(I64, ops.LOAD, place)
         after := self.two(I64, ops.ADD, before, .Const(self.passed))
         self.il.store(ops.STOREL, after, place)
@@ -797,7 +833,7 @@ impl Func:
         for k in 0..places.len():
             match places[k]:
                 .Some(place) =>
-                    to := self.place(RESULTS + place)
+                    to := self.place(self.store_off(REL_RESULTS) + place)
                     self.put(self.stack[from + 1 + k], to)
                 .None => pass
         for k in 0..places.len():
@@ -928,7 +964,7 @@ impl Func:
             ty := of.results[k + 1]
             match places[k]:
                 .Some(place) =>
-                    from := self.place(RESULTS + place)
+                    from := self.place(self.store_off(REL_RESULTS) + place)
                     self.take(ty, from)
                 .None =>
                     to := self.temporary()

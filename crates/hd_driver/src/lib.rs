@@ -1446,7 +1446,7 @@ fn encode_driver_request(
         packages.doc_scopes,
         packages.c_tables,
         packages.lints,
-        packages.wasm_target == WasmTarget::Wasm64,
+        packages.wasm_target.is_64(),
         build_profile == BuildProfile::Release,
         checked,
         report,
@@ -1469,9 +1469,10 @@ fn encode_driver_request(
         packages.grants.is_some(),
         packages.query.is_some(),
         packages.host_packages.iter().any(HostPackage::lists),
-        packages.target == EngineTarget::Native,
+        packages.target == EngineTarget::Native || packages.wasm_target.is_os_memory(),
         packages.level == OptLevel::Optimized,
         render_tir,
+        packages.wasm_target.is_os_memory(),
     ];
     let flags: u32 = flag_bits
         .into_iter()
