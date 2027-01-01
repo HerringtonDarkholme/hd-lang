@@ -12,8 +12,8 @@
 ##
 ## | Job | Operands | Answer |
 ## | --- | --- | --- |
-## | 1 start | now, root, process id: u32, program hash, configuration | refusal, then the run's id: text |
-## | 5 resume | now, root, id: text, has_native: u8, 0 and providers or 1 and err | refusal, then replaying |
+## | 1 start | now, root, process id: u32, program hash, configuration [, artifact: u8] | refusal, then the run's id: text |
+## | 5 resume | now, root, id: text, has_native: u8, 0 and providers or 1 and err [, artifact: u8] | refusal, then replaying |
 ## | 7 repairs | now | replaying, one past the largest handle, repairs, lost handles |
 ## | 8 site | in a step, module, name | the import's site: u32, and whether the host does all its calls |
 ## | 9 before | now, scope, polls: u64, site, part, request: rest | replaying, what the host does |
@@ -38,7 +38,7 @@ use pkg.durable.journal.Rows
 use pkg.durable.machine.Host
 use pkg.durable.replay.{Stop, Waited}
 use pkg.durable.rows.{End, Event, FORMAT, Names, Panic, Scope}
-use pkg.durable.runs.{Config, Refused, journal_of, open, parse_id, publish}
+use pkg.durable.runs.{Artifact, Config, Refused, journal_of, open_for, parse_id, publish}
 use pkg.durable.session.{
     Event as SessionEvent,
     KIND_ABORT,
@@ -115,6 +115,8 @@ let WAITED_CANCEL: u8 = 1
 let WAITED_DIVERGED: u8 = 2
 let END_EXIT: u8 = 0
 let END_PANIC: u8 = 1
+let ARTIFACT_WASM: u8 = 0
+let ARTIFACT_NATIVE: u8 = 1
 
 ## The state between the jobs of one instance.
 pub struct Jobs:
@@ -160,7 +162,15 @@ fn read_maybe[T](r: &mut Reader, read: fn(&mut Reader) -> T) -> T?:
 fn read_texts(r: &mut Reader) -> List[string]:
     [for _ in 0..r.count() => r.str()]
 
-fn read_config(r: &mut Reader, origin_ns: u64) -> Config:
+fn read_artifact(tag: u8) -> Artifact?:
+    if tag == ARTIFACT_WASM: .Some(.Wasm) else if tag == ARTIFACT_NATIVE: .Some(.Native) else: .None
+
+fn artifact_tag(artifact: Artifact) -> u8:
+    match artifact:
+        .Wasm => ARTIFACT_WASM
+        .Native => ARTIFACT_NATIVE
+
+fn read_config(r: &mut Reader, origin_ns: u64) -> Result[Config, string]:
     providers := read_texts(r)
     program := r.str()
     profile := r.str()
@@ -171,22 +181,30 @@ fn read_config(r: &mut Reader, origin_ns: u64) -> Config:
     args := read_texts(r)
     cwd := r.str()
     package := read_maybe(r, fn(r): r.str())
-    Config {
-        journal: FORMAT,
-        abi: RUNTIME_ABI_REVISION,
-        providers,
-        program,
-        profile,
-        engine,
-        limits,
-        consent,
-        time_limit_ms,
-        args,
-        cwd,
-        package,
-        entry: read_maybe(r, fn(r): r.str()),
-        origin_ns,
-    }
+    entry := read_maybe(r, fn(r): r.str())
+    artifact := if r.at_end():
+        Artifact.Wasm
+    else:
+        read_artifact(r.u8()).ok_or("a durable job is malformed")?
+    .Ok(
+        Config {
+            journal: FORMAT,
+            abi: RUNTIME_ABI_REVISION,
+            providers,
+            program,
+            artifact,
+            profile,
+            engine,
+            limits,
+            consent,
+            time_limit_ms,
+            args,
+            cwd,
+            package,
+            entry,
+            origin_ns,
+        },
+    )
 
 fn put_flag(w: &mut Writer, flag: bool) -> void:
     w.u8(if flag: 1 else: 0)
@@ -223,6 +241,8 @@ fn put_config(w: &mut Writer, config: &Config) -> void:
     w.str(config.cwd)
     put_maybe(w, config.package)
     put_maybe(w, config.entry)
+    if config.artifact != .Wasm:
+        w.u8(artifact_tag(config.artifact))
 
 fn put_panic(w: &mut Writer, why: &Panic) -> void:
     w.str(why.category)
@@ -358,7 +378,7 @@ impl Jobs:
         let mut w = writer()
         kind := r.u8()
         match kind:
-            _ if kind == OP_START => self.start(&mut r, &mut w)
+            _ if kind == OP_START => self.start(&mut r, &mut w)?
             _ if kind == OP_RESUME => self.resume(&mut r, &mut w)?
             _ if kind == OP_ROWS =>
                 let (root, id) = read_run(&mut r)?
@@ -374,12 +394,14 @@ impl Jobs:
             return .Err("a durable job is malformed")
         .Ok(w.bytes)
 
-    fn start(&mut self, r: &mut Reader, w: &mut Writer) -> void:
+    fn start(&mut self, r: &mut Reader, w: &mut Writer) -> Result[void, string]:
         now := read_now(r)
         root := r.str()
         process := r.u32()
         program := r.hash()
-        config := read_config(r, now.wall)
+        config := read_config(r, now.wall)?
+        if !r.ok():
+            return .Err("a durable job is malformed")
         id := id_of(now.wall, process, config.cwd)
         match publish(self.host, root, id, program, &config, &now):
             .Ok(engine) =>
@@ -387,6 +409,7 @@ impl Jobs:
                 w.str(id.hex())
                 self.engine = .Some(engine)
             .Err(why) => put_refusal(w, why)
+        .Ok(())
 
     fn resume(&mut self, r: &mut Reader, w: &mut Writer) -> Result[void, string]:
         now := read_now(r)
@@ -396,7 +419,13 @@ impl Jobs:
             .Ok(read_texts(r))
         else:
             .Err(r.str()))
-        run := match open(self.host, root, id):
+        expected := if r.at_end():
+            Artifact.Wasm
+        else:
+            read_artifact(r.u8()).ok_or("a durable job is malformed")?
+        if !r.ok():
+            return .Err("a durable job is malformed")
+        run := match open_for(self.host, root, id, expected):
             .Ok(run) => run
             .Err(why) =>
                 put_refusal(w, why)
@@ -857,6 +886,17 @@ tests:
         put_texts(&mut w, &providers)
         w.bytes
 
+    fn resume_job_for(id: string, providers: List[string], artifact: Artifact) -> List[u8]:
+        let mut w = job(OP_RESUME)
+        put_now(&mut w)
+        w.str("/srv")
+        w.str(id)
+        w.u8(1)
+        w.u8(0)
+        put_texts(&mut w, &providers)
+        w.u8(artifact_tag(artifact))
+        w.bytes
+
     # What a job answers with these bytes, then this text.
     fn says(bytes: &List[u8], text: string) -> List[u8]:
         let mut w = writer()
@@ -897,3 +937,52 @@ tests:
         let (run, _) = started(process)
         let mut run = run
         assert_equal(run.answer([OP_STEP, 0]), .Err("a durable job is malformed"))
+
+    it("starts, replays, and isolates a `program.native` run over the job wire"):
+        native_bytes := "HDNATIV2 native job payload".to_utf8()
+        let mut files = model()
+        files.program = native_bytes.clone()
+        proc := box(Process { files })
+        native_cfg := Config { ...sample(), artifact: .Native, engine: "native" }
+        let mut w = job(OP_START)
+        put_now(&mut w)
+        w.str("/srv")
+        w.u32(9)
+        w.hash(xxh3_128(&native_bytes))
+        put_config(&mut w, &native_cfg)
+        let mut run = stage(proc)
+        let mut r = reader(run.answer(w.bytes).unwrap())
+        assert_equal(r.u8(), REFUSAL_OK)
+        id := r.str()
+        assert(r.ok() && r.at_end())
+        assert_equal(run.answer(site()), .Ok([0, 0, 0, 0, 0]))
+        assert_equal(
+            run.answer(call(OP_BEFORE, "HOST")),
+            .Ok([0, BEFORE_DISPATCH, 1, 0, 0, 0, 0, 0, 0, 0]),
+        )
+        assert_equal(run.answer(call(OP_AFTER, "ok")), .Ok([]))
+        proc.files = proc.files.crash(false)
+
+        # A legacy / Wasm resume (omitted or explicit ARTIFACT_WASM) refuses the
+        # `program.native` run cleanly.
+        let mut wasm_r = reader(stage(proc).answer(resume_job(id, ["a.b"])).unwrap())
+        assert_equal(wasm_r.u8(), REFUSAL_BECAUSE)
+        assert(wasm_r.str().contains("program.native"))
+
+        # Resuming with ARTIFACT_NATIVE reloads `program.native` and replays.
+        proc.files.program = []
+        let mut again = stage(proc)
+        assert_equal(again.answer(resume_job_for(id, ["a.b"], .Native)), .Ok([REFUSAL_OK, 1]))
+        assert_equal(&proc.files.program, &native_bytes)
+        assert_equal(again.answer(site()), .Ok([0, 0, 0, 0, 0]))
+        assert_equal(again.answer(call(OP_BEFORE, "HOST")), .Ok([0, BEFORE_SERVE, 111, 107]))
+
+        # A `program.wasm` run refused under ARTIFACT_NATIVE.
+        wasm_proc := process()
+        let (_, wasm_id) = started(wasm_proc)
+        wasm_proc.files = wasm_proc.files.crash(false)
+        let mut nat_r = reader(
+            stage(wasm_proc).answer(resume_job_for(wasm_id, ["a.b"], .Native)).unwrap(),
+        )
+        assert_equal(nat_r.u8(), REFUSAL_BECAUSE)
+        assert(nat_r.str().contains("program.wasm"))
