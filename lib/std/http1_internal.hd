@@ -1,0 +1,1261 @@
+## HTTP/1.1 messages as bytes: heads, the length of a body, and its parts.
+
+# The rules are RFC 9112 (message syntax) and RFC 9110 (fields). Nothing here reads or
+# writes: bytes go in ([`Inbox.push`]) and parts of messages come out, or the bytes of
+# one come out. So a socket, TLS records or a test are the same to it.
+#
+# A message with two readings is a way to smuggle a request past a proxy, so each
+# such message is refused and never repaired (RFC 9112 §11.2): a line that does not end
+# in CR LF, a folded field, a space before the colon, a length beside chunks, two
+# lengths, a coding after `chunked`.
+#
+# Prior art: llhttp (Node) in its strict form, whose rules these are but for the Host
+# rule, which is Node's own `requireHostHeader`; httparse and hyper's `proto/h1`, whose
+# body decoder this one follows; and Go's `net/http`, whose count of a chunked body's
+# extra bytes closed CVE-2023-39326.
+use std.collections.Set
+use std.mem.replace
+use std.rt.{bytes_at, bytes_index_set, bytes_len, bytes_slice, find_byte}
+use std.text.StringBuilder
+
+## Why bytes are not a message, or a message can't be bytes.
+@error
+@derive(Debug, Eq)
+pub enum Fault:
+    @error("malformed HTTP message: $what")
+    Syntax(what: string)
+    ## A head, a chunk's line or the trailers took more than the limit.
+    @error("the head of the HTTP message is too large")
+    TooLarge
+    @error("unsupported HTTP version")
+    Version
+    @error("an HTTP/1.1 request has exactly one Host field")
+    Host
+    @error("invalid Content-Length")
+    Length
+    @error("unsupported Transfer-Encoding")
+    Coding
+    @error("the length of the HTTP message is ambiguous")
+    Framing
+    @error("malformed chunk in the HTTP message")
+    Chunk
+    ## The connection ended inside a message.
+    @error("the HTTP message ended too early")
+    Cut
+    ## A field that would end its line or the head, or whose name is no name.
+    @error("invalid HTTP field: $name")
+    Field(name: string)
+    ## More or fewer bytes written than the head said.
+    @error("the HTTP body does not have the length of its head")
+    Body
+
+impl Fault:
+    ## The status with which a server answers such a request.
+    pub fn status(&self) -> u16:
+        match self:
+            .TooLarge => 431
+            .Version => 505
+            .Coding => 501
+            _ => 400
+
+## How the end of a body is found.
+@derive(Debug, Eq)
+pub enum Framing:
+    None
+    Length(bytes: u64)
+    Chunked
+    ## Only of a response: the body ends with the connection.
+    UntilClose
+    ## What follows the head is another protocol (`101`, or `CONNECT` accepted).
+    Tunnel
+
+## The head of a request.
+pub struct RequestHead:
+    pub method: string
+    ## As it was sent. Which of the four forms of a target it has is not looked at.
+    pub target: string
+    ## The 1 of `HTTP/1.1`, or 0.
+    pub minor: u8
+    ## In order, with the names as they were sent.
+    pub fields: List[(string, string)]
+    pub framing: Framing
+    ## Whether the sender lets another request follow on the connection.
+    pub keep_alive: bool
+    ## Whether the sender waits for `100 Continue` before it sends the body.
+    pub expects_continue: bool
+
+## The head of a response. One with a status from 100 to 199 but 101 is not the answer
+## yet: another head follows it.
+pub struct ResponseHead:
+    pub status: u16
+    pub reason: string
+    pub minor: u8
+    pub fields: List[(string, string)]
+    pub framing: Framing
+    pub keep_alive: bool
+
+# --- Bytes that came ---
+
+## The bytes that came on a connection and no one took yet.
+##
+## Cost: each byte is looked at once for the end of its line, however few come at a
+## time, and moved at most twice. The chunks of a long body go through uncopied.
+pub struct Inbox:
+    bytes: List[u8]
+    # What was taken ends here.
+    at: usize
+    # The line being looked for starts here, and no line feed is before `seen`.
+    line: usize
+    seen: usize
+    # Bytes of empty lines before the head that is being read.
+    skipped: usize
+
+impl Inbox:
+    pub fn new() -> Inbox:
+        Inbox { bytes: [], at: 0, line: 0, seen: 0, skipped: 0 }
+
+    ## How many bytes wait.
+    pub fn len(&self) -> usize:
+        self.bytes.len() - self.at
+
+    ## Whether the connection may end here without cutting a message, if none of one was
+    ## taken.
+    pub fn is_empty(&self) -> bool:
+        self.len() == 0
+
+    ## Adds bytes that came.
+    pub fn push(&mut self, mut chunk: List[u8]) -> void:
+        # Moves no more bytes than were taken since the last move.
+        if self.at >= self.len():
+            at := self.at
+            if self.is_empty():
+                self.bytes = []
+            else:
+                _ := self.bytes.drain(0..at)
+            self.at = 0
+            self.line -= at
+            self.seen -= at
+        if self.bytes.is_empty():
+            self.bytes = chunk
+        else:
+            self.bytes.append(&mut chunk)
+
+    ## Takes at most `most` bytes, whatever they are; empty if none wait.
+    pub fn take(&mut self, most: usize) -> List[u8]:
+        if self.at == 0 && self.bytes.len() <= most:
+            self.go(0)
+            return replace(&mut self.bytes, [])
+        to := self.at + self.len().min(most)
+        part := self.bytes.slice(self.at, to)
+        self.go(to)
+        part
+
+    fn go(&mut self, to: usize) -> void:
+        self.at = to
+        self.line = to
+        self.seen = to
+
+    # Ends the line that starts at `line` if its end came, and says whether it is empty.
+    # It must end within `most` bytes of `at`.
+    fn next_line(&mut self, most: usize) -> Result[bool?, Fault]:
+        to := self.at + self.len().min(most)
+        end := find_byte(&self.bytes, self.seen, to, 10)
+        if end == to:
+            self.seen = to
+            return if to - self.at == most: .Err(.TooLarge) else: .Ok(.None)
+        if end == self.line || self.bytes[end - 1] != 13:
+            return .Err(.Syntax("a line feed with no carriage return"))
+        empty := end - 1 == self.line
+        self.line = end + 1
+        self.seen = end + 1
+        .Ok(.Some(empty))
+
+    # Takes the lines up to an empty one, with it, if all came. Together they have at
+    # most `most` bytes. `leading` empty lines are stepped over and count too (RFC 9112
+    # §2.2).
+    fn section(&mut self, most: usize, leading: bool) -> Result[string?, Fault]:
+        while true:
+            let .Some(empty) = self.next_line(most - self.skipped)? else:
+                return .Ok(.None)
+            if !empty:
+                continue
+            if leading && self.line - self.at == 2:
+                self.skipped += 2
+                self.go(self.line)
+                continue
+            # Only the value of a field may hold a byte above 127: the rest refuses what
+            # such a byte turns into.
+            text := string::from_utf8_lossy(self.bytes.slice(self.at, self.line))
+            self.go(self.line)
+            self.skipped = 0
+            return .Ok(.Some(text))
+
+    ## Takes the head of a request of at most `limit` bytes; `.None` if its end has not
+    ## come yet. After a fault the connection has no next message.
+    pub fn request(&mut self, limit: usize) -> Result[RequestHead?, Fault]:
+        let .Some(text) = self.section(limit, leading=true)? else:
+            return .Ok(.None)
+        .Ok(.Some(request_of(text)?))
+
+    ## Takes the head of the response to a request of method `method`, as
+    ## [`Inbox.request`] does. Without the method no one can tell whether a body follows.
+    pub fn response(&mut self, method: string, limit: usize) -> Result[ResponseHead?, Fault]:
+        let .Some(text) = self.section(limit, leading=true)? else:
+            return .Ok(.None)
+        .Ok(.Some(response_of(text, method)?))
+
+# --- Heads ---
+
+# Sets of bytes, as four words (`bytes_index_set`).
+# All but the characters of a token.
+let NOT_TOKEN_0: u64 = 0xFC009305FFFFFFFF
+let NOT_TOKEN_1: u64 = 0xA800000038000001
+# The control characters but the tab.
+let CONTROL_0: u64 = 0xFFFFFDFF
+let CONTROL_1: u64 = 0x8000000000000000
+# All but the visible characters of ASCII.
+let HIDDEN_0: u64 = 0x1FFFFFFFF
+let ALL: u64 = 0xFFFFFFFFFFFFFFFF
+
+fn token_end(text: string, from: usize) -> usize:
+    bytes_index_set(text, from, NOT_TOKEN_0, NOT_TOKEN_1, ALL, ALL)
+
+fn control(text: string, from: usize) -> usize:
+    bytes_index_set(text, from, CONTROL_0, CONTROL_1, 0, 0)
+
+fn hidden(text: string, from: usize) -> usize:
+    bytes_index_set(text, from, HIDDEN_0, CONTROL_1, ALL, ALL)
+
+fn is_token(text: string) -> bool:
+    text != "" && token_end(text, 0) == bytes_len(text)
+
+# The end of the line that `from` is in. The text ends in an empty line, and each of its
+# line feeds has a carriage return before it, so only one alone can stop this.
+fn line_end(text: string, from: usize) -> Result[usize, Fault]:
+    end := control(text, from)
+    if bytes_at(text, end) != 13 || bytes_at(text, end + 1) != 10:
+        return .Err(.Syntax("a control character"))
+    .Ok(end)
+
+fn minor_of(version: string) -> Result[u8, Fault]:
+    match version:
+        "HTTP/1.1" => .Ok(1)
+        "HTTP/1.0" => .Ok(0)
+        _ =>
+            .Err(if other_version(version): .Version else: .Syntax("no HTTP version"))
+
+fn other_version(text: string) -> bool:
+    (
+        bytes_len(text) == 8
+        && text.starts_with("HTTP/")
+        && is_digit(bytes_at(text, 5))
+        && bytes_at(text, 6) == 46
+        && is_digit(bytes_at(text, 7))
+    )
+
+fn is_digit(byte: u8) -> bool:
+    byte >= 48 && byte <= 57
+
+fn request_of(text: string) -> Result[RequestHead, Fault]:
+    method_end := token_end(text, 0)
+    if method_end == 0 || bytes_at(text, method_end) != 32:
+        return .Err(.Syntax("no method"))
+    target_end := hidden(text, method_end + 1)
+    if target_end == method_end + 1 || bytes_at(text, target_end) != 32:
+        return .Err(.Syntax("no target"))
+    end := line_end(text, target_end + 1)?
+    minor := minor_of(bytes_slice(text, target_end + 1, end))?
+    fields := fields_of(text, end + 2)?
+    told := told_by(&fields)?
+    if told.hosts > 1 || told.hosts == 0 && minor == 1:
+        return .Err(.Host)
+    framing := if told.coded:
+        # A sender of 1.0 does not know chunks, so something between changed the message.
+        if minor == 0 || told.length.is_some():
+            return .Err(.Framing)
+        chunked(&told.codings)?
+        Framing.Chunked
+    else:
+        match told.length:
+            .Some(length) => Framing.Length(length)
+            .None => Framing.None
+    .Ok(
+        RequestHead {
+            method: bytes_slice(text, 0, method_end),
+            target: bytes_slice(text, method_end + 1, target_end),
+            minor,
+            fields,
+            framing,
+            keep_alive: told.keeps(minor),
+            expects_continue: told.expects_continue && minor == 1,
+        },
+    )
+
+fn response_of(text: string, method: string) -> Result[ResponseHead, Fault]:
+    end := line_end(text, 0)?
+    line := bytes_slice(text, 0, end)
+    size := bytes_len(line)
+    minor := minor_of(bytes_slice(line, 0, size.min(8)))?
+    # The space after the status is often left out with the reason.
+    if size < 12 || bytes_at(line, 8) != 32 || size > 12 && bytes_at(line, 12) != 32:
+        return .Err(.Syntax("no status"))
+    let .Some(status) = number(bytes_slice(line, 9, 12)) else:
+        return .Err(.Syntax("no status"))
+    if status < 100:
+        return .Err(.Syntax("no status"))
+    fields := fields_of(text, end + 2)?
+    told := told_by(&fields)?
+    framing := framing_of(u16(status), method, &told)?
+    # Chunks win over a length (RFC 9112 §6.3), but what follows is not to be trusted,
+    # nor is a sender of 1.0 that has chunks.
+    sure := !told.coded || told.length.is_none() && minor == 1
+    last := framing == .UntilClose || framing == .Tunnel
+    .Ok(
+        ResponseHead {
+            status: u16(status),
+            reason: bytes_slice(line, size.min(13), size),
+            minor,
+            fields,
+            framing,
+            keep_alive: sure && !last && told.keeps(minor),
+        },
+    )
+
+# The body of a response (RFC 9112 §6.3), in the order of its rules.
+fn framing_of(status: u16, method: string, told: &Told) -> Result[Framing, Fault]:
+    if status == 101 || method == "CONNECT" && status / 100 == 2:
+        return .Ok(.Tunnel)
+    if method == "HEAD" || bodiless(status) || status == 304:
+        return .Ok(.None)
+    if told.coded:
+        chunked(&told.codings)?
+        return .Ok(.Chunked)
+    match told.length:
+        .Some(length) => .Ok(.Length(length))
+        .None => .Ok(.UntilClose)
+
+# Whether no response of this status has a body or says how long one is.
+fn bodiless(status: u16) -> bool:
+    status < 200 || status == 204
+
+# The fields of the lines from `from` up to the empty one that ends the text.
+fn fields_of(text: string, from: usize) -> Result[List[(string, string)], Fault]:
+    last := bytes_len(text) - 2
+    let mut fields: List[(string, string)] = []
+    let at = from
+    while at < last:
+        # A folded line starts with a space, and so has no name.
+        colon := token_end(text, at)
+        if colon == at || bytes_at(text, colon) != 58:
+            return .Err(.Syntax("no field name before a colon"))
+        end := line_end(text, colon + 1)?
+        fields.push((bytes_slice(text, at, colon), trimmed(text, colon + 1, end)))
+        at = end + 2
+    .Ok(fields)
+
+# The text without the spaces and tabs at its ends, which are the only ones that count.
+fn trimmed(text: string, from: usize, to: usize) -> string:
+    let (start, end) = (from, to)
+    while start < end && is_blank(bytes_at(text, start)):
+        start += 1
+    while start < end && is_blank(bytes_at(text, end - 1)):
+        end -= 1
+    bytes_slice(text, start, end)
+
+fn is_blank(byte: u8) -> bool:
+    byte == 32 || byte == 9
+
+# What the fields say of the message and the connection.
+struct Told:
+    length: u64?
+    # Whether `Transfer-Encoding` is there, and the codings that it names.
+    coded: bool
+    codings: List[string]
+    close: bool
+    keep: bool
+    hosts: usize
+    expects_continue: bool
+
+impl Told:
+    fn keeps(&self, minor: u8) -> bool:
+        !self.close && (minor == 1 || self.keep)
+
+fn told_by(fields: &List[(string, string)]) -> Result[Told, Fault]:
+    let mut told = Told {
+        length: .None,
+        coded: false,
+        codings: [],
+        close: false,
+        keep: false,
+        hosts: 0,
+        expects_continue: false,
+    }
+    for (name, value) in fields:
+        if name.eq_ignore_ascii_case("content-length"):
+            # One number, which may be said again (RFC 9110 §8.6).
+            for part in value.split(","):
+                length := number(trimmed(part, 0, bytes_len(part)))
+                if length.is_none() || told.length.is_some() && told.length != length:
+                    return .Err(.Length)
+                told.length = length
+        else if name.eq_ignore_ascii_case("transfer-encoding"):
+            told.coded = true
+            told.codings.extend(listed(value))
+        else if name.eq_ignore_ascii_case("connection"):
+            for option in listed(value):
+                told.close = told.close || option.eq_ignore_ascii_case("close")
+                told.keep = told.keep || option.eq_ignore_ascii_case("keep-alive")
+        else if name.eq_ignore_ascii_case("host"):
+            told.hosts += 1
+        else if name.eq_ignore_ascii_case("expect"):
+            told.expects_continue = value.eq_ignore_ascii_case("100-continue")
+    .Ok(told)
+
+# The elements of a list in a field's value. Empty ones count for nothing (RFC 9110
+# §5.6.1).
+fn listed(value: string) -> List[string]:
+    let mut out: List[string] = []
+    for part in value.split(","):
+        element := trimmed(part, 0, bytes_len(part))
+        if element != "":
+            out.push(element)
+    out
+
+# The number that the digits say, if there are digits alone and it fits.
+fn number(text: string) -> u64?:
+    size := bytes_len(text)
+    if size == 0:
+        return .None
+    let value: u64 = 0
+    for at in 0..size:
+        byte := bytes_at(text, at)
+        if !is_digit(byte):
+            return .None
+        digit := u64(byte - 48)
+        if value > (ALL - digit) / 10:
+            return .None
+        value = value * 10 + digit
+    .Some(value)
+
+# Whether `chunked` is the one coding. Another before it could be known and is not; any
+# other order has no length that two readers agree on.
+fn chunked(codings: &List[string]) -> Result[void, Fault]:
+    first := codings.position(fn(coding): coding.eq_ignore_ascii_case("chunked"))
+    if first.is_none() || first != .Some(codings.len() - 1):
+        return .Err(.Framing)
+    if codings.len() > 1: .Err(.Coding) else: .Ok(())
+
+# --- Bodies that come ---
+
+## What [`Body.next`] found.
+pub enum Part:
+    Data(bytes: List[u8])
+    ## The end, with the fields after a chunked body. They are not fields of the head:
+    ## one that says how long the message is, or who sent it, would come too late.
+    End(trailers: List[(string, string)])
+    ## The next bytes have to come first.
+    More
+
+enum Step:
+    Length(left: u64)
+    Size
+    Data(left: u64)
+    # The line's end after the data of a chunk.
+    After
+    Trailers
+    UntilClose
+    Done
+
+## The body of one message, as its bytes come.
+pub struct Body:
+    step: Step
+    # How many bytes chunks may spend on what is no data and no size.
+    spare: usize
+
+# The digits of the largest size, and the end of its line.
+SIZE_LINE := 18
+
+impl Body:
+    ## The body after a head with `framing`. Chunks' extensions and the trailers may take
+    ## `limit` bytes of it in all, so that a body of them alone ends. After a head of a
+    ## [`Framing.Tunnel`] it gives what comes until the connection closes.
+    pub fn new(framing: Framing, limit: usize) -> Body:
+        step := match framing:
+            .None => Step.Done
+            .Length(0) => Step.Done
+            .Length(left) => Step.Length(left)
+            .Chunked => Step.Size
+            .UntilClose => Step.UntilClose
+            .Tunnel => Step.UntilClose
+        Body { step, spare: limit }
+
+    ## Takes the next part of the body from `inbox`, of at most `most` bytes, which is at
+    ## least 1. After [`Part.End`] the inbox is at the next message.
+    pub fn next(&mut self, inbox: &mut Inbox, most: usize) -> Result[Part, Fault]:
+        while true:
+            match self.step:
+                .Done => return .Ok(.End([]))
+                .UntilClose => return .Ok(data(inbox.take(most)))
+                .Length(left) =>
+                    bytes := inbox.take(least(left, most))
+                    rest := left - u64(bytes.len())
+                    self.step = if rest == 0: .Done else: .Length(rest)
+                    return .Ok(data(bytes))
+                .Data(left) =>
+                    bytes := inbox.take(least(left, most))
+                    rest := left - u64(bytes.len())
+                    self.step = if rest == 0: .After else: .Data(rest)
+                    return .Ok(data(bytes))
+                .Size =>
+                    let .Some(size) = self.size(inbox)? else:
+                        return .Ok(.More)
+                    self.step = if size == 0: .Trailers else: .Data(size)
+                .After =>
+                    if !after(inbox)?:
+                        return .Ok(.More)
+                    self.step = .Size
+                .Trailers =>
+                    # The empty line itself is free.
+                    let .Some(text) = inbox.section(self.spare + 2, leading=false)? else:
+                        return .Ok(.More)
+                    trailers := fields_of(text, 0)?
+                    self.step = .Done
+                    return .Ok(.End(trailers))
+
+    ## Says that no more bytes come after those in the inbox, and whether the body is
+    ## whole. Everything in the inbox must have been taken.
+    pub fn close(&self) -> Result[void, Fault]:
+        match self.step:
+            .Done => .Ok(())
+            .UntilClose => .Ok(())
+            _ => .Err(.Cut)
+
+    # Takes the line before a chunk, and gives the chunk's size.
+    fn size(&mut self, inbox: &mut Inbox) -> Result[u64?, Fault]:
+        if inbox.next_line(SIZE_LINE + self.spare)?.is_none():
+            return .Ok(.None)
+        bytes := &inbox.bytes
+        end := inbox.line - 2
+        let at = inbox.at
+        let size: u64 = 0
+        while at < end:
+            let .Some(digit) = hex_digit(bytes[at]) else:
+                break
+            if size >> 60 != 0:
+                return .Err(.Chunk)
+            size = size * 16 + digit
+            at += 1
+        if at == inbox.at:
+            return .Err(.Chunk)
+        while at < end && is_blank(bytes[at]):
+            at += 1
+        if at < end && bytes[at] != 59:
+            return .Err(.Chunk)
+        # Extensions mean nothing to anyone, but no control character hides in one.
+        while at < end:
+            if bytes[at] < 32 && bytes[at] != 9 || bytes[at] == 127:
+                return .Err(.Chunk)
+            at += 1
+        self.spare -= (inbox.line - inbox.at).saturating_sub(SIZE_LINE)
+        inbox.go(inbox.line)
+        .Ok(.Some(size))
+
+fn hex_digit(byte: u8) -> u64?:
+    match byte:
+        48..=57 => .Some(u64(byte - 48))
+        65..=70 => .Some(u64(byte - 55))
+        97..=102 => .Some(u64(byte - 87))
+        _ => .None
+
+fn data(bytes: List[u8]) -> Part:
+    if bytes.is_empty(): .More else: .Data(bytes)
+
+fn least(left: u64, most: usize) -> usize:
+    if left < u64(most): usize(left) else: most
+
+# Takes the line's end after a chunk's data. What else is there shows at its first byte.
+fn after(inbox: &mut Inbox) -> Result[bool, Fault]:
+    for (place, byte) in [(0, 13u8), (1, 10)]:
+        if inbox.len() == place:
+            return .Ok(false)
+        if inbox.bytes[inbox.at + place] != byte:
+            return .Err(.Chunk)
+    inbox.go(inbox.at + 2)
+    .Ok(true)
+
+# --- Messages to send ---
+
+## The framing of a body whose length is not known, for a reader of HTTP/1.`minor`.
+pub fn streamed(minor: u8) -> Framing:
+    if minor == 0: .UntilClose else: .Chunked
+
+## The head of a request. Fields of the connection and the body's length are this
+## function's to write, so those in `fields` are left out.
+pub fn request_head(
+    method: string,
+    target: string,
+    fields: &List[(string, string)],
+    framing: Framing,
+    keep_alive: bool,
+) -> Result[string, Fault]:
+    if !is_token(method):
+        return .Err(.Syntax("no method"))
+    if target == "" || hidden(target, 0) != bytes_len(target):
+        return .Err(.Syntax("no target"))
+    if fields.iter().filter(fn(field): field._0.eq_ignore_ascii_case("host")).count() != 1:
+        return .Err(.Host)
+    length := match framing:
+        # A server may wait for the body of a method that has one (RFC 9110 §8.6).
+        .None =>
+            if method == "POST" || method == "PUT" || method == "PATCH":
+                "content-length: 0\r\n"
+            else:
+                ""
+        .Length(bytes) => "content-length: $bytes\r\n"
+        .Chunked => "transfer-encoding: chunked\r\n"
+        _ => return .Err(.Framing)
+    connection := if keep_alive: "" else: "connection: close\r\n"
+    .Ok("$method $target HTTP/1.1\r\n${lines(fields)?}$length$connection\r\n")
+
+## The head of a response to a request of HTTP/1.`minor`, as [`request_head`] writes one.
+## To a `HEAD` request it says how long the body would be.
+pub fn response_head(
+    status: u16,
+    reason: string,
+    fields: &List[(string, string)],
+    framing: Framing,
+    keep_alive: bool,
+    minor: u8,
+) -> Result[string, Fault]:
+    if status < 100 || status > 999 || control(reason, 0) != bytes_len(reason):
+        return .Err(.Syntax("no status"))
+    length := match framing:
+        .None =>
+            if bodiless(status) || status == 304: "" else: "content-length: 0\r\n"
+        .Tunnel => return .Err(.Framing)
+        _ if bodiless(status) => return .Err(.Framing)
+        .Length(bytes) => "content-length: $bytes\r\n"
+        .Chunked if minor == 0 => return .Err(.Framing)
+        .Chunked => "transfer-encoding: chunked\r\n"
+        .UntilClose => ""
+    connection := if !keep_alive || framing == .UntilClose:
+        "connection: close\r\n"
+    else if minor == 0:
+        "connection: keep-alive\r\n"
+    else:
+        ""
+    .Ok("HTTP/1.1 $status $reason\r\n${lines(fields)?}$length$connection\r\n")
+
+# The fields as lines, without those of one connection (RFC 9110 §7.6.1).
+fn lines(fields: &List[(string, string)]) -> Result[string, Fault]:
+    # Names that `Connection` itself gives.
+    let mut named = Set::[string].new()
+    for (name, value) in fields:
+        if name.eq_ignore_ascii_case("connection"):
+            for option in listed(value):
+                _ := named.insert(option.to_ascii_lowercase())
+    out := StringBuilder::new()
+    for (name, value) in fields:
+        if !is_token(name) || control(value, 0) != bytes_len(value):
+            return .Err(.Field(name))
+        if of_connection(name) || !named.is_empty() && named.contains(&name.to_ascii_lowercase()):
+            continue
+        out.push(name)
+        out.push(": ")
+        out.push(value)
+        out.push("\r\n")
+    .Ok(out.build())
+
+fn of_connection(name: string) -> bool:
+    [
+        "connection",
+        "content-length",
+        "transfer-encoding",
+        "keep-alive",
+        "proxy-connection",
+        "te",
+        "trailer",
+        "upgrade",
+    ].any(fn(own): name.eq_ignore_ascii_case(*own))
+
+## Writes the body of a message whose head has `framing`.
+pub struct Outgoing:
+    chunked: bool
+    # How many bytes may still be written; `.None` if the head does not say.
+    left: u64?
+
+impl Outgoing:
+    pub fn new(framing: Framing) -> Outgoing:
+        let left: u64? = match framing:
+            .None => .Some(0)
+            .Length(bytes) => .Some(bytes)
+            _ => .None
+        Outgoing { chunked: framing == .Chunked, left }
+
+    ## What goes before and after the next `size` bytes of the body. They themselves are
+    ## not copied.
+    pub fn frame(&mut self, size: usize) -> Result[(string, string), Fault]:
+        match self.left:
+            .Some(left) if u64(size) > left => return .Err(.Body)
+            .Some(left) => self.left = .Some(left - u64(size))
+            .None => pass
+        # A chunk of no bytes would end the body.
+        if !self.chunked || size == 0:
+            return .Ok(("", ""))
+        .Ok(("${size:x}\r\n", "\r\n"))
+
+    ## What ends the body. Only a chunked one has `trailers`.
+    pub fn end(&mut self, trailers: &List[(string, string)]) -> Result[string, Fault]:
+        if self.left.unwrap_or(0) != 0 || !self.chunked && !trailers.is_empty():
+            return .Err(.Body)
+        self.left = .Some(0)
+        if !self.chunked:
+            return .Ok("")
+        self.chunked = false
+        .Ok("0\r\n${lines(trailers)?}\r\n")
+
+# The limit of the tests.
+LIMIT := 200
+
+tests:
+    use std.rt.address_of
+    use std.testing.{assert, assert_equal, it_prop}
+
+    fn show(fields: &List[(string, string)]) -> string:
+        fields.map(fn(field): "${field._0}=${field._1}").join(",")
+
+    fn ending(keep_alive: bool) -> string:
+        if keep_alive: "keep" else: "close"
+
+    # What a reader makes of a connection.
+    struct Reader:
+        inbox: Inbox
+        # The methods that the responses answer; for requests none.
+        asked: List[string]
+        body: Body
+        # Whether `body` has more to come.
+        reading: bool
+        said: List[string]
+        # Of the body that is being read.
+        text: string
+        stopped: bool
+
+    fn reader(asked: List[string]) -> Reader:
+        Reader {
+            inbox: Inbox::new(),
+            asked,
+            body: Body::new(.None, LIMIT),
+            reading: false,
+            said: [],
+            text: "",
+            stopped: false,
+        }
+
+    impl Reader:
+        fn starts(&mut self, said: string, framing: Framing) -> void:
+            self.said.push("$said ${debug(framing)}")
+            self.body = Body::new(framing, LIMIT)
+            self.reading = true
+
+        # Reads a head if its bytes are there.
+        fn head(&mut self) -> Result[bool, Fault]:
+            if self.asked.is_empty():
+                let .Some(head) = self.inbox.request(LIMIT)? else:
+                    return .Ok(false)
+                waits := if head.expects_continue: " waits" else: ""
+                self.starts(
+                    "${head.method} ${head.target} ${head.minor} ${show(&head.fields)} ${ending(head.keep_alive)}$waits",
+                    head.framing,
+                )
+                return .Ok(true)
+            let .Some(head) = self.inbox.response(self.asked[0], LIMIT)? else:
+                return .Ok(false)
+            if head.status >= 200:
+                _ := self.asked.remove(0)
+            self.starts(
+                "${head.status} ${head.reason}|${head.minor} ${show(&head.fields)} ${ending(head.keep_alive)}",
+                head.framing,
+            )
+            .Ok(true)
+
+        # Reads all that can be read.
+        fn read(&mut self) -> Result[void, Fault]:
+            while true:
+                if !self.reading:
+                    if !self.head()?:
+                        return .Ok(())
+                    continue
+                match self.body.next(&mut self.inbox, 7)?:
+                    .Data(bytes) =>
+                        assert(bytes.len() > 0 && bytes.len() <= 7)
+                        self.text = self.text + string::from_utf8_lossy(bytes)
+                    .End(trailers) =>
+                        self.said.push("<${self.text}> ${show(&trailers)}".trim_end())
+                        self.text = ""
+                        self.reading = false
+                    .More => return .Ok(())
+
+        fn push(&mut self, text: List[u8]) -> void:
+            if self.stopped:
+                return
+            self.inbox.push(text)
+            match self.read():
+                .Ok(_) => pass
+                .Err(fault) =>
+                    self.said.push("${debug(fault)}")
+                    self.stopped = true
+            # Nothing that came is looked at again.
+            assert(self.stopped || self.reading || self.inbox.seen == self.inbox.bytes.len())
+
+        # The connection ends.
+        fn close(mut self) -> string:
+            if self.stopped:
+                pass
+            else if self.reading:
+                self.said.push("<${self.text}> end ${debug(self.body.close())}")
+            else if !self.inbox.is_empty():
+                self.said.push("cut")
+            self.said.join("\n")
+
+    # What `text` says, which must not depend on how its bytes come.
+    fn heard(text: string, asked: List[string] = []) -> string:
+        bytes := text.to_utf8()
+        let mut whole = reader(asked.clone())
+        whole.push(bytes.clone())
+        said := whole.close()
+        let mut single = reader(asked.clone())
+        for byte in &bytes:
+            single.push([*byte])
+        assert_equal(single.close(), said, reason="byte by byte")
+        for cut in 1..bytes.len():
+            let mut halves = reader(asked.clone())
+            halves.push(bytes.slice(0, cut))
+            halves.push(bytes.slice(cut, bytes.len()))
+            assert_equal(halves.close(), said, reason="cut at $cut")
+        said
+
+    it("reads requests one after another"):
+        said := heard(
+            """GET /a?b=c HTTP/1.1\r
+Host: x\r
+Accept:\t a, b \t\r
+Empty:\r
+\r
+\r
+POST /form HTTP/1.1\r
+host: x\r
+Content-Length: 12\r
+Expect: 100-Continue\r
+\r
+hello, world\r
+PUT /up HTTP/1.1\r
+Host: x\r
+Transfer-Encoding: , Chunked\r
+\r
+5;a=b\r
+hello\r
+0A \r
+, chunks\r
+\r
+000\r
+Sum: 1\r
+Host: y\r
+\r
+OPTIONS * HTTP/1.0\r
+\r
+GET http://x/ HTTP/1.0\r
+Connection: upgrade, Keep-Alive\r
+\r
+DELETE /last HTTP/1.1\r
+Host: x\r
+Connection: close\r
+Content-Length: 0, 0\r
+\r
+""",
+        )
+        assert_equal(
+            said,
+            """GET /a?b=c 1 Host=x,Accept=a, b,Empty= keep Framing.None
+<>
+POST /form 1 host=x,Content-Length=12,Expect=100-Continue keep waits Framing.Length(bytes=12)
+<hello, world>
+PUT /up 1 Host=x,Transfer-Encoding=, Chunked keep Framing.Chunked
+<hello, chunks\r
+> Sum=1,Host=y
+OPTIONS * 0  close Framing.None
+<>
+GET http://x/ 0 Connection=upgrade, Keep-Alive keep Framing.None
+<>
+DELETE /last 1 Host=x,Connection=close,Content-Length=0, 0 close Framing.Length(bytes=0)
+<>""",
+        )
+
+    it("reads responses by what was asked"):
+        for (method, text, want) in [
+            (
+                "GET",
+                "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi",
+                "200 OK|1 Content-Length=2 keep Framing.Length(bytes=2)\n<hi>",
+            ),
+            (
+                "HEAD",
+                "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n",
+                "200 OK|1 Content-Length=2 keep Framing.None\n<>",
+            ),
+            (
+                "GET",
+                "HTTP/1.1 304 Not Modified\r\nContent-Length: 2\r\n\r\n",
+                "304 Not Modified|1 Content-Length=2 keep Framing.None\n<>",
+            ),
+            ("GET", "HTTP/1.1 204\r\n\r\n", "204 |1  keep Framing.None\n<>"),
+            (
+                "GET",
+                "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 204 \r\n\r\n",
+                "100 Continue|1  keep Framing.None\n<>\n204 |1  keep Framing.None\n<>",
+            ),
+            (
+                "GET",
+                "HTTP/1.1 200 OK\r\n\r\nall of it",
+                "200 OK|1  close Framing.UntilClose\n<all of it> end Result.Ok(())",
+            ),
+            (
+                "GET",
+                "HTTP/1.0 200 OK\r\nContent-Length: 1\r\n\r\nx",
+                "200 OK|0 Content-Length=1 close Framing.Length(bytes=1)\n<x>",
+            ),
+            (
+                "GET",
+                "HTTP/1.1 101 Go\r\nUpgrade: b\r\n\r\nbytes",
+                "101 Go|1 Upgrade=b close Framing.Tunnel\n<bytes> end Result.Ok(())",
+            ),
+            (
+                "CONNECT",
+                "HTTP/1.1 200 \r\nContent-Length: 1\r\n\r\nbytes",
+                "200 |1 Content-Length=1 close Framing.Tunnel\n<bytes> end Result.Ok(())",
+            ),
+            (
+                "CONNECT",
+                "HTTP/1.1 407 No\r\nContent-Length: 1\r\n\r\nx",
+                "407 No|1 Content-Length=1 keep Framing.Length(bytes=1)\n<x>",
+            ),
+            # Chunks win, and the connection ends with them.
+            (
+                "GET",
+                "HTTP/1.1 200 OK\r\nContent-Length: 9\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n0\r\n\r\n",
+                "200 OK|1 Content-Length=9,Transfer-Encoding=chunked close Framing.Chunked\n<x>",
+            ),
+            (
+                "GET",
+                "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhi",
+                "200 OK|1 Content-Length=5 keep Framing.Length(bytes=5)\n<hi> end Result.Err(Fault.Cut)",
+            ),
+            (
+                "GET",
+                "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n0\r\n",
+                "200 OK|1 Transfer-Encoding=chunked keep Framing.Chunked\n<x> end Result.Err(Fault.Cut)",
+            ),
+            ("GET", "HTTP/1.1 200 OK\r\nA: b", "cut"),
+            ("GET", "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n", "Fault.Coding"),
+            ("GET", "HTTP/2 200 OK\r\n\r\n", "Fault.Syntax(what=\"no HTTP version\")"),
+            ("GET", "HTTP/1.1 20 OK\r\n\r\n", "Fault.Syntax(what=\"no status\")"),
+            ("GET", "HTTP/1.1 2000\r\n\r\n", "Fault.Syntax(what=\"no status\")"),
+            ("GET", "HTTP/1.1 099 x\r\n\r\n", "Fault.Syntax(what=\"no status\")"),
+            ("GET", "ICY 200 OK\r\n\r\n", "Fault.Syntax(what=\"no HTTP version\")"),
+        ]:
+            assert_equal(heard(text, [method]), want, reason=text)
+
+    it("refuses a request that two readers would read in two ways"):
+        for (head, want) in [
+            (
+                "GET / HTTP/1.1\nHost: x\r\n\r\n",
+                "Fault.Syntax(what=\"a line feed with no carriage return\")",
+            ),
+            (
+                "GET / HTTP/1.1\r\nHost: x\n\r\n",
+                "Fault.Syntax(what=\"a line feed with no carriage return\")",
+            ),
+            (
+                "\nGET / HTTP/1.1\r\n\r\n",
+                "Fault.Syntax(what=\"a line feed with no carriage return\")",
+            ),
+            (
+                "GET / HTTP/1.1\r\nHost: x\rA: b\r\n\r\n",
+                "Fault.Syntax(what=\"a control character\")",
+            ),
+            ("GET / HTTP/1.1\r\nHost: x\0\r\n\r\n", "Fault.Syntax(what=\"a control character\")"),
+            (
+                "GET / HTTP/1.1\r\nHost: x\r\n folded\r\n\r\n",
+                "Fault.Syntax(what=\"no field name before a colon\")",
+            ),
+            (
+                "GET / HTTP/1.1\r\nHost : x\r\n\r\n",
+                "Fault.Syntax(what=\"no field name before a colon\")",
+            ),
+            (
+                "GET / HTTP/1.1\r\n: x\r\n\r\n",
+                "Fault.Syntax(what=\"no field name before a colon\")",
+            ),
+            (
+                "GET / HTTP/1.1\r\nHost\r\n\r\n",
+                "Fault.Syntax(what=\"no field name before a colon\")",
+            ),
+            (
+                "GET / HTTP/1.1\r\nHöst: x\r\n\r\n",
+                "Fault.Syntax(what=\"no field name before a colon\")",
+            ),
+            (
+                "GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\nTransfer-Encoding: chunked\r\n\r\n",
+                "Fault.Framing",
+            ),
+            (
+                "GET / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked, gzip\r\n\r\n",
+                "Fault.Framing",
+            ),
+            (
+                "GET / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n",
+                "Fault.Framing",
+            ),
+            ("GET / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding:\r\n\r\n", "Fault.Framing"),
+            ("GET / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: xchunked\r\n\r\n", "Fault.Framing"),
+            (
+                "GET / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n",
+                "Fault.Coding",
+            ),
+            ("GET / HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n", "Fault.Framing"),
+            (
+                "GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n",
+                "Fault.Length",
+            ),
+            ("GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 1, 2\r\n\r\n", "Fault.Length"),
+            ("GET / HTTP/1.1\r\nHost: x\r\nContent-Length: +1\r\n\r\n", "Fault.Length"),
+            ("GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 0x1\r\n\r\n", "Fault.Length"),
+            ("GET / HTTP/1.1\r\nHost: x\r\nContent-Length:\r\n\r\n", "Fault.Length"),
+            (
+                "GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 18446744073709551616\r\n\r\n",
+                "Fault.Length",
+            ),
+            ("GET / HTTP/1.1\r\n\r\n", "Fault.Host"),
+            ("GET / HTTP/1.1\r\nHost: x\r\nhost: y\r\n\r\n", "Fault.Host"),
+            ("GET  / HTTP/1.1\r\nHost: x\r\n\r\n", "Fault.Syntax(what=\"no target\")"),
+            ("GET /a b HTTP/1.1\r\nHost: x\r\n\r\n", "Fault.Syntax(what=\"no HTTP version\")"),
+            ("GET /é HTTP/1.1\r\nHost: x\r\n\r\n", "Fault.Syntax(what=\"no target\")"),
+            ("GET /\r\nHost: x\r\n\r\n", "Fault.Syntax(what=\"no target\")"),
+            ("GET / HTTP/1.1 \r\nHost: x\r\n\r\n", "Fault.Syntax(what=\"no HTTP version\")"),
+            ("GET / http/1.1\r\nHost: x\r\n\r\n", "Fault.Syntax(what=\"no HTTP version\")"),
+            (" GET / HTTP/1.1\r\nHost: x\r\n\r\n", "Fault.Syntax(what=\"no method\")"),
+            ("G(T / HTTP/1.1\r\nHost: x\r\n\r\n", "Fault.Syntax(what=\"no method\")"),
+            ("PRI * HTTP/2.0\r\n\r\n", "Fault.Version"),
+        ]:
+            assert_equal(heard(head), want, reason=head)
+        assert_equal(
+            [Fault.TooLarge, Fault.Version, Fault.Coding, Fault.Framing].map(
+                fn(fault): fault.status()
+            ),
+            [431, 505, 501, 400],
+        )
+
+    it("takes the largest length, and a value that is not UTF-8"):
+        let mut inbox = Inbox::new()
+        inbox.push("PUT / HTTP/1.1\r\nHost: x\r\nA: b".to_utf8())
+        inbox.push([0xE9, 0x0D, 0x0A])
+        inbox.push("Content-Length: 18446744073709551615\r\n\r\n".to_utf8())
+        head := inbox.request(LIMIT).unwrap().unwrap()
+        assert_equal(head.framing, Framing.Length(0xFFFFFFFFFFFFFFFF))
+        assert_equal(head.fields[1], ("A", "b\u{FFFD}"))
+
+    # What a chunked body of these bytes says.
+    fn after_head(parts: List[List[u8]]) -> string:
+        let mut read = reader([])
+        read.push("GET / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n".to_utf8())
+        read.said.clear()
+        for part in parts:
+            read.push(part)
+        if !read.stopped:
+            return read.close()
+        fault := read.said.pop().unwrap()
+        "<${read.text}> $fault"
+
+    it("refuses chunks that are not exact"):
+        for (chunks, want) in [
+            ("g\r\n", "<> Fault.Chunk"),
+            ("\r\n", "<> Fault.Chunk"),
+            (";a\r\n", "<> Fault.Chunk"),
+            ("-1\r\n", "<> Fault.Chunk"),
+            ("0x1\r\n", "<> Fault.Chunk"),
+            ("1 1\r\nx", "<> Fault.Chunk"),
+            ("1;a\rb\r\nx", "<> Fault.Chunk"),
+            ("10000000000000000\r\n", "<> Fault.Chunk"),
+            ("1\n", "<> Fault.Syntax(what=\"a line feed with no carriage return\")"),
+            ("1\r\nxy\r\n", "<x> Fault.Chunk"),
+            ("1\r\nx\n", "<x> Fault.Chunk"),
+            ("1\r\nx\r1", "<x> Fault.Chunk"),
+            ("1\r\nx0\r\n\r\n", "<x> Fault.Chunk"),
+            ("0\r\na b: c\r\n\r\n", "<> Fault.Syntax(what=\"no field name before a colon\")"),
+            ("0\r\n\n", "<> Fault.Syntax(what=\"a line feed with no carriage return\")"),
+            ("fffffffffffffff0\r\nx", "<x> end Result.Err(Fault.Cut)"),
+        ]:
+            bytes := chunks.to_utf8()
+            assert_equal(after_head([bytes.clone()]), want, reason=chunks)
+            assert_equal(
+                after_head(bytes.map(fn(byte): [*byte])),
+                want,
+                reason="$chunks byte by byte",
+            )
+
+    it("stops at the limit, and not one byte before"):
+        request := "GET / HTTP/1.1\r\nHost: x\r\nA: "
+        room := LIMIT - request.len() - 4
+        assert(heard("$request${"b".repeat(room)}\r\n\r\n").starts_with("GET"))
+        assert_equal(heard("$request${"b".repeat(room + 1)}\r\n\r\n"), "Fault.TooLarge")
+        assert_equal(heard("b".repeat(LIMIT)), "Fault.TooLarge")
+        assert_equal(heard("\r\n".repeat(LIMIT / 2)), "Fault.TooLarge")
+        # The empty lines before a head count too.
+        assert(heard("\r\n$request${"b".repeat(room - 2)}\r\n\r\n").starts_with("GET"))
+        assert_equal(heard("\r\n$request${"b".repeat(room - 1)}\r\n\r\n"), "Fault.TooLarge")
+
+    it("gives each head the whole limit"):
+        let mut read = reader([])
+        read.push("\r\nGET / HTTP/1.1\r\nHost: x\r\n\r\n".repeat(LIMIT).to_utf8())
+        assert_equal(read.said.len(), 2 * LIMIT)
+
+    fn chunked_reply(chunks: string) -> string:
+        heard("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n$chunks", ["GET"])
+            .split("\n")
+            .last()
+            .unwrap()
+
+    it("bounds what chunks carry besides the data"):
+        # CVE-2023-39326: an extension of any length beside each byte of data.
+        extended := "1;${"e".repeat(64)}\r\nx\r\n"
+        # Each line is 68 bytes, of which 18 are free.
+        assert_equal(chunked_reply("${extended.repeat(4)}0\r\n\r\n"), "<xxxx>")
+        assert_equal(chunked_reply("${extended.repeat(5)}0\r\n\r\n"), "Fault.TooLarge")
+        assert_equal(chunked_reply("0".repeat(LIMIT + SIZE_LINE)), "Fault.TooLarge")
+        # The plain lines of small chunks are free.
+        plain := "1\r\nx\r\n".repeat(LIMIT)
+        assert_equal(chunked_reply("${plain}0\r\n\r\n"), "<${"x".repeat(LIMIT)}>")
+        # The trailers have what the extensions left.
+        trailer := fn(size: usize) -> string: "A: ${"t".repeat(size - 5)}\r\n"
+        assert(chunked_reply("0\r\n${trailer(LIMIT)}\r\n").starts_with("<> A=t"))
+        assert_equal(chunked_reply("0\r\n${trailer(LIMIT + 1)}\r\n"), "Fault.TooLarge")
+        assert(chunked_reply("${extended}0\r\n${trailer(LIMIT - 50)}\r\n").starts_with("<x> A=t"))
+        assert_equal(chunked_reply("${extended}0\r\n${trailer(LIMIT - 49)}\r\n"), "Fault.TooLarge")
+
+    it("keeps only what was not taken, and copies no long body"):
+        request := "GET / HTTP/1.1\r\nHost: x\r\n\r\n".to_utf8()
+        size := request.len()
+        let mut inbox = Inbox::new()
+        # One byte of the next request always waits, so the inbox is never empty.
+        inbox.push(request.slice(0, 1))
+        for _ in 0..300:
+            let mut chunk = request.slice(1, size)
+            chunk.push(request[0])
+            inbox.push(chunk)
+            assert(inbox.request(LIMIT).unwrap().is_some())
+            assert(inbox.request(LIMIT).unwrap().is_none())
+            assert_equal(inbox.len(), 1)
+            assert(inbox.bytes.len() <= 2 * size)
+        _ := inbox.take(1)
+        long := List::[u8].filled(100000, 7)
+        at := address_of(&long[0])
+        inbox.push(long)
+        let mut body = Body::new(.Length(100000), LIMIT)
+        let .Data(bytes) = body.next(&mut inbox, 1 << 20).unwrap() else:
+            panic("no data")
+        assert_equal(address_of(&bytes[0]), at)
+
+    it("writes what it reads"):
+        fields := [
+            ("Host", "x"),
+            ("A", "b"),
+            ("Connection", "A"),
+            ("content-length", "9"),
+            ("TE", "gzip"),
+            ("B", ""),
+        ]
+        assert_equal(
+            request_head("POST", "/", &fields, .None, true),
+            .Ok("POST / HTTP/1.1\r\nHost: x\r\nB: \r\ncontent-length: 0\r\n\r\n"),
+        )
+        assert_equal(
+            request_head("GET", "/", &[("host", "x")], .None, false),
+            .Ok("GET / HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n"),
+        )
+        let none: List[(string, string)] = []
+        for (status, framing, keep_alive, minor, want) in [
+            (200, Framing.None, true, 1, "content-length: 0\r\n"),
+            (200, Framing.Length(5), false, 1, "content-length: 5\r\nconnection: close\r\n"),
+            (200, Framing.Length(5), true, 0, "content-length: 5\r\nconnection: keep-alive\r\n"),
+            (200, streamed(1), true, 1, "transfer-encoding: chunked\r\n"),
+            (200, streamed(0), true, 0, "connection: close\r\n"),
+            (204, Framing.None, true, 1, ""),
+            (304, Framing.Length(5), true, 1, "content-length: 5\r\n"),
+            (304, Framing.None, true, 1, ""),
+        ]:
+            assert_equal(
+                response_head(status, "R", &none, framing, keep_alive, minor),
+                .Ok("HTTP/1.1 $status R\r\n$want\r\n"),
+            )
+        for (status, framing, minor) in [
+            (204, Framing.Length(1), 1),
+            (100, Framing.Chunked, 1),
+            (200, Framing.Chunked, 0),
+            (200, Framing.Tunnel, 1),
+        ]:
+            assert_equal(response_head(status, "", &none, framing, true, minor), .Err(.Framing))
+
+    it("lets no field or line end early"):
+        for (name, value) in [
+            ("A", "b\r\nC: d"),
+            ("A", "b\nc"),
+            ("A", "\0"),
+            ("A:", "b"),
+            ("", "b"),
+            ("A B", "b"),
+            ("A\r\n", ""),
+        ]:
+            assert_equal(
+                request_head("GET", "/", &[("Host", "x"), (name, value)], .None, true),
+                .Err(.Field(name)),
+            )
+        host := [("Host", "x")]
+        for (method, target) in [
+            ("GE T", "/"),
+            ("", "/"),
+            ("GET", "/ HTTP/1.1\r\nA: b"),
+            ("GET", ""),
+            ("GET", "/é"),
+        ]:
+            assert(request_head(method, target, &host, .None, true).is_err())
+        assert(response_head(200, "OK\r\nA: b", &host, .None, true, 1).is_err())
+        assert_equal(request_head("GET", "/", &[], .None, true), .Err(.Host))
+
+    it("writes no more and no less of a body than the head says"):
+        let mut sized = Outgoing::new(.Length(5))
+        assert_equal(sized.frame(3), .Ok(("", "")))
+        assert_equal(sized.end(&[]), .Err(.Body))
+        assert_equal(sized.frame(3), .Err(.Body))
+        assert_equal(sized.frame(2), .Ok(("", "")))
+        assert_equal(sized.end(&[("A", "b")]), .Err(.Body))
+        assert_equal(sized.end(&[]), .Ok(""))
+        let mut open = Outgoing::new(.Chunked)
+        assert_equal(open.frame(0), .Ok(("", "")))
+        assert_equal(open.frame(255), .Ok(("ff\r\n", "\r\n")))
+        assert_equal(open.end(&[("A", "b")]), .Ok("0\r\nA: b\r\n\r\n"))
+        assert_equal(open.frame(1), .Err(.Body))
+        assert_equal(Outgoing::new(.None).frame(1), .Err(.Body))
+
+    it_prop("a chunked body reads back", cases=200, prop=fn!(input: (List[u8], u8)):
+        let (sizes, at_once) = input
+        let mut sent = request_head("PUT", "/", &[("Host", "x")], .Chunked, true).unwrap()
+        let mut out = Outgoing::new(.Chunked)
+        for size in &sizes:
+            let (before, rest) = out.frame(usize(*size)).unwrap()
+            sent = sent + before + "d".repeat(usize(*size)) + rest
+        sent = sent + out.end(&[]).unwrap()
+        let mut read = reader([])
+        for part in sent.to_utf8().chunks(usize(at_once) + 1):
+            read.push(part.iter().map(fn(byte): *byte).collect())
+        total := sizes.map(fn(size): usize(*size)).sum()
+        assert_equal(read.close().split("\n").last(), .Some("<${"d".repeat(total)}>"))
+    )
