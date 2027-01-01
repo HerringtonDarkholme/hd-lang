@@ -11,3 +11,11 @@ app/main/length.t
   %3 = LoanBegin %2 #0 : ()
   %4 = LoanClose %3 transfer : ()
   %5 = Block %2 : &Part
+app/main/read
+  local $0 n: i32 [param read]
+  %0 = Read copy [$0] : i32
+  %1 = DefaultCall [app/main/length.t []] [%0] : &Part
+  %2 = LoanBegin %1 result : ()
+  %3 = Call app/main/length[] (%0, %1) : usize
+  %4 = LoanClose %2 : ()
+  %5 = Block %3 : usize

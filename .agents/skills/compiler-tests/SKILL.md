@@ -90,10 +90,13 @@ fn place(bodies: &mut List[Body], i: usize, x: f64) -> void:
   - A `dev` view shows each function's own code. The link's copies of small
     functions (`selfhost/src/link/tiny.hd`) are in a `release` view and in a
     program (`# @build: program`); `checked program` has none.
-- **The subject** (optional): a caret line `#^^^` under the code it marks,
-  or a `# subject` line before a statement (it covers the lines indented
-  deeper after it). Without a marker the whole file is dumped, each source
-  line followed by the output it produced.
+- **The subject**: a caret line `#^^^` under the code it marks, or a
+  `# subject` line before a statement (it covers the lines indented deeper
+  after it). Each mark counts, and `# subject: wat` is one for that view
+  alone (`# subject: wat counts` for two). A view that no mark is for dumps
+  the whole file, each source line followed by the output it produced.
+  Mark the subject of every `wat` view: a helper that only sets the case up
+  (a `pause!`, a `main`) is not what it is about.
 - **The file must pass `hd check` and `hd fmt --check`** (use the hd-lang
   and hd-cli skills). No `main` is needed: fixture builds emit every
   function the case defines.

@@ -2,12 +2,29 @@
 == @build: dev
 app/main/replace_list
   release string (last use)
+app/main/replace_map
+  release (usize, string?) [1.0] (last use)
+  release string (last use)
+  release string (last use)
 == @build: native release
 app/main/replace_list
+  release string (last use)
+app/main/replace_map
+  retain string (second owner)
+  release string (last use)
+  release (usize, string?) [1.0] (last use)
   release string (last use)
 == @build: native release checked
 app/main/replace_list
   release string (last use)
+app/main/replace_map
+  retain string (second owner)
+  release string (last use)
+  release (usize, string?) [1.0] (last use)
+  release string (last use)
 == @build: v8 release
 app/main/replace_list
+  release string (last use)
+app/main/replace_map
+  release (usize, string?) [1.0] (last use)
   release string (last use)

@@ -34,6 +34,11 @@
     local.get $t3
     i32.store8 $heap offset=120
     ;; ...
+    ;; 36 |     omitted := threaded() && tick(&mut counter)
+    local.get $t0
+    i32.const 0
+    i32.store8 $heap offset=88
+    ;; ...
   )
 )
 == @build: std release program

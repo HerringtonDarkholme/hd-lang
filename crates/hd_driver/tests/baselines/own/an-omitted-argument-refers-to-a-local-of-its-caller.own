@@ -22,3 +22,21 @@ app/main/length.t
   %11 = If %8 [%10 -] : ()
   %12 = Release %13 Exit local $2 #2 : ()
   %13 = Block %5 : &Part
+app/main/read
+  local $0 n: i32 [param read]
+  local $1 $room: *Tally? [read assigned captured captured-assigned]
+  %0 = Read copy [$0] : i32
+  %1 = NewVariant #0 [] : *Tally?
+  %2 = Box #1 #0 : ()
+  %3 = Store [$1] %1 : ()
+  %4 = Ref mut local frame [$1] : &mut (*Tally?)
+  %5 = DefaultCall [app/main/length.t []] [%0 %4] : &Part
+  %6 = Retain %5 Operation operand 1 #0 : ()
+  %7 = LoanEnd [%4] : ()
+  %8 = LoanBegin %5 result : ()
+  %9 = Call app/main/length[] (%0, %5) : usize
+  %10 = LoanClose %8 : ()
+  %11 = Drop [%5] : ()
+  %12 = Drop [$1] : ()
+  %13 = Block %9 : usize
+  storage sub 0: $1 slot

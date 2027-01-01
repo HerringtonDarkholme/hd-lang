@@ -14,12 +14,12 @@ fn replace_list(values: &mut List[string]) -> void:
 
 @inline(.Never)
 fn append_list(values: &mut List[string]) -> void:
-    # subject
+    # subject: counts
     values.push("added")
 
 @inline(.Never)
 fn replace_map(values: &mut Map[string, string]) -> void:
-    # subject
+    # subject: counts
     values["key"] = "changed"
 
 pub fn main() -> void $ Console:

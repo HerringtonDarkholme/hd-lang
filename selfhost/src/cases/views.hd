@@ -19,6 +19,7 @@ use std.text.StringBuilder
 
 ## The view `name` of `program` as `build`.
 pub fn view!(name: string, build: Build, program: &Program) -> Result[string, string] $ Suite:
+    program := &program.seen_by(name)
     match name:
         "tokens" => .Ok(tokens(program))
         "tree" => .Ok(tree(program))

@@ -25,9 +25,10 @@
 ## | `@filter: TEXT` | the test cases that the `tests` view keeps, as `hd test --filter` does |
 ## | `@std-module: PATH` | checks the case inside that module of std |
 ##
-## A comment below the code may name the subject, the part of the case that
-## its views show: `#   ^^^^` under it, or `# subject` above it. Without one
-## it is the whole file, and each view's rows go below their source lines.
+## Comments below the header may name the subject, the parts of the case that
+## its views show: `#   ^^^^` under each, or `# subject` above it. One that
+## names views, `# subject: wat low`, is for those alone. A view that no
+## comment is for shows the whole file, its rows below their source lines.
 use pkg.conformance.headers.profile_traits
 use pkg.project.manifest.{HostDeclarations, HostProvider}
 use std.encoding.Serialize
@@ -81,13 +82,23 @@ pub struct Dependency:
     ## Each file's path in the package and its text.
     pub files: List[(string, string)] = []
 
+## A part of the case that a comment names, for the views that it lists, or for
+## each view if it lists none.
+@derive(Eq, Debug, Serialize)
+pub struct Mark:
+    pub lo: usize
+    pub hi: usize
+    pub views: List[string] = []
+
 ## A case's main module and what its header adds. `hd_testkit::stages`
 ## has the same fields.
 @derive(Debug, Serialize)
 pub struct Program:
     pub text: string = ""
-    ## The bytes of `text` that the views show.
-    pub subject: (usize, usize) = (0, 0)
+    ## What the comments name, in the order of the text.
+    pub marks: List[Mark] = []
+    ## The bytes of `text` that a view shows, if `marked`, and else all of them.
+    pub subject: List[(usize, usize)] = []
     ## Whether a comment names the subject. A view then shows its rows alone.
     pub marked: bool = false
     ## The other modules, by path.
@@ -112,12 +123,23 @@ pub struct Program:
 impl Program:
     ## The program of the one module `text`, whose comments may name a subject.
     pub fn new(text: string) -> Result[Program, string]:
-        found := subject(text)?
-        .Ok(Program { text, subject: found.unwrap_or((0, text.len())), marked: found.is_some() })
+        .Ok(Program { text, marks: marks(text)? }.seen_by(""))
 
-    ## Whether the bytes `lo..hi` are some of the subject.
+    ## The program with the subject of the view `name`.
+    pub fn seen_by(&self, name: string) -> Program:
+        let mut program = self.clone()
+        program.subject = [for m in &self.marks if m.views.is_empty() || m.views.contains(
+            &name,
+        ) => (m.lo, m.hi)]
+        program.marked = !program.subject.is_empty()
+        program
+
+    ## Whether the bytes `lo..hi` are some of the subject. Cost: a look at each
+    ## part of it.
     pub fn inside(&self, lo: usize, hi: usize) -> bool:
-        lo >= self.subject._0 && hi <= self.subject._1 && lo < hi
+        if self.marked:
+            return lo < hi && self.subject.any(fn(part): lo >= part._0 && hi <= part._1)
+        lo < hi && hi <= self.text.len()
 
 ## A case: its program, the views to show and the builds to show them of,
 ## each as the header writes it and as it reads.
@@ -342,7 +364,12 @@ impl Reading:
         self.combined()?
         own := Program::new(self.main.build())?
         let mut program = self.program.clone()
+        for m in &own.marks:
+            for view in &m.views:
+                if !self.dumps.contains(view):
+                    return .Err("`# subject: $view`, and the case dumps no `$view`")
         program.text = own.text
+        program.marks = own.marks
         program.subject = own.subject
         program.marked = own.marked
         program.host = self.declared()
@@ -421,19 +448,31 @@ fn module_path(value: string) -> Result[void, string]:
         return .Err("invalid module path `$value`")
     .Ok(())
 
-# The subject's bytes in a case's own text, none when no comment names it.
-fn subject(text: string) -> Result[(usize, usize)?, string]:
+# The parts of a case's own text that its comments name, in its order.
+#
+# Cost: one look at each line, and for a mark one at the lines of what it names.
+fn marks(text: string) -> Result[List[Mark], string]:
     let mut lines: List[(usize, string)] = []
     let at = 0
     for line in text.split_inclusive("\n"):
         ended := line.strip_suffix("\n").unwrap_or(line)
         lines.push((at, ended.strip_suffix("\r").unwrap_or(ended)))
         at += line.len()
+    let mut found: List[Mark] = []
     for k in 0..lines.len():
         line := lines[k]._1
         start := line.trim_start()
         if start == "# subject":
-            return .Ok(.Some(below(&lines, k + 1)?))
+            let (lo, hi) = below(&lines, k + 1)?
+            found.push(Mark { lo, hi })
+            continue
+        for named in start.strip_prefix("# subject: "):
+            views := words(named)
+            for view in &views:
+                if !VIEWS.contains(view):
+                    return .Err("`# subject: $view`, which is no view")
+            let (lo, hi) = below(&lines, k + 1)?
+            found.push(Mark { lo, hi, views })
         carets := start.strip_prefix("#").unwrap_or("")
         marks := carets.trim()
         if marks.is_empty() || !marks.bytes().all(fn(b): b == 0x5E):
@@ -451,12 +490,9 @@ fn subject(text: string) -> Result[(usize, usize)?, string]:
         let (from, code) = lines[above - 1]
         # Carets past the end of the line stop at it.
         end := code.len()
-        return .Ok(
-            .Some(
-                (from + (if first < end: first else: end), from + (if last < end: last else: end))
-            )
-        )
-    .Ok(.None)
+        lo := from + (if first < end: first else: end)
+        found.push(Mark { lo, hi: from + (if last < end: last else: end) })
+    .Ok(found)
 
 # The bytes of the first statement from line `from` on, with its body and its
 # `else`s.
@@ -613,7 +649,9 @@ tests:
 
     fn shown(text: string) -> string:
         p := Program::new(text).expect("a program")
-        text.slice(p.subject._0, p.subject._1)
+        if !p.marked:
+            return text
+        p.subject.map(fn(part): text.slice(part._0, part._1)).join("|")
 
     it("a comment names the subject, else it is the whole file"):
         assert_equal(shown("fn f(p: P) -> i32:\n    p.x + 1\n    #^^\n"), "p.x")
@@ -624,6 +662,28 @@ tests:
         assert_equal(shown("x := 1\ny := x + 2\n"), "x := 1\ny := x + 2\n")
         assert_equal(shown("y := x + 2\n#    ^^^^^\n"), "x + 2")
         assert_equal(shown("x\n#^^^^\n"), "x")
+        assert_equal(
+            shown("# subject\nx := 1\ny := 2\n# subject\nz := 3 + 4\n#        ^\n"),
+            "x := 1|z := 3 + 4|4",
+        )
         assert(!Program::new("x := 1\n").expect("a program").marked)
         assert(Program::new("# ^^\nx := 1\n").is_err())
         assert(Program::new("x := 1\n# subject\n").is_err())
+
+    it("a comment that names views is the subject of those alone"):
+        found := case("# @dump: own wat counts\n# subject: wat counts\nx := 1\ny := 2\n")
+        assert_equal(
+            found.program.marks.clone(),
+            [Mark { lo: 46, hi: 52, views: ["wat", "counts"] }],
+        )
+        assert(!found.program.marked)
+        assert(!found.program.seen_by("own").marked)
+        assert(found.program.seen_by("own").inside(53, 59))
+        of_wat := found.program.seen_by("wat")
+        assert(of_wat.marked && of_wat.inside(46, 52) && !of_wat.inside(53, 59))
+        # One for every view adds to it.
+        both := case("# @dump: own wat\n# subject: wat\nx := 1\n# subject\ny := 2\n").program
+        assert_equal(both.seen_by("own").subject.len(), 1)
+        assert_equal(both.seen_by("wat").subject.len(), 2)
+        assert(parse("# @dump: own\n# subject: wat\nx := 1\n").is_err())
+        assert(Program::new("# subject: watt\nx := 1\n").is_err())

@@ -239,6 +239,23 @@
     i32.add
     i32.store $heap offset=8
   )
+  (func $insert (param $builder i32) (param $index i32) (param $value i32)
+    ;; 28 |     builder.insert(index, value)
+    local.get $builder
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    if
+      call $rt:panic'3
+      unreachable
+    end
+    local.get $builder
+    local.get $index
+    local.get $value
+    call $"impl TextBuffer #2.insert"
+  )
   (func $shorten (param $builder i32) (param $length i32) (local $t1 i32) (local $t0 i32)
     ;; 16 |     builder.truncate(length)
     local.get $builder
@@ -256,10 +273,10 @@
       i32.const 2097152
       i32.and
       if
-        call $rt:panic'3
+        call $rt:panic'4
         unreachable
       end
-      call $rt:panic'4
+      call $rt:panic'5
       unreachable
     end
     local.get $t1
@@ -277,7 +294,7 @@
     i32.const 2097152
     i32.ne
     if
-      call $rt:panic'3
+      call $rt:panic'4
       unreachable
     end
     local.get $builder
@@ -307,7 +324,7 @@
             i32.const 2097152
             i32.ne
             if
-              call $rt:panic'3
+              call $rt:panic'4
               unreachable
             end
             local.get $builder
@@ -327,7 +344,7 @@
             end
             br_if 2
           end
-          call $rt:panic'5
+          call $rt:panic'6
           unreachable
         end
       end
@@ -340,7 +357,7 @@
       i32.const 2097152
       i32.ne
       if
-        call $rt:panic'6
+        call $rt:panic'3
         unreachable
       end
       local.get $builder
@@ -356,5 +373,55 @@
       i32.sub
       i32.store $heap
     end
+  )
+  (func $pop (param $builder i32) (result i32)
+    ;; 24 |     builder.pop()
+    local.get $builder
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    if
+      call $rt:panic'3
+      unreachable
+    end
+    local.get $builder
+    return_call $"impl TextBuffer #2.pop"
+  )
+  (func $empty (param $builder i32) (local $t0 i32)
+    ;; 20 |     builder.clear()
+    local.get $builder
+    i32.const 4
+    i32.sub
+    local.tee $t0
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    if
+      local.get $t0
+      i32.load $heap
+      i32.const 2097152
+      i32.and
+      if
+        call $rt:panic'4
+        unreachable
+      end
+      call $rt:panic'5
+      unreachable
+    end
+    local.get $builder
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    if
+      call $rt:panic'3
+      unreachable
+    end
+    local.get $builder
+    i32.const 0
+    i32.store $heap offset=8
   )
 )
