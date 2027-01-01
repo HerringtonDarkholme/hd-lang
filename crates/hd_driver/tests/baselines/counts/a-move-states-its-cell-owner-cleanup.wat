@@ -11,11 +11,12 @@
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "ms" (func $ms (param i64) (result i64)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
+  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -684,7 +685,7 @@
         else
           i32.const 8
           i32.const 1
-          call $rt:new/class-1
+          call $rt:new/class-2
           local.set $provider0
           local.get $t1
           local.get $provider0
@@ -1116,7 +1117,7 @@
     i32.store $heap offset=32
     i32.const 8
     i32.const 1
-    call $rt:new/class-1
+    call $rt:new/class-2
     local.tee $t1
     local.get $t3
     i32.store $heap

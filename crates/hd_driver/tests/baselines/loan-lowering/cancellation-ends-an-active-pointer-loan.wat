@@ -21,7 +21,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "push_in_room[string]" (func $"push_in_room[string]" (param i32 i32 i32)))
-  (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-9" (func $rt:new/class-9 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Suspend[string]]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Suspend[string]]" (param i32) (result i32 i32 i32)))
   (import "fixture" "push_in_room[Suspend[string]]" (func $"push_in_room[Suspend[string]]" (param i32 i32)))
@@ -696,7 +696,7 @@
             local.set $t7
             i32.const 36
             i32.const 1
-            call $rt:new/class-5
+            call $rt:new/class-9
             local.tee $t5
             local.get $provider1
             i32.store $heap
@@ -2124,7 +2124,7 @@
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-9" (func $rt:new/class-9 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "race[string]" (func $"race[string]" (param i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
@@ -2677,7 +2677,7 @@
             i32.store $heap offset=4
             i32.const 36
             i32.const 1
-            call $rt:new/class-5
+            call $rt:new/class-9
             local.tee $t5
             local.get $provider1
             i32.store $heap

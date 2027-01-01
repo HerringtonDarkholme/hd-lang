@@ -11,8 +11,8 @@
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
+  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
@@ -1233,7 +1233,7 @@
     ;; 5 |     read := fn!(n: usize) -> string:
     i32.const 12
     i32.const 1
-    call $rt:new/class-2
+    call $rt:new/class-3
     local.tee $t0
     i32.const 8
     i32.store $heap
@@ -1249,7 +1249,7 @@
     ;; 10 |     fn!() -> T: value
     i32.const 8
     i32.const 0
-    call $rt:new/class-1
+    call $rt:new/class-2
     local.tee $t0
     i32.const 10
     i32.store $heap
@@ -1262,7 +1262,7 @@
     ;; 10 |     fn!() -> T: value
     i32.const 12
     i32.const 1
-    call $rt:new/class-2
+    call $rt:new/class-3
     local.tee $t0
     i32.const 11
     i32.store $heap

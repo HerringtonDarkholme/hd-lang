@@ -3,7 +3,7 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-9" (func $rt:new/class-9 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
@@ -201,7 +201,7 @@
     end
     i32.const 36
     i32.const 1
-    call $rt:new/class-5
+    call $rt:new/class-9
     local.tee $t2
     local.get $alignment'2
     i32.store $heap

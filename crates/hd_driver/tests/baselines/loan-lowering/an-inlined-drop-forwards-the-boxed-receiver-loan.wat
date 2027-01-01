@@ -78,7 +78,7 @@
       local.get $initial.seed
       i64.store $heap offset=8
       local.get $t1
-      i32.const 680 ;; &"present"
+      i32.const 728 ;; &"present"
       i32.const 7
       i64.const 3
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
@@ -2128,7 +2128,7 @@
       local.get $self'1
       i32.load $heap offset=4
       local.set $self'1
-      i32.const 687 ;; &"other"
+      i32.const 735 ;; &"other"
       i32.const 5
       local.set $key.1
       local.set $key.0

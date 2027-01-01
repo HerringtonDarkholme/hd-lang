@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[(string, string)]" (func $"release_value[(string, string)]" (param i32 i32 i32 i32)))
@@ -109,7 +109,7 @@
     ;; 12 |     let (a, n) = pair(1)
       i32.const 12
       i32.const 1
-      call $rt:new/class-2
+      call $rt:new/class-3
       local.tee $a.1
       i32.const 11
       i32.store $heap
@@ -152,7 +152,7 @@
     ;; 13 |     let (_, m) = pair(2)
       i32.const 12
       i32.const 1
-      call $rt:new/class-2
+      call $rt:new/class-3
       local.tee $m
       i32.const 11
       i32.store $heap
@@ -195,7 +195,7 @@
     ;; 14 |     let (_, s) = pair("s")
       i32.const 12
       i32.const 1
-      call $rt:new/class-2
+      call $rt:new/class-3
       local.tee $s.1
       i32.const 12
       i32.store $heap

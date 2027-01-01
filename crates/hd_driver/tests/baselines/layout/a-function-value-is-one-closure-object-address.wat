@@ -4,7 +4,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
@@ -340,7 +340,7 @@
     ;; 24 |     Handler { run: fn(x: i32) -> i32: x + k, maybe: .Some(double) }
     i32.const 8
     i32.const 0
-    call $rt:new/class-1
+    call $rt:new/class-2
     local.tee $t0
     i32.const 1
     i32.store $heap

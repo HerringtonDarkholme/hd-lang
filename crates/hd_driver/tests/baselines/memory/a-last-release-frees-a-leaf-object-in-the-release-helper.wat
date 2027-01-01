@@ -2,7 +2,7 @@
 == @build: std release
 (module
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-6" (func $rt:new/class-6 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_drain" (func $rt:release_drain (param i32)))
   (import "fixture" "rt:free_class_loaded" (func $rt:free_class_loaded (param i32 i32)))
   (import "fixture" "release_acyclic" (func $release_acyclic (param i32) (result i32)))
@@ -70,7 +70,7 @@
     local.set $t1
     i32.const 24
     i32.const 0
-    call $rt:new/class-3
+    call $rt:new/class-6
     local.tee $t2
     local.get $x
     f64.store $heap
@@ -163,7 +163,7 @@
 == @build: std native release
 (module
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-6" (func $rt:new/class-6 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_drain" (func $rt:release_drain (param i32)))
   (import "fixture" "rt:free_class_loaded" (func $rt:free_class_loaded (param i32 i32)))
   (import "fixture" "release_acyclic" (func $release_acyclic (param i32) (result i32)))
@@ -231,7 +231,7 @@
     local.set $t1
     i32.const 24
     i32.const 0
-    call $rt:new/class-3
+    call $rt:new/class-6
     local.tee $t2
     local.get $x
     f64.store $heap

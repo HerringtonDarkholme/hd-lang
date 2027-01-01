@@ -2,7 +2,7 @@
 == @build: dev
 (module
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
@@ -34,7 +34,7 @@
       local.set $work.0
       i32.const 8
       i32.const -2147450878
-      call $rt:new/class-1
+      call $rt:new/class-2
       local.tee $work.0
       local.get $t1
       i32.store $heap
@@ -129,7 +129,7 @@
       local.set $ctx
       i32.const 8
       i32.const -2147450878
-      call $rt:new/class-1
+      call $rt:new/class-2
       local.tee $ctx
       local.get $t1
       i32.store $heap
@@ -296,7 +296,7 @@
 == @build: release
 (module
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
@@ -323,7 +323,7 @@
     ;; 14 |         invoke(nested)
     i32.const 8
     i32.const -2147450878
-    call $rt:new/class-1
+    call $rt:new/class-2
     local.tee $ctx
     i32.const 4
     i32.store $heap
@@ -554,7 +554,7 @@
     ;; 14 |         invoke(nested)
     i32.const 8
     i32.const -2147450878
-    call $rt:new/class-1
+    call $rt:new/class-2
     local.tee $ctx
     i32.const 8
     i32.store $heap

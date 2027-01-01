@@ -4,7 +4,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "unique[List[string]]" (func $"unique[List[string]]" (param i32)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].len[u8]" (func $"impl[T] List[T].len[u8]" (param i32) (result i32)))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
@@ -22,11 +22,11 @@
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "impl StringBuilder.room_unsigned" (func $"impl StringBuilder.room_unsigned" (param i32 i32 i64 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:new/class-6" (func $rt:new/class-6 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-10" (func $rt:new/class-10 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "crossing_number[fn((i32, List[string])) -> i32]" (func $"crossing_number[fn((i32, List[string])) -> i32]" (param i64 i32) (result i64)))
-  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_spilled'3" (func $rt:release_spilled'3 (param i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -116,7 +116,7 @@
       local.set $t1
       i32.const 16
       i32.const 1
-      call $rt:new/class-2
+      call $rt:new/class-4
       local.tee $t1
       i32.const 17
       i32.store $heap
@@ -488,7 +488,7 @@
     ;; 23 |         base + i32(words.len())
     i32.const 44
     i32.const 2
-    call $rt:new/class-6
+    call $rt:new/class-10
     local.tee $env
     local.get $t0
     i32.store $heap
@@ -685,7 +685,7 @@
       local.set $t3
       i32.const 32
       i32.const -2147483645
-      call $rt:new/class-4
+      call $rt:new/class-8
       local.tee $words.buffer.capacity
       i32.const 21
       i32.store $heap
@@ -770,7 +770,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:new/class-6" (func $rt:new/class-6 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-10" (func $rt:new/class-10 (param i32 i32) (result i32)))
   (import "fixture" "crossing_number[fn((i32, List[string])) -> i32]" (func $"crossing_number[fn((i32, List[string])) -> i32]" (param i64 i32) (result i64)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -1136,7 +1136,7 @@
     ;; 23 |         base + i32(words.len())
     i32.const 44
     i32.const 1
-    call $rt:new/class-6
+    call $rt:new/class-10
     local.tee $env
     local.get $t0
     i32.store $heap

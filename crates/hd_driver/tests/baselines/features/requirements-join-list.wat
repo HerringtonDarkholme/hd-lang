@@ -12,12 +12,12 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
-  (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-9" (func $rt:new/class-9 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "all_list[string]" (func $"all_list[string]" (param i32 i32 i32 i32) (result i32 i32 i32 i32)))
-  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
   (import "fixture" "rt:free_class_loaded" (func $rt:free_class_loaded (param i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
@@ -1085,7 +1085,7 @@
             local.set $keys.len
             i32.const 40
             i32.const 2
-            call $rt:new/class-5
+            call $rt:new/class-9
             local.tee $t5
             local.get $keys.len
             i32.store $heap
@@ -1360,7 +1360,7 @@
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
           i32.const 32
           i32.const 3
-          call $rt:new/class-4
+          call $rt:new/class-8
           local.tee $keys.buffer.capacity
     ;; 16 |     results := join!(tasks...)
           local.get $t3

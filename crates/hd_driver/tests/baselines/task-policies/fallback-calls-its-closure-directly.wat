@@ -6,7 +6,7 @@
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
@@ -193,7 +193,7 @@
     ;; (no span)
     i32.const 16
     i32.const -2147450878
-    call $rt:new/class-2
+    call $rt:new/class-4
     local.tee $ctx
     i32.const 9
     i32.store $heap

@@ -7,13 +7,13 @@
   (import "fixture" "locate" (func $locate (param i32 i32) (result i32)))
   (import "fixture" "advance" (func $advance (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-9" (func $rt:new/class-9 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "impl Vm.groups" (func $"impl Vm.groups" (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.regex.Captures]" (func $"release_value[std.regex.Captures]" (param i32)))
   (import "fixture" "impl[F < FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]" (func $"impl[F < FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]" (param i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
@@ -128,7 +128,7 @@
         end
         i32.const 36
         i32.const 1
-        call $rt:new/class-5
+        call $rt:new/class-9
         local.tee $t10
         local.get $t9
         i32.store $heap
@@ -426,7 +426,7 @@
                 local.set $t9
                 i32.const 32
                 i32.const 2
-                call $rt:new/class-4
+                call $rt:new/class-8
                 local.tee $t13
                 local.get $t11
                 i32.store $heap
@@ -890,7 +890,7 @@
           end
           i32.const 36
           i32.const 1
-          call $rt:new/class-5
+          call $rt:new/class-9
           local.tee $t11
           local.get $t10
           i32.store $heap
@@ -1188,7 +1188,7 @@
                   local.set $t10
                   i32.const 32
                   i32.const 2
-                  call $rt:new/class-4
+                  call $rt:new/class-8
                   local.tee $t13
                   local.get $t12
                   i32.store $heap

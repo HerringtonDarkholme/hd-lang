@@ -2,7 +2,7 @@
 == @build: native dev
 (module
   (import "fixture" "copy_dir_all" (func $copy_dir_all (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 101 funcref))
@@ -78,7 +78,7 @@
               local.set $self.0'1
               i32.const 16
               i32.const 6
-              call $rt:new/class-2
+              call $rt:new/class-4
               local.tee $self.0'1
               i32.const 0
               i32.store $heap
@@ -350,7 +350,7 @@
 == @build: native release
 (module
   (import "fixture" "copy_dir_all" (func $copy_dir_all (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -374,7 +374,7 @@
     local.set $value.0'2
     i32.const 16
     i32.const 8
-    call $rt:new/class-2
+    call $rt:new/class-4
     local.tee $error
     i32.const 0
     i32.store $heap

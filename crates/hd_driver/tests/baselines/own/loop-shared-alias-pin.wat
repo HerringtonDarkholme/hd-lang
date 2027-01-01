@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (param i32) (result i32 i32 i32)))
   (import "fixture" "push_in_room[i32]" (func $"push_in_room[i32]" (param i32 i32)))
-  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter[i32]" (func $"impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter[i32]" (param i32) (result i32 i32 i32)))
@@ -78,7 +78,7 @@
       local.set $t1
       i32.const 32
       i32.const 1
-      call $rt:new/class-4
+      call $rt:new/class-8
       local.tee $t2
       local.get $t1
       i32.store $heap

@@ -5,7 +5,7 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (param i32 i32 i32)))
-  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "impl Facts.find[Missing]" (func $"impl Facts.find[Missing]" (param i32) (result i32)))
@@ -87,7 +87,7 @@
     ;; 22 |     x := args().len()
     i32.const 32
     i32.const -2147483647
-    call $rt:new/class-4
+    call $rt:new/class-8
     local.tee $t3
     ;; 24 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T0 {})]) }, x)
     local.get $provider1.vtable
@@ -180,7 +180,7 @@
     ;; 22 |     x := args().len()
     i32.const 32
     i32.const -2147483647
-    call $rt:new/class-4
+    call $rt:new/class-8
     local.tee $t3
     ;; 25 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T1 {})]) }, x)
     local.get $provider1.vtable

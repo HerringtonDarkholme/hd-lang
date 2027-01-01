@@ -20,13 +20,13 @@ function counter(i64 $p0) -> i32
 b0:
   # 6 |     let n = start
   set.i32 $v0, 0
-  %0 = call rt:new/class-1(8, 0)
+  %0 = call rt:new/class-2(8, 0)
   set.i32 $v0, %0
   %1 = get.i32 $v0
   store.i64 heap[%1], $p0
   # 7 |     fn() -> i64:
   %2 = get.i32 $v0
-  %3 = call rt:new/class-1(8, 2147516418)
+  %3 = call rt:new/class-2(8, 2147516418)
   store.i32 heap[%3], slot(counter#1)
   store.i32 heap[%3] + 4, %2
   call rt:retain_fields(%3)

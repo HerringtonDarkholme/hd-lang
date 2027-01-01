@@ -2,7 +2,7 @@
 (module
   ;; @helper free_class_loaded: inlined or removed by this build
   (import "fixture" "scope[bool, std.rt_tests.stage_case.run#closure1]" (func $"scope[bool, std.rt_tests.stage_case.run#closure1]" (param i32 i32) (result i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "impl['s] Scope['s].spawn[bool]" (func $"impl['s] Scope['s].spawn[bool]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Send] Handle[T].join[bool]" (func $"impl[T < Send] Handle[T].join[bool]" (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
@@ -35,7 +35,7 @@
     local.set $env
     i32.const 8
     i32.const 0
-    call $rt:new/class-1
+    call $rt:new/class-2
     local.tee $ctx
     i32.const 4
     i32.store $heap

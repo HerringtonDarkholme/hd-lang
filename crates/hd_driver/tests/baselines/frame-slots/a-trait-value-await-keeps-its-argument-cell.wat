@@ -26,6 +26,7 @@
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:ctx_new" (func $rt:ctx_new (param i32 i32) (result i32)))
   (import "fixture" "rt:frame'5" (func $rt:frame'5 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -2316,7 +2317,7 @@
             local.set $t5
             i32.const 8
             i32.const 1
-            call $rt:new/class-1
+            call $rt:new/class-2
             local.set $sizer.0
             local.get $t1
             local.get $sizer.0

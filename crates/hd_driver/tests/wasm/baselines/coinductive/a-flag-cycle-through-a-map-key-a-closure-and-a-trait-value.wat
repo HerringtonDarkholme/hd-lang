@@ -2,7 +2,8 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "map_seed" (func $map_seed (result i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[Key, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[Key, i32]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].rounded[Key, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].rounded[Key, i32]" (param i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].allocate_checked[Key, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].allocate_checked[Key, i32]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[Key, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[Key, i32]" (param i32)))
   (import "fixture" "derive Hash for Key.hash[std.rt.hash.FoldHasher]" (func $"derive Hash for Key.hash[std.rt.hash.FoldHasher]" (param i32 i32)))
   (import "fixture" "derive Eq for Key.eq" (func $"derive Eq for Key.eq" (param i32 i32) (result i32)))
@@ -13,7 +14,7 @@
   (import "fixture" "impl Fast for Tree.regular#evaluating" (global $"impl Fast for Tree.regular#evaluating" (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $"impl Fast for Tree.regular" (result i32) (local $seen.slots.ptr i32) (local $seen.slots.capacity i32) (local $seen.entry_capacity i32) (local $seen.size i32) (local $seen.used i32) (local $seen.first i32) (local $seen.seed i64) (local $t1 i32) (local $t0 i32) (local $base i32) (local $hash i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $ly i64) (local $ll i64) (local $g i32) (local $at i32) (local $found_hash i32) (local $current i32) (local $found i32) (local $t4 i32) (local $t3 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t2 i32)
+  (func $"impl Fast for Tree.regular" (result i32) (local $seen.slots.ptr i32) (local $seen.slots.capacity i32) (local $seen.entry_capacity i32) (local $seen.size i32) (local $seen.used i32) (local $seen.first i32) (local $t1 i32) (local $t0 i32) (local $base i32) (local $hash i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $ly i64) (local $ll i64) (local $g i32) (local $at i32) (local $found_hash i32) (local $current i32) (local $found i32) (local $t4 i32) (local $t3 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t2 i32) (local $seen.seed i64)
     ;; 40 |         let mut seen: Map[Key, i32] = {}
     global.get $stack
     global.get $stack_limit
@@ -40,9 +41,12 @@
     end
     i32.const 1
     global.set $"impl Fast for Tree.regular#evaluating"
-    i32.const 0
     call $map_seed
-    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[Key, i32]"
+    local.set $seen.seed
+    local.get $seen.slots.capacity
+    call $"impl[K < Eq & Hash, V] Map[K, V].rounded[Key, i32]"
+    local.get $seen.seed
+    call $"impl[K < Eq & Hash, V] Map[K, V].allocate_checked[Key, i32]"
     local.set $seen.seed
     local.set $seen.first
     local.set $seen.used

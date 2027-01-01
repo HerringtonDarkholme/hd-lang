@@ -2,7 +2,7 @@
 (module
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -74,7 +74,7 @@
     ;; 14 |     fn(): x > 0
     i32.const 16
     i32.const 0
-    call $rt:new/class-2
+    call $rt:new/class-4
     local.tee $t0
     i32.const 0
     i32.store $heap

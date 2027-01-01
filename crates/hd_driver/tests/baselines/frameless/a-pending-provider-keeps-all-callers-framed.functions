@@ -9,11 +9,14 @@ std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
 std/rt.cycle/drain#0
 std/rt.cycle/suspect#0
+std/rt.alloc/new_lot#0
 std/rt.alloc/release_known#0
 std/rt.alloc/alloc_from_next#0
 std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
+std/rt.alloc/found#0
 std/rt.cycle/takes_part#0
+std/rt.alloc/take_span#0
 app/main/impl Read for Pending.read#0
 app/main/impl Read for Pending.read#0.poll
 app/main/impl Read for Pending.read#0.drop
@@ -29,33 +32,43 @@ app/main/impl Read for Ready.read#0.poll
 app/main/impl Read for Ready.read#0.drop
 std/rt.alloc/move_table#0
 std/console/line_of#0
+std/rt.alloc/take_growing#0
 std/rt.alloc/retain#0
 std/rt.alloc/give_back#0
 std/rt.cycle/sweep#0
+std/rt.alloc/lots_dissolved#0
 std/rt.alloc/uses#0
 std/rt.alloc/free#0
 std/rt.alloc/claim#0
 app/main/read#0
 app/main/read#0.poll
 app/main/read#0.cancel
+std/rt.alloc/all_free#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
-std/rt.alloc/extend#0
 std/rt.cycle/release#0
+std/rt.alloc/kept_opened#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
+std/rt.alloc/spared#0
 std/rt.cycle/trace_resolved#0
+std/rt.alloc/refill#0
 std/rt.cycle/collection_due#0
+std/rt.alloc/fresh_in_lots#0
+std/rt.alloc/give_back_span#0
+std/rt.alloc/widened#0
 std/console/println#0 [i32]
 std/rt.cycle/drop_root#0
+std/rt.alloc/in_lots#0
 std/rt.cycle/mark#0
 std/rt.alloc/alloc_large#0
+std/rt.alloc/empty#0
+std/rt.alloc/freed_pages#0
 std/rt.alloc/allocation_pages#0
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.alloc/relist#0
 std/rt.alloc/lead#0
-std/rt.alloc/take#0
 rt:dyn_slot#0
 rt:drive#0
 rt:dyn_slot#1
@@ -95,20 +108,20 @@ rt:panic#5
 rt:release_drain
 rt:panic#6
 rt:panic#7
-rt:alloc_class/5
+rt:alloc_class/9
 rt:collect
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:alloc_class/4
+rt:alloc_class/8
 rt:entry_poll
 rt:root_start
 rt:panic#8
 rt:new
 rt:panic#9
 rt:alloc_class/1
-rt:alloc_class/3
 rt:alloc_class/6
+rt:alloc_class/10
 rt:pending_cancel
 rt:free_class_loaded
 rt:memory_copy/0/0
@@ -128,8 +141,10 @@ std/rt.alloc/init_classes#0
 std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
 std/rt.checked/first_live#0
+std/rt.memory/text_extended#0
 std/rt.cycle/drain#0
 std/rt.cycle/suspect#0
+std/rt.alloc/new_lot#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
@@ -137,8 +152,10 @@ std/rt.checked/zero_count#0
 std/text/impl StringBuilder.value_at#0
 std/rt.alloc/alloc_from_next#0
 std/rt.alloc/settle#0
+std/rt.alloc/found#0
 std/rt.cycle/takes_part#0
 std/rt.checked/retain#0
+std/rt.alloc/take_span#0
 app/main/impl Read for Pending.read#0
 app/main/impl Read for Pending.read#0.poll
 app/main/impl Read for Pending.read#0.drop
@@ -165,15 +182,18 @@ std/rt.alloc/move_table#0
 std/console/line_of#0
 std/text/impl StringBuilder.room_unsigned#0
 std/text/impl string.len#0
+std/rt.alloc/take_growing#0
 std/rt.checked/quarantine_budget#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
+std/rt.memory/room_extended#0
 std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
 std/rt.alloc/give_back#0
 std/rt.cycle/pop#0
 std/rt.cycle/sweep#0
+std/rt.alloc/lots_dissolved#0
 std/text/impl StringBuilder.room_first#0
 std/text/impl StringBuilder.unsigned_width#0
 std/rt.cycle/paint#0
@@ -185,6 +205,7 @@ std/rt.cycle/length#0
 std/text/impl StringBuilder.text_width#0
 std/format/impl Display for i32.to_string#0
 std/text/impl StringBuilder.value_new#0
+std/rt.alloc/extended#0
 std/text/impl StringBuilder.room_text#0
 app/main/read#0
 app/main/read#0.poll
@@ -193,11 +214,13 @@ std/rt.checked/freed#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
 std/rt.cycle/set_item#0
+std/rt.alloc/all_free#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/rt.checked/notify#0
 std/rt.alloc/init_table#0
 std/rt.alloc/extend#0
+std/rt.alloc/kept_opened#0
 std/rt.checked/fail#0
 std/rt.checked/link#0
 std/rt.alloc/start#0
@@ -208,19 +231,28 @@ std/rt.checked/poison#0
 std/rt.alloc/lower_hint#0
 std/rt.checked/counted#0
 std/rt.checked/intact#0
+std/rt.alloc/spared#0
 std/rt.checked/release#0
 std/format/format_int#0 [i32]
+std/rt.alloc/refill#0
+std/rt.checked/extended#0
 std/rt.cycle/clear#0
 std/rt.cycle/collection_due#0
+std/rt.alloc/fresh_in_lots#0
 std/rt.checked/freeable#0
+std/rt.alloc/give_back_span#0
 std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
+std/rt.alloc/widened#0
 std/console/println#0 [i32]
 std/rt.cycle/drop_root#0
 std/rt.checked/hold#0
+std/rt.alloc/in_lots#0
 std/rt.cycle/mark#0
 std/rt.tail/text_after#0
 std/rt.alloc/alloc_large#0
+std/rt.alloc/empty#0
+std/rt.alloc/freed_pages#0
 std/rt.alloc/crowded#0
 std/rt.alloc/allocation_pages#0
 std/rt.cycle/visit#0
@@ -302,10 +334,13 @@ std/rt.text/fmt_i64#0
 std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
 std/rt.cycle/suspect#0
+std/rt.alloc/new_lot#0
 std/rt.alloc/grown#0
 std/rt.alloc/release_known#0
 std/rt.alloc/alloc_from_next#0
 std/rt.alloc/alloc_class#0
+std/rt.alloc/found#0
+std/rt.alloc/take_span#0
 app/main/impl Read for Pending.read#0
 app/main/impl Read for Pending.read#0.poll
 app/main/impl Read for Pending.read#0.drop
@@ -321,9 +356,11 @@ app/main/impl Read for Ready.read#0.poll
 app/main/impl Read for Ready.read#0.drop
 app/main/impl Read for Ready.read#0
 std/rt.alloc/move_table#0
+std/rt.alloc/take_growing#0
 std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
 std/rt.cycle/sweep#0
+std/rt.alloc/lots_dissolved#0
 std/rt.alloc/free#0
 std/rt.alloc/claim#0
 app/main/read#0
@@ -333,17 +370,21 @@ std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
 std/rt.cycle/release#0
+std/rt.alloc/kept_opened#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.cycle/trace_resolved#0
+std/rt.alloc/refill#0
+std/rt.alloc/give_back_span#0
+std/rt.alloc/widened#0
 std/console/println#0 [i32]
+std/rt.alloc/in_lots#0
 std/rt.cycle/mark#0
 std/rt.alloc/alloc_large#0
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/relist#0
-std/rt.alloc/take#0
 rt:dyn_slot#0
 rt:drive#0
 rt:dyn_slot#1
@@ -364,9 +405,9 @@ rt:new/class-1
 rt:frame_ensure#1
 rt:frame#2
 rt:frame#3
+rt:panic#3
 rt:frame_ensure#2
 rt:frame#4
-rt:panic#3
 rt:panic#4
 rt:entry_init
 rt:collect_poll
@@ -384,26 +425,26 @@ rt:panic#6
 rt:panic_with
 rt:panic#7
 rt:release_drain
-rt:new/class-5
+rt:new/class-9
 rt:panic#8
 rt:panic#9
-rt:alloc_class/5
+rt:alloc_class/9
 rt:collect
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:new/class-4
-rt:alloc_class/4
+rt:new/class-8
+rt:alloc_class/8
 rt:entry_poll
 rt:root_start
 rt:panic#10
-rt:new/class-6
+rt:new/class-10
 rt:new
 rt:panic#11
 rt:alloc_class/1
-rt:new/class-3
-rt:alloc_class/3
+rt:new/class-6
 rt:alloc_class/6
+rt:alloc_class/10
 rt:pending_cancel
 rt:free_class_loaded
 rt:memory_copy/0/0
@@ -423,11 +464,14 @@ std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
 std/rt.checked/first_live#0
 std/rt.cycle/suspect#0
+std/rt.alloc/new_lot#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
 std/rt.alloc/alloc_from_next#0
+std/rt.alloc/found#0
 std/rt.checked/retain#0
+std/rt.alloc/take_span#0
 app/main/impl Read for Pending.read#0
 app/main/impl Read for Pending.read#0.poll
 app/main/impl Read for Pending.read#0.drop
@@ -447,14 +491,18 @@ app/main/impl Read for Ready.read#0.drop
 app/main/impl Read for Ready.read#0
 std/rt.alloc/move_table#0
 std/text/impl StringBuilder.room_unsigned#0
+std/rt.alloc/take_growing#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
+std/rt.memory/room_extended#0
 std/rt.cycle/opaque#0
 std/rt.cycle/sweep#0
+std/rt.alloc/lots_dissolved#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/rt.alloc/claim#0
+std/rt.alloc/extended#0
 app/main/read#0
 app/main/read#0.poll
 app/main/read#0.cancel
@@ -462,6 +510,7 @@ std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
+std/rt.alloc/kept_opened#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
@@ -469,9 +518,13 @@ std/rt.checked/retain_known#0
 std/rt.checked/poison#0
 std/rt.checked/counted#0
 std/rt.checked/release#0
+std/rt.alloc/refill#0
+std/rt.alloc/give_back_span#0
 std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
+std/rt.alloc/widened#0
 std/console/println#0 [i32]
+std/rt.alloc/in_lots#0
 std/rt.cycle/mark#0
 std/rt.tail/text_after#0
 std/rt.alloc/alloc_large#0
@@ -480,7 +533,6 @@ std/rt.checked/evict#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/relist#0
-std/rt.alloc/take#0
 rt:dyn_slot#0
 rt:drive#0
 rt:dyn_slot#1
@@ -506,9 +558,9 @@ rt:new
 rt:frame_ensure#1
 rt:frame#2
 rt:frame#3
+rt:panic#3
 rt:frame_ensure#2
 rt:frame#4
-rt:panic#3
 rt:panic#4
 rt:panic#5
 rt:entry_init

@@ -3,16 +3,16 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-9" (func $rt:new/class-9 (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "impl TextSink for StringBuilder.append_signed" (func $"impl TextSink for StringBuilder.append_signed" (param i32 i64)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-6" (func $rt:new/class-6 (param i32 i32) (result i32)))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
@@ -88,7 +88,7 @@
     end
     i32.const 36
     i32.const 1
-    call $rt:new/class-5
+    call $rt:new/class-9
     local.tee $t
     local.get $capacity
     i32.store $heap
@@ -163,7 +163,7 @@
     end
     i32.const 36
     i32.const 1
-    call $rt:new/class-5
+    call $rt:new/class-9
     local.tee $u
     local.get $block
     i32.store $heap
@@ -213,7 +213,7 @@
     end
     i32.const 36
     i32.const 1
-    call $rt:new/class-5
+    call $rt:new/class-9
     local.tee $both
     local.get $result
     i32.store $heap
@@ -414,7 +414,7 @@
     ;; 24 |             c := identity(fn(): "[$v $t $u]")
     i32.const 24
     i32.const 2
-    call $rt:new/class-3
+    call $rt:new/class-6
     local.tee $env
     i32.const 5
     i32.store $heap
@@ -525,7 +525,7 @@
     ;; 22 |                 c := identity(fn(): "<$w $v>")
     i32.const 16
     i32.const 3
-    call $rt:new/class-2
+    call $rt:new/class-4
     local.tee $env
     i32.const 6
     i32.store $heap
@@ -590,7 +590,7 @@
     end
     i32.const 36
     i32.const 1
-    call $rt:new/class-5
+    call $rt:new/class-9
     local.tee $v
     local.get $text
     i32.store $heap
@@ -640,7 +640,7 @@
     end
     i32.const 36
     i32.const 1
-    call $rt:new/class-5
+    call $rt:new/class-9
     local.tee $t
     local.get $offset
     i32.store $heap

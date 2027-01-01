@@ -12,7 +12,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (param i32 i32 i32)))
-  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "evaluations" (global $evaluations (mut i32)))
@@ -542,7 +542,7 @@
     local.set $t2
     i32.const 32
     i32.const -2147483647
-    call $rt:new/class-4
+    call $rt:new/class-8
     local.tee $t3
     local.get $block
     i32.store $heap

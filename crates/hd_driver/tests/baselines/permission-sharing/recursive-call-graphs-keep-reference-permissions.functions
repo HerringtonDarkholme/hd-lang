@@ -4,6 +4,9 @@ app/main/walk#0 [&i32]
 app/main/walk#0 [*i32]
 std/rt.alloc/give_back#0
 std/rt.alloc/free_block#0
+std/rt.alloc/spared#0
+std/rt.alloc/give_back_span#0
+std/rt.alloc/freed_pages#0
 std/rt.alloc/relist#0
 std/rt.alloc/lead#0
 rt:panic#0

@@ -4,6 +4,7 @@ std/console/println#0 [string]
 std/rt.alloc/retire#0
 std/rt.cycle/push#0
 std/rt.alloc/local_page#0
+std/rt.memory/impl[T] Buffer[T].extended#0 [usize]
 std/rt.alloc/holder_entry#0
 std/rt.alloc/drain#0
 std/rt.alloc/owns#0
@@ -11,19 +12,22 @@ std/rt.alloc/init_classes#0
 std/rt.alloc/registry#0
 std/rt.alloc/owner#0
 std/rt_tests.stage_case/main#0
+std/rt.alloc/new_lot#0
 std/rt.memory/free_room#0
 std/rt.alloc/block_bytes#0
 std/rt.alloc/alloc_from_next#0
+std/rt.alloc/found#0
+std/rt.alloc/take_span#0
 std/rt.alloc/orphan_candidates#0
 std/rt.thread/new_block#0 [u32]
 std/rt.alloc/release_acyclic#0
 std/rt.thread/end#0
 std/rt.thread/run#0 [u32]
 std/rt.cycle/defer_candidates#0
-std/rt.alloc/joins#0
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [usize]
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/console/line_of#0
+std/rt.alloc/take_growing#0
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [usize]
 std/rt.alloc/registry_pages#0
 std/rt.alloc/adopted#0
@@ -33,12 +37,14 @@ std/rt.alloc/retain#0
 std/rt.cycle/detach#0
 std/rt.alloc/give_back#0
 std/rt.thread/wait#0
+std/rt.alloc/lots_dissolved#0
 std/thread/scope#0 [u32, std.rt_tests.stage_case.main#closure1]
 std/collections.list/grow_one#0 [usize]
 std/rt.alloc/uses#0
 std/rt.alloc/claim#0
 std/rt.alloc/extended#0
 std/rt_tests.stage_case/on_threads#0
+std/rt.alloc/all_free#0
 std/rt.memory/room#0
 std/thread/impl['s] Scope['s].spawn#0 [u32]
 std/rt.alloc/alloc#0
@@ -52,10 +58,18 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [usize]
 std/rt.thread/exit#adapter
+std/rt.alloc/spared#0
+std/rt.alloc/refill#0
 std/rt.thread/produce#0 [u32]
+std/rt.alloc/fresh_in_lots#0
+std/rt.alloc/give_back_span#0
+std/rt.alloc/widened#0
+std/rt.alloc/in_lots#0
 std/thread/impl[T < Send] Drop for Handle[T].drop#0 [u32]
 std/rt.alloc/alloc_large#0
 std/rt.thread/run#adapter
+std/rt.alloc/empty#0
+std/rt.alloc/freed_pages#0
 std/rt.alloc/allocation_pages#0
 std/rt.thread/run_here#0 [u32]
 std/rt.thread/abandon#0 [u32]
@@ -64,7 +78,6 @@ std/rt.bytes/write_unsigned_sized#0
 std/rt.thread/take#0 [u32]
 std/rt.alloc/relist#0
 std/rt.alloc/lead#0
-std/rt.alloc/take#0
 std/rt.thread/free#0
 std/rt_tests.stage_case/main#2
 rt:hd:Console/write_sync
@@ -98,6 +111,7 @@ std/rt.alloc/retire#0
 std/rt.cycle/push#0
 std/rt.alloc/local_page#0
 std/thread/started#0 [u32]
+std/rt.memory/impl[T] Buffer[T].extended#0 [usize]
 std/rt.alloc/holder_entry#0
 std/rt.alloc/drain#0
 std/rt.alloc/owns#0
@@ -108,14 +122,18 @@ std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.alloc/alloc_from_next#0
+std/rt.alloc/found#0
+std/rt.alloc/take_span#0
 std/rt.thread/new_block#0 [u32]
 std/rt.thread/end#0
 std/rt.thread/run#0 [u32]
 std/rt.cycle/defer_candidates#0
+std/rt.alloc/take_growing#0
 std/rt.alloc/adopted#0
 std/rt.memory/room_extended#0
 std/rt_tests.stage_case/main#1
 std/rt.cycle/detach#0
+std/rt.alloc/lots_dissolved#0
 std/collections.list/grow_one#0 [usize]
 std/thread/impl[T < Send] Handle[T].join#0 [u32]
 std/rt.alloc/claim#0
@@ -130,13 +148,15 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [usize]
 std/rt.thread/exit#adapter
+std/rt.alloc/refill#0
+std/rt.alloc/give_back_span#0
+std/rt.alloc/widened#0
 std/rt.alloc/alloc_large#0
 std/rt.thread/run#adapter
 std/collections.list/growth_capacity#0
 std/rt.cycle/adopt#0
 std/rt.thread/release#0
 std/rt.alloc/relist#0
-std/rt.alloc/take#0
 std/rt_tests.stage_case/main#2
 std/rt_tests.stage_case/main#0
 std/thread/scope#0 [u32, std.rt_tests.stage_case.main#closure1]

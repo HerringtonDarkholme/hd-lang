@@ -8,7 +8,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "crossing_number[fn!(()) -> i32 $ Base]" (func $"crossing_number[fn!(()) -> i32 $ Base]" (param i64 i32) (result i64)))
-  (import "fixture" "rt:alloc_class/2" (func $rt:alloc_class/2 (result i32)))
+  (import "fixture" "rt:alloc_class/4" (func $rt:alloc_class/4 (result i32)))
   (import "fixture" "step_do[i32, {open row}]" (func $"step_do[i32, {open row}]" (param i32 i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
@@ -218,13 +218,13 @@
             i32.const -2147450878
             local.set $t6
             local.set $t7
-            call $rt:alloc_class/2
+            call $rt:alloc_class/4
             local.tee $t7
             i32.const 1
             i32.store $heap
             local.get $t7
             local.get $t6
-            i32.const 67108864
+            i32.const 134217728
             i32.or
             i32.store $heap offset=4
             local.get $t7

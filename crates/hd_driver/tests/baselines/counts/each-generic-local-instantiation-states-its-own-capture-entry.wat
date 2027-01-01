@@ -10,9 +10,10 @@
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields'1" (func $rt:retain_fields'1 (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields'2" (func $rt:retain_fields'2 (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -238,7 +239,7 @@
     ;; 11 |     (pair::[i32], pair::[string])
       i32.const 12
       i32.const 1
-      call $rt:new/class-2
+      call $rt:new/class-3
       local.tee $t0
       i32.const 6
       i32.store $heap
@@ -252,7 +253,7 @@
       call $rt:retain_fields'1
       i32.const 12
       i32.const 1
-      call $rt:new/class-2
+      call $rt:new/class-3
       local.tee $t1
       i32.const 7
       i32.store $heap
@@ -302,7 +303,7 @@
     ;; 15 |     fn!() -> usize:
       i32.const 8
       i32.const -2147450878
-      call $rt:new/class-1
+      call $rt:new/class-2
       local.tee $t0
       i32.const 8
       i32.store $heap

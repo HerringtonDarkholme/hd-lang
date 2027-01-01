@@ -2,7 +2,8 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "map_seed" (func $map_seed (result i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[&Token, ()]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[&Token, ()]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].rounded[&Token, ()]" (func $"impl[K < Eq & Hash, V] Map[K, V].rounded[&Token, ()]" (param i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].allocate_checked[&Token, ()]" (func $"impl[K < Eq & Hash, V] Map[K, V].allocate_checked[&Token, ()]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[T < Eq & Hash] Set[T].insert[&Token]" (func $"impl[T < Eq & Hash] Set[T].insert[&Token]" (param i32 i32) (result i32)))
   (import "fixture" "impl Clone for Token.clone" (func $"impl Clone for Token.clone" (param i32) (result i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[&Token, ()]]" (func $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[&Token, ()]]" (param i32)))
@@ -10,7 +11,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $"impl[T < Clone & Eq & Hash] List[T].unique[Token]" (param $t7 i32) (result i32 i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32) (local $t8 i32) (local $t9 i32)
+  (func $"impl[T < Clone & Eq & Hash] List[T].unique[Token]" (param $t7 i32) (result i32 i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t0 i32) (local $t8 i32) (local $t9 i32) (local $t1 i64)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -27,9 +28,12 @@
     local.tee $t0
     global.set $stack
     local.get $t0
-    i32.const 0
     call $map_seed
-    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[&Token, ()]"
+    local.set $t1
+    i32.const 0
+    call $"impl[K < Eq & Hash, V] Map[K, V].rounded[&Token, ()]"
+    local.get $t1
+    call $"impl[K < Eq & Hash, V] Map[K, V].allocate_checked[&Token, ()]"
     local.set $t1
     local.set $t2
     local.set $t3

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $share (param $p i32) (result i32 i32)
@@ -48,7 +48,7 @@
     ;; 12 |     box(Node { name: n, next: .None })
     i32.const 12
     i32.const -2147483647
-    call $rt:new/class-2
+    call $rt:new/class-3
     local.tee $t0
     local.get $n.0
     i32.store $heap

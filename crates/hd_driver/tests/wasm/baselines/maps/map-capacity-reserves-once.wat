@@ -3,7 +3,9 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, usize]" (param i32) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, usize]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.compact_in_place[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.compact_in_place[string, usize]" (param i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].rounded[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V].rounded[string, usize]" (param i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.resize[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.resize[string, usize]" (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] Buffer[T].at[std.collections.map.MapSlot[string, usize]]" (func $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, usize]]" (param i32 i32) (result i32)))
   (import "fixture" "copy_bytes" (func $copy_bytes (param i32 i32 i32)))
@@ -16,7 +18,7 @@
     local.get $capacity
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, usize]"
   )
-  (func $"impl[K < Eq & Hash, V] Map[K, V] #2.reserve[string, usize]" (param $t0 i32) (param $t1 i32) (local $t2 i32) (local $t3 i64) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32)
+  (func $"impl[K < Eq & Hash, V] Map[K, V] #2.reserve[string, usize]" (param $t0 i32) (param $t1 i32) (local $t2 i32) (local $t3 i64)
     block
     ;; (no span)
       local.get $t0
@@ -49,35 +51,16 @@
       end
       local.get $t0
       i32.load $heap offset=16
-      i32.gt_u
+      i32.le_u
       if
+        local.get $t0
+        call $"impl[K < Eq & Hash, V] Map[K, V] #2.compact_in_place[string, usize]"
       else
         local.get $t0
-        i32.load $heap offset=16
-        local.set $t2
+        local.get $t2
+        call $"impl[K < Eq & Hash, V] Map[K, V].rounded[string, usize]"
+        call $"impl[K < Eq & Hash, V] Map[K, V] #2.resize[string, usize]"
       end
-      local.get $t0
-      i64.load $heap offset=8
-      local.set $t3
-      local.get $t2
-      local.get $t3
-      call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, usize]"
-      local.set $t3
-      local.set $t1
-      local.set $t2
-      local.set $t4
-      local.set $t5
-      local.set $t6
-      local.set $t7
-      local.get $t0
-      local.get $t7
-      local.get $t6
-      local.get $t5
-      local.get $t4
-      local.get $t2
-      local.get $t1
-      local.get $t3
-      call $"impl[K < Eq & Hash, V] Map[K, V] #2.rehash[string, usize]"
     end
   )
   (func $reserve (param $items i32) (param $additional i32)

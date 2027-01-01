@@ -18,6 +18,7 @@ app/main/Marked.structure handle 0 11#0
 app/main/Marked.structure handle 0 3#1
 std/rt.cycle/suspect#0
 app/main/Marked.structure handle 0 28#0
+std/rt.alloc/new_lot#0
 std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 app/main/Plain.structure handle 0 27#0
@@ -27,6 +28,8 @@ std/rt.alloc/alloc_from_next#0
 app/main/Plain.structure handle 0 6#1
 app/main/Marked.structure handle 0 7#1
 std/rt.alloc/alloc_class#0
+std/rt.alloc/found#0
+std/rt.alloc/take_span#0
 app/main/Plain.structure handle 0 14#0
 app/main/Marked.structure handle 0 12#1
 app/main/Plain.structure handle 0 25#0
@@ -46,6 +49,7 @@ app/main/Marked.structure handle 0 5#1
 std/rt.alloc/move_table#0
 app/main/Marked.structure handle 0#0
 app/main/Marked.structure handle 0 31#1
+std/rt.alloc/take_growing#0
 app/main/Marked.structure handle 0 30#0
 app/main/derive Probe for Plain.count#0
 app/main/Marked.structure handle 0 19#1
@@ -65,6 +69,7 @@ app/main/Plain.structure handle 0 15#1
 app/main/Plain.structure handle 0 6#0
 app/main/Marked.structure handle 0 12#0
 std/rt.cycle/sweep#0
+std/rt.alloc/lots_dissolved#0
 app/main/Plain.structure handle 0 19#0
 app/main/Marked.structure handle 0 0#0
 app/main/Plain.structure handle 0 28#1
@@ -101,6 +106,7 @@ std/rt.alloc/init_table#0
 std/rt.cycle/release#0
 std/rt.cycle/hold_room_slow#0
 app/main/Plain.structure handle 0 13#0
+std/rt.alloc/kept_opened#0
 app/main/Marked.structure handle 0 13#0
 app/main/Marked.structure handle 0 26#0
 app/main/marked_plain#0
@@ -124,10 +130,14 @@ app/main/derive Probe for Marked.marked#0
 app/main/Plain.structure handle 0 26#1
 app/main/impl[S] Describer[S] for CountMarks.member#0 [app.main.Marked, i64]
 app/main/Plain.structure handle 0 30#0
+std/rt.alloc/refill#0
 app/main/Plain.structure handle 0 24#0
+std/rt.alloc/give_back_span#0
 app/main/Plain.structure handle 0 31#0
 app/main/impl[S] Describer[S] for AnyMark.member#0 [app.main.Marked, i64]
+std/rt.alloc/widened#0
 app/main/Marked.structure member facts 0 0#0
+std/rt.alloc/in_lots#0
 std/rt.cycle/mark#0
 std/rt.alloc/alloc_large#0
 app/main/Plain.structure handle 0 1#0
@@ -136,6 +146,7 @@ app/main/Plain.structure handle 0 22#0
 app/main/Marked.structure handle 0 8#0
 app/main/Marked.structure handle 0 22#0
 app/main/Marked.structure handle 0 14#0
+std/rt.memory/impl[T] Buffer[T].extended#0 [*std.meta.Inspectable]
 std/collections.list/growth_capacity#0
 app/main/Marked.structure describe#0 [app.main.AnyMark]
 std/rt.cycle/visit#0
@@ -151,7 +162,6 @@ app/main/Plain.structure handle 0 2#0
 std/rt.alloc/relist#0
 app/main/Plain.structure handle 0 5#0
 app/main/Marked.structure handle 0 29#0
-std/rt.alloc/take#0
 app/main/derive Probe for Marked.count#0
 app/main/plain_marked#0
 app/main/Marked.structure handle 0 5#0
@@ -174,8 +184,8 @@ rt:panic#7
 rt:to_buf
 rt:panic#8
 rt:drop
-rt:new/class-1
-rt:new/class-4
+rt:new/class-2
+rt:new/class-8
 rt:entry_init
 rt:collect_poll
 rt:dec#0
@@ -194,8 +204,8 @@ rt:cycle_free
 rt:release_drain
 rt:new
 rt:panic#12
-rt:alloc_class/4
-rt:alloc_class/1
+rt:alloc_class/8
+rt:alloc_class/2
 rt:free_class_loaded
 rt:memory_copy/0/0
 rt:memory_copy/0/1

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
@@ -60,7 +60,7 @@
     ;; 50 |             step: fn(value: i64) -> i64:
         i32.const 16
         i32.const -2147450878
-        call $rt:new/class-2
+        call $rt:new/class-4
         local.tee $t2
         i32.const 4
         i32.store $heap
@@ -477,7 +477,7 @@
     ;; 63 |         steps.push(fn(value: i64) -> i64:
         i32.const 16
         i32.const -2147450878
-        call $rt:new/class-2
+        call $rt:new/class-4
         local.tee $alignment
         i32.const 5
         i32.store $heap

@@ -7,20 +7,25 @@ std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 std/rt.cycle/suspect#0
+std/rt.alloc/new_lot#0
 std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.Inspectable]
 std/rt.alloc/release_known#0
 std/rt.alloc/alloc_from_next#0
 std/rt.alloc/alloc_class#0
+std/rt.alloc/found#0
+std/rt.alloc/take_span#0
 std/rt.alloc/freed#0
 std/rt.alloc/release#0
 app/main/main#0
 app/main/impl Weigh for Row by Structure.structure handle 0 4#0
 std/rt.alloc/move_table#0
+std/rt.alloc/take_growing#0
 app/main/impl Weigh for Row by Structure.structure handle 0 4#2
 std/rt.memory/room_extended#0
 std/rt.cycle/sweep#0
+std/rt.alloc/lots_dissolved#0
 std/rt.alloc/free#0
 std/rt.alloc/claim#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.Inspectable]
@@ -31,24 +36,29 @@ std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
 std/rt.cycle/release#0
 std/rt.cycle/hold_room_slow#0
+std/rt.alloc/kept_opened#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/collections.list/grow_one#0 [*std.meta.Inspectable]
 std/rt.cycle/trace_resolved#0
+std/rt.alloc/refill#0
 app/main/impl Weigh for Row by Structure.structure member facts 0 4#0
+std/rt.alloc/give_back_span#0
 std/console/println#0 [i64]
+std/rt.alloc/widened#0
 std/console/println#0 [i32]
+std/rt.alloc/in_lots#0
 std/rt.cycle/mark#0
 app/main/derive Weigh for Choice.weight#0
 std/rt.alloc/alloc_large#0
 app/main/impl Weigh for Row by Structure.weight#0
+std/rt.memory/impl[T] Buffer[T].extended#0 [*std.meta.Inspectable]
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 app/main/derive Weigh for Envelope.weight#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/relist#0
-std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 rt:type_id#0
 rt:type_id#1
@@ -62,8 +72,9 @@ rt:release_ref
 rt:panic#5
 rt:to_buf
 rt:panic#6
+rt:new/class-2
 rt:new/class-1
-rt:new/class-4
+rt:new/class-8
 rt:panic#7
 rt:entry_init
 rt:collect_poll
@@ -85,8 +96,9 @@ rt:cycle_free
 rt:release_drain
 rt:new
 rt:panic#11
-rt:alloc_class/4
+rt:alloc_class/8
 rt:alloc_class/1
+rt:alloc_class/2
 rt:free_class_loaded
 rt:memory_copy/0/0
 rt:memory_copy/0/1

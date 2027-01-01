@@ -24,21 +24,21 @@
     i32.const 1073741825
     i32.sub
     local.tee $class_idx
-    i32.const 39
+    i32.const 43
     i32.lt_u
     if
       local.get $address
       i32.const 65535
       i32.and
       local.tee $page_number
-      i32.const 176
+      i32.const 192
       i32.const 4
       local.get $class_idx
       i32.mul
       i32.add
       i32.load $heap
       local.set $entry
-      i32.const 336
+      i32.const 368
       i32.const 8
       local.get $class_idx
       i32.mul
@@ -103,21 +103,21 @@
       i32.const 1073741825
       i32.sub
       local.tee $entry
-      i32.const 39
+      i32.const 43
       i32.lt_u
       if
         local.get $page_number
         i32.const 16
         i32.shl
         local.tee $page_number
-        i32.const 176
+        i32.const 192
         i32.const 4
         local.get $entry
         i32.mul
         i32.add
         i32.load $heap
         local.set $class_idx
-        i32.const 336
+        i32.const 368
         i32.const 8
         local.get $entry
         i32.mul

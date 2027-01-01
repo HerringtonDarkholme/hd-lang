@@ -4,7 +4,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl Held.text" (func $"impl Held.text" (param i32 i32) (result i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $main (local $t1 i32) (local $replace.2 i32) (local $source i32) (local $replace.0 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32)
@@ -80,7 +80,7 @@
       local.set $replace.2
       i32.const 12
       i32.const -2147450874
-      call $rt:new/class-2
+      call $rt:new/class-3
       local.tee $replace.2
       local.get $t5
       i32.store $heap

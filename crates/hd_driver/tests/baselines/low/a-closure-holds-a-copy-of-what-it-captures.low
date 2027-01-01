@@ -2,7 +2,7 @@
 function adder(i64 $p0, i32 $p1) -> i32
 b0:
   # 10 |     fn(x) -> i64: x.wrapping_mul(a).wrapping_add(i64(b))
-  %0 = call rt:new/class-3(24, 0)
+  %0 = call rt:new/class-6(24, 0)
   store.i32 heap[%0], slot(adder#1)
   store.i64 heap[%0] + 8, $p0
   store.i32 heap[%0] + 16, $p1

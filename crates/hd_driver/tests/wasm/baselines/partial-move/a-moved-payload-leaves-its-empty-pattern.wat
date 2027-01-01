@@ -7,7 +7,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "release_value[Pair]" (func $"release_value[Pair]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -183,7 +183,7 @@
     ;; 47 |     .Talks(box(User { name: "a" }), 1)
     i32.const 8
     i32.const 1
-    call $rt:new/class-1
+    call $rt:new/class-2
     local.tee $t0
     i32.const 344 ;; &"a"
     i32.store $heap

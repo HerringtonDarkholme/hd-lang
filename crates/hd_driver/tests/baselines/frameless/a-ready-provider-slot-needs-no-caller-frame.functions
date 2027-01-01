@@ -2,30 +2,43 @@
 == @build: dev
 std/rt.text/fmt_i64#0
 std/rt.alloc/init_classes#0
+std/rt.alloc/new_lot#0
 std/rt.alloc/alloc_from_next#0
 std/rt.alloc/alloc_class#0
+std/rt.alloc/found#0
+std/rt.alloc/take_span#0
 std/rt.alloc/release_acyclic#0
 std/rt.alloc/freed#0
 app/main/main#0
 std/rt.alloc/move_table#0
 std/console/line_of#0
+std/rt.alloc/take_growing#0
 std/rt.alloc/retain#0
 std/rt.alloc/give_back#0
+std/rt.alloc/lots_dissolved#0
 std/rt.alloc/uses#0
 std/rt.alloc/claim#0
 app/main/read#0
+std/rt.alloc/all_free#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
-std/rt.alloc/extend#0
+std/rt.alloc/kept_opened#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
+std/rt.alloc/spared#0
 std/format/format_int#0 [i32]
+std/rt.alloc/refill#0
+std/rt.alloc/fresh_in_lots#0
+std/rt.alloc/give_back_span#0
+std/rt.alloc/widened#0
 std/console/println#0 [i32]
+std/rt.alloc/in_lots#0
 std/rt.alloc/alloc_large#0
+std/rt.alloc/empty#0
+std/rt.alloc/freed_pages#0
 std/rt.alloc/allocation_pages#0
 std/rt.alloc/relist#0
 std/rt.alloc/lead#0
-std/rt.alloc/take#0
 rt:dyn_trap
 rt:drive#0
 rt:drive#1
@@ -60,13 +73,17 @@ std/rt.alloc/init_classes#0
 std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
 std/rt.checked/first_live#0
+std/rt.memory/text_extended#0
+std/rt.alloc/new_lot#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
 std/rt.checked/zero_count#0
 std/text/impl StringBuilder.value_at#0
 std/rt.alloc/alloc_from_next#0
+std/rt.alloc/found#0
 std/rt.checked/retain#0
+std/rt.alloc/take_span#0
 std/rt.checked/allocate#0
 std/rt.checked/quarantine#0
 std/rt.alloc/block_of#0
@@ -81,11 +98,14 @@ std/rt.alloc/move_table#0
 std/console/line_of#0
 std/text/impl StringBuilder.room_unsigned#0
 std/text/impl string.len#0
+std/rt.alloc/take_growing#0
 std/rt.checked/quarantine_budget#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
+std/rt.memory/room_extended#0
 std/rt.alloc/retain#0
 std/rt.alloc/give_back#0
+std/rt.alloc/lots_dissolved#0
 std/text/impl StringBuilder.room_first#0
 std/text/impl StringBuilder.unsigned_width#0
 std/rt.alloc/uses#0
@@ -95,16 +115,19 @@ std/rt.alloc/claim#0
 std/text/impl StringBuilder.text_width#0
 std/format/impl Display for i32.to_string#0
 std/text/impl StringBuilder.value_new#0
+std/rt.alloc/extended#0
 std/text/impl StringBuilder.room_text#0
 app/main/read#0
 std/rt.checked/freed#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
+std/rt.alloc/all_free#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/rt.checked/notify#0
 std/rt.alloc/init_table#0
 std/rt.alloc/extend#0
+std/rt.alloc/kept_opened#0
 std/rt.checked/fail#0
 std/rt.checked/link#0
 std/rt.alloc/start#0
@@ -115,15 +138,24 @@ std/rt.checked/poison#0
 std/rt.alloc/lower_hint#0
 std/rt.checked/counted#0
 std/rt.checked/intact#0
+std/rt.alloc/spared#0
 std/format/format_int#0 [i32]
+std/rt.alloc/refill#0
+std/rt.checked/extended#0
+std/rt.alloc/fresh_in_lots#0
 std/rt.checked/freeable#0
+std/rt.alloc/give_back_span#0
 std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
+std/rt.alloc/widened#0
 std/console/println#0 [i32]
 std/rt.checked/hold#0
+std/rt.alloc/in_lots#0
 std/rt.checked/release_known_acyclic#0
 std/rt.tail/text_after#0
 std/rt.alloc/alloc_large#0
+std/rt.alloc/empty#0
+std/rt.alloc/freed_pages#0
 std/rt.alloc/allocation_pages#0
 std/rt.alloc/set#0
 std/text/impl StringBuilder.value_after#0
@@ -168,24 +200,33 @@ rt:memory_copy/0/1
 == @build: release
 std/rt.text/fmt_i64#0
 std/rt.alloc/init_classes#0
+std/rt.alloc/new_lot#0
 std/rt.alloc/grown#0
 std/rt.alloc/alloc_from_next#0
 std/rt.alloc/alloc_class#0
+std/rt.alloc/found#0
+std/rt.alloc/take_span#0
 std/rt.alloc/release_acyclic#0
 std/rt.alloc/freed#0
 app/main/main#0
 std/rt.alloc/move_table#0
+std/rt.alloc/take_growing#0
 std/rt.alloc/retain#0
+std/rt.alloc/lots_dissolved#0
 std/rt.alloc/claim#0
 app/main/read#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
+std/rt.alloc/kept_opened#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
+std/rt.alloc/refill#0
+std/rt.alloc/give_back_span#0
+std/rt.alloc/widened#0
 std/console/println#0 [i32]
+std/rt.alloc/in_lots#0
 std/rt.alloc/alloc_large#0
 std/rt.alloc/relist#0
-std/rt.alloc/take#0
 rt:dyn_trap
 rt:drive#0
 rt:drive#1
@@ -221,11 +262,14 @@ std/rt.alloc/init_classes#0
 std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
 std/rt.checked/first_live#0
+std/rt.alloc/new_lot#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
 std/rt.alloc/alloc_from_next#0
+std/rt.alloc/found#0
 std/rt.checked/retain#0
+std/rt.alloc/take_span#0
 std/rt.checked/allocate#0
 std/rt.checked/quarantine#0
 app/main/main#0
@@ -234,30 +278,38 @@ app/main/impl Read for Other.read#0
 app/main/impl Read for Ready.read#0
 std/rt.alloc/move_table#0
 std/text/impl StringBuilder.room_unsigned#0
+std/rt.alloc/take_growing#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
+std/rt.memory/room_extended#0
+std/rt.alloc/lots_dissolved#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/rt.alloc/claim#0
+std/rt.alloc/extended#0
 app/main/read#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
+std/rt.alloc/kept_opened#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.checked/poison#0
 std/rt.checked/counted#0
+std/rt.alloc/refill#0
+std/rt.alloc/give_back_span#0
 std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
+std/rt.alloc/widened#0
 std/console/println#0 [i32]
+std/rt.alloc/in_lots#0
 std/rt.checked/release_known_acyclic#0
 std/rt.tail/text_after#0
 std/rt.alloc/alloc_large#0
 std/rt.checked/evict#0
 std/rt.alloc/relist#0
-std/rt.alloc/take#0
 std/rt.checked/release_acyclic#0
 rt:dyn_trap
 rt:drive#0

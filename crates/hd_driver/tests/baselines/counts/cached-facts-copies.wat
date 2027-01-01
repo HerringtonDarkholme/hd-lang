@@ -5,10 +5,10 @@
   (import "fixture" "rt:to_buf" (func $rt:to_buf (param i32 i32) (result i32)))
   (import "fixture" "hd:rt/fact" (func $hd:rt/fact (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (param i32 i32 i32)))
-  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
   (import "fixture" "impl HasFacts for Record by Structure.has_facts" (func $"impl HasFacts for Record by Structure.has_facts" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -72,7 +72,7 @@
     global.set $forbid
     i32.const 8
     i32.const 1
-    call $rt:new/class-1
+    call $rt:new/class-2
     local.tee $t1
     ;; 35 |     name = [Mark { label: "mark" }]
     i32.const 619 ;; &"mark"
@@ -122,7 +122,7 @@
     local.set $t2
     i32.const 32
     i32.const -2147483646
-    call $rt:new/class-4
+    call $rt:new/class-8
     local.tee $t3
     local.get $t1
     i32.store $heap

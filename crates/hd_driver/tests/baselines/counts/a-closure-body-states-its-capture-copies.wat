@@ -3,7 +3,7 @@
   (import "fixture" "signed_width" (func $signed_width (param i64) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
@@ -12,9 +12,9 @@
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -58,7 +58,7 @@
     ;; 15 |     fn() -> T: value
     i32.const 8
     i32.const -2147450878
-    call $rt:new/class-1
+    call $rt:new/class-2
     local.tee $t0
     i32.const 6
     i32.store $heap
@@ -186,7 +186,7 @@
     ;; 22 |     original := word(7)
     i32.const 8
     i32.const 1
-    call $rt:new/class-1
+    call $rt:new/class-2
     local.tee $t0
     ;; 26 |     shared := box(Named { text: original })
     local.get $original.0
@@ -295,7 +295,7 @@
     ;; 22 |     original := word(7)
     i32.const 32
     i32.const 2
-    call $rt:new/class-4
+    call $rt:new/class-8
     local.tee $t1
     ;; 28 |     items := box([original])
     local.get $block
@@ -501,7 +501,7 @@
     ;; 15 |     fn() -> T: value
     i32.const 8
     i32.const -2147450878
-    call $rt:new/class-1
+    call $rt:new/class-2
     local.tee $t0
     i32.const 13
     i32.store $heap
@@ -514,7 +514,7 @@
     ;; 19 |     fn() -> usize: value.len()
     i32.const 12
     i32.const 3
-    call $rt:new/class-2
+    call $rt:new/class-3
     local.tee $t0
     i32.const 15
     i32.store $heap
@@ -530,7 +530,7 @@
     ;; 15 |     fn() -> T: value
     i32.const 12
     i32.const 3
-    call $rt:new/class-2
+    call $rt:new/class-3
     local.tee $t0
     i32.const 16
     i32.store $heap
@@ -546,7 +546,7 @@
     ;; 15 |     fn() -> T: value
     i32.const 8
     i32.const 0
-    call $rt:new/class-1
+    call $rt:new/class-2
     local.tee $t0
     i32.const 17
     i32.store $heap

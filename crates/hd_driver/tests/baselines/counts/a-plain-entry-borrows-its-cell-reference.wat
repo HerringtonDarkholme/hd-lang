@@ -10,7 +10,7 @@
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "rt:alloc_class/1" (func $rt:alloc_class/1 (result i32)))
+  (import "fixture" "rt:alloc_class/2" (func $rt:alloc_class/2 (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -808,13 +808,13 @@
           i32.const 1
           local.set $t4
           local.set $t5
-          call $rt:alloc_class/1
+          call $rt:alloc_class/2
           local.tee $t5
           i32.const 1
           i32.store $heap
           local.get $t5
           local.get $t4
-          i32.const 33554432
+          i32.const 67108864
           i32.or
           i32.store $heap offset=4
           local.get $t5

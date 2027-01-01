@@ -11,7 +11,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl TextBuffer.new" (func $"impl TextBuffer.new" (result i32 i32 i32)))
-  (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-9" (func $rt:new/class-9 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Display] Display for &T.write[string]" (func $"impl[T < Display] Display for &T.write[string]" (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
@@ -28,7 +28,7 @@
   (import "fixture" "impl[T] Iterable[T] for List[T].into_iter[string]" (func $"impl[T] Iterable[T] for List[T].into_iter[string]" (param i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
-  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter[string]" (func $"impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next[string]" (func $"impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next[string]" (param i32) (result i32)))
@@ -213,7 +213,7 @@
       local.set $t2
       i32.const 36
       i32.const 1
-      call $rt:new/class-5
+      call $rt:new/class-9
       local.tee $t3
       local.get $t2
       i32.store $heap
@@ -869,7 +869,7 @@
       local.set $self.end
       i32.const 32
       i32.const 2
-      call $rt:new/class-4
+      call $rt:new/class-8
       local.tee $t1
       local.get $self.end
       i32.store $heap

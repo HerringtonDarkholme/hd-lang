@@ -14,7 +14,7 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (param i32) (result i32 i32 i32)))
   (import "fixture" "push_in_room[i32]" (func $"push_in_room[i32]" (param i32 i32)))
-  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].len[i32]" (func $"impl[T] List[T].len[i32]" (param i32) (result i32)))
   (import "fixture" "retain_value[Big]" (func $"retain_value[Big]" (param i32)))
   (import "fixture" "release_value[Big]" (func $"release_value[Big]" (param i32)))
@@ -807,7 +807,7 @@
       local.set $t2
       i32.const 32
       i32.const 1
-      call $rt:new/class-4
+      call $rt:new/class-8
       local.tee $t5
       local.get $t2
       i32.store $heap

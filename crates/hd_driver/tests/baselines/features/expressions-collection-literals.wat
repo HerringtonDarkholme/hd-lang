@@ -5,7 +5,8 @@
   (import "fixture" "impl[T] List[T].extend[string, List[string]]" (func $"impl[T] List[T].extend[string, List[string]]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "map_seed" (func $map_seed (result i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, string]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].rounded[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V].rounded[string, string]" (param i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, string]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -134,7 +135,7 @@
     i32.add
     global.set $stack
   )
-  (func $map_of (param $k.0 i32) (param $k.1 i32) (param $v.0 i32) (param $v.1 i32) (result i32 i32 i32 i32 i32 i32 i64) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32)
+  (func $map_of (param $k.0 i32) (param $k.1 i32) (param $v.0 i32) (param $v.1 i32) (result i32 i32 i32 i32 i32 i32 i64) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t0 i32) (local $t1 i64)
     ;; 18 |     { k: v, "fixed": v }
     global.get $stack
     global.get $stack_limit
@@ -151,9 +152,12 @@
     local.tee $t0
     global.set $stack
     local.get $t0
-    i32.const 2
     call $map_seed
-    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, string]"
+    local.set $t1
+    i32.const 2
+    call $"impl[K < Eq & Hash, V] Map[K, V].rounded[string, string]"
+    local.get $t1
+    call $"impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, string]"
     local.set $t1
     local.set $t2
     local.set $t3

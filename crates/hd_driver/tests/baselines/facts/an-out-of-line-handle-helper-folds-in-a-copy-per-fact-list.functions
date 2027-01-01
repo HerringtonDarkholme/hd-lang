@@ -8,20 +8,25 @@ std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 app/main/marked#0 [app.main.Plain, string]
 std/rt.cycle/suspect#0
+std/rt.alloc/new_lot#0
 std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.Inspectable]
 std/rt.alloc/release_known#0
 std/rt.alloc/alloc_from_next#0
 std/rt.alloc/alloc_class#0
+std/rt.alloc/found#0
+std/rt.alloc/take_span#0
 app/main/Plain.structure handle 0 0#1
 std/rt.alloc/freed#0
 std/rt.alloc/release#0
 app/main/marked#0 [app.main.Marked, i64]
 app/main/main#0
 std/rt.alloc/move_table#0
+std/rt.alloc/take_growing#0
 std/rt.memory/room_extended#0
 std/rt.cycle/sweep#0
+std/rt.alloc/lots_dissolved#0
 app/main/Marked.structure handle 0 0#0
 std/rt.alloc/free#0
 std/rt.alloc/claim#0
@@ -37,23 +42,28 @@ std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
 std/rt.cycle/release#0
 std/rt.cycle/hold_room_slow#0
+std/rt.alloc/kept_opened#0
 app/main/Plain.structure handle 0 0#2
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/collections.list/grow_one#0 [*std.meta.Inspectable]
 std/rt.cycle/trace_resolved#0
+std/rt.alloc/refill#0
+std/rt.alloc/give_back_span#0
+std/rt.alloc/widened#0
 app/main/Marked.structure member facts 0 0#0
+std/rt.alloc/in_lots#0
 std/rt.cycle/mark#0
 std/rt.alloc/alloc_large#0
 app/main/Plain.structure handle 0 1#0
+std/rt.memory/impl[T] Buffer[T].extended#0 [*std.meta.Inspectable]
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/relist#0
 app/main/derive Count for Marked.count#0
-std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 app/main/main#0
 rt:release_known
@@ -67,8 +77,8 @@ rt:release_ref
 rt:panic#6
 rt:to_buf
 rt:panic#7
-rt:new/class-1
-rt:new/class-4
+rt:new/class-2
+rt:new/class-8
 rt:panic#8
 rt:entry_init
 rt:collect_poll
@@ -88,8 +98,8 @@ rt:cycle_free
 rt:release_drain
 rt:new
 rt:panic#12
-rt:alloc_class/4
-rt:alloc_class/1
+rt:alloc_class/8
+rt:alloc_class/2
 rt:free_class_loaded
 rt:memory_copy/0/0
 rt:memory_copy/0/1

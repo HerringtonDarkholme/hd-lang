@@ -2,7 +2,8 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "map_seed" (func $map_seed (result i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, u32]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, u32]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].rounded[string, u32]" (func $"impl[K < Eq & Hash, V] Map[K, V].rounded[string, u32]" (param i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, u32]" (func $"impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, u32]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, u32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, u32]" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, u32]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, u32]" (param i32 i32) (result i32)))
   (import "fixture" "read" (func $read (param i32) (result i32)))
@@ -11,7 +12,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe (result i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32)
+  (func $probe (result i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t0 i32) (local $t1 i64)
     ;; 25 |     read(&source_record(59).items[&"key"])
     global.get $stack
     global.get $stack_limit
@@ -28,9 +29,12 @@
     local.tee $t0
     global.set $stack
     local.get $t0
-    i32.const 1
     call $map_seed
-    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, u32]"
+    local.set $t1
+    i32.const 1
+    call $"impl[K < Eq & Hash, V] Map[K, V].rounded[string, u32]"
+    local.get $t1
+    call $"impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, u32]"
     local.set $t1
     local.set $t2
     local.set $t3
@@ -120,10 +124,9 @@
     local.get $t0
     i32.const 8
     i32.add
+    local.tee $t2
     call $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, u32]"
-    local.get $t0
-    i32.const 8
-    i32.add
+    local.get $t2
     call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, u32]]"
     local.get $t0
     i32.const 80

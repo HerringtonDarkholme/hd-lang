@@ -2,7 +2,7 @@
 == @build: dev
 (module
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
@@ -34,7 +34,7 @@
       local.set $t0
       i32.const 8
       i32.const 0
-      call $rt:new/class-1
+      call $rt:new/class-2
       local.tee $t1
       local.get $t0
       i32.store $heap
@@ -102,13 +102,13 @@
 )
 == @build: release
 (module
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $f (param $x i32) (result i32) (local $t0 i32)
     ;; 17 |     add
     i32.const 8
     i32.const 0
-    call $rt:new/class-1
+    call $rt:new/class-2
     local.tee $t0
     i32.const 0
     i32.store $heap

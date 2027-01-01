@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]" (param i32) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (param i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:new/class-9" (func $rt:new/class-9 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-13" (func $rt:new/class-13 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -15,7 +15,7 @@
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (param i32 i32) (result i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
@@ -206,7 +206,7 @@
               local.set $t5
               i32.const 72
               i32.const 1
-              call $rt:new/class-9
+              call $rt:new/class-13
               local.tee $t12
               local.get $f
               i32.store $heap
@@ -907,7 +907,7 @@
         else
           i32.const 8
           i32.const 2
-          call $rt:new/class-1
+          call $rt:new/class-2
           local.set $values
           local.get $t1
           local.get $values
@@ -1328,7 +1328,7 @@
     i32.store $heap offset=24
     i32.const 8
     i32.const 2
-    call $rt:new/class-1
+    call $rt:new/class-2
     local.tee $t1
     local.get $t2
     i32.store $heap
@@ -1979,7 +1979,7 @@
         else
           i32.const 8
           i32.const 2
-          call $rt:new/class-1
+          call $rt:new/class-2
           local.set $values
           local.get $t1
           local.get $values
@@ -2371,7 +2371,7 @@
     i32.store $heap offset=24
     i32.const 8
     i32.const 2
-    call $rt:new/class-1
+    call $rt:new/class-2
     local.tee $t1
     local.get $t2
     i32.store $heap

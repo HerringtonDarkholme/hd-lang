@@ -3,7 +3,7 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -87,7 +87,7 @@
     ;; 23 |     using r = box(Res { name: s, log: log })
     i32.const 12
     i32.const -2147483647
-    call $rt:new/class-2
+    call $rt:new/class-3
     local.tee $t0
     local.get $s.0
     i32.store $heap

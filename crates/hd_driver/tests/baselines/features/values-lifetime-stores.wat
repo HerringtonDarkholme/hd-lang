@@ -5,10 +5,11 @@
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
   (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[&User]" (func $"impl[T] List[T].push[&User]" (param i32 i32)))
   (import "fixture" "map_seed" (func $map_seed (result i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].rounded[string, &User]" (func $"impl[K < Eq & Hash, V] Map[K, V].rounded[string, &User]" (param i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, &User]" (func $"impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, &User]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[&User]" (func $"impl[T] Drop for Buffer[T].drop[&User]" (param i32)))
@@ -593,7 +594,7 @@
     i32.add
     i32.store $heap offset=8
   )
-  (func $total (param $alignment i32) (param $by.used i32) (param $by.size i32) (param $by.entry_capacity i32) (result i32) (local $a i32) (local $t0 i32) (local $by.slots.ptr i32) (local $by.slots.capacity i32) (local $by.seed i64) (local $t1 i32) (local $gmask i32) (local $base i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $found i32) (local $found_hash i32) (local $current i32) (local $other.0 i32) (local $t2 i32)
+  (func $total (param $alignment i32) (param $by.used i32) (param $by.size i32) (param $by.entry_capacity i32) (result i32) (local $a i32) (local $t0 i32) (local $by.slots.ptr i32) (local $by.slots.capacity i32) (local $t1 i32) (local $gmask i32) (local $base i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $found i32) (local $found_hash i32) (local $current i32) (local $other.0 i32) (local $t2 i32) (local $by.seed i64)
     ;; 17 |     let mut seen: List[&User] = []
     global.get $stack
     global.get $stack_limit
@@ -611,7 +612,7 @@
     global.set $stack
     i32.const 8
     i32.const 1
-    call $rt:new/class-1
+    call $rt:new/class-2
     local.tee $a
     local.get $alignment
     i32.store $heap
@@ -661,9 +662,12 @@
     i32.add
     call $"impl[T] List[T].push[&User]"
     ;; 20 |     let mut by: Map[string, &User] = {}
-    i32.const 0
     call $map_seed
-    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]"
+    local.set $by.seed
+    i32.const 0
+    call $"impl[K < Eq & Hash, V] Map[K, V].rounded[string, &User]"
+    local.get $by.seed
+    call $"impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, &User]"
     local.set $by.seed
     local.set $alignment
     local.set $by.used

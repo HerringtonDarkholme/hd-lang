@@ -166,7 +166,7 @@
         i32.const 1073741825
         i32.sub
         local.tee $t4
-        i32.const 39
+        i32.const 43
         i32.lt_u
         if
           local.get $t0
@@ -174,7 +174,7 @@
           i32.and
           local.tee $t5
           local.get $t2
-          i32.const 176
+          i32.const 192
           i32.add
           i32.const 4
           local.get $t4
@@ -183,7 +183,7 @@
           i32.load $heap
           local.set $t1
           local.get $t2
-          i32.const 336
+          i32.const 368
           i32.add
           i32.const 8
           local.get $t4
@@ -254,7 +254,7 @@
           i32.const 1073741825
           i32.sub
           local.tee $t3
-          i32.const 39
+          i32.const 43
           i32.lt_u
           if
             local.get $t1
@@ -262,7 +262,7 @@
             i32.shl
             local.tee $t5
             local.get $t2
-            i32.const 176
+            i32.const 192
             i32.add
             i32.const 4
             local.get $t3
@@ -271,7 +271,7 @@
             i32.load $heap
             local.set $t1
             local.get $t2
-            i32.const 336
+            i32.const 368
             i32.add
             i32.const 8
             local.get $t3
@@ -575,7 +575,7 @@
         i32.const 1073741825
         i32.sub
         local.tee $t4
-        i32.const 39
+        i32.const 43
         i32.lt_u
         if
           local.get $t0
@@ -583,7 +583,7 @@
           i32.and
           local.tee $t5
           local.get $t2
-          i32.const 176
+          i32.const 192
           i32.add
           i32.const 4
           local.get $t4
@@ -592,7 +592,7 @@
           i32.load $heap
           local.set $t1
           local.get $t2
-          i32.const 336
+          i32.const 368
           i32.add
           i32.const 8
           local.get $t4
@@ -663,7 +663,7 @@
           i32.const 1073741825
           i32.sub
           local.tee $t3
-          i32.const 39
+          i32.const 43
           i32.lt_u
           if
             local.get $t1
@@ -671,7 +671,7 @@
             i32.shl
             local.tee $t5
             local.get $t2
-            i32.const 176
+            i32.const 192
             i32.add
             i32.const 4
             local.get $t3
@@ -680,7 +680,7 @@
             i32.load $heap
             local.set $t1
             local.get $t2
-            i32.const 336
+            i32.const 368
             i32.add
             i32.const 8
             local.get $t3

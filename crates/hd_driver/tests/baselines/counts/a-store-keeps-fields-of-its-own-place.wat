@@ -5,11 +5,12 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
   (import "fixture" "map_seed" (func $map_seed (result i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].rounded[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].rounded[string, i64]" (param i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, i64]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i64]" (param i32 i32 i32 i64) (result i32 i64)))
-  (import "fixture" "rt:new/class-9" (func $rt:new/class-9 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-13" (func $rt:new/class-13 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[Item]" (func $"impl[T < Clone] List[T] #2.cloned[Item]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] Drop for List[T].drop[Item]" (func $"impl[T] Drop for List[T].drop[Item]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[Item]" (func $"impl[T] Drop for Buffer[T].drop[Item]" (param i32)))
@@ -86,7 +87,7 @@
     ;; 38 |     previous := items[i]
     local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $block'2 i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $value.r i32) (local $t2 i64) (local $t0 i32) (local $t6 i32) (local $t7 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $block'2 i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $value.r i32) (local $t0 i32) (local $t6 i32) (local $t7 i32) (local $t2 i64)
     ;; 50 |     let mut items = [Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }]
     global.get $stack
     global.get $stack_limit
@@ -130,7 +131,7 @@
     i64.store $heap
     i32.const 32
     i32.const 1
-    call $rt:new/class-4
+    call $rt:new/class-8
     local.tee $t1
     local.get $block'2
     i32.store $heap
@@ -156,9 +157,12 @@
     i32.const 1
     i32.store $heap offset=28
     local.get $t0
-    i32.const 1
     call $map_seed
-    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]"
+    local.set $t2
+    i32.const 1
+    call $"impl[K < Eq & Hash, V] Map[K, V].rounded[string, i64]"
+    local.get $t2
+    call $"impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, i64]"
     local.set $t2
     local.set $block'2
     local.set $value.r
@@ -219,7 +223,7 @@
     local.set $t2
     i32.const 72
     i32.const 2
-    call $rt:new/class-9
+    call $rt:new/class-13
     local.tee $t7
     local.get $block'2
     i32.store $heap
@@ -401,9 +405,12 @@
     ;; 50 |     let mut items = [Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }]
     local.get $t0
     ;; 54 |     let mut o = Outer { item: Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }, tag: "t" }
-    i32.const 1
     call $map_seed
-    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]"
+    local.set $t2
+    i32.const 1
+    call $"impl[K < Eq & Hash, V] Map[K, V].rounded[string, i64]"
+    local.get $t2
+    call $"impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, i64]"
     local.set $t2
     local.set $value.r
     local.set $t3
@@ -734,7 +741,7 @@
     i64.store $heap
     i32.const 32
     i32.const 1
-    call $rt:new/class-4
+    call $rt:new/class-8
     local.tee $t2
     local.get $block
     i32.store $heap
@@ -820,9 +827,12 @@
     i32.const 1
     i32.store $heap offset=16
     local.get $t0
-    i32.const 1
     call $map_seed
-    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]"
+    local.set $t1
+    i32.const 1
+    call $"impl[K < Eq & Hash, V] Map[K, V].rounded[string, i64]"
+    local.get $t1
+    call $"impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, i64]"
     local.set $t1
     local.set $block
     local.set $t2
@@ -955,7 +965,7 @@
     i64.store $heap
     i32.const 32
     i32.const 1
-    call $rt:new/class-4
+    call $rt:new/class-8
     local.tee $t0
     local.get $block
     i32.store $heap

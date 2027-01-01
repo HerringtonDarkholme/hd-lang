@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:type_info" (func $rt:type_info (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $is_user (param $value.0 i32) (param $value.1 i32) (result i32)
@@ -49,7 +49,7 @@
     ;; 21 |     box(u)
     i32.const 8
     i32.const 1
-    call $rt:new/class-1
+    call $rt:new/class-2
     local.tee $t0
     local.get $u.name.0
     i32.store $heap

@@ -2,13 +2,18 @@
 std/rt.cycle/push#0
 std/rt.text/fmt_i64#0
 std/rt.alloc/init_classes#0
+std/rt.alloc/new_lot#0
 std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.alloc/alloc_from_next#0
+std/rt.alloc/found#0
+std/rt.alloc/take_span#0
 std/rt.alloc/release_acyclic#0
 app/main/main#0
 std/rt.alloc/move_table#0
+std/rt.alloc/take_growing#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [List[(usize, usize)]]
+std/rt.alloc/lots_dissolved#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[(usize, usize)]]
 std/rt.alloc/claim#0
 std/rt.entry/host_provider#0 [Console]
@@ -16,16 +21,20 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [i32]
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
 std/rt.cycle/hold_room_slow#0
+std/rt.alloc/kept_opened#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[i32]]
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.cycle/hold_room#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [i32]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [(usize, usize)]
+std/rt.alloc/refill#0
+std/rt.alloc/give_back_span#0
+std/rt.alloc/widened#0
 std/console/println#0 [i32]
+std/rt.alloc/in_lots#0
 std/rt.alloc/alloc_large#0
 std/rt.alloc/relist#0
-std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [List[i32]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[i32]]
 std/rt.alloc/release_value#0 [List[(usize, usize)]]
@@ -38,11 +47,11 @@ rt:panic#0
 rt:panic#1
 rt:panic#2
 rt:panic#3
+rt:panic#4
 rt:release_ref
 rt:release_known
 rt:str
 rt:dyn_dispatch
-rt:panic#4
 rt:panic#5
 rt:entry_init
 rt:collect_poll

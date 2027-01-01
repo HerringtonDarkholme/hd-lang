@@ -2,9 +2,9 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*P]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*P]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "push_in_room[*P]" (func $"push_in_room[*P]" (param i32 i32)))
-  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
@@ -66,7 +66,7 @@
       local.set $change.0
       i32.const 8
       i32.const 1
-      call $rt:new/class-1
+      call $rt:new/class-2
       local.tee $t1
       local.get $change.0
       i32.store $heap
@@ -93,7 +93,7 @@
       local.set $t1
       i32.const 32
       i32.const -2147483646
-      call $rt:new/class-4
+      call $rt:new/class-8
       local.tee $t2
       local.get $t1
       i32.store $heap
@@ -274,7 +274,7 @@
     ;; 11 |     let mut change = fn() -> void:
       i32.const 8
       i32.const 1
-      call $rt:new/class-1
+      call $rt:new/class-2
       local.tee $t0
     ;; 12 |         ps[0] = box(P { name: "b" })
       local.get $at

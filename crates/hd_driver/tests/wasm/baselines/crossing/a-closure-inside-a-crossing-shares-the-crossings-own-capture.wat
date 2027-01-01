@@ -4,6 +4,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "run[i32]" (func $"run[i32]" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -90,7 +91,7 @@
     ;; 16 |     r := run(fn() -> i32: (fn() -> i32: n)())
       i32.const 8
       i32.const 0
-      call $rt:new/class-1
+      call $rt:new/class-2
       local.tee $t0
       i32.const 2
       i32.store $heap

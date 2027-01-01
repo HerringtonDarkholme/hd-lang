@@ -3,15 +3,16 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "map_seed" (func $map_seed (result i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, Map[string, i32]]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, Map[string, i32]]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].rounded[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].rounded[string, i32]" (param i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, Map[string, i32]]" (func $"impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, Map[string, i32]]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, i32]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, Map[string, i32]]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, Map[string, i32]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "rt:new/class-14" (func $rt:new/class-14 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-18" (func $rt:new/class-18 (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $make (result i32) (local $block'1 i32) (local $block'2 i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t0 i32) (local $t6 i32) (local $t7 i32)
+  (func $make (result i32) (local $block'1 i32) (local $block'2 i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t0 i32) (local $t6 i32) (local $t7 i32) (local $t2 i64)
     ;; 11 |     box(Nested { lists: [[+1]], maps: { "outer": { "inner": +1 } } })
     global.get $stack
     global.get $stack_limit
@@ -63,9 +64,12 @@
     i32.const 1
     i32.store $heap offset=8
     local.get $t0
-    i32.const 1
     call $map_seed
-    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, Map[string, i32]]"
+    local.set $t2
+    i32.const 1
+    call $"impl[K < Eq & Hash, V] Map[K, V].rounded[string, i32]"
+    local.get $t2
+    call $"impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, Map[string, i32]]"
     local.set $t2
     local.set $block'2
     local.set $t1
@@ -95,9 +99,12 @@
     local.get $t2
     i64.store $heap offset=16
     local.get $t0
-    i32.const 1
     call $map_seed
-    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]"
+    local.set $t2
+    i32.const 1
+    call $"impl[K < Eq & Hash, V] Map[K, V].rounded[string, i32]"
+    local.get $t2
+    call $"impl[K < Eq & Hash, V] Map[K, V].allocate_checked[string, i32]"
     local.set $t2
     local.set $block'2
     local.set $t1
@@ -192,7 +199,7 @@
     local.set $t2
     i32.const 112
     i32.const 1
-    call $rt:new/class-14
+    call $rt:new/class-18
     local.tee $t7
     local.get $block'1
     i32.store $heap offset=32

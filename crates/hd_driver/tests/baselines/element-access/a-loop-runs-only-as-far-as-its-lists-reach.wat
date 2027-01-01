@@ -9,7 +9,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:new/class-11" (func $rt:new/class-11 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-15" (func $rt:new/class-15 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[bool]" (func $"impl[T < Debug] Debug for List[T].debug[bool]" (param i32 i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
@@ -382,7 +382,7 @@
     end
     i32.const 88
     i32.const 1
-    call $rt:new/class-11
+    call $rt:new/class-15
     local.tee $alignment
     local.get $block
     i32.store $heap
@@ -1111,7 +1111,7 @@
     end
     i32.const 88
     i32.const 1
-    call $rt:new/class-11
+    call $rt:new/class-15
     local.tee $alignment
     local.get $block
     i32.store $heap
