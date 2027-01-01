@@ -536,7 +536,8 @@ replaces the pinned limit.
   Release builds for `native` instead write standalone executables at
   `build/release/NAME` (`NAME.exe` on Windows) or `files/STEM`, bundling
   `hd-runtime` (or, for a program that imports no `Http`, `HttpServer` or
-  `Net`, the smaller `hd-runtime-offline`), the `.native` image, resolved grants, and the lazy `frames`
+  `Net` and has no C provider, the smaller `hd-runtime-offline`, which a
+  release for Linux has as a static executable), the `.native` image, resolved grants, and the lazy `frames`
   panic formatter; `--format native` writes a bare `.native` image in either
   profile. Matching source, manifest, config, toolchain and engine keys permit
   reuse without recompilation or repacking.

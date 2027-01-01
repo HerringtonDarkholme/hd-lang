@@ -58,7 +58,8 @@ fn smoke!(
     .Ok(output.stdout)
 
 ## The runtime stub `name` (without `.exe`) that a build wrote: `hd_host`'s own, which
-## has no compiler in it, or the one beside the packed `hd`.
+## has no compiler in it, or the one beside the packed `hd`. On Linux the one without
+## the network is static (`scripts/static-runtime.sh`), if that was built.
 fn runtime_stub!(
     root: Path,
     target: string,
@@ -68,6 +69,7 @@ fn runtime_stub!(
     suffix := if target.contains("windows"): ".exe" else: ""
     min := "hd-runtime-min${name.strip_prefix("hd-runtime").unwrap_or("")}$suffix"
     let mut candidates: List[Path] = [
+        root.join("target/${target.replace("-gnu", "-musl")}/runtime/$min"),
         root.join("target/$target/runtime/$min"),
         root.join("target/runtime/$min"),
         root.join("target/$target/runtime/$name$suffix"),
