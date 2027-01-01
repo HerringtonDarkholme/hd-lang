@@ -741,7 +741,11 @@ tests:
         at := "/r/installed/${record.generation}/shop.wasm"
         assert_equal(
             world.compiler.lines(),
-            ["programs jobs=0 /work", "module 0 entry=src/main.hd release node own", "write 7 $at"],
+            [
+                "sets jobs=0 /work",
+                "driver module 0 entry=main release node portable",
+                "write 7 $at",
+            ],
         )
         assert_equal((record.source, record.revision), ("path:/work", "local"))
         assert_equal(

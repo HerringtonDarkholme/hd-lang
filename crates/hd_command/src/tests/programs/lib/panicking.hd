@@ -1,4 +1,0 @@
-use pkg.f0.{pick}
-
-pub fn main() -> void:
-    let _ = pick([1, 2], 5)

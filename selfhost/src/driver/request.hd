@@ -1,0 +1,419 @@
+## Lightweight `DriverRequest` wire constants and encoders (`pkg.driver.request`;
+## #3384).
+##
+## Imported by `hd.hd` (keeping `hd.wasm` free of `pkg.driver.run`,
+## `pkg.front.done`, and `pkg.diag.frames`), `pkg.driver.run`, and
+## `pkg.driver.cmd`.
+use pkg.hash.stable.{ZERO, stable}
+use pkg.hash.xxh3.Hash128
+use pkg.modules.paths.package_ident
+use pkg.types.wire.{Writer, writer}
+
+## Top-level `DriverRequest` goal tags.
+pub let REQ_GOAL_PROGRAM: u8 = 0
+pub let REQ_GOAL_TESTS: u8 = 1
+pub let REQ_GOAL_SCENARIO: u8 = 2
+pub let REQ_GOAL_FIXTURE: u8 = 3
+pub let REQ_GOAL_ANALYZE: u8 = 4
+pub let REQ_GOAL_CHECK_TESTS: u8 = 5
+pub let REQ_GOAL_REPL_INPUT: u8 = 6
+pub let REQ_GOAL_ENGINE: u8 = 7
+
+## `DriverRequest` flag bits.
+pub let F_SINGLE_FILE: u32 = 1 << 0
+pub let F_METADATA_ONLY: u32 = 1 << 1
+pub let F_WANTS_POSITIONS: u32 = 1 << 2
+pub let F_DOC_SCOPES: u32 = 1 << 3
+pub let F_C_TABLES: u32 = 1 << 4
+pub let F_LINTS: u32 = 1 << 5
+pub let F_WASM64: u32 = 1 << 6
+pub let F_RELEASE_PROFILE: u32 = 1 << 7
+pub let F_CHECKED: u32 = 1 << 8
+pub let F_REPORT: u32 = 1 << 9
+pub let F_VERIFY_TIR: u32 = 1 << 10
+pub let F_VERIFY_OWN: u32 = 1 << 11
+pub let F_VERIFY_HITS: u32 = 1 << 12
+pub let F_VERIFY_STORED: u32 = 1 << 13
+pub let F_ARM_PRICES: u32 = 1 << 14
+pub let F_TRACE_ON: u32 = 1 << 15
+## Native code over the system's own memory, whose addresses have 64 bits.
+pub let F_OS_MEMORY: u32 = 1 << 16
+pub let F_MAP_INSTRUCTIONS: u32 = 1 << 19
+pub let F_HAS_SESSION: u32 = 1 << 20
+pub let F_SESSION_LINKED: u32 = 1 << 21
+pub let F_HAS_GRANTS: u32 = 1 << 22
+pub let F_HAS_QUERY: u32 = 1 << 23
+pub let F_HAS_HOSTS: u32 = 1 << 24
+pub let F_NATIVE_TARGET: u32 = 1 << 25
+pub let F_OPTIMIZED: u32 = 1 << 26
+pub let F_RENDER_TIR: u32 = 1 << 27
+pub let F_EMBED_POSITIONS: u32 = 1 << 28
+pub let F_COMPUTE_CLASSES: u32 = 1 << 29
+pub let F_APPEND_STD: u32 = 1 << 30
+pub let F_STD_AS_ROOT: u32 = 1 << 31
+
+## The flags of a build for the target `name` (`types.usize.targets`).
+pub fn target_flags(name: string) -> u32:
+    match name:
+        "native" => F_WASM64 | F_NATIVE_TARGET | F_OS_MEMORY
+        "wasm64" => F_WASM64
+        _ => 0
+
+## The name of the target of a build with `flags`, as `--target` has it.
+pub fn target_name(flags: u32) -> string:
+    match target_byte(flags):
+        2 => "native"
+        1 => "wasm64"
+        _ => "wasm32"
+
+## The target of a build with `flags`, as a host reads it (`WasmTarget::of_byte` of
+## `crates/hd_base/src/lib.rs`).
+pub fn target_byte(flags: u32) -> u8:
+    if flags & F_OS_MEMORY != 0: 2 else if flags & F_WASM64 != 0: 1 else: 0
+
+## Command-mode sub-opcodes dispatched by `driver_stage.hd` (`CMD = 0x63`).
+pub let CMD_CHECK_ROLE: u8 = 0
+pub let CMD_BUILD_MODULE: u8 = 1
+pub let CMD_CHECK_PKG: u8 = 2
+pub let CMD_HOST_OWNERS: u8 = 3
+pub let CMD_TEST_PROGRAM: u8 = 4
+pub let CMD_IDE_ANALYZE: u8 = 5
+pub let CMD_REPL_BUILD: u8 = 6
+## What each file of a package holds, and the test programs that its files are.
+pub let CMD_FILE_FLAGS: u8 = 7
+pub let CMD_TEST_PROGRAMS: u8 = 8
+## All that a run made, for the compiler's own tests.
+pub let CMD_RUN: u8 = 9
+
+## Rust `"driver"` RPC sink kinds (`crates/hd_command/src/asked.rs`).
+pub let SINK_RAW: u8 = 0
+pub let SINK_ARTIFACT: u8 = 1
+pub let SINK_TEST_PUSH: u8 = 2
+
+## Source set reference tags for `"driver"` and `"driver-batch"`.
+pub let SET_REGISTERED: u8 = 0
+pub let SET_STD: u8 = 1
+pub let SET_MEM: u8 = 2
+
+## What an editor asks ([`pkg.ide`]).
+pub let ASK_COMPLETE: u8 = 1
+pub let ASK_REFERS: u8 = 2
+pub let ASK_USES: u8 = 3
+pub let ASK_ANNOTATE: u8 = 4
+
+## `ChunkPrice::MEASURED` constants (V8 chunking threshold for `hd test`).
+pub let CHUNK_PAGE: u64 = 20_000_000
+pub let CHUNK_RELINK: u64 = 7_500
+
+## Compiler runtime environment flags returned by `"compiler"`.
+pub let COMP_VERIFY: u8 = 1 << 0
+pub let COMP_WAT: u8 = 1 << 1
+pub let COMP_PROFILE: u8 = 1 << 2
+pub let COMP_DEBUG: u8 = 1 << 3
+pub let COMP_TRACE: u8 = 1 << 4
+
+## One package's host provider entry in `open_packages_wire`.
+pub struct HostProvWire:
+    pub trait_path: string
+    pub line: u32
+    pub c: string? = .None
+
+## One package's `[host]` metadata in `open_packages_wire`.
+pub struct HostPkgWire:
+    pub identity: string
+    pub versioned_source: string? = .None
+    pub manifest: string
+    pub line: u32 = 1
+    pub providers: List[HostProvWire] = []
+
+## One package's file listing and dependency edges for `open_packages_wire`.
+pub struct PkgWire:
+    pub name: string
+    pub identity: string
+    pub library_only: bool = false
+    pub requires: List[(string, usize)] = []
+    pub entries: List[string] = []
+    pub dev_requires: List[(string, usize)] = []
+    pub files: List[(string, Hash128)] = []
+    pub has_id: bool = false
+    pub id: Hash128 = ZERO
+    pub fetched: bool = false
+    pub partial: bool = false
+    pub host: HostPkgWire? = .None
+
+## Registered set descriptor with optional filter/overlay.
+pub struct RegSet:
+    pub id: u64
+    pub library_only: bool = false
+    pub partial: bool = false
+    pub without: List[string] = []
+    pub overlays: List[(string, List[u8])] = []
+
+## One source set reference sent to Rust `"driver"` / `"driver-batch"`.
+pub enum SetRef:
+    Registered(set: RegSet)
+    Std
+    Mem(files: List[(string, List[u8])])
+
+## Writes one `SetRef` onto `w`.
+pub fn put_set_ref(w: &mut Writer, s: &SetRef) -> void:
+    match s:
+        .Registered(set) =>
+            w.u8(SET_REGISTERED)
+            w.u64(set.id)
+            w.u8(if set.library_only: 1 else: 0)
+            w.u8(if set.partial: 1 else: 0)
+            w.len(set.without.len())
+            for p in &set.without:
+                w.str(*p)
+            w.len(set.overlays.len())
+            for (p, bytes) in &set.overlays:
+                w.str(p)
+                w.blob(bytes)
+        .Std => w.u8(SET_STD)
+        .Mem(files) =>
+            w.u8(SET_MEM)
+            w.len(files.len())
+            for (p, bytes) in files:
+                w.str(p)
+                w.blob(bytes)
+
+## Writes `sets` onto `w`.
+pub fn put_set_refs(w: &mut Writer, sets: &List[SetRef]) -> void:
+    w.len(sets.len())
+    for s in sets:
+        put_set_ref(w, s)
+
+## Encodes `packages` into `(pkgs_wire, hosts_wire)` (without `std`, which
+## `driver_stage` splices in when `F_APPEND_STD` is set).
+pub fn encode_pkgs_and_hosts(packages: &List[PkgWire]) -> (List[u8], List[u8]):
+    let mut pw = writer()
+    let mut hw = writer()
+    for p in packages:
+        pw.str(p.name)
+        pw.str(p.identity)
+        pw.u8(if p.library_only: 1 else: 0)
+        pw.len(p.requires.len())
+        for (k, at) in &p.requires:
+            pw.str(k)
+            pw.u32(u32(at))
+        pw.len(p.entries.len())
+        for e in &p.entries:
+            pw.str(*e)
+        pw.len(p.dev_requires.len())
+        for (k, at) in &p.dev_requires:
+            pw.str(k)
+            pw.u32(u32(at))
+        pw.len(p.files.len())
+        for (path, _) in &p.files:
+            pw.str(path)
+        for (_, stamp) in &p.files:
+            pw.hash(stamp)
+        pw.u8(if p.has_id: 1 else: 0)
+        pw.u8(if p.partial: 1 else: 0)
+        put_host(&mut hw, p.host.as_ref())
+    (pw.bytes, hw.bytes)
+
+fn put_host(w: &mut Writer, host: (&HostPkgWire)?) -> void:
+    w.u8(if host.is_some(): 1 else: 0)
+    for hp in host:
+        w.str(hp.identity)
+        put_opt_str(w, hp.versioned_source)
+        w.str(hp.manifest)
+        w.u32(hp.line)
+        w.len(hp.providers.len())
+        for prov in &hp.providers:
+            w.str(prov.trait_path)
+            w.u32(prov.line)
+            put_opt_str(w, prov.c)
+
+## Computes the `unnamed-source-set` fallback hash for `identity`.
+pub fn fallback_set_id(identity: string) -> Hash128:
+    let mut h = stable("unnamed-source-set")
+    h.str(identity)
+    h.finish()
+
+## Computes `pipeline` key matching `hd_driver::pipeline_key`.
+pub fn pipeline_key(
+    native: bool,
+    optimized: bool,
+    release: bool,
+    checked: bool,
+    verify: bool,
+) -> Hash128:
+    let mut h = stable("body-steps")
+    for on in [native, optimized, release, checked, verify]:
+        h.u8(if on: 1 else: 0)
+    h.finish()
+
+## What only the compiler's own tests ask of a run.
+pub struct Probe:
+    ## The traits of a conformance runtime profile.
+    pub profile: List[string]? = .None
+    ## The steps that the check of a body may take.
+    pub body_fuel: u64? = .None
+    ## The modules of a `REQ_GOAL_FIXTURE`, whose functions all link.
+    pub fixture_modules: List[string] = []
+    ## The function that a `REQ_GOAL_SCENARIO` holds, and whether it is active.
+    pub hold: (string, bool)? = .None
+    ## The bodies to show as the checker and the ownership passes leave them, by
+    ## their paths; a path that ends in `*` shows every one that starts so.
+    pub render_tir: List[string] = []
+    ## Takes ready jobs in an order of this seed.
+    pub order_seed: u64? = .None
+    ## The reads of the store to leave out of what an entry notes, a bit for each.
+    pub forget_reads: u16 = 0
+    ## What the count report of a checked build names `main.hd`, or "".
+    pub label: string = ""
+    ## Links the program again, and leaves the store's linked one as it is.
+    pub relinks: bool = false
+
+## Command-mode request encoded by `hd.hd` and decoded by `pkg.driver.cmd`
+## inside `driver_stage.hd`.
+pub struct CmdReq:
+    pub mode: u8
+    pub package: string = ""
+    pub goal_kind: u8 = REQ_GOAL_ANALYZE
+    pub entry: string = ""
+    pub test_modules: List[string]? = .None
+    pub test_filter: string? = .None
+    pub test_link: bool = true
+    pub repl_input: u32 = 0
+    pub repl_from: u32? = .None
+    pub repl_failed: List[u32] = []
+    pub repl_text: string? = .None
+    pub flags: u32 = 0
+    pub max_workers: u32 = 1
+    pub features_native: List[bool] = [false, false, false]
+    pub packages: List[PkgWire] = []
+    pub check_roots: List[string]? = .None
+    pub query: (u8, u32, string)? = .None
+    pub test_chunks: (u64, u64)? = .None
+    pub grants: List[List[string]] = []
+    ## Source root directory on disk (`"src"` by default) for `F_EMBED_POSITIONS`.
+    pub source_dir: string = "src"
+    ## Role options for `CMD_CHECK_ROLE` (`texts`, `links`).
+    pub want_texts: bool = false
+    pub want_links: bool = false
+    ## The one file whose tests run, or the file that a test program is; none for
+    ## all of a package's, and for its unit tests.
+    pub test_file: string? = .None
+    ## The doc tests of `CMD_TEST_PROGRAMS`, by their paths.
+    pub docs: List[string] = []
+    ## The `[host]` table of std, where it is the root.
+    pub std_host: HostPkgWire? = .None
+    pub probe: Probe? = .None
+
+## Encodes `req` into the binary command-mode job payload read by `pkg.driver.cmd`.
+pub fn encode_cmd_req(req: &CmdReq) -> List[u8]:
+    let mut w = writer()
+    w.u8(req.mode)
+    w.str(req.package)
+    w.u8(req.goal_kind)
+    if req.goal_kind == REQ_GOAL_PROGRAM || req.goal_kind == REQ_GOAL_SCENARIO:
+        w.str(req.entry)
+    else if req.goal_kind == REQ_GOAL_TESTS:
+        match &req.test_modules:
+            .Some(ms) =>
+                w.u8(1)
+                w.len(ms.len())
+                for m in ms:
+                    w.str(*m)
+            .None => w.u8(0)
+        put_opt_str(&mut w, req.test_filter)
+        w.u8(if req.test_link: 1 else: 0)
+    else if req.goal_kind == REQ_GOAL_REPL_INPUT:
+        w.u32(req.repl_input)
+        match req.repl_from:
+            .Some(from) =>
+                w.u8(1)
+                w.u32(from)
+            .None => w.u8(0)
+        w.len(req.repl_failed.len())
+        for f in &req.repl_failed:
+            w.u32(*f)
+        put_opt_str(&mut w, req.repl_text)
+    w.u32(req.flags)
+    w.u32(req.max_workers)
+    # A program on the system's memory runs on no other engine.
+    only := req.flags & F_OS_MEMORY != 0
+    for f in &req.features_native:
+        w.u8(if *f || only: 1 else: 0)
+    w.len(req.packages.len())
+    for p in &req.packages:
+        w.str(package_ident(p.name))
+        w.u8(if p.has_id: 1 else: 0)
+        if p.has_id:
+            w.hash(p.id)
+        w.hash(fallback_set_id(p.identity))
+        w.u8(if p.fetched: 1 else: 0)
+        w.u8(if p.partial: 1 else: 0)
+    let (pkgs_wire, hosts_wire) = encode_pkgs_and_hosts(&req.packages)
+    w.blob(&pkgs_wire)
+    w.blob(&hosts_wire)
+    match &req.check_roots:
+        .Some(rs) =>
+            w.u8(1)
+            w.len(rs.len())
+            for r in rs:
+                w.str(*r)
+        .None => w.u8(0)
+    if req.flags & F_HAS_QUERY != 0:
+        for (ask, offset, file) in req.query:
+            w.u8(ask)
+            w.u32(offset)
+            w.str(file)
+    match req.test_chunks:
+        .Some((page, relink)) =>
+            w.u8(1)
+            w.u64(page)
+            w.u64(relink)
+        .None => w.u8(0)
+    if req.flags & F_HAS_GRANTS != 0:
+        for keys in &req.grants:
+            w.len(keys.len())
+            for k in keys:
+                w.str(*k)
+    w.str(req.source_dir)
+    w.u8(if req.want_texts: 1 else: 0)
+    w.u8(if req.want_links: 1 else: 0)
+    put_opt_str(&mut w, req.test_file)
+    w.len(req.docs.len())
+    for path in &req.docs:
+        w.str(*path)
+    let mut host = writer()
+    put_host(&mut host, req.std_host.as_ref())
+    w.blob(&host.bytes)
+    w.u8(if req.probe.is_some(): 1 else: 0)
+    for probe in req.probe.as_ref():
+        put_probe(&mut w, probe)
+    w.bytes
+
+# As `read_probe` of [`pkg.driver.cmd`] reads it.
+fn put_probe(w: &mut Writer, probe: &Probe) -> void:
+    w.u8(if probe.profile.is_some(): 1 else: 0)
+    for traits in probe.profile.as_ref():
+        put_strs(w, traits)
+    for number in [probe.body_fuel, probe.order_seed]:
+        w.u8(if number.is_some(): 1 else: 0)
+        for number in number:
+            w.u64(number)
+    put_strs(w, &probe.fixture_modules)
+    w.u8(if probe.hold.is_some(): 1 else: 0)
+    for (func, active) in probe.hold:
+        w.str(func)
+        w.u8(if active: 1 else: 0)
+    put_strs(w, &probe.render_tir)
+    w.u32(u32(probe.forget_reads))
+    w.str(probe.label)
+    w.u8(if probe.relinks: 1 else: 0)
+
+fn put_strs(w: &mut Writer, texts: &List[string]) -> void:
+    w.len(texts.len())
+    for text in texts:
+        w.str(*text)
+
+fn put_opt_str(w: &mut Writer, s: string?) -> void:
+    w.u8(if s.is_some(): 1 else: 0)
+    for t in s:
+        w.str(t)

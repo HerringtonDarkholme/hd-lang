@@ -176,7 +176,7 @@ pub extern "C" fn hd_std() -> u32 {
                 0
             }
             Err(error) => {
-                state.json = format!("{{\"error\":{}}}", hd_base::diag::quote(&error)).into_bytes();
+                state.json = format!("{{\"error\":{}}}", hd_base::json::quote(&error)).into_bytes();
                 2
             }
         }
@@ -223,7 +223,7 @@ pub extern "C" fn hd_engine() -> u32 {
                 0
             }
             Err(error) => {
-                s.json = format!("{{\"error\":{}}}", hd_base::diag::quote(&error)).into_bytes();
+                s.json = format!("{{\"error\":{}}}", hd_base::json::quote(&error)).into_bytes();
                 s.wasm.clear();
                 2
             }

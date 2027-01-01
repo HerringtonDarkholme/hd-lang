@@ -232,3 +232,19 @@ it("links std's code into a program once"):
     assert(function_names(&cold).contains(&"std/console/println#0"))
     _ := given.checks_nothing!()
     assert(given.builds!() == (cold, 0))
+
+# A store lets go of the linked programs that the two commands before it did not use,
+# so a command has one store for all of its programs (`Store.retire_programs` of
+# `selfhost/src/cache/store.hd`).
+it("links none of a package's programs again when nothing changed"):
+    names := ["a", "b", "c", "d"]
+    say := fn(name: &string, word: string):
+        ("src/$name.hd", "pub fn main() -> void \$ Console:\n    println(\"$name $word\")\n")
+    named := fn(name: &string) -> string: "[[executable]]\nname = \"$name\"\nmodule = \"$name\"\n"
+    programs := names.map(fn(name): named(name)).join("")
+    given := package!(names.map(fn(name): say(name, "one")), manifest="$CONSOLE$programs")
+    assert_equal(given.links!(["build"]), ("", names.len()))
+    assert_equal(given.links!(["build"]), ("", 0))
+    given.at.write!([say(&names[1], "two")])
+    assert_equal(given.links!(["build"]), ("", 1))
+    assert_equal(given.links!(["build"]), ("", 0))

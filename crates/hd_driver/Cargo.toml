@@ -7,7 +7,7 @@ rust-version.workspace = true
 repository.workspace = true
 # `tools/src/publish_crates.hd` stages `std/` and `std.files` into the package (`build.rs`).
 include = ["/src/**", "/build.rs", "/std/**", "/std.files"]
-description = "The one driver: the task graph of one compile run over the caller's sources, cache store, executor and clock (hd compiler internals, no stable API; install `hd-lang`)"
+description = "What a run of the compiler takes from its machine: sources, the cache, threads, the clock and the engine of its stages (hd compiler internals, no stable API; install `hd-lang`)"
 # Passes a published build's std tree and manifest to `hd-lang`'s build script.
 links = "hd_std"
 
@@ -20,18 +20,10 @@ test = false
 # What `tests/unit` reaches inside the driver; the dev-dependency on itself
 # below turns it on for test builds.
 testing = ["hd_stages/testing"]
-# Lets `Executor::Pool` run the graph on a rayon thread pool. Without it the
-# driver is serial only, which is what the browser build uses.
+# Lets a run keep several threads busy (`Host::threads`). Without it a run has
+# one, which is what the browser build uses.
 threads = ["dep:rayon"]
-default = ["threads", "fixtures", "checked-builds"]
-# Stage fixtures render TIR, inspect layouts and root non-executable declarations.
-# Browser clients only build programs/tests/REPL inputs and leave this off.
-fixtures = []
-# Checked builds (`Packages::checked`, `Packages::verify_own`): the
-# allocation/count-audit runtime and the ownership verifier. Browser clients
-# never request them and leave this off.
-checked-builds = []
-checked-report = ["checked-builds"]
+default = ["threads"]
 # Runs the tests that compare against hd's own engine. A dev-dependency
 # cannot be optional, so the test-only `hd_host` is an optional
 # dependency; the library itself never uses it. The tests' stages then run

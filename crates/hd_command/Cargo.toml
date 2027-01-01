@@ -42,7 +42,7 @@ plant-quadratic = []
 [dependencies]
 hd_base = { workspace = true }
 hd_cache = { workspace = true, features = ["disk"] }
-hd_driver = { workspace = true, features = ["threads", "checked-report"] }
+hd_driver = { workspace = true, features = ["threads"] }
 hd_host_abi = { workspace = true }
 hd_project = { workspace = true }
 hd_run = { workspace = true }

@@ -205,6 +205,7 @@ impl Judge:
             audit: self.threads.is_some(),
             verify_tir: self.settings.verify_tir,
             timings: self.settings.timings,
+            digests: self.settings.digests.is_some(),
         }
         built := $.use(Suite).build!(asked).map_err(crash)?
         if self.settings.timings:

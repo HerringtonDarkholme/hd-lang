@@ -30,7 +30,7 @@
 ##   parses without pretending it validates.
 ##
 ## The build and the text of each instruction come from the suite
-## (`crates/hd_testkit/src/stages/answers.rs`), whose printer writes functions,
+## (`src/bin/cases_stage.hd`), whose printer writes functions,
 ## locals and types by their numbers.
 ##
 ## Cost: a pass over the functions of the build, and one over the instructions of

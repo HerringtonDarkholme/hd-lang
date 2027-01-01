@@ -155,7 +155,7 @@ impl Jobs {
             }
         }
         self.0.push(Job {
-            waits: crate::tir::u32_of(after.len()),
+            waits: crate::u32_of(after.len()),
             held: [Vec::new(), Vec::new()],
         });
         at

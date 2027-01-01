@@ -131,7 +131,7 @@ use pkg.hash.xxh3.Hash128
 use pkg.ide.answer.answer as editor_answer
 use pkg.modules.packages.shown_roots
 use pkg.modules.settings.framed
-use pkg.modules.skims.read_skim
+use pkg.modules.skims.{read_skim, skim_key}
 use pkg.resolve.hints.ImportIndex
 use pkg.resolve.iface.{finish, tagged}
 use pkg.resolve.job.{Job, unit_of_job}
@@ -1638,14 +1638,6 @@ fn spread_kept_blobs(r: &mut Reader) -> List[u32]:
     for i in [0, 1, 4, 5, 6, 8, 9]:
         out[i] = r.u32()
     out
-
-# The place of the record of a source set's skims, or of its part in `slot`, as
-# `tool_answer` of `crates/hd_driver/src/lib.rs` has it.
-fn skim_key(toolchain: Hash128, id: Hash128, slot: string) -> Hash128:
-    let mut k = tagged("depfiles")
-    k.hash(toolchain)
-    k.str("src:${id.hex()}$slot")
-    finish(&k)
 
 fn answer_open(
     host: &DriverHost,

@@ -1,4 +1,4 @@
-//! The native session: inputs the driver builds with `Goal::ReplInput`
+//! The native session: inputs the driver builds each as one module
 //! run one after another. Each input's build is one linear module of the
 //! session's inputs (`pkg.emit.entry.Entry.Inputs`), and the session
 //! replays the earlier inputs from its journal before it runs the new one.
@@ -8,9 +8,10 @@
 //! and the session cases of `spec/conformance/cli`.
 
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use hd_base::wire::Reader;
+use hd_driver::Host;
 use hd_run::durable::{NoHost, op};
 use hd_run::journal::{End, read_handles, tag};
 use hd_run::{HostSetup, Outcome};
@@ -19,6 +20,7 @@ use hd_host::internals::Shared;
 use hd_host::{EngineConfig, HostIo, NativeEngine, NativeSession, Ran, thread_stack};
 use hd_stages::{Program, StageRunner as _};
 use hd_stages_native::Stages;
+use hd_testkit::stages::{Goal, Wanted, build};
 
 #[path = "session_parity_tests.rs"]
 mod parity;
@@ -240,7 +242,8 @@ pub(crate) struct Repl<'s> {
     pub(crate) session: &'s mut NativeSession,
     /// The std every build of the session uses.
     std: &'s hd_driver::StandardLibrary,
-    files: hd_project::MemorySources,
+    /// The path and the text of each input, by its number.
+    files: BTreeMap<u32, (String, String)>,
     next: u32,
     /// The text of each input the session keeps, and whether it ended
     /// with status 0, so later inputs see it.
@@ -248,9 +251,10 @@ pub(crate) struct Repl<'s> {
     /// The build cache every build of the session shares.
     store: hd_testkit::OverlayStore<'static>,
     /// What the session's linked modules hold, for the next build.
-    metadata: hd_driver::Session,
-    /// The engine that runs the modules, where not only the native one does.
-    target: hd_base::EngineTarget,
+    deltas: Vec<Arc<[u8]>>,
+    /// The build of the modules, which says what engine runs them. Only one for V8
+    /// runs on both.
+    engine: &'static str,
 }
 
 impl Repl<'_> {
@@ -275,20 +279,38 @@ impl Repl<'_> {
         self.next += 1;
         let n = self.next;
         let file = hd_project::repl_file(n);
-        self.files.insert(&file, text);
-        let mut out = build_linked_host(
-            &hd_driver::Host::serial(self.std, &self.files, &self.store),
-            &self.metadata,
-            &self.failed(),
-            (n, n),
-            self.target,
-        );
-        assert!(out.diags.is_empty(), "{file}: {}", out.render());
+        self.files.insert(n, (file, text.to_owned()));
+        let out = self.build_from((n, n), &self.deltas);
         Built {
             number: n,
             source: text.to_owned(),
+            wasm: out.wasm,
+            delta: out.delta,
+        }
+    }
+
+    /// The module of the kept inputs `from` to `number`, of a session whose earlier
+    /// modules left `deltas`, which say what it reads from them. `hd repl` builds the
+    /// next input alone, `from` itself.
+    fn build_from(&self, (from, number): (u32, u32), deltas: &[Arc<[u8]>]) -> Linked {
+        let of = Wanted {
+            files: &(self.files.iter())
+                .filter(|(n, _)| **n <= number)
+                .map(|(_, (path, text))| (&path[..], &text[..]))
+                .collect::<Vec<_>>(),
+            build: self.engine,
+            goal: Goal::Input {
+                from,
+                number,
+                failed: self.failed(),
+            },
+            ..Wanted::default()
+        };
+        let out = build(&Host::serial(self.std, &self.store), deltas, &of);
+        assert!(out.reports.is_empty(), "{number}: {:?}", out.reports);
+        Linked {
             wasm: out.wasm.expect("a module"),
-            added: out.session_added.take(),
+            delta: out.delta.expect("linked metadata"),
         }
     }
 
@@ -310,10 +332,9 @@ impl Repl<'_> {
         self.forget(&ran);
         let (outcome, end) = ran.live.expect("the input ran");
         if matches!(end, End::Stopped | End::Cancelled) {
-            self.files
-                .retain(|p| p != hd_project::repl_file(built.number));
+            self.files.remove(&built.number);
         } else {
-            self.metadata.add(built.added.expect("linked metadata"));
+            self.deltas.push(built.delta);
             self.kept
                 .insert(built.number, (built.source, end == End::Exit(0)));
         }
@@ -324,8 +345,7 @@ impl Repl<'_> {
     fn forget(&mut self, ran: &Ran) {
         for n in ran.skipped.iter().chain(&ran.dropped) {
             self.kept.remove(n);
-            let file = hd_project::repl_file(*n);
-            self.files.retain(|p| p != file);
+            self.files.remove(n);
         }
     }
 }
@@ -335,19 +355,25 @@ struct Built {
     number: u32,
     source: String,
     wasm: Vec<u8>,
-    added: Option<hd_driver::Session>,
+    delta: Arc<[u8]>,
+}
+
+/// A module of a session's inputs, and what it leaves for the next one.
+struct Linked {
+    wasm: Vec<u8>,
+    delta: Arc<[u8]>,
 }
 
 pub(crate) fn repl(session: &mut NativeSession) -> Repl<'_> {
     Repl {
         session,
         std: hd_testkit::std_library(),
-        files: hd_project::MemorySources::default(),
+        files: BTreeMap::new(),
         next: 0,
         kept: BTreeMap::new(),
         store: hd_testkit::warm_std_store(),
-        metadata: hd_driver::Session::linked(),
-        target: hd_base::EngineTarget::Native,
+        deltas: Vec::new(),
+        engine: "native",
     }
 }
 
@@ -551,47 +577,4 @@ fn a_later_input_first_reads_a_runtime_constant() {
         assert_eq!(repl.input(read), Outcome::Exit(0), "{}", text(&io.err));
         assert_eq!(text(&io.out), "70000\n");
     });
-}
-
-fn build_linked_input(
-    files: &hd_project::MemorySources,
-    store: &dyn hd_cache::CacheStore,
-    metadata: &hd_driver::Session,
-    failed: &[u32],
-    number: u32,
-    target: hd_base::EngineTarget,
-) -> hd_driver::Output {
-    build_linked_host(
-        &hd_testkit::serial_host(files, store),
-        metadata,
-        failed,
-        (1, number),
-        target,
-    )
-}
-
-/// Builds the inputs `from` to `number` on `host`, whose std the build uses.
-/// `hd repl` builds the next input alone, `from` itself: `metadata` says which
-/// earlier ones it reaches, so a build does not grow with the session.
-/// Only a module for V8 (`target`) runs on both engines.
-fn build_linked_host(
-    host: &hd_driver::Host<'_>,
-    metadata: &hd_driver::Session,
-    failed: &[u32],
-    (from, number): (u32, u32),
-    target: hd_base::EngineTarget,
-) -> hd_driver::Output {
-    hd_driver::build_packages(
-        host,
-        "app",
-        &hd_driver::Packages {
-            build_profile: hd_driver::BuildProfile::Checked,
-            target,
-            session: Some(metadata),
-            failed_inputs: failed,
-            inputs_from: Some(from),
-            ..hd_driver::Packages::default()
-        },
-        &hd_driver::Goal::ReplInput { input: number },
-    )
 }

@@ -1,5 +1,4 @@
-## The diagnostics of name resolution, in report order, as an
-## `hd_base::diag::DiagBuf` holds them: each with its code, its span in one
+## The diagnostics of name resolution, in report order: each with its code, its span in one
 ## module of the unit, its message and its fix-its.
 use pkg.resolve.src.Span
 use pkg.syntax.lexer.{Edit, Fix}
