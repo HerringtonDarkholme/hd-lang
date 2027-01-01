@@ -1,0 +1,308 @@
+## Does on the first thread what the compiler's threads ask of the cache on the
+## disk ([`Desk`]), since only that thread holds the capabilities.
+##
+## One task takes a request and does it. When the request waits for another
+## command, the task does, and an idle one takes the next: so a request that
+## waits for nobody costs no switch of tasks, as in [`pkg.cache.jobs`]. With
+## nothing to do the thread sleeps, unless a task waits for a time.
+##
+## What is put waits in memory, and goes to the disk together with what was put
+## before it: when much waits, when it is asked, or at the end.
+##
+## Cost: a lookup of each key, and one read for the entries that lie close
+## together in a pack.
+use std.cmp.max
+use std.collections.Set
+use std.mem.take
+use std.fs.{File, FsRead, FsWrite}
+use std.random.Random
+use std.sync.Arc
+use std.task.{Receiver, Sender, channel, map_join}
+use std.time.{Clock, Duration, Instant, Timestamp, ms, sleep}
+use pkg.cache.files.{CacheError, Disk, Shared, read_range}
+use pkg.cache.key.Key
+use pkg.cache.keys.LAYOUT_VERSION
+use pkg.cache.locks.Locks
+use pkg.cache.pack.Content
+use pkg.cache.parts.part_entry
+use pkg.cache.run.{Owner, Run}
+use pkg.unified.blobs.BlobSlice
+use pkg.unified.cache.Cache
+use pkg.unified.desk.{Ask, Desk, Keep, Miss}
+
+# This many bytes that wait go to the disk.
+let MUCH: usize = 16_777_216
+# The most bytes between two entries that one read takes, and the most that one
+# read of several has: another read costs as much as 16 KiB more of this one.
+let GAP: u64 = 16_384
+let MOST: u64 = 1_048_576
+
+struct Clerk:
+    desk: Arc[Desk]
+    cache: Arc[Cache]
+    run: *mut Run
+    clock: *mut dyn Clock
+    # Tasks with nothing to do; true tells one to take the next request.
+    idle: List[Sender[bool]] = []
+    # How many tasks wait for a time.
+    sleeping: usize = 0
+    # The puts that wait, and the bytes of them.
+    waiting: List[(Key, u64)] = []
+    bytes: usize = 0
+    lost: Set[Key] = Set::new()
+
+## Does what is asked until the desk closes. `threads` may ask at once.
+pub fn serve!(desk: Arc[Desk], cache: Arc[Cache], run: *mut Run, threads: usize) -> void $ Disk:
+    clerk := box(Clerk { desk, cache, run, clock: $.use(Clock) })
+    # The last task starts with all others idle.
+    task := fn!(n: usize) -> void:
+        clock := box(Pausing { clerk })
+        $.with(Clock=clock):
+            clerk.work!(n == threads, clock)
+    _ := map_join!((0..threads + 1).into_iter().collect::[List[usize]](), threads + 1, task)
+
+# The clock of one task: a request that waits lets the next one in.
+struct Pausing:
+    clerk: *mut Clerk
+    # Whether another task took over.
+    relieved: bool = false
+
+impl Clock for Pausing:
+    fn now(&self) -> Timestamp:
+        self.clerk.clock.now()
+
+    fn monotonic(&self) -> Instant:
+        self.clerk.clock.monotonic()
+
+    fn sleep!(&mut self, duration: Duration) -> void:
+        if !self.relieved:
+            for next in self.clerk.idle.pop():
+                self.relieved = true
+                next.send!(true)
+        self.clerk.sleep!(duration)
+
+impl Clerk:
+    fn sleep!(*mut self, duration: Duration) -> void:
+        self.sleeping += 1
+        # Every task may sleep on it at once, as its provider.
+        $.with(Clock=self.clock):
+            sleep!(duration)
+        self.sleeping -= 1
+
+    # One task: it takes requests until another one does.
+    fn work!(*mut self, first: bool, clock: *mut Pausing) -> void $ Disk:
+        let (call, called): (Sender[bool], Receiver[bool]) = channel(1)
+        clock.relieved = !first
+        while true:
+            if clock.relieved:
+                self.idle.push(call)
+                if called.recv!() != .Some(true):
+                    return
+                clock.relieved = false
+            desk := self.desk.clone()
+            # The thread may not sleep while a task of it waits for a time.
+            next := if self.sleeping == 0: desk.get().wait() else: desk.get().look()
+            match next:
+                .Do(ask) => self.serve!(ask)
+                .Nothing => self.sleep!(ms(1))
+                .Closed =>
+                    for idle in &self.idle:
+                        idle.send!(false)
+                    return
+
+    fn serve!(*mut self, ask: Ask) -> void $ Disk:
+        match ask:
+            .Find(ticket, keys, miss, owner) =>
+                found := self.find!(&keys, miss, owner)
+                self.desk.get().answer(ticket, found)
+            .Keep(keep) => self.keep!(keep)
+            .Abandon(key) => self.run.abandon!(key)
+            .Lost(parts) => self.lost.extend(parts)
+            .Publish => self.publish!()
+
+    fn find!(*mut self, keys: &List[Key], miss: Miss, owner: Owner) -> List[BlobSlice?] $ Disk:
+        let mut found: List[BlobSlice?] = List::with_capacity(keys.len())
+        let mut reads: List[Read] = []
+        for (i, key) in keys.iter().enumerate():
+            let slice: BlobSlice? = .None
+            match self.run.find!(*key, miss != .Nothing, owner):
+                .Some(.Kept(content)) => slice = held_by(content)
+                .Some(.Placed(at)) =>
+                    place := at.place
+                    reads.push(Read { at: i, pack: at.pack, start: place.offset, len: place.len })
+                .None if miss == .Waits => self.run.abandon!(*key)
+                .None => pass
+            found.push(slice)
+        self.read!(reads, &mut found)
+        found
+
+    # Reads `reads` into the places of `found` that they name.
+    fn read!(*mut self, reads: List[Read], found: &mut List[BlobSlice?]) -> void:
+        let mut packs: List[(*mut Shared, List[Read])] = []
+        for read in reads:
+            # Cost: a look at each pack of the request for each read. The window
+            # holds 64 of them, so they are few.
+            match packs.iter().position(fn(p): p._0 is read.pack):
+                .Some(n) => packs[n]._1.push(read)
+                .None => packs.push((read.pack, [read]))
+        for (pack, reads) in packs:
+            let mut reads = reads
+            reads.sort_by_key(fn(r): r.start)
+            let n: usize = 0
+            while n < reads.len():
+                start := reads[n].start
+                let end = start + reads[n].len
+                let next = n + 1
+                while next < reads.len():
+                    read := &reads[next]
+                    to := max(end, read.start + read.len)
+                    if read.start > end + GAP || to - start > MOST:
+                        break
+                    end = to
+                    next += 1
+                # Only the file is lent for the read: another task may use `pack`.
+                file := pack.file
+                for bytes in read_range!(&*file, start, usize(end - start)).ok():
+                    bytes := Arc::new(bytes)
+                    for k in n..next:
+                        from := usize(reads[k].start - start)
+                        slice := BlobSlice {
+                            bytes: bytes.clone(),
+                            start: from,
+                            len: usize(reads[k].len),
+                        }
+                        found[reads[k].at] = .Some(slice)
+                n = next
+            for _ in 0..reads.len():
+                self.run.store.window.done!(pack)
+
+    fn keep!(*mut self, keep: Keep) -> void $ Disk:
+        self.waiting.push((keep.key, keep.put))
+        for (key, part) in keep.parts:
+            # A part that another entry of this command has is there.
+            if !self.lost.contains(&key) && self.has!(key):
+                continue
+            _ := self.lost.remove(&key)
+            entry := part_entry(
+                key,
+                LAYOUT_VERSION,
+                keep.toolchain,
+                part.bytes.get(),
+                part.start,
+                part.start + part.len,
+            )
+            self.put!(key, BlobSlice::from_list(entry))
+        self.put!(keep.key, keep.stored)
+        if self.bytes >= MUCH:
+            self.publish!()
+
+    fn has!(*mut self, key: Key) -> bool $ Disk:
+        match self.run.find!(key, false):
+            .Some(.Placed(at)) =>
+                self.run.store.window.done!(at.pack)
+                true
+            .Some(.Kept(_)) => true
+            .None => false
+
+    fn put!(*mut self, key: Key, stored: BlobSlice) -> void $ Disk:
+        self.bytes += stored.len
+        self.run.keep!(key, box(Stored { slice: stored }))
+
+    fn publish!(*mut self) -> void $ Disk:
+        waiting := take(&mut self.waiting)
+        self.bytes = 0
+        self.run.publish!()
+        if self.run.failed.is_none():
+            self.cache.get().published(&waiting)
+
+# An entry to read: `len` bytes from `start` of `pack`, for the place `at`.
+struct Read:
+    at: usize
+    pack: *mut Shared
+    start: u64
+    len: u64
+
+# An entry that waits for its publication, whose bytes other threads may read.
+struct Stored:
+    slice: BlobSlice
+
+impl Content for Stored:
+    fn len(&self) -> u64:
+        u64(self.slice.len)
+
+    fn bytes(&self) -> (*List[u8])?:
+        .None
+
+    fn copy(&self, to: &mut List[u8]) -> bool:
+        let mut copy = self.slice.to_list()
+        to.append(&mut copy)
+        true
+
+    fn write!(&self, file: *mut dyn File) -> Result[u64, CacheError]:
+        file.write!(self.slice.to_list())?
+        .Ok(self.len())
+
+fn held_by(content: *dyn Content) -> BlobSlice?:
+    let mut bytes: List[u8] = []
+    if content.copy(&mut bytes): .Some(BlobSlice::from_list(bytes)) else: .None
+
+tests:
+    use pkg.cache.key.Kind
+    use pkg.cache.run.start
+    use pkg.cache.testing.{fresh, world}
+    use pkg.hash.xxh3.{Hash128, xxh3_128}
+    use pkg.types.wire.writer
+    use std.task.join
+    use std.testing.{assert, assert_equal}
+    use std.thread.background
+
+    fn hash(n: u64) -> Hash128:
+        Hash128 { lo: n.wrapping_mul(0x9e37_79b9_7f4a_7c15), hi: n }
+
+    fn noise(len: usize, seed: u64) -> BlobSlice:
+        let mut w = writer()
+        for n in 0..u64(len) / 16 + 1:
+            let mut of = writer()
+            of.u64(n + seed * 1_000_000)
+            w.hash(xxh3_128(&of.bytes))
+        BlobSlice::from_list(w.bytes)
+
+    # How many of three entries a command found, whose thread puts the others.
+    fn command!() -> usize $ Disk:
+        desk := Arc::new(Desk::new())
+        cache := Arc::new(Cache::on_disk(desk.clone(), hash(77), false))
+        run := start(fresh(), true)
+        let (theirs, ends) = (cache.clone(), desk.clone())
+        let (made, _) = join!(
+            background(fn() -> usize:
+                hits := ask(theirs.get())
+                ends.get().close()
+                hits
+            ),
+            serve(desk, cache, run, 2),
+        )
+        _ := run.finish!(1_000_000_000)
+        assert(run.failed.is_none())
+        made
+
+    fn ask(cache: &Cache) -> usize:
+        keys := [for (n, kind) in [Kind.Check, .Linked, .Depfiles].into_iter().enumerate() => Key {
+            kind,
+            hash: hash(u64(n)),
+        }]
+        sizes := [5_000usize, 400_000, 100]
+        found := cache.get(hash(5), &keys, true, Owner {})
+        let hits: usize = 0
+        for (n, key) in keys.iter().enumerate():
+            want := [noise(sizes[n], u64(n)), BlobSlice::empty(), noise(40, 9)]
+            match &found[n]:
+                .Some(sections) =>
+                    same := sections.get().iter().zip(&want).all(fn(p): p._0.eq_slice(p._1))
+                    hits += if same && sections.get().len() == 3: 1 else: 0
+                .None => cache.put(hash(5), *key, want)
+        hits
+
+    it("what one command puts the next one reads, whatever its form"):
+        w := world()
+        for round in 0..3:
+            assert_equal(w.run!(fn!() -> usize: command!()), if round == 0: 0usize else: 3)

@@ -1,13 +1,13 @@
 ## The compiler in one process: what a request of [`pkg.driver.request`] asks is
 ## answered by calls of the compiler's stages, on as many threads as it is given.
-pub use self.{blobs, board, cache, host, kv, sources, stages}
+pub use self.{blobs, board, cache, clerk, desk, host, kv, sources, stages}
 
 use std.sync.Arc
 use pkg.cache.keys.toolchain_key
 use pkg.driver.run.Toolchains
 use pkg.hash.xxh3.Hash128
 use pkg.types.wire.writer
-use pkg.unified.cache.MemoryCache
+use pkg.unified.cache.Cache
 use pkg.unified.host.{Shared, new_shared, run_job}
 use pkg.unified.sources.{SourceSet, Sources}
 
@@ -37,7 +37,7 @@ pub fn std_of(set: SourceSet, hash: Hash128) -> Std:
 
 ## A request, and what it runs over.
 pub struct Asked:
-    pub std: *Std
+    pub std: Arc[Std]
     ## The sources of each package of the request, std's too.
     pub sets: List[Arc[SourceSet]]
     pub target: string
@@ -47,8 +47,8 @@ pub struct Asked:
 
 ## Runs a request with `compiler`, the hash of this compiler, in its entries'
 ## keys. What it gives holds the blobs that the answer names.
-pub fn run(asked: Asked, compiler: string, cache: Arc[MemoryCache]) -> (List[u8], Arc[Shared]):
-    std := asked.std
+pub fn run(asked: Asked, compiler: string, cache: Arc[Cache]) -> (List[u8], Arc[Shared]):
+    std := asked.std.get()
     key := toolchain_key(compiler, asked.target, "a1=bounded;std=${std.hash.hex()}")
     toolchains := Toolchains { front: key, bodies: key, program: key }
     shared := new_shared(toolchains, cache, Sources::new(asked.sets), asked.threads)

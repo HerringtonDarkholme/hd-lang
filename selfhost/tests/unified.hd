@@ -19,25 +19,25 @@ use pkg.driver.request.{
 }
 use pkg.types.wire.reader
 use pkg.unified.{Asked, Std, run, std_of}
-use pkg.unified.cache.MemoryCache
+use pkg.unified.cache.Cache
 use pkg.unified.host.Shared
 use pkg.unified.sources.{SourceSet, load_std_sources, source_file, source_set}
 
-fn std!() -> *Std $ FsRead:
+fn std!() -> Arc[Std] $ FsRead:
     entry := read_text!(Path("../crates/hd_driver/src/rt_entry.hd")).unwrap()
     set := load_std_sources!(Path("../lib/std"), entry).unwrap()
     hash := set.identity.unwrap()
-    box(std_of(set, hash))
+    Arc::new(std_of(set, hash))
 
 fn files(of: List[(string, string)]) -> Arc[SourceSet]:
     Arc::new(source_set([for (path, text) in of => source_file(path, text)]))
 
 fn asked(
-    std: *Std,
+    std: &Arc[Std],
     set: &Arc[SourceSet],
     builds: bool,
     threads: usize,
-    cache: &Arc[MemoryCache],
+    cache: &Arc[Cache],
 ) -> (List[u8], Arc[Shared]):
     target := if builds: "native" else: "wasm32"
     req := CmdReq {
@@ -61,8 +61,8 @@ fn asked(
             }
         ]
     }
-    sets := [set.clone(), std.set.clone()]
-    run(Asked { std, sets, target, threads, job: encode_cmd_req(&req) }, "test", cache.clone())
+    sets := [set.clone(), std.get().set.clone()]
+    run(Asked { std: std.clone(), sets, target, threads, job: encode_cmd_req(&req) }, "test", cache.clone())
 
 # Twelve modules, and a main that calls each.
 fn many() -> Arc[SourceSet]:
@@ -86,9 +86,9 @@ it("builds the same module on one thread and on several"):
     set := many()
     let mut made: List[List[u8]] = []
     for threads in [1usize, 2, 4, 4, 4]:
-        cache := Arc::new(MemoryCache::new())
+        cache := Arc::new(Cache::in_memory())
         for warm in [false, true]:
-            let (reply, shared) = asked(std, &set, true, threads, &cache)
+            let (reply, shared) = asked(&std, &set, true, threads, &cache)
             assert_equal(shared.get().stopped().map(fn(s): s.what()), .None)
             let mut r = reader(reply)
             assert_equal(r.u8(), 1, reason="$threads threads")
@@ -106,7 +106,7 @@ it("reports what is wrong in the same order on any number of threads"):
     set := files([for n in 0..8 => ("src/m$n.hd", "pub fn f$n() -> i32:\n    missing$n\n")])
     let mut said: List[string] = []
     for threads in [1usize, 4, 4]:
-        let (reply, shared) = asked(std, &set, false, threads, &Arc::new(MemoryCache::new()))
+        let (reply, shared) = asked(&std, &set, false, threads, &Arc::new(Cache::in_memory()))
         assert_equal(shared.get().stopped().map(fn(s): s.what()), .None)
         assert_equal(reply[0], 0)
         said.push(string::from_utf8_lossy(reply))

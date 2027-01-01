@@ -8,8 +8,12 @@
 ##
 ## The thread that [`run_job`] is called on is the coordinator's, and others work
 ## for it. With one thread, every job is a call.
+use std.collections.Set
+use std.mem.replace
 use std.sync.{Arc, Atomic, Mutex}
 use std.thread.{Scope, scope}
+use pkg.cache.key.Key
+use pkg.cache.run.Owner
 use pkg.driver.protocol.{
     OP_BLOB_FREE,
     OP_BLOB_GATHER,
@@ -64,7 +68,7 @@ use pkg.driver.slots.{SLOT_CODE, SLOT_DRIVER, SLOT_OPT}
 use pkg.types.wire.{Reader, reader, writer}
 use pkg.unified.blobs.BlobSlice
 use pkg.unified.board.{Batch, Board, Job, JobSpec, Next, Pool, Run, batch, new_run, read_job_spec}
-use pkg.unified.cache.{KINDS, MemoryCache}
+use pkg.unified.cache.{Cache, KINDS}
 use pkg.unified.kv.Claim
 use pkg.unified.sources.Sources
 use pkg.unified.stages.{LocalStages, SLOTS, new_local_stages}
@@ -91,7 +95,7 @@ impl Stopped:
 ## What the threads of a run share.
 pub struct Shared:
     toolchains: Toolchains
-    cache: Arc[MemoryCache]
+    cache: Arc[Cache]
     threads: usize
     board: Board
     stop: Atomic[bool]
@@ -102,7 +106,7 @@ pub struct Shared:
 
 pub fn new_shared(
     toolchains: Toolchains,
-    cache: Arc[MemoryCache],
+    cache: Arc[Cache],
     sources: Sources,
     threads: usize,
 ) -> Arc[Shared]:
@@ -154,7 +158,7 @@ pub fn run_job(shared: &Arc[Shared], job: List[u8]) -> List[u8]:
     )
 
 fn coordinate(shared: Arc[Shared], job: List[u8]) -> List[u8]:
-    let mut thread = new_thread(shared.clone())
+    let mut thread = new_thread(shared.clone(), 0)
     root := shared.get().root.clone()
     spec := JobSpec.Raw(BlobSlice::from_list(job))
     answer := thread.run(Job { run: root, slot: SLOT_DRIVER, coord: true, depth: 0, spec })
@@ -163,7 +167,7 @@ fn coordinate(shared: Arc[Shared], job: List[u8]) -> List[u8]:
 
 # What a thread that works for the coordinator does until the run ends.
 fn work(shared: Arc[Shared], w: usize) -> void:
-    let mut thread = new_thread(shared.clone())
+    let mut thread = new_thread(shared.clone(), w + 1)
     board := &shared.get().board
     while true:
         match board.next(w, thread.turn()):
@@ -183,15 +187,20 @@ struct Frame:
     claims: List[Claim] = []
     # How many claims were held when the coordinator began the task that it is in.
     task: usize? = .None
+    # The cache entries that the job said it makes, and those that it said
+    # before that task.
+    owed: Set[Key] = Set::new()
+    before: Set[Key] = Set::new()
     pool: Arc[Pool]? = .None
 
 struct Thread:
     shared: Arc[Shared]
+    number: usize
     stages: (*mut LocalStages)? = .None
     frames: List[Frame] = []
 
-fn new_thread(shared: Arc[Shared]) -> *mut Thread:
-    let mut thread = box(Thread { shared })
+fn new_thread(shared: Arc[Shared], number: usize) -> *mut Thread:
+    let mut thread = box(Thread { shared, number })
     thread.stages = .Some(new_local_stages(fn(request): thread.answer(request)))
     thread
 
@@ -228,6 +237,9 @@ impl Thread:
             shared.get().board.end_pool(pool)
         for claim in frame.claims:
             claim.release()
+        for owed in [&frame.owed, &frame.before]:
+            for key in owed:
+                shared.get().cache.get().abandon(*key)
         match answer:
             .Ok(bytes) if !shared.get().stops() => .Some(bytes)
             .Ok(_) => .None
@@ -272,11 +284,15 @@ impl Thread:
         if opcode == OP_BLOB_SCAN:
             return run.blobs.op_scan(&mut r)
         if opcode == OP_CACHE_GET:
-            return shared.cache.get().op_get(&shared.toolchains, &run.blobs, &mut r)
+            owner := Owner { thread: u64(self.number), depth: u32(self.frames.len()) }
+            owed := &mut self.frame().owed
+            return shared.cache.get().op_get(&shared.toolchains, &run.blobs, owner, owed, &mut r)
         if opcode == OP_CACHE_PUT:
-            return shared.cache.get().op_put(&shared.toolchains, &run.blobs, shared.stops(), &mut r)
+            owed := &mut self.frame().owed
+            return shared.cache.get()
+                .op_put(&shared.toolchains, &run.blobs, owed, shared.stops(), &mut r)
         if opcode == OP_CACHE_ABANDON:
-            return shared.cache.get().op_abandon(&mut r)
+            return shared.cache.get().op_abandon(&mut self.frame().owed, &mut r)
         if opcode == OP_KV_GET:
             return run.kv.op_get(&mut r)
         if opcode == OP_KV_PUT:
@@ -505,6 +521,8 @@ impl Thread:
             if !r.ok() || !r.at_end() || kind.is_empty():
                 return .Err("a malformed RT_TASK_BEGIN request")
             frame.task = .Some(frame.claims.len())
+            for key in replace(&mut frame.owed, Set::new()):
+                _ := frame.before.insert(key)
             return .Ok([])
         if sub == RT_TASK_END:
             if !frame.coord:
@@ -516,6 +534,8 @@ impl Thread:
             while frame.claims.len() > claims:
                 for claim in frame.claims.pop():
                     claim.release()
+            for key in replace(&mut frame.owed, Set::new()):
+                shared.get().cache.get().abandon(key)
             return .Ok(if shared.get().stops(): [] else: [1u8])
         if sub == RT_ABORT:
             stage := r.str()
@@ -557,12 +577,12 @@ tests:
         key := r.hash()
         toolchains := Toolchains { front: key, bodies: key, program: key }
         sources := Sources::new([Arc::new(source_set([source_file("b.hd", "bb")]))])
-        new_shared(toolchains, Arc::new(MemoryCache::new()), sources, threads)
+        new_shared(toolchains, Arc::new(Cache::in_memory()), sources, threads)
 
     it("gives a job its run, and lets go of it after"):
         shared := shared_of(1)
         root := shared.get().root.clone()
-        let mut thread = new_thread(shared.clone())
+        let mut thread = new_thread(shared.clone(), 0)
         for _ in 0..3:
             n := Arc::strong_count(&root)
             spec := JobSpec.Raw(BlobSlice::from_list([1, 2, 3]))
