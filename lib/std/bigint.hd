@@ -7,7 +7,7 @@
 ## # Examples
 ##
 ## ```hd
-## use pkg.{BigInt, n}
+## use std.bigint.{BigInt, n}
 ##
 ## fn factorial(of: u64) -> BigInt: (1..=of).into_iter().map(fn(k): BigInt::from(k)).product()
 ##
@@ -39,8 +39,8 @@ use std.ops.{
     num_suffix,
 }
 use std.text.Parse
-use pkg.digits
-use pkg.text.{from_places, places, to_text}
+use std.bigint.digits_internal as digits
+use std.bigint.text_internal.{from_places, places, to_text}
 
 ## A whole number of any size, positive or negative.
 ##
@@ -59,7 +59,7 @@ use pkg.text.{from_places, places, to_text}
 ## # Examples
 ##
 ## ```hd
-## use pkg.BigInt
+## use std.bigint.BigInt
 ##
 ## let balance = BigInt::from(9_000_000_000_000_000_000u64)
 ## balance *= 1000
@@ -85,7 +85,7 @@ ONE := BigInt { form: .Small(1) }
 ## # Examples
 ##
 ## ```hd
-## use pkg.n
+## use std.bigint.n
 ##
 ## assert_equal("${2n.pow(64)} ${-5n}", "18446744073709551616 -5")
 ## ```
@@ -114,7 +114,7 @@ impl BigInt:
     ## The number that a built-in integer holds.
     ##
     ## ```hd
-    ## use pkg.BigInt
+    ## use std.bigint.BigInt
     ##
     ## assert_equal("${BigInt::from(-1i8)} ${BigInt::from(18446744073709551615u64)}", "-1 18446744073709551615")
     ## ```
@@ -144,7 +144,7 @@ impl BigInt:
     ## The distance from zero.
     ##
     ## ```hd
-    ## use pkg.n
+    ## use std.bigint.n
     ##
     ## assert_equal((3n - 5n).abs(), 2n)
     ## ```
@@ -154,7 +154,7 @@ impl BigInt:
     ## How many bits the distance from zero takes: 0 for zero, and 8 for 255 and for -255.
     ##
     ## ```hd
-    ## use pkg.n
+    ## use std.bigint.n
     ##
     ## assert_equal(1n.bit_length(), 1)
     ## assert_equal(2n.pow(100).bit_length(), 101)
@@ -165,7 +165,7 @@ impl BigInt:
     ## The number times itself `exponent` times. `0n.pow(0)` is 1.
     ##
     ## ```hd
-    ## use pkg.n
+    ## use std.bigint.n
     ##
     ## assert_equal((-3n).pow(41), "-36472996377170786403".parse().unwrap())
     ## ```
@@ -180,7 +180,7 @@ impl BigInt:
     ## A negative `exponent` panics, and so does a `modulus` of zero.
     ##
     ## ```hd
-    ## use pkg.n
+    ## use std.bigint.n
     ##
     ## assert_equal(3n.pow_mod(10n.pow(40), 1_000_000_007n), 532_400_718n)
     ## ```
@@ -199,7 +199,7 @@ impl BigInt:
     ## The quotient and the rest in one division, as `/` and `%` give them.
     ##
     ## ```hd
-    ## use pkg.n
+    ## use std.bigint.n
     ##
     ## assert_equal((-7n).div_rem(2n), (-3n, -1n))
     ## ```
@@ -219,7 +219,7 @@ impl BigInt:
     ## The quotient that leaves a rest of zero or more, which [`BigInt.rem_euclid`] gives.
     ##
     ## ```hd
-    ## use pkg.n
+    ## use std.bigint.n
     ##
     ## assert_equal(((-7n).div_euclid(2n), (-7n).rem_euclid(2n)), (-4n, 1n))
     ## ```
@@ -240,7 +240,7 @@ impl BigInt:
     ## The greatest number that divides both, and never a negative one. `0n.gcd(x)` is `x.abs()`.
     ##
     ## ```hd
-    ## use pkg.n
+    ## use std.bigint.n
     ##
     ## assert_equal((-12n).gcd(18n), 6n)
     ## assert_equal(2n.pow(90).gcd(6n.pow(50)), 2n.pow(50))
@@ -253,7 +253,7 @@ impl BigInt:
     ## The least number above zero that both divide, or zero if one of them is zero.
     ##
     ## ```hd
-    ## use pkg.n
+    ## use std.bigint.n
     ##
     ## assert_equal(4n.lcm(-6n), 12n)
     ## ```
@@ -267,7 +267,7 @@ impl BigInt:
     ## A negative number panics.
     ##
     ## ```hd
-    ## use pkg.n
+    ## use std.bigint.n
     ##
     ## assert_equal(2_000_000n.isqrt(), 1414n)
     ## ```
@@ -287,7 +287,7 @@ impl BigInt:
     ## The number as an `i64`, or `.None` if it does not fit.
     ##
     ## ```hd
-    ## use pkg.n
+    ## use std.bigint.n
     ##
     ## assert_equal(2n.pow(62).to_i64(), .Some(4611686018427387904))
     ## assert_equal(2n.pow(63).to_i64(), .None)
@@ -305,7 +305,7 @@ impl BigInt:
     ## The nearest `f64`, which is an infinity beyond its range.
     ##
     ## ```hd
-    ## use pkg.n
+    ## use std.bigint.n
     ##
     ## assert_equal(10n.pow(30).to_f64(), 1e30)
     ## assert_equal((-10n).pow(999).to_f64(), -1.0 / 0.0)
@@ -328,7 +328,7 @@ impl BigInt:
     ## The whole part of `value`, or `.None` for an infinity and for what is not a number.
     ##
     ## ```hd
-    ## use pkg.BigInt
+    ## use std.bigint.BigInt
     ##
     ## assert_equal("${BigInt::from_f64(-1.5e20).unwrap()}", "-150000000000000000000")
     ## assert_equal(BigInt::from_f64(0.0 / 0.0), .None)
@@ -349,7 +349,7 @@ impl BigInt:
     ## Another `radix` panics.
     ##
     ## ```hd
-    ## use pkg.{BigInt, n}
+    ## use std.bigint.{BigInt, n}
     ##
     ## assert_equal((-255n).to_radix(16), "-ff")
     ## assert_equal(BigInt::parse_radix("-FF", 16), .Ok(-255n))

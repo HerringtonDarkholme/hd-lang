@@ -1,7 +1,7 @@
 # Magnitudes as text in a base of 2 to 36, and back. Both directions split the number in two at a power
 # of the base until the halves are short, so that the fast product and division do the work.
 use std.meta.inline
-use pkg.digits.{Divisor, bit_length, divided, product, scaled, sum, trimmed}
+use std.bigint.digits_internal.{Divisor, bit_length, divided, product, scaled, sum, trimmed}
 
 # Up to this many digits, dividing by one chunk after the other is the fastest way to text.
 SHORT_NUMBER := 24
