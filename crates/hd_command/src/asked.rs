@@ -467,13 +467,10 @@ fn driver_one(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     }
     let store = crate::last_store();
     let answer = driver_sink(sink, meta, &run, &store);
-    if sink == SINK_ARTIFACT && answer.as_deref().is_ok_and(build::silent) {
-        // No report comes before the entries.
-        crate::publish_behind(store);
-    } else {
-        // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4).
-        crate::publish_last(store);
-    }
+    // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4), and once for all
+    // programs of the command: a store drops the linked programs that the two
+    // before it did not use, as those that an edit replaced.
+    crate::publish_last(store);
     answer
 }
 
