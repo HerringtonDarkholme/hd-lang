@@ -195,6 +195,10 @@ pub(super) fn prim(
             };
             Ret::value(&s)
         }
+        Prim::Ambient => {
+            let key = text(caller, params, 0)?;
+            Ret::int(i64::from(caller.data().ambient(&key)))
+        }
         // `std.testing.snapshot`'s hook: the failing call's text, which
         // holds its site, goes to the case's state in an update run.
         Prim::SnapshotUpdate => {

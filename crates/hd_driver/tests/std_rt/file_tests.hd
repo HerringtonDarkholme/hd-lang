@@ -1,0 +1,122 @@
+# The hd tests of std.rt.file: the files of Linux and macOS by C's own functions,
+# which a native program alone can call. What std.fs makes of them is compared with
+# the other hosts in `crates/hd_command/tests/command/tests/engine_parity.hd`.
+# `HD_CONFORMANCE_ENGINE=native HD_CONFORMANCE_ONLY=std/rt_tests/file_tests.hd`.
+use std.rt.file
+use std.rt.file.{Listing, Opening, c_path, open_file}
+use std.rt.memory.{AsSpan, is_os_memory}
+use std.rt.sys.{WINDOWS, platform, process_id}
+use std.testing.{assert, assert_equal}
+
+fn has_files() -> bool:
+    is_os_memory() && platform() != WINDOWS
+
+# A new directory that no other test process has.
+fn folder(name: string) -> string:
+    at := "/tmp/hd-rt-file-${process_id()}-$name"
+    assert_equal(file.make_directory(&c_path(at), 0o777), 0)
+    at
+
+fn put(path: string, bytes: &List[u8]) -> void:
+    opened := open_file(&c_path(path), &Opening { write: true, create: true, truncate: true })
+    assert(opened >= 0)
+    assert_equal(file.write_all(i32(opened), bytes.span_base().address, bytes.len()), 0)
+    file.close_file(i32(opened))
+
+fn named(listing: &mut Listing) -> List[(string, u32)]:
+    let mut names: List[(string, u32)] = []
+    while true:
+        let (name, kind) = listing.next().unwrap()
+        if name == 0:
+            break
+        names.push((string::from_utf8(file.c_name(name)._0).unwrap(), kind))
+    names.sort()
+    names
+
+tests:
+    it("gives errno below zero, and C's text for it"):
+        if !has_files():
+            return
+        got := open_file(&c_path("/tmp/hd-rt-file-none/x"), &Opening { read: true })
+        assert_equal(got, -file.ENOENT)
+        assert_equal(
+            string::from_utf8(file.error_text(file.ENOENT)).unwrap(),
+            "No such file or directory",
+        )
+
+    it("reads what is left of a file, whatever its size was said to be"):
+        if !has_files():
+            return
+        at := folder("read")
+        path := "$at/f"
+        bytes := [for k in 0..200_000usize => u8(k % 251)]
+        put(path, &bytes)
+        opened := i32(open_file(&c_path(path), &Opening { read: true }))
+        for (size, most) in [
+            (200_000usize, ~usize(0)),
+            (0, ~usize(0)),
+            (7, ~usize(0)),
+            (900_000, ~usize(0)),
+            (200_000, 100_001),
+            (0, 3),
+            (5, 0),
+        ]:
+            assert_equal(file.seek(opened, 0, 0), 0)
+            let mut out = [9u8]
+            assert_equal(file.read_rest(opened, &mut out, size, most), 0)
+            count := if most < bytes.len(): most else: bytes.len()
+            assert_equal(out.len(), count + 1)
+            assert(out.slice(1, count + 1) == bytes.slice(0, count), "$size $most")
+        let mut part: List[u8] = []
+        assert_equal(file.read_rest_at(opened, &mut part, 199_990, 100), 0)
+        assert(part == bytes.slice(199_990, 200_000))
+        # The position stays.
+        assert_equal(file.seek(opened, 0, 1), 0)
+        file.close_file(opened)
+        assert_equal(file.remove(&c_path(path), false), 0)
+        assert_equal(file.remove(&c_path(at), true), 0)
+
+    it("copies a file whole, and says what is there"):
+        if !has_files():
+            return
+        at := folder("copy")
+        bytes := [for k in 0..100_000usize => u8(k % 253)]
+        put("$at/a", &bytes)
+        from := i32(open_file(&c_path("$at/a"), &Opening { read: true }))
+        to := i32(open_file(&c_path("$at/b"), &Opening { write: true, create: true }))
+        assert_equal(file.copy_rest(from, to, 100_000)._0, 0)
+        status := file.status_of(to).unwrap()
+        assert_equal((status.kind(), status.size), (file.REGULAR, 100_000))
+        file.close_file(from)
+        file.close_file(to)
+        assert_equal(file.link_to(&c_path("$at/a"), &c_path("$at/c")), 0)
+        assert_equal(file.symlink_to(&c_path("b"), &c_path("$at/d")), 0)
+        first := file.status(&c_path("$at/a"), true).unwrap()
+        again := file.status(&c_path("$at/c"), true).unwrap()
+        assert_equal((first.device, first.index), (again.device, again.index))
+        assert_equal(file.status(&c_path("$at/d"), true).unwrap().kind(), file.LINK)
+        assert_equal(file.status(&c_path("$at/d"), false).unwrap().index, status.index)
+        assert_equal(file.link_target(&c_path("$at/d")).unwrap(), "b".to_utf8())
+        let mut listing = file.open_listing(&c_path(at)).unwrap()
+        for (name, kind) in named(&mut listing):
+            # A file system may not say the kind.
+            if kind != 0:
+                assert_equal(kind, if name == "d": file.LINK else: file.REGULAR, name)
+        for name in ["a", "b", "c", "d"]:
+            assert_equal(file.remove(&c_path("$at/$name"), false), 0)
+        assert_equal(file.remove(&c_path(at), true), 0)
+
+    it("lists more names than one system call gives"):
+        if !has_files():
+            return
+        at := folder("list")
+        let mut names: List[string] = []
+        for k in 0..2000:
+            names.push("a-name-that-takes-some-room-$k")
+            put("$at/${names[k]}", &[])
+        names.sort()
+        let mut listing = file.open_listing(&c_path(at)).unwrap()
+        assert_equal([for (name, _) in named(&mut listing) => name], names.clone())
+        for name in names:
+            assert_equal(file.remove(&c_path("$at/$name"), false), 0)
+        assert_equal(file.remove(&c_path(at), true), 0)

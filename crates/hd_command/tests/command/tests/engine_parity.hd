@@ -478,6 +478,22 @@ it("reads files, unless that is denied", timeout=5minutes):
     denied := both!(&at, ["--cap", "FsRead=false", "main.hd"])
     assert_equal((denied.status, denied.stdout), (101, ""))
 
+# A native program makes the calls itself (`lib/std/rt/file.hd`) where no grant limits
+# them, and the host makes them where one does.
+it("answers each file call alike, whoever makes it", timeout=5minutes):
+    unix("a program makes the file calls of Linux and macOS alone")
+    at := alone!("files")
+    exits(&both!(&at, ["main.hd"]), 0)
+
+it("leaves the calls that a grant limits to the host", timeout=5minutes):
+    unix("a program makes the file calls of Linux and macOS alone")
+    program := program!("engine_parity/fs.hd")
+    manifest := "[package]\nname = \"limited\"\n\n[capabilities]\nConsole = true\nFsRead = [\"inside/\"]\n"
+    native()
+    at := place!("limited_files", [("hd.toml", manifest), ("src/main.hd", program)])
+    ran := both!(&at, ["run"])
+    assert(ran.stdout.contains("grant"), ran.stdout)
+
 # A section of a Wasm module, of fewer than 128 bytes.
 fn small(id: u8, bytes: List[u8]) -> List[u8]:
     [id, u8(bytes.len()), bytes...]

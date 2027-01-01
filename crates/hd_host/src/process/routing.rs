@@ -23,6 +23,25 @@ enum Resource {
     Output(Arc<Mutex<Option<Reader>>>),
 }
 
+/// The file that a native program holds itself (`OsProcess` in
+/// `lib/std/process.hd`), which waits for this call: the host's own of it.
+#[allow(unsafe_code)]
+fn own_file(host: &Host, source: &StdioSource) -> Option<io::Result<File>> {
+    let held = source.kind == 0 && source.id >> 32 == 1;
+    if !held || !host.is_native_memory() || !(host.ambient("FsRead") || host.ambient("FsWrite")) {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        let number = i32::try_from(source.id & u64::from(u32::MAX)).ok()?;
+        // SAFETY: the program closes the file only after this call.
+        let file = unsafe { std::os::fd::BorrowedFd::borrow_raw(number) };
+        Some(file.try_clone_to_owned().map(File::from))
+    }
+    #[cfg(not(unix))]
+    None
+}
+
 pub(crate) struct Sources {
     slots: [Option<(StdioSource, Resource)>; 3],
 }
@@ -45,6 +64,11 @@ impl Sources {
             let Some(Stdio::Handle { source }) = destination else {
                 continue;
             };
+            if let Some(file) = own_file(host, source) {
+                let resource = Resource::File(Arc::new(file.map_err(|_| STALE.to_owned())?));
+                slots[index] = Some((source.clone(), resource));
+                continue;
+            }
             let id = u32::try_from(source.id).map_err(|_| STALE.to_owned())?;
             let resource = match source.kind {
                 0 => crate::fs::file::stdio_source(host, id).map(Resource::File),
@@ -70,7 +94,10 @@ impl Sources {
             {
                 continue;
             }
-            let id = u32::try_from(source.id).map_err(|_| STALE.to_owned())?;
+            // The program closes its own file when the child has it.
+            let Ok(id) = u32::try_from(source.id) else {
+                continue;
+            };
             match source.kind {
                 0 => crate::fs::file::claim_stdio_source(host, id),
                 kind => {

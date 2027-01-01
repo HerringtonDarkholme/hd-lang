@@ -331,7 +331,12 @@ fn text_intrinsic(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[
         em.code.get(s)
         em.push(args[0])?
         return em.store(i)
-    if key == "string_lower" || key == "string_upper" || key == "snapshot_update":
+    if (
+        key == "string_lower"
+        || key == "string_upper"
+        || key == "snapshot_update"
+        || key == "host_ambient"
+    ):
         t := em.ty_of(i)
         let mut result: u8? = .None
         if em.link.cx.strip(t) != u32(pool.STRING):

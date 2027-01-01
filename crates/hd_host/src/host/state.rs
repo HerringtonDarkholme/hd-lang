@@ -400,6 +400,20 @@ impl Host {
         self.c_heap = None;
     }
 
+    /// Whether the program may make the calls of the capability `key` itself,
+    /// by the system's own functions (`lib/std/rt/file.hd`): the run has no
+    /// grant to check, no journal or replay to keep, no test's directory and
+    /// no system whose calls are still this host's.
+    pub(crate) fn ambient(&self, key: &str) -> bool {
+        cfg!(any(target_os = "linux", target_os = "macos"))
+            && self.grants.limit(key).is_none()
+            && self.durable.is_none()
+            && !self.in_step
+            && self.journal.is_none()
+            && self.replay.is_none()
+            && self.environment.is_none()
+    }
+
     /// Whether this host accesses guest memory via direct 64-bit OS pointers.
     #[must_use]
     pub fn is_native_memory(&self) -> bool {

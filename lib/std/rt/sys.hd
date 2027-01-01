@@ -13,7 +13,15 @@
 # (macOS and Windows keep theirs private), Go's `runtime/sys_darwin.go`, and
 # mimalloc's `src/prim`, whose primitives these are.
 use std.rt.hint.inline
-use std.rt.memory.{address_of, atomic_load_u32, is_os_memory, load_u32, load_u64, panic_with}
+use std.rt.memory.{
+    address_of,
+    atomic_load_u32,
+    is_os_memory,
+    load_u32,
+    load_u64,
+    panic_with,
+    store_u32,
+}
 
 ## What [`platform`] has in its low byte.
 pub let LINUX: u32 = 1
@@ -28,6 +36,11 @@ fn engine_platform() -> u32:
 @inline(.Always)
 pub fn platform() -> u32:
     engine_platform() & 0xFF
+
+## Whether the machine is AArch64, whose Linux has some flags and numbers of its own.
+@inline(.Always)
+pub fn is_arm() -> bool:
+    engine_platform() >> 8 == 2
 
 # --- Errors ---
 
@@ -50,6 +63,12 @@ pub fn last_error() -> u32:
     if system == WINDOWS:
         return windows_error()
     load_u32(if system == LINUX: linux_errno() else: macos_errno())
+
+## Forgets that error, before a call that says by it alone whether it failed.
+pub fn clear_error() -> void:
+    system := platform()
+    if system != WINDOWS:
+        store_u32(if system == LINUX: linux_errno() else: macos_errno(), 0)
 
 # --- Memory ---
 
@@ -185,7 +204,7 @@ struct Time:
 
 # The number of `futex` in Linux: x86-64 has its own, AArch64 the common one.
 fn futex_number() -> i64:
-    if engine_platform() >> 8 == 1: 202 else: 98
+    if is_arm(): 98 else: 202
 
 # Nanoseconds on a clock that only goes on.
 fn now() -> i64:
@@ -287,3 +306,22 @@ pub fn atomic_wait_u32(address: usize, expected: u32, timeout: i64) -> u32:
 @inline(.Always)
 pub fn atomic_notify(address: usize, count: u32) -> u32:
     if is_os_memory(): os_notify(address, count) else: wasm_atomic_notify(address, count)
+
+# --- This process ---
+
+@extern("c")
+fn getpid() -> i32:
+    panic("extern")
+
+## The number of this process, on Linux and macOS.
+pub fn process_id() -> u32:
+    u32(getpid())
+
+# --- The host ---
+
+## Whether nothing limits the program's calls of the host capability `capability`, by
+## its manifest key, so that std may make them itself: no grant, no journal or replay,
+## no test case's directory, and a system whose calls std has.
+@intrinsic("host_ambient")
+pub fn host_ambient(_capability: string) -> bool:
+    panic("intrinsic")

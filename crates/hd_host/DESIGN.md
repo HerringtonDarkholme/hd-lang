@@ -209,12 +209,28 @@ import `hd:prim` `name`. `selfhost/src/emit` lowers
 its call as `Helper::HostPrim`: the one string argument is written in the
 exchange buffer with its byte length as the parameter, a string result is
 decoded from the buffer like a provider's, and a scalar result
-(`snapshot_update`) is the import's own result. A program that never
-calls one has no such import. Three exist: `string_lower` and
+(`snapshot_update`, `host_ambient`) is the import's own result. A program
+that never calls one has no such import. Four exist: `string_lower` and
 `string_upper`, Unicode Default Case Conversion with full mappings as the
-spec asks (`ß` gives `SS`, a final sigma by context), and
-`snapshot_update`. Float text and parsing are std code
+spec asks (`ß` gives `SS`, a final sigma by context), `snapshot_update` and
+`host_ambient`. Float text and parsing are std code
 (`lib/std/float_text_internal.hd`), not primitives.
+
+**Calls that std makes itself.** A native program calls C's functions
+directly (`lib/std/rt/sys.hd`), so where nothing limits a capability its
+provider is hd code: `OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd` names
+an adapter in `lib/std` that the entry puts before the host's provider. At the
+start of a run the adapter asks `host_ambient` once. The answer is yes only on
+Linux and macOS and if the run has no grant that limits the capability, no
+journal, no replay and no test case's directory (`Host::ambient`); otherwise
+the host's provider answers as before. The files of Linux and macOS are such
+calls (`OsReader`, `OsWriter` and `OsFile` of `lib/std/fs.hd`, over
+`lib/std/rt/file.hd`). The host still has special files, whose calls may wait,
+whole trees and temporary directories, and all files of Windows. A file that the
+program holds itself goes to a child process as the system's number of it in `StdioSource.id`, which
+the host opens once more before the program closes its own (`OsProcess` of
+`lib/std/process.hd`). A Wasm program has none
+of this.
 
 ### 17.3 The Exchange Buffer
 

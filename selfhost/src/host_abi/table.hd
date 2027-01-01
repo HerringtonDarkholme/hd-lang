@@ -709,6 +709,19 @@ pub let BRIDGES: List[Bridge] = [
     },
 ]
 
+## A capability whose calls a native program makes itself, by C's own functions
+## (`std.rt.sys`): `adapter` puts an hd provider before the host's, which it asks
+## where the host limits the program (`host_ambient`), and for what it leaves to it.
+pub struct OwnProvider:
+    pub path: string
+    pub adapter: string
+
+pub let OWN_PROVIDERS: List[OwnProvider] = [
+    OwnProvider { path: "std.fs.FsRead", adapter: "std.fs.os_reader" },
+    OwnProvider { path: "std.fs.FsWrite", adapter: "std.fs.os_writer" },
+    OwnProvider { path: "std.process.Process", adapter: "std.process.os_process" },
+]
+
 ## The key by which a manifest grants the std trait at `path`, the public one of
 ## a bridge (`cli.cap.table`).
 pub fn capability_key(path: string) -> string?:
@@ -752,4 +765,9 @@ pub let RUNTIME_IMPORTS: List[string] = [
 ## The host primitives, imports of module `hd:prim`: the std intrinsics whose
 ## body is the host's (`src/resolve/intrinsics.hd` lists every intrinsic,
 ## and the linear backend's `host_prim` lowers these).
-pub let PRIMITIVES: List[string] = ["string_lower", "string_upper", "snapshot_update"]
+pub let PRIMITIVES: List[string] = [
+    "string_lower",
+    "string_upper",
+    "snapshot_update",
+    "host_ambient",
+]
