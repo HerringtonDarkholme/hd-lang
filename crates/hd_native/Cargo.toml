@@ -8,6 +8,7 @@ repository.workspace = true
 # `tools/src/publish_crates.hd` stages `profile/` into the package.
 include = ["/src/**", "/codegen/**", "/profile/**", "/README.md"]
 description = "hd's stages as machine code, for the shipped `hd` (hd compiler internals, no stable API; install `hd-lang`)"
+links = "hd_native"
 build = "codegen/main.rs"
 
 [dependencies]
