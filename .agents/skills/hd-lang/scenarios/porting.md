@@ -229,6 +229,7 @@ interpolation, `Option`, derives, `main`) are in
 | `finally`, `with`, Go `defer` | `defer(fn() -> void: cleanup())`, with `use std.ops.defer` |
 | `len(s)` for characters | `s.chars().count()`; `s.len()` is bytes |
 | `s[1:4]`, `s.substring(1, 4)`, `&s[1..4]` | `s.slice(1, 4)` |
+| `s[1:]`, `s.substring(1)`, `&s[1..]` | `s.slice(1)` |
 | `s += piece` in a loop | `s += piece` is fine; `s = "$s$piece"` copies each time ([performance](performance.md#building-text)) |
 | named capture groups into a struct | named groups, then `pattern.decode::[T](line)` ([std](../std.md)) |
 | `argparse`, `click`, `clap`, `commander`, `flag` | `@derive(Cli)`, then `Options::parse_args()`, with `$ Args` ([cli-tool](cli-tool.md)) |

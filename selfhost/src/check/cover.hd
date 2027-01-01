@@ -160,6 +160,21 @@ pub fn check_let(
         _ => pass
     .Ok(())
 
+## Reports the pattern `first` of an `if let` or a `while let`, at the node
+## `pat`, that cannot fail (`flow.if.let.irrefutable`).
+pub fn check_test(
+    ck: &mut Ck,
+    patterns: &List[Pattern],
+    first: u32,
+    pat: usize,
+) -> Result[void, Declined]:
+    let .Some(may_fail) = refutable(ck, patterns, first)? else:
+        return .Err(PAST_FUEL)
+    if !may_fail:
+        says := "this pattern always matches, so it tests nothing; bind it with `let` instead"
+        report(ck, "unreachable-match-arm", pat, says)
+    .Ok(())
+
 ## Reports the pattern `first` of a `for`, at the node `pat`, that may fail
 ## (`flow.for.pattern.irrefutable`), and that of a closure's parameter every
 ## argument (`fn.closure.param-pattern.irrefutable`); `says` is the message of one

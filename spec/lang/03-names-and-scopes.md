@@ -443,6 +443,19 @@ fn read(id: i32) -> i32:
 > **Why.** The `else` block runs only when the pattern did not match, so
 > no name of the pattern has a value there.
 
+### Let Condition Scope
+
+1. r[names.let-condition.suite] The names that an `if let`, `else if let` or `while let` pattern binds are visible in its own suite alone.
+2. r[names.let-condition.not-outside] No other part of the `if` or `while` sees them: not the matched expression, a later condition, a later branch or `else`. Nor does what follows it. The name means there what it means outside the whole expression.
+
+```text mixed lang/names/local-bindings/let-condition-scope.hd|lang/names/local-bindings/let-condition-name-in-else.hd
+fn invalid(found: i32?) -> i32:
+    if let .Some(value) = found:
+        value
+    else:
+        value  # error: unknown-name
+```
+
 ## Binding Expressions
 
 A `:=` binding expression binds in its enclosing scope:

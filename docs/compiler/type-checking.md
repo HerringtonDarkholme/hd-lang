@@ -1173,6 +1173,11 @@ is a poison value.
 - The `else` block must diverge: its type must be `never`. Otherwise it
   is `let-else-falls-through`
   ([`flow.let.else.diverge`](../../spec/lang/06-control-flow.md#r-flow.let.else.diverge)).
+- `if let p = e` and `while let p = e` are a match with two arms, the
+  second of which takes what `p` does not: `open_test` and `branch_on` of
+  `selfhost/src/check/binding.hd`. An irrefutable `p` is
+  `unreachable-match-arm`
+  ([`flow.if.let.irrefutable`](../../spec/lang/06-control-flow.md#r-flow.if.let.irrefutable)).
 - Refutability is the same pass over the single row `p`: does a class
   hold no row? It stops at the first such class.
 

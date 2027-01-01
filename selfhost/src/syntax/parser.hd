@@ -193,6 +193,7 @@ use pkg.syntax.kind.{
     INDEX_EXPR,
     INFER_TYPE,
     INTERPOLATION,
+    LET_CONDITION,
     LET_STMT,
     LIFETIME_PARAMETER,
     LIST_EXPR,
@@ -3989,7 +3990,7 @@ impl Parser:
         marker := self.start()
         keyword := self.pos()
         self.bump()
-        _ := self.expr(header_ctx(ctx))
+        self.condition(ctx)
         if self.header_colon(keyword):
             self.closed_on_later_line(keyword)
             _ := self.suite(false, CTX_INLINE)
@@ -4015,7 +4016,7 @@ impl Parser:
                         _ := self.suite(false, CTX_INLINE)
                     _ := self.complete(clause, ELSE_CLAUSE)
                     break
-                _ := self.expr(header_ctx(ctx))
+                self.condition(ctx)
                 closed := self.expect_token(COLON, "':'")
                 if closed:
                     _ := self.suite(false, CTX_INLINE)
@@ -4023,6 +4024,19 @@ impl Parser:
                 if !closed:
                     break
         self.complete(marker, IF_EXPR)
+
+    # What follows `if` or `while`: a condition, or `let pattern = e`
+    # (`grammar.flow.let-condition`).
+    fn condition(&mut self, ctx: u8) -> void:
+        if !self.at(KW_LET):
+            _ := self.expr(header_ctx(ctx))
+            return
+        marker := self.start()
+        self.bump()
+        _ := self.pattern(true)
+        if self.expect_token(EQ, "'='"):
+            _ := self.expr(header_ctx(ctx))
+        _ := self.complete(marker, LET_CONDITION)
 
     # The `:` that ends the `if` or `match` header starting at token
     # `keyword`; a header continued to a `:` on a later, deeper line gets
@@ -4142,7 +4156,7 @@ impl Parser:
     fn while_expr(&mut self, ctx: u8) -> Done:
         marker := self.start()
         self.bump()
-        _ := self.expr(header_ctx(ctx))
+        self.condition(ctx)
         if self.expect_token(COLON, "':'"):
             _ := self.suite(false, CTX_INLINE)
             self.loop_else()
@@ -5024,6 +5038,12 @@ impl Parser:
             )
         else if self.at(PIPE) || self.at(OR_OR):
             self.foreign_closure()
+        else if self.at(KW_LET):
+            # `grammar.flow.let-condition.alone`
+            self.error(
+                "syntax-error",
+                "expected an expression, found 'let'; a `let` pattern goes right after `if` or `while`, with no other condition beside it",
+            )
         else:
             self.expected("an expression")
         next := self.current()

@@ -1,0 +1,6 @@
+# test: the names of a let condition are not visible after the loop
+# Spec 03 Let Condition Scope: names.let-condition.not-outside.
+fn after(found: i32?) -> i32:
+    while let .Some(value) = found:
+        return value
+    value # diagnostic: unknown-name

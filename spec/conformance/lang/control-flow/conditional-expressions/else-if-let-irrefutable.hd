@@ -1,0 +1,9 @@
+# test: a name in a later let condition always matches, so the `else` after it could never run
+# Spec 06 Let Conditions: flow.if.let.irrefutable.
+fn pick(ready: bool, n: i32) -> i32:
+    if ready:
+        0
+    else if let all = n: # diagnostic: unreachable-match-arm
+        all
+    else:
+        3

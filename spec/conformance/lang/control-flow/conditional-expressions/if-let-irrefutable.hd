@@ -1,0 +1,10 @@
+# test: a pattern that always matches tests nothing, even without an `else`
+# Spec 06 Let Conditions: flow.if.let.irrefutable.
+struct Point:
+    x: i32
+    y: i32
+
+fn sum(point: Point) -> i32:
+    if let Point { x, y } = point: # diagnostic: unreachable-match-arm
+        return x + y
+    0

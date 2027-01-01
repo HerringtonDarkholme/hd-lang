@@ -123,6 +123,7 @@ pub let INFER_TYPE: u16 = 119
 pub let REQUIREMENT_ROW: u16 = 120
 pub let MARKER_BOUND: u16 = 121
 pub let ERROR_NODE: u16 = 122
+pub let LET_CONDITION: u16 = 123
 
 ## Each kind's name, by number.
 pub let KIND_NAMES: List[string] = [
@@ -249,4 +250,5 @@ pub let KIND_NAMES: List[string] = [
     "RequirementRow",
     "MarkerBound",
     "Error",
+    "LetCondition",
 ]

@@ -177,6 +177,17 @@ else:
     "nobody"
 ```
 
+`if let` runs its body when a value matches one pattern, and `while let`
+repeats while it does:
+
+```text
+if let .Some(nickname) = user.nickname:
+    println("hi, $nickname")
+
+while let .Some(job) = queue.pop():
+    run(job)
+```
+
 `defer(action)` from `std.ops` registers a callback that runs when the
 enclosing block exits.
 

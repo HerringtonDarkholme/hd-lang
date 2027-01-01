@@ -979,7 +979,8 @@ is a run ID.
 | `while c: body` | `Loop` whose body is `If c then body else Break` |
 | `for` over a std numeric range | a counting `Loop` with cursor/end/inclusive locals and ordinary tests and assignments; the cursor advances before the body, and the inclusive endpoint clears its flag instead of overflowing |
 | any other `for` | a `Block`: the `into_iter` `Call`, then a `Loop` around the `next` `Call` and a `Match` on its `Option` |
-| `let p = e else: ...`, `x is p` | `Match` with two arms |
+| `let p = e else: ...`, `if let p = e: ...`, `x is p` | `Match` with two arms |
+| `while let p = e: body` | `Loop` whose body is a `Match`: `p => body`, `_ => Break` |
 | `x := e`, `let p = e` | a new local and a `Store` of it, or a `Match` for a pattern |
 | `Order(x)` newtype call | nothing: the newtype is erased, so construction and unwrapping change no value (`types.newtype.construct`, `types.newtype.construct-ref`, `types.newtype.construct-value`) |
 | a type parameter in a type (`T?`) | nothing: the name resolves to the in-scope parameter (`names.type-param.local`) and types erase |

@@ -1,0 +1,11 @@
+# test: an `if let` whose pattern takes a part that is not copied moves it, as a `match` arm does
+# Spec 06 Let Conditions: flow.if.let.match; Spec 13 Move Sources: ref.move.pattern.
+fn keep(items: List[i32]) -> usize:
+    items.len()
+
+fn twice(found: List[i32]?) -> usize:
+    if let .Some(items) = found:
+        _ := keep(items)
+    if let .Some(items) = found: # diagnostic: use-of-moved-value
+        return keep(items)
+    0

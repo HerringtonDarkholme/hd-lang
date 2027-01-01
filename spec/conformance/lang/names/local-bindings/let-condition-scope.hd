@@ -1,0 +1,30 @@
+# test: the names of a let condition are visible in its suite, and an outer name everywhere else
+# Spec 03 Let Condition Scope: names.let-condition.suite, names.let-condition.not-outside.
+fn read(found: i32?) -> i32:
+    value := +100
+    let sum = +0
+    if let .Some(value) = found.map(fn(n): n + value):
+        sum += value
+    else if value == 100:
+        sum += value * 2
+    else:
+        sum += 1
+    sum + value
+
+fn drain(items: List[i32]) -> i32:
+    item := +5
+    let mut left = items
+    let sum = +0
+    while let .Some(item) = left.pop():
+        sum += item
+    else:
+        sum += item * 10
+    sum
+
+tests:
+    use std.testing.assert_equal
+
+    it("shadows an outer name in its suite alone"):
+        assert_equal(read(.Some(1)), 201)
+        assert_equal(read(.None), 300)
+        assert_equal(drain([1, 2]), 53)

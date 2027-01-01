@@ -1,0 +1,66 @@
+# test: an `if let` chain runs the suite of the first pattern that matches, with its names bound
+# Spec 06 Let Conditions: flow.if.let, flow.if.let.match, flow.if.let.branches.
+@derive(Eq)
+enum Shape:
+    Dot
+    Circle(r: i32)
+    Box(w: i32, h: i32)
+
+struct Log:
+    reads: i32
+
+impl Log:
+    fn read(&mut self, shape: Shape) -> Shape:
+        self.reads += 1
+        shape
+
+fn size(shape: Shape) -> i32:
+    if let .Circle(r) = shape: 3 * r * r else if let .Box(w, h) = shape: w * h else: 0
+
+fn mixed(shape: Shape, wide: bool) -> string:
+    if wide:
+        "wide"
+    else if let .Box(1..=9, 2) = shape:
+        "small"
+    else if let .Box(mut w, _) = shape:
+        w += 1
+        "box $w"
+    else if shape == Shape.Dot:
+        "dot"
+    else:
+        "other"
+
+fn both(a: i32?, b: i32?) -> i32:
+    if let (.Some(x), .Some(y)) = (a, b):
+        return x + y
+    -1
+
+tests:
+    use std.testing.assert_equal
+
+    it("runs the suite of the first pattern that matches"):
+        assert_equal(size(.Circle(2)), 12)
+        assert_equal(size(.Box(2, 5)), 10)
+        assert_equal(size(.Dot), 0)
+        assert_equal(both(.Some(1), .Some(2)), 3)
+        assert_equal(both(.Some(1), .None), -1)
+
+    it("mixes with `bool` conditions, nested patterns and `mut`"):
+        assert_equal(mixed(.Dot, true), "wide")
+        assert_equal(mixed(.Box(3, 2), false), "small")
+        assert_equal(mixed(.Box(10, 2), false), "box 11")
+        assert_equal(mixed(.Dot, false), "dot")
+        assert_equal(mixed(.Circle(1), false), "other")
+
+    it("reads each value once, and no later one"):
+        let mut log = Log { reads: 0 }
+        got := if let .Dot = log.read(.Circle(1)):
+            1
+        else if let .Circle(r) = log.read(.Circle(7)):
+            r
+        else if let .Dot = log.read(.Dot):
+            3
+        else:
+            4
+        assert_equal(got, 7)
+        assert_equal(log.reads, 2)

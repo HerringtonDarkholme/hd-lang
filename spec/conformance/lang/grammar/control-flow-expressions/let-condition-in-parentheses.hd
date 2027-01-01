@@ -1,0 +1,6 @@
+# test: parentheses around a let condition are an error
+# Spec 02 Control-Flow Expressions: grammar.flow.let-condition.alone.
+fn read(next: i32?) -> i32:
+    if (let .Some(n) = next): # diagnostic: syntax-error
+        return n
+    0

@@ -32,8 +32,18 @@ match status:
 every variant. So a new variant, such as the commented-out `Refunded`, points
 to each `match` that still needs an answer.
 
-**Run it.** It labels one paid and one shipped order, so it prints
-`paid 4999 cents` and `shipped with DHL`.
+## `if let`
+
+```hd example
+if let .Shipped(carrier) = last:
+    println("ask $carrier")
+```
+
+When **one variant** matters, `if let` runs its body for that variant alone.
+
+**Run it.** It labels one paid and one shipped order, then asks the carrier
+of the last one. So it prints `paid 4999 cents`, `shipped with DHL` and
+`ask DHL`.
 
 ```hd
 enum OrderStatus:
@@ -49,7 +59,10 @@ fn label(status: OrderStatus) -> string:
         .Shipped(carrier) => "shipped with $carrier"
 
 println(label(.Paid(4999)))
-println(label(.Shipped("DHL")))
+last := OrderStatus.Shipped("DHL")
+println(label(last.clone()))
+if let .Shipped(carrier) = last:
+    println("ask $carrier")
 ```
 
 ```edit
@@ -61,4 +74,5 @@ error: nonexhaustive-match: no arm matches Refunded
 ```output
 paid 4999 cents
 shipped with DHL
+ask DHL
 ```

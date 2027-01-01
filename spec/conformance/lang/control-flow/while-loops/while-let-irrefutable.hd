@@ -1,0 +1,9 @@
+# test: a `while let` pattern that always matches is an error
+# Spec 06 While Let: flow.while.let.irrefutable.
+fn next(at: i32) -> i32:
+    at + 1
+
+fn count() -> void:
+    let at = +0
+    while let n = next(at): # diagnostic: unreachable-match-arm
+        at = n

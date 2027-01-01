@@ -1,0 +1,4 @@
+# test: the names of a let condition are not visible in `else`
+# Spec 03 Let Condition Scope: names.let-condition.not-outside.
+fn other(found: i32?) -> i32:
+    if let .Some(value) = found: value else: value # diagnostic: unknown-name

@@ -201,16 +201,22 @@ else:
     "nothing"                           # the value when no `break` ran
 if (size := found.len()) > 3 && !found.is_empty():   # `:=` in an expression needs parentheses
     println("$label $grade $found $size")            # ok passing cake 4
+let mut queue = [3, 5]
+while let .Some(job) = queue.pop():     # until a value does not match; the body may push more
+    if let 5 = job: queue.push(1)       # one pattern instead of a `match`; `else if let` and `else` may follow
 ```
 
 The control words are `if`, `else`, `match`, `for`, `while`, `break`,
 `continue` and `return`. Write `else if` and `while true:`. There is no
 `not`, `and`, `or`, `elif`, `loop`, `switch`, `do`, or ternary `?:`.
+A `let` condition stands alone: for two, match a tuple, as
+`if let (.Some(a), .Some(b)) = (x, y):`, or nest a second `if`.
 
 ## Functions
 
 Parameter and result types are always written. The last expression is the
-value, `return` leaves early, and a function with no result returns `void`.
+value, `return` leaves early, and a function with no result returns `void`:
+it drops the value of its last line, as of any other.
 
 ```hd
 use std.ops.defer
@@ -248,7 +254,9 @@ pub fn main() -> void $ Console:
 - A function, method or closure takes at most 32 parameters, a receiver
   and a vararg included (`too-many-parameters`); group more into a struct.
 - A closure is an unnamed `fn`; its types may be left out where the call
-  expects a function type. A function's name is a value too. Call a field
+  expects a function type. A parameter may be a pattern that always matches:
+  `pairs.map(fn((name, n)): "$name=$n")`, `fn(_): 0`. A function's name is a
+  value too. Call a field
   holding one with parentheses: `(handler.callback)(4)`.
 - `|>` feeds a value into the next step, and `_` marks where it goes; a
   step with no `_` must take one argument.
@@ -384,6 +392,7 @@ fn fee() -> i32: 99             # private: only this module sees it
 
 - `use` may also open a `tests:` block. Forms: `use std.fs.{FsRead, read_text}`,
   `use pkg.pricing` (then `pricing.total(...)`), `use pkg.pricing.{total as sum_of}`.
+  `use pkg.{pricing, orders}` brings in the modules `pkg.pricing` and `pkg.orders`.
   `pub use self.format.{receipt}` re-exports, always with braces. A path starts
   at `std`, `pkg` (this package's `src/`), `dep.NAME`, `self` or `super`; a
   single file outside a package may import only `std`.

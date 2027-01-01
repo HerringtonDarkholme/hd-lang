@@ -60,7 +60,7 @@ Module `std.text`. A `string` is immutable UTF-8. Every position a method takes 
 | `s.len()`, `s.is_empty()` | byte count `usize`; `bool` |
 | `s.contains(t)`, `starts_with(t)`, `ends_with(t)` | `bool` |
 | `s.find(t)`, `s.rfind(t)` | first or last byte offset, `usize?` |
-| `s.slice(start, end)`, `s.replace(old, new)`, `s.repeat(n)` | `string`; `slice` takes bytes `start` up to `end` |
+| `s.slice(start, end)`, `s.replace(old, new)`, `s.repeat(n)` | `string`; `slice` takes bytes `start` up to `end`, or to the end without one |
 | `s.trim()`, `trim_start()`, `trim_end()`, `lower()`, `upper()` | `string` |
 | `s.pad_start(width)`, `s.pad_end(width)` | a second argument is the fill `char` |
 | `s.strip_prefix(t)`, `s.strip_suffix(t)`, `s.split_once(sep)` | `string?`; `(string, string)?` |

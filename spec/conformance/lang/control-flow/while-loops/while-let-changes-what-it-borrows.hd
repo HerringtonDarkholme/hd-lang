@@ -1,0 +1,8 @@
+# test: the body of a `while let` may not change a map while the pattern's name refers into it
+# Spec 06 While Let: flow.while.let; Spec 13 Element References: ref.elem.access.live.
+fn spin(scores: &mut Map[string, i32]) -> i32:
+    let sum = +0
+    while let .Some(score) = scores.get(&"a"):
+        scores["b"] = 2 # diagnostic: conflicting-access
+        sum += *score
+    sum

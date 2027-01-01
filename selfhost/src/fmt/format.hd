@@ -83,6 +83,7 @@ use pkg.syntax.kind.{
     IMPL_TYPE,
     INDEX_EXPR,
     INFER_TYPE,
+    LET_CONDITION,
     LET_STMT,
     LIST_EXPR,
     LOGICAL_AND_EXPR,
@@ -877,6 +878,7 @@ impl Formatter:
                 kind == PAREN_EXPR
                 || kind == BINDING_EXPR
                 || kind == LET_STMT
+                || kind == LET_CONDITION
                 || kind == DISCARD_STMT
                 || kind == ASSIGNMENT_STMT
                 || kind == RANGE_EXPR
@@ -1458,6 +1460,7 @@ impl Formatter:
             || pk == ARGUMENT
             || pk == NAMED_ARGUMENT
             || pk == IF_EXPR
+            || pk == LET_CONDITION
             || pk == ELSE_IF_CLAUSE
             || pk == FOR_EXPR
             || pk == WHILE_EXPR

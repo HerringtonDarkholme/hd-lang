@@ -1,0 +1,17 @@
+# test: an `if let` changes an entry in place through the reference that its pattern binds
+# Spec 06 Let Conditions: flow.if.let.match.
+fn grow(lists: &mut Map[string, List[i32]], key: string) -> void:
+    if let .Some(list) = lists.get_mut(&key):
+        list.push(1)
+    else:
+        lists[key] = [0]
+
+tests:
+    use std.testing.assert_equal
+
+    it("pushes onto the entry's own list"):
+        let mut lists: Map[string, List[i32]] = {}
+        grow(&mut lists, "a")
+        grow(&mut lists, "a")
+        grow(&mut lists, "b")
+        assert_equal(lists, { "a": [0, 1], "b": [0] })

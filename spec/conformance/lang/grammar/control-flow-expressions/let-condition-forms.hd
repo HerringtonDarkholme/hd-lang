@@ -1,0 +1,18 @@
+# test: `if`, `else if` and `while` take a let condition, on one line, in brackets and over lines in parentheses
+# Spec 02 Control-Flow Expressions: grammar.flow.let-condition, grammar.flow.let-condition.alone.
+fn forms(x: i32?, pair: (i32, i32?), m: Map[string, i32]) -> i32:
+    let mut left = x
+    while let .Some(n) = left:
+        left = .None
+    while let .Some(mut n) = left:
+        n += 1
+        left = .None
+    else:
+        pass
+    if let .Some(n) = x:
+        return n
+    a := if let .Some(n) = x: n else if let (1, .Some(n)) = pair: n else: 0
+    b := (if let .Some(n) = m.get(&"b"): *n else: 0)
+    if let .Some(n) = m.get(&"c").copied():
+        return n
+    if let true = a > 1 && b > 1: 1 else: 2

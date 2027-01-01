@@ -134,6 +134,47 @@ fn sign(x: i32) -> i32: if x < 0: -1 else: 1  # error: syntax-error
 
 See also: [Statements](02-grammar.md#statements).
 
+### Let Conditions
+
+`if let` runs its suite when a value matches a pattern, with the pattern's
+names bound:
+
+```text complete lang/control-flow/conditional-expressions/if-let.hd
+enum Shape:
+    Dot
+    Circle(r: i32)
+    Box(w: i32, h: i32)
+
+fn size(shape: Shape) -> i32:
+    if let .Circle(r) = shape:
+        3 * r * r
+    else if let .Box(w, h) = shape:
+        w * h
+    else:
+        0
+```
+
+1. r[flow.if.let] `if` and `else if` may test a **let condition**, `let pattern = expression`, in place of a `bool` condition. It is `true` when the pattern matches the expression's value.
+2. r[flow.if.let.match] The expression is evaluated once. Its value is matched, and the names bind, as a `let` pattern does in [`flow.let.match`](#r-flow.let.match).
+3. r[flow.if.let.branches] Every other rule of this section applies unchanged. So an `if let` used as a value needs an `else`, and its branch values join.
+4. r[flow.if.let.irrefutable] An [irrefutable](#r-flow.let.irrefutable) pattern in a let condition is an error, with or without `else`. Error: `unreachable-match-arm`.
+
+```text mixed lang/control-flow/conditional-expressions/if-let-irrefutable.hd|lang/control-flow/conditional-expressions/if-let-on-a-bool.hd
+fn invalid(pair: (i32, i32), ready: bool) -> i32:
+    if let (low, high) = pair:  # error: unreachable-match-arm
+        return low + high
+    if let .Some(x) = ready:    # error: missing-contextual-enum-type
+        return x
+    0
+```
+
+> **Why.** A `match` whose last arm is `_ => pass` says twice that one shape
+> matters. Rust and Swift have `if let` for it. A test that cannot fail
+> hides a plain `let`, so it is rejected, as an `else` that never runs is.
+
+See also: [Let Condition Scope](03-names-and-scopes.md#let-condition-scope)
+for where the names are visible.
+
 ## For Loops
 
 A `for` loop obtains an iterator from its iterable expression and repeatedly
@@ -508,6 +549,29 @@ while index < names.len():
 
 1. r[flow.while.condition] A `while` loop evaluates its `bool` condition before every iteration.
 2. r[flow.while.initially-false] If the condition is initially `false`, the body does not execute.
+
+### While Let
+
+`while let` repeats its body for as long as a value matches a pattern:
+
+```text complete lang/control-flow/while-loops/while-let.hd
+fn total(items: List[i32]) -> i32:
+    let mut left = items
+    let sum = +0
+    while let .Some(item) = left.pop():
+        sum += item
+        if item == 3:
+            left.push(10)
+    sum
+```
+
+1. r[flow.while.let] `while` may test a [let condition](#let-conditions) in place of a `bool` condition. Its expression is evaluated and matched before every iteration, and the loop ends normally at the first value that does not match.
+2. r[flow.while.let.irrefutable] An irrefutable pattern there is an error, as [`flow.if.let.irrefutable`](#r-flow.if.let.irrefutable) states. Error: `unreachable-match-arm`.
+3. r[flow.while.let.binds] Each iteration binds the pattern's names anew.
+
+> **Note.** A `for` loop over a list visits the elements it had when the loop
+> began. `while let` reads the list again each time, so the body may push
+> more work onto it.
 
 ### Infinite Loops
 

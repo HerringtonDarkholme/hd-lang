@@ -1,0 +1,6 @@
+# test: an `if let` used as a value needs an `else`
+# Spec 06 Let Conditions: flow.if.let.branches; Conditional Values: flow.if.value.else.
+fn read(next: i32?) -> i32:
+    n := if let .Some(x) = next: # diagnostic: type-mismatch
+        x
+    n

@@ -48,6 +48,7 @@ use pkg.syntax.kind.{
     DATA_PATTERN,
     DATA_PATTERN_FIELD,
     EXPR_STMT,
+    LET_CONDITION,
     LET_STMT,
     LITERAL_EXPR,
     MATCH_ARM,
@@ -430,8 +431,8 @@ pub fn note_copy(ck: &Ck, l: u32, p: usize) -> void:
     for body in names_scope(ck, p):
         ck.m.notes.copies.push(Copied { local: l, body, declares: p })
 
-# The block whose statements see the names of the pattern `p`: a match arm's
-# body, or the block of a `let`. Cost: one step a pattern around it.
+# The block whose statements see the names of the pattern `p`: the body of a
+# match arm or an `if let`, or the block of a `let`. Cost: one step a pattern around it.
 fn names_scope(ck: &Ck, p: usize) -> usize?:
     parents := above(ck)
     let at = p
@@ -440,6 +441,8 @@ fn names_scope(ck: &Ck, p: usize) -> usize?:
         kind := ck.src.kind(up)
         if kind == MATCH_ARM:
             return ck.src.children_of(up, BLOCK).last()
+        if kind == LET_CONDITION:
+            return ck.src.child(parents[up], BLOCK)
         if kind == LET_STMT:
             block := parents[up]
             return if ck.src.kind(block) == BLOCK: .Some(block) else: .None

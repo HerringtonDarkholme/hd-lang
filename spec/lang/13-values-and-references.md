@@ -604,9 +604,10 @@ A local reference may point into a local of the function only while that local e
 
 1. r[ref.dep.scope] Every use of a value whose origin set holds a local of the function, other than a parameter, must lie in that local's scope. Error: `local-reference-outlives-local`.
 2. r[ref.dep.scope.binding] A binding is in scope from the end of the statement that declares it to the end of the suite that holds that statement. A `match` arm's binding is in scope in its arm, and a `for` loop's binding in the loop's body.
-3. r[ref.dep.scope.temporary] The hidden local of `&e` is in scope from its enclosing statement's start to its enclosing suite's end.
-4. r[ref.dep.scope.loop] A local declared in a loop's body is out of scope in the loop's later iterations. Origin sets ignore statement order. Suppose a binding outside the loop has such a local in its origin set. Reading that binding inside the loop counts as a use in a later iteration.
-5. r[ref.dep.scope.message] The diagnostic's message names the binding and the local, as in "`a` may point into `c`, whose block has ended". It has no fix-it.
+3. r[ref.dep.scope.let-condition] The bindings of a let condition are in scope in the suite that runs when its pattern matches.
+4. r[ref.dep.scope.temporary] The hidden local of `&e` is in scope from its enclosing statement's start to its enclosing suite's end.
+5. r[ref.dep.scope.loop] A local declared in a loop's body is out of scope in the loop's later iterations. Origin sets ignore statement order. Suppose a binding outside the loop has such a local in its origin set. Reading that binding inside the loop counts as a use in a later iteration.
+6. r[ref.dep.scope.message] The diagnostic's message names the binding and the local, as in "`a` may point into `c`, whose block has ended". It has no fix-it.
 
 ```text mixed lang/references/dependent-results/local-scope/local-reference-outlives-block.hd|lang/references/dependent-results/local-scope/local-reference-outlives-loop.hd|lang/references/dependent-results/local-scope/local-reference-outlives-loop-before-declaration.hd
 fn pick(x: i32, b: bool) -> i32:

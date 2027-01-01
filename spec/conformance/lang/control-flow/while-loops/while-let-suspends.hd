@@ -1,0 +1,25 @@
+# test: the expression of a `while let` may suspend before each iteration
+# Spec 06 While Let: flow.while.let.
+struct Feed:
+    left: List[i32]
+
+impl Feed:
+    fn next!(&mut self) -> i32?:
+        self.left.pop()
+
+fn pairs!(feed: &mut Feed) -> i32:
+    let total = +0
+    while let .Some(x) = feed.next!():
+        if let .Some(y) = feed.next!():
+            total += x * y
+        else:
+            total += x
+    total
+
+tests:
+    use std.testing.assert_equal
+
+    it("awaits each value", body=fn!():
+        let mut feed = Feed { left: [1, 2, 3] }
+        assert_equal(pairs!(&mut feed), 7)
+    )

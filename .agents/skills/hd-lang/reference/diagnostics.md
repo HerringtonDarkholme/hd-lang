@@ -72,6 +72,7 @@ covers many causes, so match on the middle column.
 | `syntax-error` | `0xFFu64` | `let mask: u64 = 0xFF` |
 | `syntax-error` | `data Item:` | `struct Item:` |
 | `syntax-error` | `elif` | `else if` |
+| `syntax-error` | `if ok && let .Some(x) = f():` | a `let` condition stands alone: nest a second `if`, or match a tuple |
 | `syntax-error`, `unclosed-delimiter` | `fn f() -> i32 {` ... `}` | `fn f() -> i32:` and an indented body |
 | `syntax-error` | `if not ok`, `a and b`, `a or b` | `!ok`, `a && b`, `a \|\| b` |
 | `syntax-error` | `n as i32` | `i32(n)` |

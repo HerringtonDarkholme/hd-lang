@@ -75,7 +75,7 @@ use pkg.check.comprehend.{Spread, comprehension, prepared, spread_operand}
 use pkg.check.default.{DEFAULT, check_defaults}
 use pkg.check.error.check_errors
 use pkg.check.facts.{check_facts, facts_of_call}
-use pkg.check.binding.let_pattern
+use pkg.check.binding.{Test, branch_on, close_test, let_pattern, open_test}
 use pkg.check.bounds.{
     BY_BOUND,
     Bounds,
@@ -7159,8 +7159,7 @@ impl Ck:
                 branches.push((clause, p[0], p[1]))
             else if self.src.kind(clause) == ELSE_CLAUSE:
                 last_else = .Some((clause, self.part(clause, 0)))
-        let (c0, ct) = self.expr(branches[0]._1, .Some(u32(BOOL)))?
-        self.expect_at(ct, u32(BOOL), branches[0]._1)?
+        let first: Test? = .Some(open_test(self, branches[0]._1)?)
         # Without an `else` it is a statement (`flow.if.value.else`).
         valued := last_else.is_none() && want != .Some(VOID)
         if valued:
@@ -7169,26 +7168,26 @@ impl Ck:
         let (site, closes) = self.join_target(if valued: .Some(VOID) else: want)
         # Each branch: its node, condition, suite and suite's type, and the
         # open `else` block the next branch is checked in.
-        let mut frames: List[(usize, u32, u32, u32, usize?)] = []
+        let mut frames: List[(usize, Test, u32, u32, usize?)] = []
         last := branches.len() - 1
         for k in 0..branches.len():
             let (node, cond, then_node) = branches[k]
-            c := if k == 0:
-                c0
-            else:
-                let (c, ct) = self.expr(cond, .Some(u32(BOOL)))?
-                self.expect_at(ct, u32(BOOL), cond)?
-                c
+            test := match first:
+                .Some(t) =>
+                    first = .None
+                    t
+                .None => open_test(self, cond)?
             block := self.b.open_block()
             self.paths.then(cond)
             let (tail, tty) = self.block_value(then_node, .Some(site))?
             then := self.b.close_block(block, tail.unwrap_or(NONE), tty, self.syn(then_node))
+            close_test(self, &test)
             self.paths.other()
             let els: usize? = if k < last || last_else.is_some():
                 .Some(self.b.open_block())
             else:
                 .None
-            frames.push((node, c, then, tty, els))
+            frames.push((node, test, then, tty, els))
         let els = NONE
         let ety = VOID
         match last_else:
@@ -7199,18 +7198,16 @@ impl Ck:
                 ety = ty
             .None => pass
         let value: Value = (NONE, VOID)
-        let k = frames.len()
-        while k > 0:
-            k -= 1
-            let (node, c, then, tty, _) = frames[k]
+        while true:
+            let .Some((node, test, then, tty, _)) = frames.pop() else:
+                break
             ty := if tty == NEVER && ety == NEVER: NEVER else: site
-            arms := self.b.record(&[then, els])
-            r := self.b.emit(IF, c, arms, ty, self.syn(node))
+            r := branch_on(self, test, then, els, ty, node)?
             self.paths.merge(tty != NEVER, els == NONE || ety != NEVER)
             value = (r, ty)
-            if k == 0:
+            if frames.is_empty():
                 break
-            mark := frames[k - 1]._4.unwrap_or(0)
+            mark := frames[frames.len() - 1]._4.unwrap_or(0)
             t := self.shallow(ty)
             # A later branch's value joins those before it.
             tail := if t == VOID: NONE else: self.coerce(r, t, site, node)?

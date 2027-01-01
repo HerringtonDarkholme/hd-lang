@@ -8,6 +8,7 @@
 ## Cost: two solves of the loop's goals, two more when the source holds open
 ## literals, and the pattern's match.
 use std.mem.replace
+use pkg.check.binding.{branch_on, close_test, open_test}
 use pkg.check.report.{
     REPORTED,
     error_value,
@@ -267,7 +268,7 @@ pub fn for_loop(ck: &mut Ck, n: usize, els: Els?) -> Result[Value, Declined]:
         .Ok(())
     iterate(ck, (kids[0], kids[1]), n, .None, els, run)
 
-## `while c: body`.
+## `while c: body`, where `c` may be `let p = e`.
 pub fn while_loop(ck: &mut Ck, e: usize, els: Els?) -> Result[Value, Declined]:
     kids := ck.parts(e)
     let (cond, body) = (kids[0], kids[1])
@@ -283,12 +284,12 @@ pub fn while_loop(ck: &mut Ck, e: usize, els: Els?) -> Result[Value, Declined]:
     at := ck.syn(e)
     label := ck.b.open_loop()
     block := ck.b.open_block()
-    let (c, ct) = ck.expr(cond, .Some(u32(BOOL)))?
-    ck.expect_at(ct, u32(BOOL), cond)?
+    test := open_test(ck, cond)?
     ck.loops.push((label, result_of(els)))
     inner := ck.b.open_block()
     ck.paths.then(cond)
     _ := ck.block_value(body, .Some(VOID))?
+    close_test(ck, &test)
     ck.paths.leave_loop()
     then := ck.b.close_block(inner, NONE, VOID, ck.syn(body))
     _ := ck.loops.pop()
@@ -297,8 +298,7 @@ pub fn while_loop(ck: &mut Ck, e: usize, els: Els?) -> Result[Value, Declined]:
     # (`flow.while.infinite.else`).
     loop_exit(ck, label, els, !forever, at)?
     exit := ck.b.close_block(out, NONE, VOID, at)
-    arms := ck.b.record(&[then, exit])
-    _ := ck.b.emit(IF, c, arms, VOID, at)
+    _ := branch_on(ck, test, then, exit, VOID, e)?
     closed := ck.b.close_block(block, NONE, VOID, at)
     ty := if forever: NEVER else if els.is_some(): result_of(els) else: VOID
     .Ok((ck.b.close_loop(label, closed, ty, at), ty))

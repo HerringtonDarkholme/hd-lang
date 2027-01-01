@@ -1,0 +1,6 @@
+# test: a let condition takes no type annotation
+# Spec 02 Control-Flow Expressions: grammar.flow.let-condition.
+fn read(next: i32?) -> i32:
+    while let n: i32? = next: # diagnostic: syntax-error
+        return 1
+    0

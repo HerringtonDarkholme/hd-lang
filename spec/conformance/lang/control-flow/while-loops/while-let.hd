@@ -1,0 +1,62 @@
+# test: a `while let` loop matches a new value before each iteration, and ends at the first that does not match
+# Spec 06 While Let: flow.while.let, flow.while.let.binds.
+enum Step:
+    Go(n: i32)
+    Stop
+
+fn total(items: List[i32]) -> i32:
+    let mut left = items
+    let sum = +0
+    while let .Some(item) = left.pop():
+        sum += item
+        if item == 3:
+            left.push(10)
+    sum
+
+fn until_stop(steps: List[Step]) -> i32:
+    let at: usize = 0
+    let sum = +0
+    while let .Go(n) = steps[at]:
+        at += 1
+        if n == 2:
+            continue
+        if n == 9:
+            break
+        sum += n
+    sum
+
+fn first_long(words: List[string]) -> string:
+    let mut left = words
+    while let .Some(word) = left.pop():
+        if word.len() > 2:
+            break word
+    else:
+        "none"
+
+fn adders() -> i32:
+    let mut left = [1, 2, 3]
+    let mut each: List[fn() -> i32] = []
+    while let .Some(n) = left.pop():
+        each.push(fn(): n)
+    let sum = +0
+    for add in each:
+        sum = sum * 10 + add()
+    sum
+
+tests:
+    use std.testing.assert_equal
+
+    it("reads the list again each time"):
+        assert_equal(total([1, 2, 3]), 16)
+        assert_equal(total([]), 0)
+
+    it("ends at a value that does not match, or at a `break`"):
+        assert_equal(until_stop([.Go(1), .Go(2), .Go(4), .Stop, .Go(8)]), 5)
+        assert_equal(until_stop([.Go(1), .Go(9), .Go(4)]), 1)
+
+    it("gives a value with `else`"):
+        assert_equal(first_long(["abc", "d"]), "abc")
+        assert_equal(first_long(["d"]), "none")
+
+    it("binds the names anew in each iteration"):
+        assert_equal(adders(), 321)

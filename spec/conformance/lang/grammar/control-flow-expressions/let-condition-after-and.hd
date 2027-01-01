@@ -1,0 +1,6 @@
+# test: a let condition stands alone, so `&&` does not join one to another condition
+# Spec 02 Control-Flow Expressions: grammar.flow.let-condition.alone.
+fn read(ready: bool, next: i32?) -> i32:
+    if ready && let .Some(n) = next: # diagnostic: syntax-error
+        return n
+    0

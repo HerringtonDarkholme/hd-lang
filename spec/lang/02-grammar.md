@@ -1766,8 +1766,15 @@ See also: [Closure Annotations](07-functions.md#closure-annotations), which says
 ## Control-Flow Expressions
 
 ```ebnf
-if_expression = "if", continued_expression, ":", suite_body,
-                { "else", "if", continued_expression, ":", suite_body },
+condition = continued_expression
+          | "let", pattern, "=", continued_expression
+          ;
+closed_condition = closed_expression
+                 | "let", pattern, "=", closed_expression
+                 ;
+
+if_expression = "if", condition, ":", suite_body,
+                { "else", "if", condition, ":", suite_body },
                 [ "else", ":", suite_body ]
                 ;
 
@@ -1775,15 +1782,15 @@ for_expression = "for", pattern, "in", continued_expression, ":",
                  suite_body, [ "else", ":", suite_body ]
                  ;
 
-while_expression = "while", continued_expression, ":", suite_body,
+while_expression = "while", condition, ":", suite_body,
                    [ "else", ":", suite_body ]
                    ;
 
-indented_if_expression = "if", continued_expression, ":", indented_suite_body
-                       | "if", continued_expression, ":", suite_body,
-                         { "else", "if", continued_expression, ":",
+indented_if_expression = "if", condition, ":", indented_suite_body
+                       | "if", condition, ":", suite_body,
+                         { "else", "if", condition, ":",
                            suite_body },
-                         "else", [ "if", continued_expression ], ":",
+                         "else", [ "if", condition ], ":",
                          indented_suite_body
                        ;
 
@@ -1793,7 +1800,7 @@ indented_for_expression = "for", pattern, "in", continued_expression,
                                  indented_suite_body )
                           ;
 
-indented_while_expression = "while", continued_expression, ":",
+indented_while_expression = "while", condition, ":",
                             ( indented_suite_body
                             | suite_body, "else", ":", indented_suite_body )
                             ;
@@ -1802,7 +1809,7 @@ inline_for_expression = "for", pattern, "in", closed_expression, ":",
                         inline_suite_body, [ "else", ":", inline_suite_body ]
                         ;
 
-inline_while_expression = "while", closed_expression, ":", inline_suite_body,
+inline_while_expression = "while", closed_condition, ":", inline_suite_body,
                           [ "else", ":", inline_suite_body ]
                           ;
 
@@ -1810,8 +1817,8 @@ match_expression = "match", continued_expression, ":", NEWLINE, INDENT,
                    match_arm, { match_arm }, DEDENT
                    ;
 
-statement_if_expression = "if", closed_expression, ":", suite_body,
-                          { "else", "if", closed_expression, ":",
+statement_if_expression = "if", closed_condition, ":", suite_body,
+                          { "else", "if", closed_condition, ":",
                             suite_body },
                           [ "else", ":", suite_body ]
                           ;
@@ -1820,7 +1827,7 @@ statement_for_expression = "for", pattern, "in", closed_expression,
                            ":", suite_body, [ "else", ":", suite_body ]
                            ;
 
-statement_while_expression = "while", closed_expression, ":", suite_body,
+statement_while_expression = "while", closed_condition, ":", suite_body,
                              [ "else", ":", suite_body ]
                              ;
 
@@ -1839,7 +1846,9 @@ arm_body = suite_expression
 2. r[grammar.flow.if-else] An `if` used where a value is required must have an `else`; statement-position `if` may omit it.
 3. r[grammar.flow.semantic] The `if` and loop rules above are semantic rules, not separate grammar productions.
 4. r[grammar.flow.for-pattern] A `for` loop or a comprehension `for` clause takes a pattern before `in`, as `let` does. So `for (key, value) in entries` uses a tuple pattern, and `for Point { x, y } in points` a data pattern.
-5. r[grammar.flow.for-list.bare] A bare list, as in `for key, value in entries`, is an error whose fix-it adds the parentheses. Error: `syntax-error`.
+5. r[grammar.flow.let-condition] `if`, `else if` and `while` take `let`, a pattern, `=` and an expression in place of a condition, as the `condition` production states. The pattern is a `let` pattern, so `mut` may precede a name in it. It takes no type annotation.
+6. r[grammar.flow.let-condition.alone] The expression runs to the `:`, so `if let p = a && b:` matches the value of `a && b`. Any other place for `let` in a condition is an error, as in `if ok && let .Some(v) = f():`. Error: `syntax-error`.
+7. r[grammar.flow.for-list.bare] A bare list, as in `for key, value in entries`, is an error whose fix-it adds the parentheses. Error: `syntax-error`.
 
 ```text mixed lang/grammar/control-flow-expressions/for-bare-name-list.hd|lang/grammar/control-flow-expressions/for-tuple-binding-else.hd
 fn names(scores: Map[string, i32]) -> List[string]:
@@ -1854,7 +1863,16 @@ fn names(scores: Map[string, i32]) -> List[string]:
 > reads the same in both. The commas of a pattern stand inside brackets,
 > so a same-line suite may hold the loop.
 
+```text error-fragment lang/grammar/control-flow-expressions/let-condition-after-and.hd
+if ready && let .Some(line) = next:  # error: syntax-error
+    println(line)
+```
+
+> **Why.** One pattern and one value make one test, whose end is the `:`.
+> Nest a second `if`, or match a tuple, to test more.
+
 See also: [Let Statements](#let-statements),
+[Let Conditions](06-control-flow.md#let-conditions) for what one means,
 [For Loops](06-control-flow.md#for-loops) for which patterns a loop accepts, and
 [Loop Values](06-control-flow.md#loop-values) for a loop's type.
 

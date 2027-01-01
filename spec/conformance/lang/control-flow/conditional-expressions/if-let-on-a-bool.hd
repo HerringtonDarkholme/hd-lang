@@ -1,0 +1,6 @@
+# test: the pattern of an `if let` must fit the value's type
+# Spec 06 Let Conditions: flow.if.let.match.
+fn read(ready: bool) -> i32:
+    if let .Some(x) = ready: # diagnostic: missing-contextual-enum-type
+        return x
+    0

@@ -7,19 +7,22 @@
 ## a name is set on each path that reads it, and rustc lowers its `let else`
 ## in the same way.
 ##
+## `if let p = e` and `while let p = e` test a value in the same way: the
+## arms are the suite, which alone sees the names, and what runs otherwise.
+##
 ## Cost: that of the pattern's `match`, and one move of each name into the
 ## scope around it.
 use pkg.check.report.{report, spoiled}
 use pkg.check.body.{Ck, Declined, Patterns}
-use pkg.check.cover.{check_for, check_let}
+use pkg.check.cover.{check_for, check_let, check_test}
 use pkg.check.decide.{Arm, Pattern}
 use pkg.check.naming.check_unbound
-use pkg.syntax.kind.WILDCARD_PATTERN
+use pkg.syntax.kind.{LET_CONDITION, WILDCARD_PATTERN}
 use pkg.tir.body.{READ_USE, word}
-use pkg.tir.tag.MATCH
+use pkg.tir.tag.{IF, MATCH}
 use pkg.types.few.Few
 use pkg.types.intern.NONE
-use pkg.types.pool.{NEVER, VOID}
+use pkg.types.pool.{BOOL, NEVER, VOID}
 
 ## Binds the names of the pattern `pat` to the parts of the value of `rhs`,
 ## of the type `annot` if one is written, in the innermost scope. `els` is
@@ -85,6 +88,66 @@ pub fn let_pattern(
     for (name, l) in names.into_entries():
         ck.scopes[top].set(name, l)
     .Ok(())
+
+## The condition of an `if` or a `while`, checked: its value, and for a `let`
+## the patterns tested, the first of them, and the type it is matched at.
+pub struct Test:
+    value: u32
+    matched: (Patterns, u32, u32)?
+
+## Checks the condition `cond`, a `bool` or `let p = e`. The names of a pattern
+## are in a scope of their own, which [`close_test`] ends after the suite
+## (`names.let-condition.suite`).
+pub fn open_test(ck: &mut Ck, cond: usize) -> Result[Test, Declined]:
+    if ck.src.kind(cond) != LET_CONDITION:
+        let (c, t) = ck.expr(cond, .Some(u32(BOOL)))?
+        ck.expect_at(t, u32(BOOL), cond)?
+        return .Ok(Test { value: c, matched: .None })
+    kids := ck.parts(cond)
+    pat := kids[0]
+    let (v, t) = ck.expr(kids[1], .None)?
+    subject := ck.infer.resolve(&mut ck.names.pool, t)
+    if v == NONE && subject != VOID:
+        return .Err("ruled out: match on no value (checked before)")
+    let mut seen = Patterns {}
+    before := ck.m.reports.len()
+    ck.scopes.push(Few::new())
+    first := ck.pattern(pat, t, .None, &mut seen)?
+    if ck.m.reports.len() == before && !spoiled(ck, t):
+        check_test(ck, &seen.list, first, pat)?
+    .Ok(Test { value: v, matched: .Some((seen, first, subject)) })
+
+## Ends the scope of the names that `test` binds.
+pub fn close_test(ck: &mut Ck, test: &Test) -> void:
+    if test.matched.is_some():
+        _ := ck.scopes.pop()
+
+## The choice that `test` makes between the blocks `then` and `els`, either of
+## the type `ty`; `els` may be `NONE` for an `if`. `at` is its node.
+pub fn branch_on(
+    ck: &mut Ck,
+    test: Test,
+    then: u32,
+    els: u32,
+    ty: u32,
+    at: usize,
+) -> Result[u32, Declined]:
+    let .Some((patterns, first, subject)) = test.matched else:
+        arms := ck.b.record(&[then, els])
+        return .Ok(ck.b.emit(IF, test.value, arms, ty, ck.syn(at)))
+    let other = els
+    if other == NONE:
+        empty := ck.b.open_block()
+        other = ck.b.close_block(empty, NONE, VOID, ck.syn(at))
+    let mut seen = patterns
+    seen.list.push(Pattern { at: word(at), what: .Wild })
+    arms := [
+        Arm { pattern: first, guard: NONE },
+        Arm { pattern: word(seen.list.len() - 1), guard: NONE },
+    ]
+    decision := ck.decided(seen, arms, (test.value, subject, false), at)?
+    made := ck.b.record(&[decision, then, other])
+    .Ok(ck.b.emit(MATCH, test.value, made, ty, ck.syn(at)))
 
 ## Binds the names of the pattern `pat`, a closure's parameter, to the parts of
 ## its argument, the local `l` of the type `t`, in the innermost scope

@@ -21,7 +21,7 @@ use pkg.resolve.resolver.ModScopes
 use pkg.resolve.src.Src
 use pkg.resolve.uses.tests_block
 use pkg.resolve.world.{Questions, decode_iface}
-use pkg.syntax.kind.{BLOCK, CLOSURE_EXPR, FN_DECL, FOR_EXPR, MATCH_ARM, NAME_EXPR}
+use pkg.syntax.kind.{BLOCK, CLOSURE_EXPR, FN_DECL, FOR_EXPR, LET_CONDITION, MATCH_ARM, NAME_EXPR}
 
 ## The bytes of what is offered at the byte `offset` of the module `m`, whose
 ## scopes are `scopes` and items at `anchors`, and whose bodies gave `facts`.
@@ -209,6 +209,10 @@ fn seen(src: &Src, n: usize, offset: usize) -> bool:
     let mut around = src.above(n)
     around.reverse()
     for up in around:
+        if src.kind(up) == LET_CONDITION:
+            for body in src.child(usize(src.above(up).last().unwrap_or(up)), BLOCK):
+                s := src.span(body)
+                return usize(s.lo) <= offset && offset <= usize(s.hi)
         if [BLOCK, FN_DECL, CLOSURE_EXPR, MATCH_ARM, FOR_EXPR].contains(&src.kind(up)):
             s := src.span(up)
             return usize(s.lo) <= offset && offset <= usize(s.hi)
