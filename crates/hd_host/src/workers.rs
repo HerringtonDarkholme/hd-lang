@@ -365,7 +365,7 @@ pub(crate) fn start_native_thread(
                 network,
             );
             host.workers.spawn = Some(child_spawn);
-            host.workers.rodata = rodata.clone();
+            host.workers.rodata.clone_from(&rodata);
             host.workers.threaded = threaded;
             let run = crate::engine::new_store(&engine, host, epochs)
                 .map_err(|e| format!("{e:?}"))

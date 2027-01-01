@@ -195,7 +195,7 @@ pub fn os_alloc(bytes: usize, align: usize) -> *mut u8 {
     if align == page {
         // SAFETY: fresh private anonymous mapping at a kernel-chosen address.
         return unsafe { mmap_anonymous(null_mut(), bytes, prot, flags) }
-            .map_or(null_mut(), |ptr| ptr.cast());
+            .map_or(null_mut(), <*mut libc::c_void>::cast);
     }
     let Some(reserve) = bytes.checked_add(align - page) else {
         return null_mut();
@@ -228,7 +228,7 @@ pub fn os_alloc(bytes: usize, align: usize) -> *mut u8 {
     aligned as *mut u8
 }
 
-/// The size of a large page on x86-64, and on AArch64 with pages of 4 KiB.
+/// The size of a large page on x86-64, and on `AArch64` with pages of 4 KiB.
 const LARGE_PAGE: usize = 2 << 20;
 /// The fewest bytes of a mapping that asks for large pages.
 const LARGE: usize = 16 << 20;
