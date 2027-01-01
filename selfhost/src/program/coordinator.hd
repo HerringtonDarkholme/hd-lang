@@ -3108,6 +3108,9 @@ impl Coordinator:
                 put.take_blob(kept)
                 put.len(1)
                 put.u32(body_ref.blob)
+                put.hash(body_ref.tir_hash)
+                put.u8(body_ref.kind)
+                put.u32(body_ref.inst_len)
                 _ := host.ask("cache_put", &put.bytes)
             .None => pass
         .Some(body_ref)

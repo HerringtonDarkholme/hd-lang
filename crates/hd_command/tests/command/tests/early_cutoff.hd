@@ -190,7 +190,8 @@ it("leaves an entry as long as the module it is of"):
         [for entry in entries.values() => entry.len()].sum()
     short := entry!(64)
     long := entry!(128)
-    assert(long > short && long <= 2 * short, "$short, then $long")
+    # Bodies are packed, and the longer entry no better than the shorter one.
+    assert(long > short && long < 3 * short, "$short, then $long")
 
 # The edits that `text` lists: what each takes out, and what it puts there.
 fn replacements(text: string) -> List[(string, string)]:

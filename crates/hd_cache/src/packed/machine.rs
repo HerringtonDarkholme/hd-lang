@@ -315,7 +315,7 @@ fn read_once(file: &File, buffer: &mut [u8], at: u64) -> io::Result<usize> {
 }
 
 /// Fills `buffer` from `at` on, or until the file ends.
-fn read_at(file: &File, buffer: &mut [u8], mut at: u64) -> io::Result<usize> {
+pub(super) fn read_at(file: &File, buffer: &mut [u8], mut at: u64) -> io::Result<usize> {
     let mut read = 0;
     while read < buffer.len() {
         match read_once(file, &mut buffer[read..], at) {
