@@ -384,8 +384,14 @@ pub fn runtime_main(network: crate::Network) -> ExitCode {
     };
     // SAFETY: `embedded.native` is embedded in this signed/validated executable
     // and held open across the run.
-    let ended =
-        unsafe { crate::run_native(&embedded.native, &setup, crate::HostIo::process(), &options) };
+    let ended = unsafe {
+        crate::run::run_native_for_exit(
+            &embedded.native,
+            &setup,
+            crate::HostIo::process(),
+            &options,
+        )
+    };
     let ended = match ended {
         Ok(ended) => ended,
         Err(why) => {
@@ -820,8 +826,9 @@ pub unsafe fn format_panic_frames(
     // SAFETY: caller guarantees `frames_image` is a compatible precompiled stage image.
     let raw_module = unsafe { hd_engine::Module::deserialize(&engine.engine, parts.code) }
         .map_err(|e| format!("cannot load frames stage: {e:#}"))?;
+    let summary = hd_run::validate_startup_metadata(parts.startup)?;
     let package = engine
-        .package_for(parts.startup, &raw_module)
+        .package_for_summary(parts.startup, summary, &raw_module)
         .map_err(|e| format!("cannot bind frames stage: {e:?}"))?;
     let module = crate::Module(std::sync::Arc::new(raw_module), None, package);
 

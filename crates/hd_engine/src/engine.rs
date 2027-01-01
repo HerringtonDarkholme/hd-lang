@@ -3,8 +3,8 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 #[cfg(feature = "compiler")]
 use crate::Module;
@@ -127,8 +127,32 @@ impl Config {
 
 pub(crate) struct Inner {
     pub config: Config,
+    /// Precomputed compatibility digest (`Engine::compatibility`), computed
+    /// once per engine instead of re-hashing `HD_ENGINE_SOURCES` on every load.
+    compatibility: u64,
     /// What the host counts up to stop code that runs.
     pub epoch: AtomicU64,
+}
+
+fn static_compatibility_hasher() -> DefaultHasher {
+    static BASE: OnceLock<DefaultHasher> = OnceLock::new();
+    BASE.get_or_init(|| {
+        let mut hash = DefaultHasher::new();
+        // The code depends on the sources of the engine and of QBE, the host
+        // target, and the page alignment baked into serialized images.
+        env!("HD_ENGINE_SOURCES").hash(&mut hash);
+        std::env::consts::ARCH.hash(&mut hash);
+        std::env::consts::OS.hash(&mut hash);
+        crate::os::page_size().hash(&mut hash);
+        hash
+    })
+    .clone()
+}
+
+fn compute_compatibility(options: &Options) -> u64 {
+    let mut hash = static_compatibility_hasher();
+    (options.epochs, options.counts, options.records).hash(&mut hash);
+    hash.finish()
 }
 
 #[derive(Clone)]
@@ -136,8 +160,11 @@ pub struct Engine(pub(crate) Arc<Inner>);
 
 impl Default for Engine {
     fn default() -> Engine {
+        let config = Config::new();
+        let compatibility = compute_compatibility(&config.options);
         Engine(Arc::new(Inner {
-            config: Config::new(),
+            config,
+            compatibility,
             epoch: AtomicU64::new(0),
         }))
     }
@@ -147,8 +174,10 @@ impl Engine {
     /// An engine, if the processor has what QBE writes.
     pub fn new(config: &Config) -> Result<Engine> {
         crate::arch::check_cpu()?;
+        let compatibility = compute_compatibility(&config.options);
         Ok(Engine(Arc::new(Inner {
             config: config.clone(),
+            compatibility,
             epoch: AtomicU64::new(0),
         })))
     }
@@ -181,16 +210,7 @@ impl Engine {
     }
 
     pub(crate) fn compatibility(&self) -> u64 {
-        let mut hash = DefaultHasher::new();
-        // The code depends on the sources of the engine and of QBE, the host
-        // target, and the page alignment baked into serialized images.
-        env!("HD_ENGINE_SOURCES").hash(&mut hash);
-        std::env::consts::ARCH.hash(&mut hash);
-        std::env::consts::OS.hash(&mut hash);
-        crate::os::page_size().hash(&mut hash);
-        let options = &self.0.config.options;
-        (options.epochs, options.counts, options.records).hash(&mut hash);
-        hash.finish()
+        self.0.compatibility
     }
 }
 
