@@ -21,8 +21,6 @@ use std::sync::OnceLock;
 use hd_base::{Hash128, SliceSort as _, hash128};
 
 pub mod columns;
-#[cfg(feature = "node")]
-pub mod durable;
 pub mod host_abi;
 #[cfg(feature = "node")]
 pub mod node;
@@ -62,8 +60,8 @@ pub enum Program {
     /// One command's use of the compile cache, an instance per command
     /// (`crates/hd_cache/src/packed.rs`).
     Cache,
-    /// The engine of a durable run, an instance per run ([`durable`]). No
-    /// stage of a build.
+    /// The engine of a durable run and the record of a REPL's session, which
+    /// only `hd_host`'s tests run: `hd` has them in its own program.
     Durable,
     /// The panic line-table formatter embedded into standalone executables and
     /// mapped lazily only on a panic (`selfhost/src/bin/frames_stage.hd`).
@@ -87,10 +85,9 @@ pub enum Program {
 
 impl Program {
     /// The programs that a command may run: all but those for tests.
-    pub const RUN: [Program; 9] = [
+    pub const RUN: [Program; 8] = [
         Program::Cache,
         Program::Code,
-        Program::Durable,
         Program::Frames,
         Program::Front,
         Program::Hd,

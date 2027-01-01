@@ -1,0 +1,210 @@
+## Starts a durable run, or goes on with a stopped one (`cli.resume.*`), from
+## the commands `run` and `resume`. The run's directory and its engine are this
+## program's ([`pkg.durable.runs`]); its guest runs in the host, with the job
+## `durable`:
+##
+## | holds | |
+## | --- | --- |
+## | a blob | how it runs ([`setup_of`]) |
+## | 0 and a number, or 1, a flag and a blob | its module: one of this command, or its bytes, and whether they are of a native program, which only hd's own engine reads |
+## | a list | its C libraries |
+## | a text | the directory that it starts in |
+## | two flags | whether the run goes on from where it stopped, and whether its journal has calls to replay |
+##
+## Its answer is the program's status. The host has said how it ended, as for
+## the program of `exec`. The job fails when the run cannot go on.
+##
+## Cost: a start writes the program once; each recorded call is a question of
+## the host ([`pkg.command.serving`]), beside the sync of its row.
+use pkg.command.compile.{Library, Start, bytes_of, job, put_libraries, setup_of, whole}
+use pkg.command.run_disk.RunDisk
+use pkg.command.serving.{records, serving}
+use pkg.durable.engine.{Engine, Now}
+use pkg.durable.rows.FORMAT
+use pkg.durable.runs.{Artifact, Config, Refused, go_on, parse_id, publish}
+use pkg.hash.xxh3.xxh3_128
+use pkg.host.Launcher
+use pkg.host_abi.sections.sections_of
+use pkg.host_abi.table.RUNTIME_ABI_REVISION
+use pkg.types.wire.Writer
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite}
+use std.mem.replace
+use std.process.{Process, id as process_id}
+use std.time.{Clock, now}
+
+## Where a durable run is kept, and what it starts from again.
+pub struct Durable:
+    ## The directory that holds `.hd/runs`.
+    pub root: string
+    ## A package's directory; none for a file of its own.
+    pub package: string? = .None
+    ## A file of the package, or an absolute path.
+    pub file: string
+    ## The identities of the package host providers bound at start.
+    pub providers: List[string] = []
+    ## The working directory pinned for the run.
+    pub cwd: string = ""
+
+enum Program:
+    Kept(module: u64)
+    Stored(native: bool, bytes: List[u8])
+
+struct Guest:
+    setup: List[u8]
+    program: Program
+    libraries: List[Library]
+    cwd: string
+    resumed: bool
+
+## What the program's module is of. The section `hd.program` of one for hd's
+## own engine starts with this.
+let NATIVE: List[u8] = [0x68, 0x64, 0x70, 0x32]
+
+# Cost: the heads of the module's sections.
+fn artifact_of(program: &List[u8]) -> Artifact:
+    name := "hd.program"
+    native := sections_of(program.clone(), &[], &[name])
+        .is_ok_and(fn(sections):
+            sections.iter()
+                # The name of a custom section, after its length, is part of it.
+                .any(
+                    fn(section):
+                        section._1.iter().skip(1 + name.len()).take(4).copied().eq(NATIVE.clone())
+                )
+        )
+    if native: .Native else: .Wasm
+
+# The run's clocks start now: the monotonic one counts from here.
+fn clocks() -> Now $ Clock:
+    at := now().unix_milliseconds()
+    Now { wall: if at > 0: u64(at) * 1000000 else: 0, monotonic: 0 }
+
+fn put_flag(w: &mut Writer, flag: bool) -> void:
+    w.u8(if flag: 1 else: 0)
+
+# Runs the guest of `engine` to its end.
+fn ran!(guest: &Guest, engine: Engine) -> Result[u8, string] $ Launcher:
+    let mut w = job("durable")
+    w.blob(&guest.setup)
+    match &guest.program:
+        .Kept(number) =>
+            w.u8(0)
+            w.u64(number)
+        .Stored(native, bytes) =>
+            w.u8(1)
+            put_flag(&mut w, native)
+            w.blob(bytes)
+    put_libraries(&mut w, &guest.libraries)
+    w.str(guest.cwd)
+    put_flag(&mut w, guest.resumed)
+    put_flag(&mut w, engine.replaying())
+    let launcher: *mut dyn Launcher = $.use(Launcher)
+    let mut jobs = records(launcher, engine=.Some(engine))
+    whole(&mut serving!(launcher, &mut jobs, &w)?, fn(r): r.u8())
+
+## Runs `start` as the durable run `run` to its end: its status, or why it
+## cannot start. Its id is on standard error before the program does anything.
+pub fn start!(
+    start: &Start,
+    run: &Durable,
+) -> Result[u8, string] $ Clock + Console + FsRead + FsWrite + Launcher + Process:
+    disk := RunDisk::runs()
+    disk.program = bytes_of!(start.module)?
+    at := clocks()
+    config := Config {
+        journal: FORMAT,
+        abi: RUNTIME_ABI_REVISION,
+        providers: run.providers.clone(),
+        program: start.name,
+        artifact: artifact_of(&disk.program),
+        profile: "default",
+        engine: start.engine.name(),
+        limits: start.limits.pinned(),
+        consent: start.consent.pinned(),
+        time_limit_ms: start.time_limit,
+        args: start.args.clone(),
+        cwd: run.cwd,
+        package: run.package,
+        entry: .Some(run.file),
+        origin_ns: at.wall,
+    }
+    engine := publish!(disk, run.root, process_id(), xxh3_128(&disk.program), &config, &at)
+        .map_err(fn(why): "the durable run cannot start: ${why.why()}")?
+    # The run has it on the disk now, and its guest reads the host's own.
+    disk.program = []
+    id := engine.run().hex()
+    eprintln(
+        if start.json:
+            "{\"kind\":\"run\",\"id\":\"$id\"}"
+        else:
+            "durable run $id; continue it with `hd resume $id`"
+    )
+    guest := Guest {
+        setup: setup_of(start),
+        program: .Kept(start.module),
+        libraries: start.libraries.clone(),
+        cwd: run.cwd,
+        resumed: false,
+    }
+    ran!(&guest, engine)
+
+## How a stopped run goes on.
+pub struct Resume:
+    ## The artifact that it pins, and the identities of the providers that serve
+    ## its program, or why none do.
+    pub artifact: Artifact = .Wasm
+    pub providers: Result[List[string], string] = .Ok([])
+    pub libraries: List[Library] = []
+    pub setup: List[u8] = []
+    pub cwd: string = ""
+
+## Goes on with the run `id` below `root` to its end: its status. An error is
+## why it is refused, or stopped again.
+pub fn resume!(
+    root: string,
+    id: string,
+    how: Resume,
+) -> Result[u8, string] $ Clock + FsRead + FsWrite + Launcher + Process:
+    let .Some(number) = parse_id(id) else:
+        return .Err("a malformed run id")
+    disk := RunDisk::runs()
+    has_native := $.use(Launcher).engines().split(" ").any(fn(name): name == "native")
+    engine := match go_on!(disk, root, number, has_native, how.providers, how.artifact, &clocks()):
+        .Ok(engine) => engine
+        .Err(why) => return .Err(why_refused(id, &why))
+    guest := Guest {
+        setup: how.setup,
+        # Its bytes are those that the run pins.
+        program: .Stored(artifact_of(&disk.program) == .Native, replace(&mut disk.program, [])),
+        libraries: how.libraries,
+        cwd: how.cwd,
+        resumed: true,
+    }
+    ran!(&guest, engine).map_err(fn(why): "durable run $id: $why")
+
+## Why nothing is done with the run `id`.
+pub fn why_refused(id: string, why: &Refused) -> string:
+    match why:
+        .Missing => "no durable run has the id $id"
+        _ => "durable run $id: ${why.why()}"
+
+tests:
+    use pkg.command.testing.custom
+    use pkg.host_abi.bytes.Writer as Bytes
+
+    it("only a program for hd's own engine is a native one"):
+        for (sections, artifact) in [
+            ([], Artifact.Wasm),
+            ([custom("hd.program", NATIVE.clone())], Artifact.Native),
+            ([custom("hd.program", [0x68, 0x64, 0x70, 0x31])], Artifact.Wasm),
+            ([custom("hd.program", [0x68])], Artifact.Wasm),
+            ([custom("hd.other", NATIVE.clone())], Artifact.Wasm),
+        ]:
+            let mut w = Bytes {}
+            w.bytes.extend([0u8, 0x61, 0x73, 0x6D, 1, 0, 0, 0])
+            for (id, body) in sections:
+                w.byte(id)
+                w.len(body.len())
+                w.bytes.extend(body)
+            assert_equal(artifact_of(&w.bytes), artifact)

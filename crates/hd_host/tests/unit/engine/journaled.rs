@@ -1,19 +1,18 @@
 //! Durable runs for the tests of the host: the engine that `hd` runs
-//! (`hd_stages::durable`), on a run directory of its own, whose journal a
+//! ([`crate::durable_stage`]), on a run directory of its own, whose journal a
 //! test cuts as a crash would and resumes. What the engine records and
 //! decides has its tests beside it (`selfhost/src/durable`); these check
 //! that a host does what it says.
 
 use std::rc::Rc;
-use std::sync::{OnceLock, PoisonError};
+use std::sync::PoisonError;
 use std::time::Duration;
 
 use hd_base::wire::{Reader, Writer};
 use hd_host::Wrapped;
-use hd_run::durable::files::{self, Files, Machine};
 use hd_run::durable::{NoHost, Now, Pipe, op, read_exact, tag};
-use hd_stages::{Program, StageRunner as _};
-use hd_stages_native::Stages;
+
+use crate::durable_stage::{self as files, Files, Machine};
 
 /// The kind of a journal's row, by its byte.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,31 +96,18 @@ impl Machine for Disk {
             _ => self.files.serve(request),
         }
     }
-
-    fn program(&mut self) -> &mut Vec<u8> {
-        self.files.program()
-    }
 }
 
 /// An instance of the durable stage on `machine`, whose wall clock is `ahead`
 /// of the system's.
 fn stage(machine: impl Machine + 'static, ahead: Duration) -> Pipe {
-    static STAGES: OnceLock<Stages> = OnceLock::new();
-    let stages = STAGES.get_or_init(|| {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/stages/native");
-        Stages::kept(dir.as_ref(), &[Program::Durable], |why| panic!("{why}"))
-    });
     let start = std::time::Instant::now();
     let nanos = |d: Duration| u64::try_from(d.as_nanos()).unwrap();
     let clocks = move || Now {
         wall: nanos(std::time::UNIX_EPOCH.elapsed().unwrap() + ahead),
         monotonic: nanos(start.elapsed()),
     };
-    let front = stages.tool(Program::Durable).unwrap();
-    Pipe::timed(
-        hd_stages::durable::stage(front, Box::new(machine)),
-        Box::new(clocks),
-    )
+    Pipe::timed(files::of_run(machine), Box::new(clocks))
 }
 
 /// A run's directory, `.hd/runs/ID` below `root`.
@@ -151,14 +137,13 @@ impl Run {
     pub(crate) fn fresh(left: usize, torn: bool) -> Run {
         let root = tempfile::tempdir().unwrap();
         let disk = Disk {
-            files: Files::default(),
+            files: Files::of(ANY_PROGRAM),
             left: left - 1,
             torn,
             len: 0,
         };
         let path = root.path().to_str().unwrap();
         let pipe = stage(disk, Duration::ZERO);
-        pipe.set_program(ANY_PROGRAM.to_vec());
         let answer = pipe
             .ask_timed(
                 op::START,
@@ -181,7 +166,6 @@ impl Run {
                 &mut NoHost,
             )
             .unwrap();
-        pipe.set_program(Vec::new());
         let id = read_exact(&answer, |r| {
             assert_eq!(r.u8(), tag::REFUSAL_OK);
             Ok(r.str().to_owned())
@@ -306,10 +290,6 @@ impl Machine for Bytes {
             op => panic!("a reader of rows asks for {op}"),
         }
         files::answer(Ok(out.bytes))
-    }
-
-    fn program(&mut self) -> &mut Vec<u8> {
-        unreachable!("no run starts")
     }
 }
 

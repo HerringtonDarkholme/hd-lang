@@ -31,6 +31,8 @@ use hd_project::SourceSet;
 #[cfg(feature = "native")]
 use hd_run::{RunEnd, journal::End};
 
+#[cfg(feature = "native")]
+use crate::asked::talk::Talk;
 use crate::asked::{self, flag, number, target};
 use crate::disk::DiskSources;
 use crate::engine::EngineKind;
@@ -62,6 +64,9 @@ pub(crate) struct Desk {
     running: Mutex<Option<Running>>,
     #[cfg(feature = "native")]
     prompt: Prompt,
+    /// What the guests that run here ask the program.
+    #[cfg(feature = "native")]
+    pub(crate) talk: Arc<Talk>,
 }
 
 /// A job, and where its answer goes: none to the one that ends the session.
@@ -110,6 +115,8 @@ impl Desk {
         let (jobs, asked) = mpsc::channel::<Asked>();
         #[cfg(feature = "native")]
         let (start, started) = mpsc::channel::<Result<Option<Arc<dyn Stop>>, String>>();
+        #[cfg(feature = "native")]
+        let records = Arc::new(Mutex::new(self.talk.stage()));
         #[cfg(not(feature = "native"))]
         let (start, started) = mpsc::channel::<Result<(), String>>();
         // The session has a store of its own, and one of them at a time writes
@@ -122,7 +129,7 @@ impl Desk {
             .spawn(move || {
                 let mut shell = Shell::new(cwd, root, deps);
                 #[cfg(feature = "native")]
-                match crate::engine::session(kind) {
+                match crate::engine::session(kind, records) {
                     Ok(session) => shell.session = session,
                     Err(e) => {
                         let _ = start.send(Err(e));

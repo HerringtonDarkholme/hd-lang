@@ -157,6 +157,10 @@ tests:
             return .Ok([])
         if kind == "compiler" || kind == "node":
             return .Ok(taken(kind, &mut r).unwrap())
+        # The inputs run while this program keeps their record: the answer is
+        # after a byte that says that they ended.
+        if kind == "serving":
+            return driven(jobs, r.rest()).map(fn(answer): [0u8, answer...])
         joined := r.u8()
         dropped := [for _ in 0..r.count() => r.u32()]
         kept := [for _ in 0..r.count() => "${r.u32()} ${r.str().trim()}"]

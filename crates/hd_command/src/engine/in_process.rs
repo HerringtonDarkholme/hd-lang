@@ -235,7 +235,9 @@ struct Live {
 
 /// A session of a REPL on this process's own streams, which the program `hd`
 /// shares.
-pub(super) fn session() -> Result<Box<dyn super::Session>, String> {
+pub(super) fn session(
+    records: hd_run::journal::SharedStage,
+) -> Result<Box<dyn super::Session>, String> {
     let setup = HostSetup {
         grants: hd_run::Grants::default(),
         limits: hd_run::Limits::default(),
@@ -248,8 +250,7 @@ pub(super) fn session() -> Result<Box<dyn super::Session>, String> {
         linked: true,
         ..host::EngineConfig::default()
     })?;
-    let journal = hd_stages::durable::session_lazy(crate::selfhost::start_durable);
-    let session = engine.session(&setup, host::HostIo::process(), journal);
+    let session = engine.session(&setup, host::HostIo::process(), records);
     let session = session.map_err(|error| match error {
         hd_run::StartError::Refused(message) | hd_run::StartError::Engine(message) => message,
     })?;

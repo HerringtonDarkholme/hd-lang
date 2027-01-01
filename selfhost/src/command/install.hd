@@ -648,7 +648,9 @@ fn uninstalled!(
 
 ## `hd --installed ROOT NAME -- ARGS`: the installed program NAME, which runs
 ## as `hd run` runs one, on the engine of its artifact or of `HD_ENGINE`.
-pub fn launched!(args: List[string]) -> u8 $ Console + Env + FsRead + FsWrite + Launcher + Sys:
+pub fn launched!(
+    args: List[string],
+) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Process + Sys:
     let mut reporter = Reporter::beside_program(false)
     if args.len() < 3 || args[2] != "--":
         return fail("invalid installed launcher arguments")
