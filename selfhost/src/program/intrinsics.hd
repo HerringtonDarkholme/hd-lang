@@ -48,6 +48,7 @@ let READS_ONLY: List[string] = [
     "bytes_mismatch",
     "bytes_slice",
     "string_from_bytes",
+    "host_scope",
     "string_lower",
     "string_upper",
     "char_from_scalar",

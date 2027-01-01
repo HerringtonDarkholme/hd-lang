@@ -40,7 +40,7 @@ pub fn run(l: &mut Lower, i: u32, key: &string, args: &List[u32]) -> Result[List
         "string_lower" => primitive(l, i, key, args)?
         "string_upper" => primitive(l, i, key, args)?
         "snapshot_update" => primitive(l, i, key, args)?
-        "host_ambient" => primitive(l, i, key, args)?
+        "host_scope" => primitive(l, i, key, args)?
         "held_locks_add" =>
             old := l.global(.HeldLocks, .I32)
             more := l.one(args[0])?

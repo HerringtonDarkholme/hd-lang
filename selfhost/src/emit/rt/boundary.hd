@@ -22,7 +22,7 @@ use pkg.emit.layout.{Flat, HEADER, Is, Leaf}
 use pkg.emit.rt.count.{count, counts}
 use pkg.emit.rt.object.new_helper
 use pkg.emit.rt.program.{CYCLIC, Program}
-use pkg.emit.rt.text.{copy_in, copy_out, narrow_length, room}
+use pkg.emit.rt.text.{copy_in, copy_out, narrow_length, reply_at, room}
 use pkg.emit.sym.{
     CallRes,
     Counted,
@@ -165,7 +165,8 @@ pub fn pass_args(b: &mut Rt, args: &List[HostArg], given: &List[u32]) -> List[u3
         match a:
             .Scalar(_) => out.push(v)
             .Str => out.push(v)
-            .Usize => out.push(if b.os_memory: v else: b.narrow(v))
+            .Usize =>
+                out.push(if b.os_memory: v else: b.narrow(v))
             .Span((base, len)) =>
                 word := b.reference()
                 out.push(b.ask_inst(base, &[v], word))
@@ -208,14 +209,17 @@ pub fn host_call(
     let gives: List[Ty] = match res:
         .Void => []
         .Scalar(v) => [class_ty(v)]
-        .Usize => [if p.os_memory: .I64 else: .I32]
-        .Buf(_) => if p.os_memory: [] else: [.I32]
+        .Usize =>
+            [if p.os_memory: .I64 else: .I32]
+        .Buf(_) =>
+            if p.os_memory: [] else: [.I32]
         .Handle(_) => [.I32]
     said := b.import(module.clone(), method.clone(), &passed, &gives)
     results := match res:
         .Void => []
         .Scalar(_) => said
-        .Usize => [if p.os_memory: said[0] else: b.widen(said[0])]
+        .Usize =>
+            [if p.os_memory: said[0] else: b.widen(said[0])]
         .Buf(t) => receive(&mut b, t)
         .Handle(h) => wrap_handle(&mut b, &h, said[0])
     match owned:
@@ -308,14 +312,6 @@ fn enc_at_addr(b: &mut Rt, at: u32) -> u32:
     else:
         b.exchange(at)
 
-# The address in the decode/reply buffer at offset `at` (`I32`).
-fn dec_at_addr(b: &mut Rt, at: u32) -> u32:
-    if b.os_memory:
-        reply := b.f.add(.ReplyPtr, .Some(.Ptr), &[])
-        b.f.add(.Offset, .Some(.Ptr), &[reply, b.long_of(at)])
-    else:
-        b.exchange(at)
-
 # The bytes that the buffer has, an `I32`.
 fn buffer_size(b: &mut Rt) -> u32:
     if b.os_memory:
@@ -366,7 +362,7 @@ pub fn leb_get(p: &Program) -> Unit:
     size := buffer_size(&mut b)
     b.leave(b.pair(.LessEqualU, size, b.get(at)), malformed)
     pos := b.get(at)
-    byte := b.f.add(.LoadU, .Some(.I32), &[dec_at_addr(&mut b, pos)], size=1)
+    byte := b.f.add(.LoadU, .Some(.I32), &[reply_at(&mut b, pos)], size=1)
     last := b.with(.Equal, b.get(shift), 63)
     more := b.pair(.LessU, b.number(1), byte)
     b.leave(b.pair(.And, last, more), malformed)
@@ -687,7 +683,7 @@ impl['a] Codec['a]:
     fn dec_float(&mut self, ty: Ty, bytes: u32) -> u32:
         self.check_room(self.number(bytes))
         pos := self.here()
-        from := dec_at_addr(&mut self.Rt, pos)
+        from := reply_at(&mut self.Rt, pos)
         x := self.f.add(.LoadU, .Some(ty), &[from], size=u8(bytes))
         self.skip(bytes)
         x

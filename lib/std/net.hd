@@ -58,7 +58,7 @@ use std.rt.file.{c_path, close_file, would_block}
 use std.rt.reactor.{Source, add}
 use std.rt.socket
 use std.rt.socket.Address
-use std.rt.sys.host_ambient
+use std.rt.sys.host_scope
 use std.time.{Duration, ms}
 
 ## Why a lookup or a socket call failed.
@@ -1172,7 +1172,7 @@ impl Debug for ScriptedNet:
 # system call, and one that waits is two and no thread.
 fn os_net[W < Net & 'static](wire: W) -> *mut dyn Net:
     # The provider outlives this call, which the program's entry makes once.
-    if host_ambient("Net"): box(OsNet { wire: box(wire) }) else: box(wire)
+    if host_scope("Net") == "*": box(OsNet { wire: box(wire) }) else: box(wire)
 
 struct OsNet:
     wire: *mut dyn Net

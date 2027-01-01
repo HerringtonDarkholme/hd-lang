@@ -67,7 +67,7 @@ use std.rt.memory.is_os_memory
 use std.rt.{WaitCell, wait_cell, wait_signal, idle_hook}
 use std.rt.reactor.{Alarm, before_idle}
 use std.rt.sys
-use std.rt.sys.{host_ambient, since_1970}
+use std.rt.sys.{host_scope, since_1970}
 use std.rt.{panic_with}
 
 ## A length of time, counted in whole nanoseconds and never negative.
@@ -2925,7 +2925,7 @@ impl Clock for ManualClock:
 # (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`).
 fn os_clock[W < Clock & 'static](wire: W) -> *mut dyn Clock:
     # The provider outlives this call, which the program's entry makes once.
-    if host_ambient("Clock"): box(OsClock {}) else: box(wire)
+    if host_scope("Clock") == "*": box(OsClock {}) else: box(wire)
 
 struct OsClock: pass
 

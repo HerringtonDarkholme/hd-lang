@@ -58,7 +58,7 @@ use std.rt.{Drop}
 use std.rt.{marking}
 use std.rt
 use std.rt.file.{Held, is_routed, routed}
-use std.rt.sys.{host_ambient, process_id}
+use std.rt.sys.{host_scope, process_id}
 
 ## The exit status a `main` returns: a small number the process ends with.
 ##
@@ -1050,7 +1050,7 @@ pub fn run!(command: Command) -> Result[ProcessOutput, ProcessError] $ Process:
 # (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`).
 fn os_process[W < Process & 'static](wire: W) -> *mut dyn Process:
     # Both providers outlive this call, which the program's entry makes once.
-    if host_ambient("FsRead") || host_ambient("FsWrite"):
+    if host_scope("FsRead") != "" || host_scope("FsWrite") != "":
         box(OsProcess { wire: box(wire) })
     else:
         box(wire)

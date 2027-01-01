@@ -335,7 +335,7 @@ fn text_intrinsic(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[
         key == "string_lower"
         || key == "string_upper"
         || key == "snapshot_update"
-        || key == "host_ambient"
+        || key == "host_scope"
     ):
         t := em.ty_of(i)
         let mut result: u8? = .None
