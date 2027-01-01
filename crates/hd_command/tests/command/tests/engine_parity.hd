@@ -119,7 +119,7 @@ it("loads the image of the property engine in a warm run", timeout=5minutes):
 it("runs a native artifact without translating and reuses it", timeout=10minutes):
     at := case!("wasm-build-profile", "native")
     at.own_objects!()
-    exits(&on!(&at, "native", ["build", "--release"]), 0)
+    exits(&on!(&at, "native", ["build", "--release", "--format", "native"]), 0)
     image := at.root.join("build/release/profile.native")
     assert(!at.has!("build/release/profile.wasm"))
     before := stat!(image).unwrap().expect("a native image").modified
@@ -166,7 +166,11 @@ it("compiles only the edited function in a release rebuild", timeout=10minutes):
     at.own_objects!()
     # How many functions a build compiled and reused, and its image.
     build := fn!(at: &Place) -> (u64, u64, List[u8]):
-        let (ran, events) = traced!(at, ["build", "--release"], [("HD_JOBS", "2")])
+        let (ran, events) = traced!(
+            at,
+            ["build", "--release", "--format", "native"],
+            [("HD_JOBS", "2")],
+        )
         exits(&ran, 0)
         let mut counts = events.iter()
             .filter_map(fn(event): event.strip_prefix("native precompile: compiled "))
@@ -567,7 +571,10 @@ it("builds for `native` what every engine runs", timeout=5minutes):
             ("src/main.hd", program!("prints_ok.hd")),
         ],
     )
-    for how in [["--engine", "native"], ["--engine=native", "--release"]]:
+    for how in [
+        ["--engine", "native"],
+        ["--engine=native", "--release", "--format", "native"],
+    ]:
         exits(&at.hd!(["build", how...]), 0)
     for (engine, module) in [
         ("native", "build/debug/shop.wasm"),

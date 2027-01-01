@@ -12,6 +12,11 @@ description = "The `hd` command as a library: commands, disk sources and cache, 
 name = "hd"
 path = "src/main.rs"
 
+[[bin]]
+name = "hd-runtime"
+path = "src/bin/hd_runtime.rs"
+required-features = ["native"]
+
 [features]
 # Local release-server hook; enabled by this crate's test-only self dependency.
 testing = []

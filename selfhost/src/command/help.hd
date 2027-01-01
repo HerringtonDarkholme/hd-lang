@@ -108,13 +108,14 @@ let COMMANDS: List[Command] = [
     Command {
         name: "build",
         summary: "build the package's executables, or the module of one FILE in the package",
-        usage: "hd build [--release] [--engine NAME] [--target NAME] [--format wasm] [-p NAME] [FILE]",
+        usage: "hd build [--release] [--engine NAME] [--target NAME] [--format native|wasm] [-p NAME] [FILE]",
         about: [
             "Build each executable NAME of the package to build/debug/NAME.wasm, or to",
-            "build/release/ with --release. With FILE, a file of the package, build its module",
-            "to build/debug/files/STEM.wasm, or to build/release/files/ with --release.",
-            "Release builds for the native engine use .native; --format wasm requests portable output.",
-            "Dev and Node builds use .wasm. A package without an executable is only checked.",
+            "build/release/NAME (NAME.exe on Windows) with --release on the native engine.",
+            "With FILE, a file of the package, build it to build/debug/files/STEM.wasm, or",
+            "to build/release/files/STEM with --release on native. --format native writes a",
+            "bare .native image, and --format wasm writes portable Wasm. Dev and Node builds",
+            "use .wasm. A package without an executable is only checked.",
             "Outside a package, hd build is an error.",
         ],
         flags: [
@@ -125,8 +126,12 @@ let COMMANDS: List[Command] = [
             FORMAT,
             JOBS,
             (
+                "--format native",
+                "write a bare .native image instead of a standalone executable",
+            ),
+            (
                 "--format wasm",
-                "write portable Wasm, including for release builds for the native engine",
+                "write portable Wasm instead of a standalone native executable",
             ),
         ],
     },

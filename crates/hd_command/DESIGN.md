@@ -119,8 +119,8 @@ that reached them changes.
   the chosen executable's entry module from its reachable items and run
   it under the default profile.
 - **`hd build`:** check the whole package. On errors, stop. Otherwise
-  write `build/debug/NAME.wasm` per executable, or `build/release/` with
-  `--release`.
+  write `build/debug/NAME.wasm` per executable, or a standalone executable at
+  `build/release/NAME` (`NAME.exe` on Windows) with `--release` on `native`.
 - **A library-only package**: `hd build` checks it and writes only its
   cache entries. It writes no `.wasm` file.
 - **A script**: an entry module with top-level statements and no `main`
@@ -532,9 +532,12 @@ replaces the pinned limit.
 
 - Dev, Node, and explicit `--format wasm` builds write portable Wasm to
   `build/{debug,release}/NAME.wasm`, or `files/STEM.wasm` for `hd build FILE`.
-  Release builds for `native` instead write `.native` native images at those
-  locations. Matching source, manifest, toolchain and engine compatibility
-  keys permit reuse without translation or compilation.
+  Release builds for `native` instead write standalone executables at
+  `build/release/NAME` (`NAME.exe` on Windows) or `files/STEM`, bundling
+  `hd-runtime`, the `.native` image, resolved grants, and the lazy `frames`
+  panic formatter; `--format native` writes a bare `.native` image in either
+  profile. Matching source, manifest, config, toolchain and engine keys permit
+  reuse without recompilation or repacking.
 - Native images include the metadata needed for imports, exports and source
   positions. Publication replaces the file atomically, preserving existing
   mappings; direct execution loads the open image without copying its code.

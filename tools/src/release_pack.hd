@@ -74,8 +74,32 @@ pub fn pack!(
     create_dir_all!(bundle).map_err(fn(error): ToolError.Host("$error"))?
     windows := target.contains("windows")
     binary := if windows: "hd.exe" else: "hd"
+    runtime_binary := if windows: "hd-runtime.exe" else: "hd-runtime"
+    runtime_min := if windows: "hd-runtime-min.exe" else: "hd-runtime-min"
     binary_input := binary_source.unwrap_or(root.join("target/$target/dist/$binary"))
     copy!(binary_input, bundle.join(binary)).map_err(fn(error): ToolError.Host("$error"))?
+    create_dir_all!(bundle.join("lib")).map_err(fn(error): ToolError.Host("$error"))?
+    let mut candidates: List[Path] = [
+        root.join("target/$target/runtime/$runtime_min"),
+        root.join("target/runtime/$runtime_min"),
+        root.join("target/$target/runtime/$runtime_binary"),
+        root.join("target/runtime/$runtime_binary"),
+    ]
+    for parent in binary_input.parent():
+        candidates.push(parent.join(runtime_binary))
+    let mut runtime_input: Path? = .None
+    for candidate in &candidates:
+        if stat!(*candidate).ok().flatten().is_some():
+            runtime_input = .Some(*candidate)
+            break
+    let .Some(runtime_src) = runtime_input else:
+        return .Err(
+            .Host(
+                "missing standalone runtime stub ($runtime_min or $runtime_binary) beside $binary_input or in target/runtime/",
+            ),
+        )
+    copy!(runtime_src, bundle.join("lib/$runtime_binary"))
+        .map_err(fn(error): ToolError.Host("$error"))?
     _ := command!(
         root,
         "bash",
@@ -118,20 +142,12 @@ pub fn pack!(
     else:
         "tar"
     options := if windows: ["-a", "-cf"] else: ["-czf"]
+    archive_entries := [binary, ".node-version", "lib/std", "lib/stages", "lib/$runtime_binary"]
     # Fixed child count; copying, archiving and hashing are linear in SDK bytes.
     _ := command!(
         root,
         tar,
-        [
-            options...,
-            string(archive),
-            "-C",
-            string(bundle),
-            binary,
-            ".node-version",
-            "lib/std",
-            "lib/stages",
-        ],
+        [options..., string(archive), "-C", string(bundle), archive_entries...],
         60s,
     )?
     unpacked := work.join("smoke-$target")
@@ -156,9 +172,55 @@ pub fn pack!(
     made := unpacked.join("cache/native/stages")
     if stat!(made).map_err(fn(error): ToolError.Host("$error"))?.is_some():
         return .Err(.Host("the archive's hd compiled its own stages: they are not in lib/stages"))
+    # Build a panicking package with --release and run the standalone binary
+    # with PATH="" to prove `frames` shipped as an image in lib/stages/.
+    panic_pkg := unpacked.join("standalone-panic")
+    create_dir_all!(panic_pkg.join("src")).map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(
+        panic_pkg.join("hd.toml"),
+        "[package]\nname = \"boom\"\n\n[capabilities]\nConsole = true\n",
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(
+        panic_pkg.join("src/main.hd"),
+        "fn explode() -> void:\n    panic(\"kaboom\")\n\npub fn main() -> void \$ Console:\n    explode()\n",
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    _ := smoke!(panic_pkg, executable, ["build", "--release"])?
+    boom_name := if windows: "boom.exe" else: "boom"
+    boom_exe := panic_pkg.join("build/release/$boom_name")
+    let boom_result: Result[ProcessOutput, SmokeError] = apply!(timeout(60s, cleanup=2s)):
+        Command::new(string(boom_exe))
+            .current_dir(unpacked)
+            .env("PATH", "")
+            .env_remove("HD_STD")
+            .env_remove("HD_STAGES")
+            .run!()
+            .map_err(fn(error): SmokeError.Process(error))
+    boom_out := boom_result.map_err(fn(error): ToolError.Host("$error"))?
+    if (
+        boom_out.status != 3
+        || !boom_out.stderr.contains("kaboom")
+        || !boom_out.stderr.contains("src/main.hd:")
+        || !boom_out.stderr.contains("explode")
+    ):
+        return .Err(
+            .Host(
+                "standalone panic executable must exit 3 with named frames (got ${boom_out.status}): ${boom_out.stderr}",
+            ),
+        )
+    if (
+        stat!(made).map_err(fn(error): ToolError.Host("$error"))?.is_some()
+        || stat!(panic_pkg.join("cache/native/stages"))
+            .map_err(fn(error): ToolError.Host("$error"))?
+            .is_some()
+    ):
+        return .Err(.Host("building a standalone binary compiled a stage that lib/stages lacked"))
     write_text!(Path("$archive.sha256"), "${checksum!(archive)?}  $name\n")
         .map_err(fn(error): ToolError.Host("$error"))?
-    println("$target: unpacked archive passed --version and hello-world on its native runner")
+    println(
+        "$target: unpacked archive passed --version, hello-world, and standalone panic frames on its native runner",
+    )
     .Ok(())
 
 ## Test a native CI build through exactly the release archive path.

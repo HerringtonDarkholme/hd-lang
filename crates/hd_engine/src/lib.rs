@@ -10,6 +10,7 @@
 //! - `code.rs` is a compiled module and its image on disk, `memory.rs` a
 //!   memory, `store.rs`, `instance.rs` and `linker.rs` what runs.
 
+#![cfg_attr(not(feature = "compiler"), allow(dead_code))]
 #![allow(
     clippy::cast_possible_truncation,
     reason = "an address has 64 bits here, and a value's type is its low bits"
@@ -30,9 +31,11 @@ mod layout;
 mod linker;
 mod memory;
 mod os;
+#[cfg(feature = "compiler")]
 mod profile;
 mod store;
 mod switch;
+#[cfg(feature = "compiler")]
 mod symbols;
 mod trace;
 mod trap;
@@ -40,12 +43,14 @@ mod types;
 
 pub use call::{Func, TypedFunc, WasmParams, WasmResults};
 pub use code::Module;
+#[cfg(feature = "compiler")]
 pub use compile::{StageFiles, keep_stage, stage_image};
 pub use engine::{CodeStore, Config, Engine, Profiler};
 pub use error::{Error, OutOfMemory, Result};
 pub use instance::{Export, Extern, Global, Instance, Memory, MemoryAccessError, Table};
 pub use linker::{InstancePre, Linker};
 pub use memory::{SharedMemory, WaitResult};
+#[cfg(feature = "compiler")]
 pub use profile::GuestProfiler;
 pub use store::{
     AsContext, AsContextMut, Caller, Store, StoreContext, StoreContextMut, UpdateDeadline,

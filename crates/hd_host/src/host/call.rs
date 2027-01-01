@@ -10,7 +10,9 @@ use super::kind::Kind;
 use super::reply::Ret;
 use super::{Host, rt};
 use crate::abi::{HostMethod, Trait};
-use crate::{console, fs, http, net, process, profiles, sys, testing, workers};
+#[cfg(feature = "compiler")]
+use crate::testing;
+use crate::{console, fs, http, net, process, profiles, sys, workers};
 
 pub(crate) fn call(
     kind: Kind,
@@ -50,8 +52,13 @@ fn host(
             let input = (Kind::Host { method, finish }).input();
             net::call(method, finish, input, caller, params)
         }
+        #[cfg(feature = "compiler")]
         Trait::TestRunner | Trait::TestExecution | Trait::TestEngine => {
             testing::provider::call(method, caller, params)
+        }
+        #[cfg(not(feature = "compiler"))]
+        Trait::TestRunner | Trait::TestExecution | Trait::TestEngine => {
+            Err(super::misrouted(method))
         }
     }
 }

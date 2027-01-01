@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(feature = "compiler")]
+use crate::Module;
+use crate::Result;
 use crate::compile::Options;
-use crate::{Module, Result};
 
 /// What registers the code of each module with a profiler of the system, which
 /// then names its functions (`symbols.rs`).
@@ -167,6 +169,7 @@ impl Engine {
     }
 
     /// The image of a module, for [`Module::deserialize`].
+    #[cfg(feature = "compiler")]
     pub fn precompile_module(&self, wasm: &[u8]) -> Result<Vec<u8>> {
         Module::new(self, wasm)?.serialize()
     }
