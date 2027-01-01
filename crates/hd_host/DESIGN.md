@@ -301,6 +301,10 @@ Windows alone. A program that embeds the engine there and runs a program that ma
 call the system itself has to offer the serving program (`hd_host::served::offer`), or
 each of its network calls ends the run with an internal error.
 
+The files of these runs are the host's (`crates/hd_host/src/fs`): a call on a file waits for
+nothing, and two switches between threads would take many times as long as the call
+([docs/future-work/SERVED_FILES.md](../../docs/future-work/SERVED_FILES.md)).
+
 **Who sleeps.** Where a native program waits for times or for its own open files, it
 sleeps itself, in `epoll_wait` or `kevent` (`lib/std/rt/reactor.hd`), and not in
 `hd:rt/block`. When every task waits, its idle hook asks `hd:rt/idle(watch)`
