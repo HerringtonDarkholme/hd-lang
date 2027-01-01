@@ -1,0 +1,824 @@
+## The path walk behind a limited `FsRead` or `FsWrite` grant.
+
+# Where a path leads, and whether a grant covers that place
+# (spec/cli/command-line.md#r-cli.cap.scope.path.resolved). The walk opens one
+# directory at a time below the one before, never following a link by itself, and
+# gives the open directory that holds the last name. The caller then acts on that
+# name below that handle, again following no link. So the place that the grant was
+# compared with is the place that the system acts on, whatever changes between.
+#
+# Prior art: Go's `os.Root` (`root_openat.go`) and cap-std's `manually::open`, which
+# walk in the same way where the system has no `openat2(RESOLVE_BENEATH)`. Both check
+# that a path stays below one directory. hd's grants are several directories and
+# files, and a path may leave one and come back (`data/../data/a.txt`), so the walk
+# starts at the file system's root and the names it ends at are compared.
+#
+# Nothing here calls the system: `Tree` is what the walk asks of it.
+use std.collections.Deque
+use std.path_parts_internal as path_parts
+use std.path_windows_internal as win
+use std.rt.bytes_at
+
+## What one name of an open directory is.
+pub enum Look[D]:
+    ## A directory, opened without following a link at the name, and the name as the
+    ## file system has it, whose case or length may differ from the one asked for.
+    Dir(handle: D, name: string)
+    ## Anything else but a link, and its name likewise. It was not opened, which
+    ## waits at a FIFO and does something at a device.
+    Other(name: string)
+    ## A symbolic link and the text it holds.
+    Link(target: string)
+    Missing
+    ## The system's own number of any other error.
+    Failed(code: u32)
+
+## What the walk asks of the system.
+##
+## A handle closes when it is dropped: the walk drops each one it is past.
+pub trait Tree[D]:
+    ## Opens the top of a file system: `""` on POSIX, and on Windows a prefix such as
+    ## `C:` or `\\server\share`.
+    fn top(&mut self, prefix: string) -> Result[D, u32]
+    ## What `name`, which is one name and never `.` or `..`, is in `at`.
+    fn look(&mut self, at: &D, name: string) -> Look[D]
+
+## Why an operation on a place that a grant covers can't be done.
+@derive(Debug, Eq)
+pub enum Fault:
+    ## A directory on the way does not exist: a `..` stood after a missing name
+    ## (`cli.cap.scope.path.access`). Who makes those directories may go on.
+    NotFound
+    ## A name on the way, or the last one of a path that ends in `/`, is no directory.
+    NotADirectory
+    ## More links than the system follows for one path.
+    TooManyLinks
+    System(code: u32)
+
+## Where a path leads.
+pub struct Place[D]:
+    ## The prefix of a Windows path, and `""` on POSIX.
+    pub prefix: string
+    ## The names from the top, with no link, `.` or `..` among them.
+    pub names: List[string]
+    ## How many at the end of `names` are not directories that the walk opened: 0 for
+    ## a directory, 1 for a file or a name that is free, and more where the
+    ## directories of a free name are missing too.
+    pub tail: usize
+    ## The open directory that holds the first of the tail. For a directory it is the
+    ## one that holds it, and `.None` at the top.
+    pub holder: D?
+    ## The directory itself, opened.
+    pub opened: D?
+    ## Whether the last name is there.
+    pub found: bool
+    ## Whether the last name is a link, which the walk did not follow as asked.
+    pub link: bool
+    ## Why no operation can act here. Only a caller that the grant covers may learn it.
+    pub fault: Fault?
+
+## The result of [`reach`].
+pub enum Reach[D]:
+    ## Every name resolved and a grant covers the place.
+    At(place: Place[D])
+    ## No entry covers where the path leads, or, if `follows` is false, the link that
+    ## the operation acts on. The names say where that is.
+    Refused(follows: bool, prefix: string, names: List[string])
+    ## No system call may have this path: why.
+    Invalid(reason: string)
+
+# One entry of a grant: a resolved absolute path.
+struct Entry:
+    prefix: string
+    names: List[string]
+
+## The entries of one grant.
+pub struct Scope:
+    entries: List[Entry]
+    windows: bool
+
+# How many links one path may pass through: what Linux follows (`MAXSYMLINKS`), and the
+# host's own count so far (`MAX_LINKS` in `crates/hd_run/src/grant.rs`).
+MOST_LINKS := 40
+
+# The names of a path, cut but not yet looked at.
+struct Cut:
+    prefix: string
+    rooted: bool
+    names: List[string]
+    # It ends in a separator or in `.`, so its last name must be a directory.
+    dir_only: bool
+
+# The one spelling of a Windows prefix: `c:`, `C:` and `\\?\C:` are one drive.
+fn drive_key(text: string, head: win.Prefix) -> string:
+    key := win.prefix_key(text, head)
+    if !head.verbatim:
+        return key
+    rest := key.slice(4, key.len())
+    if head.disk:
+        rest
+    else if rest.starts_with("UNC\\"):
+        "\\\\" + rest.slice(4, rest.len())
+    else:
+        key
+
+# cost: one pass over the text.
+fn cut(text: string, windows: bool) -> Cut:
+    head := if windows: win.prefix(text) else: win.Prefix { rooted: text.starts_with("/") }
+    let mut names: List[string] = []
+    let end = head.end
+    for (from, to) in path_parts.ranges(text, head.end, windows, head.verbatim, false):
+        names.push(text.slice(from, to))
+        end = to
+    Cut {
+        # Anything after the last name is a separator or a `.`.
+        dir_only: !names.is_empty() && end < text.len(),
+        rooted: head.rooted,
+        prefix: if windows: drive_key(text, head) else: "",
+        names,
+    }
+
+# Windows takes each `..` with the name before it before it looks at any name. Those
+# of a relative path that have no name before them stay.
+# cost: one pass.
+fn fold_parents(names: List[string], rooted: bool) -> List[string]:
+    let mut kept: List[string] = []
+    for name in names:
+        if name != "..":
+            kept.push(name)
+        else if !kept.is_empty() && kept[kept.len() - 1] != "..":
+            _ := kept.pop()
+        else if !rooted:
+            kept.push(name)
+    kept
+
+# The names that DOS devices have in every directory, in capitals: opening one reaches
+# the device. The raised digits count as digits (CVE-2024-51756 of cap-std).
+let DEVICES: List[string] = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+let NUMBERED: List[string] = ["COM", "LPT"]
+let NUMBERS: List[string] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "⁰", "¹", "²", "³"]
+
+# Why Windows would take `name` for something else than a file of that name.
+# cost: one pass over the name.
+fn windows_problem(name: string) -> string?:
+    for i in 0..name.len():
+        byte := bytes_at(name, i)
+        if byte == 58:
+            return .Some("a name with `:` is a stream of another file")
+        if byte == 47 || byte == 92:
+            return .Some("a name has a separator")
+        if byte < 32:
+            return .Some("a name has a control character")
+    last := bytes_at(name, name.len() - 1)
+    if last == 32 || last == 46:
+        return .Some("Windows drops the dots and spaces at the end of a name")
+    stem := match name.find("."):
+        .Some(at) => name.slice(0, at)
+        .None => name
+    base := stem.trim_end().upper()
+    if DEVICES.contains(&base):
+        return .Some("the name is a device's")
+    for family in &NUMBERED:
+        match base.strip_prefix(*family):
+            .Some(number) =>
+                if NUMBERS.contains(&number):
+                    return .Some("the name is a device's")
+            .None => pass
+    .None
+
+# Why no system call may have this path: it would act on another one.
+fn problem(path: string, parts: &Cut, windows: bool) -> string?:
+    if path.is_empty():
+        return .Some("the path is empty")
+    # C ends a path there, so it would open what the text before it names.
+    if path.contains("\0"):
+        return .Some("the path has a NUL byte")
+    if !windows:
+        return .None
+    # `\\.\pipe\x`, or the object manager's own names.
+    device := parts.prefix.starts_with("\\\\.") || parts.prefix.starts_with("\\\\?")
+    if device && !parts.prefix.starts_with("\\\\?\\Volume{"):
+        return .Some("the path names a device")
+    if parts.prefix != "" && !parts.rooted:
+        return .Some("the path is relative to another drive's directory")
+    for name in &parts.names:
+        if name != "..":
+            match windows_problem(*name):
+                .Some(why) => return .Some(why)
+                .None => pass
+    .None
+
+impl Scope:
+    ## The grant of `entries`, each absolute and resolved already.
+    ##
+    ## cost: one pass over their text.
+    pub fn new(entries: &List[string], windows: bool) -> Scope:
+        let mut kept: List[Entry] = []
+        for entry in entries:
+            parts := cut(*entry, windows)
+            kept.push(Entry { prefix: parts.prefix, names: parts.names })
+        Scope { entries: kept, windows }
+
+    ## Whether an entry is the place, or a directory above it. Names are compared, not
+    ## text, so `out` does not cover `out-other`.
+    ##
+    ## cost: the names of each entry at most.
+    pub fn covers(&self, prefix: string, names: &List[string]) -> bool:
+        self.entries.any(fn(entry): entry.prefix == prefix && names.starts_with(&entry.names))
+
+# The walk of one path. Level `k` is the directory that the first `k` names lead to;
+# level 0 is the top.
+struct Walk[T, D]:
+    tree: T
+    windows: bool
+    prefix: string
+    # The names so far. The last `tail` of them are in no directory that was opened.
+    names: List[string]
+    tail: usize
+    # The open directories of the last levels, the deepest last.
+    open: Deque[D]
+    # The names to come, the next one last, and how many of them are `..`.
+    rest: List[string]
+    parents: usize
+    links: usize
+    dir_only: bool
+    # A `..` took a missing name away.
+    crossed: bool
+    fault: Fault?
+
+impl[D, T < Tree[D]] Walk[T, D]:
+    # Keeps the first fault: a later one is of a path that the system never sees.
+    fn fail(&mut self, fault: Fault) -> void:
+        if self.fault.is_none():
+            self.fault = .Some(fault)
+
+    # Puts names before those to come.
+    # cost: one push each. A link adds the names of its text, and at most
+    # `MOST_LINKS` of them are followed.
+    fn ahead(&mut self, names: &List[string]) -> void:
+        for i in 0..names.len():
+            name := names[names.len() - 1 - i]
+            if name == "..":
+                self.parents += 1
+            self.rest.push(name)
+
+    # Opens level `level` again from the top. None of its names was a link, so a link
+    # that is there now was put there since: that is a fault, and the walk ends.
+    # cost: one look a level.
+    fn open_again(&mut self, level: usize) -> D?:
+        let mut at = match self.tree.top(self.prefix):
+            .Ok(top) => top
+            .Err(code) =>
+                self.fail(.System(code))
+                return .None
+        for i in 0..level:
+            name := self.names[i]
+            match self.tree.look(&at, name):
+                .Dir(next, _) => at = next
+                .Failed(code) =>
+                    self.fail(.System(code))
+                    return .None
+                .Missing =>
+                    self.fail(.NotFound)
+                    return .None
+                _ =>
+                    self.fail(.NotADirectory)
+                    return .None
+        .Some(at)
+
+    # Makes the deepest level one that is open.
+    fn ready(&mut self) -> bool:
+        if !self.open.is_empty():
+            return true
+        match self.open_again(self.names.len()):
+            .Some(at) =>
+                self.open.push_back(at)
+                true
+            .None => false
+
+    # Goes back to the top for a path that starts there.
+    fn restart(&mut self, prefix: string) -> void:
+        self.prefix = prefix
+        self.names.clear()
+        self.open.clear()
+
+    fn follow(&mut self, target: string) -> void:
+        self.links += 1
+        if self.links > MOST_LINKS:
+            return self.fail(.TooManyLinks)
+        parts := cut(target, self.windows)
+        match problem(target, &parts, self.windows):
+            # The system finds nothing at such a link either.
+            .Some(_) => return self.fail(.NotFound)
+            .None => pass
+        # What ends in `/` must be a directory, also where the link was the last name.
+        if self.rest.is_empty() && parts.dir_only:
+            self.dir_only = true
+        if parts.rooted:
+            # `\x` on Windows stays on its drive.
+            self.restart(if parts.prefix == "": self.prefix else: parts.prefix)
+        self.ahead(&(if self.windows: fold_parents(parts.names, parts.rooted) else: parts.names))
+
+    fn up(&mut self) -> void:
+        self.parents -= 1
+        if self.tail > 0:
+            self.crossed = true
+            self.tail -= 1
+            _ := self.names.pop()
+            return
+        # At the top `..` stays there.
+        if self.names.pop().is_some():
+            _ := self.open.pop_back()
+
+    # Adds a name that no opened directory has.
+    fn past(&mut self, name: string) -> void:
+        self.names.push(name)
+        self.tail += 1
+
+    # Takes one name. Gives whether the last name was found, and whether it is a link
+    # that was not followed.
+    fn step(&mut self, name: string, follow: bool) -> (bool, bool):
+        if self.tail > 0 || self.fault.is_some() || !self.ready():
+            self.past(name)
+            return (false, false)
+        let .Some(at) = self.open.pop_back() else:
+            return (false, false)
+        found := self.tree.look(&at, name)
+        self.open.push_back(at)
+        last := self.rest.is_empty()
+        match found:
+            .Dir(next, stored) =>
+                self.names.push(stored)
+                self.open.push_back(next)
+                # A `..` to come needs the directory above, and the end needs the one
+                # that holds the last name. cost: a path with no `..` has two open.
+                while self.open.len() > self.parents + 2:
+                    _ := self.open.pop_front()
+                return (true, false)
+            .Other(stored) =>
+                if !last || self.dir_only:
+                    self.fail(.NotADirectory)
+                self.past(stored)
+                return (true, false)
+            .Link(target) =>
+                if last && !follow:
+                    if self.dir_only:
+                        self.fail(.NotADirectory)
+                    self.past(name)
+                    return (true, true)
+                self.follow(target)
+                if self.fault.is_some():
+                    self.past(name)
+            .Missing => self.past(name)
+            .Failed(code) =>
+                self.fail(.System(code))
+                self.past(name)
+        (false, false)
+
+    fn run(mut self, follow: bool) -> (T, Place[D]):
+        let found = true
+        let link = false
+        while true:
+            let .Some(name) = self.rest.pop() else:
+                break
+            if name == "..":
+                self.up()
+            else:
+                (found, link) = self.step(name, follow)
+        let holder: D? = .None
+        let opened: D? = .None
+        if self.fault.is_none() && self.ready():
+            if self.tail > 0:
+                holder = self.open.pop_back()
+            else:
+                found = true
+                opened = self.open.pop_back()
+                holder = self.open.pop_back()
+                if holder.is_none() && !self.names.is_empty():
+                    holder = self.open_again(self.names.len() - 1)
+        if self.crossed:
+            self.fail(.NotFound)
+        place := Place {
+            prefix: self.prefix,
+            names: self.names,
+            tail: self.tail,
+            holder,
+            opened,
+            found: found && self.tail < 2,
+            link,
+            fault: self.fault,
+        }
+        (self.tree, place)
+
+# One walk of a path that is absolute.
+fn walk[D, T < Tree[D]](tree: T, parts: &Cut, windows: bool, follow: bool) -> (T, Place[D]):
+    let mut walk = Walk {
+        tree,
+        windows,
+        prefix: parts.prefix,
+        names: [],
+        tail: 0,
+        open: Deque::new(),
+        rest: [],
+        parents: 0,
+        links: 0,
+        dir_only: parts.dir_only,
+        crossed: false,
+        fault: .None,
+    }
+    walk.ahead(&(if windows: fold_parents(parts.names.clone(), true) else: parts.names.clone()))
+    walk.run(follow)
+
+## Where an operation on `path`, an absolute one, acts under the grant `scope`.
+## `follow` is whether it follows a link at the last name. If it does not, both the
+## link and the place where it leads must be covered (`cli.cap.scope.path.resolved`).
+##
+## A refusal wins over any fault, so an error says nothing of what no entry covers.
+##
+## cost: one look for each name of the path and of the links it passes, and for each
+## link that goes up, one more for each name above it; twice that for a link that the
+## operation acts on itself. At most 40 links are followed. It holds as many open
+## directories as the path has `..` to come, and two.
+pub fn reach[D, T < Tree[D]](tree: T, scope: &Scope, path: string, follow: bool) -> Reach[D]:
+    windows := scope.windows
+    parts := cut(path, windows)
+    match problem(path, &parts, windows):
+        .Some(why) => return .Invalid(why)
+        .None => pass
+    if !parts.rooted || (windows && parts.prefix == ""):
+        return .Invalid("the path is not absolute")
+    let (tree, place) = walk(tree, &parts, windows, follow)
+    if place.link:
+        let (_, there) = walk(tree, &parts, windows, true)
+        if !scope.covers(there.prefix, &there.names):
+            return .Refused(true, there.prefix, there.names)
+    if !scope.covers(place.prefix, &place.names):
+        return .Refused(!place.link, place.prefix, place.names)
+    .At(place)
+
+tests:
+    use std.core.{Clone, Copy}
+    use std.rt.Drop
+    use std.testing.{assert, assert_equal}
+
+    enum Node:
+        Folder(entries: Map[string, usize])
+        Plain
+        Points(target: string)
+        # The system refuses to open it.
+        Shut(code: u32)
+
+    # A file system in memory, and what a walk did to it.
+    struct Disk:
+        nodes: List[Node]
+        windows: bool = false
+        # Names match whatever their case, as on macOS and Windows.
+        any_case: bool = false
+        looks: usize = 0
+        open: usize = 0
+        most_open: usize = 0
+        # Before the look of this number, the name in the folder at the path becomes
+        # a link.
+        swap_at: usize = 0
+        swap: (string, string) = ("", "")
+
+    # An open directory, which counts itself out.
+    struct Held:
+        disk: *mut Disk
+        node: usize
+
+    impl !Copy for Held
+    impl !Clone for Held
+
+    impl Drop for Held:
+        fn drop(&mut self) -> void:
+            self.disk.open -= 1
+
+    struct DiskTree:
+        disk: *mut Disk
+
+    impl DiskTree:
+        fn hold(&self, node: usize) -> Held:
+            disk := self.disk
+            disk.open += 1
+            disk.most_open = disk.most_open.max(disk.open)
+            Held { disk, node }
+
+    impl Tree[Held] for DiskTree:
+        fn top(&mut self, prefix: string) -> Result[Held, u32]:
+            if self.disk.windows != (prefix == "C:"): .Err(3) else: .Ok(self.hold(0))
+
+        fn look(&mut self, at: &Held, name: string) -> Look[Held]:
+            disk := self.disk
+            disk.looks += 1
+            if disk.looks == disk.swap_at:
+                change(disk, disk.swap._0, disk.swap._1)
+            assert(!name.is_empty() && name != "." && name != "..")
+            let found: (string, usize)? = .None
+            match &disk.nodes[at.node]:
+                .Folder(entries) =>
+                    for (stored, node) in entries:
+                        if *stored == name || (disk.any_case && stored.lower() == name.lower()):
+                            found = .Some((*stored, *node))
+                _ => panic("a handle of no directory")
+            let .Some((stored, node)) = found else:
+                return .Missing
+            let code: u32 = 0
+            match &disk.nodes[node]:
+                .Folder(_) => pass
+                .Plain => return .Other(stored)
+                .Points(target) => return .Link(target)
+                .Shut(number) => code = number
+            if code != 0: .Failed(code) else: .Dir(self.hold(node), stored)
+
+    # The node at `path`, whose folders are made.
+    fn add(disk: *mut Disk, path: string, node: Node) -> void:
+        names := path.split("/").collect::[List[string]]()
+        let at: usize = 0
+        for i in 0..names.len() - 1:
+            next := match &disk.nodes[at]:
+                .Folder(entries) => entries.get(&names[i]).copied()
+                _ => panic("a file on the way to $path")
+            at = match next:
+                .Some(next) => next
+                .None =>
+                    disk.nodes.push(.Folder({}))
+                    made := disk.nodes.len() - 1
+                    enter(disk, at, names[i], made)
+                    made
+        disk.nodes.push(node)
+        enter(disk, at, names[names.len() - 1], disk.nodes.len() - 1)
+
+    fn enter(disk: *mut Disk, at: usize, name: string, node: usize) -> void:
+        match &mut disk.nodes[at]:
+            .Folder(entries) => entries[name] = node
+            _ => panic("no folder")
+
+    # The name at `path` becomes a link, as a program that runs beside this one does.
+    fn change(disk: *mut Disk, path: string, target: string) -> void:
+        add(disk, path, .Points(target))
+
+    fn disk_of(links: List[(string, string)]) -> *mut Disk:
+        disk := box(Disk { nodes: [Node.Folder({})] })
+        for file in [
+            "home/data/sub/a.txt",
+            "home/data/b.txt",
+            "home/data-other/c.txt",
+            "home/secret.txt",
+        ]:
+            add(disk, file, .Plain)
+        for (path, target) in links:
+            add(disk, path, .Points(target))
+        disk
+
+    # Where `path` leads in `disk` under a grant of `/home/data` and `/home/one.txt`,
+    # in a few words. Every handle is closed by then.
+    fn led(disk: *mut Disk, path: string, follow: bool = true) -> string:
+        text := said(reach(DiskTree { disk }, &grant(), path, follow))
+        assert_equal(disk.open, 0, reason="an open handle")
+        text
+
+    fn grant() -> Scope:
+        Scope::new(&["/home/data", "/home/one.txt"], false)
+
+    fn said(reached: Reach[Held]) -> string:
+        match reached:
+            .Invalid(why) => why
+            .Refused(follows, prefix, names) =>
+                what := if follows: "place" else: "link"
+                "refused $what $prefix/${names.join("/")}"
+            .At(place) =>
+                kind := if place.opened.is_some():
+                    "dir"
+                else if place.link:
+                    "link"
+                else if place.found:
+                    "file"
+                else:
+                    "free"
+                fault := match place.fault:
+                    .Some(fault) => " ${debug(fault)}"
+                    .None =>
+                        assert(place.holder.is_some() || place.names.is_empty())
+                        ""
+                names := place.names.join("/")
+                tail := if place.tail > 1: " -${place.tail}" else: ""
+                "$kind ${place.prefix}/$names$tail$fault"
+
+    it("gives the place of an ordinary path"):
+        disk := disk_of([])
+        for (path, place) in [
+            ("/home/data/sub/a.txt", "file /home/data/sub/a.txt"),
+            ("//home/./data//sub/", "dir /home/data/sub"),
+            ("/home/data", "dir /home/data"),
+            ("/home/data/new.txt", "free /home/data/new.txt"),
+            ("/home/data/x/y/z", "free /home/data/x/y/z -3"),
+            ("/home/one.txt", "free /home/one.txt"),
+        ]:
+            assert_equal(led(disk, path), place, reason=path)
+
+    it("resolves `..` and compares names, not text"):
+        disk := disk_of([])
+        for (path, place) in [
+            ("/home/data/sub/../b.txt", "file /home/data/b.txt"),
+            ("/home/data/../data/b.txt", "file /home/data/b.txt"),
+            ("/../../home/data/b.txt", "file /home/data/b.txt"),
+            ("/home/data/..", "refused place /home"),
+            ("/home/data/../secret.txt", "refused place /home/secret.txt"),
+            ("/home/data/sub/../../secret.txt", "refused place /home/secret.txt"),
+            ("/home/data-other/c.txt", "refused place /home/data-other/c.txt"),
+            ("/home/one.txt.bak", "refused place /home/one.txt.bak"),
+            ("/", "refused place /"),
+        ]:
+            assert_equal(led(disk, path), place, reason=path)
+
+    it("does not step over a name that is missing or a file"):
+        disk := disk_of([])
+        for (path, place) in [
+            ("/home/data/missing/../b.txt", "file /home/data/b.txt Fault.NotFound"),
+            ("/home/data/b.txt/../b.txt", "free /home/data/b.txt Fault.NotADirectory"),
+            ("/home/data/b.txt/x", "free /home/data/b.txt/x -2 Fault.NotADirectory"),
+            ("/home/data/b.txt/", "file /home/data/b.txt Fault.NotADirectory"),
+            ("/home/data/b.txt/.", "file /home/data/b.txt Fault.NotADirectory"),
+            ("/home/data/new/", "free /home/data/new"),
+        ]:
+            assert_equal(led(disk, path), place, reason=path)
+
+    it("follows links to where they lead"):
+        disk := disk_of(
+            [
+                ("home/data/in", "sub/a.txt"),
+                ("home/data/up", "../secret.txt"),
+                ("home/data/whole", "/home/data-other"),
+                ("home/data/there/and", "../../data-other/../data/sub"),
+                ("home/data/gone", "nothing/here"),
+                ("home/data/first", "second/"),
+                ("home/data/second", "sub"),
+                ("home/way", "data"),
+                ("home/data/file-as-dir", "b.txt/"),
+            ],
+        )
+        for (path, place) in [
+            ("/home/data/in", "file /home/data/sub/a.txt"),
+            ("/home/data/up", "refused place /home/secret.txt"),
+            ("/home/data/whole/c.txt", "refused place /home/data-other/c.txt"),
+            ("/home/data/whole/../data/b.txt", "file /home/data/b.txt"),
+            ("/home/data/there/and/a.txt", "file /home/data/sub/a.txt"),
+            ("/home/data/gone", "free /home/data/nothing/here -2"),
+            ("/home/data/first/a.txt", "file /home/data/sub/a.txt"),
+            ("/home/data/first", "dir /home/data/sub"),
+            ("/home/way/b.txt", "file /home/data/b.txt"),
+            ("/home/data/file-as-dir", "file /home/data/b.txt Fault.NotADirectory"),
+        ]:
+            assert_equal(led(disk, path), place, reason=path)
+
+    it("an operation on a link needs the link and its target covered"):
+        disk := disk_of(
+            [
+                ("home/data/in", "b.txt"),
+                ("home/data/up", "../secret.txt"),
+                ("home/outside", "data/b.txt"),
+            ],
+        )
+        for (path, place) in [
+            ("/home/data/in", "link /home/data/in"),
+            ("/home/data/in/", "link /home/data/in Fault.NotADirectory"),
+            ("/home/data/up", "refused place /home/secret.txt"),
+            ("/home/outside", "refused link /home/outside"),
+            ("/home/data/b.txt", "file /home/data/b.txt"),
+        ]:
+            assert_equal(led(disk, path, follow=false), place, reason=path)
+
+    it("an error says nothing of a place outside the grant"):
+        disk := disk_of([("home/data/peek", "../vault/x"), ("home/data/loop", "loop")])
+        add(disk, "home/vault", .Shut(13))
+        add(disk, "home/data/shut", .Shut(13))
+        for (path, place) in [
+            ("/home/vault/x", "refused place /home/vault/x"),
+            ("/home/data/peek", "refused place /home/vault/x"),
+            ("/home/secret.txt/x", "refused place /home/secret.txt/x"),
+            ("/home/data/shut/x", "free /home/data/shut/x -2 Fault.System(code=13)"),
+            ("/home/data/loop", "free /home/data/loop Fault.TooManyLinks"),
+        ]:
+            assert_equal(led(disk, path), place, reason=path)
+
+    it("a path with a NUL byte or no root reaches no system call"):
+        disk := disk_of([])
+        for (path, why) in [
+            ("", "the path is empty"),
+            ("home/data/b.txt", "the path is not absolute"),
+            ("/home/data/b.txt\0/../../secret.txt", "the path has a NUL byte"),
+        ]:
+            assert_equal(led(disk, path), why, reason=path)
+        assert_equal(disk.looks, 0)
+
+    # A directory becomes a link to one outside before each look in turn, as another
+    # process would swap it. Each walk ends in the grant or is refused.
+    it("a link that is swapped in at any moment leads to no place outside"):
+        path := "/home/data/sub/../sub/../sub/a.txt"
+        for target in ["../vault", "/home/vault", "/"]:
+            let inside = 0
+            for moment in 1..=12:
+                disk := disk_of([])
+                add(disk, "home/vault/a.txt", .Plain)
+                vault := disk.nodes.len() - 2
+                disk.swap_at = moment
+                disk.swap = ("home/data/sub", target)
+                match reach(DiskTree { disk }, &grant(), path, true):
+                    .At(place) =>
+                        match &place.holder:
+                            .Some(holder) =>
+                                assert(holder.node != vault && holder.node != 0)
+                                inside += 1
+                            .None => assert(place.fault.is_some())
+                    _ => pass
+            # The walks that had passed the name before it changed.
+            assert(inside > 0)
+
+    it("keeps the name that the file system has"):
+        disk := disk_of([])
+        disk.any_case = true
+        assert_equal(led(disk, "/HOME/Data/SUB/A.txt"), "file /home/data/sub/a.txt")
+        assert_equal(led(disk, "/HOME/Secret.txt"), "refused place /home/secret.txt")
+
+    it("looks at each name once and holds two directories"):
+        for depth in [10usize, 1000]:
+            disk := disk_of([])
+            folder := "/home/data/${"d/".repeat(depth)}"
+            add(disk, "${folder.slice(1, folder.len())}f", .Plain)
+            assert(led(disk, "${folder}f").starts_with("file /home/data/d"))
+            assert_equal(disk.looks, depth + 3)
+            # The one being opened is the third.
+            assert(disk.most_open <= 3)
+            disk.looks = 0
+            # As many `..` as names, in one run and one at a time.
+            assert_equal(led(disk, "$folder${"../".repeat(depth)}b.txt"), "file /home/data/b.txt")
+            assert_equal(disk.looks, depth + 3)
+            disk.looks = 0
+            assert_equal(
+                led(disk, "/home/data/${"d/../".repeat(depth)}b.txt"),
+                "file /home/data/b.txt",
+            )
+            assert_equal(disk.looks, depth + 3)
+
+    it("links that name links cost no more than the links that the system follows"):
+        disk := disk_of([("home/data/l0", "nothing")])
+        for i in 1..30:
+            add(disk, "home/data/l$i", .Points("l${i - 1}/../l${i - 1}"))
+        _ := led(disk, "/home/data/l29")
+        assert(disk.looks < 1000)
+        # Each link goes up past what is open, so the walk opens the way again.
+        deep := disk_of([])
+        folder := "home/data/${"d/".repeat(200)}"
+        for i in 0..39:
+            add(deep, "${folder}u$i", .Points("../d/u${i + 1}"))
+        add(deep, "${folder}u39", .Plain)
+        assert(led(deep, "/${folder}u0").ends_with("/u39"))
+        assert(deep.looks < 40 * 210)
+
+    fn windows_led(disk: *mut Disk, path: string, follow: bool = true) -> string:
+        scope := Scope::new(&["C:\\home\\data"], true)
+        text := said(reach(DiskTree { disk }, &scope, path, follow))
+        assert_equal(disk.open, 0)
+        text
+
+    it("takes a Windows path as Windows does"):
+        disk := disk_of(
+            [("home/data/up", "..\\secret.txt"), ("home/data/way", "\\home\\data\\sub")],
+        )
+        disk.windows = true
+        disk.any_case = true
+        for (path, place) in [
+            ("C:\\home\\data\\b.txt", "file C:/home/data/b.txt"),
+            ("c:/home/DATA/b.txt", "file C:/home/data/b.txt"),
+            ("C:\\home\\data\\missing\\..\\b.txt", "file C:/home/data/b.txt"),
+            ("C:\\home\\data\\..\\secret.txt", "refused place C:/home/secret.txt"),
+            ("C:\\home\\data\\up", "refused place C:/home/secret.txt"),
+            ("C:\\home\\data\\way\\a.txt", "file C:/home/data/sub/a.txt"),
+            ("C:home\\data\\b.txt", "the path is relative to another drive's directory"),
+            ("\\home\\data\\b.txt", "the path is not absolute"),
+            ("\\\\?\\C:\\home\\data\\b.txt", "file C:/home/data/b.txt"),
+            ("\\\\.\\pipe\\x", "the path names a device"),
+            ("\\\\?\\GLOBALROOT\\Device\\x", "the path names a device"),
+            ("\\\\?\\UNC\\srv\\disk\\x", "refused place \\\\srv\\disk/x"),
+        ]:
+            assert_equal(windows_led(disk, path), place, reason=path)
+
+    it("refuses the names that Windows gives another meaning"):
+        for name in [
+            "b.txt:hidden",
+            "b.txt::\$DATA",
+            "NUL",
+            "nul.txt",
+            "Com1",
+            "com¹.log",
+            "LPT⁰",
+            "LPT9 .x",
+            "CONIN$",
+            "b.txt.",
+            "b.txt ",
+            "b\u{1}",
+        ]:
+            assert(windows_problem(name).is_some(), reason=name)
+        for name in ["b.txt", "nullable", "com", "COM10", "lpt-1", ".hidden", "ü.txt", "a b"]:
+            assert_equal(windows_problem(name), .None, reason=name)
