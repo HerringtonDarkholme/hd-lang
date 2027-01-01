@@ -3,15 +3,15 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "map_seed" (func $map_seed (result i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, Map[string, i32]]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, Map[string, i32]]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, Map[string, i32]]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, Map[string, i32]]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]" (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, Map[string, i32]]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, Map[string, i32]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "rt:new/class-7" (func $rt:new/class-7 (param i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, Map[string, i32]]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, Map[string, i32]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $make (result i32) (local $block'1 i32) (local $block'2 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t0 i32) (local $t5 i32) (local $t6 i32)
+  (func $make (result i32) (local $block'1 i32) (local $block'2 i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t0 i32) (local $t6 i32) (local $t7 i32)
     ;; 11 |     box(Nested { lists: [[+1]], maps: { "outer": { "inner": +1 } } })
     global.get $stack
     global.get $stack_limit
@@ -71,22 +71,26 @@
     local.set $t1
     local.set $t3
     local.set $t4
+    local.set $t5
     local.get $t0
     i64.const 0
     i64.store $heap
     i32.store $heap offset=8
     local.get $t0
-    local.get $t4
+    local.get $t5
     i32.store $heap offset=12
     local.get $t0
-    local.get $t3
+    local.get $t4
     i32.store $heap offset=24
     local.get $t0
-    local.get $t1
+    local.get $t3
     i32.store $heap offset=28
     local.get $t0
-    local.get $block'2
+    local.get $t1
     i32.store $heap offset=32
+    local.get $t0
+    local.get $block'2
+    i32.store $heap offset=36
     local.get $t0
     local.get $t2
     i64.store $heap offset=16
@@ -99,22 +103,26 @@
     local.set $t1
     local.set $t3
     local.set $t4
+    local.set $t5
     local.get $t0
     i64.const 0
     i64.store $heap offset=40
     i32.store $heap offset=48
     local.get $t0
-    local.get $t4
+    local.get $t5
     i32.store $heap offset=52
     local.get $t0
-    local.get $t3
+    local.get $t4
     i32.store $heap offset=64
     local.get $t0
-    local.get $t1
+    local.get $t3
     i32.store $heap offset=68
     local.get $t0
-    local.get $block'2
+    local.get $t1
     i32.store $heap offset=72
+    local.get $t0
+    local.get $block'2
+    i32.store $heap offset=76
     local.get $t0
     local.get $t2
     i64.store $heap offset=56
@@ -143,6 +151,9 @@
     i32.load $heap offset=72
     local.set $t5
     local.get $t0
+    i32.load $heap offset=76
+    local.set $t6
+    local.get $t0
     i64.load $heap offset=56
     local.set $t2
     local.get $t0
@@ -155,6 +166,7 @@
     local.get $t3
     local.get $t4
     local.get $t5
+    local.get $t6
     local.get $t2
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, Map[string, i32]]"
     local.get $t0
@@ -173,81 +185,90 @@
     i32.load $heap offset=32
     local.set $t5
     local.get $t0
+    i32.load $heap offset=36
+    local.set $t6
+    local.get $t0
     i64.load $heap offset=16
     local.set $t2
-    i32.const 104
+    i32.const 112
     i32.const 1
-    call $rt:new/class-7
-    local.tee $t6
+    call $rt:new/class-8
+    local.tee $t7
     local.get $block'1
     i32.store $heap offset=32
-    local.get $t6
+    local.get $t7
     i32.const 1
     i32.store $heap offset=36
-    local.get $t6
+    local.get $t7
     i32.const 1
     i32.store $heap offset=40
-    local.get $t6
+    local.get $t7
     local.get $block'2
     i32.store $heap
-    local.get $t6
+    local.get $t7
     local.get $t1
     i32.store $heap offset=4
-    local.get $t6
+    local.get $t7
     local.get $t3
     i32.store $heap offset=16
-    local.get $t6
+    local.get $t7
     local.get $t4
     i32.store $heap offset=20
-    local.get $t6
+    local.get $t7
     local.get $t5
     i32.store $heap offset=24
+    local.get $t7
     local.get $t6
+    i32.store $heap offset=28
+    local.get $t7
     local.get $t2
     i64.store $heap offset=8
-    local.get $t6
+    local.get $t7
     i32.const 1
     i32.store $heap offset=48
-    local.get $t6
+    local.get $t7
     i32.const 1
     i32.store $heap offset=52
-    local.get $t6
+    local.get $t7
     i32.const 1
     i32.store $heap offset=56
-    local.get $t6
+    local.get $t7
     i32.const 1
     i32.store $heap offset=60
-    local.get $t6
+    local.get $t7
     i32.const 1
     i32.store $heap offset=64
-    local.get $t6
+    local.get $t7
     i32.const 1
     i32.store $heap offset=68
-    local.get $t6
+    local.get $t7
     i32.const 1
     i32.store $heap offset=72
-    local.get $t6
+    local.get $t7
     i32.const 1
     i32.store $heap offset=76
-    local.get $t6
+    local.get $t7
     i32.const 1
     i32.store $heap offset=80
-    local.get $t6
+    local.get $t7
     i32.const 1
     i32.store $heap offset=84
-    local.get $t6
+    local.get $t7
     i32.const 1
     i32.store $heap offset=88
-    local.get $t6
+    local.get $t7
     i32.const 1
     i32.store $heap offset=92
-    local.get $t6
+    local.get $t7
     i32.const 1
     i32.store $heap offset=96
-    local.get $t6
+    local.get $t7
     i32.const 1
     i32.store $heap offset=100
-    local.get $t6
+    local.get $t7
+    i32.const 1
+    i32.store $heap offset=104
+    local.get $t7
     local.get $t0
     i32.const 80
     i32.add

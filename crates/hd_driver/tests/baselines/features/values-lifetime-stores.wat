@@ -9,10 +9,10 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[&User]" (func $"impl[T] List[T].push[&User]" (param i32 i32)))
   (import "fixture" "map_seed" (func $map_seed (result i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[&User]" (func $"impl[T] Drop for Buffer[T].drop[&User]" (param i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -607,7 +607,7 @@
     i32.add
     i32.store $heap offset=8
   )
-  (func $total (param $alignment i32) (param $by.size i32) (param $by.entry_capacity i32) (param $by.slots.capacity i32) (result i32) (local $a i32) (local $t0 i32) (local $by.slots.ptr i32) (local $by.seed i64) (local $t1 i32) (local $gmask i32) (local $base i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $found i32) (local $found_hash i32) (local $current i32) (local $other.0 i32) (local $t2 i32)
+  (func $total (param $alignment i32) (param $by.used i32) (param $by.size i32) (param $by.entry_capacity i32) (result i32) (local $a i32) (local $t0 i32) (local $by.slots.ptr i32) (local $by.slots.capacity i32) (local $by.seed i64) (local $t1 i32) (local $gmask i32) (local $base i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $found i32) (local $found_hash i32) (local $current i32) (local $other.0 i32) (local $t2 i32)
     ;; 17 |     let mut seen: List[&User] = []
     global.get $stack
     global.get $stack_limit
@@ -630,16 +630,16 @@
     local.get $alignment
     i32.store $heap
     local.get $a
-    local.get $by.size
+    local.get $by.used
     i32.store $heap offset=4
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $by.entry_capacity
+    local.get $by.size
     i32.store $heap offset=8
     local.get $t0
-    local.get $by.slots.capacity
+    local.get $by.entry_capacity
     i32.store $heap offset=12
     i32.const 4
     local.set $alignment
@@ -680,6 +680,7 @@
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]"
     local.set $by.seed
     local.set $alignment
+    local.set $by.used
     local.set $by.size
     local.set $by.entry_capacity
     local.set $by.slots.capacity
@@ -709,7 +710,7 @@
     local.get $gmask
     i32.store $heap offset=52
     block
-      local.get $alignment
+      local.get $by.used
       local.get $by.entry_capacity
       i32.eq
       if
@@ -729,8 +730,11 @@
         local.get $by.size
         i32.store $heap offset=84
         local.get $t0
-        local.get $alignment
+        local.get $by.used
         i32.store $heap offset=88
+        local.get $t0
+        local.get $alignment
+        i32.store $heap offset=92
         local.get $t0
         local.get $by.seed
         i64.store $heap offset=72
@@ -749,9 +753,12 @@
         local.get $t0
         i32.load $heap offset=88
         local.get $t0
+        i32.load $heap offset=92
+        local.get $t0
         i64.load $heap offset=72
         local.set $by.seed
         local.set $alignment
+        local.set $by.used
         local.set $by.size
         local.set $by.entry_capacity
         local.set $by.slots.capacity
@@ -1197,14 +1204,14 @@
           i32.shr_u
           local.set $gmask
           local.get $by.slots.ptr
-          local.get $alignment
+          local.get $by.used
           local.tee $base
           i32.const 16
           i32.mul
           i32.add
           local.get $t0
           i32.load $heap offset=48
-          local.set $alignment
+          local.set $by.used
           local.get $t0
           i32.load $heap offset=52
           local.set $text.1
@@ -1215,7 +1222,7 @@
           i32.const 0
           i32.store $heap offset=52
           local.tee $found
-          local.get $alignment
+          local.get $by.used
           i32.store $heap
           local.get $found
           local.get $text.1
@@ -1229,7 +1236,7 @@
           local.get $base
           i32.const 1
           i32.add
-          local.set $alignment
+          local.set $by.used
           local.get $text.0
           local.get $gmask
           i32.add
@@ -1315,6 +1322,7 @@
       local.get $by.slots.capacity
       local.get $by.entry_capacity
       local.get $by.size
+      local.get $by.used
       local.get $alignment
       local.get $by.seed
       call $rt:release_spilled

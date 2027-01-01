@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "map_seed" (func $map_seed (result i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[&Token, ()]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[&Token, ()]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[&Token, ()]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[&Token, ()]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[T < Eq & Hash] Set[T].insert[&Token]" (func $"impl[T < Eq & Hash] Set[T].insert[&Token]" (param i32 i32) (result i32)))
   (import "fixture" "impl Clone for Token.clone" (func $"impl Clone for Token.clone" (param i32) (result i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[&Token, ()]]" (func $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[&Token, ()]]" (param i32)))
@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $"impl[T < Clone & Eq & Hash] List[T].unique[Token]" (param $t6 i32) (result i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32) (local $t7 i32) (local $t8 i32)
+  (func $"impl[T < Clone & Eq & Hash] List[T].unique[Token]" (param $t7 i32) (result i32 i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32) (local $t8 i32) (local $t9 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -35,22 +35,26 @@
     local.set $t3
     local.set $t4
     local.set $t5
+    local.set $t6
     local.get $t0
     i64.const 0
     i64.store $heap
     i32.store $heap offset=8
     local.get $t0
-    local.get $t5
+    local.get $t6
     i32.store $heap offset=12
     local.get $t0
-    local.get $t4
+    local.get $t5
     i32.store $heap offset=24
     local.get $t0
-    local.get $t3
+    local.get $t4
     i32.store $heap offset=28
     local.get $t0
-    local.get $t2
+    local.get $t3
     i32.store $heap offset=32
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=36
     local.get $t0
     local.get $t1
     i64.store $heap offset=16
@@ -61,17 +65,17 @@
         br 1
       end
     end
-    local.get $t6
+    local.get $t7
     i32.load $heap
-    local.get $t6
+    local.get $t7
     i32.load $heap offset=8
-    local.set $t6
+    local.set $t7
     local.set $t3
     block
       loop
         block
           block
-            local.get $t6
+            local.get $t7
             i32.eqz
             br_if 3
             local.get $t3
@@ -79,10 +83,10 @@
             i32.const 4
             i32.add
             local.set $t3
-            local.get $t6
+            local.get $t7
             i32.const 1
             i32.sub
-            local.set $t6
+            local.set $t7
             local.get $t0
             i32.const 8
             i32.add
@@ -92,15 +96,15 @@
               local.get $t4
               call $"impl Clone for Token.clone"
               local.set $t4
-              local.get $t7
               local.get $t8
+              local.get $t9
               i32.le_u
               if
                 local.get $t0
                 local.get $t2
                 i32.store $heap offset=40
                 local.get $t0
-                local.get $t7
+                local.get $t8
                 i32.store $heap offset=44
                 local.get $t0
                 i32.const 40
@@ -111,20 +115,20 @@
                 i32.load $heap offset=40
                 local.get $t0
                 i32.load $heap offset=44
-                local.set $t7
+                local.set $t8
                 local.set $t2
               end
               local.get $t2
-              local.get $t8
+              local.get $t9
               i32.const 4
               i32.mul
               i32.add
               local.get $t4
               i32.store $heap
-              local.get $t8
+              local.get $t9
               i32.const 1
               i32.add
-              local.set $t8
+              local.set $t9
             end
             br 1
           end
@@ -137,8 +141,8 @@
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[&Token, ()]]"
     local.get $t2
-    local.get $t7
     local.get $t8
+    local.get $t9
     local.get $t0
     i32.const 48
     i32.add

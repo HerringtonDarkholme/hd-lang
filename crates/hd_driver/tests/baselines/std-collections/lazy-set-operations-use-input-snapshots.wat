@@ -2,7 +2,6 @@
 (module
   ;; @helper std/collections.set/impl[T, 'a] Iterator[&'a T] for Difference[T, 'a].next: inlined or removed by this build
   ;; @helper std/collections.set/impl[T, 'a] Iterator[&'a T] for Intersection[T, 'a].next: inlined or removed by this build
-  ;; @helper std/collections.set/impl[T < Eq & Hash] Set[T].difference: inlined or removed by this build
   (import "fixture" "impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]" (func $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]" (param i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]" (param i32 i32) (result i32)))
   (import "fixture" "Iterator.count[std.collections.set.Difference[i32, &()], &i32]" (func $"Iterator.count[std.collections.set.Difference[i32, &()], &i32]" (param i32 i32 i32 i32) (result i32)))
@@ -86,15 +85,11 @@
     end
     i32.const 0
   )
-  (func $difference_count (param $left i32) (param $right i32) (result i32) (local $t0 i32)
+  (func $difference_count (param $left i32) (param $right i32) (result i32)
     ;; 19 |     left.difference(right).count()
     local.get $left
-    i32.load $heap offset=20
-    local.set $t0
-    local.get $left
-    i32.const 0
-    local.get $t0
     local.get $right
+    call $"impl[T < Eq & Hash] Set[T].difference[i32]"
     call $"Iterator.count[std.collections.set.Difference[i32, &()], &i32]"
   )
   (func $subset (param $left i32) (param $right i32) (result i32)
@@ -109,26 +104,35 @@
     local.get $left
     return_call $"impl[T < Eq & Hash] Set[T].is_subset[i32]"
   )
+  (func $"impl[T < Eq & Hash] Set[T].difference[i32]" (param $t0 i32) (param $t3 i32) (result i32 i32 i32 i32) (local $t1 i32) (local $t2 i32)
+    ;; (no span)
+    local.get $t0
+    i32.load $heap offset=28
+    local.set $t1
+    local.get $t0
+    i32.load $heap offset=20
+    local.set $t2
+    local.get $t0
+    local.get $t1
+    local.get $t2
+    local.get $t3
+  )
   (func $disjoint (param $left i32) (param $right i32) (result i32)
     ;; 31 |     left.is_disjoint(right)
     local.get $left
     local.get $right
     return_call $"impl[T < Eq & Hash] Set[T].is_disjoint[i32]"
   )
-  (func $"impl[T < Eq & Hash] Set[T].symmetric_difference[i32]" (param $t0 i32) (param $t2 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t1 i32)
+  (func $"impl[T < Eq & Hash] Set[T].symmetric_difference[i32]" (param $t0 i32) (param $t1 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32)
     ;; (no span)
     local.get $t0
-    i32.load $heap offset=20
-    local.set $t1
-    local.get $t0
-    i32.const 0
     local.get $t1
-    local.get $t2
-    local.get $t2
-    i32.load $heap offset=20
+    call $"impl[T < Eq & Hash] Set[T].difference[i32]"
+    local.get $t1
+    local.get $t0
+    call $"impl[T < Eq & Hash] Set[T].difference[i32]"
+    local.set $t0
     local.set $t1
-    local.get $t2
-    i32.const 0
     local.get $t1
     local.get $t0
     i32.const 1

@@ -3,24 +3,29 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $sum (param $items i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $index i32)
     ;; 10 |     for (key, value) in items:
+    local.get $items
+    local.get $items
+    i32.load $heap offset=28
+    local.set $items
+    local.set $t0
     block
       loop
         block
           block
             loop
-              local.get $t0
               local.get $items
+              local.get $t0
               i32.load $heap offset=24
               i32.lt_u
               i32.eqz
               br_if 1
-              local.get $t0
+              local.get $items
               local.set $index
-              local.get $t0
+              local.get $items
               i32.const 1
               i32.add
-              local.set $t0
-              local.get $items
+              local.set $items
+              local.get $t0
               i32.load $heap
               local.get $index
               i32.const 16
