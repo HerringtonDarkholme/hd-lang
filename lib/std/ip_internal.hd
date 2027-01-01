@@ -1,7 +1,7 @@
 # IP addresses and host names as text, and the grants that name them, for `std.net`,
 # `std.http` and `std.url`.
 use std.collections.List
-use std.rt.socket.Address
+use std.rt.{Address}
 
 ## The IPv4 address `text`, as four decimal numbers with no zeros before them.
 pub fn ipv4(text: &string) -> u32?:

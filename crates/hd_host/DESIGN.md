@@ -248,7 +248,15 @@ tells the host of each child's start and end (`hd:rt/child`), since only the hos
 outlives the program's code: it kills the groups that are left when the program ends
 or an interrupt does (`crates/hd_host/src/process/own.rs`). The host still starts a
 child that has a file of the host's own or appends under a limited grant of `FsWrite`,
-and every child of a system that refuses `pidfd_open`. A Wasm program has none of this.
+and every child of a system that refuses `pidfd_open`. The clocks, random bytes and console output are such calls too (`OsClock` of
+`lib/std/time.hd`, `OsRandom` of `lib/std/random.hd`): console output only if it goes to
+the process's own streams (`HostIo::process`). `OsConsole` of `lib/std/console.hd` writes
+what a stream takes at once, and the host writes the rest, so only the host waits for a
+full stream. An adapter that keeps the host's provider has it at an address (`kept` of
+`lib/std/rt/memory.hd`), not behind a counted reference. Calls that wait at once, such as
+two lookups of a name, would each have a loan on one object and conflict. A provider that
+holds a reference may also be in a cycle, which links the cycle collector, 10 KB, into
+the smallest program. A Wasm program has none of this.
 
 **Who sleeps.** Where a native program waits for times or for its own open files, it
 sleeps itself, in `epoll_wait` or `kevent` (`lib/std/rt/reactor.hd`), and not in

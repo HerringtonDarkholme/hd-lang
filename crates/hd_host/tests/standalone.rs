@@ -267,6 +267,7 @@ fn engine_version_mismatch_is_refused_with_clear_message() {
         out: Box::new(std::io::sink()),
         err: Box::new(std::io::sink()),
         input: None,
+        process: false,
     };
     let err = unsafe { run_native(&opened.native, &setup, io, &RunOptions::default()) }
         .expect_err("wrong engine version must be refused");

@@ -63,11 +63,9 @@ use std.meta.Facts
 use std.collections.Heap
 use std.ops.defer
 use std.ready_internal.rings
-use std.rt.memory.is_os_memory
+use std.rt
+use std.rt.{Alarm, before_idle, host_scope, is_os_memory, since_1970}
 use std.rt.{WaitCell, wait_cell, wait_signal, idle_hook}
-use std.rt.reactor.{Alarm, before_idle}
-use std.rt.sys
-use std.rt.sys.{host_scope, since_1970}
 use std.rt.{panic_with}
 
 ## A length of time, counted in whole nanoseconds and never negative.
@@ -2935,11 +2933,11 @@ impl Clock for OsClock:
         Timestamp { seconds, nanos: u32(nanos) }
 
     fn monotonic(&self) -> Instant:
-        now := sys.monotonic()
+        now := rt.monotonic()
         Instant { seconds: now / 1000000000, nanos: u32(now % 1000000000) }
 
     fn sleep!(&mut self, duration: Duration) -> void:
-        alarm := Alarm::at(sys.monotonic().saturating_add(duration.nanos))
+        alarm := Alarm::at(rt.monotonic().saturating_add(duration.nanos))
         rings!(&alarm)
 
 # Duration writes exact ISO time text; Instant retains whole milliseconds,

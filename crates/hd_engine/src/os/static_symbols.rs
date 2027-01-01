@@ -63,6 +63,7 @@ functions! {
     getpeername
     getpgrp
     getpid
+    getrandom
     getsockname
     getsockopt
     if_nametoindex
@@ -89,6 +90,7 @@ functions! {
     posix_spawnattr_setsigmask
     pread
     pthread_sigmask
+    pwritev2
     read
     readdir
     readlinkat

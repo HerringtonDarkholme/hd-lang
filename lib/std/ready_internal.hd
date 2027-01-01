@@ -2,9 +2,7 @@
 # over [`std.rt.reactor`], which knows no task type.
 use std.ops.defer
 use std.rt.WaitCell
-use std.rt.file.error_text
-use std.rt.reactor.{Alarm, Source, spent}
-use std.rt.sys.monotonic
+use std.rt.{Alarm, Source, error_text, monotonic, spent}
 use std.task.Suspend
 use std.time.Duration
 

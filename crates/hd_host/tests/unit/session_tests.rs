@@ -209,6 +209,7 @@ pub(crate) fn with_session(body: impl FnOnce(&mut NativeSession, &Streams) + Sen
                     out: Box::new(streams.out.clone()),
                     err: Box::new(streams.err.clone()),
                     input: None,
+                    process: false,
                 };
                 let setup = HostSetup {
                     grants: hd_run::Grants::default(),

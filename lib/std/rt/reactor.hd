@@ -226,7 +226,7 @@ impl Reactor:
 
 ## Has the system tell of the changes of the open `file`, whose calls do not wait
 ## (`O_NONBLOCK`): what tasks wait on for it, or the error.
-pub fn add(file: i32) -> Result[*mut Source, i64]:
+pub fn add_source(file: i32) -> Result[*mut Source, i64]:
     r := reactor()
     got := r.register(file, true)
     if got < 0:

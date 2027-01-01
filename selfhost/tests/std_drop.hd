@@ -192,6 +192,13 @@ let REVIEWED: List[(string, string)] = [
     # is private and `Child` is not `Copy`, so no snapshot or live reference of
     # a caller reaches the handle that `release` ends.
     ("process.hd", "Child"),
+    # `file` is a private field of a pipe that is not `Copy`, and every call reads the
+    # open file's number through the pipe itself, after each wait anew. So nobody has a
+    # reference into the file or a snapshot of it when the last owner of the pipe goes.
+    ("process.hd", "OsPipe"),
+    # An alarm is not `Copy`, and its hook takes its timer out of the reactor's heap,
+    # which only the reactor reads, between the calls that a task makes of it.
+    ("rt/reactor.hd", "Alarm"),
     # `home` is the private slot box of the VM that filled the capture set.
     # Only `Vm.groups` reads it, and it moves the buffer out with `replace`
     # before it builds a `Captures`, so no caller holds a reference into the

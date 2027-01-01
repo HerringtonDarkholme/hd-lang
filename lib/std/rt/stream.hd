@@ -28,8 +28,6 @@ fn fcntl(file: i32, command: i32, argument: i32) -> i32:
 fn write(file: i32, from: usize, bytes: usize) -> i64:
     panic("extern")
 
-pub let EPIPE: i64 = 32
-
 ## The most that one read takes, and the longest datagram.
 pub let MOST: usize = 65536
 

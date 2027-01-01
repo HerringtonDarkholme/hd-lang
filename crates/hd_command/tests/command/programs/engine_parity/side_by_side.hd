@@ -1,0 +1,28 @@
+# Calls of one provider that wait at the same time.
+use std.console.{Console, println}
+use std.fs.{FsRead, FsWrite, read_text, write_text}
+use std.net.{Net, lookup}
+use std.path.Path
+use std.process.{Command, Process}
+use std.task.join
+use std.time.{Clock, elapsed, monotonic, ms, sleep}
+
+fn says!(word: string) -> string $ Clock + Process:
+    sleep!(ms(500))
+    let mut command = Command { program: "sh", args: ["-c", "sleep 0.5; echo $word"] }
+    command.run!().unwrap().stdout
+
+pub fn main!() -> void $ Clock + Console + FsRead + FsWrite + Net + Process:
+    started := monotonic()
+    let (a, b) = join!(says("a"), says("b"))
+    # One after the other they take two seconds.
+    println("$a$b${elapsed(started) < ms(1900)}")
+    # A device is no file, and the host's provider writes it.
+    null := Path("/dev/null")
+    let (c, d) = join!(write_text(null, a), write_text(null, b))
+    println("${c.is_ok()} ${d.is_ok()}")
+    let (e, f) = join!(read_text(null), read_text(null))
+    println("${e.is_ok()} ${f.is_ok()}")
+    # The host looks names up.
+    let (g, h) = join!(lookup("localhost"), lookup("localhost"))
+    println("${g.is_ok()} ${h.is_ok()}")
