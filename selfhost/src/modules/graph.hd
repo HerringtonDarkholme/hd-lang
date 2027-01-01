@@ -85,9 +85,8 @@ pub fn build(t: &Table, refs: &List[Refs], declares: &List[bool]) -> Graph:
         deps: [for _ in &t.modules => []],
         policy: [for _ in &t.modules => []],
         above: [for m in 0..t.modules.len() => t.above(m)],
-        scope: [for module in &t.modules => module.path.rfind(".").map(fn(end):
-            private_scope(module.path.slice(0, end))
-        )],
+        scope: [for module in &t.modules => module.path.rfind(".")
+            .map(fn(end): private_scope(module.path.slice(0, end)))]
     }
     # Publication comes before the dependency edges: the repair of a private
     # use reads the facade above its first hidden prefix.

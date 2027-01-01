@@ -96,8 +96,9 @@ impl Named:
             let .Some(called) = prefixes.get(&root) else:
                 continue
             # Another exports only what is its own.
-            may_export := unit.modules.any(fn(m):
-                project.modules[*m].has(REEXPORTS) || homes.contains(&project.modules[*m].path)
+            may_export := unit.modules.any(
+                fn(m):
+                    project.modules[*m].has(REEXPORTS) || homes.contains(&project.modules[*m].path)
             )
             if !may_export:
                 continue
