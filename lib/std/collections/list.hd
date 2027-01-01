@@ -112,7 +112,9 @@ struct DriftByKey:
 impl[K < Ord, T] DriftOrder[(K, T)] for DriftByKey:
     @inline
     fn less(&mut self, left: &(K, T), right: &(K, T)) -> bool:
-        left._0 < right._0
+        match left._0.cmp(&right._0):
+            .Less => true
+            _ => false
 
 # The list drops the values it holds; its buffer then frees the room.
 impl[T] Drop for List[T]:
@@ -804,26 +806,26 @@ impl[T] List[T]:
         size := self.len()
         if size == 0:
             return
-        keys := Buffer::[K].new(size)
+        # Each key waits beside its element's index, as in Rust's
+        # `sort_by_cached_key`, so the sort moves no whole element.
+        keyed := Buffer::[(K, usize)].new(size)
         let index: usize = 0
         while index < size:
-            keys.at(index).write(key(self.buffer.at(index).as_ref()))
-            index += 1
-        let mut keyed = List::[(K, T)].with_capacity(size)
-        index = 0
-        while index < size:
-            keyed.push((keys.at(index).read(), self.buffer.at(index).read()))
+            keyed.at(index).write((key(self.buffer.at(index).as_ref()), index))
             index += 1
         self.len = 0
         let mut compare_key = DriftByKey { unused: false }
-        drift_sort(keyed.buffer.at(0), keyed.len, &mut compare_key)
-        # Drain by index so each element moves once, with no tail shifts.
-        keyed.len = 0
+        drift_sort(keyed.at(0), size, &mut compare_key)
+        # Every element moves once, from the old room to its place in a new
+        # one. Following the cycles in place needs no room, but each step
+        # then waits for the index that the last one loaded.
+        sorted := Buffer::[T].new(self.buffer.capacity())
         index = 0
         while index < size:
-            let (_, item) = keyed.buffer.at(index).read()
-            self.buffer.at(index).write(item)
+            let (_, from) = keyed.at(index).read()
+            sorted.at(index).write(self.buffer.at(from).read())
             index += 1
+        self.buffer = sorted
         self.len = size
 
 impl[T < Eq] List[T]:

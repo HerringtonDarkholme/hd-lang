@@ -8,12 +8,17 @@ repository.workspace = true
 include.workspace = true
 description = "Engine-neutral program loading and run outcomes (hd compiler internals, no stable API; install `hd-lang`)"
 
+[features]
+default = ["durable-files", "serde"]
+durable-files = ["dep:hd_cache"]
+serde = ["dep:serde"]
+
 [dependencies]
 hd_base = { workspace = true }
 # `LockFile`, the workspace's one file lock: a durable run's `lock` (`durable::files`).
-hd_cache = { workspace = true, features = ["disk"] }
+hd_cache = { workspace = true, features = ["disk"], optional = true }
 hd_host_abi = { workspace = true }
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive"], optional = true }
 
 [dev-dependencies]
 serde_json = "1"

@@ -119,7 +119,7 @@ it("loads the image of the property engine in a warm run", timeout=5minutes):
 it("runs a native artifact without translating and reuses it", timeout=10minutes):
     at := case!("wasm-build-profile", "native")
     at.own_objects!()
-    exits(&on!(&at, "native", ["build", "--release"]), 0)
+    exits(&on!(&at, "native", ["build", "--release", "--format", "native"]), 0)
     image := at.root.join("build/release/profile.native")
     assert(!at.has!("build/release/profile.wasm"))
     before := stat!(image).unwrap().expect("a native image").modified
@@ -166,7 +166,11 @@ it("compiles only the edited function in a release rebuild", timeout=10minutes):
     at.own_objects!()
     # How many functions a build compiled and reused, and its image.
     build := fn!(at: &Place) -> (u64, u64, List[u8]):
-        let (ran, events) = traced!(at, ["build", "--release"], [("HD_JOBS", "2")])
+        let (ran, events) = traced!(
+            at,
+            ["build", "--release", "--format", "native"],
+            [("HD_JOBS", "2")],
+        )
         exits(&ran, 0)
         let mut counts = events.iter()
             .filter_map(fn(event): event.strip_prefix("native precompile: compiled "))
@@ -567,7 +571,7 @@ it("builds for `native` what every engine runs", timeout=5minutes):
             ("src/main.hd", program!("prints_ok.hd")),
         ],
     )
-    for how in [["--engine", "native"], ["--engine=native", "--release"]]:
+    for how in [["--engine", "native"], ["--engine=native", "--release", "--format", "native"]]:
         exits(&at.hd!(["build", how...]), 0)
     for (engine, module) in [
         ("native", "build/debug/shop.wasm"),
@@ -616,10 +620,41 @@ it("compiles no function in a warm run", timeout=10minutes):
     exits(&edited, 1)
     assert(edited.stdout.contains("1 failed"), edited.stdout)
     assert(
-        events.any(fn(event): event.starts_with("native test: compiled 1, reused ")),
+        events.any(fn(event): event.starts_with("native: compiled 1, reused ")),
         "${debug(&events)}",
     )
     assert_equal(code_packs!(&at).len(), last)
+
+it("compiles only what an edit changed in a run and in a run of a .wasm file", timeout=10minutes):
+    unix("the entries are the owner's through their mode")
+    native()
+    main := program!("engine_parity/code_cache.hd")
+    at := place!("edited", [("hd.toml", prints("shop")), ("src/main.hd", main.clone())])
+    at.own_objects!()
+    for args in [["run"], ["build/debug/shop.wasm"]]:
+        let packs = 0
+        for cents in [250, 251, 252, 250]:
+            at.write!([("src/main.hd", main.replace("250", "$cents"))])
+            exits(&at.hd!(["build", "--engine", "native"]), 0)
+            let (ran, events) = traced!(&at, args.clone())
+            exits(&ran, 0)
+            # Code of the program before the edit would print that one's numbers.
+            total := cents + 425
+            assert_equal(ran.stdout, "tea: $cents\ncake: 425\ntotal $total\n")
+            count := code_packs!(&at).len()
+            if cents == 250 && packs == 0:
+                packs = count
+                continue
+            # An edit back finds the code from before it.
+            most := if cents == 250: 0 else: 2
+            few := [for n in 0..=most => "native: compiled $n, reused "]
+            assert(
+                events.any(fn(event):
+                    few.any(fn(start): event.starts_with(*start))
+                ),
+                "${debug(&args)}, $cents: ${debug(&events)}",
+            )
+            assert_equal(count, packs, "one pack for each program")
 
 # `module.process.environment-edits` and `module.process.current-dir`, on a
 # host program: the child sees the program's environment with the command's

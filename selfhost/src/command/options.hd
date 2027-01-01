@@ -14,14 +14,24 @@ pub enum Command:
     ## `hd FILE`, which has no name.
     File
 
+## The artifact format of `hd build`.
+@derive(Eq, Debug)
+pub enum BuildFormat:
+    ## Default: standalone native executable on `native`, `.wasm` on `node`.
+    Default
+    ## `--format native`: bare `.native` image (for `hd FILE.native` and embedders).
+    Native
+    ## `--format wasm`: portable `.wasm` module (for Node and browsers).
+    Wasm
+
 pub struct Options:
     ## The words that are no option: a NAME or a FILE.
     pub words: List[string] = []
     ## The words after `--`, the program's own (`cli.args.separator`).
     pub args: List[string] = []
     pub release: bool = false
-    ## `--format wasm`: a module for every engine.
-    pub portable: bool = false
+    ## Artifact format of `hd build`: default, `--format native`, or `--format wasm`.
+    pub build_format: BuildFormat = .Default
     pub durable: bool = false
     pub json: bool = false
     pub packages: List[string] = []
@@ -41,7 +51,7 @@ pub fn options(command: Command, list: List[string]) -> Result[Options, string] 
     let mut rest: List[string] = []
     let mut args: List[string] = []
     let release = false
-    let portable = false
+    let build_format = BuildFormat.Default
     let durable = false
     runs := command != .Build
     allowed := match command:
@@ -55,7 +65,10 @@ pub fn options(command: Command, list: List[string]) -> Result[Options, string] 
             args = words.rest()
             break
         if !runs && (word == "--format=wasm" || (word == "--format" && words.take("wasm"))):
-            portable = true
+            build_format = .Wasm
+            continue
+        if !runs && (word == "--format=native" || (word == "--format" && words.take("native"))):
+            build_format = .Native
             continue
         if flags.take(&mut words, word, allowed)?:
             continue
@@ -71,7 +84,7 @@ pub fn options(command: Command, list: List[string]) -> Result[Options, string] 
             words: rest,
             args,
             release,
-            portable,
+            build_format,
             durable,
             json: flags.json,
             packages: flags.packages,
@@ -89,8 +102,10 @@ tests:
     use std.testing.it_each
 
     it_each("each command has its own words", [
-        ("build a.hd --release --format wasm -p x", "a.hd| release portable x"),
-        ("build --format json --format=wasm", "| portable json "),
+        ("build a.hd --release --format wasm -p x", "a.hd| release wasm x"),
+        ("build --format json --format=wasm", "| wasm json "),
+        ("build --format native", "| native "),
+        ("build --format=native --release", "| release native "),
         ("build -- a", "`hd build` has no option `--`"),
         ("build --durable", "`hd build` has no option `--durable`"),
         ("build --cap Clock=true", "`hd build` has no option `--cap`"),
@@ -113,7 +128,8 @@ tests:
                     let mut said = ["${o.words.join(" ")}|${o.args.join(" ")}"]
                     for (given, name) in [
                         (o.release, "release"),
-                        (o.portable, "portable"),
+                        (o.build_format == .Wasm, "wasm"),
+                        (o.build_format == .Native, "native"),
                         (o.durable, "durable"),
                         (o.json, "json"),
                     ]:

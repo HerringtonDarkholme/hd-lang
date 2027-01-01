@@ -119,8 +119,8 @@ that reached them changes.
   the chosen executable's entry module from its reachable items and run
   it under the default profile.
 - **`hd build`:** check the whole package. On errors, stop. Otherwise
-  write `build/debug/NAME.wasm` per executable, or `build/release/` with
-  `--release`.
+  write `build/debug/NAME.wasm` per executable, or a standalone executable at
+  `build/release/NAME` (`NAME.exe` on Windows) with `--release` on `native`.
 - **A library-only package**: `hd build` checks it and writes only its
   cache entries. It writes no `.wasm` file.
 - **A script**: an entry module with top-level statements and no `main`
@@ -502,9 +502,10 @@ Continuing §7.3 at step 4:
 1. Check (§7.5), build the program in the dev pipeline, or with
    `--release` in the optimized pipeline and the release profile, and
    compile it in process; the engine takes each function's machine code
-   from the module's `clpack` entry when an earlier run compiled it
+   from the program's `clpack` entry when an earlier run compiled it
    (docs/compiler/engines-and-test-runner.md §18.2), so a warm run
-   of the same module translates and compiles none. This describes the
+   of the same module translates and compiles none, and a run after an
+   edit only what changed. This describes the
    portable-Wasm path. Built native release artifacts instead map the
    precompiled image without reading Wasm (§20.3); their unsafe
    loading contract is confined to the native-artifact boundary.
@@ -532,9 +533,13 @@ replaces the pinned limit.
 
 - Dev, Node, and explicit `--format wasm` builds write portable Wasm to
   `build/{debug,release}/NAME.wasm`, or `files/STEM.wasm` for `hd build FILE`.
-  Release builds for `native` instead write `.native` native images at those
-  locations. Matching source, manifest, toolchain and engine compatibility
-  keys permit reuse without translation or compilation.
+  Release builds for `native` instead write standalone executables at
+  `build/release/NAME` (`NAME.exe` on Windows) or `files/STEM`, bundling
+  `hd-runtime` (or, for a program that imports no `Http`, `HttpServer` or
+  `Net`, the smaller `hd-runtime-offline`), the `.native` image, resolved grants, and the lazy `frames`
+  panic formatter; `--format native` writes a bare `.native` image in either
+  profile. Matching source, manifest, config, toolchain and engine keys permit
+  reuse without recompilation or repacking.
 - Native images include the metadata needed for imports, exports and source
   positions. Publication replaces the file atomically, preserving existing
   mappings; direct execution loads the open image without copying its code.

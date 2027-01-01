@@ -76,7 +76,7 @@ build() {
     (cd "$package" && "$hd" build --release --engine node --format wasm "$files")
     # From the root, so each path is the one its reader looks for.
     # shellcheck disable=SC2046 # the paths are words
-    (cd "$root" && "$hd" --engine wasmtime "$built/$(basename "$files" .hd).wasm" -- \
+    (cd "$root" && "$hd" --engine native "$built/$(basename "$files" .hd).wasm" -- \
       "target/stages/.$made" $(if [[ -f "$package.texts" ]]; then cat "$package.texts"; else echo "${module#"$root/"}"; fi))
     module="$out/.$made"
   fi
@@ -219,7 +219,7 @@ fi
 sorted_manifest="$(printf '%s' "$manifest_files" | LC_ALL=C sort)"
 manifest_tmp="$(mktemp "$out/.hd-stages.manifest-XXXXXX")"
 # shellcheck disable=SC2086 # stage names have no whitespace
-"$hd" --engine wasmtime "$manifest_bin" -- "$manifest_tmp" "$out" $sorted_manifest
+"$hd" --engine native "$manifest_bin" -- "$manifest_tmp" "$out" $sorted_manifest
 if [[ -f "$out/hd-stages.manifest" ]] && cmp -s "$manifest_tmp" "$out/hd-stages.manifest"; then
   rm -f "$manifest_tmp"
 else

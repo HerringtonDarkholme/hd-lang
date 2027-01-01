@@ -18,7 +18,15 @@ pub(crate) mod native;
 pub(crate) mod routing;
 pub(crate) mod spawned;
 pub(crate) mod streams;
+#[cfg(feature = "compiler")]
 pub(crate) mod test_child;
+#[cfg(not(feature = "compiler"))]
+pub(crate) mod test_child {
+    pub(crate) enum Found {
+        Ready(crate::codec::Enc),
+        Process(Box<super::native::Request>),
+    }
+}
 
 /// `Process.run`'s `.start`, or its `.finish` when `finish`.
 pub(crate) fn call(
@@ -67,6 +75,7 @@ pub(crate) fn call(
     let b = bytes(caller, params, 0)?;
     let host = caller.data_mut();
     let call = crate::abi::Command::dec(&mut Dec::new(&b))?;
+    #[cfg(feature = "compiler")]
     let found = match &host.environment {
         Some(environment) if host.testing.is_some() => {
             test_child::find(&b, &host.grants, environment, &host.env_overlay)?
@@ -80,6 +89,14 @@ pub(crate) fn call(
                     test_child::Found::Process(request)
                 }
             }
+        }
+    };
+    #[cfg(not(feature = "compiler"))]
+    let found = match native::start(&b, &host.grants, None)? {
+        native::Start::Refused(encoded) => test_child::Found::Ready(encoded),
+        native::Start::Run(mut request) => {
+            request.inherit_environment(&host.env_overlay);
+            test_child::Found::Process(request)
         }
     };
     if let test_child::Found::Ready(encoded) = found {
@@ -99,6 +116,7 @@ pub(crate) fn call(
                 native::not_run(&name, error)
             })
         }
+        #[cfg(feature = "compiler")]
         test_child::Found::Instance(mut named) => {
             let deadline = host.deadline();
             let work = async move {

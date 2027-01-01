@@ -83,7 +83,7 @@ impl Consent:
                 .None => ()
         found.ok_or(.None)
 
-    fn of(&self, trait_: &Interface) -> Result[string, Report]:
+    pub fn of(&self, trait_: &Interface) -> Result[string, Report]:
         name := trait_.identity.text()
         first := trait_.selectors.first()
         self.given(&trait_.selectors)

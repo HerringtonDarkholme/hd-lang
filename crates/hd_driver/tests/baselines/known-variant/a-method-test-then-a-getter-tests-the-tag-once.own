@@ -177,7 +177,7 @@ pub fn main() -> void $ Console:
 >   %58 = Prim Mul wraps [%35 %56] : i64
 >   %59 = Prim Mul wraps [%58 3:i64] : i64
 >   %60 = Block %59 : i64
->   %61 = Unreachable  : never
+>   %79 = Unreachable  : never
 >   %80 = Block - : i64
 >   %81 = If 1:bool [%60 %80] : i64
 >   %82 = Break L3 %81 : never
@@ -185,7 +185,7 @@ pub fn main() -> void $ Console:
 >   %84 = Scope %83 [] : i64
 >   %85 = Drop [$7] : ()
 >   %86 = Call std/console/println[i64] (%84) : ()
->   %165 = Block - : ()
+>   %168 = Block - : ()
     println(area(.Rect(1, 2)))
 >   %87 = Block - : ()
 >   %88 = Block - : ()
@@ -193,14 +193,16 @@ pub fn main() -> void $ Console:
 >   %101 = Block - : ()
 >   %102 = Unreachable  : never
 >   %144 = Block - : i64
->   %156 = Block - : ()
->   %157 = Block - : ()
->   %158 = Prim Select [0:bool 1:i64 0:i64] : i64
->   %159 = Block %158 : i64
->   %160 = If 0:bool [%144 %159] : i64
->   %161 = Break L0 %160 : never
->   %162 = Block - : i64
->   %163 = Scope %162 [] : i64
->   %164 = Call std/console/println[i64] (%163) tail : ()
+>   %145 = Block - : ()
+>   %146 = Block - : ()
+>   %159 = Block - : ()
+>   %160 = Block - : ()
+>   %161 = Prim Select [0:bool 1:i64 0:i64] : i64
+>   %162 = Block %161 : i64
+>   %163 = If 0:bool [%144 %162] : i64
+>   %164 = Break L0 %163 : never
+>   %165 = Block - : i64
+>   %166 = Scope %165 [] : i64
+>   %167 = Call std/console/println[i64] (%166) tail : ()
 >   storage sub 0: $7 slot
 >   summary kept [] writes

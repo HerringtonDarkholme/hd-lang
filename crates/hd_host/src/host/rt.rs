@@ -153,10 +153,20 @@ pub(super) fn rt(
         // `cli.test.durable`); any other run runs it in place.
         Rt::StepMode => {
             let host = caller.data();
+            let has_test_steps = {
+                #[cfg(feature = "compiler")]
+                {
+                    host.test_steps.is_some()
+                }
+                #[cfg(not(feature = "compiler"))]
+                {
+                    false
+                }
+            };
             Ret::int(if host.in_step {
                 2
             } else {
-                i64::from(host.durable.is_some() || host.test_steps.is_some())
+                i64::from(host.durable.is_some() || has_test_steps)
             })
         }
         Rt::Step { finish } => return crate::steps::call(finish, caller, params),
@@ -188,11 +198,17 @@ pub(super) fn prim(
         // holds its site, goes to the case's state in an update run.
         Prim::SnapshotUpdate => {
             let t = text(caller, params, 0)?;
+            #[cfg(feature = "compiler")]
             let recorded = caller
                 .data()
                 .testing
                 .as_ref()
                 .is_some_and(|state| state.record_snapshot(t));
+            #[cfg(not(feature = "compiler"))]
+            let recorded = {
+                let _ = t;
+                false
+            };
             Ret::int(i64::from(recorded))
         }
     })

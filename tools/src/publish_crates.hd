@@ -52,7 +52,7 @@ let LARGEST: u64 = 10_485_760
 # has it: together they are above `LARGEST`. The other stages are the page's
 # and those that only tests run.
 let STAGED: List[(string, List[string])] = [
-    ("hd_stages", ["front", "hd", "driver", "durable", "host_abi", "cache"]),
+    ("hd_stages", ["front", "hd", "driver", "durable", "frames", "host_abi", "cache"]),
     ("hd_stages_code", ["opt", "code"]),
 ]
 
@@ -355,6 +355,69 @@ pub fn main() -> void \$ Console:
     compiled := work.join("cache/native/stages")
     if stat!(compiled).map_err(fn(error): ToolError.Host("$error"))?.is_some():
         return .Err(.Host("a first run made images in $compiled that cargo install did not make"))
+    pkg_dir := elsewhere.join("standalone-pkg")
+    create_dir_all!(pkg_dir.join("src")).map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(
+        pkg_dir.join("hd.toml"),
+        "[package]\nname = \"standalone-smoke\"\n\n[capabilities]\nConsole = true\n",
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(pkg_dir.join("src/main.hd"), source).map_err(fn(error): ToolError.Host("$error"))?
+    built := execute!(pkg_dir, [string(hd), "build", "--release"], run_env.clone())?
+    if built.status != .Some(0):
+        return .Err(
+            .Host(
+                "the installed hd failed to build a standalone executable: ${built.stderr}${built.stdout}",
+            ),
+        )
+    exe_name := if string(hd).ends_with(".exe"): "standalone-smoke.exe" else: "standalone-smoke"
+    standalone := pkg_dir.join("build/release/$exe_name")
+    ran_exe := execute!(elsewhere, [string(standalone)], [("PATH", .Some(""))])?
+    if ran_exe.status != .Some(0) || ran_exe.stdout != "true\n":
+        return .Err(
+            .Host(
+                "the built standalone executable did not run without hd: ${ran_exe.stderr}${ran_exe.stdout}",
+            ),
+        )
+    panic_dir := elsewhere.join("standalone-panic")
+    create_dir_all!(panic_dir.join("src")).map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(
+        panic_dir.join("hd.toml"),
+        "[package]\nname = \"boom\"\n\n[capabilities]\nConsole = true\n",
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(
+        panic_dir.join("src/main.hd"),
+        "fn explode() -> void:\n    panic(\"kaboom\")\n\npub fn main() -> void \$ Console:\n    explode()\n",
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    built_panic := execute!(panic_dir, [string(hd), "build", "--release"], run_env.clone())?
+    if built_panic.status != .Some(0):
+        return .Err(
+            .Host(
+                "the installed hd failed to build a panicking standalone executable: ${built_panic.stderr}${built_panic.stdout}",
+            ),
+        )
+    boom_name := if string(hd).ends_with(".exe"): "boom.exe" else: "boom"
+    boom_exe := panic_dir.join("build/release/$boom_name")
+    ran_boom := execute!(elsewhere, [string(boom_exe)], [("PATH", .Some(""))])?
+    if (
+        ran_boom.status != .Some(3)
+        || !ran_boom.stderr.contains("kaboom")
+        || !ran_boom.stderr.contains("src/main.hd:")
+        || !ran_boom.stderr.contains("explode")
+    ):
+        return .Err(
+            .Host(
+                "the panicking standalone executable must exit 3 with named frames (got ${debug(ran_boom.status)}): ${ran_boom.stderr}",
+            ),
+        )
+    if stat!(compiled).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+        return .Err(
+            .Host(
+                "building standalone executables made stage images in $compiled that cargo install did not make",
+            ),
+        )
     marker := "## Quote text for literal use in a regular expression."
     if (
         string::from_utf8_lossy(read_bytes!(hd).map_err(fn(error): ToolError.Host("$error"))?)
@@ -437,7 +500,7 @@ pub fn run!(
         [
             env("HD").unwrap_or("hd"),
             "--engine",
-            "wasmtime",
+            "native",
             string(root.join("target/stages/build/stages_manifest.wasm")),
             "--",
             "--version",

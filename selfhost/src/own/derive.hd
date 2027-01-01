@@ -8,7 +8,9 @@
 ## down to what holds, so no decision depends on the order of the reads.
 ##
 ## A **binding** is a local whose one `Store` is of a read that borrows: it
-## owns nothing, its drops go and it leaves the exit set. A parameter its
+## owns nothing, its drops go and it leaves the exit set. So is a **cursor**
+## (`pkg.own.cursors`), a local that several stores fill, where nothing
+## changes any link of the structure it walks. A parameter its
 ## caller keeps stays unowned while no read of it keeps a count. A read
 ## whose reader needs a count and that could move does so instead: the count
 ## then costs nothing.
@@ -21,8 +23,10 @@
 ## Rust counts what each round decided only in the next, one link of a chain
 ## a round.
 ##
-## Cost: the backward walk over a bit a candidate; the links that meet each
-## write; and a sweep a round over the candidates.
+## Cost: the backward walk over a bit a candidate and one a family of
+## cursors; the links that meet each write; and a sweep a round over the
+## candidates.
+use std.cmp.min
 use pkg.own.cx.{OwnCx, Pass}
 use pkg.own.derive_facts.{Facts, facts_of}
 use pkg.own.derive_source.{Source, Sources, Through, Walker, sources, walker}
@@ -37,8 +41,8 @@ use pkg.own.shape.{
     borrowed_alias,
     dyn_view,
     is_borrow,
-    parameter_join_reads,
-    parameter_join_with,
+    joined_reads,
+    joined_reads_with,
     provider_ref,
 }
 use pkg.own.shared.Shared
@@ -48,6 +52,7 @@ use pkg.tir.body.{
     KIND_DEFAULT,
     KIND_DERIVE_INSTANCE,
     KIND_FN,
+    L_PARAM,
     PROJ_DEREF,
     PROJ_KIND,
     READ_BORROW,
@@ -98,6 +103,14 @@ struct Crossing:
     rooms: u32 = EMPTY
     suspended: u32 = EMPTY
     single: u32
+    # The bits whose source no write to this frame reaches, and of those the
+    # ones in counted objects alone (`Sources.traced`, `Sources.lent`).
+    traced: u32
+    objects: u32
+    # The first store into a family's cursors, before which the family's bit
+    # is dead, in order; and per family, whether a write changed its roots.
+    firsts: List[(u32, u32)]
+    broken: List[bool]
     relied: u32 = EMPTY
     sets: BitArena = bit_arena(0)
     exclusive: List[Exclusive] = []
@@ -150,37 +163,68 @@ impl Crossing:
             if tag == READ || tag == REF || tag == STORE:
                 match view(b, b.a[i]).local():
                     .Some(l) =>
-                        if f.l[usize(l)].bit != NONE:
+                        if f.l[usize(l)].filled():
                             out[i] = true
                     .None => pass
             for k in ops.at(i):
                 v := usize(ops.uses[k].value)
                 root := f.reference_roots[v]
-                if f.v[v].bit != NONE || root != NONE && f.l[usize(root)].bit != NONE:
+                if f.v[v].bit != NONE || root != NONE && f.l[usize(root)].filled():
                     out[i] = true
+        for (join, _) in &f.joined:
+            out[usize(*join)] = true
         out
 
+    # Bit `bit` is live, and the structure its source walks.
+    fn lives(&self, s: &mut BitArena, live: usize, bit: u32) -> void:
+        s.set(live, bit, true)
+        if usize(bit) < self.f.bits.len():
+            family := self.s.family(&self.f, usize(bit))
+            if family != NONE:
+                s.set(live, word(self.f.bits.len()) + family, true)
+
+    # The bit that a use of local `l` keeps live, or `NONE`.
+    fn local_bit(&self, l: u32) -> u32:
+        x := &self.f.l[usize(l)]
+        if x.cursor == NONE:
+            return x.bit
+        self.f.bit_of_family(x.cursor)
+
     # Bit `bit`'s source changed, or crossed the `Drop` of what `dropped`
-    # names, `levels` bindings up.
-    fn note(&mut self, bit: u32, dropped: u32, levels: u32) -> void:
-        if dropped != NONE:
+    # names, `levels` bindings up. A `Store` that fills a cursor anew
+    # (`fills`) changes nothing for what was loaded from it, nor one that fills
+    # any binding for a family, which lives on what the binding named and not
+    # on its name.
+    fn note(&mut self, bit: u32, dropped: u32, levels: u32, fills: bool) -> void:
+        n := self.f.bits.len()
+        family := usize(bit) >= n
+        let over = family || !fills
+        if !over && self.f.l[usize(dropped) - self.n].cursor != NONE:
+            over = self.s.loaded[usize(bit)]
+        if dropped != NONE && over:
             self.crossed.push((bit, dropped, levels))
+        else if family:
+            self.broken[usize(bit) - n] = true
         else if levels < self.f.bits[usize(bit)].levels:
             self.f.bits[usize(bit)].levels = levels
 
     # The change at every live read below `bit`, whose sources go on
     # through it, one binding further each time one leads to it.
-    fn note_kids(&mut self, bit: u32, dropped: u32, s: &BitArena, live: usize) -> void:
+    fn note_kids(&mut self, bit: u32, dropped: u32, fills: bool, s: &BitArena, live: usize) -> void:
         self.stack.push((bit, 0))
         while true:
             let .Some((at, levels)) = self.stack.pop() else:
                 break
             for k in self.s.kids.from(usize(at))..self.s.kids.to(usize(at)):
-                kid := self.s.kids.items[k]
+                kid := self.s.kid[usize(self.s.kids.items[k])]
+                if usize(kid) >= self.f.bits.len():
+                    if s.get(live, kid):
+                        self.note(kid, dropped, 0, fills)
+                    continue
                 through := self.f.bits[usize(kid)].stop != NONE
                 below := if through: levels + 1 else: levels
                 if s.get(live, kid):
-                    self.note(kid, dropped, below)
+                    self.note(kid, dropped, below, fills)
                 self.stack.push((kid, below))
 
     # What instruction `i` may change, against every live read.
@@ -201,6 +245,8 @@ impl Crossing:
             # nothing, so it changes no read of one counted address.
             if e.trivial:
                 s.subtract(left, self.single)
+            if e.room != .No:
+                s.subtract(left, if e.room == .Own: self.traced else: self.objects)
             if e.through != NONE:
                 cut(s, left, self.f.v[usize(e.through)].bit)
             # A write through one exclusive reference reaches what no other
@@ -215,6 +261,8 @@ impl Crossing:
                 self.memory = s.absorb(self.memory, left)
         if e.may:
             s.copy(left, live)
+            if e.confined:
+                s.subtract(left, self.traced)
             callee := if e.callee == NONE: NONE else: self.f.v[usize(e.callee)].bit
             # The call cannot change its own callee; its exclusive copy,
             # which lends it, still relies on the parameter.
@@ -253,12 +301,20 @@ impl Crossing:
         capture := self.f.capture_drops.at(i)
         let dropped = NONE
         let local = false
+        let fills = false
         match w.dropped:
             .Nothing => pass
             .Value(v) => dropped = v
             .Local(l) =>
                 dropped = word(self.n) + l
                 local = true
+            .Filled(l) =>
+                # A new name for a cursor: its own family lives on the links,
+                # and what was loaded from it needs no place.
+                if self.f.l[usize(l)].cursor != NONE && !self.s.named.contains(&l):
+                    return
+                dropped = word(self.n) + l
+                fills = true
         key := usize(w.key)
         for r in self.s.keys.from(key)..self.s.keys.to(key):
             let (bit, link) = self.s.rows[usize(self.s.keys.items[r])]
@@ -270,7 +326,12 @@ impl Crossing:
             direct := w.direct && steps_meet(paths, at, at + link.own, steps, w.start, end)
             # A child's place goes on below this one's, so it is reached
             # wherever this one is.
-            kids := (direct || reaches) && self.s.kids.from(usize(bit)) < self.s.kids.to(usize(bit))
+            reads := usize(bit) < self.f.bits.len()
+            kids := (
+                (direct || reaches)
+                && reads
+                && self.s.kids.from(usize(bit)) < self.s.kids.to(usize(bit))
+            )
             hit := direct || reaches && (w.cut == NONE || word(link.len) > w.cut)
             if !hit && !kids:
                 # `(*p).a` and `(*p).b` are disjoint, as in rustc's
@@ -281,9 +342,9 @@ impl Crossing:
             if local && capture.preserves(link.own > 0 && steps_deref(paths[at])):
                 continue
             if hit && s.get(live, bit):
-                self.note(bit, dropped, 0)
+                self.note(bit, dropped, 0, fills)
             if kids:
-                self.note_kids(bit, dropped, s, live)
+                self.note_kids(bit, dropped, fills, s, live)
 
 fn steps_deref(w: u32) -> bool:
     w & PROJ_KIND == PROJ_DEREF
@@ -303,15 +364,21 @@ impl Backward for Crossing:
             if self.record:
                 self.f.bits[usize(bit)].seen = true
             s.set(live, bit, false)
+        if !self.f.joined.is_empty():
+            for k in self.f.joined.get(&x).map(fn(bits): bits.clone()).unwrap_or([]):
+                s.set(live, k, false)
 
     fn uses(&mut self, b: &Body, v: u32, s: &mut BitArena, live: usize) -> void:
         if is_const(v):
             return
         if self.f.v[usize(v)].bit != NONE:
-            s.set(live, self.f.v[usize(v)].bit, true)
+            self.lives(s, live, self.f.v[usize(v)].bit)
+        if !self.f.joined.is_empty():
+            for k in self.f.joined.get(&v).map(fn(bits): bits.clone()).unwrap_or([]):
+                self.lives(s, live, k)
         root := self.f.reference_roots[usize(v)]
-        if root != NONE && self.f.l[usize(root)].bit != NONE:
-            s.set(live, self.f.l[usize(root)].bit, true)
+        if root != NONE && self.local_bit(root) != NONE:
+            self.lives(s, live, self.local_bit(root))
 
     fn reads(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
         i := usize(x)
@@ -321,14 +388,20 @@ impl Backward for Crossing:
         if tag == STORE:
             self.change_at(i, tag, s, live)
         if tag == READ || tag == REF || tag == STORE:
-            match view(b, b.a[i]).local():
+            p := view(b, b.a[i])
+            match p.local():
                 .Some(l) =>
-                    if self.f.l[usize(l)].bit != NONE:
-                        s.set(live, self.f.l[usize(l)].bit, true)
+                    fills := tag == STORE && p.whole() && self.f.l[usize(l)].cursor != NONE
+                    if self.local_bit(l) != NONE && !fills:
+                        self.lives(s, live, self.local_bit(l))
                 .None => pass
+            let at = self.firsts.partition_point(fn(x: &(u32, u32)) -> bool: x._0 < word(i))
+            while at < self.firsts.len() && self.firsts[at]._0 == word(i):
+                s.set(live, self.firsts[at]._1, false)
+                at += 1
         let k = self.root_uses.partition_point(fn(u: &(u32, u32)) -> bool: u._0 < x)
         while k < self.root_uses.len() && self.root_uses[k]._0 == x:
-            s.set(live, self.root_uses[k]._1, true)
+            self.lives(s, live, self.root_uses[k]._1)
             k += 1
         if tag != STORE:
             self.change_at(i, tag, s, live)
@@ -348,23 +421,24 @@ pub fn run(
     frame_uses := frame_reference_uses(b, topo, cx, at)
     ops := at.operands(b)
     let mut f = facts_of(b, topo, cx, pool, &constructors, ops)
+    let mut w = walker()
+    let mut s = sources(b, cx, &mut f, &mut w)
     let mut root_uses: List[(u32, u32)] = []
-    if f.l.any(fn(l): l.bit != NONE):
+    kept := [for l in &f.l => if l.cursor == NONE: l.bit else: f.bit_of_family(l.cursor)]
+    if kept.any(fn(bit): *bit != NONE):
         let mut found: List[FrameUse] = []
-        wanted := f.l.map(fn(l) -> bool: l.bit != NONE)
+        wanted := kept.map(fn(bit) -> bool: *bit != NONE)
         roots(b, cx, &wanted, at, &mut found)
         for u in &found:
             # A use through raw addresses alone blocks no move.
-            bit := f.l[usize(u.local)].bit
+            bit := kept[usize(u.local)]
             if bit != NONE && !u.drop_only && b.tags[usize(u.inst)] != DROP:
                 root_uses.push((u.inst, bit))
         root_uses.sort()
         root_uses.dedup()
-    let mut w = walker()
-    let mut s = sources(b, cx, &mut f, &mut w)
     writes := index_writes(b, cx, pool, &f, &mut w, &frame_uses)
     bits := f.bits.len()
-    let mut states = flow(bits)
+    let mut states = flow(bits + s.families.len())
     s.fold_all(&f, &.EveryBinding)
     # Each exclusive parameter, its local and the reads reached.
     let mut params: List[(u32, u32)] = []
@@ -386,6 +460,24 @@ pub fn run(
     for k in 0..bits:
         if s.single[k]:
             single.push(word(k))
+    # A link is one address, in a field that no store of a value without a
+    # counted leaf overwrites.
+    for k in 0..s.families.len():
+        single.push(word(bits + k))
+    let mut traced: List[u32] = []
+    let mut objects: List[u32] = []
+    for k in 0..bits + s.families.len():
+        if s.traced[k]:
+            traced.push(word(k))
+        if s.traced[k] && !s.lent[k]:
+            objects.push(word(k))
+    let mut firsts: List[(u32, u32)] = []
+    for k in 0..s.families.len():
+        let first = NONE
+        for c in &s.families[k]:
+            first = min(first, f.cursors[usize(*c)].first)
+        firsts.push((first, word(bits + k)))
+    firsts.sort()
     let mut exclusive: List[Exclusive] = []
     for x in 0..params.len():
         own := every[x].filter(fn(k: &u32) -> bool: s.eff[usize(*k)].excl._1 != NONE)
@@ -398,11 +490,16 @@ pub fn run(
                 own: states.arena.hold_bits(&own),
             },
         )
+    broken := List::filled(s.families.len(), false)
     let mut walk = Crossing {
         f,
         s,
         writes,
         single: states.arena.hold_bits(&single),
+        traced: states.arena.hold_bits(&traced),
+        objects: states.arena.hold_bits(&objects),
+        firsts,
+        broken,
         exclusive,
         root_uses,
         n: b.len(),
@@ -435,6 +532,8 @@ struct Solve:
     taken: List[bool]
     # The crossed drops of each bit.
     crossed: Rows
+    # Per family of cursors, whether it owns its counts after all.
+    owns: List[bool]
     sweeps: usize = 0
     work: usize = 0
 
@@ -447,12 +546,13 @@ fn solve(b: &Body, topo: &Topology, cx: *dyn OwnCx, walk: Crossing) -> Derived:
         taker: [for i in 0..b.len() => may_take(b, cx, &walk.f, i)],
         taken: List::filled(b.len(), false),
         crossed: buckets(0, &[]),
+        owns: List::filled(walk.s.families.len(), false),
         w: walk,
     }
     t.w.crossed.sort()
     t.w.crossed.dedup()
     bits := [for (bit, _, _) in &t.w.crossed => bit]
-    t.crossed = buckets(t.w.f.bits.len(), &bits)
+    t.crossed = buckets(t.w.f.bits.len() + t.owns.len(), &bits)
     t.start(b)
     # Bindings settle first: a read through one depends on how it ended.
     for all in [false, true]:
@@ -475,16 +575,51 @@ impl Solve:
     # it lived.
     fn changed(&self, k: u32) -> bool:
         w := &self.w
-        e := &w.s.eff[usize(k)]
-        calls := if e.excl._1 != NONE: w.sets.has(w.kept, k) else: w.sets.has(w.calls, k)
         level := w.f.bits[usize(k)].levels
+        level != NONE && level <= w.s.levels[usize(k)] || self.changed_over(k, k)
+
+    # Whether what bit `k`'s source reads changed while bit `over` lived.
+    fn changed_over(&self, k: u32, over: u32) -> bool:
+        w := &self.w
+        e := &w.s.eff[usize(k)]
+        lent := k == over && e.excl._1 != NONE
+        calls := if lent: w.sets.has(w.kept, over) else: w.sets.has(w.calls, over)
         (
             !e.known
-            || level != NONE && level <= w.s.levels[usize(k)]
             || e.heap && !e.frozen && calls
-            || (e.heap || e.behind) && !e.frozen && !e.room && w.sets.has(w.reached, k)
-            || e.room && (w.sets.has(w.memory, k) || w.sets.has(w.rooms, k))
-            || !e.frame && w.sets.has(w.suspended, k)
+            || (e.heap || e.behind) && !e.frozen && !e.room && w.sets.has(w.reached, over)
+            || e.room && (w.sets.has(w.memory, over) || w.sets.has(w.rooms, over))
+            || !e.frame && w.sets.has(w.suspended, over)
+        )
+
+    # Lets go of the families of cursors that own their counts after all: a
+    # read that fills one holds its count, a write reaches a link or a root's
+    # place, or it crosses the end of what does own. Whether any did.
+    fn cursors(&mut self, b: &Body) -> bool:
+        let any = false
+        for k in 0..self.owns.len():
+            over := word(self.w.f.bits.len() + k)
+            if self.owns[k] || !self.owned_family(b, k, over):
+                continue
+            self.owns[k] = true
+            any = true
+            for c in self.w.s.families[k].clone():
+                local := usize(self.w.f.cursors[usize(c)].local)
+                self.w.f.l[local].unowned = false
+                for bit in self.w.f.cursors[usize(c)].reads.clone():
+                    r := usize(self.w.f.bits[usize(bit)].read)
+                    if self.w.f.v[r].borrows:
+                        self.hold(b, r)
+        any
+
+    fn owned_family(&self, b: &Body, k: usize, over: u32) -> bool:
+        if self.w.broken[k] || !self.crossed_ok(b, over):
+            return true
+        self.w.s.families[k].any(fn(c) -> bool:
+            self.w.f.cursors[usize(*c)].reads.any(fn(bit) -> bool:
+                r := usize(self.w.f.bits[usize(*bit)].read)
+                !self.w.f.v[r].borrows || self.changed_over(*bit, over)
+            )
         )
 
     # The state from which the sweeps go down: every read borrows that may
@@ -522,6 +657,9 @@ impl Solve:
             if bit != NONE:
                 read := usize(self.w.f.bits[usize(bit)].read)
                 self.w.f.l[l].unowned = self.w.f.v[read].borrows
+        # A cursor owns nothing until a family is let go of (`cursors`).
+        for c in &self.w.f.cursors:
+            self.w.f.l[usize(c.local)].unowned = true
         for i in 0..b.len():
             if !self.w.f.v[i].borrows:
                 self.count(b, i)
@@ -559,13 +697,13 @@ impl Solve:
         n := self.w.s.order.len()
         for i in 0..n:
             _ := self.check(b, self.w.s.order[n - 1 - i], all)
-        let more = false
+        let more = self.cursors(b)
         for i in 0..n:
             k := self.w.s.order[i]
             self.w.s.fold(&self.w.f, usize(k), &.Borrowing)
             if self.check(b, k, all):
                 more = true
-        more
+        self.cursors(b) || more
 
     # How the signature of `b` passes its parameter `l`.
     fn received(&self, b: &Body, l: usize) -> Pass:
@@ -612,7 +750,7 @@ impl Solve:
     fn crossed_ok(&self, b: &Body, k: u32) -> bool:
         for at in self.crossed.from(usize(k))..self.crossed.to(usize(k)):
             let (_, what, levels) = self.w.crossed[usize(self.crossed.items[at])]
-            if levels > self.w.s.levels[usize(k)]:
+            if usize(k) < self.w.f.bits.len() && levels > self.w.s.levels[usize(k)]:
                 continue
             i := usize(what)
             if i >= b.len():
@@ -640,7 +778,10 @@ impl Solve:
         needed := (
             self.taken[r]
             || x.alias != NONE && self.taken[usize(x.alias)]
-            || bind != NONE && self.w.f.l[usize(bind)].kept > 0
+            || bind != NONE && self.w.f.l[usize(bind)].cursor == NONE && self.w
+                .f
+                .l[usize(bind)]
+                .kept > 0
         )
         let moves = false
         let owns = false
@@ -749,7 +890,7 @@ impl Solve:
                 continue
             if self.w.f.l[usize(local)].kept != 0:
                 continue
-            let .Some(reads) = parameter_join_with(
+            let .Some(reads) = joined_reads_with(
                 b,
                 word(i),
                 fn(v): self.w.f.v[usize(v)].uses <= 1
@@ -781,7 +922,10 @@ impl Solve:
         let mut out: List[(u32, bool)] = []
         for read in reads:
             r := usize(*read)
-            p := view(b, b.a[r]).local()?
+            at := view(b, b.a[r])
+            p := at.local()?
+            if !at.whole() || b.local_flags[usize(p)] & L_PARAM == 0:
+                return .None
             x := self.w.f.l[usize(p)]
             ty := b.ty[r]
             if (
@@ -900,7 +1044,7 @@ impl Derived:
         if x.bit != NONE:
             if self.facts.v[usize(self.facts.bits[usize(x.bit)].read)].borrows:
                 return true
-        match parameter_join_reads(b, v):
+        match joined_reads(b, v):
             .Some(reads) =>
                 reads.all(fn(r) -> bool: self.facts.v[usize(*r)].borrows)
             .None => false

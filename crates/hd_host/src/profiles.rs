@@ -98,6 +98,15 @@ const FIXTURES: [(RuntimeProfile, &str, &str, Method, Option<bool>); 15] = {
     ]
 };
 
+/// The `(module, name)` of a fixture import, for error reporting without
+/// retaining per-import strings on the happy path.
+pub(crate) fn import_name(method: Method, finish: bool) -> (&'static str, &'static str) {
+    FIXTURES
+        .iter()
+        .find(|f| f.3 == method && f.4.unwrap_or(false) == finish)
+        .map_or(("hd:fixture", ""), |f| (f.1, f.2))
+}
+
 /// A fixture method's one call, or its `.start`, or its `.finish` when
 /// `finish`. A waiting method's `.start` completes during the call
 /// (`tick`), or is a reactor operation that completes at its next poll
@@ -171,7 +180,7 @@ pub(crate) fn call(
     })
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Method {
     GaugeLevel,
     Character,

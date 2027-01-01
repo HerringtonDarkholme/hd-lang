@@ -29,6 +29,22 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `--engine wasmtime` and `HD_ENGINE=wasmtime` are errors, as v0.0.17 said
+  (`cli.engine.native.rules`, #3384). To migrate, write `native`, or leave the
+  flag out.
+- `hd FILE.cwasm` is no longer a way to run a native image (#3384). To migrate,
+  build again with `hd build --release`, which writes `NAME.native`. A program
+  that hd 0.0.16 installed as a native image says to install it again.
+- `hd build --release` on the `native` engine now writes a standalone native
+  executable (`build/release/NAME`, with `.exe` on Windows) instead of
+  `build/release/NAME.native` (`cli.build.artifact.native`, #3384). Debug
+  `hd build` continues to write `build/debug/NAME.wasm`. The standalone
+  executable bundles the small `hd-runtime` stub, the compiled `.native` image,
+  the package's resolved capability grants, and a lazy panic line-table
+  formatter, and runs directly without `hd` installed. Pass `--format native`
+  to write a bare `.native` image (for `hd FILE.native` or Rust embedders) or
+  `--format wasm` to write a portable `.wasm` module.
+
 ## v0.0.17 — 2026-12-31
 
 - `hd build --release --engine native` and `hd install --engine native` now

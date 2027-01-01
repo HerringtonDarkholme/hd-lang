@@ -75,6 +75,35 @@ impl NativeInstance {
         &self.engine
     }
 
+    /// Runs every side-effecting host drop (stdout/stderr flush and writer
+    /// join, reactor shutdown, open files, temp directories, child process
+    /// groups, C/native provider handles, sockets, and signal/cancel cleanup),
+    /// while leaving the OS virtual-memory mappings (guest heaps, fiber stack,
+    /// tables, and executable code mapping) for immediate process exit to
+    /// reclaim in one kernel teardown.
+    pub(crate) fn finish_for_exit(self) {
+        let Self {
+            store,
+            engine,
+            report,
+            init,
+            instance,
+            poll,
+            wake,
+            cancel,
+            abandon,
+            cleanup,
+            linker,
+            ..
+        } = self;
+        let mut host = store.into_data_leaking_vm();
+        host.drain_output();
+        drop(host);
+        std::mem::forget((
+            engine, report, init, instance, poll, wake, cancel, abandon, cleanup, linker,
+        ));
+    }
+
     pub(crate) fn stopped(store: Store<Host>, engine: Arc<hd_engine::Engine>) -> Self {
         Self {
             store,

@@ -1,0 +1,6 @@
+use std.net.{Net, listen}
+
+pub fn main!() -> void $ Console + Net:
+    match listen!("127.0.0.1", 0):
+        .Ok(_) => println("LISTENING")
+        .Err(e) => println("ERR:$e")

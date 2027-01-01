@@ -9,7 +9,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $by_key (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (param $t1 i32) (param $t2 i32) (result i32 i32 i32 i32 i32 i64) (local $t0 i32)
+  (func $by_key (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.first i32) (param $m.seed i64) (param $t1 i32) (param $t2 i32) (result i32 i32 i32 i32 i32 i32 i64) (local $t0 i32)
     ;; 23 |     let mut out = m
     global.get $stack
     global.get $stack_limit
@@ -53,6 +53,9 @@
     local.get $m.used
     i32.store $heap offset=48
     local.get $t0
+    local.get $m.first
+    i32.store $heap offset=52
+    local.get $t0
     local.get $m.seed
     i64.store $heap offset=32
     ;; 24 |     reward(&mut out[&k], 10)
@@ -89,6 +92,8 @@
     i32.load $heap offset=44
     local.get $t0
     i32.load $heap offset=48
+    local.get $t0
+    i32.load $heap offset=52
     local.get $t0
     i64.load $heap offset=32
     ;; 23 |     let mut out = m

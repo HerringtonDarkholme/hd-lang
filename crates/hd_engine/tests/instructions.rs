@@ -314,6 +314,9 @@ fn cases() -> Vec<(String, Body, Option<ValType>)> {
         I32,
         vec![
             I::I8x16Bitmask,
+            I::I16x8Bitmask,
+            I::I32x4Bitmask,
+            I::I64x2Bitmask,
             I::I8x16AllTrue,
             I::I32x4AllTrue,
             I::V128AnyTrue,

@@ -200,85 +200,38 @@
       i32.store $heap offset=12
     end
   )
-  (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $x.0 i32) (local $x.1 i32)
-    ;; 12 |     let mut x = a
-    block
-      local.get $a.0
-      local.get $a.1
-      local.set $x.1
-      local.set $x.0
-      i32.const 0
-      local.set $a.0
-      i32.const 0
-      local.set $a.1
-    ;; 13 |     let mut y = b
-      local.get $b.0
-      local.get $b.1
-      local.set $a.0
-      local.set $a.1
-      i32.const 0
-      local.set $b.0
-      i32.const 0
-      local.set $b.1
+  (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $x.0 i32) (local $t0 i32)
     ;; 14 |     (x, y) = (y, x)
-      local.get $x.0
-      local.get $x.1
-      local.set $b.0
-      local.set $b.1
-      i32.const 0
-      local.set $x.0
-      i32.const 0
-      local.set $x.1
-      local.get $a.1
-      local.get $a.0
-      local.set $x.1
-      local.tee $x.0
+    local.get $a.1
+    local.set $t0
+    ;; 13 |     let mut y = b
+    local.get $b.0
+    ;; 14 |     (x, y) = (y, x)
+    local.get $b.1
+    local.tee $a.1
     ;; 15 |     x + y
-      local.get $x.1
-      local.set $a.0
-      local.set $a.1
-      i32.const 0
-      local.set $x.0
-      i32.const 0
-      local.set $x.1
-      i32.const 0
-      local.get $a.0
-      i32.add
-      local.get $b.0
-      i32.add
-      local.set $x.1
-      local.get $a.1
-      local.get $a.0
-      local.get $x.1
-      i32.const 0
-      call $text_after
-      local.tee $x.0
-      local.get $a.0
-      i32.add
-      local.tee $a.0
-      local.get $b.1
-      local.get $b.0
-      call $rt:memory_copy/0/0
-      local.get $a.0
-      local.get $b.0
-      i32.add
-      local.set $a.0
+    local.get $t0
+    i32.add
+    local.set $b.1
+    local.get $a.1
+    local.get $b.1
+    i32.const 0
+    call $text_after
+    local.tee $x.0
+    local.get $a.1
+    i32.add
     ;; 12 |     let mut x = a
-      local.get $a.1
-      call $rt:release_ref
-      i32.const 0
-      local.set $a.1
-      i32.const 0
-      local.set $a.0
-      local.get $b.1
-      call $rt:release_ref
-      i32.const 0
-      local.set $b.1
-      i32.const 0
-      local.set $b.0
-    end
+    local.get $a.0
+    ;; 15 |     x + y
+    local.get $t0
+    call $rt:memory_copy/0/0
     local.get $x.0
-    local.get $x.1
+    ;; 12 |     let mut x = a
+    local.get $a.0
+    call $rt:release_ref
+    local.get $b.0
+    call $rt:release_ref
+    local.get $b.1
   )
 )
 == @build: release
@@ -430,42 +383,29 @@
     local.get $t1
     i32.store $heap offset=12
   )
-  (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t0 i32)
     ;; 13 |     let mut y = b
-    local.get $b.0
     local.get $b.1
     ;; 15 |     x + y
     local.get $a.1
     i32.add
     local.set $t0
+    ;; 13 |     let mut y = b
+    local.get $b.0
+    ;; 15 |     x + y
     local.get $b.1
     local.get $t0
     i32.const 0
     call $text_after
-    local.tee $t1
+    local.tee $b.0
     local.get $b.1
     i32.add
+    ;; 12 |     let mut x = a
     local.get $a.0
+    ;; 15 |     x + y
     local.get $a.1
     call $rt:memory_copy/0/0
-    ;; 13 |     let mut y = b
     local.get $b.0
-    ;; 12 |     let mut x = a
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $b.0
-      call $rt:release_ref
-    end
-    local.get $a.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $a.0
-      call $rt:release_ref
-    end
-    ;; 15 |     x + y
-    local.get $t1
     local.get $t0
   )
 )

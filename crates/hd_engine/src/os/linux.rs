@@ -132,9 +132,13 @@ impl Map {
         Ok(map)
     }
 
-    /// A file's `length` bytes, mapped read-only (later made executable in part).
-    pub fn file(file: &File, length: usize) -> Result<Map> {
-        // SAFETY: a new mapping at a free place.
+    /// `length` bytes of `file` starting at page-aligned `offset`, mapped
+    /// read-only (later made executable in part).
+    pub fn file_range(file: &File, offset: u64, length: usize) -> Result<Map> {
+        if !offset.is_multiple_of(page_size() as u64) {
+            return Err(crate::Error::msg("image offset is not page-aligned"));
+        }
+        // SAFETY: a new mapping at a free place from a page-aligned offset.
         let first = unsafe {
             mmap(
                 null_mut(),
@@ -142,7 +146,7 @@ impl Map {
                 ProtFlags::READ,
                 MapFlags::PRIVATE,
                 file.as_fd(),
-                0,
+                offset,
             )?
         };
         Ok(Map {

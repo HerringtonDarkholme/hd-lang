@@ -704,22 +704,16 @@ mod stored_artifact_tests {
             program: "main".to_owned(),
         };
         let kind = engine::EngineKind::default();
+        let mut module = asked::build::Module::wasm(wasm.to_vec());
+        module.linked = true;
         let site = node::Scratch::new().expect("the host's files");
         let write = |name, bytes: &[u8]| std::fs::write(site.0.join(name), bytes).expect(name);
         write("main.wasm", wasm);
         let end = site.0.join("end.json");
         let config = serde_json::json!({"program": "main", "grants": {}, "endFile": end});
         write("config.json", config.to_string().as_bytes());
-        let outcome = engine::run(
-            kind,
-            hd_run::artifact::Image::Linked(wasm),
-            &host,
-            Some(site),
-            &[],
-            None,
-            None,
-        )
-        .expect("the engine runs");
+        let outcome = engine::run(kind, &module, &host, Some(site), &[], None, None)
+            .expect("the engine runs");
         assert_eq!(outcome.status(), 3, "{outcome:?}");
         match outcome {
             hd_run::RunEnd::Panic { frames, .. } => frames,

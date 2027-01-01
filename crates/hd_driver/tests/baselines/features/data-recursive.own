@@ -32,60 +32,59 @@ fn push_front(head: *Chain?, name: string) -> *Chain:
 >   summary kept [$0 $1]
 
 fn total(head: *Chain?) -> usize:
+    let n: usize = 0
 > app/main/total
 >   local $0 head: *Chain? [param read]
 >   local $1 n: usize [read assigned mutated]
 >   local $2 cur: *Chain? [read assigned mutated]
 >   local $3 c: *Chain [read assigned]
 >   local $4 self: string [read]
->   %0 = Retain %42 Entry local $0 #0 : ()
-    let n: usize = 0
->   %1 = Store [$1] 0:usize : ()
->   %42 = Block %41 : usize
+>   %0 = Store [$1] 0:usize : ()
+>   %37 = Intrinsic ParamOwned [0:i32] : bool
+>   %38 = Drop [$0] : ()
+>   %39 = Block - : ()
+>   %40 = If %37 [%39 -] : ()
+>   %41 = Release %42 Exit local $0 #2 : ()
+>   %42 = Block %36 : usize
     let cur = head
->   %2 = Read move [$0] : *Chain?
->   %3 = Intrinsic Empty [] : ()
->   %4 = Store [$2] %2 : ()
+>   %1 = Read borrow [$0] : *Chain?
+>   %2 = Store [$2] %1 : ()
     while true:
->   %35 = Break L0 - : never
->   %36 = Block - : ()
->   %37 = If 1:bool [%34 %36] : ()
->   %38 = Block - : ()
->   %39 = Loop %38 - : ()
->   %40 = Drop [$2] : ()
-        match cur:
->   %5 = Read borrow [$2] : *Chain?
->   %32 = Block - : never
->   %33 = Match %5 [%32 %22 %24] : ()
+>   %31 = Break L0 - : never
+>   %32 = Block - : ()
+>   %33 = If 1:bool [%30 %32] : ()
 >   %34 = Block - : ()
-            .Some(c) =>
->   %25 = Read borrow [%5 as #1 .0] : *Chain
->   %26 = Store [$3] %25 : ()
+>   %35 = Loop %34 - : ()
+        match cur:
+>   %3 = Read borrow [$2] : *Chain?
 >   %28 = Block - : never
->   %31 = SwitchTag %5 [#1 %28 %30] : never
-                n += c.name.len()
->   %6 = Read copy [$1] : usize
->   %7 = Read borrow [*$3 .name] : string
->   %8 = LoanBegin %7 #0 : ()
->   %9 = Store [$4] %7 : ()
->   %10 = Read borrow [$4] : string
->   %11 = Call std/core/bytes_len[] (%10) : usize
->   %12 = Break L1 %11 : never
->   %13 = Block - : usize
->   %14 = Scope %13 [] : usize
->   %15 = LoanClose %8 : ()
->   %16 = Prim Add wraps [%6 %14] : usize
->   %17 = Store [$1] %16 : ()
->   %22 = Block - : ()
-                cur = c.next
->   %18 = Read copy [*$3 .next] : *Chain?
->   %19 = Retain %18 Value #0 : ()
->   %20 = Store [$2] %18 : ()
->   %21 = Release %20 Operation #3 : ()
-            .None => break
->   %23 = Break L0 - : never
+>   %29 = Match %3 [%28 %18 %20] : ()
+>   %30 = Block - : ()
+            .Some(c) =>
+>   %21 = Read borrow [%3 as #1 .0] : *Chain
+>   %22 = Store [$3] %21 : ()
 >   %24 = Block - : never
+>   %27 = SwitchTag %3 [#1 %24 %26] : never
+                n += c.name.len()
+>   %4 = Read copy [$1] : usize
+>   %5 = Read borrow [*$3 .name] : string
+>   %6 = LoanBegin %5 #0 : ()
+>   %7 = Store [$4] %5 : ()
+>   %8 = Read borrow [$4] : string
+>   %9 = Call std/core/bytes_len[] (%8) : usize
+>   %10 = Break L1 %9 : never
+>   %11 = Block - : usize
+>   %12 = Scope %11 [] : usize
+>   %13 = LoanClose %6 : ()
+>   %14 = Prim Add wraps [%4 %12] : usize
+>   %15 = Store [$1] %14 : ()
+>   %18 = Block - : ()
+                cur = c.next
+>   %16 = Read borrow [*$3 .next] : *Chain?
+>   %17 = Store [$2] %16 : ()
+            .None => break
+>   %19 = Break L0 - : never
+>   %20 = Block - : never
     n
->   %41 = Read copy [$1] : usize
->   exit sub 0 drops [$0]
->   summary kept [$0]
+>   %36 = Read copy [$1] : usize
+>   summary kept [] borrows [$0]

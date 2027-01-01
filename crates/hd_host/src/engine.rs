@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use hd_base::HashSet;
+#[cfg(feature = "compiler")]
 use hd_cache::CacheStore;
 use hd_engine::{Linker, Store};
 use hd_run::{HostSetup, Instance, LoadError, StartError};
@@ -112,14 +113,25 @@ impl NativeEngine {
         self.package_with_imports(wasm, imports.iter().map(|(m, n)| (m.as_str(), n.as_str())))
     }
 
-    /// Reads the package host contract from `wasm` and validates every import
-    /// of an already-loaded `hd_engine::Module` without re-parsing the Wasm
-    /// import section or allocating import strings.
-    pub(crate) fn package_for(
+    /// Reads the package host contract from `wasm` (only when `summary` says
+    /// `hd.capabilities` or `hd.c` is present) and validates every import of an
+    /// already-loaded `hd_engine::Module`.
+    pub(crate) fn package_for_summary(
         &self,
         wasm: &[u8],
+        summary: hd_run::StartupSummary,
         module: &hd_engine::Module,
     ) -> Result<Option<Arc<package::Package>>, LoadError> {
+        if !summary.has_capabilities && !summary.has_c_tables {
+            if let Some((m, n)) = module
+                .imports()
+                .map(|i| (i.module(), i.name()))
+                .find(|&(m, n)| !supported(m, n, self.profile))
+            {
+                return Err(LoadError::Engine(unsupported_message(m, n)));
+            }
+            return Ok(None);
+        }
         self.package_with_imports(wasm, module.imports().map(|i| (i.module(), i.name())))
     }
 
@@ -151,7 +163,7 @@ impl NativeEngine {
         setup: &HostSetup,
         io: HostIo,
     ) -> Result<NativeInstance, StartError> {
-        self.instantiate_host(m, host_of(setup, io))
+        self.instantiate_host(m, host_of(setup, io, crate::Network::ALL))
     }
 
     /// [`NativeEngine::instantiate_with`] with an embedder's native
@@ -174,7 +186,21 @@ impl NativeEngine {
         io: HostIo,
         bindings: crate::native::Bindings,
     ) -> Result<NativeInstance, StartError> {
-        self.instantiate_native(m, host_of(setup, io), Some(bindings), Entry::Main, None)
+        self.instantiate_bound(m, setup, io, bindings, crate::Network::ALL)
+    }
+
+    /// [`NativeEngine::instantiate_with_bindings`] with the network's providers
+    /// that `network` has.
+    pub(crate) fn instantiate_bound(
+        &self,
+        m: &Module,
+        setup: &HostSetup,
+        io: HostIo,
+        bindings: crate::native::Bindings,
+        network: crate::Network,
+    ) -> Result<NativeInstance, StartError> {
+        let host = host_of(setup, io, network);
+        self.instantiate_native(m, host, Some(bindings), Entry::Main, None)
     }
 
     /// [`NativeEngine::instantiate_with`], with the run's cancellation,
@@ -185,9 +211,9 @@ impl NativeEngine {
         setup: &HostSetup,
         io: HostIo,
         options: &crate::RunOptions<'_>,
-        sampling: Option<crate::sampling::Collector>,
+        #[cfg(feature = "compiler")] sampling: Option<crate::sampling::Collector>,
     ) -> Result<NativeInstance, StartError> {
-        let mut host = host_of(setup, io);
+        let mut host = host_of(setup, io, options.network);
         if options.engine.is_some_and(|engine| {
             engine
                 .lock()
@@ -199,8 +225,13 @@ impl NativeEngine {
             // end_replay starts its clock (cli.resume.time-limit.live).
             host.begin_replay();
         }
-        host.sampling = sampling;
-        host.c_libraries = Arc::from(options.c);
+        #[cfg(feature = "compiler")]
+        {
+            host.sampling = sampling;
+        }
+        if !options.c.is_empty() {
+            host.c_libraries = Arc::from(options.c);
+        }
         if let Some((interrupt, _)) = options.cancel {
             host.interrupt = Some(Arc::clone(&interrupt.flag));
         }
@@ -268,7 +299,13 @@ impl NativeEngine {
                 "instantiate_native_os requires a native-pointer module with VmCtx layout".into(),
             ));
         }
-        self.instantiate_native(m, host_of(setup, io), bindings, Entry::Main, None)
+        self.instantiate_native(
+            m,
+            host_of(setup, io, crate::Network::ALL),
+            bindings,
+            Entry::Main,
+            None,
+        )
     }
 
     fn instantiate_native(
@@ -290,39 +327,64 @@ impl NativeEngine {
             config: self.config,
             engine: Arc::clone(&self.engine),
             profile: self.profile,
+            network: host.network,
             module: Arc::clone(&m.0),
             package: m.2.clone(),
+            #[cfg(feature = "compiler")]
             test: None,
         });
         let package = m.2.as_deref();
-        let mut linker = Linker::new(&self.engine);
+        // A step instance of a durable run has the run's engine in its host
+        // (`StepHost`), which must see each call of the step too.
+        let plain_direct = durable.is_none()
+            && host.durable.is_none()
+            && package.is_none()
+            && entry != Entry::Worker
+            && host.replay.is_none()
+            && host.journal.is_none();
+        let mut linker = (!plain_direct).then(|| Linker::new(&self.engine));
         let mut defined = HashSet::default();
         if entry == Entry::Worker {
             // A worker binds no provider: its imports link and trap
             // (`package::define_absent`).
-            package::define_absent(&mut linker, &m.0, package, &mut defined)
-                .map_err(StartError::Engine)?;
-        } else {
-            host.natives = package::preflight(package, bindings, &host.grants.consent)?;
-            let c = package::c_preflight(package, &host.c_libraries, &host.grants.consent)?;
-            host.c_providers = c.providers;
-            host.c_handles = c.handles;
-        }
-        let mut store = new_store(&self.engine, host, self.config.epochs)?;
-        if entry != Entry::Worker {
-            package::define(
-                &mut linker,
+            package::define_absent(
+                linker.as_mut().expect("worker linker"),
                 &m.0,
                 package,
                 &mut defined,
-                crate::host::boundary::Parks::Never,
-            )?;
+            )
+            .map_err(StartError::Engine)?;
+        } else {
+            host.natives = package::preflight(package, bindings, &host.grants.consent)?;
+            if package.is_some() {
+                let c = package::c_preflight(package, &host.c_libraries, &host.grants.consent)?;
+                host.c_providers = c.providers;
+                host.c_handles = c.handles;
+            }
         }
-        define(&mut linker, &m.0, self.profile, &mut defined).map_err(StartError::Engine)?;
-        if !native_os {
-            link_heap(&mut linker, &mut store, &m.0).map_err(StartError::Engine)?;
-        }
-        let instance = match linker.instantiate(&mut store, &m.0) {
+        let mut store = new_store(&self.engine, host, self.config.epochs)?;
+        let instantiated = if let Some(linker) = linker.as_mut() {
+            if entry != Entry::Worker {
+                package::define(
+                    linker,
+                    &m.0,
+                    package,
+                    &mut defined,
+                    crate::host::boundary::Parks::Never,
+                )?;
+            }
+            define(linker, &m.0, self.profile, &mut defined).map_err(StartError::Engine)?;
+            if !native_os {
+                link_heap(linker, &mut store, &m.0).map_err(StartError::Engine)?;
+            }
+            linker.instantiate(&mut store, &m.0)
+        } else {
+            let profile = self.profile;
+            Linker::instantiate_direct(&mut store, &m.0, |ctx, import| {
+                crate::host::resolve_plain(ctx, &import, profile)
+            })
+        };
+        let instance = match instantiated {
             Ok(instance) => instance,
             Err(error)
                 if limits::is_heap_exhausted(&error)
@@ -334,6 +396,7 @@ impl NativeEngine {
             }
             Err(error) => return Err(StartError::Engine(error.to_string())),
         };
+        let linker_kept = linker.filter(|_| durable.is_some());
         let mut run = if native_os {
             NativeInstance::from_native_instance(
                 store,
@@ -361,7 +424,7 @@ impl NativeEngine {
         // and keep the linker only for durable runs that may resend calls.
         if let Some(engine) = durable {
             run.wrap(Arc::clone(engine));
-            run.linker = Some(linker);
+            run.linker = linker_kept;
         }
         run.report.clone_from(&m.1);
         Ok(run)
@@ -369,13 +432,14 @@ impl NativeEngine {
 }
 
 /// The host state of one instance of `setup`, its standard streams on `io`.
-fn host_of(setup: &HostSetup, io: HostIo) -> Host {
+fn host_of(setup: &HostSetup, io: HostIo, network: crate::Network) -> Host {
     Host::new(
         io,
         setup.args.clone(),
         setup.program.clone(),
         setup.grants.clone(),
         setup.limits.wall_ms,
+        network,
     )
 }
 
@@ -401,6 +465,20 @@ pub fn engine_config(config: EngineConfig) -> hd_engine::Config {
     c
 }
 
+/// Returns the store's shared heap, creating one of `ty` on first use and
+/// retaining it on `host.workers.heap` for any threads the program spawns.
+pub(crate) fn ensure_shared_heap(
+    ctx: &mut hd_engine::StoreContextMut<'_, Host>,
+    ty: hd_engine::MemoryType,
+) -> hd_engine::Result<hd_engine::SharedMemory> {
+    if let Some(heap) = ctx.data().workers.heap.clone() {
+        return Ok(heap);
+    }
+    let heap = hd_engine::SharedMemory::new(ctx.engine(), ty)?;
+    ctx.data_mut().workers.heap = Some(heap.clone());
+    Ok(heap)
+}
+
 /// Links the shared heap of a program that starts threads
 /// (`module.rt.thread.heap`): the store's own, a thread's, or a new one of
 /// the module's import type, which the store keeps for the threads it
@@ -417,11 +495,8 @@ pub(crate) fn link_heap(
     }) else {
         return Ok(());
     };
-    let heap = match store.data().workers.heap.clone() {
-        Some(heap) => heap,
-        None => hd_engine::SharedMemory::new(store.engine(), ty).map_err(|e| format!("{e:#}"))?,
-    };
-    store.data_mut().workers.heap = Some(heap.clone());
+    let mut ctx = hd_engine::AsContextMut::as_context_mut(&mut *store);
+    let heap = ensure_shared_heap(&mut ctx, ty).map_err(|e| format!("{e:#}"))?;
     linker
         .define(&mut *store, "hd:rt", "heap", heap)
         .map(|_| ())
@@ -440,7 +515,17 @@ pub(crate) fn new_store(
     host: Host,
     epochs: bool,
 ) -> Result<Store<Host>, StartError> {
-    if !epochs && (host.sampling.is_some() || host.has_wall_limit() || host.interrupt.is_some()) {
+    let has_sampling = {
+        #[cfg(feature = "compiler")]
+        {
+            host.sampling.is_some()
+        }
+        #[cfg(not(feature = "compiler"))]
+        {
+            false
+        }
+    };
+    if !epochs && (has_sampling || host.has_wall_limit() || host.interrupt.is_some()) {
         return Err(StartError::Refused(NO_EPOCHS.into()));
     }
     // A typed allocation failure of the store's metadata is a startup
@@ -453,9 +538,12 @@ pub(crate) fn new_store(
         // or interrupt is set (above).
         return Ok(store);
     }
+    #[cfg(feature = "compiler")]
     if let Some(samples) = store.data().sampling.clone() {
         crate::sampling::attach(engine, &mut store, samples).map_err(StartError::Engine)?;
-    } else if store.data().has_wall_limit() || store.data().interrupt.is_some() {
+        return Ok(store);
+    }
+    if store.data().has_wall_limit() || store.data().interrupt.is_some() {
         epochs::register(engine).map_err(StartError::Engine)?;
         store.epoch_deadline_callback(|cx| {
             cx.data().check_deadline()?;
@@ -497,6 +585,7 @@ impl Module {
     }
 }
 
+#[cfg(feature = "compiler")]
 impl NativeEngine {
     /// The underlying [`hd_engine::Engine`] shared by this `NativeEngine`.
     #[must_use]
@@ -504,6 +593,16 @@ impl NativeEngine {
         &self.engine
     }
     pub fn load(&self, wasm: &[u8], _cache: &dyn CacheStore) -> Result<Module, LoadError> {
+        self.load_of(None, wasm)
+    }
+
+    /// [`NativeEngine::load`] of a program that `program` names over its
+    /// edits: only the functions that changed since its last run compile.
+    pub fn load_of(
+        &self,
+        program: Option<hd_base::Hash128>,
+        wasm: &[u8],
+    ) -> Result<Module, LoadError> {
         if wasm.get(..4) != Some(b"\0asm") {
             return Err(LoadError::NotHd("not a Wasm module".into()));
         }
@@ -511,7 +610,7 @@ impl NativeEngine {
         let shared = cache::ondemand(&self.config).map_err(LoadError::Engine)?;
         shared
             .cache
-            .get_or_compile(&shared.engine, wasm)
+            .get_or_compile(&shared.engine, program, wasm)
             .map(|module| Module(module, crate::checked_report::Report::read(wasm), package))
             .map_err(|e| LoadError::Engine(format!("{e:#}")))
     }

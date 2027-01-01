@@ -10,6 +10,7 @@
 //! - `code.rs` is a compiled module and its image on disk, `memory.rs` a
 //!   memory, `store.rs`, `instance.rs` and `linker.rs` what runs.
 
+#![cfg_attr(not(feature = "compiler"), allow(dead_code))]
 #![allow(
     clippy::cast_possible_truncation,
     reason = "an address has 64 bits here, and a value's type is its low bits"
@@ -30,10 +31,12 @@ mod layout;
 mod linker;
 mod memory;
 pub mod os;
+#[cfg(feature = "compiler")]
 mod profile;
 mod rodata;
 mod store;
 mod switch;
+#[cfg(feature = "compiler")]
 mod symbols;
 mod trace;
 mod trap;
@@ -42,14 +45,16 @@ pub mod vmctx;
 
 pub use call::{Func, TypedFunc, WasmParams, WasmResults};
 pub use code::{Module, NativeExport, NativeModuleSpec};
+#[cfg(feature = "compiler")]
 pub use compile::{StageFiles, keep_stage, stage_image};
 pub use engine::{CodeStore, Config, Engine, Profiler};
 pub use error::{Error, OutOfMemory, Result};
 pub use instance::{Export, Extern, Global, Instance, Memory, MemoryAccessError, Table};
 pub use layout::{REQUEST, Request};
-pub use linker::{InstancePre, Linker};
+pub use linker::{DirectImport, InstancePre, Linker};
 pub use memory::{SharedMemory, WaitResult};
 pub use os::{os_alloc, os_free, os_notify, os_wait_u32};
+#[cfg(feature = "compiler")]
 pub use profile::GuestProfiler;
 pub use rodata::{Fixup, FixupTarget, MappedRodata, Rodata};
 pub use store::{

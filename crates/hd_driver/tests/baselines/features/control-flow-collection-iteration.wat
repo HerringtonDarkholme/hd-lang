@@ -11,7 +11,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $keys (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (result i32 i32 i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32)
+  (func $keys (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.first i32) (param $m.seed i64) (result i32 i32 i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32)
     ;; 19 |     let mut out: List[string] = []
     global.get $stack
     global.get $stack_limit
@@ -56,10 +56,13 @@
     local.get $m.used
     i32.store $heap offset=32
     local.get $t0
+    local.get $m.first
+    i32.store $heap offset=36
+    local.get $t0
     local.get $m.seed
     i64.store $heap offset=16
     local.get $t0
-    i32.const 0
+    local.get $m.first
     i32.store $heap offset=40
     block
       loop
@@ -146,35 +149,36 @@
     i32.add
     global.set $stack
   )
-  (func $by_ref (param $m i32) (result i32) (local $n i32) (local $t0 i32) (local $t3 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32)
+  (func $by_ref (param $m i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 14 |     for (_, v) in m:
     local.get $m
+    i32.load $heap offset=28
+    local.set $t0
     local.get $m
     i32.load $heap offset=20
-    local.set $m
-    local.set $t0
+    local.set $t1
     block
       loop
         block
-          local.get $t0
+          local.get $m
           i32.load $heap offset=24
-          local.set $t1
-          local.get $t0
-          i32.load $heap
           local.set $t2
+          local.get $m
+          i32.load $heap
+          local.set $t3
           block
             loop
-              local.get $t3
-              local.get $t1
+              local.get $t0
+              local.get $t2
               i32.lt_u
               i32.eqz
               br_if 1
-              local.get $t2
               local.get $t3
-              local.get $t3
+              local.get $t0
+              local.get $t0
               i32.const 1
               i32.add
-              local.set $t3
+              local.set $t0
               i32.const 20
               i32.mul
               i32.add
@@ -188,12 +192,12 @@
                 local.get $t4
                 i32.const 8
                 i32.add
-                local.get $m
+                local.get $t1
                 i32.const 1
                 i32.sub
-                local.set $m
+                local.set $t1
                 local.set $t4
-                local.set $t2
+                local.set $t3
                 br 3
               end
               br 0
@@ -201,9 +205,9 @@
           end
           i32.const 0
           local.tee $t4
-          local.set $t2
+          local.set $t3
         end
-        local.get $t2
+        local.get $t3
         i32.eqz
         br_if 1
     ;; 15 |         n += v.len()
@@ -221,7 +225,7 @@
     ;; 16 |     n
     local.get $n
   )
-  (func $by_value (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (result i32) (local $n i32) (local $t0 i32)
+  (func $by_value (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.first i32) (param $m.seed i64) (result i32) (local $n i32) (local $t0 i32)
     ;; 7 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -259,10 +263,13 @@
     local.get $m.used
     i32.store $heap offset=32
     local.get $t0
+    local.get $m.first
+    i32.store $heap offset=36
+    local.get $t0
     local.get $m.seed
     i64.store $heap offset=16
     local.get $t0
-    i32.const 0
+    local.get $m.first
     i32.store $heap offset=40
     block
       loop

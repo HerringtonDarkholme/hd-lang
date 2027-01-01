@@ -790,10 +790,10 @@ The keys are recomputed from the skims, not stored.
 | `finish` | one function's finish in a release link |
 | `lint` | a root module's lint findings |
 | `uses` | a module's uses index, which references read |
-| `clpack` | one module's machine code: per function, the engine's key and its serialized code |
+| `clpack` | one program's machine code: per function, the engine's key and its serialized code |
 
 Positions in `check` entries are relative to code lines (§3.7), so
-emission never needs the syntax tree. `clpack` holds one module's machine code
+emission never needs the syntax tree. `clpack` holds one program's machine code
 ([engines §18.2](engines-and-test-runner.md#182-compile-caches)).
 
 ### 3.21 The Jobs Of A Run

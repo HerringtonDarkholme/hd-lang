@@ -2,7 +2,9 @@ use hd_base::HashSet;
 use hd_base::wire::{Reader, Writer};
 use hd_host_abi::messages;
 
-use hd_engine::{Caller, FuncType, Linker, Val, ValType};
+use hd_engine::{
+    Caller, DirectImport, FuncType, ImportType, Linker, StoreContextMut, Val, ValType,
+};
 use hd_run::durable::op;
 use hd_run::journal::{self, Recorder, read_handles, tag};
 
@@ -25,6 +27,144 @@ pub fn deadlock(host: &mut Host) -> hd_engine::Error {
 #[must_use]
 pub fn capability(module: &str) -> Option<&str> {
     module.strip_prefix("hd:")
+}
+
+/// Validates `ty`'s result count and types against `kind`, returning the
+/// stack-allocated result types when valid.
+fn result_types(kind: Kind, ty: &FuncType) -> Option<[ValType; 2]> {
+    let mut rvals = [ValType::I32; 2];
+    let mut rlen = 0usize;
+    for v in ty.results() {
+        if rlen >= rvals.len() {
+            return None;
+        }
+        rvals[rlen] = v;
+        rlen += 1;
+    }
+    kind.takes_results(&rvals[..rlen]).then_some(rvals)
+}
+
+fn unexpected_signature(kind: Kind, site: Option<&Site>) -> hd_engine::Error {
+    if let Some(site) = site {
+        return Stop::Contract(format!(
+            "the import `{}` `{}` has an unexpected signature",
+            site.module, site.name
+        ))
+        .into();
+    }
+    let (module, name) = kind.import_name();
+    Stop::Contract(format!(
+        "the import `{module}` `{name}` has an unexpected signature"
+    ))
+    .into()
+}
+
+/// One body of a host import call, shared by direct linking ([`resolve_plain`])
+/// and `Linker` definition (`define_with`). Malformed result shapes are refused
+/// before any provider effect; when `site` is `Some`, also handles REPL journal
+/// recording and replay.
+fn dispatch_call(
+    kind: Kind,
+    results: Option<[ValType; 2]>,
+    site: Option<&Site>,
+    caller: &mut Caller<'_, Host>,
+    params: &[Val],
+    out: &mut [Val],
+) -> hd_engine::Result<Delivery> {
+    let Some(rvals) = results else {
+        return Err(unexpected_signature(kind, site));
+    };
+    let Ret {
+        value,
+        payload,
+        directory,
+        server,
+    } = if let Some(site) = site {
+        let host = caller.data();
+        let replaying = host.replay.is_some() && site.record != Record::Skip;
+        let args = if site.record == Record::Call && (replaying || host.journal.is_some()) {
+            // A recording whose arguments cannot be read records
+            // nothing: the call fails at the same read.
+            match site.args(caller, params) {
+                Ok(args) => Some(args),
+                Err(error) if replaying => return Err(error),
+                Err(_) => None,
+            }
+        } else {
+            None
+        };
+        let ret = if replaying {
+            site.serve(caller, params, args.as_deref())?
+        } else {
+            if site.record != Record::Skip {
+                caller.data_mut().calls += 1;
+            }
+            call(kind, caller, params)?
+        };
+        if let Some(journal) = caller.data_mut().journal.as_mut() {
+            let args = args.as_deref().unwrap_or_default();
+            site.record(journal, params, args, &ret.value, ret.payload.as_deref());
+        }
+        ret
+    } else {
+        if kind.record() != Record::Skip {
+            caller.data_mut().calls += 1;
+        }
+        call(kind, caller, params)?
+    };
+    match (value, out) {
+        (Value::Void, []) => {}
+        (Value::Int(v), [one]) => *one = int_val(rvals[0], v),
+        (Value::F64(v), [one]) => *one = Val::F64(v.to_bits()),
+        (Value::Pair(s, v), [a, b]) => {
+            *a = int_val(rvals[0], i64::from(s));
+            *b = int_val(rvals[1], i64::from(v));
+        }
+        _ => return Err(unexpected_signature(kind, site)),
+    }
+    Ok(Delivery {
+        payload,
+        directory,
+        server,
+    })
+}
+
+/// Resolves a single import for a plain (non-durable, non-session,
+/// non-package-hosted) run directly without building `Linker` hash maps,
+/// `defined` sets, or `boundary::Site` string allocations.
+///
+/// cost: O(1) per import, zero hash tables or string clones.
+pub(crate) fn resolve_plain(
+    ctx: &mut StoreContextMut<'_, Host>,
+    import: &ImportType<'_>,
+    profile: RuntimeProfile,
+) -> hd_engine::Result<DirectImport<Host>> {
+    let (m, n) = (import.module(), import.name());
+    let Some(kind) = Kind::with_profile(m, n, profile) else {
+        return Err(hd_engine::Error::msg(unsupported_message(m, n)));
+    };
+    if matches!(kind, Kind::Rt(super::kind::Rt::Heap)) {
+        let Some(ty) = import.ty().memory().cloned() else {
+            return Err(hd_engine::Error::msg(format!(
+                "the import `{m}` `{n}` is not a memory"
+            )));
+        };
+        let heap = crate::engine::ensure_shared_heap(ctx, ty)?;
+        return Ok(DirectImport::Extern(heap.into()));
+    }
+    let Some(ty) = import.ty().func().cloned() else {
+        return Err(hd_engine::Error::msg(format!(
+            "the import `{m}` `{n}` is not a function"
+        )));
+    };
+    let results = result_types(kind, &ty);
+    Ok(DirectImport::SyncFunc(
+        ty,
+        Box::new(move |mut caller, params, out| {
+            let delivery = dispatch_call(kind, results, None, &mut caller, params, out)?;
+            boundary::deliver(&mut caller, delivery)
+        }),
+    ))
 }
 
 /// Defines each import of `module` in `linker` not already in `defined`,
@@ -54,6 +194,7 @@ pub(crate) fn define_session(
     })
 }
 
+#[cfg(feature = "compiler")]
 pub(crate) fn define_test(
     linker: &mut Linker<Host>,
     module: &hd_engine::Module,
@@ -91,7 +232,7 @@ fn define_with<'m>(
         let Some(ty) = import.ty().func().cloned() else {
             return Err(format!("the import `{m}` `{n}` is not a function"));
         };
-        let results: Vec<ValType> = ty.results().collect();
+        let results = result_types(kind, &ty);
         let site = Site {
             index: defined.len(),
             record: kind.record(),
@@ -107,56 +248,7 @@ fn define_with<'m>(
             (kind.form(), Data::Exchange(kind.input())),
             boundary::Parks::Never,
             move |caller, params, out| {
-                // Malformed result shapes are refused before any
-                // provider effect.
-                if !kind.takes_results(&results) {
-                    return Err(site.unexpected_signature());
-                }
-                let host = caller.data();
-                let replaying = host.replay.is_some() && site.record != Record::Skip;
-                let args = if site.record == Record::Call && (replaying || host.journal.is_some()) {
-                    // A recording whose arguments cannot be read records
-                    // nothing: the call fails at the same read.
-                    match site.args(caller, params) {
-                        Ok(args) => Some(args),
-                        Err(error) if replaying => return Err(error),
-                        Err(_) => None,
-                    }
-                } else {
-                    None
-                };
-                let Ret {
-                    value,
-                    payload,
-                    directory,
-                    server,
-                } = if replaying {
-                    site.serve(caller, params, args.as_deref())?
-                } else {
-                    if site.record != Record::Skip {
-                        caller.data_mut().calls += 1;
-                    }
-                    call(kind, caller, params)?
-                };
-                if let Some(journal) = caller.data_mut().journal.as_mut() {
-                    let args = args.as_deref().unwrap_or_default();
-                    site.record(journal, params, args, &value, payload.as_deref());
-                }
-                match (value, out) {
-                    (Value::Void, []) => {}
-                    (Value::Int(v), [one]) => *one = int_val(results[0], v),
-                    (Value::F64(v), [one]) => *one = Val::F64(v.to_bits()),
-                    (Value::Pair(s, v), [a, b]) => {
-                        *a = int_val(results[0], i64::from(s));
-                        *b = int_val(results[1], i64::from(v));
-                    }
-                    _ => return Err(site.unexpected_signature()),
-                }
-                Ok(Delivery {
-                    payload,
-                    directory,
-                    server,
-                })
+                dispatch_call(kind, results, Some(&site), caller, params, out)
             },
         )
         .map_err(|e| e.to_string())?;
@@ -191,14 +283,6 @@ fn handle_param(params: &[Val]) -> u32 {
 }
 
 impl Site {
-    fn unexpected_signature(&self) -> hd_engine::Error {
-        Stop::Contract(format!(
-            "the import `{}` `{}` has an unexpected signature",
-            self.module, self.name
-        ))
-        .into()
-    }
-
     /// The call's arguments as a journal holds them: its scalar
     /// parameters, then the exchange buffer bytes it reads.
     ///

@@ -358,6 +358,14 @@ the variant index and the path.
   generated std types. It decodes every argument before any grant or
   handle check, as the JS host does, so a malformed argument is the
   `host-contract` panic on both engines whatever the grants.
+- **The network's providers are a value.** `Http`, `HttpServer` and `Net`
+  hold more than half of a standalone runtime's code (TLS, an HTTP client and
+  server). Only `Network::ALL` (`network.rs`) names them, and a run is given
+  it by its executable's `main`. `hd-runtime-offline` passes `Network::NONE`,
+  so the linker drops them; `hd build --release` takes that runtime for a
+  program that imports none of the three. Code that every runtime reaches
+  must take the run's `Network` and never name `ALL`; a test looks for
+  TLS in the stub.
 - **The `hd-io` runtime** is one process-wide tokio current-thread
   runtime, driven on a dedicated `hd-io` thread and started by the first
   offloaded operation (`runtime/io.rs`). A `.start` that cannot finish at

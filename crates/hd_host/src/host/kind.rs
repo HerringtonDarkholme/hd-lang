@@ -22,7 +22,7 @@ pub(crate) enum Kind {
 }
 
 /// An `hd:rt` import (`rt.rs`).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Rt {
     Block,
     Abort,
@@ -50,7 +50,7 @@ pub(crate) enum Rt {
 }
 
 /// An `hd:prim` import (`rt.rs`).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Prim {
     Lower,
     Upper,
@@ -71,6 +71,38 @@ pub(crate) enum Record {
 }
 
 impl Kind {
+    /// The `(module, name)` of this import, computed on demand for contract
+    /// diagnostics so direct linking retains zero import strings on the happy path.
+    pub(crate) fn import_name(self) -> (&'static str, std::borrow::Cow<'static, str>) {
+        match self {
+            Self::Host { method, finish } => {
+                let name = if method.waits {
+                    let suffix = if finish { "finish" } else { "start" };
+                    std::borrow::Cow::Owned(format!("{}.{suffix}", method.name))
+                } else {
+                    std::borrow::Cow::Borrowed(method.name)
+                };
+                (method.trait_.module(), name)
+            }
+            Self::Fixture { method, finish } => {
+                let (m, n) = profiles::import_name(method, finish);
+                (m, std::borrow::Cow::Borrowed(n))
+            }
+            Self::Rt(target) => RUNTIME
+                .iter()
+                .find(|(_, _, kind)| matches!(kind, Kind::Rt(r) if *r == target))
+                .map_or(("hd:rt", std::borrow::Cow::Borrowed("")), |(m, n, _)| {
+                    (*m, std::borrow::Cow::Borrowed(*n))
+                }),
+            Self::Prim(target) => RUNTIME
+                .iter()
+                .find(|(_, _, kind)| matches!(kind, Kind::Prim(p) if *p == target))
+                .map_or(("hd:prim", std::borrow::Cow::Borrowed("")), |(m, n, _)| {
+                    (*m, std::borrow::Cow::Borrowed(*n))
+                }),
+        }
+    }
+
     pub(crate) fn record(self) -> Record {
         match self {
             Self::Prim(_)
@@ -152,8 +184,9 @@ impl Kind {
     /// that never waits by its own name, one that may by `.start` and
     /// `.finish`.
     fn host(module: &str, name: &str) -> Option<Kind> {
+        let target = Trait::from_key(module.strip_prefix("hd:")?)?;
         METHODS.iter().find_map(|method| {
-            if method.trait_.module() != module {
+            if method.trait_ != target {
                 return None;
             }
             let finish = if method.waits {
@@ -185,6 +218,7 @@ impl Kind {
             .is_some_and(Trait::is_test_runner)
     }
 
+    #[cfg(feature = "compiler")]
     pub(crate) fn with_test(
         module: &str,
         name: &str,
@@ -220,16 +254,16 @@ impl Kind {
     }
 
     fn of(module: &str, name: &str) -> Option<Kind> {
+        if matches!(module, "hd:rt" | "hd:prim") {
+            return RUNTIME
+                .iter()
+                .find(|(m, n, _)| *m == module && *n == name)
+                .map(|(_, _, kind)| *kind);
+        }
         if Self::runner(module) {
             return None;
         }
-        if let Some(kind) = Self::host(module, name) {
-            return Some(kind);
-        }
-        RUNTIME
-            .iter()
-            .find(|(m, n, _)| *m == module && *n == name)
-            .map(|(_, _, kind)| *kind)
+        Self::host(module, name)
     }
 
     /// The module and name of every import a run with `profile` defines:

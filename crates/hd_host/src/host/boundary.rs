@@ -167,6 +167,7 @@ where
                         if !std::mem::take(&mut caller.data_mut().parked) {
                             return Ok(());
                         }
+                        #[cfg(feature = "compiler")]
                         crate::stage::count_fuel(&mut caller);
                         park().await;
                     }
@@ -203,7 +204,7 @@ pub(crate) fn with_engine<T>(
 }
 
 /// Writes `delivery` to the guest and publishes what it holds.
-fn deliver(caller: &mut Caller<'_, Host>, delivery: Delivery) -> hd_engine::Result<()> {
+pub(crate) fn deliver(caller: &mut Caller<'_, Host>, delivery: Delivery) -> hd_engine::Result<()> {
     if let Some(bytes) = delivery.payload {
         put_bytes(caller, &bytes)?;
     }

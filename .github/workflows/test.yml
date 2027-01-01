@@ -307,7 +307,7 @@ jobs:
         [
           {"shard": "cli", "part": "0/2", "invert": "", "pattern": "^crates/hd_command/all$", "filter": ""},
           {"shard": "cli", "part": "1/2", "invert": "", "pattern": "^crates/hd_command/all$", "filter": "in_hd::"},
-          {"shard": "host", "invert": "", "pattern": "^crates/hd_host/|^crates/hd_command/(hd|hd_command)$", "filter": ""},
+          {"shard": "host", "invert": "", "pattern": "^crates/hd_host/|^crates/hd_command/(hd|hd-runtime[a-z-]*|hd_command)$", "filter": ""},
           {"shard": "driver workloads and conformance", "invert": "", "pattern": "^crates/hd_driver/(all|conformance)$", "filter": "--skip pathological::"},
           {"shard": "driver pathological", "invert": "", "pattern": "^crates/hd_driver/all$", "filter": "pathological::"},
           {"shard": "driver stages", "invert": "", "pattern": "^crates/hd_driver/stages$", "filter": ""},
@@ -421,7 +421,7 @@ jobs:
           set -euo pipefail
           mkdir -p target/tools
           cargo --config .github/cargo-tests.toml test --release --all-features --workspace --no-run --timings --message-format=json-render-diagnostics > target/ci-build.json
-          cp target/release/hd target/release/examples/count_ops target/tools/
+          cp target/release/hd target/release/hd-runtime target/release/hd-runtime-offline target/release/examples/count_ops target/tools/
           echo "$PWD/target/release" >> "$GITHUB_PATH"
           jq -r --arg root "$PWD/" 'select(.reason == "compiler-artifact" and .executable != null)
             | [(.manifest_path | ltrimstr($root) | rtrimstr("/Cargo.toml")), .target.name,

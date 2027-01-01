@@ -4,12 +4,12 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, string]" (param i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
   (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -287,13 +287,6 @@
           end
         end
       else
-        local.get $text.0
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $text.0
-          call $retain
-        end
         local.get $t0
         i64.const 0
         i64.store $heap offset=16
@@ -315,13 +308,6 @@
         local.get $text.0
         local.get $text.1
         call $"impl FoldHasher.write_long_str"
-        local.get $text.0
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $text.0
-          call $rt:release_ref
-        end
         local.get $t0
         i64.load $heap offset=24
         local.get $t0
@@ -654,7 +640,7 @@
     end
     i32.const 0
   )
-  (func $map_read (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (param $gmask i32) (param $base i32) (result i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t5 i32) (local $t1 i32)
+  (func $map_read (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.first i32) (param $m.seed i64) (param $gmask i32) (param $base i32) (result i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t5 i32) (local $t1 i32)
     ;; 19 |     match m.get(&k):
     global.get $stack
     global.get $stack_limit
@@ -877,13 +863,6 @@
           end
         end
       else
-        local.get $text.0
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $text.0
-          call $retain
-        end
         local.get $t0
         i64.const 0
         i64.store $heap offset=16
@@ -905,13 +884,6 @@
         local.get $text.0
         local.get $text.1
         call $"impl FoldHasher.write_long_str"
-        local.get $text.0
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $text.0
-          call $rt:release_ref
-        end
         local.get $t0
         i64.load $heap offset=24
         local.get $t0
@@ -1174,6 +1146,7 @@
     local.get $m.entry_capacity
     local.get $m.size
     local.get $m.used
+    local.get $m.first
     local.get $m.seed
     call $rt:release_spilled'1
     local.get $t5

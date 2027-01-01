@@ -11,8 +11,10 @@
 # SHA-512, FIPS 180-4 sections 5.1.2, 5.3.5 and 6.4.
 # The streaming/block structure follows Go's crypto/internal/fips140/sha512.
 use std.crypto.Digest
-use std.crypto.block_internal.{BlockHash, BlockState}
+use std.crypto.block_internal.{BlockHash, BlockState, digest_of}
+use std.crypto.words_internal.{block_address, long_be as word, put_long_be}
 use std.io.{Write, IoError}
+use std.meta.inline
 
 ## Returns the Sha512 digest of `bytes`.
 ##
@@ -28,7 +30,7 @@ use std.io.{Write, IoError}
 ## assert_equal(digest.to_hex(), "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f")
 ## ```
 pub fn sha512(bytes: &List[u8]) -> Digest:
-    Sha512::new().update(bytes).finish()
+    digest_of::[Sha512State](bytes)
 
 # The eight state words; `BlockHash` keeps the partial block and the length.
 type State = (u64, u64, u64, u64, u64, u64, u64, u64)
@@ -60,13 +62,19 @@ impl BlockState for Sha512State:
     fn compress(self, bytes: &List[u8], at: usize) -> Sha512State:
         Sha512State { words: compress(self.words, bytes, at) }
 
-    fn digest(self) -> List[u8]:
-        let mut bytes: List[u8] = []
+    fn digest_size() -> usize:
+        64
+
+    fn write(self, to: usize) -> void:
         let (a, b, c, d, e, f, g, h) = self.words
-        for word in [a, b, c, d, e, f, g, h]:
-            for index in 0..8:
-                bytes.push(u8(word >> u32(56 - 8 * index)))
-        bytes
+        put_long_be(to, a)
+        put_long_be(to + 8, b)
+        put_long_be(to + 16, c)
+        put_long_be(to + 24, d)
+        put_long_be(to + 32, e)
+        put_long_be(to + 40, f)
+        put_long_be(to + 48, g)
+        put_long_be(to + 56, h)
 
 ## A Sha512 computation fed in pieces.
 ##
@@ -134,148 +142,208 @@ impl Write for Sha512:
         self.core.absorb(&bytes)
         .Ok(())
 
+@inline(.Always)
 fn rotate_right(word: u64, count: u32) -> u64:
     (word >> count) | (word << (64 - count))
 
-# FIPS 180-4 section 4.2.3: cube-root fractional parts of the first 80
-# primes. A top-level literal of constants is static data.
-let rounds: List[u64] = [
-    0x428a2f98d728ae22,
-    0x7137449123ef65cd,
-    0xb5c0fbcfec4d3b2f,
-    0xe9b5dba58189dbbc,
-    0x3956c25bf348b538,
-    0x59f111f1b605d019,
-    0x923f82a4af194f9b,
-    0xab1c5ed5da6d8118,
-    0xd807aa98a3030242,
-    0x12835b0145706fbe,
-    0x243185be4ee4b28c,
-    0x550c7dc3d5ffb4e2,
-    0x72be5d74f27b896f,
-    0x80deb1fe3b1696b1,
-    0x9bdc06a725c71235,
-    0xc19bf174cf692694,
-    0xe49b69c19ef14ad2,
-    0xefbe4786384f25e3,
-    0x0fc19dc68b8cd5b5,
-    0x240ca1cc77ac9c65,
-    0x2de92c6f592b0275,
-    0x4a7484aa6ea6e483,
-    0x5cb0a9dcbd41fbd4,
-    0x76f988da831153b5,
-    0x983e5152ee66dfab,
-    0xa831c66d2db43210,
-    0xb00327c898fb213f,
-    0xbf597fc7beef0ee4,
-    0xc6e00bf33da88fc2,
-    0xd5a79147930aa725,
-    0x06ca6351e003826f,
-    0x142929670a0e6e70,
-    0x27b70a8546d22ffc,
-    0x2e1b21385c26c926,
-    0x4d2c6dfc5ac42aed,
-    0x53380d139d95b3df,
-    0x650a73548baf63de,
-    0x766a0abb3c77b2a8,
-    0x81c2c92e47edaee6,
-    0x92722c851482353b,
-    0xa2bfe8a14cf10364,
-    0xa81a664bbc423001,
-    0xc24b8b70d0f89791,
-    0xc76c51a30654be30,
-    0xd192e819d6ef5218,
-    0xd69906245565a910,
-    0xf40e35855771202a,
-    0x106aa07032bbd1b8,
-    0x19a4c116b8d2d0c8,
-    0x1e376c085141ab53,
-    0x2748774cdf8eeb99,
-    0x34b0bcb5e19b48a8,
-    0x391c0cb3c5c95a63,
-    0x4ed8aa4ae3418acb,
-    0x5b9cca4f7763e373,
-    0x682e6ff3d6b2b8a3,
-    0x748f82ee5defb2fc,
-    0x78a5636f43172f60,
-    0x84c87814a1f0ab72,
-    0x8cc702081a6439ec,
-    0x90befffa23631e28,
-    0xa4506cebde82bde9,
-    0xbef9a3f7b2c67915,
-    0xc67178f2e372532b,
-    0xca273eceea26619c,
-    0xd186b8c721c0c207,
-    0xeada7dd6cde0eb1e,
-    0xf57d4f7fee6ed178,
-    0x06f067aa72176fba,
-    0x0a637dc5a2c898a6,
-    0x113f9804bef90dae,
-    0x1b710b35131c471b,
-    0x28db77f523047d84,
-    0x32caab7b40c72493,
-    0x3c9ebe0a15c9bebc,
-    0x431d67c49c100d4c,
-    0x4cc5d4becb3e42b6,
-    0x597f299cfc657e2a,
-    0x5fcb6fab3ad6faec,
-    0x6c44198c4a475817,
-]
+# Schedule word t from words t - 2, t - 7, t - 15 and t - 16 (FIPS 180-4,
+# section 6.4.2, step 1).
+@inline(.Always)
+fn expand(two: u64, seven: u64, fifteen: u64, sixteen: u64) -> u64:
+    s0 := rotate_right(fifteen, 1) ^ rotate_right(fifteen, 8) ^ (fifteen >> 7)
+    s1 := rotate_right(two, 19) ^ rotate_right(two, 61) ^ (two >> 6)
+    sixteen.wrapping_add(s0).wrapping_add(seven).wrapping_add(s1)
 
-# Eighty rounds and eighty schedule words per fixed 128-byte block.
-# All indices and branches depend on public lengths or round counters.
+# One round with constant `k` and schedule word `w` (FIPS 180-4, section
+# 6.4.2, step 3), as SHA-256's.
+@inline(.Always)
+fn round(s: State, k: u64, w: u64) -> State:
+    let (a, b, c, d, e, f, g, h) = s
+    sum1 := rotate_right(e, 14) ^ rotate_right(e, 18) ^ rotate_right(e, 41)
+    choice := (e & f) ^ (~e & g)
+    first := h.wrapping_add(sum1).wrapping_add(choice).wrapping_add(k).wrapping_add(w)
+    sum0 := rotate_right(a, 28) ^ rotate_right(a, 34) ^ rotate_right(a, 39)
+    majority := (a & b) ^ (a & c) ^ (b & c)
+    (first.wrapping_add(sum0).wrapping_add(majority), a, b, c, d.wrapping_add(first), e, f, g)
+
+# The 128 bytes of `bytes` from `at` folded into `state` (FIPS 180-4,
+# section 6.4.2): SHA-256's compression with 64-bit words and eighty rounds,
+# its schedule sixteen locals too, so a block allocates nothing. All
+# indices and branches depend on public lengths.
 fn compress(state: State, bytes: &List[u8], at: usize) -> State:
-    let mut schedule: List[u64] = []
-    for index in 0..16:
-        let word: u64 = 0
-        for byte in 0..8:
-            word = (word << 8) | u64(bytes[at + 8 * index + byte])
-        schedule.push(word)
-    for index in 16..80:
-        low := schedule[index - 15]
-        high := schedule[index - 2]
-        s0 := rotate_right(low, 1) ^ rotate_right(low, 8) ^ (low >> 7)
-        s1 := rotate_right(high, 19) ^ rotate_right(high, 61) ^ (high >> 6)
-        schedule.push(
-            schedule[index - 16].wrapping_add(s0)
-                .wrapping_add(schedule[index - 7])
-                .wrapping_add(s1),
-        )
-    let a = state._0
-    let b = state._1
-    let c = state._2
-    let d = state._3
-    let e = state._4
-    let f = state._5
-    let g = state._6
-    let h = state._7
-    for index in 0..80:
-        sum1 := rotate_right(e, 14) ^ rotate_right(e, 18) ^ rotate_right(e, 41)
-        choice := (e & f) ^ (~e & g)
-        first := h.wrapping_add(sum1)
-            .wrapping_add(choice)
-            .wrapping_add(rounds[index])
-            .wrapping_add(schedule[index])
-        sum0 := rotate_right(a, 28) ^ rotate_right(a, 34) ^ rotate_right(a, 39)
-        majority := (a & b) ^ (a & c) ^ (b & c)
-        second := sum0.wrapping_add(majority)
-        h = g
-        g = f
-        f = e
-        e = d.wrapping_add(first)
-        d = c
-        c = b
-        b = a
-        a = first.wrapping_add(second)
+    block := block_address(bytes, at, 128)
+    let w0 = word(block + 0)
+    let w1 = word(block + 8)
+    let w2 = word(block + 16)
+    let w3 = word(block + 24)
+    let w4 = word(block + 32)
+    let w5 = word(block + 40)
+    let w6 = word(block + 48)
+    let w7 = word(block + 56)
+    let w8 = word(block + 64)
+    let w9 = word(block + 72)
+    let w10 = word(block + 80)
+    let w11 = word(block + 88)
+    let w12 = word(block + 96)
+    let w13 = word(block + 104)
+    let w14 = word(block + 112)
+    let w15 = word(block + 120)
+    let s = state
+    s = round(s, 0x428a2f98d728ae22, w0)
+    s = round(s, 0x7137449123ef65cd, w1)
+    s = round(s, 0xb5c0fbcfec4d3b2f, w2)
+    s = round(s, 0xe9b5dba58189dbbc, w3)
+    s = round(s, 0x3956c25bf348b538, w4)
+    s = round(s, 0x59f111f1b605d019, w5)
+    s = round(s, 0x923f82a4af194f9b, w6)
+    s = round(s, 0xab1c5ed5da6d8118, w7)
+    s = round(s, 0xd807aa98a3030242, w8)
+    s = round(s, 0x12835b0145706fbe, w9)
+    s = round(s, 0x243185be4ee4b28c, w10)
+    s = round(s, 0x550c7dc3d5ffb4e2, w11)
+    s = round(s, 0x72be5d74f27b896f, w12)
+    s = round(s, 0x80deb1fe3b1696b1, w13)
+    s = round(s, 0x9bdc06a725c71235, w14)
+    s = round(s, 0xc19bf174cf692694, w15)
+    w0 = expand(w14, w9, w1, w0)
+    s = round(s, 0xe49b69c19ef14ad2, w0)
+    w1 = expand(w15, w10, w2, w1)
+    s = round(s, 0xefbe4786384f25e3, w1)
+    w2 = expand(w0, w11, w3, w2)
+    s = round(s, 0x0fc19dc68b8cd5b5, w2)
+    w3 = expand(w1, w12, w4, w3)
+    s = round(s, 0x240ca1cc77ac9c65, w3)
+    w4 = expand(w2, w13, w5, w4)
+    s = round(s, 0x2de92c6f592b0275, w4)
+    w5 = expand(w3, w14, w6, w5)
+    s = round(s, 0x4a7484aa6ea6e483, w5)
+    w6 = expand(w4, w15, w7, w6)
+    s = round(s, 0x5cb0a9dcbd41fbd4, w6)
+    w7 = expand(w5, w0, w8, w7)
+    s = round(s, 0x76f988da831153b5, w7)
+    w8 = expand(w6, w1, w9, w8)
+    s = round(s, 0x983e5152ee66dfab, w8)
+    w9 = expand(w7, w2, w10, w9)
+    s = round(s, 0xa831c66d2db43210, w9)
+    w10 = expand(w8, w3, w11, w10)
+    s = round(s, 0xb00327c898fb213f, w10)
+    w11 = expand(w9, w4, w12, w11)
+    s = round(s, 0xbf597fc7beef0ee4, w11)
+    w12 = expand(w10, w5, w13, w12)
+    s = round(s, 0xc6e00bf33da88fc2, w12)
+    w13 = expand(w11, w6, w14, w13)
+    s = round(s, 0xd5a79147930aa725, w13)
+    w14 = expand(w12, w7, w15, w14)
+    s = round(s, 0x06ca6351e003826f, w14)
+    w15 = expand(w13, w8, w0, w15)
+    s = round(s, 0x142929670a0e6e70, w15)
+    w0 = expand(w14, w9, w1, w0)
+    s = round(s, 0x27b70a8546d22ffc, w0)
+    w1 = expand(w15, w10, w2, w1)
+    s = round(s, 0x2e1b21385c26c926, w1)
+    w2 = expand(w0, w11, w3, w2)
+    s = round(s, 0x4d2c6dfc5ac42aed, w2)
+    w3 = expand(w1, w12, w4, w3)
+    s = round(s, 0x53380d139d95b3df, w3)
+    w4 = expand(w2, w13, w5, w4)
+    s = round(s, 0x650a73548baf63de, w4)
+    w5 = expand(w3, w14, w6, w5)
+    s = round(s, 0x766a0abb3c77b2a8, w5)
+    w6 = expand(w4, w15, w7, w6)
+    s = round(s, 0x81c2c92e47edaee6, w6)
+    w7 = expand(w5, w0, w8, w7)
+    s = round(s, 0x92722c851482353b, w7)
+    w8 = expand(w6, w1, w9, w8)
+    s = round(s, 0xa2bfe8a14cf10364, w8)
+    w9 = expand(w7, w2, w10, w9)
+    s = round(s, 0xa81a664bbc423001, w9)
+    w10 = expand(w8, w3, w11, w10)
+    s = round(s, 0xc24b8b70d0f89791, w10)
+    w11 = expand(w9, w4, w12, w11)
+    s = round(s, 0xc76c51a30654be30, w11)
+    w12 = expand(w10, w5, w13, w12)
+    s = round(s, 0xd192e819d6ef5218, w12)
+    w13 = expand(w11, w6, w14, w13)
+    s = round(s, 0xd69906245565a910, w13)
+    w14 = expand(w12, w7, w15, w14)
+    s = round(s, 0xf40e35855771202a, w14)
+    w15 = expand(w13, w8, w0, w15)
+    s = round(s, 0x106aa07032bbd1b8, w15)
+    w0 = expand(w14, w9, w1, w0)
+    s = round(s, 0x19a4c116b8d2d0c8, w0)
+    w1 = expand(w15, w10, w2, w1)
+    s = round(s, 0x1e376c085141ab53, w1)
+    w2 = expand(w0, w11, w3, w2)
+    s = round(s, 0x2748774cdf8eeb99, w2)
+    w3 = expand(w1, w12, w4, w3)
+    s = round(s, 0x34b0bcb5e19b48a8, w3)
+    w4 = expand(w2, w13, w5, w4)
+    s = round(s, 0x391c0cb3c5c95a63, w4)
+    w5 = expand(w3, w14, w6, w5)
+    s = round(s, 0x4ed8aa4ae3418acb, w5)
+    w6 = expand(w4, w15, w7, w6)
+    s = round(s, 0x5b9cca4f7763e373, w6)
+    w7 = expand(w5, w0, w8, w7)
+    s = round(s, 0x682e6ff3d6b2b8a3, w7)
+    w8 = expand(w6, w1, w9, w8)
+    s = round(s, 0x748f82ee5defb2fc, w8)
+    w9 = expand(w7, w2, w10, w9)
+    s = round(s, 0x78a5636f43172f60, w9)
+    w10 = expand(w8, w3, w11, w10)
+    s = round(s, 0x84c87814a1f0ab72, w10)
+    w11 = expand(w9, w4, w12, w11)
+    s = round(s, 0x8cc702081a6439ec, w11)
+    w12 = expand(w10, w5, w13, w12)
+    s = round(s, 0x90befffa23631e28, w12)
+    w13 = expand(w11, w6, w14, w13)
+    s = round(s, 0xa4506cebde82bde9, w13)
+    w14 = expand(w12, w7, w15, w14)
+    s = round(s, 0xbef9a3f7b2c67915, w14)
+    w15 = expand(w13, w8, w0, w15)
+    s = round(s, 0xc67178f2e372532b, w15)
+    w0 = expand(w14, w9, w1, w0)
+    s = round(s, 0xca273eceea26619c, w0)
+    w1 = expand(w15, w10, w2, w1)
+    s = round(s, 0xd186b8c721c0c207, w1)
+    w2 = expand(w0, w11, w3, w2)
+    s = round(s, 0xeada7dd6cde0eb1e, w2)
+    w3 = expand(w1, w12, w4, w3)
+    s = round(s, 0xf57d4f7fee6ed178, w3)
+    w4 = expand(w2, w13, w5, w4)
+    s = round(s, 0x06f067aa72176fba, w4)
+    w5 = expand(w3, w14, w6, w5)
+    s = round(s, 0x0a637dc5a2c898a6, w5)
+    w6 = expand(w4, w15, w7, w6)
+    s = round(s, 0x113f9804bef90dae, w6)
+    w7 = expand(w5, w0, w8, w7)
+    s = round(s, 0x1b710b35131c471b, w7)
+    w8 = expand(w6, w1, w9, w8)
+    s = round(s, 0x28db77f523047d84, w8)
+    w9 = expand(w7, w2, w10, w9)
+    s = round(s, 0x32caab7b40c72493, w9)
+    w10 = expand(w8, w3, w11, w10)
+    s = round(s, 0x3c9ebe0a15c9bebc, w10)
+    w11 = expand(w9, w4, w12, w11)
+    s = round(s, 0x431d67c49c100d4c, w11)
+    w12 = expand(w10, w5, w13, w12)
+    s = round(s, 0x4cc5d4becb3e42b6, w12)
+    w13 = expand(w11, w6, w14, w13)
+    s = round(s, 0x597f299cfc657e2a, w13)
+    w14 = expand(w12, w7, w15, w14)
+    s = round(s, 0x5fcb6fab3ad6faec, w14)
+    w15 = expand(w13, w8, w0, w15)
+    s = round(s, 0x6c44198c4a475817, w15)
+    let (a, b, c, d, e, f, g, h) = s
+    let (a0, b0, c0, d0, e0, f0, g0, h0) = state
     (
-        state._0.wrapping_add(a),
-        state._1.wrapping_add(b),
-        state._2.wrapping_add(c),
-        state._3.wrapping_add(d),
-        state._4.wrapping_add(e),
-        state._5.wrapping_add(f),
-        state._6.wrapping_add(g),
-        state._7.wrapping_add(h),
+        a0.wrapping_add(a),
+        b0.wrapping_add(b),
+        c0.wrapping_add(c),
+        d0.wrapping_add(d),
+        e0.wrapping_add(e),
+        f0.wrapping_add(f),
+        g0.wrapping_add(g),
+        h0.wrapping_add(h),
     )
 
 tests:

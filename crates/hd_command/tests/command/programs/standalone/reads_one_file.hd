@@ -1,0 +1,11 @@
+use std.cli.Args
+use std.fs.{FsRead, read_text}
+use std.path.Path
+
+pub fn main!() -> void $ Args + Console + FsRead:
+    args := $.use(Args).list()
+    target := args.get(0).unwrap_or("")
+    match read_text!(Path(target)):
+        .Ok(text) => println("OK:$text")
+        .Err(.NotGranted(_)) => println("NOT_GRANTED")
+        .Err(e) => println("ERR:$e")

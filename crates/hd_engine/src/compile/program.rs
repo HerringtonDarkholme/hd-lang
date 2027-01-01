@@ -26,6 +26,8 @@ pub const BYTES: usize = 11;
 pub const NAMES: usize = 12;
 /// The parts after it are for the translation alone.
 pub const CODES: usize = 16;
+pub const REFERS: usize = 17;
+pub const CODE: usize = 18;
 const PARTS: usize = 19;
 
 /// Where the sizes of the parts are, after which the parts come.

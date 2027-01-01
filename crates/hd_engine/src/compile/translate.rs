@@ -5,6 +5,7 @@
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use wasmparser::{
@@ -32,8 +33,9 @@ pub struct Work {
     pub choices: u8,
     /// Where the instance's part of the heap ends.
     pub end: i64,
-    /// The first function of each part, and how many it has.
-    pub parts: Vec<(u32, u32)>,
+    /// The first function of each part, and how many it has. After an edit they are
+    /// known once the first thread has said what functions are made of.
+    pub parts: OnceLock<Vec<(u32, u32)>>,
     /// How many are taken, with the code that is of no part, the first.
     pub taken: AtomicUsize,
     pub made: Mutex<Made>,
@@ -66,9 +68,19 @@ enum To {
 /// One that takes parts of a module until none is left.
 struct Parts {
     work: Arc<Work>,
-    /// Which part it makes now, 0 the glue, or none before the first.
-    now: Option<usize>,
+    now: Now,
     asks: Asks,
+    /// Who waits for what functions are made of, which one thread says.
+    facts: Option<Sender<Vec<u32>>>,
+}
+
+/// What an instance makes now.
+enum Now {
+    Places,
+    /// What the functions' words are made of beside code.
+    Facts,
+    /// A part, 0 the glue.
+    Part(usize),
 }
 
 impl Part {
@@ -87,6 +99,18 @@ impl Part {
 }
 
 impl Work {
+    /// Says which functions to translate. Only the first call counts.
+    pub fn set_parts(&self, parts: Vec<(u32, u32)>) {
+        let mut made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
+        made.parts.resize_with(parts.len() + 1, || None);
+        let _ = self.parts.set(parts);
+    }
+
+    /// How many parts there are, with the glue.
+    pub fn count(&self) -> usize {
+        self.parts.wait().len() + 1
+    }
+
     /// The job that starts an instance.
     fn module(&self, program: &[u8]) -> Vec<u8> {
         let mut job = vec![b'm', self.choices];
@@ -100,7 +124,7 @@ impl Work {
         let Some(part) = part.checked_sub(1) else {
             return vec![b'g'];
         };
-        let (first, count) = self.parts[part];
+        let (first, count) = self.parts.wait()[part];
         let mut job = vec![b'f'];
         job.extend(first.to_le_bytes());
         job.extend(count.to_le_bytes());
@@ -108,23 +132,30 @@ impl Work {
     }
 
     /// Translates and compiles parts of `program` (`Program`) until none is left. Any
-    /// number of threads may.
-    pub fn run(self: &Arc<Work>, program: &[u8], asks: Asks) {
+    /// number of threads may. The one with `facts` sends what the functions' words
+    /// are made of, before it takes its first part.
+    pub fn run(self: &Arc<Work>, program: &[u8], asks: Asks, facts: Option<Sender<Vec<u32>>>) {
+        let taken = self.taken.load(Ordering::Relaxed);
         // Another thread may have taken the last one.
-        if self.taken.load(Ordering::Relaxed) <= self.parts.len()
-            && let Err(error) = self.serve(program, asks)
-        {
+        let is_done = facts.is_none() && self.parts.get().is_some_and(|parts| taken > parts.len());
+        if !is_done && let Err(error) = self.serve(program, asks, facts) {
             self.taken.store(usize::MAX / 2, Ordering::Relaxed);
             let mut made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
             made.error.get_or_insert(error);
         }
     }
 
-    fn serve(self: &Arc<Work>, program: &[u8], asks: Asks) -> Result<()> {
+    fn serve(
+        self: &Arc<Work>,
+        program: &[u8],
+        asks: Asks,
+        facts: Option<Sender<Vec<u32>>>,
+    ) -> Result<()> {
         let parts = Parts {
             work: Arc::clone(self),
-            now: None,
+            now: Now::Places,
             asks,
+            facts,
         };
         talk(self.module(program), To::Parts(parts))?;
         Ok(())
@@ -166,9 +197,14 @@ impl Talk {
         let To::Parts(parts) = &mut self.to else {
             return Vec::new();
         };
+        if parts.facts.is_some() {
+            parts.now = Now::Facts;
+            return vec![b'e'];
+        }
         let part = parts.work.taken.fetch_add(1, Ordering::Relaxed);
-        parts.now = Some(part);
-        if part > parts.work.parts.len() {
+        parts.now = Now::Part(part);
+        // The glue is there whatever the others are.
+        if part > 0 && part > parts.work.parts.wait().len() {
             return Vec::new();
         }
         parts.work.job(part)
@@ -186,23 +222,26 @@ impl Talk {
                 return Ok(());
             }
         };
-        let Some(at) = parts.now else {
-            let places = words(bytes).into_iter().map(u32::cast_signed).collect();
-            parts
-                .work
-                .made
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .places = places;
-            return Ok(());
+        let answer = words(bytes);
+        let made = || {
+            let made = parts.work.made.lock();
+            made.unwrap_or_else(PoisonError::into_inner)
         };
-        let units = parts.asks.units(&words(bytes))?;
-        let made = &mut *parts
-            .work
-            .made
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        made.parts[at] = Some(units);
+        match parts.now {
+            Now::Places => made().places = answer.into_iter().map(u32::cast_signed).collect(),
+            Now::Facts => {
+                if let Some(to) = parts.facts.take() {
+                    // Whoever waits no more has an error of its own.
+                    let _ = to.send(answer);
+                }
+            }
+            Now::Part(at) => {
+                let units = parts.asks.units(&answer)?;
+                // The parts are there once one but the glue is taken.
+                parts.work.parts.wait();
+                made().parts[at] = Some(units);
+            }
+        }
         Ok(())
     }
 }

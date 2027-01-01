@@ -1,5 +1,5 @@
 # The native release artifact runs without translating its source module.
-run: hd build --engine native --release
+run: hd build --engine native --release --format native
 file: build/release/profile.native
 no-file: build/release/profile.wasm
 run: hd --engine native build/release/profile.native
@@ -20,7 +20,7 @@ file: build/release/profile.wasm
 run: hd --engine native build/release/profile.wasm
 stdout: module profile
 # The selected source-file output uses the same native/portable choice.
-run: hd build --engine native --release src/main.hd
+run: hd build --engine native --release --format native src/main.hd
 file: build/release/files/main.native
 no-file: build/release/files/main.wasm
 run: hd --engine native build/release/files/main.native
