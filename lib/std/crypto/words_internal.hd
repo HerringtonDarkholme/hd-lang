@@ -1,18 +1,58 @@
 ## Word helpers that the hash functions share.
 
+# A hash's blocks are read and its words are written at heap addresses: one
+# check for a block (`block_address`), and none for its words, as Rust's
+# `chunks_exact` and Go's `binary.BigEndian` give their digests.
 use std.meta.inline
+use std.rt.memory.{AsSpan, load_u32, load_u64, store_u32, store_u64}
+use std.rt.panic_with
 
 # A left rotation of a 32-bit word.
 @inline(.Always)
 pub fn rotl(word: u32, count: u32) -> u32:
     (word << count) | (word >> (32 - count))
 
-# The big-endian 32-bit word at `at`, as SHA-1 and SHA-256 read their blocks.
+# The address of the `size` bytes of `bytes` from `at`, which the caller reads
+# while `bytes` is borrowed.
 @inline(.Always)
-pub fn word_be(bytes: &List[u8], at: usize) -> u32:
-    (
-        (u32(bytes[at]) << 24)
-        | (u32(bytes[at + 1]) << 16)
-        | (u32(bytes[at + 2]) << 8)
-        | u32(bytes[at + 3])
-    )
+pub fn block_address(bytes: &List[u8], at: usize, size: usize) -> usize:
+    if at > bytes.len() || bytes.len() - at < size:
+        panic_with("index-out-of-bounds", "a block past the end of its list")
+    bytes.span_base().address + at
+
+# `word` with its four bytes in the other order.
+@inline(.Always)
+fn swapped(word: u32) -> u32:
+    (rotl(word, 8) & 0x00ff00ff) | (rotl(word, 24) & 0xff00ff00)
+
+# The little-endian 32-bit word at `address`, as MD5 reads its blocks.
+@inline(.Always)
+pub fn word_le(address: usize) -> u32:
+    load_u32(address)
+
+# The big-endian 32-bit word at `address`, as SHA-1 and SHA-256 read their blocks.
+@inline(.Always)
+pub fn word_be(address: usize) -> u32:
+    swapped(load_u32(address))
+
+# The big-endian 64-bit word at `address`, as SHA-512 reads its blocks.
+@inline(.Always)
+pub fn long_be(address: usize) -> u64:
+    word := load_u64(address)
+    (u64(swapped(u32(word & 0xffffffff))) << 32) | u64(swapped(u32(word >> 32)))
+
+# Writes `word` at `address`, low byte first.
+@inline(.Always)
+pub fn put_le(address: usize, word: u32) -> void:
+    store_u32(address, word)
+
+# Writes `word` at `address`, high byte first.
+@inline(.Always)
+pub fn put_be(address: usize, word: u32) -> void:
+    store_u32(address, swapped(word))
+
+# Writes the 64-bit `word` at `address`, high byte first.
+@inline(.Always)
+pub fn put_long_be(address: usize, word: u64) -> void:
+    put_be(address, u32(word >> 32))
+    put_be(address + 4, u32(word & 0xffffffff))
