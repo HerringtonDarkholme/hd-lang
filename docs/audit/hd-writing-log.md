@@ -3119,3 +3119,6 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2027-01-01 | C functions in std (#3384) | numbers | `18446744073709551615` as a `usize` in code that wasm32 also builds. | `literal-out-of-range`: the literal does not fit `usize` | Yes | `~usize(0)`. | Opus 5.6 |
 | 2027-01-01 | C functions in std (#3384) | modules | `use std.cmp.min` in a module of `std.rt`. | `crossing-top-level-binding` in `lib/std/remote.hd`, which the edit did not touch | No | A local `at_most`: `std.cmp` joins the runtime's unit. | Opus 5.6 |
 | 2027-01-01 | C functions in std (#3384) | modules | `use pkg.resolve.intrinsics` in a file of a stage whose row of `STAGES` does not list it. | `unknown-module`, and about 200 `re-export-loop` after it | Partly | The function moved to a module that the stage has. | Opus 5.6 |
+| 2027-01-01 | C functions in std (#3384) | syntax | `b"text\0"` for bytes. | `syntax-error` | Partly | `"text\0".to_utf8()`. | Opus 5.6 |
+| 2027-01-01 | C functions in std (#3384) | API | `char(byte)`. | `not-callable`: `char` is not a function: only numeric types convert by a constructor-style call | Yes | Compare the bytes. | Opus 5.6 |
+| 2027-01-01 | C functions in std (#3384) | ownership | `vs[0] = x` of a `let vs`. | `not-writable`: bind it with `let mut` | Yes | `let mut vs`. | Opus 5.6 |

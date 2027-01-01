@@ -14,7 +14,25 @@
 use std.text.Parse
 use pkg.resolve.item.{FnSig, c_function}
 use pkg.resolve.names.Names
-use pkg.types.pool.{EMPTY_ROW, I32, I64, NEVER, PRIMS, PRIM_NAMES, U32, U64, USIZE, VOID}
+use pkg.types.pool.{
+    BOOL,
+    EMPTY_ROW,
+    F32,
+    F64,
+    I16,
+    I32,
+    I64,
+    I8,
+    NEVER,
+    PRIMS,
+    PRIM_NAMES,
+    U16,
+    U32,
+    U64,
+    U8,
+    USIZE,
+    VOID,
+}
 
 pub let INTRINSICS: Map[string, List[string]] = {
     "block_on": ["1 Suspend -> BlockOn"],
@@ -242,13 +260,18 @@ fn shown_kind(k: string) -> string:
             "(${[for _ in 0..n => "_"].join(", ")})"
         .None => k
 
-# What the systems' functions take: numbers that C's registers hold as hd's do,
-# with no bits left for a caller to extend, and no float, which none takes.
-let C_TYPES: List[u8] = [I32, U32, I64, U64, USIZE]
+# What C's functions take and give: the types whose place in a call is the same
+# in every C ABI, one register or stack slot each. An address is a `usize`.
+let C_TYPES: List[u8] = [BOOL, I8, I16, I32, I64, U8, U16, U32, U64, USIZE, F32, F64]
 
 fn is_c_type(names: &Names, t: u32) -> bool:
     match names.pool.get(t):
         .Prim(p) => C_TYPES.contains(&p)
+        _ => false
+
+fn is_prim(names: &Names, t: u32, prim: u8) -> bool:
+    match names.pool.get(t):
+        .Prim(p) => p == prim
         _ => false
 
 # Why a declaration with signature `sig` is not of the C function `name`, if it
@@ -257,18 +280,27 @@ fn c_misfit(names: &Names, name: string, sig: &FnSig) -> string?:
     let (symbol, fixed) = name.split_once("/").unwrap_or((name, "0"))
     if symbol.is_empty():
         return .Some(
-            "a C function is declared by `@extern(\"c\")`, and after it at most `symbol` with its name and `fixed` with the number of its parameters before `...`",
+            "a C function is declared by `@extern(\"c\")`, and after it at most its name there, as in `@extern(\"c\", \"open\")`, and `fixed` with the number of its parameters before `...`",
         )
     if !sig.generics.is_empty() || sig.row != EMPTY_ROW || sig.suspends || sig.variadic:
         return .Some("a C function has no type parameters, requirements, `!` or `...name`")
-    if usize.parse(fixed).unwrap_or(0) > sig.params.len():
+    declared := usize.parse(fixed).unwrap_or(0)
+    if declared > sig.params.len():
         return .Some("`$symbol` has fewer than $fixed parameters")
+    if name.contains("/"):
+        for p in declared..sig.params.len():
+            if is_prim(names, sig.params[p]._1, F32):
+                return .Some(
+                    "C passes an `f32` after `...` as an `f64`, so the parameter has that type",
+                )
     let fits = sig.ret == VOID || is_c_type(names, sig.ret)
     for p in &sig.params:
         fits = fits && is_c_type(names, p._1)
     if fits:
         return .None
-    .Some("a C function takes and gives `i32`, `u32`, `i64`, `u64` or `usize`, or gives `void`")
+    .Some(
+        "a C function takes and gives `bool` and numbers, with an address as a `usize`, or gives `void`",
+    )
 
 ## Why the declaration `@intrinsic(key)` with signature `sig` does not fit
 ## the table, if it does not.

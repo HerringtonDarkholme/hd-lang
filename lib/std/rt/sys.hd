@@ -20,7 +20,7 @@ pub let LINUX: u32 = 1
 pub let MACOS: u32 = 2
 pub let WINDOWS: u32 = 3
 
-@extern("c", symbol="hd_platform")
+@extern("c", "hd_platform")
 fn engine_platform() -> u32:
     panic("extern")
 
@@ -29,17 +29,22 @@ fn engine_platform() -> u32:
 pub fn platform() -> u32:
     engine_platform() & 0xFF
 
+## Whether the machine is AArch64, whose Linux has some flags and numbers of its own.
+@inline(.Always)
+pub fn is_arm() -> bool:
+    engine_platform() >> 8 == 2
+
 # --- Errors ---
 
-@extern("c", symbol="__errno_location")
+@extern("c", "__errno_location")
 fn linux_errno() -> usize:
     panic("extern")
 
-@extern("c", symbol="__error")
+@extern("c", "__error")
 fn macos_errno() -> usize:
     panic("extern")
 
-@extern("c", symbol="GetLastError")
+@extern("c", "GetLastError")
 fn windows_error() -> u32:
     panic("extern")
 
@@ -185,7 +190,7 @@ struct Time:
 
 # The number of `futex` in Linux: x86-64 has its own, AArch64 the common one.
 fn futex_number() -> i64:
-    if engine_platform() >> 8 == 1: 202 else: 98
+    if is_arm(): 98 else: 202
 
 # Nanoseconds on a clock that only goes on.
 fn now() -> i64:
