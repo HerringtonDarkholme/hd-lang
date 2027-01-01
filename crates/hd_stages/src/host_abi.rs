@@ -72,7 +72,10 @@ impl HostAbi {
 }
 
 /// What `running` gives in column 1 for `job`, or its reason in column 2.
-pub(crate) fn answer(
+///
+/// # Errors
+/// The stage failed, or gave a reason.
+pub fn answer(
     running: &mut dyn Front,
     job: Vec<u8>,
     serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,

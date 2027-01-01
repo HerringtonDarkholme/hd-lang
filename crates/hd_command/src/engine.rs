@@ -168,12 +168,15 @@ pub(crate) trait Session {
 }
 
 /// A session on `kind` over this process's own streams, which the program `hd`
-/// shares; none on Node.
+/// shares, whose record of host calls `records` keeps; none on Node.
 #[cfg(feature = "native")]
-pub(crate) fn session(kind: EngineKind) -> Result<Option<Box<dyn Session>>, String> {
+pub(crate) fn session(
+    kind: EngineKind,
+    records: hd_run::journal::SharedStage,
+) -> Result<Option<Box<dyn Session>>, String> {
     match kind {
         EngineKind::Node => Ok(None),
-        EngineKind::Native => in_process::session().map(Some),
+        EngineKind::Native => in_process::session(records).map(Some),
     }
 }
 

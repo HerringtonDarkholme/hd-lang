@@ -25,6 +25,7 @@ them), and there is no document outline and there are no code actions.
 | `selfhost/src/command/repl.hd` | `hd` on a terminal and `hd --repl`: where lines come from, and the session (`session.hd`, `prompt.hd`) |
 | `crates/hd_command/src/asked.rs` | the run of the driver that answers a question, and the files that it read |
 | `crates/hd_command/src/repl.rs`, `prompt.rs` | the runtime's session, and the terminal's line editor |
+| `selfhost/src/unified/repl_desk.hd` | the session's sources and builds where `hd` has the compiler in itself (`src/bin/hd_native.hd`): the runtime then runs only what it is handed |
 | `selfhost/src/command/node_session.hd` | the runtime's session on Node, a process of its own |
 | `selfhost/src/lsp/web_session.hd` | the same jobs for the playground, whose page speaks no JSON-RPC |
 
