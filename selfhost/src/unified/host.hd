@@ -10,8 +10,8 @@
 ## for it. With one thread, every job is a call.
 use std.collections.Set
 use std.mem.replace
-use std.sync.{Arc, Atomic, Mutex}
-use std.thread.{Scope, scope}
+use pkg.unified.sync.{Arc, Atomic, Mutex}
+use pkg.unified.sync.{Scope, scope}
 use pkg.cache.key.Key
 use pkg.cache.run.Owner
 use pkg.driver.protocol.{

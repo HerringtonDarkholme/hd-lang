@@ -4,7 +4,7 @@
 ##
 ## Cost: a request takes its table's lock once; the bytes of what it names are
 ## copied outside it. A claim that another thread holds is waited for.
-use std.sync.{Arc, Condvar, Mutex}
+use pkg.unified.sync.{Arc, Condvar, Mutex}
 use pkg.driver.protocol.{
     CLAIM_HIT,
     CLAIM_PART_INLINE,

@@ -6,8 +6,7 @@
 ##
 ## Cost: a lock and a step for each work and for each of its waits.
 use std.meta.{Send, Sync}
-use std.sync.{Arc, Condvar, Mutex}
-use std.thread.{Scope, scope}
+use pkg.unified.sync.{Arc, Condvar, Mutex, Scope, scope}
 
 ## What a work waits for: another work's end, or that it is ready.
 @derive(Clone, Eq, Debug)

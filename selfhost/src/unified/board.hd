@@ -10,7 +10,7 @@
 ## work waits on a condition of its own, so a job wakes one thread and a batch no
 ## more than it has items for.
 use std.mem.take
-use std.sync.{Arc, Condvar, Mutex}
+use pkg.unified.sync.{Arc, Condvar, Mutex}
 use pkg.driver.protocol.{JOB_BLOB, JOB_HOLES, JOB_RAW, READ_ALL, READ_LEN_PREFIXED}
 use pkg.types.wire.{Reader, writer}
 use pkg.unified.blobs.{BlobArena, BlobSlice}

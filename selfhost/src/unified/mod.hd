@@ -12,12 +12,13 @@ pub use self.{
     kv,
     sources,
     stages,
+    sync,
     test_modules,
     wat,
     works,
 }
 
-use std.sync.Arc
+use pkg.unified.sync.Arc
 use pkg.cache.keys.toolchain_key
 use pkg.driver.run.Toolchains
 use pkg.hash.xxh3.Hash128

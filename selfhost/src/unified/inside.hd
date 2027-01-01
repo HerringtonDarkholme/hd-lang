@@ -14,9 +14,7 @@ use std.meta.{Send, Sync}
 use std.collections.Set
 use std.path.Path
 use std.random.Random
-use std.sync.{Arc, Mutex}
 use std.task.join
-use std.thread.background
 use std.time.Clock
 use pkg.cache.files.{Disk, Window}
 use pkg.cache.host.{HostLocks, host_locks}
@@ -73,6 +71,7 @@ use pkg.unified.sources.{
     source_bytes,
     source_set,
 }
+use pkg.unified.sync.{Arc, Mutex, background}
 use pkg.unified.test_modules.{AskedRun, TestModules}
 use pkg.unified.works.{After, Works, run_all}
 
