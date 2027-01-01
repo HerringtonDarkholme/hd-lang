@@ -1,5 +1,5 @@
 ## REPL session state carried across incremental builds (`pkg.driver.session`;
-## #3384), replacing `crates/hd_driver/src/session.rs` and `wasm::Session`.
+## #3384).
 ##
 ## Each build appends one opaque binary delta blob to Rust's `Session`:
 ## `[header_len: u32, header_bytes..., payload_bytes...]`.

@@ -1,0 +1,71 @@
+## The builds of the stage cases, which share one store.
+use pkg.cases.build.Goal
+use pkg.cases.builds.{Made, make}
+use pkg.cases.case.Build
+use pkg.checks.bench.{Bench, did, module, text}
+use pkg.hash.xxh3.xxh3_128
+use std.testing.{assert, assert_equal}
+
+pub fn checks() -> List[(string, fn(&dyn Bench) -> void)]:
+    [
+        ("a quarter of the cases compares what the store gives", compares),
+        ("a case emits only its own units", own_units),
+        ("a stored body is shown as a made one", shown_alike),
+    ]
+
+# The build of a case whose text is `text`.
+fn built(bench: &dyn Bench, goal: Goal, text: string, build: Build) -> Made:
+    made := make(bench, &goal, &build, &module(text)).unwrap()
+    for report in &made.built.reports:
+        panic("a build reports ${report.message}")
+    made
+
+# The program that prints `n`.
+fn printing(bench: &dyn Bench, n: usize) -> string:
+    text(bench, "stored_std.hd").replace("42", "$n")
+
+# The cases that compare and those that do not both verify what they make, and take
+# std's bodies and units from the store.
+fn compares(bench: &dyn Bench) -> void:
+    source := text(bench, "stored_std.hd")
+    audit := [for n in 0..400 => xxh3_128(&source.replace("42", "$n").to_utf8()).lo % 4 == 0]
+    share := [for on in &audit if *on => *on].len()
+    assert(share > 60 && share < 140, "$share of 400 cases compare")
+    audited := audit.position(fn(on): *on).expect("one compares")
+    trusted := audit.position(fn(on): !*on).expect("one trusts")
+    for checked in [false, true]:
+        at := Build { checked }
+        # The store is warm after a case that is neither of the two.
+        _ := built(bench, .Program, printing(bench, 400), at.clone())
+        for n in [audited, trusted]:
+            made := built(bench, .Program, printing(bench, n), at.clone())
+            counted := did(&made)
+            let (taken, missed) = bench.looked(made.run, "owned")
+            assert(taken > 0 && counted.units_reused > 0, "case $n")
+            assert_equal(counted.stored_verified, if n == audited: taken else: 0)
+            assert_equal(counted.elaborated_verified, missed + counted.uncached_owned)
+
+# A build takes std's units from the store, and prepares only its own bodies for the
+# `own` view.
+fn own_units(bench: &dyn Bench) -> void:
+    for release in [false, true]:
+        at := Build { release }
+        _ := built(bench, .Emit, printing(bench, 500), at.clone())
+        made := built(bench, .Emit, printing(bench, 501), at)
+        counted := did(&made)
+        assert(counted.units_reused > 0)
+        for unit in &counted.units_emitted:
+            assert(unit.contains("app"), *unit)
+        for (path, _, _) in &made.done.own_text:
+            assert(path.starts_with("app/"), path)
+
+# Here a generic local function, which is shown apart from its item.
+fn shown_alike(bench: &dyn Bench) -> void:
+    for release in [false, true]:
+        let mut all: List[(u32, List[(string, string, List[u32])])] = []
+        for _ in 0..2:
+            made := built(bench, .Emit, text(bench, "generic_local.hd"), Build { release })
+            all.push((bench.looked(made.run, "owned")._0, made.done.own_text.clone()))
+        assert(all[1]._0 > all[0]._0, "the second build takes more from the store")
+        assert(all[0]._1.iter().any(fn(shown): shown._0.contains("#")))
+        assert_equal(all[0]._1.clone(), all[1]._1.clone())

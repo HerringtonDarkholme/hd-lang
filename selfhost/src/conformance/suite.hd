@@ -10,7 +10,7 @@ pub let SPEC: string = "spec/conformance"
 pub type Files = List[(string, string)]
 
 ## What a build makes.
-@derive(Eq, Debug, Serialize)
+@derive(Eq, Debug)
 pub enum Goal:
     ## `hd check --tests`: no module.
     Check
@@ -23,13 +23,13 @@ pub enum Goal:
 
 ## The function whose call a scenario holds pending, and whether its frame
 ## stays active, so that the next poll of the same driver is a re-entry.
-@derive(Eq, Debug, Serialize)
+@derive(Eq, Debug)
 pub struct Held:
     pub name: string
     pub active: bool
 
 ## One build. All builds of a run share one store.
-@derive(Debug, Serialize)
+@derive(Debug)
 pub struct Build:
     ## The case, which names the program's packs in the store and a checked
     ## report's findings. The builds of one label in a job also share the
@@ -63,9 +63,11 @@ pub struct Build:
     pub audit: bool = false
     pub verify_tir: bool = false
     pub timings: bool = false
+    ## Whether to give the hash of the module.
+    pub digests: bool = false
 
 ## A diagnostic. `file` is none for one outside the program's files.
-@derive(Debug, Deserialize)
+@derive(Debug)
 pub struct Diagnostic:
     pub code: string
     pub message: string
@@ -85,14 +87,14 @@ pub struct TestCase:
     ## Its export and its module's initializer, when it runs.
     pub run: (u32, u32)? = .None
 
-## A linked module: its number in the job and the hash of its bytes.
-@derive(Debug, Deserialize)
+## A linked module: its number in the job, and the hash of its bytes if asked.
+@derive(Debug)
 pub struct Module:
     pub number: usize
     pub digest: string
 
 ## What a build gave.
-@derive(Debug, Deserialize)
+@derive(Debug)
 pub struct Built:
     ## In content order.
     pub diagnostics: List[Diagnostic] = []

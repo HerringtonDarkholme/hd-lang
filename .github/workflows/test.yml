@@ -308,8 +308,7 @@ jobs:
           {"shard": "cli", "part": "0/2", "invert": "", "pattern": "^crates/hd_command/all$", "filter": ""},
           {"shard": "cli", "part": "1/2", "invert": "", "pattern": "^crates/hd_command/all$", "filter": "in_hd::"},
           {"shard": "host", "invert": "", "pattern": "^crates/hd_host/|^crates/hd_command/(hd|hd-runtime[a-z-]*|hd_command)$", "filter": ""},
-          {"shard": "driver workloads and conformance", "invert": "", "pattern": "^crates/hd_driver/(all|conformance)$", "filter": "--skip pathological::"},
-          {"shard": "driver pathological", "invert": "", "pattern": "^crates/hd_driver/all$", "filter": "pathological::"},
+          {"shard": "driver workloads and conformance", "invert": "", "pattern": "^crates/hd_driver/(all|conformance)$", "filter": ""},
           {"shard": "driver stages", "invert": "", "pattern": "^crates/hd_driver/stages$", "filter": ""},
           {"shard": "workspace remainder", "invert": "-v", "pattern": "^crates/(hd_command|hd_host)/|^crates/hd_driver/(all|stages|conformance)$", "filter": ""}
         ]
@@ -409,9 +408,7 @@ jobs:
       # check's `hd` (with the planted quadratic loop, off unless
       # HD_PLANT_QUADRATIC is set) and the ownership counts' count_ops come
       # from this one build. A checked build links the checked report only when it
-      # asks (`Packages::report`, #2308), so `--all-features` emits the
-      # modules a build without `checked-report` does. They are kept in
-      # target/tools. The list of test binaries (package directory, target,
+      # asks (#2308). They are kept in target/tools. The list of test binaries (package directory, target,
       # executable) goes with them, for scripts/ci-tests.sh. `--timings`
       # writes each unit's compile time (target/cargo-timings), kept below, so
       # a slow unit is read from the run, never estimated.
@@ -498,15 +495,6 @@ jobs:
         with:
           name: ci-tests-driver-workloads-and-conformance
           path: target/ci-tests-driver-workloads-and-conformance.tar.zst
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
-
-      - name: Store the driver-pathological test binaries
-        uses: actions/upload-artifact@v7
-        with:
-          name: ci-tests-driver-pathological
-          path: target/ci-tests-driver-pathological.tar.zst
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
@@ -1622,7 +1610,7 @@ jobs:
           HD_STAGES: ${{ github.workspace }}/target/stages
           FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
           SHARED: >-
-            repl:: lsp_job:: wat:: pipeline_tests::
+            repl:: lsp_job:: wat::
           # The files of crates/hd_command/tests/command/tests that a push runs.
           SYSTEM: >-
             c_providers cache_gc check_cmd claims_concurrent deps durable_faults

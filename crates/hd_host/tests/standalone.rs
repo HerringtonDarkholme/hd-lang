@@ -26,9 +26,9 @@ use std::sync::{
 use hd_base::Hash128;
 use hd_host::standalone::{OpenError, StandaloneConfig, open_embedded, package};
 use hd_host::{HostIo, RunOptions, precompile_reusing, precompile_stage, run_native};
-use hd_project::MemorySources;
 use hd_run::{Consent, Grants, HostSetup, Limit, Limits, RunEnd, artifact};
 use hd_stages::{Program, StageDir};
+use hd_testkit::stages::{Wanted, module};
 
 trait Ran {
     /// As `output`, once the executable is free: on Linux a test on another
@@ -58,41 +58,18 @@ fn workspace_root() -> PathBuf {
 }
 
 fn compile_hd_to_native(source: &str, release: bool) -> Vec<u8> {
-    let mut sources = MemorySources::default();
-    sources.insert("main.hd", source);
-    let store = hd_testkit::warm_std_store();
-    let host = hd_testkit::serial_host(&sources, &store);
-    let out = hd_driver::build_packages(
-        &host,
-        "app",
-        &hd_driver::Packages {
-            target: hd_driver::EngineTarget::Native,
-            level: if release {
-                hd_driver::OptLevel::Optimized
-            } else {
-                hd_driver::OptLevel::Dev
-            },
-            checked: !release,
-            build_profile: if release {
-                hd_driver::BuildProfile::Release
-            } else {
-                hd_driver::BuildProfile::Checked
-            },
-            ..Default::default()
+    let mut wasm = module(&Wanted {
+        files: &[("main.hd", source)],
+        build: if release {
+            "release native"
+        } else {
+            "checked native"
         },
-        &hd_driver::Goal::Program {
-            entry: "main".to_owned(),
-        },
-    );
-    assert!(!out.diags.has_errors(), "compile errors:\n{}", out.render());
-    let positions = out.positions(&mut hd_driver::PositionPool::default());
-    let mut wasm = out.wasm.expect("wasm bytes");
-    let section = positions
-        .section(&wasm, &|file| file.to_owned())
-        .expect("positions section");
+        positions: true,
+        ..Wanted::default()
+    });
     hd_run::cut_section(&mut wasm, "hd.inlined");
     hd_run::cut_section(&mut wasm, "hd.names");
-    wasm.extend(section);
 
     let machine = precompile_reusing(&wasm, 2, b"standalone-test", false, true)
         .expect("precompile to native");

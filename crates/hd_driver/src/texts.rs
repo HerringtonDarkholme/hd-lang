@@ -1,9 +1,8 @@
 //! Module texts, read on first use (`crates/hd_cache/DESIGN.md` §5.5). A
 //! warm run takes each unchanged file's skim from its source set's
 //! last-run record, so it reads the text only of a module whose checking
-//! or diagnostics it needs. The output keeps the same cells: a text the
-//! run read is never read again, and one it did not read is read when a
-//! caller (a diagnostic's position, a panic's line) asks for it.
+//! or diagnostics it needs. A text the run read is never read
+//! again.
 
 use std::sync::{Arc, OnceLock};
 
@@ -16,9 +15,7 @@ pub(crate) enum TextOrigin<'a> {
     Set(&'a dyn SourceSet),
     /// An owned or overlaid set registered for a sub-run (`OP_RUN_BEGIN`).
     Owned(Arc<dyn SourceSet + Send + Sync + 'a>),
-    /// A handle that outlives the run (`SourceSet::detach`).
-    Detached(Arc<dyn SourceSet + Send>),
-    /// None: the text of a module the run did not read is unknown.
+    /// Nowhere, for a set that holds all its files itself.
     Gone,
 }
 
@@ -27,59 +24,36 @@ impl TextOrigin<'_> {
         match self {
             Self::Set(s) => Some(*s),
             Self::Owned(s) => Some(&**s),
-            Self::Detached(s) => Some(&**s),
             Self::Gone => None,
         }
     }
 }
 
-/// Per module, its text: read on first use through its package's source
-/// set, or given up front.
-#[derive(Clone, Default)]
-pub struct Texts<'a> {
-    cells: Arc<[OnceLock<Arc<str>>]>,
+/// Per module, its text: read on first use through its package's source set.
+pub(crate) struct Texts<'a> {
+    cells: Box<[OnceLock<Arc<str>>]>,
     /// Per module, its package and its path in that package's set.
-    sources: Arc<[(u16, String)]>,
+    sources: Vec<(u16, String)>,
     /// Per package, where its texts come from.
-    from: Arc<[TextOrigin<'a>]>,
+    from: Vec<TextOrigin<'a>>,
     /// What a set says of the first text that is not the one it listed.
-    changed: Arc<OnceLock<String>>,
+    changed: OnceLock<String>,
 }
 
 /// The empty text, for a module whose text cannot be read.
-pub(crate) fn empty() -> &'static Arc<str> {
+fn empty() -> &'static Arc<str> {
     static EMPTY: OnceLock<Arc<str>> = OnceLock::new();
     EMPTY.get_or_init(|| Arc::from(""))
 }
 
 impl<'a> Texts<'a> {
     /// Texts read lazily through their supplied package source origins.
-    pub(crate) fn lazy_origins(sources: &[(u16, String)], from: Vec<TextOrigin<'a>>) -> Self {
+    pub(crate) fn lazy_origins(sources: Vec<(u16, String)>, from: Vec<TextOrigin<'a>>) -> Self {
         Texts {
             cells: sources.iter().map(|_| OnceLock::new()).collect(),
-            sources: sources.into(),
-            from: from.into(),
-            changed: Arc::default(),
-        }
-    }
-
-    /// The same cells, readable after the run: each package's set is
-    /// detached, or its unread texts are gone.
-    pub(crate) fn detach(&self) -> Texts<'static> {
-        let from = self
-            .from
-            .iter()
-            .map(|f| {
-                f.as_set()
-                    .and_then(SourceSet::detach)
-                    .map_or(TextOrigin::Gone, TextOrigin::Detached)
-            })
-            .collect();
-        Texts {
-            cells: Arc::clone(&self.cells),
-            sources: Arc::clone(&self.sources),
+            sources,
             from,
-            changed: Arc::clone(&self.changed),
+            changed: OnceLock::new(),
         }
     }
 
@@ -93,20 +67,9 @@ impl<'a> Texts<'a> {
         self.sources.get(m).map(|(p, s)| (*p, s.as_str()))
     }
 
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.cells.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.cells.is_empty()
-    }
-
     /// Module `m`'s text, read now if it was not; `None` past the end or
-    /// when its set is gone and the run never read it.
-    #[must_use]
-    pub fn get(&self, m: usize) -> Option<&Arc<str>> {
+    /// of a set that is not there.
+    pub(crate) fn get(&self, m: usize) -> Option<&Arc<str>> {
         let cell = self.cells.get(m)?;
         if let Some(t) = cell.get() {
             return Some(t);
@@ -123,13 +86,5 @@ impl<'a> Texts<'a> {
         };
         let text = read(self.from.get(usize::from(*package))?.as_set()?);
         Some(cell.get_or_init(|| text))
-    }
-}
-
-impl std::ops::Index<usize> for Texts<'_> {
-    type Output = Arc<str>;
-    /// Module `m`'s text, read now if it was not; empty when it cannot be.
-    fn index(&self, m: usize) -> &Arc<str> {
-        self.get(m).unwrap_or_else(|| empty())
     }
 }

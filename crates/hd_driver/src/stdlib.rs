@@ -66,9 +66,6 @@ impl SourceSet for BundleSources {
     fn identity(&self) -> Option<Hash128> {
         Some(self.hash)
     }
-    fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
-        Some(Arc::new(self.clone()))
-    }
 }
 
 impl SourceSet for StandardLibrary {
@@ -117,8 +114,5 @@ impl SourceSet for StandardLibrary {
         } else {
             self.source.precomputed_skim(path)
         }
-    }
-    fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
-        Some(Arc::new(self.clone()))
     }
 }

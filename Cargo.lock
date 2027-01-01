@@ -688,7 +688,6 @@ version = "0.0.17"
 dependencies = [
  "hd_base",
  "hd_testkit",
- "serde",
 ]
 
 [[package]]

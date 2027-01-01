@@ -5,7 +5,7 @@
 ## Cost: the load, what its files hold ([`pkg.command.contents`]), and what it
 ## found once to the compiler as JSON.
 use pkg.command.basis.Basis
-use pkg.command.compile.{Builds, Subject, owned, programs, single}
+use pkg.command.compile.{Builds, DriverProgram, Subject, driver_program_of, owned, sets, single}
 use pkg.command.contents.{content_hash, contents}
 use pkg.command.keep.{Kept, compiler, keep}
 use pkg.command.material.{Exported, Material, Source, Sources}
@@ -26,7 +26,6 @@ use pkg.graph.owners.Owners
 use pkg.hash.xxh3.xxh3_128
 use pkg.host.Launcher
 use pkg.project.manifest.Grant
-use pkg.types.wire.writer
 use std.encoding.Serialize
 use std.encoding.json.encode
 use std.fs.{FsRead, FsWrite, canonicalize, read_bytes, write_atomic}
@@ -36,7 +35,7 @@ use std.time.{Clock, Timestamp, now}
 
 ## A package that is ready to compile.
 pub struct Package:
-    pub number: u64
+    pub driver: DriverProgram = DriverProgram {}
     ## None when nothing is kept of it.
     pub basis: Basis? = .None
     pub files: Files
@@ -69,7 +68,7 @@ impl Package:
     ## What a build of it takes.
     pub fn subject(&self) -> Subject:
         Subject {
-            number: self.number,
+            program: self.driver.clone(),
             basis: self.basis.clone(),
             problems: self.program.problems.clone(),
             source: self.files.source_directory,
@@ -307,30 +306,36 @@ fn taken!(
         match program:
             .Ok(program) => program.target = .Some(target_of(builds, program))
             .Err(_) => ()
-    let mut w = writer()
-    contents.put(&mut w)
-    numbers := programs!(builds, &loaded, w.bytes)?
+    reg_raw := sets!(builds, &loaded.files, &.Some(contents.hashes.clone()))?
+    registered := [for ((id, ident, _), hashes) in reg_raw.into_iter().zip(&contents.hashes) => (
+        id,
+        ident,
+        hashes.clone(),
+    )]
     keep!(&[for (place, bytes) in &contents.tables => Kept { place, bytes: bytes.clone() }])?
     let Loaded { files, programs } = loaded
     all := box(files)
     let mut out: List[Package] = []
-    for (i, (program, number)) in programs.into_iter().zip(numbers).enumerate():
+    for (i, program) in programs.into_iter().enumerate():
         program := program?
         homes := homes(&program, all)
         own := all[program.files].clone()
+        target := target_of(builds, &program)
+        tc := compiler.toolchain(target)
+        driver := driver_program_of(&program, all, &registered, target, compiler.flags)
         let mut basis: Basis? = .None
         if compiler.keeps:
             hashes := &contents.hashes[program.files]
             basis = .Some(
                 Basis {
-                    toolchain: compiler.toolchain(target_of(builds, &program)),
+                    toolchain: tc,
                     hd: compiler.hd,
                     inputs: contents.inputs[i],
                     files: [for (file, hash) in own.files.iter().zip(hashes) => (*file, *hash)],
                     hosted: program.host_packages.any(hosted),
                 },
             )
-        out.push(Package { number: number?, basis, files: own, program, homes, all })
+        out.push(Package { driver, basis, files: own, program, homes, all })
     .Ok(out)
 
 # Whether `package` has providers of its host traits.
@@ -432,20 +437,35 @@ pub fn alone!(
             (Option.Some(file), if there: read_bytes!(Path(file)).unwrap_or([]) else: [])
     about := json(&found)
     program := found.single?
-    number := single!(builds, path, &bytes, program.name)?
+    let (set_id, set_identity) = single!(builds, path, &bytes)?
     compiler := compiler!()?
+    target := builds.wasm()
+    tc := compiler.toolchain(target)
+    listed_name := match path:
+        .Some(p) => Path(p).file_name().unwrap_or(file)
+        .None => "main.hd"
+    hash := content_hash(&bytes)
     let mut basis: Basis? = .None
     if compiler.keeps:
         basis = .Some(
             Basis {
-                toolchain: compiler.toolchain(builds.wasm()),
+                toolchain: tc,
                 hd: compiler.hd,
                 inputs: xxh3_128(&about.to_utf8()),
                 shown: path.unwrap_or(""),
-                files: [(file, content_hash(&bytes))],
+                files: [(file, hash)],
             },
         )
-    subject := Subject { number, basis, problems: program.problems, written: path }
+    driver := DriverProgram {
+        pkg_name: program.name,
+        target,
+        single_file: true,
+        compiler_flags: compiler.flags,
+        root_set_id: set_id,
+        root_identity: set_identity,
+        root_files: [(listed_name, hash)],
+    }
+    subject := Subject { program: driver, basis, problems: program.problems, written: path }
     .Ok(
         if text.is_some():
             Alone { subject, directory: .None, capabilities: [] }
@@ -532,7 +552,6 @@ tests:
             of("web", ["src/lib.hd"]),
         ]
         package := Package {
-            number: 0,
             files: all[0].clone(),
             program: Program {
                 files: 0,

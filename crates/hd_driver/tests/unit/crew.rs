@@ -12,10 +12,9 @@ use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
 use hd_cache::MemoryStore;
+use hd_driver::Host;
 use hd_driver::selfhost::{Front, UnitColumns};
 use hd_driver::testing::{TestHost, host_op, with_host_blob_bytes};
-use hd_driver::{Executor, Host};
-use hd_project::MemorySources;
 
 /// Stateless worker stage that echoes incoming bytes verbatim.
 struct StatelessEcho;
@@ -183,9 +182,8 @@ fn collect_wait(serve: &mut dyn FnMut(&[u8]) -> Vec<u8>, n: usize) -> Vec<Vec<u8
 /// `OP_STAGE_CONFIG`.
 #[test]
 fn stage_call_fails_when_slot_is_not_configured() {
-    let sources = MemorySources::default();
     let store = MemoryStore::default();
-    let host = hd_testkit::serial_host(&sources, &store);
+    let host = hd_testkit::serial_host(&store);
     let mut th = TestHost::new(&host);
 
     let call_slot = |slot: u8| {
@@ -231,9 +229,8 @@ fn stage_call_fails_when_slot_is_not_configured() {
 /// with a clear error message as soon as nesting exceeds the bound.
 #[test]
 fn stage_call_fails_when_nesting_exceeds_bound() {
-    let sources = MemorySources::default();
     let store = MemoryStore::default();
-    let host = hd_testkit::serial_host(&sources, &store);
+    let host = hd_testkit::serial_host(&store);
     let mut th = TestHost::new(&host);
 
     th.register_slot(1, Arc::new(|_| Ok(Box::new(NestedStage))));
@@ -263,11 +260,10 @@ fn stage_call_fails_when_nesting_exceeds_bound() {
 /// from `BlobArena` and preserve per-worker state across steps.
 #[test]
 fn pool_workers_splice_blob_holes_and_keep_state() {
-    let sources = MemorySources::default();
     let store = MemoryStore::default();
     let host = Host {
-        executor: Executor::Pool(2),
-        ..hd_testkit::serial_host(&sources, &store)
+        threads: 2,
+        ..hd_testkit::serial_host(&store)
     };
     let mut th = TestHost::new(&host);
     th.register_slot(1, Arc::new(|_| Ok(Box::new(StickyEcho(Vec::new())))));
@@ -300,11 +296,10 @@ fn pool_workers_splice_blob_holes_and_keep_state() {
 /// `RESULT_BLOBS`, rejects malformed holes, and leaks zero bytes after free.
 #[test]
 fn par_map_job_spec_holes_and_result_blobs() {
-    let sources = MemorySources::default();
     let store = MemoryStore::default();
     let host = Host {
-        executor: Executor::Pool(2),
-        ..hd_testkit::serial_host(&sources, &store)
+        threads: 2,
+        ..hd_testkit::serial_host(&store)
     };
     let ((), end_live, _peak) = with_host_blob_bytes(|| {
         let mut th = TestHost::new(&host);
@@ -404,9 +399,8 @@ fn par_map_job_spec_holes_and_result_blobs() {
 /// avoiding a second `OP_BLOB_GATHER` round-trip.
 #[test]
 fn cache_get_inline_and_keep_returns_bytes_and_blobs_in_one_rpc() {
-    let sources = MemorySources::default();
     let store = MemoryStore::default();
-    let host = hd_testkit::serial_host(&sources, &store);
+    let host = hd_testkit::serial_host(&store);
     let ((), end_live, _) = with_host_blob_bytes(|| {
         let mut th = TestHost::new(&host);
         let key = hd_base::Hash128(0xABCD_1234);
@@ -462,9 +456,8 @@ fn cache_get_inline_and_keep_returns_bytes_and_blobs_in_one_rpc() {
 /// the calling thread and reject malformed payloads.
 #[test]
 fn runtime_span_begin_and_end_validate_and_balance() {
-    let sources = MemorySources::default();
     let store = MemoryStore::default();
-    let host = hd_testkit::serial_host(&sources, &store);
+    let host = hd_testkit::serial_host(&store);
     let mut th = TestHost::new(&host);
 
     let mut begin = Writer::default();

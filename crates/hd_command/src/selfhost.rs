@@ -107,11 +107,6 @@ static DRIVER_RUNNER: OnceLock<Arc<dyn StageRunner>> = OnceLock::new();
 
 /// Has the driver run the stages.
 pub(crate) fn install() -> Result<(), String> {
-    hd_base::syntax::install_lexer(hd_base::syntax::Lexer {
-        modules: |job, ask| TEXTS.modules(job, ask),
-        reports: |job, ask| TEXTS.reports(job, ask),
-        places: |job, ask| TEXTS.places(job, ask),
-    });
     let dir = stages()?;
     let (key, keys) = (
         dir.hash(Program::Front)?,
@@ -224,28 +219,16 @@ fn told(kind: u8, bytes: &[u8], plain: impl FnOnce() -> String) -> String {
     })
 }
 
-/// The messages of `diags`, for a report that cannot be worded.
-fn messages(diags: &[hd_driver::diagnostics::Diag]) -> String {
-    let mut out = String::new();
-    for d in diags {
-        out.push_str(&d.message);
-        out.push('\n');
-    }
-    out
-}
-
-/// The JSON lines of `diags`, or their text lines, each with its end
-/// (`selfhost/src/diag/render.hd`).
+/// The JSON line of an error that no stage found, which says `message`, or its
+/// text line, with its end (`selfhost/src/diag/render.hd`).
 ///
-/// cost: nothing for no diagnostic; else their text, once each way.
-pub(crate) fn diag_lines(diags: &[hd_driver::diagnostics::Diag], json: bool) -> String {
-    if diags.is_empty() {
-        return String::new();
-    }
+/// cost: the text, once each way.
+pub(crate) fn error_line(message: &str, json: bool) -> String {
     let mut job = hd_base::wire::Writer::default();
     job.u8(json.into());
-    job.bytes.extend(hd_driver::diagnostics::encode(diags));
-    told(b'l', &job.bytes, || messages(diags))
+    job.bytes
+        .extend(hd_driver::command::error_report("", message));
+    told(b'l', &job.bytes, || format!("{message}\n"))
 }
 
 /// The JSON summary line for a command's end (`cli.json.summary.common-fields`,

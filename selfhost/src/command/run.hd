@@ -467,7 +467,7 @@ tests:
         (
             "",
             [
-                "module 0 entry=src/main.hd node by host: node native node",
+                "driver module 0 entry=main node portable",
                 "write 7 /tmp/hd-run-0/main.wasm",
                 "exec 7 shop() node limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 site=/tmp/hd-run-0 0/0",
             ],
@@ -475,7 +475,7 @@ tests:
         (
             "shop --engine node --time-limit 5s --format json --cap Http=x -- a b",
             [
-                "module 0 entry=src/main.hd node own",
+                "driver module 0 entry=main node portable",
                 "write 7 /tmp/hd-run-0/main.wasm",
                 "exec 7 shop(a,b) node limits: FsRead:/work/a Http:x Net:deny consent: Clock:1 Net:0 limit=5000 site=/tmp/hd-run-0 json 0/0",
             ],
@@ -483,7 +483,7 @@ tests:
         (
             "seed --release",
             [
-                "module 0 entry=tasks/seed.hd release node by host: node native node",
+                "driver module 0 entry=\$tasks.seed release node portable",
                 "write 7 /tmp/hd-run-0/main.wasm",
                 "exec 7 seed() node here=/work limits: FsRead:/work/a,/work/b Net:deny consent: Clock:1 Net:0 Env:1 site=/tmp/hd-run-0 0/0",
             ],
@@ -491,7 +491,7 @@ tests:
         (
             "--release --engine native --profile=p",
             [
-                "module 0 entry=src/main.hd release native own image epochs there=/work/build/release/shop.native",
+                "driver module 0 entry=main target=native release native own image epochs there=/work/build/release/shop.native",
                 "native 7 epochs /work/build/release/shop.native",
                 "exec 7 shop() native limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 profile=p 0/0",
             ],
@@ -499,7 +499,7 @@ tests:
         (
             "--release --engine native --durable",
             [
-                "module 0 entry=src/main.hd release node portable",
+                "driver module 0 entry=main target=native release native own",
                 "exec 7 shop() native durable=/work of=/work:src/main.hd limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 0/0",
             ],
         ),
@@ -527,7 +527,7 @@ tests:
             "a.hd --engine node -- x",
             [
                 "single jobs=0 file=a.hd holds=",
-                "module 0 node own",
+                "driver module 0 entry=a node portable",
                 "write 7 /tmp/hd-run-0/main.wasm",
                 "exec 7 a.hd(x) node limits: consent: site=/tmp/hd-run-0 0/0",
             ],
@@ -535,8 +535,8 @@ tests:
         (
             "a.hd --release --durable --engine native",
             [
-                "single jobs=0 target=native file=a.hd holds=",
-                "module 0 release node portable",
+                "single jobs=0 file=a.hd holds=",
+                "driver module 0 entry=a target=native release native own",
                 "exec 7 a.hd() native durable=/work:/work/a.hd limits: consent: 0/0",
             ],
         ),

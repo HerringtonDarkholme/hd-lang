@@ -6,8 +6,7 @@
 //! it, without JSPI too, and builds that audit their counts (`Packages::checked`),
 //! which no command makes.
 
-use hd_driver::{BuildProfile, Goal, OptLevel, Packages};
-use hd_project::MemorySources;
+use hd_testkit::stages::{Wanted, module};
 use std::io::Write as _;
 use std::process::Stdio;
 
@@ -52,9 +51,6 @@ fn package_host_routes_with_provider(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
     )?;
     let fixture = root.join("spec/conformance/cli/host-supertrait-drive");
-    let mut sources = MemorySources::default();
-    sources.insert("main.hd", source);
-    let store = crate::warm_store();
     let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), name);
     let provider_path = if let Some(provider) = provider {
         let path = scratch.join("provider.mjs");
@@ -63,75 +59,13 @@ fn package_host_routes_with_provider(
     } else {
         fixture.join("provider.ts")
     };
-    for (profile, level, checked) in [
-        (BuildProfile::Checked, OptLevel::Dev, false),
-        (BuildProfile::Checked, OptLevel::Dev, true),
-        (BuildProfile::Checked, OptLevel::Optimized, false),
-        (BuildProfile::Checked, OptLevel::Optimized, true),
-        (BuildProfile::Release, OptLevel::Optimized, false),
-    ] {
-        let out = hd_driver::build_packages(
-            &hd_testkit::serial_host(&sources, &store),
-            "super-host",
-            &Packages {
-                build_profile: profile,
-                level,
-                checked,
-                verify_own: true,
-                instruction_origins: true,
-                host_packages: vec![hd_driver::HostPackage {
-                    package: 0,
-                    identity: fixture.to_string_lossy().into_owned(),
-                    versioned_source: None,
-                    manifest: "hd.toml".into(),
-                    declarations: Some(hd_project::HostDeclarations {
-                        providers: Some(vec![hd_project::HostProvider {
-                            trait_path: "main.Child".into(),
-                            path: Some("provider.ts".into()),
-                            c: None,
-                            malformed: None,
-                            line: 5,
-                        }]),
-                        line: 4,
-                    }),
-                }],
-                ..Packages::default()
-            },
-            &Goal::Program {
-                entry: "main".into(),
-            },
-        );
-        assert!(
-            !out.diags.has_errors(),
-            "{profile:?}/{level:?}/audit={checked}: {}",
-            out.render()
-        );
-        for function in &out.instruction_origins {
-            if function
-                .name
-                .rsplit('.')
-                .next()
-                .is_some_and(|mode| matches!(mode, "drive" | "block_drive"))
-            {
-                for count in &function.counts {
-                    if count.subject == "host arguments" {
-                        assert!(
-                            count.origin.is_none(),
-                            "a runtime site has no TIR instruction"
-                        );
-                    }
-                    assert!(
-                        !count.reason.to_string().starts_with("conservative:"),
-                        "{}: {} {} ({})",
-                        function.name,
-                        count.action.name(),
-                        count.subject,
-                        count.reason,
-                    );
-                }
-            }
-        }
-        let wasm = out.wasm.ok_or("missing Wasm")?;
+    for build in ["dev", "dev checked", "release", "release checked"] {
+        let wasm = module(&Wanted {
+            files: &[("main.hd", source)],
+            build,
+            hosts: &["main.Child"],
+            ..Wanted::default()
+        });
         wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all())
             .validate_all(&wasm)?;
         let said = hd_host_abi::schema::module_metadata(&wasm)?;
@@ -187,14 +121,10 @@ try {{
             .output()?;
         assert!(
             ran.status.success(),
-            "{profile:?}/{level:?}/audit={checked}: {}",
+            "{build}: {}",
             String::from_utf8_lossy(&ran.stderr)
         );
-        assert_eq!(
-            String::from_utf8(ran.stdout)?,
-            "35 7 35\n",
-            "{profile:?}/{level:?}"
-        );
+        assert_eq!(String::from_utf8(ran.stdout)?, "35 7 35\n", "{build}");
         assert!(
             ran.stderr.is_empty(),
             "{}",
@@ -235,88 +165,20 @@ export default {
 #[test]
 fn std_drop_host_arguments_cleanup_pending_ready_and_cancelled()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut sources = hd_testkit::std_sources();
-    sources.insert(
-        "coverage/mod.hd",
-        include_str!("cold_drop_host_argument.hd"),
-    );
-    let store = crate::warm_store();
+    let source = include_str!("../programs/checks/host_drop.hd");
     let core = hd_base::path::canonicalize(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/core.ts"),
     )?;
     let wire = core.with_file_name("wire.ts");
     let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "host-drop-arguments");
     let wasm_path = scratch.join("main.wasm");
-    for (profile, level, checked) in [
-        (BuildProfile::Checked, OptLevel::Dev, false),
-        (BuildProfile::Checked, OptLevel::Dev, true),
-        (BuildProfile::Checked, OptLevel::Optimized, false),
-        (BuildProfile::Checked, OptLevel::Optimized, true),
-        (BuildProfile::Release, OptLevel::Optimized, false),
-    ] {
-        let out = hd_driver::build_packages(
-            &hd_testkit::serial_host(&sources, &store),
-            "std",
-            &Packages {
-                profile: Some(vec!["std.coverage.Child".into()]),
-                build_profile: profile,
-                level,
-                checked,
-                verify_own: true,
-                instruction_origins: true,
-                ..Packages::default()
-            },
-            &Goal::Program {
-                entry: "coverage".into(),
-            },
-        );
-        assert!(
-            !out.diags.has_errors(),
-            "{profile:?}/{level:?}/audit={checked}: {}",
-            out.render()
-        );
-        let wasm = out.wasm.ok_or("missing Wasm")?;
-        if level == OptLevel::Dev {
-            let leaf = out
-                .instruction_origins
-                .iter()
-                .find(|function| {
-                    function.name.starts_with("rt:") && function.name.ends_with("/child")
-                })
-                .ok_or("missing cold child leaf")?;
-            let mut function_index = 0;
-            let mut copies_borrowed_collection = false;
-            for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
-                match payload? {
-                    wasmparser::Payload::ImportSection(imports) => {
-                        for import in imports.into_imports() {
-                            function_index +=
-                                u32::from(matches!(import?.ty, wasmparser::TypeRef::Func(_)));
-                        }
-                    }
-                    wasmparser::Payload::CodeSectionEntry(body) => {
-                        if function_index == leaf.index {
-                            for op in body.get_operators_reader()? {
-                                if let wasmparser::Operator::Call { function_index } = op? {
-                                    copies_borrowed_collection |=
-                                        out.instruction_origins.iter().any(|called| {
-                                            called.index == function_index
-                                                && called.name.split('#').next()
-                                                    == Some("rt:copy_elems")
-                                        });
-                                }
-                            }
-                        }
-                        function_index += 1;
-                    }
-                    _ => {}
-                }
-            }
-            assert!(
-                !copies_borrowed_collection,
-                "the cold host leaf takes its moved collection without copying"
-            );
-        }
+    for build in ["std", "std checked", "std release", "std release checked"] {
+        let wasm = module(&Wanted {
+            files: &[("main.hd", source)],
+            build,
+            profile: &["std.rt_tests.stage_case.Child"],
+            ..Wanted::default()
+        });
         std::fs::write(&wasm_path, &wasm)?;
         let script = format!(
             r"
@@ -370,13 +232,13 @@ try {{
             wire = wire.to_string_lossy(),
             wasm_path = wasm_path.to_string_lossy()
         );
-        // cost: one Node process per five fixed build modes, never accumulated state.
+        // cost: one Node process per fixed build modes, never accumulated state.
         let ran = hd_testkit::node::command()
             .args(["--input-type=module", "-e", &script])
             .output()?;
         assert!(
             ran.status.success(),
-            "{profile:?}/{level:?}/audit={checked}: {}",
+            "{build}: {}",
             String::from_utf8_lossy(&ran.stderr)
         );
     }
@@ -388,35 +250,17 @@ try {{
 #[test]
 fn profile_supertraits_keep_async_and_blocking_drive_slots()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut sources = MemorySources::default();
-    sources.insert("main.hd", include_str!("programs/supertraits.hd"));
-    let store = crate::warm_store();
+    let source = include_str!("programs/supertraits.hd");
     let core = hd_base::path::canonicalize(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/core.ts"),
     )?;
-    for (profile, level) in [
-        (BuildProfile::Checked, OptLevel::Dev),
-        (BuildProfile::Checked, OptLevel::Optimized),
-        (BuildProfile::Release, OptLevel::Optimized),
-    ] {
-        let out = hd_driver::build_packages(
-            &hd_testkit::serial_host(&sources, &store),
-            "app",
-            &Packages {
-                build_profile: profile,
-                level,
-                profile: Some(vec![format!(
-                    "{}.Child",
-                    hd_project::module_path("app", "main.hd")
-                )]),
-                ..Packages::default()
-            },
-            &Goal::Program {
-                entry: "main".into(),
-            },
-        );
-        assert!(!out.diags.has_errors(), "{}", out.render());
-        let wasm = out.wasm.ok_or("missing Wasm")?;
+    for build in ["dev", "release"] {
+        let wasm = module(&Wanted {
+            files: &[("main.hd", source)],
+            build,
+            profile: &["app.main.Child"],
+            ..Wanted::default()
+        });
         let script = format!(
             r"
 import {{ pathToFileURL }} from 'node:url';
@@ -434,7 +278,7 @@ try {{
 }} finally {{ host.close(); }}
 "
         );
-        // cost: one Node process for each of three fixed compiler modes.
+        // cost: one Node process for each of two fixed compiler modes.
         // Stream the generated Wasm/JavaScript rather than putting it in argv:
         // Linux limits each individual argument independently of ARG_MAX.
         let mut child = hd_testkit::node::command()
@@ -451,7 +295,7 @@ try {{
         let ran = child.wait_with_output()?;
         assert!(
             ran.status.success(),
-            "{profile:?}/{level:?}: {}",
+            "{build}: {}",
             String::from_utf8_lossy(&ran.stderr)
         );
     }

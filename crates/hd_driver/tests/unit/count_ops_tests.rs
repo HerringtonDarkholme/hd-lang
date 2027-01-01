@@ -1,37 +1,15 @@
 //! A real hot-loop count increase must fail the same comparator as CI.
-use hd_driver::*;
-use hd_project::MemorySources;
+use hd_testkit::stages::{Wanted, module, program_wasm};
 use std::time::Duration;
 
 #[test]
 fn an_extra_owner_in_a_hot_loop_is_a_gate_regression() -> Result<(), Box<dyn std::error::Error>> {
     let text = include_str!("../cases/counts/operation-counter-loop.hd");
-    let store = hd_testkit::warm_std_store();
-    let mut modules = Vec::new();
-    for source in [
+    let modules = [
         text.replace("EXTRA := true", "EXTRA := false"),
         text.to_owned(),
-    ] {
-        let mut sources = MemorySources::default();
-        sources.insert("main.hd", &source);
-        let host = hd_testkit::serial_host(&sources, &store);
-        let out = build_packages(
-            &host,
-            "gate",
-            &Packages {
-                checked: true,
-                build_profile: BuildProfile::Release,
-                level: OptLevel::Optimized,
-                verify_own: true,
-                ..Packages::default()
-            },
-            &Goal::Program {
-                entry: "main".into(),
-            },
-        );
-        assert!(!out.diags.has_errors(), "{}", out.render());
-        modules.push(out.wasm.expect("counter test program"));
-    }
+    ]
+    .map(|source| program_wasm(&source, "release checked").expect("counter test program"));
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let scratch = hd_testkit::Scratch::new(
         &root.join("target").to_string_lossy(),
@@ -96,34 +74,22 @@ fn an_extra_owner_in_a_hot_loop_is_a_gate_regression() -> Result<(), Box<dyn std
 }
 
 /// The checked report is the build's choice (#2308): a checked build that
-/// does not ask for it, the count budgets' build, emits the same module
-/// whether or not the compiler has the `checked-report` feature, and the
-/// report decides nothing in a plain build. One program, built both ways
-/// at each setting, compared.
+/// does not ask for it, the count budgets' build, holds nothing of the report,
+/// which decides nothing in a plain build.
 #[test]
 fn the_checked_report_changes_only_a_build_that_asks_for_it() {
     let text = include_str!("../../../../bench/programs/closures/main.hd");
-    let store = hd_testkit::warm_std_store();
-    let mut sources = MemorySources::default();
-    sources.insert("main.hd", text);
-    let host = hd_testkit::serial_host(&sources, &store);
     let build = |checked: bool, report: bool| {
-        let out = build_packages(
-            &host,
-            "counts",
-            &Packages {
-                checked,
-                report,
-                build_profile: BuildProfile::Release,
-                level: OptLevel::Optimized,
-                ..Packages::default()
+        module(&Wanted {
+            files: &[("main.hd", text)],
+            build: if checked {
+                "release checked"
+            } else {
+                "release"
             },
-            &Goal::Program {
-                entry: "main".into(),
-            },
-        );
-        assert!(!out.diags.has_errors(), "{}", out.render());
-        out.wasm.expect("a module")
+            report,
+            ..Wanted::default()
+        })
     };
     assert_eq!(build(false, true), build(false, false), "a plain build");
     let (asked, not) = (build(true, true), build(true, false));
@@ -146,8 +112,5 @@ fn the_checked_report_changes_only_a_build_that_asks_for_it() {
             .any(|n| n == "hd.count.anchors" || n == "hd.cycles.pointer")
     };
     assert!(!report(&not), "{:?}", names(&not));
-    assert_eq!(report(&asked), cfg!(feature = "checked-report"));
-    if !cfg!(feature = "checked-report") {
-        assert_eq!(asked, not);
-    }
+    assert!(report(&asked));
 }

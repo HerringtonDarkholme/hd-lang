@@ -2,9 +2,8 @@
 
 The checker is hd code: `selfhost/src/check`, built into the `hd` binary
 as a stage. A name such as `body.hd` below is a file there. What reads
-the checker's answers in Rust, the errors, the bodies and the facts that the
-stage gives, is in `crates/hd_driver/src/lib.rs` (orchestrated by
-`selfhost/src/driver/run.hd`).
+the checker's answers, the errors, the bodies and the facts that the stage
+gives, is `selfhost/src/driver/run.hd`.
 
 This document details the body checker. It refines
 these sections of the [compiler design overview](design-overview.md):
@@ -91,8 +90,7 @@ normalized.
 
 ### 1.3 Outputs
 
-`check_fn(cx, def, node, diags) -> StageResult<hd_driver::tir::Body>` checks one
-body: diagnostics go to the module's `DiagBuf`, and the TIR body is
+The check of one body gives its diagnostics to the module's list, and the TIR body is
 returned with every type resolved. A body that stops on a construct the
 compiler does not carry yet returns a structured "not implemented".
 
@@ -1454,7 +1452,7 @@ one span; the driver drops the exact duplicate (`selfhost/src/diag/settled.hd`).
 supertrait check runs out as part of its body.
 
 `Module.fuel` is the budget of a body and of a header; a driver
-test sets a small one for both through `Packages::body_fuel`, which is
+test sets a small one for both through `Probe.body_fuel`, which is
 part of the check key and the header-check key.
 Generated `@error` and delegation bodies use the same fuel-exhaustion
 diagnostic and poison-body path (`error.hd`, `delegate.hd`).
@@ -2991,6 +2989,6 @@ What bounds each case:
 | --- | --- |
 | conformance fixtures (`spec/conformance`) | accept or reject and the code of each diagnostic, through the portable command contract; failures in `KNOWN_FAILURES.tsv` |
 | solver unit tests (`selfhost/src/types/solver.hd`) | head index, commit and stall, memo publication, heights and cycles, the per-body charge, sealed rows, tuple templates, instantiation schemes |
-| memo invariance (`any_jobs.hd` of `crates/hd_command/tests/command/tests/`, and `crates/hd_driver/tests/all/task_orders.rs`) | two modules asking one open goal with different closures get their own answers, whichever runs first and on any thread count |
+| memo invariance (`any_jobs.hd` of `crates/hd_command/tests/command/tests/`, and `selfhost/src/checks/order.hd`) | two modules asking one open goal with different closures get their own answers, whichever runs first and on any thread count |
 | command tests (`any_jobs.hd` and `reports.hd` of `crates/hd_command/tests/command/tests/`) | header answers on any number of threads and after edits |
 | stage cases (`crates/*/tests/cases/<topic>/`: `header-goals`, `sealed-rows`, `trials` and others) | the diagnostics or run output of one source: header goals, compiler-supplied rows, the instantiation choice |

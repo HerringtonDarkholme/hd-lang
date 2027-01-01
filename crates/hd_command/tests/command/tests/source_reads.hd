@@ -2,12 +2,11 @@
 ## asks for no source file and as few entries of the cache at any size of its package,
 ## and one after an edit of k files asks for those k (`crates/hd_cache/DESIGN.md` §5.5,
 ## #1503). What a check sees of a changed file is `stat_manifest.hd`; what the build of
-## the next input of a REPL reads is `crates/hd_driver/tests/all/pathological.rs`.
+## the next input of a REPL reads is `selfhost/src/checks/sizes.hd`.
 use pkg.checked.{Package, package}
-use pkg.exits
 use pkg.linear.MAIN
 use pkg.report.{counted, counter, names}
-use pkg.native
+use pkg.{Place, exits, native, place}
 use std.collections.Set
 use std.fs.{FsRead, FsWrite, remove}
 use std.host.Env
@@ -38,8 +37,11 @@ struct Reads:
     bytes: usize
 
 fn reads!(of: &Package, args: List[string]) -> Reads $ Env + FsRead + FsWrite + Process:
-    trace := of.at.root.join("trace.json")
-    ran := of.at.command!(args)
+    read_of!(&of.at, args)
+
+fn read_of!(at: &Place, args: List[string]) -> Reads $ Env + FsRead + FsWrite + Process:
+    trace := at.root.join("trace.json")
+    ran := at.command!(args)
         .env("HD_TRACE", trace.to_string())
         .env("HD_JOBS", "1")
         .run!()
@@ -54,7 +56,7 @@ fn reads!(of: &Package, args: List[string]) -> Reads $ Env + FsRead + FsWrite + 
                 entries += 1
                 bytes += size.parse::[usize]().expect(event)
             _ => pass
-    Reads { status: ran.status, said: ran.stdout, files: files.len(), entries, bytes }
+    Reads { status: ran.status, said: ran.stdout + ran.stderr, files: files.len(), entries, bytes }
 
 it("asks for no source file where nothing changed, at any size", timeout=10minutes):
     zero := "pub fn value0() -> i32: 0\n\ntests:\n    it(\"zero\"):\n        assert(value0() == 0)\n"
@@ -110,6 +112,66 @@ it("looks for as many entries at ten times the modules", timeout=10minutes):
         # 1,513 bytes each, and 47 more once the files are old enough for a record of their
         # times (`stat_manifest.hd`), which a slow run's larger package alone may have.
         assert(grown <= 900 * 1600, "$grown bytes for 900 modules")
+
+# A run of the tests takes its plan and its programs whole (#1510): as many entries
+# at any size, and for a file with no package, whatever std has for it.
+it("looks for as few entries for a second test run at any size", timeout=10minutes):
+    let mut warm: List[usize] = []
+    case := fn(i: usize): "\ntests:\n    it(\"is $i\"):\n        assert_equal(value$i(), $i)\n"
+    for n in [1usize, 40]:
+        given := package!(
+            [for i in 0..n => ("src/m$i.hd", module(i, i)._1 + case(i))],
+            name="tests-$n",
+        )
+        warm.push(again!(&given.at, ["test"]))
+    alone := place!("alone", [("alone.hd", module(0, 0)._1 + case(0))])
+    assert_equal(warm[1], warm[0], "40 modules and one")
+    of_file := again!(&alone, ["test", "alone.hd"])
+    assert(of_file <= warm[0], "$of_file for a file, ${warm[0]} for a package")
+
+# A second run of a program takes the one that the first kept, and a panic has its
+# lines from that (#1510). An edit builds again.
+it("looks for as few entries for a second run of a program at any size", timeout=10minutes):
+    pick := "pub fn pick(items: List[i32], at: usize) -> i32:\n    items[at]\n"
+    main := "pub fn main() -> void:\n    _ := pick([1, 2], 5)\n"
+    let mut warm: List[usize] = []
+    for n in [1usize, 40]:
+        given := package!(
+            [
+                ("src/main.hd", "use pkg.f0.{pick}\n\n$main"),
+                ("src/f0/mod.hd", pick),
+                [for i in 1..n => module(i, i)]...,
+            ],
+            name="run-$n",
+        )
+        warm.push(again!(&given.at, ["run"], status=3))
+        given.at.write!([("src/f0/mod.hd", "# Picks.\n$pick")])
+        ran := read_of!(&given.at, ["run"])
+        assert(ran.said.contains("src/f0/mod.hd:3 "), ran.said)
+        assert(ran.entries > warm[0], "${ran.entries}")
+    assert_equal(warm[1], warm[0], "40 modules and one")
+    alone := place!("alone", [("alone.hd", "$pick\n$main")])
+    of_file := again!(&alone, ["alone.hd"], status=3)
+    assert(of_file <= warm[0], "$of_file for a file, ${warm[0]} for a package")
+
+# How many entries a second run over a new cache looks for, which says what the first
+# did.
+fn again!(
+    at: &Place,
+    args: List[string],
+    status: i32 = 0,
+) -> usize $ Env + FsRead + FsWrite + Process:
+    at.own_objects!()
+    cold := read_of!(at, args.clone())
+    assert_equal(cold.status, status, cold.said)
+    assert(
+        status == 0 || cold.said.contains("alone.hd:2 ") || cold.said.contains("mod.hd:2 "),
+        cold.said,
+    )
+    second := read_of!(at, args)
+    assert_equal((second.status, &second.said), (status, &cold.said))
+    assert(second.entries * 4 < cold.entries, "${second.entries} of ${cold.entries}")
+    second.entries
 
 # Its skim and its parse share the tokens (#2625).
 it("lexes a file once in a run"):

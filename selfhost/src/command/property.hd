@@ -1,0 +1,52 @@
+## The property engine (`std.testing.engine`): a module beside the test programs,
+## which gives the cases of properties their values and shrinks them. It is of std
+## alone.
+##
+## Cost: one lookup once the cache has it, and its build for each compiler and std.
+use pkg.command.basis.{place, put_maybe}
+use pkg.command.compile.{checks_of, driver_one, read_module}
+use pkg.command.keep.compiler
+use pkg.diag.record.read_reports
+use pkg.driver.request.{
+    CMD_BUILD_MODULE,
+    CmdReq,
+    F_APPEND_STD,
+    F_OPTIMIZED,
+    PkgWire,
+    REQ_GOAL_ENGINE,
+    SINK_ARTIFACT,
+    SetRef,
+}
+use pkg.hash.stable.stable
+use pkg.host.Launcher
+use pkg.types.wire.writer
+
+## The number of its module, which Node and `native` both run.
+pub fn property_engine!() -> Result[u64, string] $ Launcher:
+    compiler := compiler!()?
+    kept := place(compiler.toolchain("wasm32"), stable("property engine"))
+    let mut w = writer()
+    # It is of no program whose edit replaces it.
+    w.u8(0)
+    put_maybe(&mut w, &(if compiler.keeps: .Some(kept) else: .None))
+    # It is no image, and holds no file that an edit changes.
+    for _ in 0..3:
+        w.u8(0)
+    w.len(0)
+    req := CmdReq {
+        mode: CMD_BUILD_MODULE,
+        package: "engine",
+        goal_kind: REQ_GOAL_ENGINE,
+        flags: F_APPEND_STD | F_OPTIMIZED | checks_of(compiler.flags),
+        max_workers: 0,
+        packages: [PkgWire { name: "engine", identity: "engine" }],
+    }
+    built := driver_one!(SINK_ARTIFACT, &w.bytes, false, &[SetRef.Mem([]), SetRef.Std], &req, fn(r):
+        _ := read_reports(r)
+        read_module(r)
+    )?
+    match built:
+        .Ok(module) => .Ok(module?.number)
+        .Err(reports) =>
+            why := [for report in &reports => report.message].join("; ")
+            .Err("the property engine did not build: $why")

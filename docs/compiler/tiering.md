@@ -240,7 +240,7 @@ field) one place to live.
 
 ### 6.4 Keys And Determinism
 
-- **The gate key** (`crates/hd_driver/src/lib.rs`, `Gates`) is part of every
+- **The gate key** (`selfhost/src/driver/run.hd`, `Gates`) is part of every
   back-half key: whether the engine is `native`, the level, the
   profile, a checked build and the owned verifier
   ([docs/compiler/optimizer.md](optimizer.md) §3.2). V8 and the

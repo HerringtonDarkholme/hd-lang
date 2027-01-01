@@ -16,9 +16,8 @@ Every build knows its target engine.
 | `selfhost/src/opt` | The pipelines (`pipeline.hd`: `Pipeline`, its flags and `Knobs`, and `pipeline`, which picks one). `pkg.opt.pipeline.plan`, which runs the body passes, and `ValueFlow` (`pkg.opt.value_flow`). The inliner's policy is `selfhost/src/inline/policy.hd` | Creating instances, emitting Wasm, choosing layouts |
 | `selfhost/src/emit`, `selfhost/src/link` | Emission and link with shared scalar lowering (§4). It reads `Collected` targets (`KnownClosure` and the rest) | Reading pass names or the pipeline |
 | `selfhost/src/driver`, `selfhost/src/program` | Wiring: they tell the stage the engine, the level and the profile, and key bodies by them (`Gates`), a dev build's without the engine, which changes only its link | Policy |
-| `hd_base` | `EngineTarget { V8, Native, Browser }` and `OptLevel { Dev, Optimized }`, next to `BuildProfile` | Tables |
 
-`EngineTarget` is not the output format (scalar Wasm), which stays in the
+The engine is not the output format (scalar Wasm), which stays in the
 toolchain key. Every target emits standard scalar Wasm that every engine runs;
 a target only tunes speed. A module that no other engine gets (`hd run`, `hd
 test`, the REPL and a `.native` image on `native`) may also use what only `native`
@@ -204,7 +203,7 @@ only (docs/compiler/tiering.md §3.1 and §7.1).
 
 ### 3.2 The key
 
-The gates' key (`crates/hd_driver/src/lib.rs`, `Gates`) holds what picks the row: whether
+The gates' key (`selfhost/src/driver/run.hd`, `Gates`) holds what picks the row: whether
 the engine is `native`, and the level; then the profile, a checked build and the
 owned verifier. V8 and the browser share every cache entry.
 

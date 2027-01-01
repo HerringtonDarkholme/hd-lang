@@ -1,13 +1,9 @@
-#![deny(unsafe_code)]
-//! `hd_base`: the ID newtype macro, `Hash128` and `StableHasher`, `Span`,
-//! `AppendVec`, the little-endian entry codec and the structured
-//! "not implemented" error that every skeleton stage returns,
-//! and `SliceSort`, the workspace's compact slice sort
-//! (`docs/compiler/design-overview.md` §2.1, `docs/compiler/data-structures.md` §3.1, §3.2, §3.9.4).
-//! `append` is the workspace's one audited `unsafe` module.
+#![forbid(unsafe_code)]
+//! `hd_base`: `Hash128` and `StableHasher`, hash tables of a fixed order, the
+//! little-endian entry codec, and `SliceSort`, the workspace's compact slice
+//! sort (`docs/compiler/design-overview.md` §2.1,
+//! `docs/compiler/data-structures.md` §3.2, §3.9.4).
 
-pub mod append;
-pub mod diag;
 pub mod hash;
 pub mod json;
 pub mod leb;
@@ -15,101 +11,13 @@ pub mod path;
 pub mod process;
 pub mod sort;
 pub mod stable;
-pub mod stack;
-pub mod syntax;
 pub mod trace;
-pub mod unsupported;
 pub mod wire;
 pub mod work;
 
-pub use append::AppendVec;
-pub use hash::{FixedState, HashMap, HashSet, HashTable, set_hash_seed};
-pub use sort::{SliceSort, btree_map};
+pub use hash::{FixedState, HashMap, HashSet, set_hash_seed};
+pub use sort::SliceSort;
 pub use stable::StableHasher;
-pub use unsupported::{NotImplemented, Stage, StageResult};
-
-macro_rules! id {
-    ($name:ident) => {
-        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-        #[repr(transparent)]
-        pub struct $name(u32);
-
-        impl $name {
-            pub const NONE: Self = Self(u32::MAX);
-
-            #[must_use]
-            pub const fn from_raw(raw: u32) -> Self {
-                Self(raw)
-            }
-
-            #[must_use]
-            pub const fn raw(self) -> u32 {
-                self.0
-            }
-
-            #[must_use]
-            pub const fn get(self) -> Option<Self> {
-                if self.0 == u32::MAX { None } else { Some(self) }
-            }
-
-            #[must_use]
-            pub fn idx(self) -> usize {
-                debug_assert!(self.0 != u32::MAX);
-                self.0 as usize
-            }
-        }
-
-        const _: () = assert!(core::mem::size_of::<$name>() == 4);
-    };
-}
-
-id!(Symbol);
-id!(FileId);
-id!(NodeIdx);
-id!(ModuleId);
-id!(UnitId);
-id!(PathId);
-id!(DefId);
-
-/// A build's profile (`cli.profile.*`): what integer overflow and an
-/// invalid shift count do. The debug and test profiles are both checked
-/// (`types.arith.checked`); the release profile wraps and masks
-/// (`types.arith.release`, `types.arith.shift-count.release`). Emitted
-/// code depends on it, so it is part of every code and program key.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum BuildProfile {
-    /// The debug and test profiles: overflow and invalid shifts panic.
-    #[default]
-    Checked,
-    /// The release profile: overflow wraps, a shift count is masked.
-    Release,
-}
-
-impl BuildProfile {
-    /// The profile's name in cache keys.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Checked => "checked",
-            Self::Release => "release",
-        }
-    }
-}
-
-/// The engine a build is tuned for (`docs/compiler/optimizer.md` (optimization pipelines) §1.1). Every target
-/// emits standard Wasm that every engine runs; a target only tunes
-/// speed. It is not the output format, and its name is in no
-/// key: only the pipeline content it selects is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum EngineTarget {
-    /// V8, as Node runs it: the default engine's target.
-    #[default]
-    V8,
-    /// hd's own engine (`crates/hd_engine`).
-    Native,
-    /// A web browser's engine: the playground and the web compiler.
-    Browser,
-}
 
 /// The Wasm target a build emits (`types.usize.targets`):
 /// the address width of the heap, which is the width of `usize`. It is
@@ -130,9 +38,6 @@ pub enum WasmTarget {
 }
 
 impl WasmTarget {
-    /// All targets, for tables that must cover them all.
-    pub const ALL: [Self; 3] = [Self::Wasm32, Self::Wasm64, Self::Native];
-
     /// The target's name, as `types.usize.targets` spells it, and in the
     /// toolchain key.
     #[must_use]
@@ -144,54 +49,28 @@ impl WasmTarget {
         }
     }
 
-    /// The target `name` names, or `None` for any other text.
+    /// The target that `byte` of a request names (`target_byte` of
+    /// `selfhost/src/driver/request.hd`).
     #[must_use]
-    pub fn parse(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|t| t.name() == name)
+    pub const fn of_byte(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::Wasm32),
+            1 => Some(Self::Wasm64),
+            2 => Some(Self::Native),
+            _ => None,
+        }
     }
 
-    /// Whether `usize` and addresses are 64 bits wide (`Wasm64` or `Native`).
+    /// The byte that [`WasmTarget::of_byte`] reads.
     #[must_use]
-    pub const fn is_64(self) -> bool {
-        matches!(self, Self::Wasm64 | Self::Native)
-    }
-
-    /// Whether the target uses direct 64-bit OS pointers rather than Wasm linear memory.
-    #[must_use]
-    pub const fn is_os_memory(self) -> bool {
-        matches!(self, Self::Native)
-    }
-
-    /// Whether the heap is a 64-bit memory (Wasm memory64).
-    #[must_use]
-    pub const fn memory64(self) -> bool {
-        matches!(self, Self::Wasm64)
+    pub const fn byte(self) -> u8 {
+        match self {
+            Self::Wasm32 => 0,
+            Self::Wasm64 => 1,
+            Self::Native => 2,
+        }
     }
 }
-
-/// How much a build optimizes (`docs/compiler/optimizer.md` (optimization pipelines) §3.1): the dev pipeline, or
-/// the optimized one that `--release` selects. It is apart from the
-/// [`BuildProfile`]: `hd test --release` builds checked and optimized.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum OptLevel {
-    #[default]
-    Dev,
-    Optimized,
-}
-
-impl OptLevel {
-    /// Every level, for tables that must cover them all.
-    pub const ALL: [Self; 2] = [Self::Dev, Self::Optimized];
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Span {
-    pub file: FileId,
-    pub lo: u32,
-    pub hi: u32,
-}
-
-const _: () = assert!(core::mem::size_of::<Span>() == 12);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Hash128(pub u128);
@@ -200,15 +79,4 @@ pub struct Hash128(pub u128);
 #[must_use]
 pub fn hash128(bytes: &[u8]) -> Hash128 {
     Hash128(xxhash_rust::xxh3::xxh3_128(bytes))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::DefId;
-
-    #[test]
-    fn sentinel_is_absent() {
-        assert_eq!(DefId::NONE.get(), None);
-        assert_eq!(DefId::from_raw(3).get(), Some(DefId::from_raw(3)));
-    }
 }
