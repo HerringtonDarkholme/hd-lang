@@ -696,7 +696,14 @@ checksum serve all of them (`hd_cache::store`).
   (`u64`), checksum (the low 64 bits of xxh3-128 over everything after
   the header), section count and flags.
 - **Section table**: 16 bytes per section, `kind u16, flags u16, rows
-  u32, offset u64`. Each payload starts with its `u32` length.
+  u32, offset u64`. Each payload starts with its `u32` length. Bit 0 of
+  the flags says that the payload is packed: it holds the section's plain
+  length, the end of each block when there are several, and the LZ4 blocks
+  (`SectionEntry::block`). `decode_entry` gives it as it is stored, and a
+  reader asks for the blocks that it needs.
+- **Lists of parts.** The highest bit of the header's flags says that the
+  entry holds the keys of its parts (`hd_cache::parts`). Only the disk store
+  sees one: it gives its readers the whole entry.
 - **Validation on load:** magic, kind, length, checksum and section
   bounds. Any failure is a miss (§5.4). The store that reads an entry from
   the disk checks its sum, once (`is_whole`); one in memory gives what was

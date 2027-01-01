@@ -32,10 +32,18 @@ pub fn spans_of(
     let mut paths = Paths::new()
     let (mut rows, mut names) = (reader(bodies), reader(frames))
     _ := names.count()
-    for _ in 0..rows.count():
-        _ := rows.hash()
-        of := rows.u8()
-        bytes := rows.blob()
+    # A row for each body, then the index of each, then the rest of each
+    # ([`pkg.check.kept`]).
+    parts := [for _ in 0..rows.count() => (
+        rows.hash(),
+        rows.u8(),
+        rows.hash(),
+        rows.u32(),
+        rows.u32(),
+    )]
+    indexes := [for (_, _, _, len, _) in &parts => rows.raw(usize(len))]
+    for ((_, of, _, _, len), index) in parts.into_iter().zip(indexes):
+        bytes := [rows.raw(usize(len))..., index...]
         item := names.str()
         names.skip_blob()
         names.skip(1)

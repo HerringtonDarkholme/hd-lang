@@ -378,13 +378,16 @@ it("leaves the files of one check after eight at once", timeout=10minutes):
     assert_equal(files, one)
 
 # A hundred edits keep the cache under its cap (#2842). Each edit rewrites the
-# forty steps of `tax`, so the entries that it leaves behind would pass the cap
+# 400 steps of `tax`, so the entries that it leaves behind would pass the cap
 # many times over; each check that ends over the cap evicts the least recently
 # used entries before it exits, and no check waits for a collection.
 it("stays under its cap over a hundred edits", timeout=20minutes):
     shop := shop!()
     entries := shop.cache.join("obj")
-    tax := program!("cache_gc/growth_tax.hd")
+    let tax = "pub fn of(price: i32) -> i32:\n    price / 10 + step0(price)\n"
+    for k in 0..400:
+        next := if k < 399: "step${k + 1}(x)" else: "x"
+        tax += "\nfn step$k(x: i32) -> i32:\n    let y = x * 1000 + $k\n    y / 3 + $next\n"
     # Every step multiplies by the number of the edit, so each edit changes the
     # entry of every function.
     edited := fn!(edit: u64, cap: string) -> u64:
