@@ -6,15 +6,15 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[string]" (func $"impl[T < Clone] List[T] #2.cloned[string]" (param i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "rt:release_spilled'3" (func $rt:release_spilled'3 (param i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "rt:release_spilled'3" (func $rt:release_spilled'3 (param i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $unused (param $values.slots.ptr i32) (param $values.slots.capacity i32) (param $values.entry_capacity i32) (param $values.size i32) (param $values.used i32) (param $values.seed i64) (param $gmask i32) (param $base i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t1 i32)
+  (func $unused (param $values.slots.ptr i32) (param $values.slots.capacity i32) (param $values.entry_capacity i32) (param $values.size i32) (param $values.used i32) (param $values.first i32) (param $values.seed i64) (param $gmask i32) (param $base i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t1 i32)
     ;; 19 |     _ := values.get(&key)
     global.get $stack
     global.get $stack_limit
@@ -515,6 +515,7 @@
     local.get $values.entry_capacity
     local.get $values.size
     local.get $values.used
+    local.get $values.first
     local.get $values.seed
     call $rt:release_spilled'1
     local.get $t0
@@ -522,7 +523,7 @@
     i32.add
     global.set $stack
   )
-  (func $lists (param $values.slots.ptr i32) (param $values.slots.capacity i32) (param $values.entry_capacity i32) (param $values.size i32) (param $values.used i32) (param $values.seed i64) (param $gmask i32) (param $base i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t1 i32)
+  (func $lists (param $values.slots.ptr i32) (param $values.slots.capacity i32) (param $values.entry_capacity i32) (param $values.size i32) (param $values.used i32) (param $values.first i32) (param $values.seed i64) (param $gmask i32) (param $base i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t1 i32)
     ;; 11 |     match values.get_ref(&key):
     global.get $stack
     global.get $stack_limit
@@ -1049,6 +1050,7 @@
     local.get $values.entry_capacity
     local.get $values.size
     local.get $values.used
+    local.get $values.first
     local.get $values.seed
     call $rt:release_spilled'2
     local.get $t8
@@ -1060,7 +1062,7 @@
     i32.add
     global.set $stack
   )
-  (func $scalar (param $values.slots.ptr i32) (param $values.slots.capacity i32) (param $values.entry_capacity i32) (param $values.size i32) (param $values.used i32) (param $values.seed i64) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t1 i32)
+  (func $scalar (param $values.slots.ptr i32) (param $values.slots.capacity i32) (param $values.entry_capacity i32) (param $values.size i32) (param $values.used i32) (param $values.first i32) (param $values.seed i64) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t1 i32)
     ;; 16 |     lookup(values, key)
     global.get $stack
     global.get $stack_limit
@@ -1569,6 +1571,7 @@
     local.get $values.entry_capacity
     local.get $values.size
     local.get $values.used
+    local.get $values.first
     local.get $values.seed
     call $rt:release_spilled'3
     local.get $t6
@@ -1578,7 +1581,7 @@
     i32.add
     global.set $stack
   )
-  (func $text (param $values.slots.ptr i32) (param $values.slots.capacity i32) (param $values.entry_capacity i32) (param $values.size i32) (param $values.used i32) (param $values.seed i64) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t1 i32)
+  (func $text (param $values.slots.ptr i32) (param $values.slots.capacity i32) (param $values.entry_capacity i32) (param $values.size i32) (param $values.used i32) (param $values.first i32) (param $values.seed i64) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t1 i32)
     ;; 8 |     lookup(values, key)
     global.get $stack
     global.get $stack_limit
@@ -2094,6 +2097,7 @@
     local.get $values.entry_capacity
     local.get $values.size
     local.get $values.used
+    local.get $values.first
     local.get $values.seed
     call $rt:release_spilled'1
     local.get $t6

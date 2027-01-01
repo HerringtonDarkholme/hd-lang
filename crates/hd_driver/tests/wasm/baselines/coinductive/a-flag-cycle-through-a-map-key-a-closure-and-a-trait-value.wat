@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "map_seed" (func $map_seed (result i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[Key, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[Key, i32]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[Key, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[Key, i32]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[Key, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[Key, i32]" (param i32)))
   (import "fixture" "derive Hash for Key.hash[std.rt.hash.FoldHasher]" (func $"derive Hash for Key.hash[std.rt.hash.FoldHasher]" (param i32 i32)))
   (import "fixture" "derive Eq for Key.eq" (func $"derive Eq for Key.eq" (param i32 i32) (result i32)))
@@ -13,7 +13,7 @@
   (import "fixture" "impl Fast for Tree.regular#evaluating" (global $"impl Fast for Tree.regular#evaluating" (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $"impl Fast for Tree.regular" (result i32) (local $seen.slots.ptr i32) (local $seen.slots.capacity i32) (local $seen.entry_capacity i32) (local $seen.size i32) (local $seen.used i32) (local $seen.seed i64) (local $t1 i32) (local $t0 i32) (local $gmask i32) (local $base i32) (local $hash i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $ly i64) (local $ll i64) (local $g i32) (local $at i32) (local $found_hash i32) (local $current i32) (local $found i32) (local $t4 i32) (local $t3 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t2 i32)
+  (func $"impl Fast for Tree.regular" (result i32) (local $seen.slots.ptr i32) (local $seen.slots.capacity i32) (local $seen.entry_capacity i32) (local $seen.size i32) (local $seen.used i32) (local $seen.first i32) (local $seen.seed i64) (local $t1 i32) (local $t0 i32) (local $base i32) (local $hash i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $ly i64) (local $ll i64) (local $g i32) (local $at i32) (local $found_hash i32) (local $current i32) (local $found i32) (local $t4 i32) (local $t3 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t2 i32)
     ;; 40 |         let mut seen: Map[Key, i32] = {}
     global.get $stack
     global.get $stack_limit
@@ -44,6 +44,7 @@
     call $map_seed
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[Key, i32]"
     local.set $seen.seed
+    local.set $seen.first
     local.set $seen.used
     local.set $seen.size
     local.set $seen.entry_capacity
@@ -82,6 +83,9 @@
         local.get $seen.used
         i32.store $heap offset=160
         local.get $t0
+        local.get $seen.first
+        i32.store $heap offset=164
+        local.get $t0
         local.get $seen.seed
         i64.store $heap offset=144
         local.get $t0
@@ -114,7 +118,7 @@
       i32.shr_u
       i32.const 1
       i32.sub
-      local.set $gmask
+      local.set $seen.first
       local.get $seen.slots.ptr
       local.get $seen.entry_capacity
       i32.const 16
@@ -225,7 +229,7 @@
       local.get $hash
       i32.const 7
       i32.shr_u
-      local.get $gmask
+      local.get $seen.first
       i32.and
       local.set $g
       loop
@@ -336,7 +340,7 @@
           i32.wrap_i64
           i32.const 3
           i32.shr_u
-          local.set $gmask
+          local.set $seen.first
           local.get $seen.slots.ptr
           local.get $seen.used
           local.tee $base
@@ -359,14 +363,14 @@
           i32.const 2
           i32.store $heap offset=12
           local.get $at
-          local.get $gmask
+          local.get $seen.first
           i32.add
           local.get $hash
           i32.const 127
           i32.and
           i32.store8 $heap
           local.get $at
-          local.get $gmask
+          local.get $seen.first
           i32.const 2
           i32.shl
           i32.add
@@ -381,7 +385,7 @@
         local.get $g
         i32.const 1
         i32.add
-        local.get $gmask
+        local.get $seen.first
         i32.and
         local.set $g
         br 0
@@ -418,7 +422,7 @@
       i32.shr_u
       i32.const 1
       i32.sub
-      local.set $gmask
+      local.set $seen.first
       local.get $seen.slots.ptr
       local.get $seen.entry_capacity
       i32.const 16
@@ -529,7 +533,7 @@
       local.get $hash
       i32.const 7
       i32.shr_u
-      local.get $gmask
+      local.get $seen.first
       i32.and
       local.set $g
       loop
@@ -634,7 +638,7 @@
         local.get $g
         i32.const 1
         i32.add
-        local.get $gmask
+        local.get $seen.first
         i32.and
         local.set $g
         br 0

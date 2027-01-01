@@ -4,7 +4,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $count (param $text.0 i32) (param $text.1 i32) (param $table.slots.ptr i32) (param $table.slots.capacity i32) (param $table.entry_capacity i32) (param $table.size i32) (param $table.used i32) (param $table.seed i64) (result i32) (local $total i32) (local $t0 i32) (local $entry i32) (local $gmask i32) (local $base i32) (local $x i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $found_hash i32) (local $found i32) (local $t1 i32)
+  (func $count (param $text.0 i32) (param $text.1 i32) (param $table.slots.ptr i32) (param $table.slots.capacity i32) (param $table.entry_capacity i32) (param $table.size i32) (param $table.used i32) (param $table.first i32) (param $table.seed i64) (result i32) (local $total i32) (local $t0 i32) (local $gmask i32) (local $base i32) (local $x i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $found_hash i32) (local $found i32) (local $t1 i32)
     ;; 10 |     for byte in text.bytes():
     block
       loop
@@ -37,7 +37,7 @@
           if
             i32.const 0
             i32.const 0
-            local.set $entry
+            local.set $table.first
             local.set $table.used
             br 1
           end
@@ -118,7 +118,7 @@
             i32.const 40
             i32.mul
             i32.add
-            local.tee $entry
+            local.tee $table.first
             i64.load $heap
             local.tee $lx
             local.get $x
@@ -134,7 +134,7 @@
             i64.and
             local.set $ll
             block
-              local.get $entry
+              local.get $table.first
               i32.const 8
               i32.add
               local.set $t1
@@ -155,7 +155,7 @@
                 i32.shl
                 i32.add
                 i32.load $heap
-                local.tee $entry
+                local.tee $table.first
                 i32.const 12
                 i32.mul
                 i32.add
@@ -210,7 +210,7 @@
             if
               i32.const 0
               i32.const 0
-              local.set $entry
+              local.set $table.first
               local.set $table.used
               br 2
             end
@@ -229,7 +229,7 @@
             i32.eqz
             br_if 0
             local.get $table.slots.ptr
-            local.get $entry
+            local.get $table.first
             i32.const 12
             i32.mul
             i32.add
@@ -263,16 +263,16 @@
             local.get $table.used
             i32.load $heap
             local.set $table.used
-            local.set $entry
+            local.set $table.first
             br 1
           end
           i32.const 0
           local.tee $table.used
-          local.set $entry
+          local.set $table.first
         end
         block
           block
-            local.get $entry
+            local.get $table.first
             i32.eqz
             br_if 0
             br 1

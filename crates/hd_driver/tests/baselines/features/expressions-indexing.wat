@@ -11,7 +11,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $map_index (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i32) (result i32) (local $t0 i32)
+  (func $map_index (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i64) (param $t8 i32) (param $t9 i32) (result i32) (local $t0 i32)
     ;; 7 |     m[&k].len()
     global.get $stack
     global.get $stack_limit
@@ -47,15 +47,18 @@
     i32.store $heap offset=32
     local.get $t0
     local.get $t6
+    i32.store $heap offset=36
+    local.get $t0
+    local.get $t7
     i64.store $heap offset=16
     local.get $t0
     i64.const 0
     i64.store $heap offset=40
     local.get $t0
-    local.get $t7
+    local.get $t8
     i32.store $heap offset=48
     local.get $t0
-    local.get $t8
+    local.get $t9
     i32.store $heap offset=52
     local.get $t0
     i32.const 8
@@ -78,7 +81,7 @@
     i32.add
     global.set $stack
   )
-  (func $map_index_take (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i32) (result i32 i32) (local $t0 i32)
+  (func $map_index_take (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i64) (param $t8 i32) (param $t9 i32) (result i32 i32) (local $t0 i32)
     ;; 10 |     m[&k]
     global.get $stack
     global.get $stack_limit
@@ -114,15 +117,18 @@
     i32.store $heap offset=32
     local.get $t0
     local.get $t6
+    i32.store $heap offset=36
+    local.get $t0
+    local.get $t7
     i64.store $heap offset=16
     local.get $t0
     i64.const 0
     i64.store $heap offset=40
     local.get $t0
-    local.get $t7
+    local.get $t8
     i32.store $heap offset=48
     local.get $t0
-    local.get $t8
+    local.get $t9
     i32.store $heap offset=52
     local.get $t0
     i32.const 8
