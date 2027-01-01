@@ -91,9 +91,10 @@ async function check(
   // A pass that left every function alone has no line of totals, or, as the only
   // one, whose line does not name it, one of no change.
   const totals = new Set(ran.stdout.split("\n").map((line) => line.split(" ", 1)[0]));
-  const idle = passes.length === 1
-    ? passes.filter(() => !/"changed":[1-9]/.test(ran.stdout))
-    : passes.filter((pass) => !totals.has(pass));
+  const idle =
+    passes.length === 1
+      ? passes.filter(() => !/"changed":[1-9]/.test(ran.stdout))
+      : passes.filter((pass) => !totals.has(pass));
   return [
     ...(ran.status === 0 ? [] : [`${file}: ${passes.join(",")}: see above`]),
     ...idle.map((pass) => `${file}: ${pass} changed no function`),
