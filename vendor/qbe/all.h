@@ -1151,6 +1151,7 @@ int hdopt(Fn *);
 void splitpaths(Fn *);
 void hdlayout(Fn *);
 void freefp(Fn *);
+void unsignedfp(Fn *);
 void sinkvalues(Fn *);
 Ins *tailcall(Blk *);
 Ins *lastcall(Blk *);

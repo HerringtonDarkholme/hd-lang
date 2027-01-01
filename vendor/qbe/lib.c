@@ -185,6 +185,7 @@ compile(Fn *fn, FILE *outf)
 		filluse(fn);
 	hdopt(fn);
 	if (T.gpr0 == 1 && !T.arm64) {
+		unsignedfp(fn);
 		splitpaths(fn);
 		freefp(fn);
 	} else if (T.arm64)
