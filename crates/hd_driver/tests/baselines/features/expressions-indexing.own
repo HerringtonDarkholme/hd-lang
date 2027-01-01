@@ -20,14 +20,14 @@ fn map_index(m: Map[string, string], k: string) -> usize:
 >   %7 = LoanBegin %4 result : ()
 >   %8 = Ref local [*%4] : &string
 >   %9 = Store [$2] %8 : ()
->   %10 = Drop [%4] : ()
->   %11 = Read borrow [*$2] : string
->   %12 = Call std/core/bytes_len[] (%11) : usize
->   %13 = Break L0 %12 : never
->   %14 = Block - : usize
->   %15 = Scope %14 [] : usize
->   %16 = LoanClose %7 : ()
->   %17 = Drop [$2] : ()
+>   %10 = Read borrow [*$2] : string
+>   %11 = Call std/core/bytes_len[] (%10) : usize
+>   %12 = Break L0 %11 : never
+>   %13 = Block - : usize
+>   %14 = Scope %13 [] : usize
+>   %15 = LoanClose %7 : ()
+>   %16 = Drop [$2] : ()
+>   %17 = Drop [%4] : ()
 >   %18 = Intrinsic ParamOwned [0:i32] : bool
 >   %19 = Drop [$0] : ()
 >   %20 = Block - : ()
@@ -38,7 +38,7 @@ fn map_index(m: Map[string, string], k: string) -> usize:
 >   %25 = Block - : ()
 >   %26 = If %23 [%25 -] : ()
 >   %27 = Release %28 Exit local $1 #2 : ()
->   %28 = Block %15 : usize
+>   %28 = Block %14 : usize
 >   storage sub 0: $0 slot, $1 slot
 >   summary kept [$0] borrows [$1]
 

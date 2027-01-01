@@ -86,20 +86,20 @@
     i32.add
     call $"impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, i64]"
     local.tee $m
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $k.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $k.0
-      call $rt:release_ref
-    end
     local.get $m
     i64.load $heap
     i64.const 1
     i64.add
     i64.store $heap
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $m
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $m
+      call $rt:release_ref
+    end
     local.get $t0
     i32.const 16
     i32.add

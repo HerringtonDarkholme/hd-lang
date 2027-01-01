@@ -417,8 +417,8 @@
     end
     local.get $b
     call $"impl ByteBuffer for TextBuffer.take_text"
-    local.get $b
     ;; 12 |     let mut names: List[string] = []
+    local.get $b
     if
       local.get $b
       i32.const 8

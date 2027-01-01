@@ -52,13 +52,13 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $script
     local.get $t1
     local.get $t1
     i32.load $heap
     i32.const 2097152
     i32.add
     i32.store $heap
+    local.get $script
     local.get $command
     call $"impl Process for ScriptedProcess.run"
     local.set $command
@@ -1927,13 +1927,13 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $script
     local.get $t1
     local.get $t1
     i32.load $heap
     i32.const 2097152
     i32.add
     i32.store $heap
+    local.get $script
     local.get $command
     call $"impl Process for ScriptedProcess.status"
     local.set $command
@@ -4350,13 +4350,13 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $script
     local.get $t1
     local.get $t1
     i32.load $heap
     i32.const 2097152
     i32.add
     i32.store $heap
+    local.get $script
     local.get $command
     call $"impl Process for ScriptedProcess.run"
     local.set $command
@@ -6973,13 +6973,13 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $script
     local.get $t1
     local.get $t1
     i32.load $heap
     i32.const 2097152
     i32.add
     i32.store $heap
+    local.get $script
     local.get $command
     call $"impl Process for ScriptedProcess.status"
     local.set $command
