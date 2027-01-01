@@ -1782,6 +1782,9 @@ memside(Ins *i)
  *    specify NaN sign or payload selection, nor which of an exchanged addition's
  *    or multiplication's.
  *
+ * A comparison reads no indexed address: Intel's cores split the two again
+ * when they are issued, which takes longer than a load and a comparison.
+ *
  * O(I + P).  Lean: tests/lean/proofs/QbeAmd64FpRhsLoadFold.lean. */
 static void
 foldoperandloads(Fn *fn)
@@ -1835,6 +1838,8 @@ foldoperandloads(Fn *fn)
 				Addr *a = &fn->mem[m.val];
 				if ((isreg(a->base) && !(BIT(a->base.val) & T.rglob))
 				|| (isreg(a->index) && !(BIT(a->index.val) & T.rglob)))
+					continue;
+				if (i->op == Oxcmp && !req(a->index, R))
 					continue;
 			} else if (rtype(m) != RTmp
 			|| (isreg(m) && !(BIT(m.val) & T.rglob)))

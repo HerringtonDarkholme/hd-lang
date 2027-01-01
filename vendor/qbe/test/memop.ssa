@@ -42,11 +42,27 @@ function l $own(l %p, l %i) {
 	ret %r
 }
 
+# a comparison reads an address, but none with an index
+export
+function w $less(l %p, l %i, l %x) {
+@start
+	%x0 =l loadl %p
+	%r0 =w csltl %x0, %x
+	%o =l shl %i, 3
+	%q =l add %p, %o
+	%x1 =l loadl %q
+	%r1 =w csltl %x1, %x
+	%t =w shl %r1, 1
+	%r =w or %r0, %t
+	ret %r
+}
+
 # >>> driver
 # #include <assert.h>
 # #include <string.h>
 # extern unsigned long fold(void *, long, long, double);
 # extern long own(long *, long);
+# extern int less(long *, long, long);
 # int main(void) {
 # 	long u[7] = {5, 42, 0x123456789abcdef, 0xffff0ffff, 0, 0, 1 << 20};
 # 	double d[2] = {1.5, 7.25};
@@ -55,10 +71,12 @@ function l $own(l %p, l %i) {
 # 		== (((105 * 42 ^ u[2]) & u[3]) | 1 << 20) - 8);
 # 	assert(u[6] == 8);
 # 	assert(own(u, 1) == 43);
+# 	assert(less(u, 1, 42) == 1 && less(u, 1, 43) == 3 && less(u, 1, 5) == 0);
 # 	return 0;
 # }
 # <<<
 # >>> code amd64
 # fold 3 ^(add|imul|xor|or|addsd) .*\(%r
 # own 2 ^(mov|add)
+# less 1 ^cmp .*\(%r
 # <<<
