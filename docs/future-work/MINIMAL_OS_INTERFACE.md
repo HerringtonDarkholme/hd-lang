@@ -1,6 +1,6 @@
 # Minimal OS Interface
 
-Status: proposal, 2027-01-01; domain: compiler internals, runtime and host; not accepted. Addresses [#3384](https://github.com/HerringtonDarkholme/hd-lang/issues/3384).
+Status: proposal, 2027-01-01; domain: compiler internals, runtime and host; the two compiler-known names (questions 1 and 2) are accepted, the rest is not. Addresses [#3384](https://github.com/HerringtonDarkholme/hd-lang/issues/3384).
 
 ## Proposal
 
@@ -12,7 +12,7 @@ Native hd programs call the operating system from hd. Four small surfaces are al
 4. A stack switch in assembly, for the JIT and the REPL. A standalone program needs none.
 
 Files, sockets, processes, HTTP and the event loop above them are ordinary hd, and their Rust is deleted.
-`@extern("c")` and its companion `host_ambient` are **new compiler-known names and need the owner's yes**.
+`@extern("c")` and its companion `host_scope` are new compiler-known names. The owner accepted both on 2027-01-01.
 
 ```text
 # lib/std/rt/sys.hd, which only std can import
@@ -30,8 +30,8 @@ A call is a load of the address and an indirect call, on the program's own stack
 
 ## Open questions
 
-1. Accept `@extern("c")` as a std-only decorator? **Recommendation: yes.** No ordinary hd can reach a C function, so no library can replace it. It adds one decorator and one low instruction.
-2. Accept `host_ambient(capability)`, which tells std whether anything limits a capability? **Recommendation: yes.** It is what lets std skip the host without skipping a grant, a journal or a replay.
+1. Accept `@extern("c")` as a std-only decorator? **Accepted.** No ordinary hd can reach a C function, so no library can replace it. It adds one decorator and one low instruction.
+2. Accept `host_scope(capability) -> string`, which tells std whether anything limits a capability and gives a limited grant's entries? **Accepted.** Std can then skip the host without skipping a grant, a journal or a replay. It replaces `host_ambient`, which said only yes or no.
 3. May std check grants inside the program's own process, once the Rust providers go? **Recommendation: yes for hd code.** The type system keeps user code away from `std.rt`. A package with C providers must then count as holding every grant, as its C code can already do anything ([appendix A](#capability-enforcement)).
 4. Which TLS library? **Recommendation: one library on every system, linked into the runtime, with Mozilla's roots as today.** Apple's Secure Transport has no TLS 1.3, Schannel has it only from Windows 11, and a static musl binary cannot load `libssl` ([appendix A](#tls)).
 5. May the TLS shim move bytes, and not own the socket? **Recommendation: yes.** The five functions of the brief take an `fd`. Their `connect` cannot pause in a handshake, say why it failed, or take a client identity. Seven functions over buffers can.
@@ -66,14 +66,16 @@ Each name is resolved once per module, when the program loads. A name that the s
 
 **Who may call.** `std.rt` modules are invisible outside std ([`module.rt.std-only`](../../spec/lang/10-modules.md#r-module.rt.std-only)). `@extern` is an unknown name there too. The user's own C stays behind [C providers](../compiler/native-ffi.md).
 
-**Where a grant is checked.** A user calls a capability trait such as `FsRead`. The std provider behind it decides once:
+**Where a grant is checked.** A user calls a capability trait such as `FsRead`. The std provider behind it asks once:
 
 ```text
-host_ambient("FsRead") is true    nothing limits it: std calls C
-otherwise                         the limited path: grants, journal, replay, test directory
+host_scope("FsRead") says: nothing limits it     std calls C
+                           a list of entries     std walks the path, checks it against them, calls C
+                           the host must do it   the Rust provider: journal, replay, test directory
 ```
 
-The limited path is Rust's today. It moves to hd as its rules do. The [path walk](#phases) is the first of them: it is one walk which both checks the grant and opens the file, so no link can change between the two.
+The [path walk](#phases) checks the grant and opens the file in one walk, so no link can change between the two.
+User code cannot call `host_scope`, and std gives the entries to no one.
 
 **TLS.** The shim turns plain bytes into TLS records and back, in memory. hd owns the socket, the timeouts and the waiting.
 
@@ -109,7 +111,7 @@ This is the one function that C calls in hd. It needs a second, smaller hook: an
 | C call (built on a lane) | 172 lines net in `crates/`, tests included | 327 lines `rt/sys.hd`, one decorator, one `low` instruction |
 | Files | 2,814 | 773 lines built, the path walk (830 with tests), Windows and trees to come |
 | Processes, sockets, event loop | 4,532 | about 3,500 lines of hd (estimate) |
-| HTTP client and server | 2,609, with `ureq`, `hyper` and `tokio` | about 1,800 lines of hd, 250 of C, a TLS library (estimate) |
+| HTTP client and server | 2,609, with `ureq`, `hyper` and `tokio` | 720 lines of hd built, about 1,100 to come, 250 of C, a TLS library (estimate) |
 | Traps and OS layer of the engine | 1,635 | about 150 lines of C, 600 of hd (estimate) |
 | One C call | a host request: 33 ns | 3 ns (a wait that returns at once) |
 | Program start | | address lookup, about 5 µs in all |
@@ -133,6 +135,7 @@ Removing HTTP and TLS alone leaves 2.24 MB. Under 500 KB also needs Rust's stand
 | `getaddrinfo` | blocks for seconds, and NSS modules can use more than 64 KiB | runs on a worker thread with a system stack |
 | glibc and `futex` | glibc exports no such function: a probe gives address 0 | std calls `syscall` with the number |
 | a static musl runtime | `dlsym` gave 0 for `mmap`, `open`, `syscall` and `getaddrinfo`, and `dlopen` of `libssl` failed | question 8: main's offline runtime is such a binary, and the lane was cut before it |
+| a JIT page on Apple silicon | `pthread_jit_write_protect_np(0)` stops the calling thread from running any `MAP_JIT` page, so hd code of the JIT cannot make this call and go on | the switch stays in the engine; a standalone program has no such page |
 | a signal in the middle of `read` | `EINTR` | std calls again, except for `close`, whose descriptor is gone on Linux |
 | `SIGPIPE` on a closed socket | kills the process | Rust's start code ignores it today. hd's start must, or use `MSG_NOSIGNAL` |
 
@@ -190,7 +193,7 @@ The path walk runs against a model of a file system, and the tests change the tr
 - **A bug in the compiler or in std's `unsafe` parts** is then a way around a grant. Today a Rust boundary is behind it, though C providers run in the same process as well.
 - **Child processes** hold no grants of hd in either design. `Process` is as strong as the user.
 - **Not a sandbox for hostile machine code.** Whoever needs that runs the program as Wasm on Node or under the system's own sandbox. This is question 3.
-- **Journals.** Durable runs, the REPL's replay, `--trace` and test directories record calls at the host boundary. A direct C call passes them by. So `host_ambient` is false for all of them. When the limited path is hd, it records at the trait, where the arguments still have types.
+- **Journals.** Durable runs, the REPL's replay, `--trace` and test directories record calls at the host boundary. A direct C call passes them by. So `host_scope` leaves all of them to the host. Once no Rust provider is left, hd records at the trait, where the arguments still have types.
 
 ## Appendix B. Prior art
 
@@ -325,7 +328,7 @@ What fills the 4.57 MB runtime (symbols of an unstripped build, 3.42 MB of code)
 - Panics keep their frames beside a C call, by a section `hd.c.functions`.
 - Measured there: hello world 6.92 to 7.01 ms, 300,000 strings 18.16 to 17.92 ms. Linux x86-64 only.
 
-**`lane/hd-fs-sys`** (`d01c0355`) has most of phase C1: `lib/std/rt/file.hd`, and providers for `FsRead` and `FsWrite` that ask `host_ambient`. The Rust ones stay behind them for limited grants, Windows, trees and special files. `Process` has an adapter only to hand over files that hd opened; it still starts processes in Rust.
+**`lane/hd-fs-sys`** (`d01c0355`) has most of phase C1: `lib/std/rt/file.hd`, and providers for `FsRead` and `FsWrite` that ask `host_ambient`, which `host_scope` replaces there next. The Rust ones stay behind them for limited grants, Windows, trees and special files. `Process` has an adapter only to hand over files that hd opened; it still starts processes in Rust.
 
 | Release, Linux x86-64, ms | Rust | hd |
 | --- | ---: | ---: |
@@ -334,7 +337,7 @@ What fills the 4.57 MB runtime (symbols of an unstripped build, 3.42 MB of code)
 | write 64 MB, read it 5 times | 100, 293 | 53, 114 |
 | 50,000 small reads, writes | 27.0, 31.0 | 12.3, 13.6 |
 
-**`lane/std-sandbox-http1`** has the path walk, `lib/std/fs_sandbox_internal.hd`, as plain hd that main's compiler builds. 13 test cases pass in the three profiles. Nothing uses it yet.
+**`lane/std-sandbox-http1`** has the path walk, `lib/std/fs_sandbox_internal.hd`, as plain hd that main's compiler builds. 13 test cases pass in the three profiles. It also has `lib/std/http1_internal.hd`, the HTTP/1.1 parser and encoder: 720 lines and 13 test cases, each message read whole, byte by byte and cut at every place. It takes 0.46 µs for a request of 5 lines (optimized Wasm, Node 26, Linux x86-64). Nothing on that lane uses either yet.
 
 ## Appendix E. Details
 
@@ -362,9 +365,9 @@ Each Rust provider is deleted in the commit that replaces it. Each step is one t
 | --- | --- | --- | --- |
 | A | `lane/minimal-os-design` | this document | the questions are answered |
 | B | `lane/native-std-sys` | C calls, memory, waits, clocks | built; then the table for static musl, arm64, macOS, Windows |
-| C1 | `lane/hd-fs-sys` | limited grants by the path walk, trees, special files, Windows | `cap-std` and `hd_host/src/fs` are gone, and the three link-race tests pass |
+| C1 | `lane/hd-fs-sys` | limited grants by `host_scope` and the path walk, trees, special files, Windows | `cap-std` and `hd_host/src/fs` are gone, and the three link-race tests pass |
 | C2 | `lane/hd-proc-net-reactor` | `epoll`, `kqueue`, IOCP; sockets; names; processes | `process`, `net` and `runtime` are gone |
 | C3 | `lane/hd-http-native-tls` | HTTP/1.1 in hd, the TLS shim | `ureq`, `hyper` and `tokio` are gone; smuggling and split-input cases pass |
 | C4 | `lane/hd-trap-shim` | the trap shim, `on_trap`, the C convention for it | every trap case passes on each system |
 
-C1 and C2 need B. C3 needs C2, but its parser needs nothing and is next on `lane/std-sandbox-http1`.
+C1 and C2 need B. C3 needs C2, but its parser needs nothing and is on `lane/std-sandbox-http1`.
