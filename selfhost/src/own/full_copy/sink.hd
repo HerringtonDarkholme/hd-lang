@@ -662,18 +662,22 @@ fn spare(b: &Body, f: &Facts) -> Action?:
         .None
 
 # The four stores a growing capacity has: its first value, the seed for an
-# empty buffer, the multiplication, and the exact need past the safe limit.
+# empty buffer, the multiplication with what it adds, and the exact need past
+# the safe limit. `more` and `product` are the values the third one computes.
 struct Growth:
     initial: usize
     seed: usize
     grow: usize
     limit: usize
     factor: u64
+    added: u64
+    more: usize
+    product: usize
 
 fn growth(f: &Facts, cap: usize, need: usize, held: usize, lp: usize) -> Growth?:
     let initial: usize? = .None
     let seed: usize? = .None
-    let grow: (usize, u64)? = .None
+    let grow: Growth? = .None
     let limit: usize? = .None
     let stores: usize = 0
     for s in &f.stores:
@@ -681,8 +685,12 @@ fn growth(f: &Facts, cap: usize, need: usize, held: usize, lp: usize) -> Growth?
             continue
         stores += 1
         looped := f.topo.loop_of[s.row] == word(lp)
-        product := match f.op(s.value, P_MUL):
-            .Some((x, factor)) if x == cap => f.literal(factor).unwrap_or(0)
+        # `cap * factor`, or `cap * factor + added`.
+        let (product, added): (usize, u64?) = match f.op(s.value, P_ADD):
+            .Some((x, n)) => (x, f.literal(n))
+            .None => (s.value, .Some(0))
+        factor := match f.op(product, P_MUL):
+            .Some((x, n)) if x == cap => f.literal(n).unwrap_or(0)
             _ => 0
         if s.value == held && s.row < lp:
             initial = .Some(s.row)
@@ -690,15 +698,29 @@ fn growth(f: &Facts, cap: usize, need: usize, held: usize, lp: usize) -> Growth?
             seed = .Some(s.row)
         else if s.value == need && looped:
             limit = .Some(s.row)
-        else if product >= 2 && looped:
-            grow = .Some((s.row, product))
+        else if factor >= 2 && added.is_some() && looped:
+            grow = .Some(
+                Growth {
+                    initial: 0,
+                    seed: 0,
+                    grow: s.row,
+                    limit: 0,
+                    factor,
+                    added: added?,
+                    more: s.value,
+                    product,
+                },
+            )
         else:
             return .None
     # A second store in one of the roles has none of its own.
     if stores != 4:
         return .None
-    let (row, factor) = grow?
-    .Some(Growth { initial: initial?, seed: seed?, grow: row, limit: limit?, factor })
+    let mut found = grow?
+    found.initial = initial?
+    found.seed = seed?
+    found.limit = limit?
+    .Some(found)
 
 # The new capacity by safe geometric growth, a fresh buffer of it, the old
 # bytes copied there, and the buffer published over the old one.
@@ -706,7 +728,7 @@ fn grow(b: &Body, f: &Facts) -> Action?:
     if (
         f.params.len() != 2
         || b.local_ty[usize(f.params[1])] != u32(USIZE)
-        || !only_ops(b, &[P_EQ, P_LT, P_GT, P_MUL])
+        || !only_ops(b, &[P_EQ, P_LT, P_GT, P_MUL, P_ADD])
     ):
         return .None
     sum := f.only(&.CheckedSum)?
@@ -742,10 +764,11 @@ fn grow(b: &Body, f: &Facts) -> Action?:
     ):
         return .None
     g := growth(f, cap, need, f.values[cap_row], lp)?
-    # The stored product is the body's only multiplication.
+    # What the third store computes is the body's only arithmetic.
     for i in 0..b.len():
-        if b.tags[i] == PRIM && b.a[i] == P_MUL && b.b[g.grow] != word(i):
-            return .None
+        if b.tags[i] == PRIM && (b.a[i] == P_MUL || b.a[i] == P_ADD):
+            if f.values[i] != g.product && f.values[i] != g.more:
+                return .None
 
     let seeded: usize? = .None
     let limited: usize? = .None
@@ -760,7 +783,7 @@ fn grow(b: &Body, f: &Facts) -> Action?:
             .None => false
         past := match f.op(test, P_GT):
             .Some((c, half)) if c == cap =>
-                f.literal(half).unwrap_or(U32_MAX + 1) <= U32_MAX / g.factor
+                f.literal(half).unwrap_or(U32_MAX + 1) <= (U32_MAX - g.added) / g.factor
             _ => false
         if empty && f.topo.blk[g.seed] == first:
             seeded = .Some(i)
@@ -1019,6 +1042,7 @@ struct Shape:
     # The first capacity of an empty buffer, the factor, and the limit.
     seed: u64 = 16
     factor: u64 = 2
+    added: u64 = 0
     half: u64 = U32_MAX / 2
     # Whether the copy runs only for a used prefix.
     guarded: bool = true
@@ -1058,8 +1082,11 @@ fn grown(s: &Shape) -> Body:
     )
     factor := b.const_value(us, s.factor)
     g := b.get(cap, READ_COPY, us, NONE)
-    product := b.prim(P_MUL, &[g, factor], us, NONE)
-    b.set(cap, product, NONE)
+    let next = b.prim(P_MUL, &[g, factor], us, NONE)
+    if s.added != 0:
+        added := b.const_value(us, s.added)
+        next = b.prim(P_ADD, &[next, added], us, NONE)
+    b.set(cap, next, NONE)
     yes := b.close_block(more, NONE, VOID, NONE)
     done := b.open_block()
     _ := b.emit(BREAK, label, NONE, u32(NEVER), NONE)
@@ -1184,6 +1211,8 @@ tests:
             (Shape {}, true),
             (Shape { guarded: false }, true),
             (Shape { factor: 3, half: U32_MAX / 3 }, true),
+            (Shape { added: 8, half: U32_MAX / 2 - 4 }, true),
+            (Shape { added: 8 }, false),
             (Shape { factor: 3 }, false),
             (Shape { factor: 1 }, false),
             (Shape { seed: 0 }, false),

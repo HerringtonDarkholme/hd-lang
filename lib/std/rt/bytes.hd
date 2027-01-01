@@ -124,7 +124,7 @@ impl TextSink for TextBuffer:
         self.advance(digits._1)
 
 impl ByteBuffer for TextBuffer:
-    @inline(.Never)
+    @inline
     fn push_byte(&mut self, byte: u8) -> void:
         self.spare(1).write(byte)
         self.advance(1)
@@ -206,17 +206,26 @@ impl TextBuffer:
         write_char_sized(value, start.offset(index))
         self.advance(width)
 
+    # cost: one test for the room, and up to four stores.
+    @inline(.Never)
+    pub fn push_wide(&mut self, value: char) -> void:
+        room := self.spare(4)
+        write_char_sized(value, room)
+        self.advance(char_width(value))
+
     @inline(.Never)
     fn grow_bytes(&mut self, additional: usize) -> void:
         minimum := collection_capacity_sum(self.len, additional)
+        # A block holds a header of 8 bytes, so the rooms that fill blocks of
+        # 16, 32, 64 … bytes are 8, 24, 56 …: twice the last one and 8.
         let capacity = self.buffer.capacity()
         if capacity == 0:
-            capacity = 4
+            capacity = 8
         while capacity < minimum:
             if capacity > 0x7fff0000:
                 capacity = minimum
                 break
-            capacity *= 2
+            capacity = capacity * 2 + 8
         # spare calls this only when the required size exceeds the old capacity.
         next := Buffer::[u8].new(capacity)
         if self.len > 0:
