@@ -298,17 +298,17 @@ pub fn sections(entry: &List[u8]) -> List[List[u8]]:
 
 # `entry` of the kind [`LINK`] as it was before the store cut it into parts
 # (`crates/hd_cache/src/parts.rs`), each of which is in `all` by its key; an entry that
-# is whole as it is.
-fn joined(entry: &List[u8], all: &Kept) -> List[u8]:
+# is whole as it is. None for a program of which a part is gone: a command of another
+# test let go of it.
+fn joined(entry: &List[u8], all: &Kept) -> List[u8]?:
     if entry[63] < 0x80:
-        return entry.clone()
+        return .Some(entry.clone())
     # The header, whose last bit says so, then the length and the sum of the whole.
     let mut whole = [entry.slice(0, 63)..., entry[63] - 0x80]
     # cost: one step per part.
     for at in (80..entry.len()).step_by(16):
-        part := all.entries.get(&key(entry, 4, at)).expect("a part of a program")
-        whole.extend(sections(part).pop().unwrap())
-    whole
+        whole.extend(sections(all.entries.get(&key(entry, 4, at))?).pop().unwrap())
+    .Some(whole)
 
 # How a Wasm module starts.
 let MAGIC: List[u8] = [0, 0x61, 0x73, 0x6d]
@@ -324,7 +324,9 @@ pub fn linked!(seen: Kept, cache: Path, package: string) -> List[List[List[u8]]]
     all.take!(cache, LINK)
     let mut programs: List[List[List[u8]]] = []
     for (_, entry) in now.entries.iter():
-        parts := sections(&joined(entry, &all))
+        let .Some(entry) = joined(entry, &all) else:
+            continue
+        parts := sections(&entry)
         # A test program that may be split says first how many cases each chunk has.
         modules := parts.filter(fn(part): part.starts_with(&MAGIC))
         whole := !modules.is_empty() && modules.len() + 1 >= parts.len()

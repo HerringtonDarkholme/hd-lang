@@ -562,8 +562,9 @@ impl Store {
         let Some((parts, toolchain)) = parts.zip(crate::entry_toolchain(bytes)) else {
             return self.keep(entry, &bytes.into());
         };
+        let owner = self.settings.record.unwrap_or_default();
         let keys = parts.into_iter().map(|part| {
-            let key = parts::part_key(toolchain, part);
+            let key = parts::part_key(owner, toolchain, part);
             if !self.has_part(key) {
                 let part = parts::part(key, toolchain, part);
                 self.keep((EntryKind::Link, key), &part.into());

@@ -431,7 +431,8 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   either. So a `link` or `linked` entry of 4 KiB or more is cut where its
   bytes say so, every 12 KiB on average and 32 KiB at most
   (`crates/hd_cache/src/parts.rs`). Each part is a `link` entry whose key is
-  made from its bytes, so equal parts are kept once. The entry itself keeps
+  made from its bytes and the name of the command's run record, so a command
+  keeps equal parts once and lets go of none that another command needs. The entry itself keeps
   its header, its length and sum, and the keys of its parts. A lost or damaged
   part makes the whole a miss, and the next build puts it again. Five edits of
   one number in the arena program added 7.3 MB and add 0.6 MB. restic and Borg

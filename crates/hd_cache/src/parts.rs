@@ -40,10 +40,13 @@ pub(crate) fn parts(kind: EntryKind, entry: &[u8]) -> Option<Vec<&[u8]>> {
     large.then(|| cut(&entry[HEADER_LEN..]))
 }
 
-/// The key of a part: by its bytes, and by the compiler, which lets go of its
-/// entries together.
-pub(crate) fn part_key(toolchain: Hash128, part: &[u8]) -> Hash128 {
+/// The key of a part: by its bytes, by the compiler, which lets go of its
+/// entries together, and by the command that `owner` names. A command lets go of
+/// the parts that its last links had and this one has not, which another
+/// command's program may need: so each command has its own.
+pub(crate) fn part_key(owner: Hash128, toolchain: Hash128, part: &[u8]) -> Hash128 {
     let mut key = StableHasher::new("part");
+    key.hash(owner);
     key.hash(toolchain);
     key.bytes(part);
     key.finish()
@@ -192,7 +195,7 @@ mod tests {
     fn a_list_of_parts_reads_back_and_a_lost_part_is_a_miss() {
         let entry = entry(&noise(300_000));
         let pieces = parts(EntryKind::Linked, &entry).expect("it is large");
-        let keys: Vec<_> = (pieces.iter().map(|p| part_key(Hash128(3), p))).collect();
+        let keys: Vec<_> = (pieces.iter().map(|p| part_key(Hash128(8), Hash128(3), p))).collect();
         let stored = listed(&entry, &keys);
         assert!(is_whole(&stored) && stored.len() < 2_000);
         assert!(is_list(&stored) && !is_list(&entry));
