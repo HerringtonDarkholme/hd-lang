@@ -319,9 +319,10 @@ pub fn process_id() -> u32:
 
 # --- The host ---
 
-## Whether nothing limits the program's calls of the host capability `capability`, by
-## its manifest key, so that std may make them itself: no grant, no journal or replay,
-## no test case's directory, and a system whose calls std has.
-@intrinsic("host_ambient")
-pub fn host_ambient(_capability: string) -> bool:
+## What the program may reach by calls of the host capability `capability`, by its
+## manifest key, that std makes itself: `*` is everything, and `=` the entries after it,
+## a NUL before each. Empty text leaves every call to the host, which has a journal, a
+## replay or a test case's directory to keep, or a system whose calls std has not.
+@intrinsic("host_scope")
+pub fn host_scope(_capability: string) -> string:
     panic("intrinsic")

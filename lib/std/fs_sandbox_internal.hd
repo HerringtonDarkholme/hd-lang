@@ -42,6 +42,10 @@ pub trait Tree[D]:
     fn top(&mut self, prefix: string) -> Result[D, u32]
     ## What `name`, which is one name and never `.` or `..`, is in `at`.
     fn look(&mut self, at: &D, name: string) -> Look[D]
+    ## Opens the directory that `names` lead to from the top on POSIX, if the system can
+    ## say in one step that none of them is a link. `.None` says nothing: the walk then
+    ## takes each name by itself.
+    fn straight(&mut self, names: &List[string]) -> D?
 
 ## Why an operation on a place that a grant covers can't be done.
 @derive(Debug, Eq)
@@ -74,6 +78,8 @@ pub struct Place[D]:
     pub found: bool
     ## Whether the last name is a link, which the walk did not follow as asked.
     pub link: bool
+    ## Whether the first missing name is in the text of a link, which leads to nothing.
+    pub dangling: bool
     ## Why no operation can act here. Only a caller that the grant covers may learn it.
     pub fault: Fault?
 
@@ -152,11 +158,15 @@ fn fold_parents(names: List[string], rooted: bool) -> List[string]:
             kept.push(name)
     kept
 
-# The names that DOS devices have in every directory, in capitals: opening one reaches
-# the device. The raised digits count as digits (CVE-2024-51756 of cap-std).
-let DEVICES: List[string] = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
-let NUMBERED: List[string] = ["COM", "LPT"]
-let NUMBERS: List[string] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "⁰", "¹", "²", "³"]
+# Whether `base`, in capitals, is a name that a DOS device has in every directory:
+# opening one reaches the device. The raised digits count as digits (CVE-2024-51756 of
+# cap-std). The lists are made here, as a module's own would cost each program a start.
+fn is_device(base: string) -> bool:
+    if ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&base):
+        return true
+    let .Some(number) = base.strip_prefix("COM").or(base.strip_prefix("LPT")) else:
+        return false
+    ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "⁰", "¹", "²", "³"].contains(&number)
 
 # Why Windows would take `name` for something else than a file of that name.
 # cost: one pass over the name.
@@ -176,14 +186,8 @@ fn windows_problem(name: string) -> string?:
         .Some(at) => name.slice(0, at)
         .None => name
     base := stem.trim_end().upper()
-    if DEVICES.contains(&base):
+    if is_device(base):
         return .Some("the name is a device's")
-    for family in &NUMBERED:
-        match base.strip_prefix(*family):
-            .Some(number) =>
-                if NUMBERS.contains(&number):
-                    return .Some("the name is a device's")
-            .None => pass
     .None
 
 # Why no system call may have this path: it would act on another one.
@@ -241,6 +245,9 @@ struct Walk[T, D]:
     rest: List[string]
     parents: usize
     links: usize
+    # How many of the names to come are not of a link's text: all, if it is more.
+    own: usize
+    dangling: bool
     dir_only: bool
     # A `..` took a missing name away.
     crossed: bool
@@ -306,6 +313,8 @@ impl[D, T < Tree[D]] Walk[T, D]:
         self.links += 1
         if self.links > MOST_LINKS:
             return self.fail(.TooManyLinks)
+        if self.rest.len() < self.own:
+            self.own = self.rest.len()
         parts := cut(target, self.windows)
         match problem(target, &parts, self.windows):
             # The system finds nothing at such a link either.
@@ -369,11 +378,27 @@ impl[D, T < Tree[D]] Walk[T, D]:
                 self.follow(target)
                 if self.fault.is_some():
                     self.past(name)
-            .Missing => self.past(name)
+            .Missing =>
+                self.dangling = self.own <= self.rest.len()
+                self.past(name)
             .Failed(code) =>
                 self.fail(.System(code))
                 self.past(name)
         (false, false)
+
+    # Goes to the directory of the last name at once, if there is no link and no `..` on
+    # the way. cost: one call for all but the last name.
+    fn leap(&mut self) -> void:
+        # The next name is the last in the list.
+        ahead := self.rest.len()
+        if self.windows || self.parents != 0 || ahead < 3:
+            return
+        let names: List[string] = [for k in 1..ahead => self.rest[ahead - k]]
+        let .Some(at) = self.tree.straight(&names) else:
+            return
+        self.rest.truncate(1)
+        self.names = names
+        self.open.push_back(at)
 
     fn run(mut self, follow: bool) -> (T, Place[D]):
         let found = true
@@ -381,6 +406,8 @@ impl[D, T < Tree[D]] Walk[T, D]:
         while true:
             let .Some(name) = self.rest.pop() else:
                 break
+            if self.rest.len() < self.own:
+                self.own = ~usize(0)
             if name == "..":
                 self.up()
             else:
@@ -406,6 +433,7 @@ impl[D, T < Tree[D]] Walk[T, D]:
             opened,
             found: found && self.tail < 2,
             link,
+            dangling: self.dangling,
             fault: self.fault,
         }
         (self.tree, place)
@@ -422,11 +450,14 @@ fn walk[D, T < Tree[D]](tree: T, parts: &Cut, windows: bool, follow: bool) -> (T
         rest: [],
         parents: 0,
         links: 0,
+        own: ~usize(0),
+        dangling: false,
         dir_only: parts.dir_only,
         crossed: false,
         fault: .None,
     }
     walk.ahead(&(if windows: fold_parents(parts.names.clone(), true) else: parts.names.clone()))
+    walk.leap()
     walk.run(follow)
 
 ## Where an operation on `path`, an absolute one, acts under the grant `scope`.
@@ -435,10 +466,11 @@ fn walk[D, T < Tree[D]](tree: T, parts: &Cut, windows: bool, follow: bool) -> (T
 ##
 ## A refusal wins over any fault, so an error says nothing of what no entry covers.
 ##
-## cost: one look for each name of the path and of the links it passes, and for each
-## link that goes up, one more for each name above it; twice that for a link that the
-## operation acts on itself. At most 40 links are followed. It holds as many open
-## directories as the path has `..` to come, and two.
+## cost: two calls where the tree has a straight way and nothing on it is a link. Else
+## one look for each name of the path and of the links it passes, and for each link that
+## goes up, one more for each name above it; twice that for a link that the operation
+## acts on itself. At most 40 links are followed. It holds as many open directories as
+## the path has `..` to come, and two.
 pub fn reach[D, T < Tree[D]](tree: T, scope: &Scope, path: string, follow: bool) -> Reach[D]:
     windows := scope.windows
     parts := cut(path, windows)
@@ -480,6 +512,8 @@ tests:
         # Before the look of this number, the name in the folder at the path becomes
         # a link.
         swap_at: usize = 0
+        # Whether a path with no link is opened at once.
+        straight: bool = false
         swap: (string, string) = ("", "")
 
     # An open directory, which counts itself out.
@@ -501,7 +535,8 @@ tests:
         fn hold(&self, node: usize) -> Held:
             disk := self.disk
             disk.open += 1
-            disk.most_open = disk.most_open.max(disk.open)
+            if disk.open > disk.most_open:
+                disk.most_open = disk.open
             Held { disk, node }
 
     impl Tree[Held] for DiskTree:
@@ -530,6 +565,18 @@ tests:
                 .Points(target) => return .Link(target)
                 .Shut(number) => code = number
             if code != 0: .Failed(code) else: .Dir(self.hold(node), stored)
+
+        fn straight(&mut self, names: &List[string]) -> Held?:
+            if !self.disk.straight:
+                return .None
+            let at: usize = 0
+            for name in names:
+                at = match &self.disk.nodes[at]:
+                    .Folder(entries) => entries.get(name).copied()?
+                    _ => return .None
+            match &self.disk.nodes[at]:
+                .Folder(_) => .Some(self.hold(at))
+                _ => .None
 
     # The node at `path`, whose folders are made.
     fn add(disk: *mut Disk, path: string, node: Node) -> void:
@@ -576,6 +623,14 @@ tests:
     fn led(disk: *mut Disk, path: string, follow: bool = true) -> string:
         text := said(reach(DiskTree { disk }, &grant(), path, follow))
         assert_equal(disk.open, 0, reason="an open handle")
+        # The straight way leads where the steps do, and nothing is looked at twice.
+        if !disk.any_case:
+            looks := disk.looks
+            disk.straight = true
+            assert_equal(said(reach(DiskTree { disk }, &grant(), path, follow)), text)
+            assert_equal(disk.open, 0, reason="an open handle")
+            disk.straight = false
+            disk.looks = looks
         text
 
     fn grant() -> Scope:

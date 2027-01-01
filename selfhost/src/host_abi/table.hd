@@ -710,8 +710,8 @@ pub let BRIDGES: List[Bridge] = [
 ]
 
 ## A capability whose calls a native program makes itself, by C's own functions
-## (`std.rt.sys`): `adapter` puts an hd provider before the host's, which it asks
-## where the host limits the program (`host_ambient`), and for what it leaves to it.
+## (`std.rt.sys`): `adapter` puts an hd provider before the host's, which it uses
+## where the host keeps the calls (`host_scope`), and for what it leaves to it.
 pub struct OwnProvider:
     pub path: string
     pub adapter: string
@@ -765,9 +765,4 @@ pub let RUNTIME_IMPORTS: List[string] = [
 ## The host primitives, imports of module `hd:prim`: the std intrinsics whose
 ## body is the host's (`src/resolve/intrinsics.hd` lists every intrinsic,
 ## and the linear backend's `host_prim` lowers these).
-pub let PRIMITIVES: List[string] = [
-    "string_lower",
-    "string_upper",
-    "snapshot_update",
-    "host_ambient",
-]
+pub let PRIMITIVES: List[string] = ["string_lower", "string_upper", "snapshot_update", "host_scope"]

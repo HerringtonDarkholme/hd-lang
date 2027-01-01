@@ -78,9 +78,9 @@
         i32.eqz
         br_if 1
       end
-      i32.const 1064 ;; &vtable[rt:cycle_trace]
-      i32.const 1076 ;; &vtable[rt:cycle_release]
-      i32.const 1088 ;; &vtable[rt:cycle_free]
+      i32.const 1080 ;; &vtable[rt:cycle_trace]
+      i32.const 1092 ;; &vtable[rt:cycle_release]
+      i32.const 1104 ;; &vtable[rt:cycle_free]
       call $collect
     end
     local.get $t1

@@ -3,22 +3,42 @@
 # the other hosts in `crates/hd_command/tests/command/tests/engine_parity.hd`.
 # `HD_CONFORMANCE_ENGINE=native HD_CONFORMANCE_ONLY=std/rt_tests/file_tests.hd`.
 use std.rt.file
-use std.rt.file.{Listing, Opening, c_path, open_file}
+use std.rt.file.{
+    Directory,
+    Listing,
+    Opening,
+    Place,
+    c_path,
+    open_directory,
+    open_file,
+    open_straight,
+}
 use std.rt.memory.{AsSpan, is_os_memory}
-use std.rt.sys.{WINDOWS, platform, process_id}
+use std.rt.sys.{LINUX, WINDOWS, platform, process_id}
 use std.testing.{assert, assert_equal}
 
 fn has_files() -> bool:
     is_os_memory() && platform() != WINDOWS
 
+fn spot(path: string) -> Place:
+    Place::at(c_path(path))
+
+# The directory at `path`, held open.
+fn held(path: string) -> Directory:
+    open_directory(.None, &c_path(path)).unwrap()
+
+# What is at `path` itself, or 0 if nothing is.
+fn kind(path: string) -> u32:
+    file.status(&spot(path), true).map(fn(at): at.kind()).unwrap_or(0)
+
 # A new directory that no other test process has.
 fn folder(name: string) -> string:
     at := "/tmp/hd-rt-file-${process_id()}-$name"
-    assert_equal(file.make_directory(&c_path(at), 0o777), 0)
+    assert_equal(file.make_directory(&spot(at), 0o777), 0)
     at
 
 fn put(path: string, bytes: &List[u8]) -> void:
-    opened := open_file(&c_path(path), &Opening { write: true, create: true, truncate: true })
+    opened := open_file(&spot(path), &Opening { write: true, create: true, truncate: true })
     assert(opened >= 0)
     assert_equal(file.write_all(i32(opened), bytes.span_base().address, bytes.len()), 0)
     file.close_file(i32(opened))
@@ -37,7 +57,7 @@ tests:
     it("gives errno below zero, and C's text for it"):
         if !has_files():
             return
-        got := open_file(&c_path("/tmp/hd-rt-file-none/x"), &Opening { read: true })
+        got := open_file(&spot("/tmp/hd-rt-file-none/x"), &Opening { read: true })
         assert_equal(got, -file.ENOENT)
         assert_equal(
             string::from_utf8(file.error_text(file.ENOENT)).unwrap(),
@@ -51,7 +71,7 @@ tests:
         path := "$at/f"
         bytes := [for k in 0..200_000usize => u8(k % 251)]
         put(path, &bytes)
-        opened := i32(open_file(&c_path(path), &Opening { read: true }))
+        opened := i32(open_file(&spot(path), &Opening { read: true }))
         for (size, most) in [
             (200_000usize, ~usize(0)),
             (0, ~usize(0)),
@@ -73,8 +93,8 @@ tests:
         # The position stays.
         assert_equal(file.seek(opened, 0, 1), 0)
         file.close_file(opened)
-        assert_equal(file.remove(&c_path(path), false), 0)
-        assert_equal(file.remove(&c_path(at), true), 0)
+        assert_equal(file.remove(&spot(path), false), 0)
+        assert_equal(file.remove(&spot(at), true), 0)
 
     it("copies a file whole, and says what is there"):
         if !has_files():
@@ -82,29 +102,29 @@ tests:
         at := folder("copy")
         bytes := [for k in 0..100_000usize => u8(k % 253)]
         put("$at/a", &bytes)
-        from := i32(open_file(&c_path("$at/a"), &Opening { read: true }))
-        to := i32(open_file(&c_path("$at/b"), &Opening { write: true, create: true }))
+        from := i32(open_file(&spot("$at/a"), &Opening { read: true }))
+        to := i32(open_file(&spot("$at/b"), &Opening { write: true, create: true }))
         assert_equal(file.copy_rest(from, to, 100_000)._0, 0)
         status := file.status_of(to).unwrap()
         assert_equal((status.kind(), status.size), (file.REGULAR, 100_000))
         file.close_file(from)
         file.close_file(to)
-        assert_equal(file.link_to(&c_path("$at/a"), &c_path("$at/c")), 0)
-        assert_equal(file.symlink_to(&c_path("b"), &c_path("$at/d")), 0)
-        first := file.status(&c_path("$at/a"), true).unwrap()
-        again := file.status(&c_path("$at/c"), true).unwrap()
+        assert_equal(file.link_to(&spot("$at/a"), &spot("$at/c")), 0)
+        assert_equal(file.symlink_to(&c_path("b"), &spot("$at/d")), 0)
+        first := file.status(&spot("$at/a"), true).unwrap()
+        again := file.status(&spot("$at/c"), true).unwrap()
         assert_equal((first.device, first.index), (again.device, again.index))
-        assert_equal(file.status(&c_path("$at/d"), true).unwrap().kind(), file.LINK)
-        assert_equal(file.status(&c_path("$at/d"), false).unwrap().index, status.index)
-        assert_equal(file.link_target(&c_path("$at/d")).unwrap(), "b".to_utf8())
-        let mut listing = file.open_listing(&c_path(at)).unwrap()
+        assert_equal(file.status(&spot("$at/d"), true).unwrap().kind(), file.LINK)
+        assert_equal(file.status(&spot("$at/d"), false).unwrap().index, status.index)
+        assert_equal(file.link_target(&spot("$at/d")).unwrap(), "b".to_utf8())
+        let mut listing = file.open_listing(&spot(at)).unwrap()
         for (name, kind) in named(&mut listing):
             # A file system may not say the kind.
             if kind != 0:
                 assert_equal(kind, if name == "d": file.LINK else: file.REGULAR, name)
         for name in ["a", "b", "c", "d"]:
-            assert_equal(file.remove(&c_path("$at/$name"), false), 0)
-        assert_equal(file.remove(&c_path(at), true), 0)
+            assert_equal(file.remove(&spot("$at/$name"), false), 0)
+        assert_equal(file.remove(&spot(at), true), 0)
 
     it("lists more names than one system call gives"):
         if !has_files():
@@ -115,8 +135,106 @@ tests:
             names.push("a-name-that-takes-some-room-$k")
             put("$at/${names[k]}", &[])
         names.sort()
-        let mut listing = file.open_listing(&c_path(at)).unwrap()
+        let mut listing = file.open_listing(&spot(at)).unwrap()
         assert_equal([for (name, _) in named(&mut listing) => name], names.clone())
         for name in names:
-            assert_equal(file.remove(&c_path("$at/$name"), false), 0)
-        assert_equal(file.remove(&c_path(at), true), 0)
+            assert_equal(file.remove(&spot("$at/$name"), false), 0)
+        assert_equal(file.remove(&spot(at), true), 0)
+
+    it("follows no link at a name below an open directory"):
+        if !has_files():
+            return
+        at := folder("below")
+        put("$at/out", &"secret".to_utf8())
+        assert_equal(file.make_directory(&spot("$at/far"), 0o777), 0)
+        assert_equal(file.make_directory(&spot("$at/in"), 0o777), 0)
+        # Another program makes these names links once their directory is open.
+        for (name, target) in [("f", "../out"), ("d", "../far"), ("none", "../made")]:
+            assert_equal(file.symlink_to(&c_path(target), &spot("$at/in/$name")), 0)
+        below := fn(name: string) -> Place: Place::below(held("$at/in"), name)
+        for how in [
+            Opening { read: true },
+            Opening { write: true, create: true, truncate: true },
+            Opening { append: true },
+        ]:
+            assert_equal(open_file(&below("f"), &how), -file.too_many_links())
+            assert_equal(open_file(&below("none"), &how), -file.too_many_links())
+        new := Opening { write: true, create_new: true }
+        assert_equal(open_file(&below("none"), &new), -file.EEXIST)
+        assert_equal(file.status(&below("f"), false).unwrap().kind(), file.LINK)
+        assert(file.open_listing(&below("d")).is_err())
+        assert(open_directory(.Some(held("$at/in").number), &c_path("d")).is_err())
+        mode := file.status(&spot("$at/out"), false).unwrap().mode
+        # macOS sets the link's own bits.
+        _ := file.set_mode(&below("f"), 0o777)
+        assert_equal(file.status(&spot("$at/out"), false).unwrap().mode, mode)
+        assert_equal(file.link_to(&below("f"), &below("g")), 0)
+        assert_equal(kind("$at/in/g"), file.LINK)
+        for name in ["f", "g", "d", "none"]:
+            assert_equal(file.remove_tree(&below(name), false), 0)
+            assert_equal(kind("$at/in/$name"), 0)
+        assert_equal(
+            (kind("$at/out"), kind("$at/far"), kind("$at/made")),
+            (file.REGULAR, file.DIRECTORY, 0),
+        )
+        assert_equal(file.remove_tree(&spot(at), false), 0)
+        assert_equal(kind(at), 0)
+
+    it("opens a directory in one step only where no name is a link"):
+        if !has_files() || platform() != LINUX:
+            return
+        at := folder("straight")
+        for name in ["a", "a/b"]:
+            assert_equal(file.make_directory(&spot("$at/$name"), 0o777), 0)
+        put("$at/a/f", &[])
+        assert_equal(file.symlink_to(&c_path("a"), &spot("$at/way")), 0)
+        assert_equal(file.symlink_to(&c_path("b"), &spot("$at/a/last")), 0)
+        for opened in open_straight(&c_path("$at/a/b")):
+            # A system before 5.6 opens none at all.
+            there := file.status(&Place::below(opened, "."), false).unwrap()
+            assert_equal(there.index, file.status(&spot("$at/a/b"), false).unwrap().index)
+        for name in ["way", "way/b", "a/last", "a/f", "a/none", "a/f/x"]:
+            assert(open_straight(&c_path("$at/$name")).is_none(), name)
+        assert_equal(file.remove_tree(&spot(at), false), 0)
+
+    # Deeper than a process may have files open, and than one path may say.
+    it("removes a tree of any depth and width, and nothing that it links to"):
+        if !has_files():
+            return
+        at := folder("tree")
+        put("$at/kept", &[1])
+        assert_equal(file.make_directory(&spot("$at/top"), 0o777), 0)
+        let mut under = held("$at/top")
+        for k in 0..3000:
+            name := "a-directory-$k"
+            assert_equal(file.make_directory_in(&under, name, 0o777), 0)
+            next := open_directory(.Some(under.number), &c_path(name)).unwrap()
+            link := Place::below(under, "link")
+            assert_equal(file.symlink_to(&c_path("$at"), &link), 0)
+            under = next
+        for k in 0..1000:
+            put("$at/top/file-$k", &[])
+        assert_equal(file.remove_tree(&spot("$at/top"), false), 0)
+        assert_equal(kind("$at/top"), 0)
+        assert_equal(kind("$at/kept"), file.REGULAR)
+        # What is not there is gone already, and a file is no tree.
+        assert_equal(file.remove_tree(&spot("$at/top"), false), 0)
+        assert_equal(file.remove_tree(&spot("$at/kept"), false), -file.ENOTDIR)
+        assert_equal(file.remove_tree(&spot(at), false), 0)
+
+    it("removes a tree that is its own though it may not read it"):
+        if !has_files():
+            return
+        at := folder("owned")
+        assert_equal(file.make_directory(&spot("$at/a"), 0o777), 0)
+        assert_equal(file.make_directory(&spot("$at/a/b"), 0o777), 0)
+        put("$at/a/b/f", &[])
+        for path in ["$at/a/b", "$at/a", at]:
+            assert_equal(file.set_mode(&spot(path), 0), 0)
+        assert_equal(file.remove_tree(&spot(at), true), 0)
+        assert_equal(kind(at), 0)
+
+    it("gives numbers that differ"):
+        if !has_files():
+            return
+        assert(file.random().unwrap() != file.random().unwrap())

@@ -400,18 +400,33 @@ impl Host {
         self.c_heap = None;
     }
 
-    /// Whether the program may make the calls of the capability `key` itself,
-    /// by the system's own functions (`lib/std/rt/file.hd`): the run has no
-    /// grant to check, no journal or replay to keep, no test's directory and
-    /// no system whose calls are still this host's.
-    pub(crate) fn ambient(&self, key: &str) -> bool {
-        cfg!(any(target_os = "linux", target_os = "macos"))
-            && self.grants.limit(key).is_none()
+    /// What the program may reach by calls of the capability `key` that it makes
+    /// itself, with the system's own functions (`lib/std/rt/file.hd`): `*` is
+    /// everything, and `=` the entries after it, a NUL byte before each, which are
+    /// absolute and resolved. Nothing says that every call is this host's: it has a
+    /// journal or a replay to keep, or a test's directory, or the system's calls are
+    /// not in hd yet.
+    pub(crate) fn scope(&self, key: &str) -> String {
+        let own = cfg!(any(target_os = "linux", target_os = "macos"))
             && self.durable.is_none()
             && !self.in_step
             && self.journal.is_none()
             && self.replay.is_none()
-            && self.environment.is_none()
+            && self.environment.is_none();
+        if !own {
+            return String::new();
+        }
+        let entries = match self.grants.limit(key) {
+            None => return "*".into(),
+            Some(hd_run::Limit::Deny) => &[][..],
+            Some(hd_run::Limit::Entries(entries)) => entries,
+        };
+        let mut text = String::from("=");
+        for entry in entries {
+            text.push('\0');
+            text.push_str(entry);
+        }
+        text
     }
 
     /// Whether this host accesses guest memory via direct 64-bit OS pointers.

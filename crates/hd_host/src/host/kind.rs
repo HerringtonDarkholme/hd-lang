@@ -55,8 +55,8 @@ pub(crate) enum Prim {
     Lower,
     Upper,
     SnapshotUpdate,
-    /// Whether nothing limits a capability (`Host::ambient`).
-    Ambient,
+    /// What a program may reach by its own calls of a capability (`Host::scope`).
+    Scope,
 }
 
 /// Which journal row a call of an import writes (`docs/compiler/live-execution.md` §4.2).
@@ -149,9 +149,7 @@ impl Kind {
                 finish: false,
             } => method.input.map(usize::from),
             Self::Rt(Rt::Stderr | Rt::Stdout | Rt::Step { finish: false })
-            | Self::Prim(Prim::Lower | Prim::Upper | Prim::SnapshotUpdate | Prim::Ambient) => {
-                Some(0)
-            }
+            | Self::Prim(Prim::Lower | Prim::Upper | Prim::SnapshotUpdate | Prim::Scope) => Some(0),
             _ => None,
         }
     }
@@ -188,7 +186,7 @@ impl Kind {
             Self::Rt(Rt::ThreadWatch { finish: false } | Rt::Step { finish: false }) => pair(),
             Self::Fixture { method, finish } if !finish && method.is_waiting() => pair(),
             Self::Fixture { .. } => int_or_native_buf(),
-            Self::Prim(Prim::Lower | Prim::Upper) => int_or_native_buf(),
+            Self::Prim(Prim::Lower | Prim::Upper | Prim::Scope) => int_or_native_buf(),
             _ => matches!(results, [value] if integer(value)),
         }
     }
@@ -326,7 +324,7 @@ const RUNTIME: [(&str, &str, Kind); 19] = [
     ("hd:prim", "string_lower", Kind::Prim(Prim::Lower)),
     ("hd:prim", "string_upper", Kind::Prim(Prim::Upper)),
     ("hd:prim", "snapshot_update", Kind::Prim(Prim::SnapshotUpdate)),
-    ("hd:prim", "host_ambient", Kind::Prim(Prim::Ambient)),
+    ("hd:prim", "host_scope", Kind::Prim(Prim::Scope)),
 ];
 
 /// Whether an import runs on `native`.

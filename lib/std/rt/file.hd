@@ -50,6 +50,10 @@ fn on_linux() -> bool:
 pub fn would_block() -> i64:
     if on_linux(): 11 else: 35
 
+## `ELOOP`.
+pub fn too_many_links() -> i64:
+    if on_linux(): 40 else: 62
+
 ## `ETIMEDOUT`.
 pub fn timed_out() -> i64:
     if on_linux(): 110 else: 60
@@ -116,11 +120,56 @@ pub fn c_path(path: string) -> Buffer[u8]:
 fn start(path: &Buffer[u8]) -> usize:
     path.at(0).address
 
-# --- Opening ---
+## An open directory that names are looked up in, until it is dropped.
+pub struct Directory:
+    pub number: i32
 
-@extern("c", fixed=2)
-fn open(path: usize, flags: i32, mode: u32) -> i32:
-    panic("extern")
+impl !Copy for Directory
+impl !Clone for Directory
+
+impl Drop for Directory:
+    fn drop(&mut self) -> void:
+        close_file(self.number)
+
+## The file that a call acts on.
+pub struct Place:
+    name: Buffer[u8]
+    # The open directory that has the name. The name is one name then, and no call
+    # follows a link there: whoever opened the directory has followed them all.
+    under: Directory? = .None
+    # Why no call can act on it, as each call gives it, or 0.
+    error: i64 = 0
+
+impl Place:
+    ## The file at a path of C's, from the working directory if it is not absolute.
+    pub fn at(path: Buffer[u8]) -> Place:
+        Place { name: path }
+
+    ## The one name `name` in an open directory; `.` is the directory.
+    pub fn below(under: Directory, name: string) -> Place:
+        Place { name: c_path(name), under: .Some(under) }
+
+    ## A place where every call fails with `error`.
+    pub fn nowhere(error: i64) -> Place:
+        Place { name: c_path(""), error }
+
+    fn directory(&self) -> i32:
+        match &self.under:
+            .Some(under) => under.number
+            .None => here()
+
+    fn start(&self) -> usize:
+        start(&self.name)
+
+    # `O_NOFOLLOW` where no link may be followed.
+    fn open_flag(&self) -> i32:
+        if self.under.is_some(): no_follow() else: 0
+
+    # `AT_SYMLINK_NOFOLLOW` for a call on a link itself, and as above.
+    fn at_flag(&self, link: bool) -> i32:
+        if link || self.under.is_some(): at_link() else: 0
+
+# --- Opening ---
 
 @extern("c", fixed=3)
 fn openat(directory: i32, path: usize, flags: i32, mode: u32) -> i32:
@@ -223,13 +272,43 @@ fn flags_of(o: &Opening) -> i32:
 
 ## Opens the file at `path` as `o` says. A new one has the bits `0o666` that the
 ## process's mask leaves.
-pub fn open_file(path: &Buffer[u8], o: &Opening) -> i64:
-    flags := flags_of(o)
-    while true:
-        got := said(i64(open(start(path), flags, 0o666)))
-        if got != -EINTR:
-            return got
-    0
+pub fn open_file(path: &Place, o: &Opening) -> i64:
+    if path.error != 0:
+        return path.error
+    flags := flags_of(o) | path.open_flag()
+    again(fn(): openat(path.directory(), path.start(), flags, 0o666))
+
+## Opens the directory of the C name `name` in the open `directory`, or at a path if
+## that is none, only to look up names in it, and no link there.
+##
+## Cost: one system call.
+pub fn open_directory(directory: i32?, name: &Buffer[u8]) -> Result[Directory, i64]:
+    # `O_PATH` needs no permission to read the directory, as a path through it does not.
+    flags := directory_flags() | no_follow() | (if on_linux(): i32(0o10_000_000) else: 0)
+    got := again(fn(): openat(directory.unwrap_or(here()), start(name), flags, 0))
+    if got < 0: .Err(got) else: .Ok(Directory { number: i32(got) })
+
+@extern("c", "syscall", fixed=1)
+fn openat2(number: i64, directory: i64, path: usize, how: usize, bytes: usize) -> i64:
+    panic("extern")
+
+## Opens the directory at the absolute `path` as [`open_directory`] does, if no name in
+## it is a link. `.None` says nothing of why: a link, no directory, or a system that
+## can't say it in one call, which is any but Linux 5.6 and later.
+##
+## Cost: one system call, whatever the path's length.
+pub fn open_straight(path: &Buffer[u8]) -> Directory?:
+    if !on_linux():
+        return .None
+    # `struct open_how`: the flags, the mode, and `RESOLVE_NO_SYMLINKS`.
+    how := Buffer::[u64].new(3)
+    at := how.at(0).address
+    store_u64(at, u64(directory_flags() | no_follow() | 0o10_000_000))
+    store_u64(at + 8, 0)
+    store_u64(at + 16, 4)
+    # The number is the same on every machine.
+    got := openat2(437, i64(here()), start(path), at, 24)
+    if got < 0: .None else: .Some(Directory { number: i32(got) })
 
 ## Closes `file`, whose number another file may have then, whatever this says.
 pub fn close_file(file: i32) -> void:
@@ -458,8 +537,10 @@ pub fn status_at(directory: i32, path: usize, link: bool) -> Result[Status, i64]
     got := said(i64(fstatat(directory, path, at, flags)))
     if got < 0: .Err(got) else: .Ok(macos_status(at))
 
-pub fn status(path: &Buffer[u8], link: bool) -> Result[Status, i64]:
-    status_at(here(), start(path), link)
+pub fn status(path: &Place, link: bool) -> Result[Status, i64]:
+    if path.error != 0:
+        return .Err(path.error)
+    status_at(path.directory(), path.start(), link || path.under.is_some())
 
 ## What the open `file` is.
 pub fn status_of(file: i32) -> Result[Status, i64]:
@@ -586,7 +667,7 @@ pub fn copy_rest(from: i32, to: i32, size: u64) -> (i64, bool):
 # --- Names ---
 
 @extern("c")
-fn mkdir(path: usize, mode: u32) -> i32:
+fn mkdirat(directory: i32, path: usize, mode: u32) -> i32:
     panic("extern")
 
 @extern("c")
@@ -594,7 +675,7 @@ fn unlinkat(directory: i32, path: usize, flags: i32) -> i32:
     panic("extern")
 
 @extern("c")
-fn rename(from: usize, to: usize) -> i32:
+fn renameat(from_directory: i32, from: usize, to_directory: i32, to: usize) -> i32:
     panic("extern")
 
 @extern("c")
@@ -602,54 +683,73 @@ fn linkat(directory: i32, path: usize, to: i32, new: usize, flags: i32) -> i32:
     panic("extern")
 
 @extern("c")
-fn symlink(target: usize, path: usize) -> i32:
+fn symlinkat(target: usize, directory: i32, path: usize) -> i32:
     panic("extern")
 
 @extern("c")
-fn readlink(path: usize, out: usize, bytes: usize) -> i64:
+fn readlinkat(directory: i32, path: usize, out: usize, bytes: usize) -> i64:
     panic("extern")
 
 @extern("c")
-fn chmod(path: usize, mode: u32) -> i32:
+fn fchmodat(directory: i32, path: usize, mode: u32, flags: i32) -> i32:
     panic("extern")
 
 @extern("c")
 fn realpath(path: usize, out: usize) -> usize:
     panic("extern")
 
+# What `call` gives for the directory and the name of `path`, if they are somewhere.
+fn on[F < Fn(i32, usize) -> i32](path: &Place, call: F) -> i64:
+    if path.error != 0: path.error else: again(fn(): call(path.directory(), path.start()))
+
 ## Makes a directory with the bits of `mode` that the process's mask leaves.
-pub fn make_directory(path: &Buffer[u8], mode: u32) -> i64:
-    said(i64(mkdir(start(path), mode)))
+pub fn make_directory(path: &Place, mode: u32) -> i64:
+    on(path, fn(directory, name): mkdirat(directory, name, mode))
+
+## The same for the one name `name` in an open directory.
+pub fn make_directory_in(under: &Directory, name: string, mode: u32) -> i64:
+    raw := c_path(name)
+    again(fn(): mkdirat(under.number, start(&raw), mode))
 
 ## Removes the file or link `path`, or with `directory` an empty directory.
-pub fn remove(path: &Buffer[u8], directory: bool) -> i64:
-    remove_at(here(), start(path), directory)
+pub fn remove(path: &Place, directory: bool) -> i64:
+    if path.error != 0: path.error else: remove_at(path.directory(), path.start(), directory)
 
 fn remove_at(under: i32, path: usize, directory: bool) -> i64:
     # `AT_REMOVEDIR`.
     flag := if on_linux(): i32(0x200) else: 0x80
     said(i64(unlinkat(under, path, if directory: flag else: 0)))
 
-pub fn move_to(from: &Buffer[u8], to: &Buffer[u8]) -> i64:
-    said(i64(rename(start(from), start(to))))
+pub fn move_to(from: &Place, to: &Place) -> i64:
+    if to.error != 0:
+        return if from.error != 0: from.error else: to.error
+    on(from, fn(directory, name): renameat(directory, name, to.directory(), to.start()))
 
 ## Gives the file another name; a link's own, if `from` is one.
-pub fn link_to(from: &Buffer[u8], to: &Buffer[u8]) -> i64:
-    said(i64(linkat(here(), start(from), here(), start(to), 0)))
+pub fn link_to(from: &Place, to: &Place) -> i64:
+    if to.error != 0:
+        return if from.error != 0: from.error else: to.error
+    on(from, fn(directory, name): linkat(directory, name, to.directory(), to.start(), 0))
 
-pub fn symlink_to(target: &Buffer[u8], path: &Buffer[u8]) -> i64:
-    said(i64(symlink(start(target), start(path))))
+pub fn symlink_to(target: &Buffer[u8], path: &Place) -> i64:
+    on(path, fn(directory, name): symlinkat(start(target), directory, name))
 
-pub fn set_mode(path: &Buffer[u8], mode: u32) -> i64:
-    again(fn(): chmod(start(path), mode))
+## Sets the permission bits. Linux has no call that leaves a link alone, so there C's
+## opens the file and sets those of what it opened.
+pub fn set_mode(path: &Place, mode: u32) -> i64:
+    on(path, fn(directory, name): fchmodat(directory, name, mode, path.at_flag(false)))
 
 ## What the link at `path` says, or the error.
-pub fn link_target(path: &Buffer[u8]) -> Result[List[u8], i64]:
+pub fn link_target(path: &Place) -> Result[List[u8], i64]:
+    if path.error != 0: .Err(path.error) else: link_target_at(path.directory(), path.start())
+
+## The same for the C name at `name` in the open `directory`.
+pub fn link_target_at(directory: i32, name: usize) -> Result[List[u8], i64]:
     let room: usize = 256
     while true:
         out := Buffer::[u8].new(room)
         at := out.at(0).address
-        got := said(readlink(start(path), at, room))
+        got := said(readlinkat(directory, name, at, room))
         if got < 0:
             return .Err(got)
         # A target that fills the room may go on.
@@ -722,12 +822,13 @@ fn listing(file: i64) -> Result[Listing, i64]:
     .Ok(Listing { file: i32(file), room: Buffer::[u8].new(0), stream })
 
 ## Opens the directory at `path`.
-pub fn open_listing(path: &Buffer[u8]) -> Result[Listing, i64]:
-    listing(again(fn(): open(start(path), directory_flags(), 0)))
+pub fn open_listing(path: &Place) -> Result[Listing, i64]:
+    flags := directory_flags() | path.open_flag()
+    listing(on(path, fn(directory, name): openat(directory, name, flags, 0)))
 
-## Opens the directory of the C name at `name` under the open `directory`, and no
-## link there.
-pub fn open_listing_at(directory: i32, name: usize) -> Result[Listing, i64]:
+# Opens the directory of the C name at `name` under the open `directory`, and no
+# link there.
+fn open_listing_at(directory: i32, name: usize) -> Result[Listing, i64]:
     listing(again(fn(): openat(directory, name, directory_flags() | no_follow(), 0)))
 
 impl Listing:
@@ -771,3 +872,225 @@ impl Listing:
             error := last_error()
             return if error == 0: .Ok((0, 0)) else: .Err(-i64(error))
         .Ok((entry + 21, u32(load_u8(entry + 20)) << 12))
+
+@extern("c")
+fn getattrlistat(
+    directory: i32,
+    path: usize,
+    wanted: usize,
+    out: usize,
+    bytes: usize,
+    options: u64,
+) -> i32:
+    panic("extern")
+
+## The name that the file system has for the C name `name` in the open `directory`,
+## which on macOS may differ in case; `.None` if it does not say, or cannot differ.
+pub fn stored_name(directory: i32, name: usize) -> List[u8]?:
+    if on_linux():
+        return .None
+    # `struct attrlist`: 5 groups, and of the common one `ATTR_CMN_NAME`.
+    wanted := Buffer::[u64].new(3)
+    store_u64(wanted.at(0).address, 0x1_0000_0005)
+    store_u64(wanted.at(1).address, 0)
+    store_u64(wanted.at(2).address, 0)
+    # A length, then where the name is from there and how long, with its zero. A name
+    # has at most 255 characters of 3 bytes.
+    out := Buffer::[u8].new(1024)
+    at := out.at(0).address
+    # `FSOPT_NOFOLLOW`.
+    got := getattrlistat(directory, name, wanted.at(0).address, at, 1024, 1)
+    if got != 0 || load_u32(at) < 12:
+        return .None
+    offset := usize(load_u32(at + 4))
+    length := usize(load_u32(at + 8))
+    if length == 0 || offset > 1020 || length > 1020 - offset:
+        return .None
+    .Some(list_of(at + 4 + offset, length - 1))
+
+# --- Trees ---
+
+# A directory whose entries are being removed.
+struct Level:
+    # Its name in the level above, and what it is, to know it again.
+    name: Buffer[u8]
+    device: u64
+    index: u64
+    # Its entries, if it is open.
+    entries: Listing?
+
+# How many levels of a tree are open at once: more would use up the files that a
+# process may have open, which a deep tree must not. A level below that many is opened
+# again when the ones under it are gone.
+OPEN_LEVELS := 32usize
+
+# A removal that is under way. The last level is the one that is being read.
+struct Removal:
+    levels: List[Level] = []
+    # How many of them, at the top, are closed.
+    closed: usize = 0
+    # Whether what the program may not read is its own, and is made readable.
+    owned: bool
+
+impl Removal:
+    # Starts on the directory of the C name `name` in the open `directory`.
+    fn enter(&mut self, directory: i32, name: Buffer[u8]) -> i64:
+        at := start(&name)
+        if self.owned:
+            match status_at(directory, at, true):
+                .Err(error) => return error
+                .Ok(found) =>
+                    if found.kind() == DIRECTORY && found.mode & 0o700 != 0o700:
+                        mode := (found.mode & 0o7777) | 0o700
+                        got := again(fn(): fchmodat(directory, at, mode, at_link()))
+                        if got < 0:
+                            return got
+        match open_listing_at(directory, at):
+            .Err(error) => error
+            .Ok(entries) =>
+                match status_of(entries.file):
+                    .Err(error) => error
+                    .Ok(found) =>
+                        self.levels.push(
+                            Level {
+                                name,
+                                device: found.device,
+                                index: found.index,
+                                entries: .Some(entries),
+                            },
+                        )
+                        if self.levels.len() - self.closed > OPEN_LEVELS:
+                            self.levels[self.closed].entries = .None
+                            self.closed += 1
+                        0
+
+    # Ends the last level, which is empty, and removes it.
+    fn leave(&mut self, top: i32) -> i64:
+        let .Some(done) = self.levels.pop() else:
+            return 0
+        depth := self.levels.len()
+        if depth != 0 && self.closed == depth:
+            # The level above is closed. It is the one that holds this, unless
+            # something moved this since.
+            let .Some(entries) = &done.entries else:
+                return 0
+            above := c_path("..")
+            match open_listing_at(entries.file, start(&above)):
+                .Err(error) => return error
+                .Ok(again) =>
+                    level := &mut self.levels[depth - 1]
+                    match status_of(again.file):
+                        .Err(error) => return error
+                        .Ok(found) =>
+                            if found.device != level.device || found.index != level.index:
+                                return -ENOENT
+                    level.entries = .Some(again)
+                    self.closed -= 1
+        let holder = top
+        if depth != 0:
+            match &self.levels[depth - 1].entries:
+                .Some(entries) => holder = entries.file
+                .None => pass
+        remove_at(holder, start(&done.name), true)
+
+    # Removes the next entry of the last level, or enters it. Gives 1 at the end of them.
+    fn step(&mut self) -> i64:
+        last := self.levels.len() - 1
+        let .Some(entries) = &mut self.levels[last].entries else:
+            return -EINVAL
+        let (name, kind) = match entries.next():
+            .Ok(next) => next
+            .Err(error) => return error
+        if name == 0:
+            return 1
+        directory := entries.file
+        let of = kind
+        if of == 0:
+            match status_at(directory, name, true):
+                .Ok(found) => of = found.kind()
+                .Err(error) =>
+                    return if error == -ENOENT: 0 else: error
+        if of != DIRECTORY:
+            got := remove_at(directory, name, false)
+            return if got == -ENOENT: 0 else: got
+        # The next entry takes the room of this one's name.
+        self.enter(directory, c_name(name)._1)
+
+## Removes the file tree at `path`, without following a link in it, or the link there,
+## and nothing if nothing is there. With `owned` it also removes directories that the
+## process may not read but has as its own.
+##
+## Cost: one system call for each file and four for each directory, with at most
+## [`OPEN_LEVELS`] open; below that depth, each directory adds five.
+pub fn remove_tree(path: &Place, owned: bool) -> i64:
+    found := match status(path, true):
+        .Ok(found) => found.kind()
+        .Err(error) =>
+            return if error == -ENOENT: 0 else: error
+    if found == LINK:
+        return remove(path, false)
+    if found != DIRECTORY:
+        return -ENOTDIR
+    top := path.directory()
+    let mut all = Removal { owned }
+    let mut got = all.enter(top, c_name(path.start())._1)
+    while got >= 0 && !all.levels.is_empty():
+        got = all.step()
+        if got == 1:
+            got = all.leave(top)
+    got
+
+# --- This process ---
+
+@extern("c")
+fn getenv(name: usize) -> usize:
+    panic("extern")
+
+@extern("c")
+fn getcwd(out: usize, bytes: usize) -> usize:
+    panic("extern")
+
+@extern("c")
+fn confstr(name: i32, out: usize, bytes: usize) -> usize:
+    panic("extern")
+
+@extern("c")
+fn getentropy(out: usize, bytes: usize) -> i32:
+    panic("extern")
+
+## The absolute path of the working directory.
+pub fn working_directory() -> Result[List[u8], i64]:
+    let room = REAL
+    while true:
+        out := Buffer::[u8].new(room)
+        at := out.at(0).address
+        if getcwd(at, room) != 0:
+            return .Ok(c_text(at))
+        error := i64(last_error())
+        # `ERANGE`: a path may be longer than any that a call takes.
+        if error != 34:
+            return .Err(-error)
+        room *= 2
+    .Ok([])
+
+## The directory for temporary files: `TMPDIR`, or what the system has for the user.
+pub fn temporary_directory() -> List[u8]:
+    name := c_path("TMPDIR")
+    named := getenv(start(&name))
+    if named != 0:
+        return c_text(named)
+    if !on_linux():
+        out := Buffer::[u8].new(REAL)
+        at := out.at(0).address
+        # `_CS_DARWIN_USER_TEMP_DIR`.
+        length := confstr(65537, at, REAL)
+        if length > 1 && length <= REAL:
+            return c_text(at)
+    "/tmp".to_utf8()
+
+## A number that no one can guess.
+pub fn random() -> Result[u64, i64]:
+    room := Buffer::[u64].new(1)
+    at := room.at(0).address
+    got := said(i64(getentropy(at, 8)))
+    if got < 0: .Err(got) else: .Ok(load_u64(at))
