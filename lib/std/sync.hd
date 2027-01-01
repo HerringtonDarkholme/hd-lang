@@ -241,9 +241,11 @@ impl[T] Clone for Arc[T]:
 
 impl[T] Drop for Arc[T]:
     fn drop(&mut self) -> void:
-        # The collector, which only looks here, counts no `Arc`; a handle that
-        # `try_unwrap` emptied owns nothing.
-        if marking() || self.block == 0 || atomic_sub_u32(self.block, 1) != 1:
+        # A collector that only looks here counts no `Arc`.
+        if marking():
+            return
+        # A handle `try_unwrap` emptied owns nothing.
+        if self.block == 0 || atomic_sub_u32(self.block, 1) != 1:
             return
         # The last strong count: every other thread's use of the value
         # comes before its drop.
