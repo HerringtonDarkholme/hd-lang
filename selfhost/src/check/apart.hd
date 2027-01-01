@@ -320,9 +320,9 @@ tests:
     use pkg.check.alone.told
 
     # What the check says of a value of the type `got` where one of `want` is
-    # expected.
+    # expected. `return` counts for `()` too, where a last value is dropped.
     fn meets_type(got: string, want: string) -> string:
-        found := told([], "${HEAD}fn f(x: $got) -> $want: x\n")
+        found := told([], "${HEAD}fn f(x: $got) -> $want: return x\n")
         if found == "25 type-mismatch": "apart" else if found.is_empty(): "taken" else: found
 
     it("tells the types that no conversion joins"):
