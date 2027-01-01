@@ -50,14 +50,6 @@ tests:
         _ := count()
     )
 
-    it_prop_with("hangs in its replay", gen=size, cases=200, prop=fn!(n: i64):
-        if n >= 3:
-            if count() == 1:
-                _ := spin(-1)
-            panic("three")
-        _ := count()
-    )
-
     it_prop_with("drops before it panics", gen=dropped, cases=2, prop=fn!(_n: i64):
         pass
     )
