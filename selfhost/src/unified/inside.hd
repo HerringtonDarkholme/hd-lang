@@ -41,6 +41,7 @@ use pkg.unified.cache.Cache
 use pkg.unified.clerk.serve
 use pkg.unified.desk.Desk
 use pkg.unified.host.Shared
+use pkg.unified.repl_desk.{Compile, ReplDesk, open}
 use pkg.unified.sources.{SourceFile, SourceSet, load_std_sources, overlay, source_bytes, source_set}
 use pkg.unified.works.{After, Works, run_all}
 
@@ -76,6 +77,8 @@ fn entry_write(text: string) -> void:
     panic("intrinsic")
 """
 
+let NO_SESSION: string = "the session ended"
+
 pub struct Inside:
     outer: *mut dyn Launcher
     read: *dyn FsRead
@@ -93,6 +96,7 @@ pub struct Inside:
     std: Arc[Std]? = .None
     # The source sets that the command registered, by their numbers.
     sets: List[Arc[SourceSet]] = []
+    repl: (*mut ReplDesk)? = .None
     run: (*mut Run)? = .None
     # The toolchains of the entries that the command used.
     made: Set[Hash128] = Set::new()
@@ -174,6 +178,9 @@ impl Inside:
             "driver-batch" => .Some(self.batch!(r))
             "found" => .Some(self.found!(r))
             "keep" => .Some(self.keep!(r))
+            "session" => .Some(self.session!(r))
+            "repl" => .Some(self.repl!(r))
+            "serving" => self.serving!(r)
             _ => .None
 
     fn about!(*mut self) -> Result[*About, string]:
@@ -345,6 +352,46 @@ impl Inside:
             w.append(answer)
         .Ok(w.bytes)
 
+    fn session!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
+        desk := open!(self.outer, self.std!()?, &self.sets, self.threads(), r)?
+        self.repl = .Some(box(desk))
+        .Ok([])
+
+    fn repl!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
+        desk := self.repl.ok_or(NO_SESSION)?
+        sets := self.sets.clone()
+        desk.answer!(r, &sets, fn!(asked): self.input!(asked))
+
+    # A job whose guest asks this program something. Of these only an input of a
+    # REPL is what this process built.
+    fn serving!(*mut self, r: &mut Reader) -> Result[List[u8], string]?:
+        let mut work = reader(r.rest())
+        if work.str() != "repl":
+            return .None
+        let .Some(desk) = self.repl else:
+            return .Some(.Err(NO_SESSION))
+        match desk.guest(&mut work):
+            .Ok(work) =>
+                let mut w = writer()
+                w.str("serving")
+                w.raw(&work)
+                .Some(self.outer.compile!(w.bytes))
+            .Err(why) => .Some(.Err(why))
+
+    # One run of a REPL's session, and what holds the blobs of its answer.
+    fn input!(*mut self, asked: Asked) -> Result[(List[u8], Arc[Shared]), string] $ Disk:
+        name := self.about!()?.name
+        made := Arc::new(Mutex::new(.None))
+        threads := asked.threads
+        input := Input {
+            asked,
+            name: name.to_utf8(),
+            cache: self.desk(true)._1,
+            made: made.clone(),
+        }
+        self.serve!(Arc::new(Task.Input(input)), threads, true)?
+        made.get().lock(fn(made): made.take()).ok_or("the compiler gives no answer")
+
     # Runs `works` on other threads: the answer of each run, in their order.
     fn go!(
         *mut self,
@@ -443,6 +490,7 @@ type At = (Hash128, Key)
 # What another thread does.
 enum Task:
     Runs(runs: Arc[Runs], after: List[List[After]], threads: usize)
+    Input(Input)
     Find(places: List[At], found: Arc[Mutex[List[BlobSlice?]]])
     Put(kept: List[(At, BlobSlice)])
 
@@ -450,6 +498,11 @@ impl Task:
     fn go(&self, cache: &Cache) -> void:
         match self:
             .Runs(runs, after, threads) => run_all(runs, after, threads)
+            .Input(input) =>
+                name := string::from_utf8_lossy(input.name.clone())
+                let (reply, shared) = run(&input.asked, name, input.cache.clone())
+                made := (said(reply, &shared), shared)
+                input.made.get().lock(fn(into): *into = .Some(made.clone()))
             .Find(places, found) =>
                 all := [for (toolchain, key) in places => cache.get(
                     toolchain,
@@ -464,6 +517,13 @@ impl Task:
             .Put(kept) =>
                 for ((toolchain, key), bytes) in kept:
                     cache.put(toolchain, key, [bytes.clone()])
+
+struct Input:
+    asked: Asked
+    # The compiler's.
+    name: List[u8]
+    cache: Arc[Cache]
+    made: Arc[Mutex[(List[u8], Arc[Shared])?]]
 
 struct Runs:
     # Each work's runs, each with whether the works that wait for this one may
