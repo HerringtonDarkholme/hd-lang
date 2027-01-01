@@ -107,7 +107,8 @@ impl Made {
             | Program::TirView
             | Program::Cases
             | Program::Conformance
-            | Program::Hd => None,
+            | Program::Hd
+            | Program::HdNative => None,
         }
     }
 }

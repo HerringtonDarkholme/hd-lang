@@ -243,7 +243,9 @@ fn compiled(kind: &str, mut r: Reader<'_>, desk: &Desk) -> Result<Vec<u8>, Strin
             let mut out = Writer::default();
             out.str(&hd_driver::compiler());
             out.hash(std.hash);
-            out.hash(crate::selfhost::stage_hash(hd_stages::Program::Hd)?);
+            out.hash(crate::selfhost::stage_hash(
+                crate::selfhost::command_program()?,
+            )?);
             let verify = std::env::var_os("HD_VERIFY").is_some();
             let wat = build::writes_text();
             let profile = hd_run::NativeProfiler::from_env().is_some();

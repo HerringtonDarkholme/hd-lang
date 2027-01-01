@@ -81,19 +81,25 @@ pub enum Program {
     Conformance,
     /// The program `hd`, which `hd` starts for the commands that it has. It
     /// is no stage: the ordinary runner runs it, with std's traits
-    /// (`crates/hd_command/src/launcher.rs`).
+    /// (`crates/hd_command/src/launcher.rs`). This one asks the stages to
+    /// compile, and V8 runs it too ([`StageDir::command`]).
     Hd,
+    /// The program `hd` with the compiler in itself, for hd's own engine and
+    /// the system's memory. Its functions are in hd's low-level IR, and not in
+    /// Wasm (`scripts/build-stages.sh`).
+    HdNative,
 }
 
 impl Program {
-    /// The programs that a command may run: all but those for tests.
+    /// The programs that a command of a shipped `hd` may run: all but those for
+    /// tests, and [`Program::Hd`].
     pub const RUN: [Program; 9] = [
         Program::Cache,
         Program::Code,
         Program::Durable,
         Program::Frames,
         Program::Front,
-        Program::Hd,
+        Program::HdNative,
         Program::HostAbi,
         Program::Driver,
         Program::Opt,
@@ -131,7 +137,7 @@ impl Program {
     }
 
     /// The name in `selfhost/`: `src/bin/<name>_stage.hd`, or
-    /// `src/bin/hd.hd`.
+    /// `src/bin/hd.hd` and `src/bin/hd_native.hd`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -149,6 +155,7 @@ impl Program {
             Program::Cases => "cases",
             Program::Conformance => "conformance",
             Program::Hd => "hd",
+            Program::HdNative => "hd_native",
         }
     }
 
@@ -381,6 +388,28 @@ impl StageDir {
                     self.remedy
                 )
             })
+    }
+
+    /// The program `hd` that hd's own engine runs: the one with the compiler
+    /// in itself, or [`Program::Hd`] where this folder lists no other. The
+    /// published crates have room for that one alone while they hold the
+    /// stages too (`tools/src/publish_crates.hd`, `STAGED`).
+    /// cost: O(log N).
+    #[must_use]
+    pub fn command(&self) -> Program {
+        match self.hash(Program::HdNative) {
+            Ok(_) => Program::HdNative,
+            Err(_) => Program::Hd,
+        }
+    }
+
+    /// [`Program::RUN`], with the program `hd` of this folder.
+    #[must_use]
+    pub fn run(&self) -> [Program; 9] {
+        Program::RUN.map(|program| match program {
+            Program::HdNative => self.command(),
+            other => other,
+        })
     }
 
     #[must_use]

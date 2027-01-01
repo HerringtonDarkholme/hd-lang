@@ -254,7 +254,7 @@ it("cleans only a cache of hd"):
         path := at.root.join(cache).to_string()
         at.command!(["clean", "--cache"]).env("HD_CACHE", path)
     # The first takes the image that it runs from.
-    own_images!(&Place { root: at.root, cache: at.root.join("cache") }, ["hd"])
+    own_images!(&Place { root: at.root, cache: at.root.join("cache") })
     cleaned := clean!("cache").run!().unwrap()
     exits(&cleaned, 0)
     said := "removed github.com/acme/json@2.1.0\nremoved 1 version from "

@@ -143,6 +143,8 @@ pub struct Inside:
 struct About:
     name: string
     build: Hash128
+    # The hash of std's files, as they are now.
+    std: Hash128
     settings: Settings
 
 struct Front:
@@ -227,13 +229,14 @@ impl Inside:
         for about in self.about:
             return .Ok(about)
         let mut r = reader(self.outer.compile!(text_job("compiler", ""))?)
-        name := r.str()
-        build := xxh3_128(&"$name ${r.hash().hex()}".to_utf8())
-        _ := r.hash()
+        stages := r.str()
+        std := r.hash()
+        name := "$stages program=${r.hash().hex()}"
+        build := xxh3_128(&"$name ${std.hex()}".to_utf8())
         _ := r.u8()
         flags := r.u8()
         settings := Settings { texts: flags & COMP_WAT != 0, profiles: flags & COMP_PROFILE != 0 }
-        about := box(About { name, build, settings })
+        about := box(About { name, build, std, settings })
         self.about = .Some(about)
         .Ok(about)
 
@@ -242,10 +245,8 @@ impl Inside:
             return .Ok(std.clone())
         let mut r = reader(self.outer.compile!(text_job("std", ""))?)
         root := r.str()
-        let (_, _) = (r.str(), r.str())
-        hash := r.hash()
         set := load_std_sources!(Path(root), RT_ENTRY)?
-        std := Arc::new(std_of(set, hash))
+        std := Arc::new(std_of(set, self.about!()?.std))
         self.std = .Some(std.clone())
         .Ok(std)
 

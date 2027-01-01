@@ -1,4 +1,5 @@
-//! Runs the program `hd` (`selfhost/src/bin/hd.hd`), which has the commands
+//! Runs the program `hd` (`selfhost/src/bin/hd_native.hd`, and
+//! `selfhost/src/bin/hd.hd` on Node), which has the commands
 //! that are written in hd (#3384), as `hd run` runs a program: on hd's own engine in
 //! this process, or on Node where this build has no such engine. It answers the
 //! program's one host trait, `host.Launcher`, and decides nothing else.

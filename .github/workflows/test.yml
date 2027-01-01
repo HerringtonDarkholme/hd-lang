@@ -210,7 +210,7 @@ jobs:
         id: stages
         uses: actions/cache/restore@v6
         with:
-          key: stages-v1-${{ hashFiles('selfhost/**', 'lib/std/**', 'website/playground/src/**', 'crates/hd_testkit/contracts/**', 'scripts/build-stages.sh') }}
+          key: stages-v1-${{ hashFiles('selfhost/**', 'lib/std/**', 'crates/hd_driver/src/rt_entry.hd', 'website/playground/src/**', 'crates/hd_testkit/contracts/**', 'scripts/build-stages.sh') }}
           restore-keys: stages-v1-
           path: &stage-paths |
             target/stages/*.wasm
