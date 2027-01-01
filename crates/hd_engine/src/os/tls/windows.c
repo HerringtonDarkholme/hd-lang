@@ -25,6 +25,7 @@
 	X(BOOL, CertCloseStore, (HCERTSTORE, DWORD)) \
 	X(BOOL, CertAddCertificateContextToStore, \
 		(HCERTSTORE, PCCERT_CONTEXT, DWORD, PCCERT_CONTEXT *)) \
+	X(PCCERT_CONTEXT, CertEnumCertificatesInStore, (HCERTSTORE, PCCERT_CONTEXT)) \
 	X(BOOL, CertSetCertificateContextProperty, \
 		(PCCERT_CONTEXT, DWORD, DWORD, const void *)) \
 	X(BOOL, CertGetCertificateContextProperty, (PCCERT_CONTEXT, DWORD, void *, DWORD *)) \
@@ -60,8 +61,9 @@ static PSecurityFunctionTableW sspi;
 struct context {
 	LONG holders;
 	CredHandle credentials;
-	PCCERT_CONTEXT own;      /* a server's certificate */
-	HCERTSTORE store;        /* with the rest of its chain, or a client's roots */
+	PCCERT_CONTEXT own;      /* this side's certificate, or null */
+	HCERTSTORE chain;        /* with the rest of its chain */
+	HCERTSTORE roots;        /* a client's added ones */
 	HCERTCHAINENGINE engine; /* which trusts those alone, or null without them */
 };
 
@@ -72,6 +74,7 @@ struct hd_tls {
 	CtxtHandle handle;
 	SecPkgContext_StreamSizes sizes;
 	int server, started, done; /* the handshake */
+	int unmet; /* whether the server asked for a certificate that is not there */
 	int asks;  /* whether Schannel needs more than `in` has */
 	int ended; /* whether the peer said that TLS ends */
 	/* What came: `plain` bytes at `plain_at` for the caller, and from `in_at` what is
@@ -148,6 +151,23 @@ static int add_certificates(HCERTSTORE store, bytes pem, PCCERT_CONTEXT *own)
 	return got == 0 && count > 0;
 }
 
+/* Schannel sends the rest of an own chain only if it finds that in a store of the
+ * system's. So this puts it in the user's store of authorities between, where it stays
+ * and makes nobody trust it; .NET does that too. If the store takes none, the peer may
+ * still know them. */
+static void keep_chain(HCERTSTORE chain, PCCERT_CONTEXT own)
+{
+	HCERTSTORE kept = lib.CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0,
+		CERT_SYSTEM_STORE_CURRENT_USER, L"CA");
+	PCCERT_CONTEXT one = NULL;
+	while (kept && (one = lib.CertEnumCertificatesInStore(chain, one)))
+		if (one->cbCertEncoded != own->cbCertEncoded
+			|| memcmp(one->pbCertEncoded, own->pbCertEncoded, own->cbCertEncoded))
+			lib.CertAddCertificateContextToStore(kept, one, CERT_STORE_ADD_NEW, NULL);
+	if (kept)
+		lib.CertCloseStore(kept, 0);
+}
+
 /* Writes the head of a DER value of `len` bytes that end at `at`, before them. */
 static uint8_t *head(uint8_t *at, uint8_t tag, size_t len)
 {
@@ -166,7 +186,7 @@ static uint8_t *head(uint8_t *at, uint8_t tag, size_t len)
 
 /* Gives `own` its private key. Schannel works in a process of the system, which takes no
  * key of this one's memory: the key has to be in the user's store, where the system
- * encrypts it. Its name is the certificate's hash, so each start of a server writes the
+ * encrypts it. Its name is the certificate's hash, so each start of a program writes the
  * same one again. */
 static int add_key(PCCERT_CONTEXT own, bytes pem)
 {
@@ -280,13 +300,19 @@ static void drop_context(context *ctx)
 		lib.CertFreeCertificateChainEngine(ctx->engine);
 	if (ctx->own)
 		lib.CertFreeCertificateContext(ctx->own);
-	if (ctx->store)
-		lib.CertCloseStore(ctx->store, 0);
+	if (ctx->chain)
+		lib.CertCloseStore(ctx->chain, 0);
+	if (ctx->roots)
+		lib.CertCloseStore(ctx->roots, 0);
 	free(ctx);
 }
 
-static context *new_context(int server, const uint8_t *a, size_t a_len, const uint8_t *b,
-	size_t b_len, int64_t *failed)
+static HCERTSTORE new_store(void)
+{
+	return lib.CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, NULL);
+}
+
+static context *new_context(const certificates *from, int64_t *failed)
 {
 	context *ctx = calloc(1, sizeof *ctx);
 	int good = 1;
@@ -294,25 +320,28 @@ static context *new_context(int server, const uint8_t *a, size_t a_len, const ui
 		return NULL;
 	ctx->holders = 1;
 	SecInvalidateHandle(&ctx->credentials);
-	ctx->store = lib.CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, NULL);
-	if (server) {
-		good = add_certificates(ctx->store, bytes_of(a, a_len), &ctx->own)
-			&& add_key(ctx->own, bytes_of(b, b_len));
-		*failed = HD_TLS_BAD_IDENTITY;
-	} else if (a_len) {
+	if (from->roots.len) {
 		CERT_CHAIN_ENGINE_CONFIG only = {0};
 		only.cbSize = sizeof only;
-		only.hExclusiveRoot = ctx->store;
+		only.hExclusiveRoot = ctx->roots = new_store();
 		/* An added root need not sign itself. */
 		only.dwExclusiveFlags = CERT_CHAIN_EXCLUSIVE_ENABLE_CA_FLAG;
-		good = add_certificates(ctx->store, bytes_of(a, a_len), NULL)
+		good = ctx->roots && add_certificates(ctx->roots, from->roots, NULL)
 			&& lib.CertCreateCertificateChainEngine(&only, &ctx->engine);
 		*failed = HD_TLS_BAD_ROOTS;
 	}
-	if (good && add_credentials(ctx, server))
+	if (good && has_identity(from)) {
+		ctx->chain = new_store();
+		good = ctx->chain && add_certificates(ctx->chain, from->cert, &ctx->own)
+			&& add_key(ctx->own, from->key);
+		if (good)
+			keep_chain(ctx->chain, ctx->own);
+		*failed = HD_TLS_BAD_IDENTITY;
+	}
+	if (good && add_credentials(ctx, from->server))
 		return ctx;
 	if (good)
-		*failed = server ? HD_TLS_BAD_IDENTITY : HD_TLS_NO_LIBRARY;
+		*failed = ctx->own ? HD_TLS_BAD_IDENTITY : HD_TLS_NO_LIBRARY;
 	drop_context(ctx);
 	return NULL;
 }
@@ -577,9 +606,12 @@ static int64_t handshake(hd_tls *tls)
 			tls->asks = 1;
 			continue;
 		}
-		/* The server asks for a client's certificate: once more, without one. */
-		if (status == SEC_I_INCOMPLETE_CREDENTIALS)
+		/* The server asks for a client's certificate, and there is none, or none of an
+		 * authority that it names: once more, with what there is. */
+		if (status == SEC_I_INCOMPLETE_CREDENTIALS && !tls->unmet) {
+			tls->unmet = 1;
 			continue;
+		}
 		if (!first) {
 			/* What it did not use is at the end of `in`. */
 			ULONG extra = given[1].BufferType == SECBUFFER_EXTRA ? given[1].cbBuffer : 0;
@@ -625,16 +657,16 @@ static hd_tls *new_tls(intptr_t socket, int server, const uint8_t *alpn, size_t 
 	return tls;
 }
 
-static void with_context(hd_tls *tls, const uint8_t *a, size_t a_len, const uint8_t *b,
-	size_t b_len)
+static void with_context(hd_tls *tls, certificates from)
 {
 	int64_t failed = HD_TLS_PROTOCOL;
-	tls->of = context_for(tls->server, a, a_len, b, b_len, &failed);
+	tls->of = context_for(&from, &failed);
 	tls->failed = tls->of ? 0 : failed;
 }
 
 hd_tls *hd_tls_connect(intptr_t socket, const uint8_t *host, size_t host_len,
-	const uint8_t *alpn, size_t alpn_len, const uint8_t *ca, size_t ca_len)
+	const uint8_t *alpn, size_t alpn_len, const uint8_t *ca, size_t ca_len,
+	const uint8_t *cert, size_t cert_len, const uint8_t *key, size_t key_len)
 {
 	hd_tls *tls = new_tls(socket, 0, alpn, alpn_len);
 	char name[254];
@@ -646,7 +678,8 @@ hd_tls *hd_tls_connect(intptr_t socket, const uint8_t *host, size_t host_len,
 	}
 	for (size_t k = 0; name[k]; k++)
 		tls->host[k] = (WCHAR)name[k];
-	with_context(tls, ca, ca_len, NULL, 0);
+	with_context(tls, (certificates){0, bytes_of(ca, ca_len), bytes_of(cert, cert_len),
+		bytes_of(key, key_len)});
 	return tls;
 }
 
@@ -655,7 +688,8 @@ hd_tls *hd_tls_accept(intptr_t socket, const uint8_t *cert, size_t cert_len,
 {
 	hd_tls *tls = new_tls(socket, 1, (const uint8_t *)HTTP_1_1, sizeof HTTP_1_1 - 1);
 	if (tls && !tls->failed)
-		with_context(tls, cert, cert_len, key, key_len);
+		with_context(tls, (certificates){1, {NULL, 0}, bytes_of(cert, cert_len),
+			bytes_of(key, key_len)});
 	return tls;
 }
 

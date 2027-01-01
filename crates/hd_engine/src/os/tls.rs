@@ -12,6 +12,10 @@ unsafe extern "C" {
         alpn_len: usize,
         ca: *const u8,
         ca_len: usize,
+        cert: *const u8,
+        cert_len: usize,
+        key: *const u8,
+        key_len: usize,
     ) -> *mut c_void;
     pub fn hd_tls_accept(
         socket: isize,

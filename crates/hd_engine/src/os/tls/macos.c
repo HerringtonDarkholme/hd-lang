@@ -41,7 +41,7 @@ static int opened;
 /* A `context` is a `CFMutableArrayRef`, which counts its holders itself. */
 struct hd_tls {
 	SSLContextRef ssl;
-	context *certificates; /* a server's own, or a client's added roots */
+	context *with; /* its certificates */
 	int64_t failed;
 	int64_t place;  /* of the chosen protocol */
 	int64_t wants;  /* what the socket last had to wait for */
@@ -123,14 +123,14 @@ static OSStatus socket_write(SSLConnectionRef connection, const void *from, size
 
 /* --- Contexts --- */
 
-static void hold_context(context *certificates)
+static void hold_context(context *with)
 {
-	lib.CFRetain(certificates);
+	lib.CFRetain(with);
 }
 
-static void drop_context(context *certificates)
+static void drop_context(context *with)
 {
-	lib.CFRelease(certificates);
+	lib.CFRelease(with);
 }
 
 /* The public key that `key` has or is, as its bytes. */
@@ -197,27 +197,25 @@ static SecKeyRef key_of(SecCertificateRef own, bytes pem)
 	return made;
 }
 
-/* The certificates of `a`: a client's roots, or a server's chain with the identity of the
- * first and `b` in place of that, as `SSLSetCertificate` wants it. */
-static context *new_context(int server, const uint8_t *a, size_t a_len, const uint8_t *b,
-	size_t b_len, int64_t *failed)
+/* The certificates of `pem`; with a `key`, the identity of the first and that in place of
+ * the first, as `SSLSetCertificate` wants it. Null if one is malformed, or there is none. */
+static CFMutableArrayRef read_certificates(bytes pem, const bytes *key)
 {
 	CFMutableArrayRef all = lib.CFArrayCreateMutable(NULL, 0, lib.kCFTypeArrayCallBacks);
-	bytes pem = {a, a_len};
 	char label[32];
 	uint8_t *der;
 	size_t len;
 	int got = 0, good = all != NULL;
-	while (good && a_len && (got = next_block(&pem, label, &der, &len)) == 1) {
+	while (good && (got = next_block(&pem, label, &der, &len)) == 1) {
 		if (!strcmp(label, "CERTIFICATE")) {
 			CFDataRef data = lib.CFDataCreate(NULL, der, (CFIndex)len);
 			SecCertificateRef one = data ? lib.SecCertificateCreateWithData(NULL, data) : NULL;
 			const void *put = one;
 			drop(data);
-			if (one && server && !lib.CFArrayGetCount(all)) {
-				SecKeyRef key = key_of(one, bytes_of(b, b_len));
-				put = key ? lib.SecIdentityCreate(NULL, one, key) : NULL;
-				drop(key);
+			if (one && key && !lib.CFArrayGetCount(all)) {
+				SecKeyRef its = key_of(one, *key);
+				put = its ? lib.SecIdentityCreate(NULL, one, its) : NULL;
+				drop(its);
 				drop(one);
 			}
 			if ((good = put != NULL))
@@ -226,11 +224,41 @@ static context *new_context(int server, const uint8_t *a, size_t a_len, const ui
 		}
 		wipe_and_free(der, len);
 	}
-	if (good && got == 0 && (lib.CFArrayGetCount(all) || (!server && !a_len)))
-		return (context *)all;
-	*failed = server ? HD_TLS_BAD_IDENTITY : HD_TLS_BAD_ROOTS;
+	if (good && got == 0 && lib.CFArrayGetCount(all))
+		return all;
 	drop(all);
 	return NULL;
+}
+
+/* Two arrays, either of which may be empty: the added roots, and the own chain. */
+static context *new_context(const certificates *from, int64_t *failed)
+{
+	CFMutableArrayRef both = lib.CFArrayCreateMutable(NULL, 0, lib.kCFTypeArrayCallBacks);
+	for (int own = 0; both && own < 2; own++) {
+		int given = own ? has_identity(from) : from->roots.len > 0;
+		CFMutableArrayRef one = !given
+			? lib.CFArrayCreateMutable(NULL, 0, lib.kCFTypeArrayCallBacks)
+			: own ? read_certificates(from->cert, &from->key)
+			: read_certificates(from->roots, NULL);
+		if (!one) {
+			*failed = own ? HD_TLS_BAD_IDENTITY : HD_TLS_BAD_ROOTS;
+			drop(both);
+			return NULL;
+		}
+		lib.CFArrayAppendValue(both, one);
+		drop(one);
+	}
+	return (context *)both;
+}
+
+static CFArrayRef roots_of(const context *with)
+{
+	return lib.CFArrayGetValueAtIndex((CFArrayRef)with, 0);
+}
+
+static CFArrayRef own_of(const context *with)
+{
+	return lib.CFArrayGetValueAtIndex((CFArrayRef)with, 1);
 }
 
 /* --- Connections --- */
@@ -293,19 +321,24 @@ static hd_tls *new_tls(intptr_t socket, int server, const uint8_t *alpn, size_t 
 }
 
 /* Gives `tls` its certificates and its connection. Gives 0 if it can't. */
-static int with_connection(hd_tls *tls, const uint8_t *a, size_t a_len, const uint8_t *b,
-	size_t b_len)
+static int with_connection(hd_tls *tls, certificates from)
 {
 	int64_t failed = HD_TLS_PROTOCOL;
 	int yes = 1;
-	tls->certificates = context_for(tls->server, a, a_len, b, b_len, &failed);
-	if (tls->certificates)
+	tls->with = context_for(&from, &failed);
+	if (tls->with)
 		tls->ssl = lib.SSLCreateContext(NULL, tls->server ? kSSLServerSide : kSSLClientSide,
 			kSSLStreamType);
 	int good = tls->ssl && lib.SSLSetIOFuncs(tls->ssl, socket_read, socket_write) == noErr
 		&& lib.SSLSetConnection(tls->ssl, tls) == noErr
 		&& lib.SSLSetProtocolVersionMin(tls->ssl, kTLSProtocol12) == noErr;
 	tls->failed = good ? 0 : failed;
+	/* A client sends these to a server that asks for them. */
+	if (good && lib.CFArrayGetCount(own_of(tls->with))
+		&& lib.SSLSetCertificate(tls->ssl, own_of(tls->with)) != noErr) {
+		tls->failed = HD_TLS_BAD_IDENTITY;
+		good = 0;
+	}
 	/* A write to a connection that is gone would end a process that handles no
 	 * SIGPIPE. A socket that is none says so at the first read. */
 	setsockopt(tls->socket, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof yes);
@@ -313,7 +346,8 @@ static int with_connection(hd_tls *tls, const uint8_t *a, size_t a_len, const ui
 }
 
 hd_tls *hd_tls_connect(intptr_t socket, const uint8_t *host, size_t host_len,
-	const uint8_t *alpn, size_t alpn_len, const uint8_t *ca, size_t ca_len)
+	const uint8_t *alpn, size_t alpn_len, const uint8_t *ca, size_t ca_len,
+	const uint8_t *cert, size_t cert_len, const uint8_t *key, size_t key_len)
 {
 	hd_tls *tls = new_tls(socket, 0, alpn, alpn_len);
 	char name[254];
@@ -323,7 +357,8 @@ hd_tls *hd_tls_connect(intptr_t socket, const uint8_t *host, size_t host_len,
 		tls->failed = HD_TLS_BAD_HOST;
 		return tls;
 	}
-	if (!with_connection(tls, ca, ca_len, NULL, 0))
+	if (!with_connection(tls, (certificates){0, bytes_of(ca, ca_len),
+			bytes_of(cert, cert_len), bytes_of(key, key_len)}))
 		return tls;
 	size_t len = strlen(name);
 	tls->host = lib.CFStringCreateWithBytes(NULL, (uint8_t *)name, (CFIndex)len,
@@ -343,11 +378,10 @@ hd_tls *hd_tls_accept(intptr_t socket, const uint8_t *cert, size_t cert_len,
 	const uint8_t *key, size_t key_len)
 {
 	hd_tls *tls = new_tls(socket, 1, (const uint8_t *)HTTP_1_1, sizeof HTTP_1_1 - 1);
-	if (!tls || tls->failed || !with_connection(tls, cert, cert_len, key, key_len))
+	if (!tls || tls->failed || !with_connection(tls, (certificates){1, {NULL, 0},
+			bytes_of(cert, cert_len), bytes_of(key, key_len)}))
 		return tls;
-	if (lib.SSLSetCertificate(tls->ssl, (CFArrayRef)tls->certificates) != noErr)
-		tls->failed = HD_TLS_BAD_IDENTITY;
-	else if (lib.SSLSetSessionOption(tls->ssl, kSSLSessionOptionBreakOnClientHello, 1) != noErr)
+	if (lib.SSLSetSessionOption(tls->ssl, kSSLSessionOptionBreakOnClientHello, 1) != noErr)
 		tls->failed = HD_TLS_PROTOCOL;
 	return tls;
 }
@@ -362,7 +396,7 @@ static int64_t peer_fault(hd_tls *tls)
 	int64_t fault = HD_TLS_REJECTED;
 	if (policy && lib.SSLCopyPeerTrust(tls->ssl, &trust) == noErr && trust
 		&& lib.SecTrustSetPolicies(trust, policy) == noErr
-		&& lib.SecTrustSetAnchorCertificates(trust, (CFArrayRef)tls->certificates) == noErr
+		&& lib.SecTrustSetAnchorCertificates(trust, roots_of(tls->with)) == noErr
 		&& lib.SecTrustSetAnchorCertificatesOnly(trust, 0) == noErr
 		&& lib.SecTrustSetNetworkFetchAllowed(trust, 0) == noErr) {
 		if (lib.SecTrustEvaluateWithError(trust, &error))
@@ -471,8 +505,8 @@ void hd_tls_close(hd_tls *tls)
 			lib.SSLClose(tls->ssl);
 		lib.CFRelease(tls->ssl);
 	}
-	if (tls->certificates)
-		drop_context(tls->certificates);
+	if (tls->with)
+		drop_context(tls->with);
 	if (tls->host)
 		lib.CFRelease(tls->host);
 	free(tls);

@@ -5,16 +5,6 @@
 
 #include "shared.h"
 
-typedef struct {
-	const uint8_t *at;
-	size_t len;
-} bytes;
-
-static inline bytes bytes_of(const uint8_t *at, size_t len)
-{
-	return (bytes){at, len};
-}
-
 /* The place in `all` of `text`, or the length of `all`. */
 static inline size_t find(bytes all, const char *text)
 {

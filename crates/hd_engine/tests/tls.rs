@@ -11,7 +11,10 @@ use std::time::{Duration, Instant};
 use hd_engine::os::tls::{hd_tls_accept, hd_tls_close, hd_tls_connect, hd_tls_read, hd_tls_write};
 use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
-use rustls::{ClientConfig, ClientConnection, Connection, ServerConfig, ServerConnection};
+use rustls::server::WebPkiClientVerifier;
+use rustls::{
+    ClientConfig, ClientConnection, Connection, RootCertStore, ServerConfig, ServerConnection,
+};
 
 const ROOT: &str = include_str!("tls/root.pem");
 /// Signed by `ROOT`, and signs `CHAIN`, which has it after the server's own.
@@ -30,6 +33,13 @@ const EXPIRED: &str = include_str!("tls/expired.pem");
 const PKCS8_KEY: &str = include_str!("../../../host/fixtures/tls/server-key.pem");
 const PKCS8_CERT: &str = include_str!("../../../host/fixtures/tls/server.pem");
 const PKCS8_ROOT: &str = include_str!("../../../host/fixtures/tls/ca.pem");
+/// A client's own certificate, then the one that signed it, which `CLIENTS` signed.
+const CLIENT: &str = include_str!("tls/client-chain.pem");
+const CLIENT_KEY: &str = include_str!("tls/client-key.pem");
+const CLIENTS: &str = include_str!("tls/client-root.pem");
+/// For `localhost` and `CLIENT_KEY`. `CLIENTS` signed the one that signed it, which is in
+/// no file: Windows keeps each that a test shows, and finds it for the next.
+const WITHOUT_MIDDLE: &str = include_str!("tls/without-middle.pem");
 
 const HTTP: &[u8] = b"\x08http/1.1";
 const BOTH: &[u8] = b"\x02h2\x08http/1.1";
@@ -69,17 +79,32 @@ fn number(socket: &TcpStream) -> isize {
 
 impl Tls {
     fn connect(socket: TcpStream, host: &str, alpn: &[u8], ca: &str) -> Tls {
-        let (fd, ca) = (number(&socket), ca.as_bytes());
+        Tls::connect_as(socket, host, alpn, ca, "", "")
+    }
+
+    /// As the client that `cert` and `key` say.
+    fn connect_as(
+        socket: TcpStream,
+        host: &str,
+        alpn: &[u8],
+        ca: &str,
+        cert: &str,
+        key: &str,
+    ) -> Tls {
         // SAFETY: each pointer has its length, and the socket lives as long as `Tls`.
         let at = unsafe {
             hd_tls_connect(
-                fd,
+                number(&socket),
                 host.as_ptr(),
                 host.len(),
                 alpn.as_ptr(),
                 alpn.len(),
                 ca.as_ptr(),
                 ca.len(),
+                cert.as_ptr(),
+                cert.len(),
+                key.as_ptr(),
+                key.len(),
             )
         };
         assert!(!at.is_null());
@@ -146,14 +171,34 @@ impl Peer {
         alpn: &[&str],
         versions: &[&'static rustls::SupportedProtocolVersion],
     ) -> Peer {
+        Peer::server_for(socket, cert, key, alpn, versions, None)
+    }
+
+    /// With `clients`, it takes only a client that leads to that root.
+    fn server_for(
+        socket: TcpStream,
+        cert: &str,
+        key: &str,
+        alpn: &[&str],
+        versions: &[&'static rustls::SupportedProtocolVersion],
+        clients: Option<&str>,
+    ) -> Peer {
         let chain = CertificateDer::pem_slice_iter(cert.as_bytes())
             .collect::<Result<_, _>>()
             .expect("a chain");
         let key = PrivateKeyDer::from_pem_slice(key.as_bytes()).expect("a key");
+        let asks = match clients {
+            None => WebPkiClientVerifier::no_client_auth(),
+            Some(root) => {
+                WebPkiClientVerifier::builder_with_provider(Arc::new(roots(root)), provider())
+                    .build()
+                    .expect("a verifier")
+            }
+        };
         let mut config = ServerConfig::builder_with_provider(provider())
             .with_protocol_versions(versions)
             .expect("versions")
-            .with_no_client_auth()
+            .with_client_cert_verifier(asks)
             .with_single_cert(chain, key)
             .expect("an identity");
         config.alpn_protocols = alpn.iter().map(|name| name.as_bytes().to_vec()).collect();
@@ -162,14 +207,10 @@ impl Peer {
     }
 
     fn client(socket: TcpStream, ca: &str, alpn: &[&str]) -> Peer {
-        let mut roots = rustls::RootCertStore::empty();
-        for root in CertificateDer::pem_slice_iter(ca.as_bytes()) {
-            roots.add(root.expect("a root")).expect("a root");
-        }
         let mut config = ClientConfig::builder_with_provider(provider())
             .with_protocol_versions(rustls::ALL_VERSIONS)
             .expect("versions")
-            .with_root_certificates(roots)
+            .with_root_certificates(roots(ca))
             .with_no_client_auth();
         config.alpn_protocols = alpn.iter().map(|name| name.as_bytes().to_vec()).collect();
         let host = ServerName::try_from("localhost").expect("a name");
@@ -228,6 +269,14 @@ impl Peer {
             return;
         }
     }
+}
+
+fn roots(pem: &str) -> RootCertStore {
+    let mut roots = RootCertStore::empty();
+    for root in CertificateDer::pem_slice_iter(pem.as_bytes()) {
+        roots.add(root.expect("a root")).expect("a root");
+    }
+    roots
 }
 
 #[expect(deprecated, reason = "the provider that hd_host has")]
@@ -386,8 +435,8 @@ fn a_certificate_is_checked_for_its_root_its_time_and_its_host() {
     assert_eq!(verdict("localhost", "", CHAIN, EC_KEY), UNTRUSTED);
     assert_eq!(verdict("localhost", PKCS8_ROOT, CHAIN, EC_KEY), UNTRUSTED);
     // A chain without its middle.
-    let end = CHAIN.find("-----END").expect("an end") + "-----END CERTIFICATE-----\n".len();
-    assert_eq!(verdict("localhost", ROOT, &CHAIN[..end], EC_KEY), UNTRUSTED);
+    let alone = verdict("localhost", CLIENTS, WITHOUT_MIDDLE, CLIENT_KEY);
+    assert_eq!(alone, UNTRUSTED);
     assert_eq!(verdict("localhost", ROOT, EXPIRED, EC_KEY), EXPIRED_CODE);
 }
 
@@ -434,6 +483,42 @@ fn a_server_takes_each_kind_of_key() {
     }
 }
 
+/// What a client with `cert` and `key` reads of a server that takes only `clients`, and
+/// how many certificates that server got.
+fn asked(
+    version: &'static rustls::SupportedProtocolVersion,
+    clients: &str,
+    cert: &str,
+    key: &str,
+) -> (i64, usize) {
+    let (ours, theirs) = pair();
+    let mut peer = Peer::server_for(theirs, CHAIN, EC_KEY, &[], &[version], Some(clients));
+    let mut tls = Tls::connect_as(ours, "localhost", &[], ROOT, cert, key);
+    peer.tls.writer().write_all(b"hello").expect("room");
+    // In TLS 1.3 a client's handshake is done before the server says what it thinks.
+    let got = until_done(&mut peer, || tls.read(&mut [0; 9]));
+    (got, peer.tls.peer_certificates().map_or(0, <[_]>::len))
+}
+
+#[test]
+fn a_client_shows_its_certificate_to_a_server_that_asks() {
+    for version in [&rustls::version::TLS12, &rustls::version::TLS13] {
+        // The chain as it was given, once new and once kept.
+        for _ in 0..2 {
+            assert_eq!(asked(version, CLIENTS, CLIENT, CLIENT_KEY), (5, 2));
+        }
+        // One that the server does not know, and none, after the same roots with one.
+        assert_eq!(asked(version, ROOT, CLIENT, CLIENT_KEY).0, PROTOCOL);
+        assert_eq!(asked(version, CLIENTS, "", ""), (PROTOCOL, 0));
+    }
+    // To a server that does not ask it makes no difference.
+    let (ours, theirs) = pair();
+    let mut peer = Peer::server(theirs, CHAIN, EC_KEY, &[]);
+    let mut tls = Tls::connect_as(ours, "localhost", HTTP, ROOT, CLIENT, CLIENT_KEY);
+    assert_eq!(until_done(&mut peer, || tls.handshake()), 0);
+    assert!(peer.tls.peer_certificates().is_none());
+}
+
 #[test]
 fn a_server_refuses_a_client_without_its_protocol() {
     let (ours, theirs) = pair();
@@ -457,8 +542,10 @@ fn what_is_no_certificate_or_key_is_said_before_a_byte_is_sent() {
         assert_eq!(tls.handshake(), BAD_ROOTS, "{ca}");
         assert_eq!(tls.read(&mut [0]), BAD_ROOTS);
     }
+    let mut unusable = Tls::accept(ours.try_clone().expect("a socket"), "", "");
+    assert_eq!(unusable.handshake(), BAD_IDENTITY);
+    drop(unusable);
     for (cert, key) in [
-        ("", ""),
         (CHAIN, ""),
         ("", EC_KEY),
         (CHAIN, RSA_KEY),
@@ -467,6 +554,9 @@ fn what_is_no_certificate_or_key_is_said_before_a_byte_is_sent() {
         (CHAIN, ENCRYPTED_KEY),
     ] {
         let mut tls = Tls::accept(ours.try_clone().expect("a socket"), cert, key);
+        assert_eq!(tls.handshake(), BAD_IDENTITY, "{cert}{key}");
+        let socket = ours.try_clone().expect("a socket");
+        let mut tls = Tls::connect_as(socket, "localhost", HTTP, ROOT, cert, key);
         assert_eq!(tls.handshake(), BAD_IDENTITY, "{cert}{key}");
     }
     // What can be used waits for the first read or write too.

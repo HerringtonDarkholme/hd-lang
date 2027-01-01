@@ -37,7 +37,7 @@ enum {
 	HD_TLS_WRONG_HOST = -10, /* it is another host's */
 	HD_TLS_REJECTED = -11,   /* another fault of the certificate */
 	HD_TLS_NO_PROTOCOL = -12, /* ALPN: the two sides have no protocol in common */
-	HD_TLS_PROTOCOL = -13,   /* the peer broke the protocol, or refused */
+	HD_TLS_PROTOCOL = -13,   /* the peer broke the protocol, or refused this side */
 	HD_TLS_SOCKET = -4096    /* and less: the socket failed, with the error
 	                          * `HD_TLS_SOCKET - result` of the system */
 };
@@ -45,11 +45,14 @@ enum {
 /* A client's connection to `host`, a name or an address, over `socket`. `alpn` is the
  * protocols to offer, best first, each after a byte with its length (RFC 7301), or
  * empty. `ca` is PEM certificates that are trusted beside the system's, or empty.
+ * `cert` and `key` are what `hd_tls_accept` takes, for a server that asks who the client
+ * is, or both empty: to one that asks, it then says that it has none.
  *
- * cost: the library once a process. The roots once for each distinct `ca` of the
- * last few, then one comparison of it. */
+ * cost: the library once a process. The roots once for each distinct `ca`, `cert` and
+ * `key` of the last few, then one comparison of them. */
 hd_tls *hd_tls_connect(intptr_t socket, const uint8_t *host, size_t host_len,
-	const uint8_t *alpn, size_t alpn_len, const uint8_t *ca, size_t ca_len);
+	const uint8_t *alpn, size_t alpn_len, const uint8_t *ca, size_t ca_len,
+	const uint8_t *cert, size_t cert_len, const uint8_t *key, size_t key_len);
 
 /* A server's connection over the accepted `socket`, with the PEM chain `cert`, its own
  * certificate first, and the PEM key of that one. To a client that offers protocols

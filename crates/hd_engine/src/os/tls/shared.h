@@ -22,6 +22,16 @@
 #define GIVE(lock) pthread_mutex_unlock(lock)
 #endif
 
+typedef struct {
+	const uint8_t *at;
+	size_t len;
+} bytes;
+
+static inline bytes bytes_of(const uint8_t *at, size_t len)
+{
+	return (bytes){at, len};
+}
+
 /* The one protocol of a server, as ALPN writes a list of it. */
 #define HTTP_1_1 "\x08http/1.1"
 
@@ -64,55 +74,80 @@ static inline void wipe_and_free(uint8_t *bytes, size_t len)
 
 /* --- Contexts --- */
 
-/* What a system makes of a client's added roots `a`, or of a server's chain `a` and its
- * key `b`, held once; or null, with the code in `failed` unless memory ran out. */
+/* What a context is made of, each as PEM. */
+typedef struct {
+	int server;
+	bytes roots;     /* that a client trusts beside the system's, or empty */
+	bytes cert, key; /* this side's own; a client may have neither */
+} certificates;
+
+/* What a system makes of these, held once; or null, with the code in `failed` unless
+ * memory ran out. */
 typedef struct context context;
-static context *new_context(int server, const uint8_t *a, size_t a_len, const uint8_t *b,
-	size_t b_len, int64_t *failed);
+static context *new_context(const certificates *from, int64_t *failed);
 static void hold_context(context *);
 static void drop_context(context *);
+
+/* Whether there is an identity to read: a server without one is an error. */
+static inline int has_identity(const certificates *from)
+{
+	return from->server || from->cert.len || from->key.len;
+}
+
+static inline int same_bytes(bytes a, bytes b)
+{
+	return a.len == b.len && (!a.len || !memcmp(a.at, b.at, a.len));
+}
+
+/* Copies `from` to `to`, and gives the place after it. */
+static inline uint8_t *copy_bytes(uint8_t *to, bytes *from)
+{
+	if (from->len)
+		memcpy(to, from->at, from->len);
+	from->at = to;
+	return to + from->len;
+}
 
 /* The contexts of the last few distinct certificates, the last used first: to read the
  * system's roots takes milliseconds, and a server has one identity for all.
  *
  * cost: one comparison of the bytes, and only with those of the same length. */
-static context *context_for(int server, const uint8_t *a, size_t a_len, const uint8_t *b,
-	size_t b_len, int64_t *failed)
+static context *context_for(const certificates *from, int64_t *failed)
 {
 	enum { COUNT = 8 };
 	static struct kept {
 		context *of;
-		int server;
-		size_t a_len, b_len;
-		uint8_t *bytes; /* `a`, then `b` */
+		certificates from; /* which lie in `copy` */
+		uint8_t *copy;
+		size_t len;
 	} kept[COUNT];
 	static LOCK lock = LOCK_INIT;
 	struct kept found = {0};
 	size_t at = 0;
 	TAKE(&lock);
-	while (at < COUNT && !(kept[at].of && kept[at].server == server
-		&& kept[at].a_len == a_len && kept[at].b_len == b_len
-		&& (!a_len || !memcmp(kept[at].bytes, a, a_len))
-		&& (!b_len || !memcmp(kept[at].bytes + a_len, b, b_len))))
+	while (at < COUNT && !(kept[at].of && kept[at].from.server == from->server
+		&& same_bytes(kept[at].from.roots, from->roots)
+		&& same_bytes(kept[at].from.cert, from->cert)
+		&& same_bytes(kept[at].from.key, from->key)))
 		at++;
 	if (at < COUNT) {
 		found = kept[at];
-	} else if ((found.bytes = malloc(a_len + b_len + 1))) {
-		if (a_len)
-			memcpy(found.bytes, a, a_len);
-		if (b_len)
-			memcpy(found.bytes + a_len, b, b_len);
-		found.server = server;
-		found.a_len = a_len;
-		found.b_len = b_len;
-		found.of = new_context(server, a, a_len, b, b_len, failed);
-		if (!found.of)
-			wipe_and_free(found.bytes, a_len + b_len);
+	} else {
+		found.len = from->roots.len + from->cert.len + from->key.len;
+		found.copy = malloc(found.len + 1);
+		if (found.copy && !(found.of = new_context(from, failed)))
+			free(found.copy);
 		at = COUNT - 1;
-		if (found.of && kept[at].of) {
-			/* The one used longest ago. Its connections hold it still. */
-			drop_context(kept[at].of);
-			wipe_and_free(kept[at].bytes, kept[at].a_len + kept[at].b_len);
+		if (found.of) {
+			found.from = *from;
+			uint8_t *to = copy_bytes(found.copy, &found.from.roots);
+			to = copy_bytes(to, &found.from.cert);
+			copy_bytes(to, &found.from.key);
+			if (kept[at].of) {
+				/* The one used longest ago. Its connections hold it still. */
+				drop_context(kept[at].of);
+				wipe_and_free(kept[at].copy, kept[at].len);
+			}
 		}
 	}
 	if (found.of) {

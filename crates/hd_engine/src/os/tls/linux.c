@@ -180,10 +180,10 @@ static int choose_http(SSL *ssl, const uint8_t **out, uint8_t *out_len, const ui
 
 /* Gives each certificate of `pem` to `take`, which owns it. Gives 0 if one is
  * malformed or refused, or there is none. */
-static int each_certificate(const uint8_t *pem, size_t len, SSL_CTX *ctx,
+static int each_certificate(bytes pem, SSL_CTX *ctx,
 	int (*take)(SSL_CTX *, X509 *, int place))
 {
-	BIO *from = len <= INT32_MAX ? lib.BIO_new_mem_buf(pem, (int)len) : NULL;
+	BIO *from = pem.len <= INT32_MAX ? lib.BIO_new_mem_buf(pem.at, (int)pem.len) : NULL;
 	X509 *one;
 	int place = 0, good = from != NULL;
 	while (good && (one = lib.PEM_read_bio_X509(from, NULL, no_password, NULL)))
@@ -212,12 +212,11 @@ static int add_own(SSL_CTX *ctx, X509 *own, int place)
 	return good;
 }
 
-static int use_identity(SSL_CTX *ctx, const uint8_t *cert, size_t cert_len,
-	const uint8_t *key, size_t key_len)
+static int use_identity(SSL_CTX *ctx, bytes cert, bytes key)
 {
-	if (!each_certificate(cert, cert_len, ctx, add_own) || key_len > INT32_MAX)
+	if (!each_certificate(cert, ctx, add_own) || key.len > INT32_MAX)
 		return 0;
-	BIO *from = lib.BIO_new_mem_buf(key, (int)key_len);
+	BIO *from = lib.BIO_new_mem_buf(key.at, (int)key.len);
 	EVP_PKEY *own = from ? lib.PEM_read_bio_PrivateKey(from, NULL, no_password, NULL) : NULL;
 	int good = own && lib.SSL_CTX_use_PrivateKey(ctx, own) && lib.SSL_CTX_check_private_key(ctx);
 	lib.EVP_PKEY_free(own);
@@ -225,31 +224,33 @@ static int use_identity(SSL_CTX *ctx, const uint8_t *cert, size_t cert_len,
 	return good;
 }
 
-static SSL_CTX *new_context(int server, const uint8_t *a, size_t a_len, const uint8_t *b,
-	size_t b_len, int64_t *failed)
+static SSL_CTX *new_context(const certificates *from, int64_t *failed)
 {
-	SSL_CTX *ctx = lib.SSL_CTX_new(server ? lib.TLS_server_method() : lib.TLS_client_method());
-	int good;
+	SSL_CTX *ctx =
+		lib.SSL_CTX_new(from->server ? lib.TLS_server_method() : lib.TLS_client_method());
+	int good = 1;
 	if (!ctx)
 		return NULL;
 	/* TLS 1.2 or later, and later still where the system asks for that. */
 	if (lib.SSL_CTX_ctrl(ctx, 130, 0, NULL) < 0x303)
 		lib.SSL_CTX_ctrl(ctx, 123, 0x303, NULL);
-	/* SSL_MODE_ENABLE_PARTIAL_WRITE, _ACCEPT_MOVING_WRITE_BUFFER, _RELEASE_BUFFERS,
-	 * which frees 34 KB while a connection is idle; then no cache of sessions: a
-	 * server's tickets need none. */
-	lib.SSL_CTX_ctrl(ctx, 33, 1 | 2 | 16, NULL);
+	/* SSL_MODE_ENABLE_PARTIAL_WRITE, _ACCEPT_MOVING_WRITE_BUFFER, _NO_AUTO_CHAIN, as
+	 * the chain is sent as it is given, and _RELEASE_BUFFERS, which frees 34 KB while
+	 * a connection is idle; then no cache of sessions: a server's tickets need none. */
+	lib.SSL_CTX_ctrl(ctx, 33, 1 | 2 | 8 | 16, NULL);
 	lib.SSL_CTX_ctrl(ctx, 44, 0, NULL);
 	lib.SSL_CTX_set_options(ctx, 1ul << 30); /* SSL_OP_NO_RENEGOTIATION */
-	if (server) {
+	if (from->server) {
 		lib.SSL_CTX_set_alpn_select_cb(ctx, choose_http, NULL);
-		good = use_identity(ctx, a, a_len, b, b_len);
-		*failed = HD_TLS_BAD_IDENTITY;
 	} else {
 		lib.SSL_CTX_set_verify(ctx, 1, NULL); /* SSL_VERIFY_PEER */
 		lib.SSL_CTX_set_default_verify_paths(ctx);
-		good = !a_len || each_certificate(a, a_len, ctx, add_root);
+		good = !from->roots.len || each_certificate(from->roots, ctx, add_root);
 		*failed = HD_TLS_BAD_ROOTS;
+	}
+	if (good && has_identity(from)) {
+		good = use_identity(ctx, from->cert, from->key);
+		*failed = HD_TLS_BAD_IDENTITY;
 	}
 	if (good)
 		return ctx;
@@ -287,11 +288,10 @@ static hd_tls *new_tls(intptr_t socket, const uint8_t *alpn, size_t alpn_len)
 }
 
 /* Gives `tls` a connection of the context for these certificates. Gives 0 if it can't. */
-static int with_connection(hd_tls *tls, int server, const uint8_t *a, size_t a_len,
-	const uint8_t *b, size_t b_len)
+static int with_connection(hd_tls *tls, certificates from)
 {
 	int64_t failed = HD_TLS_PROTOCOL;
-	SSL_CTX *ctx = context_for(server, a, a_len, b, b_len, &failed);
+	SSL_CTX *ctx = context_for(&from, &failed);
 	BIO *bio = NULL;
 	if (ctx) {
 		tls->ssl = lib.SSL_new(ctx);
@@ -307,7 +307,8 @@ static int with_connection(hd_tls *tls, int server, const uint8_t *a, size_t a_l
 }
 
 hd_tls *hd_tls_connect(intptr_t socket, const uint8_t *host, size_t host_len,
-	const uint8_t *alpn, size_t alpn_len, const uint8_t *ca, size_t ca_len)
+	const uint8_t *alpn, size_t alpn_len, const uint8_t *ca, size_t ca_len,
+	const uint8_t *cert, size_t cert_len, const uint8_t *key, size_t key_len)
 {
 	hd_tls *tls = new_tls(socket, alpn, alpn_len);
 	char name[254];
@@ -317,7 +318,8 @@ hd_tls *hd_tls_connect(intptr_t socket, const uint8_t *host, size_t host_len,
 		tls->failed = HD_TLS_BAD_HOST;
 		return tls;
 	}
-	if (!with_connection(tls, 0, ca, ca_len, NULL, 0))
+	if (!with_connection(tls, (certificates){0, bytes_of(ca, ca_len),
+			bytes_of(cert, cert_len), bytes_of(key, key_len)}))
 		return tls;
 	lib.SSL_set_connect_state(tls->ssl);
 	X509_VERIFY_PARAM *check = lib.SSL_get0_param(tls->ssl);
@@ -342,7 +344,8 @@ hd_tls *hd_tls_accept(intptr_t socket, const uint8_t *cert, size_t cert_len,
 	hd_tls *tls = new_tls(socket, (const uint8_t *)HTTP_1_1, sizeof HTTP_1_1 - 1);
 	if (!tls || tls->failed)
 		return tls;
-	if (with_connection(tls, 1, cert, cert_len, key, key_len))
+	if (with_connection(tls, (certificates){1, {NULL, 0}, bytes_of(cert, cert_len),
+			bytes_of(key, key_len)}))
 		lib.SSL_set_accept_state(tls->ssl);
 	return tls;
 }

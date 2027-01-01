@@ -31,20 +31,25 @@ tests:
             return
         for host in ["", ".", "a b", "a\u{0}b", "é", "a".repeat(254)]:
             assert_equal(
-                tls_error(fails_with(tls_connect(-1, host, "", ""))),
+                tls_error(fails_with(tls_connect(-1, host, "", "", "", ""))),
                 "the host is no valid name or address",
             )
         for ca in ["x", "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"]:
             assert_equal(
-                tls_error(fails_with(tls_connect(-1, "a.test", HTTP, ca))),
+                tls_error(fails_with(tls_connect(-1, "a.test", HTTP, ca, "", ""))),
                 "invalid TLS root",
             )
         assert_equal(tls_error(fails_with(tls_accept(-1, "", ""))), "invalid TLS identity")
+        for (chain, key) in [("x", "x"), ("x", ""), ("", "x")]:
+            assert_equal(
+                tls_error(fails_with(tls_connect(-1, "a.test", HTTP, "", chain, key))),
+                "invalid TLS identity",
+            )
 
     it("gives the system's number of an error of the socket"):
         if !is_os_memory():
             return
-        code := fails_with(tls_connect(-1, "a.test.", HTTP, ""))
+        code := fails_with(tls_connect(-1, "a.test.", HTTP, "", "", ""))
         # `EBADF`, and Windows's `WSAENOTSOCK`.
         assert([9i64, 10038].contains(&tls_socket_error(code).unwrap()))
         assert_equal(tls_socket_error(-4095), .None)
