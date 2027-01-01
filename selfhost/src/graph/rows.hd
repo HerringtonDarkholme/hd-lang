@@ -6,14 +6,16 @@
 ## says what was judged of several together, since the edit of a body changes
 ## no interface. A record is an index, which this
 ## program reads and writes, and the bytes of its rows, which it never sees:
-## the index says where each row's bytes are. So a run decides what it takes
+## the index says where each row's bytes are in the record's parts
+## ([`pkg.graph.parts`]). So a run decides what it takes
 ## from its keys alone, and only what it takes is read.
 ##
 ## Precedent: git's pack index; rustc keeps its dependency graph apart from
 ## the results it describes.
 ##
-## Cost: one read of a set's index, one probe per module and unit, and one
-## write of a changed set.
+## Cost: one read of a set's index, one probe per module and unit, and for a
+## changed set one write of its index and of the rows that are new.
+use pkg.graph.parts.{Part, laid, part_of, read_parts, write_parts}
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.iface.{finish, tagged}
 use pkg.types.wire.{Writer, reader, writer}
@@ -67,14 +69,14 @@ pub struct Row:
     ## last found under, all of which parse, its read list and its digest. And
     ## what an order is.
     pub note: List[u8]
-    ## Where its bytes are among those of the rows, and how many they are.
+    ## Where its bytes are in the parts, and how many they are.
     pub at: usize
     pub len: usize
 
 ## Where the bytes of a row to write are.
 @derive(Clone)
 pub enum Bytes:
-    ## In the record that the set has.
+    ## In the parts that the set has.
     Stored(at: usize, len: usize)
     ## With the compiler, which this run gave the row of that kind for the
     ## module or the unit at that place. `old` is where the record has a row
@@ -82,13 +84,17 @@ pub enum Bytes:
     Made(kind: u8, of: usize, len: usize, old: (usize, usize)?)
 
 pub struct Record:
-    pub rows: List[Row]
-    places: Map[(u8, string), usize]
+    pub parts: List[Part] = []
+    pub rows: List[Row] = []
+    places: Map[(u8, string), usize] = {}
 
-## Reads a set's index; one that is not one is empty.
-pub fn read_record(bytes: List[u8]) -> Record:
+## Reads a set's index; one that is not one is empty. `has` is asked of each
+## part whether the store has it, and the rows of one that it has not are left
+## out.
+pub fn read_record(bytes: List[u8], has: fn(&Part) -> bool) -> Record:
     let mut r = reader(bytes)
-    rows := [for _ in 0..r.count() => Row {
+    parts := read_parts(&mut r)
+    let mut rows = [for _ in 0..r.count() => Row {
         kind: r.u8(),
         path: r.str(),
         key: r.hash(),
@@ -98,9 +104,14 @@ pub fn read_record(bytes: List[u8]) -> Record:
         len: usize(r.u32()),
     }]
     if !r.ok() || !r.at_end():
-        return Record { rows: [], places: {} }
+        return Record {}
+    held := [for part in &parts => has(part)]
+    if held.any(fn(h): !*h):
+        rows = [for row in rows if row.len == 0 || part_of(&parts, row.at)
+            .is_some_and(fn(at): held[at._0]) =>
+        row]
     places := {for (k, row) in rows.iter().enumerate() => (row.kind, row.path): k}
-    Record { rows, places }
+    Record { parts, rows, places }
 
 impl Record:
     pub fn place(&self, kind: u8, path: string) -> usize?:
@@ -119,11 +130,12 @@ pub struct New:
     ## of its own whose note alone is new.
     pub stored: usize? = .None
 
-## What a set's record becomes: its index, where the bytes of each row are, in
-## the index's order, and whether it surely changed. When it did not, the
-## compiler writes it only if the bytes of a row that was made did.
+## What a set's record becomes: its index, its new part, if any, with where the
+## bytes of each of its rows are, and whether it surely changed. When it did
+## not, the compiler writes it only if the bytes of a row that was made did.
 pub struct Written:
     pub index: List[u8]
+    pub part: Part?
     pub bytes: List[Bytes]
     pub changed: bool
 
@@ -185,25 +197,46 @@ pub fn write_record(
             )
     changed = changed || out.len() != old.rows.len()
     out.sort_by_key(fn(row): (row._0, row._1))
+    found := laid(
+        &old.parts,
+        &[for row in &out => match &row._5:
+            .Stored(at, len) => (Option.Some(at), len)
+            .Made(_, _, len, _) => (.None, len)],
+        fn(moved): part_id(&[for k in moved => &out[*k]])
+    )
     let mut w = writer()
+    write_parts(&mut w, &found.parts)
     w.len(out.len())
-    let at: usize = 0
-    let mut bytes: List[Bytes] = []
-    for (kind, path, key, source, note, place) in out:
-        len := match &place:
+    for (k, (kind, path, key, source, note, place)) in out.iter().enumerate():
+        len := match place:
             .Stored(_, n) => n
             .Made(_, _, n, _) => n
         w.u8(kind)
         w.str(path)
         w.hash(key)
         w.hash(source)
-        w.blob(&note)
-        w.len(at)
+        w.blob(note)
+        w.len(found.at[k])
         w.len(len)
-        at += len
-        if len > 0:
-            bytes.push(place)
-    .Some(Written { index: w.bytes, bytes, changed })
+    .Some(
+        Written {
+            index: w.bytes,
+            part: if found.moved.is_empty(): .None else: found.parts.last().map(fn(p): p.clone()),
+            bytes: [for k in &found.moved => out[*k]._5.clone()],
+            changed,
+        }
+    )
+
+# The hash of what the rows of a part were found under.
+fn part_id(rows: &List[&(u8, string, Hash128, Hash128, List[u8], Bytes)]) -> Hash128:
+    let mut k = tagged("rows")
+    for row in rows:
+        k.u8(row._0)
+        k.str(row._1)
+        k.hash(row._2)
+        k.hash(row._3)
+        k.blob(&row._4)
+    finish(&k)
 
 tests:
     fn hash(n: usize) -> Hash128:
@@ -216,7 +249,8 @@ tests:
         [for p in paths => (CHECK, *p)]
 
     it("a record keeps what no run made again and drops what is not listed"):
-        none := read_record([])
+        all := fn(_p: &Part) -> bool: true
+        none := read_record([], all)
         write := fn(
             old: &Record,
             made: &List[New],
@@ -226,18 +260,40 @@ tests:
             write_record(old, made, &listed(names), partial)
         first := write(&none, &[row("b", 2, 5), row("a", 1, 7)], &["a", "b"], false).unwrap()
         assert(first.changed)
-        old := read_record(first.index)
+        old := read_record(first.index, all)
         assert_equal([for r in &old.rows => (r.path, r.at, r.len)], [("a", 0, 7), ("b", 7, 5)])
         again := write(&old, &[row("b", 2, 5)], &["a", "b"], false).unwrap()
         assert(!again.changed)
-        assert_equal(read_record(again.index).rows.len(), 2)
+        assert_equal(read_record(again.index, all).rows.len(), 2)
         assert(write(&old, &[], &["a", "b", "c"], false).is_none())
         assert(write(&old, &[], &["b"], true).is_none())
         gone := write(&old, &[], &["b"], false).unwrap()
         assert(gone.changed)
-        assert_equal([for r in &read_record(gone.index).rows => (r.path, r.at)], [("b", 0)])
+        assert_equal([for r in &read_record(gone.index, all).rows => (r.path, r.at)], [("b", 0)])
         part := write(&old, &[row("c", 3, 1)], &["c"], true).unwrap()
-        assert_equal([for r in &read_record(part.index).rows => r.path], ["a", "b", "c"])
+        assert_equal([for r in &read_record(part.index, all).rows => r.path], ["a", "b", "c"])
+
+    it("the rows of a part that the store has not are left out"):
+        all := ["a", "b", "c"]
+        first := write_record(
+            &read_record([], fn(_p): true),
+            &[row("a", 1, 90), row("b", 2, 0), row("c", 3, 9)],
+            &listed(&all),
+            false,
+        )
+            .unwrap()
+        old := read_record(first.index.clone(), fn(_p): true)
+        # An edit of `c` is a part of its own.
+        edit := write_record(&old, &[row("c", 4, 9)], &listed(&all), false).unwrap()
+        assert_equal(edit.part.map(fn(p): (p.slot, p.len)), .Some((1, 9)))
+        paths := fn(has: fn(&Part) -> bool) -> List[string]:
+            [for r in &read_record(edit.index.clone(), has).rows => r.path]
+        assert_equal(paths(fn(_p): true), ["a", "b", "c"])
+        assert_equal(paths(fn(p): p.slot == 0), ["a", "b"])
+        assert_equal(paths(fn(p): p.slot == 1), ["b", "c"])
+        # What is found under other keys is another part.
+        other := write_record(&old, &[row("c", 5, 9)], &listed(&all), false).unwrap()
+        assert(other.part.unwrap().id != edit.part.unwrap().id)
 
     it("the checks of a set have a record for each role, and its units one for all"):
         key := fn(root: usize, tested: bool, of: string?, kind: u8) -> Hash128:
@@ -250,4 +306,4 @@ tests:
         assert(key(1, false, .Some("a"), INTERFACE) != key(1, false, .Some("b"), INTERFACE))
 
     it("bytes that are no index are an empty record"):
-        assert(read_record([1, 0, 0, 0, 9]).rows.is_empty())
+        assert(read_record([1, 0, 0, 0, 9], fn(_p): true).rows.is_empty())

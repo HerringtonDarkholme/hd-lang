@@ -38,11 +38,11 @@ use pkg.graph.given.{
     TESTS,
 }
 use pkg.graph.keys.{Keys, new_keys}
+use pkg.graph.parts.{Part, beside}
 use pkg.graph.program.program_key
 use pkg.graph.reach.{Scope, scope, units_read}
 use pkg.graph.rows.{
     APART,
-    Bytes,
     CHECK,
     HEADER,
     INTERFACE,
@@ -52,6 +52,7 @@ use pkg.graph.rows.{
     Record,
     read_record,
     write_record,
+    Written,
 }
 use pkg.graph.together.{Judge, Judges, REPORTS, Together, new_together}
 use pkg.hash.xxh3.Hash128
@@ -112,7 +113,7 @@ pub enum Do:
     ## the bytes that such a job gave.
     Runs(u: usize, runs: List[u8])
     ## Write the record of a set.
-    Write(set: usize, index: List[u8], bytes: List[Bytes], changed: bool)
+    Write(set: usize, record: Written)
     ## End the claim of this key on the units of a package, which are written.
     Release(key: Hash128)
     ## No job of unit `u` is left, nor one of its modules: what was held for
@@ -149,6 +150,8 @@ pub trait Store:
     fn claim(&mut self, key: Hash128) -> bool
     ## The index of the record of a set, under its key; empty when there is none.
     fn record(&mut self, set: usize, key: Hash128) -> List[u8]
+    ## Takes the next part of that record: whether the store has it.
+    fn part(&mut self, set: usize, part: &Part) -> bool
     ## The text of module `m`.
     fn text(&mut self, m: usize) -> string
     ## Takes the row of the check of module `m`, found under `key`, whose bytes
@@ -489,7 +492,8 @@ impl Run:
             .None => pass
         package := &self.given.packages[set / 2]
         key := if set % 2 == 0: package.checks else: package.record
-        r := box(read_record(self.store.record(set, key)))
+        store := self.store
+        r := box(read_record(store.record(set, key), fn(part): store.part(set, part)))
         self.records[set] = .Some(r)
         r
 
@@ -886,7 +890,7 @@ impl Run:
         made := replace(&mut self.made[set], [])
         old := self.record(set)
         for w in write_record(old, &made, &listed, g.packages[p].partial):
-            self.out.push(.Write(set, w.index, w.bytes, w.changed))
+            self.out.push(.Write(set, w))
 
     # Claims the units of each package that the run builds, so that runs which
     # build them side by side build each once. The key is what the package's
@@ -934,15 +938,13 @@ impl Run:
                 for q in &g.packages[p].requires:
                     k.hash(whole[*q])
                 whole[p] = finish(&k)
-        # The first byte is that of the record's key, which picks the part of
-        # the store that both are in: a run that finds the claim, put after
-        # the record, finds the record too.
-        let rest: u64 = 0x00FF_FFFF_FFFF_FFFF
+        # A run that finds the claim, put after the record, finds the record
+        # too.
         let mut keys: List[(u64, u64, usize)] = []
         for p in 0..packages:
             if own[p].is_some():
-                hi := g.packages[p].record.hi & (rest ^ 0xFFFF_FFFF_FFFF_FFFF) | whole[p].hi & rest
-                keys.push((hi, whole[p].lo, p))
+                key := beside(g.packages[p].record, whole[p])
+                keys.push((key.hi, key.lo, p))
         keys.sort()
         for (hi, lo, p) in keys:
             key := Hash128 { lo, hi }

@@ -16,6 +16,7 @@ use pkg.graph.given.{
     TESTS,
     Unit,
 }
+use pkg.graph.parts.Part
 use pkg.graph.program.{Building, program_key}
 use pkg.graph.rows.Bytes
 use pkg.modules.spelled.Spelled
@@ -75,6 +76,9 @@ impl Store for Disk:
 
     fn record(&mut self, set: usize, _key: Hash128) -> List[u8]:
         self.records.get(&set).map_or([], fn(r): r.clone())
+
+    fn part(&mut self, _set: usize, _part: &Part) -> bool:
+        true
 
     fn text(&mut self, m: usize) -> string:
         "Shown$m"
@@ -268,10 +272,10 @@ fn play_given(
                     )
                 .Runs(u, runs) => did.runs.push("$u ${string::from_utf8_lossy(runs.clone())}")
                 .Report(u, _) => did.reported.push("$u")
-                .Write(set, index, _, changed) =>
-                    if changed:
+                .Write(set, record) =>
+                    if record.changed:
                         did.jobs.push("write $set")
-                    disk.records[set] = index
+                    disk.records[set] = record.index.clone()
                 .Settled(u) =>
                     assert_equal(left[u], 0)
                     did.settled.push(u)

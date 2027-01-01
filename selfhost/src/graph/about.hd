@@ -1,5 +1,5 @@
 ## What a run is about, which its loop makes when it starts
-## (`pkg.graph.job`): the [`Project`] that every job reads and the [`Given`] of
+## (`pkg.front.coordinator`): the [`Project`] that every job reads and the [`Given`] of
 ## the loop, from the modules and their graph (`pkg.graph.open`) and what the
 ## compiler has of the run. That is its goal and settings, which of the modules
 ## are asked about, and what an earlier build of the process left. The other

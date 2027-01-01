@@ -775,6 +775,11 @@ warm run reads and hashes only files whose stamp changed
 ([crates/hd_cache/DESIGN.md §5.5](../../crates/hd_cache/DESIGN.md#55-the-stat-manifest-and-change-detection)).
 The keys are recomputed from the skims, not stored.
 
+The rows that a source set keeps of its checks and interfaces are `depfiles`
+entries too: an index, and the parts that hold the rows' bytes, so a run after
+an edit writes the rows that it made and not the others
+(`selfhost/src/graph/rows.hd`, `parts.hd`).
+
 #### 3.20.4 Entry Sections By Kind
 
 | Kind | Content |
@@ -798,7 +803,7 @@ emission never needs the syntax tree. `clpack` holds one program's machine code
 
 ### 3.21 The Jobs Of A Run
 
-The loop of a run's front half (`selfhost/src/graph/job.hd`) numbers the jobs
+The loop of a run's front half (`selfhost/src/front/coordinator.hd`) numbers the jobs
 as it asks for them, and holds each until a worker takes it:
 
 - **The graph** (`Run` in `selfhost/src/graph/run.hd`) counts, for each unit
