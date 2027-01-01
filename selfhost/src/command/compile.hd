@@ -202,11 +202,14 @@ pub struct Builds:
     pub jobs: usize? = .None
 
 impl Builds:
-    ## The Wasm target of a program whose manifest names `manifest`
+    ## The build target of a program whose manifest names `manifest`
     ## (`cli.target.select`). A name that is no target, of which the manifest's
     ## reports tell, is wasm32.
     pub fn wasm(&self, manifest: string? = .None) -> string:
-        if self.target.or(manifest) == .Some("wasm64"): "wasm64" else: "wasm32"
+        match self.target.or(manifest):
+            .Some("native") => "native"
+            .Some("wasm64") => "wasm64"
+            _ => "wasm32"
 
 ## A program that the compiler has, and what its reports need.
 pub struct Subject:
@@ -856,7 +859,14 @@ tests:
 
     it_each("the command line's target wins over the manifest's", [
         ("", "", "wasm32"),
+        ("", "native", "native"),
+        ("", "wasm32", "wasm32"),
         ("", "wasm64", "wasm64"),
+        ("native", "", "native"),
+        ("native", "wasm32", "native"),
+        ("native", "wasm64", "native"),
+        ("wasm32", "native", "wasm32"),
+        ("wasm64", "native", "wasm64"),
         ("wasm32", "wasm64", "wasm32"),
         ("wasm64", "", "wasm64"),
         # The manifest's reports have this one.

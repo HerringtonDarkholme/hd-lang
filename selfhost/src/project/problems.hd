@@ -181,10 +181,18 @@ pub fn problems(m: &Manifest, toolchain: string) -> List[Problem]:
         grant_entry_problem(entry, &mut out)
     # `cli.target.manifest.invalid`.
     match m.build_target:
-        .Some(target) if target.value != .Some("wasm32") && target.value != .Some("wasm64") =>
-            out.push(
-                invalid(target.line, "`[build] target` is the string \"wasm32\" or \"wasm64\""),
-            )
+        .Some(target) =>
+            match target.value:
+                .Some("native") => ()
+                .Some("wasm32") => ()
+                .Some("wasm64") => ()
+                _ =>
+                    out.push(
+                        invalid(
+                            target.line,
+                            "`[build] target` is the string \"wasm32\" or \"wasm64\"",
+                        ),
+                    )
         _ => ()
     source_root_problem(m, &mut out)
     out.extend(package_name_problem(m))
@@ -531,6 +539,18 @@ tests:
             ],
         )
         assert_equal(found("host = true"), ["invalid-manifest 1"])
+
+    it_each(
+        "build target accepts native, wasm32, and wasm64 and rejects others",
+        [
+            ("target = \"native\"", []),
+            ("target = \"wasm32\"", []),
+            ("target = \"wasm64\"", []),
+            ("target = \"wasm\"", ["invalid-manifest 2"]),
+            ("target = 1", ["invalid-manifest 2"]),
+        ],
+        body=fn!(row: (string, List[string])): assert_equal(found("[build]\n${row._0}\n"), row._1)
+    )
 
     it_each(
         "the other tables take only what they list",
