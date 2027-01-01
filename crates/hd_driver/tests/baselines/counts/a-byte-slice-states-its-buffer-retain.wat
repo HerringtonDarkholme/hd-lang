@@ -6,94 +6,63 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $through_function (param $text.0 i32) (param $text.1 i32) (result i32 i32) (local $t0 i32)
-    ;; 14 |     slice_fn := bytes_slice
-    i32.const 320 ;; &vtable[std/rt.bytes/bytes_slice#adapter]
+  (func $through_function (param $text.0 i32) (param $text.1 i32) (result i32 i32)
     ;; 15 |     slice_fn(text, 0, 1)
-    local.tee $t0
+    i32.const 320 ;; &vtable[std/rt.bytes/bytes_slice#adapter]
     local.get $text.0
     local.get $text.1
     i32.const 0
     i32.const 1
     i32.const 0
-    local.get $t0
+    i32.const 320 ;; &vtable[std/rt.bytes/bytes_slice#adapter]
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32 i32 i32 i32) (result i32 i32)
     ;; 14 |     slice_fn := bytes_slice
-    local.get $t0
+    i32.const 320 ;; &vtable[std/rt.bytes/bytes_slice#adapter]
     call $rt:release_known
     local.get $text.0
     call $rt:release_ref
   )
   (func $slice (param $text.0 i32) (param $text.1 i32) (param $start i32) (param $end i32) (result i32 i32)
     ;; 8 |     bytes_slice(text, start, end)
-    block
-      local.get $text.0
-      local.get $start
-      local.get $end
-      i32.gt_u
-      local.get $end
-      local.get $text.1
-      i32.gt_u
-      i32.or
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $start
-      i32.add
-      i32.const 336 ;; &""
-      local.get $start
-      local.get $end
-      i32.ne
-      select
-      local.get $end
-      local.get $start
-      i32.sub
-      local.set $text.1
-      local.tee $start
-      call $retain
-      local.get $text.0
-      call $rt:release_ref
-    end
+    local.get $end
     local.get $start
+    i32.lt_u
     local.get $text.1
-  )
-  (func $discard_empty (param $text.0 i32) (param $text.1 i32) (local $t0 i32) (local $t1 i32)
-    ;; 11 |     _ := bytes_slice(text, 0, 0)
-    block
-      local.get $text.0
-      i32.const 0
-      local.tee $t0
-      i32.const 0
-      local.tee $t1
-      i32.gt_u
-      local.get $t1
-      local.get $text.1
-      i32.gt_u
-      i32.or
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t0
-      i32.add
-      i32.const 336 ;; &""
-      local.get $t0
-      local.get $t1
-      i32.ne
-      select
-      local.get $t1
-      local.get $t0
-      i32.sub
-      local.set $text.1
-      local.set $text.1
-      i32.const 0
-      local.set $text.1
-      i32.const 0
-      local.set $text.1
-      local.get $text.0
-      call $rt:release_ref
+    local.get $end
+    i32.lt_u
+    i32.or
+    if
+      call $rt:panic
+      unreachable
     end
+    local.get $text.0
+    local.get $start
+    i32.add
+    i32.const 336 ;; &""
+    local.get $start
+    local.get $end
+    i32.ne
+    select
+    local.tee $text.1
+    call $retain
+    local.get $text.0
+    call $rt:release_ref
+    local.get $text.1
+    local.get $end
+    local.get $start
+    i32.sub
+  )
+  (func $discard_empty (param $text.0 i32) (param $text.1 i32)
+    ;; 11 |     _ := bytes_slice(text, 0, 0)
+    local.get $text.1
+    i32.const 0
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $text.0
+    call $rt:release_ref
   )
 )

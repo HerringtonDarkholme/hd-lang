@@ -826,7 +826,6 @@ pub enum Helper:
     LebPut
     LebGet
     Frame(Hash128)
-    FrameEnsure(Hash128)
     PollCheck
     CancelCheck
     CancelEnter
@@ -1025,9 +1024,6 @@ impl Coded for Helper:
             .Frame(x) =>
                 o.w.u8(97)
                 x.put(o)
-            .FrameEnsure(x) =>
-                o.w.u8(98)
-                x.put(o)
             .PollCheck => o.w.u8(99)
             .CancelCheck => o.w.u8(100)
             .CancelEnter => o.w.u8(101)
@@ -1113,7 +1109,6 @@ impl Coded for Helper:
             93 => .Some(.LebPut)
             94 => .Some(.LebGet)
             97 => .Some(.Frame(read(i)?))
-            98 => .Some(.FrameEnsure(read(i)?))
             99 => .Some(.PollCheck)
             100 => .Some(.CancelCheck)
             101 => .Some(.CancelEnter)

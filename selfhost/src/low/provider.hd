@@ -1,7 +1,7 @@
-## Providers and contexts (`pkg.emit.provider`). A provider is a trait value. A
+## Providers and contexts. A provider is a trait value, its data and its vtable. A
 ## context is a counted buffer of entries, each a key's id and a provider, which
 ## is searched by id from the front. The body says which providers a call passes,
-## and where a context is made and ends.
+## and where a context is made and ends (`pkg.evidence`).
 ##
 ## Cost: O(1) an entry and a value passed.
 use pkg.emit.sym.Helper

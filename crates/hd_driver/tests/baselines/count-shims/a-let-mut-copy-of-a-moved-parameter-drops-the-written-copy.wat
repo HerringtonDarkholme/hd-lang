@@ -2,10 +2,10 @@
 (module
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
   (func $"impl Token.take" (param $this i32) (result i32)
-    ;; 25 |         let mut held = this
-    local.get $this
     ;; 27 |         held.id = 0
     i32.const 0
     call $rt:release_spilled
+    ;; 25 |         let mut held = this
+    local.get $this
   )
 )

@@ -20,33 +20,32 @@
     local.get $g.1
     return_call $"impl dyn Greet.twice"
   )
-  (func $"impl Greet for User.greet" (param $self i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $"impl Greet for User.greet" (param $self i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 21 |         "hi " + self.name
     local.get $self
-    i32.load $heap
-    local.get $self
     i32.load $heap offset=4
-    local.set $self
     local.set $t0
     i32.const 3
-    local.get $self
+    local.get $t0
     i32.add
     local.tee $t1
+    local.get $self
+    i32.load $heap
+    local.set $self
     i32.const 0
     call $rt:new
     local.tee $t2
     local.tee $t3
-    local.tee $t4
     i32.const 32
     i32.store8 $heap offset=2
-    local.get $t4
+    local.get $t3
     i32.const 26984
     i32.store16 $heap align=1
-    local.get $t3
+    local.get $t2
     i32.const 3
     i32.add
-    local.get $t0
     local.get $self
+    local.get $t0
     call $rt:memory_copy/0/0
     local.get $t2
     local.get $t1
@@ -81,7 +80,7 @@
     local.get $t0
     i32.const 344 ;; &vtable[_, _]
   )
-  (func $local_mut (param $u.name.0 i32) (param $u.name.1 i32) (param $n.0 i32) (param $n.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $local_mut (param $u.name.0 i32) (param $u.name.1 i32) (param $n.0 i32) (param $n.1 i32) (result i32) (local $t0 i32)
     ;; 35 |     through_mut(&mut v, n)
     local.get $n.0
     call $retain
@@ -105,13 +104,12 @@
     call $rt:new
     local.tee $n.0
     local.tee $t0
-    local.tee $t1
     i32.const 32
     i32.store8 $heap offset=2
-    local.get $t1
+    local.get $t0
     i32.const 26984
     i32.store16 $heap align=1
-    local.get $t0
+    local.get $n.0
     i32.const 3
     i32.add
     local.get $u.name.0

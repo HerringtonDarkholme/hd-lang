@@ -2,13 +2,13 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $total (param $b i32) (param $y i32) (result i64) (local $s i64) (local $t0 i32) (local $key i32)
+  (func $total (param $b i32) (param $y i32) (result i64) (local $t0 i32) (local $key i32) (local $s i64)
     ;; ...
     if
     ;; 14 |             s = s + b.xs[(y + k) & (b.xs.len() - 1)]
       local.get $b
       i32.load $heap
-      local.tee $b
+      local.set $b
       local.get $y
       local.get $t0
       i32.const 1
@@ -21,11 +21,14 @@
         call $rt:panic
         unreachable
       end
+      i64.const 0
+      local.get $b
       local.get $key
       i32.const 8
       i32.mul
       i32.add
       i64.load $heap
+      i64.add
       local.get $y
       i32.const 1
       i32.add

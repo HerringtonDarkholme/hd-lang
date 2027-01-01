@@ -14,45 +14,39 @@
       i32.const 0
       i64.const 0
       return
-    ;; 13 |         if self.at >= self.end:
+    ;; 16 |         self.at = value + 1
     end
-    ;; 16 |         self.at = value + 1
     local.get $self
-    ;; 15 |         value := self.at
     local.get $t0
-    ;; 16 |         self.at = value + 1
     i64.const 1
     i64.add
     i64.store $heap
     ;; 13 |         if self.at >= self.end:
     i32.const 1
-    ;; 15 |         value := self.at
     local.get $t0
   )
-  (func $total (param $counter.at i64) (param $counter.end i64) (result i64) (local $sum i64) (local $value i64)
-    ;; 22 |     while true:
-    block
-      loop
+  (func $total (param $counter.at i64) (param $counter.end i64) (result i64) (local $sum i64) (local $cursor.at i64)
     ;; 23 |         match cursor.next():
+    loop
+      local.get $counter.at
+      local.get $counter.end
+      i64.lt_s
+      if
         local.get $counter.at
-        local.get $counter.end
-        i64.ge_s
-        br_if 1
-        local.get $counter.at
-        local.tee $value
+        local.tee $cursor.at
         i64.const 1
         i64.add
         local.set $counter.at
     ;; 24 |             .Some(value) => sum = sum + value
         local.get $sum
-        local.get $value
+        local.get $cursor.at
         i64.add
         local.set $sum
-    ;; 22 |     while true:
-        br 0
+    ;; 23 |         match cursor.next():
+        br 1
+    ;; 20 |     let mut cursor = counter
       end
     end
-    ;; 26 |     sum
     local.get $sum
   )
 )

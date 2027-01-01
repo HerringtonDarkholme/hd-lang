@@ -4,7 +4,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"same[i32]" (param $b i32) (param $t1 i32) (result i32) (local $a i32) (local $t0 i32)
+  (func $"same[i32]" (param $a i32) (param $b i32) (result i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -22,45 +22,23 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $a
-    local.get $b
-    i32.store $heap
-    local.get $t0
-    i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    i32.const 24
-    i32.add
-    local.tee $b
-    local.get $t1
-    i32.store $heap
-    block
+    local.get $a
+    i32.store $heap offset=24
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $b
+    i32.store $heap offset=8
     ;; 8 |     a == b
-      local.get $a
-      i32.load $heap
-      local.set $a
-      i32.const 0
-      local.set $t1
-      local.get $b
-      i32.load $heap
-      local.set $t1
-      i32.const 0
-      local.set $b
+    local.get $t0
+    i32.load $heap offset=24
+    local.get $t0
+    i32.load $heap offset=8
     ;; (no span)
-      local.get $a
-      local.get $t1
-      i32.eq
-      local.set $t1
-      i32.const 0
-      local.set $a
-      i32.const 0
-      local.set $b
-    end
-    local.get $t1
+    i32.eq
     local.get $t0
     i32.const 32
     i32.add

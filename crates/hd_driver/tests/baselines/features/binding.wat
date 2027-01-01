@@ -7,11 +7,10 @@
     ;; 18 |     all.push(ys)
     local.get $all
     i32.load $heap offset=8
-    local.set $size
+    local.tee $size
     local.get $all
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
       local.get $all
       i32.const 0
@@ -39,7 +38,7 @@
     i32.store $heap offset=8
   )
   (func $bind (param $s.0 i32) (param $s.1 i32) (result i32)
-    ;; 10 |     u.len()
+    ;; 8 |     t := s
     local.get $s.1
   )
   (func $bind_twice (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32)

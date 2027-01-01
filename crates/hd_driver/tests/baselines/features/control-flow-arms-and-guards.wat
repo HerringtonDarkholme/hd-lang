@@ -3,45 +3,39 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (func $pick (param $t.0 i32) (param $t.1 i32) (param $t.2 i32) (param $t.3 i32) (result i32 i32)
-    ;; 12 |     match t:
-    block
-      block
-        block
-          block
     ;; 13 |         .Named(n) if n.len() > 3 => n
-            local.get $t.0
-            i32.eqz
-            if
-              local.get $t.2
-              i32.const 3
-              i32.gt_u
-              i32.eqz
-              br_if 4
-              br 1
-            else
-    ;; 14 |         .Pair(right=r, left=l) if l.len() > r.len() => l
-              local.get $t.1
-              local.get $t.3
-              i32.gt_u
-    ;; 13 |         .Named(n) if n.len() > 3 => n
-              br_if 2
-              br 3
-            end
-    ;; 12 |     match t:
-          end
-    ;; 13 |         .Named(n) if n.len() > 3 => n
+    local.get $t.0
+    i32.eqz
+    if
+      local.get $t.2
+      i32.const 3
+      i32.gt_u
+      if
+        local.get $t.1
+        global.get $heap_floor
+        i32.ge_u
+        if
           local.get $t.1
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t.1
-            call $retain
-          end
-          local.get $t.1
-          local.get $t.2
-    ;; 12 |     match t:
-          return
+          call $retain
         end
+    ;; 12 |     match t:
+        local.get $t.1
+        local.set $t.0
+        local.get $t.2
+        local.set $t.1
+      else
+        i32.const 16 ;; &"short"
+        local.set $t.0
+        i32.const 5
+        local.set $t.1
+    ;; 14 |         .Pair(right=r, left=l) if l.len() > r.len() => l
+      end
+    else
+      local.get $t.3
+      local.get $t.1
+      i32.lt_u
+    ;; 13 |         .Named(n) if n.len() > 3 => n
+      if
     ;; 14 |         .Pair(right=r, left=l) if l.len() > r.len() => l
         local.get $t.0
         global.get $heap_floor
@@ -50,48 +44,40 @@
           local.get $t.0
           call $retain
         end
-        local.get $t.0
-        local.get $t.1
-    ;; 12 |     match t:
-        return
-      end
     ;; 15 |         .Pair(left=_, right=r) => r
-      local.get $t.2
-      global.get $heap_floor
-      i32.ge_u
-      if
+      else
         local.get $t.2
-        call $retain
-      end
-      local.get $t.2
-      local.get $t.3
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t.2
+          call $retain
+        end
+        local.get $t.2
     ;; 12 |     match t:
-      return
+        local.set $t.0
+    ;; 15 |         .Pair(left=_, right=r) => r
+        local.get $t.3
+    ;; 12 |     match t:
+        local.set $t.1
+      end
     end
-    i32.const 16 ;; &"short"
-    i32.const 5
+    local.get $t.0
+    local.get $t.1
   )
   (func $whole (param $o.0 i32) (param $o.1 i32) (result i32)
-    ;; 19 |     match o:
-    block
-      block
     ;; 20 |         .Some(s) if s.len() > 0 => s.len()
-        local.get $o.0
-        if
-          local.get $o.1
-          br_if 1
-          br 2
-        else
-          br 2
-        end
-    ;; 19 |     match o:
-      end
-    ;; 20 |         .Some(s) if s.len() > 0 => s.len()
+    local.get $o.0
+    if
       local.get $o.1
+      if
     ;; 19 |     match o:
-      return
-    end
+        local.get $o.1
+        return
+    ;; 21 |         other =>
+      end
     ;; 22 |             if other.is_some(): 1 else: 0
+    end
     local.get $o.0
     i32.const 0
     i32.ne

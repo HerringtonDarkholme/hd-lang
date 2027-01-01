@@ -16,7 +16,7 @@ fn probe() -> (string, string):
 >   release *mut app.main.Cell (last use)
     r := &p.other
     run_plain(fn() -> void: p.value = "b")
->   release counted reference (overwritten)
+>   release string (overwritten)
     (*r, p.value)
 >   retain string (stored)
 >   retain string (stored)

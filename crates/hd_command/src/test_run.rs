@@ -44,8 +44,8 @@ impl Tell {
     }
 }
 
-/// Starts `run` on a thread of its own, once the reports of the build are
-/// printed (`crate::publish_last`).
+/// Starts `run` on a thread of its own, beside which what the build made reaches
+/// the disk: its reports are printed (`crate::publish_last`).
 fn start(
     run: impl FnOnce(&Tell) -> Result<(), String> + Send + 'static,
 ) -> Result<Vec<u8>, String> {
@@ -55,7 +55,7 @@ fn start(
     std::thread::Builder::new()
         .stack_size(hd_driver::sched::pool::WORKER_STACK)
         .spawn(move || {
-            crate::join_publishing();
+            crate::publish_beside();
             let tell = Tell(tell);
             if let Err(why) = run(&tell) {
                 tell.event(FAILED, |w| w.str(&why));

@@ -8,7 +8,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $sum_row (param $t.buffer.ptr i32) (param $t.buffer.capacity i32) (param $t.len i32) (param $j i32) (param $n i32) (result f64) (local $t0 i32) (local $total f64) (local $t1 i32)
+  (func $sum_row (param $t.buffer.ptr i32) (param $t.buffer.capacity i32) (param $t.len i32) (param $j i32) (param $n i32) (result f64) (local $t1 i32) (local $t0 i32) (local $total f64)
     ;; 12 |     let mut t = t
     global.get $stack
     global.get $stack_limit
@@ -37,17 +37,18 @@
     local.get $t.len
     i32.store $heap offset=16
     ;; 14 |     for k in 0..n:
-    block
-      loop
-        local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
+    loop
+      local.get $t1
+      local.get $n
+      i32.lt_u
+      if
         local.get $t1
         local.tee $t.buffer.ptr
         i32.const 1
         i32.add
         local.set $t1
+        local.get $t.buffer.ptr
+        local.set $t.buffer.capacity
     ;; 15 |         total += t[j][k]
         local.get $j
         local.get $t0
@@ -63,22 +64,23 @@
         i32.const 12
         i32.mul
         i32.add
-        local.set $t.buffer.capacity
-        local.get $t.buffer.ptr
+        local.tee $t.buffer.ptr
         local.get $t.buffer.capacity
+        local.get $t.buffer.ptr
         i32.load $heap offset=8
         i32.ge_u
         if
           call $rt:panic'2
           unreachable
         end
-        local.get $total
-        local.get $t.buffer.capacity
         i32.load $heap
-        local.get $t.buffer.ptr
+        local.get $t.buffer.capacity
         i32.const 8
         i32.mul
         i32.add
+        local.set $t.buffer.ptr
+        local.get $total
+        local.get $t.buffer.ptr
         f64.load $heap
         f64.add
         local.set $total
@@ -88,7 +90,7 @@
         i32.add
         call $grow
     ;; 14 |     for k in 0..n:
-        br 0
+        br 1
       end
     end
     local.get $t0
@@ -99,30 +101,21 @@
     i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[List[f64]]"
-    ;; 17 |     total
-    local.get $total
     ;; 12 |     let mut t = t
+    local.get $total
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $grow (param $t i32) (local $alignment i32) (local $size i32) (local $t0 i32)
+  (func $grow (param $t i32) (local $size i32) (local $t0 i32)
     ;; 9 |     t.push([])
-    i32.const 8
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
     local.get $t
     i32.load $heap offset=8
-    local.set $size
+    local.tee $size
     local.get $t
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
       local.get $t
       i32.const 0
@@ -135,7 +128,7 @@
     i32.mul
     i32.add
     local.tee $t0
-    local.get $alignment
+    i32.const 8
     i32.store $heap
     local.get $t0
     i32.const 0

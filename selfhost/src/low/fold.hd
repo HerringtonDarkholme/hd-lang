@@ -1,0 +1,71 @@
+## What an operation gives whose operands are known when code is written.
+##
+## Cost: O(1).
+use pkg.low.func.Op
+
+## An `I32`'s bits with its sign in the high half.
+pub fn signed(x: u64) -> u64:
+    u64(i64(i32(u32(x))))
+
+## `op` of the integers `x` and `y`, of 64 bits if they are `wide`: not a
+## division, which may stop the program.
+pub fn both(op: Op, wide: bool, x: u64, y: u64) -> u64?:
+    let bits: u64 = if wide: 64 else: 32
+    cut := fn(z: u64) -> u64?:
+        .Some(if wide: z else: z & 0xFFFF_FFFF)
+    test := fn(z: bool) -> u64?:
+        .Some(if z: 1 else: 0)
+    let (a, b) = if wide: (i64(x), i64(y)) else: (i64(signed(x)), i64(signed(y)))
+    match op:
+        .Add => cut(x.wrapping_add(y))
+        .Sub => cut(x.wrapping_sub(y))
+        .Mul => cut(x.wrapping_mul(y))
+        .And => .Some(x & y)
+        .Or => .Some(x | y)
+        .Xor => .Some(x ^ y)
+        .Shl if y < bits => cut(x << u32(y))
+        .ShrU if y < bits => .Some(x >> u32(y))
+        .ShrS if y < bits => cut(u64(a >> u32(y)))
+        .Equal => test(x == y)
+        .Unequal => test(x != y)
+        .LessU => test(x < y)
+        .LessEqualU => test(x <= y)
+        .LessS => test(a < b)
+        .LessEqualS => test(a <= b)
+        _ => .None
+
+## Whether `op` of any integer and `y` is that integer.
+pub fn keeps(op: Op, y: u64) -> bool:
+    match op:
+        .Add => y == 0
+        .Sub => y == 0
+        .Or => y == 0
+        .Xor => y == 0
+        .Shl => y == 0
+        .ShrU => y == 0
+        .ShrS => y == 0
+        .Mul => y == 1
+        .DivU => y == 1
+        .DivS => y == 1
+        _ => false
+
+tests:
+    it("keeps the bits of the type"):
+        let max: u64 = 0xFFFF_FFFF
+        assert_equal(both(.Add, false, max, 2), .Some(1))
+        assert_equal(both(.Add, true, max, 2), .Some(max + 2))
+        assert_equal(both(.Sub, false, 0, 1), .Some(max))
+        assert_equal(both(.Mul, false, max, max), .Some(1))
+        assert_equal(both(.Shl, false, 3, 31), .Some(0x8000_0000))
+        assert_equal(both(.ShrS, false, 0x8000_0000, 31), .Some(max))
+        assert_equal(both(.ShrU, false, 0x8000_0000, 31), .Some(1))
+
+    it("reads a sign where the operation does"):
+        assert_equal(both(.LessS, false, 0xFFFF_FFFF, 0), .Some(1))
+        assert_equal(both(.LessU, false, 0xFFFF_FFFF, 0), .Some(0))
+        assert_equal(both(.LessS, true, 0xFFFF_FFFF, 0), .Some(0))
+        assert_equal(signed(0xFFFF_FFFE), 0u64.wrapping_sub(2))
+
+    it("leaves what has no result"):
+        assert_equal(both(.DivU, true, 1, 0), .None)
+        assert_equal(both(.Shl, false, 1, 32), .None)

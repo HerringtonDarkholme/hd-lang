@@ -13,7 +13,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t1 i32) (local $t2 i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $item'1 i32) (local $item'2 i32) (local $t1 i32)
     ;; 18 |     xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
     global.get $stack
     global.get $stack_limit
@@ -31,38 +31,38 @@
     global.set $stack
     i32.const 16
     call $allocate
-    local.tee $block
+    local.tee $item'1
     i32.const 1
     i32.store $heap
-    local.get $block
+    local.get $item'1
     i32.const 0
     i32.store $heap offset=4
-    local.get $block
+    local.get $item'1
     i32.const 8
     i32.add
-    local.tee $block
+    local.tee $item'1
+    i32.const 4
+    i32.const 0
+    call $rt:new
+    local.tee $item'2
+    i32.const 1
+    i32.store $heap
     i32.const 4
     i32.const 0
     call $rt:new
     local.tee $t1
-    i32.const 1
-    i32.store $heap
-    i32.const 4
-    i32.const 0
-    call $rt:new
-    local.tee $t2
     i32.const 42
     i32.store $heap
-    local.get $t1
+    local.get $item'2
     i32.store $heap
-    local.get $block
-    local.get $t2
+    local.get $item'1
+    local.get $t1
     i32.store $heap offset=4
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $block
+    local.get $item'1
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
@@ -71,25 +71,27 @@
     i32.const 2
     i32.store $heap offset=16
     ;; 19 |     println(xs[1].n)
-    i32.const 1
+    local.get $t0
+    i32.const 8
+    i32.add
     local.get $t0
     i32.load $heap offset=16
-    i32.ge_u
+    i32.const 1
+    i32.le_u
     if
       call $rt:panic'2
       unreachable
     end
-    local.get $t0
-    i32.load $heap offset=8
+    i32.load $heap
     i32.load $heap offset=4
-    local.tee $block
+    local.tee $item'1
     if
-      local.get $block
+      local.get $item'1
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $block
+        local.get $item'1
         call $rt:retain_known
       else
         call $skipped_test
@@ -97,18 +99,18 @@
     else
       call $skipped_test
     end
-    local.get $block
+    local.get $item'1
     i32.load $heap
-    local.get $block
+    local.get $item'1
     if
-      local.get $block
+      local.get $item'1
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $block
+        local.get $item'1
         call $rt:release_known
       else
         call $skipped_test
@@ -126,21 +128,21 @@
     ;; 20 |     println(kept(box([box(Item { n: 1 }), box(Item { n: 40 })])))
     i32.const 16
     call $allocate
-    local.tee $block
+    local.tee $t1
     i32.const 1
     i32.store $heap
-    local.get $block
+    local.get $t1
     i32.const 0
     i32.store $heap offset=4
-    local.get $block
+    local.get $t1
     i32.const 8
     i32.add
-    local.tee $block
+    local.tee $t1
     ;; 18 |     xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
     i32.const 4
     i32.const 0
     call $rt:new
-    local.tee $t1
+    local.tee $item'1
     ;; 20 |     println(kept(box([box(Item { n: 1 }), box(Item { n: 40 })])))
     i32.const 1
     i32.store $heap
@@ -148,56 +150,56 @@
     i32.const 4
     i32.const 0
     call $rt:new
-    local.tee $t2
+    local.tee $item'2
     ;; 20 |     println(kept(box([box(Item { n: 1 }), box(Item { n: 40 })])))
     i32.const 40
     i32.store $heap
-    local.get $t1
+    local.get $item'1
     i32.store $heap
-    local.get $block
-    local.get $t2
+    local.get $t1
+    local.get $item'2
     i32.store $heap offset=4
     ;; 18 |     xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
     i32.const 32
     i32.const -2147483647
     call $rt:new
-    local.tee $t1
+    local.tee $item'2
     ;; 20 |     println(kept(box([box(Item { n: 1 }), box(Item { n: 40 })])))
-    local.get $block
-    i32.store $heap
     local.get $t1
+    i32.store $heap
+    local.get $item'2
     i32.const 2
     i32.store $heap offset=4
-    local.get $t1
+    local.get $item'2
     i32.const 2
     i32.store $heap offset=8
-    local.get $t1
+    local.get $item'2
     i32.const 1
     i32.store $heap offset=12
-    local.get $t1
+    local.get $item'2
     i32.const 1
     i32.store $heap offset=16
-    local.get $t1
+    local.get $item'2
     i32.const 1
     i32.store $heap offset=20
-    local.get $t1
+    local.get $item'2
     i32.const 1
     i32.store $heap offset=24
-    local.get $t1
+    local.get $item'2
     i32.const 1
     i32.store $heap offset=28
-    local.get $t1
+    local.get $item'2
     call $kept
-    local.get $t1
+    local.get $item'2
     if
-      local.get $t1
+      local.get $item'2
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t1
+        local.get $item'2
         call $rt:release_known
       else
         call $skipped_test
@@ -207,18 +209,19 @@
     end
     local.get $provider0
     local.get $provider0.vtable
+    call $"println[i32]"
+    ;; 18 |     xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
-    return_call $"println[i32]"
   )
   (func $kept (param $xs i32) (result i32)
     ;; 14 |     n := xs[1].n
-    i32.const 1
     local.get $xs
     i32.load $heap offset=8
-    i32.ge_u
+    i32.const 1
+    i32.le_u
     if
       call $rt:panic'2
       unreachable

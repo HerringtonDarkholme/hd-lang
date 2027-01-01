@@ -2,98 +2,88 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $multiply (param $n i32) (result f64) (local $alignment'2 i32) (local $b.len i32) (local $alignment'1 i32) (local $c.len i32) (local $t0 i32) (local $value'2 i32) (local $key'1 i32) (local $aik f64) (local $value'1 i32) (local $idx i32) (local $key'2 i32) (local $t1 f64)
+  (func $multiply (param $n i32) (result f64) (local $b.buffer.ptr i32) (local $b.len i32) (local $c.buffer.ptr i32) (local $c.len i32) (local $nn i32) (local $t1 i32) (local $k i32) (local $t0 i32) (local $idx i32) (local $key i32) (local $aik f64) (local $prev f64)
     ;; ...
-    block
-      loop
-        block
-          block
-            ;; ...
-            block
-              loop
-                block
-                  block
-                    ;; ...
+    loop
+      ;; ...
+      if
+        ;; ...
+        loop
+          ;; ...
     ;; 25 |             for j in 0..n:
-                    i32.const 0
-                    local.set $key'1
-                    block
-                      loop
-                        local.get $key'1
-                        local.get $n
-                        i32.ge_u
-                        br_if 1
-                        local.get $key'1
-                        local.tee $value'1
-                        i32.const 1
-                        i32.add
-                        local.set $key'1
+          i32.const 0
+          local.set $t0
+          loop
+            local.get $t0
+            local.get $n
+            i32.ge_u
+            br_if 1
+            local.get $t0
+            local.tee $t1
+            i32.const 1
+            i32.add
+            local.set $t0
     ;; 26 |                 idx := i * n + j
-                        local.get $t0
-                        local.get $n
-                        i32.mul
-                        local.get $value'1
-                        i32.add
-                        local.tee $idx
+            local.get $nn
+            local.get $n
+            i32.mul
+            local.get $t1
+            i32.add
+            local.tee $idx
     ;; 27 |                 prev := c[idx]
-                        local.tee $key'2
-                        local.get $c.len
-                        i32.ge_u
-                        if
-                          call $rt:panic
-                          unreachable
-                        end
-                        local.get $alignment'1
-                        local.get $key'2
-                        i32.const 8
-                        i32.mul
-                        i32.add
-                        f64.load $heap
-    ;; 28 |                 add := aik * b[k * n + j]
-                        local.get $value'2
-                        local.get $n
-                        i32.mul
-                        local.get $value'1
-                        i32.add
-                        local.tee $value'1
-                        local.get $b.len
-                        i32.ge_u
-                        if
-                          call $rt:panic
-                          unreachable
-                        end
-                        local.get $aik
-                        local.get $alignment'2
-                        local.get $value'1
-                        i32.const 8
-                        i32.mul
-                        i32.add
-                        f64.load $heap
-                        f64.mul
-    ;; 29 |                 c[idx] = prev + add
-                        f64.add
-                        local.set $t1
-                        local.get $alignment'1
-                        local.get $idx
-                        i32.const 8
-                        i32.mul
-                        i32.add
-                        local.get $t1
-                        f64.store $heap
-    ;; 25 |             for j in 0..n:
-                        br 0
-                      end
-                    end
-                    ;; ...
-                  end
-                end
-                ;; ...
-              end
+            local.set $key
+            local.get $idx
+            local.get $c.len
+            i32.ge_u
+            if
+              call $rt:panic
+              unreachable
             end
-            ;; ...
+            local.get $c.buffer.ptr
+            local.get $key
+            i32.const 8
+            i32.mul
+            i32.add
+            f64.load $heap
+            local.set $prev
+    ;; 28 |                 add := aik * b[k * n + j]
+            local.get $k
+            local.get $n
+            i32.mul
+    ;; 25 |             for j in 0..n:
+            local.get $t1
+    ;; 28 |                 add := aik * b[k * n + j]
+            i32.add
+            local.tee $t1
+            local.get $b.len
+            i32.ge_u
+            if
+              call $rt:panic
+              unreachable
+    ;; 29 |                 c[idx] = prev + add
+            end
+            local.get $c.buffer.ptr
+            local.get $idx
+            i32.const 8
+            i32.mul
+            i32.add
+    ;; 28 |                 add := aik * b[k * n + j]
+            local.get $prev
+            local.get $aik
+            local.get $b.buffer.ptr
+            local.get $t1
+            i32.const 8
+            i32.mul
+            i32.add
+            f64.load $heap
+            f64.mul
+    ;; 29 |                 c[idx] = prev + add
+            f64.add
+            f64.store $heap
+    ;; 25 |             for j in 0..n:
+            br 0
           end
         end
-        ;; ...
       end
     end
     ;; ...

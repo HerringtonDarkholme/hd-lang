@@ -1,0 +1,12 @@
+# @dump: low
+# @build: native release
+# expected: each test that holds goes where 1 is added, and only the last one has its
+# answer chosen. The choice of 1 or 0 is made where the ways meet, so that the backend
+# gives each way its own number and has no value to make of the last test.
+fn known(words: &List[string]) -> usize:
+    let count: usize = 0
+    # subject
+    for word in words:
+        if word.len() == 7 || word.is_empty():
+            count += 1
+    count

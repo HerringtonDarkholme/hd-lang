@@ -4,13 +4,11 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $deep_pointer_aliases (param $header i32) (param $pointer i32) (param $n i32) (result i32) (local $i i32) (local $total i32)
     ;; 40 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i32.lt_u
+      if
     ;; 41 |         raw.offset(i).write(i)
         local.get $pointer
         local.get $i
@@ -28,9 +26,8 @@
     ;; 43 |             panic_with("index", "index")
           call $rt:panic
           unreachable
-    ;; 42 |         if i >= header.length:
-        end
     ;; 44 |         total = total + i
+        end
         local.get $total
         local.get $i
         i32.add
@@ -41,7 +38,7 @@
         i32.add
         local.set $i
     ;; 40 |     while i < n:
-        br 0
+        br 1
       end
     end
     ;; ...

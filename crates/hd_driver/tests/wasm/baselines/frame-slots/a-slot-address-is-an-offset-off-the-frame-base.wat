@@ -7,7 +7,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $sum (param $n i32) (result i32) (local $alignment i32) (local $t0 i32) (local $s i32) (local $t1 i32) (local $size i32) (local $t2 i32)
+  (func $sum (param $n i32) (result i32) (local $s i32) (local $t1 i32) (local $i i32) (local $size i32) (local $t0 i32)
     ;; 10 |     let mut xs: List[usize] = []
     global.get $stack
     global.get $stack_limit
@@ -23,18 +23,24 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
+    local.get $t0
     i32.const 4
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=36
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=40
     local.get $t0
     i64.const 0
     i64.store $heap
+    ;; 11 |     let mut ys: List[usize] = []
     local.get $t0
-    local.get $alignment
+    i32.const 4
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -42,78 +48,24 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    ;; 11 |     let mut ys: List[usize] = []
-    i32.const 4
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
-    ;; 10 |     let mut xs: List[usize] = []
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    ;; 11 |     let mut ys: List[usize] = []
-    local.get $alignment
-    ;; 10 |     let mut xs: List[usize] = []
-    i32.store $heap offset=32
-    ;; 11 |     let mut ys: List[usize] = []
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=40
     ;; 13 |     for i in 0..n:
-    block
-      loop
+    loop
+      local.get $t1
+      local.get $n
+      i32.lt_u
+      if
         local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $alignment
+        local.tee $i
         i32.const 1
         i32.add
         local.set $t1
     ;; 14 |         grow(&mut xs, i)
         local.get $t0
-        i32.load $heap offset=16
-        local.set $size
-        local.get $t0
-        i32.load $heap offset=12
-        local.get $size
-        i32.le_u
-        if
-          local.get $t0
-          i32.const 8
-          i32.add
-          i32.const 0
-          call_indirect $table0 (param i32)
-        end
-        local.get $t0
-        i32.load $heap offset=8
-        local.get $size
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $alignment
-        i32.store $heap
-        local.get $t0
-        local.get $size
-        i32.const 1
-        i32.add
-        i32.store $heap offset=16
-    ;; 15 |         grow(&mut ys, i)
-        local.get $t0
         i32.load $heap offset=40
-        local.set $size
+        local.tee $size
         local.get $t0
         i32.load $heap offset=36
-        local.get $size
-        i32.le_u
+        i32.ge_u
         if
           local.get $t0
           i32.const 32
@@ -127,31 +79,42 @@
         i32.const 4
         i32.mul
         i32.add
-        local.get $alignment
+        local.get $i
         i32.store $heap
         local.get $t0
         local.get $size
         i32.const 1
         i32.add
         i32.store $heap offset=40
-    ;; 16 |         s += xs[i] + ys[i]
-        local.get $alignment
+    ;; 15 |         grow(&mut ys, i)
         local.get $t0
         i32.load $heap offset=16
+        local.tee $size
+        local.get $t0
+        i32.load $heap offset=12
         i32.ge_u
         if
-          call $rt:panic'2
-          unreachable
+          local.get $t0
+          i32.const 8
+          i32.add
+          i32.const 0
+          call_indirect $table0 (param i32)
         end
         local.get $t0
         i32.load $heap offset=8
-        local.get $alignment
+        local.get $size
         i32.const 4
         i32.mul
         i32.add
-        i32.load $heap
-        local.set $size
-        local.get $alignment
+        local.get $i
+        i32.store $heap
+        local.get $t0
+        local.get $size
+        i32.const 1
+        i32.add
+        i32.store $heap offset=16
+    ;; 16 |         s += xs[i] + ys[i]
+        local.get $i
         local.get $t0
         i32.load $heap offset=40
         i32.ge_u
@@ -161,11 +124,25 @@
         end
         local.get $t0
         i32.load $heap offset=32
-        local.set $t2
+        local.get $i
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        local.set $size
+        local.get $i
+        local.get $t0
+        i32.load $heap offset=16
+        i32.ge_u
+        if
+          call $rt:panic'2
+          unreachable
+        end
         local.get $s
         local.get $size
-        local.get $t2
-        local.get $alignment
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $i
         i32.const 4
         i32.mul
         i32.add
@@ -174,20 +151,19 @@
         i32.add
         local.set $s
     ;; 13 |     for i in 0..n:
-        br 0
+        br 1
       end
     end
-    local.get $t0
-    i32.const 32
-    i32.add
-    call $"impl[T] Drop for Buffer[T].drop[usize]"
     local.get $t0
     i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[usize]"
-    ;; 17 |     s
-    local.get $s
+    local.get $t0
+    i32.const 32
+    i32.add
+    call $"impl[T] Drop for Buffer[T].drop[usize]"
     ;; 10 |     let mut xs: List[usize] = []
+    local.get $s
     local.get $t0
     i32.const 48
     i32.add
@@ -197,11 +173,10 @@
     ;; 7 |     xs.push(v)
     local.get $xs
     i32.load $heap offset=8
-    local.set $size
+    local.tee $size
     local.get $xs
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
       local.get $xs
       i32.const 0

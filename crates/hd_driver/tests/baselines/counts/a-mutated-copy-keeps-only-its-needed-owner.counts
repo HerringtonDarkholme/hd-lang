@@ -12,15 +12,15 @@ fn target(a: string, b: string) -> usize:
 > app/main/target
 >   retain string (stored)
     t += "x"
-    t.len() + a.len() + b.len()
 >   release string (last use)
+    t.len() + a.len() + b.len()
 
 @inline(.Never)
 fn only_copy(a: string) -> usize:
     let t = a
+    t += "x"
 > app/main/only_copy
 >   release string (last use)
-    t += "x"
     t.len()
 
 @inline(.Never)
@@ -38,9 +38,9 @@ fn early_copy(a: string) -> usize:
     let t = a
     n := a.len()
     t += "x"
-    n + t.len()
 > app/main/early_copy
 >   release string (last use)
+    n + t.len()
 
 @inline(.Never)
 fn early_list_copy(a: List[usize]) -> usize:

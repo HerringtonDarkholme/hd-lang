@@ -19,22 +19,25 @@
     i32.const 0
     local.get $f
     i32.load $heap
-    return_call_indirect $table0 (param i32 i32 i32 i32)
+    call_indirect $table0 (param i32 i32 i32 i32)
   )
-  (func $dynamic#1 (param $env i32) (param $suffix.0 i32) (param $suffix.1 i32) (param $ctx i32) (local $t0 i32)
+  (func $dynamic#1 (param $env i32) (param $suffix.0 i32) (param $suffix.1 i32) (param $ctx i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 24 |     let mut append = fn(suffix: string) -> void: current += suffix
     local.get $env
     i32.load $heap offset=4
     local.tee $env
+    local.set $ctx
+    local.get $env
     i32.load $heap
+    local.tee $t0
     local.get $env
     i32.load $heap offset=4
-    local.set $ctx
-    local.tee $t0
+    local.set $t1
+    local.tee $t2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $t2
       call $retain
     end
     local.get $env
@@ -56,25 +59,25 @@
       i32.const 0
       i32.store $heap offset=4
     end
-    local.get $env
-    local.get $t0
     local.get $ctx
+    local.get $t0
+    local.get $t1
     local.get $suffix.0
     local.get $suffix.1
     call $str_append
-    local.set $suffix.0
-    local.get $env
+    local.set $env
+    local.get $ctx
     i32.load $heap
-    local.set $suffix.1
+    local.set $suffix.0
     i32.store $heap
+    local.get $ctx
     local.get $env
-    local.get $suffix.0
     i32.store $heap offset=4
-    local.get $suffix.1
+    local.get $suffix.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $suffix.1
+      local.get $suffix.0
       call $rt:release_ref
     end
   )
@@ -127,11 +130,9 @@
     i32.const 0
     i32.store $heap offset=24
     local.get $t0
-    ;; 24 |     let mut append = fn(suffix: string) -> void: current += suffix
     local.get $t0
     i32.const 8
     i32.add
-    ;; 25 |     run_with(append, suffix)
     i32.store $heap offset=28
     local.get $t0
     i32.const 24
@@ -142,28 +143,26 @@
     ;; 26 |     current
     local.get $t0
     i32.load $heap offset=8
+    local.tee $text.0
     local.get $t0
     i32.load $heap offset=12
-    local.set $text.0
-    local.tee $text.1
+    local.get $text.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $text.1
+      local.get $text.0
       call $retain
     end
     ;; 23 |     let current = text
     local.get $t0
     i32.load $heap offset=8
-    local.tee $suffix.0
+    local.tee $text.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $suffix.0
+      local.get $text.0
       call $rt:release_ref
     end
-    local.get $text.1
-    local.get $text.0
     local.get $t0
     i32.const 32
     i32.add
@@ -189,18 +188,19 @@
     i32.const 352 ;; &"!"
     i32.const 1
   )
-  (func $changed_rhs (param $text i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
+  (func $changed_rhs (param $text i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t2 i32)
     ;; 36 |     *text += replace(text)
     local.get $text
     i32.load $heap
+    local.tee $t0
     local.get $text
     i32.load $heap offset=4
-    local.set $t0
-    local.tee $t1
+    local.set $t1
+    local.tee $t2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t2
       call $retain
     end
     local.get $text
@@ -209,14 +209,14 @@
     local.set $t3
     local.get $text
     i32.load $heap
-    local.get $t1
+    local.get $t0
     i32.eq
     if
-      local.get $t1
+      local.get $t0
       global.get $heap_floor
       i32.ge_u
       if
-        local.get $t1
+        local.get $t0
         call $rt:release_ref
       end
       local.get $text
@@ -226,13 +226,13 @@
       i32.const 0
       i32.store $heap offset=4
     end
-    local.get $t1
+    local.get $text
     local.get $t0
+    local.get $t1
     local.get $t3
     local.get $t2
     call $str_append
     local.set $t0
-    local.set $t1
     local.get $t3
     global.get $heap_floor
     i32.ge_u
@@ -242,17 +242,16 @@
     end
     local.get $text
     i32.load $heap
-    local.get $text
-    local.get $t1
+    local.set $t1
     i32.store $heap
     local.get $text
     local.get $t0
     i32.store $heap offset=4
-    local.tee $text
+    local.get $t1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $text
+      local.get $t1
       call $rt:release_ref
     end
   )
@@ -281,9 +280,8 @@
     local.get $t0
     local.get $text.1
     i32.store $heap offset=12
-    ;; 18 |     let mut append = fn() -> void: current += suffix
-    local.get $suffix.0
     ;; 19 |     run(append)
+    local.get $suffix.0
     global.get $heap_floor
     i32.ge_u
     if
@@ -294,24 +292,18 @@
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    ;; 18 |     let mut append = fn() -> void: current += suffix
     i32.const 1
-    ;; 19 |     run(append)
     i32.store $heap offset=24
     local.get $t0
-    ;; 18 |     let mut append = fn() -> void: current += suffix
     local.get $t0
     i32.const 8
     i32.add
-    ;; 19 |     run(append)
     i32.store $heap offset=28
     local.get $t0
     local.get $suffix.0
     i32.store $heap offset=32
     local.get $t0
-    ;; 18 |     let mut append = fn() -> void: current += suffix
     local.get $suffix.1
-    ;; 19 |     run(append)
     i32.store $heap offset=36
     local.get $t0
     i32.const 24
@@ -324,9 +316,7 @@
       local.get $suffix.0
       call $rt:release_ref
     end
-    ;; 18 |     let mut append = fn() -> void: current += suffix
     local.get $suffix.0
-    ;; 19 |     run(append)
     global.get $heap_floor
     i32.ge_u
     if
@@ -336,28 +326,26 @@
     ;; 20 |     current
     local.get $t0
     i32.load $heap offset=8
+    local.tee $text.0
     local.get $t0
     i32.load $heap offset=12
-    local.set $text.0
-    local.tee $text.1
+    local.get $text.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $text.1
+      local.get $text.0
       call $retain
     end
     ;; 17 |     let current = text
     local.get $t0
     i32.load $heap offset=8
-    local.tee $suffix.0
+    local.tee $text.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $suffix.0
+      local.get $text.0
       call $rt:release_ref
     end
-    local.get $text.1
-    local.get $text.0
     local.get $t0
     i32.const 40
     i32.add
@@ -369,41 +357,43 @@
     i32.const 0
     local.get $f
     i32.load $heap
-    return_call_indirect $table0 (param i32 i32)
+    call_indirect $table0 (param i32 i32)
   )
-  (func $captured#1 (param $env i32) (param $ctx i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $captured#1 (param $env i32) (param $ctx i32) (local $t0 i32) (local $suffix.0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 18 |     let mut append = fn() -> void: current += suffix
     local.get $env
     i32.load $heap offset=4
-    local.set $ctx
+    local.tee $ctx
+    local.set $t0
     local.get $env
     i32.load $heap offset=8
+    local.set $suffix.0
     local.get $env
     i32.load $heap offset=12
+    local.set $env
     local.get $ctx
     i32.load $heap
+    local.tee $t1
     local.get $ctx
     i32.load $heap offset=4
-    local.set $env
-    local.tee $t0
+    local.set $t2
+    local.tee $t3
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $t3
       call $retain
     end
-    local.set $t1
-    local.set $t2
     local.get $ctx
     i32.load $heap
-    local.get $t0
+    local.get $t1
     i32.eq
     if
-      local.get $t0
+      local.get $t1
       global.get $heap_floor
       i32.ge_u
       if
-        local.get $t0
+        local.get $t1
         call $rt:release_ref
       end
       local.get $ctx
@@ -413,25 +403,25 @@
       i32.const 0
       i32.store $heap offset=4
     end
-    local.get $ctx
     local.get $t0
-    local.get $env
-    local.get $t2
     local.get $t1
+    local.get $t2
+    local.get $suffix.0
+    local.get $env
     call $str_append
     local.set $env
-    local.get $ctx
+    local.get $t0
     i32.load $heap
-    local.set $t0
+    local.set $ctx
     i32.store $heap
-    local.get $ctx
+    local.get $t0
     local.get $env
     i32.store $heap offset=4
-    local.get $t0
+    local.get $ctx
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $ctx
       call $rt:release_ref
     end
   )

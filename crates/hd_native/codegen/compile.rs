@@ -101,6 +101,12 @@ impl Compiler {
         });
     }
 
+    /// Whether the target is Windows: the last `--target`'s, or this machine.
+    fn windows(&self) -> bool {
+        let target = (self.flags.iter().rev()).find_map(|flag| flag.strip_prefix("--target="));
+        target.map_or(cfg!(windows), |target| target.contains("windows"))
+    }
+
     fn write(&self, name: &str, text: &[u8]) -> PathBuf {
         let path = self.out.join(name);
         let written = (path.parent().map_or(Ok(()), std::fs::create_dir_all))
@@ -151,6 +157,9 @@ impl Compiler {
         };
         command
             .args(["--edition=2024", "--cap-lints=allow", "--crate-name", name])
+            // Nothing unwinds through a stage (`run` in `rt.rs`). Windows wants
+            // the tables of every function that has a frame.
+            .args((!self.windows()).then_some("-Cforce-unwind-tables=no"))
             // Wasm's arithmetic wraps.
             .args(["-Coverflow-checks=no", "-Ccodegen-units=1"])
             .arg("--out-dir")

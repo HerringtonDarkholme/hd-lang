@@ -166,12 +166,15 @@ pub fn of(
             for (at, name) in names:
                 locals[at] = .Some(name.clone())
         .None => pass
+    # The `end` is the function's own from the start.
+    let mut before = f.origins_before_opt.clone()
+    before.push(f.origin_root)
     FunctionOrigins {
         index: n.index[id],
         name,
         item: f.origin_item.clone(),
         type_args: f.origin_args.clone(),
-        before_opt: f.origins_before_opt.clone(),
+        before_opt: before,
         counts: if low: low_counts(f) else: counts(l, id, f, places),
         instructions,
         locals,
@@ -418,4 +421,4 @@ tests:
             assert_equal(alone.functions.len(), 0)
             mapped := link(program(optimized)).unwrap()
             assert_equal(mapped.wasm, alone.wasm)
-            assert_equal(mapped.functions[0].before_opt.len(), 10)
+            assert_equal(mapped.functions[0].before_opt.len(), 11)

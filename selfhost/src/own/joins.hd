@@ -5,7 +5,7 @@
 ##
 ## A chain stored in the place its first operand reads is an append:
 ## `s = s + a + b` becomes `s = s + (a + b)`, which the emitter grows in the
-## place's own buffer (`emit.text`). Joined in the written order it would copy
+## place's own buffer (`pkg.low.text`). Joined in the written order it would copy
 ## `s` each time.
 ##
 ## The operands are values already read, and a string never changes, so

@@ -6,37 +6,37 @@
   (import "fixture" "crossing_number[fn((u32, Image)) -> Image]" (func $"crossing_number[fn((u32, Image)) -> Image]" (param i64 i32) (result i64)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
     ;; 26 |     println(demo(Image { width: 4, pixels: [1, 2, 3] }, 64))
     i32.const 11
     call $alloc
-    local.tee $block
+    local.tee $t0
     i32.const 1
     i32.store $heap
-    local.get $block
+    local.get $t0
     i32.const 0
     i32.store $heap offset=4
-    local.get $block
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $block
+    local.tee $t0
     i32.const 1
     i32.store8 $heap
-    local.get $block
+    local.get $t0
     i32.const 2
     i32.store8 $heap offset=1
-    local.get $block
+    local.get $t0
     i32.const 3
     i32.store8 $heap offset=2
     i32.const 4
-    local.get $block
+    local.get $t0
     i32.const 3
     i32.const 3
     i32.const 64
     call $demo
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[u32]"
+    call $"println[u32]"
   )
   (func $demo#1 (param $env i32) (param $t0 i32) (param $t4 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $ctx i32) (result i32 i32 i32 i32)
     ;; 22 |     small := run(fn() -> Image: Image { width: side, pixels: photo.pixels })
@@ -52,11 +52,18 @@
     call $"crossing_number[fn((u32, Image)) -> Image]"
     drop
     local.get $side
+    local.get $photo.pixels.buffer.ptr
     local.get $photo.pixels.buffer.capacity
+    local.set $photo.pixels.buffer.ptr
+    local.set $photo.pixels.buffer.capacity
+    local.tee $photo.pixels.len
+    drop
+    local.get $photo.pixels.buffer.ptr
     if
-      local.get $photo.pixels.buffer.ptr
       local.get $photo.pixels.buffer.capacity
+      local.get $photo.pixels.buffer.ptr
       call $free_room
     end
+    local.get $photo.pixels.len
   )
 )

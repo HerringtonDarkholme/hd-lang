@@ -5,56 +5,40 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl Cell.outer" (param $self i32) (param $alias i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $"impl Cell.outer" (param $self i32) (param $alias i32) (result i32) (local $t0 i32)
     ;; 18 |         self.value += 1
-    block
-      local.get $self
-      i32.load $heap
-      local.tee $t0
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $t0
-      i32.const 1
-      i32.add
-      local.set $t0
-      local.get $self
-      i32.load $heap
-      local.set $t1
-      local.get $self
-      local.get $t0
-      i32.store $heap
-    ;; 19 |         borrowed_read(alias) # panic: borrow-conflict when alias is self
-      local.get $alias
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 2097152
-      i32.and
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $alias
-      local.set $self
-      block
-        block
-          local.get $self
-          i32.load $heap
-          local.set $t0
-          br 0
-        end
-      end
-    ;; 18 |         self.value += 1
-      i32.const 0
-      local.set $self
-      local.get $alias
-      call $rt:release_known
+    local.get $self
+    i32.load $heap
+    local.tee $t0
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic'1
+      unreachable
     end
+    local.get $self
     local.get $t0
+    i32.const 1
+    i32.add
+    i32.store $heap
+    ;; 19 |         borrowed_read(alias) # panic: borrow-conflict when alias is self
+    local.get $alias
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $alias
+    i32.load $heap
+    local.set $self
+    ;; 18 |         self.value += 1
+    local.get $alias
+    call $rt:release_known
+    local.get $self
   )
 )
 == @build: checked
@@ -63,56 +47,40 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl Cell.outer" (param $self i32) (param $alias i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $"impl Cell.outer" (param $self i32) (param $alias i32) (result i32) (local $t0 i32)
     ;; 18 |         self.value += 1
-    block
-      local.get $self
-      i32.load $heap
-      local.tee $t0
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $t0
-      i32.const 1
-      i32.add
-      local.set $t0
-      local.get $self
-      i32.load $heap
-      local.set $t1
-      local.get $self
-      local.get $t0
-      i32.store $heap
-    ;; 19 |         borrowed_read(alias) # panic: borrow-conflict when alias is self
-      local.get $alias
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 2097152
-      i32.and
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $alias
-      local.set $self
-      block
-        block
-          local.get $self
-          i32.load $heap
-          local.set $t0
-          br 0
-        end
-      end
-    ;; 18 |         self.value += 1
-      i32.const 0
-      local.set $self
-      local.get $alias
-      call $rt:release_known
+    local.get $self
+    i32.load $heap
+    local.tee $t0
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic'1
+      unreachable
     end
+    local.get $self
     local.get $t0
+    i32.const 1
+    i32.add
+    i32.store $heap
+    ;; 19 |         borrowed_read(alias) # panic: borrow-conflict when alias is self
+    local.get $alias
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $alias
+    i32.load $heap
+    local.set $self
+    ;; 18 |         self.value += 1
+    local.get $alias
+    call $rt:release_known
+    local.get $self
   )
 )
 == @build: release

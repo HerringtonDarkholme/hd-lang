@@ -2,45 +2,42 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $bump (param $ys i32) (local $value i64)
+  (func $bump (param $ys i32)
     ;; 10 |     ys[0] = ys[0] + 1
-    i32.const 0
     local.get $ys
     i32.load $heap offset=8
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic
       unreachable
     end
     local.get $ys
     i32.load $heap
+    local.get $ys
+    i32.load $heap
     i64.load $heap
     i64.const 1
     i64.add
-    local.set $value
-    local.get $ys
-    i32.load $heap
-    local.get $value
     i64.store $heap
   )
-  (func $fold (param $xs i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
+  (func $fold (param $xs i32) (result i64) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $s i64)
     ;; 14 |     for i in 0..xs.len():
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
-    block
-      loop
+    loop
+      local.get $t1
+      local.get $t0
+      i32.lt_u
+      if
         local.get $t1
-        local.get $t0
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $value
+        local.tee $t2
         i32.const 1
         i32.add
         local.set $t1
     ;; 15 |         s += xs[i]
-        local.get $value
+        local.get $t2
         local.get $xs
         i32.load $heap offset=8
         i32.ge_u
@@ -51,7 +48,7 @@
         local.get $s
         local.get $xs
         i32.load $heap
-        local.get $value
+        local.get $t2
         i32.const 8
         i32.mul
         i32.add
@@ -62,10 +59,10 @@
         local.get $xs
         call $bump
     ;; 14 |     for i in 0..xs.len():
-        br 0
+        br 1
+    ;; 13 |     let mut s: i64 = 0
       end
     end
-    ;; 17 |     s
     local.get $s
   )
 )

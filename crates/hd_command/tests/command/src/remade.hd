@@ -11,6 +11,7 @@ use std.testing.{TestRunner, assert}
 ## What one build made. A name is `MODULE/ITEM`, and one of std has `std/` before
 ## it. Each list is sorted.
 pub struct Made:
+    ## Its module, or its image for `native`.
     pub wasm: List[u8]
     ## The instances whose units it emitted.
     pub units: List[string]
@@ -97,8 +98,10 @@ impl Edited:
         clean := self.given.after_std!("clean${self.clean}")
         fresh := clean.builds!(self.args.clone())._0
         assert(made.wasm == fresh, "edit ${self.clean} does not give a clean build's module")
+        # A build for `native` may start a collection of its cache, which works on: what
+        # that one leaves goes with the folder of the test.
         for left in [clean.at.root, clean.at.cache]:
-            remove_dir_all!(left).expect("the clean build")
+            _ := remove_dir_all!(left)
         made
 
 fn built!(

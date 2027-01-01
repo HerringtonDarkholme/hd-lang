@@ -13,37 +13,38 @@
   )
   (func $user_name (param $value.0 i32) (param $value.1 i32) (result i32 i32) (local $t0 i32)
     ;; 13 |     match value.downcast_ref::[User]():
-    call $rt:type_info
-    call $rt:type_info
-    i32.eq
-    if
-      local.get $value.0
-      local.set $t0
-    end
     block
-    ;; 14 |         .Some(user) => user.name
-      local.get $t0
-      i32.eqz
-      br_if 0
-      local.get $t0
-      i32.load $heap
-      local.get $t0
-      i32.load $heap offset=4
-      local.set $value.0
-      local.tee $value.1
-      global.get $heap_floor
-      i32.ge_u
+      call $rt:type_info
+      call $rt:type_info
+      i32.eq
       if
-        local.get $value.1
-        call $retain
-      end
+    ;; 14 |         .Some(user) => user.name
+        local.get $value.0
+        if
+          local.get $value.0
+          i32.load $heap
+          local.tee $value.1
+          local.get $value.0
+          i32.load $heap offset=4
+          local.set $value.0
+          local.tee $t0
+          global.get $heap_floor
+          i32.ge_u
+          if
+            local.get $t0
+            call $retain
+          end
     ;; 13 |     match value.downcast_ref::[User]():
-      local.get $value.1
-      local.get $value.0
-      return
+          br 2
+        end
+      end
+      i32.const 304 ;; &"not a user"
+      local.set $value.1
+      i32.const 10
+      local.set $value.0
     end
-    i32.const 304 ;; &"not a user"
-    i32.const 10
+    local.get $value.1
+    local.get $value.0
   )
   (func $erase (param $u.name.0 i32) (param $u.name.1 i32) (result i32 i32) (local $t0 i32)
     ;; 21 |     box(u)

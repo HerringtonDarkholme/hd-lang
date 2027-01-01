@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $dot (param $a i32) (param $t.buffer.ptr i32) (param $t.buffer.capacity i32) (param $t.len i32) (param $i i32) (param $j i32) (param $n i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $dot (param $a i32) (param $t.buffer.ptr i32) (param $t.buffer.capacity i32) (param $t.len i32) (param $i i32) (param $j i32) (param $n i32) (result f64) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $total f64)
     ;; 9 |     for k in 0..n:
     local.get $a
     i32.load $heap offset=8
@@ -11,11 +11,8 @@
     local.get $a
     i32.load $heap
     local.set $a
-    block
-      i32.const 0
-      local.get $n
-      i32.ge_u
-      br_if 0
+    local.get $n
+    if
       i32.const 1
       local.set $t1
     ;; 10 |         total += a[i][k] * t[j][k]
@@ -32,9 +29,9 @@
       i32.mul
       i32.add
       local.tee $a
+      local.get $a
       i32.load $heap offset=8
-      local.tee $i
-      local.set $t0
+      local.set $i
       i32.const 0
       local.get $i
       i32.ge_u
@@ -42,12 +39,10 @@
         call $rt:panic
         unreachable
       end
-      local.get $a
       i32.load $heap
-      local.tee $a
-      local.set $i
-      local.get $a
+      local.tee $t0
       f64.load $heap
+      local.set $total
       local.get $j
       local.get $t.len
       i32.ge_u
@@ -61,9 +56,9 @@
       i32.mul
       i32.add
       local.tee $a
+      local.get $a
       i32.load $heap offset=8
-      local.tee $j
-      local.set $t2
+      local.set $j
       i32.const 0
       local.get $j
       i32.ge_u
@@ -71,55 +66,55 @@
         call $rt:panic
         unreachable
       end
-      local.get $a
       i32.load $heap
-      local.tee $a
-      local.set $j
+      local.tee $t2
+      local.set $a
+      f64.const 0x0p+0
+      local.get $total
       local.get $a
       f64.load $heap
       f64.mul
-      local.set $total
-      f64.const 0x0p+0
-      local.get $total
       f64.add
       local.set $total
     ;; 9 |     for k in 0..n:
       local.get $n
-      local.tee $a
-      local.get $t0
-      i32.ge_u
-      if
-        local.get $t0
-        local.set $a
-      end
+      local.set $t3
+      local.get $i
+      local.set $a
+      local.get $n
       local.get $a
-      local.get $t2
       i32.ge_u
       if
-        local.get $t2
-        local.set $a
+        local.get $a
+        local.set $t3
       end
-      block
-        loop
+      local.get $j
+      local.get $t3
+      i32.le_u
+      if
+        local.get $j
+        local.set $t3
+      end
+      loop
+        local.get $t1
+        local.get $t3
+        i32.lt_u
+        if
           local.get $t1
-          local.get $a
-          i32.ge_u
-          br_if 1
-          local.get $t1
-          local.tee $t2
+          local.tee $a
           i32.const 1
           i32.add
           local.set $t1
     ;; 10 |         total += a[i][k] * t[j][k]
           local.get $total
-          local.get $i
-          local.get $t2
+          local.get $t0
+          local.get $a
           i32.const 8
           i32.mul
           i32.add
           f64.load $heap
-          local.get $j
           local.get $t2
+          local.get $a
           i32.const 8
           i32.mul
           i32.add
@@ -128,26 +123,25 @@
           f64.add
           local.set $total
     ;; 9 |     for k in 0..n:
-          br 0
+          br 1
         end
       end
       local.get $t1
+      local.tee $a
       local.get $n
       i32.lt_u
       if
-        local.get $t1
-        local.get $t0
+        local.get $a
+        local.get $i
         i32.ge_u
         if
     ;; 10 |         total += a[i][k] * t[j][k]
           call $rt:panic
           unreachable
-    ;; 9 |     for k in 0..n:
         end
-    ;; 10 |         total += a[i][k] * t[j][k]
         call $rt:panic
         unreachable
-    ;; 9 |     for k in 0..n:
+    ;; 11 |     total
       end
     end
     ;; 8 |     let mut total = 0.0

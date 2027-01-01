@@ -177,15 +177,15 @@ pub(crate) fn programs(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
 }
 
 /// `test keep`: keeps the programs that `test programs` built for the next
-/// run.
+/// run, which has them once this one's cases run.
 pub(crate) fn keep(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let place = asked::place(r);
     asked::whole(r)?;
     let package = package()?;
-    let store = crate::last_store();
-    let bytes = built_bytes(&package.built);
-    asked::cache_put(Some(place), &package.loaded, &store, &bytes);
-    crate::publish_last(store);
+    crate::keep_later(move |store| {
+        let bytes = built_bytes(&package.built);
+        asked::cache_put(Some(place), &package.loaded, store, &bytes);
+    });
     Ok(Vec::new())
 }
 
@@ -210,7 +210,10 @@ impl Wanted {
 /// Built programs as a run keeps them, without the frames, which are left to
 /// [`Package::frames`].
 fn built_bytes(built: &[Built]) -> Vec<u8> {
+    let size = |b: &Built| b.wasm.as_ref().map_or(0, Vec::len) + b.file.len() + b.classes.len();
     let mut w = Writer::default();
+    // 32 is more than the lengths and flags of one take.
+    (w.bytes).reserve(4 + built.iter().map(|b| size(b) + 32).sum::<usize>());
     w.len_of(built);
     for b in built {
         w.u8(u8::from(b.wasm.is_some()));

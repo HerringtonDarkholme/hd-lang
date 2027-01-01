@@ -14,7 +14,6 @@ use pkg.emit.codec.{Coded, Out, new_in, new_out, read}
 use pkg.emit.emitter
 use pkg.emit.layout.too_large
 use pkg.emit.request.{
-    DOUBLE_ADD,
     MUL_DIVIDE,
     NATIVE as FOR_NATIVE,
     OPEN_WORLD,
@@ -40,14 +39,7 @@ use pkg.link.write.Linked
 use pkg.mono.bindings.held as held_of
 use pkg.mono.file.{ProgramFile, program_file}
 use pkg.opt.builds.{optimizes, verifies}
-use pkg.opt.pipeline.{
-    F_ARG_PROMOTE,
-    F_DOUBLE_ADD,
-    F_EMIT_OPTIMIZED,
-    F_INLINE_COUNTS,
-    F_MUL_DIVIDE,
-    F_REENTER,
-}
+use pkg.opt.pipeline.{F_ARG_PROMOTE, F_EMIT_OPTIMIZED, F_MUL_DIVIDE, F_REENTER}
 use pkg.program.asker.Asker
 use pkg.program.build.Build
 use pkg.program.settings.{Settings, read_settings}
@@ -114,7 +106,6 @@ impl Job:
             (self.has(F_EMIT_OPTIMIZED), OPTIMIZED),
             (self.has(F_ARG_PROMOTE), PROMOTE_ARGS),
             (self.has(F_MUL_DIVIDE), MUL_DIVIDE),
-            (self.has(F_DOUBLE_ADD), DOUBLE_ADD),
             (self.on(OPEN), OPEN_WORLD),
             (self.on(NATIVE), FOR_NATIVE),
             (self.on(TOOLS | AUDITS), ORIGINS),
@@ -314,7 +305,9 @@ fn prepared(
         let .Some(of) = file.callee(*row) else:
             return fault("the program has no such instance")
         insts.push((*row, of.item, of.args))
-    made := units.instances(&insts)?
+    # Most links of a program that its last one may be patched for read no more
+    # of most units than what they ask for.
+    made := units.instances(&insts, asks=job.keeps())?
     let mut out = new_out()
     let mut queue = Queue {}
     let mut merged: List[Inst] = List::with_capacity(made.len())
@@ -322,13 +315,18 @@ fn prepared(
     let mut emitted: List[u32] = []
     # Where the bytes of each instance's unit are, for the next link.
     let mut places: List[Place] = []
+    # The instances whose unit the store has.
+    let mut of_store: List[usize] = []
     for m in made:
         unit := m.unit
         if job.keeps():
-            places.push(Place { key: m.key, args: insts[merged.len()]._2, bytes: m.bytes })
+            args := insts[merged.len()]._2
+            places.push(Place { key: m.key, args, bytes: m.bytes, tys: m.tys })
         let mut file = file
         row := insts[merged.len()]._0
-        if !m.stored:
+        if m.stored:
+            of_store.push(merged.len())
+        else:
             emitted.push(row)
         queue.extend(&unit.shims)
         let .Some(tables) = asks_of.of(&mut *file, row, &unit) else:
@@ -368,6 +366,14 @@ fn prepared(
             begin(&mut out, &units, merged.len(), &emitted)
             return .Ok(.Patched(out, replace(linked, Linked { wasm: [] })))
         _ => pass
+    if job.keeps():
+        # Those that the emitter gave are whole.
+        let .Some(whole) = units.read(
+            &[for k in &of_store => (places[*k].bytes, &places[*k].tys)],
+        ) else:
+            return fault("a stored unit is of another form")
+        for (k, unit) in of_store.into_iter().zip(whole):
+            merged[k].unit = unit
     queue.extend(&program.shims)
     let mut found = units.shims(queue.waits.clone())?
     let mut shims: List[Shim] = []
@@ -387,8 +393,6 @@ fn prepared(
         os_memory: job.settings.os_memory,
         native: job.on(NATIVE),
         optimized: job.has(F_EMIT_OPTIMIZED),
-        inline_counts: job.has(F_INLINE_COUNTS),
-        double: job.has(F_DOUBLE_ADD),
         reenters: job.has(F_REENTER),
         release: job.settings.release,
         threads: program.threads,

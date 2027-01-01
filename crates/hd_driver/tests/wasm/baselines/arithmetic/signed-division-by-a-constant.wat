@@ -7,25 +7,20 @@
     i32.const 3
     i32.div_s
   )
-  (func $negated (param $x i32) (result i32) (local $t0 i64)
+  (func $negated (param $x i32) (result i32)
     ;; 17 |     x / -1
     local.get $x
-    i64.extend_i32_s
-    i64.const -1
-    i64.div_s
-    local.tee $t0
-    i64.const 2147483647
-    i64.gt_s
-    local.get $t0
-    i64.const -2147483648
-    i64.lt_s
-    i32.or
+    i32.const -2147483648
+    i32.eq
+    i32.const 1
+    i32.and
     if
       call $rt:panic
       unreachable
     end
-    local.get $t0
-    i32.wrap_i64
+    local.get $x
+    i32.const -1
+    i32.div_s
   )
   (func $wide_third (param $x i64) (result i64)
     ;; 11 |     x / -3

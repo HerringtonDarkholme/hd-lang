@@ -4,7 +4,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $h (param $a.x i32) (param $a.y i64) (result i64) (local $t0 i32) (local $self.accumulator i64) (local $self.low i64) (local $ly i64) (local $ll i64)
+  (func $h (param $a.x i32) (param $a.y i64) (result i64) (local $t0 i32) (local $self.low i64) (local $self.high i64) (local $ly i64) (local $cross i64)
     ;; 15 |     hash_of(a)
     global.get $stack
     global.get $stack_limit
@@ -22,101 +22,91 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap
+    i64.store $heap offset=40
     local.get $t0
     local.get $a.x
-    i32.store $heap offset=16
+    i32.store $heap offset=56
     local.get $t0
     local.get $a.y
+    i64.store $heap offset=48
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i64.const 589684135938649225
     i64.store $heap offset=8
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=16
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
     local.get $t0
-    i64.const 589684135938649225
-    i64.store $heap offset=32
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=48
-    local.get $t0
     i32.const 0
-    i32.store $heap offset=56
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 48
+    i32.add
     local.get $t0
     i32.const 8
     i32.add
-    local.get $t0
-    i32.const 32
-    i32.add
     call $"derive Hash for P.hash[std.hash.DefaultHasher]"
     local.get $t0
-    i64.load $heap offset=32
-    local.get $t0
-    i64.load $heap offset=40
-    local.get $t0
-    i64.load $heap offset=48
-    local.get $t0
-    i32.load $heap offset=56
-    local.set $a.x
+    i64.load $heap offset=8
     local.set $a.y
+    local.get $t0
+    i64.load $heap offset=16
     local.set $self.low
-    local.set $self.accumulator
-    local.get $a.x
+    local.get $t0
+    i64.load $heap offset=24
+    local.set $self.high
+    local.get $t0
+    i32.load $heap offset=32
     i32.eqz
     if (result i64)
-      local.get $self.accumulator
+      local.get $a.y
     else
       local.get $self.low
-      local.get $self.accumulator
-      i64.xor
       local.get $a.y
+      i64.xor
+      local.tee $a.y
+      local.get $self.high
       i64.const -4563226453097033507
       i64.xor
-      local.set $a.y
-      local.tee $self.low
+      local.set $self.low
       i64.const 4294967295
       i64.and
-      local.tee $self.accumulator
+      local.set $self.high
+      local.get $self.low
+      i64.const 4294967295
+      i64.and
+      local.set $ly
       local.get $a.y
-      i64.const 4294967295
-      i64.and
-      local.tee $ly
+      i64.const 32
+      i64.shr_u
+      local.tee $a.y
       local.get $self.low
       i64.const 32
       i64.shr_u
       local.set $self.low
-      local.get $a.y
-      i64.const 32
-      i64.shr_u
-      local.set $a.y
-      i64.mul
-      local.set $ll
-      local.get $self.accumulator
-      local.get $a.y
-      i64.mul
-      local.set $self.accumulator
-      local.get $self.low
       local.get $ly
       i64.mul
+      local.get $self.high
       local.get $self.low
-      local.get $a.y
       i64.mul
-      local.set $a.y
-      local.get $self.accumulator
       i64.xor
-      local.tee $self.low
+      local.set $cross
       local.get $a.y
-      local.get $ll
+      local.get $self.low
+      i64.mul
+      local.get $self.high
+      local.get $ly
+      i64.mul
       i64.xor
-      local.set $a.y
+      local.get $cross
       i64.const 32
       i64.shr_u
-      local.set $self.accumulator
-      local.get $a.y
-      local.get $self.accumulator
-      local.get $self.low
+      local.get $cross
       i64.const 32
       i64.shl
       i64.or
@@ -127,34 +117,25 @@
     i32.add
     global.set $stack
   )
-  (func $"derive Hash for P.hash[std.hash.DefaultHasher]" (param $self i32) (param $state i32) (local $t0 i32) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $t4 i64) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t8 i64)
-    block
-      block
+  (func $"derive Hash for P.hash[std.hash.DefaultHasher]" (param $self i32) (param $state i32) (local $t1 i32) (local $t5 i32) (local $t6 i32) (local $t0 i64) (local $t2 i64) (local $t3 i64) (local $t4 i64) (local $t9 i64) (local $t10 i64) (local $t7 i64) (local $t8 i64)
     ;; (no span)
-        br 1
-      end
-    end
     local.get $self
-    i32.const 8
-    i32.add
-    local.set $t0
-    local.get $t0
-    i32.load $heap
+    i32.load $heap offset=8
     i64.extend_i32_u
-    local.set $t1
-    local.get $state
-    i64.load $heap
-    local.get $state
-    i64.load $heap offset=8
-    local.get $state
-    i64.load $heap offset=16
+    local.set $t0
     local.get $state
     i32.load $heap offset=24
-    local.set $t0
+    local.set $t1
+    local.get $state
+    i64.load $heap offset=8
     local.set $t2
+    local.get $state
+    i64.load $heap offset=16
     local.set $t3
+    local.get $state
+    i64.load $heap
     local.set $t4
-    local.get $t0
+    local.get $t1
     i32.const 32
     i32.add
     local.tee $t5
@@ -163,100 +144,99 @@
     i32.const 128
     i32.lt_u
     if
-      local.get $t0
+      local.get $t1
       i32.const 64
       i32.lt_u
       if
-        local.get $t3
-        local.get $t1
-        local.get $t0
-        i64.extend_i32_u
-        i64.shl
-        i64.or
-        local.set $t3
-        local.get $t5
-        i32.const 64
-        i32.gt_u
-        if
-          local.get $t2
-          local.get $t1
-          i32.const 64
-          local.get $t0
-          i32.sub
-          i64.extend_i32_u
-          i64.shr_u
-          i64.or
-          local.set $t2
-        end
-      else
         local.get $t2
-        local.get $t1
         local.get $t0
-        i32.const 64
-        i32.sub
+        local.get $t1
+        i32.const 63
+        i32.and
         i64.extend_i32_u
         i64.shl
         i64.or
         local.set $t2
+        local.get $t5
+        i32.const 64
+        i32.gt_u
+        if
+          local.get $t3
+          local.get $t0
+          i32.const 64
+          local.get $t1
+          i32.sub
+          i32.const 63
+          i32.and
+          i64.extend_i32_u
+          i64.shr_u
+          i64.or
+          local.set $t3
+        end
+      else
+        local.get $t3
+        local.get $t0
+        local.get $t1
+        i32.const 64
+        i32.sub
+        i32.const 63
+        i32.and
+        i64.extend_i32_u
+        i64.shl
+        i64.or
+        local.set $t3
       end
     else
-      local.get $t2
-      local.get $t1
+      local.get $t3
       local.get $t0
+      local.get $t1
       i32.const 64
       i32.sub
+      i32.const 63
+      i32.and
       i64.extend_i32_u
       i64.shl
       i64.or
-      local.get $t3
+      local.get $t2
       local.get $t4
       i64.xor
-      local.set $t4
+      local.set $t3
       i64.const -4563226453097033507
       i64.xor
-      local.tee $t3
-      local.get $t4
+      local.tee $t2
+      local.get $t3
       i64.const 4294967295
       i64.and
-      local.set $t2
+      local.set $t4
       i64.const 4294967295
       i64.and
       local.set $t7
-      local.get $t4
-      i64.const 32
-      i64.shr_u
-      local.tee $t4
       local.get $t3
       i64.const 32
       i64.shr_u
-      local.set $t3
-      local.get $t2
-      local.get $t7
-      i64.mul
-      local.set $t8
-      local.get $t2
-      local.get $t3
-      i64.mul
-      local.set $t2
-      local.get $t7
-      i64.mul
-      local.get $t4
-      local.get $t3
-      i64.mul
-      local.set $t4
-      local.get $t2
-      i64.xor
       local.tee $t3
-      local.get $t4
-      local.get $t8
-      i64.xor
-      local.set $t4
+      local.get $t2
       i64.const 32
       i64.shr_u
       local.set $t2
+      local.get $t7
+      i64.mul
       local.get $t4
       local.get $t2
+      i64.mul
+      i64.xor
+      local.set $t8
       local.get $t3
+      local.get $t2
+      i64.mul
+      local.get $t4
+      local.get $t7
+      i64.mul
+      i64.xor
+      local.get $t8
+      i64.const 32
+      i64.shr_u
+      local.get $t8
       i64.const 32
       i64.shl
       i64.or
@@ -267,188 +247,190 @@
       i32.sub
       local.tee $t6
       i32.eqz
-      if (result i64)
-        i64.const 0
+      if
       else
-        local.get $t1
-        i32.const 128
         local.get $t0
+        i32.const 128
+        local.get $t1
         i32.sub
+        i32.const 63
+        i32.and
         i64.extend_i32_u
         i64.shr_u
+        local.set $t9
       end
-      local.set $t3
-      i64.const 0
+      local.get $t9
       local.set $t2
+      i64.const 0
+      local.set $t3
     end
     local.get $state
     local.get $t4
     i64.store $heap
     local.get $state
-    local.get $t3
+    local.get $t2
     i64.store $heap offset=8
     local.get $state
-    local.get $t2
+    local.get $t3
     i64.store $heap offset=16
     local.get $state
     local.get $t6
     i32.store $heap offset=24
-    block
-      local.get $self
-      i64.load $heap
-      local.set $t1
-      local.get $state
-      i64.load $heap
-      local.get $state
-      i64.load $heap offset=8
-      local.get $state
-      i64.load $heap offset=16
-      local.get $state
-      i32.load $heap offset=24
-      local.set $self
-      local.set $t2
-      local.set $t3
-      local.set $t4
-      local.get $self
+    local.get $self
+    i64.load $heap
+    local.set $t9
+    local.get $state
+    i32.load $heap offset=24
+    local.set $t1
+    local.get $state
+    i64.load $heap
+    local.get $state
+    i64.load $heap offset=16
+    local.get $state
+    i64.load $heap offset=8
+    local.set $t0
+    local.set $t3
+    local.set $t2
+    local.get $t1
+    i32.const 64
+    i32.add
+    local.tee $self
+    local.set $t5
+    local.get $self
+    i32.const 128
+    i32.lt_u
+    if
+      local.get $t1
       i32.const 64
-      i32.add
-      local.tee $t0
-      local.set $t5
-      local.get $t0
-      i32.const 128
       i32.lt_u
       if
-        local.get $self
-        i32.const 64
-        i32.lt_u
-        if
-          local.get $t3
-          local.get $t1
-          local.get $self
-          i64.extend_i32_u
-          i64.shl
-          i64.or
-          local.set $t3
-          local.get $t0
-          i32.const 64
-          i32.gt_u
-          if
-            local.get $t2
-            local.get $t1
-            i32.const 64
-            local.get $self
-            i32.sub
-            i64.extend_i32_u
-            i64.shr_u
-            i64.or
-            local.set $t2
-          end
-        else
-          local.get $t2
-          local.get $t1
-          local.get $self
-          i32.const 64
-          i32.sub
-          i64.extend_i32_u
-          i64.shl
-          i64.or
-          local.set $t2
-        end
-      else
-        local.get $t2
+        local.get $t0
+        local.get $t9
         local.get $t1
-        local.get $self
-        i32.const 64
-        i32.sub
+        i32.const 63
+        i32.and
         i64.extend_i32_u
         i64.shl
         i64.or
-        local.get $t3
-        local.get $t4
-        i64.xor
-        local.set $t4
-        i64.const -4563226453097033507
-        i64.xor
-        local.tee $t3
-        local.get $t4
-        i64.const 4294967295
-        i64.and
-        local.set $t2
-        i64.const 4294967295
-        i64.and
-        local.set $t7
-        local.get $t4
-        i64.const 32
-        i64.shr_u
-        local.tee $t4
-        local.get $t3
-        i64.const 32
-        i64.shr_u
-        local.set $t3
-        local.get $t2
-        local.get $t7
-        i64.mul
-        local.set $t8
-        local.get $t2
-        local.get $t3
-        i64.mul
-        local.set $t2
-        local.get $t7
-        i64.mul
-        local.get $t4
-        local.get $t3
-        i64.mul
-        local.set $t4
-        local.get $t2
-        i64.xor
-        local.tee $t3
-        local.get $t4
-        local.get $t8
-        i64.xor
-        local.set $t4
-        i64.const 32
-        i64.shr_u
-        local.set $t2
-        local.get $t4
-        local.get $t2
-        local.get $t3
-        i64.const 32
-        i64.shl
-        i64.or
-        i64.xor
-        local.set $t4
-        local.get $t0
-        i32.const 128
-        i32.sub
-        local.tee $t5
-        i32.eqz
-        if (result i64)
-          i64.const 0
-        else
+        local.set $t0
+        local.get $self
+        i32.const 64
+        i32.gt_u
+        if
+          local.get $t3
+          local.get $t9
+          i32.const 64
           local.get $t1
-          i32.const 128
-          local.get $self
           i32.sub
+          i32.const 63
+          i32.and
           i64.extend_i32_u
           i64.shr_u
+          i64.or
+          local.set $t3
         end
+      else
+        local.get $t3
+        local.get $t9
+        local.get $t1
+        i32.const 64
+        i32.sub
+        i32.const 63
+        i32.and
+        i64.extend_i32_u
+        i64.shl
+        i64.or
         local.set $t3
-        i64.const 0
-        local.set $t2
       end
-      local.get $state
-      local.get $t4
-      i64.store $heap
-      local.get $state
+    else
       local.get $t3
-      i64.store $heap offset=8
-      local.get $state
+      local.get $t9
+      local.get $t1
+      i32.const 64
+      i32.sub
+      i32.const 63
+      i32.and
+      i64.extend_i32_u
+      i64.shl
+      i64.or
+      local.get $t0
       local.get $t2
-      i64.store $heap offset=16
-      local.get $state
-      local.get $t5
-      i32.store $heap offset=24
-      return
+      i64.xor
+      local.set $t8
+      i64.const -4563226453097033507
+      i64.xor
+      local.tee $t7
+      local.get $t8
+      i64.const 4294967295
+      i64.and
+      local.set $t4
+      i64.const 4294967295
+      i64.and
+      local.set $t2
+      local.get $t8
+      i64.const 32
+      i64.shr_u
+      local.tee $t8
+      local.get $t7
+      i64.const 32
+      i64.shr_u
+      local.set $t7
+      local.get $t2
+      i64.mul
+      local.get $t4
+      local.get $t7
+      i64.mul
+      i64.xor
+      local.set $t3
+      local.get $t8
+      local.get $t7
+      i64.mul
+      local.get $t4
+      local.get $t2
+      i64.mul
+      i64.xor
+      local.get $t3
+      i64.const 32
+      i64.shr_u
+      local.get $t3
+      i64.const 32
+      i64.shl
+      i64.or
+      i64.xor
+      local.set $t2
+      local.get $self
+      i32.const 128
+      i32.sub
+      local.tee $t5
+      i32.eqz
+      if
+      else
+        local.get $t9
+        i32.const 128
+        local.get $t1
+        i32.sub
+        i32.const 63
+        i32.and
+        i64.extend_i32_u
+        i64.shr_u
+        local.set $t10
+      end
+      local.get $t10
+      local.set $t0
+      i64.const 0
+      local.set $t3
     end
+    local.get $state
+    local.get $t2
+    i64.store $heap
+    local.get $state
+    local.get $t0
+    i64.store $heap offset=8
+    local.get $state
+    local.get $t3
+    i64.store $heap offset=16
+    local.get $state
+    local.get $t5
+    i32.store $heap offset=24
   )
 )

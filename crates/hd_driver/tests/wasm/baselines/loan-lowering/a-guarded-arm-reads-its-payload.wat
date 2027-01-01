@@ -2,75 +2,44 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $read (param $w i32) (param $k.0 i32) (param $k.1 i32) (result i32) (local $t0 i32) (local $t1 i64)
-    ;; 11 |     match (&w.part, k):
+  (func $read (param $w i32) (param $k.0 i32) (param $k.1 i32) (result i32) (local $t0 i64)
+    ;; 12 |         (.Some(p), .Some(j)) if j > p.n => p.n + j
     block
-      block
-        block
-          block
-    ;; 12 |         (.Some(p), .Some(j)) if j > p.n => p.n + j
-            local.get $w
-            i32.load $heap
-            if
-              local.get $k.0
-              if
-                local.get $w
-                i32.load $heap offset=4
-                local.tee $w
-                local.get $k.1
-                local.set $k.0
-                local.set $t0
-                local.get $k.0
-                local.get $t0
-                i32.gt_s
-                if
-                  br 3
-                else
-                  br 4
-                end
-              else
-                br 3
-              end
-            else
-              br 2
-            end
-    ;; 11 |     match (&w.part, k):
-            unreachable
-          end
-    ;; 12 |         (.Some(p), .Some(j)) if j > p.n => p.n + j
+      local.get $w
+      i32.load $heap
+      if
+        local.get $k.0
+        if
           local.get $w
-          i64.extend_i32_s
+          i32.load $heap offset=4
+          local.set $w
+          local.get $w
           local.get $k.1
-          i64.extend_i32_s
-          i64.add
-          local.tee $t1
-          i64.const 2147483647
-          i64.gt_s
-          local.get $t1
-          i64.const -2147483648
-          i64.lt_s
-          i32.or
+          i32.lt_s
           if
-            call $rt:panic
-            unreachable
-          end
-          local.get $t1
-          i32.wrap_i64
+            local.get $w
+            i64.extend_i32_s
+            local.get $k.1
+            i64.extend_i32_s
+            i64.add
+            local.tee $t0
+            i32.wrap_i64
+            local.tee $w
+            i64.extend_i32_s
+            local.get $t0
+            i64.ne
+            if
+              call $rt:panic
+              unreachable
     ;; 11 |     match (&w.part, k):
-          local.set $t0
-          br 1
+            end
+            br 3
+          end
         end
-        i32.const 0
-        local.set $t0
-        br 0
       end
       i32.const 0
       local.set $w
-      i32.const 0
-      local.set $k.0
-      i32.const 0
-      local.set $k.1
     end
-    local.get $t0
+    local.get $w
   )
 )

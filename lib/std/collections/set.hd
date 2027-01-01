@@ -14,18 +14,16 @@
 ## ```hd
 ## use std.collections.Set
 ##
-## let mut words: Set[string] = Set::new()
-## words.extend(["b", "a", "b"])
+## let words: Set[string] = ["b", "a", "b"]
 ## assert_equal(words.len(), 2)
 ##
-## let mut other: Set[string] = Set::new()
-## other.extend(["a", "z"])
+## let other: Set[string] = ["a", "z"]
 ## common := words.intersection(&other).map(fn(word): *word).collect::[List[string]]()
 ## assert_equal(&common, &["a"])
 ## ```
 
 use std.format.DebugWriter
-use std.iter.{FromIterator, ExactSizeIterator}
+use std.iter.{ExactSizeIterator, FromIterator, FromListLiteral}
 use std.collections.map.{MapDrain, MapIntoIter, MapIter}
 use std.ops.FnMut
 
@@ -39,12 +37,15 @@ use std.ops.FnMut
 ## lookup is fast, unlike [`Set.contains`] on a `List`. The values must be comparable
 ## and hashable, as strings and numbers are.
 ##
+## A list literal or comprehension builds a set where one is expected:
+## `let seen: Set[string] = []`.
+##
 ## # Examples
 ##
 ## ```hd
 ## use std.collections.Set
 ##
-## let mut seen: Set[string] = Set::new()
+## let mut seen: Set[string] = []
 ## assert(seen.insert("a"))
 ## assert(seen.insert("b"))
 ## assert(!seen.insert("a"))
@@ -496,6 +497,14 @@ impl[T < Eq & Hash] FromIterator[T] for Set[T]:
                 .Some(item) => _ := collected.insert(item)
                 .None => break
         collected
+
+# A set of the written items (r-std-collections.set.literal).
+impl[T < Eq & Hash] FromListLiteral[T] for Set[T]:
+    fn literal_with_capacity(capacity: usize) -> Set[T]:
+        Set::with_capacity(capacity)
+
+    fn literal_push(&mut self, item: T) -> void:
+        _ := self.insert(item)
 
 # The same elements, in any order (r-std-collections.set.eq).
 # Keep handwritten Eq: compare membership, independent of insertion order.

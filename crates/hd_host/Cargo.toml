@@ -120,6 +120,10 @@ hostname = "0.4"
 # and reads descriptor flags in tests.
 rustix = { version = "=1.1.6", default-features = false, features = ["fs", "mm", "param", "process", "std", "system", "termios"] }
 
+[target.'cfg(target_env = "musl")'.dependencies]
+# The allocator of the static runtime (`src/bin/hd_runtime_offline.rs`).
+dlmalloc = "=0.2.14"
+
 [target.'cfg(unix)'.dev-dependencies]
 # Only `tests/child_signals.rs`: rustix has no thread signal mask.
 nix = { version = "0.31.3", default-features = false, features = ["signal"] }

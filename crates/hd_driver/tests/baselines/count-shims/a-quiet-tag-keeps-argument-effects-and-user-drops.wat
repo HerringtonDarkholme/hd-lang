@@ -2,30 +2,30 @@
 (module
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
-  (import "fixture" "effects" (global $effects (mut i32)))
+  (import "fixture" "binding" (global $binding (mut i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 32 |     discard()
-    global.get $effects
+    global.get $binding
     i32.const 1
     i32.add
-    global.set $effects
+    global.set $binding
     i32.const 0
     i32.const 0
     i32.const 0
     i32.const 0
     call $rt:release_spilled
     ;; 33 |     println(effects)
-    global.get $effects
+    global.get $binding
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[usize]"
+    call $"println[usize]"
   )
   (func $discard
     ;; 28 |     value := Value.Number(tick())
-    global.get $effects
+    global.get $binding
     i32.const 1
     i32.add
-    global.set $effects
+    global.set $binding
     i32.const 0
     i32.const 0
     i32.const 0
@@ -34,18 +34,18 @@
   )
   (func $"impl Drop for Guard.drop" (param $self i32)
     ;; 21 |         effects += 10
-    global.get $effects
+    global.get $binding
     i32.const 10
     i32.add
-    global.set $effects
+    global.set $binding
   )
   (func $tick (result i32)
     ;; 24 |     effects += 1
-    global.get $effects
+    global.get $binding
     i32.const 1
     i32.add
-    global.set $effects
+    global.set $binding
     ;; 25 |     effects
-    global.get $effects
+    global.get $binding
   )
 )

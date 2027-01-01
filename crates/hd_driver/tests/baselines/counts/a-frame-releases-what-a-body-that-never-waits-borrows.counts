@@ -13,7 +13,7 @@ struct Note:
 fn change!(n: *mut Note) -> usize:
     n.text = "m"
 > std/rt_tests.stage_case/change
->   release counted reference (overwritten)
+>   release string (overwritten)
 >   release *mut std.rt_tests.stage_case.Note (last use)
 > std/rt_tests.stage_case/change
 >   release *mut std.rt_tests.stage_case.Note (cancelled)
@@ -27,20 +27,20 @@ pub fn main!() -> void $ Console:
 > std/rt_tests.stage_case/main
 >   retain *mut std.rt_tests.stage_case.Note (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
-> std/rt_tests.stage_case/main
->   release counted reference (last use)
-> std/rt_tests.stage_case/main
 >   retain counted reference (stored)
+>   retain counted reference (stored)
+>   release counted reference (last use)
+> std/rt_tests.stage_case/main
+>   release counted reference (last use)
 > std/rt_tests.stage_case/main
 >   retain counted reference (stored)
     let (a, _) = join!(change(n), other())
 >   release counted reference (last use)
+>   release Suspend[usize] (last use)
+>   release Suspend[usize] (last use)
 >   release counted reference (last use)
 >   release Suspend[usize] (cancelled)
 >   release Suspend[usize] (cancelled)
->   release Suspend[usize] (last use)
->   release Suspend[usize] (last use)
     println("$a")
 >   release counted reference (last use)
 >   retain string (stored)

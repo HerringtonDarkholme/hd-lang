@@ -1,0 +1,108 @@
+# ways to a join that give it the same values are one way
+
+# The search of a table: no entry and the end of them both give 0. The loop has
+# one block that sets it, after the walk.
+export
+function w $found(w %n, w %any, w %want) {
+@start
+@loop
+	%i =w phi @start 0, @next %i1
+	%sum =w phi @start 0, @next %sum1
+	%more =w cultw %i, %n
+	jnz %more, @look, @end
+@look
+	jnz %any, @walk, @none
+@none
+	jmp @next
+@walk
+	%at =w phi @look %i, @on %at1
+	%left =w and %at, 7
+	%is =w ceqw %left, %want
+	jnz %is, @yes, @on
+@on
+	%at1 =w add %at, 1
+	%stop =w cugtw %at1, 40
+	jnz %stop, @out, @walk
+@out
+	jmp @next
+@yes
+	jmp @next
+@next
+	%r =w phi @none 0, @yes 1, @out 0
+	%sum1 =w add %sum, %r
+	%i1 =w add %i, 1
+	jmp @loop
+@end
+	ret %sum
+}
+
+# the one way whose second value differs stays
+export
+function w $apart(w %a, w %b) {
+@start
+	jnz %a, @x, @o1
+@o1
+	jmp @join
+@x
+	%c =w csltw %b, 10
+	jnz %c, @o2, @y
+@o2
+	jmp @join
+@y
+	%d =w csltw %b, 20
+	jnz %d, @o3, @z
+@o3
+	jmp @join
+@z
+	call $none(w %b)
+	ret 7
+@join
+	%p =w phi @o1 1, @o2 1, @o3 1
+	%q =w phi @o1 5, @o2 6, @o3 5
+	%r =w mul %q, %b
+	%s =w sub %r, %p
+	ret %s
+}
+
+# both arms of a jump are the same: no test is left
+export
+function w $arms(w %a, w %b, w %c) {
+@start
+	jnz %c, @test, @three
+@test
+	jnz %a, @one, @two
+@one
+	jmp @join
+@two
+	jmp @join
+@three
+	jmp @join
+@join
+	%r =w phi @one %b, @two %b, @three 3
+	ret %r
+}
+
+# >>> driver
+# extern int found(int, int, int), apart(int, int), arms(int, int, int);
+# int calls;
+# void none(int n) { calls += n; }
+# int main() {
+# 	if (found(9, 1, 3) != 9 || found(9, 0, 3) != 0 || found(9, 1, 8) != 0) return 1;
+# 	if (apart(0, 4) != 19 || apart(1, 4) != 23 || apart(1, 12) != 59) return 2;
+# 	if (apart(1, 30) != 7 || calls != 30) return 3;
+# 	if (arms(0, 8, 1) != 8 || arms(1, 9, 1) != 9 || arms(1, 9, 0) != 3) return 4;
+# 	return 0;
+# }
+# <<<
+# >>> code amd64
+# found 3 ^xor
+# apart 1 ^mov .*\$0x5,
+# apart 1 ^mov .*\$0x6,
+# arms 1 ^test
+# <<<
+# >>> code arm64
+# found 3 ^mov .*#0x0
+# apart 1 ^mov .*#0x5
+# apart 1 ^mov .*#0x6
+# arms 1 ^cbn?z
+# <<<

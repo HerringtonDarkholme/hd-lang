@@ -6,114 +6,102 @@
   (func $init.init
     ;; 8 |     Ok -> HttpStatus(200, phrase="OK")
     i32.const 16 ;; &HttpStatus.Ok.phrase
-    i32.const 40 ;; &"OK"
+    i32.const 52 ;; &"OK"
     i32.store $heap
     i32.const 16 ;; &HttpStatus.Ok.phrase
     i32.const 2
     i32.store $heap offset=4
     ;; 9 |     NotFound -> HttpStatus(404, phrase="Not Found")
     i32.const 24 ;; &HttpStatus.NotFound.phrase
-    i32.const 42 ;; &"Not Found"
+    i32.const 54 ;; &"Not Found"
     i32.store $heap
     i32.const 24 ;; &HttpStatus.NotFound.phrase
     i32.const 9
     i32.store $heap offset=4
     ;; 10 |     Busy -> HttpStatus(503, phrase="Busy", retryable=true)
     i32.const 32 ;; &HttpStatus.Busy.phrase
-    i32.const 51 ;; &"Busy"
+    i32.const 63 ;; &"Busy"
     i32.store $heap
     i32.const 32 ;; &HttpStatus.Busy.phrase
     i32.const 4
     i32.store $heap offset=4
   )
-  (func $phrase_of (param $s i32) (result i32 i32) (local $t0 i32)
+  (func $phrase_of (param $s i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 16 |     s.phrase
-    block
-      block
-        block
-          local.get $s
-          i32.eqz
-          br_if 0
-          local.get $s
-          i32.const 1
-          i32.eq
-          br_if 1
-          br 2
-        end
-        i32.const 16 ;; &HttpStatus.Ok.phrase
-        i32.load $heap
-        i32.const 16 ;; &HttpStatus.Ok.phrase
-        i32.load $heap offset=4
-        local.set $s
-        local.tee $t0
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $t0
-          call $retain
-        end
-        local.get $t0
-        local.get $s
-        return
-      end
-      i32.const 24 ;; &HttpStatus.NotFound.phrase
+    local.get $s
+    i32.eqz
+    if
+      i32.const 16 ;; &HttpStatus.Ok.phrase
       i32.load $heap
-      i32.const 24 ;; &HttpStatus.NotFound.phrase
+      local.tee $s
+      i32.const 16 ;; &HttpStatus.Ok.phrase
       i32.load $heap offset=4
-      local.set $s
-      local.tee $t0
+      local.set $t0
+      local.tee $t1
       global.get $heap_floor
       i32.ge_u
       if
-        local.get $t0
+        local.get $t1
         call $retain
       end
-      local.get $t0
       local.get $s
-      return
+      local.set $t1
+    else
+      local.get $s
+      i32.const 1
+      i32.eq
+      if
+        i32.const 24 ;; &HttpStatus.NotFound.phrase
+        i32.load $heap
+        local.tee $t0
+        i32.const 24 ;; &HttpStatus.NotFound.phrase
+        i32.load $heap offset=4
+        local.set $s
+        local.tee $t1
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t1
+          call $retain
+        end
+        local.get $t0
+        local.set $t1
+        local.get $s
+        local.set $t0
+      else
+        i32.const 32 ;; &HttpStatus.Busy.phrase
+        i32.load $heap
+        local.tee $s
+        i32.const 32 ;; &HttpStatus.Busy.phrase
+        i32.load $heap offset=4
+        local.set $t0
+        local.tee $t1
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t1
+          call $retain
+        end
+        local.get $s
+        local.set $t1
+      end
     end
-    i32.const 32 ;; &HttpStatus.Busy.phrase
-    i32.load $heap
-    i32.const 32 ;; &HttpStatus.Busy.phrase
-    i32.load $heap offset=4
-    local.set $s
-    local.tee $t0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t0
-      call $retain
-    end
+    local.get $t1
     local.get $t0
-    local.get $s
   )
   (func $phrase_len (param $s i32) (result i32)
     ;; 13 |     s.phrase.len()
-    block
-      block
-        block
-          block
-            local.get $s
-            i32.eqz
-            br_if 0
-            local.get $s
-            i32.const 1
-            i32.eq
-            br_if 1
-            br 2
-          end
-          i32.const 16 ;; &HttpStatus.Ok.phrase
-          local.set $s
-          br 2
-        end
-        i32.const 24 ;; &HttpStatus.NotFound.phrase
-        local.set $s
-        br 1
-      end
-      i32.const 32 ;; &HttpStatus.Busy.phrase
-      local.set $s
-    end
     local.get $s
+    i32.const 2
+    local.get $s
+    i32.const 2
+    i32.lt_u
+    select
+    i32.const 4
+    i32.mul
+    i32.const 40
+    i32.add
+    i32.load $heap
     i32.load $heap offset=4
   )
 )

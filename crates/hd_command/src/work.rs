@@ -63,10 +63,43 @@ fn count(bytes: usize) {
 /// peak. A setting from the environment (`MIMALLOC_DISALLOW_ARENA_ALLOC`)
 /// stands.
 ///
+/// On Linux it runs before the first allocation ([`FIRST`]), as an arena taken
+/// there stays, and keeps the first segment out of huge pages: a command that
+/// finds its answer in the cache fills little of each, and they took 5 MiB and
+/// 0.2 ms of a warm `hd check`'s 4.8 ms.
+///
 /// cost: one call a process; a system call per segment taken or given back.
-pub(crate) fn return_freed_memory() {
-    // `mi_option_disallow_arena_alloc` of the pinned `mimalloc.h`.
-    const DISALLOW_ARENA_ALLOC: std::ffi::c_int = 27;
+pub(crate) extern "C" fn return_freed_memory() {
+    #[cfg(target_os = "linux")]
+    #[allow(unsafe_code)]
+    // SAFETY: the declaration is that of `mimalloc.h`. The call does nothing
+    // after the first. It comes before the options, as it turns huge pages off
+    // for the process and its children where they are not allowed by then.
+    unsafe {
+        unsafe extern "C" {
+            fn mi_process_init();
+        }
+        mi_process_init();
+    }
+    #[cfg(target_os = "linux")]
+    set_option(ALLOW_THP, 0);
+    set_option(DISALLOW_ARENA_ALLOC, 1);
+}
+
+/// Has mimalloc ask for huge pages for the segments from here on: a heap past
+/// its first has use for them, and a cold check of `selfhost` takes 2% less
+/// time. `MIMALLOC_ALLOW_THP` stands.
+pub(crate) fn allow_huge_pages() {
+    set_option(ALLOW_THP, 1);
+}
+
+/// `mi_option_disallow_arena_alloc` of the pinned `mimalloc.h`.
+const DISALLOW_ARENA_ALLOC: std::ffi::c_int = 27;
+/// `mi_option_allow_thp` there.
+const ALLOW_THP: std::ffi::c_int = 37;
+
+/// Sets what `option` is where the environment says nothing.
+fn set_option(option: std::ffi::c_int, value: std::ffi::c_long) {
     #[allow(unsafe_code)]
     // SAFETY: the declaration is that of `mimalloc.h`, and the call sets a
     // number that the allocator reads at its next segment.
@@ -74,9 +107,18 @@ pub(crate) fn return_freed_memory() {
         unsafe extern "C" {
             fn mi_option_set_default(option: std::ffi::c_int, value: std::ffi::c_long);
         }
-        mi_option_set_default(DISALLOW_ARENA_ALLOC, 1);
+        mi_option_set_default(option, value);
     }
 }
+
+/// Rust's own start allocates before `main`, so the loader calls it.
+#[cfg(target_os = "linux")]
+#[allow(unsafe_code)]
+#[used]
+// SAFETY: the section holds the functions that run before `main`, each of this
+// type, and the one here calls mimalloc alone, which needs nothing of Rust's.
+#[unsafe(link_section = ".init_array")]
+static FIRST: extern "C" fn() = return_freed_memory;
 
 /// Turns the signal on when `HD_WORK` names a file, and returns the file.
 pub(crate) fn start() -> Option<std::ffi::OsString> {

@@ -20,9 +20,39 @@ pub trait Host {
     fn hash_seed(&mut self) -> u64;
 }
 
-/// Why an instance stopped before its end, as the payload of an unwinding
-/// panic, which frees nothing that the instance owns but its stack.
-pub struct Stopped(pub String);
+/// The two results of a function.
+#[repr(C)]
+pub struct Two<A, B>(pub A, pub B);
+
+/// An entry of a stage, of the heap's address and a number.
+///
+/// On x86-64 it has the calls of its System V ABI on Windows too, for which
+/// [`enter`] has to keep six registers alone, and `rustc` the others that
+/// Windows wants kept.
+#[cfg(target_arch = "x86_64")]
+pub type Entry = unsafe extern "sysv64" fn(*mut u8, u32) -> u32;
+#[cfg(not(target_arch = "x86_64"))]
+pub type Entry = unsafe extern "C" fn(*mut u8, u32) -> u32;
+
+/// Defines the [`Entry`] `$name`.
+#[cfg(target_arch = "x86_64")]
+#[macro_export]
+macro_rules! entry {
+    ($name:ident, |$heap:ident, $number:pat_param| $body:expr) => {
+        unsafe extern "sysv64" fn $name($heap: *mut u8, $number: u32) -> u32 {
+            unsafe { $body }
+        }
+    };
+}
+#[cfg(not(target_arch = "x86_64"))]
+#[macro_export]
+macro_rules! entry {
+    ($name:ident, |$heap:ident, $number:pat_param| $body:expr) => {
+        unsafe extern "C" fn $name($heap: *mut u8, $number: u32) -> u32 {
+            unsafe { $body }
+        }
+    };
+}
 
 /// A translated stage.
 pub struct Stage {
@@ -38,9 +68,9 @@ pub struct Stage {
     pub data: &'static [(u32, &'static [u8])],
     /// Gives the globals of a zeroed context their first values.
     pub start: unsafe fn(*mut u8),
-    pub init: unsafe fn(*mut u8),
-    /// Runs its task 0, which is `main`, and gives its status.
-    pub poll: unsafe fn(*mut u8, u32) -> u32,
+    pub init: Entry,
+    /// Runs a task, of which 0 is `main`, and gives its status.
+    pub poll: Entry,
 }
 
 /// What each stage's context has first.
@@ -60,6 +90,10 @@ pub struct Base {
     pub commit: fn(*mut u8, usize) -> bool,
     /// What the stage wrote to standard error.
     pub error: String,
+    /// Why the stage stopped before its end.
+    pub stopped: Option<String>,
+    /// The stack of the [`enter`] that runs the stage.
+    pub back: usize,
 }
 
 const PAGE: usize = 1 << 16;
@@ -74,7 +108,7 @@ impl Base {
     /// (`lib/std/rt/alloc.hd`): it reads its table's page before it writes it,
     /// that first one, and of no other what it has not written. Its blocks
     /// are never zeroed, as they may have been other blocks before.
-    pub fn grow(&mut self, more: u32, memory: usize) -> u32 {
+    pub extern "C" fn grow(&mut self, more: u32, memory: usize) -> u32 {
         let had = self.pages[memory];
         let Some(now) = had.checked_add(more).filter(|now| *now <= MOST) else {
             return u32::MAX;
@@ -116,7 +150,7 @@ impl Base {
         if bytes.len() > had {
             let more = u32::try_from((bytes.len() - had).div_ceil(PAGE)).unwrap_or(u32::MAX);
             if self.grow(more, 1) == u32::MAX {
-                stop("no memory for the exchange buffer");
+                unsafe { stop(self, "no memory for the exchange buffer".to_owned()) }
             }
         }
         unsafe { bytes.as_ptr().copy_to_nonoverlapping(self.exchange, bytes.len()) };
@@ -124,30 +158,138 @@ impl Base {
     }
 }
 
+/// Runs `entry` with `number`, and gives its result or why it stopped.
+///
+/// A stop goes straight back here ([`stop`]), past the frames of the stage.
+/// They own nothing outside the stage's memory, so there is nothing to unwind
+/// in them, and the stages have no tables to do it by: for 30,000 functions
+/// those were 5% of `hd`. Of `rt.rs` a stop passes only the two conversions of
+/// a text's case, whose text it leaks where there is no memory left for it.
+///
+/// Prior art: Wasmtime left a trap so, by `longjmp`.
+///
+/// # Safety
+/// `c` is the context of a stage's instance, which `entry` is of.
+pub unsafe fn run(c: *mut Base, entry: Entry, number: u32) -> Result<u32, String> {
+    unsafe {
+        let outer = (*c).back;
+        let result = enter((*c).heap, number, entry, &raw mut (*c).back);
+        (*c).back = outer;
+        (*c).stopped.take().map_or(Ok(result), Err)
+    }
+}
+
+/// Calls `entry(heap, number)`. It leaves the stack in `back`, for [`leave`]
+/// to go back to.
+#[cfg(target_arch = "x86_64")]
+#[unsafe(naked)]
+unsafe extern "sysv64" fn enter(heap: *mut u8, number: u32, entry: Entry, back: *mut usize) -> u32 {
+    std::arch::naked_asm!(
+        "push rbp\npush rbx\npush r12\npush r13\npush r14\npush r15",
+        // A call starts at a multiple of 16.
+        "push rcx",
+        "mov [rcx], rsp",
+        "call rdx",
+        "pop rcx",
+        "pop r15\npop r14\npop r13\npop r12\npop rbx\npop rbp",
+        "ret",
+    )
+}
+
+/// Returns from the [`enter`] that left its stack at `back`.
+#[cfg(target_arch = "x86_64")]
+#[unsafe(naked)]
+unsafe extern "sysv64" fn leave(back: usize) -> ! {
+    std::arch::naked_asm!(
+        "mov rsp, rdi",
+        "xor eax, eax",
+        "pop rcx",
+        "pop r15\npop r14\npop r13\npop r12\npop rbx\npop rbp",
+        "ret",
+    )
+}
+
+#[cfg(target_arch = "aarch64")]
+macro_rules! restore {
+    () => {
+        "ldp x19, x20, [sp]
+        ldp x21, x22, [sp, 16]
+        ldp x23, x24, [sp, 32]
+        ldp x25, x26, [sp, 48]
+        ldp x27, x28, [sp, 64]
+        ldp x29, x30, [sp, 80]
+        ldp d8, d9, [sp, 96]
+        ldp d10, d11, [sp, 112]
+        ldp d12, d13, [sp, 128]
+        ldp d14, d15, [sp, 144]
+        add sp, sp, 160
+        ret"
+    };
+}
+
+#[cfg(target_arch = "aarch64")]
+#[unsafe(naked)]
+unsafe extern "C" fn enter(heap: *mut u8, number: u32, entry: Entry, back: *mut usize) -> u32 {
+    std::arch::naked_asm!(
+        "sub sp, sp, 160
+        stp x19, x20, [sp]
+        stp x21, x22, [sp, 16]
+        stp x23, x24, [sp, 32]
+        stp x25, x26, [sp, 48]
+        stp x27, x28, [sp, 64]
+        stp x29, x30, [sp, 80]
+        stp d8, d9, [sp, 96]
+        stp d10, d11, [sp, 112]
+        stp d12, d13, [sp, 128]
+        stp d14, d15, [sp, 144]
+        mov x9, sp
+        str x9, [x3]
+        blr x2",
+        restore!(),
+    )
+}
+
+#[cfg(target_arch = "aarch64")]
+#[unsafe(naked)]
+unsafe extern "C" fn leave(back: usize) -> ! {
+    std::arch::naked_asm!("mov sp, x0", "mov w0, 0", restore!())
+}
+
+/// Ends the stage's run, which [`run`] then gives `why` for. The caller owns
+/// nothing that is left to drop.
+///
+/// # Safety
+/// The stage of the context `c` runs on this stack, in [`run`].
 #[cold]
 #[inline(never)]
-pub fn stop(why: impl Into<String>) -> ! {
-    std::panic::resume_unwind(Box::new(Stopped(why.into())))
+pub unsafe fn stop(c: *mut Base, why: String) -> ! {
+    unsafe {
+        (*c).stopped = Some(why);
+        leave((*c).back)
+    }
 }
 
 /// A trap, by what it did. After a panic's `unreachable`, the stage's own
 /// report says more.
 #[cold]
 #[inline(never)]
-pub fn trap(what: &'static str) -> ! {
-    stop(what)
+pub unsafe extern "C" fn trap(c: *mut Base, what: &'static str) -> ! {
+    unsafe { stop(c, what.to_owned()) }
 }
 
-fn done<T>(result: Result<T, String>) -> T {
-    result.unwrap_or_else(|why| stop(why))
+unsafe fn done<T>(c: *mut Base, result: Result<T, String>) -> T {
+    match result {
+        Ok(value) => value,
+        Err(why) => unsafe { stop(c, why) },
+    }
 }
 
 /// The imports, by name. The arguments and results of a package's call cross
 /// in the exchange buffer as LEB128 (`crates/hd_host/DESIGN.md`
 /// §17.3), and a lent list as its address and length.
-pub unsafe fn import_ask(c: *mut Base, at: u32, length: u32) -> u32 {
+pub unsafe extern "C" fn import_ask(c: *mut Base, at: u32, length: u32) -> u32 {
     let base = unsafe { &mut *c };
-    let mut left = done(unsafe { (*base.host).ask(base.lent(at, length)) });
+    let mut left = unsafe { done(c, (*base.host).ask(base.lent(at, length))) };
     let (mut bytes, mut count) = ([0u8; 10], 0);
     loop {
         bytes[count] = (left & 127) as u8;
@@ -162,15 +304,15 @@ pub unsafe fn import_ask(c: *mut Base, at: u32, length: u32) -> u32 {
     }
 }
 
-pub unsafe fn import_answer(c: *mut Base, at: u32, length: u32) {
+pub unsafe extern "C" fn import_answer(c: *mut Base, at: u32, length: u32) {
     let base = unsafe { &mut *c };
     let into = unsafe {
         std::slice::from_raw_parts_mut(base.heap.add(at as usize), length as usize)
     };
-    done(unsafe { (*base.host).answer(into) });
+    unsafe { done(c, (*base.host).answer(into)) };
 }
 
-pub unsafe fn import_bytes(c: *mut Base, at: u32, length: u32, _arguments: u32) {
+pub unsafe extern "C" fn import_bytes(c: *mut Base, at: u32, length: u32, _arguments: u32) {
     let column = unsafe { (*c).lent(at, length) };
     let base = unsafe { &mut *c };
     let (mut tag, mut shift, mut at) = (0u32, 0, 0);
@@ -182,39 +324,39 @@ pub unsafe fn import_bytes(c: *mut Base, at: u32, length: u32, _arguments: u32) 
         }
         (shift, at) = (shift + 7, at + 1);
         if shift > 28 {
-            stop("a column's tag is no 32-bit number");
+            unsafe { trap(c, "a column's tag is no 32-bit number") }
         }
     }
-    done(unsafe { (*base.host).give(tag, column) });
+    unsafe { done(c, (*base.host).give(tag, column)) };
 }
 
-pub unsafe fn import_string_lower(c: *mut Base, length: u32) -> u32 {
+pub unsafe extern "C" fn import_string_lower(c: *mut Base, length: u32) -> u32 {
     unsafe {
         let text = (*c).text(length).to_lowercase();
         (*c).put(text.as_bytes())
     }
 }
 
-pub unsafe fn import_string_upper(c: *mut Base, length: u32) -> u32 {
+pub unsafe extern "C" fn import_string_upper(c: *mut Base, length: u32) -> u32 {
     unsafe {
         let text = (*c).text(length).to_uppercase();
         (*c).put(text.as_bytes())
     }
 }
 
-pub unsafe fn import_hash_seed(c: *mut Base) -> u64 {
+pub unsafe extern "C" fn import_hash_seed(c: *mut Base) -> u64 {
     unsafe { (*(*c).host).hash_seed() }
 }
 
 /// Whether a path is written as Windows has it.
-pub unsafe fn import_path_is_windows(_c: *mut Base) -> u32 {
+pub unsafe extern "C" fn import_path_is_windows(_c: *mut Base) -> u32 {
     u32::from(cfg!(windows))
 }
 
 /// A panic's report follows on standard error, and then a trap.
-pub unsafe fn import_panic(_c: *mut Base) {}
+pub unsafe extern "C" fn import_panic(_c: *mut Base) {}
 
-pub unsafe fn import_stderr(c: *mut Base, length: u32) {
+pub unsafe extern "C" fn import_stderr(c: *mut Base, length: u32) {
     unsafe {
         let text = (*c).text(length);
         let _ = (*c).error.write_str(&text);
@@ -241,10 +383,15 @@ impl Slot {
 
 /// The function in slot `at` of `table`, whose type is `ty`.
 #[inline(always)]
-pub fn slot<const N: usize>(table: &'static [Slot; N], at: u32, ty: u32) -> *const () {
+pub unsafe fn slot<const N: usize>(
+    table: &'static [Slot; N],
+    at: u32,
+    ty: u32,
+    c: *mut Base,
+) -> *const () {
     match table.get(at as usize) {
         Some(slot) if slot.ty == ty => slot.function,
-        _ => trap("it called a slot of the table that has no such function"),
+        _ => unsafe { trap(c, "it called a slot of the table that has no such function") },
     }
 }
 
@@ -253,10 +400,10 @@ const DIVIDED: &str = "it divided by zero, or past the largest number";
 macro_rules! divisions {
     ($($name:ident, $bits:ty, $as:ty, $operation:ident;)*) => {$(
         #[inline(always)]
-        pub fn $name(a: $bits, b: $bits) -> $bits {
+        pub unsafe fn $name(a: $bits, b: $bits, c: *mut Base) -> $bits {
             match (a as $as).$operation(b as $as) {
                 Some(value) => value as $bits,
-                None => trap(DIVIDED),
+                None => unsafe { trap(c, DIVIDED) },
             }
         }
     )*};
@@ -273,14 +420,14 @@ divisions! {
 
 /// The remainder of the least number by -1 is 0, where the quotient traps.
 #[inline(always)]
-pub fn rem_i32(a: u32, b: u32) -> u32 {
-    if b == 0 { trap(DIVIDED) }
+pub unsafe fn rem_i32(a: u32, b: u32, c: *mut Base) -> u32 {
+    if b == 0 { unsafe { trap(c, DIVIDED) } }
     (a as i32).wrapping_rem(b as i32) as u32
 }
 
 #[inline(always)]
-pub fn rem_i64(a: u64, b: u64) -> u64 {
-    if b == 0 { trap(DIVIDED) }
+pub unsafe fn rem_i64(a: u64, b: u64, c: *mut Base) -> u64 {
+    if b == 0 { unsafe { trap(c, DIVIDED) } }
     (a as i64).wrapping_rem(b as i64) as u64
 }
 

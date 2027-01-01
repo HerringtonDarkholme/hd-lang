@@ -10,242 +10,150 @@
     local.get $r.2
     call $"release_value[Result[string, LoadErr]]"
   )
-  (func $area (param $s i32) (result f64) (local $a i32) (local $r f64) (local $h f64) (local $b i32) (local $t0 i64)
-    ;; 18 |     match s:
-    block
-      block
-        block
-          block
-            block
-              block
+  (func $area (param $s i32) (result f64) (local $b i32) (local $a i32) (local $t0 i64) (local $h f64) (local $w f64)
     ;; 19 |         .Circle(r) => 3.0 * r * r
-                local.get $s
-                i32.load $heap
-                local.set $a
-                block
-                  block
-                    block
-                      block
-                        local.get $a
-                        i32.eqz
-                        br_if 0
-                        local.get $a
-                        i32.const 1
-                        i32.eq
-                        br_if 1
-                        local.get $a
-                        i32.const 2
-                        i32.eq
-                        br_if 2
-                        br 7
-                      end
-                      local.get $s
-                      f64.load $heap offset=8
-                      local.set $r
-                      br 3
-                    end
+    local.get $s
+    i32.load $heap
+    local.tee $a
+    i32.eqz
+    if
+      local.get $s
+      f64.load $heap offset=8
+      local.set $w
+      f64.const 0x1.8p+1
+      local.get $w
+      f64.mul
+      local.get $w
+      f64.mul
+    ;; 18 |     match s:
+      local.set $w
+    ;; 19 |         .Circle(r) => 3.0 * r * r
+    else
+      local.get $a
+      i32.const 2
+      i32.lt_u
+      if
     ;; 20 |         .Rect(w, h) => w * h
-                    local.get $s
-                    f64.load $heap offset=8
-                    local.set $r
-                    local.get $s
-                    f64.load $heap offset=16
-                    local.set $h
+        local.get $s
+        f64.load $heap offset=8
+        local.set $w
+        local.get $s
+        f64.load $heap offset=16
+        local.set $h
+        local.get $w
+        local.get $h
+        f64.mul
+    ;; 18 |     match s:
+        local.set $w
     ;; 19 |         .Circle(r) => 3.0 * r * r
-                    br 3
-                  end
+      else
+        local.get $a
+        i32.const 2
+        i32.eq
+        if
     ;; 21 |         .Tri(a, b, c) => f64(a + b + c)
-                  local.get $s
-                  i32.load $heap offset=4
-                  local.set $a
-                  local.get $s
-                  i32.load $heap offset=8
-                  local.set $b
-                  local.get $s
-                  i32.load $heap offset=12
-                  local.set $s
-    ;; 19 |         .Circle(r) => 3.0 * r * r
-                  br 3
-                end
-    ;; 18 |     match s:
-                unreachable
-              end
-    ;; 19 |         .Circle(r) => 3.0 * r * r
-              f64.const 0x1.8p+1
-              local.get $r
-              f64.mul
-              local.get $r
-              f64.mul
-    ;; 18 |     match s:
-              local.set $h
-              br 3
-            end
-    ;; 20 |         .Rect(w, h) => w * h
-            local.get $r
-            local.get $h
-            f64.mul
-    ;; 18 |     match s:
-            local.set $h
-            br 2
-          end
-    ;; 21 |         .Tri(a, b, c) => f64(a + b + c)
+          local.get $s
+          i32.load $heap offset=4
+          local.set $a
+          local.get $s
+          i32.load $heap offset=8
+          local.set $b
+          local.get $s
+          i32.load $heap offset=12
+          local.set $s
           local.get $a
           i64.extend_i32_s
           local.get $b
           i64.extend_i32_s
           i64.add
           local.tee $t0
-          i64.const 2147483647
-          i64.gt_s
+          i32.wrap_i64
+          local.tee $a
+          i64.extend_i32_s
           local.get $t0
-          i64.const -2147483648
-          i64.lt_s
-          i32.or
+          i64.ne
           if
             call $rt:panic
             unreachable
           end
-          local.get $t0
-          i32.wrap_i64
+          local.get $a
           i64.extend_i32_s
           local.get $s
           i64.extend_i32_s
           i64.add
           local.tee $t0
-          i64.const 2147483647
-          i64.gt_s
+          i32.wrap_i64
+          local.tee $s
+          i64.extend_i32_s
           local.get $t0
-          i64.const -2147483648
-          i64.lt_s
-          i32.or
+          i64.ne
           if
             call $rt:panic
             unreachable
           end
-          local.get $t0
-          i32.wrap_i64
+          local.get $s
           f64.convert_i32_s
     ;; 18 |     match s:
-          local.set $h
-          br 1
-        end
-        f64.const 0x0p+0
-        local.set $h
-        br 0
-      end
-    end
-    local.get $h
-  )
-  (func $is_some (param $v i32) (result i32)
-    ;; 43 |     match v:
-    local.get $v
-    ;; 44 |         .Some(_) => true
-    i32.const 0
-    i32.ne
-  )
-  (func $code_of (param $r i32) (result i32)
-    ;; 35 |     match r:
-    block
-      block
-        block
-    ;; 36 |         .Ok(_) => 0
-          local.get $r
-          i32.load $heap
-          i32.eqz
-          br_if 0
-    ;; 37 |         .Err(e) => e.code
-          local.get $r
-          i32.load $heap offset=8
-          local.set $r
-    ;; 36 |         .Ok(_) => 0
-          br 1
-    ;; 35 |     match r:
-          unreachable
-        end
-        i32.const 0
-        return
-      end
-    end
-    local.get $r
-  )
-  (func $width (param $s i32) (result f64) (local $w f64)
-    ;; 25 |     match s:
-    block
-      block
-        block
-    ;; 26 |         .Rect(w, _) => w
-          local.get $s
-          i32.load $heap
-          i32.const 1
-          i32.eq
-          i32.eqz
-          br_if 1
-          local.get $s
-          f64.load $heap offset=8
           local.set $w
-          br 0
-    ;; 25 |     match s:
-          unreachable
+        else
+          f64.const 0x0p+0
+          local.set $w
         end
-        br 1
       end
     end
     local.get $w
   )
-  (func $bump (param $s i32) (local $t1 i32) (local $t0 f64)
-    ;; 30 |     match s:
-    block
-      block
-        block
-          block
+  (func $is_some (param $v i32) (result i32)
+    ;; 44 |         .Some(_) => true
+    local.get $v
+    i32.const 0
+    i32.ne
+  )
+  (func $code_of (param $r i32) (result i32) (local $t0 i32)
+    ;; 36 |         .Ok(_) => 0
+    local.get $r
+    i32.load $heap
+    i32.eqz
+    if
+    ;; 37 |         .Err(e) => e.code
+    else
+      local.get $r
+      i32.load $heap offset=8
+    ;; 35 |     match r:
+      local.set $t0
+    end
+    local.get $t0
+  )
+  (func $width (param $s i32) (result f64) (local $w f64)
+    ;; 26 |         .Rect(w, _) => w
+    local.get $s
+    i32.load $heap
+    i32.const 1
+    i32.eq
+    if
+      local.get $s
+      f64.load $heap offset=8
+    ;; 25 |     match s:
+      local.set $w
+    end
+    local.get $w
+  )
+  (func $bump (param $s i32)
     ;; 31 |         .Tri(a, _, _) => a += 1
-            local.get $s
-            i32.load $heap
-            local.get $s
-            i32.load $heap offset=4
-            local.get $s
-            i32.load $heap offset=8
-            local.get $s
-            f64.load $heap offset=8
-            local.get $s
-            i32.load $heap offset=12
-            local.get $s
-            f64.load $heap offset=16
-            local.set $t0
-            local.set $t1
-            local.set $t0
-            local.set $t1
-            local.set $t1
-            i32.const 2
-            i32.eq
-            if
-              local.get $s
-              i32.load $heap offset=4
-              local.set $s
-              br 1
-            else
-              br 2
-            end
-    ;; 30 |     match s:
-            unreachable
-          end
-    ;; 31 |         .Tri(a, _, _) => a += 1
-          local.get $s
-          i32.const 2147483646
-          i32.gt_s
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $s
-          i32.const 1
-          i32.add
-          local.set $s
-    ;; 30 |     match s:
-          br 1
-        end
-        br 0
+    local.get $s
+    i32.load $heap
+    i32.const 2
+    i32.eq
+    if
+      local.get $s
+      i32.load $heap offset=4
+      i32.const 2147483646
+      i32.gt_s
+      if
+        call $rt:panic
+        unreachable
       end
+    ;; 30 |     match s:
     end
   )
 )

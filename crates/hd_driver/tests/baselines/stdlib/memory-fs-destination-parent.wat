@@ -17,7 +17,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $files i32) (local $t3 i32) (local $t2 i32) (local $t0 i32)
+  (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $files i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 9 |     files := MemoryFs::new()
     global.get $stack
     global.get $stack_limit
@@ -33,94 +33,63 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      call $"impl MemoryFs.new"
-      i32.const 0
-      local.set $t1
+    call $"impl MemoryFs.new"
+    local.tee $files
     ;; 10 |     println(files.write_text!(Path("missing/f"), "value").is_err())
-      local.tee $t1
-      i32.const 0
-      local.set $files
-      i32.const 4188 ;; &"missing/f"
-      i32.const 9
-      local.set $files
-      local.set $files
-      i32.const 4188 ;; &"missing/f"
-      i32.const 9
-      i32.const 4197 ;; &"value"
-      i32.const 5
-      call $"impl FsWrite for MemoryFs.write_text"
-      local.set $t2
-      local.set $t3
-      i32.const 0
-      local.tee $files
-      local.set $files
-      local.set $files
-      local.get $t1
-      call $rt:release_known
-      i32.const 0
-      local.set $t1
+    i32.const 4168 ;; &"missing/f"
+    i32.const 9
+    i32.const 4177 ;; &"value"
+    i32.const 5
+    call $"impl FsWrite for MemoryFs.write_text"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.get $files
+    call $rt:release_known
     ;; 9 |     files := MemoryFs::new()
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    ;; 10 |     println(files.write_text!(Path("missing/f"), "value").is_err())
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T, E] Result[T, E].is_err[(), std.fs.FsError]"
+    local.set $t1
+    i32.const 1
+    if
       local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
+      i32.load $heap offset=8
       i32.const 8
-      i32.add
-      local.tee $t1
-    ;; 10 |     println(files.write_text!(Path("missing/f"), "value").is_err())
-      local.get $files
-      i32.store $heap
-      local.get $t1
-      local.get $t3
-      i32.store $heap offset=4
-      local.get $t1
-      local.get $t2
-      i32.store $heap offset=8
-      i32.const 0
-      local.tee $files
-      local.tee $t3
-      local.set $t2
-      local.get $t1
-      call $"impl[T, E] Result[T, E].is_err[(), std.fs.FsError]"
-      local.set $files
-      i32.const 0
-      local.set $t2
-      local.get $t1
+      i32.lt_u
       if
-        local.get $t1
-        i32.load $heap
-        local.set $t2
-        local.get $t1
-        i32.load $heap offset=4
-        local.set $t3
-        local.get $t1
+        local.get $t0
         i32.load $heap offset=8
-        local.set $t1
-        local.get $t2
-        i32.const 8
-        i32.lt_u
-        if
-          local.get $t2
-          local.get $t3
-          local.get $t1
-          call $"release_value[Result[(), std.fs.FsError]]"
-        end
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $t0
+        i32.load $heap offset=16
+        call $"release_value[Result[(), std.fs.FsError]]"
       end
-      i32.const 0
-      local.set $t1
-      local.get $files
-      local.get $provider0
-      local.get $provider0.vtable
-      call $"println[bool]"
-    ;; 9 |     files := MemoryFs::new()
     end
-    i32.const 0
+    local.get $t1
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[bool]"
+    ;; 9 |     files := MemoryFs::new()
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
-    drop
   )
   (func $main.poll (param $t0 i32) (result i32) (local $t1 i32)
     ;; 9 |     files := MemoryFs::new()
@@ -207,93 +176,37 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $"impl MemoryFs.missing_parent" (param $t4 i32) (param $t0 i32) (param $t1 i32) (param $t5 i32) (param $t6 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32)
-    block
+  (func $"impl MemoryFs.missing_parent" (param $t3 i32) (param $t0 i32) (param $t1 i32) (param $t4 i32) (param $t5 i32) (result i32 i32 i32) (local $t2 i32)
     ;; (no span)
+    local.get $t0
+    local.get $t1
+    call $parent
+    local.set $t0
+    local.tee $t1
+    local.set $t2
+    local.get $t1
+    if
+      local.get $t2
+      local.get $t0
+      call $memory_key
+      local.set $t1
+      local.set $t0
+      local.get $t3
       local.get $t0
       local.get $t1
-      local.set $t2
-      local.set $t3
-      i32.const 0
-      local.set $t0
-      i32.const 0
-      local.set $t1
-      local.get $t3
-      local.get $t2
-      call $parent
-      local.set $t0
-      local.set $t1
-      block
-        block
-          block
-            local.get $t1
-            if
-              local.get $t1
-              local.get $t0
-              local.set $t2
-              local.set $t3
-              i32.const 0
-              local.set $t1
-              i32.const 0
-              local.set $t0
-              i32.const 24
-              local.set $t1
-              br 1
-            else
-              br 2
-            end
-            unreachable
-          end
-          local.get $t3
-          local.get $t2
-          local.set $t0
-          local.set $t1
-          i32.const 0
-          local.set $t3
-          i32.const 0
-          local.set $t2
-          local.get $t1
-          local.get $t0
-          call $memory_key
-          local.set $t0
-          local.set $t1
-          local.get $t4
-          local.get $t1
-          local.get $t0
-          call $"impl MemoryFs.dir_at"
-          i32.eqz
-          if
-            local.get $t5
-            local.get $t6
-            local.set $t4
-            local.set $t0
-            i32.const 0
-            local.set $t5
-            i32.const 0
-            local.set $t6
-            i32.const 0
-            local.set $t1
-            br 3
-          end
-          br 1
-        end
-        br 0
+      call $"impl MemoryFs.dir_at"
+      i32.eqz
+      if
+        i32.const 0
+        local.get $t4
+        local.get $t5
+        return
       end
-      local.get $t5
-      call $rt:release_ref
-      i32.const 0
-      local.set $t5
-      i32.const 0
-      local.set $t6
-      i32.const 8
-      i32.const 0
-      i32.const 0
-      local.set $t4
-      local.set $t0
-      local.set $t1
     end
-    local.get $t1
-    local.get $t0
     local.get $t4
+    call $rt:release_ref
+    i32.const 8
+    i32.const 0
+    i32.const 0
   )
 )

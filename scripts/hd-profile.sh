@@ -8,8 +8,12 @@
 #                                  part of the stages, stages.profdata, for
 #                                  `cargo install` (crates/hd_native/codegen).
 #                                  A cold check takes a fifth less time.
-#   RUSTFLAGS="-Cprofile-use=$PWD/target/profile/hd.profdata" cargo build \
-#     --profile dist -p hd_command --features dist --target TARGET
+#   RUSTFLAGS="-Cprofile-use=$PWD/target/profile/hd.profdata" cargo rustc \
+#     --profile dist -p hd_command --features dist --bin hd --target TARGET \
+#     -- $(bash scripts/hd-profile.sh --flags TARGET)
+#
+#   bash scripts/hd-profile.sh --flags TARGET    the flags that keep a release
+#                                  small, for its last step alone
 #
 #   bash scripts/hd-profile.sh --stages    CI's: writes stages.profdata
 #                                  alone, of the stages as CI's Linux tests
@@ -30,9 +34,35 @@
 # `hd_native` are those of any other build, and three minutes of its runs.
 set -euo pipefail
 root="$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)"
-[[ $# -eq 0 || "$*" == --stages ]] || { echo "hd-profile.sh: it takes --stages or nothing" >&2; exit 1; }
+[[ $# -eq 0 || "$*" == --stages || ($# -eq 2 && "$1" == --flags) ]] ||
+  { echo "hd-profile.sh: it takes --stages, --flags TARGET or nothing" >&2; exit 1; }
 cd "$root"
 out="$root/target/profile"
+
+# With a profile, LLVM copies a function into its busy callers of up to ten
+# times the usual size. Between the crates, which ThinLTO does while it links
+# `hd`, most of that gained nothing: these limits take about 4 MB of 52 off
+# `hd`, and its speed stays (2027-01-01, #3384). It copies fewer and smaller
+# functions from one crate to another, and into a busy call. They are for that
+# step alone: a check took 16% more time where each crate was compiled with
+# them too.
+if [[ "${1-}" == --flags ]]; then
+  llvm="-import-instr-limit=10 -import-hot-multiplier=30 -inline-threshold=50 -hot-callsite-threshold=500"
+  link=""
+  case "$2" in
+    # The blocks of a busy function that hardly run move behind all of them.
+    # The linker is LLVM's here, which keeps equal functions once and the busy
+    # ones together.
+    x86_64-unknown-linux-gnu)
+      llvm+=" -enable-split-machine-functions"
+      link="-Clink-arg=-Wl,--icf=all -Clink-arg=-Wl,-z,keep-text-section-prefix" ;;
+  esac
+  # shellcheck disable=SC2086 # flags are words
+  printf -- '-Cllvm-args=%s ' $llvm
+  echo "$link"
+  exit
+fi
+
 target="$(rustc -vV | sed -n 's/^host: //p')"
 merge="$(rustc --print target-libdir)/../bin/llvm-profdata"
 [[ -x "$merge" ]] || rustup component add llvm-tools
@@ -71,6 +101,7 @@ cd "$out/work"
 "$hd" check
 "$hd" build src/bin/front_stage.hd
 "$hd" build --release --format wasm src/bin/opt_stage.hd
+"$hd" build --release --format native src/bin/opt_stage.hd
 "$merge" merge -o "$out/hd.profdata" "$out"/raw/*.profraw
 # The names of the stages' functions hold the names of their crates. In the
 # format before this LLVM's, so that the oldest `rustc` that builds hd reads it:

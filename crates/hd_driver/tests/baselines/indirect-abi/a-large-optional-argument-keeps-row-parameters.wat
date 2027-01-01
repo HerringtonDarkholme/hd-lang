@@ -8,39 +8,35 @@
   (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t1 i64)
     ;; ...
-    block
-      ;; ...
     ;; 27 |     println("${finish(opts)}")
-      local.get $provider0
-      local.get $provider0.vtable
-      call $finish
-      local.tee $t0
-      call $"impl StringBuilder.signed_width"
-      local.tee $t1
-      local.set $t2
-      i32.const 0
-      local.get $t2
-      i32.add
-      call $"impl StringBuilder.value_new"
-      local.set $t2
-      local.tee $t3
-      local.tee $t4
-      call $retain
-      local.get $t4
-      local.get $t2
-      call $"impl StringBuilder.value_at"
-      i32.const 0
-      local.get $t0
-      local.get $t1
-      call $"impl StringBuilder.room_signed"
-      local.get $t3
-      local.get $t2
-      local.get $provider0
-      local.get $provider0.vtable
-      call $"println[string]"
-    end
+    local.get $t0
+    local.get $provider0
+    local.get $provider0.vtable
+    call $finish
+    local.tee $t1
+    call $"impl StringBuilder.signed_width"
+    local.set $t2
+    i32.const 0
+    local.get $t2
+    i32.add
+    call $"impl StringBuilder.value_new"
+    local.set $t3
+    local.tee $t4
+    call $retain
+    local.get $t4
+    local.get $t3
+    call $"impl StringBuilder.value_at"
+    i32.const 0
+    local.get $t1
+    local.get $t2
+    call $"impl StringBuilder.room_signed"
+    local.get $t4
+    local.get $t3
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[string]"
     ;; ...
   )
 )
@@ -53,39 +49,35 @@
   (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t1 i64)
     ;; ...
-    block
-      ;; ...
     ;; 27 |     println("${finish(opts)}")
-      local.get $provider0
-      local.get $provider0.vtable
-      call $finish
-      local.tee $t0
-      call $"impl StringBuilder.signed_width"
-      local.tee $t1
-      local.set $t2
-      i32.const 0
-      local.get $t2
-      i32.add
-      call $"impl StringBuilder.value_new"
-      local.set $t2
-      local.tee $t3
-      local.tee $t4
-      call $retain
-      local.get $t4
-      local.get $t2
-      call $"impl StringBuilder.value_at"
-      i32.const 0
-      local.get $t0
-      local.get $t1
-      call $"impl StringBuilder.room_signed"
-      local.get $t3
-      local.get $t2
-      local.get $provider0
-      local.get $provider0.vtable
-      call $"println[string]"
-    end
+    local.get $t0
+    local.get $provider0
+    local.get $provider0.vtable
+    call $finish
+    local.tee $t1
+    call $"impl StringBuilder.signed_width"
+    local.set $t2
+    i32.const 0
+    local.get $t2
+    i32.add
+    call $"impl StringBuilder.value_new"
+    local.set $t3
+    local.tee $t4
+    call $retain
+    local.get $t4
+    local.get $t3
+    call $"impl StringBuilder.value_at"
+    i32.const 0
+    local.get $t1
+    local.get $t2
+    call $"impl StringBuilder.room_signed"
+    local.get $t4
+    local.get $t3
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[string]"
     ;; ...
   )
 )
@@ -95,51 +87,49 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $at i32) (local $remaining i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $result.0 i32) (local $at i32) (local $result.1 i32) (local $remaining i64)
     ;; ...
     ;; 27 |     println("${finish(opts)}")
     i64.const 0
     call $unsigned_width
     local.tee $at
-    local.tee $t0
+    local.tee $result.1
     i32.const 24 ;; &""
-    local.set $t1
+    local.set $result.0
     if
-      local.get $t0
+      local.get $result.1
       i32.const 0
       call $rt:new
-      local.set $t1
+      local.set $result.0
     end
-    local.get $t1
+    local.get $result.0
     local.get $at
     i32.add
     local.set $at
-    block
-      loop
-        local.get $at
-        i32.const 1
-        i32.sub
-        local.tee $at
-        local.get $remaining
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $remaining
-        i64.const 10
-        i64.div_u
-        local.tee $remaining
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    loop
+      local.get $at
+      i32.const 1
+      i32.sub
+      local.tee $at
+      local.get $remaining
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $remaining
+      i64.const 10
+      i64.div_u
+      local.tee $remaining
+      i64.const 0
+      i64.ne
+      br_if 0
     end
-    local.get $t1
-    local.get $t0
+    local.get $result.0
+    local.get $result.1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
@@ -152,50 +142,48 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $at i32) (local $remaining i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $result.0 i32) (local $at i32) (local $result.1 i32) (local $remaining i64)
     ;; ...
     ;; 27 |     println("${finish(opts)}")
     i64.const 0
     call $unsigned_width
     local.tee $at
-    local.tee $t0
+    local.tee $result.1
     i32.const 24 ;; &""
-    local.set $t1
+    local.set $result.0
     if
-      local.get $t0
+      local.get $result.1
       call $rt:str
-      local.set $t1
+      local.set $result.0
     end
-    local.get $t1
+    local.get $result.0
     local.get $at
     i32.add
     local.set $at
-    block
-      loop
-        local.get $at
-        i32.const 1
-        i32.sub
-        local.tee $at
-        local.get $remaining
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $remaining
-        i64.const 10
-        i64.div_u
-        local.tee $remaining
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    loop
+      local.get $at
+      i32.const 1
+      i32.sub
+      local.tee $at
+      local.get $remaining
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $remaining
+      i64.const 10
+      i64.div_u
+      local.tee $remaining
+      i64.const 0
+      i64.ne
+      br_if 0
     end
-    local.get $t1
-    local.get $t0
+    local.get $result.0
+    local.get $result.1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"

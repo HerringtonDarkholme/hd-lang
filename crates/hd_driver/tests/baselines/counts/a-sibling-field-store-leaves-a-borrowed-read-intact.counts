@@ -22,28 +22,28 @@ fn same(p: &mut State) -> usize:
     saved := p.entry.text
 > app/main/same
 >   retain string (second owner)
+>   release string (last use)
     p.entry.text = "new"
 >   release string (overwritten)
     saved.len()
->   release string (last use)
 
 fn parent(p: &mut State) -> usize:
     saved := p.entry.text
 > app/main/parent
 >   retain string (second owner)
+>   release string (last use)
     p.entry = Entry { text: "new", cursor: 0 }
 >   release app.main.Entry [text.0] (overwritten)
     saved.len()
->   release string (last use)
 
 fn alias(p: *mut State, q: *mut State) -> usize:
     saved := p.entry.text
 > app/main/alias
 >   retain string (second owner)
+>   release string (last use)
     q.entry.text = "new"
 >   release string (overwritten)
     saved.len()
->   release string (last use)
 
 @inline(.Never)
 fn replace(p: &mut State) -> void:
@@ -55,9 +55,9 @@ fn across_call(p: &mut State) -> usize:
     saved := p.entry.text
 > app/main/across_call
 >   retain string (second owner)
+>   release string (last use)
     replace(p)
     saved.len()
->   release string (last use)
 
 struct Links:
     left: *mut State
@@ -68,10 +68,10 @@ fn through_pointers(links: &mut Links) -> usize:
     saved := links.left.entry.text
 > app/main/through_pointers
 >   retain string (second owner)
+>   release string (last use)
     links.right.entry.text = "new"
 >   release string (overwritten)
     saved.len()
->   release string (last use)
 == @build: v8 release
 # @dump: counts wat
 # @build: native release | v8 release
@@ -97,7 +97,7 @@ fn same(p: &mut State) -> usize:
 >   retain string (second owner)
 >   release string (last use)
     p.entry.text = "new"
->   release counted reference (overwritten)
+>   release string (overwritten)
     saved.len()
 
 fn parent(p: &mut State) -> usize:
@@ -106,7 +106,7 @@ fn parent(p: &mut State) -> usize:
 >   retain string (second owner)
 >   release string (last use)
     p.entry = Entry { text: "new", cursor: 0 }
->   release counted reference (overwritten)
+>   release app.main.Entry [text.0] (overwritten)
     saved.len()
 
 fn alias(p: *mut State, q: *mut State) -> usize:
@@ -115,14 +115,14 @@ fn alias(p: *mut State, q: *mut State) -> usize:
 >   retain string (second owner)
 >   release string (last use)
     q.entry.text = "new"
->   release counted reference (overwritten)
+>   release string (overwritten)
     saved.len()
 
 @inline(.Never)
 fn replace(p: &mut State) -> void:
     p.entry.text = "new"
 > app/main/replace
->   release counted reference (overwritten)
+>   release string (overwritten)
 
 fn across_call(p: &mut State) -> usize:
     saved := p.entry.text
@@ -143,5 +143,5 @@ fn through_pointers(links: &mut Links) -> usize:
 >   retain string (second owner)
 >   release string (last use)
     links.right.entry.text = "new"
->   release counted reference (overwritten)
+>   release string (overwritten)
     saved.len()

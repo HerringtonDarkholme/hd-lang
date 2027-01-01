@@ -12,7 +12,7 @@
     ;; 22 |     &mut p.name
     local.get $p
   )
-  (func $replace (param $h i32) (param $alias i32) (param $next i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $replace (param $h i32) (param $alias i32) (param $next i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 14 |     d := name_of(h.p)
     local.get $h
     i32.const 4
@@ -21,8 +21,10 @@
     i32.load $heap
     local.set $h
     local.tee $t0
+    local.set $t1
+    local.get $t0
     i32.load $heap
-    local.tee $t1
+    local.tee $t2
     i32.const 2031616
     i32.and
     i32.const 2031616
@@ -32,11 +34,12 @@
       call $loan_share
     else
       local.get $t0
-      local.get $t1
+      local.get $t2
       i32.const 65536
       i32.add
       i32.store $heap
     end
+    local.get $h
     ;; 15 |     alias.p = next
     local.get $alias
     i32.const 4
@@ -64,25 +67,24 @@
         call $rt:release_known
       end
     end
-    ;; 14 |     d := name_of(h.p)
-    local.get $h
     ;; 16 |     *d
     i32.load $heap
+    local.tee $alias
     ;; 14 |     d := name_of(h.p)
     local.get $h
     ;; 16 |     *d
     i32.load $heap offset=4
     local.set $h
-    local.tee $alias
+    local.tee $next
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $alias
+      local.get $next
       call $retain
     end
-    local.get $t0
+    local.get $t1
     if
-      local.get $t0
+      local.get $t1
       i32.load $heap
       local.tee $next
       i32.const 2031616
@@ -90,21 +92,21 @@
       i32.const 2031616
       i32.eq
       if
-        local.get $t0
+        local.get $t1
         call $loan_unshare
       else
-        local.get $t0
+        local.get $t1
         local.get $next
         i32.const 65536
         i32.sub
         i32.store $heap
       end
-    end
     ;; 14 |     d := name_of(h.p)
+    end
     local.get $alias
     local.get $h
   )
-  (func $replace_mut (param $h i32) (param $alias i32) (param $next i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $replace_mut (param $h i32) (param $alias i32) (param $next i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 25 |     d := name_mut(h.p)
     local.get $h
     i32.const 4
@@ -113,8 +115,10 @@
     i32.load $heap
     local.set $h
     local.tee $t0
+    local.set $t1
+    local.get $t0
     i32.load $heap
-    local.tee $t1
+    local.tee $t2
     i32.const 2031616
     i32.and
     i32.const 2031616
@@ -124,11 +128,12 @@
       call $loan_share
     else
       local.get $t0
-      local.get $t1
+      local.get $t2
       i32.const 65536
       i32.add
       i32.store $heap
     end
+    local.get $h
     ;; 26 |     alias.p = next
     local.get $alias
     i32.const 4
@@ -156,25 +161,24 @@
         call $rt:release_known
       end
     end
-    ;; 25 |     d := name_mut(h.p)
-    local.get $h
     ;; 27 |     *d
     i32.load $heap
+    local.tee $alias
     ;; 25 |     d := name_mut(h.p)
     local.get $h
     ;; 27 |     *d
     i32.load $heap offset=4
     local.set $h
-    local.tee $alias
+    local.tee $next
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $alias
+      local.get $next
       call $retain
     end
-    local.get $t0
+    local.get $t1
     if
-      local.get $t0
+      local.get $t1
       i32.load $heap
       local.tee $next
       i32.const 2031616
@@ -182,17 +186,17 @@
       i32.const 2031616
       i32.eq
       if
-        local.get $t0
+        local.get $t1
         call $loan_unshare
       else
-        local.get $t0
+        local.get $t1
         local.get $next
         i32.const 65536
         i32.sub
         i32.store $heap
       end
-    end
     ;; 25 |     d := name_mut(h.p)
+    end
     local.get $alias
     local.get $h
   )

@@ -21,9 +21,7 @@
       i64.add
     ;; 16 |     if x < n:
     else
-    ;; 19 |         n
       local.get $n
-    ;; 16 |     if x < n:
     end
   )
 )

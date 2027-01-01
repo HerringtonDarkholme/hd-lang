@@ -15,7 +15,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 6 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $key.0 i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $width'1 i32) (local $value'3 i64) (local $width'2 i32) (local $value'4 i64) (local $width'3 i32) (local $value'5 i64) (local $value'6 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $destination i32) (local $at i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $key.0 i32) (local $key.1 i32) (local $width'1 i32) (local $width'2 i32) (local $width'3 i32) (local $destination i32) (local $t0 i32) (local $offset'1 i32) (local $offset'2 i32) (local $offset'3 i32) (local $offset'4 i32) (local $offset'5 i32) (local $offset'6 i32) (local $result.1 i32) (local $value'2 i64) (local $value'1 i64) (local $value'3 i64) (local $value'4 i64) (local $value'5 i64)
     ;; 87 |     for key in ["key00", "key03", "key15", "other", "x", ""]:
     global.get $stack
     global.get $stack_limit
@@ -33,23 +33,22 @@
     global.set $stack
     i32.const 56
     call $alloc
-    local.tee $block
+    local.tee $key.1
     i32.const 1
     i32.store $heap
-    local.get $block
+    local.get $key.1
     i32.const 0
     i32.store $heap offset=4
-    local.get $block
+    local.get $key.1
     i32.const 8
     i32.add
-    local.tee $block
-    local.tee $key.0
+    local.tee $key.1
     i32.const 414 ;; &"key00"
     i32.store $heap
-    local.get $key.0
+    local.get $key.1
     i32.const 5
     i32.store $heap offset=4
-    local.get $block
+    local.get $key.1
     i32.const 8
     i32.add
     local.tee $key.0
@@ -58,7 +57,7 @@
     local.get $key.0
     i32.const 5
     i32.store $heap offset=4
-    local.get $block
+    local.get $key.1
     i32.const 16
     i32.add
     local.tee $key.0
@@ -67,7 +66,7 @@
     local.get $key.0
     i32.const 5
     i32.store $heap offset=4
-    local.get $block
+    local.get $key.1
     i32.const 24 ;; &""
     i32.add
     local.tee $key.0
@@ -76,7 +75,7 @@
     local.get $key.0
     i32.const 5
     i32.store $heap offset=4
-    local.get $block
+    local.get $key.1
     i32.const 32
     i32.add
     local.tee $key.0
@@ -85,7 +84,7 @@
     local.get $key.0
     i32.const 1
     i32.store $heap offset=4
-    local.get $block
+    local.get $key.1
     i32.const 40
     i32.add
     local.tee $key.0
@@ -98,7 +97,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $block
+    local.get $key.1
     i32.store $heap offset=8
     local.get $t0
     i32.const 6
@@ -109,400 +108,390 @@
     local.get $t0
     i32.const 6
     i32.store $heap offset=20
-    block
-      loop
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
-        local.set $block
-        local.set $key.0
-        block
-          block
-            local.get $key.0
-            i32.eqz
-            br_if 3
-            local.get $key.0
+    loop
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
+      local.set $key.1
+      local.tee $key.0
+      if
+        local.get $key.0
+        local.get $key.1
     ;; 88 |         println("${early4(key)} ${decide4(key)} ${early16(key)} ${decide16(key)}")
-            local.get $block
-            i32.const 0
-            call_indirect $table0 (param i32 i32) (result i64)
-            local.tee $value'1
-            local.tee $value'2
-            local.tee $value'3
-            i64.const 0
-            i64.lt_s
-            if (result i64)
-              i64.const 0
-              local.get $value'3
-              i64.const 1
-              i64.add
-              i64.sub
-              i64.const 1
-              i64.add
-            else
-              local.get $value'3
-            end
-            call $unsigned_width
-            local.get $value'2
-            i64.const 0
-            i64.lt_s
-            i32.add
-            local.set $width'1
-            local.get $key.0
-            local.get $block
-            i32.const 1
-            call_indirect $table0 (param i32 i32) (result i64)
-            local.tee $value'2
-            local.tee $value'3
-            local.tee $value'4
-            i64.const 0
-            i64.lt_s
-            if (result i64)
-              i64.const 0
-              local.get $value'4
-              i64.const 1
-              i64.add
-              i64.sub
-              i64.const 1
-              i64.add
-            else
-              local.get $value'4
-            end
-            call $unsigned_width
-            local.get $value'3
-            i64.const 0
-            i64.lt_s
-            i32.add
-            local.set $width'2
-            local.get $key.0
-            local.get $block
-            i32.const 2
-            call_indirect $table0 (param i32 i32) (result i64)
-            local.tee $value'3
-            local.tee $value'4
-            local.tee $value'5
-            i64.const 0
-            i64.lt_s
-            if (result i64)
-              i64.const 0
-              local.get $value'5
-              i64.const 1
-              i64.add
-              i64.sub
-              i64.const 1
-              i64.add
-            else
-              local.get $value'5
-            end
-            call $unsigned_width
-            local.get $value'4
-            i64.const 0
-            i64.lt_s
-            i32.add
-            local.set $width'3
-            local.get $key.0
-            local.get $block
-            i32.const 3
-            call_indirect $table0 (param i32 i32) (result i64)
-            local.tee $value'4
-            local.tee $value'5
-            local.tee $value'6
-            i64.const 0
-            i64.lt_s
-            if (result i64)
-              i64.const 0
-              local.get $value'6
-              i64.const 1
-              i64.add
-              i64.sub
-              i64.const 1
-              i64.add
-            else
-              local.get $value'6
-            end
-            call $unsigned_width
-            local.get $value'5
-            i64.const 0
-            i64.lt_s
-            i32.add
-            local.set $block
-            local.get $width'1
-            i32.const 1
-            i32.add
-            local.tee $t1
-            local.get $width'2
-            i32.add
-            local.tee $t2
-            i32.const 1
-            i32.add
-            local.tee $t3
-            local.get $width'3
-            i32.add
-            local.tee $t4
-            i32.const 1
-            i32.add
-            local.tee $t5
-            local.get $block
-            i32.add
-            local.tee $t6
-            i32.const 24 ;; &""
-            local.set $t7
-            if
-              local.get $t6
-              i32.const 0
-              call $rt:new
-              local.set $t7
-            end
-            local.get $t7
-            local.set $destination
-            local.get $value'1
-            i64.const 0
-            i64.lt_s
-            if (result i64)
-              i64.const 0
-              local.get $value'1
-              i64.const 1
-              i64.add
-              i64.sub
-              i64.const 1
-              i64.add
-            else
-              local.get $value'1
-            end
-            local.set $value'5
-            local.get $destination
-            local.get $width'1
-            i32.add
-            local.set $at
-            block
-              loop
-                local.get $at
-                i32.const 1
-                i32.sub
-                local.tee $at
-                local.get $value'5
-                i64.const 10
-                i64.rem_u
-                i32.wrap_i64
-                i32.const 255
-                i32.and
-                i32.const 48
-                i32.add
-                i32.store8 $heap
-                local.get $value'5
-                i64.const 10
-                i64.div_u
-                local.tee $value'5
-                i64.eqz
-                br_if 1
-                br 0
-              end
-            end
-            local.get $value'1
-            i64.const 0
-            i64.lt_s
-            if
-              local.get $destination
-              i32.const 45
-              i32.store8 $heap
-            end
-            local.get $t7
-            local.get $width'1
-            i32.add
-            i32.const 32
-            i32.store8 $heap
-            local.get $t7
-            local.get $t1
-            i32.add
-            local.set $width'1
-            local.get $value'2
-            i64.const 0
-            i64.lt_s
-            if (result i64)
-              i64.const 0
-              local.get $value'2
-              i64.const 1
-              i64.add
-              i64.sub
-              i64.const 1
-              i64.add
-            else
-              local.get $value'2
-            end
-            local.set $value'1
-            local.get $width'1
-            local.get $width'2
-            i32.add
-            local.set $width'2
-            block
-              loop
-                local.get $width'2
-                i32.const 1
-                i32.sub
-                local.tee $width'2
-                local.get $value'1
-                i64.const 10
-                i64.rem_u
-                i32.wrap_i64
-                i32.const 255
-                i32.and
-                i32.const 48
-                i32.add
-                i32.store8 $heap
-                local.get $value'1
-                i64.const 10
-                i64.div_u
-                local.tee $value'1
-                i64.eqz
-                br_if 1
-                br 0
-              end
-            end
-            local.get $value'2
-            i64.const 0
-            i64.lt_s
-            if
-              local.get $width'1
-              i32.const 45
-              i32.store8 $heap
-            end
-            local.get $t7
-            local.get $t2
-            i32.add
-            i32.const 32
-            i32.store8 $heap
-            local.get $t7
-            local.get $t3
-            i32.add
-            local.set $width'1
-            local.get $value'3
-            i64.const 0
-            i64.lt_s
-            if (result i64)
-              i64.const 0
-              local.get $value'3
-              i64.const 1
-              i64.add
-              i64.sub
-              i64.const 1
-              i64.add
-            else
-              local.get $value'3
-            end
-            local.set $value'1
-            local.get $width'1
-            local.get $width'3
-            i32.add
-            local.set $width'2
-            block
-              loop
-                local.get $width'2
-                i32.const 1
-                i32.sub
-                local.tee $width'2
-                local.get $value'1
-                i64.const 10
-                i64.rem_u
-                i32.wrap_i64
-                i32.const 255
-                i32.and
-                i32.const 48
-                i32.add
-                i32.store8 $heap
-                local.get $value'1
-                i64.const 10
-                i64.div_u
-                local.tee $value'1
-                i64.eqz
-                br_if 1
-                br 0
-              end
-            end
-            local.get $value'3
-            i64.const 0
-            i64.lt_s
-            if
-              local.get $width'1
-              i32.const 45
-              i32.store8 $heap
-            end
-            local.get $t7
-            local.get $t4
-            i32.add
-            i32.const 32
-            i32.store8 $heap
-            local.get $t7
-            local.get $t5
-            i32.add
-            local.set $width'1
-            local.get $value'4
-            i64.const 0
-            i64.lt_s
-            if (result i64)
-              i64.const 0
-              local.get $value'4
-              i64.const 1
-              i64.add
-              i64.sub
-              i64.const 1
-              i64.add
-            else
-              local.get $value'4
-            end
-            local.set $value'1
-            local.get $width'1
-            local.get $block
-            i32.add
-            local.set $block
-            block
-              loop
-                local.get $block
-                i32.const 1
-                i32.sub
-                local.tee $block
-                local.get $value'1
-                i64.const 10
-                i64.rem_u
-                i32.wrap_i64
-                i32.const 255
-                i32.and
-                i32.const 48
-                i32.add
-                i32.store8 $heap
-                local.get $value'1
-                i64.const 10
-                i64.div_u
-                local.tee $value'1
-                i64.eqz
-                br_if 1
-                br 0
-              end
-            end
-            local.get $value'4
-            i64.const 0
-            i64.lt_s
-            if
-              local.get $width'1
-              i32.const 45
-              i32.store8 $heap
-            end
-            local.get $t7
-            local.get $t6
-            local.get $provider0
-            local.get $provider0.vtable
-            call $"println[string]"
+        i32.const 0
+        call_indirect $table0 (param i32 i32) (result i64)
+        local.tee $value'1
+        local.set $value'2
+        local.get $value'1
+        i64.const 0
+        i64.lt_s
+        if (result i64)
+          i64.const 0
+          local.get $value'1
+          i64.const 1
+          i64.add
+          i64.sub
+          i64.const 1
+          i64.add
+        else
+          local.get $value'1
+        end
+        call $unsigned_width
+        local.get $value'2
+        i64.const 0
+        i64.lt_s
+        i32.add
+        local.set $width'1
+        local.get $key.0
+        local.get $key.1
+        i32.const 1
+        call_indirect $table0 (param i32 i32) (result i64)
+        local.tee $value'2
+        local.set $value'3
+        local.get $value'2
+        i64.const 0
+        i64.lt_s
+        if (result i64)
+          i64.const 0
+          local.get $value'2
+          i64.const 1
+          i64.add
+          i64.sub
+          i64.const 1
+          i64.add
+        else
+          local.get $value'2
+        end
+        call $unsigned_width
+        local.get $value'3
+        i64.const 0
+        i64.lt_s
+        i32.add
+        local.set $width'2
+        local.get $key.0
+        local.get $key.1
+        i32.const 2
+        call_indirect $table0 (param i32 i32) (result i64)
+        local.tee $value'3
+        local.set $value'4
+        local.get $value'3
+        i64.const 0
+        i64.lt_s
+        if (result i64)
+          i64.const 0
+          local.get $value'3
+          i64.const 1
+          i64.add
+          i64.sub
+          i64.const 1
+          i64.add
+        else
+          local.get $value'3
+        end
+        call $unsigned_width
+        local.get $value'4
+        i64.const 0
+        i64.lt_s
+        i32.add
+        local.set $width'3
+        local.get $key.0
+        local.get $key.1
+        i32.const 3
+        call_indirect $table0 (param i32 i32) (result i64)
+        local.tee $value'4
+        local.set $value'5
+        local.get $value'4
+        i64.const 0
+        i64.lt_s
+        if (result i64)
+          i64.const 0
+          local.get $value'4
+          i64.const 1
+          i64.add
+          i64.sub
+          i64.const 1
+          i64.add
+        else
+          local.get $value'4
+        end
+        call $unsigned_width
+        local.get $value'5
+        i64.const 0
+        i64.lt_s
+        i32.add
+        local.set $key.1
+        local.get $width'1
+        local.tee $offset'1
+        i32.const 1
+        i32.add
+        local.tee $offset'2
+        local.get $width'2
+        i32.add
+        local.tee $offset'3
+        i32.const 1
+        i32.add
+        local.tee $offset'4
+        local.get $width'3
+        i32.add
+        local.tee $offset'5
+        i32.const 1
+        i32.add
+        local.tee $offset'6
+        local.get $key.1
+        i32.add
+        local.tee $result.1
+        i32.const 24 ;; &""
+        local.set $destination
+        if
+          local.get $result.1
+          i32.const 0
+          call $rt:new
+          local.set $destination
+        end
+        local.get $value'1
+        i64.const 0
+        i64.lt_s
+        if (result i64)
+          i64.const 0
+          local.get $value'1
+          i64.const 1
+          i64.add
+          i64.sub
+          i64.const 1
+          i64.add
+        else
+          local.get $value'1
+        end
+        local.set $value'5
+        local.get $destination
+        local.get $width'1
+        i32.add
+        local.set $width'1
+        loop
+          local.get $width'1
+          i32.const 1
+          i32.sub
+          local.tee $width'1
+          local.get $value'5
+          i64.const 10
+          i64.rem_u
+          i32.wrap_i64
+          i32.const 255
+          i32.and
+          i32.const 48
+          i32.add
+          i32.store8 $heap
+          local.get $value'5
+          i64.const 10
+          i64.div_u
+          local.tee $value'5
+          i64.const 0
+          i64.ne
+          br_if 0
+        end
+        local.get $value'1
+        i64.const 0
+        i64.lt_s
+        if
+          local.get $destination
+          i32.const 45
+          i32.store8 $heap
+        end
+        local.get $destination
+        local.get $offset'1
+        i32.add
+        i32.const 32
+        i32.store8 $heap
+        local.get $destination
+        local.get $offset'2
+        i32.add
+        local.set $width'1
+        local.get $value'2
+        i64.const 0
+        i64.lt_s
+        if (result i64)
+          i64.const 0
+          local.get $value'2
+          i64.const 1
+          i64.add
+          i64.sub
+          i64.const 1
+          i64.add
+        else
+          local.get $value'2
+        end
+        local.set $value'1
+        local.get $width'1
+        local.get $width'2
+        i32.add
+        local.set $width'2
+        loop
+          local.get $width'2
+          i32.const 1
+          i32.sub
+          local.tee $width'2
+          local.get $value'1
+          i64.const 10
+          i64.rem_u
+          i32.wrap_i64
+          i32.const 255
+          i32.and
+          i32.const 48
+          i32.add
+          i32.store8 $heap
+          local.get $value'1
+          i64.const 10
+          i64.div_u
+          local.tee $value'1
+          i64.const 0
+          i64.ne
+          br_if 0
+        end
+        local.get $value'2
+        i64.const 0
+        i64.lt_s
+        if
+          local.get $width'1
+          i32.const 45
+          i32.store8 $heap
+        end
+        local.get $destination
+        local.get $offset'3
+        i32.add
+        i32.const 32
+        i32.store8 $heap
+        local.get $destination
+        local.get $offset'4
+        i32.add
+        local.set $width'1
+        local.get $value'3
+        i64.const 0
+        i64.lt_s
+        if (result i64)
+          i64.const 0
+          local.get $value'3
+          i64.const 1
+          i64.add
+          i64.sub
+          i64.const 1
+          i64.add
+        else
+          local.get $value'3
+        end
+        local.set $value'1
+        local.get $width'1
+        local.get $width'3
+        i32.add
+        local.set $width'2
+        loop
+          local.get $width'2
+          i32.const 1
+          i32.sub
+          local.tee $width'2
+          local.get $value'1
+          i64.const 10
+          i64.rem_u
+          i32.wrap_i64
+          i32.const 255
+          i32.and
+          i32.const 48
+          i32.add
+          i32.store8 $heap
+          local.get $value'1
+          i64.const 10
+          i64.div_u
+          local.tee $value'1
+          i64.const 0
+          i64.ne
+          br_if 0
+        end
+        local.get $value'3
+        i64.const 0
+        i64.lt_s
+        if
+          local.get $width'1
+          i32.const 45
+          i32.store8 $heap
+        end
+        local.get $destination
+        local.get $offset'5
+        i32.add
+        i32.const 32
+        i32.store8 $heap
+        local.get $destination
+        local.get $offset'6
+        i32.add
+        local.set $width'1
+        local.get $value'4
+        i64.const 0
+        i64.lt_s
+        if (result i64)
+          i64.const 0
+          local.get $value'4
+          i64.const 1
+          i64.add
+          i64.sub
+          i64.const 1
+          i64.add
+        else
+          local.get $value'4
+        end
+        local.set $value'1
+        local.get $width'1
+        local.get $key.1
+        i32.add
+        local.set $key.1
+        loop
+          local.get $key.1
+          i32.const 1
+          i32.sub
+          local.tee $key.1
+          local.get $value'1
+          i64.const 10
+          i64.rem_u
+          i32.wrap_i64
+          i32.const 255
+          i32.and
+          i32.const 48
+          i32.add
+          i32.store8 $heap
+          local.get $value'1
+          i64.const 10
+          i64.div_u
+          local.tee $value'1
+          i64.const 0
+          i64.ne
+          br_if 0
+        end
+        local.get $value'4
+        i64.const 0
+        i64.lt_s
+        if
+          local.get $width'1
+          i32.const 45
+          i32.store8 $heap
+        end
+        local.get $destination
+        local.get $result.1
+        local.get $provider0
+        local.get $provider0.vtable
+        call $"println[string]"
     ;; 87 |     for key in ["key00", "key03", "key15", "other", "x", ""]:
-            local.get $t7
-            global.get $heap_floor
-            i32.ge_u
-            if
-              local.get $t7
-              call $rt:release_known
-            end
-            br 1
+        local.get $destination
+        if
+          local.get $destination
+          i32.const 8
+          i32.sub
+          i32.load $heap
+          if
+            local.get $destination
+            call $rt:release_known
           end
         end
+        local.get $key.0
+        i32.eqz
+        br_if 1
         local.get $key.0
         global.get $heap_floor
         i32.ge_u
@@ -510,7 +499,7 @@
           local.get $key.0
           call $rt:release_ref
         end
-        br 0
+        br 1
       end
     end
     local.get $t0
@@ -526,7 +515,7 @@
     i32.add
     global.set $stack
   )
-  (func $early16 (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32)
+  (func $early16 (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32) (local $t1 i64)
     ;; 31 |     if key == "key00":
     local.get $key.1
     i32.const 5
@@ -536,352 +525,351 @@
     i32.const 414 ;; &"key00"
     local.get $key.1
     select
-    local.set $key.0
-    local.get $key.1
-    local.get $key.0
-    i32.load $heap align=1
-    local.tee $t0
-    i32.const 813262187
-    i32.eq
-    i32.and
-    local.get $key.0
-    i32.load $heap offset=1 align=1
     local.tee $key.0
-    i32.const 808483173
-    i32.eq
-    i32.and
-    if
-    ;; 32 |         return 0
-      i64.const 0
-      return
-    ;; 31 |     if key == "key00":
-    end
-    ;; 33 |     if key == "key01":
+    i32.load $heap
+    local.set $t0
+    local.get $key.0
+    i32.load $heap offset=1
+    local.set $key.0
     local.get $key.1
     local.get $t0
     i32.const 813262187
     i32.eq
     i32.and
     local.get $key.0
-    i32.const 825260389
+    i32.const 808483173
     i32.eq
     i32.and
     if
+    ;; 33 |     if key == "key01":
+    else
+      local.get $key.1
+      local.get $t0
+      i32.const 813262187
+      i32.eq
+      i32.and
+      local.get $key.0
+      i32.const 825260389
+      i32.eq
+      i32.and
+      if
     ;; 34 |         return 1
-      i64.const 1
-      return
-    ;; 33 |     if key == "key01":
-    end
+        i64.const 1
+        local.set $t1
     ;; 35 |     if key == "key02":
-    local.get $key.1
-    local.get $t0
-    i32.const 813262187
-    i32.eq
-    i32.and
-    local.get $key.0
-    i32.const 842037605
-    i32.eq
-    i32.and
-    if
+      else
+        local.get $key.1
+        local.get $t0
+        i32.const 813262187
+        i32.eq
+        i32.and
+        local.get $key.0
+        i32.const 842037605
+        i32.eq
+        i32.and
+        if
     ;; 36 |         return 2
-      i64.const 2
-      return
-    ;; 35 |     if key == "key02":
-    end
+          i64.const 2
+          local.set $t1
     ;; 37 |     if key == "key03":
-    local.get $key.1
-    local.get $t0
-    i32.const 813262187
-    i32.eq
-    i32.and
-    local.get $key.0
-    i32.const 858814821
-    i32.eq
-    i32.and
-    if
+        else
+          local.get $key.1
+          local.get $t0
+          i32.const 813262187
+          i32.eq
+          i32.and
+          local.get $key.0
+          i32.const 858814821
+          i32.eq
+          i32.and
+          if
     ;; 38 |         return 3
-      i64.const 3
-      return
-    ;; 37 |     if key == "key03":
-    end
+            i64.const 3
+            local.set $t1
     ;; 39 |     if key == "key04":
-    local.get $key.1
-    local.get $t0
-    i32.const 813262187
-    i32.eq
-    i32.and
-    local.get $key.0
-    i32.const 875592037
-    i32.eq
-    i32.and
-    if
+          else
+            local.get $key.1
+            local.get $t0
+            i32.const 813262187
+            i32.eq
+            i32.and
+            local.get $key.0
+            i32.const 875592037
+            i32.eq
+            i32.and
+            if
     ;; 40 |         return 4
-      i64.const 4
-      return
-    ;; 39 |     if key == "key04":
-    end
+              i64.const 4
+              local.set $t1
     ;; 41 |     if key == "key05":
-    local.get $key.1
-    local.get $t0
-    i32.const 813262187
-    i32.eq
-    i32.and
-    local.get $key.0
-    i32.const 892369253
-    i32.eq
-    i32.and
-    if
+            else
+              local.get $key.1
+              local.get $t0
+              i32.const 813262187
+              i32.eq
+              i32.and
+              local.get $key.0
+              i32.const 892369253
+              i32.eq
+              i32.and
+              if
     ;; 42 |         return 5
-      i64.const 5
-      return
-    ;; 41 |     if key == "key05":
-    end
+                i64.const 5
+                local.set $t1
     ;; 43 |     if key == "key06":
-    local.get $key.1
-    local.get $t0
-    i32.const 813262187
-    i32.eq
-    i32.and
-    local.get $key.0
-    i32.const 909146469
-    i32.eq
-    i32.and
-    if
+              else
+                local.get $key.1
+                local.get $t0
+                i32.const 813262187
+                i32.eq
+                i32.and
+                local.get $key.0
+                i32.const 909146469
+                i32.eq
+                i32.and
+                if
     ;; 44 |         return 6
-      i64.const 6
-      return
-    ;; 43 |     if key == "key06":
-    end
+                  i64.const 6
+                  local.set $t1
     ;; 45 |     if key == "key07":
-    local.get $key.1
-    local.get $t0
-    i32.const 813262187
-    i32.eq
-    i32.and
-    local.get $key.0
-    i32.const 925923685
-    i32.eq
-    i32.and
-    if
+                else
+                  local.get $key.1
+                  local.get $t0
+                  i32.const 813262187
+                  i32.eq
+                  i32.and
+                  local.get $key.0
+                  i32.const 925923685
+                  i32.eq
+                  i32.and
+                  if
     ;; 46 |         return 7
-      i64.const 7
-      return
-    ;; 45 |     if key == "key07":
-    end
+                    i64.const 7
+                    local.set $t1
     ;; 47 |     if key == "key08":
-    local.get $key.1
-    local.get $t0
-    i32.const 813262187
-    i32.eq
-    i32.and
-    local.get $key.0
-    i32.const 942700901
-    i32.eq
-    i32.and
-    if
+                  else
+                    local.get $key.1
+                    local.get $t0
+                    i32.const 813262187
+                    i32.eq
+                    i32.and
+                    local.get $key.0
+                    i32.const 942700901
+                    i32.eq
+                    i32.and
+                    if
     ;; 48 |         return 8
-      i64.const 8
-      return
-    ;; 47 |     if key == "key08":
-    end
+                      i64.const 8
+                      local.set $t1
     ;; 49 |     if key == "key09":
+                    else
+                      local.get $key.1
+                      local.get $t0
+                      i32.const 813262187
+                      i32.eq
+                      i32.and
+                      local.get $key.0
+                      i32.const 959478117
+                      i32.eq
+                      i32.and
+                      if
+    ;; 50 |         return 9
+                        i64.const 9
+                        local.set $t1
+    ;; 51 |     if key == "key10":
+                      else
+                        local.get $key.1
+                        local.get $t0
+                        i32.const 830039403
+                        i32.eq
+                        i32.and
+                        local.get $key.0
+                        i32.const 808548709
+                        i32.eq
+                        i32.and
+                        if
+    ;; 52 |         return 10
+                          i64.const 10
+                          local.set $t1
+    ;; 53 |     if key == "key11":
+                        else
+                          local.get $key.1
+                          local.get $t0
+                          i32.const 830039403
+                          i32.eq
+                          i32.and
+                          local.get $key.0
+                          i32.const 825325925
+                          i32.eq
+                          i32.and
+                          if
+    ;; 54 |         return 11
+                            i64.const 11
+                            local.set $t1
+    ;; 55 |     if key == "key12":
+                          else
+                            local.get $key.1
+                            local.get $t0
+                            i32.const 830039403
+                            i32.eq
+                            i32.and
+                            local.get $key.0
+                            i32.const 842103141
+                            i32.eq
+                            i32.and
+                            if
+    ;; 56 |         return 12
+                              i64.const 12
+                              local.set $t1
+    ;; 57 |     if key == "key13":
+                            else
+                              local.get $key.1
+                              local.get $t0
+                              i32.const 830039403
+                              i32.eq
+                              i32.and
+                              local.get $key.0
+                              i32.const 858880357
+                              i32.eq
+                              i32.and
+                              if
+    ;; 58 |         return 13
+                                i64.const 13
+                                local.set $t1
+    ;; 59 |     if key == "key14":
+                              else
+                                local.get $key.1
+                                local.get $t0
+                                i32.const 830039403
+                                i32.eq
+                                i32.and
+                                local.get $key.0
+                                i32.const 875657573
+                                i32.eq
+                                i32.and
+                                if
+    ;; 60 |         return 14
+                                  i64.const 14
+                                  local.set $t1
+    ;; 61 |     if key == "key15":
+                                else
+                                  local.get $key.1
+                                  local.get $t0
+                                  i32.const 830039403
+                                  i32.eq
+                                  i32.and
+                                  local.get $key.0
+                                  i32.const 892434789
+                                  i32.eq
+                                  i32.and
+                                  i32.eqz
+                                  if
+    ;; 31 |     if key == "key00":
+                                    i64.const -1
+                                    return
+    ;; 62 |         return 15
+                                  end
+                                  i64.const 15
+                                  local.set $t1
+    ;; 31 |     if key == "key00":
+                                end
+                              end
+                            end
+                          end
+                        end
+                      end
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+    local.get $t1
+  )
+  (func $decide4 (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32) (local $t1 i64)
+    ;; 23 |         "key00" => 0
+    local.get $key.1
+    i32.const 5
+    i32.eq
+    local.set $key.1
+    local.get $key.0
+    i32.const 414 ;; &"key00"
+    local.get $key.1
+    select
+    local.tee $key.0
+    i32.load $heap
+    local.set $t0
+    local.get $key.0
+    i32.load $heap offset=1
+    local.set $key.0
     local.get $key.1
     local.get $t0
     i32.const 813262187
     i32.eq
     i32.and
     local.get $key.0
-    i32.const 959478117
+    i32.const 808483173
     i32.eq
     i32.and
     if
-    ;; 50 |         return 9
-      i64.const 9
-      return
-    ;; 49 |     if key == "key09":
-    end
-    ;; 51 |     if key == "key10":
-    local.get $key.1
-    local.get $t0
-    i32.const 830039403
-    i32.eq
-    i32.and
-    local.get $key.0
-    i32.const 808548709
-    i32.eq
-    i32.and
-    if
-    ;; 52 |         return 10
-      i64.const 10
-      return
-    ;; 51 |     if key == "key10":
-    end
-    ;; 53 |     if key == "key11":
-    local.get $key.1
-    local.get $t0
-    i32.const 830039403
-    i32.eq
-    i32.and
-    local.get $key.0
-    i32.const 825325925
-    i32.eq
-    i32.and
-    if
-    ;; 54 |         return 11
-      i64.const 11
-      return
-    ;; 53 |     if key == "key11":
-    end
-    ;; 55 |     if key == "key12":
-    local.get $key.1
-    local.get $t0
-    i32.const 830039403
-    i32.eq
-    i32.and
-    local.get $key.0
-    i32.const 842103141
-    i32.eq
-    i32.and
-    if
-    ;; 56 |         return 12
-      i64.const 12
-      return
-    ;; 55 |     if key == "key12":
-    end
-    ;; 57 |     if key == "key13":
-    local.get $key.1
-    local.get $t0
-    i32.const 830039403
-    i32.eq
-    i32.and
-    local.get $key.0
-    i32.const 858880357
-    i32.eq
-    i32.and
-    if
-    ;; 58 |         return 13
-      i64.const 13
-      return
-    ;; 57 |     if key == "key13":
-    end
-    ;; 59 |     if key == "key14":
-    local.get $key.1
-    local.get $t0
-    i32.const 830039403
-    i32.eq
-    i32.and
-    local.get $key.0
-    i32.const 875657573
-    i32.eq
-    i32.and
-    if
-    ;; 60 |         return 14
-      i64.const 14
-      return
-    ;; 59 |     if key == "key14":
-    end
-    ;; 61 |     if key == "key15":
-    local.get $key.1
-    local.get $t0
-    i32.const 830039403
-    i32.eq
-    i32.and
-    local.get $key.0
-    i32.const 892434789
-    i32.eq
-    i32.and
-    if
-    ;; 62 |         return 15
-      i64.const 15
-      return
-    ;; 61 |     if key == "key15":
-    end
-    ;; 31 |     if key == "key00":
-    i64.const -1
-  )
-  (func $decide4 (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32)
-    ;; 22 |     match key:
-    block
-      block
-        block
-          block
-            block
-    ;; 23 |         "key00" => 0
-              local.get $key.1
-              i32.const 5
-              i32.eq
-              local.set $key.1
-              local.get $key.0
-              i32.const 414 ;; &"key00"
-              local.get $key.1
-              select
-              local.set $key.0
-              local.get $key.1
-              local.get $key.0
-              i32.load $heap align=1
-              local.tee $t0
-              i32.const 813262187
-              i32.eq
-              i32.and
-              local.get $key.0
-              i32.load $heap offset=1 align=1
-              local.tee $key.0
-              i32.const 808483173
-              i32.eq
-              i32.and
-              br_if 0
     ;; 24 |         "key01" => 1
-              local.get $key.1
-              local.get $t0
-              i32.const 813262187
-              i32.eq
-              i32.and
-              local.get $key.0
-              i32.const 825260389
-              i32.eq
-              i32.and
-              br_if 1
-    ;; 25 |         "key02" => 2
-              local.get $key.1
-              local.get $t0
-              i32.const 813262187
-              i32.eq
-              i32.and
-              local.get $key.0
-              i32.const 842037605
-              i32.eq
-              i32.and
-              br_if 2
-    ;; 26 |         "key03" => 3
-              local.get $key.1
-              local.get $t0
-              i32.const 813262187
-              i32.eq
-              i32.and
-              local.get $key.0
-              i32.const 858814821
-              i32.eq
-              i32.and
-              i32.eqz
-              br_if 4
-              br 3
+    else
+      local.get $key.1
+      local.get $t0
+      i32.const 813262187
+      i32.eq
+      i32.and
+      local.get $key.0
+      i32.const 825260389
+      i32.eq
+      i32.and
+      if
     ;; 22 |     match key:
-            end
-            i64.const 0
-            return
+        i64.const 1
+        local.set $t1
+    ;; 25 |         "key02" => 2
+      else
+        local.get $key.1
+        local.get $t0
+        i32.const 813262187
+        i32.eq
+        i32.and
+        local.get $key.0
+        i32.const 842037605
+        i32.eq
+        i32.and
+        if
+    ;; 22 |     match key:
+          i64.const 2
+          local.set $t1
+    ;; 26 |         "key03" => 3
+        else
+          local.get $key.1
+          local.get $t0
+          i32.const 813262187
+          i32.eq
+          i32.and
+          local.get $key.0
+          i32.const 858814821
+          i32.eq
+          i32.and
+          if
+    ;; 22 |     match key:
+            i64.const 3
+            local.set $t1
+          else
+            i64.const -1
+            local.set $t1
           end
-          i64.const 1
-          return
         end
-        i64.const 2
-        return
       end
-      i64.const 3
-      return
     end
-    i64.const -1
+    local.get $t1
   )
-  (func $early4 (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32)
+  (func $early4 (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32) (local $t1 i64)
     ;; 10 |     if key == "key00":
     local.get $key.1
     i32.const 5
@@ -891,337 +879,348 @@
     i32.const 414 ;; &"key00"
     local.get $key.1
     select
+    local.tee $key.0
+    i32.load $heap
+    local.set $t0
+    local.get $key.0
+    i32.load $heap offset=1
     local.set $key.0
     local.get $key.1
-    local.get $key.0
-    i32.load $heap align=1
-    local.tee $t0
+    local.get $t0
     i32.const 813262187
     i32.eq
     i32.and
     local.get $key.0
-    i32.load $heap offset=1 align=1
-    local.tee $key.0
     i32.const 808483173
     i32.eq
     i32.and
     if
-    ;; 11 |         return 0
-      i64.const 0
-      return
-    ;; 10 |     if key == "key00":
-    end
     ;; 12 |     if key == "key01":
-    local.get $key.1
-    local.get $t0
-    i32.const 813262187
-    i32.eq
-    i32.and
-    local.get $key.0
-    i32.const 825260389
-    i32.eq
-    i32.and
-    if
+    else
+      local.get $key.1
+      local.get $t0
+      i32.const 813262187
+      i32.eq
+      i32.and
+      local.get $key.0
+      i32.const 825260389
+      i32.eq
+      i32.and
+      if
     ;; 13 |         return 1
-      i64.const 1
-      return
-    ;; 12 |     if key == "key01":
-    end
+        i64.const 1
+        local.set $t1
     ;; 14 |     if key == "key02":
-    local.get $key.1
-    local.get $t0
-    i32.const 813262187
-    i32.eq
-    i32.and
-    local.get $key.0
-    i32.const 842037605
-    i32.eq
-    i32.and
-    if
+      else
+        local.get $key.1
+        local.get $t0
+        i32.const 813262187
+        i32.eq
+        i32.and
+        local.get $key.0
+        i32.const 842037605
+        i32.eq
+        i32.and
+        if
     ;; 15 |         return 2
-      i64.const 2
-      return
-    ;; 14 |     if key == "key02":
-    end
+          i64.const 2
+          local.set $t1
     ;; 16 |     if key == "key03":
+        else
+          local.get $key.1
+          local.get $t0
+          i32.const 813262187
+          i32.eq
+          i32.and
+          local.get $key.0
+          i32.const 858814821
+          i32.eq
+          i32.and
+          i32.eqz
+          if
+    ;; 10 |     if key == "key00":
+            i64.const -1
+            return
+    ;; 17 |         return 3
+          end
+          i64.const 3
+          local.set $t1
+    ;; 10 |     if key == "key00":
+        end
+      end
+    end
+    local.get $t1
+  )
+  (func $decide16 (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32) (local $t1 i64)
+    ;; 68 |         "key00" => 0
+    local.get $key.1
+    i32.const 5
+    i32.eq
+    local.set $key.1
+    local.get $key.0
+    i32.const 414 ;; &"key00"
+    local.get $key.1
+    select
+    local.tee $key.0
+    i32.load $heap
+    local.set $t0
+    local.get $key.0
+    i32.load $heap offset=1
+    local.set $key.0
     local.get $key.1
     local.get $t0
     i32.const 813262187
     i32.eq
     i32.and
     local.get $key.0
-    i32.const 858814821
+    i32.const 808483173
     i32.eq
     i32.and
     if
-    ;; 17 |         return 3
-      i64.const 3
-      return
-    ;; 16 |     if key == "key03":
-    end
-    ;; 10 |     if key == "key00":
-    i64.const -1
-  )
-  (func $decide16 (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32)
-    ;; 67 |     match key:
-    block
-      block
-        block
-          block
-            block
-              block
-                block
-                  block
-                    block
-                      block
-                        block
-                          block
-                            block
-                              block
-                                block
-                                  block
-                                    block
-    ;; 68 |         "key00" => 0
-                                      local.get $key.1
-                                      i32.const 5
-                                      i32.eq
-                                      local.set $key.1
-                                      local.get $key.0
-                                      i32.const 414 ;; &"key00"
-                                      local.get $key.1
-                                      select
-                                      local.set $key.0
-                                      local.get $key.1
-                                      local.get $key.0
-                                      i32.load $heap align=1
-                                      local.tee $t0
-                                      i32.const 813262187
-                                      i32.eq
-                                      i32.and
-                                      local.get $key.0
-                                      i32.load $heap offset=1 align=1
-                                      local.tee $key.0
-                                      i32.const 808483173
-                                      i32.eq
-                                      i32.and
-                                      br_if 0
     ;; 69 |         "key01" => 1
-                                      local.get $key.1
-                                      local.get $t0
-                                      i32.const 813262187
-                                      i32.eq
-                                      i32.and
-                                      local.get $key.0
-                                      i32.const 825260389
-                                      i32.eq
-                                      i32.and
-                                      br_if 1
-    ;; 70 |         "key02" => 2
-                                      local.get $key.1
-                                      local.get $t0
-                                      i32.const 813262187
-                                      i32.eq
-                                      i32.and
-                                      local.get $key.0
-                                      i32.const 842037605
-                                      i32.eq
-                                      i32.and
-                                      br_if 2
-    ;; 71 |         "key03" => 3
-                                      local.get $key.1
-                                      local.get $t0
-                                      i32.const 813262187
-                                      i32.eq
-                                      i32.and
-                                      local.get $key.0
-                                      i32.const 858814821
-                                      i32.eq
-                                      i32.and
-                                      br_if 3
-    ;; 72 |         "key04" => 4
-                                      local.get $key.1
-                                      local.get $t0
-                                      i32.const 813262187
-                                      i32.eq
-                                      i32.and
-                                      local.get $key.0
-                                      i32.const 875592037
-                                      i32.eq
-                                      i32.and
-                                      br_if 4
-    ;; 73 |         "key05" => 5
-                                      local.get $key.1
-                                      local.get $t0
-                                      i32.const 813262187
-                                      i32.eq
-                                      i32.and
-                                      local.get $key.0
-                                      i32.const 892369253
-                                      i32.eq
-                                      i32.and
-                                      br_if 5
-    ;; 74 |         "key06" => 6
-                                      local.get $key.1
-                                      local.get $t0
-                                      i32.const 813262187
-                                      i32.eq
-                                      i32.and
-                                      local.get $key.0
-                                      i32.const 909146469
-                                      i32.eq
-                                      i32.and
-                                      br_if 6
-    ;; 75 |         "key07" => 7
-                                      local.get $key.1
-                                      local.get $t0
-                                      i32.const 813262187
-                                      i32.eq
-                                      i32.and
-                                      local.get $key.0
-                                      i32.const 925923685
-                                      i32.eq
-                                      i32.and
-                                      br_if 7
-    ;; 76 |         "key08" => 8
-                                      local.get $key.1
-                                      local.get $t0
-                                      i32.const 813262187
-                                      i32.eq
-                                      i32.and
-                                      local.get $key.0
-                                      i32.const 942700901
-                                      i32.eq
-                                      i32.and
-                                      br_if 8
-    ;; 77 |         "key09" => 9
-                                      local.get $key.1
-                                      local.get $t0
-                                      i32.const 813262187
-                                      i32.eq
-                                      i32.and
-                                      local.get $key.0
-                                      i32.const 959478117
-                                      i32.eq
-                                      i32.and
-                                      br_if 9
-    ;; 78 |         "key10" => 10
-                                      local.get $key.1
-                                      local.get $t0
-                                      i32.const 830039403
-                                      i32.eq
-                                      i32.and
-                                      local.get $key.0
-                                      i32.const 808548709
-                                      i32.eq
-                                      i32.and
-                                      br_if 10
-    ;; 79 |         "key11" => 11
-                                      local.get $key.1
-                                      local.get $t0
-                                      i32.const 830039403
-                                      i32.eq
-                                      i32.and
-                                      local.get $key.0
-                                      i32.const 825325925
-                                      i32.eq
-                                      i32.and
-                                      br_if 11
-    ;; 80 |         "key12" => 12
-                                      local.get $key.1
-                                      local.get $t0
-                                      i32.const 830039403
-                                      i32.eq
-                                      i32.and
-                                      local.get $key.0
-                                      i32.const 842103141
-                                      i32.eq
-                                      i32.and
-                                      br_if 12
-    ;; 81 |         "key13" => 13
-                                      local.get $key.1
-                                      local.get $t0
-                                      i32.const 830039403
-                                      i32.eq
-                                      i32.and
-                                      local.get $key.0
-                                      i32.const 858880357
-                                      i32.eq
-                                      i32.and
-                                      br_if 13
-    ;; 82 |         "key14" => 14
-                                      local.get $key.1
-                                      local.get $t0
-                                      i32.const 830039403
-                                      i32.eq
-                                      i32.and
-                                      local.get $key.0
-                                      i32.const 875657573
-                                      i32.eq
-                                      i32.and
-                                      br_if 14
-    ;; 83 |         "key15" => 15
-                                      local.get $key.1
-                                      local.get $t0
-                                      i32.const 830039403
-                                      i32.eq
-                                      i32.and
-                                      local.get $key.0
-                                      i32.const 892434789
-                                      i32.eq
-                                      i32.and
-                                      i32.eqz
-                                      br_if 16
-                                      br 15
+    else
+      local.get $key.1
+      local.get $t0
+      i32.const 813262187
+      i32.eq
+      i32.and
+      local.get $key.0
+      i32.const 825260389
+      i32.eq
+      i32.and
+      if
     ;; 67 |     match key:
-                                    end
-                                    i64.const 0
-                                    return
+        i64.const 1
+        local.set $t1
+    ;; 70 |         "key02" => 2
+      else
+        local.get $key.1
+        local.get $t0
+        i32.const 813262187
+        i32.eq
+        i32.and
+        local.get $key.0
+        i32.const 842037605
+        i32.eq
+        i32.and
+        if
+    ;; 67 |     match key:
+          i64.const 2
+          local.set $t1
+    ;; 71 |         "key03" => 3
+        else
+          local.get $key.1
+          local.get $t0
+          i32.const 813262187
+          i32.eq
+          i32.and
+          local.get $key.0
+          i32.const 858814821
+          i32.eq
+          i32.and
+          if
+    ;; 67 |     match key:
+            i64.const 3
+            local.set $t1
+    ;; 72 |         "key04" => 4
+          else
+            local.get $key.1
+            local.get $t0
+            i32.const 813262187
+            i32.eq
+            i32.and
+            local.get $key.0
+            i32.const 875592037
+            i32.eq
+            i32.and
+            if
+    ;; 67 |     match key:
+              i64.const 4
+              local.set $t1
+    ;; 73 |         "key05" => 5
+            else
+              local.get $key.1
+              local.get $t0
+              i32.const 813262187
+              i32.eq
+              i32.and
+              local.get $key.0
+              i32.const 892369253
+              i32.eq
+              i32.and
+              if
+    ;; 67 |     match key:
+                i64.const 5
+                local.set $t1
+    ;; 74 |         "key06" => 6
+              else
+                local.get $key.1
+                local.get $t0
+                i32.const 813262187
+                i32.eq
+                i32.and
+                local.get $key.0
+                i32.const 909146469
+                i32.eq
+                i32.and
+                if
+    ;; 67 |     match key:
+                  i64.const 6
+                  local.set $t1
+    ;; 75 |         "key07" => 7
+                else
+                  local.get $key.1
+                  local.get $t0
+                  i32.const 813262187
+                  i32.eq
+                  i32.and
+                  local.get $key.0
+                  i32.const 925923685
+                  i32.eq
+                  i32.and
+                  if
+    ;; 67 |     match key:
+                    i64.const 7
+                    local.set $t1
+    ;; 76 |         "key08" => 8
+                  else
+                    local.get $key.1
+                    local.get $t0
+                    i32.const 813262187
+                    i32.eq
+                    i32.and
+                    local.get $key.0
+                    i32.const 942700901
+                    i32.eq
+                    i32.and
+                    if
+    ;; 67 |     match key:
+                      i64.const 8
+                      local.set $t1
+    ;; 77 |         "key09" => 9
+                    else
+                      local.get $key.1
+                      local.get $t0
+                      i32.const 813262187
+                      i32.eq
+                      i32.and
+                      local.get $key.0
+                      i32.const 959478117
+                      i32.eq
+                      i32.and
+                      if
+    ;; 67 |     match key:
+                        i64.const 9
+                        local.set $t1
+    ;; 78 |         "key10" => 10
+                      else
+                        local.get $key.1
+                        local.get $t0
+                        i32.const 830039403
+                        i32.eq
+                        i32.and
+                        local.get $key.0
+                        i32.const 808548709
+                        i32.eq
+                        i32.and
+                        if
+    ;; 67 |     match key:
+                          i64.const 10
+                          local.set $t1
+    ;; 79 |         "key11" => 11
+                        else
+                          local.get $key.1
+                          local.get $t0
+                          i32.const 830039403
+                          i32.eq
+                          i32.and
+                          local.get $key.0
+                          i32.const 825325925
+                          i32.eq
+                          i32.and
+                          if
+    ;; 67 |     match key:
+                            i64.const 11
+                            local.set $t1
+    ;; 80 |         "key12" => 12
+                          else
+                            local.get $key.1
+                            local.get $t0
+                            i32.const 830039403
+                            i32.eq
+                            i32.and
+                            local.get $key.0
+                            i32.const 842103141
+                            i32.eq
+                            i32.and
+                            if
+    ;; 67 |     match key:
+                              i64.const 12
+                              local.set $t1
+    ;; 81 |         "key13" => 13
+                            else
+                              local.get $key.1
+                              local.get $t0
+                              i32.const 830039403
+                              i32.eq
+                              i32.and
+                              local.get $key.0
+                              i32.const 858880357
+                              i32.eq
+                              i32.and
+                              if
+    ;; 67 |     match key:
+                                i64.const 13
+                                local.set $t1
+    ;; 82 |         "key14" => 14
+                              else
+                                local.get $key.1
+                                local.get $t0
+                                i32.const 830039403
+                                i32.eq
+                                i32.and
+                                local.get $key.0
+                                i32.const 875657573
+                                i32.eq
+                                i32.and
+                                if
+    ;; 67 |     match key:
+                                  i64.const 14
+                                  local.set $t1
+    ;; 83 |         "key15" => 15
+                                else
+                                  local.get $key.1
+                                  local.get $t0
+                                  i32.const 830039403
+                                  i32.eq
+                                  i32.and
+                                  local.get $key.0
+                                  i32.const 892434789
+                                  i32.eq
+                                  i32.and
+                                  if
+    ;; 67 |     match key:
+                                    i64.const 15
+                                    local.set $t1
+                                  else
+                                    i64.const -1
+                                    local.set $t1
                                   end
-                                  i64.const 1
-                                  return
                                 end
-                                i64.const 2
-                                return
                               end
-                              i64.const 3
-                              return
                             end
-                            i64.const 4
-                            return
                           end
-                          i64.const 5
-                          return
                         end
-                        i64.const 6
-                        return
                       end
-                      i64.const 7
-                      return
                     end
-                    i64.const 8
-                    return
                   end
-                  i64.const 9
-                  return
                 end
-                i64.const 10
-                return
               end
-              i64.const 11
-              return
             end
-            i64.const 12
-            return
           end
-          i64.const 13
-          return
         end
-        i64.const 14
-        return
       end
-      i64.const 15
-      return
     end
-    i64.const -1
+    local.get $t1
   )
 )

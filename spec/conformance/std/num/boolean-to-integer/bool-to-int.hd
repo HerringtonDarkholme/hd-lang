@@ -1,0 +1,17 @@
+# test: to_int makes 1 of true and 0 of false in the integer type that is expected
+# Spec std/num Boolean To Integer: std-num.bool.to-int, std-num.bool.to-int.target.
+fn digits(n: u32, negative: bool) -> u32:
+    n + negative.to_int()
+
+tests:
+    use std.testing.assert_equal
+
+    it("the expected type"):
+        assert_equal(digits(4, true), 5, reason="true")
+        assert_equal(digits(4, false), 4, reason="false")
+        let wide: i64 = (2 > 1).to_int()
+        assert_equal(wide, 1, reason="a comparison")
+
+    it("a type argument"):
+        assert_equal(true.to_int::[u8](), 1u8, reason="true")
+        assert_equal(false.to_int::[u64](), 0u64, reason="false")

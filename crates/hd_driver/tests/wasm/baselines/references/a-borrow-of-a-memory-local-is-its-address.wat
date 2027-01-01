@@ -9,7 +9,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $show (result i32 i32) (local $t0 i32) (local $v i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $show (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t1 i64)
     ;; 27 |     let v = make4()
     global.get $stack
     global.get $stack_limit
@@ -25,59 +25,43 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $t0
-      i32.const 8
-      i32.add
-      call $make4
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.set $v
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $make4
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     ;; 28 |     "${v._0._0._0._0._0}"
-      i32.load $heap
-      i32.const 0
-      local.set $v
-      i64.extend_i32_s
-      local.tee $t1
-      i32.const 0
-      local.set $v
-      call $"impl StringBuilder.signed_width"
-      local.tee $v
-      local.set $t2
-      i32.const 0
-      local.get $t2
-      i32.add
-      call $"impl StringBuilder.value_new"
-      local.set $t2
-      local.tee $t3
-      local.tee $t4
-      call $retain
-      local.get $t4
-      local.get $t2
-      call $"impl StringBuilder.value_at"
-      i32.const 0
-      local.get $t1
-      local.get $v
-      call $"impl StringBuilder.room_signed"
-    ;; 27 |     let v = make4()
-      local.get $t3
-      local.set $v
-    end
-    local.get $v
+    local.get $t0
+    i32.load $heap offset=8
+    i64.extend_i32_s
+    local.tee $t1
+    call $"impl StringBuilder.signed_width"
+    local.set $t2
+    i32.const 0
     local.get $t2
+    i32.add
+    call $"impl StringBuilder.value_new"
+    local.set $t3
+    local.tee $t4
+    call $retain
+    local.get $t4
+    local.get $t3
+    call $"impl StringBuilder.value_at"
+    i32.const 0
+    local.get $t1
+    local.get $t2
+    call $"impl StringBuilder.room_signed"
+    ;; 27 |     let v = make4()
+    local.get $t4
+    local.get $t3
     local.get $t0
     i32.const 136
     i32.add
     global.set $stack
   )
-  (func $make4 (param $t32 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t31 i32) (local $t30 i32) (local $t29 i32) (local $t28 i32) (local $t27 i32) (local $t26 i32) (local $t25 i32) (local $t24 i32) (local $t23 i32) (local $t22 i32) (local $t21 i32) (local $t20 i32) (local $t19 i32) (local $t18 i32) (local $t17 i32) (local $t16 i32)
+  (func $make4 (param $t32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t21 i32) (local $t22 i32) (local $t23 i32) (local $t24 i32) (local $t25 i32) (local $t26 i32) (local $t27 i32) (local $t28 i32) (local $t29 i32) (local $t30 i32) (local $t31 i32)
     ;; 24 |     (make3(), make3())
     call $make3
     local.set $t0
@@ -215,14 +199,14 @@
     i32.const 1
     i32.const 2
   )
-  (func $make3 (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
+  (func $make3 (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32)
     ;; 21 |     (make2(), make2())
     call $make2
     local.set $t0
     local.set $t1
     local.set $t2
-    call $make2
     local.set $t3
+    call $make2
     local.set $t4
     local.set $t5
     local.set $t6
@@ -230,9 +214,12 @@
     local.set $t8
     local.set $t9
     local.set $t10
+    local.set $t11
+    local.get $t3
     local.get $t2
     local.get $t1
     local.get $t0
+    local.get $t11
     local.get $t10
     local.get $t9
     local.get $t8
@@ -240,12 +227,15 @@
     local.get $t6
     local.get $t5
     local.get $t4
-    local.get $t3
   )
-  (func $make2 (result i32 i32 i32 i32 i32 i32 i32 i32)
+  (func $make2 (result i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 18 |     (make1(), make1())
     call $make1
     call $make1
+    local.set $t0
+    local.set $t1
+    local.get $t1
+    local.get $t0
   )
   (func $make1 (result i32 i32 i32 i32)
     ;; 15 |     (make0(), make0())

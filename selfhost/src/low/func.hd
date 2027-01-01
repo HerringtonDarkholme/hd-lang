@@ -29,7 +29,7 @@ pub enum Ty:
 
 ## What an instruction does. Its operands are in `args`, and `imm` is what
 ## the comment calls so.
-@derive(Eq, Debug)
+@derive(Debug)
 pub enum Op:
     ## The value of parameter `imm`.
     Param
@@ -195,6 +195,109 @@ pub enum Op:
     Stop
 
 impl Op:
+    ## Its number in a stored form.
+    pub fn number(&self) -> u8:
+        match self:
+            .Param => 0
+            .Const => 1
+            .Symbol => 2
+            .Named => 3
+            .Get => 4
+            .Set => 5
+            .Add => 6
+            .Sub => 7
+            .Mul => 8
+            .DivS => 9
+            .DivU => 10
+            .RemS => 11
+            .RemU => 12
+            .MulHighS => 13
+            .MulHighU => 14
+            .And => 15
+            .Or => 16
+            .Xor => 17
+            .Shl => 18
+            .ShrS => 19
+            .ShrU => 20
+            .Neg => 21
+            .LeadingZeros => 22
+            .TrailingZeros => 23
+            .Ones => 24
+            .TurnLeft => 25
+            .TurnRight => 26
+            .Sqrt => 27
+            .Floor => 28
+            .Ceil => 29
+            .Truncate => 30
+            .Nearest => 31
+            .Abs => 32
+            .CopySign => 33
+            .Equal => 34
+            .Unequal => 35
+            .LessS => 36
+            .LessU => 37
+            .LessEqualS => 38
+            .LessEqualU => 39
+            .Select => 40
+            .Narrow => 41
+            .WidenS => 42
+            .WidenU => 43
+            .SignOf => 44
+            .FloatOfS => 45
+            .FloatOfU => 46
+            .IntOfS => 47
+            .IntOfU => 48
+            .FloatOf => 49
+            .BitsOf => 50
+            .Heap => 51
+            .Slot => 52
+            .RefOf => 53
+            .Offset => 54
+            .LoadS => 55
+            .LoadU => 56
+            .Store => 57
+            .Copy => 58
+            .Move => 59
+            .Fill => 60
+            .AtomicLoad => 61
+            .AtomicStore => 62
+            .AtomicAdd => 63
+            .AtomicSub => 64
+            .AtomicAnd => 65
+            .AtomicOr => 66
+            .AtomicXor => 67
+            .AtomicSwap => 68
+            .AtomicCompare => 69
+            .Call => 70
+            .CallValue => 71
+            .Result => 72
+            .Poll => 73
+            .Jump => 74
+            .Branch => 75
+            .Return => 76
+            .Stop => 77
+            .SetNamed => 78
+            .Fence => 79
+            .Pages => 80
+            .Grow => 81
+            .Vector => 82
+            .AtomicWait => 83
+            .AtomicWake => 84
+            .LoadBit => 85
+            .Exchange => 86
+            .Data => 87
+            .PtrOf => 88
+            .OsAlloc => 89
+            .OsFree => 90
+            .ReplyPtr => 91
+            .ReplyLen => 92
+
+# A derived one asks for the variant of both by one test after another.
+impl Eq for Op:
+    fn eq(&self, other: &Op) -> bool:
+        self.number() == other.number()
+
+impl Op:
     # How many of its operands, from the first, are addresses that it reads or
     # writes at, or that its result is one from.
     pub fn addresses(&self) -> usize:
@@ -322,9 +425,56 @@ impl Func:
             .None => pass
         u32(self.op.len() - 1)
 
+    ## Whether it has bytes of its own on the program's stack.
+    ##
+    ## Cost: O(instructions).
+    pub fn has_slot(&self) -> bool:
+        self.op.any(fn(op):
+            match op:
+                .Slot => true
+                _ => false
+        )
+
+    ## Whether instruction `i` is one more result of the call before it.
+    pub fn gives_more(&self, i: usize) -> bool:
+        match self.op.get(i):
+            .Some(.Result) => true
+            _ => false
+
     ## Has what is added next be from where instruction `i` of `f` is.
     pub fn follow(&mut self, f: &Func, i: usize) -> void:
         self.here = f.from.get(i)
+
+    ## Has what is added next be from where block `b` starts.
+    pub fn follow_block(&mut self, b: usize) -> void:
+        self.here = self.from.get(usize(self.blocks[b]))
+
+    ## Adds instruction `i` of `f`, whose values `moved` has by their numbers there.
+    pub fn copy(&mut self, f: &Func, i: usize, moved: &List[u32]) -> u32:
+        v := self.add(f.op[i], f.ty[i], &[], imm=f.imm[i], size=f.size[i])
+        self.known[usize(v)] = f.known[i]
+        let (from, end) = f.operands(i)
+        for k in from..end:
+            self.args.push(moved[usize(f.args[k])])
+        v
+
+    ## A function like `f` with nothing in it yet, and room for as much.
+    pub fn like(f: &Func) -> Func:
+        n := f.op.len()
+        Func {
+            params: f.params.clone(),
+            results: f.results.clone(),
+            vars: f.vars.clone(),
+            op: List::with_capacity(n),
+            ty: List::with_capacity(n),
+            first: List::with_capacity(n),
+            imm: List::with_capacity(n),
+            size: List::with_capacity(n),
+            known: List::with_capacity(n),
+            args: List::with_capacity(f.args.len()),
+            blocks: List::with_capacity(f.blocks.len()),
+            next: List::with_capacity(f.next.len()),
+        }
 
     pub fn number(&mut self, ty: Ty, bits: u64) -> u32:
         self.add(.Const, .Some(ty), &[], imm=bits)
@@ -332,6 +482,17 @@ impl Func:
     pub fn jump(&mut self, to: u32) -> void:
         _ := self.add(.Jump, .None, &[])
         self.goes(to, NO_VALUE)
+
+    ## Takes back the last instruction if it goes to `to`, and says whether it did.
+    pub fn take_jump(&mut self, to: u32) -> bool:
+        match (self.op.last(), self.next.last()):
+            (.Some(.Jump), .Some((yes, _))) if yes == to => pass
+            _ => return false
+        _ := (self.op.pop(), self.ty.pop(), self.first.pop())
+        _ := (self.imm.pop(), self.size.pop(), self.known.pop())
+        self.from.truncate(self.op.len())
+        self.next[self.next.len() - 1] = (NO_VALUE, NO_VALUE)
+        true
 
     pub fn branch(&mut self, on: u32, yes: u32, no: u32) -> void:
         _ := self.add(.Branch, .None, &[on])
@@ -353,8 +514,9 @@ impl Func:
     fn set_vars(&self) -> List[bool]:
         let mut out: List[bool] = List::filled(self.vars.len(), false)
         for i in 0..self.op.len():
-            if self.op[i] == .Set && usize(self.imm[i]) < out.len():
-                out[usize(self.imm[i])] = true
+            match self.op[i]:
+                .Set if usize(self.imm[i]) < out.len() => out[usize(self.imm[i])] = true
+                _ => pass
         out
 
     ## Has a read of a variable that nothing sets give 0: a drop flag, once a pass
@@ -364,9 +526,11 @@ impl Func:
     pub fn clear_unset(&mut self) -> void:
         set := self.set_vars()
         for i in 0..self.op.len():
-            if self.op[i] == .Get && !set[usize(self.imm[i])]:
-                self.op[i] = .Const
-                self.imm[i] = 0
+            match self.op[i]:
+                .Get if !set[usize(self.imm[i])] =>
+                    self.op[i] = .Const
+                    self.imm[i] = 0
+                _ => pass
 
     fn is_ty(&self, v: u32, ty: Ty?) -> bool:
         ty.is_some() && usize(v) < self.ty.len() && self.ty[usize(v)] == ty

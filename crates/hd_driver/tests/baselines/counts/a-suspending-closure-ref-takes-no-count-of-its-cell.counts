@@ -34,6 +34,8 @@ fn read!(t: &Tally) -> i64:
 fn local!() -> i64:
     run := fn!() -> i64:
 > app/main/local
+>   retain counted reference (stored)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 > app/main/local
 >   release counted reference (last use)
@@ -44,8 +46,6 @@ fn local!() -> i64:
 >   release Suspend[i64] (last use)
 > app/main/local
 >   release counted reference (last use)
-> app/main/local
->   retain counted reference (stored)
         let mut tally = Tally { n: 0 }
         bump!(&mut tally)
 >   release counted reference (last use)
@@ -53,8 +53,8 @@ fn local!() -> i64:
 >   release counted reference (last use)
         tally.n
     run!()
->   retain counted reference (stored)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release Suspend[i64] (cancelled)
 
@@ -62,15 +62,15 @@ fn shared!() -> i64:
     let mut tally = Tally { n: 0 }
 > app/main/shared
 >   release counted reference (last use)
->   release counted reference (last use)
 > app/main/shared
 >   release counted reference (last use)
     let mut run = fn!() -> void: bump!(&mut tally)
 > app/main/shared
 >   retain counted reference (stored)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/shared
@@ -81,17 +81,15 @@ fn shared!() -> i64:
 >   retain counted reference (stored)
 >   retain counted reference (stored)
 >   retain *mut app.main.Tally (stored)
-> app/main/shared
->   retain counted reference (stored)
     run!()
->   retain counted reference (stored)
 >   release counted reference (last use)
+>   release Suspend[()] (last use)
+>   release app.main.shared#closure1 [1] (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release app.main.shared#closure1 [1] (cancelled)
 >   release Suspend[()] (cancelled)
 >   release counted reference (last use)
->   release Suspend[()] (last use)
->   release app.main.shared#closure1 [1] (last use)
     tally.n
 
 fn copied!() -> i64:
@@ -100,18 +98,18 @@ fn copied!() -> i64:
 >   release Suspend[i64] (last use)
     run := fn!() -> i64: read!(&tally)
 > app/main/copied
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/copied
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/copied
 >   retain counted reference (stored)
+>   release counted reference (last use)
+>   retain counted reference (stored)
+>   release counted reference (last use)
+> app/main/copied
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/copied
 >   retain counted reference (stored)
     run!()
->   retain counted reference (stored)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release Suspend[i64] (cancelled)
 
@@ -126,7 +124,7 @@ fn pause!() -> void:
 > app/main/pause
 >   release Suspend[()] (last use)
     step!()
->   retain counted reference (stored)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release Suspend[()] (cancelled)

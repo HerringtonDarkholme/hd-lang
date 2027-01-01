@@ -64,10 +64,14 @@ pub let REQUEST: u8 = 5
 pub let KEEP: u8 = 6
 pub let MADE: u8 = 9
 pub let KEEP_MADE: u8 = 10
+pub let ENTRY: u8 = 11
 
 ## The units' bytes are the answers to `GET`, `EMIT` and `MADE` and what `KEEP`
-## gave, one after another in the order of the questions. `question` is as it
-## was after the answer.
+## gave, one after another in the order of the questions. What `ENTRY` gives is
+## not among them: the store's entry under one key as [`OP_CACHE_GET`] writes it.
+## `question` is as it was after the answer.
+##
+## [`OP_CACHE_GET`]: pkg.driver.protocol.OP_CACHE_GET
 pub trait Host:
     fn ask(&mut self, kind: u8, question: &mut List[u8]) -> List[u8]
 
@@ -515,6 +519,14 @@ impl Host for DriverLinkHost:
                 self.host.span_end()
                 return out
             return self.handle_made(question)
+        if kind == ENTRY:
+            return self.host.cache_get_packed_keys_raw(
+                KIND_LINKED,
+                CACHE_INLINE | CACHE_COUNT,
+                0u16,
+                1,
+                question,
+            )
         if kind == KEEP_MADE:
             if self.trace_on:
                 self.host.span_begin("link: store passes")

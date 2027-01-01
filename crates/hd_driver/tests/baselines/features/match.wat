@@ -3,134 +3,64 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $ref_match (param $s i32) (result i32) (local $n.1 i32)
-    ;; 24 |     match s:
-    block
-      block
-        block
+  (func $ref_match (param $s i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 25 |         .Named(n) => n.len()
-          local.get $s
-          i32.load $heap
-          local.set $n.1
-          block
-            block
-              block
-                local.get $n.1
-                i32.eqz
-                br_if 0
-                local.get $n.1
-                i32.const 1
-                i32.eq
-                br_if 1
-                br 5
-              end
-              local.get $s
-              i32.load $heap offset=8
-              local.set $n.1
-              br 2
-            end
-    ;; 26 |         .Pair(a, b) => a.len() + b.len()
-            local.get $s
-            i32.load $heap offset=8
-            local.set $n.1
-            local.get $s
-            i32.load $heap offset=16
-            local.set $s
-    ;; 25 |         .Named(n) => n.len()
-            br 2
-          end
-    ;; 24 |     match s:
-        end
-    ;; 25 |         .Named(n) => n.len()
-        local.get $n.1
-    ;; 24 |     match s:
-        return
-      end
-    ;; 26 |         .Pair(a, b) => a.len() + b.len()
-      local.get $n.1
+    local.get $s
+    i32.load $heap
+    local.tee $t0
+    i32.eqz
+    if
       local.get $s
-      i32.add
+      i32.load $heap offset=8
     ;; 24 |     match s:
-      return
-    end
-    i32.const 0
-  )
-  (func $read_match (param $s.0 i32) (param $s.1 i32) (param $s.2 i32) (param $s.3 i32) (param $s.4 i32) (result i32)
-    ;; 12 |     match s:
-    block
-      block
-        block
-    ;; 13 |         .Named(n) => n.len()
-          block
-            block
-              block
-                local.get $s.0
-                i32.eqz
-                br_if 0
-                local.get $s.0
-                i32.const 1
-                i32.eq
-                br_if 1
-                br 5
-              end
-              br 2
-            end
-            br 2
-          end
-    ;; 12 |     match s:
-        end
-    ;; 13 |         .Named(n) => n.len()
-        local.get $s.2
-    ;; 12 |     match s:
-        return
+      local.set $t1
+    ;; 25 |         .Named(n) => n.len()
+    else
+      local.get $t0
+      i32.const 1
+      i32.eq
+      if
+    ;; 26 |         .Pair(a, b) => a.len() + b.len()
+        local.get $s
+        i32.load $heap offset=8
+        local.get $s
+        i32.load $heap offset=16
+        i32.add
+    ;; 24 |     match s:
+        local.set $t1
       end
-    ;; 14 |         .Pair(a, b) => a.len() + b.len()
+    end
+    local.get $t1
+  )
+  (func $read_match (param $s.0 i32) (param $s.1 i32) (param $s.2 i32) (param $s.3 i32) (param $s.4 i32) (result i32) (local $t0 i32)
+    ;; 13 |         .Named(n) => n.len()
+    local.get $s.0
+    i32.eqz
+    if
       local.get $s.2
-      local.get $s.4
-      i32.add
     ;; 12 |     match s:
-      return
-    end
-    i32.const 0
-  )
-  (func $take_match (param $s.0 i32) (param $s.1 i32) (param $s.2 i32) (param $s.3 i32) (param $s.4 i32) (result i32 i32)
-    ;; 18 |     match s:
-    block
-      block
-        block
-    ;; 19 |         .Named(n) => n
-          block
-            block
-              block
-                local.get $s.0
-                i32.eqz
-                br_if 0
-                local.get $s.0
-                i32.const 1
-                i32.eq
-                br_if 1
-                br 5
-              end
-              br 2
-            end
-            br 2
-          end
-    ;; 18 |     match s:
-        end
-    ;; 19 |         .Named(n) => n
-        local.get $s.1
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $s.1
-          call $retain
-        end
-        local.get $s.1
+      local.set $t0
+    ;; 13 |         .Named(n) => n.len()
+    else
+      local.get $s.0
+      i32.const 1
+      i32.eq
+      if
+    ;; 14 |         .Pair(a, b) => a.len() + b.len()
         local.get $s.2
-    ;; 18 |     match s:
-        return
+        local.get $s.4
+        i32.add
+    ;; 12 |     match s:
+        local.set $t0
       end
-    ;; 20 |         .Pair(a, _) => a
+    end
+    local.get $t0
+  )
+  (func $take_match (param $s.0 i32) (param $s.1 i32) (param $s.2 i32) (param $s.3 i32) (param $s.4 i32) (result i32 i32) (local $t0 i32)
+    ;; 19 |         .Named(n) => n
+    local.get $s.0
+    i32.eqz
+    if
       local.get $s.1
       global.get $heap_floor
       i32.ge_u
@@ -138,12 +68,32 @@
         local.get $s.1
         call $retain
       end
-      local.get $s.1
       local.get $s.2
     ;; 18 |     match s:
-      return
+      local.set $t0
+    ;; 19 |         .Named(n) => n
+    else
+      local.get $s.0
+      i32.const 1
+      i32.eq
+      if
+    ;; 20 |         .Pair(a, _) => a
+        local.get $s.1
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $s.1
+          call $retain
+        end
+        local.get $s.2
+    ;; 18 |     match s:
+        local.set $t0
+      else
+        i32.const 24 ;; &""
+        local.set $s.1
+      end
     end
-    i32.const 24 ;; &""
-    i32.const 0
+    local.get $s.1
+    local.get $t0
   )
 )

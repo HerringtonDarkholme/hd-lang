@@ -336,15 +336,16 @@ fn middle() -> List[i32]:
 
 | Rule | Signature |
 | --- | --- |
-| r[std-collections.list.slice.clone-elements] | `slice(&self, start: usize, end: usize) -> List[T]` when `T < Clone` |
+| r[std-collections.list.slice.clone-elements] | `slice(&self, start: usize, end: usize = self.len) -> List[T]` when `T < Clone` |
 
 1. r[std-collections.list.slice.elements] The result contains the elements from `start` up to, but not including, `end`, in order.
 2. r[std-collections.list.slice.value] It is a new list value; changing either list leaves the other unchanged.
 3. r[std-collections.list.slice.bounds] An offset greater than the list length, or `start > end`, panics. Panic: `index-out-of-bounds`.
 4. r[std-collections.list.slice.empty] Equal start and end offsets return an empty list, including at the list's length.
 5. r[std-collections.list.slice.hd.clone-elements] For `T < Clone`, the method is ordinary hd and clones the selected elements.
+6. r[std-collections.list.slice.default-end] `slice(start)` has the list's length as its `end`, so it holds the elements from `start` on.
 
-> **Note.** A whole-list selection is `items.slice(0, items.len())`.
+> **Note.** A whole-list selection is `items.slice(0)`.
 > A read-only window without an element copy is a [span](#spans).
 
 ### Spans
@@ -771,6 +772,7 @@ fn distinct(words: List[string]) -> Set[string]:
 | relations | `is_subset(&self, other: &Set[T]) -> bool`; `is_superset(&self, other: &Set[T]) -> bool`; `is_disjoint(&self, other: &Set[T]) -> bool` |
 | iteration | `iter['a](&'a self) -> SetIter[T, 'a]` and `Iterable[T]` for `Set[T]`, `Iterable[&'a T]` for `&'a Set[T]` |
 | `collect` | `FromIterator[T]` |
+| literal | `FromListLiteral[T]` |
 | equality | `Eq` |
 | `Debug` | when `T < Debug` |
 
@@ -803,6 +805,7 @@ fn distinct(words: List[string]) -> Set[string]:
 27. r[std-collections.set.relation.disjoint] `is_disjoint(other)` is true exactly when no element belongs to both sets; it searches the smaller set first.
 28. r[std-collections.set.iter.borrow-refs] `set.iter()` and `(&set).into_iter()` create a borrowing cursor in constant time, yielding shared references to keys in set order.
 29. r[std-collections.set.iter.consume] `set.into_iter()` moves the set into a cursor in constant time and yields its elements in set order.
+30. r[std-collections.set.literal] A set implements [`FromListLiteral[T]`](iter.md#r-std-iter.literal.traits), so a list literal or comprehension builds a set where one is expected. It inserts the items in order, as `insert` does, and `[]` is an empty set.
 
 > **Note.** `lib/std` builds a set over a `Map` whose values carry no
 > meaning, so `insert`, `remove`, and `contains` take expected constant
@@ -857,6 +860,7 @@ fn rotate(items: List[i32]) -> List[i32]:
 | equality | `Eq` when `T < Eq` |
 | `Debug` | when `T < Debug` |
 | `collect` | `FromIterator[T]` |
+| literal | `FromListLiteral[T]` |
 
 1. r[std-collections.deque.collect-surface] `std.collections` declares `Deque[T]` with private fields, the surface in the table above, and no other method or trait implementation. Code imports it, as in `use std.collections.Deque`.
 2. r[std-collections.deque.order] A deque holds a sequence of elements from its front to its back. `new` returns an empty deque.
@@ -888,6 +892,7 @@ fn rotate(items: List[i32]) -> List[i32]:
 28. r[std-collections.deque.swap] `swap(a, b)` exchanges the deque elements at `a` and `b`. If either index reaches or exceeds the deque length, the call panics with `index-out-of-bounds`.
 29. r[std-collections.deque.drain] `drain(range)` removes the indexed elements immediately and closes the gap, even if the cursor never runs. It returns a `DequeDrain[T]` cursor declared by `std.collections` with private fields. This double-ended cursor knows its length and yields elements front first. A start past the end or an end past `len` panics with `index-out-of-bounds`.
 30. r[std-collections.deque.contains] `contains(value)` is true exactly when an element equals `value` by `Eq`.
+31. r[std-collections.deque.literal] A deque implements [`FromListLiteral[T]`](iter.md#r-std-iter.literal.traits): a list literal where a deque is expected holds the written items, front to back.
 
 ```text mixed std/collections/deque/a-deque-or-set-loop-owns-or-clones-its-collection.hd|std/collections/deque/a-push-to-a-deque-while-its-borrowing-cursor-lives-conflicts.hd
 use std.collections.Deque
@@ -952,6 +957,7 @@ fn smallest(items: List[i32]) -> i32?:
 | `Debug` | when `T < Debug` |
 | `Clone` | when `T < Clone` |
 | `collect` | `FromIterator[T]` |
+| literal | `FromListLiteral[T]` when `T < Ord` |
 
 1. r[std-collections.heap.surface-borrowed] `std.collections` declares `Heap[T < Ord]` with private fields, the surface in the table above, and no other method or trait implementation. Code imports it, as in `use std.collections.Heap`.
 2. r[std-collections.heap.len] `new` creates an empty heap. The heap's `len` counts its elements and `is_empty` tests whether this count is zero.
@@ -979,6 +985,7 @@ fn smallest(items: List[i32]) -> i32?:
 23. r[std-collections.heap.iter.order] `iter` yields each element once in storage order and leaves the heap unchanged.
 24. r[std-collections.heap.iter.deterministic] For the same sequence of heap operations, iteration order is identical on every host, engine, and build mode.
 25. r[std-collections.heap.iter.cursor] The returned `SpanIter[T, 'a]` implements `Iterator[&'a T]`, `DoubleEndedIterator[&'a T]`, and `ExactSizeIterator[&'a T]`.
+26. r[std-collections.heap.literal] A heap implements [`FromListLiteral[T]`](iter.md#r-std-iter.literal.traits): a list literal where a heap is expected holds the written items, as after one `push` each.
 
 > **Note.** `lib/std` keeps the elements in a `List[T]` in heap order,
 > so `push` and `pop` take logarithmic time and `peek` constant time.

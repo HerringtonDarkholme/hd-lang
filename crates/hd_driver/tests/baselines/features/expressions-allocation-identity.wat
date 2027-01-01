@@ -7,25 +7,21 @@
     ;; 14 |         self.name
     local.get $self
     i32.load $heap
+    local.tee $t0
     local.get $self
     i32.load $heap offset=4
-    local.set $self
-    local.tee $t0
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t0
       call $retain
     end
-    local.get $t0
-    local.get $self
   )
   (func $same_dyn (param $user i32) (result i32)
-    ;; 17 |     let first: &mut dyn Named = user
-    local.get $user
-    ;; 18 |     let second: &mut dyn Named = user
-    local.get $user
     ;; 19 |     first is second
+    local.get $user
+    local.get $user
     i32.eq
   )
 )

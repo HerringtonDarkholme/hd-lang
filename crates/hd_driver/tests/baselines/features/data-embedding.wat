@@ -7,18 +7,16 @@
     ;; 26 |     p.Stamp
     local.get $p
     i32.load $heap
+    local.tee $t0
     local.get $p
     i32.load $heap offset=4
-    local.set $p
-    local.tee $t0
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t0
       call $retain
     end
-    local.get $t0
-    local.get $p
   )
   (func $promoted (param $p.Stamp.by.0 i32) (param $p.Stamp.by.1 i32) (param $p.title.0 i32) (param $p.title.1 i32) (result i32)
     ;; 23 |     p.by.len() + p.by_len() + p.title.len()

@@ -913,8 +913,13 @@ It works as follows.
   reads no entry for an unchanged unit. The keys hash each unit's closure through a digest folded once
   per unit (`Keys` of `selfhost/src/graph/keys.hd`), not its closure's units
   one by one. An entry is the index of its rows, which hd reads and writes
-  (`selfhost/src/graph/rows.hd`), then the rows' bytes, which the driver
-  keeps and never moves through the stage.
+  (`selfhost/src/graph/rows.hd`).
+- **Parts.** The bytes of the rows and of the skims are in entries beside the
+  record's own, its parts, so a run writes what it made and not the rest
+  (`selfhost/src/modules/parts.hd`). The index names each part by its slot and
+  by a hash that the part starts with. When another run has put its own part
+  in that slot, the rows that were there are made again. The driver keeps the
+  bytes of the rows and never moves them through the stage.
 - **Texts on demand.** Module texts are read on first use
   (`hd_driver::Texts`): by a check that misses its entry, a parse whose
   `parse` entry misses, a module that may opt in to a user derivation

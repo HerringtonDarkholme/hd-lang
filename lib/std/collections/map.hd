@@ -759,7 +759,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
     ##
     ## Takes O(1) time on average, and the key is hashed once.
     ##
-    ## Copy the value out with `.map(fn(value): *value)`.
+    ## Copy the value out with `.copied()`, as in
+    ## `stock.get(&"jam").copied().unwrap_or(0)`.
     ##
     ## # Panics
     ##

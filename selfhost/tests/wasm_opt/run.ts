@@ -432,8 +432,7 @@ class World {
   }
 
   // The helper itself (`rt:retain_known`, `rt:release_known`), or with `any`
-  // the one that leaves null and static data alone: what the inlined fast path
-  // leaves to it is part of the trace.
+  // the one that leaves null and static data alone.
   helper(at: number, by: number, any: boolean): void {
     // Nothing below the heap owns a count, and no address is below 8.
     if (at === 0 || (any && at >= 8 && at < HEAP)) {

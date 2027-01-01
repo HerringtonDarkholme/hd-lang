@@ -310,17 +310,16 @@ fn cache_keep(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         })
         .collect();
     whole(r)?;
-    let store = crate::last_store();
     for (place, of, bytes) in results {
         let changed = match of {
             Some(of) => build::kept().program(of)?.changed(),
             None => false,
         };
         if !changed {
-            place.write(&store, bytes);
+            let bytes = bytes.to_vec();
+            crate::keep_later(move |store| place.write(store, &bytes));
         }
     }
-    crate::publish_last(store);
     Ok(Vec::new())
 }
 

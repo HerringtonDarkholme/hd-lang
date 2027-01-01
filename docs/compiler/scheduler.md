@@ -7,11 +7,11 @@ Part of the [compiler design](ARCHITECTURE.md).
 ### 6.1 Tasks
 
 A run has two halves. The front half is a graph of jobs that is not known
-when the run starts, and its loop is hd (`selfhost/src/graph/job.hd`). The
+when the run starts, and its loop is hd (`selfhost/src/front/coordinator.hd`). The
 back half is three tasks in a row, which `Run::goes` of `hd_driver` does:
 `PackageResult`, `Collect` and `Link`.
 
-The loop is one job of the front stage, `graph start`, that ends when the
+The loop is one job of the front stage, `graph run`, that ends when the
 front half does. Its jobs, as a trace and the task counts name them:
 
 | Task | Job | For each |
@@ -91,8 +91,9 @@ front half does. Its jobs, as a trace and the task counts name them:
 ### 6.2 Threads
 
 A run is called with a number of threads, its `Executor`: `--jobs N`, else
-`HD_JOBS`, else the cores less the one-minute load average, at least 1 and
-at most 8 (`cli.jobs.default`).
+`HD_JOBS`, else the cores less the busy ones, at least 1 and at most 8
+(`cli.jobs.default`): the one-minute load average, or on Linux the other threads
+that run now, where those are fewer.
 
 - **One thread**, as in the browser: the loop does each job itself, in its own
   instance of the front stage, between two steps. `SerialOrder` says which of

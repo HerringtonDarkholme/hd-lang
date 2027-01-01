@@ -28,9 +28,9 @@ std/rt.alloc/alloc_large#0
 std/rt.alloc/alloc_from_span#0
 std/rt.checked/evict#0
 std/rt.alloc/take#0
-rt:panic#0
 rt:str
 rt:panic_with
+rt:panic#0
 rt:panic#1
 rt:panic#2
 rt:entry_init

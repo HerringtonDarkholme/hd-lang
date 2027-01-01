@@ -6,8 +6,8 @@ fn length!(text: string) -> usize:
     pause!()
 > app/main/length
 >   release counted reference (last use)
->   release counted reference (last use)
 >   release string (last use)
+>   release counted reference (last use)
 >   release string (last use)
 > app/main/length
 >   release string (cancelled)
@@ -26,7 +26,7 @@ fn pause!() -> void:
 > app/main/pause
 >   release counted reference (last use)
     step!()
->   retain counted reference (stored)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release Suspend[()] (cancelled)

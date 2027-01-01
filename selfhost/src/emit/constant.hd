@@ -7,12 +7,11 @@
 ##
 ## Cost: each word of a constant once, from a work list, so its nesting
 ## takes no native depth.
-use pkg.emit.code.{ABSOLUTE, F32, HEAP, V128}
+use pkg.emit.code.{ABSOLUTE, F32, V128}
 use pkg.emit.discr.making
 use pkg.emit.emitter.Em
-use pkg.emit.op
 use pkg.emit.place.{memory, note_stored, write_leaf}
-use pkg.emit.request.{Aggregate, Constant}
+use pkg.emit.request.Aggregate
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{Address, Kept, Piece, Static}
 use pkg.emit.layout.{HEADER, Leaf}
@@ -175,43 +174,6 @@ fn read_leaf(bytes: &List[u8], leaf: &Leaf) -> u64:
         shift := 64 - 8 * leaf.bytes
         return u64((i64(raw << shift) >> shift) & 0xFFFF_FFFF)
     raw
-
-## Pushes value `k` of `parts`, whose class is `val`.
-pub fn push_known(em: &mut Em, parts: &List[Piece], k: usize, val: u8) -> Result[void, string]:
-    let .Some(p) = parts.get_ref(k) else:
-        return .Err("a constant value of another layout")
-    push(em, p, val)
-    .Ok(())
-
-## Stores each of `values` in its binding, its globals or its memory.
-pub fn aggregates(em: &mut Em, values: &List[Aggregate]) -> Result[void, string]:
-    for v in values:
-        s := aggregate(em, v)?
-        # Values that code writes in place start again from a copy.
-        for f in &s.fresh:
-            em.code.static_addr(f.room)
-            em.code.static_addr(f.pristine)
-            em.code.addr(f.len)
-            em.code.op1(op.MEMORY_COPY, HEAP)
-        for k in 0..s.parts.len():
-            let (part, leaf) = &s.parts[k]
-            match &s.slot:
-                .Some(at) =>
-                    em.code.address(&at)
-                    push(em, &part, leaf.val)
-                    em.code.store_leaf(&leaf, 0)
-                .None =>
-                    push(em, &part, leaf.val)
-                    em.code.global_set(.Storage(s.binding, u32(k), leaf.val))
-    .Ok(())
-
-fn push(em: &mut Em, p: &Piece, val: u8) -> void:
-    match p:
-        .Bits(bits) => em.code.scalar(val, bits)
-        .Addr(at) => em.code.static_addr(at)
-        .Pending(at) =>
-            em.code.f.name_static(at)
-            em.code.push(.Static(at))
 
 ## The values of constant `v` in order.
 fn pieces(em: &mut Em, v: &Aggregate, fresh: &mut List[Fresh]) -> Result[List[Placed], string]:

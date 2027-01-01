@@ -7,10 +7,9 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $copy_box (param $s.0 i32) (param $s.1 i32) (param $t.0 i32) (param $t.1 i32) (result i32) (local $t0 i32)
-    ;; 15 |     let mut p = Point { name: s }
-    local.get $s.0
+  (func $copy_box (param $s.0 i32) (param $s.1 i32) (param $t.0 i32) (param $t.1 i32) (result i32) (local $copy i32)
     ;; 16 |     copy := box(p)
+    local.get $s.0
     global.get $heap_floor
     i32.ge_u
     if
@@ -21,53 +20,43 @@
     i32.const 8
     i32.const 1
     call $rt:new/class-1
-    local.tee $t0
-    local.get $s.0
+    local.tee $copy
     ;; 16 |     copy := box(p)
+    local.get $s.0
     i32.store $heap
-    local.get $t0
-    ;; 15 |     let mut p = Point { name: s }
+    local.get $copy
     local.get $s.1
-    ;; 16 |     copy := box(p)
     i32.store $heap offset=4
-    ;; 15 |     let mut p = Point { name: s }
-    local.get $s.0
     ;; 17 |     p.name = t
+    local.get $s.0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $s.0
       call $rt:release_ref
     end
-    ;; 16 |     copy := box(p)
-    local.get $t0
     ;; 18 |     copy.name.len() + p.name.len()
+    local.get $copy
     i32.load $heap offset=4
-    local.set $s.0
-    ;; 16 |     copy := box(p)
-    local.get $t0
-    ;; 18 |     copy.name.len() + p.name.len()
+    local.get $copy
     if
-      local.get $t0
+      local.get $copy
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t0
+        local.get $copy
         call $rt:release_known
       end
     end
-    local.get $s.0
-    ;; 17 |     p.name = t
-    local.get $t.1
     local.get $t.0
-    ;; 18 |     copy.name.len() + p.name.len()
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t.0
       call $rt:release_ref
     end
+    local.get $t.1
     i32.add
   )
   (func $move_box (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
@@ -76,84 +65,79 @@
     i32.const 1
     call $rt:new/class-1
     local.tee $t0
-    local.get $s.0
     ;; 22 |     box(p)
+    local.get $s.0
     i32.store $heap
     local.get $t0
-    ;; 21 |     p := Point { name: s }
     local.get $s.1
-    ;; 22 |     box(p)
     i32.store $heap offset=4
+    ;; 21 |     p := Point { name: s }
     local.get $t0
   )
-  (func $shared (param $s.0 i32) (param $s.1 i32) (param $t.0 i32) (param $t.1 i32) (result i32) (local $t0 i32)
+  (func $shared (param $s.0 i32) (param $s.1 i32) (param $t.0 i32) (param $t.1 i32) (result i32) (local $b i32)
     ;; 25 |     b := box(Point { name: s })
     i32.const 8
     i32.const 1
     call $rt:new/class-1
-    local.tee $t0
+    local.tee $b
     local.get $s.0
     i32.store $heap
-    local.get $t0
+    local.get $b
     local.get $s.1
     i32.store $heap offset=4
-    local.get $t0
     ;; 26 |     h := Holder { point: b }
-    local.tee $s.0
+    local.get $b
     if
-      local.get $s.0
+      local.get $b
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $s.0
+        local.get $b
         call $retain_known
       end
     end
     ;; 27 |     b.name = t
-    local.get $t0
+    local.get $b
     i32.load $heap
-    local.get $t0
+    local.get $b
     local.get $t.0
     i32.store $heap
-    local.get $t0
+    local.get $b
     local.get $t.1
     i32.store $heap offset=4
-    local.tee $s.1
+    local.tee $s.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $s.1
+      local.get $s.0
       call $rt:release_ref
     end
-    local.get $t0
+    local.get $b
     if
-      local.get $t0
+      local.get $b
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t0
+        local.get $b
         call $rt:release_known
       end
     end
     ;; 28 |     h.point.name.len()
-    local.get $s.0
+    local.get $b
     i32.load $heap offset=4
-    local.set $s.1
     ;; 25 |     b := box(Point { name: s })
-    local.get $s.0
+    local.get $b
     if
-      local.get $s.0
+      local.get $b
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $s.0
+        local.get $b
         call $rt:release_known
       end
     end
-    ;; 28 |     h.point.name.len()
-    local.get $s.1
   )
 )

@@ -25,15 +25,13 @@
     local.get $x
     local.get $env
     i64.load $heap offset=8
-    local.get $env
-    i32.load $heap offset=20
-    local.set $env
     i64.add
     local.get $env
+    i32.load $heap offset=20
     i64.extend_i32_u
     i64.add
   )
-  (func $inside (param $label.0 i32) (param $label.1 i32) (param $k i64) (result i64) (local $t0 i32)
+  (func $inside (param $label.0 i32) (param $label.1 i32) (param $k i64) (result i64) (local $g i32)
     ;; 18 |     if k > 0:
     local.get $k
     i64.const 0
@@ -43,42 +41,41 @@
       i32.const 24
       i32.const 1
       call $rt:new/class-2
-      local.tee $t0
+      local.tee $g
       i32.const 2
       i32.store $heap
-      local.get $t0
+      local.get $g
       local.get $k
       i64.store $heap offset=8
-      local.get $t0
+      local.get $g
       local.get $label.0
       i32.store $heap offset=16
-      local.get $t0
+      local.get $g
       local.get $label.1
       i32.store $heap offset=20
-      local.get $t0
+      local.get $g
       i32.load $heap offset=16
       call $retain
-      local.get $t0
+      local.get $g
       call $same
-      local.tee $label.1
+      local.tee $g
     ;; 20 |         return apply(g, 3) + apply(g, 4)
       i64.const 3
       call $apply
-      local.get $label.1
+      local.get $g
       i64.const 4
       call $apply
-      local.get $label.1
+      local.get $g
       if
-        local.get $label.1
+        local.get $g
         i32.const 8
         i32.sub
         i32.load $heap
         if
-          local.get $label.1
+          local.get $g
           call $rt:release_known
         end
       end
-      i64.add
     ;; 18 |     if k > 0:
       local.get $label.0
       global.get $heap_floor
@@ -88,6 +85,7 @@
         call $rt:release_ref
       end
     ;; 20 |         return apply(g, 3) + apply(g, 4)
+      i64.add
       return
     ;; 18 |     if k > 0:
     end
@@ -109,7 +107,7 @@
     local.get $k
     i64.const 0
     i64.gt_s
-    if (result i32)
+    if
       i32.const 24
       i32.const 1
       call $rt:new/class-2
@@ -130,9 +128,11 @@
       call $retain
       local.get $t0
       call $same
+      local.set $label.1
     else
       i32.const 228 ;; &vtable[after#2]
       call $same
+      local.set $label.1
     end
     local.get $label.0
     global.get $heap_floor
@@ -142,18 +142,18 @@
       call $rt:release_ref
     end
     ;; 25 |     apply(g, 3)
-    local.tee $label.0
+    local.get $label.1
     i64.const 3
     call $apply
     ;; 24 |     g := if k > 0: same(fn(x: i64) -> i64: x + k + i64(label.len())) else: same(fn(x: i64) -> i64: x)
-    local.get $label.0
+    local.get $label.1
     if
-      local.get $label.0
+      local.get $label.1
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $label.0
+        local.get $label.1
         call $rt:release_known
       end
     end

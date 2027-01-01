@@ -10,13 +10,13 @@
   (import "fixture" "app/c/c" (func $app/c/c (result i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "check_equal[string]" (func $"check_equal[string]" (param i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:test_init" (func $rt:test_init (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $$test0 (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t9 i32) (local $t0 i32) (local $t10 i64) (local $t12 i32) (local $t1 i32) (local $t2 i32) (local $t11 i32) (local $t13 i64)
+  (func $$test0 (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t12 i64) (local $t1 i32) (local $t13 i32) (local $t14 i32)
     ;; 18 |         assert_equal(recorded(), ["a", "b", "c", "main"], reason="identity order among ready cycles")
     global.get $stack
     global.get $stack_limit
@@ -32,204 +32,169 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 36 ;; &app/log/lines
-      local.tee $t1
-      i32.load $heap offset=8
-      local.set $t2
-      local.get $t1
-      i32.const 0
-      local.get $t2
-      call $"impl[T < Clone] List[T] #2.cloned[string]"
-      local.set $t3
-      local.set $t4
-      local.set $t5
-      i32.const 4
-      i32.const 0
-      local.set $t1
-      local.tee $t2
-      i32.const 8
-      i32.const 4
-      call $room
-      local.get $t2
-      local.get $t1
-      local.set $t6
-      local.set $t7
-      local.set $t8
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $t9
-      local.get $t8
-      i32.store $heap
-      local.get $t9
-      local.get $t7
-      i32.store $heap offset=4
-      local.get $t9
-      local.get $t6
-      i32.store $heap offset=8
-      local.get $t9
-      i32.const 1072 ;; &"a"
-      i32.const 1
-      call $"push_in_room[string]"
-      i32.const 0
-      local.set $t6
-      local.get $t9
-      i32.const 1074 ;; &"b"
-      i32.const 1
-      call $"push_in_room[string]"
-      i32.const 0
-      local.set $t6
-      local.get $t9
-      i32.const 1073 ;; &"c"
-      i32.const 1
-      call $"push_in_room[string]"
-      i32.const 0
-      local.set $t6
-      local.get $t9
-      i32.const 1068 ;; &"main"
-      i32.const 4
-      call $"push_in_room[string]"
-      i32.const 0
-      local.set $t6
-      local.get $t9
-      i32.load $heap
-      local.get $t9
-      i32.load $heap offset=4
-      local.get $t9
-      i32.load $heap offset=8
-      local.set $t6
-      local.set $t7
-      local.set $t8
-      local.get $t5
-      local.get $t4
-      local.get $t3
-      local.get $t8
-      local.get $t7
-      local.get $t6
-      i32.const 1075 ;; &"identity order among ready cycles"
-      i32.const 33
-      call $"check_equal[List[string]]"
+    i32.const 36 ;; &app/log/lines
+    local.tee $t1
+    i32.const 0
+    local.get $t1
+    i32.load $heap offset=8
+    call $"impl[T < Clone] List[T] #2.cloned[string]"
+    local.set $t2
+    local.set $t3
+    local.set $t4
+    i32.const 4
+    local.tee $t1
+    i32.const 8
+    i32.const 4
+    call $room
+    local.get $t1
+    i32.const 0
+    local.set $t5
+    local.set $t6
+    local.set $t7
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t7
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t6
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 1072 ;; &"a"
+    i32.const 1
+    call $"push_in_room[string]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 1074 ;; &"b"
+    i32.const 1
+    call $"push_in_room[string]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 1073 ;; &"c"
+    i32.const 1
+    call $"push_in_room[string]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 1068 ;; &"main"
+    i32.const 4
+    call $"push_in_room[string]"
+    local.get $t4
+    local.get $t3
+    local.get $t2
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
+    i32.const 1075 ;; &"identity order among ready cycles"
+    i32.const 33
+    call $"check_equal[List[string]]"
     ;; 19 |         assert_equal("${b()}${c()}", "bca", reason="every module is in use")
-      i32.const 1074 ;; &"b"
-      i32.const 1
-      local.set $t3
-      local.tee $t4
-      local.tee $t5
-      call $retain
-      local.get $t5
-      local.get $t3
-      local.set $t1
-      local.set $t2
-      local.get $t1
-      local.get $t2
-      call $rt:release_ref
-      local.tee $t5
-      call $app/c/c
-      local.set $t6
-      local.tee $t7
-      local.tee $t8
-      call $retain
-      local.get $t8
-      local.get $t6
-      local.set $t1
-      local.set $t2
-      local.get $t1
-      local.get $t2
-      call $rt:release_ref
-      local.set $t8
-      local.set $t9
-      i32.const 0
-      local.get $t9
-      i32.add
-      local.tee $t9
-      i64.extend_i32_u
-      local.get $t8
-      i64.extend_i32_u
-      i64.add
-      local.tee $t10
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t10
-      i32.wrap_i64
-      local.get $t4
-      call $retain
-      local.get $t4
-      local.get $t3
-      local.get $t5
-      local.set $t1
-      drop
-      local.set $t2
-      local.set $t11
-      local.get $t2
-      local.get $t1
-      local.get $t11
-      i32.const 0
-      call $text_after
-      local.get $t2
-      call $rt:release_ref
-      local.get $t11
-      local.set $t5
-      local.tee $t8
-      local.tee $t12
-      call $retain
-      local.get $t12
-      local.get $t5
-      drop
-      local.tee $t1
-      local.get $t1
-      call $rt:release_ref
-      local.tee $t12
-      i32.const 0
-      local.get $t4
-      local.get $t3
-      drop
-      local.set $t1
-      drop
-      drop
-      local.get $t1
-      call $rt:release_ref
-      local.get $t12
-      local.get $t9
-      local.get $t7
-      local.get $t6
-      local.set $t1
-      local.set $t2
-      local.set $t11
-      i64.extend_i32_u
-      local.get $t11
-      i64.extend_i32_u
-      i64.add
-      local.tee $t13
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t13
-      i32.wrap_i64
-      local.get $t2
-      local.get $t1
-      call $rt:memory_copy/0/0
-      local.get $t2
-      call $rt:release_ref
-      local.get $t8
-      local.get $t5
-      i32.const 1108 ;; &"bca"
-      i32.const 3
-      i32.const 1111 ;; &"every module is in use"
-      i32.const 22
-      call $"check_equal[string]"
-    ;; 18 |         assert_equal(recorded(), ["a", "b", "c", "main"], reason="identity order among ready cycles")
+    i32.const 1074 ;; &"b"
+    i32.const 1
+    local.set $t2
+    local.tee $t3
+    local.set $t8
+    local.get $t2
+    local.set $t9
+    local.get $t3
+    call $retain
+    local.get $t3
+    local.get $t2
+    local.set $t1
+    call $rt:release_ref
+    local.get $t1
+    local.set $t2
+    call $app/c/c
+    local.set $t3
+    local.tee $t4
+    local.set $t10
+    local.get $t3
+    local.set $t11
+    local.get $t4
+    call $retain
+    i32.const 0
+    local.get $t2
+    i32.add
+    local.tee $t5
+    i64.extend_i32_u
+    local.get $t4
+    local.get $t3
+    local.set $t1
+    call $rt:release_ref
+    local.get $t1
+    i64.extend_i32_u
+    i64.add
+    local.tee $t12
+    i32.wrap_i64
+    local.tee $t3
+    i64.extend_i32_u
+    local.get $t12
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
     end
+    local.get $t8
+    call $retain
+    local.get $t3
+    local.get $t8
+    local.get $t9
+    local.get $t2
+    local.set $t1
+    drop
+    local.set $t13
+    local.set $t14
+    local.get $t13
+    local.get $t1
+    local.get $t14
+    i32.const 0
+    call $text_after
+    local.get $t13
+    call $rt:release_ref
+    local.get $t14
+    local.set $t4
+    local.tee $t6
+    call $retain
+    local.get $t6
+    local.get $t4
+    drop
+    local.tee $t1
+    call $rt:release_ref
+    local.get $t1
+    local.tee $t7
+    i32.const 0
+    local.get $t8
+    local.get $t9
+    drop
+    local.set $t1
+    drop
+    drop
+    local.get $t1
+    call $rt:release_ref
+    local.get $t7
+    local.get $t5
+    local.get $t10
+    local.get $t11
+    call $"impl StringBuilder.room_text"
+    local.get $t6
+    local.get $t4
+    i32.const 1108 ;; &"bca"
+    i32.const 3
+    i32.const 1111 ;; &"every module is in use"
+    i32.const 22
+    call $"check_equal[string]"
+    ;; 18 |         assert_equal(recorded(), ["a", "b", "c", "main"], reason="identity order among ready cycles")
     local.get $t0
     i32.const 24
     i32.add
@@ -289,15 +254,16 @@
         local.get $t0
         i32.const 1
         i32.sub
+        local.tee $t1
         local.set $t0
         i32.const 292
-        local.get $t0
+        local.get $t1
         i32.add
         i32.load8_u $heap
         i32.const 1
         i32.ne
         br_if 1
-        local.get $t0
+        local.get $t1
         i32.const 6
         i32.add
         local.set $t1
@@ -320,32 +286,30 @@
         loop
           local.get $t2
           local.get $t1
-          i32.gt_u
+          i32.le_u
+          br_if 2
+          i32.const 292
+          i32.const 48
+          local.get $t1
+          i32.const 2
+          i32.shl
+          i32.add
+          i32.load $heap
+          i32.add
+          local.tee $t3
+          i32.load8_u $heap
+          i32.eqz
           if
-            i32.const 292
-            i32.const 48
-            local.get $t1
-            i32.const 2
-            i32.shl
-            i32.add
-            i32.load $heap
-            i32.add
-            local.tee $t3
-            i32.load8_u $heap
-            i32.eqz
-            if
-              local.get $t3
-              i32.const 1
-              i32.store8 $heap
-            end
-            local.get $t1
+            local.get $t3
             i32.const 1
-            i32.add
-            local.set $t1
-            br 1
+            i32.store8 $heap
           end
+          local.get $t1
+          i32.const 1
+          i32.add
+          local.set $t1
+          br 0
         end
-        br 1
       end
     end
     loop

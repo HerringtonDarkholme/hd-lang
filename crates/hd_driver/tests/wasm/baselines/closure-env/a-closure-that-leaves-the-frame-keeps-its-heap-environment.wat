@@ -36,11 +36,10 @@
     ;; 10 |     fs.push(f)
     local.get $fs
     i32.load $heap offset=8
-    local.set $size
+    local.tee $size
     local.get $fs
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
       local.get $fs
       i32.const 2
@@ -60,37 +59,37 @@
     i32.add
     i32.store $heap offset=8
   )
-  (func $returned (param $label.0 i32) (param $label.1 i32) (result i64) (local $t0 i32)
+  (func $returned (param $label.0 i32) (param $label.1 i32) (result i64) (local $g i32)
     ;; 20 |     g := give(fn() -> i64: i64(label.len()))
     i32.const 12
     i32.const 1
     call $rt:new/class-2
-    local.tee $t0
+    local.tee $g
     i32.const 3
     i32.store $heap
-    local.get $t0
+    local.get $g
     local.get $label.0
     i32.store $heap offset=4
-    local.get $t0
+    local.get $g
     local.get $label.1
     i32.store $heap offset=8
-    local.get $t0
+    local.get $g
     call $give
+    local.tee $g
     ;; 21 |     g()
-    local.tee $label.0
     i32.const 0
-    local.get $label.0
+    local.get $g
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i64)
     ;; 20 |     g := give(fn() -> i64: i64(label.len()))
-    local.get $label.0
+    local.get $g
     if
-      local.get $label.0
+      local.get $g
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $label.0
+        local.get $g
         call $rt:release_known
       end
     end

@@ -54,29 +54,29 @@
     call $rt:release_spilled
     local.get $index
   )
-  (func $temporary_reference (result i32) (local $t0 i32)
+  (func $temporary_reference (result i32) (local $result i32)
     ;; 50 |     point := box(Point { n: 19 })
     i32.const 4
     i32.const 0
     call $rt:new/class-1
-    local.tee $t0
+    local.tee $result
     i32.const 19
     i32.store $heap
-    local.get $t0
     ;; 51 |     result := weaken(point)
+    local.get $result
     call $weaken
-    local.tee $t0
+    local.tee $result
     ;; 52 |     result.n
     i32.load $heap
     ;; 50 |     point := box(Point { n: 19 })
-    local.get $t0
+    local.get $result
     if
-      local.get $t0
+      local.get $result
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t0
+        local.get $result
         call $rt:release_known
       end
     end
@@ -135,7 +135,7 @@
     local.get $s.1
     i32.add
   )
-  (func $reads_heap_field_after (param $value i32) (param $action i32) (result i32) (local $t0 i32)
+  (func $reads_heap_field_after (param $value i32) (param $action i32) (result i32) (local $result.0 i32)
     ;; 64 |     result := ident(value.name)
     local.get $value
     i32.load $heap
@@ -143,11 +143,11 @@
     i32.load $heap offset=4
     call $ident
     local.set $value
-    local.tee $t0
+    local.tee $result.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $result.0
       call $retain
     end
     ;; 65 |     action()
@@ -157,11 +157,11 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32)
     ;; 64 |     result := ident(value.name)
-    local.get $t0
+    local.get $result.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $result.0
       call $rt:release_ref
     end
     local.get $value
@@ -185,68 +185,67 @@
     drop
     local.get $value
   )
-  (func $takes_temporary (result i32 i32) (local $remaining i64) (local $at i32) (local $t0 i32) (local $t1 i32)
+  (func $takes_temporary (result i32 i32) (local $result.0 i32) (local $at i32) (local $result.1 i32) (local $remaining i64)
     ;; 47 |     ident("a longer heap string ${41 + 1}")
     i64.const 42
-    local.tee $remaining
     call $unsigned_width
     local.set $at
     i32.const 21
     local.get $at
     i32.add
-    local.tee $t0
+    local.tee $result.1
     i32.const 408 ;; &""
-    local.set $t1
+    local.set $result.0
     if
-      local.get $t0
+      local.get $result.1
       i32.const 0
       call $rt:new
-      local.set $t1
+      local.set $result.0
     end
-    local.get $t1
+    local.get $result.0
     i64.const 2334956330985747232
     i64.store $heap offset=13 align=1
-    local.get $t1
+    local.get $result.0
     i64.const 8097865102884234599
     i64.store $heap offset=5 align=1
-    local.get $t1
+    local.get $result.0
     i64.const 8391086197763827744
     i64.store $heap offset=8 align=1
-    local.get $t1
+    local.get $result.0
     i64.const 8243108416984981601
     i64.store $heap align=1
-    local.get $t1
+    i64.const 42
+    local.set $remaining
+    local.get $result.0
     i32.const 21
     i32.add
     local.get $at
     i32.add
     local.set $at
-    block
-      loop
-        local.get $at
-        i32.const 1
-        i32.sub
-        local.tee $at
-        local.get $remaining
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $remaining
-        i64.const 10
-        i64.div_u
-        local.tee $remaining
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    loop
+      local.get $at
+      i32.const 1
+      i32.sub
+      local.tee $at
+      local.get $remaining
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $remaining
+      i64.const 10
+      i64.div_u
+      local.tee $remaining
+      i64.const 0
+      i64.ne
+      br_if 0
     end
-    local.get $t1
-    local.get $t0
+    local.get $result.0
+    local.get $result.1
     return_call $ident
   )
   (func $explicit (param $s.0 i32) (param $s.1 i32) (param $first i32) (result i32 i32)
@@ -259,7 +258,6 @@
       return
     ;; 39 |     if first:
     end
-    ;; 41 |     s
     local.get $s.0
     local.get $s.1
   )

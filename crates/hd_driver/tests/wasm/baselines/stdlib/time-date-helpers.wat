@@ -10,12 +10,11 @@
     local.get $day
     return_call $"impl Date.from_ordinal"
   )
-  (func $"impl Date.from_ordinal" (param $t0 i32) (param $t3 i32) (result i32 i32 i32 i32) (local $t1 i64) (local $t2 i32) (local $t4 i64)
+  (func $"impl Date.from_ordinal" (param $t0 i32) (param $t3 i32) (result i32 i32 i32 i32) (local $t2 i32) (local $t1 i64) (local $t4 i64)
     ;; (no span)
     local.get $t0
     i64.extend_i32_s
-    local.set $t1
-    local.get $t1
+    local.tee $t1
     i64.const 4
     i64.rem_s
     i64.eqz
@@ -25,94 +24,89 @@
       i64.rem_s
       i64.const 0
       i64.ne
-      i32.eqz
       if (result i32)
+        i32.const 1
+      else
         local.get $t1
         i64.const 400
         i64.rem_s
         i64.eqz
-      else
-        i32.const 1
       end
     else
       i32.const 0
     end
     local.set $t2
+    i64.const 337
     i64.const 29
     i64.const 28
     local.get $t2
     select
-    local.set $t1
-    i64.const 337
-    local.get $t1
     i64.add
     local.set $t1
-    block
+    local.get $t3
+    i32.const 1
+    i32.lt_u
+    if
+    else
       local.get $t3
-      i32.const 1
-      i32.lt_u
-      i32.eqz
+      i64.extend_i32_u
+      local.get $t1
+      i64.le_s
       if
+        local.get $t0
+        i64.extend_i32_s
+        i64.const 1
+        i64.sub
+        local.tee $t1
+        i64.const 0
+        i64.ge_s
+        if (result i64)
+          local.get $t1
+        else
+          local.get $t1
+          i64.const 399
+          i64.sub
+        end
+        i64.const 400
+        i64.div_s
+        local.set $t4
+        local.get $t1
+        local.get $t4
+        i64.const 400
+        i64.mul
+        i64.sub
+        local.set $t1
+        i32.const 0
+        local.get $t4
+        i64.const 146097
+        i64.mul
+        local.get $t1
+        i64.const 365
+        i64.mul
+        i64.add
+        local.get $t1
+        i64.const 4
+        i64.div_s
+        i64.add
+        local.get $t1
+        i64.const 100
+        i64.div_s
+        i64.sub
+        i64.const -719162
+        i64.add
         local.get $t3
         i64.extend_i32_u
-        local.get $t1
-        i64.gt_s
-        i32.eqz
-        br_if 1
+        i64.add
+        i64.const 1
+        i64.sub
+        call $civil_from_days
+        return
       end
-      i32.const 1
-      i32.const 0
-      i32.const 16 ;; &"ordinal"
-      i32.const 7
-      return
     end
-    local.get $t0
-    i64.extend_i32_s
-    i64.const 1
-    i64.sub
-    local.tee $t1
-    i64.const 0
-    i64.ge_s
-    if (result i64)
-      local.get $t1
-    else
-      local.get $t1
-      i64.const 399
-      i64.sub
-    end
-    i64.const 400
-    i64.div_s
-    local.set $t4
-    local.get $t1
-    local.get $t4
-    i64.const 400
-    i64.mul
-    i64.sub
-    local.set $t1
+    i32.const 1
     i32.const 0
-    local.get $t4
-    i64.const 146097
-    i64.mul
-    local.get $t1
-    i64.const 365
-    i64.mul
-    i64.add
-    local.get $t1
-    i64.const 4
-    i64.div_s
-    i64.add
-    local.get $t1
-    i64.const 100
-    i64.div_s
-    i64.sub
-    i64.const -719162
-    i64.add
-    local.get $t3
-    i64.extend_i32_u
-    i64.add
-    i64.const 1
-    i64.sub
-    call $civil_from_days
+    i32.const 16 ;; &"ordinal"
+    i32.const 7
   )
 )
 == @build: native release
@@ -126,12 +120,11 @@
     local.get $day
     return_call $"impl Date.from_ordinal"
   )
-  (func $"impl Date.from_ordinal" (param $t0 i32) (param $t3 i32) (result i32 i32 i32 i32) (local $t1 i64) (local $t2 i32) (local $t4 i64)
+  (func $"impl Date.from_ordinal" (param $t0 i32) (param $t3 i32) (result i32 i32 i32 i32) (local $t2 i32) (local $t1 i64) (local $t4 i64)
     ;; (no span)
     local.get $t0
     i64.extend_i32_s
-    local.set $t1
-    local.get $t1
+    local.tee $t1
     i64.const 4
     i64.rem_s
     i64.eqz
@@ -141,93 +134,88 @@
       i64.rem_s
       i64.const 0
       i64.ne
-      i32.eqz
       if (result i32)
+        i32.const 1
+      else
         local.get $t1
         i64.const 400
         i64.rem_s
         i64.eqz
-      else
-        i32.const 1
       end
     else
       i32.const 0
     end
     local.set $t2
+    i64.const 337
     i64.const 29
     i64.const 28
     local.get $t2
     select
-    local.set $t1
-    i64.const 337
-    local.get $t1
     i64.add
     local.set $t1
-    block
+    local.get $t3
+    i32.const 1
+    i32.lt_u
+    if
+    else
       local.get $t3
-      i32.const 1
-      i32.lt_u
-      i32.eqz
+      i64.extend_i32_u
+      local.get $t1
+      i64.le_s
       if
+        local.get $t0
+        i64.extend_i32_s
+        i64.const 1
+        i64.sub
+        local.tee $t1
+        i64.const 0
+        i64.ge_s
+        if (result i64)
+          local.get $t1
+        else
+          local.get $t1
+          i64.const 399
+          i64.sub
+        end
+        i64.const 400
+        i64.div_s
+        local.set $t4
+        local.get $t1
+        local.get $t4
+        i64.const 400
+        i64.mul
+        i64.sub
+        local.set $t1
+        i32.const 0
+        local.get $t4
+        i64.const 146097
+        i64.mul
+        local.get $t1
+        i64.const 365
+        i64.mul
+        i64.add
+        local.get $t1
+        i64.const 4
+        i64.div_s
+        i64.add
+        local.get $t1
+        i64.const 100
+        i64.div_s
+        i64.sub
+        i64.const -719162
+        i64.add
         local.get $t3
         i64.extend_i32_u
-        local.get $t1
-        i64.gt_s
-        i32.eqz
-        br_if 1
+        i64.add
+        i64.const 1
+        i64.sub
+        call $civil_from_days
+        return
       end
-      i32.const 1
-      i32.const 0
-      i32.const 16 ;; &"ordinal"
-      i32.const 7
-      return
     end
-    local.get $t0
-    i64.extend_i32_s
-    i64.const 1
-    i64.sub
-    local.tee $t1
-    i64.const 0
-    i64.ge_s
-    if (result i64)
-      local.get $t1
-    else
-      local.get $t1
-      i64.const 399
-      i64.sub
-    end
-    i64.const 400
-    i64.div_s
-    local.set $t4
-    local.get $t1
-    local.get $t4
-    i64.const 400
-    i64.mul
-    i64.sub
-    local.set $t1
+    i32.const 1
     i32.const 0
-    local.get $t4
-    i64.const 146097
-    i64.mul
-    local.get $t1
-    i64.const 365
-    i64.mul
-    i64.add
-    local.get $t1
-    i64.const 4
-    i64.div_s
-    i64.add
-    local.get $t1
-    i64.const 100
-    i64.div_s
-    i64.sub
-    i64.const -719162
-    i64.add
-    local.get $t3
-    i64.extend_i32_u
-    i64.add
-    i64.const 1
-    i64.sub
-    call $civil_from_days
+    i32.const 16 ;; &"ordinal"
+    i32.const 7
   )
 )

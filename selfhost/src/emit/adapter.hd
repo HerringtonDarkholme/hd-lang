@@ -49,7 +49,7 @@ fn beside(em: &mut Em, inst: &Inst, call: Inst) -> Result[Callee, string]:
     key := call.key
     em.function(call)?
     # It is a worker itself if its result lies in memory: only the adapter calls it.
-    gives := em.census.gives_there
+    gives := em.makes.gives_there
     let to: Sym = if gives: .Part(key, Part.Indirect) else: .Inst(key)
     id := em.code.symbol(to.clone())
     f := replace(&mut em.code.f, Func { memory64: em.link.cx.wasm64 })

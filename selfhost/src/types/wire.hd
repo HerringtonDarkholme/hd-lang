@@ -328,16 +328,19 @@ impl Writer:
         self.bytes.push(u8(v >> 8))
 
     pub fn u32(&mut self, v: u32) -> void:
-        if self.bytes.len() + 4 > self.bytes.capacity():
-            make_room(&mut self.bytes, 64)
-        self.bytes.push(u8(v & 0xFF))
-        self.bytes.push(u8((v >> 8) & 0xFF))
-        self.bytes.push(u8((v >> 16) & 0xFF))
-        self.bytes.push(u8(v >> 24))
+        old := self.bytes.len()
+        # One store writes sixteen bytes, and those past the value go again.
+        make_room(&mut self.bytes, 16)
+        self.bytes.resize(old + 16, 0)
+        Simd::[u32, 4]::splat(v).bitcast::[u8, 16]().store(&mut self.bytes, old)
+        self.bytes.truncate(old + 4)
 
     pub fn u64(&mut self, v: u64) -> void:
-        self.u32(u32(v & 0xFFFFFFFF))
-        self.u32(u32(v >> 32))
+        old := self.bytes.len()
+        make_room(&mut self.bytes, 16)
+        self.bytes.resize(old + 16, 0)
+        Simd::[u64, 2]::splat(v).bitcast::[u8, 16]().store(&mut self.bytes, old)
+        self.bytes.truncate(old + 8)
 
     ## A number that is mostly small, seven bits a byte, the lowest first
     ## (LEB128).
@@ -349,8 +352,11 @@ impl Writer:
         self.bytes.push(u8(v))
 
     pub fn hash(&mut self, h: Hash128) -> void:
-        self.u64(h.lo)
-        self.u64(h.hi)
+        old := self.bytes.len()
+        make_room(&mut self.bytes, 16)
+        self.bytes.resize(old + 16, 0)
+        two := Simd::[u64, 2]::splat(h.lo).with_lane(1, h.hi)
+        two.bitcast::[u8, 16]().store(&mut self.bytes, old)
 
     ## Length then bytes.
     pub fn blob(&mut self, b: &List[u8]) -> void:

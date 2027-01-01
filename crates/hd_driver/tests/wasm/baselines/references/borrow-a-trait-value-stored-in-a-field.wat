@@ -3,28 +3,28 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 2 funcref))
+  (import "fixture" "table0" (table $table0 0 funcref))
   (func $"impl Reader for Value.read" (param $self i32) (result i32)
     ;; 13 |         self.number
     local.get $self
     i32.load $heap
   )
-  (func $read (param $holder i32) (result i32) (local $t0 i32)
+  (func $read (param $holder i32) (result i32) (local $borrowed.0 i32)
     ;; 19 |     let borrowed: &dyn Reader = &*holder.value
     local.get $holder
     i32.load $heap
+    local.tee $borrowed.0
     local.get $holder
     i32.load $heap offset=4
-    ;; 20 |     borrowed.read()
     local.set $holder
-    local.tee $t0
+    ;; 20 |     borrowed.read()
     call $retain
-    local.get $t0
+    local.get $borrowed.0
     local.get $holder
     i32.load $heap
     call_indirect $table0 (param i32) (result i32)
     ;; 19 |     let borrowed: &dyn Reader = &*holder.value
-    local.get $t0
+    local.get $borrowed.0
     call $rt:release_ref
   )
 )

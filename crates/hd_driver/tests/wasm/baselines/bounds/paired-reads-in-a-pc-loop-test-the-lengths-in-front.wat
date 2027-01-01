@@ -2,11 +2,11 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $run (param $ops i32) (param $args i32) (result i64) (local $pc i32) (local $acc i64) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $run (param $ops i32) (param $args i32) (result i64) (local $pc i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $acc i64)
     ;; 8 |     while pc < ops.len():
     local.get $ops
     i32.load $heap offset=8
-    local.tee $t0
+    local.set $t0
     local.get $ops
     i32.load $heap
     local.set $ops
@@ -16,23 +16,22 @@
     local.get $args
     i32.load $heap
     local.set $args
-    local.tee $t2
+    local.get $t0
+    local.set $t2
+    local.get $t0
     local.get $t1
     i32.ge_u
     if
       local.get $t1
       local.set $t2
     end
-    block
-      loop
-        local.get $pc
-        local.get $t2
-        i32.lt_u
-        i32.eqz
-        br_if 1
-    ;; 11 |         acc += op * arg
-        local.get $acc
+    loop
+      local.get $pc
+      local.get $t2
+      i32.lt_u
+      if
     ;; 9 |         op := ops[pc]
+        local.get $acc
         local.get $ops
         local.get $pc
         i32.const 8
@@ -56,19 +55,18 @@
         i32.add
         local.set $pc
     ;; 8 |     while pc < ops.len():
-        br 0
+        br 1
       end
     end
-    local.get $pc
     local.get $t0
-    i32.lt_u
+    local.get $pc
+    i32.gt_u
     if
     ;; 10 |         arg := args[pc]
       call $rt:panic
       unreachable
-    ;; 8 |     while pc < ops.len():
+    ;; 7 |     let (pc, acc) = (0usize, 0i64)
     end
-    ;; 13 |     acc
     local.get $acc
   )
 )
