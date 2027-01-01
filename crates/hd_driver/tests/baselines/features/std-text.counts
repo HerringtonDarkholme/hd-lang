@@ -11,7 +11,7 @@ use std.text.StringBuilder
 fn build(parts: &List[string]) -> string:
     sb := StringBuilder::new()
 > app/main/build
->   release *mut std.text.StringBuilder (last use)
+>   release std.text.StringBuilder (last use)
     for p in parts:
         sb.push(*p)
 >   retain string (second owner)

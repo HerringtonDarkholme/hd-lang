@@ -8,16 +8,16 @@
   (func $next_start (param $t0 i32) (param $t5 i32) (result i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32)
     ;; (no span)
     local.get $t0
-    i32.load $heap offset=88
+    i32.load $heap offset=80
     local.set $t1
     local.get $t0
-    i32.load $heap offset=44
+    i32.load $heap offset=4
     local.set $t2
     local.get $t0
-    i32.load $heap offset=56
+    i32.load $heap offset=16
     local.set $t3
     local.get $t0
-    i64.load $heap offset=48
+    i64.load $heap offset=8
     local.set $t4
     loop
       local.get $t2
@@ -40,7 +40,7 @@
             i32.eqz
             if
               local.get $t0
-              i64.load $heap offset=16
+              i64.load $heap offset=48
               i64.const 0
               i64.lt_s
               i32.eqz
@@ -50,16 +50,16 @@
             return
           end
           local.get $t0
-          i64.load $heap offset=16
+          i64.load $heap offset=48
           i32.wrap_i64
           local.get $t4
           i32.wrap_i64
           i32.sub
           local.set $t5
           local.get $t0
-          i32.load $heap offset=80
+          i32.load $heap offset=72
           local.get $t0
-          i32.load $heap offset=84
+          i32.load $heap offset=76
           local.set $t6
           local.set $t7
           block
@@ -95,7 +95,7 @@
         end
       end
       local.get $t0
-      i32.load $heap offset=68
+      i32.load $heap offset=28
       i32.eqz
       if
         local.get $t5
@@ -105,16 +105,16 @@
       local.get $t5
       local.set $t6
       local.get $t0
-      i32.load $heap offset=80
+      i32.load $heap offset=72
       local.get $t0
-      i32.load $heap offset=84
+      i32.load $heap offset=76
       local.set $t7
       local.set $t8
       local.get $t0
-      i32.load $heap offset=68
+      i32.load $heap offset=28
       local.set $t9
       local.get $t0
-      i32.load $heap offset=60
+      i32.load $heap offset=20
       local.set $t10
       block
         loop
@@ -200,7 +200,7 @@
     local.get $text.0
     local.get $text.1
     local.get $t0
-    i32.const 104
+    i32.const 96
     i32.add
     call $"impl Regex.captures_all"
     ;; ...

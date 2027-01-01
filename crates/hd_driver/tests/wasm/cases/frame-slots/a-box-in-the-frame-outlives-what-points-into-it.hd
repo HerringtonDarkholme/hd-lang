@@ -1,0 +1,68 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A box whose type holds no reference lives in the frame, and what it owns
+# lives until the last use of what points into it: an element, an iterator,
+# a view of a part, or a reference that a call gave back. The text made
+# after the box's own last use would take the room that it frees.
+
+use std.meta.inline
+
+struct Outer:
+    items: List[string]
+    name: string
+
+@inline(.Never)
+fn words(n: usize) -> List[string]:
+    let mut items = List::[string].new()
+    for k in 0..n:
+        items.push("word-$k-" + "z".repeat(4))
+    items
+
+@inline(.Never)
+fn first(o: &Outer) -> &string:
+    &o.items[0]
+
+@inline(.Never)
+fn longer['a](a: &'a string, b: &'a string) -> &'a string:
+    if a.len() > b.len(): a else: b
+
+fn element() -> string:
+    p := box(Outer { items: words(2), name: "n" })
+    r := p.items.get_ref(1).expect("slot")
+    junk := "j".repeat(44)
+    "${*r} ${junk.len()}"
+
+fn walk() -> string:
+    p := box(Outer { items: words(3), name: "n" })
+    let mut it = p.items.iter()
+    let mut out = ""
+    junk := "j".repeat(44)
+    while true:
+        let .Some(item) = it.next() else:
+            break
+        out += *item + "k".repeat(3)
+    "$out ${junk.len()}"
+
+fn given_back(flag: bool) -> string:
+    p := box(Outer { items: words(2), name: "name".repeat(5) })
+    q := box(Outer { items: words(1), name: "other".repeat(5) })
+    r := if flag: first(&*p) else: longer(&p.name, &q.name)
+    junk := "j".repeat(20) + "l".repeat(25)
+    "${*r} ${junk.len()}"
+
+fn copied() -> string:
+    let kept = ""
+    for k in 0..3usize:
+        p := box(Outer { items: words(k + 1), name: "n$k" })
+        same := p
+        last := same.items[k]
+        same.items[k] = "j".repeat(11)
+        kept += last + p.items[k].slice(0, 2)
+    kept
+
+pub fn main() -> void $ Console:
+    println(element())
+    println(walk())
+    println(given_back(true))
+    println(given_back(false))
+    println(copied())

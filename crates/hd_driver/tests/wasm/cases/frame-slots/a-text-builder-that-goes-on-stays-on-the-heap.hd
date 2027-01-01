@@ -1,0 +1,64 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A `StringBuilder` lives in the frame only while no reference to it goes on:
+# one returned, stored, captured by a closure that goes on or held by a list
+# keeps its block, through heavy reuse of freed ones.
+use std.text.StringBuilder
+
+struct Holder:
+    out: *mut StringBuilder
+
+fn churn(n: u32) -> usize:
+    let mut all: List[string] = []
+    for i in 0..n:
+        all.push("some other text of a block, $i")
+    all.len()
+
+fn returned(n: u32) -> *mut StringBuilder:
+    out := StringBuilder::new()
+    out.push("r$n")
+    out
+
+fn stored(h: &mut Holder, n: u32) -> void:
+    out := StringBuilder::new()
+    out.push("s$n")
+    h.out = out
+
+fn captured(n: u32) -> fn(string) -> string:
+    out := StringBuilder::new()
+    out.push("c$n")
+    fn(more: string) -> string:
+        out.push(more)
+        out.build()
+
+fn listed(all: &mut List[*mut StringBuilder], n: u32) -> void:
+    for i in 0..n:
+        out := StringBuilder::new()
+        out.push("l$i")
+        all.push(out)
+
+fn local(n: u32) -> string:
+    out := StringBuilder::new()
+    for i in 0..n:
+        out.push_char('é')
+        out.push_ascii(u8(97 + i % 26))
+    push_all(&mut *out)
+    out.build()
+
+fn push_all(out: &mut StringBuilder) -> void:
+    out.push("!")
+
+pub fn main() -> void $ Console:
+    r := returned(1)
+    let mut h = Holder { out: returned(0) }
+    stored(&mut h, 2)
+    more := captured(3)
+    let mut all: List[*mut StringBuilder] = []
+    listed(&mut all, 3)
+    text := local(20)
+    _ := churn(200)
+    r.push("x")
+    h.out.push("y")
+    _ := more("z")
+    texts := [for out in &all => out.build()]
+    println("${r.build()} ${h.out.build()} ${more("w")} ${texts.join(",")} $text")

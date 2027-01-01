@@ -13,6 +13,7 @@
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -890,67 +891,53 @@
     i32.add
     global.set $stack
   )
-  (func $field (result i32 i32) (local $t4 i32) (local $h i32) (local $change.1 i32) (local $t3 i32) (local $t0 i32) (local $d i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t1 i32) (local $t2 i32)
+  (func $field (result i32 i32) (local $t2 i32) (local $change.1 i32) (local $h i32) (local $t1 i32) (local $t0 i32) (local $change.0 i32) (local $d i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 31 |     let mut h = Holder { p: box(P { name: "e" }) }
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 32
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 32
     i32.sub
     local.tee $t0
     global.set $stack
     block
       i32.const 895 ;; &"e"
       i32.const 1
-      local.set $change.1
       local.set $h
-      i32.const 8
-      i32.const 1
-      local.set $t1
-      local.set $t2
-      call $rt:alloc_class/1
-      local.tee $t2
-      i32.const 1
-      i32.store $heap
-      local.get $t2
-      local.get $t1
-      i32.const 33554432
-      i32.or
-      i32.store $heap offset=4
-      local.get $t2
-      i32.const 8
-      i32.add
-      local.tee $t3
-      local.get $h
-      i32.store $heap
-      local.get $t3
-      local.get $change.1
-      i32.store $heap offset=4
-      local.get $t3
       local.set $change.1
-      i32.const 0
-      local.set $t3
       local.get $t0
       i64.const 0
       i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
-      local.tee $h
+      local.tee $t1
       local.get $change.1
+      i32.store $heap
+      local.get $t1
+      local.get $h
+      i32.store $heap offset=4
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=16
+      local.get $t0
+      i32.const 24
+      i32.add
+      local.tee $h
+      local.get $t1
       i32.store $heap
     ;; 32 |     change := fn() -> void: h.p = box(P { name: "f" })
       i32.const 10
       local.get $h
       local.set $change.1
-      local.set $t3
+      local.set $change.0
     ;; 33 |     d := name_of(h.p)
       local.get $h
       i32.const 4
@@ -958,67 +945,67 @@
       local.get $h
       i32.load $heap
       local.set $d
-      local.get $t4
+      local.get $t2
       if
-        local.get $t4
+        local.get $t2
         i32.load $heap
-        local.tee $t5
+        local.tee $t3
         i32.const 2031616
         i32.and
         i32.const 2031616
         i32.eq
         if
-          local.get $t4
+          local.get $t2
           call $loan_unshare
         else
-          local.get $t4
-          local.get $t5
+          local.get $t2
+          local.get $t3
           i32.const 65536
           i32.sub
           i32.store $heap
         end
-        local.get $t6
+        local.get $t4
         i32.const 65536
         i32.sub
-        local.set $t6
+        local.set $t4
       end
-      local.tee $t4
+      local.tee $t2
       i32.load $heap
-      local.tee $t5
+      local.tee $t3
       i32.const 2031616
       i32.and
       i32.const 2031616
       i32.eq
       if
-        local.get $t4
+        local.get $t2
         call $loan_share
       else
-        local.get $t4
-        local.get $t5
+        local.get $t2
+        local.get $t3
         i32.const 65536
         i32.add
         i32.store $heap
       end
-      local.get $t6
+      local.get $t4
       i32.const 65536
       i32.add
-      local.set $t6
+      local.set $t4
       local.get $d
       i32.const 0
       local.set $d
       local.set $d
     ;; 34 |     repeat(0, change)
-      local.get $t3
+      local.get $change.0
       local.get $change.1
-      local.set $t5
-      local.set $t7
-      i32.const 0
       local.set $t3
+      local.set $t5
+      i32.const 0
+      local.set $change.0
       i32.const 0
       local.set $change.1
       i32.const 0
-      local.get $t7
       local.get $t5
+      local.get $t3
       call $"repeat[field#closure1]"
     ;; 35 |     *d
       local.get $d
@@ -1026,11 +1013,11 @@
       local.get $d
       i32.load $heap offset=4
       local.set $change.1
-      local.tee $t3
+      local.tee $change.0
       call $retain
-      local.get $t4
+      local.get $t2
       if
-        local.get $t4
+        local.get $t2
         i32.load $heap
         local.tee $d
         i32.const 2031616
@@ -1038,21 +1025,21 @@
         i32.const 2031616
         i32.eq
         if
-          local.get $t4
+          local.get $t2
           call $loan_unshare
         else
-          local.get $t4
+          local.get $t2
           local.get $d
           i32.const 65536
           i32.sub
           i32.store $heap
         end
-        local.get $t6
+        local.get $t4
         i32.const 65536
         i32.sub
-        local.set $t6
-        i32.const 0
         local.set $t4
+        i32.const 0
+        local.set $t2
       end
     ;; 31 |     let mut h = Holder { p: box(P { name: "e" }) }
       i32.const 0
@@ -1065,16 +1052,27 @@
       end
       i32.const 0
       local.tee $h
+      local.get $t1
+      if
+        local.get $t1
+        i32.load $heap
+        local.get $t1
+        i32.load $heap offset=4
+        local.set $t1
+        call $rt:release_ref
+      end
+      i32.const 0
+      local.set $t1
       if
         local.get $h
         i32.load $heap
         call $rt:release_known
       end
     end
-    local.get $t3
+    local.get $change.0
     local.get $change.1
     local.get $t0
-    i32.const 16
+    i32.const 32
     i32.add
     global.set $stack
   )

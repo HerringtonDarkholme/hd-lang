@@ -185,7 +185,6 @@ std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout]]
 std/rt.alloc/release_value#0 [std.encoding.json.WalkChecks]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/retain_value#0 [std.encoding.json.JsonWriteError?]
 std/rt.alloc/retain_value#0 [std.encoding.json.JsonWriteError]
 std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging?]
@@ -218,11 +217,11 @@ rt:panic#2
 rt:panic#3
 rt:panic#4
 rt:panic#5
-rt:new/class-3
 rt:panic#6
 rt:panic#7
 rt:panic#8
 rt:panic#9
+rt:new/class-3
 rt:to_buf
 rt:panic#10
 rt:drop

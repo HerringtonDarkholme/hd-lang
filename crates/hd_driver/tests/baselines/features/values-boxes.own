@@ -21,20 +21,20 @@ fn copy_box(s: string, t: string) -> usize:
 >   local $4 copy: *mut Point [:= read assigned]
 >   local $5 self: string [read]
 >   local $6 self: string [read]
->   %0 = Retain %36 Entry local $0 #0 : ()
->   %1 = Retain %36 Entry local $1 #0 : ()
+>   %0 = Retain %37 Entry local $0 #0 : ()
+>   %1 = Retain %37 Entry local $1 #0 : ()
     let mut p = Point { name: s }
 >   %2 = Read move [$0] : string
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = NewStruct [%2] : Point
 >   %5 = Store [$2] %4 : ()
->   %8 = Box #3 #1 : ()
->   %36 = Block %35 : usize
+>   %8 = Box #3 #0 : ()
+>   %37 = Block %36 : usize
     copy := box(p)
 >   %6 = Read copy [$2] : Point
 >   %7 = Retain %6 Value #0 : ()
 >   %9 = Store [$3] %6 : ()
->   %10 = Ref take mut [$3] : *mut Point
+>   %10 = Ref mut frame [$3] : *mut Point
 >   %11 = Store [$4] %10 : ()
     p.name = t
 >   %12 = Read move [$1] : string
@@ -52,18 +52,19 @@ fn copy_box(s: string, t: string) -> usize:
 >   %23 = Scope %22 [] : usize
 >   %24 = LoanClose %17 : ()
 >   %25 = Drop [$4] : ()
->   %26 = Read move [$2 .name] : string
->   %27 = Intrinsic Empty [] : ()
->   %28 = Store [$5] %26 : ()
->   %29 = Read borrow [$5] : string
->   %30 = Call std/core/bytes_len[] (%29) : usize
->   %31 = Break L0 %30 : never
->   %32 = Block - : usize
->   %33 = Scope %32 [] : usize
->   %34 = Drop [$5] : ()
->   %35 = Prim Add wraps [%23 %33] : usize
+>   %26 = Drop [$3] : ()
+>   %27 = Read move [$2 .name] : string
+>   %28 = Intrinsic Empty [] : ()
+>   %29 = Store [$5] %27 : ()
+>   %30 = Read borrow [$5] : string
+>   %31 = Call std/core/bytes_len[] (%30) : usize
+>   %32 = Break L0 %31 : never
+>   %33 = Block - : usize
+>   %34 = Scope %33 [] : usize
+>   %35 = Drop [$5] : ()
+>   %36 = Prim Add wraps [%23 %34] : usize
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $3 cell
+>   storage sub 0: $3 slot
 >   summary kept [$0 $1]
 
 fn move_box(s: string) -> *mut Point:
@@ -92,17 +93,17 @@ fn shared(s: string, t: string) -> usize:
 >   local $3 b: *mut Point [:= read assigned]
 >   local $4 h: Holder [:= read assigned]
 >   local $5 self: string [read]
->   %0 = Retain %28 Entry local $0 #0 : ()
->   %1 = Retain %28 Entry local $1 #0 : ()
+>   %0 = Retain %29 Entry local $0 #0 : ()
+>   %1 = Retain %29 Entry local $1 #0 : ()
     b := box(Point { name: s })
 >   %2 = Read move [$0] : string
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = NewStruct [%2] : Point
->   %5 = Box #2 #1 : ()
+>   %5 = Box #2 #0 : ()
 >   %6 = Store [$2] %4 : ()
->   %7 = Ref take mut [$2] : *mut Point
+>   %7 = Ref mut frame [$2] : *mut Point
 >   %8 = Store [$3] %7 : ()
->   %28 = Block %25 : usize
+>   %29 = Block %25 : usize
     h := Holder { point: b }
 >   %9 = Read copy [$3] : *mut Point
 >   %10 = Retain %9 Value #0 : ()
@@ -125,6 +126,7 @@ fn shared(s: string, t: string) -> usize:
 >   %25 = Scope %24 [] : usize
 >   %26 = LoanClose %19 : ()
 >   %27 = Drop [$4] : ()
+>   %28 = Drop [$2] : ()
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $2 cell
+>   storage sub 0: $2 slot
 >   summary kept [$0 $1] writes

@@ -97,14 +97,14 @@ fn build(parts: &List[string]) -> string:
 >   %51 = Block - : TextBuffer
 >   %52 = Scope %51 [] : TextBuffer
 >   %53 = NewStruct [%52] : StringBuilder
->   %54 = Box #15 #1 : ()
+>   %54 = Box #15 #0 : ()
 >   %55 = Store [$15] %53 : ()
->   %56 = Ref take mut [$15] : *mut StringBuilder
+>   %56 = Ref mut frame [$15] : *mut StringBuilder
 >   %57 = Break L10 %56 : never
 >   %58 = Block - : *mut StringBuilder
 >   %59 = Scope %58 [] : *mut StringBuilder
 >   %60 = Store [$1] %59 : ()
->   %293 = Block %290 : string
+>   %294 = Block %290 : string
     for p in parts:
 >   %61 = Read borrow [$0] : &List[string]
 >   %62 = Store [$11] %61 : ()
@@ -341,7 +341,8 @@ fn build(parts: &List[string]) -> string:
 >   %290 = Call std/text/impl StringBuilder.build[] (%286) : string
 >   %291 = LoanClose %288 : ()
 >   %292 = Drop [%286] : ()
->   storage sub 0: $15 cell
+>   %293 = Drop [$15] : ()
+>   storage sub 0: $15 slot
 >   summary kept [] writes
 
 fn fields(line: string) -> usize:

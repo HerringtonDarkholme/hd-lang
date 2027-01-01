@@ -4,10 +4,10 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl Regex.capture_names" (func $"impl Regex.capture_names" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].len[std.collections.sort.DriftRun]" (func $"impl[T] List[T].len[std.collections.sort.DriftRun]" (param i32) (result i32)))
-  (import "fixture" "release_value[List[string?]]" (func $"release_value[List[string?]]" (param i32)))
+  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 130))
   (func $group_count (param $regex i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t0 i32)
     ;; 7 |     regex.capture_names().len()
     global.get $stack
@@ -53,7 +53,7 @@
       local.get $t3
       if
         local.get $t3
-        call $"release_value[List[string?]]"
+        call $"release_value[List[string]]"
       end
       i32.const 0
       local.set $t3
@@ -70,10 +70,10 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl Regex.capture_names" (func $"impl Regex.capture_names" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].len[std.collections.sort.DriftRun]" (func $"impl[T] List[T].len[std.collections.sort.DriftRun]" (param i32) (result i32)))
-  (import "fixture" "release_value[List[string?]]" (func $"release_value[List[string?]]" (param i32)))
+  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 130))
   (func $group_count (param $regex i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t0 i32)
     ;; 7 |     regex.capture_names().len()
     global.get $stack
@@ -119,7 +119,7 @@
       local.get $t3
       if
         local.get $t3
-        call $"release_value[List[string?]]"
+        call $"release_value[List[string]]"
       end
       i32.const 0
       local.set $t3

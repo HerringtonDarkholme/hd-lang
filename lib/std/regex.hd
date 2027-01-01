@@ -353,6 +353,12 @@ impl Regex:
         pair := rare_pair(filter.literal)
         plain.rare1 = pair._0
         plain.rare2 = pair._1
+        inner := if filter.hi < 0: inner_literal(&parsed.node) else: .None
+        if inner.is_some():
+            plain.inner = i32(inner.unwrap())
+        # The prefix reads no such byte, so the first instruction that
+        # does is the one to walk back from.
+        entry := inner.map(fn(byte): first_read(&plain, i32(byte)))
         lowered := box(plain)
         built := automaton(lowered)
         done := lowered.ops.len() - 1
@@ -364,9 +370,9 @@ impl Regex:
             done,
             true,
             filter.literal != "",
-            filter.inner >= 0,
+            if inner.is_some(): .Some(0) else: .None
         )
-        reverse := new_dfa(built.reverse, &built.classes, &built.reps, done, 0, false, false)
+        reverse := new_dfa(built.reverse, &built.classes, &built.reps, done, 0, false, false, entry)
         .Ok(
             Regex {
                 text: pattern,
@@ -1813,6 +1819,8 @@ struct Program:
     # narrow.
     rare1: usize
     rare2: usize
+    # The byte a search looks for first, or -1 (`inner_literal`).
+    inner: i32
 
 fn lower(program: List[Inst]) -> Program:
     let mut ops = List::[i32].new()
@@ -1889,6 +1897,7 @@ fn lower(program: List[Inst]) -> Program:
         steps: List::[usize].new(),
         rare1: 0,
         rare2: 0,
+        inner: -1,
     }
     lowered.anchored = !restarts(&lowered)
     lowered.look = lookahead(&lowered)
@@ -2313,7 +2322,6 @@ struct Prefilter:
     lo: usize
     hi: i64
     firsts: List[u64]
-    inner: i32 = -1
 
 # What every match of a piece of the tree has, in bytes: at least `min`
 # and at most `max` of them (`max` -1 for no bound); `exact`, its text when
@@ -2341,43 +2349,62 @@ fn prefilter(node: &Node) -> Prefilter:
     if count_bits(&firsts) >= 128:
         # A set this full skips too little to pay for testing each byte.
         firsts = []
-    let inner: i32 = -1
-    if summary.hi < 0 && firsts.len() == 4 && firsts[2] == 0 && firsts[3] == 0:
-        inner = inner_byte(node, &firsts)
-    Prefilter {
-        literal: summary.literal,
-        lo: usize(summary.lo),
-        hi: summary.hi,
-        firsts: firsts,
-        inner: inner,
-    }
+    Prefilter { literal: summary.literal, lo: usize(summary.lo), hi: summary.hi, firsts: firsts }
 
-# regex-automata's ReverseInner with a one-state reverse prefix scan.
-# A nonempty unbounded run of an ASCII class followed by a literal
-# outside the class cannot span an earlier occurrence of that literal.
-# The first-byte set is exact for such a class. Check only the two
-# leading nodes and reuse the summary's bitmap.
-fn inner_byte(node: &Node, firsts: &List[u64]) -> i32:
+# The ASCII byte to look for when a pattern's start is too common to look
+# for: in `[a-z]+[0-9]+@[a-z]+`, the `@`. regex-automata picks one the same way (meta/reverse_inner.rs,
+# extract). A search that finds the byte walks back over the prefix, the
+# pieces before it, to where a match starts, and then forward from there.
+#
+# The prefix must read no such byte. So every match holds the first one
+# after its start, which makes the leftmost start before the first `@`
+# that has a match the leftmost match, and no walk back passes an earlier
+# `@`, which keeps all of them linear in the text. The prefix must hold no
+# assertion either, since the DFAs' extra start states stand inside the
+# text. Of the bytes that qualify the rarest is taken, and none as common
+# as a space or an `e`: a walk at every word costs more than it skips.
+fn inner_literal(node: &Node) -> u8?:
+    let .Concat(items) = node else:
+        return .None
+    let best: u8? = .None
+    let rank: u32 = 250
+    for index in 1..items.len():
+        match &items[index]:
+            .Literal(value) =>
+                point := char_scalar(value)
+                if (
+                    point < 128
+                    && byte_rank(u8(point)) < rank
+                    && !items.slice(0, index).iter().any(fn(item): may_read(*item, value))
+                ):
+                    best = .Some(u8(point))
+                    rank = byte_rank(u8(point))
+            _ => pass
+    best
+
+# The first instruction that reads the scalar `point` and no other.
+fn first_read(program: &Program, point: i32) -> usize:
+    let pc: usize = 0
+    while program.ops[pc] != 0 || program.points[pc] != point:
+        pc += 1
+    pc
+
+# Whether `node` can read `value`, or holds an assertion.
+fn may_read(node: &Node, value: char) -> bool:
     match node:
+        .Empty => false
+        .Literal(own) => own == value
+        .AnyChar => value != '\n'
+        .Class(items, negated) => in_class(&class_ranges(items), i32(char_scalar(value))) != negated
+        .Begin => true
+        .End => true
+        .Assert(_) => true
+        .Group(body, _) => may_read(&*body, value)
         .Concat(items) =>
-            if items.len() < 2:
-                return -1
-            match &items[0]:
-                .Repeat(body, min, max, _) =>
-                    if min == 0 || max.is_some():
-                        return -1
-                    match &*body:
-                        .Class(_, _) => pass
-                        _ => return -1
-                _ => return -1
-            match &items[1]:
-                .Literal(ch) =>
-                    byte := char_scalar(ch)
-                    if byte < 128 && (firsts[usize(byte / 64)] >> u64(byte % 64)) & 1 == 0:
-                        return i32(byte)
-                _ => pass
-        _ => pass
-    -1
+            items.iter().any(fn(item): may_read(*item, value))
+        .Alternate(branches) =>
+            branches.iter().any(fn(branch): may_read(*branch, value))
+        .Repeat(body, _, _, _) => may_read(&*body, value)
 
 # The offsets of the two rarest bytes among the first 255 of `literal`,
 # the first the rarer, as memchr's packed pair picks them
@@ -2826,7 +2853,7 @@ struct Vm:
     one_pass: bool
     # The work of the last call: Pike VM searches the backtracker sent on
     # for want of visited bits, threads the Pike VM added, and rows it copied.
-    # Failed inner candidates that sent the search back to the full DFA.
+    # Searches for the pattern's inner byte that went on as full searches.
     inner_retries: usize = 0
     fallbacks: usize
     threads: usize
@@ -2865,6 +2892,8 @@ struct Vm:
     hit: i64
     near_from: i64
     near_until: i64
+    # Where the last forward scan without a match stopped.
+    stopped: usize
     # Whether a call is using the VM.
     busy: bool
 
@@ -2920,6 +2949,7 @@ fn blank_vm(program: *Program, filter: &Prefilter, forward: *mut Dfa, reverse: *
         hit: -1,
         near_from: 0,
         near_until: -1,
+        stopped: 0,
         busy: false,
     }
 
@@ -4092,8 +4122,8 @@ fn word_byte(byte: u8) -> bool:
 # may still hold where the search ends: `$` going forward, `^` going back.
 #
 # The cache: state s's transition on byte class c is
-# `trans[s * stride + c]`, holding the next state's code: its row,
-# `s * stride`, plus `special()` when the state is dead, a match, or the
+# `trans[(s << shift) + c]`, holding the next state's code: its row,
+# `s << shift`, plus `special()` when the state is dead, a match, or the
 # start the prefilter skips from, and `unknown()` before it is computed
 # (MoonBit's regex_engine/dfa.mbt marks the entries that stop its scan
 # loop the same way). Its nodes are `sets[set_at[s]]` up to
@@ -4111,7 +4141,10 @@ struct Dfa:
     nodes: usize
     classes: List[usize]
     reps: List[i32]
-    stride: usize
+    # A row holds 1 << shift entries, the least power of two that has room
+    # for every class, so a row's state is a shift away, not a division
+    # (regex-automata's stride2).
+    shift: usize
     accept: usize
     forward: bool
     late: i32
@@ -4162,13 +4195,16 @@ fn new_dfa(
     accept: usize,
     forward: bool,
     tagged: bool,
-    inner: bool = false,
+    entry: usize?,
 ) -> *mut Dfa:
     count := graph.at.len() - 1
     edges := graph.to.len()
     let mut classes = List::[usize].with_capacity(256)
     for class in class_ids:
         classes.push(*class)
+    let shift: usize = 0
+    while (usize(1) << shift) < representatives.len():
+        shift += 1
     # Boxed because each regex shares its cache across its searches.
     dfa := box(
         Dfa {
@@ -4176,7 +4212,7 @@ fn new_dfa(
             nodes: count,
             classes: classes,
             reps: representatives.clone(),
-            stride: representatives.len(),
+            shift: shift,
             accept: accept,
             forward: forward,
             late: if forward: +2 else: +1,
@@ -4200,10 +4236,11 @@ fn new_dfa(
             },
         }
     )
-    # The third start enters the pattern at node zero without the
-    # unanchored restart edges. The required class already consumed
-    # at least one byte before any contextual assertion can be reached.
-    for variant in 0..(if inner: 3 else: 2):
+    # The third start, at node `entry`, is for a search that knows where a
+    # match starts or where its prefix ends (`inner_literal`): node 0
+    # forward, without the edges that restart the pattern, and the inner
+    # byte's node back.
+    for variant in 0..(if entry.is_some(): 3 else: 2):
         let mut set: List[usize] = []
         _ := close(
             &dfa.graph,
@@ -4214,7 +4251,7 @@ fn new_dfa(
             dfa.forward,
             &mut set,
             0,
-            if variant == 2: 0 else: start,
+            if variant == 2: entry.unwrap_or(0) else: start,
             forward && variant == 0,
             !forward && variant == 0,
         )
@@ -4308,7 +4345,7 @@ fn intern(dfa: *mut Dfa, set: &List[usize]) -> usize:
         if dfa.hashes[id] == hash && same(&dfa.sets, dfa.set_at[id], dfa.set_at[id + 1], set):
             return code_of(dfa, id)
         slot = (slot + 1) & mask
-    stride := dfa.stride
+    stride := usize(1) << dfa.shift
     if dfa.trans.len() + dfa.sets.len() + dfa.table.len() + set.len() + stride > dfa.limit:
         return unknown()
     id := dfa.hashes.len()
@@ -4346,7 +4383,7 @@ fn intern(dfa: *mut Dfa, set: &List[usize]) -> usize:
     code_of(dfa, id)
 
 fn code_of(dfa: *mut Dfa, id: usize) -> usize:
-    row := id * dfa.stride
+    row := id << dfa.shift
     if dfa.flags[id] != 0: row + special() else: row
 
 # Whether `list` from `start` up to `end` holds the nodes of `set`.
@@ -4425,7 +4462,7 @@ fn transition(dfa: *mut Dfa, id: usize, class: usize) -> usize:
         dfa.cleared = true
         return intern(dfa, &set)
     if found != unknown():
-        dfa.trans[id * dfa.stride + class] = found
+        dfa.trans[(id << dfa.shift) + class] = found
     found
 
 # Whether state `id` reaches `accept` where the search ends, there being
@@ -4478,20 +4515,25 @@ fn forward_end(vm: &mut Vm, from: usize, earliest: bool, anchored: bool) -> i64:
             return -1
         at = usize(first)
     let code = start_code(dfa, if anchored: 2 else if at == 0: 0 else: 1)
-    stride := dfa.stride
+    shift := dfa.shift
     stop := special()
     let found: i64 = -1
     while code != unknown():
         let row = code
         if code >= stop:
             row = code - stop
-            flag := dfa.flags[row / stride]
+            flag := dfa.flags[row >> shift]
             if flag & 4 != 0:
+                vm.stopped = at
                 return found
             if flag & 1 != 0:
-                found = i64(at)
                 if earliest:
-                    return found
+                    return i64(at)
+                # A matching state that leads to itself, as the one of a last
+                # `[a-z]+` does, costs a byte one read of each table too.
+                while at < size && dfa.trans[row + dfa.classes[usize(bytes_at(text, at))]] == code:
+                    at += 1
+                found = i64(at)
             else if flag & 2 != 0:
                 # A start state with no thread older than itself: nothing
                 # is lost by moving on to where the literal allows a match.
@@ -4507,26 +4549,28 @@ fn forward_end(vm: &mut Vm, from: usize, earliest: bool, anchored: bool) -> i64:
             row = next
             at += 1
         if at >= size:
-            if found != i64(size) && ends_matching(dfa, row / stride, size == 0, true):
+            if found != i64(size) && ends_matching(dfa, row >> shift, size == 0, true):
                 found = i64(size)
+            vm.stopped = size
             return found
         class := dfa.classes[usize(bytes_at(text, at))]
         code = dfa.trans[row + class]
         if code == unknown():
-            code = transition(dfa, row / stride, class)
+            code = transition(dfa, row >> shift, class)
         at += 1
     dfa.gave_up += 1
     -2
 
 # The start of the match that ends at byte `end`, scanning back to `from`:
 # the reverse DFA keeps every thread, so the last match it sees is the
-# leftmost start (hybrid/regex.rs, try_search). -1 when the cache gave out.
-fn reverse_start(vm: &mut Vm, from: usize, end: usize) -> i64:
+# leftmost start (hybrid/regex.rs, try_search). -2 when the cache gave
+# out. With `inner`, `end` is where the pattern's inner byte is, and the
+# start is that of a prefix which ends there, or -1 when none does.
+fn reverse_start(vm: &mut Vm, from: usize, end: usize, inner: bool) -> i64:
     dfa := vm.reverse
-    dfa.cleared = false
     text := vm.text
-    let code = start_code(dfa, if end == vm.size: 0 else: 1)
-    stride := dfa.stride
+    let code = start_code(dfa, if inner: 2 else if end == vm.size: 0 else: 1)
+    shift := dfa.shift
     stop := special()
     let found: i64 = -1
     let at = end
@@ -4534,10 +4578,15 @@ fn reverse_start(vm: &mut Vm, from: usize, end: usize) -> i64:
         let row = code
         if code >= stop:
             row = code - stop
-            flag := dfa.flags[row / stride]
+            flag := dfa.flags[row >> shift]
             if flag & 4 != 0:
                 return found
             if flag & 1 != 0:
+                while (
+                    at > from
+                    && dfa.trans[row + dfa.classes[usize(bytes_at(text, at - 1))]] == code
+                ):
+                    at -= 1
                 found = i64(at)
         while at > from:
             next := dfa.trans[row + dfa.classes[usize(bytes_at(text, at - 1))]]
@@ -4546,16 +4595,16 @@ fn reverse_start(vm: &mut Vm, from: usize, end: usize) -> i64:
             row = next
             at -= 1
         if at <= from:
-            if found != i64(from) && ends_matching(dfa, row / stride, from == 0, from == vm.size):
+            if found != i64(from) && ends_matching(dfa, row >> shift, from == 0, from == vm.size):
                 found = i64(from)
             return found
         class := dfa.classes[usize(bytes_at(text, at - 1))]
         code = dfa.trans[row + class]
         if code == unknown():
-            code = transition(dfa, row / stride, class)
+            code = transition(dfa, row >> shift, class)
         at -= 1
     dfa.gave_up += 1
-    -1
+    -2
 
 # One search from byte `from`: with `earliest`, whether any match is there,
 # as `is_match` asks; otherwise the leftmost-first match's bounds, put in
@@ -4567,38 +4616,48 @@ fn search(vm: &mut Vm, from: usize, earliest: bool) -> bool:
     if vm.program.anchored && from > 0:
         return false
     vm.forward.cleared = false
-    # cost: one literal seek, one backward class run and at most one
-    # anchored attempt per search. A false candidate falls through to
-    # ordinary search once, even on overlapping or repeated near misses.
-    if vm.filter.inner >= 0:
-        let candidate = bytes_index(vm.text, from, u8(vm.filter.inner))
-        if candidate == vm.size:
-            return false
-        while candidate > from:
-            byte := bytes_at(vm.text, candidate - 1)
-            if (vm.filter.firsts[usize(byte / 64)] >> u64(byte % 64)) & 1 == 0:
+    # A pattern with an inner byte (`inner_literal`) is tried where the text
+    # has one: back over the prefix, then forward. cost: linear in the
+    # text. No walk back passes an earlier inner byte, and once a forward
+    # walk has read past the next one, the rest is a full search
+    # (regex-automata's meta/reverse_inner.rs gives up the same way,
+    # RetryError::Quadratic).
+    let first = from
+    if vm.program.inner >= 0:
+        vm.reverse.cleared = false
+        vm.stopped = from
+        while true:
+            hit := bytes_index(vm.text, first, u8(vm.program.inner))
+            if hit == vm.size:
+                return false
+            if hit < vm.stopped:
                 break
-            candidate -= 1
-        confirmed := forward_end(vm, candidate, earliest, true)
-        if confirmed == -2:
-            return run(vm, from, earliest, -1)
-        if confirmed >= 0:
-            if !earliest:
-                vm.found[0] = i64(candidate)
-                vm.found[1] = confirmed
-            return true
+            start := reverse_start(vm, first, hit, true)
+            if start == -2:
+                return run(vm, from, earliest, -1)
+            if start >= 0:
+                end := forward_end(vm, usize(start), earliest, true)
+                if end == -2:
+                    return run(vm, from, earliest, -1)
+                if end >= 0:
+                    if !earliest:
+                        vm.found[0] = start
+                        vm.found[1] = end
+                    return true
+            first = hit + 1
         vm.inner_retries += 1
-    end := forward_end(vm, from, earliest, false)
+    end := forward_end(vm, first, earliest, false)
     if end == -2:
         return run(vm, from, earliest, -1)
     if end < 0:
         return false
     if earliest:
         return true
-    let start = i64(from)
+    let start = i64(first)
     # Every match of an anchored pattern starts at byte 0, which is `from`.
-    if usize(end) > from && !vm.program.anchored:
-        start = reverse_start(vm, from, usize(end))
+    if usize(end) > first && !vm.program.anchored:
+        vm.reverse.cleared = false
+        start = reverse_start(vm, first, usize(end), false)
         if start < 0:
             return run(vm, from, earliest, -1)
     vm.found[0] = start
@@ -4904,18 +4963,48 @@ tests:
         assert(!reads("[^a]", "a"))
         assert(reads("[ab][é€]", "a€"))
 
-    it("one false inner candidate falls back once regardless of later misses"):
+    it("a pattern is found from its inner byte"):
+        for (pattern, byte, entry) in [
+            ("[a-z]+:[0-9]", +58, 2),
+            ("[a-z]+[0-9]+@[a-z]+\\.com", +64, 4),
+            ("(\\w+)-(\\w+)", +45, 4),
+            ("[a-z]*:", +58, 3),
+            ("[^:]+:", +58, 2),
+            ("(?:a*|b+)[é]+_x", +95, 9),
+            # The rarest byte the pieces before it cannot read.
+            ("[a-z]+,[0-9]+;", +59, 5),
+            # The prefix reads the byte, or has an assertion.
+            ("[ab:]+:", -1, 0),
+            (".+:", -1, 0),
+            ("[a-z]+\\b:", -1, 0),
+            ("(?:^|x)[a-z]+:", -1, 0),
+            # A space is too common, and a bounded prefix has `hi`.
+            ("[a-z]+ [0-9]", -1, 0),
+            ("[a-z]{1,3}:", -1, 0),
+            ("[a-z]+é", -1, 0),
+        ]:
+            regex := Regex::new(pattern).expect("pattern")
+            assert_equal(regex.program.inner, byte, reason=pattern)
+            assert_equal(regex.forward.starts.len(), if byte < 0: 2 else: 3, reason=pattern)
+            if byte >= 0:
+                assert_equal(first_read(&*regex.program, byte), entry, reason=pattern)
+                assert_equal(regex.reverse.starts.len(), 3, reason=pattern)
+
+    it("an inner byte whose walk forward passes the next one ends the walks"):
         regex := Regex::new("[a-z]+:[0-9]").expect("pattern")
-        assert_equal(regex.forward.starts.len(), 3)
         for length in [1, 30, 3000]:
             misses := "abc:x ".repeat(length)
             assert_equal(regex.find(misses + "def:7").expect("match").text, "def:7")
-            assert_equal(regex.idle.inner_retries, 1)
+            assert_equal(regex.idle.inner_retries, 0)
             assert(regex.find(misses).is_none())
-            assert_equal(regex.idle.inner_retries, 1)
-        for pattern in ["[ab:]+:", "[a-z]*:", "[a-z]{1,3}:", "[éa]+:", "[^:]+:"]:
-            other := Regex::new(pattern).expect("pattern")
-            assert_equal(other.forward.starts.len(), 2, reason=pattern)
+            assert_equal(regex.idle.inner_retries, 0)
+        long := Regex::new("[a-z]+:.+;").expect("pattern")
+        for length in [2, 30, 3000]:
+            misses := "abc:x ".repeat(length)
+            assert(long.find(misses).is_none())
+            assert_equal(long.idle.inner_retries, 1)
+            assert_equal(long.find(misses + "\na:b;").expect("match").text, "a:b;")
+            assert_equal(long.idle.inner_retries, 1)
 
     it("the lazy DFA finds what the Pike VM finds from every start"):
         cases := [
@@ -4925,6 +5014,9 @@ tests:
             ("[ab]+:(ab|a)", ":ab:ab"),
             ("[ab:]+:x", "aa:b:x"),
             ("[ab]+:x", "éaaaa"),
+            ("([a-c]+)([0-9]+)@(b|c)", "ab@b ab12@a1@c é1@b"),
+            ("(a|é+)b*@[ab@]+x", "éb@a@b éa@ax"),
+            ("(a|é+)b*@.*x", "éb@a\na@éa@ax"),
             ("a+", "baab"),
             ("a+?", "baab"),
             ("(a|ab)(c|bcd)", "xabcd"),
@@ -4978,6 +5070,7 @@ tests:
             ("[ab]*a[ab]{4}", true),
             ("[ab]{4}a[ab]*", false),
             ("[a]+:.*a[ab]{4}", true),
+            ("[ab]*a[ab]{4}a[ab]*:.*a", false),
         ]:
             regex := match Regex::new(pattern):
                 .Ok(regex) => regex

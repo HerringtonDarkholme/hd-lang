@@ -15,14 +15,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 312
+    i32.const 288
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 312
+    i32.const 288
     i32.sub
     local.tee $t0
     global.set $stack
@@ -30,31 +30,31 @@
     local.get $text.0
     local.get $text.1
     local.get $t0
-    i32.const 216
+    i32.const 200
     i32.add
     call $"impl Regex.find_all"
     local.get $t0
-    i32.const 216
+    i32.const 200
     i32.add
     local.get $t0
-    i32.const 112
+    i32.const 104
     i32.add
     local.set $regex
     local.set $text.0
     local.get $regex
     local.get $text.0
-    i32.const 96
+    i32.const 88
     memory.copy $heap $heap
     local.get $regex
     i32.const 2
-    i32.store $heap offset=96
+    i32.store $heap offset=88
     local.get $t0
     i32.const 8
     i32.add
     local.get $t0
-    i32.const 112
-    i32.add
     i32.const 104
+    i32.add
+    i32.const 96
     memory.copy $heap $heap
     local.get $t0
     i64.const 0
@@ -63,7 +63,7 @@
       loop
         block
           local.get $t0
-          i32.load $heap offset=104
+          i32.load $heap offset=96
           i32.eqz
           if
             i32.const 0
@@ -72,10 +72,10 @@
           end
           local.get $t0
           local.get $t0
-          i32.load $heap offset=104
+          i32.load $heap offset=96
           i32.const 1
           i32.sub
-          i32.store $heap offset=104
+          i32.store $heap offset=96
           local.get $t0
           i32.const 8
           i32.add
@@ -114,7 +114,7 @@
     call $"release_value[std.regex.SearchCursor]"
     local.get $found
     local.get $t0
-    i32.const 312
+    i32.const 288
     i32.add
     global.set $stack
   )

@@ -15,20 +15,20 @@
   (func $"impl SearchCursor.next" (param $t0 i32) (result i32) (local $t1 i64) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; (no span)
     local.get $t0
-    i32.load8_u $heap offset=88
+    i32.load8_u $heap offset=80
     if
       i32.const 0
       return
     end
     block
       local.get $t0
-      i32.load $heap offset=84
+      i32.load $heap offset=76
       br_if 0
       local.get $t0
       local.get $t0
-      i32.load $heap offset=72
+      i32.load $heap offset=64
       local.get $t0
-      i32.load $heap offset=76
+      i32.load $heap offset=68
       i32.const 0
       call $"impl Regex.first_literal_at"
       local.tee $t1
@@ -37,14 +37,14 @@
       if
         local.get $t0
         i32.const 1
-        i32.store8 $heap offset=88
+        i32.store8 $heap offset=80
         i32.const 0
         return
       end
       local.get $t0
-      i32.load $heap offset=72
+      i32.load $heap offset=64
       local.get $t0
-      i32.load $heap offset=76
+      i32.load $heap offset=68
       local.set $t2
       local.tee $t3
       global.get $heap_floor
@@ -54,7 +54,7 @@
         call $retain
       end
       local.get $t0
-      i32.load $heap offset=80
+      i32.load $heap offset=72
       local.set $t4
       local.get $t0
       local.get $t3
@@ -64,11 +64,11 @@
       call $"impl Regex.take"
       local.set $t2
       local.get $t0
-      i32.load $heap offset=84
+      i32.load $heap offset=76
       local.tee $t3
       local.get $t0
       local.get $t2
-      i32.store $heap offset=84
+      i32.store $heap offset=76
       if
         block
           local.get $t3
@@ -109,7 +109,7 @@
       end
     end
     local.get $t0
-    i32.const 84
+    i32.const 76
     i32.add
     local.tee $t3
     local.set $t2
@@ -140,7 +140,7 @@
     i32.eqz
     if
       local.get $t0
-      i32.load $heap offset=84
+      i32.load $heap offset=76
       local.set $t3
       block
         block
@@ -167,15 +167,15 @@
           end
           local.get $t3
           i32.const 0
-          i32.store8 $heap offset=292
+          i32.store8 $heap offset=288
           local.get $t3
-          i32.load $heap offset=80
+          i32.load $heap offset=72
           local.get $t3
           i32.const 16 ;; &""
-          i32.store $heap offset=80
+          i32.store $heap offset=72
           local.get $t3
           i32.const 0
-          i32.store $heap offset=84
+          i32.store $heap offset=76
           local.tee $t2
           global.get $heap_floor
           i32.ge_u
@@ -223,11 +223,11 @@
         end
       end
       local.get $t0
-      i32.load $heap offset=84
+      i32.load $heap offset=76
       local.tee $t3
       local.get $t0
       i32.const 0
-      i32.store $heap offset=84
+      i32.store $heap offset=76
       if
         block
           local.get $t3
@@ -268,7 +268,7 @@
       end
       local.get $t0
       i32.const 1
-      i32.store8 $heap offset=88
+      i32.store8 $heap offset=80
     end
     local.get $t6
   )
@@ -293,7 +293,7 @@
       return
     end
     local.get $t0
-    i32.const 84
+    i32.const 76
     i32.add
     local.tee $t1
     local.set $t2
@@ -315,7 +315,7 @@
       local.get $t3
       i32.load $heap
       local.get $t0
-      i32.load $heap offset=64
+      i32.load $heap offset=56
       local.tee $t0
       local.set $t3
       block
@@ -376,7 +376,7 @@
       return
     end
     local.get $t0
-    i32.const 84
+    i32.const 76
     i32.add
     local.tee $t0
     local.set $t1
@@ -400,34 +400,34 @@
       local.set $t0
       i32.const 0
       local.get $t0
-      i32.load $heap offset=260
+      i32.load $heap offset=252
       i32.ge_u
       if
         call $rt:panic'1
         unreachable
       end
       local.get $t0
-      i32.load $heap offset=252
+      i32.load $heap offset=244
       i64.load $heap
       i32.wrap_i64
       local.set $t2
       i32.const 1
       local.get $t0
-      i32.load $heap offset=260
+      i32.load $heap offset=252
       i32.ge_u
       if
         call $rt:panic'1
         unreachable
       end
       local.get $t0
-      i32.load $heap offset=252
+      i32.load $heap offset=244
       i64.load $heap offset=8
       i32.wrap_i64
       local.set $t1
       local.get $t0
-      i32.load $heap offset=80
+      i32.load $heap offset=72
       local.get $t0
-      i32.load $heap offset=84
+      i32.load $heap offset=76
       local.set $t0
       local.get $t2
       local.get $t1

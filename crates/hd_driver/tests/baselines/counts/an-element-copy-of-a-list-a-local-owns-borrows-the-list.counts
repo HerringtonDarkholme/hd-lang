@@ -44,9 +44,7 @@ fn local_index(k: usize) -> usize:
     let n: usize = 0
     while n < 10:
         key := keys[n % keys.len()]
->   retain string (stored)
         total += look(&key)
->   release string (last use)
         n += 1
     total
 

@@ -1,0 +1,13 @@
+# @dump: wat
+# @build: release
+# A box whose type holds no reference lives in the frame though a raw address
+# is read out of it: that one is of memory that the box owns, as the room of
+# a `StringBuilder` is. No block is made for the builder.
+use std.text.StringBuilder
+
+# subject
+fn word(n: u32) -> string:
+    out := StringBuilder::new()
+    for i in 0..n:
+        out.push_ascii(u8(97 + i % 26))
+    out.build()
