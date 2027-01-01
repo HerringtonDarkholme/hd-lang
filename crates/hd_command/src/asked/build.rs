@@ -361,6 +361,13 @@ impl ArtifactSink {
     }
 }
 
+/// Whether `answer` to a build ([`ArtifactSink::finish`]) has a module and no
+/// report.
+pub(crate) fn silent(answer: &[u8]) -> bool {
+    let mut r = Reader::new(answer);
+    flag(&mut r) && r.count() == 0
+}
+
 fn encode_cached_module(module: Module, config_key: Option<Hash128>) -> Vec<u8> {
     let mut out = Writer::default();
     out.u8(1);

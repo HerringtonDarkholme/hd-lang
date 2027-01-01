@@ -281,18 +281,18 @@ fn add_places(host: &DriverHost, cmd: &ParsedCmd, done: &mut Done, sites: string
     let .Some(front) = read_front_done(host.blob_read(done.front_blob), want) else:
         return
     for blob in &mut done.wasm_blobs:
-        let mut wasm = host.blob_read(*blob)
         let (section, _) = place(
             host,
             cmd,
             &front,
             &[],
-            wasm.clone(),
+            *blob,
             lines=true,
             origins=false,
             sites=sites,
         )
         if !section.is_empty():
+            let mut wasm = host.blob_read(*blob)
             wasm.extend(section)
             *blob = host.blob_put(&wasm)
 
@@ -415,8 +415,7 @@ fn finish_build_module(
         traced := (cmd.req.flags & F_TRACE_ON) != 0
         if traced:
             host.span_begin("positions section")
-        bytes := host.blob_read(wasm)
-        let (section, _) = place(host, cmd, front, &[], bytes, lines=true, origins=false)
+        let (section, _) = place(host, cmd, front, &[], wasm, lines=true, origins=false)
         lines = host.blob_put(&section)
         if traced:
             host.span_end()
@@ -467,13 +466,12 @@ fn finish_test_program(
             w.u32(0)
             w.str("")
             continue
-        bytes := host.blob_read(*wasm)
         let (section, classes) = place(
             host,
             cmd,
             front,
             &bodies,
-            bytes,
+            *wasm,
             lines=cmd.embed_positions,
             origins=origins,
         )
@@ -770,7 +768,25 @@ fn emit_trace_counters(host: &DriverHost, done: &Done) -> void:
     ]:
         host.trace_event(2, "count $what $n")
 
-# The lines of the panics of the module `wasm`, and the class of each of its
+# The module in `blob` without its code and its data, the most of it.
+#
+# Cost: two requests for each section, and a copy of the custom ones.
+fn tables_of(host: &DriverHost, blob: u32) -> List[u8]:
+    let mut out = host.blob_read_slice(blob, 0, 8)
+    end := usize(host.blob_len(blob))
+    let mut at: usize = 8
+    while at < end:
+        # An id and a size of up to five bytes.
+        let mut head = reader(host.blob_read_slice(blob, at, if end - at < 6: end - at else: 6))
+        id := head.u8()
+        size := usize(head.small())
+        next := at + head.pos() + size
+        if id == 0:
+            out.extend(host.blob_read_slice(blob, at, next - at))
+        at = next
+    out
+
+# The lines of the panics of the module in the blob `wasm`, and the class of each of its
 # functions, as [`placed_wasm`] has them. `cases` has the path of the body and
 # the name of each test case.
 fn place(
@@ -778,7 +794,7 @@ fn place(
     cmd: &ParsedCmd,
     front: &FrontDone,
     cases: &List[(string, string)],
-    wasm: List[u8],
+    wasm: u32,
     lines: bool,
     origins: bool,
     sites: string? = .None,
@@ -795,7 +811,8 @@ fn place(
             file := display_file(cmd.source_dir, info.shown)
             rows[info.path] = (info.printed, file, frames, info.code_lines.clone())
     release := cmd.req.flags & F_RELEASE_PROFILE != 0
-    placed_wasm(wasm, release, cases, lines=lines, origins=origins, count_sites=sites, ask=fn(
+    module := tables_of(host, wasm)
+    placed_wasm(module, release, cases, lines=lines, origins=origins, count_sites=sites, ask=fn(
         request,
     ):
         asked := string::from_utf8_lossy(request.clone())

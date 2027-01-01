@@ -215,23 +215,23 @@ pub(crate) fn kept(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 }
 
 /// `test keep`: caches the built test modules of the active [`Package`] at
-/// `place` unless a source file changed on disk.
+/// `place` unless a source file changed on disk, once this run's cases run.
 pub(crate) fn keep(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let place = asked::place(r);
     whole(r)?;
     let pkg = package()?;
     let changed = pkg.set_ids.iter().any(|&id| asked::set_changed(id));
     if !changed {
-        let store = crate::last_store();
-        let bytes = built_bytes(&pkg.built);
-        place.write(&store, &bytes);
-        crate::publish_last(store);
+        crate::keep_later(move |store| place.write(store, &built_bytes(&pkg.built)));
     }
     Ok(Vec::new())
 }
 
 fn built_bytes(built: &[Built]) -> Vec<u8> {
+    let size = |b: &Built| b.wasm.as_ref().map_or(0, Vec::len) + b.file.len() + b.classes.len();
     let mut w = Writer::default();
+    // 32 is more than the lengths and flags of one take.
+    (w.bytes).reserve(4 + built.iter().map(|b| size(b) + 32).sum::<usize>());
     w.len_of(built);
     for b in built {
         w.u8(u8::from(b.wasm.is_some()));

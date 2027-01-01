@@ -1,0 +1,7 @@
+# test: the square root of a negative number panics
+# Spec std BigInt: std-bigint.isqrt.negative.
+use std.bigint.n
+
+tests:
+    it("the square root of a negative number panics"):
+        _ := (-4n).isqrt() # panic: explicit-panic

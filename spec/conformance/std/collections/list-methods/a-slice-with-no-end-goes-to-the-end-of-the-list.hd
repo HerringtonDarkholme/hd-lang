@@ -1,0 +1,11 @@
+# test: a list slice with no end goes to the end of the list
+# Spec std/collections List Slices: std-collections.list.slice.default-end.
+tests:
+    use std.testing.assert_equal
+
+    it("the rest of a list"):
+        let words: List[string] = ["a", "b", "c"]
+        assert_equal(words.slice(1), ["b", "c"], reason="from the middle")
+        assert_equal(&words.slice(0), &words, reason="a whole copy")
+        assert_equal(words.slice(3).len(), 0, reason="from the end")
+        assert_equal(words.slice(0, end=1), ["a"], reason="a named end")

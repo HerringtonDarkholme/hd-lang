@@ -44,6 +44,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   formatter, and runs directly without `hd` installed. Pass `--format native`
   to write a bare `.native` image (for `hd FILE.native` or Rust embedders) or
   `--format wasm` to write a portable `.wasm` module.
+- A `std.time.Date` that crosses the host boundary is now its ISO 8601 text,
+  such as `"2026-10-03"`, as a `Timestamp` is text
+  (`std-time.serde.date-text`, #3384). Before, it was an object with `year`,
+  `month` and `day`, and no format could write it. To migrate, a host passes and
+  reads the text. A program that wants the object declares a struct of its own.
 
 ## v0.0.17 — 2026-12-31
 

@@ -182,11 +182,32 @@ struct Body:
     # what no source writes.
     starts: List[u32] = []
     lines: List[u32] = []
+    # Where [`Strings`] has its file and its name, once a frame names them.
+    texts: (u64, u64)? = .None
 
 impl Body:
     fn line(&self, inst: u32) -> u32:
         k := self.starts.partition_point(fn(start): *start <= inst)
         if k == 0: 0 else: self.lines[k - 1]
+
+    # The same for a row after another one, whose run is `run`: most are of that
+    # run too.
+    fn line_near(&self, inst: u32, run: &mut usize) -> u32:
+        k := *run
+        if (
+            k >= self.starts.len()
+            || self.starts[k] > inst
+            || (k + 1 < self.starts.len() && self.starts[k + 1] <= inst)
+        ):
+            found := self.starts.partition_point(fn(start): *start <= inst)
+            if found == 0:
+                return 0
+            *run = found - 1
+        self.lines[*run]
+
+    # What the instruction at a literal's default type reads.
+    fn default_at(&self, inst: u32) -> string?:
+        if self.fallback.is_empty(): .None else: self.fallback.get(&inst).copied()
 
 # A module of the build: where the row of each of its bodies is.
 struct Module:
@@ -201,12 +222,12 @@ struct Places:
     profile: u8
     cases: Map[string, string] = {}
     modules: Map[string, (*mut Module)?] = {}
-    bodies: Map[string, *Body] = {}
+    bodies: Map[string, *mut Body] = {}
 
 impl Places:
     # What is known of the body of `item`; one the build did not check has no
     # name and no line.
-    fn body(&mut self, item: string) -> *Body:
+    fn body(&mut self, item: string) -> *mut Body:
         match self.bodies.get(&item):
             .Some(known) => return *known
             .None => pass
@@ -319,6 +340,17 @@ impl Strings:
             self.w = w.bytes
         at
 
+    # Where the file and the name of `body` are.
+    fn of(&mut self, body: *mut Body) -> (u64, u64):
+        match body.texts:
+            .Some(known) => known
+            .None =>
+                file := self.at(body.file)
+                made := (file, self.at(body.name))
+                let mut body = body
+                body.texts = .Some(made)
+                made
+
 fn put_text(w: &mut Writer, s: string) -> void:
     bytes := s.to_utf8()
     w.small(u64(bytes.len()))
@@ -356,10 +388,12 @@ fn positions(module: &Tables, places: &mut Places) -> List[u8]:
         let mut lines = writer()
         let last: i64 = 0
         let any = false
+        let mut run: usize = 0
+        let mut before: List[(u64, u64, u32)] = []
         for (k, anchor) in anchors.iter().copied().enumerate():
             let at = anchor
-            let mut before: List[(u64, u64, u32)] = []
-            let local: string? = if own.hidden: .None else: own.fallback.get(&anchor).copied()
+            before.clear()
+            let local: string? = if own.hidden: .None else: own.default_at(anchor)
             while at & INLINED != 0:
                 let .Some((path, inst, call)) = frames.and_then(
                     fn(all): all.get(usize(at & ~INLINED))
@@ -368,10 +402,11 @@ fn positions(module: &Tables, places: &mut Places) -> List[u8]:
                 callee := callees[path]
                 # What panics is the innermost frame.
                 if at == anchor:
-                    local = callee.fallback.get(&inst).copied()
+                    local = callee.default_at(inst)
                 line := callee.line(inst)
                 if !callee.hidden && line != 0:
-                    before.push((strings.at(callee.file), strings.at(callee.name), line))
+                    let (file, name) = strings.of(callee)
+                    before.push((file, name, line))
                 at = call
             match local:
                 .Some(name) =>
@@ -385,11 +420,11 @@ fn positions(module: &Tables, places: &mut Places) -> List[u8]:
                 inlined.w.small(u64(f))
                 inlined.w.small(u64(k))
                 inlined.w.small(u64(before.len()))
-                for (file, name, line) in before:
+                for (file, name, line) in &before:
                     inlined.w.small(file)
                     inlined.w.small(name)
                     inlined.w.small(u64(line))
-            line := i64(own.line(at))
+            line := i64(own.line_near(at, &mut run))
             any = any || line != 0
             delta := line - last
             lines.small(u64(if delta >= 0: 2 * delta else: -2 * delta - 1))
@@ -397,8 +432,9 @@ fn positions(module: &Tables, places: &mut Places) -> List[u8]:
         if any && !own.hidden:
             functions.count += 1
             functions.w.small(u64(f))
-            functions.w.small(strings.at(own.file))
-            functions.w.small(strings.at(own.name))
+            let (file, name) = strings.of(own)
+            functions.w.small(file)
+            functions.w.small(name)
             functions.w.small(u64(anchors.len()))
             functions.w.append(lines.bytes)
     let mut out = writer()

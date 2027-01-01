@@ -470,8 +470,13 @@ fn driver_one(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     }
     let store = crate::last_store();
     let answer = driver_sink(sink, meta, &run, &store);
-    // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4).
-    crate::publish_last(store);
+    if sink == SINK_ARTIFACT && answer.as_deref().is_ok_and(build::silent) {
+        // No report comes before the entries.
+        crate::publish_behind(store);
+    } else {
+        // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4).
+        crate::publish_last(store);
+    }
     answer
 }
 
@@ -608,14 +613,13 @@ fn cache_keep(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         })
         .collect();
     whole(r)?;
-    let store = crate::last_store();
     for (place, sets, bytes) in results {
         let changed = sets.iter().any(|&id| set_changed(id));
         if !changed {
-            place.write(&store, bytes);
+            let bytes = bytes.to_vec();
+            crate::keep_later(move |store| place.write(store, &bytes));
         }
     }
-    crate::publish_last(store);
     Ok(Vec::new())
 }
 
