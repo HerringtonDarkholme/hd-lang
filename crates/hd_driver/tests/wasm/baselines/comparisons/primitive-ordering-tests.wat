@@ -14,68 +14,44 @@
     local.get $b
     ;; 25 |         .Equal => equal
     i32.eq
-    i32.const 1
-    i32.shl
-    i32.or
     local.set $a
-    block
-      block
-        block
-    ;; 23 |     match a.cmp(&b):
-          local.get $a
-          i32.const 1
-          i32.and
-          br_if 0
-          local.get $a
-          i32.const 2
-          i32.and
-          i32.eqz
-          br_if 2
-          br 1
-        end
+    if (result i32)
     ;; (no span)
-        i32.const 1
-        return
-      end
+      i32.const 1
+    else
     ;; 26 |         .Greater => false
       local.get $equal
     ;; (no span)
-      return
+      i32.const 0
+      local.get $a
+      select
     end
-    i32.const 0
   )
   (func $loop_joined (param $a i32) (param $b i32) (param $reverse i32) (result i32)
     ;; 57 |         _ => false
-    block
-      loop
+    loop
     ;; 51 |     result := while reverse:
-        local.get $reverse
+      local.get $reverse
     ;; 55 |     match result:
-        if
+      if
     ;; 52 |         break b.cmp(&a)
-          local.get $b
-          local.get $a
-          i32.lt_s
+        local.get $b
+        local.get $a
+        i32.lt_s
     ;; 54 |         a.cmp(&b)
-          local.set $reverse
-          br 2
+        return
     ;; 55 |     match result:
-        else
+      else
     ;; 51 |     result := while reverse:
-          local.get $a
-          local.get $b
-          i32.lt_s
-          local.set $reverse
-          br 2
+        local.get $a
+        local.get $b
+        i32.lt_s
+        return
     ;; 55 |     match result:
-        end
-    ;; 57 |         _ => false
       end
+    ;; 57 |         _ => false
     end
-    ;; (no span)
-    local.get $reverse
-    i32.const 0
-    i32.ne
+    unreachable
   )
   (func $forwarded (param $a i32) (param $b i32) (result i32)
     ;; 33 |     match compare(&a, &b):
@@ -102,9 +78,6 @@
       i32.lt_s
     ;; 39 |         .Less => true
     end
-    ;; (no span)
-    i32.const 0
-    i32.ne
   )
   (func $signed (param $a i64) (param $b i64) (result i32)
     ;; 8 |     match a.cmp(&b):
@@ -126,43 +99,34 @@
     ;; 48 |         _ => false
     block
       block
-        block
     ;; (no span)
-          local.get $reverse
-          i32.const 1
-          i32.eq
+        local.get $reverse
+        i32.const 1
+        i32.eq
     ;; 46 |     match result:
-          br_if 0
+        br_if 0
     ;; 45 |         false => a.cmp(&b)
-          local.get $reverse
-          i32.eqz
+        local.get $reverse
+        i32.eqz
     ;; 43 |     result := match reverse:
-          br_if 1
-          unreachable
+        br_if 1
+        unreachable
     ;; 48 |         _ => false
-        end
-    ;; 44 |         true => b.cmp(&a)
-        local.get $b
-        local.get $a
-    ;; 45 |         false => a.cmp(&b)
-        i32.lt_s
-    ;; 48 |         _ => false
-        local.set $reverse
-        br 1
       end
     ;; 44 |         true => b.cmp(&a)
-      local.get $a
-    ;; (no span)
       local.get $b
-    ;; 44 |         true => b.cmp(&a)
+      local.get $a
+    ;; 45 |         false => a.cmp(&b)
       i32.lt_s
     ;; 48 |         _ => false
-      local.set $reverse
+      return
     end
+    ;; 44 |         true => b.cmp(&a)
+    local.get $a
     ;; (no span)
-    local.get $reverse
-    i32.const 0
-    i32.ne
+    local.get $b
+    ;; 44 |         true => b.cmp(&a)
+    i32.lt_s
   )
   (func $characters (param $a i32) (param $b i32) (result i32)
     ;; 18 |     match a.cmp(&b):
@@ -188,68 +152,44 @@
     local.get $b
     ;; 25 |         .Equal => equal
     i32.eq
-    i32.const 1
-    i32.shl
-    i32.or
     local.set $a
-    block
-      block
-        block
-    ;; 23 |     match a.cmp(&b):
-          local.get $a
-          i32.const 1
-          i32.and
-          br_if 0
-          local.get $a
-          i32.const 2
-          i32.and
-          i32.eqz
-          br_if 2
-          br 1
-        end
+    if (result i32)
     ;; (no span)
-        i32.const 1
-        return
-      end
+      i32.const 1
+    else
     ;; 26 |         .Greater => false
       local.get $equal
     ;; (no span)
-      return
+      i32.const 0
+      local.get $a
+      select
     end
-    i32.const 0
   )
   (func $loop_joined (param $a i32) (param $b i32) (param $reverse i32) (result i32)
     ;; 57 |         _ => false
-    block
-      loop
+    loop
     ;; 51 |     result := while reverse:
-        local.get $reverse
+      local.get $reverse
     ;; 55 |     match result:
-        if
+      if
     ;; 52 |         break b.cmp(&a)
-          local.get $b
-          local.get $a
-          i32.lt_s
+        local.get $b
+        local.get $a
+        i32.lt_s
     ;; 54 |         a.cmp(&b)
-          local.set $reverse
-          br 2
+        return
     ;; 55 |     match result:
-        else
+      else
     ;; 51 |     result := while reverse:
-          local.get $a
-          local.get $b
-          i32.lt_s
-          local.set $reverse
-          br 2
+        local.get $a
+        local.get $b
+        i32.lt_s
+        return
     ;; 55 |     match result:
-        end
-    ;; 57 |         _ => false
       end
+    ;; 57 |         _ => false
     end
-    ;; (no span)
-    local.get $reverse
-    i32.const 0
-    i32.ne
+    unreachable
   )
   (func $forwarded (param $a i32) (param $b i32) (result i32)
     ;; 33 |     match compare(&a, &b):
@@ -276,9 +216,6 @@
       i32.lt_s
     ;; 39 |         .Less => true
     end
-    ;; (no span)
-    i32.const 0
-    i32.ne
   )
   (func $signed (param $a i64) (param $b i64) (result i32)
     ;; 8 |     match a.cmp(&b):
@@ -300,43 +237,34 @@
     ;; 48 |         _ => false
     block
       block
-        block
     ;; (no span)
-          local.get $reverse
-          i32.const 1
-          i32.eq
+        local.get $reverse
+        i32.const 1
+        i32.eq
     ;; 46 |     match result:
-          br_if 0
+        br_if 0
     ;; 45 |         false => a.cmp(&b)
-          local.get $reverse
-          i32.eqz
+        local.get $reverse
+        i32.eqz
     ;; 43 |     result := match reverse:
-          br_if 1
-          unreachable
+        br_if 1
+        unreachable
     ;; 48 |         _ => false
-        end
-    ;; 44 |         true => b.cmp(&a)
-        local.get $b
-        local.get $a
-    ;; 45 |         false => a.cmp(&b)
-        i32.lt_s
-    ;; 48 |         _ => false
-        local.set $reverse
-        br 1
       end
     ;; 44 |         true => b.cmp(&a)
-      local.get $a
-    ;; (no span)
       local.get $b
-    ;; 44 |         true => b.cmp(&a)
+      local.get $a
+    ;; 45 |         false => a.cmp(&b)
       i32.lt_s
     ;; 48 |         _ => false
-      local.set $reverse
+      return
     end
+    ;; 44 |         true => b.cmp(&a)
+    local.get $a
     ;; (no span)
-    local.get $reverse
-    i32.const 0
-    i32.ne
+    local.get $b
+    ;; 44 |         true => b.cmp(&a)
+    i32.lt_s
   )
   (func $characters (param $a i32) (param $b i32) (result i32)
     ;; 18 |     match a.cmp(&b):

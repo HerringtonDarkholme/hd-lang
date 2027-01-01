@@ -53,8 +53,6 @@ pub struct TestCx:
     pub keeps_args: bool = true
     ## Callees that add two integers and wrap.
     pub wrapping_adds: List[u32] = []
-    ## Callees that are a primitive's `cmp`.
-    pub comparisons: List[u32] = []
     ## The target's address width, whether the build checks its arithmetic,
     ## the operator each trait method applies, and the callees that test a range.
     pub usize_bits: u32 = 32
@@ -196,9 +194,6 @@ impl OwnCx for TestCx:
 
     fn wrapping_add(&self, callee: &Callee) -> bool:
         self.wrapping_adds.contains(&def_of(callee))
-
-    fn compares(&self, callee: &Callee) -> bool:
-        self.comparisons.contains(&def_of(callee))
 
     fn pointer_ref(&self, callee: &Callee) -> bool:
         false

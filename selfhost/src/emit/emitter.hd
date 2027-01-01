@@ -40,7 +40,6 @@ use pkg.emit.susp
 use pkg.emit.susp.Susp
 use pkg.emit.susp_end
 use pkg.emit.drive
-use pkg.emit.ordering
 use pkg.emit.own
 use pkg.emit.facts.{Facts, dead_from, facts, live_tail, statements}
 use pkg.emit.frame.reserve

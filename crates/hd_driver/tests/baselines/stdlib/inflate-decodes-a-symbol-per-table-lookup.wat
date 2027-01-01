@@ -209,7 +209,7 @@
         local.set $provider0.vtable
       end
       local.get $provider0.vtable
-      i32.const 1192 ;; &"called `Result::unwrap()` on an `Err` value: "
+      i32.const 1236 ;; &"called `Result::unwrap()` on an `Err` value: "
       i32.const 45
       memory.copy $heap $heap
       local.get $provider0.vtable

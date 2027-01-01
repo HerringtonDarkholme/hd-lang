@@ -189,3 +189,137 @@ divcon(Fn *fn, Ins *i, Ins **ins, uint *nins)
 	else if (neg)
 		op(o, Oneg, k, q, R);
 }
+
+/* does nothing ask of r, a remainder, but whether it is 0? */
+static int
+onlyzero(Fn *fn, Ref r, int k)
+{
+	Tmp *t;
+	Use *u;
+	Ins *i;
+	int64_t v;
+
+	t = &fn->tmp[r.val];
+	for (u=t->use; u<&t->use[t->nuse]; u++) {
+		if (u->type == UJmp && k == Kw
+		&& fn->rpo[u->bid]->jmp.type == Jjnz)
+			continue;
+		if (u->type != UIns)
+			return 0;
+		i = u->u.ins;
+		if (i->op != (k == Kw ? Oceqw : Oceql)
+		&& i->op != (k == Kw ? Ocnew : Ocnel))
+			return 0;
+		if (!isconbits(fn, i->arg[req(i->arg[0], r)], &v)
+		|| (k == Kw ? (int32_t)v : v) != 0)
+			return 0;
+	}
+	return t->nuse != 0;
+}
+
+/* Adds whether the remainder by d is not 0.
+ *
+ * d is o * 2^z with an odd o, whose inverse m in the ring of 2^bits takes the
+ * multiples of o to their quotients, in 0 .. max/o, and all other numbers to
+ * what is left, above them. What is no multiple of 2^z has a low bit among its
+ * z lowest, which the rotation puts on top. The quotients of a signed number
+ * go from -max/o to max/o, so half of that is added first. */
+static void
+remtest(Out *o, int k, Ref a, uint64_t d, int sig)
+{
+	uint64_t m, ones, half, lim;
+	Ref r;
+	int n, z;
+
+	if ((d & (d-1)) == 0) {
+		r = op(o, Oand, k, a, C(d-1));
+		op(o, k == Kw ? Ocnew : Ocnel, Kw, r, C(0));
+		return;
+	}
+	ones = k == Kw ? UINT32_MAX : UINT64_MAX;
+	for (z=0; !(d >> z & 1); z++)
+		;
+	d >>= z;
+	/* right in 3 bits, and in twice as many after each step */
+	for (m=d, n=3; n<64; n*=2)
+		m *= 2 - d*m;
+	r = op(o, Omul, k, a, C(m & ones));
+	lim = ones / d >> z;
+	if (sig) {
+		half = (ones >> 1) / d >> z << z;
+		lim = 2*half >> z;
+		r = op(o, Oadd, k, r, C(half));
+	}
+	if (z)
+		r = op(o, Orotr, k, r, C(z));
+	op(o, k == Kw ? Ocugtw : Ocugtl, Kw, r, C(lim));
+}
+
+/* A remainder by a constant that is only compared with 0 needs no division:
+ * a power of two leaves the bits below it, and else one multiplication tells
+ * the multiples ("Hacker's Delight", 10-17), as in LLVM's `prepareREMEqFold`
+ * and Go's divisibility rules.
+ *
+ * Linear: each use of such a remainder is read twice.
+ *
+ * requires rpo and use, and breaks use if it returns 1 */
+int
+remtests(Fn *fn)
+{
+	Out o[1];
+	Blk *b;
+	Ins *i, *j, *ins;
+	Tmp *t;
+	Use *u;
+	uint n, nins;
+	int64_t v;
+	char *test; /* by temporary: is it such a remainder? */
+	int sig;
+
+	test = 0;
+	n = fn->ntmp;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if ((i->op != Orem && i->op != Ourem)
+			|| !isdivcon(fn, i) || !onlyzero(fn, i->to, i->cls))
+				continue;
+			if (!test)
+				test = emalloc(n);
+			test[i->to.val] = 1;
+			if (i->cls == Kw)
+				continue;
+			t = &fn->tmp[i->to.val];
+			t->cls = Kw;
+			for (u=t->use; u<&t->use[t->nuse]; u++)
+				u->u.ins->op = u->u.ins->op == Oceql ? Oceqw : Ocnew;
+		}
+	if (!test)
+		return 0;
+	for (b=fn->start; b; b=b->link) {
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (rtype(i->to) == RTmp && test[i->to.val])
+				break;
+		if (i == &b->ins[b->nins])
+			continue;
+		ins = vnew(0, sizeof ins[0], PHeap);
+		nins = 0;
+		o[0] = (Out){fn, &ins, &nins};
+		for (j=b->ins; j<&b->ins[b->nins]; j++) {
+			if (j < i || rtype(j->to) != RTmp || !test[j->to.val]) {
+				addins(&ins, &nins, j);
+				continue;
+			}
+			sig = j->op == Orem;
+			isconbits(fn, j->arg[1], &v);
+			if (j->cls == Kw)
+				v = sig ? (int32_t)v : (int64_t)(uint32_t)v;
+			remtest(o, j->cls, j->arg[0],
+				sig && v < 0 ? -(uint64_t)v : (uint64_t)v, sig);
+			ins[nins-1].to = j->to;
+		}
+		idup(b, ins, nins);
+		vfree(ins);
+	}
+	free(test);
+	return 1;
+}

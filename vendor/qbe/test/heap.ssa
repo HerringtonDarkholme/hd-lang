@@ -347,6 +347,27 @@ function w $sunk(w %a, w %i, w %n) {
 	ret %r1
 }
 
+# some of the bits of the heap's address, which one way knows: not that address
+export
+function w $masked(w %a) {
+@start
+	%h =l heap
+	jnz %a, @some, @none
+@some
+	%v =l add %h, 0
+	jmp @join
+@none
+	%v =l copy 1
+@join
+	%m =l and %v, 3
+	%c =w ceql %m, %h
+	jnz %c, @yes, @not
+@yes
+	ret 10
+@not
+	ret 20
+}
+
 # >>> driver
 # #include <assert.h>
 # #if defined __x86_64__ || defined __aarch64__
@@ -360,6 +381,7 @@ function w $sunk(w %a, w %i, w %n) {
 # extern unsigned known(unsigned, unsigned);
 # extern unsigned element(unsigned, unsigned, unsigned);
 # extern unsigned chain(unsigned, unsigned);
+# extern unsigned masked(unsigned);
 # extern unsigned back(unsigned, unsigned);
 # extern unsigned sunk(unsigned, unsigned, unsigned);
 # static unsigned long at[200];
@@ -384,6 +406,7 @@ function w $sunk(w %a, w %i, w %n) {
 # }
 # int main(void) {
 # 	unsigned *h = (unsigned *)(at + 100);
+# 	assert(run(masked, 1, 0, 0) == 20 && run(masked, 0, 0, 0) == 20);
 # 	h[-142] = 21;
 # 	assert(run(global, 40, 7, 0) == 42 && h[10] == 7);
 # 	h[-1] = 5, h[0] = 100, h[6] = 3, h[7] = 4;

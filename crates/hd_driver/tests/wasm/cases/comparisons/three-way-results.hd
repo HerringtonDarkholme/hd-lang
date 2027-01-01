@@ -1,0 +1,41 @@
+# @dump: wat
+# @build: release
+use std.cmp.{Ordering, max}
+
+fn less(a: u32, b: u32) -> bool:
+    a.cmp(&b) == .Less
+
+fn unlike(a: u32, b: u32) -> bool:
+    a.cmp(&b) != .Equal
+
+fn gen[T < PartialOrd](a: &T, b: &T) -> bool:
+    a <= b
+
+fn floats(a: f64, b: f64) -> bool:
+    gen(&a, &b)
+
+fn ints(a: i64, b: i64) -> bool:
+    gen(&a, &b)
+
+fn two(a: (u32, i64), b: (u32, i64)) -> bool:
+    a < b
+
+fn chained(a: (u32, i64), b: (u32, i64)) -> bool:
+    match a._0.cmp(&b._0).then(a._1.cmp(&b._1)):
+        .Less => true
+        _ => false
+
+fn three(a: i32, b: i32) -> i32:
+    match a.cmp(&b):
+        .Less => a
+        .Equal => a + b
+        .Greater => a * b
+
+fn some(a: f64, b: f64) -> i32:
+    match a.partial_cmp(&b):
+        .Some(.Less) => 1
+        .Some(_) => 2
+        .None => 3
+
+fn most(a: i64, b: i64) -> i64:
+    max(a, b)

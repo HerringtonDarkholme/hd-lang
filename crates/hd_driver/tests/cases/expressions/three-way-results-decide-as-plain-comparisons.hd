@@ -1,0 +1,187 @@
+# @dump: stdout
+# @build: release | checked | release checked | native release
+# expected: every form that a three-way result is tested, stored, joined and
+# kept in gives what plain comparisons of the two values give, NaN included.
+use std.cmp.{Ordering, max, min}
+use std.meta.inline
+use std.num.Integer
+use std.testing.assert_equal
+
+@inline(.Always)
+fn less[T < PartialOrd](a: &T, b: &T) -> bool:
+    a < b
+
+@inline(.Always)
+fn at_most[T < PartialOrd](a: &T, b: &T) -> bool:
+    a <= b
+
+@inline(.Always)
+fn more[T < PartialOrd](a: &T, b: &T) -> bool:
+    a > b
+
+@inline(.Always)
+fn at_least[T < PartialOrd](a: &T, b: &T) -> bool:
+    a >= b
+
+@inline(.Always)
+fn is_less(o: Ordering) -> bool:
+    match o:
+        .Less => true
+        _ => false
+
+@inline(.Always)
+fn is_equal(o: Ordering) -> bool:
+    match o:
+        .Equal => true
+        _ => false
+
+@inline(.Always)
+fn is_greater(o: Ordering) -> bool:
+    match o:
+        .Greater => true
+        _ => false
+
+@inline(.Always)
+fn not_less(o: Ordering) -> bool:
+    match o:
+        .Less => false
+        _ => true
+
+@inline(.Always)
+fn not_equal(o: Ordering) -> bool:
+    match o:
+        .Equal => false
+        _ => true
+
+@inline(.Always)
+fn not_greater(o: Ordering) -> bool:
+    match o:
+        .Less => true
+        .Equal => true
+        .Greater => false
+
+@inline(.Always)
+fn kind(o: Ordering?) -> i32:
+    match o:
+        .Some(.Less) => 1
+        .Some(_) => 2
+        .None => 3
+
+@inline(.Always)
+fn lone(o: Ordering?) -> i32:
+    match o:
+        .Some(.Greater) => 1
+        _ => 2
+
+fn name(o: Ordering) -> i32:
+    match o:
+        .Less => 1
+        .Equal => 2
+        .Greater => 3
+
+@inline(.Never)
+fn opaque(o: Ordering) -> i32:
+    name(o)
+
+# The reference, from plain comparisons that no pass sees as an `Ordering`.
+@inline(.Never)
+fn plain(lt: bool, eq: bool) -> i32:
+    if lt: 1 else if eq: 2 else: 3
+
+@inline(.Never)
+fn whole[T < Ord & Copy](a: T, b: T, lt: bool, eq: bool) -> void:
+    r := plain(lt, eq)
+    # Each set of outcomes, by a match and by `==`.
+    assert_equal(is_less(a.cmp(&b)), r == 1)
+    assert_equal(is_equal(a.cmp(&b)), r == 2)
+    assert_equal(is_greater(a.cmp(&b)), r == 3)
+    assert_equal(not_less(a.cmp(&b)), r != 1)
+    assert_equal(not_equal(a.cmp(&b)), r != 2)
+    assert_equal(not_greater(a.cmp(&b)), r != 3)
+    assert_equal(a.cmp(&b) == .Less, r == 1)
+    assert_equal(a.cmp(&b) != .Equal, r != 2)
+    assert_equal(less(&a, &b), r == 1)
+    assert_equal(at_most(&a, &b), r != 3)
+    assert_equal(more(&a, &b), r == 3)
+    assert_equal(at_least(&a, &b), r != 1)
+    # All three, through a call and in a local that is read twice.
+    assert_equal(name(a.cmp(&b)), r)
+    held := a.cmp(&b)
+    assert_equal(name(held) * 10 + name(held), r * 11)
+    # One that something keeps, beside a test of it.
+    assert_equal((if held == .Less: 10 else: 20) + opaque(held), (if r == 1: 10 else: 20) + r)
+    assert_equal([held, b.cmp(&a)].map(fn(o): name(*o)), [r, 4 - r])
+    assert_equal(max(a, b) == b, r != 3)
+    assert_equal(min(a, b) == a, r != 3)
+
+@inline(.Never)
+fn joined(a: i32, b: i32, flip: bool, fixed: bool) -> i32:
+    let o = if flip: b.cmp(&a) else: a.cmp(&b)
+    if fixed:
+        o = .Equal
+    let n = if o == .Less: 100 else: 0
+    match o:
+        .Less => n += 1
+        .Equal => n += 2
+        .Greater => n += 3
+    n
+
+@inline(.Never)
+fn chained(a: (i32, i32), b: (i32, i32)) -> i32:
+    name(a._0.cmp(&b._0).then(a._1.cmp(&b._1)))
+
+@inline(.Never)
+fn first(a: &List[i32], b: &List[i32]) -> i32:
+    let o: Ordering = .Equal
+    for k in 0..a.len():
+        o = a[k].cmp(&b[k])
+        if o != .Equal:
+            break
+    match o:
+        .Less => 1
+        .Equal => 2
+        .Greater => 3
+
+@inline(.Never)
+fn floats(a: f64, b: f64, lt: bool, eq: bool, gt: bool) -> void:
+    assert_equal(less(&a, &b), lt)
+    assert_equal(at_most(&a, &b), lt || eq)
+    assert_equal(more(&a, &b), gt)
+    assert_equal(at_least(&a, &b), gt || eq)
+    assert_equal(a.partial_cmp(&b).is_some(), lt || eq || gt)
+    assert_equal(kind(a.partial_cmp(&b)), if lt: 1 else if eq || gt: 2 else: 3)
+    assert_equal(lone(a.partial_cmp(&b)), if gt: 1 else: 2)
+    assert_equal(name(a.partial_cmp(&b).unwrap_or(.Equal)), if lt: 1 else if gt: 3 else: 2)
+    held := a.partial_cmp(&b)
+    assert_equal(held == .Some(.Equal), eq)
+    assert_equal(
+        held.map(fn(o): opaque(o)),
+        if lt: .Some(1) else if eq: .Some(2) else if gt: .Some(3) else: .None
+    )
+
+pub fn main() -> void $ Console:
+    for a in [i32::min_value(), -1, 0, 1, i32::max_value()]:
+        for b in [i32::min_value(), -1, 0, 1, i32::max_value()]:
+            whole(a, b, a < b, a == b)
+            whole(i64(a), i64(b), a < b, a == b)
+            let (x, y) = (u32(i64(a) & 0xFFFF_FFFF), u32(i64(b) & 0xFFFF_FFFF))
+            whole(x, y, x < y, x == y)
+            whole(u8(x & 255), u8(y & 255), x & 255 < y & 255, x & 255 == y & 255)
+            whole(u64(x), u64(y), x < y, x == y)
+            r := plain(a < b, a == b)
+            for flip in [false, true]:
+                o := if flip: 4 - r else: r
+                assert_equal(joined(a, b, flip, false), o + (if o == 1: 100 else: 0))
+                assert_equal(joined(a, b, flip, true), 2)
+            assert_equal(chained((a, 1), (b, 2)), if r == 2: 1 else: r)
+            assert_equal(chained((a, 2), (b, 1)), if r == 2: 3 else: r)
+            assert_equal(first(&[7, a, 3], &[7, b, 4]), if r == 2: 1 else: r)
+    letters := ['a', 'é', '\u{10FFFF}']
+    for a in 0..3:
+        for b in 0..3:
+            whole(letters[a], letters[b], a < b, a == b)
+    nan := 0.0 / 0.0
+    for a in [-1.0 / 0.0, -1.5, -0.0, 0.0, 2.5, nan]:
+        for b in [-1.0 / 0.0, -1.5, -0.0, 0.0, 2.5, nan]:
+            floats(a, b, a < b, a == b, a > b)
+    println("three-way results decided as plain comparisons do")

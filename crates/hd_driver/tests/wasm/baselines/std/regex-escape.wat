@@ -423,21 +423,6 @@
               local.get $t1
               local.get $t5
               i32.store $heap offset=8
-              local.get $t4
-              i32.const 1114111
-              i32.le_u
-              local.get $t4
-              i32.const 55296
-              i32.sub
-              i32.const 2047
-              i32.gt_u
-              i32.and
-              local.set $t1
-              local.get $t4
-              i32.const 1114112
-              local.get $t1
-              select
-              local.set $t4
               br 0
             end
           end
@@ -460,7 +445,7 @@
               call $is_meta_character
               if
                 local.get $t2
-                i32.const 573 ;; &"\\"
+                i32.const 598 ;; &"\\"
                 i32.const 1
                 call $"impl StringBuilder.push"
               end
@@ -682,7 +667,7 @@
     end
     i32.const 0
   )
-  (func $escape (param $t5 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t6 i32)
+  (func $escape (param $t4 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32)
     ;; (no span)
     i32.const 1
     local.set $t0
@@ -729,72 +714,36 @@
     block
       loop
         block
-          local.get $t3
-          local.get $t0
-          i32.ge_u
-          if
-            i32.const 1114112
-            local.set $t4
-            br 1
-          end
-          local.get $t5
-          local.get $t3
-          i32.add
-          i32.load8_u $heap
-          local.tee $t4
-          i32.const 128
-          i32.lt_u
-          if
+          block
             local.get $t3
-            i32.const 1
+            local.get $t0
+            i32.ge_u
+            br_if 3
+            local.get $t4
+            local.get $t3
             i32.add
+            i32.load8_u $heap
+            local.tee $t5
+            i32.const 128
+            i32.lt_u
+            if
+              local.get $t3
+              i32.const 1
+              i32.add
+              local.set $t3
+              br 2
+            end
+            local.get $t4
+            local.get $t2
+            local.get $t3
+            local.get $t5
+            call $next_non_ascii
+            local.set $t5
             local.set $t3
-            local.get $t4
-            i32.const 1114111
-            i32.le_u
-            local.get $t4
-            i32.const 55296
-            i32.sub
-            i32.const 2047
-            i32.gt_u
-            i32.and
-            local.set $t6
-            local.get $t4
-            i32.const 1114112
-            local.get $t6
-            select
-            local.set $t4
             br 1
           end
-          local.get $t5
-          local.get $t2
-          local.get $t3
-          local.get $t4
-          call $next_non_ascii
-          local.set $t4
-          local.set $t3
-          local.get $t4
-          i32.const 1114111
-          i32.le_u
-          local.get $t4
-          i32.const 55296
-          i32.sub
-          i32.const 2047
-          i32.gt_u
-          i32.and
-          local.set $t6
-          local.get $t4
-          i32.const 1114112
-          local.get $t6
-          select
-          local.set $t4
         end
-        local.get $t4
-        i32.const 1114112
-        i32.ne
-        i32.eqz
-        br_if 1
-        local.get $t4
+        local.get $t5
         call $is_meta_character
         if
           i32.const 1
@@ -826,7 +775,7 @@
           i32.store $heap offset=8
         end
         local.get $t1
-        local.get $t4
+        local.get $t5
         call $"impl StringBuilder.push_char"
         br 0
       end

@@ -1718,7 +1718,7 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         timeout-minutes: 10
         shell: bash
-        run: cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_engine
+        run: cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_native_engine
 
       - *host-runtime
       - *host-command
@@ -1747,11 +1747,11 @@ jobs:
       - *use-sccache
 
       - name: Lint the engine
-        run: cargo clippy -p hd_engine --all-targets -- -D warnings
+        run: cargo clippy -p hd_native_engine --all-targets -- -D warnings
 
       - name: Test the engine
         if: ${{ !cancelled() }}
-        run: cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_engine
+        run: cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_native_engine
 
       # hd's host functions, sessions and threads, on this engine.
       - name: Test the host on the engine

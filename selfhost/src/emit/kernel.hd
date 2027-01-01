@@ -11,8 +11,6 @@ use pkg.emit.emitter.Em
 use pkg.emit.layout.COUNTED
 use pkg.emit.op
 use pkg.emit.op.{Op, mem}
-use pkg.emit.ordering
-use pkg.tir.relations.B_CMP
 use pkg.emit.own.{count_locals, take}
 use pkg.emit.place
 use pkg.emit.provider
@@ -512,6 +510,7 @@ fn high_half(em: &mut Em) -> void:
     em.code.op(op.I64_SHR_U)
 
 let B_EQ: u8 = 12
+let B_CMP: u8 = 13
 let B_PARTIAL_CMP: u8 = 14
 let B_ABS: u8 = 15
 let B_COPYSIGN: u8 = 21
@@ -602,8 +601,6 @@ fn compare(
     partial: bool,
     float: bool,
 ) -> Result[void, string]:
-    if !partial && ordering.compare(em, i, args)?:
-        return .Ok(())
     which := em.code.local(I32)
     em.code.i32(1)
     operate(em, i, tag.P_GT, args)?

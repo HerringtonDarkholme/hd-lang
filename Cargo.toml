@@ -30,7 +30,7 @@ hd_base = { path = "crates/hd_base", version = "=0.0.17" }
 hd_project = { path = "crates/hd_project", version = "=0.0.17" }
 hd_host_abi = { path = "crates/hd_host_abi", version = "=0.0.17" }
 hd_run = { path = "crates/hd_run", version = "=0.0.17" }
-hd_engine = { path = "crates/hd_engine", version = "=0.0.17" }
+hd_engine = { path = "crates/hd_engine", package = "hd_native_engine", version = "=0.0.17" }
 hd_host = { path = "crates/hd_host", version = "=0.0.17" }
 hd_cache = { path = "crates/hd_cache", version = "=0.0.17" }
 hd_driver = { path = "crates/hd_driver", version = "=0.0.17" }

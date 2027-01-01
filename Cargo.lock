@@ -561,25 +561,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hd_engine"
-version = "0.0.17"
-dependencies = [
- "cc",
- "fxprof-processed-profile",
- "hd_base",
- "hd_testkit",
- "libc",
- "rayon",
- "rustix",
- "serde_json",
- "sha2",
- "tempfile",
- "wasm-encoder 0.261.0",
- "wasmparser 0.261.0",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "hd_features"
 version = "0.0.0"
 dependencies = [
@@ -614,9 +595,9 @@ dependencies = [
  "hd_base",
  "hd_cache",
  "hd_driver",
- "hd_engine",
  "hd_host",
  "hd_host_abi",
+ "hd_native_engine",
  "hd_project",
  "hd_run",
  "hd_stages",
@@ -661,6 +642,25 @@ dependencies = [
  "wasm-encoder 0.261.0",
  "wasmparser 0.261.0",
  "wasmtime-internal-fiber",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "hd_native_engine"
+version = "0.0.17"
+dependencies = [
+ "cc",
+ "fxprof-processed-profile",
+ "hd_base",
+ "hd_testkit",
+ "libc",
+ "rayon",
+ "rustix",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "wasm-encoder 0.261.0",
+ "wasmparser 0.261.0",
  "windows-sys 0.61.2",
 ]
 

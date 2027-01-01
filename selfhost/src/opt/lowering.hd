@@ -49,7 +49,7 @@ pub fn lowering[T < Types](
     checks := verifies() && gates.runs(CENSUS)
     decided := if checks: census(b) else: Map::new()
     if gates.runs(DECISIONS):
-        match decisions.run(b, types, cx):
+        match decisions.run(b, types):
             .Ok(_) => pass
             .Err(why) => return .Err(.Broken(why))
     # A body with no vector pays one scan, a type test per `Prim`.
