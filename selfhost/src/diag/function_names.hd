@@ -7,7 +7,16 @@
 use pkg.diag.line_table.function_names
 use pkg.diag.render.push_quoted
 use pkg.host_abi.bytes.Writer
-use pkg.host_abi.sections.{CUSTOM, CUT, FUNCTIONS, IMPORTS, Section, imports, name as section_name}
+use pkg.host_abi.sections.{
+    CUSTOM,
+    CUT,
+    FUNCTIONS,
+    IMPORTS,
+    Section,
+    c_functions,
+    imports,
+    name as section_name,
+}
 use pkg.types.wire.{Reader, reader}
 use std.text.StringBuilder
 
@@ -24,13 +33,17 @@ let FUNCTION_NAMES: u8 = 1
 ##
 ## A native build has no functions' types: hd's link gives its functions to the
 ## engine in a section of their own (`pkg.link.image`), and it names each of them.
-## So its functions are those up to the last with a name.
+## So its functions are those up to the last with a name. C's functions that it calls are its first
+## ([`c_functions`]), and have their place for a name if it gives them none.
 pub fn name_section(
     sections: &List[Section],
     names: &List[(u32, string)],
 ) -> Result[List[u8], string]:
     let mut functions: List[string] = []
     counted := sections.iter().any(fn(section): section._0 == FUNCTIONS)
+    for section in sections:
+        for k in 0..c_functions(section)?:
+            functions.push("c:$k")
     for (id, bytes) in sections:
         if id == IMPORTS:
             for import in imports(bytes)?:
