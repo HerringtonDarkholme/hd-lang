@@ -142,9 +142,9 @@ impl ByteBuffer for TextBuffer:
     fn take_text(&mut self) -> string:
         size := self.len
         self.len = 0
-        cap := self.buffer.capacity()
-        if size > 0 && cap <= 120:
-            store_u32(self.buffer.at(0).address - 4, u32(small_class_of(cap + 8) << 25))
+        if size > 0:
+            class := small_class_of(self.buffer.capacity() + 8)
+            store_u32(self.buffer.at(0).address - 4, u32(class << 25))
         string_from_buffer(self.buffer.take(), size)
 
     fn copy_text(&self) -> string:

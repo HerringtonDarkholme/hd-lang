@@ -4,7 +4,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "println[u32]" (func $"println[u32]" (param i32 i32 i32)))
-  (import "fixture" "rt:new/class-6" (func $rt:new/class-6 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-11" (func $rt:new/class-11 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[u32]" (func $"impl[T < Debug] Debug for List[T].debug[u32]" (param i32 i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
@@ -341,7 +341,7 @@
     end
     i32.const 88
     i32.const 1
-    call $rt:new/class-6
+    call $rt:new/class-11
     local.tee $block
     local.get $t2
     i32.store $heap
@@ -608,7 +608,7 @@
     end
     i32.const 88
     i32.const 1
-    call $rt:new/class-6
+    call $rt:new/class-11
     local.tee $t4
     local.get $t2
     i32.store $heap

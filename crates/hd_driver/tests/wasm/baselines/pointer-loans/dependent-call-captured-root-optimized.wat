@@ -2,7 +2,7 @@
 (module
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -44,7 +44,7 @@
     i32.store $heap
     i32.const 32
     i32.const -2147483646
-    call $rt:new/class-3
+    call $rt:new/class-4
     local.tee $t0
     local.get $block
     i32.store $heap

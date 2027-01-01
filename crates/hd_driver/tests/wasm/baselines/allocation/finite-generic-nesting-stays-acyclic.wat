@@ -7,7 +7,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, Map[string, i32]]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, Map[string, i32]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "rt:new/class-7" (func $rt:new/class-7 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-13" (func $rt:new/class-13 (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -177,7 +177,7 @@
     local.set $t2
     i32.const 104
     i32.const 1
-    call $rt:new/class-7
+    call $rt:new/class-13
     local.tee $t6
     local.get $block'1
     i32.store $heap offset=32

@@ -11,6 +11,7 @@ std/rt.memory/free_room#0
 std/rt.alloc/block_bytes#0
 std/collections.list/list_extend_run#0 [u8]
 std/rt.alloc/release_known#0
+std/rt.alloc/alloc_from_next#0
 std/fs/impl OpenOptions.open#0
 std/fs/impl OpenOptions.open#0.poll
 std/fs/impl OpenOptions.open#0.drop
@@ -19,6 +20,7 @@ std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
+std/rt.alloc/freed#0
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0
 app/main/main#0
@@ -26,21 +28,23 @@ app/main/main#0.poll
 app/main/main#0.drop
 app/main/main#0.cancel
 std/io/error Display for IoError.to_string#0
+std/rt.alloc/small_class_of#0
 std/fs/impl OpenOptions.new#0
-std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/console/line_of#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/text/impl StringBuilder.push#0
-std/rt.alloc/unlink#0
+std/rt.memory/room_extended#0
 std/rt.alloc/retain#0
+std/rt.alloc/give_back#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/rt.cycle/sweep#0
 std/rt.memory/room_of_run#0 [u8]
+std/rt.alloc/uses#0
 std/rt.alloc/free#0
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/rt.alloc/extended#0
 std/rt.memory/impl[T] Drop for Run[T].drop#0 [u8]
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
@@ -63,10 +67,11 @@ std/rt.tail/text_after#0
 std/rt.bytes/string_from_buffer#0
 std/rt.alloc/alloc_large#0
 std/rt.alloc/allocation_pages#0
-std/rt.alloc/alloc_from_span#0
 std/rt.cycle/visit#0
 std/result/expect_failed#0
 std/rt.cycle/collect#0
+std/rt.alloc/relist#0
+std/rt.alloc/lead#0
 std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [std.io.IoError]
@@ -82,8 +87,8 @@ rt:dyn_trap#2
 rt:drive#1
 rt:release_ref
 rt:poll_check
-rt:release_known
 rt:panic#0
+rt:release_known
 rt:panic#1
 rt:panic_with
 rt:release_spilled
@@ -144,14 +149,14 @@ rt:entry_poll
 rt:root_start
 rt:panic#9
 rt:alloc_class/2
-rt:alloc_class/3
-rt:alloc_class/5
+rt:alloc_class/4
+rt:alloc_class/9
 rt:alloc_class/1
-rt:alloc_class/6
+rt:alloc_class/11
 rt:host_cancel
 rt:free_class_loaded
-rt:memory_fill/0/0
 rt:memory_copy/0/0
+rt:memory_fill/0/0
 rt:memory_copy/0/1
 rt:memory_copy/1/0
 == @build: release
@@ -166,14 +171,15 @@ std/rt.alloc/block_bytes#0
 std/collections.list/list_extend_run#0 [u8]
 std/rt.alloc/release_known#0
 std/rt.memory/run_of_room#0 [u8]
+std/rt.alloc/alloc_from_next#0
 std/fs/impl OpenOptions.open#0
 std/fs/impl OpenOptions.open#0.poll
 std/fs/impl OpenOptions.open#0.drop
 std/fs/impl OpenOptions.open#0.cancel
-std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]
+std/rt.alloc/freed#0
 std/rt.alloc/release#0
 app/main/main#0
 app/main/main#0.poll
@@ -181,6 +187,7 @@ app/main/main#0.drop
 app/main/main#0.cancel
 app/main/main#0
 std/io/error Display for IoError.to_string#0
+std/rt.alloc/small_class_of#0
 std/rt.alloc/move_table#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/rt.alloc/retain#0
@@ -189,10 +196,10 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/rt.cycle/sweep#0
 std/rt.memory/room_of_run#0 [u8]
 std/rt.alloc/free#0
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [u8]
 std/rt.entry/host_provider#0 [std.fs.File]
+std/rt.alloc/extended#0
 std/rt.alloc/retain_known#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
@@ -211,12 +218,12 @@ std/collections.list/impl[T] List[T].reserve#0 [u8]
 std/rt.cycle/mark#0
 std/rt.tail/text_after#0
 std/rt.alloc/alloc_large#0
-std/rt.alloc/alloc_from_span#0
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/result/expect_failed#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
+std/rt.alloc/relist#0
 std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [std.fs.FsError]
@@ -300,16 +307,15 @@ rt:dec#11
 rt:panic#12
 rt:entry_poll
 rt:panic#13
-rt:new/class-6
+rt:new/class-11
 rt:alloc_class/2
-rt:new/class-5
-rt:alloc_class/5
+rt:new/class-9
+rt:alloc_class/9
 rt:alloc_class/1
-rt:alloc_class/6
+rt:alloc_class/11
 rt:host_cancel
 rt:free_class_loaded
-rt:free_class
 rt:memory_copy/0/0
-rt:memory_fill/0/0
 rt:memory_copy/0/1
 rt:memory_copy/1/0
+rt:memory_fill/0/0

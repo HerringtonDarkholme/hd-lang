@@ -4,12 +4,12 @@ std/rt.text/fmt_i64#0
 std/rt.alloc/init_classes#0
 std/rt.memory/free_room#0
 std/rt.alloc/grown#0
+std/rt.alloc/alloc_from_next#0
 std/rt.alloc/release_acyclic#0
 app/main/main#0
 std/rt.alloc/move_table#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [List[(usize, usize)]]
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[(usize, usize)]]
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.entry/host_provider#0 [Console]
 std/collections.list/impl[T] Drop for List[T].drop#0 [i32]
@@ -24,7 +24,7 @@ std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [i32]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [(usize, usize)]
 std/console/println#0 [i32]
 std/rt.alloc/alloc_large#0
-std/rt.alloc/alloc_from_span#0
+std/rt.alloc/relist#0
 std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [List[i32]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[i32]]

@@ -2,9 +2,9 @@
 == @build: std release
 (module
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_drain" (func $rt:release_drain (param i32)))
-  (import "fixture" "rt:free_class_loaded" (func $rt:free_class_loaded (param i32 i32 i32)))
+  (import "fixture" "rt:free_class_loaded" (func $rt:free_class_loaded (param i32 i32)))
   (import "fixture" "release_acyclic" (func $release_acyclic (param i32) (result i32)))
   (import "fixture" "releasing" (global $releasing (mut i32)))
   (import "fixture" "release_head" (global $release_head (mut i32)))
@@ -70,7 +70,7 @@
     local.set $t1
     i32.const 24
     i32.const 0
-    call $rt:new/class-2
+    call $rt:new/class-3
     local.tee $t2
     local.get $x
     f64.store $heap
@@ -123,11 +123,6 @@
           else
             local.get $t0
             local.get $t1
-            local.get $t1
-            i32.const 1040187392
-            i32.and
-            i32.const 25
-            i32.shr_u
             call $rt:free_class_loaded
           end
         end
@@ -159,11 +154,6 @@
         else
           local.get $t0
           local.get $t1
-          local.get $t1
-          i32.const 1040187392
-          i32.and
-          i32.const 25
-          i32.shr_u
           call $rt:free_class_loaded
         end
       end
@@ -173,9 +163,9 @@
 == @build: std native release
 (module
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_drain" (func $rt:release_drain (param i32)))
-  (import "fixture" "rt:free_class_loaded" (func $rt:free_class_loaded (param i32 i32 i32)))
+  (import "fixture" "rt:free_class_loaded" (func $rt:free_class_loaded (param i32 i32)))
   (import "fixture" "release_acyclic" (func $release_acyclic (param i32) (result i32)))
   (import "fixture" "releasing" (global $releasing (mut i32)))
   (import "fixture" "release_head" (global $release_head (mut i32)))
@@ -241,7 +231,7 @@
     local.set $t1
     i32.const 24
     i32.const 0
-    call $rt:new/class-2
+    call $rt:new/class-3
     local.tee $t2
     local.get $x
     f64.store $heap
@@ -294,11 +284,6 @@
           else
             local.get $t0
             local.get $t1
-            local.get $t1
-            i32.const 1040187392
-            i32.and
-            i32.const 25
-            i32.shr_u
             call $rt:free_class_loaded
           end
         end
@@ -330,11 +315,6 @@
         else
           local.get $t0
           local.get $t1
-          local.get $t1
-          i32.const 1040187392
-          i32.and
-          i32.const 25
-          i32.shr_u
           call $rt:free_class_loaded
         end
       end

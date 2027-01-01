@@ -3,7 +3,6 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
-  (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $total (param $head i32) (result i32) (local $n i32) (local $self.1 i32)
     ;; 17 |     while true:
@@ -41,8 +40,6 @@
           i32.const 8
           i32.sub
           i32.load $heap
-          global.get $tracing
-          i32.or
           if
             local.get $head
             call $rt:release_known
@@ -60,8 +57,6 @@
       i32.const 8
       i32.sub
       i32.load $heap
-      global.get $tracing
-      i32.or
       if
         local.get $head
         call $rt:release_known
@@ -73,7 +68,7 @@
   (func $push_front (param $head i32) (param $name.0 i32) (param $name.1 i32) (result i32) (local $t0 i32)
     ;; 12 |     box(Chain { name: name, next: head })
     i32.const 12
-    i32.const -2147483647
+    i32.const 1
     call $rt:new/class-2
     local.tee $t0
     local.get $name.0

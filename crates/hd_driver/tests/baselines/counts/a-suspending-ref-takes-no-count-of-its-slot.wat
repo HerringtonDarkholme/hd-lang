@@ -8,7 +8,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "rt:free_class" (func $rt:free_class (param i32)))
+  (import "fixture" "rt:free_class_loaded" (func $rt:free_class_loaded (param i32 i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
@@ -393,7 +393,10 @@
             local.get $frame
             i32.const 8
             i32.sub
-            call $rt:free_class
+            local.tee $frame
+            local.get $frame
+            i32.load $heap offset=4
+            call $rt:free_class_loaded
             i32.const 0
             local.set $frame
           end

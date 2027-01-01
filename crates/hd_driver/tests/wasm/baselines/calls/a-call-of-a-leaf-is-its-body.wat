@@ -22,76 +22,58 @@
     local.get $t1
   )
   (func $rt:alloc_class/2 (result i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32)
-    block
     ;; (no span)
-      global.get $std/rt.alloc/table
-      local.tee $t0
+    global.get $std/rt.alloc/table
+    local.tee $t0
+    if
+      local.get $t0
+      i32.load $heap offset=24
+      local.tee $t1
+      i32.load $heap offset=4
+      local.tee $t2
       if
+        local.get $t1
+        local.get $t2
+        i32.load $heap
+        i32.store $heap offset=4
+        local.get $t1
+        local.get $t1
+        i32.load $heap offset=12
+        i32.const 65536
+        i32.add
+        i32.store $heap offset=12
+        local.get $t2
+        return
+      end
+      local.get $t1
+      i32.load $heap offset=12
+      local.tee $t2
+      i32.const 65535
+      i32.and
+      local.tee $t3
+      i32.const 8189
+      i32.le_u
+      if
+        local.get $t1
+        local.get $t2
+        i32.const 65539
+        i32.add
+        i32.store $heap offset=12
+        local.get $t1
         local.get $t0
-        i32.load $heap offset=648
-        local.tee $t1
-        if
-          local.get $t0
-          local.get $t1
-          i32.load $heap
-          i32.store $heap offset=648
-          local.get $t1
-          return
-        end
-        local.get $t0
-        i32.load $heap offset=8
-        local.tee $t0
-        if
-          local.get $t0
-          i32.load16_u $heap offset=14
-          i32.const 4
-          i32.shl
-          local.set $t1
-          local.get $t0
-          i32.load $heap
-          local.tee $t2
-          if
-            local.get $t2
-            i32.load $heap
-            local.tee $t3
-            local.get $t1
-            i32.const 65504
-            i32.le_u
-            i32.or
-            i32.eqz
-            br_if 3
-            local.get $t0
-            local.get $t3
-            i32.store $heap
-          else
-            local.get $t1
-            i32.const 65472
-            i32.gt_u
-            br_if 3
-            local.get $t0
-            local.get $t1
-            i32.const 32
-            i32.add
-            i32.const 4
-            i32.shr_u
-            i32.store16 $heap offset=14
-            local.get $t0
-            local.get $t1
-            i32.add
-            local.set $t2
-          end
-          local.get $t0
-          local.get $t0
-          i32.load16_u $heap offset=12
-          i32.const 1
-          i32.add
-          i32.store16 $heap offset=12
-          local.get $t2
-          return
-        end
+        i32.sub
+        i32.const 1024
+        i32.sub
+        i32.const 12
+        i32.shl
+        local.get $t3
+        i32.const 3
+        i32.shl
+        i32.add
+        return
       end
     end
-    i32.const 32
+    i32.const 24
     i32.const 2
     call $alloc_class
   )

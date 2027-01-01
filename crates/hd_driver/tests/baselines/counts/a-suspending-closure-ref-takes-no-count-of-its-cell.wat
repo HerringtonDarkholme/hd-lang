@@ -17,7 +17,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:frame'5" (func $rt:frame'5 (result i32)))
   (import "fixture" "rt:frame'6" (func $rt:frame'6 (result i32)))
-  (import "fixture" "rt:free_class" (func $rt:free_class (param i32)))
+  (import "fixture" "rt:free_class_loaded" (func $rt:free_class_loaded (param i32 i32)))
   (import "fixture" "rt:frame'7" (func $rt:frame'7 (result i32)))
   (import "fixture" "rt:frame'8" (func $rt:frame'8 (result i32)))
   (import "fixture" "rt:frame'9" (func $rt:frame'9 (result i32)))
@@ -2645,7 +2645,10 @@
             local.get $frame
             i32.const 8
             i32.sub
-            call $rt:free_class
+            local.tee $frame
+            local.get $frame
+            i32.load $heap offset=4
+            call $rt:free_class_loaded
             i32.const 0
             local.set $frame
           end

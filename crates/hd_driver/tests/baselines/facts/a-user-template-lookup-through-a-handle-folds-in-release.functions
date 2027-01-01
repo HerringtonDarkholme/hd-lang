@@ -2,10 +2,10 @@
 std/console/println#0 [string]
 std/rt.alloc/init_classes#0
 std/rt.alloc/grown#0
+std/rt.alloc/alloc_from_next#0
 app/main/main#0
 std/rt.alloc/move_table#0
 app/main/derive Probe for Plain.count#0
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
@@ -14,7 +14,7 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 app/main/derive Probe for Shape.count#0
 std/rt.alloc/alloc_large#0
-std/rt.alloc/alloc_from_span#0
+std/rt.alloc/relist#0
 std/rt.alloc/take#0
 app/main/main#0
 rt:release_known
@@ -38,5 +38,4 @@ rt:release_drain
 rt:new
 rt:panic#7
 rt:memory_copy/0/0
-rt:memory_fill/0/0
 rt:memory_copy/0/1

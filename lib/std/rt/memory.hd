@@ -6,7 +6,7 @@
 # (spec/lang/10-modules.md#r-module.rt.std-only).
 use std.core.{Clone, Copy}
 use std.rt.Drop
-use std.rt.alloc.{alloc, free_sized}
+use std.rt.alloc.{alloc, extended, free_sized}
 use std.rt.cycle.hold_room
 use std.rt.hint.{allocator, inline}
 
@@ -316,11 +316,14 @@ impl[T] Buffer[T]:
     pub fn at(&self, index: usize) -> Ptr[T]:
         self.ptr.offset(index)
 
-    ## Moves the bytes of the room to a new room for `capacity` values and frees the old one; a smaller `capacity` has no effect.
+    ## Makes room for `capacity` values: a large room takes the free pages after it, and any other moves its bytes to a new room and frees the old one. A smaller `capacity` has no effect.
     pub fn grow(&mut self, capacity: usize) -> void:
         if capacity <= self.capacity:
             return
         size := size_of::[T]()
+        if room_extended(self.ptr.address, self.capacity, capacity, size):
+            self.capacity = capacity
+            return
         # Capacity is now positive, so only a zero-sized T uses this
         # argument. Keep ignored nonzero alignment operands identical:
         # equal-sized buffers can share the same grow code after linking.
@@ -438,7 +441,17 @@ pub fn room(capacity: usize, size: usize, alignment: usize) -> usize:
     store_u32(block + 4, 0)
     block + 8
 
-## Frees an allocated room at `address` of `bytes` bytes, or of a size the caller does not know when `bytes` is 0, leaving null, zero-byte and static rooms alone. A known size frees its block by size class, with no page lookup (`std.rt.alloc.free_sized`). While the collector traces its holder, the collector keeps it, or frees it once the holder's references are released (`std.rt.cycle.hold_room`).
+# Whether the room at `address`, for `held` values of `size` bytes, now has
+# room for `wanted` where it is. Only a room of pages of its own may: any
+# other is one of its class's blocks.
+@inline(.Never)
+fn room_extended(address: usize, held: usize, wanted: usize, size: usize) -> bool:
+    bytes := u64(wanted) * u64(size)
+    if held * size <= 32768 || bytes > room_bytes() || load_u32(address - 8) == 0:
+        return false
+    extended(address - 8, usize(bytes) + 8)
+
+## Frees an allocated room at `address` of `bytes` bytes, or of a size the caller does not know when `bytes` is 0, leaving null, zero-byte and static rooms alone. A known size frees a small block with no look at what its page is (`std.rt.alloc.free_sized`). While the collector traces its holder, the collector keeps it, or frees it once the holder's references are released (`std.rt.cycle.hold_room`).
 @allocator(.Free)
 pub fn free_room(address: usize, bytes: usize) -> void:
     # Type alignments are at most 16, below the allocator's first heap

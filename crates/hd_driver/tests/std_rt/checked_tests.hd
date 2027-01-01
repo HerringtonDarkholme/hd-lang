@@ -30,7 +30,7 @@ tests:
         a := allocate(40)
         assert(live() == before + 1, "one more live block")
         assert(usize(load_u32(a)) == FRESH, "its first word is fresh")
-        assert(load_u8(a + 47) == 0xa5, "and so is its last byte")
+        assert(load_u8(a + 39) == 0xa5, "and so is its last byte")
         free(a)
         assert(live() == before, "a free takes it back")
 
@@ -39,7 +39,7 @@ tests:
         free(a)
         assert(usize(load_u32(a)) == POISON, "its first word is poison")
         # Its last word links the quarantine's next block.
-        assert(load_u8(a + 27) == 0xde, "and so is its last byte before the link")
+        assert(load_u8(a + 19) == 0xde, "and so is its last byte before the link")
         b := allocate(24)
         assert(b != a, "a new block is another slot")
         free(b)

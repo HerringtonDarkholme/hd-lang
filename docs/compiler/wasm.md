@@ -408,7 +408,7 @@ the page table:
 
 1. `page = address >> 16`, `entry = page_table[page]`.
 2. A class span: resolve a later page to the first page, then
-   `slot = span_start + 16 + ((address - span_start - 16) / size) * size`.
+   `slot = span_start + ((address - span_start) / size) * size`.
    Division uses `ceil(2^48 / size)` and a 48-bit shift. Offsets below
    2^18 give an error below 2^-30, less than the minimum remainder gap
    2^-15; the product fits in 64 bits.
@@ -417,17 +417,18 @@ the page table:
 4. A static or free page: no count; static pages are immortal, and a live
    reference never points into a free page.
 
-The page table is one 4-byte entry per heap page, an array in memory 0
-whose base and length are allocator globals, after 1024 bytes holding
-each class's list of spans with room, freed lists, and size/reciprocal tables.
-It starts at one page (16,128 entries, almost 1 GiB of heap) and moves to a larger run when the heap
-outgrows it. The entries cost four bytes per heap page, plus the prefix,
-page rounding, and geometric growth slack.
+The page table is one record of four words (16 bytes) per heap page, an
+array in memory 0 whose base and length are allocator globals, after 1024
+bytes that hold each class's first span with room and the sizes and
+reciprocals of the classes. A record's first word is the page's entry. The
+other three are a class span's state (§23.6), so a page itself holds blocks
+alone. It starts at one page (4,032 records, 252 MiB of heap) and moves to a
+larger run when the heap outgrows it.
 
 | Entry, top 2 bits | Low 30 bits | Page |
 | --- | --- | --- |
 | `00` | 0 | free: in the page pool, or never allocated |
-| `01` | the size class, 1 to 32; 0 for a static page | the first page of a class span, or static data |
+| `01` | the size class, 1 to 39; 0 for a static page | the first page of a class span, or static data |
 | `10` | the run's page count | the first page of a large run |
 | `11` | the span or run's first page; bit 29 is set for a large run | a later page of a class span or large run |
 
@@ -436,41 +437,46 @@ page rounding, and geometric growth slack.
 The allocator is hd in `std.rt.alloc`, the refcount study's §6
 `sc` grown into a real allocator:
 
-- **Size classes**, 32 of them, sizes in bytes including the header: 16
-  to 128 in steps of 16, then 160, 208, 256, 320, 400, 512, 640, 800,
+- **Size classes**, 39 of them, sizes in bytes including the header: 16
+  to 128 in steps of 8, then 160, 208, 256, 320, 400, 512, 640, 800,
   1024, 1280, 1600, 2048, 2560, 3200, 4096, 5120, 6400, 8192,
   10240, 12800, 16384, 20480, 25600 and 32768, about 25% apart. Every size is a multiple
-  of 16, so every payload at slot + 8 is 8-aligned. No object stores its
+  of 8, so every payload at slot + 8 is 8-aligned. No object stores its
   size: the page table identifies the class.
 - **Spans of one class.** Classes through 2048 bytes use one page;
   medium classes use four pages, keeping unused tail space at or below 12.5%.
-  Each span starts with a 16-byte header
-  (the free-list head, the next and previous pages of its class's list,
-  the live count and the bump offset), then its slots; its class is in
-  its page-table entry. A fresh page is bump-allocated; freed slots go on
-  the page's free list, popped and pushed in constant time; a page whose
-  live count falls to zero returns to the page pool. Small classes keep
-  an empty head page; medium classes return every empty span, so mixed
-  transient sizes share those pages.
-- **Freed lists.** A block freed at its known class goes on one list per
-  class instead, with no page update; allocation pops that list first.
-  Its page still counts it live until the heap needs a page: then every
-  listed block goes back to its page first, so empty pages still return
-  to the pool.
+  The span's record in the page table (§23.5) holds its entry, its free
+  list, the next and previous pages of its class's list, and its counts: the
+  live blocks and the bump offset in one word. A fresh span is
+  bump-allocated. A freed slot goes on its own span's free list at once.
+- **The list of a class** holds its spans with room, and its first one, the
+  head, serves every allocation. A head that fills leaves the list, marked
+  full, and its next free puts it back behind the head. So an allocation or a
+  free changes the block and one record, and the blocks of a page are given
+  out together, whatever the order they were freed in, as with mimalloc's
+  free list per page. A span whose last block goes returns to the page pool
+  at that free. A small class keeps its head even when it is empty: the
+  head's live count is one too high, so that the free needs no test for it.
 - **Large blocks** (over 32 KiB) are runs of whole pages, first fit from
   the pool's runs, coalesced with free neighbors on free; every page of a
   run points at its first (§23.5). Search skips occupied prefixes after
   growth. A failed search caches the end of a prefix with no fitting run;
   requests at least that large reuse it until any page returns to the pool.
   Smaller requests retain access to earlier holes. Table relocation also
-  invalidates the proof, since it frees the old table's pages.
+  invalidates the proof, since it frees the old table's pages. When no run
+  fits, one that starts in the free pages at the heap's end adds only what it
+  lacks.
+- **Growth in place.** `Buffer.grow` of a room over 32 KiB first asks
+  `extended`: the run takes the free pages behind it, and the last run the
+  heap's next ones. A large list that doubles there is not copied, and holds
+  no second run while it grows.
 - **Threads** (`module.rt.thread.alloc`). The allocator's state is
   runtime storage, so each thread's instance has a heap of its own over
   the pages it grew, with no lock on any path. A registry, made by the
   first allocation, records each page's owning heap (a `u16` per page)
   and one record per heap. A block freed from another heap goes on that
   heap's list, a lock-free push, and the owner gives the list back before
-  it takes a page (`reclaim`). `block_of` and `block_bytes` read another
+  it takes a page (`drain`). `block_of` and `block_bytes` read another
   heap's blocks through its published table, whose old copies a move
   leaves in place. A thread's heap retires when its work returns, and the
   next thread to start adopts it. Every such branch is under the build
@@ -602,9 +608,9 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   While the buffer owns the room, neither it nor an element reference
   changes that count word (`std.rt.memory::room`).
   `Drop` and `grow` call `free_room` with the room's byte size, which
-  returns the raw block through `free_sized`: by its size class up to
-  128 bytes, else by its page; no reference-count decrement controls
-  that free.
+  returns the raw block through `free_sized`: straight to its page up to
+  2048 bytes, else by what the page table says of it; no reference-count
+  decrement controls that free.
   The collector's `hold_room` defers it while tracing (§23.28).
   Reference dependencies keep the owner live (§23.20).
   A string's bytes are its address, and a new string is a `Str` block,
@@ -1628,8 +1634,8 @@ The allocator is `lib/std/rt/alloc.hd`.
   (`module.rt.std-only`). An unsigned quotient or remainder needs only
   the zero check, and none for a nonzero literal divisor.
 - **The allocator's source.** `class_bytes` computes the size classes
-  instead of matching on them. A new small page's header is zeroed with
-  `fill`, as is a freed run's table entries. The wake table grows and
+  instead of matching on them. A new span's record is zeroed with
+  `fill`. The wake table grows and
   frees through the std allocator, so a program that counts links no
   bump allocator as well.
 - **Literals.** A string literal is a view into static data (§23.7), so
@@ -2169,7 +2175,11 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
   into its referent's contents instead. Which types may be written is a
   whole-program fact: a closed-world release build reads it from
   collection (`selfhost/src/mono/whole.hd`), and every other build treats every reference
-  as writable. A path through values alone is acyclic, even
+  as writable. A type is written when a body names a mutable reference to it,
+  but for one that is weakened to a shared reference where it is made and used
+  nowhere else, as `box(v)` is where a `*T` is asked for
+  (`unwritten` of `selfhost/src/mono/links.hd`): a tree that only such boxes
+  build takes no part. A path through values alone is acyclic, even
   when it revisits its own type. Construction holds older values; a write
   first copies a shared collection buffer or value cell. That copy keeps
   the old object's edges unchanged, so the write cannot close a cycle

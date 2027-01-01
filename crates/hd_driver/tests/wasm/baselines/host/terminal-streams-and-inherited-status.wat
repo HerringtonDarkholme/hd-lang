@@ -5,7 +5,7 @@
   (import "fixture" "status" (func $status (param i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "rt:free_class" (func $rt:free_class (param i32)))
+  (import "fixture" "rt:free_class_loaded" (func $rt:free_class_loaded (param i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "release_value[Result[i32, std.process.ProcessError]]" (func $"release_value[Result[i32, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
@@ -283,7 +283,10 @@
             local.get $frame
             i32.const 8
             i32.sub
-            call $rt:free_class
+            local.tee $frame
+            local.get $frame
+            i32.load $heap offset=4
+            call $rt:free_class_loaded
             i32.const 0
             local.set $frame
           end
@@ -568,7 +571,7 @@
   (import "fixture" "status" (func $status (param i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "rt:free_class" (func $rt:free_class (param i32)))
+  (import "fixture" "rt:free_class_loaded" (func $rt:free_class_loaded (param i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "release_value[Result[i32, std.process.ProcessError]]" (func $"release_value[Result[i32, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
@@ -846,7 +849,10 @@
             local.get $frame
             i32.const 8
             i32.sub
-            call $rt:free_class
+            local.tee $frame
+            local.get $frame
+            i32.load $heap offset=4
+            call $rt:free_class_loaded
             i32.const 0
             local.set $frame
           end

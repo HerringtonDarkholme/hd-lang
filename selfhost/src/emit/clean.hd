@@ -240,7 +240,7 @@ pub fn helper(h: &Helper) -> (usize, usize)?:
         .CycleTrace => .Some((3, 0))
         .CycleRelease => .Some((3, 0))
         .CycleFree => .Some((3, 0))
-        .FreeClassLoaded => .Some((3, 0))
+        .FreeClassLoaded => .Some((2, 0))
         .CanCancel => .Some((0, 1))
         .CancelEnter => .Some((0, 1))
         .PathIsWindows => .Some((0, 1))

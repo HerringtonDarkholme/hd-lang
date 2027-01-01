@@ -5,11 +5,11 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
   (import "fixture" "map_seed" (func $map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i64]" (param i32 i32 i32 i64) (result i32 i64)))
-  (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[Item]" (func $"impl[T < Clone] List[T] #2.cloned[Item]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] Drop for List[T].drop[Item]" (func $"impl[T] Drop for List[T].drop[Item]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[Item]" (func $"impl[T] Drop for Buffer[T].drop[Item]" (param i32)))
@@ -130,7 +130,7 @@
     i64.store $heap
     i32.const 32
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-4
     local.tee $t1
     local.get $block'2
     i32.store $heap
@@ -212,7 +212,7 @@
     local.set $t2
     i32.const 64
     i32.const 2
-    call $rt:new/class-5
+    call $rt:new/class-8
     local.tee $t6
     local.get $block'2
     i32.store $heap
@@ -630,7 +630,7 @@
     i64.store $heap
     i32.const 32
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-4
     local.tee $t2
     local.get $block
     i32.store $heap
@@ -841,7 +841,7 @@
     i64.store $heap
     i32.const 32
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-4
     local.tee $t0
     local.get $block
     i32.store $heap

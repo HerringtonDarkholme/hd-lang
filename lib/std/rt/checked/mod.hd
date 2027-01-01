@@ -20,6 +20,7 @@
 # Its failure messages interpolate numbers through `std.format`, and only a
 # checked build links it, so it is a unit of its own (rt/checked).
 use std.format.{Display}
+use std.rt.alloc.extended as grown_block
 use std.rt.alloc.{alloc, block_bytes, block_of, free_block, shared_held, shared_live_bytes}
 use std.rt.cycle.{keep, suspect}
 use std.rt.memory.{
@@ -149,6 +150,16 @@ pub fn free_acyclic(block: usize) -> void:
 ## Frees the room block at `block` as `free_acyclic` does, whatever its `size`: a checked build's `std.rt.alloc.free_sized` in `free_room`.
 pub fn free_sized(block: usize, size: usize) -> void:
     free_acyclic(block)
+
+## Makes the block at `block` hold `size` bytes where it is, if it can, as `std.rt.alloc.extended` does, and fills what it gains with FRESH bytes.
+pub fn extended(block: usize, size: usize) -> bool:
+    before := block_bytes(block)
+    if !grown_block(block, size):
+        return false
+    gained := block_bytes(block) - before
+    fill(block + before, 0xa5, gained)
+    hold_bytes(gained, true)
+    true
 
 # Panics unless `block` is the start of a block that is not yet freed.
 fn freeable(block: usize) -> void:
