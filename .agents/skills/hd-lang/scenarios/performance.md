@@ -47,7 +47,7 @@ fn sum_with_slices(items: &List[i32]) -> i64:
     let mut total: i64 = 0
     while !rest.is_empty():
         total += i64(rest[0])
-        rest = rest.slice(1, rest.len())    # a new list each turn
+        rest = rest.slice(1)    # a new list each turn
     total
 
 fn sum_by_index(items: &List[i32]) -> i64:

@@ -30,6 +30,7 @@ std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/console/line_of#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [i32?]
+std/collections.deque/doubled#0
 app/main/producer#0
 app/main/producer#0.poll
 app/main/producer#0.cancel
@@ -238,6 +239,7 @@ std/console/line_of#0
 std/text/impl StringBuilder.room_unsigned#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [i32?]
 std/text/impl string.len#0
+std/collections.deque/doubled#0
 std/rt.checked/quarantine_budget#0
 app/main/producer#0
 app/main/producer#0.poll

@@ -37,7 +37,7 @@ Agents most often forget these imports. Each is `unknown-name`, `unknown-trait` 
 
 | You wrote | Add |
 | --- | --- |
-| `max(a, b)`, `min(a, b)`, `clamp(x, lo, hi)` | `use std.cmp.{clamp, max, min}` |
+| `max(a, b)`, `min(a, b)`, `clamp(x, lo, hi)` | `use std.cmp.{clamp, max, min}`. Numbers need none: `a.min(b)`, `a.max(b)`, and `n.clamp(lo, hi)` on integers |
 | `sleep!(1ms)`, `now()`, `5ms` calls | `use std.time.{Clock, ms, now, s, sleep}` |
 | `defer(fn() ...)` | `use std.ops.defer` |
 | `F < Fn() -> i32`, `FnMut` bounds | `use std.ops.{Fn, FnMut}` |
@@ -144,7 +144,7 @@ Module `std.collections.list`; the type needs no import.
 | --- | --- |
 | `xs.len()`, `first()`, `last()`, `get(i)` | size; `T?`. `xs[i]` panics out of range |
 | `xs.contains(&v)`, `xs.index_of(v)` | by value; `index_of` gives `usize?` |
-| `xs.slice(a, b)`, `take(n)`, `reversed()`, `unique()`, `sorted()` | a new list |
+| `xs.slice(a, b)`, `slice(a)` to the end, `take(n)`, `reversed()`, `unique()`, `sorted()` | a new list |
 | `xs.min()`, `xs.max()`, `xs.sum()` | `T?` for `Ord` items; a total |
 | `xs.map(f)`, `filter(f)`, `flat_map(f)`, `partition(f)` | a new list, eagerly; two lists |
 | `xs.any(f)`, `all(f)`, `find(f)`, `zip(ys)`, `windows(n)`, `chunks(n)` | search; pairs and runs |
@@ -180,7 +180,8 @@ tests:
 ## Maps and sets
 
 `Map` (`std.collections.map`) needs no import. `Set` (`std.collections.set`) and `counts` come from
-`use std.collections.{Set, counts}`. Maps and sets keep insertion order.
+`use std.collections.{Set, counts}`. Maps and sets keep insertion order. A list literal
+builds a `Set`, `Deque` or `Heap` where one is expected: `let seen: Set[u32] = []`.
 
 | Call | Does |
 | --- | --- |
@@ -209,11 +210,10 @@ tests:
         assert_equal(names, ["ada", "bob"])             # insertion order
         assert_equal(ages.entries()[0], ("ada", 36))
     it("sets"):
-        let mut seen: Set[string] = Set::new()
+        let mut seen: Set[string] = []
         assert(seen.insert("a"))                        # true: new
         assert(!seen.insert("a"))
-        let mut other: Set[string] = Set::new()
-        _ := other.insert("a")
+        let other: Set[string] = ["a"]
         let both: Set[string] = seen.intersection(&other).map(fn(value): *value).collect()
         assert_equal(both.len(), 1)
         assert(seen.contains(&"a"))
@@ -254,6 +254,7 @@ tests:
 | `take(n)`, `skip(n)`, `take_while(f)`, `rev()` | part of the items; reversed, on double-ended cursors |
 
 Draining calls: `collect()` builds the collection named by the expected type (`char` items build a `string`);
+`join(sep)` writes `Display` items as one string;
 `count()`, `last()` (`T?`), `for_each(f)`, `sum()`, `product()`, `fold(init, f)`, `any(f)`, `all(f)`, `find(f)`,
 `position(f)` (the remaining index) and `min()`, `max()` (`T?` for `Ord` items: `min` the first of equal ones,
 `max` the last).
@@ -382,7 +383,7 @@ A bad value is an error that names the variable, as in `invalid value for APP_PO
 ## Time and durations
 
 `use std.time.{...}`. `Timestamp` is a point in UTC, `Duration` a length, `Instant` a reading for measuring,
-`Date` a calendar date. Literals are `5ms`, `30s`, `90minutes`, `2h`, and each needs its suffix imported like
+`Date` a calendar date, printed, parsed and stored as `2026-10-03`. Literals are `5ms`, `30s`, `90minutes`, `2h`, and each needs its suffix imported like
 any name; calls are `ms(n)`, `s(n)`, `minutes(n)`, `h(n)`. `now()`, `monotonic()` and `sleep!(d)` need `$ Clock`; tests use `ManualClock`. `elapsed(start)` is a
 `Duration`. `Timestamp` has `to_rfc3339()`, `unix_milliseconds()`, `date()`, `format(layout)`.
 

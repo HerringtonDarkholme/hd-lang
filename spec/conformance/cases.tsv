@@ -5291,6 +5291,16 @@ lang/references/dependent-results/result-paths/result-path-tuple-element.hd	type
 lang/references/dependent-results/result-paths/result-path-tuple-element-outside.hd	type	reject	lang/13-values-and-references.md#r-ref.result.path.tuple-element
 lang/references/places-and-new-objects/reference-tuple-element-run.hd	runtime	accept	lang/13-values-and-references.md#r-ref.place.tuple-element
 lang/references/dependent-results/conflicts-through-aliases/alias-write-under-tuple-element-loan-panics.hd	runtime	panic	lang/13-values-and-references.md#r-ref.excl.alias.loan
+std/num/integer-minimum-maximum-and-clamp/num-integer-bounds.hd	runtime	accept	std/num.md#integer-minimum-maximum-and-clamp
+std/num/integer-minimum-maximum-and-clamp/num-clamp-bounds-out-of-order.hd	runtime	panic	std/num.md#r-std-num.integer.clamp.order
+std/num/boolean-to-integer/bool-to-int.hd	runtime	accept	std/num.md#boolean-to-integer
+std/iter/range-stepping/range-rev.hd	runtime	accept	std/iter.md#r-std-iter.range-rev
+std/iter/searching-reducing-and-comparing/iter-join.hd	runtime	accept	std/iter.md#r-std-iter.join
+std/collections/list-methods/a-slice-with-no-end-goes-to-the-end-of-the-list.hd	runtime	accept	std/collections.md#r-std-collections.list.slice.default-end
+std/collections/list-methods/a-slice-that-starts-past-the-end-panics.hd	runtime	panic	std/collections.md#r-std-collections.list.slice.bounds
+std/collections/set-deque-and-heap-values/set-deque-heap-literals.hd	runtime	accept	std/collections.md#r-std-collections.set.literal
+std/time/dates/time-date-parse.hd	runtime	accept	std/time.md#r-std-time.date.parse
+std/time/serialization/time-date-serde.hd	runtime	accept	std/time.md#r-std-time.serde.date-text
 lang/references/dependent-results/conflicts-through-aliases/inlined-reference-parameter-holds-a-pointer-loan-panics.hd	runtime	panic	lang/13-values-and-references.md#r-ref.excl.alias.conflict
 lang/references/dependent-results/conflicts-through-aliases/inlined-reference-parameter-holds-a-shared-variable-panics.hd	runtime	panic	lang/13-values-and-references.md#r-ref.excl.alias.shared-variable
 lang/references/dependent-results/conflicts-through-aliases/a-closure-writing-a-variable-a-reference-argument-holds-panics.hd	runtime	panic	lang/13-values-and-references.md#r-ref.excl.alias.shared-variable

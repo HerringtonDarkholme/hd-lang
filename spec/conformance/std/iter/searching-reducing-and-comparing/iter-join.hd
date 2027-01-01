@@ -1,0 +1,18 @@
+# test: an iterator's join writes its items with a separator between them
+# Spec std/iter Searching, Reducing And Comparing: std-iter.join.
+tests:
+    use std.testing.assert_equal
+
+    it("joins"):
+        assert_equal(" a  b ".split_whitespace().join("-"), "a-b", reason="strings")
+        assert_equal(
+            [1, 2, 3].iter().map(fn(n): n * n).join(", "),
+            "1, 4, 9",
+            reason="Display items",
+        )
+        assert_equal((0..3).into_iter().join(""), "012", reason="an empty separator")
+
+    it("no separator without a neighbour"):
+        assert_equal("".split_whitespace().join(","), "", reason="no items")
+        assert_equal("one".split(",").join(","), "one", reason="one item")
+        assert_equal("a,,b".split(",").join(";"), "a;;b", reason="an empty item")

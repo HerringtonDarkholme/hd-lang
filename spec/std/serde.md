@@ -454,7 +454,7 @@ _ := encode(Point { x: 1, y: 2 })   # Point::regular() is true: TextWriter alone
 
 1. r[std-serde.regular] `Serialize` declares `regular() -> bool`, `false` by default. It is `true` only when every value of the type makes a **regular walk**.
 2. r[std-serde.regular.walk] A regular walk writes one value. Each map or member value follows a key unique within its object. Each end follows its begin.
-3. r[std-serde.regular.std.total-values] The scalars, `Json`, `Duration`, and `Timestamp` answer `true`. `T?`, the references, `List[T]`, and `Set[T]` answer `T::regular()`.
+3. r[std-serde.regular.std.total-values] The scalars, `Json`, `Duration`, `Timestamp`, and `Date` answer `true`. `T?`, the references, `List[T]`, and `Set[T]` answer `T::regular()`.
 4. r[std-serde.regular.std.pairs] `Result[T, E]` answers `T::regular() && E::regular()`. `Map[K, V]` answers `K::distinct() && V::regular()`.
 5. r[std-serde.regular.derive] A derived implementation answers `true` when the type and its variants have no facts and every walked member type is regular. Each walked member may carry only a single `Rename` or no facts. The effective keys must be distinct within each record or named variant.
 6. r[std-serde.regular.distinct] `MapKey` declares `distinct() -> bool`, `false` by default: whether two different keys always give different scalars. The standard and derived implementations answer `true`.

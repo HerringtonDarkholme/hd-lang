@@ -3115,3 +3115,8 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2027-01-01 | sorts and the heap (#3384) | syntax | `sorted: usize := if ...`. | `missing-let`: a binding with a type annotation must begin with 'let' | Yes | `let sorted: usize = if ...`. | Opus 5.6 |
 | 2027-01-01 | sorts and the heap (#3384) | ownership | `next(&mut state)` of a `let state`. | `not-writable`: `&mut` needs a writable place, but `state` is not `let mut` | Yes | `let mut state`. | Opus 5.6 |
 | 2027-01-01 | sorts and the heap (#3384) | names | A module's `let` read above the place where it is bound. | `binding-not-yet-visible`: `popped` is bound further down the module | Yes | The `let` first. | Opus 5.6 |
+| 2027-01-01 | std additions (#3384) | modules | `impl bool` in `std.num`. | `nonlocal-impl` | Yes | The methods of `bool` go in `std.core`. | Opus 5.6 |
+| 2027-01-01 | std additions (#3384) | types | `self.insert(item)` as the last line of a `-> void` function. | `type-mismatch`: expected void, found bool | Yes | `_ := self.insert(item)`. | Opus 5.6 |
+| 2027-01-01 | std additions (#3384) | modules | `Rev[RangeIter[T], T]` in `std.ops` with no import. | `unknown-type`: `Rev` | Yes | `use std.iter.Rev`. | Opus 5.6 |
+| 2027-01-01 | std additions (#3384) | ownership | `assert_equal(words.slice(0), words)`, then `words` again. | `use-of-moved-value`: `words` was moved before this use | Yes | `assert_equal(&words.slice(0), &words)`. | Opus 5.6 |
+| 2027-01-01 | std additions (#3384) | domains | A range loop and `checked_mul` in code that a `Deque` literal may run. | `crossing-top-level-binding` at a closure in another module of std's tests; the binding and the path to it are not named | No | Plain `usize` operators and a `while`. | Opus 5.6 |

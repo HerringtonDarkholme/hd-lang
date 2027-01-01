@@ -57,6 +57,8 @@ use std.meta.inline
 use std.ops.FnMut
 use std.num.Num
 use std.cmp.{Ord, Ordering, PartialOrd}
+use std.rt.TextBuilderValue
+use std.text.StringBuilder
 
 ## A source of items, produced one at a time by [`Iterator.next`].
 ##
@@ -852,6 +854,33 @@ pub trait Iterator[T]:
                 .Some(item) => total = step(total, item)
                 .None => break
         .Some(total)
+
+    ## Joins the text of every item into one string, with `separator` between
+    ## them, as [`List.join`] does.
+    ##
+    ## Takes O(total length) time and builds no list.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.iter.{Iterator}
+    ##
+    ## assert_equal(" a  b ".split_whitespace().join("-"), "a-b")
+    ## assert_equal([1, 2, 3].iter().map(fn(n): n * n).join(", "), "1, 4, 9")
+    ## ```
+    fn join(self, separator: string) -> string where T < Display:
+        let mut output = StringBuilder::new_value()
+        let mut cursor = self
+        match cursor.next():
+            .Some(item) => item.write(&mut output)
+            .None => return ""
+        while true:
+            match cursor.next():
+                .Some(item) =>
+                    output.push(separator)
+                    item.write(&mut output)
+                .None => break
+        output.build()
 
     ## Tells whether this iterator and `other` yield equal items, the same
     ## number of them.

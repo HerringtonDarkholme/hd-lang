@@ -596,23 +596,6 @@ pub fn main() -> void $ Console:
 >   %20 = Drop [$0] : ()
 >   %21 = Call std/console/println[bool] (%16) : ()
     println(Shape.Circle(+1).same(Shape.Square(+2)))
-> app/main/derive Eq for Pair.eq
->   local $0 self: &Pair [param read]
->   local $1 other: &Pair [param read]
->   local $2 w: EqualWalker[Pair] [read assigned captured captured-assigned]
->   %0 = Read copy [$1] : &Pair
->   %1 = Retain %0 Value #0 : ()
->   %2 = NewStruct [%0] : EqualWalker[Pair]
->   %3 = Box #2 #0 : ()
->   %4 = Store [$2] %2 : ()
->   %5 = Read borrow [$0] : &Pair
->   %6 = Ref mut local frame [$2] : &mut EqualWalker[Pair]
->   %7 = Call app/main/Pair.structure walk[EqualWalker[Pair]] (%5, %6) : Result[(), bool]
->   %8 = LoanEnd [%6] : ()
->   %9 = Drop [$2] : ()
->   %10 = Intrinsic TagMap [%7 1:u64 0:u64 0:u64 1:u64 0:u64] : bool
->   %11 = Block %10 : bool
->   storage sub 0: $2 slot
 >   %22 = NewVariant #0 [1:i32] : Shape
 >   %23 = NewVariant #1 [2:i32] : Shape
 >   %24 = Call app/main/Same.same for Shape [] via Impl (%22, %23) : bool
@@ -1277,32 +1260,6 @@ pub fn main() -> void $ Console:
 >   %20 = Drop [$0] : ()
 >   %21 = Call std/console/println[bool] (%16) : ()
     println(Shape.Circle(+1).same(Shape.Square(+2)))
-> app/main/derive Eq for Pair.eq
->   local $0 self: &Pair [param read]
->   local $1 other: &Pair [param read]
->   local $2 w: EqualWalker[Pair] [read assigned mutated]
->   local $3 self: &Pair
->   %0 = Read copy [$1] : &Pair
->   %1 = Retain %0 Value #0 : ()
->   %2 = NewStruct [%0] : EqualWalker[Pair]
->   %3 = Store [$2] %2 : ()
->   %4 = Read borrow [$0] : &Pair
->   %5 = Store [$3] %4 : ()
->   %152 = Break L8 - : never
->   %154 = Scope %153 [] : never
->   %155 = Block - : ()
->   %156 = Scope %155 [] : ()
->   %158 = Scope %157 [] : bool
->   %159 = Break L10 %158 : never
->   %160 = Block - : ()
->   %161 = Scope %160 [] : ()
->   %163 = Scope %162 [] : bool
->   %164 = Break L10 %163 : never
->   %165 = Block - : bool
->   %166 = Scope %165 [] : bool
->   %167 = Drop [$2] : ()
->   %168 = Block %166 : bool
->   summary kept [$1]
 >   %22 = NewVariant #0 [1:i32] : Shape
 >   %23 = NewVariant #1 [2:i32] : Shape
 >   %24 = Call app/main/Same.same for Shape [] via Impl (%22, %23) : bool
