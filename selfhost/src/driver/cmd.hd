@@ -280,11 +280,12 @@ fn add_places(host: &DriverHost, cmd: &ParsedCmd, done: &mut Done, sites: string
     want := FrontWant { modules: true, positions: true, check_frames: true }
     let .Some(front) = read_front_done(host.blob_read(done.front_blob), want) else:
         return
+    rows := rows_of(cmd, &front)
     for blob in &mut done.wasm_blobs:
         let (section, _) = place(
             host,
             cmd,
-            &front,
+            rows,
             &[],
             *blob,
             lines=true,
@@ -415,7 +416,15 @@ fn finish_build_module(
         traced := (cmd.req.flags & F_TRACE_ON) != 0
         if traced:
             host.span_begin("positions section")
-        let (section, _) = place(host, cmd, front, &[], wasm, lines=true, origins=false)
+        let (section, _) = place(
+            host,
+            cmd,
+            rows_of(cmd, front),
+            &[],
+            wasm,
+            lines=true,
+            origins=false,
+        )
         lines = host.blob_put(&section)
         if traced:
             host.span_end()
@@ -456,20 +465,23 @@ fn finish_test_program(
     origins := cmd.compute_classes && plan.iter().any(fn(c): c.kind.starts_with("it_prop"))
     bodies := if origins || cmd.embed_positions: [for c in &plan => (c.body(), c.name)] else: []
 
+    placed := origins || cmd.embed_positions
+    rows := if placed: rows_of(cmd, front) else: box({})
+
     # What `push_built` of `crates/hd_command/src/test_cmd.rs` keeps.
     let mut w = writer()
     w.u8(1)
     w.len(wasms.len())
     for wasm in &wasms:
         w.u32(*wasm)
-        if *wasm == 0 || !(origins || cmd.embed_positions):
+        if *wasm == 0 || !placed:
             w.u32(0)
             w.str("")
             continue
         let (section, classes) = place(
             host,
             cmd,
-            front,
+            rows,
             &bodies,
             *wasm,
             lines=cmd.embed_positions,
@@ -785,21 +797,12 @@ fn tables_of(host: &DriverHost, blob: u32) -> List[u8]:
         at = next
     out
 
-# The lines of the panics of the module in the blob `wasm`, and the class of each of its
-# functions, as [`placed_wasm`] has them. `cases` has the path of the body and
-# the name of each test case.
-fn place(
-    host: &DriverHost,
-    cmd: &ParsedCmd,
-    front: &FrontDone,
-    cases: &List[(string, string)],
-    wasm: u32,
-    lines: bool,
-    origins: bool,
-    sites: string? = .None,
-) -> (List[u8], string):
-    compiler := host.compiler
-    let mut rows: Map[string, (string, string, u32, List[u8])] = {}
+# What a panic's line is made from, for each module by its path: its name, its
+# file, the blob of its frames and where its lines start.
+type Rows = Map[string, (string, string, u32, List[u8])]
+
+fn rows_of(cmd: &ParsedCmd, front: &FrontDone) -> *Rows:
+    let mut rows: Rows = {}
     for (m, info) in front.modules.iter().enumerate():
         if info.code_lines.is_empty() || rows.contains_key(&info.path):
             continue
@@ -809,6 +812,22 @@ fn place(
         if frames != 0:
             file := display_file(cmd.source_dir, info.shown)
             rows[info.path] = (info.printed, file, frames, info.code_lines.clone())
+    box(rows)
+
+# The lines of the panics of the module in the blob `wasm`, and the class of each of its
+# functions, as [`placed_wasm`] has them. `cases` has the path of the body and
+# the name of each test case.
+fn place(
+    host: &DriverHost,
+    cmd: &ParsedCmd,
+    rows: *Rows,
+    cases: &List[(string, string)],
+    wasm: u32,
+    lines: bool,
+    origins: bool,
+    sites: string? = .None,
+) -> (List[u8], string):
+    compiler := host.compiler
     release := cmd.req.flags & F_RELEASE_PROFILE != 0
     module := tables_of(host, wasm)
     placed_wasm(module, release, cases, lines=lines, origins=origins, count_sites=sites, ask=fn(

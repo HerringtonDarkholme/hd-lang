@@ -155,15 +155,23 @@ pub fn flags!(
         put_flag(&mut w, false)
         put_run(&mut w, &sets, &req)
         files.push([for (file, _) in &req.packages[0].files => file])
-    asked!(w, fn(r):
-        _ := r.count()
-        [for files in &files => if r.u8() == 1:
-            read_flags(r, files)
-        else:
-            _ := read_reports(r)
-            []
-        ]
-    )
+    asked!(w, fn(r): read_all_flags(r, &files))?
+
+# The flags of each program, whose files are `files`, or why one has none.
+fn read_all_flags(r: &mut Reader, files: &List[List[string]]) -> Result[List[List[Flags]], string]:
+    _ := r.count()
+    let mut all: List[List[Flags]] = []
+    let mut failed: string? = .None
+    # Reads every answer, also after one that failed, as the job has to end.
+    for listed in files:
+        if r.u8() == 1:
+            all.push(read_flags(r, listed))
+            continue
+        said := [for report in read_reports(r) => report.message].join("\n")
+        failed = failed.or(.Some("the compiler could not read the files of a program: $said"))
+    match failed:
+        .Some(why) => .Err(why)
+        .None => .Ok(all)
 
 fn read_flags(r: &mut Reader, files: &List[string]) -> List[Flags]:
     let mut out: List[Flags] = []
@@ -247,6 +255,8 @@ fn read_text(r: &mut Reader) -> (usize, List[u8]):
     (file, r.blob())
 
 tests:
+    use pkg.diag.record.{error, write_reports}
+    use pkg.types.wire.{reader, writer}
     use std.testing.it_each
 
     # What the works of packages that reach others wait for, and their width.
@@ -288,3 +298,22 @@ tests:
     it("the roles of a target are one work"):
         found := works([for target in [0usize, 0, 1] => Role { target, scope: 0 }], &[["a"], ["b"]])
         assert_equal(found.works.map(fn(work): (work.target, work.roles.len())), [(0, 2), (1, 1)])
+
+    it("a program whose files could not be read stops the command, and is not one without flags"):
+        let mut w = writer()
+        w.u32(2)
+        w.u8(0)
+        write_reports(&mut w, &[error("the input is broken")])
+        # The second has one file with a fence.
+        w.u8(1)
+        w.len(1)
+        w.u32(0)
+        for held in [0u8, 1, 0]:
+            w.u8(held)
+        let mut r = reader(w.bytes)
+        why := "the compiler could not read the files of a program: the input is broken"
+        assert_equal(
+            read_all_flags(&mut r, &[["a.hd"], ["b.hd"]]).map(fn(all): all.len()),
+            .Err(why),
+        )
+        assert(r.ok() && r.at_end())
