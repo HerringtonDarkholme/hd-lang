@@ -6,6 +6,8 @@
 ## is walked by its own steps, and a parent's source is folded into its
 ## children's, so a nest of columns costs one link a column. Cost: the
 ## links, a counting sort by key, and one step a candidate per fold.
+use std.collections.Set
+use pkg.own.cursors.families
 use pkg.own.cx.OwnCx
 use pkg.own.derive_facts.{Bit, Facts}
 use pkg.own.shape.provider_ref
@@ -66,6 +68,12 @@ pub struct Walker:
     pub parent: u32 = NONE
     pub steps: bool = false
     pub bound: bool = false
+    ## The local the walk ended at, or `NONE`; and whether it went there by
+    ## its places alone, not by what a reference was made from.
+    pub root: u32 = NONE
+    ## Whether its place there goes through the local's own reference first.
+    pub behind: bool = false
+    pub plain: bool = true
 
 pub fn walker() -> Walker:
     Walker {}
@@ -85,6 +93,9 @@ impl Walker:
         self.parent = NONE
         self.steps = false
         self.bound = false
+        self.root = NONE
+        self.behind = false
+        self.plain = true
         locals := word(b.local_ty.len())
         let mut out = Source {}
         let at = w
@@ -133,6 +144,7 @@ impl Walker:
                     # counts.
                     below = 0
                     through_value = true
+                    self.plain = false
                     at = b.a[usize(room)]
                     continue
             own := self.chain.len() - start
@@ -170,11 +182,14 @@ impl Walker:
                     self.links.push(link)
                     below = 0
                     through_value = true
+                    self.plain = false
                     at = origin
                     continue
             match p.root:
                 .Local(l) =>
                     self.links.push(link)
+                    self.root = l
+                    self.behind = p.first_is_deref(b)
                     x := f.l[usize(l)]
                     if x.holds != NONE:
                         self.stop = l
@@ -201,6 +216,7 @@ impl Walker:
                 .Value(v) =>
                     i := usize(v)
                     through_value = true
+                    self.plain = self.plain && b.tags[i] == READ
                     frame := known(&f.reference_roots, i)
                     if first && frame != NONE:
                         # A load through this address depends on the frame
@@ -262,8 +278,9 @@ pub struct Sources:
     pub levels: List[u32] = []
     ## The candidates, parents first.
     pub order: List[u32] = []
-    ## Each candidate's children.
+    ## Each candidate's children, as rows of `kid`.
     pub kids: Rows
+    pub kid: List[u32] = []
     ## The links by key: each row's candidate and link, whose steps are in
     ## `paths`.
     pub keys: Rows
@@ -272,6 +289,22 @@ pub struct Sources:
     ## The candidates whose read is one counted address, and so are the
     ## reads it goes through.
     pub single: List[bool] = []
+    ## The local each candidate's source starts at, through its parents, or
+    ## `NONE`; and the candidates whose source goes through counted
+    ## references and the parameters' own alone: what it reads is in no
+    ## buffer's room and in no frame of this body but at its root.
+    pub root: List[u32] = []
+    pub traced: List[bool] = []
+    ## Of those, the ones in what a parameter's own `&T` or `&mut T` refers
+    ## to, which the caller may keep anywhere but in this frame.
+    pub lent: List[bool] = []
+    ## The candidates whose value the read loads, which then needs no place.
+    pub loaded: List[bool] = []
+    ## The locals that a candidate which needs its place starts at.
+    pub named: Set[u32] = Set::new()
+    ## The bit of each family of cursors, the candidates' count more, and its
+    ## cursors.
+    pub families: List[List[u32]] = []
 
 pub fn sources(b: &Body, cx: *dyn OwnCx, f: &mut Facts, w: &mut Walker) -> Sources:
     n := f.bits.len()
@@ -289,6 +322,16 @@ pub fn sources(b: &Body, cx: *dyn OwnCx, f: &mut Facts, w: &mut Walker) -> Sourc
         f.bits[bit].stop = w.stop
         f.bits[bit].parent = w.parent
         out.walked.push(source)
+        out.root.push(w.root)
+        # A reference that no count holds may point into this frame, unless
+        # it is the one that a parameter has from the caller.
+        let traced = w.plain
+        let lent = false
+        if traced && w.root != NONE && w.steps && cx.holds_local_ref(b.local_ty[usize(w.root)]):
+            lent = w.behind && b.local_flags[usize(w.root)] & L_PARAM != 0
+            traced = lent && f.l[usize(w.root)].stores == 0
+        out.traced.push(traced)
+        out.lent.push(lent)
         out.steps.push(w.steps)
         out.bound.push(w.bound)
         shift := out.paths.len()
@@ -301,7 +344,28 @@ pub fn sources(b: &Body, cx: *dyn OwnCx, f: &mut Facts, w: &mut Walker) -> Sourc
     out.eff = List::filled(n, Source {})
     out.levels = List::filled(n, 0)
     out.order = parents_first(&f.bits)
-    parents := [for bit in &f.bits => bit.parent]
+    for k in &out.order:
+        parent := f.bits[usize(*k)].parent
+        if parent != NONE:
+            out.root[usize(*k)] = out.root[usize(parent)]
+            out.traced[usize(*k)] = out.traced[usize(*k)] && out.traced[usize(parent)]
+            out.lent[usize(*k)] = out.lent[usize(*k)] || out.lent[usize(parent)]
+    let mut parents = [for bit in &f.bits => bit.parent]
+    out.kid = [for k in 0..n => word(k)]
+    out.families = families(f, &out.root)
+    # A family lives on every link and root that fills one of its cursors.
+    rows := out.rows.len()
+    for k in 0..rows:
+        fam := out.filled(f, out.rows[k]._0)
+        if fam != NONE:
+            row := out.rows[k]._1
+            out.rows.push((word(n) + fam, row))
+    let mut led: Set[(u32, u32)] = Set::new()
+    for k in 0..n:
+        fam := out.filled(f, word(k))
+        if fam != NONE && parents[k] != NONE && led.insert((parents[k], fam)):
+            parents.push(parents[k])
+            out.kid.push(word(n) + fam)
     out.kids = buckets(n, &parents)
     links := [for (_, link) in &out.rows => link.key]
     out.keys = buckets(b.local_ty.len() + b.len(), &links)
@@ -313,6 +377,23 @@ pub fn sources(b: &Body, cx: *dyn OwnCx, f: &mut Facts, w: &mut Walker) -> Sourc
         parent := f.bits[usize(*k)].parent
         if parent != NONE && !out.single[usize(parent)]:
             out.single[usize(*k)] = false
+    if out.families.is_empty():
+        return out
+    out.loaded = [for bit in &f.bits => cx.by_address(b.ty[usize(bit.read)]) == .No]
+    for k in 0..n:
+        if !out.loaded[k]:
+            _ := out.named.insert(out.root[k])
+    for fam in &out.families:
+        out.traced.push(
+            fam.all(fn(c) -> bool:
+                f.cursors[usize(*c)].reads.all(fn(k): out.traced[usize(*k)])
+            )
+        )
+        out.lent.push(
+            fam.any(fn(c) -> bool:
+                f.cursors[usize(*c)].reads.any(fn(k): out.lent[usize(*k)])
+            )
+        )
     out
 
 fn parents_first(bits: &List[Bit]) -> List[u32]:
@@ -332,6 +413,20 @@ fn parents_first(bits: &List[Bit]) -> List[u32]:
     order
 
 impl Sources:
+    # The family whose cursor candidate `k` fills, or `NONE`.
+    fn filled(&self, f: &Facts, k: u32) -> u32:
+        bind := f.bits[usize(k)].bind
+        if bind == NONE || f.l[usize(bind)].cursor == NONE:
+            return NONE
+        f.cursors[usize(f.l[usize(bind)].cursor)].family
+
+    ## The family whose structure candidate `k` reads from, or `NONE`.
+    pub fn family(&self, f: &Facts, k: usize) -> u32:
+        l := self.root[k]
+        if l == NONE || f.l[usize(l)].cursor == NONE:
+            return NONE
+        f.cursors[usize(f.l[usize(l)].cursor)].family
+
     ## Candidate `k`'s source as far as `through` leads, from its parent's:
     ## its own steps on the parent's source, as a walk would find going on.
     pub fn fold(&mut self, f: &Facts, k: usize, through: &Through) -> void:

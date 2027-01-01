@@ -7,6 +7,7 @@ pub use self.{
     copy_modes,
     copy_struct,
     counts,
+    cursors,
     cx,
     derive,
     derive_facts,

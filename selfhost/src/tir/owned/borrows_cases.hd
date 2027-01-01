@@ -17,6 +17,8 @@ use pkg.types.pool.{Pool, new_pool}
 pub let WRITER: u32 = 30
 ## A call that writes through a raw address.
 pub let RAW: u32 = 31
+## A call that writes only what its first argument refers to.
+pub let FILLER: u32 = 32
 
 ## Reference types over a string.
 pub struct Types:
@@ -38,6 +40,7 @@ impl Types:
         let mut cx = table()
         cx.writes = [WRITER, RAW]
         cx.pokes = [RAW]
+        cx.fills = [FILLER]
         cx.local_refs = [self.shared, self.unique]
         cx.mutable = [self.unique]
         cx.pointers = [self.counted]
