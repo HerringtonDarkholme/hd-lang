@@ -25,6 +25,7 @@ use pkg.tir.body.{
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag.{
     BREAK,
+    DROP,
     IF,
     INTRINSIC,
     I_STR_EQ,
@@ -544,6 +545,24 @@ tests:
             let mut c = pointer_writes(1, indirect, false)
             _ := hoist(&mut c)
             assert_equal(looped(&c), 1)
+
+    it("moves a load past the drop of a temporary that releases nothing"):
+        for (ty, through, stays) in [(SHARED, false, 0usize), (LIST, false, 1), (MUTABLE, true, 1)]:
+            let mut b = builder(1, 0)
+            root := b.open_block()
+            xs := b.local(MUTABLE, 0, L_PARAM, 0)
+            other := b.local(ty, 0, L_PARAM, 0)
+            label := b.open_loop()
+            block := b.open_block()
+            made := b.get(other, READ_COPY, ty, 0)
+            part := if through: [Proj.Deref] else: []
+            at := b.place(&Place { root: .Value(made), proj: part })
+            _ := b.emit(DROP, at, NONE, VOID, 0)
+            _ := load(&mut b, xs, 1, US)
+            close_loop(&mut b, label, block)
+            let mut body = close_root(b, root)
+            _ := hoist(&mut body)
+            assert_equal(looped(&body), stays)
 
     it("does not take a conditional borrow across a call"):
         _ := borrowed(8, false, false, false)

@@ -12,7 +12,7 @@
     local.get $needle.end
     return_call $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]"
   )
-  (func $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]" (param $t0 i32) (param $t6 i32) (param $t4 i32) (param $t3 i32) (result i32 i32) (local $t17 i32) (local $t16 i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32) (local $t15 i32) (local $t13 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t14 i32)
+  (func $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]" (param $t0 i32) (param $t7 i32) (param $t4 i32) (param $t3 i32) (result i32 i32) (local $t19 i32) (local $t18 i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t6 i32) (local $t8 i32) (local $t9 i32) (local $t17 i32) (local $t16 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32)
     block
     ;; (no span)
       local.get $t0
@@ -43,20 +43,20 @@
       end
       local.get $t0
       i32.load $heap
-      local.set $t0
+      local.set $t6
       local.get $t4
-      local.get $t6
+      local.get $t7
       i32.load $heap offset=8
       i32.ge_u
       if
         call $rt:panic
         unreachable
       end
-      local.get $t6
+      local.get $t7
       i32.load $heap
       local.get $t4
       i32.add
-      local.set $t7
+      local.set $t8
       local.get $t2
       local.get $t5
       i32.sub
@@ -64,309 +64,308 @@
       i32.add
       local.set $t2
       i32.const 4
-      local.set $t8
+      local.set $t9
       block
         block
           br 1
         end
       end
       i32.const 1
-      local.set $t9
-      local.get $t1
       local.set $t10
+      local.get $t1
+      local.set $t11
       loop
-        local.get $t11
+        local.get $t12
         i32.eqz
         if
+          local.get $t0
+          i32.load $heap
+          local.tee $t12
+          i32.load $heap offset=8
+          local.set $t13
+          local.get $t12
+          i32.load $heap
+          local.set $t12
+          local.get $t8
+          i32.load8_u $heap
+          local.set $t14
           block
             loop
-              local.get $t10
+              local.get $t11
               i32.const 4
               i32.add
               local.get $t2
               i32.le_u
               i32.eqz
               br_if 1
-              local.get $t10
-              local.get $t0
-              i32.load $heap offset=8
+              local.get $t11
+              local.get $t13
               i32.ge_u
               if
                 call $rt:panic
                 unreachable
               end
-              local.get $t0
-              i32.load $heap
-              local.get $t10
+              local.get $t12
+              local.get $t11
               i32.add
               i32.load8_u $heap
-              local.get $t7
-              i32.load8_u $heap
+              local.get $t14
               i32.eq
               br_if 1
-              local.get $t10
+              local.get $t11
               i32.const 1
               i32.add
-              local.tee $t11
-              local.get $t0
-              i32.load $heap offset=8
+              local.tee $t15
+              local.get $t13
               i32.ge_u
               if
                 call $rt:panic
                 unreachable
               end
-              local.get $t0
-              i32.load $heap
-              local.get $t11
+              local.get $t12
+              local.get $t15
               i32.add
               i32.load8_u $heap
-              local.get $t7
-              i32.load8_u $heap
+              local.get $t14
               i32.eq
               if
-                local.get $t10
+                local.get $t11
                 i32.const 1
                 i32.add
-                local.set $t10
+                local.set $t11
                 br 2
               end
-              local.get $t10
+              local.get $t11
               i32.const 2
               i32.add
-              local.tee $t11
-              local.get $t0
-              i32.load $heap offset=8
+              local.tee $t15
+              local.get $t13
               i32.ge_u
               if
                 call $rt:panic
                 unreachable
               end
-              local.get $t0
-              i32.load $heap
-              local.get $t11
+              local.get $t12
+              local.get $t15
               i32.add
               i32.load8_u $heap
-              local.get $t7
-              i32.load8_u $heap
+              local.get $t14
               i32.eq
               if
-                local.get $t10
+                local.get $t11
                 i32.const 2
                 i32.add
-                local.set $t10
+                local.set $t11
                 br 2
               end
-              local.get $t10
+              local.get $t11
               i32.const 3
               i32.add
-              local.tee $t11
-              local.get $t0
-              i32.load $heap offset=8
+              local.tee $t15
+              local.get $t13
               i32.ge_u
               if
                 call $rt:panic
                 unreachable
               end
-              local.get $t0
-              i32.load $heap
-              local.get $t11
+              local.get $t12
+              local.get $t15
               i32.add
               i32.load8_u $heap
-              local.get $t7
-              i32.load8_u $heap
+              local.get $t14
               i32.eq
               if
-                local.get $t10
+                local.get $t11
                 i32.const 3
                 i32.add
-                local.set $t10
+                local.set $t11
                 br 2
               end
-              local.get $t10
+              local.get $t11
               i32.const 4
               i32.add
-              local.set $t10
+              local.set $t11
               br 0
             end
           end
           block
             loop
-              local.get $t10
+              local.get $t11
               local.get $t2
               i32.lt_u
               i32.eqz
               br_if 1
-              local.get $t10
-              local.get $t0
+              local.get $t11
+              local.get $t6
               i32.load $heap offset=8
               i32.ge_u
               if
                 call $rt:panic
                 unreachable
               end
-              local.get $t0
+              local.get $t6
               i32.load $heap
-              local.get $t10
+              local.get $t11
               i32.add
               i32.load8_u $heap
-              local.get $t7
+              local.get $t8
               i32.load8_u $heap
               i32.eq
               br_if 1
-              local.get $t10
+              local.get $t11
               i32.const 1
               i32.add
-              local.set $t10
+              local.set $t11
               br 0
             end
           end
-          local.get $t10
+          local.get $t11
           local.get $t2
           i32.ge_u
           br_if 2
           i32.const 1
-          local.set $t11
-          local.get $t10
+          local.set $t12
+          local.get $t11
           i32.const 1
           i32.add
-          local.set $t10
+          local.set $t11
         else
-          local.get $t10
           local.get $t11
+          local.get $t12
           i32.sub
           local.get $t2
           i32.ge_u
           br_if 2
-          local.get $t10
-          local.get $t0
+          local.get $t11
+          local.get $t6
           i32.load $heap offset=8
           i32.ge_u
           if
             call $rt:panic
             unreachable
           end
-          local.get $t0
+          local.get $t6
           i32.load $heap
-          local.get $t10
-          i32.add
-          local.get $t4
           local.get $t11
           i32.add
-          local.tee $t12
-          local.get $t6
+          local.get $t4
+          local.get $t12
+          i32.add
+          local.tee $t13
+          local.get $t7
           i32.load $heap offset=8
           i32.ge_u
           if
             call $rt:panic
             unreachable
           end
-          local.get $t6
+          local.get $t7
           i32.load $heap
-          local.get $t12
+          local.get $t13
           i32.add
-          local.set $t12
+          local.set $t13
           i32.load8_u $heap
-          local.get $t12
+          local.get $t13
           i32.load8_u $heap
           i32.eq
           if
+            local.get $t12
+            i32.const 1
+            i32.add
+            local.set $t12
             local.get $t11
             i32.const 1
             i32.add
             local.set $t11
-            local.get $t10
-            i32.const 1
-            i32.add
-            local.set $t10
           else
-            local.get $t11
+            local.get $t12
             i32.const 1
             i32.eq
             if
               i32.const 0
-              local.set $t11
+              local.set $t12
               br 3
             else
-              local.get $t13
+              local.get $t16
               i32.eqz
               if
-                local.get $t6
+                local.get $t7
                 local.get $t4
                 local.get $t3
                 call $"borders[u8]"
-                local.set $t12
                 local.set $t13
                 local.set $t14
-                local.get $t9
+                local.set $t15
+                local.get $t10
                 if
-                  local.get $t15
+                  local.get $t17
                   if
-                    local.get $t8
-                    local.get $t15
+                    local.get $t9
+                    local.get $t17
                     i32.const 4
                     i32.mul
                     call $free_room
                   end
                 end
+                local.get $t15
                 local.get $t14
                 local.get $t13
-                local.get $t12
-                local.set $t13
-                local.set $t15
-                local.set $t8
-                i32.const 1
+                local.set $t16
+                local.set $t17
                 local.set $t9
+                i32.const 1
+                local.set $t10
               end
-              local.get $t11
+              local.get $t12
               i32.const 1
               i32.sub
-              local.tee $t11
-              local.get $t13
+              local.tee $t12
+              local.get $t16
               i32.ge_u
               if
                 call $rt:panic
                 unreachable
               end
-              local.get $t8
-              local.get $t11
+              local.get $t9
+              local.get $t12
               i32.const 4
               i32.mul
               i32.add
               i32.load $heap
-              local.set $t11
+              local.set $t12
               br 3
             end
           end
         end
-        local.get $t11
+        local.get $t12
         local.get $t5
         i32.eq
         if
           i32.const 1
-          local.get $t10
+          local.get $t11
           local.get $t5
           i32.sub
           local.get $t1
           i32.sub
-          local.set $t16
-          local.set $t17
+          local.set $t18
+          local.set $t19
           br 2
         end
         br 0
       end
     end
-    local.get $t9
+    local.get $t10
     if
-      local.get $t15
+      local.get $t17
       if
-        local.get $t8
-        local.get $t15
+        local.get $t9
+        local.get $t17
         i32.const 4
         i32.mul
         call $free_room
       end
     end
-    local.get $t17
-    local.get $t16
+    local.get $t19
+    local.get $t18
   )
 )

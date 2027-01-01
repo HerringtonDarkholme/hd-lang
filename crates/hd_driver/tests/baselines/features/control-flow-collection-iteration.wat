@@ -149,7 +149,7 @@
     i32.add
     global.set $stack
   )
-  (func $by_ref (param $m i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $by_ref (param $m i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t3 i32)
     ;; 14 |     for (_, v) in m:
     local.get $m
     i32.load $heap offset=28
@@ -157,15 +157,15 @@
     local.get $m
     i32.load $heap offset=20
     local.set $t1
+    local.get $m
+    i32.load $heap offset=24
+    local.set $t2
+    local.get $m
+    i32.load $heap
+    local.set $m
     block
       loop
         block
-          local.get $m
-          i32.load $heap offset=24
-          local.set $t2
-          local.get $m
-          i32.load $heap
-          local.set $t3
           block
             loop
               local.get $t0
@@ -173,7 +173,7 @@
               i32.lt_u
               i32.eqz
               br_if 1
-              local.get $t3
+              local.get $m
               local.get $t0
               local.get $t0
               i32.const 1
@@ -182,38 +182,38 @@
               i32.const 20
               i32.mul
               i32.add
-              local.set $t4
+              local.set $t3
               block
-                local.get $t4
+                local.get $t3
                 i32.load $heap
                 i32.eqz
                 br_if 0
-                local.get $t4
-                local.get $t4
+                local.get $t3
+                local.get $t3
                 i32.const 8
                 i32.add
                 local.get $t1
                 i32.const 1
                 i32.sub
                 local.set $t1
-                local.set $t4
                 local.set $t3
+                local.set $t4
                 br 3
               end
               br 0
             end
           end
           i32.const 0
-          local.tee $t4
-          local.set $t3
+          local.tee $t3
+          local.set $t4
         end
-        local.get $t3
+        local.get $t4
         i32.eqz
         br_if 1
     ;; 15 |         n += v.len()
         local.get $n
     ;; 14 |     for (_, v) in m:
-        local.get $t4
+        local.get $t3
     ;; 15 |         n += v.len()
         i32.load $heap offset=4
         i32.add
