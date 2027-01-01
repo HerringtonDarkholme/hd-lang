@@ -338,12 +338,13 @@ pub fn open_self() -> Result<Embedded, OpenError> {
     }
 }
 
-/// Entry point of the standalone runtime stub binary (`hd-runtime` / `hd-runtime-min`).
+/// Entry point of a standalone runtime stub: `hd-runtime` with the network's
+/// providers, `hd-runtime-offline` without them (`network.rs`).
 ///
 /// Never falls back to executing `argv[1]`: an unpackaged or stripped binary
 /// exits with status 101 and an error message.
 #[allow(unsafe_code)]
-pub fn runtime_main() -> ExitCode {
+pub fn runtime_main(network: crate::Network) -> ExitCode {
     let embedded = match open_self() {
         Ok(embedded) => embedded,
         Err(OpenError::NotPackaged(why) | OpenError::Corrupted(why)) => {
@@ -368,14 +369,30 @@ pub fn runtime_main() -> ExitCode {
         args,
         program: embedded.config.program.clone(),
     };
+    // Each field by name: `RunOptions::default()` names the network's providers,
+    // and the linker would keep them in the stub without them.
     let options = crate::RunOptions {
+        profile: crate::RuntimeProfile::Default,
+        cancel: None,
+        #[cfg(feature = "compiler")]
+        sample: None,
+        network,
         c: &embedded.config.c_libraries,
-        ..crate::RunOptions::default()
+        program: None,
+        engine: None,
+        bindings: None,
+        of_hd: false,
     };
     // SAFETY: `embedded.native` is embedded in this signed/validated executable
     // and held open across the run.
-    let ended =
-        unsafe { crate::run_native(&embedded.native, &setup, crate::HostIo::process(), &options) };
+    let ended = unsafe {
+        crate::run::run_native_for_exit(
+            &embedded.native,
+            &setup,
+            crate::HostIo::process(),
+            &options,
+        )
+    };
     let ended = match ended {
         Ok(ended) => ended,
         Err(why) => {
@@ -640,12 +657,33 @@ pub fn package_cached(
     }
 }
 
-/// Locates the prebuilt `hd-runtime` stub binary beside `exe_dir` or via `HD_RUNTIME`.
+/// The name, without `.exe`, of the runtime stub for a program with these
+/// imports: the one without the network's providers, less than half the size,
+/// if the program imports none of them.
+#[cfg(feature = "compiler")]
+#[must_use]
+pub fn runtime_name(imports: &[(String, String)]) -> &'static str {
+    if crate::Network::is_used(imports) {
+        RUNTIME
+    } else {
+        RUNTIME_OFFLINE
+    }
+}
+
+/// The runtime stub that runs any program.
+#[cfg(feature = "compiler")]
+pub const RUNTIME: &str = "hd-runtime";
+/// The runtime stub without the network's providers.
+#[cfg(feature = "compiler")]
+pub const RUNTIME_OFFLINE: &str = "hd-runtime-offline";
+
+/// Locates the prebuilt runtime stub `name` beside `exe_dir`, or the stub that
+/// `HD_RUNTIME` names for every program.
 ///
 /// If `HD_RUNTIME` is set (and non-empty) to a path that does not exist or is
 /// not a regular file, returns an error immediately instead of falling through.
 #[cfg(feature = "compiler")]
-pub fn find_runtime_stub(exe_dir: Option<&Path>) -> Result<Option<PathBuf>, String> {
+pub fn find_runtime_stub(exe_dir: Option<&Path>, name: &str) -> Result<Option<PathBuf>, String> {
     if let Some(env_path) = std::env::var_os("HD_RUNTIME").filter(|v| !v.is_empty()) {
         let path = PathBuf::from(env_path);
         if path.is_file() {
@@ -656,13 +694,9 @@ pub fn find_runtime_stub(exe_dir: Option<&Path>) -> Result<Option<PathBuf>, Stri
             path.display()
         ));
     }
-    let name = if cfg!(windows) {
-        "hd-runtime.exe"
-    } else {
-        "hd-runtime"
-    };
+    let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     if let Some(dir) = exe_dir {
-        for candidate in [dir.join("lib").join(name), dir.join(name)] {
+        for candidate in [dir.join("lib").join(&name), dir.join(&name)] {
             if candidate.is_file() {
                 return Ok(Some(candidate));
             }
@@ -793,8 +827,9 @@ pub unsafe fn format_panic_frames(
     // SAFETY: caller guarantees `frames_image` is a compatible precompiled stage image.
     let raw_module = unsafe { hd_engine::Module::deserialize(&engine.engine, parts.code) }
         .map_err(|e| format!("cannot load frames stage: {e:#}"))?;
+    let summary = hd_run::validate_startup_metadata(parts.startup)?;
     let package = engine
-        .package_for(parts.startup, &raw_module)
+        .package_for_summary(parts.startup, summary, &raw_module)
         .map_err(|e| format!("cannot bind frames stage: {e:?}"))?;
     let module = crate::Module(std::sync::Arc::new(raw_module), None, package);
 
@@ -829,7 +864,7 @@ pub unsafe fn format_panic_frames(
         input: None,
     };
     let mut inst = engine
-        .instantiate_with_bindings(&module, &setup, io, bindings)
+        .instantiate_bound(&module, &setup, io, bindings, crate::Network::NONE)
         .map_err(|e| format!("cannot start frames stage: {e:?}"))?;
     let ended = match inst.init() {
         hd_run::RunEnd::Exit(0) => hd_run::drive(&mut inst, usize::MAX),

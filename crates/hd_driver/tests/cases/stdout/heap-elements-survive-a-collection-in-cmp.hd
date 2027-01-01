@@ -1,0 +1,104 @@
+# @dump: stdout
+# @build: std checked | std release checked
+# expected: a `cmp` that collects cycles keeps the heap's owner, whose only
+# other references are the heap's own elements, while a sift has one of them
+# in two places. Counted twice, it would hide the reference from outside.
+use std.collections.Heap
+use std.meta.inline
+use std.rt.Drop
+use std.rt.cycle.{marking, pending}
+use std.testing.{assert, assert_equal}
+
+let destroyed: usize = 0
+let trash_destroyed: usize = 0
+# Each `cmp` takes one off, and the one that leaves 1 collects.
+let wait: usize = 0
+
+struct Item:
+    entries: Heap[Entry]
+    tracked: bool
+
+impl !Copy for Item
+
+impl Drop for Item:
+    fn drop(&mut self) -> void:
+        if !marking() && self.tracked:
+            destroyed += 1
+
+struct Entry:
+    key: i32
+    node: *mut Item
+
+impl Eq for Entry:
+    fn eq(&self, other: &Entry) -> bool:
+        self.key == other.key
+
+impl PartialOrd for Entry:
+    fn partial_cmp(&self, other: &Entry) -> Ordering?:
+        .Some(self.cmp(other))
+
+impl Ord for Entry:
+    fn cmp(&self, other: &Entry) -> Ordering:
+        wait = wait.saturating_sub(1)
+        if wait == 1:
+            before := trash_destroyed
+            garbage()
+            assert(trash_destroyed > before, reason="cmp starts a collection")
+            assert_equal(destroyed, 0, reason="a sift keeps the heap's owner")
+        self.key.cmp(&other.key)
+
+struct Trash:
+    next: *mut Trash?
+
+impl !Copy for Trash
+
+impl Drop for Trash:
+    fn drop(&mut self) -> void:
+        if !marking():
+            trash_destroyed += 1
+
+@inline(.Never)
+fn garbage() -> void:
+    for _ in 0..10050:
+        value := box(Trash { next: .None })
+        value.next = .Some(value)
+
+fn entry(key: i32) -> Entry:
+    Entry { key: key, node: box(Item { entries: Heap::new(), tracked: false }) }
+
+# A release that leaves a count makes the owner a candidate.
+@inline(.Never)
+fn candidate(item: *mut Item) -> void:
+    let mut other = [item]
+    other.push(box(Item { entries: Heap::new(), tracked: false }))
+    assert_equal(other.len(), 2)
+
+fn exercise() -> void:
+    a := box(Item { entries: Heap::new(), tracked: true })
+    a.entries.push(entry(+100))
+    for _ in 0..14:
+        a.entries.push(Entry { key: +50, node: a })
+    for at in 0..16:
+        a.entries.push(entry(i32(at)))
+    candidate(a)
+    assert(pending() > 0)
+    # The first comparison moves a child, which refers to `a`, to the root.
+    # A collection takes `a` from the candidates, so only the second one runs
+    # it, while that child is in two places.
+    wait = 3
+    top := a.entries.pop()
+    assert_equal(wait, 0)
+    assert(trash_destroyed > 0)
+    assert_equal(top.map(fn(e): e.key), .Some(+100))
+    let mut keys: List[i32] = []
+    while true:
+        match a.entries.pop():
+            .Some(e) => keys.push(e.key)
+            .None => break
+    assert_equal(keys.len(), 30)
+    assert(keys.reversed().is_sorted())
+
+pub fn main() -> void $ Console:
+    exercise()
+    assert_equal(destroyed, 1)
+    println("the heap kept its owner")

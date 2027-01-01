@@ -3,7 +3,7 @@ mod tests {
     use hd_cache::{CacheStore, EntryKind, MemoryStore};
 
     use hd_host::internals::code_cache::{
-        Function, MAX_IDLE, Pack, compile_image_with, compile_test_with, compile_with, salt,
+        Function, MAX_IDLE, Pack, compile_image_with, compile_with, salt,
     };
 
     /// A fresh engine, so the in-process module cache cannot answer for it.
@@ -62,14 +62,14 @@ mod tests {
         let packs = MemoryStore::default();
         let bytes = module(5);
         let cold_engine = dev();
-        let (cold, stats) = compile_with(&packs, &cold_engine, &bytes);
+        let (cold, stats) = compile_with(&packs, &cold_engine, None, &bytes);
         cold.expect("cold compile");
         assert!(stats.compiled >= 5, "{stats:?}");
         assert_eq!(packs.drain_new().len(), 1, "one pack per module");
 
         let warm_engine = dev();
         assert_eq!(salt(&warm_engine), salt(&cold_engine), "the salt is stable");
-        let (reused, warm_stats) = compile_with(&packs, &warm_engine, &bytes);
+        let (reused, warm_stats) = compile_with(&packs, &warm_engine, None, &bytes);
         let reused = reused.expect("warm compile");
         assert_eq!(warm_stats.compiled, 0, "{warm_stats:?}");
         assert!(warm_stats.hits >= 5, "{warm_stats:?}");
@@ -90,12 +90,12 @@ mod tests {
                 compilation_jobs: 2,
                 ..Default::default()
             };
-            let (cold, stats) = compile_with(&packs, &engine(config), &bytes);
+            let (cold, stats) = compile_with(&packs, &engine(config), None, &bytes);
             cold.expect("parallel cold compile");
             assert!(stats.compiled >= u64::from(count), "{stats:?}");
             assert_eq!(packs.drain_new().len(), 1, "one pack across workers");
             let warm_engine = engine(config);
-            let (warm, stats) = compile_with(&packs, &warm_engine, &bytes);
+            let (warm, stats) = compile_with(&packs, &warm_engine, None, &bytes);
             assert_eq!(stats.compiled, 0, "width {count}: {stats:?}");
             assert!(stats.hits >= u64::from(count), "{stats:?}");
             assert!(packs.drain_new().is_empty(), "a hit writes nothing");
@@ -108,7 +108,7 @@ mod tests {
         let packs = MemoryStore::default();
         let wasm = module(2);
         let e = dev();
-        let (_, cold) = compile_with(&packs, &e, &wasm);
+        let (_, cold) = compile_with(&packs, &e, None, &wasm);
         let (_, stored) = packs.drain_new().pop().expect("pack");
         let mut bytes = packs
             .get(EntryKind::Clpack, &stored)
@@ -116,17 +116,17 @@ mod tests {
             .to_vec();
         *bytes.last_mut().expect("byte") ^= 1;
         packs.put(EntryKind::Clpack, &stored, &bytes);
-        let (again, stats) = compile_with(&packs, &e, &wasm);
+        let (again, stats) = compile_with(&packs, &e, None, &wasm);
         assert_eq!(call(&e, &again.expect("compile"), "f1"), 8);
         assert_eq!(stats.hits, cold.hits);
         assert_eq!(stats.compiled, cold.compiled);
         // Another module's pack under this key is a miss too.
         let other = module(3);
-        compile_with(&packs, &e, &other).0.expect("compile");
+        compile_with(&packs, &e, None, &other).0.expect("compile");
         let (_, other_key) = packs.drain_new().pop().expect("pack");
         let foreign = packs.get(EntryKind::Clpack, &other_key).expect("pack");
         packs.put(EntryKind::Clpack, &stored, &foreign);
-        let (_, stats) = compile_with(&packs, &e, &wasm);
+        let (_, stats) = compile_with(&packs, &e, None, &wasm);
         assert_eq!(stats.compiled, cold.compiled);
     }
 
@@ -234,7 +234,7 @@ mod tests {
                 compilation_jobs: jobs,
                 ..Default::default()
             });
-            let (module, stats) = compile_test_with(&packs, &engine, Hash128(id), &calls(k, o));
+            let (module, stats) = compile_with(&packs, &engine, Some(Hash128(id)), &calls(k, o));
             let module = module?;
             assert_eq!(call(&engine, &module, "caller"), k + 1);
             assert_eq!(call(&engine, &module, "other"), o);
@@ -252,6 +252,23 @@ mod tests {
     }
 
     #[test]
+    fn a_program_has_one_pack_that_stays_as_large_over_its_edits() {
+        let packs = MemoryStore::default();
+        let size = |edit: i32| {
+            let (module, _) = compile_with(&packs, &dev(), Some(Hash128(1)), &calls(1, edit));
+            module.expect("compiles");
+            let (_, key) = packs.drain_new().pop().expect("the pack");
+            packs.get(EntryKind::Clpack, &key).expect("the pack").len()
+        };
+        let sizes: Vec<_> = (1000..1040).map(size).collect();
+        assert_eq!(packs.len(), 1);
+        // The code from before an edit stays for as many more as `MAX_IDLE`.
+        let full = usize::from(MAX_IDLE) + 1;
+        assert!(sizes[full] > sizes[0]);
+        assert!(sizes[full..].iter().all(|size| *size == sizes[full]));
+    }
+
+    #[test]
     fn another_engine_configuration_keeps_its_own_pack() {
         let packs = MemoryStore::default();
         let wasm = module(2);
@@ -261,10 +278,12 @@ mod tests {
             ..Default::default()
         });
         assert_ne!(salt(&dev), salt(&metered));
-        compile_with(&packs, &dev, &wasm).0.expect("dev");
-        compile_with(&packs, &metered, &wasm).0.expect("metered");
+        compile_with(&packs, &dev, None, &wasm).0.expect("dev");
+        compile_with(&packs, &metered, None, &wasm)
+            .0
+            .expect("metered");
         assert_eq!(packs.len(), 2);
-        let (_, stats) = compile_with(&packs, &dev, &wasm);
+        let (_, stats) = compile_with(&packs, &dev, None, &wasm);
         assert_eq!(
             stats.compiled, 0,
             "the metered pack left the dev pack alone"

@@ -386,6 +386,7 @@ impl NativeEngine {
             setup.program.clone(),
             setup.grants.clone(),
             setup.limits.wall_ms,
+            crate::Network::ALL,
         );
         let flag = Arc::new(AtomicBool::new(false));
         host.interrupt = Some(Arc::clone(&flag));
@@ -1383,9 +1384,9 @@ impl NativeSession {
         // directly, so the engine LRU would pin an extra generation after
         // Store compaction. Keep the per-function code cache in both paths.
         if info.epoch != 0 {
-            crate::code_cache::compile(&shared.engine, wasm).map(Arc::new)
+            crate::code_cache::compile(&shared.engine, None, wasm).map(Arc::new)
         } else {
-            shared.cache.get_or_compile(&shared.engine, wasm)
+            shared.cache.get_or_compile(&shared.engine, None, wasm)
         }
         .map_err(|e| format!("{e:#}"))
     }

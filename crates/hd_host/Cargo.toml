@@ -27,6 +27,11 @@ name = "hd-runtime-min"
 path = "src/bin/hd_runtime.rs"
 required-features = ["runtime-bin"]
 
+[[bin]]
+name = "hd-runtime-min-offline"
+path = "src/bin/hd_runtime_offline.rs"
+required-features = ["runtime-bin"]
+
 [dependencies]
 tempfile = "=3.27.0"
 hd_base = { workspace = true }

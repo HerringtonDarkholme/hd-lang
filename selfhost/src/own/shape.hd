@@ -2,7 +2,7 @@
 ## bounded number of rows but where its doc says.
 use std.ops.FnMut
 use pkg.own.cx.{OwnCx, Pass, Tri}
-use pkg.tir.body.{Body, ENV_CALLS, L_PARAM, READ_BORROW, S_BORROWED_RESULT, is_call, is_const, word}
+use pkg.tir.body.{Body, ENV_CALLS, READ_BORROW, S_BORROWED_RESULT, is_call, is_const, word}
 use pkg.tir.facts.call_lends
 use pkg.tir.slots.{Operand, OperandTable, Role, Use, for_blocks, operands}
 use pkg.tir.tag.{
@@ -83,20 +83,19 @@ pub fn borrowed_alias(b: &Body, v: u32) -> u32?:
     root := forwarded_read(b, v)?
     if is_borrow(b, root): .Some(root) else: .None
 
-# How many values a join of parameter loans may visit.
+# How many values a join of reads may visit.
 let JOIN_BUDGET: usize = 16
 
 fn is_join(tag: u8) -> bool:
     tag == IF || tag == MATCH || tag == SWITCH_TAG || tag == SWITCH_INT
 
-## The reads behind a selection of whole parameter loans
-## (`Body::parameter_join_reads`); `.None` for any other value. Cost: at
-## most `JOIN_BUDGET` values.
-pub fn parameter_join_reads(b: &Body, value: u32) -> List[u32]?:
-    parameter_join_with(b, value, fn(_v): true)
+## The reads that `if` or `match` value `value` selects one of; `.None` for
+## any other value. Cost: at most `JOIN_BUDGET` values.
+pub fn joined_reads(b: &Body, value: u32) -> List[u32]?:
+    joined_reads_with(b, value, fn(_v): true)
 
 ## The same, where `admits` answers for each value on the way.
-pub fn parameter_join_with(b: &Body, value: u32, mut admits: impl FnMut(u32) -> bool) -> List[u32]?:
+pub fn joined_reads_with(b: &Body, value: u32, mut admits: impl FnMut(u32) -> bool) -> List[u32]?:
     # Ordinary values and scalar coercions take the cheap path.
     let head = value
     let found = false
@@ -126,10 +125,6 @@ pub fn parameter_join_with(b: &Body, value: u32, mut admits: impl FnMut(u32) -> 
         i := usize(v)
         tag := b.tags.get(i)?
         if tag == READ:
-            p := view(b, b.a[i])
-            l := p.local()?
-            if !p.whole() || b.local_flags[usize(l)] & L_PARAM == 0:
-                return .None
             reads.push(v)
         else if b.same_value_coercion(i):
             todo.push(b.a[i])
@@ -152,11 +147,11 @@ pub fn parameter_join_with(b: &Body, value: u32, mut admits: impl FnMut(u32) -> 
     if joined && !reads.is_empty(): .Some(reads) else: .None
 
 ## Whether `v` forwards borrowed bits through a same-value coercion, a
-## wrapper, or a selection of whole parameter loans. It owns no count.
+## wrapper, or a selection of loans. It owns no count.
 pub fn is_borrowed_coercion(b: &Body, v: u32) -> bool:
     if borrowed_alias(b, v).is_some():
         return true
-    match parameter_join_reads(b, v):
+    match joined_reads(b, v):
         .Some(reads) =>
             reads.all(fn(r) -> bool: is_borrow(b, *r))
         .None => false

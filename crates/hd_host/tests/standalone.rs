@@ -15,8 +15,9 @@
 #![allow(unsafe_code)]
 
 use std::collections::BTreeMap;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -28,6 +29,25 @@ use hd_host::{HostIo, RunOptions, precompile_reusing, precompile_stage, run_nati
 use hd_project::MemorySources;
 use hd_run::{Consent, Grants, HostSetup, Limit, Limits, RunEnd, artifact};
 use hd_stages::{Program, StageDir};
+
+trait Ran {
+    /// As `output`, once the executable is free: on Linux a test on another
+    /// thread that starts a process holds the file this one just wrote open
+    /// for writing until that process has its program, and the start fails
+    /// with "text file busy". Go's `os/exec` tests wait for it the same way.
+    fn ran(&mut self) -> std::io::Result<Output>;
+}
+
+impl Ran for Command {
+    fn ran(&mut self) -> std::io::Result<Output> {
+        loop {
+            match self.output() {
+                Err(e) if e.kind() == ErrorKind::ExecutableFileBusy => std::thread::yield_now(),
+                done => return done,
+            }
+        }
+    }
+}
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -87,21 +107,25 @@ fn build_frames_image() -> Vec<u8> {
     artifact::encode(native, &wasm, key).expect("encode frames HDNATIV2")
 }
 
-fn find_runtime_stub() -> PathBuf {
-    if let Some(bin) = option_env!("CARGO_BIN_EXE_hd-runtime-min") {
+/// The runtime stub with the network's providers, or the one without.
+fn find_runtime_stub(offline: bool) -> PathBuf {
+    let built = if offline {
+        option_env!("CARGO_BIN_EXE_hd-runtime-min-offline")
+    } else {
+        option_env!("CARGO_BIN_EXE_hd-runtime-min")
+    };
+    if let Some(bin) = built {
         let p = PathBuf::from(bin);
         if p.is_file() {
             return p;
         }
     }
     let root = workspace_root();
-    let names: [&str; 2] = if cfg!(windows) {
-        ["hd-runtime.exe", "hd-runtime-min.exe"]
-    } else {
-        ["hd-runtime", "hd-runtime-min"]
-    };
+    let end = if offline { "-offline" } else { "" };
+    let names = ["hd-runtime", "hd-runtime-min"]
+        .map(|name| format!("{name}{end}{}", std::env::consts::EXE_SUFFIX));
     for profile in ["runtime", "dist", "release", "debug"] {
-        for name in names {
+        for name in &names {
             let p = root.join("target").join(profile).join(name);
             if p.is_file() {
                 return p;
@@ -109,7 +133,7 @@ fn find_runtime_stub() -> PathBuf {
         }
     }
     panic!(
-        "hd-runtime binary not found under {}/target/{{runtime,dist,release,debug}}/; build with `cargo build -p hd_host --features runtime-bin --bin hd-runtime-min`",
+        "hd-runtime binary not found under {}/target/{{runtime,dist,release,debug}}/; build with `cargo build -p hd_host --features runtime-bin --bins`",
         root.display()
     );
 }
@@ -254,6 +278,27 @@ fn engine_version_mismatch_is_refused_with_clear_message() {
 
 #[test]
 fn standalone_exe_runs_verifies_codesign_copy_grants_exits_and_panic_lines() {
+    standalone_exe_runs(&find_runtime_stub(false));
+}
+
+#[test]
+fn standalone_exe_without_the_network_runs_the_same() {
+    standalone_exe_runs(&find_runtime_stub(true));
+}
+
+/// Only `Network::ALL` names the network's providers, so a stub that is not
+/// given it must not hold them. TLS is the largest part.
+#[test]
+fn a_runtime_without_the_network_has_no_tls() {
+    let has_tls = |offline| {
+        let stub = std::fs::read(find_runtime_stub(offline)).expect("read stub");
+        stub.windows(6).any(|at| at == b"tls13 ")
+    };
+    assert!(has_tls(false));
+    assert!(!has_tls(true), "something names `Network::ALL`");
+}
+
+fn standalone_exe_runs(stub_path: &Path) {
     let tmp = tempfile::tempdir().expect("tempdir");
     let allowed_dir = tmp.path().join("allowed");
     let forbidden_dir = tmp.path().join("forbidden");
@@ -296,8 +341,7 @@ pub fn main!() -> ExitCode $ Args + Console + Env + FsRead:
 "#;
     let native_bytes = compile_hd_to_native(source, true);
     let frames_bytes = build_frames_image();
-    let stub_path = find_runtime_stub();
-    let stub_bytes = std::fs::read(&stub_path).expect("read hd-runtime stub");
+    let stub_bytes = std::fs::read(stub_path).expect("read hd-runtime stub");
 
     let grants = Grants::with_limits(vec![
         ("Env".into(), Limit::Entries(vec!["HD_ALLOWED_VAR".into()])),
@@ -337,7 +381,7 @@ pub fn main!() -> ExitCode $ Args + Console + Env + FsRead:
         let verify = Command::new("codesign")
             .args(["--verify", "--strict", "--verbose=4"])
             .arg(&exe_path)
-            .output()
+            .ran()
             .expect("codesign --verify");
         assert!(
             verify.status.success(),
@@ -353,7 +397,7 @@ pub fn main!() -> ExitCode $ Args + Console + Env + FsRead:
         let verify_copy = Command::new("codesign")
             .args(["--verify", "--strict", "--verbose=4"])
             .arg(&copy_path)
-            .output()
+            .ran()
             .expect("codesign --verify copy");
         assert!(
             verify_copy.status.success(),
@@ -369,7 +413,7 @@ pub fn main!() -> ExitCode $ Args + Console + Env + FsRead:
             .env("PATH", "")
             .env_remove("HD_STD")
             .env_remove("HD_STAGES")
-            .output()
+            .ran()
             .expect("run standalone");
         assert_eq!(
             (
@@ -389,7 +433,7 @@ pub fn main!() -> ExitCode $ Args + Console + Env + FsRead:
     // Panic: exit status 3, panic message + source file & line number from lazy frames_stage.native.
     let panicked = Command::new(&exe_path)
         .arg("panic")
-        .output()
+        .ran()
         .expect("run panic");
     let panic_err = String::from_utf8_lossy(&panicked.stderr);
     assert_eq!(panicked.status.code(), Some(3), "stderr: {panic_err}");
@@ -405,21 +449,21 @@ pub fn main!() -> ExitCode $ Args + Console + Env + FsRead:
     // Main returning u8 exit code 42 exits with status 42.
     let exited = Command::new(&exe_path)
         .arg("exit42")
-        .output()
+        .ran()
         .expect("run exit42");
     assert_eq!(exited.status.code(), Some(42));
 
     // Baked FsRead grant allows `/allowed/ok.txt` and refuses `/forbidden/secret.txt`.
     let read_ok = Command::new(&exe_path)
         .args(["read", &allowed_file.to_string_lossy()])
-        .output()
+        .ran()
         .expect("run read ok");
     assert_eq!(read_ok.status.code(), Some(0));
     assert_eq!(String::from_utf8_lossy(&read_ok.stdout), "READ:secret-ok\n");
 
     let read_denied = Command::new(&exe_path)
         .args(["read", &forbidden_file.to_string_lossy()])
-        .output()
+        .ran()
         .expect("run read denied");
     assert_eq!(read_denied.status.code(), Some(0));
     let denied_out = String::from_utf8_lossy(&read_denied.stdout);
@@ -429,7 +473,7 @@ pub fn main!() -> ExitCode $ Args + Console + Env + FsRead:
     let env_ok = Command::new(&exe_path)
         .args(["env", "HD_ALLOWED_VAR"])
         .env("HD_ALLOWED_VAR", "yes123")
-        .output()
+        .ran()
         .expect("run env ok");
     assert_eq!(env_ok.status.code(), Some(0));
     assert_eq!(String::from_utf8_lossy(&env_ok.stdout), "ENV:yes123\n");
@@ -437,7 +481,7 @@ pub fn main!() -> ExitCode $ Args + Console + Env + FsRead:
     let env_denied = Command::new(&exe_path)
         .args(["env", "HD_SECRET_VAR"])
         .env("HD_SECRET_VAR", "hidden")
-        .output()
+        .ran()
         .expect("run env denied");
     assert_eq!(env_denied.status.code(), Some(0));
     assert_eq!(String::from_utf8_lossy(&env_denied.stdout), "ENV:NONE\n");
@@ -467,7 +511,7 @@ pub fn main!() -> ExitCode $ Args + Console + Env + FsRead:
     }
     let deny_out = Command::new(&deny_path)
         .arg("hello")
-        .output()
+        .ran()
         .expect("run denied");
     assert_eq!(deny_out.status.code(), Some(101));
     assert!(
@@ -479,9 +523,9 @@ pub fn main!() -> ExitCode $ Args + Console + Env + FsRead:
     // An unpackaged/stripped runtime stub NEVER executes argv[1] as machine code.
     let bare_native = tmp.path().join("payload.native");
     std::fs::write(&bare_native, &native_bytes).expect("write bare native");
-    let bare_out = Command::new(&stub_path)
+    let bare_out = Command::new(stub_path)
         .arg(&bare_native)
-        .output()
+        .ran()
         .expect("run bare stub");
     assert_eq!(
         bare_out.status.code(),

@@ -249,15 +249,16 @@ unsafe fn load_on(
         ));
     };
     let package = engine
-        .package_for(&native.metadata, &module)
+        .package_for_summary(&native.metadata, native.summary, &module)
         .map_err(|e| match e {
             LoadError::NotHd(message) | LoadError::Engine(message) => message,
         })?;
-    let module = Module(
-        Arc::new(module),
-        crate::checked_report::Report::read(&native.metadata),
-        package,
-    );
+    let report = native
+        .summary
+        .has_cycles
+        .then(|| crate::checked_report::Report::read(&native.metadata))
+        .flatten();
+    let module = Module(Arc::new(module), report, package);
     Ok((engine, module))
 }
 

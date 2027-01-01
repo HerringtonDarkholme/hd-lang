@@ -8,8 +8,8 @@ use hd_base::HashMap;
 use crate::call::{HostFunc, Run};
 use crate::code::Module;
 use crate::instance::Given;
-use crate::store::{AsContext, AsContextMut, Caller};
-use crate::types::{FuncType, Val};
+use crate::store::{AsContext, AsContextMut, Caller, StoreContextMut};
+use crate::types::{FuncType, ImportType, Val};
 use crate::{Engine, Error, Extern, Func, Instance, Result};
 
 type Names<T> = HashMap<Arc<str>, HashMap<Arc<str>, Given<T>>>;
@@ -30,7 +30,46 @@ impl<T: 'static> Clone for Linker<T> {
     }
 }
 
+/// A boxed synchronous host callback for [`DirectImport::SyncFunc`].
+pub type SyncHostFn<T> = Box<dyn Fn(Caller<'_, T>, &[Val], &mut [Val]) -> Result<()> + Send + Sync>;
+
+/// A single resolved import passed directly to [`Linker::instantiate_direct`]
+/// without populating intermediate hash tables.
+pub enum DirectImport<T: 'static> {
+    Extern(Extern),
+    SyncFunc(FuncType, SyncHostFn<T>),
+}
+
 impl<T: 'static> Linker<T> {
+    /// Instantiates `module` by resolving each import directly in module order,
+    /// avoiding `Linker`'s nested hash maps and string-key allocations for
+    /// single-shot non-durable runs.
+    ///
+    /// cost: O(module imports), zero hash tables.
+    pub fn instantiate_direct(
+        mut store: impl AsContextMut<Data = T>,
+        module: &Module,
+        mut resolve: impl FnMut(&mut StoreContextMut<'_, T>, ImportType<'_>) -> Result<DirectImport<T>>,
+    ) -> Result<Instance> {
+        let mut given = Vec::with_capacity(module.imports().len());
+        let mut ctx = store.as_context_mut();
+        for import in module.imports() {
+            let item = match resolve(&mut ctx, import)? {
+                DirectImport::Extern(ext) => Given::Extern(ext),
+                DirectImport::SyncFunc(ty, func) => Given::Host(Arc::new(HostFunc {
+                    ty,
+                    run: Run::Sync(func),
+                })),
+            };
+            given.push(item);
+        }
+        let (instance, start) = Instance::make(ctx.0, module, &given)?;
+        if let Some(start) = start {
+            start.call(store, &[], &mut [])?;
+        }
+        Ok(instance)
+    }
+
     #[must_use]
     pub fn new(engine: &Engine) -> Linker<T> {
         Linker {

@@ -521,13 +521,6 @@
           end
         end
       else
-        local.get $t9
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $t9
-          call $retain
-        end
         local.get $t0
         i64.const 0
         i64.store $heap
@@ -549,13 +542,6 @@
         local.get $t9
         local.get $t8
         call $"impl FoldHasher.write_long_str"
-        local.get $t9
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $t9
-          call $rt:release_ref
-        end
         local.get $t0
         i64.load $heap offset=8
         local.get $t0
@@ -1024,13 +1010,6 @@
               end
             end
           else
-            local.get $t27
-            global.get $heap_floor
-            i32.ge_u
-            if
-              local.get $t27
-              call $retain
-            end
             local.get $t0
             i64.const 0
             i64.store $heap offset=40
@@ -1052,13 +1031,6 @@
             local.get $t27
             local.get $t26
             call $"impl FoldHasher.write_long_str"
-            local.get $t27
-            global.get $heap_floor
-            i32.ge_u
-            if
-              local.get $t27
-              call $rt:release_ref
-            end
             local.get $t0
             i64.load $heap offset=48
             local.get $t0
@@ -1584,13 +1556,6 @@
                 end
               end
             else
-              local.get $t1
-              global.get $heap_floor
-              i32.ge_u
-              if
-                local.get $t1
-                call $retain
-              end
               local.get $t0
               i64.const 0
               i64.store $heap offset=80
@@ -1612,13 +1577,6 @@
               local.get $t1
               local.get $t5
               call $"impl FoldHasher.write_long_str"
-              local.get $t1
-              global.get $heap_floor
-              i32.ge_u
-              if
-                local.get $t1
-                call $rt:release_ref
-              end
               local.get $t0
               i64.load $heap offset=88
               local.get $t0
@@ -2954,13 +2912,6 @@
           end
         end
       else
-        local.get $t8
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $t8
-          call $retain
-        end
         local.get $t0
         i64.const 0
         i64.store $heap offset=32
@@ -2982,13 +2933,6 @@
         local.get $t8
         local.get $t6
         call $"impl FoldHasher.write_long_str"
-        local.get $t8
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $t8
-          call $rt:release_ref
-        end
         local.get $t0
         i64.load $heap offset=40
         local.get $t0
@@ -3457,13 +3401,6 @@
               end
             end
           else
-            local.get $t28
-            global.get $heap_floor
-            i32.ge_u
-            if
-              local.get $t28
-              call $retain
-            end
             local.get $t0
             i64.const 0
             i64.store $heap offset=72
@@ -3485,13 +3422,6 @@
             local.get $t28
             local.get $t27
             call $"impl FoldHasher.write_long_str"
-            local.get $t28
-            global.get $heap_floor
-            i32.ge_u
-            if
-              local.get $t28
-              call $rt:release_ref
-            end
             local.get $t0
             i64.load $heap offset=80
             local.get $t0
@@ -4017,13 +3947,6 @@
                 end
               end
             else
-              local.get $t22
-              global.get $heap_floor
-              i32.ge_u
-              if
-                local.get $t22
-                call $retain
-              end
               local.get $t0
               i64.const 0
               i64.store $heap offset=112
@@ -4045,13 +3968,6 @@
               local.get $t22
               local.get $t9
               call $"impl FoldHasher.write_long_str"
-              local.get $t22
-              global.get $heap_floor
-              i32.ge_u
-              if
-                local.get $t22
-                call $rt:release_ref
-              end
               local.get $t0
               i64.load $heap offset=120
               local.get $t0

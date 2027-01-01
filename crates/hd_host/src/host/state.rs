@@ -113,6 +113,8 @@ pub struct Host {
     /// resolve under (`fs::sandbox`).
     pub(crate) sandbox: crate::fs::Sandbox,
     pub(crate) noticed: HashSet<String>,
+    /// The providers of `Http`, `HttpServer` and `Net`, if the run has them.
+    pub(crate) network: crate::Network,
     pub(crate) net: net::Client,
     pub(crate) server: crate::server::provider::State,
     deadline: Option<Instant>,
@@ -222,6 +224,7 @@ pub(crate) struct StepHost {
     deadlines: (Option<Instant>, Option<Instant>),
     interrupt: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     c_libraries: std::sync::Arc<[crate::native::c::Library]>,
+    network: crate::Network,
     process_cwd: Option<std::path::PathBuf>,
     #[cfg(feature = "compiler")]
     environment: Option<crate::test_engine::TestEnvironment>,
@@ -241,7 +244,14 @@ impl StepHost {
             err: Box::new(std::io::sink()),
             input: None,
         };
-        let mut host = Host::new(closed, self.args, self.program, self.grants, None);
+        let mut host = Host::new(
+            closed,
+            self.args,
+            self.program,
+            self.grants,
+            None,
+            self.network,
+        );
         host.output = self.output;
         (host.deadline, host.base_deadline) = self.deadlines;
         host.interrupt = self.interrupt;
@@ -264,6 +274,12 @@ impl StepHost {
 #[allow(unsafe_code)]
 unsafe impl Send for Host {}
 
+fn empty_c_libraries() -> std::sync::Arc<[crate::native::c::Library]> {
+    static EMPTY: std::sync::OnceLock<std::sync::Arc<[crate::native::c::Library]>> =
+        std::sync::OnceLock::new();
+    std::sync::Arc::clone(EMPTY.get_or_init(|| std::sync::Arc::from(Vec::new())))
+}
+
 impl Host {
     #[must_use]
     pub fn new(
@@ -272,6 +288,7 @@ impl Host {
         program: String,
         grants: Grants,
         wall_ms: Option<u64>,
+        network: crate::Network,
     ) -> Host {
         let time_limit = wall_ms.map(Duration::from_millis);
         let deadline = time_limit.and_then(|limit| Instant::now().checked_add(limit));
@@ -288,12 +305,13 @@ impl Host {
             grants,
             sandbox: crate::fs::Sandbox::default(),
             noticed: HashSet::default(),
+            network,
             net: net::Client::default(),
             server: crate::server::provider::State::default(),
             deadline,
             fixture: crate::profiles::State::default(),
             natives: Vec::new(),
-            c_libraries: std::sync::Arc::from(Vec::new()),
+            c_libraries: empty_c_libraries(),
             c_providers: Vec::new(),
             c_handles: Vec::new(),
             c_heap: None,
@@ -337,7 +355,14 @@ impl Host {
             err: Box::new(std::io::sink()),
             input: None,
         };
-        Host::new(io, Vec::new(), String::new(), Grants::default(), None)
+        Host::new(
+            io,
+            Vec::new(),
+            String::new(),
+            Grants::default(),
+            None,
+            crate::Network::NONE,
+        )
     }
 
     /// Readies this host for a new store, as a session's rebuild makes one:
@@ -443,6 +468,7 @@ impl Host {
             deadlines: (self.deadline, self.base_deadline),
             interrupt: self.interrupt.clone(),
             c_libraries: std::sync::Arc::clone(&self.c_libraries),
+            network: self.network,
             process_cwd: self.process_cwd.clone(),
             #[cfg(feature = "compiler")]
             environment: self.environment.clone(),

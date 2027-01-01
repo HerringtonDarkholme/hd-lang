@@ -7,16 +7,17 @@
 //! place in the module again on each compile. It also keeps what the last
 //! module was linked of, so one that did not change is not even translated.
 //!
-//! - **One pack per module.** A file per function costs more to publish and
+//! - **One pack per program.** A file per function costs more to publish and
 //!   open than most functions take to compile. So one `clpack` entry holds
-//!   every function of one module, keyed by the module's bytes and by the
-//!   engine's version and settings
-//!   (`Engine::precompile_compatibility_hash`). Inside a pack, the engine's
-//!   key finds each function. A module that changed misses whole unless the
-//!   caller supplies a stable artifact identity.
-//! - **Test programs** use one pack per package and test chunk. The
-//!   identity selects a set of candidates only: the engine's key says on
-//!   every edit whether the code is a function's.
+//!   every function of one program, keyed by what names it over its edits and
+//!   by the engine's version and settings
+//!   (`Engine::precompile_compatibility_hash`): a run's sources and entry, a
+//!   `.wasm` file's path, a test's package and chunk. The name selects a set
+//!   of candidates only: the engine's key says on every edit whether the code
+//!   is a function's. rustc's reuse of a codegen unit by its name and
+//!   fingerprint does the same, for a unit of many functions.
+//! - **A module that nothing names**, such as a REPL input, has a pack of its
+//!   own bytes, which an edit misses whole.
 //! - **A release artifact's pack** ([`precompile_with`], #2826) is keyed
 //!   by the artifact instead, its output path, so an edit's rebuild finds
 //!   the pack of the build before and compiles only the functions that
@@ -126,6 +127,7 @@ static INSTALLED: Mutex<Installed> = Mutex::new(Installed {
 
 static HITS: AtomicU64 = AtomicU64::new(0);
 static COMPILED: AtomicU64 = AtomicU64::new(0);
+static TRANSLATED: AtomicU64 = AtomicU64::new(0);
 
 /// Keeps the code cache installed; the last one to drop removes it.
 #[must_use = "the code cache stays installed only while this lives"]
@@ -209,6 +211,8 @@ pub struct CodeCacheStats {
     pub hits: u64,
     /// Functions compiled while a pack was open.
     pub compiled: u64,
+    /// Functions whose input of QBE was made, to look for them in a pack.
+    pub translated: u64,
 }
 
 /// The code cache's counts so far in this process.
@@ -217,6 +221,7 @@ pub fn code_cache_stats() -> CodeCacheStats {
     CodeCacheStats {
         hits: HITS.load(Ordering::Relaxed),
         compiled: COMPILED.load(Ordering::Relaxed),
+        translated: TRANSLATED.load(Ordering::Relaxed),
     }
 }
 
@@ -246,40 +251,41 @@ fn pack_key(domain: &str, salt: Hash128, wasm: &[u8]) -> Hash128 {
     h.finish()
 }
 
-/// Compiles `wasm` on `engine`, with the installed store's pack of the module.
+/// Compiles `wasm` on `engine`, with the installed store's pack of `program`,
+/// or of these very bytes when nothing names the program.
 pub(crate) fn compile(
     engine: &hd_engine::Engine,
+    program: Option<Hash128>,
     wasm: &[u8],
 ) -> hd_engine::Result<hd_engine::Module> {
-    match installed() {
-        Some(packs) => compile_with(&*packs, engine, wasm).0,
-        None => compile_module(engine, wasm, None),
-    }
+    let Some(packs) = installed() else {
+        return compile_module(engine, wasm, None);
+    };
+    let (module, stats) = compile_with(&*packs, engine, program, wasm);
+    drop(hd_base::trace::span("phase", || {
+        let CodeCacheStats {
+            hits,
+            compiled,
+            translated,
+        } = stats;
+        format!("native: compiled {compiled}, reused {hits}, translated {translated}")
+    }));
+    module
 }
 
-/// [`compile`] over `packs`, with this compile's counts.
+/// [`compile`] over `packs`, with this compile's counts. `program` has no say
+/// in whether a function hits: it only says where to look.
 pub fn compile_with(
     packs: &dyn Packs,
     engine: &hd_engine::Engine,
+    program: Option<Hash128>,
     wasm: &[u8],
 ) -> (hd_engine::Result<hd_engine::Module>, CodeCacheStats) {
     let salt = salt(engine);
-    let key = pack_key("clpack", salt, wasm);
-    with_pack(packs, key, salt, |pack| {
-        compile_module(engine, wasm, Some(pack))
-    })
-}
-
-/// Like a release rebuild, use the previous test program's pack even
-/// after an edit. The pack name has no say in whether a function hits.
-pub fn compile_test_with(
-    packs: &dyn Packs,
-    engine: &hd_engine::Engine,
-    program: Hash128,
-    wasm: &[u8],
-) -> (hd_engine::Result<hd_engine::Module>, CodeCacheStats) {
-    let salt = salt(engine);
-    let key = pack_key("test-program", salt, &program.0.to_le_bytes());
+    let key = match program {
+        Some(program) => pack_key("program", salt, &program.0.to_le_bytes()),
+        None => pack_key("clpack", salt, wasm),
+    };
     with_pack(packs, key, salt, |pack| {
         compile_module(engine, wasm, Some(pack))
     })
@@ -315,6 +321,7 @@ fn with_pack<T>(
     let compiled = compile(&mut pack);
     HITS.fetch_add(pack.stats.hits, Ordering::Relaxed);
     COMPILED.fetch_add(pack.stats.compiled, Ordering::Relaxed);
+    TRANSLATED.fetch_add(pack.stats.translated, Ordering::Relaxed);
     if compiled.is_ok() && pack.dirty {
         packs.write(&key, &pack.encode(key, salt));
     }
@@ -360,7 +367,7 @@ pub fn compile_image_with(
     if let Some(module) = loaded {
         return (Ok(module), CodeCacheStats::default());
     }
-    let (compiled, stats) = compile_with(packs, engine, wasm);
+    let (compiled, stats) = compile_with(packs, engine, None, wasm);
     if let Ok(Ok(image)) = compiled.as_ref().map(hd_engine::Module::serialize) {
         let sections = [(IMAGE, 1, &image[..])];
         packs.write(
@@ -425,6 +432,10 @@ impl hd_engine::CodeStore for Pack {
                 idle: 0,
             },
         );
+    }
+
+    fn translated(&mut self, functions: usize) {
+        self.stats.translated += functions as u64;
     }
 
     fn last(&self) -> Option<&[u8]> {

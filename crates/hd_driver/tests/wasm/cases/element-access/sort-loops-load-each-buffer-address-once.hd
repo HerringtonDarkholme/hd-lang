@@ -1,11 +1,12 @@
 # @dump: wat
 # @build: v8 release
-# @helpers: std/collections.sort/drift_partition std/collections.sort/drift_merge
+# @helpers: std/collections.sort/drift_partition_below std/collections.sort/drift_merge
 # expected: raw stores are unscoped effects for borrowed headers, so the
 # kernel reads each element and scratch base into a local once, before
 # its loop; no loop reloads one through `&DriftStorage` or `&Buffer`.
-# Each comparison is a value: the partition picks its slot and the merge
-# its source with a `select`, and steps its cursors by the comparison,
-# with no branch on it (#3030).
+# Each comparison is a value, with no branch on it: the partition stores an
+# element at the end of both groups and steps the left one by the comparison,
+# and the merge picks its source with a `select` and steps its cursors by the
+# comparison (#3030).
 fn run(xs: &mut List[u32]) -> void:
     xs.sort()

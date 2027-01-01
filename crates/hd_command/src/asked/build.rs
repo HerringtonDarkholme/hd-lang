@@ -19,6 +19,9 @@ use hd_base::wire::{Reader, Writer};
 use hd_cache::CacheStore;
 use hd_driver::diagnostics::{Diag, encode};
 use hd_driver::{BuildProfile, CachePlace, Goal, HostTargets, OptLevel, WasmFeatures};
+use hd_project::SourceSet as _;
+#[cfg(feature = "native")]
+use hd_run::artifact::Image;
 use hd_run::artifact::Native;
 
 use super::{cache_put, flag, maybe_place, number, put_text, text, whole};
@@ -36,6 +39,13 @@ pub(crate) struct Module {
     pub(crate) native: Option<Native>,
     /// The key that its native image gets.
     key: Hash128,
+    /// What names the program over its edits: where its sources or its file
+    /// are. None for one that a durable run or another process handed over.
+    #[cfg_attr(
+        not(feature = "native"),
+        expect(dead_code, reason = "Node keeps its own code")
+    )]
+    pub(crate) program: Option<Hash128>,
 }
 
 impl Module {
@@ -45,6 +55,7 @@ impl Module {
             linked: false,
             native: None,
             key: Hash128(0),
+            program: None,
         }
     }
 
@@ -54,6 +65,17 @@ impl Module {
             linked: false,
             key: native.key,
             native: Some(native),
+            program: None,
+        }
+    }
+
+    /// What an engine runs of it.
+    #[cfg(feature = "native")]
+    pub(crate) fn image(&self) -> Image<'_> {
+        match &self.native {
+            Some(native) => Image::Native(native),
+            None if self.linked => Image::Linked(&self.wasm),
+            None => Image::Wasm(&self.wasm),
         }
     }
 
@@ -368,12 +390,24 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
         let module = Module {
             key: key.unwrap_or(Hash128(0)),
             linked: true,
+            program: name_of(&program, settings),
             ..Module::wasm(wasm)
         };
         describe(&mut out, module, text.as_deref(), c_tables, None);
     }
     crate::publish_last(store);
     Ok(out.bytes)
+}
+
+/// What names a build of `program` over its edits: where its sources are, its
+/// entry and its pipeline.
+fn name_of(program: &Program, (profile, pipeline): (BuildProfile, Pipeline)) -> Option<Hash128> {
+    let mut name = hd_base::StableHasher::new("run");
+    name.hash(program.sources.identity()?);
+    name.str(&program.entry);
+    name.u64(u64::from(profile == BuildProfile::Release));
+    name.u64(u64::from(pipeline.level == OptLevel::Dev));
+    Some(name.finish())
 }
 
 /// Keeps `module` and says its number, whether it is an image, and what it
@@ -551,8 +585,16 @@ fn prebuilt_open(path: &Path, image: bool) -> Vec<u8> {
     let module = if image {
         Native::open(path).map(Module::native)
     } else {
+        let program = hd_run::canonicalize(path).ok().map(|path| {
+            let mut name = hd_base::StableHasher::new("file");
+            name.bytes(path.as_os_str().as_encoded_bytes());
+            name.finish()
+        });
         std::fs::read(path)
-            .map(Module::wasm)
+            .map(|wasm| Module {
+                program,
+                ..Module::wasm(wasm)
+            })
             .map_err(|e| e.to_string())
     };
     let mut out = Writer::default();
