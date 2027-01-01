@@ -104,7 +104,7 @@ fn build(parts: &List[string]) -> string:
 >   %58 = Block - : *mut StringBuilder
 >   %59 = Scope %58 [] : *mut StringBuilder
 >   %60 = Store [$1] %59 : ()
->   %293 = Block %290 : string
+>   %292 = Block %289 : string
     for p in parts:
 >   %61 = Read borrow [$0] : &List[string]
 >   %62 = Store [$11] %61 : ()
@@ -334,13 +334,12 @@ fn build(parts: &List[string]) -> string:
 >   %270 = Scope %269 [] : ()
 >   %271 = LoanClose %190 : ()
     sb.build()
->   %286 = Read move [$1] : *mut StringBuilder
->   %287 = Intrinsic Empty [] : ()
->   %288 = LoanBegin %286 #0 : ()
->   %289 = LoanBegin %286 #2 : ()
->   %290 = Call std/text/impl StringBuilder.build[] (%286) : string
->   %291 = LoanClose %288 : ()
->   %292 = Drop [%286] : ()
+>   %286 = Read borrow [$1] : *mut StringBuilder
+>   %287 = LoanBegin %286 #0 : ()
+>   %288 = LoanBegin %286 #2 : ()
+>   %289 = Call std/text/impl StringBuilder.build[] (%286) : string
+>   %290 = LoanClose %287 : ()
+>   %291 = Drop [$1] : ()
 >   storage sub 0: $15 cell
 >   summary kept [] writes
 

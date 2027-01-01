@@ -18,7 +18,7 @@ fn temp_ref(s: string) -> usize:
 fn new_mut(s: string, t: string) -> usize:
     m := &mut Named { name: s }
 > app/main/new_mut
->   release string (last use)
+>   release app.main.Named [name.0] (last use)
     m.name = t
 >   release string (overwritten)
     m.name.len()

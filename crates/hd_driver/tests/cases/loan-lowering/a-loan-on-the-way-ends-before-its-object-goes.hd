@@ -1,0 +1,21 @@
+# @dump: own stdout
+# @build: native release
+struct Files:
+    names: List[string]
+
+impl Files:
+    fn look!(&self, name: string) -> bool:
+        self.names.contains(&name)
+
+struct World:
+    files: *mut Files
+
+fn exists!(w: *mut World, name: string) -> bool:
+    w.files.look!(name)
+
+fn clean!(w: *mut World) -> bool:
+    !exists!(w, "a") && !exists!(w, "b")
+
+pub fn main!() -> void $ Console:
+    w := box(World { files: box(Files { names: ["c"] }) })
+    println("${clean!(w)}")

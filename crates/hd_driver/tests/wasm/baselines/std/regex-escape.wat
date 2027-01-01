@@ -354,17 +354,15 @@
     i32.const 0
     local.set $t6
     local.get $t1
+    call $"impl StringBuilder.build"
     local.set $t9
+    local.set $t5
+    local.get $t1
+    call $rt:release_known
     i32.const 0
     local.set $t1
-    local.get $t9
-    call $"impl StringBuilder.build"
-    local.set $t5
-    local.set $t1
-    local.get $t9
-    call $rt:release_known
-    local.get $t1
     local.get $t5
+    local.get $t9
     local.get $t0
     i32.const 40
     i32.add

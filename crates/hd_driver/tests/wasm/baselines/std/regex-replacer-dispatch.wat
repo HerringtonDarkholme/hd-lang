@@ -30,7 +30,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 23 funcref))
-  (func $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]" (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t1 i32) (param $t8 i32) (result i32 i32) (local $t18 i32) (local $t11 i32) (local $t7 i32) (local $t6 i32) (local $t9 i32) (local $t10 i32) (local $t15 i32) (local $t16 i32) (local $t14 i32) (local $t17 i32) (local $t0 i32) (local $t12 i32) (local $t13 i32) (local $t5 i64)
+  (func $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]" (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t1 i32) (param $t8 i32) (result i32 i32) (local $t18 i32) (local $t11 i32) (local $t6 i32) (local $t7 i32) (local $t9 i32) (local $t10 i32) (local $t15 i32) (local $t16 i32) (local $t14 i32) (local $t17 i32) (local $t0 i32) (local $t12 i32) (local $t13 i32) (local $t5 i64)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -646,11 +646,11 @@
       local.get $t7
       i32.const 0
       i32.store $heap offset=84
-      local.tee $t16
+      local.tee $t14
       global.get $heap_floor
       i32.ge_u
       if
-        local.get $t16
+        local.get $t14
         call $rt:release_ref
       end
       local.get $t7
@@ -667,13 +667,13 @@
         end
       end
       local.get $t11
-      local.tee $t16
+      local.tee $t14
       if
-        local.get $t16
+        local.get $t14
         global.get $heap_floor
         i32.ge_u
         if
-          local.get $t16
+          local.get $t14
           call $rt:release_ref
         end
       end
@@ -1342,11 +1342,11 @@
       local.get $t9
       i32.const 0
       i32.store $heap offset=84
-      local.tee $t17
+      local.tee $t15
       global.get $heap_floor
       i32.ge_u
       if
-        local.get $t17
+        local.get $t15
         call $rt:release_ref
       end
       local.get $t9
@@ -1363,13 +1363,13 @@
         end
       end
       local.get $t7
-      local.tee $t17
+      local.tee $t15
       if
-        local.get $t17
+        local.get $t15
         global.get $heap_floor
         i32.ge_u
         if
-          local.get $t17
+          local.get $t15
           call $rt:release_ref
         end
       end

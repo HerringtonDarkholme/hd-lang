@@ -50,20 +50,20 @@
     i32.add
     call $"impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, i64]"
     local.tee $counts
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $word.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $word.0
-      call $rt:release_ref
-    end
     local.get $counts
     i64.load $heap
     local.get $t1
     i64.add
     i64.store $heap
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $counts
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $counts
+      call $rt:release_ref
+    end
     local.get $t0
     i32.const 16
     i32.add
@@ -629,15 +629,6 @@
     i32.add
     call $"impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, string]"
     local.tee $words
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $key.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $key.0
-      call $rt:release_ref
-    end
     local.get $words
     i32.load $heap
     local.get $words
@@ -650,6 +641,15 @@
     local.get $words
     local.get $key.0
     i32.store $heap offset=4
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $words
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $words
+      call $rt:release_ref
+    end
     local.get $t0
     i32.const 16
     i32.add
@@ -3227,20 +3227,20 @@
     i32.add
     call $"impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, i64]"
     local.tee $counts
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $word.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $word.0
-      call $rt:release_ref
-    end
     local.get $counts
     i64.load $heap
     i64.const 1
     i64.add
     i64.store $heap
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $counts
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $counts
+      call $rt:release_ref
+    end
     local.get $t0
     i32.const 16
     i32.add
