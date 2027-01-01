@@ -356,3 +356,10 @@ pub fn host_idle(_watch: i32) -> i64:
 @intrinsic("host_child")
 pub fn host_child(_process: i32, _runs: bool) -> void:
     panic("intrinsic")
+
+## Has the host look up `name` on a thread of its own, since C's `getaddrinfo` waits with
+## its thread. It writes the addresses to the open file `to`, which it closes in the end.
+## Only [`std.rt.names`] calls it.
+@intrinsic("host_names")
+pub fn host_names(_name: string, _to: i32) -> void:
+    panic("intrinsic")

@@ -174,6 +174,7 @@ pub let INTRINSICS: Map[string, List[string]] = {
     "simd_with_lane": ["0 Simd usize _ -> Simd", "0 Mask usize bool -> Mask"],
     "host_child": ["0 i32 bool -> void"],
     "host_idle": ["0 i32 -> i64"],
+    "host_names": ["0 string i32 -> void"],
     "host_scope": ["0 string -> string"],
     "snapshot_update": ["0 string -> bool"],
     "step_foreign": ["1 -> string"],

@@ -785,6 +785,8 @@ pub let RUNTIME_IMPORTS: List[string] = [
     # What such a program says of a child process that it starts itself
     # (`lib/std/rt/process.hd`).
     "child",
+    # A name that it looks up (`lib/std/rt/names.hd`).
+    "names",
 ]
 
 ## The host primitives, imports of module `hd:prim`: the std intrinsics whose

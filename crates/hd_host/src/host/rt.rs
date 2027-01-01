@@ -76,6 +76,16 @@ pub(super) fn rt(
             caller.data_mut().own_child(process, runs)?;
             Ret::void()
         }
+        Rt::Names => {
+            let name = text(caller, params, 0)?;
+            let to = i32::try_from(int_arg(params, 2)?).unwrap_or(-1);
+            // No program looks one up itself on Windows (`Host::scope`).
+            #[cfg(unix)]
+            super::names::look_up(name, to);
+            #[cfg(not(unix))]
+            let _ = (name, to);
+            Ret::void()
+        }
         // A read-only host fact, independent of grants or environment.
         Rt::PathIsWindows => Ret::int(i64::from(cfg!(windows))),
         // The run's map hash key: 64 random bits. The instance asks once

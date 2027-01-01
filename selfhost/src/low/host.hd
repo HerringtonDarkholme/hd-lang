@@ -35,6 +35,11 @@ pub fn run(l: &mut Lower, i: u32, key: &string, args: &List[u32]) -> Result[List
             process := l.one(args[0])?
             runs := l.one(args[1])?
             l.given(import("child", [I32, I32], []), &[], &[process, runs])
+        "host_names" =>
+            # Only a program on the system's memory calls it, whose text is there.
+            let mut given = l.values(args[0])?
+            given.push(l.one(args[1])?)
+            l.given(import("names", [I64, I64, I32], []), &[], &given)
         "step_foreign" =>
             let mut row: List[u32] = []
             pass_row(l, &mut row, i)?

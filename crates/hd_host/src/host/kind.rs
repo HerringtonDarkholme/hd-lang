@@ -46,6 +46,8 @@ pub(crate) enum Rt {
     /// What a native program says of a child process that it starts itself
     /// (`process::own::Children`).
     Child,
+    /// A name that a native program looks up itself (`names::look_up`).
+    Names,
     /// Whether this host runs a step in an instance of its own.
     StepMode,
     /// A step's run in an instance of its own: its `.start`, or its
@@ -121,7 +123,8 @@ impl Kind {
                 | Rt::ThreadWatch { .. }
                 | Rt::StepMode
                 | Rt::Idle
-                | Rt::Child,
+                | Rt::Child
+                | Rt::Names,
             ) => Record::Skip,
             Self::Rt(Rt::Step { finish: true }) => Record::Finish,
             Self::Rt(Rt::Block) => Record::Block,
@@ -192,9 +195,9 @@ impl Kind {
                 Output::Int => int_or_native_buf(),
             },
             Self::Host { finish: true, .. } => int_or_native_buf(),
-            Self::Rt(Rt::Abort | Rt::Stderr | Rt::Stdout | Rt::Panic | Rt::Fact | Rt::Child) => {
-                results.is_empty()
-            }
+            Self::Rt(
+                Rt::Abort | Rt::Stderr | Rt::Stdout | Rt::Panic | Rt::Fact | Rt::Child | Rt::Names,
+            ) => results.is_empty(),
             Self::Rt(Rt::ThreadWatch { finish: false } | Rt::Step { finish: false }) => pair(),
             Self::Fixture { method, finish } if !finish && method.is_waiting() => pair(),
             Self::Fixture { .. } => int_or_native_buf(),
@@ -317,7 +320,7 @@ impl Kind {
 
 /// The imports no host trait owns (`rt.rs`).
 #[rustfmt::skip]
-const RUNTIME: [(&str, &str, Kind); 21] = [
+const RUNTIME: [(&str, &str, Kind); 22] = [
     ("hd:rt", "block", Kind::Rt(Rt::Block)),
     ("hd:rt", "abort", Kind::Rt(Rt::Abort)),
     ("hd:rt", "stderr", Kind::Rt(Rt::Stderr)),
@@ -335,6 +338,7 @@ const RUNTIME: [(&str, &str, Kind); 21] = [
     ("hd:rt", "step.finish", Kind::Rt(Rt::Step { finish: true })),
     ("hd:rt", "idle", Kind::Rt(Rt::Idle)),
     ("hd:rt", "child", Kind::Rt(Rt::Child)),
+    ("hd:rt", "names", Kind::Rt(Rt::Names)),
     ("hd:prim", "string_lower", Kind::Prim(Prim::Lower)),
     ("hd:prim", "string_upper", Kind::Prim(Prim::Upper)),
     ("hd:prim", "snapshot_update", Kind::Prim(Prim::SnapshotUpdate)),

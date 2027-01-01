@@ -118,7 +118,7 @@ pub fn intrinsic(
             em.code.i32(if em.link.on(THREADS): 1 else: 0)
             em.store(i)?
         return .Ok(())
-    if c_function(key).is_some() || key == "host_idle" || key == "host_child":
+    if c_function(key).is_some() || key == "host_idle" || key == "host_child" || key == "host_names":
         # No Wasm has C's functions, or waits by them: std asks `mem_is_os` first.
         em.code.panic("panic: a C function outside a native program")
         return em.store(i)

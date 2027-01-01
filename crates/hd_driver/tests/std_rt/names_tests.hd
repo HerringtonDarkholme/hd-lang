@@ -1,0 +1,41 @@
+# The hd tests of std.rt.names: names that the host looks up beside a native program.
+# `HD_CONFORMANCE_ENGINE=native HD_CONFORMANCE_ONLY=std/rt_tests/names_tests.hd`.
+use std.ip_internal.ip_text
+use std.rt.memory.is_os_memory
+use std.rt.names.{ask_names, read_names}
+use std.rt.stream.{read_more, waiting}
+use std.rt.sys.{WINDOWS, platform}
+use std.testing.{assert, assert_equal}
+
+fn has_names() -> bool:
+    is_os_memory() && platform() != WINDOWS
+
+fn found(name: string) -> List[string]:
+    source := ask_names(name).unwrap()
+    # No task waits here, so the read does.
+    waiting(source.file)
+    let mut answer: List[u8] = []
+    while read_more(source.file, &mut answer) > 0:
+        pass
+    source.close()
+    [for address in &read_names(&answer) => ip_text(address)]
+
+tests:
+    it("gives the addresses of a name, and none of an unknown one"):
+        if has_names():
+            here := found("localhost")
+            assert(here.contains(&"127.0.0.1") || here.contains(&"::1"), debug(here))
+            assert_equal(found("no-such-name.invalid"), [])
+            assert_equal(found(""), [])
+
+    it("gives up a lookup at any time"):
+        if has_names():
+            let mut files: List[i32] = []
+            for k in 0..200:
+                source := ask_names("localhost").unwrap()
+                files.push(source.file)
+                source.close()
+            # Each pipe was closed before the next one was made, at the same numbers.
+            files.sort()
+            assert(files[199] < files[0] + 200, debug(files))
+            assert(!found("localhost").is_empty())

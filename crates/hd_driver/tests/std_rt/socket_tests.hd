@@ -142,6 +142,17 @@ tests:
         assert(!HostGrant::new([]).covers("db", 80))
         assert(HostGrant::new(["a:1", "b:+2", "b:3"]).covers("b", 3))
 
+    it("covers a lookup by an entry's host, whatever its port"):
+        for (entry, host, covered) in [
+            ("db:5432", "DB", true),
+            ("*.example.com:443", "a.example.com", true),
+            ("*.example.com", "example.com", false),
+            ("db:http", "db", false),
+            ("[::1]:80", "::1", true),
+            ("db", "other", false),
+        ]:
+            assert_equal(HostGrant::new([entry]).covers_name(host), covered, "$entry $host")
+
     it("connects, sends and ends a stream, and never waits"):
         if !has_sockets():
             return

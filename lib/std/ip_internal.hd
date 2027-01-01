@@ -189,13 +189,23 @@ impl HostGrant:
         for (entry, only) in &self.entries:
             if only.is_some_and(fn(at): at != port):
                 continue
-            if entry == asked:
+            if host_matches(entry, asked):
                 return true
-            for suffix in entry.strip_prefix("*"):
-                # A name before the dot, which the suffix begins with.
-                if suffix.starts_with(".") && asked.len() > suffix.len() && asked.ends_with(suffix):
-                    return true
         false
+
+    ## Whether an entry covers a lookup of `host`, whatever port it gives.
+    pub fn covers_name(&self, host: string) -> bool:
+        asked := host.to_ascii_lowercase()
+        self.entries.iter().any(fn(e): host_matches(e._0, asked))
+
+# Whether the entry's host `entry` is `asked`, or a `*.suffix` of it.
+fn host_matches(entry: string, asked: string) -> bool:
+    if entry == asked:
+        return true
+    let .Some(suffix) = entry.strip_prefix("*") else:
+        return false
+    # A name before the dot, which the suffix begins with.
+    suffix.starts_with(".") && asked.len() > suffix.len() && asked.ends_with(suffix)
 
 # An entry's host, and what it has for a port.
 fn host_part(entry: string) -> (string, string?):

@@ -52,20 +52,20 @@ use std.task.TimedOut
 use std.format.DebugWriter
 use std.ip_internal.{HostGrant, address_text, ip_address, ip_text, ipv6, is_host, zoned}
 use std.ops.{AsyncDisposable, defer}
-use std.ready_internal.{changes_within, new_wait, shares, system_text}
+use std.ready_internal.{changes, changes_within, new_wait, shares, system_text}
 use std.rt
 use std.rt.AsSpan
 use std.rt.{
     Address,
-    Kept,
-    Ptr,
     Source,
     add_source,
+    ask_names,
     c_path,
     close_file,
     host_scope,
-    kept,
     read_list,
+    read_more,
+    read_names,
     would_block,
 }
 use std.time.{Duration, ms}
@@ -1175,8 +1175,8 @@ impl Debug for ScriptedNet:
 # The compiler puts this provider before the host's in a native program
 # (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`). The program makes the calls of
 # its sockets itself, each checked against the grant that it runs with (`host_scope`),
-# and waits in `std.rt.reactor`. The host resolves names, since C's `getaddrinfo` waits
-# with its thread, and keeps the calls of a durable run, a replay and a test case.
+# and waits in `std.rt.reactor`, for a name too (`std.rt.names`). The host keeps the
+# calls of a durable run, a replay and a test case.
 #
 # Prior art: Go's `net` over its netpoller. Cost: a call that need not wait is one
 # system call, and one that waits is two and no thread.
@@ -1184,13 +1184,12 @@ fn os_net[W < Net & 'static](wire: W) -> *mut dyn Net:
     # The provider outlives this call, which the program's entry makes once.
     match host_scope("Net"):
         "" => box(wire)
-        "*" => box(OsNet { wire: kept(wire), grant: .None })
+        "*" => box(OsNet { grant: .None })
         text =>
             entries := text.slice(1, text.len()).split("\0").filter(fn(e): !e.is_empty()).collect()
-            box(OsNet { wire: kept(wire), grant: .Some(box(HostGrant::new(entries))) })
+            box(OsNet { grant: .Some(box(HostGrant::new(entries))) })
 
-struct OsNet[W]:
-    wire: Ptr[Kept[W]]
+struct OsNet:
     # `.None` for a grant with no limit.
     grant: *HostGrant?
 
@@ -1222,11 +1221,9 @@ fn attempt() -> Duration:
 fn is_link_local(address: &Address) -> bool:
     address.v6 && address.high >> 54 == 0x3FA
 
-impl[W < Net] OsNet[W]:
-    # The addresses of `host`, each with `port`, if the grant covers them. .None if the
-    # host's provider must make the call: a name for a link-local address, whose network
-    # it alone knows.
-    fn resolve!(&self, host: string, port: u16) -> Result[List[Address]?, NetError]:
+impl OsNet:
+    # The addresses of `host`, each with `port`, if the grant covers them.
+    fn resolve!(&self, host: string, port: u16) -> Result[List[Address], NetError]:
         if !is_host(&host):
             return .Err(.InvalidAddress("$host:$port"))
         for grant in self.grant:
@@ -1234,18 +1231,31 @@ impl[W < Net] OsNet[W]:
             if !grant.covers(host, port):
                 return .Err(.NotGranted("$host:$port"))
         for address in ip_address(&host):
-            return .Ok(.Some([Address { ...address, port }]))
+            return .Ok([Address { ...address, port }])
         for (address, zone) in zoned(&host):
             return match os_zone(&address, zone):
-                .Some(scope) => .Ok(.Some([Address { ...address, port, scope }]))
+                .Some(scope) => .Ok([Address { ...address, port, scope }])
                 .None => .Err(.Dns(host))
-        let mut found: List[Address] = []
-        for text in self.wire.as_mut().value.lookup!(host)?:
-            for address in ip_address(&text):
-                if is_link_local(&address):
-                    return .Ok(.None)
-                found.push(Address { ...address, port })
-        .Ok(.Some(found))
+        let mut found = os_names!(host).ok_or(NetError.Dns(host))?
+        for address in &mut found:
+            address.port = port
+        .Ok(found)
+
+# The addresses of the name `host`, or .None if the system gives none.
+fn os_names!(host: string) -> List[Address]?:
+    source := ask_names(host).ok()?
+    defer(fn() -> void: source.close())
+    let mut answer: List[u8] = []
+    while true:
+        got := read_more(source.file, &mut answer)
+        if got == 0:
+            break
+        if got == -would_block():
+            changes!(source, false)
+        else if got < 0:
+            return .None
+    found := read_names(&answer)
+    if found.is_empty(): .None else: .Some(found)
 
 # The number of the network `zone` of a literal address, as `getaddrinfo` reads it: a
 # name only where the address needs one, else a number.
@@ -1315,13 +1325,21 @@ fn os_connect!(address: Address, limit: Duration?) -> Result[*mut Source, i64]:
     done = true
     .Ok(source)
 
-impl[W < Net] Net for OsNet[W]:
+impl Net for OsNet:
     fn lookup!(&mut self, host: string) -> Result[List[string], NetError]:
-        self.wire.as_mut().value.lookup!(host)
+        if !is_host(&host):
+            return .Err(.InvalidAddress(host))
+        for grant in self.grant:
+            if !grant.covers_name(host):
+                return .Err(.NotGranted(host))
+        # An address keeps its spelling, as on Node.
+        if ip_address(&host).is_some() || zoned(&host).is_some():
+            return .Ok([host])
+        found := os_names!(host).ok_or(NetError.Dns(host))?
+        .Ok([for address in &found => ip_text(address)])
 
     fn connect!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpStream, NetError]:
-        let .Some(found) = self.resolve!(host, port)? else:
-            return self.wire.as_mut().value.connect!(host, port)
+        found := self.resolve!(host, port)?
         addresses := os_attempts(&found)
         # The first failure says why, whatever the others were.
         let failed: NetError? = .None
@@ -1337,8 +1355,7 @@ impl[W < Net] Net for OsNet[W]:
         .Err(failed.unwrap_or(.Dns(host)))
 
     fn listen!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpListener, NetError]:
-        let .Some(found) = self.resolve!(host, port)? else:
-            return self.wire.as_mut().value.listen!(host, port)
+        found := self.resolve!(host, port)?
         address := found.first().ok_or(NetError.Dns(host))?
         match os_bound(&address, true):
             .Ok(source) =>
@@ -1347,8 +1364,7 @@ impl[W < Net] Net for OsNet[W]:
             .Err(error) => .Err(os_net_error(error, "listen", .Some(address), host, port))
 
     fn bind_udp!(&mut self, host: string, port: u16) -> Result[*mut dyn UdpSocket, NetError]:
-        let .Some(found) = self.resolve!(host, port)? else:
-            return self.wire.as_mut().value.bind_udp!(host, port)
+        found := self.resolve!(host, port)?
         # A name has IPv4's address here, as on Node.
         v6 := ip_address(&host).is_some_and(fn(a): a.v6) || zoned(&host).is_some()
         address := os_of_family(&found, v6).ok_or(NetError.Dns(host))?
@@ -1360,7 +1376,7 @@ impl[W < Net] Net for OsNet[W]:
                         OsUdp {
                             state: box(OsBound { source }),
                             v6,
-                            net: OsNet { wire: self.wire, grant: self.grant },
+                            net: OsNet { grant: self.grant },
                         },
                     ),
                 )
@@ -1553,18 +1569,18 @@ impl AsyncDisposable for OsListener:
 
 # --- Datagrams ---
 
-struct OsUdp[W]:
+struct OsUdp:
     state: *mut OsBound
     v6: bool
-    net: OsNet[W]
+    net: OsNet
 
-impl[W < Net] UdpSocket for OsUdp[W]:
+impl UdpSocket for OsUdp:
     # To the first address of `host`, of the socket's family unless `host` is one.
     fn send_to!(&mut self, host: string, port: u16, bytes: List[u8]) -> Result[void, NetError]:
         state := self.state
         _ := os_open(state.source)?
         literal := ip_address(&host).is_some() || zoned(&host).is_some()
-        found := self.net.resolve!(host, port)?.unwrap_or([])
+        found := self.net.resolve!(host, port)?
         chosen := if literal: found.first() else: os_of_family(&found, self.v6)
         address := chosen.ok_or(NetError.Dns(host))?
         shares!()
@@ -1608,6 +1624,6 @@ impl[W < Net] UdpSocket for OsUdp[W]:
     fn close(&mut self) -> Result[void, NetError]:
         os_close(self.state.source)
 
-impl[W < Net] AsyncDisposable for OsUdp[W]:
+impl AsyncDisposable for OsUdp:
     fn dispose!(&mut self) -> void:
         self.state.source.close()
