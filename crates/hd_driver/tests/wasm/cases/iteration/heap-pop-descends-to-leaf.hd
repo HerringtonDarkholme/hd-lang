@@ -1,8 +1,8 @@
 # @dump: wat
 # @build: release
 # @helper: std/collections.heap/impl[T < Ord] Heap[T].pop
-# @helper: std/collections.heap/impl[T < Ord] Heap[T].pop_destination
-# expected: pop follows the larger child to a leaf with one comparison per level, then climbs back while the last element is larger (Floyd's method); all comparisons run before any slot moves.
+# @helper: std/collections.heap/fill_root
+# expected: the hole follows the larger child to a leaf with one comparison per level, then climbs back while the last element is larger (Floyd's method); each step moves one element, in the loop that compares.
 use std.collections.Heap
 
 pub fn largest(heap: &mut Heap[i64]) -> i64:
