@@ -43,11 +43,12 @@ use std.path.windows
 use std.path_windows_internal as windows_parts
 use std.mem.take
 use std.path_parts_internal.{parse_glob_component, glob_component_matches}
+use std.fs_grant_internal.{OsGrant, os_fault, os_grant, os_held, os_nul, os_path}
 use std.fs_sandbox_internal as sandbox
 use std.ready_internal.{quoted, system_text}
 use std.rt
 use std.rt.AsSpan
-use std.rt.{Kept, Ptr, host_scope, kept}
+use std.rt.{Kept, Ptr, kept}
 use std.time.Timestamp
 
 ## The ways a file system call fails.
@@ -3222,26 +3223,6 @@ impl FsWrite for MemoryFs:
 # (r-std-fs.special-file), and Windows. The compiler puts these providers before the
 # host's (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`).
 
-# What a grant lets the program reach.
-struct OsGrant:
-    # `.None` for a grant with no limit.
-    scope: sandbox.Scope? = .None
-    # Where a relative path starts, under a limit: the program cannot change it.
-    base: string = ""
-
-# The grant of `capability`, or `.None` if its calls are the host's.
-fn os_grant(capability: string) -> OsGrant?:
-    text := host_scope(capability)
-    if text == "":
-        return .None
-    if text == "*":
-        return .Some(OsGrant {})
-    entries := text.slice(1, text.len()).split("\0").filter(fn(e): !e.is_empty()).collect()
-    # With no directory to start from a relative path leads nowhere, as it does for the
-    # system: its first name is none.
-    base := rt.working_directory().map(fn(b): string::from_utf8_lossy(b)).unwrap_or("/\0")
-    .Some(OsGrant { scope: .Some(sandbox.Scope::new(&entries, false)), base })
-
 fn os_reader[W < FsRead & 'static](wire: W) -> *mut dyn FsRead:
     # The provider outlives this call, which the program's entry makes once.
     match os_grant("FsRead"):
@@ -3269,99 +3250,6 @@ struct OsWriter[W]:
     # What a file may be read by, which `copy!` and a readable file need.
     reads: OsGrant
 
-# The system's directories for the walk of a path under a limited grant.
-struct OsTree:
-    pass
-
-# `name`, whose C text is `raw`, as the file system has it.
-fn os_stored(at: &rt.Directory, raw: &rt.Buffer[u8], name: string) -> string:
-    match rt.file_stored_name(at.number, raw.at(0).address):
-        .Some(found) => string::from_utf8(found).unwrap_or(name)
-        .None => name
-
-impl sandbox.Tree[rt.Directory] for OsTree:
-    fn top(&mut self, _prefix: string) -> Result[rt.Directory, u32]:
-        rt.open_directory(.None, &rt.c_path("/")).map_err(fn(error): u32(-error))
-
-    fn straight(&mut self, names: &List[string]) -> rt.Directory?:
-        rt.file_open_straight(&rt.c_path("/${names.join("/")}"))
-
-    # Cost: one system call for a directory, and two for anything else.
-    fn look(&mut self, at: &rt.Directory, name: string) -> sandbox.Look[rt.Directory]:
-        raw := rt.c_path(name)
-        error := match rt.open_directory(.Some(at.number), &raw):
-            .Ok(opened) => return .Dir(opened, os_stored(at, &raw, name))
-            .Err(error) => error
-        # A link is no directory to an open that follows none.
-        if -error != rt.ENOTDIR && -error != rt.too_many_links():
-            return if -error == rt.ENOENT: .Missing else: .Failed(u32(-error))
-        match rt.link_target_at(at.number, raw.at(0).address):
-            .Ok(target) => .Link(string::from_utf8_lossy(target))
-            .Err(error) if -error == rt.EINVAL => .Other(os_stored(at, &raw, name))
-            .Err(error) if -error == rt.ENOENT => .Missing
-            .Err(error) => .Failed(u32(-error))
-
-# The names of an absolute path by its text alone.
-fn os_names(path: string) -> List[string]:
-    let mut names: List[string] = []
-    for name in path.split("/"):
-        if name == "..":
-            _ := names.pop()
-        else if name != "" && name != ".":
-            names.push(name)
-    names
-
-impl OsGrant:
-    # The absolute path that `path` is from the working directory.
-    fn absolute(&self, path: string) -> string:
-        if path.starts_with("/"): path else: "${self.base}/$path"
-
-    # The refusal of `path`, which leads to `names`. It has the path as the program
-    # wrote it, or where a link took that: from the working directory if it is below it.
-    fn refused(&self, path: string, names: &List[string]) -> FsError:
-        if *names == os_names(self.absolute(path)):
-            return .NotGranted(Path(path))
-        base := os_names(self.base)
-        if !names.starts_with(&base):
-            return .NotGranted(Path("/${names.join("/")}"))
-        rest := names.slice(base.len(), names.len())
-        .NotGranted(Path(if rest.is_empty(): "." else: rest.join("/")))
-
-    # Where `path`, which a limit applies to, leads under it. With `own` a refusal names
-    # a link at the last name, and not where that leads.
-    fn walk(
-        &self,
-        scope: &sandbox.Scope,
-        path: Path,
-        follow: bool,
-        what: string = "path",
-        own: bool = false,
-    ) -> Result[sandbox.Place[rt.Directory], FsError]:
-        match sandbox.reach(OsTree {}, scope, self.absolute(string(path)), follow):
-            .At(place) => .Ok(place)
-            .Refused(true, _, _) if own => .Err(.NotGranted(path))
-            .Refused(_, _, names) => .Err(self.refused(string(path), &names))
-            # A refusal wins, and no link is followed to find it: there is no such file.
-            .Invalid(_) =>
-                covered := scope.covers("", &os_names(self.absolute(string(path))))
-                .Err(if covered: os_nul(what) else: .NotGranted(path))
-
-    # The file at `path`, if the grant covers it. An operation that does not `follow`
-    # acts on the link at the last name.
-    #
-    # Cost: nothing but the path's text without a limit. Else on Linux three system calls
-    # where no directory on the way is a link, and otherwise those of each step.
-    fn place(
-        &self,
-        path: Path,
-        follow: bool = true,
-        what: string = "path",
-        own: bool = false,
-    ) -> Result[rt.Place, FsError]:
-        match &self.scope:
-            .None => .Ok(rt.Place::at(os_path(path, what)?))
-            .Some(scope) => .Ok(os_held(path, self.walk(scope, path, follow, what, own)?))
-
 # The path that the walk of `path` ended at, if a file is there.
 fn os_real(path: Path, place: sandbox.Place[rt.Directory]) -> Result[Path, FsError]:
     error := match &place.fault:
@@ -3371,34 +3259,6 @@ fn os_real(path: Path, place: sandbox.Place[rt.Directory]) -> Result[Path, FsErr
     if error != 0:
         return .Err(os_failed(error, path, "realpath"))
     .Ok(Path("/${place.names.join("/")}"))
-
-# The number of a walk's fault, as a system call has it.
-fn os_fault(fault: &sandbox.Fault) -> i64:
-    match fault:
-        .NotFound => -rt.ENOENT
-        .NotADirectory => -rt.ENOTDIR
-        .TooManyLinks => -rt.too_many_links()
-        .System(code) => -i64(code)
-
-# The place of a file for the system's calls. The walk of `path` ended at it.
-fn os_held(path: Path, place: sandbox.Place[rt.Directory]) -> rt.Place:
-    # The system has no file at the empty path, whatever the directory.
-    if string(path).is_empty():
-        return rt.Place::nowhere(-rt.ENOENT)
-    match &place.fault:
-        .Some(fault) => return rt.Place::nowhere(os_fault(&fault))
-        .None => pass
-    # A directory on the way to it is missing.
-    if place.tail > 1:
-        return rt.Place::nowhere(-rt.ENOENT)
-    match (place.holder, place.opened, place.names.last()):
-        (.Some(holder), _, .Some(name)) => rt.Place::below(holder, name)
-        # The top itself.
-        (_, .Some(top), _) => rt.Place::below(top, ".")
-        _ => rt.Place::nowhere(-rt.ENOENT)
-
-fn os_nul(what: string) -> FsError:
-    .Other("$what contains a NUL byte")
 
 # A path as a message quotes it.
 fn os_quoted(path: Path) -> string:
@@ -3433,13 +3293,6 @@ fn os_io_error(error: i64, message: string) -> IoError:
 
 fn os_io(got: i64) -> Result[void, IoError]:
     if got < 0: .Err(os_io_error(got, system_text(got))) else: .Ok(())
-
-# The path as C has it. A zero inside would end it early, so it is refused.
-fn os_path(path: Path, what: string = "path") -> Result[rt.Buffer[u8], FsError]:
-    text := string(path)
-    if text.contains("\0"):
-        return .Err(os_nul(what))
-    .Ok(rt.c_path(text))
 
 # A time of a file in whole milliseconds, without what it has more on either side of
 # 1970, as the host's provider has it. `.None` if no `Timestamp` has it.

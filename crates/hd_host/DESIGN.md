@@ -247,9 +247,8 @@ child's pidfd, or on macOS a `kqueue` with its process, says that it ended. The 
 tells the host of each child's start and end (`hd:rt/child`), since only the host
 outlives the program's code: it kills the groups that are left when the program ends
 or an interrupt does (`crates/hd_host/src/process/own.rs`). The host still starts a
-child that has a file of the host's own or appends under a limited grant of `FsWrite`,
-and every child of a system that refuses `pidfd_open`. The HTTP client of Linux and macOS
-is hd over those sockets (`OwnHttp` of `lib/std/http_client_internal.hd`, whose messages
+child that has a file of the host's own, and every child of a system that refuses
+`pidfd_open`. The HTTP client of Linux and macOS is hd over those sockets (`OwnHttp` of `lib/std/http_client_internal.hd`, whose messages
 `lib/std/http1_internal.hd` reads and writes), with TLS by the system's own library
 (`crates/hd_engine/src/os/tls.rs`). It checks each hop's host against the grant before it
 looks the name up. An `Http` that a method of the host returns, such as the HTTP
