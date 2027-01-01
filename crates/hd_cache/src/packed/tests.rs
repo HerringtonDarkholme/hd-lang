@@ -273,6 +273,7 @@ fn a_command_keeps_the_parts_of_another_ones_program() {
         })
     };
     let size = || -> u64 {
+        // cost: the packs of one test's store.
         let packs = std::fs::read_dir(dir.join("obj/pack-v3")).expect("packs");
         let packs = packs.filter_map(|file| file.expect("a file").metadata().ok());
         packs
