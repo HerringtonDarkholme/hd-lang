@@ -74,10 +74,12 @@ fn instantiate(
         Pre::Shared(pre) => pre.instantiate(&mut *store),
         Pre::Heap(linker, module, kind) => {
             let engine = &prepared.engine;
+            let network = store.data().network;
             store.data_mut().workers.spawn = Some(crate::workers::Spawn {
                 config: engine.config,
                 engine: Arc::clone(&engine.engine),
                 profile: kind.profile(),
+                network,
                 module: Arc::clone(module),
                 package: None,
                 test: Some(*kind),
@@ -131,6 +133,7 @@ impl NativeBodyRunner {
             self.environment.program.clone(),
             self.setup.grants.clone(),
             None,
+            crate::Network::ALL,
         );
         host.testing = Some(state);
         host.environment = Some(self.environment.clone());

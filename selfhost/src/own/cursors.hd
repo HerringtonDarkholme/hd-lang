@@ -1,0 +1,326 @@
+## Cursors: the locals that walk a structure which is alive anyway, as `at`
+## does in a loop that ends with `at = at.next`.
+##
+## A cursor is a local of a counted type that a read loads, which every
+## `Store` fills from a read of some place: of a stable **root**, or of what
+## the cursor itself led to. Object by object the structure holds the count
+## of what the cursor names: the root's place holds the first object, and
+## each object's own **link**, the field the walk went through, holds the
+## next. So the cursor owns nothing while no write may change a link or a
+## root's place, and its stores and its end release nothing
+## (`docs/compiler/ownership.md`, "Cursors"). A `Store` into it writes no
+## object, so what it held before is still there for who read it.
+##
+## This is a binding (`derive`) of several stores. Swift's `OwnershipOptUtils`
+## makes the same step for a loop: a phi of values that guaranteed bases hold
+## becomes a guaranteed phi. Here the bases of a later round are links that
+## no instruction names, so the proof is of every link at once.
+##
+## Cursors that read from one another live on the same structure: they are
+## one **family**, which owns nothing as a whole or not at all. So a family
+## has one bit in the backward walk, live where any of its cursors, or what
+## was read through one, is used later. It is dead before the first store
+## into any of them: a local is stored before it is read on every path, and
+## in every round of a loop it is made in.
+##
+## Cost: the instructions, and the operands of the joins stored into a cursor.
+use pkg.own.cx.OwnCx
+use pkg.own.derive_facts.{Bit, Facts}
+use pkg.own.shape.joined_reads_with
+use pkg.tir.body.{Body, L_PARAM, L_VIEW, READ_COPY, is_const, word}
+use pkg.tir.facts.local_in_place
+use pkg.tir.tag.{DEFER, READ, REF, STORE}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+
+## One cursor.
+pub struct Cursor:
+    pub local: u32
+    ## The first instruction that names it: a store into it.
+    pub first: u32
+    ## The bits of the reads that its stores put into it.
+    pub reads: List[u32] = []
+    pub family: u32 = NONE
+
+## The reads of one store into a cursor: the one it stores, or those a join
+## selects one of.
+pub struct Fill:
+    pub store: u32
+    ## The join, or `NONE`.
+    pub join: u32
+    pub reads: List[u32]
+
+## Finds the locals that may be cursors, and the reads that fill each. A read
+## that a join selects is then stored by its join's `Store`, for the one
+## derivation: the join hands the count on.
+pub fn cursors(b: &Body, cx: *dyn OwnCx, f: &mut Facts) -> List[(u32, List[Fill])]:
+    let mut at: List[u32] = List::filled(b.local_ty.len(), NONE)
+    let mut out: List[(u32, List[Fill])] = []
+    for l in 0..b.local_ty.len():
+        if fits(b, cx, f, l):
+            at[l] = word(out.len())
+            out.push((word(l), []))
+    # A cleanup suite runs later than it stands.
+    if out.is_empty() || b.tags.contains(&DEFER):
+        return []
+    let mut good: List[bool] = List::filled(out.len(), true)
+    for s in 0..b.len():
+        if b.tags[s] != STORE:
+            continue
+        let .Some(l) = local_in_place(b, b.a[s]) else:
+            continue
+        k := at[usize(l)]
+        if k == NONE || !good[usize(k)]:
+            continue
+        found := if view(b, b.a[s]).whole(): fill(b, f, s) else: .None
+        match found:
+            .Some(found) => out[usize(k)]._1.push(found)
+            .None => good[usize(k)] = false
+    let mut kept: List[(u32, List[Fill])] = []
+    for k in 0..out.len():
+        if !good[k]:
+            continue
+        for x in &out[k]._1:
+            if x.join == NONE:
+                continue
+            for r in &x.reads:
+                f.v[usize(*r)].keeps = false
+                f.v[usize(*r)].stored = x.store
+        kept.push(out[k].clone())
+    kept
+
+# What `Store` `s` of all of a local puts there, where that is reads alone,
+# each of which only hands its value to the store.
+fn fill(b: &Body, f: &Facts, s: usize) -> Fill?:
+    v := b.b[s]
+    if is_const(v):
+        return .None
+    x := f.v[usize(v)]
+    if x.uses != 1 || x.dropped || x.alias != NONE:
+        return .None
+    if b.tags[usize(v)] == READ:
+        if x.keeps || !copied(b, f, v):
+            return .None
+        return .Some(Fill { store: word(s), join: NONE, reads: [v] })
+    reads := joined_reads_with(b, v, fn(u): f.v[usize(u)].uses <= 1 && !f.v[usize(u)].dropped)?
+    for r in &reads:
+        if !copied(b, f, *r):
+            return .None
+    .Some(Fill { store: word(s), join: v, reads })
+
+# Whether `r` is a `copy` read that one use takes.
+fn copied(b: &Body, f: &Facts, r: u32) -> bool:
+    i := usize(r)
+    b.tags[i] == READ && b.b[i] == READ_COPY && f.v[i].uses == 1 && !f.v[i].dropped
+
+# Whether local `l` may be a cursor but for what its stores put there: the
+# body's own, which several stores fill and nothing else reaches, of a type
+# that a read loads.
+fn fits(b: &Body, cx: *dyn OwnCx, f: &Facts, l: usize) -> bool:
+    x := f.l[l]
+    if x.stores < 2 || x.captured || x.reached || !x.dropped:
+        return false
+    if b.local_flags[l] & (L_PARAM | L_VIEW) != 0:
+        return false
+    ty := b.local_ty[l]
+    loads := cx.counted(ty) && cx.by_address(ty) == .No && !cx.holds_local_ref(ty)
+    loads && cx.copies(ty) == .Yes && cx.holds_drop(ty) == .No
+
+## The cursors of `found` whose every read has its bit, by local in `f`, and
+## the bits that each join selects one of.
+pub fn number(b: &Body, f: &mut Facts, found: &List[(u32, List[Fill])]) -> void:
+    for (local, fills) in found:
+        let mut reads: List[u32] = []
+        for x in fills:
+            for r in &x.reads:
+                reads.push(f.v[usize(*r)].bit)
+        if reads.contains(&NONE):
+            continue
+        for x in fills:
+            if x.join != NONE:
+                f.joined[x.join] = [for r in &x.reads => f.v[usize(*r)].bit]
+        f.l[usize(local)].cursor = word(f.cursors.len())
+        f.cursors.push(Cursor { local, first: NONE, reads })
+    if f.cursors.is_empty():
+        return
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag != STORE && tag != READ && tag != REF:
+            continue
+        let .Some(l) = local_in_place(b, b.a[i]) else:
+            continue
+        k := f.l[usize(l)].cursor
+        if k != NONE && f.cursors[usize(k)].first == NONE:
+            f.cursors[usize(k)].first = word(i)
+
+## The families of `f.cursors`, each a list of cursors, where `root` gives
+## the local that each bit's place starts at, through whatever reads lead
+## there.
+pub fn families(f: &mut Facts, root: &List[u32]) -> List[List[u32]]:
+    n := f.cursors.len()
+    let mut up: List[usize] = [for k in 0..n => k]
+    for k in 0..n:
+        for bit in &f.cursors[k].reads:
+            l := root[usize(*bit)]
+            if l == NONE || f.l[usize(l)].cursor == NONE:
+                continue
+            let (a, c) = (top(&mut up, k), top(&mut up, usize(f.l[usize(l)].cursor)))
+            up[if a < c: c else: a] = if a < c: a else: c
+    let mut out: List[List[u32]] = []
+    let mut number: List[u32] = List::filled(n, NONE)
+    for k in 0..n:
+        t := top(&mut up, k)
+        if number[t] == NONE:
+            number[t] = word(out.len())
+            out.push([])
+        f.cursors[k].family = number[t]
+        out[usize(number[t])].push(word(k))
+    out
+
+# The least cursor joined with `k`, halving the way there.
+fn top(up: &mut List[usize], k: usize) -> usize:
+    let at = k
+    while up[at] != at:
+        up[at] = up[up[at]]
+        at = up[at]
+    at
+
+tests:
+    use std.ops.FnMut
+    use std.testing.{assert, assert_equal}
+    use pkg.own.derive.{Derived, run}
+    use pkg.own.draft.{Draft, POINTER, TEXT, draft}
+    use pkg.own.shared.unfound
+    use pkg.own.test_cx.TestCx
+    use pkg.tir.body.{Proj, REF_LOCAL, REF_MUT}
+    use pkg.tir.splice.edits
+    use pkg.tir.topo.topology
+    use pkg.types.pool.{VOID, new_pool}
+
+    # Call 9 takes a count, 10 may write anything, and 11 only what its argument
+    # refers to.
+    fn cx() -> *dyn OwnCx:
+        box(
+            TestCx {
+                counted: [TEXT, POINTER],
+                pointers: [POINTER],
+                takes: [9],
+                writes: [10],
+                fills: [11],
+                keeps_args: false,
+            },
+        )
+
+    fn derived(d: Draft) -> (Derived, List[u32]):
+        let mut body = d.body()
+        topo := topology(&body)
+        found := run(&mut body, &topo, cx(), box(new_pool()), &mut unfound())
+        let mut ed = edits()
+        found.apply(&mut body, &topo, &mut ed)
+        match ed.apply(&mut body, &topo):
+            .Ok(rows) => (found, rows)
+            .Err(why) => panic(why)
+
+    fn link() -> List[Proj]:
+        [.Deref, .Field(0)]
+
+    # Whether the cursor of `at = list; loop: at = at.next` owns nothing,
+    # where `between` gets the list, the cursor and the next node, and runs
+    # before that node is stored.
+    fn walks(mut between: impl FnMut(&mut Draft, u32, u32, u32) -> void) -> bool:
+        let mut d = draft()
+        c := d.param(0)
+        list := d.local(POINTER)
+        at := d.empty(POINTER)
+        let mut reads = [d.copy(list, POINTER)]
+        d.b.set(at, reads[0], 1)
+        d.repeat(c, fn(d):
+            reads.push(d.part(at, link(), READ_COPY, POINTER))
+            between(d, list, at, reads[1])
+            d.b.set(at, reads[1], 1)
+        )
+        ends := d.drop_local(at)
+        kept := d.drop_local(list)
+        let (found, rows) = derived(d)
+        assert(rows[usize(kept)] != NONE)
+        gone := rows[usize(ends)] == NONE
+        for r in &reads:
+            assert_equal(found.facts.v[usize(*r)].borrows, gone)
+        gone
+
+    it("a local that walks links which nothing changes owns nothing"):
+        assert(walks(fn(_d, _list, _at, _next): pass))
+        # A plain value in a node, and storage of the frame, hold no link.
+        assert(walks(fn(d, _list, at, _next): d.put(at, [.Deref, .Field(1)], d.make(0))))
+        assert(
+            walks(fn(d, _list, _at, _next):
+                l := d.local(TEXT)
+                _ := d.call(11, [d.reference(l, REF_LOCAL | REF_MUT)], u32(VOID))
+                _ := d.drop_local(l)
+            )
+        )
+
+    it("it owns its counts where a write may reach a link or the root"):
+        assert(!walks(fn(d, list, _at, _next): d.b.set(list, d.make(POINTER), 1)))
+        assert(!walks(fn(d, _list, at, _next): d.put(at, link(), d.make(POINTER))))
+        assert(!walks(fn(d, list, _at, _next): d.put(list, link(), d.make(POINTER))))
+        assert(!walks(fn(d, _list, _at, _next): _ := d.call(10, [], u32(VOID))))
+        assert(!walks(fn(d, _list, at, _next): _ := d.call(11, [d.copy(at, POINTER)], u32(VOID))))
+
+    it("a use that keeps what it names takes one count and leaves the walk"):
+        let taken: u32 = NONE
+        assert(
+            walks(fn(d, _list, at, _next):
+                taken = d.copy(at, POINTER)
+                _ := d.call(9, [taken], u32(VOID))
+            )
+        )
+        assert(taken != NONE)
+
+    it("a store of anything but a read makes the local own its counts"):
+        let mut d = draft()
+        c := d.param(0)
+        list := d.local(POINTER)
+        at := d.empty(POINTER)
+        first := d.copy(list, POINTER)
+        d.b.set(at, first, 1)
+        d.repeat(c, fn(d): d.b.set(at, d.make(POINTER), 1))
+        ends := d.drop_local(at)
+        _ := d.drop_local(list)
+        let (found, rows) = derived(d)
+        assert(!found.facts.v[usize(first)].borrows && rows[usize(ends)] != NONE)
+
+    # `n` lists, each walked by two cursors that follow one another; the
+    # lists from `spoiled` on change while they are walked.
+    fn pairs(n: usize, spoiled: usize) -> (Derived, usize):
+        let mut d = draft()
+        c := d.param(0)
+        let mut ends: List[u32] = []
+        for k in 0..n:
+            list := d.local(POINTER)
+            let (at, before) = (d.empty(POINTER), d.empty(POINTER))
+            d.b.set(before, d.copy(list, POINTER), 1)
+            d.b.set(at, d.copy(list, POINTER), 1)
+            d.repeat(c, fn(d):
+                d.b.set(before, d.copy(at, POINTER), 1)
+                d.b.set(at, d.part(at, link(), READ_COPY, POINTER), 1)
+                if k >= spoiled:
+                    d.put(before, link(), d.make(POINTER))
+            )
+            ends.push(d.drop_local(at))
+            ends.push(d.drop_local(before))
+            _ := d.drop_local(list)
+        let (found, rows) = derived(d)
+        (found, ends.filter(fn(i: &u32) -> bool: rows[usize(*i)] == NONE).len())
+
+    it("cursors that read from one another own nothing, or all do"):
+        assert_equal(pairs(4, 4)._1, 8)
+        let (found, gone) = pairs(4, 2)
+        assert_equal(gone, 4)
+        assert_equal(found.facts.cursors.len(), 8)
+
+    it("families are let go in the same sweeps at any count"):
+        let (small, _) = pairs(50, 0)
+        let (large, _) = pairs(200, 0)
+        assert_equal(large.sweeps, small.sweeps)
+        assert(large.work <= 4 * small.work + 8, "${small.work} ${large.work}")

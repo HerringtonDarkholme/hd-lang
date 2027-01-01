@@ -57,6 +57,33 @@ fn smoke!(
         return .Err(.Host("Command failed: $executable ${args.join(" ")}\n${output.stderr}"))
     .Ok(output.stdout)
 
+## The runtime stub `name` (without `.exe`) that a build wrote: `hd_host`'s own, which
+## has no compiler in it, or the one beside the packed `hd`.
+fn runtime_stub!(
+    root: Path,
+    target: string,
+    binary: Path,
+    name: string,
+) -> Result[Path, ToolError] $ FsRead:
+    suffix := if target.contains("windows"): ".exe" else: ""
+    min := "hd-runtime-min${name.strip_prefix("hd-runtime").unwrap_or("")}$suffix"
+    let mut candidates: List[Path] = [
+        root.join("target/$target/runtime/$min"),
+        root.join("target/runtime/$min"),
+        root.join("target/$target/runtime/$name$suffix"),
+        root.join("target/runtime/$name$suffix"),
+    ]
+    for parent in binary.parent():
+        candidates.push(parent.join("$name$suffix"))
+    for candidate in candidates:
+        if stat!(candidate).ok().flatten().is_some():
+            return .Ok(candidate)
+    .Err(
+        .Host(
+            "missing standalone runtime stub ($min or $name) beside $binary or in target/runtime/",
+        ),
+    )
+
 pub fn pack!(
     root: Path,
     requested: string?,
@@ -74,32 +101,21 @@ pub fn pack!(
     create_dir_all!(bundle).map_err(fn(error): ToolError.Host("$error"))?
     windows := target.contains("windows")
     binary := if windows: "hd.exe" else: "hd"
-    runtime_binary := if windows: "hd-runtime.exe" else: "hd-runtime"
-    runtime_min := if windows: "hd-runtime-min.exe" else: "hd-runtime-min"
+    # The runtimes of standalone executables: of any program, and of one that
+    # imports no `Http`, `HttpServer` or `Net`.
+    runtimes := ["hd-runtime", "hd-runtime-offline"]
     binary_input := binary_source.unwrap_or(root.join("target/$target/dist/$binary"))
     copy!(binary_input, bundle.join(binary)).map_err(fn(error): ToolError.Host("$error"))?
     create_dir_all!(bundle.join("lib")).map_err(fn(error): ToolError.Host("$error"))?
-    let mut candidates: List[Path] = [
-        root.join("target/$target/runtime/$runtime_min"),
-        root.join("target/runtime/$runtime_min"),
-        root.join("target/$target/runtime/$runtime_binary"),
-        root.join("target/runtime/$runtime_binary"),
-    ]
-    for parent in binary_input.parent():
-        candidates.push(parent.join(runtime_binary))
-    let mut runtime_input: Path? = .None
-    for candidate in &candidates:
-        if stat!(*candidate).ok().flatten().is_some():
-            runtime_input = .Some(*candidate)
-            break
-    let .Some(runtime_src) = runtime_input else:
-        return .Err(
-            .Host(
-                "missing standalone runtime stub ($runtime_min or $runtime_binary) beside $binary_input or in target/runtime/",
-            ),
+    suffix := if windows: ".exe" else: ""
+    let mut archive_entries: List[string] = [binary, ".node-version", "lib/std", "lib/stages"]
+    for runtime in &runtimes:
+        archive_entries.push("lib/$runtime$suffix")
+        copy!(
+            runtime_stub!(root, target, binary_input, *runtime)?,
+            bundle.join("lib/$runtime$suffix"),
         )
-    copy!(runtime_src, bundle.join("lib/$runtime_binary"))
-        .map_err(fn(error): ToolError.Host("$error"))?
+            .map_err(fn(error): ToolError.Host("$error"))?
     _ := command!(
         root,
         "bash",
@@ -142,7 +158,6 @@ pub fn pack!(
     else:
         "tar"
     options := if windows: ["-a", "-cf"] else: ["-czf"]
-    archive_entries := [binary, ".node-version", "lib/std", "lib/stages", "lib/$runtime_binary"]
     # Fixed child count; copying, archiving and hashing are linear in SDK bytes.
     _ := command!(
         root,

@@ -129,7 +129,7 @@
             local.get $t0
             i32.const 8
             i32.add
-            i32.const 7
+            i32.const 9
             call_indirect $table0 (param i32)
           end
           local.get $t0
@@ -264,7 +264,7 @@
           local.get $t3
           i32.store $heap offset=4
           local.get $t0
-          i32.const 8
+          i32.const 10
           call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
@@ -386,7 +386,7 @@
           local.get $t3
           i32.store $heap offset=4
           local.get $t0
-          i32.const 8
+          i32.const 10
           call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
@@ -540,7 +540,7 @@
           local.get $t0
           i32.const 8
           i32.add
-          i32.const 7
+          i32.const 9
           call_indirect $table0 (param i32)
         end
         local.get $t0
@@ -747,7 +747,7 @@
           local.get $t3
           i32.store $heap offset=4
           local.get $t0
-          i32.const 8
+          i32.const 10
           call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
@@ -1293,7 +1293,7 @@
             local.get $t0
             i32.const 8
             i32.add
-            i32.const 8
+            i32.const 10
             call_indirect $table0 (param i32)
           end
           local.get $t0
@@ -1428,7 +1428,7 @@
           local.get $t3
           i32.store $heap offset=4
           local.get $t0
-          i32.const 9
+          i32.const 11
           call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
@@ -1550,7 +1550,7 @@
           local.get $t3
           i32.store $heap offset=4
           local.get $t0
-          i32.const 9
+          i32.const 11
           call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
@@ -1704,7 +1704,7 @@
           local.get $t0
           i32.const 8
           i32.add
-          i32.const 8
+          i32.const 10
           call_indirect $table0 (param i32)
         end
         local.get $t0
@@ -1911,7 +1911,7 @@
           local.get $t3
           i32.store $heap offset=4
           local.get $t0
-          i32.const 9
+          i32.const 11
           call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap

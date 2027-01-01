@@ -11,7 +11,7 @@ pub(crate) struct Bytes<'a> {
     pub(crate) at: usize,
 }
 
-impl Bytes<'_> {
+impl<'a> Bytes<'a> {
     pub(crate) fn byte(&mut self) -> Result<u8, String> {
         let v = *self.b.get(self.at).ok_or("the module ends early")?;
         self.at += 1;
@@ -35,12 +35,16 @@ impl Bytes<'_> {
         usize::try_from(self.leb()?).map_err(|e| e.to_string())
     }
 
-    pub(crate) fn name(&mut self) -> Result<String, String> {
+    pub(crate) fn name_slice(&mut self) -> Result<&'a str, String> {
         let n = self.len()?;
         let end = self.at.checked_add(n).ok_or("a name is too long")?;
         let s = self.b.get(self.at..end).ok_or("the module ends early")?;
         self.at = end;
-        String::from_utf8(s.to_vec()).map_err(|e| e.to_string())
+        std::str::from_utf8(s).map_err(|e| e.to_string())
+    }
+
+    pub(crate) fn name(&mut self) -> Result<String, String> {
+        self.name_slice().map(str::to_owned)
     }
 
     /// A value type: one byte, or a reference type `(ref null? ht)`.
@@ -135,6 +139,90 @@ pub(crate) fn import_kinds(wasm: &[u8]) -> Result<Vec<(String, String, u8)>, Str
         }
     }
     Ok(out)
+}
+
+/// Facts discovered in a single zero-allocation validation pass over startup
+/// metadata (`validate_startup_metadata`), letting callers skip absent custom
+/// section decoders (`hd.capabilities`, `hd.c`, `hd.cycles`) at startup.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StartupSummary {
+    pub has_init: bool,
+    pub has_poll: bool,
+    pub has_capabilities: bool,
+    pub has_c_tables: bool,
+    pub has_cycles: bool,
+}
+
+/// Validates Wasm framing, import entries, and export entries in one
+/// zero-allocation pass, returning which optional startup sections and entry
+/// exports are present.
+///
+/// cost: O(metadata bytes), zero heap allocations.
+pub fn validate_startup_metadata(wasm: &[u8]) -> Result<StartupSummary, String> {
+    if wasm.get(..8) != Some(b"\0asm\x01\0\0\0") {
+        return Err("not a Wasm module".to_owned());
+    }
+    let mut r = Bytes { b: wasm, at: 8 };
+    let mut summary = StartupSummary::default();
+    while r.at < wasm.len() {
+        let id = r.byte()?;
+        let size = r.len()?;
+        let end = r.at.checked_add(size).ok_or("a section is too long")?;
+        let body = wasm.get(r.at..end).ok_or("the module ends early")?;
+        r.at = end;
+        match id {
+            0 => {
+                if let Ok(name) = (Bytes { b: body, at: 0 }).name_slice() {
+                    match name {
+                        "hd.capabilities" => summary.has_capabilities = true,
+                        "hd.c" => summary.has_c_tables = true,
+                        "hd.cycles" => summary.has_cycles = true,
+                        _ => {}
+                    }
+                }
+            }
+            2 => {
+                let mut ir = Bytes { b: body, at: 0 };
+                for _ in 0..ir.len()? {
+                    let _ = ir.name_slice()?;
+                    let _ = ir.name_slice()?;
+                    match ir.byte()? {
+                        0x00 => {
+                            ir.leb()?;
+                        }
+                        0x04 => {
+                            ir.byte()?;
+                            ir.leb()?;
+                        }
+                        0x01 => {
+                            ir.val_type()?;
+                            ir.limits()?;
+                        }
+                        0x02 => ir.limits()?,
+                        0x03 => {
+                            ir.val_type()?;
+                            ir.byte()?;
+                        }
+                        k => return Err(format!("an import of unknown kind {k}")),
+                    }
+                }
+            }
+            7 => {
+                let mut er = Bytes { b: body, at: 0 };
+                for _ in 0..er.len()? {
+                    match er.name_slice()? {
+                        "hd.init" => summary.has_init = true,
+                        "hd.poll" => summary.has_poll = true,
+                        _ => {}
+                    }
+                    er.byte()?;
+                    er.leb()?;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(summary)
 }
 
 /// The name of each export of a Wasm module, in order.
@@ -392,5 +480,60 @@ mod tests {
         assert_eq!(m.len(), 17);
         cut_section(&mut m, "x");
         assert_eq!(m, b"\0asm\x01\0\0\0\0\x02\x01y");
+    }
+
+    #[test]
+    fn validates_startup_metadata_and_detects_sections() {
+        use super::{StartupSummary, validate_startup_metadata};
+        let custom = |name: &str| {
+            let mut s = vec![0u8, u8::try_from(1 + name.len()).expect("len")];
+            s.push(u8::try_from(name.len()).expect("len"));
+            s.extend(name.bytes());
+            s
+        };
+        let mut m = b"\0asm\x01\0\0\0".to_vec();
+        // Import: hd:Console.write_sync (func 0).
+        let mut imp = vec![1, 10];
+        imp.extend(b"hd:Console");
+        imp.push(10);
+        imp.extend(b"write_sync");
+        imp.extend([0, 0]);
+        m.push(2);
+        m.push(u8::try_from(imp.len()).expect("len"));
+        m.extend(imp);
+        // Exports: hd.init and hd.poll.
+        let mut exp = vec![2, 7];
+        exp.extend(b"hd.init");
+        exp.extend([0, 0, 7]);
+        exp.extend(b"hd.poll");
+        exp.extend([0, 1]);
+        m.push(7);
+        m.push(u8::try_from(exp.len()).expect("len"));
+        m.extend(exp);
+        assert_eq!(
+            validate_startup_metadata(&m),
+            Ok(StartupSummary {
+                has_init: true,
+                has_poll: true,
+                has_capabilities: false,
+                has_c_tables: false,
+                has_cycles: false,
+            })
+        );
+        m.extend(custom("hd.capabilities"));
+        m.extend(custom("hd.c"));
+        m.extend(custom("hd.cycles"));
+        assert_eq!(
+            validate_startup_metadata(&m),
+            Ok(StartupSummary {
+                has_init: true,
+                has_poll: true,
+                has_capabilities: true,
+                has_c_tables: true,
+                has_cycles: true,
+            })
+        );
+        assert!(validate_startup_metadata(b"not wasm").is_err());
+        assert!(validate_startup_metadata(&m[..m.len() - 1]).is_err());
     }
 }

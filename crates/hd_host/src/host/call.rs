@@ -12,7 +12,7 @@ use super::{Host, rt};
 use crate::abi::{HostMethod, Trait};
 #[cfg(feature = "compiler")]
 use crate::testing;
-use crate::{console, fs, http, net, process, profiles, sys, workers};
+use crate::{console, fs, process, profiles, sys, workers};
 
 pub(crate) fn call(
     kind: Kind,
@@ -46,11 +46,9 @@ fn host(
         Trait::FsRead | Trait::FsWrite => fs::call(method, finish, caller, params),
         Trait::Process => process::call(method, finish, caller, params),
         Trait::Workers | Trait::WorkerPort => workers::call(method, finish, caller, params),
-        Trait::HttpServer => crate::server::provider::call(method, finish, caller, params),
-        Trait::Http => http::call(method, finish, caller, params),
-        Trait::Net => {
-            let input = (Kind::Host { method, finish }).input();
-            net::call(method, finish, input, caller, params)
+        Trait::Http | Trait::HttpServer | Trait::Net => {
+            let network = caller.data().network;
+            network.call(method, finish, caller, params)
         }
         #[cfg(feature = "compiler")]
         Trait::TestRunner | Trait::TestExecution | Trait::TestEngine => {

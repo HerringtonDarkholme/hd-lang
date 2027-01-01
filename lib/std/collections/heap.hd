@@ -23,8 +23,8 @@
 
 use std.collections.list.ListIntoIter
 use std.meta.inline
-use std.rt.AsSpan
-use std.mem.{replace, swap}
+use std.rt.{AsSpan, Ptr, address_of, needs_drop}
+use std.mem.{replace, swap, take}
 use std.format.DebugWriter
 use std.iter.FromIterator
 
@@ -98,7 +98,10 @@ impl[T < Ord] Heap[T]:
     pub fn push(&mut self, value: T) -> void:
         self.items.push(value)
         last := self.items.len() - 1
-        self.sift_up(last)
+        data := self.items.span_base()
+        held := self.hold()
+        sift_up(data, last)
+        self.give_back(held)
 
     # The largest element, removed (r-std-collections.heap.pop).
     ## Removes the largest item and returns it, or returns `.None` when the
@@ -125,76 +128,13 @@ impl[T < Ord] Heap[T]:
         last := self.items.pop()?
         if self.items.len() == 0:
             return .Some(last)
-        destination := self.pop_destination(&last)
-        top := self.items.span_base().read()
-        self.fill_down(0, destination, last)
+        data := self.items.span_base()
+        size := self.items.len()
+        held := self.hold()
+        top := data.read()
+        fill_root(data, size, last)
+        self.give_back(held)
         .Some(top)
-
-    # Floyd's pop, as Rust's `BinaryHeap::pop` (`sift_down_to_bottom`):
-    # follow the larger child to a leaf with one comparison per level, then
-    # climb back while `value` is larger. The last element usually belongs
-    # near the bottom, so pop costs about log2(n) + 2 comparisons, where
-    # comparing `value` at every level costs 2 * log2(n). Every comparison
-    # runs before `fill_down` moves anything, as in `down_destination`.
-    fn pop_destination(&self, value: &T) -> usize:
-        size := self.items.len()
-        data := self.items.span_base()
-        let bottom: usize = 0
-        while 2 * bottom + 2 < size:
-            left := 2 * bottom + 1
-            order := data.offset(left).as_ref().cmp(data.offset(left + 1).as_ref())
-            bottom = left + right_offset(order)
-        if 2 * bottom + 1 < size:
-            bottom = 2 * bottom + 1
-        while bottom > 0:
-            match data.offset(bottom).as_ref().cmp(value):
-                .Less => bottom = (bottom - 1) / 2
-                _ => break
-        bottom
-
-    # Restore heap order by moving each larger child into the hole, then
-    # placing `value` once at its final position.
-    # Compare while every slot is live, then move into the hole without any
-    # user call between the first read and final write. A panicking Ord
-    # therefore cannot leave an uninitialized slot. No guard allocation.
-    fn down_destination(&self, start: usize, value: &T) -> usize:
-        size := self.items.len()
-        data := self.items.span_base()
-        let parent = start
-        while parent < size / 2:
-            left := 2 * parent + 1
-            let larger = left
-            if left + 1 < size:
-                order := data.offset(left).as_ref().cmp(data.offset(left + 1).as_ref())
-                larger += right_offset(order)
-            match value.cmp(data.offset(larger).as_ref()):
-                .Less => parent = larger
-                _ => break
-        parent
-
-    # The bits of destination + 1 encode its root-to-leaf path. Removing
-    # start's prefix replays exactly the compared path, one move per level.
-    # ruled out: destination < len, so +1 and every child index fit usize.
-    @inline
-    fn fill_down(&mut self, start: usize, destination: usize, value: T) -> void:
-        data := self.items.span_base()
-        path := destination + 1
-        let bits = usize(path.ilog2() - (start + 1).ilog2())
-        let parent = start
-        while bits > 0:
-            bits -= 1
-            child := 2 * parent + 1 + ((path >> bits) & 1)
-            data.offset(parent).write(data.offset(child).read())
-            parent = child
-        data.offset(destination).write(value)
-
-    fn sift_down(&mut self, start: usize) -> void:
-        data := self.items.span_base()
-        destination := self.down_destination(start, data.offset(start).as_ref())
-        if destination == start:
-            return
-        value := data.offset(start).read()
-        self.fill_down(start, destination, value)
 
     ## Returns a reference to the largest item without removing it, or `.None`
     ## when the heap is empty.
@@ -247,10 +187,7 @@ impl[T < Ord] FromIterator[T] for Heap[T]:
             match cursor.next():
                 .Some(item) => heap.items.push(item)
                 .None => break
-        let parent = heap.items.len() / 2
-        while parent > 0:
-            parent = parent - 1
-            heap.sift_down(parent)
+        heap.rebuild()
         heap
 
 # The elements in heap order, which the spec leaves unspecified
@@ -267,35 +204,31 @@ impl[T < Ord & Debug] Debug for Heap[T]:
 use std.ops.FnMut
 
 impl[T < Ord] Heap[T]:
-    # Moves `value`, which is at `start`, up into a hole past every smaller
-    # parent, and stores it once where it stops.
-    @inline
-    fn sift_up(&mut self, start: usize) -> void:
-        data := self.items.span_base()
-        value := data.offset(start).as_ref()
-        let destination = start
-        while destination > 0:
-            parent := (destination - 1) / 2
-            match data.offset(parent).as_ref().cmp(value):
-                .Less => destination = parent
-                _ => break
-        if destination == start:
-            return
-        held := data.offset(start).read()
-        let child = start
-        while child != destination:
-            parent := (child - 1) / 2
-            data.offset(child).write(data.offset(parent).read())
-            child = parent
-        data.offset(destination).write(held)
+    # Takes the list out of the heap while its elements move, see `sift_up`.
+    # Without counted references in them there is nothing to find, and the
+    # list stays.
+    @inline(.Always)
+    fn hold(&mut self) -> List[T]:
+        if needs_drop::[T](): take(&mut self.items) else: []
+
+    # Ends what `hold` began. The empty list in the place has no room, so
+    # the write skips a drop that would do nothing.
+    @inline(.Always)
+    fn give_back(&mut self, held: List[T]) -> void:
+        if needs_drop::[T]():
+            Ptr::[List[T]] { address: address_of(&self.items) }.write(held)
 
     # Restores heap order over the whole list by sifting each parent down,
     # from the last: O(n) comparisons (r-std-collections.heap.collect.linear).
     fn rebuild(&mut self) -> void:
-        let parent = self.items.len() / 2
+        data := self.items.span_base()
+        size := self.items.len()
+        held := self.hold()
+        let parent = size / 2
         while parent > 0:
             parent -= 1
-            self.sift_down(parent)
+            sift_down(data, size, parent)
+        self.give_back(held)
 
     # Restores heap order when the elements before `start` are in it and
     # those from `start` on were added, by Rust's `rebuild_tail`: sifting
@@ -317,8 +250,11 @@ impl[T < Ord] Heap[T]:
         if rebuild:
             self.rebuild()
             return
+        data := self.items.span_base()
+        held := self.hold()
         for index in start..size:
-            self.sift_up(index)
+            sift_up(data, index)
+        self.give_back(held)
 
     ## Removes every item.
     pub fn clear(&mut self) -> void:
@@ -411,6 +347,70 @@ impl[T < Ord] Heap[T]:
     ## The order is not sorted; use [`Heap.to_sorted_list`] for that.
     pub fn iter['a](&'a self) -> SpanIter[T, 'a]:
         self.items.span().iter()
+
+# The sifts below move elements while they compare them, as Rust's
+# `BinaryHeap` does with its `Hole`: each step fills the hole with the
+# element it takes, which is then there twice. So their callers take the
+# list out of the heap first. The cycle collector, which an allocation in
+# `cmp` can start, then finds no element through the heap: one found twice
+# could hide the reference from outside that keeps its object. A panic is
+# unrecoverable (flow.panic.def), so nothing closes the hole behind one.
+
+# Moves the element at `start` up past every smaller parent.
+@inline
+fn sift_up[T < Ord](data: Ptr[T], start: usize) -> void:
+    value := data.offset(start).read()
+    data.offset(rise(data, start, &value)).write(value)
+
+# Moves the hole at `start` up past every parent smaller than `value`, and
+# gives the place where it stops.
+@inline
+fn rise[T < Ord](data: Ptr[T], start: usize, value: &T) -> usize:
+    let hole = start
+    while hole > 0:
+        parent := (hole - 1) / 2
+        match data.offset(parent).as_ref().cmp(value):
+            .Less => pass
+            _ => break
+        data.offset(hole).write(data.offset(parent).read())
+        hole = parent
+    hole
+
+# Puts `value` in place of the root, which the caller read. This is Floyd's
+# pop, as Rust's `sift_down_to_bottom`: the hole follows the larger child to
+# a leaf with one comparison per level, then climbs while `value` is larger.
+# The last element usually belongs near the bottom, so pop costs about
+# log2(n) + 2 comparisons, where comparing `value` at every level costs
+# 2 * log2(n).
+fn fill_root[T < Ord](data: Ptr[T], size: usize, value: T) -> void:
+    let hole: usize = 0
+    let child: usize = 1
+    while child + 1 < size:
+        order := data.offset(child).as_ref().cmp(data.offset(child + 1).as_ref())
+        child += right_offset(order)
+        data.offset(hole).write(data.offset(child).read())
+        hole = child
+        child = 2 * hole + 1
+    if child < size:
+        data.offset(hole).write(data.offset(child).read())
+        hole = child
+    data.offset(rise(data, hole, &value)).write(value)
+
+# Moves the element at `start` down until neither child is larger.
+fn sift_down[T < Ord](data: Ptr[T], size: usize, start: usize) -> void:
+    value := data.offset(start).read()
+    let hole = start
+    while hole < size / 2:
+        let child = 2 * hole + 1
+        if child + 1 < size:
+            order := data.offset(child).as_ref().cmp(data.offset(child + 1).as_ref())
+            child += right_offset(order)
+        match value.cmp(data.offset(child).as_ref()):
+            .Less => pass
+            _ => break
+        data.offset(hole).write(data.offset(child).read())
+        hole = child
+    data.offset(hole).write(value)
 
 # Adjacent children differ by one. As in Rust's BinaryHeap, add the
 # comparison bit. Matching the argument here lets the compiler fold

@@ -111,6 +111,9 @@ pub struct RunOptions<'a> {
     pub cancel: Option<(&'a HostInterrupt, Duration)>,
     #[cfg(feature = "compiler")]
     pub sample: Option<Sample<'a>>,
+    /// The providers of `Http`, `HttpServer` and `Net`; all, unless the
+    /// executable is one without them (`network.rs`).
+    pub network: crate::Network,
     /// The libraries of the module's C-bound root traits
     /// (`cli.host.c.file`): before the guest starts, each is opened, its
     /// entry symbol checked and its provider created, and the instance's
@@ -122,6 +125,10 @@ pub struct RunOptions<'a> {
     /// Makes the native providers of the module's other root traits, on the
     /// run's own thread (`cli.host.package.native-registration`).
     pub bindings: Option<&'a (dyn Fn() -> crate::native::Bindings + Sync)>,
+    /// What names the program over its edits, if anything does: a run then
+    /// compiles only the functions that changed since the last run of that
+    /// name (`code_cache.rs`).
+    pub program: Option<hd_base::Hash128>,
     /// Whether the image is a program of hd itself, as a stage's is
     /// ([`crate::precompile_stage`]): `HD_PROFILE` asks about the user's
     /// program, so this one runs without that profiler.
@@ -147,6 +154,7 @@ pub fn run_wasm(
         setup,
         io,
         options,
+        false,
     )
 }
 
@@ -171,6 +179,31 @@ pub unsafe fn run_native(
         setup,
         io,
         options,
+        false,
+    )
+}
+
+/// [`run_native`] for a single-shot process (`standalone::runtime_main`) that
+/// exits immediately once the run ends: runs every host drop (stdout/stderr
+/// flush, open files, temp dirs, child groups, C handles) while leaving guest
+/// VM `munmap`s to OS process teardown.
+///
+/// # Safety
+/// Same as [`run_native`].
+#[allow(unsafe_code)]
+pub(crate) unsafe fn run_native_for_exit(
+    native: &hd_run::artifact::Native,
+    setup: &HostSetup,
+    io: HostIo,
+    options: &RunOptions<'_>,
+) -> Result<RunEnd, String> {
+    run_image(
+        EngineConfig::default(),
+        hd_run::artifact::Image::Native(native),
+        setup,
+        io,
+        options,
+        true,
     )
 }
 
@@ -181,12 +214,13 @@ fn run_image(
     setup: &HostSetup,
     io: HostIo,
     options: &RunOptions<'_>,
+    process_exit: bool,
 ) -> Result<RunEnd, String> {
     // An image's code runs on a stack that the engine maps, so its run needs no
     // thread of its own, which costs a stack, its thread-local storage and a
     // segment of the allocator.
     if matches!(image, hd_run::artifact::Image::Native(_)) {
-        return caught(|| run_image_here(config, image, setup, io, options));
+        return caught(|| run_image_here(config, image, setup, io, options, process_exit));
     }
     #[cfg(not(feature = "compiler"))]
     {
@@ -203,7 +237,7 @@ fn run_image(
                 .stack_size(thread_stack(&config))
                 .spawn_scoped(scope, move || {
                     traced();
-                    caught(|| run_image_here(config, image, setup, io, options))
+                    caught(|| run_image_here(config, image, setup, io, options, process_exit))
                 })
                 .map_err(|e| e.to_string())?
                 .join()
@@ -228,16 +262,15 @@ fn run_image_here(
     setup: &HostSetup,
     io: HostIo,
     options: &RunOptions<'_>,
+    process_exit: bool,
 ) -> Result<RunEnd, String> {
     let (engine, module) = match image {
         #[cfg(feature = "compiler")]
         hd_run::artifact::Image::Wasm(wasm) | hd_run::artifact::Image::Linked(wasm) => {
             let engine = NativeEngine::new_with_profile(config, options.profile)?;
-            let module = engine
-                .load(wasm, &hd_cache::MemoryStore::default())
-                .map_err(|e| match e {
-                    LoadError::NotHd(m) | LoadError::Engine(m) => m,
-                })?;
+            let module = engine.load_of(options.program, wasm).map_err(|e| match e {
+                LoadError::NotHd(m) | LoadError::Engine(m) => m,
+            })?;
             (engine, module)
         }
         #[cfg(not(feature = "compiler"))]
@@ -288,6 +321,10 @@ fn run_image_here(
     #[cfg(feature = "compiler")]
     if let Some(sampling) = sampling {
         sampling.finish()?;
+    }
+    if process_exit && !matches!(outcome, RunEnd::Panic { .. }) {
+        inst.finish_for_exit();
+        std::mem::forget((engine, module));
     }
     Ok(outcome)
 }

@@ -28,12 +28,10 @@ pub(crate) const CHUNK: usize = 65536;
 pub const CONNECT_ATTEMPT_TIMEOUT: Duration = Duration::from_millis(250);
 
 /// A `Net`, `TcpStream`, `TcpListener` or `UdpSocket` call: its one import,
-/// or its `.start`, or its `.finish` when `finish`. `input` is the
-/// parameter that holds its structured argument's length, if it has one.
+/// or its `.start`, or its `.finish` when `finish`.
 pub(crate) fn call(
     method: &'static HostMethod,
     finish: bool,
-    input: Option<usize>,
     caller: &mut Caller<'_, Host>,
     params: &[Val],
 ) -> hd_engine::Result<Ret> {
@@ -49,8 +47,9 @@ pub(crate) fn call(
     let args = (0..params.len())
         .map(|i| int_arg(params, i))
         .collect::<hd_engine::Result<Vec<_>>>()?;
-    let b = match input {
-        Some(i) => bytes(caller, usize_arg(params, i)?)?,
+    // The parameter that holds its structured argument's length, if it has one.
+    let b = match method.input {
+        Some(i) => bytes(caller, usize_arg(params, usize::from(i))?)?,
         None => Vec::new(),
     };
     let host = caller.data_mut();

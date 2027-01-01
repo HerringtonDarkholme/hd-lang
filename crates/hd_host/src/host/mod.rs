@@ -61,6 +61,7 @@ pub use boundary::Wrapped;
 #[cfg(not(feature = "compiler"))]
 #[allow(unused_imports)]
 pub(crate) use link::define_session;
+pub(crate) use link::resolve_plain;
 pub use link::{deadlock, define, unsupported_message};
 #[cfg(feature = "compiler")]
 pub(crate) use link::{define_session, define_test};

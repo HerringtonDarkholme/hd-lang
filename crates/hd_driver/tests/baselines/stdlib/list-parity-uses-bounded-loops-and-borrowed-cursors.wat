@@ -3175,13 +3175,7 @@
         local.get $index
         i32.load $heap offset=4
         local.set $index
-        local.tee $value.0
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $value.0
-          call $retain
-        end
+        local.set $value.0
         local.get $out.buffer.capacity
         local.get $out.len
         i32.le_u
@@ -3207,6 +3201,13 @@
         i32.const 8
         i32.mul
         i32.add
+        local.get $value.0
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $value.0
+          call $retain
+        end
         local.tee $t2
         local.get $value.0
         i32.store $heap

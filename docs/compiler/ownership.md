@@ -192,6 +192,55 @@ and rustc reads `&v[i]` as a borrow of `v`. Lean 4 treats a projection of
 a borrowed variable as borrowed. hd differs in the scope: it is the copy's
 live range from the existing backward walk, not a lexical scope.
 
+**What a write in a room, or to the frame, leaves alone.** Two writes that the
+body shows to reach no field of a counted object end no borrow of one
+(`room_store` and `confined` in `selfhost/src/own/derive_writes.hd`):
+
+- a store through an address made from a buffer's room pointer, which writes
+  an item of that room: `names.push(node.name)` leaves `node.next` as it is;
+- a call whose writes all go through arguments that are addresses of this
+  body's own locals: hashing a key into a local hasher leaves the key's holder.
+
+What a parameter's own `&T` or `&mut T` refers to is the caller's. A call of
+the second kind leaves it alone too, and a store of the first kind does where
+the buffer is a local of this body, which holds no value of the caller's.
+
+**Cursors.** A cursor is a local that several stores fill, each from a place: a
+root, or a link that the local itself led to, as `at` below. Object by object,
+the structure holds the count of what the local names. So while no write may
+change a link or the root's place, the local owns nothing, and neither its
+stores nor its end count (`selfhost/src/own/cursors.hd`):
+
+```hd
+let at = list.next
+while true:
+    let .Some(n) = at else:
+        break
+    sum += n.value
+    at = n.next
+```
+
+- The local is the body's own, of a `Copy` type that a read loads (a pointer,
+  a string, an option of one), whose every store takes a `copy` read, or an
+  `if` or `match` whose arms are such reads.
+- Locals that read from one another walk the same structure. They are one
+  **family**, which owns nothing as a whole or not at all: `before = at; at =
+  n.next` takes no count for either.
+- A family has one bit in the backward walk, live from the first store into it
+  to the last use of it or of what was read through it. A write that reaches a
+  link or a root while that bit is live makes the family own its counts, as
+  does a store of anything but a borrow. A rule that names each link is not
+  possible: the links of later rounds have no name in the body.
+- A store into a cursor changes no object. What a read loaded from it before
+  stays valid, so such a read lives on across the store. A read whose value is
+  its place's address does not.
+
+A use that keeps what the cursor names, as `return at` does, takes its own count
+and leaves the walk alone. Swift turns a loop's owned phi into a guaranteed one
+where each value that reaches it has a guaranteed base (`OwnershipOptUtils`).
+hd asks the same of a loop's stores, and proves it of every link at once
+instead of for one base. Cost: one bit a family, and what the bindings cost.
+
 **Parameters.** A value parameter is lent in every build, as Swift's
 normal parameters are; the callee retains what it consumes. The checker's `move` of an argument
 to a lent parameter is read as `copy`. In release,

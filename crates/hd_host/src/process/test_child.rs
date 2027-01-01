@@ -59,6 +59,7 @@ pub(crate) struct Named {
     engine: Arc<crate::NativeEngine>,
     module: Arc<crate::Module>,
     grants: Grants,
+    network: crate::Network,
     /// The libraries of the child's C-bound root traits.
     c: Arc<[crate::native::c::Library]>,
     pub(crate) name: String,
@@ -179,11 +180,13 @@ pub(crate) fn find(
             engine,
             module,
             grants,
+            network,
             c,
         } => Found::Instance(Box::new(Named {
             engine: Arc::clone(engine),
             module: Arc::clone(module),
             grants: grants.clone(),
+            network: *network,
             c: Arc::clone(c),
             name,
             args,
@@ -665,7 +668,14 @@ fn run(
 ) -> Ended {
     let name = child.name;
     let result = {
-        let mut host = Host::new(io, child.args, name.clone(), child.grants, None);
+        let mut host = Host::new(
+            io,
+            child.args,
+            name.clone(),
+            child.grants,
+            None,
+            child.network,
+        );
         host.reactor.signal_domain = Some(signals);
         host.env_overlay = child.env;
         host.c_libraries = child.c;

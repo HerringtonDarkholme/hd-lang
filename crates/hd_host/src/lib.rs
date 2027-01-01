@@ -50,6 +50,7 @@ pub mod internals;
 mod limits;
 pub mod native;
 mod net;
+mod network;
 #[allow(unsafe_code)]
 mod precompiled;
 mod process;
@@ -82,6 +83,7 @@ pub use engine::{EngineConfig, Module, NativeEngine, thread_stack};
 pub(crate) use engine::{engine_config, new_store};
 pub use host::{HostIo, Wrapped};
 pub use instance::NativeInstance;
+pub use network::Network;
 pub use profiles::RuntimeProfile;
 pub(crate) use run::Shared;
 #[cfg(feature = "compiler")]
