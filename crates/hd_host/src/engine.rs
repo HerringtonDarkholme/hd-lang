@@ -307,7 +307,10 @@ impl NativeEngine {
             test: None,
         });
         let package = m.2.as_deref();
+        // A step instance of a durable run has the run's engine in its host
+        // (`StepHost`), which must see each call of the step too.
         let plain_direct = durable.is_none()
+            && host.durable.is_none()
             && package.is_none()
             && entry != Entry::Worker
             && host.replay.is_none()
