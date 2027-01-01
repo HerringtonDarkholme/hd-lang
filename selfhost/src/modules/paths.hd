@@ -1,6 +1,6 @@
 ## Module paths and roles, which a file's path alone decides
-## (`module.path.*`). `crates/hd_project/src/lib.rs` keeps the same few rules
-## for the commands that name one file without a table of modules.
+## (`module.path.*`). `crates/hd_project/src/lib.rs` keeps the rules
+## of the roles, for the commands that name one file without a table of modules.
 
 ## The root a file's module path and its relative uses start from.
 @derive(Eq, Debug)

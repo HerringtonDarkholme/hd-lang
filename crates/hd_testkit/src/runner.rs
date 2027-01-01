@@ -43,11 +43,12 @@ pub fn job<T: DeserializeOwned>(
 }
 
 /// The answer to `request`, after a byte that says which kind it is: from the
-/// files below `root`, or from `more` for what only one suite asks.
+/// files below `root`, or from `more` for what only one suite asks, which also
+/// gets the bytes after the line.
 pub fn serve<A: DeserializeOwned>(
     root: &Path,
     request: &[u8],
-    more: &mut dyn FnMut(A) -> Answer,
+    more: &mut dyn FnMut(A, &[u8]) -> Answer,
 ) -> Vec<u8> {
     let (kind, bytes) = match answer(root, request, more) {
         Ok(Some(given)) => (1, given),
@@ -63,13 +64,16 @@ pub fn serve<A: DeserializeOwned>(
 fn answer<A: DeserializeOwned>(
     root: &Path,
     request: &[u8],
-    more: &mut dyn FnMut(A) -> Answer,
+    more: &mut dyn FnMut(A, &[u8]) -> Answer,
 ) -> Answer {
     // JSON writes a newline in a text as an escape.
     let end = request.iter().position(|b| *b == b'\n');
     let (asked, text) = request.split_at(end.ok_or("a request ends its line")?);
     let Ok(ask) = serde_json::from_slice(asked) else {
-        return more(serde_json::from_slice(asked).map_err(|e| e.to_string())?);
+        return more(
+            serde_json::from_slice(asked).map_err(|e| e.to_string())?,
+            &text[1..],
+        );
     };
     match ask {
         Ask::Read { path } => found(std::fs::read(root.join(path))),

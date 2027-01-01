@@ -12,7 +12,7 @@ or the spec, the code and the spec win.
 The driver (`selfhost/src/driver`), on the host that `hd_driver` gives it, runs
 one task graph per package. Each source file is skimmed
 for its imports and header, and parsed on demand into a green tree
-(`hd_base::syntax`). `selfhost/src/modules` maps files to modules, units and packages.
+(`selfhost/src/syntax`). `selfhost/src/modules` maps files to modules, units and packages.
 The front stage's resolver (`selfhost/src/resolve`) builds each unit's
 interface: names, signatures, impl tables and content hashes, whose bytes the
 host keeps. The checker (hd code in `selfhost/src/check`) checks each module's bodies against
@@ -32,8 +32,8 @@ Direct workspace dependencies are in each crate's `Cargo.toml`.
 
 Shared base:
 
-- `hd_base`: IDs, spans, stable hashes, wire helpers, and the build
-  profile, engine target and level. Leaf crate.
+- `hd_base`: stable hashes, hash tables of a fixed order, sorts and wire
+  helpers. Leaf crate.
 - `hd_host_abi`: the one host ABI table: capability traits, methods,
   codecs, wait flags and import names. It is written in hd
   (`selfhost/src/host_abi/table.hd`), and this crate holds the copy the
@@ -41,14 +41,12 @@ Shared base:
 
 Front half:
 
-- `hd_base::syntax`: a parsed file's bytes and diagnostics, as the lexer,
-  the skim and the parser give them, which are written in hd
-  (`selfhost/src/syntax/`). [Syntax](syntax.md)
-- `hd_project`: a manifest's data, and the modules, units and package
-  graph as data, which `selfhost/src/modules` finds in the front stage as a run opens
-  (`selfhost/src/graph/open.hd`).
-  `selfhost/src/project` reads and edits the `hd.toml`
-  text, in the program `hd`.
+- `selfhost/src/syntax`: the lexer, the skim and the parser. [Syntax](syntax.md)
+- `hd_project`: the source sets that a run reads, in memory or std on disk.
+  `selfhost/src/modules` finds the modules, units and package graph in them, in
+  the front stage as a run opens (`selfhost/src/graph/open.hd`), and
+  `selfhost/src/project` reads and edits the `hd.toml` text, in the program
+  `hd`.
 - `selfhost/src/resolve`: name resolution, header lowering, ownership of
   implementations, visibility, and the interface's encoding and hashes, in
   the front stage's program that `hd_stages` holds. [Resolution](resolution.md)
@@ -58,8 +56,8 @@ Front half:
   stage makes a derivation's, the opt stage the others.
 - `selfhost/src/check`: the checker, which gives the errors, typed bodies
   and facts. [Type checking](type-checking.md)
-- `hd_driver::tir`: a typed body as its bytes, for the tests and the tools.
-  Its builder, verifier and printer are `selfhost/src/tir`. [TIR](tir.md)
+- `selfhost/src/tir`: a typed body, its builder, verifier and printer.
+  [TIR](tir.md)
 
 Back half:
 
@@ -68,8 +66,7 @@ Back half:
 - `selfhost/src/opt`: the pipelines by engine target and level, the body
   passes they plan and the whole-program analyses; the inliner is
   `selfhost/src/inline`. [Optimizer](optimizer.md)
-- `hd_driver::wasm`: the engine's features and what tools read of a module.
-  Emission and linking are `selfhost/src/emit` and `selfhost/src/link`.
+- `selfhost/src/emit` and `selfhost/src/link`: emission and linking.
   [Wasm](wasm.md)
 
 Services, driver and runtime:
@@ -83,7 +80,7 @@ Services, driver and runtime:
   loop of its own jobs: `selfhost/src/front`, `selfhost/src/program` and
   `selfhost/src/link/host.hd`.
 - `hd_driver`: the host of the driver: the sources, bytes, store and threads of
-  a run, and the compiler as a Rust library.
+  a run.
 - `hd_stages`: the compiler stages written in hd, as Wasm modules, what the
   driver asks of a stage's runner, the runner on Node, and the engine of a
   durable run on such a stage.
@@ -108,7 +105,7 @@ Tools and front ends:
   from `hd_command` with `dist`.
 - `selfhost/src/deps`: version selection, fetching with `git`, tree
   hashes, `hd.sum` and the version cache, in the program `hd`, which gives
-  the driver what it loaded. `hd_project::deps` reads that, and loads native std
+  the driver what it loaded. `hd_project::deps` loads native std
   sources lazily from their generated manifest. Rust tests, which have no
   program `hd`, load packages with its `testing` stage.
 - `selfhost/src/fmt`: the formatter, in the program `hd`.
@@ -142,16 +139,16 @@ Tools and front ends:
   `selfhost/src/emit`, `selfhost/src/link`) reads typed bodies, never a
   parse.
 - **Deterministic output.** Diagnostics are reported in a sorted order,
-  and Wasm bytes do not depend on the executor, the thread count
+  and Wasm bytes do not depend on the thread count
   or task order ([testing](testing-the-compiler.md#81-determinism)).
 - **Content-addressed cache keys.** Every key is a hash of a tag and
   content fields, never a run ID. A key must cover everything its entry
   depends on, so that a hit is sound.
 - **The driver does no I/O of its own.** Sources, the cache store, the
-  executor and the clock come from the caller, so `hd_command`, `hd_web` and
+  number of threads and the clock come from the caller, so `hd_command`, `hd_web` and
   the tests share one driver.
 - **`unsafe_code` is denied** workspace-wide. It is allowed per item only
-  where code touches memory or the OS directly: `hd_base`'s `AppendVec`;
+  where code touches memory or the OS directly:
   the wasm exports of `hd_web` and `hd_wat`, and in `hd_web` the borrow
   that a running stage's questions are answered from; in `hd_run`, its run lock files, signal handlers and group slots; in `hd_command`, the counting
   allocator (`work.rs`), the load average and the run on `native`; in

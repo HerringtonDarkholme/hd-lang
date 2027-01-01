@@ -10,8 +10,7 @@ result as bytes and reads none of it.
 
 The `driver` stage (`selfhost/src/modules/`) maps the file list to modules from
 paths only. `crates/hd_driver/src/host/` lists the files and answers what the
-stage asks, while `selfhost/src/driver/run.hd` drives the front half; `hd_project` holds the
-tables as data. The stage's work:
+stage asks, while `selfhost/src/driver/run.hd` drives the front half. The stage's work:
 
 1. Take the files under the source root, the test root and `tasks`, which
    the driver listed through `SourceSet`.
@@ -25,8 +24,7 @@ tables as data. The stage's work:
    them (§4.8).
 
 **Use roots.** One mapping, `module_path` (with `module_below` for the path
-below the root; `modules/paths.hd`, and the same in `hd_project` for a
-command that names one file): the package identifier
+below the root; `modules/paths.hd`): the package identifier
 (each `-` as `_`, e.g. `acme-shop` → `acme_shop`), then the path below
 the source root. `src/lib.hd` is the root module itself, `src/x/mod.hd`
 is `x`, and a flat `main.hd` is `main`. Integration test programs,

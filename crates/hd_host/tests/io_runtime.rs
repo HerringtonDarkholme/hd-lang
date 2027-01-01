@@ -5,10 +5,9 @@
 #[path = "support/hd_source.rs"]
 mod hd_source;
 
-use hd_driver::Goal;
 use hd_host::{EngineConfig, io_started, run_captured};
-use hd_project::MemorySources;
 use hd_run::{Grants, HostSetup, Limits};
+use hd_testkit::stages::program_wasm;
 
 #[test]
 fn hello_starts_no_io_runtime() {
@@ -46,19 +45,7 @@ fn regular_file_fs_calls_start_no_io_runtime() {
 }
 
 fn run_main(source: &str) -> hd_host::Captured {
-    let mut sources = MemorySources::default();
-    sources.insert("main.hd", source);
-    let store = hd_cache::MemoryStore::default();
-    let host = hd_testkit::serial_host(&sources, &store);
-    let built = hd_driver::build(
-        &host,
-        "hello",
-        &Goal::Program {
-            entry: "main".into(),
-        },
-    );
-    assert!(built.diags.is_empty(), "{}", built.render());
-    let wasm = built.wasm.expect("hello builds");
+    let wasm = program_wasm(source, "dev").expect("hello builds");
     let setup = HostSetup {
         grants: Grants::default(),
         limits: Limits::default(),

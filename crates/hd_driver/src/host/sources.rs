@@ -14,8 +14,7 @@ use hd_project::{SourceEntry, SourceSet, content_stamp};
 
 use super::blobs::BlobArena;
 use super::op;
-use crate::Texts;
-use crate::texts::TextOrigin;
+use crate::texts::{TextOrigin, Texts};
 
 /// In-memory file set, optionally overlaying a parent run's source set.
 struct MemSet<'a> {
@@ -48,22 +47,22 @@ impl SourceSet for MemSet<'_> {
         None
     }
 
+    fn partial(&self) -> bool {
+        self.base.as_set().is_some_and(SourceSet::partial)
+    }
+
+    fn has_read_errors(&self) -> bool {
+        self.base.as_set().is_some_and(SourceSet::has_read_errors)
+    }
+
+    fn read_error(&self) -> Option<String> {
+        self.base.as_set()?.read_error()
+    }
+
     fn precomputed_skim(&self, path: &str) -> Option<&[u8]> {
         (!self.files.contains_key(path))
             .then(|| self.base.as_set()?.precomputed_skim(path))
             .flatten()
-    }
-
-    fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
-        let base = match &self.base {
-            TextOrigin::Gone => TextOrigin::Gone,
-            other => TextOrigin::Detached(other.as_set()?.detach()?),
-        };
-        Some(Arc::new(MemSet {
-            base,
-            base_listed: self.base_listed.clone(),
-            files: self.files.clone(),
-        }))
     }
 }
 
@@ -164,7 +163,7 @@ impl<'a> SourceState<'a> {
         let n = sources.len();
         let _ = self
             .texts
-            .set(Texts::lazy_origins(&sources, self.sets.clone()));
+            .set(Texts::lazy_origins(sources, self.sets.clone()));
         let _ = text_blobs.set((0..n).map(|_| OnceLock::new()).collect());
         Ok(Vec::new())
     }

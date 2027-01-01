@@ -667,8 +667,6 @@ dependencies = [
  "cc",
  "fxprof-processed-profile",
  "hd_base",
- "hd_driver",
- "hd_project",
  "hd_testkit",
  "libc",
  "rayon",
@@ -687,7 +685,6 @@ version = "0.0.17"
 dependencies = [
  "hd_base",
  "hd_testkit",
- "serde",
 ]
 
 [[package]]

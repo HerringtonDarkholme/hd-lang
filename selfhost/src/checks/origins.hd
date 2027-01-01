@@ -1,0 +1,239 @@
+## Where the instructions of a module come from: the maps of a build that is asked
+## for them ([`pkg.link.origin_map`]), which the views of the stage cases read.
+use pkg.cases.build.Goal
+use pkg.cases.builds.{Made, Store}
+use pkg.cases.case.Build
+use pkg.cases.spans.Spans
+use pkg.checks.bench.{Bench, Job, checkout, instructions, job, module, package, program, text, wasm}
+use pkg.driver.request.F_MAP_INSTRUCTIONS
+use pkg.emit.unit.CountAction
+use pkg.link.origin_map.{FunctionOrigins, reason_text}
+use pkg.project.manifest.{HostDeclarations, HostProvider}
+use std.collections.Set
+use std.format.debug
+use std.iter.FromIterator
+use std.testing.{assert, assert_equal}
+
+pub fn checks() -> List[(string, fn(&dyn Bench) -> void)]:
+    [
+        ("a function that nothing calls has origins and notes, cold and warm", uncalled),
+        ("each count has an opcode, a subject and a place in the source", counted),
+        ("the origins of a hot loop outlive the optimizer", hot),
+        ("a link that the store has is made again for its origins", linked),
+        ("each instruction of a wide, erased or suspending body has an origin", bodies),
+        ("a release at the end of a scope is of the scope", scope_exit),
+        ("each count of a host call has a reason", drives),
+        ("a host call that is never polled copies nothing", moved_to_host),
+        ("a configured panic is on the line of the active profile", configured),
+    ]
+
+let TARGETS: List[string] = ["v8", "native"]
+
+# Builds `of`, which maps its instructions, without maps and then with them, and gives
+# the second: the maps change no byte.
+fn mapped(bench: &dyn Bench, of: Job) -> Made:
+    let mut without = of.clone()
+    without.req.flags &= ~F_MAP_INSTRUCTIONS
+    plain := without.made(bench)
+    made := of.with(F_MAP_INSTRUCTIONS).made(bench)
+    assert(wasm(bench, &made) == wasm(bench, &plain), "the maps change the module")
+    assert(plain.origins.is_empty() && !made.origins.is_empty())
+    assert_equal(made.built.notes.clone(), plain.built.notes.clone())
+    made
+
+fn named(made: &Made, name: string) -> &FunctionOrigins:
+    made.origins.iter().find(fn(f): f.name == name).expect("no `$name`")
+
+fn uncalled(bench: &dyn Bench) -> void:
+    files := module(text(bench, "uncalled.hd"))
+    for release in [false, true]:
+        for _ in 0..2:
+            made := mapped(bench, job(bench, .Emit, &files, Build { release }, .OverStd("")))
+            assert_equal(made.built.notes.len(), 1)
+            f := named(&made, "app/main/f#0")
+            assert_equal(f.item, .Some("app/main/f"))
+            assert(f.instructions.iter().any(fn(at): at._1.is_some()))
+
+fn counted(bench: &dyn Bench) -> void:
+    source := text(bench, "duplicates.hd")
+    files := module(source)
+    for release in [false, true]:
+        let mut first: List[(CountAction, string, u32?)] = []
+        for target in &TARGETS:
+            of := job(bench, .Emit, &files, Build { target: *target, release }, .OverStd(""))
+            made := mapped(bench, of)
+            strings := named(&made, "app/main/duplicate_text#0")
+            counts := [for c in &strings.counts => (c.action.clone(), c.subject, c.origin)]
+            if first.is_empty():
+                first = counts.clone()
+            assert_equal(&counts, &first, "the engines differ in counts")
+            f := named(&made, "app/main/duplicate#0")
+            assert(f.counts.iter().any(fn(c): c.subject == "app.main.Value [text.0]"))
+            spans := made.spans(bench, "main.hd", source).unwrap()
+            for c in &f.counts:
+                assert(f.instructions.iter().any(fn(at): at._0 == c.offset), "no opcode")
+                let (lo, hi) = spans.at(f.item, c.origin).expect("a count of no source")
+                assert(lo < hi && hi <= source.len())
+            let mut origins = [for at in &f.instructions => at._1]
+            origins.extend(f.before_opt.clone())
+            # No number of the emitter's own is left.
+            for origin in origins:
+                assert(origin.is_none() || spans.at(f.item, origin).is_some())
+
+# The lines of `text` that the instructions `origins` of a body are on.
+fn lines(spans: &Spans, item: string, text: string, origins: &Set[u32]) -> Set[usize]:
+    starts := [for line in text.lines() => line.len() + 1]
+    let mut out: Set[usize] = Set::new()
+    for origin in origins:
+        for (lo, _) in spans.at(.Some(item), .Some(*origin)):
+            let (end, line) = (0usize, 0usize)
+            while line < starts.len() && end <= lo:
+                end += starts[line]
+                line += 1
+            out.insert(line)
+    out
+
+fn hot(bench: &dyn Bench) -> void:
+    source := checkout(bench, "bench/programs/nbody/main.hd")
+    files := module(source)
+    # Each write of a field in `advance`, not its calls alone.
+    main := source.lines().position(fn(line): line.starts_with("pub fn main")).unwrap()
+    writes := [for (at, line) in source.lines().enumerate() if at < main && writes(line) => at + 1]
+    assert_equal(writes.len(), 9)
+    for target in &TARGETS:
+        for release in [false, true]:
+            build := Build { target: *target, release }
+            made := mapped(bench, program(bench, &files, build, .OverStd("")))
+            advance := named(&made, "app/main/advance#0")
+            assert_equal(advance.item, .Some("app/main/advance"))
+            let before: Set[u32] = advance.before_opt.iter().filter_map(fn(at): *at).collect()
+            let after: Set[u32] = advance.instructions.iter().filter_map(fn(at): at._1).collect()
+            assert(!after.is_empty() && after.iter().all(fn(at): before.contains(*at)))
+            offsets := [for at in &advance.instructions => at._0]
+            if *target == "native":
+                # A function in the low-level form has numbers.
+                count := offsets.len()
+                assert_equal(offsets, [for at in 0..count => u32(at)])
+            else:
+                printed := instructions(bench, &made).remove(&advance.index).unwrap()
+                assert_equal(offsets, [for op in &printed => op._0])
+            spans := made.spans(bench, "main.hd", source).unwrap()
+            for origins in [&before, &after]:
+                seen := lines(&spans, "app/main/advance", source, origins)
+                for line in &writes:
+                    assert(seen.contains(line), "$target $release: no code of line $line")
+
+fn writes(line: string) -> bool:
+    line := line.trim_start()
+    (line.starts_with("bodies[i].") || line.starts_with("bodies[j].")) && line.contains(" = ")
+
+fn linked(bench: &dyn Bench) -> void:
+    files := module(text(bench, "print.hd"))
+    plain := program(bench, &files, Build {}, Store.Own(""))
+    first := plain.made(bench)
+    assert_equal(bench.looked(plain.made(bench).run, "link"), (1, 0))
+    made := plain.clone().with(F_MAP_INSTRUCTIONS).made(bench)
+    assert_equal(bench.looked(made.run, "link")._0, 0)
+    assert(!made.origins.is_empty() && wasm(bench, &made) == wasm(bench, &first))
+    again := plain.made(bench)
+    assert_equal(bench.looked(again.run, "link"), (1, 0))
+    assert(again.origins.is_empty())
+
+fn bodies(bench: &dyn Bench) -> void:
+    for (path, goal) in [
+        ("lang/data/struct-declarations/wide-value-field-reads", Goal.Tests),
+        ("std/time/clock/wide-value-suspension", Goal.Program),
+        ("lang/functions/closures/nested-closure-captures", Goal.Tests),
+        ("lang/requirements/suspending-functions/suspending-closure-captures", Goal.Tests),
+        ("std/text/joining-and-building/string-builder-interpolation-order", Goal.Tests),
+    ]:
+        files := module(checkout(bench, "spec/conformance/$path.hd"))
+        made := mapped(bench, job(bench, goal, &files, Build {}, .OverStd("")))
+        printed := instructions(bench, &made)
+        let own = 0
+        for f in &made.origins:
+            if f.item.is_some_and(fn(item): item.starts_with("app/")):
+                own += 1
+                ops := [for op in printed.get_ref(&f.index).unwrap() => op._0]
+                assert_equal([for at in &f.instructions => at._0], ops, f.name)
+                assert(f.instructions.iter().all(fn(at): at._1.is_some()), f.name)
+        assert(own > 0)
+
+# The slots that the interpolation moves or clears need no release. The owned
+# parameter that nothing uses lives until the scope ends.
+fn scope_exit(bench: &dyn Bench) -> void:
+    files := module(text(bench, "scope_exit.hd"))
+    made := mapped(bench, program(bench, &files, Build {}, .OverStd("")))
+    f := named(&made, "app/main/length#0")
+    scope := f.instructions.last().unwrap()._1
+    assert(scope.is_some())
+    releases := [for g in &made.origins if g.name.contains("release") => "call ${g.index}"]
+    ops := instructions(bench, &made).remove(&f.index).unwrap()
+    assert(
+        ops.iter()
+            .zip(&f.instructions)
+            .any(fn(both):
+                both._1._1 == scope && releases.iter().any(fn(call): call_of(&both._0._1, *call))
+            ),
+        "no release is of the scope",
+    )
+
+fn call_of(line: &string, call: &string) -> bool:
+    *line == *call || line.starts_with("$call ")
+
+# One check entry serves both profiles (#3352). The inactive body must not take the
+# active one's path or places.
+fn configured(bench: &dyn Bench) -> void:
+    files := module(text(bench, "step.hd"))
+    ops := bench.std_text("ops.hd").unwrap()
+    fails := ops.lines().position(fn(l): l.contains("unbounded range step exceeds")).unwrap() + 1
+    for release in [false, true, false]:
+        made := program(bench, &files, Build { release }, .OverStd("")).made(bench)
+        out := bench.output(made.run, made.done.wasm_blobs[0])
+        let all: Set[u32] = Set::from_iter([for at in 0..64 => at].into_iter())
+        spans := made.spans(bench, "<std>/ops.hd", ops).unwrap()
+        lines := lines(&spans, "std/ops/range_step_forward", ops, &all)
+        if release:
+            assert(out.starts_with("0:"), out)
+            assert(!lines.is_empty() && lines.iter().all(fn(line): *line > fails), debug(&lines))
+        else:
+            assert(!out.starts_with("0:") && out.contains("panic: integer-overflow:"), out)
+            assert(lines.contains(&fails), debug(&lines))
+
+# The builds of the calls of a host's suspending methods.
+let DRIVES: List[Build] = [
+    Build {},
+    Build { checked: true },
+    Build { release: true },
+    Build { release: true, checked: true },
+]
+
+fn drives(bench: &dyn Bench) -> void:
+    source := checkout(bench, "spec/conformance/cli/host-supertrait-drive/src/main.hd")
+    let mut files = module(source)
+    child := HostProvider { trait_path: "main.Child", line: 1 }
+    files.host = .Some(HostDeclarations { providers: .Some([child]), line: 1 })
+    let found = 0
+    for build in &DRIVES:
+        made := mapped(bench, program(bench, &files, build.clone(), .OverStd("")))
+        for f in &made.origins:
+            mode := f.name.rsplit(".").next().unwrap_or("")
+            if mode != "drive" && mode != "block_drive":
+                continue
+            for count in &f.counts:
+                found += 1
+                # A site of the runtime has no instruction.
+                assert(count.subject != "host arguments" || count.origin.is_none())
+                why := reason_text(&count.reason)
+                assert(!why.starts_with("conservative:"), "${f.name}: ${count.subject} $why")
+    assert(found > 0)
+
+# The function that calls the host takes the collection that moves to it.
+fn moved_to_host(bench: &dyn Bench) -> void:
+    let mut files = module(text(bench, "host_drop.hd"))
+    files.profile = .Some(["std.rt_tests.stage_case.Child"])
+    made := mapped(bench, program(bench, &files, Build { std: true }, .OverStd("")))
+    leaf := made.origins.iter().find(fn(f): f.name.starts_with("rt:") && f.name.ends_with("/child"))
+    copies := [for f in &made.origins if f.name.starts_with("rt:copy_elems#") => "call ${f.index}"]
+    for (_, op) in instructions(bench, &made).remove(&leaf.unwrap().index).unwrap():
+        assert(!copies.contains(&op), "the call of the host copies")

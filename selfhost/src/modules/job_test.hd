@@ -1,15 +1,15 @@
 ## What a tool asks of one package's files, over texts in memory.
 use pkg.hash.xxh3.xxh3_128
-use pkg.modules.job.{FLAGS, answer_modules}
-use pkg.types.wire.{Reader, reader, writer}
+use pkg.modules.job.{FLAGS, of_modules}
+use pkg.types.wire.{reader, writer}
 
-# The answer about the files of `files`, with the record that `record` has by
-# its slots, and
-# the places of the files whose text was read.
+# What each of `files` holds, given the record that `record` has by its slots;
+# the places of the files whose text was read; and how many entries of the record
+# it writes there.
 fn asked(
     files: &List[(string, string)],
     record: *mut Map[string, List[u8]],
-) -> (Reader, List[string]):
+) -> (List[(u32, List[u8])], List[string], usize):
     let mut w = writer()
     w.u8(FLAGS)
     w.len(1)
@@ -26,26 +26,19 @@ fn asked(
     w.raw(&[1, 0])
     let read: *mut List[string] = box([])
     texts := [for (_, text) in files => text]
-    answer := answer_modules(w.bytes, fn(request):
+    let (answer, written) = of_modules(w.bytes, fn(request):
         words := [for word in request.split(" ") => word]
         if words[0] == "skims":
             return record.get(&words.get(2).unwrap_or("")).map_or([], fn(bytes): bytes.clone())
         read.push(words[1])
         texts[words[1].parse::[usize]().expect("a place")].to_utf8()
     )
-    (reader(answer), read.clone())
-
-fn flags(r: &mut Reader) -> List[(u32, List[u8])]:
-    [for _ in 0..r.count() => (r.u32(), [r.u8(), r.u8(), r.u8()])]
-
-# Keeps what the answer writes, and says how many entries those are.
-fn keep(r: &mut Reader, record: *mut Map[string, List[u8]]) -> usize:
-    n := r.count()
-    for _ in 0..n:
-        slot := r.str()
-        record[slot] = r.blob()
+    let mut r = reader(answer)
+    flags := [for _ in 0..r.count() => (r.u32(), [r.u8(), r.u8(), r.u8()])]
     assert(r.ok() && r.at_end())
-    n
+    for (slot, bytes) in &written:
+        record[slot] = bytes.clone()
+    (flags, read.clone(), written.len())
 
 it("gives what each file holds, and reads again only the text that changed"):
     let mut files: List[(string, string)] = [
@@ -53,18 +46,12 @@ it("gives what each file holds, and reads again only the text that changed"):
         ("src/shop.hd", "fn two() -> i32: 2\n\ntests:\n    it(\"adds\"): pass\n"),
     ]
     let record: *mut Map[string, List[u8]] = box({})
-    let (mut r, read) = asked(&files, record)
-    first := flags(&mut r)
+    let (first, read, written) = asked(&files, record)
     assert_equal(&first, &[(0, [0, 1, 0]), (1, [1, 0, 0])])
-    assert_equal(read, ["0", "1"])
-    assert_equal(keep(&mut r, record), 2)
+    assert_equal((read, written), (["0", "1"], 2))
     # As they were: no text is read, and no record is written.
-    let (mut r, read) = asked(&files, record)
-    assert_equal(flags(&mut r), first)
-    assert_equal(read, [])
-    assert_equal(keep(&mut r, record), 0)
+    assert_equal(asked(&files, record), (first, [], 0))
     files[1]._1 = "fn two() -> i32: 2\n"
-    let (mut r, read) = asked(&files, record)
-    assert_equal(flags(&mut r), [(0, [0, 1, 0]), (1, [0, 0, 0])])
-    assert_equal(read, ["1"])
-    assert_equal(keep(&mut r, record), 2)
+    let (now, read, written) = asked(&files, record)
+    assert_equal(now, [(0, [0, 1, 0]), (1, [0, 0, 0])])
+    assert_equal((read, written), (["1"], 2))

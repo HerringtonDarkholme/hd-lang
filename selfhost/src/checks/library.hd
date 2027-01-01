@@ -1,0 +1,176 @@
+## Std as the root of a check, and as what a program depends on.
+use pkg.cache.entry.{entry_decode, entry_encode}
+use pkg.cache.key.{Key, Kind}
+use pkg.cases.build.Goal
+use pkg.cases.builds.{Made, Store}
+use pkg.cases.case.{Build, repl_file}
+use pkg.checks.bench.{Bench, did, job, module, package, program, text, wasm}
+use pkg.driver.session.FrontIfaceRef
+use pkg.driver.request.{REQ_GOAL_ANALYZE, REQ_GOAL_REPL_INPUT}
+use pkg.types.wire.{Reader, reader}
+use std.format.debug
+use std.collections.Set
+use std.iter.FromIterator
+use std.testing.{assert, assert_equal}
+
+pub fn checks() -> List[(string, fn(&dyn Bench) -> void)]:
+    [
+        ("every body of std checks", whole),
+        ("the shared std is the one that an empty store makes", shared),
+        ("the interfaces of std hold no poison", interfaces),
+        ("a build takes the facts of std from its manifest", manifest),
+        ("a module of std that nothing uses costs nothing", unused),
+        ("a module of std whose stored bodies do not read ends the build", damaged),
+    ]
+
+# Each file of std, with the default bodies of its traits.
+fn whole(bench: &dyn Bench) -> void:
+    let mut of = program(bench, &module(text(bench, "uncalled.hd")), Build { std: true }, .Own(""))
+    of.req.goal_kind = REQ_GOAL_ANALYZE
+    made := of.made(bench)
+    assert(made.front.modules.len() > 100)
+    assert_equal(made.front.modules_checked.len(), made.front.modules.len())
+
+let POISON: u8 = 2
+
+# The store is empty, so the build makes each interface that the program reaches.
+fn interfaces(bench: &dyn Bench) -> void:
+    made := program(bench, &module(text(bench, "hello.hd")), Build {}, .Own("")).made(bench)
+    # It reads no file of std that the program does not reach.
+    let read: Set[string] = Set::from_iter(bench.files(made.run)[1].clone().into_iter())
+    assert(read.len() <= made.front.modules.len())
+    let found = 0
+    for (unit, held) in made.front.units.iter().zip(&made.front.ifaces):
+        for held in held.as_ref().filter(fn(_it): unit._0.starts_with("std")):
+            tags := type_tags(bench.blob(made.run, held.blobs[0]).unwrap())
+            assert(!tags.contains(&POISON), unit._0)
+            if tags.len() > 10:
+                found += 1
+    assert(found > 0)
+
+# The tags of the types that `blob` names, whose tables start it
+# ([`pkg.types.wire`]).
+fn type_tags(blob: List[u8]) -> List[u8]:
+    let mut r = reader(blob)
+    for _ in 0..r.count():
+        r.skip(5)
+        r.skip_blob()
+    for _ in 0..r.count():
+        r.skip_blob()
+    tag := fn(r: &mut Reader) -> u8:
+        tag := r.u8()
+        for _ in 0..r.count():
+            _ := r.u32()
+        tag
+    tags := [for _ in 0..r.count() => tag(&mut r)]
+    assert(r.ok(), "the tables read")
+    tags
+
+# A skim of std would show as the one look at a `depfiles` entry, as the package's
+# own sources keep rows in records (#2723).
+fn manifest(bench: &dyn Bench) -> void:
+    files := module(text(bench, "uncalled.hd"))
+    let mut input = program(
+        bench,
+        &package([(repl_file(1), "+1\n")]),
+        Build {},
+        Store.Own("partial"),
+    )
+    input.req.goal_kind = REQ_GOAL_REPL_INPUT
+    input.req.repl_input = 1
+    suite := package([("tests/one.hd", "it(\"runs\"):\n    pass\n")])
+    for job in [
+        program(bench, &files, Build {}, .Own("full")),
+        input,
+        job(bench, .Tests, &suite, Build {}, .Own("partial")),
+    ]:
+        made := job.made(bench)
+        assert(made.built.module)
+        assert_equal(bench.looked(made.run, "depfiles"), (0, 0))
+
+# Counted at ten times the width and the depth (#2363).
+fn unused(bench: &dyn Bench) -> void:
+    let mut work: List[(usize, usize, usize, usize)] = []
+    for (width, depth) in [(100, 2), (1000, 20)]:
+        let mut job = program(
+            bench,
+            &module(text(bench, "hello.hd")),
+            Build { std: true },
+            .Own("$width"),
+        )
+        below := [for _ in 1..depth => "/nested"].join("")
+        leaf := text(bench, "one.hd")
+        job.on.std.extend([for item in 0..width => ("unrelated_$item$below/leaf.hd", leaf)])
+        job.probe().order_seed = .Some(7)
+        made := job.made(bench)
+        assert(made.built.module)
+        front := &made.front
+        assert(!front.parsed.iter().any(fn(path): path.starts_with("std.unrelated_")))
+        work.push(
+            (
+                front.parsed.len(),
+                front.ifaces_built.len(),
+                front.modules_checked.len(),
+                front.computed_header,
+            ),
+        )
+    assert_equal(work[0], work[1])
+
+# The entry has one body of one byte in place of its bodies. Its functions must not
+# count as functions without one.
+fn damaged(bench: &dyn Bench) -> void:
+    source := "use std.text.StringBuilder\n\npub fn main() -> void:\n    _ := StringBuilder::new().build()\n"
+    plain := program(bench, &module(source), Build {}, .Own(""))
+    made := plain.made(bench)
+    let (_, key) = made.front.check_keys.iter().find(fn(at): at._0 == "std.text").unwrap()
+    held := bench.entry(&.Own(""), "check", key.hex())
+    let mut entry = entry_decode(&held, Key { kind: .Check, hash: key }).unwrap()
+    assert(!entry.sections[3].bytes.is_empty())
+    entry.sections[3].bytes = [1, 0, 0, 0, 0xff]
+    for threads in [1u32, 2]:
+        store := Store.Own("$threads")
+        # Nothing that is made of the bodies.
+        bench.copy(&.Own(""), &store, ["check", "graph", "depfiles", "parse", "iface"])
+        bench.put(&store, "check", key.hex(), entry_encode(&entry))
+        let mut again = plain.clone()
+        again.on.store = store
+        again.on.threads = threads
+        made := again.tried(bench)
+        assert(!made.built.module)
+        said := [for report in &made.built.reports => report.message]
+        assert(
+            said.iter().any(fn(why): why.contains("a module's check entry did not decode")),
+            debug(&said),
+        )
+
+# The store that the tests of a process share has the interfaces, the checks and the
+# parses of std alone. A build over it checks the program's own module and gives what
+# one from an empty store gives, byte for byte.
+fn shared(bench: &dyn Bench) -> void:
+    files := module("pub fn main() -> void $ Console:\n    println(\"\${[+1, +2].len()}\")\n")
+    for (at, (goal, release)) in (
+        [(Goal.Program, false), (Goal.Program, true), (Goal.Emit, false)].iter()
+            .enumerate()
+    ):
+        of := fn(bench: &dyn Bench, store: Store) -> Made:
+            job(bench, goal.clone(), &files, Build { release }, store).made(bench)
+        let (empty, over) = (Store.Own("$at"), Store.OverStd("$at"))
+        cold := of(bench, empty.clone())
+        warm := of(bench, over.clone())
+        assert(cold.front.modules_checked.len() > 50)
+        assert_equal(&warm.front.modules_checked, &["app.main"])
+        assert_equal(&warm.front.ifaces_built, &["app.main"])
+        assert_equal(&warm.front.check_keys, &cold.front.check_keys)
+        assert(wasm(bench, &warm) == wasm(bench, &cold))
+        for (warm_of, cold_of) in warm.front.ifaces.iter().zip(&cold.front.ifaces):
+            held := fn(bench: &dyn Bench, made: &Made, of: &(FrontIfaceRef?)) -> List[u8]?:
+                blob := of.as_ref()?.blobs[0]
+                .Some(bench.blob(made.run, blob).unwrap())
+            assert(held(bench, &warm, warm_of) == held(bench, &cold, cold_of))
+        # What only the passes and the link make is no part of it.
+        assert_equal(did(&warm).bodies_owned, did(&cold).bodies_owned)
+        assert_equal(did(&warm).units_emitted, did(&cold).units_emitted)
+        for (path, key) in &cold.front.check_keys:
+            if path.starts_with("std"):
+                made := bench.entry(&empty, "check", key.hex())
+                assert(made == bench.entry(&over, "check", key.hex()), path)

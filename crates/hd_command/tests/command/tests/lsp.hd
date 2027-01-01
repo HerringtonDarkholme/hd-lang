@@ -1,6 +1,6 @@
 ## `hd lsp` over a package on the disk, message by message: what each request
 ## answers, and that it reads unsaved text. What the framing and the documents
-## do has `cli/lsp-*` cases; `src/lsp_job_tests.rs` counts the compiler's work.
+## do has `cli/lsp-*` cases; `selfhost/src/checks/editor.hd` counts the compiler's work.
 ##
 ## A place is `FILE:LINE:CHARACTER`, from 0.
 use pkg.lsp.{Server, label, opened, parts}

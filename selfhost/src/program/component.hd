@@ -1,6 +1,6 @@
 ## The ownership passes over the bodies of one component of the program's
 ## calls: a function alone, or functions that call each other
-## (`crates/hd_driver/src/own.rs` finds the components, callees first).
+## (`pkg.program.walk` finds the components, callees first).
 ##
 ## What a caller passes with no count, its callee's summary decides, and in a
 ## component each is the other's callee. So the borrows are Lean 4's

@@ -1,0 +1,113 @@
+## The builds that the tests in Rust ask for, which look at a module or at what the
+## host counts.
+##
+## Cost: one run of the driver.
+use pkg.cases.build.Goal
+use pkg.cases.builds.{Drive, Driver, Made, request, run}
+use pkg.cases.case.{Build, Program, repl_file}
+use pkg.driver.counts.counts
+use pkg.driver.request.{
+    F_EMBED_POSITIONS,
+    F_HAS_SESSION,
+    F_REPORT,
+    F_SESSION_LINKED,
+    F_VERIFY_HITS,
+    REQ_GOAL_ENGINE,
+    REQ_GOAL_REPL_INPUT,
+}
+use pkg.project.manifest.{HostDeclarations, HostProvider}
+use std.encoding.{Deserialize, Serialize}
+
+## What a build is for.
+@derive(Deserialize)
+pub enum For:
+    Program
+    Check
+    ## The input `number` of a session, whose files are those of the inputs to it,
+    ## in one module with those from `from` on. The caller gives what the modules
+    ## of the ones before that left.
+    Input(from: u32, number: u32, failed: List[u32])
+    ## The property engine ([`pkg.command.property`]).
+    Engine
+
+@derive(Deserialize)
+pub struct Wanted:
+    ## Each file of the package by its path: the program is `main.hd`, or else the
+    ## first.
+    pub files: List[(string, string)]
+    ## In the words of `@build`.
+    pub build: string
+    pub goal: For
+    ## The host traits that the package's manifest declares, and those of a runtime
+    ## profile.
+    pub hosts: List[string]
+    pub profile: List[string]
+    ## Whether a checked build reports its counts, and what the report names
+    ## `main.hd`.
+    pub report: bool
+    pub label: string
+    ## Whether the module has the lines of its panics, as one that a host runs does.
+    pub positions: bool
+    pub wasm_target: string
+
+## What a build did, by name.
+@derive(Serialize)
+pub struct Did:
+    pub modules_checked: List[string]
+    pub bodies_owned: List[string]
+    pub units_emitted: List[string]
+
+## The run that makes `of`, what it reports, the blobs of its module and of what an
+## input leaves, 0 for none, and what it did.
+pub fn built(driver: &dyn Driver, of: Wanted) -> Result[(u32, List[string], u32, u32, Did), string]:
+    build := Build::parse(of.build).ok_or("unknown build `${of.build}`")?
+    let mut files = of.files
+    at := files.position(fn(file): file._0 == "main.hd").unwrap_or(0)
+    let (main, text) = if files.is_empty(): ("main.hd", "") else: files.remove(at)
+    let mut program = Program::new(text)?
+    program.main = main
+    program.files = files
+    if !of.hosts.is_empty():
+        providers := [for name in of.hosts => HostProvider { trait_path: name, line: 1 }]
+        program.host = .Some(HostDeclarations { providers: .Some(providers), line: 1 })
+    if !of.profile.is_empty():
+        program.profile = .Some(of.profile)
+    goal := match of.goal:
+        .Check => Goal.Check
+        _ => Goal.Program
+    let mut on = Drive { wasm_target: of.wasm_target }
+    let mut req = request(driver, &goal, &build, &program, &mut on)?
+    # What it takes from the store is as it was.
+    req.flags -= req.flags & F_VERIFY_HITS
+    if of.report:
+        req.flags |= F_REPORT
+    if of.positions:
+        req.flags |= F_EMBED_POSITIONS
+    for probe in req.probe.as_mut():
+        probe.label = of.label
+    match of.goal:
+        .Input(from, number, failed) =>
+            req.goal_kind = REQ_GOAL_REPL_INPUT
+            req.flags |= F_HAS_SESSION | F_SESSION_LINKED
+            req.repl_from = .Some(from)
+            req.repl_input = number
+            req.repl_failed = failed
+            # The input is checked against the files of those before it.
+            if from == number:
+                req.repl_text = (on.sets[0].iter()).find(fn(file): file._0 == repl_file(number))
+                    .map(fn(file): file._1)
+        .Engine => req.goal_kind = REQ_GOAL_ENGINE
+        _ => pass
+    made := run(driver, on, &req)?
+    .Ok((made.run, reports(&made), made.wasm().unwrap_or(0), made.done.delta_blob, did(&made)))
+
+fn reports(made: &Made) -> List[string]:
+    [for report in &made.built.reports => "${report.code.unwrap_or("")}: ${report.message}"]
+
+fn did(made: &Made) -> Did:
+    counted := counts(&made.done)
+    Did {
+        modules_checked: made.front.modules_checked.clone(),
+        bodies_owned: counted.bodies_owned,
+        units_emitted: counted.units_emitted,
+    }

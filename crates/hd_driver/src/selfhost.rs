@@ -31,13 +31,13 @@
 
 use std::fmt::Write as _;
 
-use hd_base::{NotImplemented, Stage};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::ThreadId;
 
-use hd_base::syntax::columns::File;
+use hd_base::Hash128;
 use hd_base::work::Counter;
-use hd_base::{Hash128, hash128};
+
+use crate::Bug;
 
 pub use hd_stages::{Front, StageRunner, UnitColumns};
 
@@ -99,7 +99,6 @@ pub fn install(
     INSTALLED
         .set(installs(runner, front, stages))
         .map_err(|_| "ported stages are already selected for this process".to_owned())?;
-    install_lexer();
     Ok(())
 }
 
@@ -142,7 +141,6 @@ fn installs(
 fn installed() -> Option<&'static Installed> {
     #[cfg(feature = "testing")]
     INSTALLED.get_or_init(|| {
-        install_lexer();
         let embedded = embedded();
         let runner = Arc::clone(&embedded.runner);
         let stages = [
@@ -242,9 +240,7 @@ struct Instances {
     all: Vec<Instance>,
     /// The run's first failure of an instance, which ends the others'
     /// work too: no job starts after it.
-    failed: Option<NotImplemented>,
-    /// Whether that failure has already been reported to the run's diagnostics.
-    told: bool,
+    failed: Option<Bug>,
 }
 
 #[derive(Default)]
@@ -294,8 +290,8 @@ impl Held<'_> {
         &mut self,
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-        bug: impl FnOnce(&str) -> NotImplemented,
-    ) -> Result<UnitColumns, NotImplemented> {
+        bug: impl FnOnce(&str) -> Bug,
+    ) -> Result<UnitColumns, Bug> {
         let ran = match &mut self.front {
             Some(front) => front.run(job, serve),
             none => {
@@ -335,41 +331,17 @@ impl Held<'_> {
         })
     }
 
-    /// What module text `text`, of file `path`, holds, whose parse this
-    /// instance keeps for the unit's resolution. `HD_WORK`'s `stage_jobs`
-    /// counts the stage's jobs, and `stage_parses` the files parsed.
-    ///
-    /// # Errors
-    /// A stage that is not installed, fails, or gives columns that do not
-    /// make a syntax, is a compiler bug: the caller records the stop at
-    /// [`Stage::Parse`] (`report_stop`).
-    pub(crate) fn file(&mut self, text: &str, path: &str) -> Result<File, NotImplemented> {
-        let job = format!("syntax {:032x}", hash128(text.as_bytes()).0).into_bytes();
-        let bug = |why: &str| {
-            NotImplemented::bug(
-                Stage::Parse,
-                format!("the front stage failed on {path}: {why}"),
-            )
-        };
-        let [columns, ..] = self.run(job, &mut |_| source(text), bug)?;
-        File::of(
-            crate::u32_of(text.len()),
-            columns.ok_or_else(|| bug(NOTHING))?,
-        )
-        .map_err(|e| bug(&e.0))
-    }
-
     /// What `job` answers, a job of the run's loop or the loop itself
     /// (`selfhost/src/front/coordinator.hd`), whose failure `bug` words.
     ///
     /// # Errors
-    /// As [`Self::file`]'s.
+    /// The stage failed, which `bug` words, and no later job of the run starts.
     pub(crate) fn does(
         &mut self,
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-        bug: impl Fn(&str) -> NotImplemented,
-    ) -> Result<Vec<u8>, NotImplemented> {
+        bug: impl Fn(&str) -> Bug,
+    ) -> Result<Vec<u8>, Bug> {
         let [answer, rest @ ..] = self.run(job, serve, &bug)?;
         if rest.iter().any(Option::is_some) {
             return Err(bug("it gave a column that is not its answer"));
@@ -466,15 +438,6 @@ impl Session {
         }
     }
 
-    /// When `e` is the failure that ended the run's work, which every later
-    /// job gives its caller too: whether this is the first call about it,
-    /// to report it once.
-    pub(crate) fn ended_by(&self, e: &NotImplemented) -> Option<bool> {
-        let mut instances = self.lock();
-        let failed = instances.failed.as_ref()?;
-        (failed.what == e.what).then(|| !std::mem::replace(&mut instances.told, true))
-    }
-
     /// Ends the instances that wait, once the run asks them nothing more: the
     /// next step then has their memory. A job after this starts a new one.
     pub(crate) fn end(&self) {
@@ -498,7 +461,7 @@ impl Session {
     ///
     /// # Errors
     /// An instance failed, or this thread answers a job's request now.
-    pub(crate) fn hold(&self) -> Result<Held<'_>, NotImplemented> {
+    pub(crate) fn hold(&self) -> Result<Held<'_>, Bug> {
         let here = std::thread::current().id();
         let mut instances = self.lock();
         loop {
@@ -507,7 +470,7 @@ impl Session {
             }
             if instances.all.iter().any(|i| i.serving == Some(here)) {
                 let what = "an answer to the front stage asked it for another job";
-                return Err(NotImplemented::bug(Stage::UnitIface, what.to_owned()));
+                return Err(Bug::new("UnitIface", what.to_owned()));
             }
             let own = instances.all.iter().position(|i| i.served == Some(here));
             let at = (own.into_iter())
@@ -540,40 +503,6 @@ impl Session {
 /// Why a job that gave no column failed.
 const NOT_INSTALLED: &str = "it is not installed";
 const NOTHING: &str = "it gave nothing";
-
-/// Gives `hd_base::syntax` what finds modules and reads names. `hd` installed its
-/// own before this one, which the page keeps.
-fn install_lexer() {
-    hd_base::syntax::install_lexer(hd_base::syntax::Lexer {
-        modules: |job, ask| TEXTS.modules(job, ask),
-        reports: |job, ask| TEXTS.reports(job, ask),
-        places: |job, ask| TEXTS.places(job, ask),
-    });
-}
-
-static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| {
-    let installed = installed().ok_or(NOT_INSTALLED)?;
-    installed.runner.tool(hd_stages::Program::Driver)
-});
-
-/// The file `text`, from an instance of its own.
-///
-/// # Errors
-/// The stage failed, a compiler bug.
-pub fn file(text: &str) -> Result<File, String> {
-    let session = Session::default();
-    let mut held = session.hold().map_err(|stop| stop.what)?;
-    held.file(text, "a text").map_err(|stop| stop.what)
-}
-
-/// The answer to the standalone front stage's `source` request (`syntax KEY`).
-fn source(text: &str) -> Vec<u8> {
-    hd_base::work::add(Counter::StageParses, 1);
-    let mut answer = Vec::with_capacity(text.len() + 1);
-    answer.extend_from_slice(text.as_bytes());
-    answer.push(0);
-    answer
-}
 
 /// What runs the code stage.
 ///

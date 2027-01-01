@@ -1790,8 +1790,8 @@ impl Stage:
         if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 
     # What every row of a body costs, as the inliner prices a copy's: the
-    # sum. A test holds it to the code the body becomes
-    # (`crates/hd_driver/tests/unit/lowered_cost.rs`).
+    # sum. A check holds it to the code the body becomes
+    # (`pkg.checks.owned`).
     fn price(&self, r: &mut Reader) -> List[u8]:
         let (.Some(body), true) = (self.build.read_body(r), r.ok()) else:
             return flagged(FAILED, "the job does not read")

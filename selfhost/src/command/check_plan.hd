@@ -9,7 +9,7 @@
 ## each report, and a parse of each source with a `# lint-allow:` comment.
 use pkg.command.basis.Place as Where
 use pkg.command.check_jobs.{Finding, Ran, Role, Target as Job, flags, ran, works}
-use pkg.command.compile.open_std
+use pkg.command.compile.{DriverProgram, open_std}
 use pkg.command.contents.content_hash
 use pkg.command.doc_tests.{Doc, Flags, Read, at_source, documented, put_reads, read_reads}
 use pkg.command.doc_tests.hold as still_hold
@@ -262,15 +262,15 @@ impl['a] Plan['a]:
         !self.over && self.found[self.found.len() - 1].is_none()
 
     fn job(&self) -> Job:
-        Job { number: self.target.unit.number, scopes: self.scopes.clone() }
+        Job { program: self.target.unit.driver.clone(), scopes: self.scopes.clone() }
 
     ## Whether the check reads documentation, for which it needs the flags of the
     ## files of the last scope.
     fn documented(&self, check: &Check) -> bool:
         !self.target.unit.alone && (self.test_code || check.levels.is_some())
 
-    fn last_scope(&self) -> (u64, List[string]):
-        (self.target.unit.number, self.scopes[self.scopes.len() - 1].clone())
+    fn last_scope(&self) -> (DriverProgram, List[string]):
+        (self.target.unit.driver.clone(), self.scopes[self.scopes.len() - 1].clone())
 
     ## What the check needs before it runs, given the flags of its files.
     fn prepare!(&mut self, flags: List[Flags], check: &Check) -> void $ FsRead:
@@ -489,14 +489,15 @@ impl['a] Plan['a]:
                 self.found[scope].as_ref().unwrap()._0.clone()
             # The library's check without a lint reads no documentation.
             reads := if test_code || lint: self.reads.clone() else: .Some([])
-            keep_one(self.target.unit.number, place, &reports, reads, out)
+            set_ids := self.target.unit.driver.set_ids()
+            keep_one(&set_ids, place, &reports, reads, out)
             # A single-session `--tests` run whose reports are strictly from
             # library files without `tests:` blocks also populates `places[0]`,
             # so a subsequent plain `hd check` or `hd lint` is a cache hit.
             if test_code && self.found[0].is_none() && self.library_only:
                 for lib_place in self.places[0].clone():
                     lib_reads := if lint: self.reads.clone() else: .Some([])
-                    keep_one(self.target.unit.number, lib_place, &reports, lib_reads, out)
+                    keep_one(&set_ids, lib_place, &reports, lib_reads, out)
 
     ## The reports of both roles. What was kept of the last one is of both.
     fn merged(&self) -> List[Report]:
@@ -545,7 +546,7 @@ fn merged(shown: List[Report], more: &List[Report]) -> List[Report]:
     shown
 
 fn keep_one(
-    unit: u64,
+    set_ids: &List[u64],
     place: Where,
     reports: &List[Report],
     reads: List[Read]?,
@@ -557,7 +558,7 @@ fn keep_one(
         let mut w = writer()
         put_reads(&mut w, &reads)
         w.blob(&reports_bytes(reports))
-        out.push(Kept { place, of: .Some(unit), bytes: w.bytes })
+        out.push(Kept { place, of: set_ids.clone(), bytes: w.bytes })
 
 fn at(report: Report, file: string, line: u64?) -> Report:
     Report { ...report, place: Place { file: .Some(file), line } }

@@ -1,0 +1,23 @@
+## A package's `[host]` table as a request to the driver has it
+## ([`pkg.driver.request`]).
+use pkg.driver.request.{HostPkgWire, HostProvWire}
+use pkg.project.manifest.HostDeclarations
+
+## What the manifest `manifest` of the package `identity` declares.
+##
+## Cost: a step for each provider.
+pub fn host_wire(
+    identity: string,
+    versioned_source: string?,
+    manifest: string,
+    declarations: (&HostDeclarations)?,
+) -> HostPkgWire:
+    let mut out = HostPkgWire { identity, versioned_source, manifest }
+    for decl in declarations:
+        out.line = decl.line
+        for list in decl.providers.as_ref():
+            for entry in list:
+                out.providers.push(
+                    HostProvWire { trait_path: entry.trait_path, line: entry.line, c: entry.c },
+                )
+    out

@@ -657,21 +657,18 @@ impl Instance {
             }
             _ => None,
         };
-        let vmctx_idx = match shared {
-            Some(vmctx_idx) => {
-                core.vmctxs[vmctx_idx as usize].open(vmctx_layout)?;
-                vmctx_idx
-            }
-            None => {
-                // Another module can share the context if it can have the table.
-                let is_table = |(_, place): &(_, _)| matches!(place, meta::Extern::Table(_));
-                let vmctx = if inner.meta.exports.iter().any(is_table) {
-                    VmCtx::with_room(vmctx_layout.total_size())?
-                } else {
-                    VmCtx::for_layout(vmctx_layout)?
-                };
-                core.add_vmctx(vmctx)?
-            }
+        let vmctx_idx = if let Some(vmctx_idx) = shared {
+            core.vmctxs[vmctx_idx as usize].open(vmctx_layout)?;
+            vmctx_idx
+        } else {
+            // Another module can share the context if it can have the table.
+            let is_table = |(_, place): &(_, _)| matches!(place, meta::Extern::Table(_));
+            let vmctx = if inner.meta.exports.iter().any(is_table) {
+                VmCtx::with_room(vmctx_layout.total_size())?
+            } else {
+                VmCtx::for_layout(vmctx_layout)?
+            };
+            core.add_vmctx(vmctx)?
         };
         // The one that only typed code calls through is in the `VmCtx`.
         if inner.meta.typed.is_none() {

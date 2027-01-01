@@ -16,7 +16,6 @@ use std::process::ExitCode;
 use std::sync::{Mutex, OnceLock};
 
 use hd_base::wire::{Reader, Writer};
-use hd_driver::diagnostics::Diag;
 use hd_run::{Consent, Grants, HostSetup, Limit, RunEnd};
 
 use super::build::{Module, engine, kept};
@@ -44,28 +43,21 @@ impl Reporter {
         }
     }
 
-    fn diag(&mut self, d: &Diag) {
-        if d.is_error() {
-            self.errors += 1;
-        } else {
-            self.warnings += 1;
-        }
-        eprint!(
-            "{}",
-            crate::selfhost::diag_lines(std::slice::from_ref(d), self.json)
-        );
+    fn error(&mut self, message: &str) {
+        self.errors += 1;
+        eprint!("{}", crate::selfhost::error_line(message, self.json));
     }
 
     /// An error with no code, such as a rejected command line, and the end
     /// of the command with status 101 (`cli.exit.hd-failure`).
     pub(crate) fn fail(&mut self, message: &str) -> ExitCode {
-        self.diag(&Diag::error(None, message));
+        self.error(message);
         self.finish(crate::HD_FAILURE)
     }
 
     /// The end of a durable run that is refused (`cli.resume.refused`).
     pub(crate) fn refuse(&mut self, message: &str) -> ExitCode {
-        self.diag(&Diag::error(None, message));
+        self.error(message);
         self.finish(1)
     }
 

@@ -23,7 +23,7 @@ use hd_base::Hash128;
 
 use crate::host_abi::{HostAbi, answer, block, number};
 use crate::node::{NodeStages, publish};
-use crate::{Front, Program, StageDir, StageRunner, Texts};
+use crate::{Front, Program, StageDir, StageRunner};
 
 /// The runner of the driver's stages, and each one's manifest digest.
 pub struct Embedded {
@@ -314,20 +314,6 @@ impl Front for PageTexts {
     }
 }
 
-static TEXTS: Texts = Texts::new(|| {
-    static STAGE: Runner = Runner(Program::Driver, OnceLock::new());
-    STAGE.tool()
-});
-
-/// Gives `hd_base::syntax` the `driver` stage, in a test whose subject calls it.
-pub fn install_lexer() {
-    hd_base::syntax::install_lexer(hd_base::syntax::Lexer {
-        modules: |job, ask| TEXTS.modules(job, ask),
-        reports: |job, ask| TEXTS.reports(job, ask),
-        places: |job, ask| TEXTS.places(job, ask),
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -357,8 +343,8 @@ mod tests {
             |_| (),
         );
         let mut tool = stages.tool(Program::Driver).expect("start driver on Node");
-        let mut job = vec![0u8; 16];
-        job.push(b'r');
+        let mut job = vec![0u8; 41];
+        job.push(b'u');
         let [answer, ..] = tool
             .run(job, &mut |_| Vec::new())
             .expect("run verified hash-named copy");
