@@ -115,8 +115,7 @@ pub fn new_object(l: &mut Lower, size: u32, glue: Sym?, cyclic: bool, recursive:
             name := l.program.descriptor(g, cyclic, recursive)
             descriptor = l.f.add(.Named, .Some(.I32), &[], imm=u64(name))
         .None => pass
-    # Wasm64 takes every object from std's `alloc`.
-    fixed := !l.program.on(CHECKED) && size <= CLASS_BYTES - HEADER && l.reference() == .I32
+    fixed := !l.program.on(CHECKED) && size <= CLASS_BYTES - HEADER
     traced := l.program.on(THREADS) && indexed
     helper := if fixed:
         if traced: Helper.NewFixedCycle(size) else: Helper.NewFixed(size)

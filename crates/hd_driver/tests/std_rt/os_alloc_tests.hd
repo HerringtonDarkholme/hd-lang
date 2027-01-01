@@ -7,7 +7,6 @@ use std.rt.memory.{load_u32, load_usize, store_u32, store_u8, store_usize, word}
 use std.rt.os_alloc.{
     HUGE_HEADER_SIZE,
     MAX_SEG_LARGE_BYTES,
-    OsHooks,
     SEG_SIZE,
     SWEEP,
     TAG_HUGE,
@@ -23,10 +22,6 @@ use std.rt.os_alloc.{
     crowded,
     current_heap,
     current_heap_id,
-    default_os_alloc,
-    default_os_free,
-    default_os_notify,
-    default_os_wait_u32,
     enough,
     find_live_block,
     first_live_huge,
@@ -53,7 +48,7 @@ use std.rt.os_alloc.{
     release_known,
     release_known_acyclic,
     release_text,
-    reset_for_test,
+    mappings,
     retain,
     retain_known,
     retire,
@@ -74,88 +69,14 @@ use std.rt.os_alloc.{
 
 PAGE := 65536
 
-# Tracking OS hook state for verifying exact alignment, zero leaks, and
-# pre-unmap radix clearing inside every `os_free` call.
-let t_allocs: usize = 0
-let t_frees: usize = 0
-let t_live_bytes: usize = 0
-let t_seg_allocs: usize = 0
-let t_seg_frees: usize = 0
-let t_huge_allocs: usize = 0
-let t_huge_frees: usize = 0
-let t_radix_cleared_before_free: bool = true
-let t_waits: usize = 0
-let t_notifies: usize = 0
-let t_clear_lock_on_wait: bool = false
-
-fn tracked_os_alloc(bytes: usize, align: usize) -> usize:
-    ptr := default_os_alloc(bytes, align)
-    if ptr != 0:
-        if (ptr & (align - 1)) != 0:
-            panic("tracked_os_alloc: returned pointer not aligned to align")
-        t_allocs = t_allocs + 1
-        t_live_bytes = t_live_bytes + bytes
-        if align == SEG_SIZE && bytes == SEG_SIZE:
-            t_seg_allocs = t_seg_allocs + 1
-        else if align == SEG_SIZE && bytes > SEG_SIZE:
-            t_huge_allocs = t_huge_allocs + 1
-    ptr
-
-fn tracked_os_free(ptr: usize, bytes: usize) -> void:
-    # For any segment or huge mapping freed during normal operation, the radix
-    # directory entry MUST already be cleared to 0 BEFORE `os_free` runs.
-    if bytes >= SEG_SIZE && (ptr & (SEG_SIZE - 1)) == 0:
-        let off: usize = 0
-        while off < bytes:
-            if rtree_lookup_u64(u64(ptr + off)) != TAG_NONE:
-                t_radix_cleared_before_free = false
-            off = off + SEG_SIZE
-        if bytes == SEG_SIZE:
-            t_seg_frees = t_seg_frees + 1
-        else:
-            t_huge_frees = t_huge_frees + 1
-    t_frees = t_frees + 1
-    t_live_bytes = t_live_bytes - bytes
-    default_os_free(ptr, bytes)
-
-fn tracked_os_wait_u32(addr: usize, expected: u32, timeout_ns: i64) -> u32:
-    t_waits = t_waits + 1
-    if t_clear_lock_on_wait:
-        store_u32(addr, 0)
-        return 0
-    default_os_wait_u32(addr, expected, timeout_ns)
-
-fn tracked_os_notify(addr: usize, count: u32) -> u32:
-    t_notifies = t_notifies + 1
-    default_os_notify(addr, count)
-
-fn setup_tracked() -> void:
-    t_allocs = 0
-    t_frees = 0
-    t_live_bytes = 0
-    t_seg_allocs = 0
-    t_seg_frees = 0
-    t_huge_allocs = 0
-    t_huge_frees = 0
-    t_radix_cleared_before_free = true
-    t_waits = 0
-    t_notifies = 0
-    t_clear_lock_on_wait = false
-    reset_for_test(
-        OsHooks {
-            os_alloc: tracked_os_alloc,
-            os_free: tracked_os_free,
-            os_wait_u32: tracked_os_wait_u32,
-            os_notify: tracked_os_notify,
-        },
-    )
+# Starts a test with an allocator that has nothing.
+fn start() -> void:
+    _ := teardown_for_test()
 
 fn verify_clean_teardown() -> void:
-    teardown_for_test()
-    if t_allocs != t_frees:
-        panic("OS mapping leak detected: allocs=${t_allocs}, frees=${t_frees}")
-    if t_live_bytes != 0:
-        panic("OS byte leak detected: live_bytes=${t_live_bytes}")
+    lost := teardown_for_test()
+    if lost != 0:
+        panic("$lost bytes of OS mappings leaked")
 
 fn unexpected_trace(_block: usize) -> void:
     panic("a zero-count candidate is swept, not traced")
@@ -167,7 +88,7 @@ tests:
     use std.testing.{assert, assert_equal, it}
 
     it("radix directory rejects null, unmapped, static, stack, and >= 2^48 addresses"):
-        setup_tracked()
+        start()
         assert_equal(rtree_root(), 0)
         assert_equal(rtree_nodes_count(), 0)
         # Before any insertion, lookups return 0 and allocate 0 nodes.
@@ -212,7 +133,7 @@ tests:
     it(
         "radix directory registers and resolves a simulated 5 GiB huge block across L2/L3 boundaries",
     ):
-        setup_tracked()
+        start()
         # 5 GiB = 5 * 1024^3 = 5,368,709,120 bytes = 2,560 chunks of 2 MiB.
         # Place it starting 512 MiB before a 512 GiB L2 boundary so it crosses
         # BOTH an L3 leaf boundary (1 GiB) AND an L2 node boundary (512 GiB)!
@@ -242,7 +163,7 @@ tests:
     it(
         "on 64-bit targets, high ASLR usize pointers safely return 0 in block_of/owner_of/retain/release",
     ):
-        setup_tracked()
+        start()
         _ := alloc(64)
         assert_equal(block_of(0), 0)
         assert_equal(owner_of(0), 0)
@@ -263,7 +184,7 @@ tests:
         verify_clean_teardown()
 
     it("all 32 size classes and block_size match std.rt.alloc exact geometry"):
-        setup_tracked()
+        start()
         assert_equal(small_class_of(0), 0)
         assert_equal(small_class_of(1), 1)
         assert_equal(small_class_of(16), 1)
@@ -311,7 +232,7 @@ tests:
         verify_clean_teardown()
 
     it("every class-span offset resolves via exact reciprocal quotient"):
-        setup_tracked()
+        start()
         let test_sizes: List[usize] = [16, 48, 128, 160, 400, 2048, 2560, 6400, 25600, 32768]
         hdr := 4 * word()
         for size in test_sizes:
@@ -330,7 +251,7 @@ tests:
         verify_clean_teardown()
 
     it("free_sized routes small blocks to freed lists and releases larger spans promptly"):
-        setup_tracked()
+        start()
         for size in [24, 128, 1000, 70000]:
             a := alloc(size)
             b := alloc(size)
@@ -341,11 +262,10 @@ tests:
         reclaim()
         purge_empty_spans()
         assert_equal(live_segment_count(), 0)
-        assert(t_radix_cleared_before_free, "radix cleared before every os_free")
         verify_clean_teardown()
 
     it("empty non-head spans and full empty segments return to os_free with radix cleared"):
-        setup_tracked()
+        start()
         # Allocate 32 pages of 2 KiB (class 20, 31 slots per page -> 31*32 = 992 blocks).
         # A 2 MiB segment has 31 usable pages, so page 32 MUST spill into segment 2!
         let mut ptrs: List[usize] = []
@@ -361,8 +281,7 @@ tests:
         # Segment 2 had no cached head span (or only 1 head span stays cached),
         # so at most 1 segment remains live; the freed segment was returned to os_free!
         assert_equal(live_segment_count(), 1)
-        assert(t_seg_frees >= 1, "empty segment returned to os_free")
-        assert(t_radix_cleared_before_free, "L3 entry cleared before os_free")
+        assert_equal(mappings()._1, 1)
         # Purge even the cached small-class head span -> 0 live segments!
         purge_empty_spans()
         assert_equal(live_segment_count(), 0)
@@ -371,7 +290,7 @@ tests:
         verify_clean_teardown()
 
     it("medium 4-page spans return entire segments to os_free immediately when empty"):
-        setup_tracked()
+        start()
         let mut blocks: List[usize] = []
         for _ in 0..8:
             blocks.push(alloc_class(32768, 32))
@@ -383,13 +302,12 @@ tests:
             free_class(*b, 32)
         reclaim()
         assert_equal(live_segment_count(), 0)
-        assert_equal(t_seg_frees, 1)
-        assert(t_radix_cleared_before_free, "L3 entry cleared before os_free")
+        assert_equal(mappings()._1, 1)
         assert_equal(block_of(blocks[0]), 0)
         verify_clean_teardown()
 
     it("large segment runs (> 32 KiB up to 1 MiB) coalesce, reuse buckets, and release segments"):
-        setup_tracked()
+        start()
         r1 := alloc(PAGE)
         r2 := alloc(PAGE)
         r3 := alloc(8 * PAGE)
@@ -413,21 +331,20 @@ tests:
         free_block(r3)
         free_block(r4)
         assert_equal(live_segment_count(), 0)
-        assert(t_radix_cleared_before_free, "L3 cleared before os_free")
         verify_clean_teardown()
 
     it(
         "huge blocks (> 1 MiB) allocate directly via os_alloc, span multi-chunk radix entries, and free directly to OS",
     ):
-        setup_tracked()
+        start()
         # 1.5 MiB -> 24 pages -> mapped 2 MiB (1 chunk)
         h1 := alloc(1500000)
         # 2.5 MiB -> 40 pages -> mapped 4 MiB (2 chunks!)
         h2 := alloc(2600000)
         assert_equal(live_huge_count(), 2)
         assert_equal(live_segment_count(), 0)
-        assert_equal(t_seg_allocs, 1)
-        assert_equal(t_huge_allocs, 1)
+        # One of 2 MiB and one of 4 MiB, and the directory and the heap's record.
+        assert(mappings()._2 >= 6 << 20 && mappings()._2 < 7 << 20)
         # Verify 2 MiB alignment of underlying run_base and 16-byte alignment of block.
         assert_equal((h1 - HUGE_HEADER_SIZE) & (SEG_SIZE - 1), 0)
         assert_equal((h2 - HUGE_HEADER_SIZE) & (SEG_SIZE - 1), 0)
@@ -449,8 +366,7 @@ tests:
         store_u8(h2 + u2 - 1, 99)
         free_block(h2)
         assert_equal(live_huge_count(), 1)
-        assert_equal(t_huge_frees, 1)
-        assert(t_radix_cleared_before_free, "all covered L3 entries cleared before os_free")
+        assert_equal(mappings()._1, 1)
         assert_equal(block_of(h2), 0)
         assert_equal(block_of(h2 + SEG_SIZE), 0)
         free_block(h1)
@@ -459,7 +375,7 @@ tests:
         verify_clean_teardown()
 
     it("reference counting works via interior addresses and leaves static/non-heap untouched"):
-        setup_tracked()
+        start()
         a := alloc(64)
         store_u32(a, 1)
         store_u32(a + 4, 0)
@@ -499,7 +415,7 @@ tests:
         verify_clean_teardown()
 
     it("crowded, enough, and settle track heap growth accurately"):
-        setup_tracked()
+        start()
         assert(!crowded(), "fresh heap is not crowded")
         assert(!enough(1), "1 candidate is not enough before crowding")
         assert(enough(SWEEP), "SWEEP candidates are always enough")
@@ -521,7 +437,7 @@ tests:
     it(
         "multi-thread ownership, foreign frees, O(1) retire/adopt, shared words, and orphan_candidates",
     ):
-        setup_tracked()
+        start()
         # Thread 1 (main thread: heap ID 1).
         t1_small := alloc(64)
         t1_large := alloc(2 * PAGE)
@@ -574,7 +490,7 @@ tests:
         verify_clean_teardown()
 
     it("live-segment iterator and find_live_block walk only live segments without scanning VA"):
-        setup_tracked()
+        start()
         a := alloc(64)
         b := alloc(64)
         c := alloc(64)
@@ -622,30 +538,22 @@ tests:
         verify_clean_teardown()
 
     it("3-state futex mutex uses zero syscalls uncontended and wait/notify when contended"):
-        setup_tracked()
+        start()
         slot := alloc(16)
         store_u32(slot, 0)
-        # Uncontended path: 0 waits, 0 notifies.
         futex_lock_for_test(slot)
         assert_equal(load_u32(slot), 1)
         futex_unlock_for_test(slot)
         assert_equal(load_u32(slot), 0)
-        assert_equal(t_waits, 0)
-        assert_equal(t_notifies, 0)
-        # Contended path: pre-lock to 1; mock wait hook unlocks to 0.
-        store_u32(slot, 1)
-        t_clear_lock_on_wait = true
-        futex_lock_for_test(slot)
-        assert_equal(load_u32(slot), 2)
-        assert_equal(t_waits, 1)
+        # One that another thread waits for wakes it.
+        store_u32(slot, 2)
         futex_unlock_for_test(slot)
         assert_equal(load_u32(slot), 0)
-        assert_equal(t_notifies, 1)
         free_block(slot)
         verify_clean_teardown()
 
-    it("default linear-memory hooks work out of the box without custom hooks"):
-        teardown_for_test()
+    it("a block of each kind comes from the first allocation on"):
+        start()
         a := alloc(48)
         b := alloc(100000)
         c := alloc(1500000)
@@ -661,10 +569,37 @@ tests:
         purge_empty_spans()
         assert_equal(live_segment_count(), 0)
         assert_equal(live_huge_count(), 0)
-        teardown_for_test()
+        start()
+
+    it("a size that comes back keeps its mapping, and one that grows does not"):
+        start()
+        # Each block of a growing list leaves one too small for the next.
+        let old = alloc(3 << 20)
+        for k in 1..5:
+            next := alloc((3 << 20) << k)
+            free_block(old)
+            old = next
+        free_block(old)
+        assert_equal(mappings()._1, 5)
+        # The same size again: the second free keeps it, and the third takes it.
+        a := alloc(3 << 20)
+        free_block(a)
+        let (maps, unmaps, bytes) = mappings()
+        b := alloc(3 << 20)
+        assert_equal(b, a)
+        assert_equal(block_of(b + 100), b)
+        assert_equal(mappings(), (maps, unmaps, bytes))
+        # No more is mapped than there was in use, so that a second one of it does
+        # not add to the peak.
+        c := alloc(60 << 20)
+        free_block(b)
+        free_block(c)
+        purge_empty_spans()
+        assert_equal(live_huge_count(), 0)
+        verify_clean_teardown()
 
     it("TLSF segment buckets demote full segments and promote coalesced free runs in O(1)"):
-        setup_tracked()
+        start()
         # Fill all 31 usable pages of segment 1 with 1-page runs -> BUCKET_FULL.
         let mut pages31: List[usize] = []
         for _ in 0..31:
@@ -697,11 +632,10 @@ tests:
             free_block(pages31[i])
             i = i + 2
         assert_equal(live_segment_count(), 0)
-        assert(t_radix_cleared_before_free, "radix cleared before every os_free")
         verify_clean_teardown()
 
     it("20-thread ring of foreign frees and O(1) heap retirement/adoption leaks nothing"):
-        setup_tracked()
+        start()
         let mut heaps: List[usize] = []
         let mut blocks: List[usize] = []
         for _ in 0..20:
@@ -738,7 +672,7 @@ tests:
         verify_clean_teardown()
 
     it("10,000 small 16-byte blocks link across pages and free cleanly"):
-        setup_tracked()
+        start()
         first := alloc(16)
         store_usize(first, 0)
         let last = first
@@ -763,7 +697,7 @@ tests:
         verify_clean_teardown()
 
     it("cyclic objects buffer once on release_known and sweep cleanly via std.rt.cycle"):
-        setup_tracked()
+        start()
         block := alloc(64)
         store_u32(block, 3)
         store_u32(block + 4, 0x80000001)

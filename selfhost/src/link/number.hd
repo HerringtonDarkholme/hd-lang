@@ -539,7 +539,15 @@ fn starts_of(
             # A session's later module may see earlier allocations below its own.
             .HeapFloor =>
                 start.changes = false
-                start.bits = if later: 1 else: u64(m.heap_base & ~0xFFF)
+                start.bits = if l.p.os_memory:
+                    u64(STATIC_BASE) + u64(layout.bytes.len())
+                else if later:
+                    1
+                else:
+                    u64(m.heap_base & ~0xFFF)
+            .StaticData =>
+                start.changes = false
+                start.address = true
             .HeapTop => start.bits = u64(m.heap_base)
             .HeapEnd => start.bits = u64(m.pages) << 16
             .Stack => start.bits = u64(m.heap_base)

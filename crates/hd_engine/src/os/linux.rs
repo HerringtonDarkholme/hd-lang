@@ -10,7 +10,9 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use rustix::mm::{MapFlags, MprotectFlags, ProtFlags, mmap, mmap_anonymous, mprotect, munmap};
+use rustix::mm::{
+    Advice, MapFlags, MprotectFlags, ProtFlags, madvise, mmap, mmap_anonymous, mprotect, munmap,
+};
 use rustix::thread::futex;
 
 use super::{Protect, fault};
@@ -175,8 +177,13 @@ pub fn prepare_stack(map: &Map, guard: usize, size: usize) -> Result<()> {
 /// `bytes + align - page_size()` when `align > page_size()`, aligns up, and
 /// trims leading and trailing slack pages with `munmap`.
 ///
+/// A mapping of [`LARGE`] bytes or more asks for 2 MiB pages, as jemalloc's
+/// `thp` and mimalloc's `allow_thp` do: a first write then clears 2 MiB for one
+/// fault, not 512. A page is used for what is written alone, so it adds less
+/// than 2 MiB, an eighth of the least such mapping.
+///
 /// Cost: O(1) syscalls (`1 mmap` at page alignment, at most `1 mmap + 2 munmap`
-/// for super-page alignment).
+/// for super-page alignment, and `1 madvise` for a large one).
 #[must_use]
 pub fn os_alloc(bytes: usize, align: usize) -> *mut u8 {
     let page = page_size();
@@ -213,8 +220,18 @@ pub fn os_alloc(bytes: usize, align: usize) -> *mut u8 {
         // SAFETY: trailing slack `[aligned + bytes..base + reserve)` is page-aligned and disjoint.
         let _ = unsafe { munmap((aligned + bytes) as *mut std::ffi::c_void, suffix) };
     }
+    if bytes >= LARGE && align >= LARGE_PAGE {
+        // SAFETY: the live private mapping made above. A kernel without large
+        // pages refuses, which changes nothing.
+        let _ = unsafe { madvise(aligned as *mut _, bytes, Advice::LinuxHugepage) };
+    }
     aligned as *mut u8
 }
+
+/// The size of a large page on x86-64, and on AArch64 with pages of 4 KiB.
+const LARGE_PAGE: usize = 2 << 20;
+/// The fewest bytes of a mapping that asks for large pages.
+const LARGE: usize = 16 << 20;
 
 /// Releases a segment returned by [`os_alloc`]. No-op if `ptr` is null or
 /// `bytes == 0`.

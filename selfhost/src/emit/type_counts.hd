@@ -616,10 +616,8 @@ fn address_of(cx: &mut Cx, t: u32, f: &Flat, p: usize, index: u32) -> u32?:
                 if usize(at[i]) != i:
                     return .None
             match &d.enc:
-                .Niche(untagged, first, _, start, bytes) =>
-                    # An 8-byte address's test is no value's: its optional
-                    # counts through a shim.
-                    null := bytes != 8 && d.enc.raw(u32(1 - v)) == .Some(0)
+                .Niche(untagged, _, _, _, _) =>
+                    null := d.enc.raw(u32(1 - v)) == .Some(0)
                     if usize(untagged) == v && null: .Some(index) else: .None
                 .Direct => .None
 ## Whether `t` itself, or any newtype layer around it, declares a `Drop` hook.
