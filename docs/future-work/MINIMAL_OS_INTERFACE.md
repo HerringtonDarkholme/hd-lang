@@ -7,7 +7,7 @@ Status: accepted, 2027-01-01, with the answers below; domain: compiler internals
 Native hd programs call the operating system from hd. Four small surfaces are all that is not hd:
 
 1. `@extern("c")`: a declaration in `std.rt` that is a C function. User code cannot write it.
-2. A TLS shim in C, over a TLS library. hd never has its own cryptography.
+2. A TLS shim in C, over the system's own TLS library. hd never has its own cryptography.
 3. A trap shim in C, which turns a signal or a Windows exception into one call of hd.
 4. A stack switch in assembly, for the JIT and the REPL. A standalone program needs none.
 
@@ -28,19 +28,19 @@ fn c_open(path: usize, flags: i32, mode: u32) -> i32:
 
 A call is a load of the address and an indirect call, on the program's own stack.
 
-## Questions, all answered
+## Questions
 
-The owner accepted each answer on 2027-01-01.
+The owner gave each answer on 2027-01-01. Only question 5 is asked again.
 
 1. Accept `@extern("c")` as a std-only decorator? **Yes.** No ordinary hd can reach a C function, so no library can replace it. It adds one decorator and one low instruction.
 2. Accept `host_scope(capability) -> string`, which tells std whether anything limits a capability and gives a limited grant's entries? **Yes.** Std can then skip the host without skipping a grant, a journal or a replay. It replaces `host_ambient`, which said only yes or no.
 3. May std check grants inside the program's own process, once the Rust providers go? **Yes for hd code.** The type system keeps user code away from `std.rt`. A package with C providers must then count as holding every grant, as its C code can already do anything ([appendix A](#capability-enforcement)).
-4. Which TLS library? **One library on every system, linked into the runtime, with Mozilla's roots as today.** Apple's Secure Transport has no TLS 1.3, Schannel has it only from Windows 11, and a static musl binary cannot load `libssl` ([appendix A](#tls)).
-5. May the TLS shim move bytes, and not own the socket? **Yes.** The five functions of the brief take an `fd`. Their `connect` cannot pause in a handshake, say why it failed, or take a client identity. Seven functions over buffers can.
+4. Which TLS library? **The system's own, everywhere:** OpenSSL on Linux, Secure Transport on macOS, Schannel on Windows. The runtime stays small and the system patches it. On macOS hd then cannot reach a server that speaks only TLS 1.3, and on Linux HTTPS needs `libssl` installed ([appendix A](#tls)). The trusted roots are the system's too.
+5. Five functions over a socket, or seven over buffers? **Asked again; recommended: the five.** The owner accepted seven, for two faults that the brief's five seemed to have. The five that are built do not have them: a read or a write steps the handshake and says what failed.
 6. May the trap shim pass the address of a register block as its fourth word? **Yes.** Division by zero, the stack check and the backtrace need more than `pc`.
 7. What gives `hd FILE.wasm` and `--target wasm32` files and sockets on the native engine? **Run them on Node.** Otherwise the Rust providers must stay for them.
 8. How does a static musl runtime find C functions? **A linked table of name and address.** `dlsym` finds nothing there.
-9. Is 300 to 500 KB the target for a program without TLS? **Yes, and about 0.5 MB more with it.** TLS alone is that large.
+9. Is 300 to 500 KB the target for a program without TLS? **Yes, and TLS adds little to it.** The library is the system's, and the shim is about 11 KB.
 
 ## Problems it solves
 
@@ -79,20 +79,21 @@ host_scope("FsRead") says: nothing limits it     std calls C
 The [path walk](#phases) checks the grant and opens the file in one walk, so no link can change between the two.
 User code cannot call `host_scope`, and std gives the entries to no one.
 
-**TLS.** The shim turns plain bytes into TLS records and back, in memory. hd owns the socket, the timeouts and the waiting.
+**TLS.** The shim puts TLS on a connected, non-blocking socket. hd owns the socket, the timeouts and the waiting.
 
 ```c
 typedef struct hd_tls hd_tls;
-hd_tls *hd_tls_open(const hd_tls_config *config);        /* role, host, ALPN, roots, identity */
-ptrdiff_t hd_tls_feed(hd_tls *, const uint8_t *, size_t);  /* records from the socket */
-ptrdiff_t hd_tls_drain(hd_tls *, uint8_t *, size_t);       /* records for the socket */
-ptrdiff_t hd_tls_read(hd_tls *, uint8_t *, size_t);        /* plain bytes; also steps the handshake */
-ptrdiff_t hd_tls_write(hd_tls *, const uint8_t *, size_t);
-ptrdiff_t hd_tls_info(hd_tls *, int what, uint8_t *, size_t); /* chosen ALPN, error text */
+hd_tls *hd_tls_connect(intptr_t socket, const uint8_t *host, size_t host_len,
+        const uint8_t *alpn, size_t alpn_len, const uint8_t *ca, size_t ca_len);
+        /* and a client's certificate and key, which the owner chose to add */
+hd_tls *hd_tls_accept(intptr_t socket, const uint8_t *cert, size_t cert_len,
+        const uint8_t *key, size_t key_len);
+int64_t hd_tls_read(hd_tls *, uint8_t *to, size_t len);
+int64_t hd_tls_write(hd_tls *, const uint8_t *from, size_t len);  /* len 0: the handshake alone */
 void hd_tls_close(hd_tls *);
 ```
 
-A result above 0 is bytes, 0 is the end, and -1, -2 and -3 are "feed me", "drain me" and an error.
+A result above 0 is bytes, and 0 is the end. Below 0 there is a code: wait to read, wait to write, or one fault with a name, such as an expired certificate.
 
 **Traps.** The shim saves the registers in a block on the signal stack and calls one hd function:
 
@@ -113,7 +114,7 @@ This is the one function that C calls in hd. It needs a second, smaller hook: an
 | C call (built on a lane) | 172 lines net in `crates/`, tests included | 327 lines `rt/sys.hd`, one decorator, one `low` instruction |
 | Files | 2,814 | 1,096 lines and the path walk (879 with tests) built, Windows to come |
 | Processes, sockets, event loop | 4,532 | about 3,500 lines of hd (estimate) |
-| HTTP client and server | 2,609, with `ureq`, `hyper` and `tokio` | 720 lines of hd built, about 1,100 to come, 250 of C, a TLS library (estimate) |
+| HTTP client and server | 2,609, with `ureq`, `hyper` and `tokio` | 720 lines of hd built, about 1,100 to come (estimate); about 2,050 of C built for three systems, where the brief had 150 to 250 |
 | Traps and OS layer of the engine | 1,635 | about 150 lines of C, 600 of hd (estimate) |
 | One C call | a host request: 33 ns | 3 ns (a wait that returns at once) |
 | Program start | | address lookup, about 5 µs in all |
@@ -155,24 +156,27 @@ Removing HTTP and TLS alone leaves 2.24 MB. Under 500 KB also needs Rust's stand
 | Case | What happens | What the design does |
 | --- | --- | --- |
 | `SSL_read` wants to write (TLS 1.2 renegotiation, 1.3 key update) | a task that waits to read hangs | a code for each direction |
-| OpenSSL after "want write" | the same call [must be repeated with the same bytes](https://docs.openssl.org/3.2/man3/SSL_get_error/) | the shim writes to memory, which always has room |
-| a handshake that never ends | `connect(fd)` in one call blocks the thread and the other tasks | the handshake is stepped by `read`, and hd's timer ends it |
-| an expired or wrong certificate | a null pointer cannot say why, but std reports the reason | `hd_tls_info` gives the text and a stable kind |
-| no ALPN match | the client must see what was chosen | `hd_tls_info` |
-| a client certificate and extra roots | std has both: `tls(roots=…, identity=…)` | in the config |
-| the peer closes TCP without `close_notify` | a truncated body looks complete | `read` gives an error, not 0. HTTP accepts it only where a length proves the body whole |
-| macOS | Secure Transport [cannot use TLS 1.3](https://support.apple.com/guide/security/sec100a75d12), and [curl removed it in 8.15](https://github.com/curl/curl/blob/master/docs/DEPRECATE.md). Network.framework owns its connection and takes no `fd` | neither fits; question 4 |
-| Windows 10 | Schannel has TLS 1.3 [only from Windows 11](https://learn.microsoft.com/en-us/windows/win32/secauthn/protocols-in-tls-ssl--schannel-ssp-) | today's rustls has it, so the system's library would be a step back |
+| OpenSSL after "want write" | the same call [must be repeated with the same bytes](https://docs.openssl.org/3.2/man3/SSL_get_error/) | the caller asks again with the same bytes, which may have moved |
+| a handshake that never ends | `connect` in one call would block the thread and the other tasks | `connect` sends nothing; a write of no bytes steps the handshake, and hd's timer ends it |
+| an expired or wrong certificate | a null pointer cannot say why, but std reports the reason | the first read or write gives its code |
+| no ALPN match | the client must see what was chosen | the handshake gives the place of the chosen protocol |
+| a client certificate and extra roots | std has both: `tls(roots=…, identity=…)` | roots are an argument; the certificate is being added |
+| the peer closes TCP without `close_notify` | a truncated body looks complete | its own code, not 0. HTTP accepts it only where a length proves the body whole |
+| macOS | Secure Transport [cannot use TLS 1.3](https://support.apple.com/guide/security/sec100a75d12), and [curl removed it in 8.15](https://github.com/curl/curl/blob/master/docs/DEPRECATE.md). Network.framework owns its connection and takes no socket | accepted by the owner: TLS 1.2 there. Today's rustls has 1.3, so this is a loss that the release notes must name |
+| Windows 10 | Schannel has TLS 1.3 [only from Windows 11](https://learn.microsoft.com/en-us/windows/win32/secauthn/protocols-in-tls-ssl--schannel-ssp-) | TLS 1.2 there, likewise |
+| Linux with no `libssl`, as in many small containers | no HTTPS, where Rust brought its own | its own code, whose text says what to install |
+| a static musl binary | it cannot open `libssl` | only programs without the network are static; the others are linked to glibc |
+| a machine with no certificates of its own | no server is trusted, where Mozilla's roots were built in | the refusal says so; `tls(roots=…)` adds some |
 
-The size of a library that fits, linked with client, server and certificates, `-Os`, sections collected, Linux x86-64:
+What a library inside the runtime would cost, linked with client, server and certificates, `-Os`, sections collected, Linux x86-64. The owner chose against it:
 
-| Library | Size | TLS 1.3 | Note |
-| --- | ---: | --- | --- |
-| Mbed TLS 3.6.2, default build | 518 KB | yes | C; buffers in and out by callback |
-| rustls, `ring` and webpki, inside today's runtime | about 790 KB of code | yes | no change of behavior; a C interface exists (`rustls-ffi`) |
-| OpenSSL 3.0.13, static | 5.0 MB above an empty static program | yes | `libssl` from the system costs nothing but fails in a static binary |
+| Library | Size | TLS 1.3 |
+| --- | ---: | --- |
+| Mbed TLS 3.6.2, default build | 518 KB | yes |
+| rustls, `ring` and webpki, inside today's runtime | about 790 KB of code | yes |
+| OpenSSL 3.0.13, static | 5.0 MB above an empty static program | yes |
 
-Keeping rustls behind the shim first is the smallest step. A change of library is then a change of one file.
+A later change of library on one system is a change of one file behind the same functions.
 
 ### Sandbox paths
 
@@ -287,7 +291,7 @@ rustls_result rustls_connection_process_new_packets(struct rustls_connection *co
 bool rustls_connection_wants_write(const struct rustls_connection *conn);
 ```
 
-hd takes this model for the shim, with buffers in place of callbacks, so that C never calls hd.
+A shim over buffers would follow this model (question 5). The built one leaves the socket's bytes to the system's library, so C never calls hd either way.
 
 ## Appendix C. Alternatives
 
@@ -296,7 +300,8 @@ hd takes this model for the shim, with buffers in place of callbacks, so that C 
 - **System calls by number, with no libc.** Linux alone promises stable numbers. macOS and Windows would need the C call anyway.
 - **A list of intrinsics, one for each OS function.** About 150 names that the compiler must know, against one decorator.
 - **WASI as the interface.** It has no `mmap`, no futex on a word and no process start, and would put a second layer under std.
-- **The five `fd` functions of the brief.** They are shorter to call, and serve a blocking program well. hd's client and server wait on many sockets with one thread.
+- **Seven TLS functions over buffers.** hd would move each record itself. That fits Schannel, but adds a copy on Linux and two calls for each step, and gives nothing that the five lack.
+- **One TLS library inside the runtime.** The same behavior on every system and TLS 1.3 on all, for 0.5 MB or more, and hd would ship each security fix itself. The owner chose the system's.
 - **Write TLS in hd.** Rejected by the owner: constant time and audits are not ours to take on.
 - **All traps as explicit checks.** No signal is needed, but each memory access pays for the check that the guard page does for nothing.
 
@@ -340,6 +345,8 @@ The times without a limit are those of `e84f5af9`:
 | stat, list them | 4.2, 28.4 | 1.8, 14.9 |
 | write 64 MB, read it 5 times | 100, 293 | 53, 114 |
 | 50,000 small reads, writes | 27.0, 31.0 | 12.3, 13.6 |
+
+**`lane/hd-http-native-tls`** (`2d8ce177`) has the five TLS functions of phase C3, over OpenSSL 1.1.1 to 4, Schannel and Secure Transport. Its author's 11 tests against rustls pass on Linux x86-64. On Windows 10 of 11 pass, under Wine only. The macOS part was never built with Apple's SDK or run. Nothing uses them yet.
 
 **`lane/std-sandbox-http1`** has the path walk, `lib/std/fs_sandbox_internal.hd`, as plain hd that main's compiler builds. 13 test cases pass in the three profiles. It also has `lib/std/http1_internal.hd`, the HTTP/1.1 parser and encoder: 720 lines and 13 test cases, each message read whole, byte by byte and cut at every place. It takes 0.46 µs for a request of 5 lines (optimized Wasm, Node 26, Linux x86-64). The path walk is in use on `lane/hd-fs-sys`; nothing uses the parser yet.
 
