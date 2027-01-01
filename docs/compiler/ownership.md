@@ -211,7 +211,7 @@ the structure holds the count of what the local names. So while no write may
 change a link or the root's place, the local owns nothing, and neither its
 stores nor its end count (`selfhost/src/own/cursors.hd`):
 
-```hd
+```text
 let at = list.next
 while true:
     let .Some(n) = at else:
