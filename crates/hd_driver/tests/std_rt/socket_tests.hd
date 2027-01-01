@@ -3,7 +3,7 @@
 # std.net makes of them is compared with the other hosts in
 # `crates/hd_command/tests/command/tests/engine_parity.hd`.
 # `HD_CONFORMANCE_ENGINE=native HD_CONFORMANCE_ONLY=std/rt_tests/socket_tests.hd`.
-use std.ip_internal.{address_text, ip_address, ip_text, is_host, zoned}
+use std.ip_internal.{HostGrant, address_text, ip_address, ip_text, is_host, zoned}
 use std.rt.file.{close_file, would_block}
 use std.rt.memory.{AsSpan, is_os_memory}
 use std.rt.socket
@@ -105,6 +105,41 @@ tests:
             assert(!is_host(&name), name)
         v6 := Address { v6: true, high: 0xFE80 << 48, low: 1, port: 80, scope: 2 }
         assert_equal(address_text(&v6), "[fe80::1%2]:80")
+
+    # The same as `hd_run::Grants`, whose tests have these entries.
+    it("covers the hosts of a grant and no others"):
+        for (entry, host, port, covered) in [
+            ("db", "db", 80u16, true),
+            ("db", "DB", 81, true),
+            ("db", "db2", 80, false),
+            ("db:80", "db", 80, true),
+            ("db:80", "db", 81, false),
+            ("db:0080", "db", 80, true),
+            ("db:99999", "db", 34463, false),
+            ("db:+80", "db", 80, false),
+            ("db:", "db", 80, false),
+            ("db:", "db", 0, false),
+            ("db:80x", "db", 80, false),
+            ("", "db", 80, false),
+            ("*", "db", 80, false),
+            ("::1", "::1", 80, true),
+            ("[::1]", "::1", 80, true),
+            ("[::1]:9", "::1", 9, true),
+            ("[::1]:9", "::1", 10, false),
+            ("[::1]:99999", "::1", 34463, false),
+            ("[::1]x", "::1", 80, false),
+            ("*.example.com", "api.example.com", 1, true),
+            ("*.Example.com", "a.b.EXAMPLE.com", 1, true),
+            ("*.example.com", "example.com", 1, false),
+            ("*.example.com", ".example.com", 1, false),
+            ("*.example.com", "badexample.com", 1, false),
+            ("*.example.com:80", "api.example.com", 81, false),
+            ("\u{212A}iwi.example", "kiwi.example", 80, false),
+            ("*.\u{212A}iwi", "one.kiwi", 80, false),
+        ]:
+            assert_equal(HostGrant::new([entry]).covers(host, port), covered, "$entry $host:$port")
+        assert(!HostGrant::new([]).covers("db", 80))
+        assert(HostGrant::new(["a:1", "b:+2", "b:3"]).covers("b", 3))
 
     it("connects, sends and ends a stream, and never waits"):
         if !has_sockets():

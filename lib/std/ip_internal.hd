@@ -1,4 +1,5 @@
-# IP addresses and host names as text, for `std.net`, `std.http` and `std.url`.
+# IP addresses and host names as text, and the grants that name them, for `std.net`,
+# `std.http` and `std.url`.
 use std.collections.List
 use std.rt.socket.Address
 
@@ -159,3 +160,64 @@ pub fn address_text(address: &Address) -> string:
         return "${ip_text(address)}:${address.port}"
     zone := if address.scope == 0: "" else: "%${address.scope}"
     "[${ip_text(address)}$zone]:${address.port}"
+
+# --- Grants ---
+
+## The hosts that a grant of `Net` covers, by its entries: `host`, `host:port`,
+## `*.suffix`, `[v6]` and `[v6]:port`. `hd_run::Grants` reads them the same way.
+pub struct HostGrant:
+    # Each host in lower case, and its port unless it covers every one.
+    entries: List[(string, u16?)]
+
+impl HostGrant:
+    pub fn new(entries: List[string]) -> HostGrant:
+        let mut all: List[(string, u16?)] = []
+        for entry in entries:
+            let (host, after) = host_part(entry)
+            lower := host.to_ascii_lowercase()
+            # What is no port number covers nothing, so a typo never widens a grant.
+            match after:
+                .None => all.push((lower, .None))
+                .Some(text) =>
+                    for port in port_number(text):
+                        all.push((lower, .Some(port)))
+        HostGrant { entries: all }
+
+    ## Whether an entry covers `host` at `port`.
+    pub fn covers(&self, host: string, port: u16) -> bool:
+        asked := host.to_ascii_lowercase()
+        for (entry, only) in &self.entries:
+            if only.is_some_and(fn(at): at != port):
+                continue
+            if entry == asked:
+                return true
+            for suffix in entry.strip_prefix("*"):
+                # A name before the dot, which the suffix begins with.
+                if suffix.starts_with(".") && asked.len() > suffix.len() && asked.ends_with(suffix):
+                    return true
+        false
+
+# An entry's host, and what it has for a port.
+fn host_part(entry: string) -> (string, string?):
+    for rest in entry.strip_prefix("["):
+        return match rest.split_once("]"):
+            .None => (rest, .None)
+            .Some((host, after)) =>
+                if after.is_empty():
+                    (host, .None)
+                else:
+                    # Anything else than `:port` is no number, and so covers nothing.
+                    (host, .Some(after.strip_prefix(":").unwrap_or("")))
+    match entry.rsplit_once(":"):
+        .Some((host, text)) if !host.contains(":") => (host, .Some(text))
+        _ => (entry, .None)
+
+fn port_number(text: string) -> u16?:
+    if text.is_empty() || text.to_utf8().iter().any(fn(b): *b < 48 || *b > 57):
+        return .None
+    let value: u32 = 0
+    for byte in text.to_utf8():
+        value = value * 10 + u32(byte - 48)
+        if value > 0xFFFF:
+            return .None
+    .Some(u16(value))

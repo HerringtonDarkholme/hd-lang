@@ -50,7 +50,7 @@ use std.collections.Deque
 use std.convert.From
 use std.task.TimedOut
 use std.format.DebugWriter
-use std.ip_internal.{address_text, ip_address, ip_text, ipv6, is_host, zoned}
+use std.ip_internal.{HostGrant, address_text, ip_address, ip_text, ipv6, is_host, zoned}
 use std.ops.{AsyncDisposable, defer}
 use std.ready_internal.{changes_within, new_wait, shares, system_text}
 use std.rt.AsSpan
@@ -1164,18 +1164,26 @@ impl Debug for ScriptedNet:
 # --- The system's own network ---
 
 # The compiler puts this provider before the host's in a native program
-# (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`). Where nothing limits the run,
-# the program makes the calls of its sockets itself, and waits in `std.rt.reactor`.
-# The host resolves names, since C's `getaddrinfo` waits with its thread.
+# (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`). The program makes the calls of
+# its sockets itself, each checked against the grant that it runs with (`host_scope`),
+# and waits in `std.rt.reactor`. The host resolves names, since C's `getaddrinfo` waits
+# with its thread, and keeps the calls of a durable run, a replay and a test case.
 #
 # Prior art: Go's `net` over its netpoller. Cost: a call that need not wait is one
 # system call, and one that waits is two and no thread.
 fn os_net[W < Net & 'static](wire: W) -> *mut dyn Net:
     # The provider outlives this call, which the program's entry makes once.
-    if host_scope("Net") == "*": box(OsNet { wire: box(wire) }) else: box(wire)
+    match host_scope("Net"):
+        "" => box(wire)
+        "*" => box(OsNet { wire: box(wire), grant: .None })
+        text =>
+            entries := text.slice(1, text.len()).split("\0").filter(fn(e): !e.is_empty()).collect()
+            box(OsNet { wire: box(wire), grant: .Some(box(HostGrant::new(entries))) })
 
 struct OsNet:
     wire: *mut dyn Net
+    # `.None` for a grant with no limit.
+    grant: *HostGrant?
 
 # In place of an error of the system, all of which are below 0.
 LATE := 1i64
@@ -1205,11 +1213,16 @@ fn is_link_local(address: &Address) -> bool:
     address.v6 && address.high >> 54 == 0x3FA
 
 impl OsNet:
-    # The addresses of `host`, each with `port`, or .None if the host's provider must
-    # make the call: a name for a link-local address, whose network it alone knows.
+    # The addresses of `host`, each with `port`, if the grant covers them. .None if the
+    # host's provider must make the call: a name for a link-local address, whose network
+    # it alone knows.
     fn resolve!(&self, host: string, port: u16) -> Result[List[Address]?, NetError]:
         if !is_host(&host):
             return .Err(.InvalidAddress("$host:$port"))
+        for grant in self.grant:
+            # Before a name is looked up, which would tell others of it.
+            if !grant.covers(host, port):
+                return .Err(.NotGranted("$host:$port"))
         for address in ip_address(&host):
             return .Ok(.Some([Address { ...address, port }]))
         for (address, zone) in zoned(&host):
@@ -1337,7 +1350,7 @@ impl Net for OsNet:
                         OsUdp {
                             state: box(OsBound { source }),
                             v6,
-                            net: OsNet { wire: self.wire },
+                            net: OsNet { wire: self.wire, grant: self.grant },
                         },
                     ),
                 )
