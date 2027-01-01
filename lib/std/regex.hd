@@ -769,7 +769,8 @@ impl SearchCursor:
 
 impl Drop for SearchCursor:
     fn drop(&mut self) -> void:
-        self.finish()
+        if !marking():
+            self.finish()
 
 ## The iterator that [`Regex.find_all`] returns, of [`Match`] values.
 ##

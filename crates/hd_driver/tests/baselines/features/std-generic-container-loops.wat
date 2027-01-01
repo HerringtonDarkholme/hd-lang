@@ -21,7 +21,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl[T < Copy & Ord] Queue[T].settle[(i64, usize)]" (param $self i32) (param $start i32) (param $value.0 i64) (param $value.1 i32) (local $left i32) (local $larger i32) (local $t1 i32) (local $t0 i32)
+  (func $"impl[T < Copy & Ord] Queue[T].settle[(i64, usize)]" (param $self i32) (param $start i32) (param $value.0 i64) (param $value.1 i32) (local $t1 i32) (local $t2 i32) (local $left i32) (local $larger i32) (local $t3 i32) (local $t0 i32)
     ;; 19 |         size := self.items.len()
     global.get $stack
     global.get $stack_limit
@@ -50,6 +50,12 @@
     i32.load $heap offset=8
     local.set $value.1
     ;; 21 |         while parent < size / 2:
+    local.get $self
+    i32.load $heap offset=8
+    local.set $t1
+    local.get $self
+    i32.load $heap
+    local.set $t2
     loop
       local.get $start
       local.get $value.1
@@ -75,15 +81,13 @@
         if
     ;; 25 |                 match self.items[left].cmp(&self.items[left + 1]):
           local.get $left
-          local.get $self
-          i32.load $heap offset=8
+          local.get $t1
           i32.ge_u
           if
             call $rt:panic'2
             unreachable
           end
-          local.get $self
-          i32.load $heap
+          local.get $t2
           local.get $left
           i32.const 16
           i32.mul
@@ -91,17 +95,15 @@
           local.get $left
           i32.const 1
           i32.add
-          local.tee $t1
-          local.get $self
-          i32.load $heap offset=8
+          local.tee $t3
+          local.get $t1
           i32.ge_u
           if
             call $rt:panic'2
             unreachable
           end
-          local.get $self
-          i32.load $heap
-          local.get $t1
+          local.get $t2
+          local.get $t3
           i32.const 16
           i32.mul
           i32.add
@@ -117,8 +119,7 @@
           end
         end
         local.get $larger
-        local.get $self
-        i32.load $heap offset=8
+        local.get $t1
         i32.ge_u
         if
           call $rt:panic'2
@@ -127,8 +128,7 @@
         local.get $t0
         i32.const 8
         i32.add
-        local.get $self
-        i32.load $heap
+        local.get $t2
         local.get $larger
         i32.const 16
         i32.mul
@@ -138,17 +138,7 @@
         i32.eqz
         if
     ;; 31 |             self.items[parent] = self.items[larger]
-          local.get $start
-          local.get $larger
-          local.get $self
-          i32.load $heap offset=8
-          i32.ge_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $self
-          i32.load $heap
+          local.get $t2
           local.get $larger
           i32.const 16
           i32.mul
@@ -158,16 +148,15 @@
           local.set $value.0
           local.get $left
           i32.load $heap offset=8
-          local.set $t1
-          local.get $self
-          i32.load $heap offset=8
+          local.set $t3
+          local.get $start
+          local.get $t1
           i32.ge_u
           if
             call $rt:panic'2
             unreachable
           end
-          local.get $self
-          i32.load $heap
+          local.get $t2
           local.get $start
           i32.const 16
           i32.mul
@@ -176,7 +165,7 @@
           local.get $value.0
           i64.store $heap
           local.get $left
-          local.get $t1
+          local.get $t3
           i32.store $heap offset=8
     ;; 32 |             parent = larger
           local.get $larger
@@ -219,12 +208,18 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T < Copy & Ord] Queue[T].settle[i64]" (param $self'1 i32) (param $start i32) (param $value i64) (local $size i32) (local $left i32) (local $larger i32) (local $t0 i32) (local $self'2 i64)
+  (func $"impl[T < Copy & Ord] Queue[T].settle[i64]" (param $self'1 i32) (param $start i32) (param $value i64) (local $size i32) (local $t0 i32) (local $t1 i32) (local $left i32) (local $larger i32) (local $t2 i32) (local $self'2 i64)
     ;; 19 |         size := self.items.len()
     local.get $self'1
     i32.load $heap offset=8
     local.set $size
     ;; 21 |         while parent < size / 2:
+    local.get $self'1
+    i32.load $heap offset=8
+    local.set $t0
+    local.get $self'1
+    i32.load $heap
+    local.set $t1
     loop
       local.get $start
       local.get $size
@@ -252,15 +247,13 @@
         if
     ;; 25 |                 match self.items[left].cmp(&self.items[left + 1]):
           local.get $left
-          local.get $self'1
-          i32.load $heap offset=8
+          local.get $t0
           i32.ge_u
           if
             call $rt:panic'2
             unreachable
           end
-          local.get $self'1
-          i32.load $heap
+          local.get $t1
           local.get $left
           i32.const 8
           i32.mul
@@ -268,18 +261,16 @@
           local.get $left
           i32.const 1
           i32.add
-          local.tee $t0
-          local.get $self'1
-          i32.load $heap offset=8
+          local.tee $t2
+          local.get $t0
           i32.ge_u
           if
             call $rt:panic'2
             unreachable
           end
           i64.load $heap
-          local.get $self'1
-          i32.load $heap
-          local.get $t0
+          local.get $t1
+          local.get $t2
           i32.const 8
           i32.mul
           i32.add
@@ -297,16 +288,14 @@
           end
         end
         local.get $larger
-        local.get $self'1
-        i32.load $heap offset=8
+        local.get $t0
         i32.ge_u
         if
           call $rt:panic'2
           unreachable
         end
         local.get $value
-        local.get $self'1
-        i32.load $heap
+        local.get $t1
         local.get $larger
         i32.const 8
         i32.mul
@@ -316,8 +305,7 @@
         i64.lt_s
     ;; 31 |             self.items[parent] = self.items[larger]
         if
-          local.get $self'1
-          i32.load $heap
+          local.get $t1
           local.get $larger
           i32.const 8
           i32.mul
@@ -327,15 +315,13 @@
     ;; 21 |         while parent < size / 2:
           local.set $self'2
           local.get $start
-          local.get $self'1
-          i32.load $heap offset=8
+          local.get $t0
           i32.ge_u
           if
             call $rt:panic'2
             unreachable
           end
-          local.get $self'1
-          i32.load $heap
+          local.get $t1
           local.get $start
           i32.const 8
           i32.mul

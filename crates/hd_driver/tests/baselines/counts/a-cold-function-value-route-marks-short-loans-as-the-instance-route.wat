@@ -643,7 +643,7 @@
     ;; 30 |     values := box({ "key": "payload" })
     call $rt:frame'1
   )
-  (func $lookup_direct'1 (param $frame i32) (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t1 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t5 i32) (local $t3 i32) (local $t8 i32) (local $t2 i32) (local $t0 i32)
+  (func $lookup_direct'1 (param $frame i32) (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t1 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t5 i32) (local $t3 i32) (local $value i32) (local $t2 i32) (local $t0 i32)
     ;; 12 |     pause!()
     global.get $stack
     global.get $stack_limit
@@ -873,28 +873,20 @@
       local.set $values
       local.get $t2
       i32.load $heap offset=4
-      local.set $t8
-      local.get $values
-      local.get $t8
-      call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]"
-      local.set $frame
-      local.get $t8
-      call $rt:release_known
-      i32.const 0
       local.set $t5
-      local.get $t2
-      i32.const 0
-      i32.store $heap offset=4
+      local.get $values
+      local.get $t5
+      call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]"
+      local.tee $value
     ;; 14 |         .Some(value) => value.len()
-      local.get $frame
       if
-        local.get $frame
+        local.get $value
         call $"impl string.len"
     ;; 13 |     match values.get(&key):
-        local.set $t8
+        local.set $value
       else
         i32.const 0
-        local.set $t8
+        local.set $value
     ;; 12 |     pause!()
       end
       local.get $values
@@ -904,6 +896,13 @@
       local.get $t2
       i32.const 0
       i32.store $heap
+      local.get $t5
+      call $rt:release_known
+      i32.const 0
+      local.set $t5
+      local.get $t2
+      i32.const 0
+      i32.store $heap offset=4
     end
     local.get $t7
     if
@@ -958,7 +957,7 @@
         i32.store $heap offset=12
       end
     end
-    local.get $t8
+    local.get $value
     i32.const 0
     local.get $t0
     i32.const 8
@@ -1597,7 +1596,7 @@
     i32.const 13
     call_indirect $table0 (param i32 i32 i32) (result i32)
   )
-  (func $lookup_viewed'2 (param $frame i32) (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t1 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t5 i32) (local $t3 i32) (local $t8 i32) (local $t2 i32) (local $t0 i32)
+  (func $lookup_viewed'2 (param $frame i32) (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t1 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t5 i32) (local $t3 i32) (local $value i32) (local $t2 i32) (local $t0 i32)
     ;; 19 |     pause!()
     global.get $stack
     global.get $stack_limit
@@ -1827,28 +1826,20 @@
       local.set $values
       local.get $t2
       i32.load $heap offset=4
-      local.set $t8
-      local.get $values
-      local.get $t8
-      call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]"
-      local.set $frame
-      local.get $t8
-      call $rt:release_known
-      i32.const 0
       local.set $t5
-      local.get $t2
-      i32.const 0
-      i32.store $heap offset=4
+      local.get $values
+      local.get $t5
+      call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]"
+      local.tee $value
     ;; 21 |         .Some(value) => value.len()
-      local.get $frame
       if
-        local.get $frame
+        local.get $value
         call $"impl string.len"
     ;; 20 |     match values.get(&key):
-        local.set $t8
+        local.set $value
       else
         i32.const 0
-        local.set $t8
+        local.set $value
     ;; 19 |     pause!()
       end
       local.get $values
@@ -1858,6 +1849,13 @@
       local.get $t2
       i32.const 0
       i32.store $heap
+      local.get $t5
+      call $rt:release_known
+      i32.const 0
+      local.set $t5
+      local.get $t2
+      i32.const 0
+      i32.store $heap offset=4
     end
     local.get $t7
     if
@@ -1912,7 +1910,7 @@
         i32.store $heap offset=12
       end
     end
-    local.get $t8
+    local.get $value
     i32.const 0
     local.get $t0
     i32.const 8

@@ -6,7 +6,8 @@
 ## `Block Lm [Block L1 [Block L0 [producer]; arm 0; Break Lm]; arm 1]`.
 ## Each exit stores its constructor's operands into its arm's bindings and
 ## breaks to the arm's landing: GHC's case-of-case, or LLVM's threading of
-## a switch on a phi of constants.
+## a switch on a phi of constants. A pattern that takes a payload apart reads
+## the parts of the operand there.
 ##
 ## Cost: linear in the body: one use count and one bucket pass, then per
 ## match its decision's leaves and its producer's exits; one rebuild of the
@@ -64,18 +65,21 @@ use pkg.tir.topo.{Topology, topology, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, I32, NEVER, VOID}
 
-# What a leaf stores into a binding: the constructor's payload field, or a
-# word as it is.
+# What a leaf stores into a binding, or takes apart: the constructor's payload
+# field, a word as it is, or one of the leaf's `parts`.
 enum Source:
     Field(k: u32)
     Word(w: u32)
+    Part(k: usize)
 
 # A `SwitchTag` case with no test left: its arm, its stores as the binding's
 # place, the source and the node, the fields it reads as a bit set over the
-# first 64, and how many reads.
+# first 64, and how many reads. A pattern that takes a payload apart, as
+# `.Some((k, v))` does, has a read of each part: the read and what it is of.
 struct Leaf:
     arm: u32
     stores: List[(u32, Source, u32)] = []
+    parts: List[(u32, Source)] = []
     fields: u64 = 0
     reads: u32 = 0
 
@@ -194,7 +198,8 @@ fn plan[T < Types](b: &Body, shape: &Shape, types: &T, m: usize, work: &mut usiz
     .Some(Plan { m, found, leaves })
 
 # Case block `blk` of a switch on `s` as a leaf: payload reads of `s`, each
-# stored once into a bare local, stores of constants, then `ToArm`.
+# once a field, and reads of their parts, all for stores into bare locals of
+# this block, then stores of constants and `ToArm`.
 fn leaf(b: &Body, uses: &List[u32], s: usize, blk: u32, arms: usize, work: &mut usize) -> Leaf?:
     members := b.record(b.a[usize(blk)])
     if members.is_empty():
@@ -203,38 +208,54 @@ fn leaf(b: &Body, uses: &List[u32], s: usize, blk: u32, arms: usize, work: &mut 
     if b.tags[last] != TO_ARM || usize(b.a[last]) >= arms:
         return .None
     let mut out = Leaf { arm: b.a[last] }
-    # Each read and its field: at most 64.
-    let mut field_of: List[(u32, u32)] = []
-    let fed: usize = 0
+    # What each read is of, and its uses that are still to come.
+    let mut of: Map[u32, (Source, u32)] = {}
     for j in 0..members.len() - 1:
         *work += 1
         x := usize(members[j])
         if b.tags[x] == READ:
             p := view(b, b.a[x])
-            if p.value() != .Some(word(s)) || p.to - p.from != 2:
+            let .Some(root) = p.value() else:
                 return .None
-            f := b.extra[p.from + 1]
-            if b.extra[p.from] & PROJ_KIND != PROJ_VARIANT || f & PROJ_KIND != PROJ_FIELD:
-                return .None
-            if f >= 64 || out.fields >> f & 1 != 0 || uses[x] != 1:
-                return .None
-            out.fields |= 1u64 << f
-            out.reads += 1
-            field_of.push((members[j], f & PROJ_INDEX))
+            let source: Source = .Part(out.parts.len())
+            if root == word(s):
+                if p.to - p.from != 2:
+                    return .None
+                f := b.extra[p.from + 1]
+                if b.extra[p.from] & PROJ_KIND != PROJ_VARIANT || f & PROJ_KIND != PROJ_FIELD:
+                    return .None
+                if f >= 64 || out.fields >> f & 1 != 0:
+                    return .None
+                out.fields |= 1u64 << f
+                out.reads += 1
+                source = .Field(f & PROJ_INDEX)
+            else:
+                out.parts.push((members[j], take(&mut of, root)?))
+            of[members[j]] = (source, uses[x])
         else if b.tags[x] == STORE && b.a[x] & BARE_LOCAL != 0:
             w := b.b[x]
-            match field_of.position(fn(r: &(u32, u32)) -> bool: r._0 == w):
-                .Some(k) =>
-                    fed += 1
-                    out.stores.push((b.a[x], .Field(field_of[k]._1), b.syn[x]))
-                .None =>
-                    if !is_const(w):
-                        return .None
-                    out.stores.push((b.a[x], .Word(w), b.syn[x]))
+            let source: Source = if is_const(w): .Word(w) else: take(&mut of, w)?
+            out.stores.push((b.a[x], source, b.syn[x]))
         else:
             return .None
-    # Every read feeds a store: its one use is in this leaf.
-    if fed == field_of.len(): .Some(out) else: .None
+    # Every use of a read is in this leaf.
+    for (_, left) in of.values():
+        if left != 0:
+            return .None
+    .Some(out)
+
+# What read `w` of a leaf is of, for one of its uses.
+fn take(of: &mut Map[u32, (Source, u32)], w: u32) -> Source?:
+    let .Some(read) = of.get_mut(&w) else:
+        return .None
+    read._1 -= 1
+    .Some(read._0)
+
+# Place `w`, whose root is a value, with root `v`.
+fn rooted(b: &mut Body, w: u32, v: u32) -> u32:
+    let mut record = b.record(w)
+    record[1] = v
+    push_record(b, &record)
 
 fn label(b: &mut Body, blk: u32) -> u32:
     b.label_inst.push(blk)
@@ -250,6 +271,13 @@ fn untail(b: &mut Body, e: &mut BlockEdits, blk: u32) -> void:
     b.b[usize(blk)] = NONE
     b.ty[usize(blk)] = NEVER
     e.touched.push(blk)
+
+# The word of a leaf's source at an exit with a constructor of `fields`.
+fn value(source: &Source, fields: &List[u32], parts: &List[u32]) -> u32:
+    match source:
+        .Field(j) => fields[usize(j)]
+        .Word(w) => w
+        .Part(j) => parts[j]
 
 fn rewrite(b: &mut Body, topo: &Topology, e: &mut BlockEdits, p: &Plan, empty: u32) -> void:
     m := p.m
@@ -283,6 +311,7 @@ fn rewrite(b: &mut Body, topo: &Topology, e: &mut BlockEdits, p: &Plan, empty: u
     # jump to its arm's landing.
     let mut inner: List[u32] = []
     let mut new: List[u32] = []
+    let mut parts: List[u32] = []
     for x in &p.found.exits:
         l := &p.leaves[x.leaf]
         v := usize(x.made)
@@ -294,11 +323,15 @@ fn rewrite(b: &mut Body, topo: &Topology, e: &mut BlockEdits, p: &Plan, empty: u
             i := usize(c)
             new.push(push(b, LOAN_CLOSE, b.a[i], b.b[i], VOID, b.syn[i]))
             link = next
+        parts.clear()
+        for (read, source) in &l.parts:
+            i := usize(read)
+            place := rooted(b, b.a[i], value(&source, &fields, &parts))
+            part := push(b, READ, place, b.b[i], b.ty[i], b.syn[i])
+            parts.push(part)
+            new.push(part)
         for (at, source, node) in &l.stores:
-            w := match source:
-                .Field(j) => fields[usize(j)]
-                .Word(w) => w
-            new.push(push(b, STORE, at, w, VOID, node))
+            new.push(push(b, STORE, at, value(&source, &fields, &parts), VOID, node))
         to := labels[usize(l.arm)]
         e.removed[v] = true
         e.touched.push(topo.blk[v])
@@ -409,6 +442,10 @@ enum After:
     Store
     # A `?` takes the value apart in place of the match.
     Question
+    # The pattern takes the payload apart, and its part.
+    Parts
+    # The same, and the payload is used past the match too.
+    PartsLater
 
 let ENUM: u32 = 9002
 
@@ -484,7 +521,12 @@ fn matches(k: usize, after: After) -> Body:
         c0 := b.close_block(l0, NONE, NEVER, 1)
         l1 := b.open_block()
         at_payload := b.place(&payload)
-        r := b.emit(READ, at_payload, 0, int, 1)
+        let r = b.emit(READ, at_payload, 0, int, 1)
+        whole := r
+        if after == .Parts || after == .PartsLater:
+            for part in [1u32, 2]:
+                at_part := b.place(&Place { root: .Value(r), proj: [.Field(part)] })
+                r = b.emit(READ, at_part, 0, int, 1)
         b.set(y, r, 1)
         _ := b.emit(TO_ARM, 1, NONE, NEVER, 1)
         c1 := b.close_block(l1, NONE, NEVER, 1)
@@ -493,6 +535,8 @@ fn matches(k: usize, after: After) -> Body:
         decision := b.close_block(dm, NONE, NEVER, 1)
         blocks := b.record(&[decision, a0, a1])
         _ := b.emit(MATCH, s, blocks, VOID, 1)
+        if after == .PartsLater:
+            b.set(i, whole, 1)
     whole := b.close_block(root, NONE, VOID, 1)
     b.finish(whole, &[], &[]).unwrap()
 
@@ -559,7 +603,7 @@ fn threaded(b: &Body) -> bool:
 
 tests:
     it("jumps from known constructors to their arms in linear work"):
-        for after in [After.Nothing, After.Question]:
+        for after in [After.Nothing, After.Question, After.Parts]:
             let previous: usize = 0
             for k in [100usize, 1000]:
                 let mut b = matches(k, after)
@@ -577,6 +621,25 @@ tests:
         for i in 0..b.len():
             if b.tags[i] == LOAN_CLOSE:
                 assert_equal(b.tags[usize(b.a[i])], LOAN_BEGIN)
+
+    it("reads the parts of a payload from the constructor of each exit"):
+        let mut b = matches(1, .Parts)
+        before := count(&b, READ)
+        assert_equal(run(&mut b, &Simple {}, 2), .Ok(true))
+        assert_equal(count(&b, MATCH), 0)
+        # The payload's own read is gone, and a part's part is read of the part.
+        assert_equal(count(&b, READ), before - 1)
+        let mut of: List[u32] = []
+        for i in 0..b.len():
+            if b.tags[i] == READ:
+                match view(&b, b.a[i]).value():
+                    .Some(root) => of.push(root)
+                    .None => pass
+        assert_equal(of.len(), 2)
+        assert_equal(view(&b, b.a[usize(of[1])]).value(), .Some(of[0]))
+        assert(view(&b, b.a[usize(of[0])]).value().is_none())
+        let mut later = matches(1, .PartsLater)
+        assert_equal(run(&mut later, &Simple {}, 2), .Ok(false))
 
     it("keeps a match past another statement or with another use"):
         let mut b = matches(1, .Store)
