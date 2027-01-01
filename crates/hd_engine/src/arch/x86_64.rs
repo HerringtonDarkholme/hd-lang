@@ -23,10 +23,33 @@ pub const CODE_PAD: u8 = 0xCC;
 const PC32: u16 = 4;
 const PLT32: u16 = 5;
 
-/// Verifies the CPU supports the instructions QBE's x86-64 backend emits.
+/// Verifies the CPU supports the instructions QBE's x86-64 backend emits:
+/// SSE4.2, `popcnt`, `lzcnt` and `tzcnt`.
+///
+/// It runs `lzcnt` and `tzcnt`, which an older processor takes for `bsr` and
+/// `bsf` and answers wrong, without a fault. Each processor that has `tzcnt`
+/// (Intel's since Haswell, AMD's since Piledriver and Jaguar) has the other
+/// two. Asking by `cpuid` is a trap to the hypervisor for each question, and
+/// `std`'s detection asks for everything: a sixth of a small program's start
+/// on a virtual machine.
 pub fn check_cpu() -> Result<()> {
-    use std::arch::is_x86_feature_detected as has;
-    if !(has!("sse4.2") && has!("popcnt") && has!("lzcnt") && has!("bmi1")) {
+    let (zeros, ones): (u32, u32);
+    // SAFETY: any x86-64 processor runs these, as said above, and they change
+    // nothing but these registers and the flags.
+    unsafe {
+        std::arch::asm!(
+            "lzcnt {zeros:e}, {one:e}",
+            "xor {ones:e}, {ones:e}",
+            "tzcnt {ones:e}, {none:e}",
+            one = in(reg) 1_u32,
+            none = in(reg) 0_u32,
+            zeros = out(reg) zeros,
+            ones = out(reg) ones,
+            options(pure, nomem, nostack),
+        );
+    }
+    // `bsr` finds the one at bit 0, and `bsf` finds nothing in 0.
+    if zeros != 31 || ones != 32 {
         return Err(Error::msg(
             "the processor is too old: it needs SSE4.2, popcnt, lzcnt and tzcnt",
         ));
