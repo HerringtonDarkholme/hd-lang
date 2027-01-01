@@ -1004,8 +1004,11 @@ impl['a] Lower['a]:
             .Some(at) if dest == RESULT => return self.write(at, 0, self.result, &self.values(r)?)
             _ => pass
         tys := self.tys(if dest == RESULT: self.result else: self.b.ty[usize(dest)])?
-        # A block for its effects may end with a value all the same.
+        # A block for its effects may end with a value all the same, and a value of
+        # no bytes may have a hook, which runs only if it is made.
         if tys.is_empty():
+            if dest != RESULT:
+                self.vals[dest] = []
             return .Ok(())
         vs := self.values(r)?
         match self.rooms.get(&dest).copied():
