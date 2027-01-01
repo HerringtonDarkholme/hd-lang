@@ -16,6 +16,9 @@
 //! puts more than [`WAITING_BYTES`] publishes each time that many wait, and
 //! holds them no longer.
 //!
+//! The module of a program is in parts ([`crate::parts`]), which the entries
+//! that hold it share, and so do the program and its edit.
+//!
 //! cost: a hit where the last run had it is an O(log(rows)) search of its
 //! record and one pooled pack read. Any other hit, or an unclaimed miss, is
 //! one job of an idle reader stage (and one pack read on a hit). Only claimed
@@ -33,6 +36,7 @@ use std::time::Duration;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap};
 
+use crate::parts::{self, Whole};
 use crate::{CacheStore, EntryKind};
 
 mod machine;
@@ -119,6 +123,7 @@ pub struct Settings {
 }
 
 struct Pending {
+    /// The list of its parts, for an entry that is in parts.
     bytes: Arc<[u8]>,
     /// Whether the stage was told of these bytes and is still to publish
     /// them. Before that a publication may be of older bytes, or of none.
@@ -174,6 +179,10 @@ pub struct Store {
     /// 16-shard concurrent pool of open pack files.
     packs: PackPool,
     used: Mutex<Vec<Entry>>,
+    /// The parts that this command read or put, and those that it found gone.
+    /// The place of a part in the record may be of bytes that the index names
+    /// no more, and that a merge then left out.
+    parts: Mutex<HashMap<Hash128, bool>>,
     /// The toolchains of the entries put.
     made: Mutex<Vec<Hash128>>,
     /// Those that a run read and wrote under. A build of the compiler that
@@ -305,6 +314,7 @@ impl Store {
             places: OnceLock::new(),
             packs,
             used: Mutex::default(),
+            parts: Mutex::default(),
             made: Mutex::default(),
             runs: Mutex::default(),
             discarded: AtomicBool::new(false),
@@ -465,7 +475,7 @@ impl Store {
         Lookup::UnclaimedMiss
     }
 
-    /// The bytes of `entry`; one that is missing or unreadable is a miss.
+    /// What `entry` is kept as; one that is missing or unreadable is a miss.
     /// `claimed` says that the caller computes a missing one at once, as it
     /// does for some kinds always (`Kind.claimed` of `cache/key.hd`).
     fn read(&self, entry: Entry, claimed: bool) -> Option<Arc<[u8]>> {
@@ -520,6 +530,55 @@ impl Store {
                 .and_then(|_| self.job(Job::Places, &[], |r, _| r.rest().to_vec()));
             Places::new(record.unwrap_or_default())
         })
+    }
+
+    /// The entry that is kept as `stored`. cost: a lookup for each of its
+    /// parts, and their bytes. The parts of a program that one command put
+    /// are beside each other, so a few reads have them.
+    fn whole(&self, stored: Arc<[u8]>) -> Option<Arc<[u8]>> {
+        if !parts::is_list(&stored) {
+            return Some(stored);
+        }
+        let keys = parts::list(&stored)?;
+        let mut whole = Whole::new(&stored)?;
+        let placed = self.places().read_parts(self, &keys, &mut whole);
+        if let Some(entry) = placed.and_then(|()| whole.done()) {
+            return Some(entry);
+        }
+        let mut whole = Whole::new(&stored)?;
+        for key in keys {
+            let part = self.read((EntryKind::Link, key), false);
+            let part = part.filter(|part| crate::is_whole(part));
+            locked(&self.parts).insert(key, part.is_some());
+            whole.add(key, &part?)?;
+        }
+        whole.done()
+    }
+
+    /// Keeps the entry `bytes`. cost: for one in parts, its bytes and a lookup
+    /// in memory for each part.
+    fn keep_whole(&self, entry: Entry, bytes: &[u8]) {
+        let parts = parts::parts(entry.0, bytes);
+        let Some((parts, toolchain)) = parts.zip(crate::entry_toolchain(bytes)) else {
+            return self.keep(entry, &bytes.into());
+        };
+        let keys = parts.into_iter().map(|part| {
+            let key = parts::part_key(toolchain, part);
+            if !self.has_part(key) {
+                let part = parts::part(key, toolchain, part);
+                self.keep((EntryKind::Link, key), &part.into());
+                locked(&self.parts).insert(key, true);
+            }
+            key
+        });
+        let keys: Vec<_> = keys.collect();
+        self.keep(entry, &parts::listed(bytes, &keys).into());
+    }
+
+    /// Whether the cache has the part `key`, as far as memory tells.
+    fn has_part(&self, key: Hash128) -> bool {
+        let known = locked(&self.parts).get(&key).copied();
+        known.unwrap_or_else(|| self.places().has(self, (EntryKind::Link, key)))
     }
 
     fn keep(&self, entry: Entry, bytes: &Arc<[u8]>) {
@@ -690,13 +749,23 @@ enum Found {
 /// the bytes, decoding and checking, stays counted.
 impl CacheStore for Store {
     fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
-        hd_base::work::uncounted(|| looked_up(self.read((kind, *key), false)))
+        hd_base::work::uncounted(|| {
+            looked_up(
+                self.read((kind, *key), false)
+                    .and_then(|stored| self.whole(stored)),
+            )
+        })
     }
     fn get_claimed(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
-        hd_base::work::uncounted(|| looked_up(self.read((kind, *key), true)))
+        hd_base::work::uncounted(|| {
+            looked_up(
+                self.read((kind, *key), true)
+                    .and_then(|stored| self.whole(stored)),
+            )
+        })
     }
     fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]) {
-        hd_base::work::uncounted(|| self.keep((kind, *key), &bytes.into()));
+        hd_base::work::uncounted(|| self.keep_whole((kind, *key), bytes));
     }
     fn touch(&self, kind: EntryKind, key: &Hash128) {
         hd_base::work::uncounted(|| {

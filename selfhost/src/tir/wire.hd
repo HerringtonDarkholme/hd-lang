@@ -1073,6 +1073,15 @@ pub fn read_index_deep_roots(b: &List[u8], c: &mut Cursor) -> List[Hash128]?:
     out := [for _ in 0..d_count => c.hash(b)]
     if c.ok() && c.at_end(): .Some(out) else: .None
 
+## Where the index trailer of the stored body `bytes` starts, whose end is
+## theirs. A store may keep the trailer apart from the rest, for a reader of
+## nothing else.
+pub fn index_start(bytes: &List[u8]) -> usize:
+    if bytes.len() < HEADER:
+        return bytes.len()
+    len := usize(u32_at(bytes, 12))
+    bytes.len() - (if len > bytes.len() - HEADER: 0usize else: len)
+
 ## Reads the precomputed sorted unique path hashes directly from a stored wire
 ## body's index trailer without touching `Tables` or hashing any name.
 pub fn body_path_hashes(wire: &List[u8]) -> List[Hash128]?:

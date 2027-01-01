@@ -47,11 +47,11 @@ fn a_stored_body_says_what_the_driver_asks_of_it() {
     let (out, module) = checked_output(include_str!("programs/stored_body.hd"));
     let mut seen = false;
     for (path, bytes) in out.bodies(module) {
-        let block = 16 + word(bytes, 4) as usize;
+        let block = 16 + word(&bytes, 4) as usize;
         let kind = bytes[block + 1];
         assert!(kind < 7, "invalid body kind {kind}");
-        let len = word(bytes, block + 16) as usize;
-        let poisoned = word(bytes, block + 28) != 0;
+        let len = word(&bytes, block + 16) as usize;
+        let poisoned = word(&bytes, block + 28) != 0;
         assert!(
             len > 0 || path.contains("init"),
             "unexpected empty body {path}"

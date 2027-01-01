@@ -7,6 +7,7 @@
 //! `code`, `tir_view`) over one shared `BlobArena` + `KvBoard`. Rust supplies
 //! sources, the `CacheStore`, threads/clock, and public API types.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -19,7 +20,7 @@ use hd_base::diag::{Code, DiagBuf};
 use hd_base::wire::{Reader, Writer};
 pub use hd_base::{BuildProfile, EngineTarget, OptLevel, Stage, WasmTarget};
 use hd_base::{FileId, Hash128, NodeIdx, NotImplemented, Span, StableHasher};
-use hd_cache::{CacheStore, EntryKind};
+use hd_cache::{CacheStore, EntryKind, SectionEntry};
 use hd_project::{
     MemorySources, Overlay, PackageIn, Role, Scope, ShownRoot, SourceEntry, SourceSet, role_of,
 };
@@ -605,7 +606,7 @@ impl Output {
     /// The bodies of the module at place `m` as its `check` entry stores them,
     /// each with its path; none when the run read no entry of it.
     #[must_use]
-    pub fn bodies(&self, m: usize) -> Vec<(String, &[u8])> {
+    pub fn bodies(&self, m: usize) -> Vec<(String, Vec<u8>)> {
         let Some([_, _, _, bodies, _, _, _, frames, ..]) =
             self.checks.get(m).and_then(Option::as_ref).map(|c| &c[..])
         else {
@@ -613,14 +614,28 @@ impl Output {
         };
         let (mut br, mut fr) = (Reader::new(bodies), Reader::new(frames));
         fr.count();
+        // The index of each, then the rest of each, after a row for each
+        // (`selfhost/src/check/kept.hd`).
+        let rows: Vec<(u8, usize, usize)> = (0..br.count())
+            .map(|_| {
+                br.hash();
+                let of = br.u8();
+                br.hash();
+                (of, br.u32() as usize, br.u32() as usize)
+            })
+            .collect();
+        let indexes: usize = rows.iter().map(|row| row.1).sum();
+        let whole: usize = rows.iter().map(|row| row.1 + row.2).sum();
+        let (mut index, mut rest) = bodies[bodies.len() - whole..].split_at(indexes);
         let want = match self.profile {
             BuildProfile::Checked => 2u8,
             BuildProfile::Release => 4u8,
         };
         let mut out = Vec::new();
-        for _ in 0..br.count() {
-            br.hash();
-            let (of, bytes) = (br.u8(), br.blob());
+        for (of, index_len, len) in rows {
+            let (own_index, own_rest);
+            (own_index, index) = index.split_at(index_len);
+            (own_rest, rest) = rest.split_at(len);
             let path = fr.str().to_owned();
             fr.str();
             fr.u8();
@@ -630,7 +645,7 @@ impl Output {
             }
             fr.blob();
             if of == 0 || of == want {
-                out.push((path, bytes));
+                out.push((path, [own_rest, own_index].concat()));
             }
         }
         out
@@ -889,35 +904,232 @@ impl Packages<'_> {
     }
 }
 
-/// A validated cache payload that retains the store's backing allocation.
+/// A validated cache payload that retains the store's backing allocation. Of
+/// one that the entry has packed, each block is unpacked when a reader first
+/// looks at it, and copies of the section share that: an edit reads the entries
+/// of the whole program, and looks at little of them. Its length it tells
+/// without that.
 #[derive(Clone)]
 pub struct CacheSection {
-    bytes: Arc<[u8]>,
+    bytes: SectionBytes,
     range: std::ops::Range<usize>,
+}
+
+#[derive(Clone)]
+enum SectionBytes {
+    Plain(Arc<[u8]>),
+    Packed(Arc<PackedSection>),
+}
+
+struct PackedSection {
+    entry: Arc<[u8]>,
+    payload: std::ops::Range<usize>,
+    len: usize,
+    /// None for a section of one block, which is then the whole.
+    blocks: Box<[std::sync::OnceLock<Vec<u8>>]>,
+    whole: std::sync::OnceLock<Vec<u8>>,
+}
+
+/// So many plain bytes are worth the threads that wait: 0.1 ms of work.
+const PARALLEL: usize = 128 << 10;
+
+/// Unpacks the blocks that `parts` of sections are in, on several threads if
+/// they are many. cost: these blocks, each once, and a look at each that one of
+/// `parts` is in.
+fn open_blocks<'a>(parts: impl Iterator<Item = (&'a CacheSection, std::ops::Range<usize>)>) {
+    let mut closed: Vec<(&PackedSection, usize)> = Vec::new();
+    let mut len = 0;
+    for (section, range) in parts {
+        let SectionBytes::Packed(packed) = &section.bytes else {
+            continue;
+        };
+        if range.is_empty() || range.end > section.len() || packed.whole.get().is_some() {
+            continue;
+        }
+        let (first, last) = (
+            section.range.start + range.start,
+            section.range.start + range.end - 1,
+        );
+        for n in SectionEntry::block_of(first)..=SectionEntry::block_of(last) {
+            let open = (packed.blocks.get(n)).is_some_and(|block| block.get().is_some())
+                || packed.plain_block(n).is_some();
+            // The next part of a section is often in the same block.
+            let same = |&(there, m): &(&PackedSection, usize)| {
+                m == n && std::ptr::eq(there, Arc::as_ptr(packed))
+            };
+            if !open && !closed.last().is_some_and(same) {
+                closed.push((packed, n));
+                len += packed.block_len(n);
+            }
+        }
+    }
+    if len >= PARALLEL {
+        sched::par_map(&closed, |(packed, n)| {
+            packed.block(*n);
+        });
+    }
+}
+
+impl PackedSection {
+    fn unpack(&self, n: usize, to: &mut [u8]) {
+        let payload = &self.entry[self.payload.clone()];
+        // ruled out: the store gave an entry whose sum is right.
+        SectionEntry::unpack_block(payload, n, to).expect("a cache section that unpacks");
+    }
+
+    /// cost: its bytes, once.
+    fn whole(&self) -> &[u8] {
+        self.whole.get_or_init(|| {
+            let mut plain = vec![0; self.len];
+            if self.blocks.is_empty() {
+                self.unpack(0, &mut plain);
+                return plain;
+            }
+            let mut rest = &mut plain[..];
+            let mut blocks = Vec::with_capacity(self.blocks.len());
+            for at in SectionEntry::blocks(self.len) {
+                let (block, after) = rest.split_at_mut(at.len());
+                blocks.push(Mutex::new(block));
+                rest = after;
+            }
+            let numbers: Vec<usize> = (0..blocks.len()).collect();
+            let unpack = |&n: &usize| self.unpack(n, &mut lock(&blocks[n]));
+            if self.len < PARALLEL {
+                numbers.iter().for_each(unpack);
+            } else {
+                sched::par_map(&numbers, unpack);
+            }
+            drop(blocks);
+            plain
+        })
+    }
+
+    fn block_len(&self, n: usize) -> usize {
+        let mut blocks = SectionEntry::blocks(self.len);
+        blocks.nth(n).map_or(0, |at| at.len())
+    }
+
+    /// Block `n`, if the entry has its plain bytes.
+    fn plain_block(&self, n: usize) -> Option<&[u8]> {
+        let block = SectionEntry::block(&self.entry[self.payload.clone()], n)?;
+        (block.len() == self.block_len(n)).then_some(block)
+    }
+
+    /// The plain bytes of block `n`. cost: these, once.
+    fn block(&self, n: usize) -> &[u8] {
+        let Some(block) = self.blocks.get(n) else {
+            return self.whole();
+        };
+        if let Some(plain) = self.plain_block(n) {
+            return plain;
+        }
+        block.get_or_init(|| {
+            let mut plain = vec![0; self.block_len(n)];
+            self.unpack(n, &mut plain);
+            plain
+        })
+    }
+
+    /// The bytes `range`, which are in it. cost: the blocks that they are in,
+    /// each once, and a copy if these are several.
+    fn read(&self, range: std::ops::Range<usize>) -> Cow<'_, [u8]> {
+        if self.blocks.is_empty() || self.whole.get().is_some() {
+            return Cow::Borrowed(&self.whole()[range]);
+        }
+        let mut out = Cow::Borrowed(&[][..]);
+        let first = SectionEntry::block_of(range.start);
+        for (n, at) in SectionEntry::blocks(self.len).enumerate().skip(first) {
+            if at.start >= range.end {
+                break;
+            }
+            let block = self.block(n);
+            let (from, to) = (range.start.max(at.start), range.end.min(at.end));
+            let part = &block[from - at.start..to - at.start];
+            if out.is_empty() {
+                out = Cow::Borrowed(part);
+            } else {
+                out.to_mut().extend_from_slice(part);
+            }
+        }
+        out
+    }
 }
 
 impl CacheSection {
     fn whole(bytes: Arc<[u8]>) -> CacheSection {
-        let range = 0..bytes.len();
+        let (range, bytes) = (0..bytes.len(), SectionBytes::Plain(bytes));
         CacheSection { bytes, range }
     }
 
-    pub(crate) fn into_arc(self) -> Arc<[u8]> {
-        if self.range == (0..self.bytes.len()) {
-            self.bytes
-        } else {
-            Arc::from(&*self)
+    /// The plain bytes of the section that it is of. cost: these, once, if that
+    /// is packed.
+    fn backing(&self) -> &[u8] {
+        match &self.bytes {
+            SectionBytes::Plain(bytes) => bytes,
+            SectionBytes::Packed(packed) => packed.whole(),
         }
     }
 
-    /// The `part` of `bytes` that a reader of these gave.
-    fn part(bytes: &Arc<[u8]>, part: &[u8]) -> Option<CacheSection> {
-        let start = part.as_ptr().addr().checked_sub(bytes.as_ptr().addr())?;
-        let range = start..start.checked_add(part.len())?;
-        bytes.get(range.clone())?;
+    pub(crate) fn len(&self) -> usize {
+        self.range.len()
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.range.is_empty()
+    }
+
+    /// The bytes `range` of these, or none when they end before it does. A
+    /// reader of a part asks here and not for the whole.
+    pub(crate) fn read(&self, range: std::ops::Range<usize>) -> Option<Cow<'_, [u8]>> {
+        if range.start > range.end || range.end > self.len() {
+            return None;
+        }
+        let range = self.range.start + range.start..self.range.start + range.end;
+        Some(match &self.bytes {
+            SectionBytes::Plain(bytes) => Cow::Borrowed(&bytes[range]),
+            SectionBytes::Packed(packed) => packed.read(range),
+        })
+    }
+
+    pub(crate) fn into_arc(self) -> Arc<[u8]> {
+        match self.bytes {
+            SectionBytes::Plain(bytes) if self.range == (0..bytes.len()) => bytes,
+            _ => Arc::from(&*self),
+        }
+    }
+
+    /// The bytes `range` of these, in the same allocation.
+    fn slice(&self, range: std::ops::Range<usize>) -> CacheSection {
+        let start = self.range.start;
+        CacheSection {
+            bytes: self.bytes.clone(),
+            range: start + range.start..start + range.end,
+        }
+    }
+
+    /// The section whose `payload` a reader of `entry` gave.
+    fn part(entry: &Arc<[u8]>, section: SectionEntry, payload: &[u8]) -> Option<CacheSection> {
+        let start = payload.as_ptr().addr().checked_sub(entry.as_ptr().addr())?;
+        let range = start..start.checked_add(payload.len())?;
+        entry.get(range.clone())?;
+        let entry = Arc::clone(entry);
+        if !section.is_packed() {
+            let bytes = SectionBytes::Plain(entry);
+            return Some(CacheSection { bytes, range });
+        }
+        let len = section.plain_len(payload)?;
+        let blocks = SectionEntry::blocks(len).len();
+        let blocks = if blocks > 1 { blocks } else { 0 };
+        let packed = PackedSection {
+            entry,
+            payload: range,
+            len,
+            blocks: (0..blocks).map(|_| std::sync::OnceLock::new()).collect(),
+            whole: std::sync::OnceLock::new(),
+        };
         Some(CacheSection {
-            bytes: Arc::clone(bytes),
-            range,
+            bytes: SectionBytes::Packed(Arc::new(packed)),
+            range: 0..len,
         })
     }
 }
@@ -929,7 +1141,7 @@ impl std::ops::Deref for CacheSection {
     type Target = [u8];
 
     fn deref(&self) -> &[u8] {
-        &self.bytes[self.range.clone()]
+        &self.backing()[self.range.clone()]
     }
 }
 
@@ -965,7 +1177,7 @@ fn cache_sections(
     }
     sections
         .into_iter()
-        .map(|(_, payload)| CacheSection::part(bytes, payload))
+        .map(|(section, payload)| CacheSection::part(bytes, section, payload))
         .collect()
 }
 
@@ -1653,13 +1865,7 @@ fn decode_driver_done(
                 let _ = driver.keep.blobs.free(&[origins_blob]);
             }
             if delta_blob != 0 {
-                let db = driver.keep.blobs.get_section(delta_blob).ok()?;
-                let delta: Arc<[u8]> = if db.range == (0..db.bytes.len()) {
-                    Arc::clone(&db.bytes)
-                } else {
-                    Arc::from(&*db)
-                };
-                drop(db);
+                let delta = driver.keep.blobs.read_arc(delta_blob).ok()?;
                 let _ = driver.keep.blobs.free(&[delta_blob]);
                 out.session_added = Some(Session {
                     linked: true,

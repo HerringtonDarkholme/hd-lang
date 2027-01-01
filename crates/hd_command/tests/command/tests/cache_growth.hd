@@ -1,0 +1,43 @@
+## What an edit adds to the cache (#3425): the entries of the module that it is in and
+## the parts of the program that it changes, whatever the rest of the program is. Each
+## build stored its program twice, whole.
+use pkg.cached.packs
+use pkg.native
+use pkg.remade.{Edited, edited, modules}
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.process.Process
+use std.testing.{TestRunner, assert}
+use std.time.minutes
+
+# The bytes of the entries of the cache of `at`.
+fn stored!(at: &Edited) -> u64 $ FsRead:
+    packs!(at.given.at.cache).expect("a cache").map(fn(pack): pack._1).sum()
+
+# What the cache has of a program of `k` modules of 20 functions beside one that has a
+# number, once it is built, and what five edits of that number add.
+fn grown!(k: usize) -> (u64, u64) $ Env + FsRead + FsWrite + Process + TestRunner:
+    at := edited!(name="of-$k")
+    at.given.at.own_objects!()
+    let mut files = modules(k)
+    let (name, main) = files.pop().unwrap()
+    used := "use pkg.number.number\n$main"
+    files.push((name, used.replace("let s: i64 = 0\n", "let s: i64 = number(1)\n")))
+    number := fn(n: usize): ("number", "pub fn number(x: i64) -> i64:\n    x * 3 + $n\n")
+    files.push(number(1000))
+    _ := at.build!(files)
+    clean := stored!(&at)
+    for n in 1001..1006:
+        _ := at.build!([number(n)])
+    (clean, stored!(&at) - clean)
+
+it("adds to the cache what an edit changes and not the program", timeout=10minutes):
+    native()
+    # cost: two programs, each built six times.
+    let (small, few) = grown!(24)
+    let (large, many) = grown!(48)
+    said := "$few more to $small bytes, $many more to $large bytes"
+    assert(large > small + small / 2, said)
+    # An edit changes five parts of 32 KiB at most, and takes a few notes of each module.
+    # While a build stored its program whole, they came to 7 MB here.
+    assert(many < few * 2 && many < 1_500_000, said)

@@ -224,10 +224,13 @@ tests:
     fn bodies(names: *mut Names, section: List[u8]) -> List[string]:
         let mut r = reader(section)
         let mut out: List[string] = []
-        for _ in 0..r.count():
-            # Its key and its profile's flag.
-            _ := (r.hash(), r.u8())
-            bytes := r.blob()
+        # Of each its key, its profile's flag, its hash, and how long its index and the
+        # bytes before that are.
+        rows := [for _ in 0..r.count() => (r.hash(), r.u8(), r.hash(), r.u32(), r.u32())]
+        indexes := [for (_, _, _, len, _) in &rows => [for _ in 0..*len => r.u8()]]
+        for ((_, _, _, _, len), index) in rows.iter().zip(indexes):
+            let mut bytes = [for _ in 0..*len => r.u8()]
+            bytes.extend(index)
             if bytes.is_empty():
                 out.push("-")
                 continue
@@ -265,7 +268,7 @@ tests:
             let mut out: List[(string, u8)] = []
             for _ in 0..r.count():
                 out.push((r.hash().hex(), r.u8()))
-                _ := r.blob()
+                _ := (r.hash(), r.u32(), r.u32())
             out
         head := "use std.meta.cfg\n\n"
         pair := keys(head + "@cfg(.Debug)\nfn f() -> i32: 1\n\n@cfg(.Release)\nfn f() -> i32: 2\n")

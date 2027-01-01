@@ -12,12 +12,14 @@ use hd_base::{Hash128, StableHasher};
 mod loose;
 #[cfg(feature = "disk")]
 pub mod packed;
+#[cfg(feature = "disk")]
+mod parts;
 pub mod store;
 #[cfg(feature = "disk")]
 pub use loose::{LockFile, LooseStore};
 pub use store::{
-    CacheStore, EntryKind, MAX_ENTRY, MemoryStore, Recent, RecentRun, decode_entry, encode_entry,
-    entry_toolchain, is_whole,
+    CacheStore, EntryKind, MAX_ENTRY, MemoryStore, Recent, RecentRun, SectionEntry, decode_entry,
+    encode_entry, entry_toolchain, is_whole,
 };
 
 /// The entry layout version (`docs/compiler/data-structures.md` §3.20): part of every
