@@ -1,10 +1,12 @@
 # @dump: wat tests
-# @build: tests
+# @build: tests | tests release
 # @helpers: test_init
 # expected: A test program's init dispatch (`hd.test.init`) has an arm per
 # module with tests; over more than 256 it splits into a tree as the case
 # dispatch does (#2049). Each module's binding is set by its own init before
 # its case: the last module's case, in the second part, reads its own value.
+# A release splits the same way, though the link leaves out the inits that do
+# nothing.
 use std.testing.assert_equal
 
 # subject

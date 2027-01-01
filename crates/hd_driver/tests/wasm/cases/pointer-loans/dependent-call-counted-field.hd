@@ -1,4 +1,5 @@
-# @dump: wat
+# @dump: own wat
+# @build: dev | v8 release
 # expected: the dependent call holds a shared H loan until d ends; replacing alias.p checks it.
 struct P:
     name: string

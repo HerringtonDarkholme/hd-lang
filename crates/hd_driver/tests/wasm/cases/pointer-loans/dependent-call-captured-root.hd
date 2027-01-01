@@ -1,4 +1,5 @@
 # @dump: wat
+# @build: dev | v8 release
 # expected: the captured ps cell is held shared until d ends; the closure checks before writing it.
 struct P:
     name: string

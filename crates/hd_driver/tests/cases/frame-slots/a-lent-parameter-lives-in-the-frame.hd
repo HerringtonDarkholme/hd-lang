@@ -1,9 +1,12 @@
 # @dump: wat
+# @build: dev | v8 release
 # expected: `a == b` lends both parameters to `Eq.eq`, which takes `&self` and
 # `&Self`. Only local references lend them, so each moves into a slot of the
 # frame at entry (§23.38, #1150): no `rt:new` cell, and the operands are loads
 # through the slots' addresses. `b`'s slot address reuses the Wasm local that
-# brought `a`'s value in, so the first parameter is `$b`.
+# brought `a`'s value in, so the first parameter is `$b`. In release `same` is
+# inlined into `check`, where the comparison of two `i32`s reads their values
+# (§23.40, #1151): no frame slot and no load.
 fn same[T < Eq](a: T, b: T) -> bool:
     a == b
 
