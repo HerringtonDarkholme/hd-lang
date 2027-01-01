@@ -8,7 +8,7 @@
       ;; ...
     ;; 14 |     alias.value = "changed"
       local.get $alias
-      i32.const 504 ;; &"changed"
+      i32.const 513 ;; &"changed"
       i32.const 7
       local.set $before.1
       local.set $before.0

@@ -16,7 +16,7 @@
     local.get $at'1
     i32.add
     local.tee $at'2
-    i32.const 16 ;; &greeting
+    i32.const 296 ;; &""
     local.set $t0
     if
       local.get $at'2
@@ -87,7 +87,7 @@
     local.get $at'2
     i32.add
     local.tee $t0
-    i32.const 16 ;; &greeting
+    i32.const 296 ;; &""
     local.set $t1
     if
       local.get $t0
@@ -138,7 +138,7 @@
     i32.const 8
     i32.add
     local.tee $at'2
-    i32.const 293 ;; &"b"
+    i32.const 304 ;; &"b"
     i32.store $heap
     local.get $at'2
     i32.const 1

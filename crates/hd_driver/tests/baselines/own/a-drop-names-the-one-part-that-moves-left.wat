@@ -172,7 +172,7 @@
           local.set $a.0
           br 1
         end
-        i32.const 457 ;; &"none"
+        i32.const 466 ;; &"none"
         i32.const 4
         local.set $payload.1
         local.set $payload.0
@@ -359,7 +359,7 @@
       call $"impl StringBuilder.room_first"
       local.get $t7
       local.get $two.1
-      i32.const 461 ;; &" "
+      i32.const 470 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t7
@@ -369,7 +369,7 @@
       call $"impl StringBuilder.room_text"
       local.get $t7
       local.get $field.0
-      i32.const 461 ;; &" "
+      i32.const 470 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t7
@@ -379,7 +379,7 @@
       call $"impl StringBuilder.room_text"
       local.get $t7
       local.get $deep.0
-      i32.const 461 ;; &" "
+      i32.const 470 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t7

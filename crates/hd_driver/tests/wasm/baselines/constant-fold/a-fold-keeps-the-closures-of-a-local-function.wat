@@ -16,13 +16,13 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
     ;; 30 |     println(s.show("e"))
-    i32.const 728 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#1]
-    i32.const 745 ;; &"q"
+    i32.const 736 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#1]
+    i32.const 753 ;; &"q"
     i32.const 1
     ;; 29 |     s := Shelf { item: +7 }
     i32.const 7
     ;; 30 |     println(s.show("e"))
-    i32.const 744 ;; &"e"
+    i32.const 752 ;; &"e"
     i32.const 1
     i32.const 0
     call $"impl[T < Display & 'static & Copy] Shelf[T].show#1[i32, string, string]"
@@ -43,8 +43,8 @@
   )
   (func $"impl[T < Display & 'static & Copy] Shelf[T].show[i32, string]" (param $self i32) (param $extra.0 i32) (param $extra.1 i32) (result i32 i32)
     ;; 26 |         both("q", self.item, extra)
-    i32.const 728 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#1]
-    i32.const 745 ;; &"q"
+    i32.const 736 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#1]
+    i32.const 753 ;; &"q"
     i32.const 1
     local.get $self
     local.get $extra.0
@@ -293,7 +293,7 @@
     i32.const 1
     i32.add
     local.tee $t4
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t5
     if
       local.get $t4
@@ -464,7 +464,7 @@
         call $rt:release_known
       end
     end
-    i32.const 740 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#2]
+    i32.const 748 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#2]
     i32.const 9
     local.get $v.0
     local.get $v.1
@@ -714,7 +714,7 @@
     i32.const 1
     i32.add
     local.tee $t3
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t4
     if
       local.get $t3

@@ -110,11 +110,11 @@
         end
         local.get $destination
         if (result i32)
-          i32.const 405 ;; &"true"
+          i32.const 414 ;; &"true"
           local.set $destination
           i32.const 4
         else
-          i32.const 409 ;; &"false"
+          i32.const 418 ;; &"false"
           local.set $destination
           i32.const 5
         end
@@ -137,11 +137,11 @@
         end
         local.get $t1
         if (result i32)
-          i32.const 405 ;; &"true"
+          i32.const 414 ;; &"true"
           local.set $t1
           i32.const 4
         else
-          i32.const 409 ;; &"false"
+          i32.const 418 ;; &"false"
           local.set $t1
           i32.const 5
         end
@@ -265,7 +265,7 @@
         local.get $o
         i32.add
         local.tee $t8
-        i32.const 16
+        i32.const 24 ;; &""
         local.set $t9
         if
           local.get $t8
@@ -434,7 +434,7 @@
     local.get $t0
     i32.add
     local.tee $block
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $o
     if
       local.get $block
@@ -555,7 +555,7 @@
     local.get $width
     i32.add
     local.tee $t0
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t1
     if
       local.get $t0

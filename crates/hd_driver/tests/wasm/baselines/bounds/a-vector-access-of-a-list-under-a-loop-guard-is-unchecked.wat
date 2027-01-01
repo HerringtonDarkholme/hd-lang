@@ -428,7 +428,7 @@
     local.get $block
     call $"impl[T < Debug] Debug for List[T].debug[u32]"
     local.get $block
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
     local.set $t2
@@ -695,7 +695,7 @@
     local.get $t4
     call $"impl[T < Debug] Debug for List[T].debug[u8]"
     local.get $t4
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
     local.set $t2
@@ -795,7 +795,7 @@
     local.set $t3
     local.set $t4
     local.get $t2
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     local.set $t5
     local.set $block

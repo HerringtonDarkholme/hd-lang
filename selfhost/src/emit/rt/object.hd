@@ -46,6 +46,12 @@ let FREED: u32 = 640
 ## The largest 64-bit address; an address of 32 bits takes its low half.
 let ONES: u64 = 0xFFFF_FFFF_FFFF_FFFF
 
+## A 64-bit release drain spill chunk: 16-byte doubly-linked header (`prev`,
+## `next`) plus 62 full-width 64-bit address slots (512 bytes total).
+let CHUNK_HEADER: u32 = 16
+let CHUNK_SLOTS: u32 = 62
+let CHUNK_BYTES: u32 = 512
+
 ## `rt:alloc(size) -> address`: a bump allocation up to `HeapEnd`, the end
 ## of the pages it owns. One that does not fit starts on pages it grows for
 ## itself, so it never reaches pages std grew.
@@ -431,14 +437,96 @@ pub fn release_drain(p: &Program) -> Unit:
         b.place(freed)
     else:
         free_loaded(&mut b, p, block, desc)
-    next := b.global(.ReleaseHead, b.reference())
-    end := b.then(b.nonzero(next))
-    link := b.load(.I32, next, 0)
-    b.set_global(.ReleaseHead, unpacked(&mut b, link))
-    b.set(pending, next)
+    if !p.memory64:
+        next := b.global(.ReleaseHead, .I32)
+        end := b.then(b.nonzero(next))
+        link := b.load(.I32, next, 0)
+        b.set_global(.ReleaseHead, link)
+        b.set(pending, next)
+        b.jump(again)
+        b.place(end)
+        b.set_global(.Releasing, b.number(0))
+        return b.finish()
+    # 64-bit drain: pop the 1-slot fast global first, else pop from the
+    # doubly-linked chunk stack (keeping 1 spare chunk for O(1) amortized
+    # hysteresis and freeing all chunks before leaving).
+    end := b.label()
+    head := b.global(.ReleaseHead, .I64)
+    empty_head := b.then(b.nonzero(head))
+    b.set_global(.ReleaseHead, b.long(0))
+    b.set(pending, head)
+    b.jump(again)
+    b.place(empty_head)
+    chunk := b.global(.ReleaseChunk, .I64)
+    b.leave(b.is_zero(chunk), end)
+    top := b.global(.ReleaseTop, .I32)
+    has_items := b.then(b.is_zero(top))
+    spare := b.load(.I64, chunk, 8)
+    no_spare := b.then(b.nonzero(spare))
+    b.inst(p.runtime.raw_free, &[spare])
+    b.place(no_spare)
+    b.inst(p.runtime.raw_free, &[chunk])
+    b.set_global(.ReleaseChunk, b.long(0))
+    b.jump(end)
+    b.place(has_items)
+    next_top := b.with(.Sub, top, 1)
+    slot_at := b.pair(.Add, chunk, b.widen(b.with(.Shl, next_top, 3)))
+    b.set(pending, b.load(.I64, slot_at, CHUNK_HEADER))
+    still_nonempty := b.then(b.is_zero(next_top))
+    prev := b.load(.I64, chunk, 0)
+    at_bottom := b.then(b.nonzero(prev))
+    older := b.load(.I64, chunk, 8)
+    no_older := b.then(b.nonzero(older))
+    b.store(chunk, 8, b.long(0))
+    b.inst(p.runtime.raw_free, &[older])
+    b.place(no_older)
+    b.set_global(.ReleaseChunk, prev)
+    b.set_global(.ReleaseTop, b.number(CHUNK_SLOTS))
+    b.jump(again)
+    b.place(at_bottom)
+    b.set_global(.ReleaseTop, b.number(0))
+    b.jump(again)
+    b.place(still_nonempty)
+    b.set_global(.ReleaseTop, next_top)
     b.jump(again)
     b.place(end)
     b.set_global(.Releasing, b.number(0))
+    b.finish()
+
+## `rt:release_push(block)`: pushes a full-width 64-bit block address onto the
+## per-thread doubly-linked chunk stack when `ReleaseHead` is occupied.
+pub fn release_push(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut b = p.build("rt:release_push", [ptr], [])
+    word := b.reference()
+    chunk := b.starts(b.global(.ReleaseChunk, word))
+    top := b.starts(b.global(.ReleaseTop, .I32))
+    ready := b.label()
+    has_chunk := b.then(b.is_zero(b.get(chunk)))
+    fresh := b.ask_inst(p.runtime.alloc, &[b.size(u64(CHUNK_BYTES))], word)
+    b.store(fresh, 0, b.long(0))
+    b.store(fresh, 8, b.long(0))
+    b.set_global(.ReleaseChunk, fresh)
+    b.set(chunk, fresh)
+    b.set(top, b.number(0))
+    b.jump(ready)
+    b.place(has_chunk)
+    b.leave(b.with(.LessU, b.get(top), u64(CHUNK_SLOTS)), ready)
+    next := b.starts(b.size_of(b.load(.I64, b.get(chunk), 8)))
+    has_spare := b.then(b.is_zero(b.get(next)))
+    more := b.ask_inst(p.runtime.alloc, &[b.size(u64(CHUNK_BYTES))], word)
+    b.store(more, 0, b.long_of(b.get(chunk)))
+    b.store(more, 8, b.long(0))
+    b.store(b.get(chunk), 8, b.long_of(more))
+    b.set(next, more)
+    b.place(has_spare)
+    b.set_global(.ReleaseChunk, b.get(next))
+    b.set(chunk, b.get(next))
+    b.set(top, b.number(0))
+    b.place(ready)
+    slot_at := b.pair(.Add, b.get(chunk), b.widen(b.with(.Shl, b.get(top), 3)))
+    b.store(slot_at, CHUNK_HEADER, b.long_of(b.param(0)))
+    b.set_global(.ReleaseTop, b.with(.Add, b.get(top), 1))
     b.finish()
 
 ## One count less on what the owned reference `at` names, inside the drain; its
@@ -473,20 +561,22 @@ pub fn count_known(b: &mut Rt, p: &Program, at: u32, leaf: bool, done: u32) -> u
     b.leave(b.is_zero(count), done)
     .Some(block)
 
-## Puts the block at the head of the pending list, linked through its count word.
+## Puts the block at the head of the pending list: on 32-bit linked through its
+## count word; on 64-bit placed in the 1-slot `ReleaseHead` fast global, spilling
+## full 64-bit addresses to the chunk stack via `rt:release_push` so arbitrary
+## 64-bit OS pointers are preserved without extra header bytes.
 fn link_pending(b: &mut Rt, block: u32) -> void:
-    head := b.global(.ReleaseHead, b.reference())
-    b.store(block, 0, packed(b, head))
+    if b.reference() == .I32:
+        head := b.global(.ReleaseHead, .I32)
+        b.store(block, 0, head)
+        b.set_global(.ReleaseHead, block)
+        return
+    head := b.global(.ReleaseHead, .I64)
+    full := b.then(b.nonzero(head))
+    b.cold(.ReleasePush, &[block])
+    done := b.otherwise(full)
     b.set_global(.ReleaseHead, block)
-
-## A block's address as a count word's link. On Wasm64 the link is the
-## address over 8, as HotSpot's compressed references shift an 8-aligned
-## one: it reaches 32 GiB, past what any engine's memory grows to.
-fn packed(b: &mut Rt, block: u32) -> u32:
-    if b.reference() == .I32: block else: b.narrow(b.with(.ShrU, block, 3))
-
-fn unpacked(b: &mut Rt, link: u32) -> u32:
-    if b.reference() == .I32: link else: b.with(.Shl, b.widen(link), 3)
+    b.place(done)
 
 ## Runs the glue at `slot` of the table over the payload: one of `glues` by a
 ## direct call, any other through the table.

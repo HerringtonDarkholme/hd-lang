@@ -70,7 +70,7 @@
         local.set $t0
         local.tee $t1
         local.get $t0
-        i32.const 16 ;; &NONE
+        i32.const 304 ;; &""
         i32.const 0
         drop
         local.set $t0
@@ -116,7 +116,7 @@
       local.get $t0
       if
     ;; 43 |         panic("bad")
-        i32.const 289 ;; &"bad"
+        i32.const 305 ;; &"bad"
         i32.const 3
         i32.const 0
         call_indirect $table0 (param i32 i32)
@@ -144,7 +144,7 @@
       local.get $t0
       i32.store $heap offset=4
     ;; 21 | let SOME: string? = "abc"
-      i32.const 292 ;; &"abc"
+      i32.const 308 ;; &"abc"
       i32.const 3
       local.set $t0
       local.set $t0
@@ -156,13 +156,13 @@
     ;; 23 | let PAIR = (HALF, NAME == "x")
       f64.const 0x1p-1
       local.set $t3
-      i32.const 295 ;; &"span"
+      i32.const 311 ;; &"span"
       i32.const 4
       local.set $t0
       local.set $t1
       local.get $t1
       local.get $t0
-      i32.const 299 ;; &"x"
+      i32.const 315 ;; &"x"
       i32.const 1
       drop
       local.set $t0
@@ -216,13 +216,13 @@
   )
   (func $name (result i32 i32)
     ;; 32 |     SOME.unwrap_or(NAME)
-    i32.const 292 ;; &"abc"
+    i32.const 308 ;; &"abc"
     call $retain
-    i32.const 295 ;; &"span"
+    i32.const 311 ;; &"span"
     call $retain
-    i32.const 292 ;; &"abc"
+    i32.const 308 ;; &"abc"
     i32.const 3
-    i32.const 295 ;; &"span"
+    i32.const 311 ;; &"span"
     i32.const 4
     call $"impl[T] T?.unwrap_or[string]"
   )
@@ -306,8 +306,8 @@
     i32.store $heap offset=4
     ;; 23 | let PAIR = (HALF, NAME == "x")
     i32.const 0
-    i32.const 249 ;; &"span"
-    i32.const 253 ;; &"x"
+    i32.const 260 ;; &"span"
+    i32.const 264 ;; &"x"
     i32.const 0
     select
     i32.load8_u $heap
@@ -327,7 +327,7 @@
   (func $name (result i32 i32)
     ;; 32 |     SOME.unwrap_or(NAME)
     block
-      i32.const 246 ;; &"abc"
+      i32.const 257 ;; &"abc"
       i32.const 3
       return
     end

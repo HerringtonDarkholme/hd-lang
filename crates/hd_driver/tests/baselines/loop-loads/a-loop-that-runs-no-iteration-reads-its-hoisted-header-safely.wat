@@ -78,7 +78,7 @@
     i32.add
     local.tee $alignment
     local.tee $t1
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $destination
     if
       local.get $t1
@@ -261,7 +261,7 @@
     i32.add
     local.tee $alignment
     local.tee $t1
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $destination
     if
       local.get $t1

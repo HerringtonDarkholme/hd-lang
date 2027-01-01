@@ -83,7 +83,7 @@
     local.get $xs.len
     i32.add
     local.tee $t3
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t4
     if
       local.get $t3

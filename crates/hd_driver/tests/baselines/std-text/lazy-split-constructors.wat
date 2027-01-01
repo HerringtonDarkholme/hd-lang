@@ -106,7 +106,7 @@
     ;; 16 |     text.lines()
     local.get $text.0
     local.get $text.1
-    i32.const 69 ;; &"\n"
+    i32.const 78 ;; &"\n"
     i32.load8_u $heap
     local.tee $text.0
     local.get $text.0

@@ -12,7 +12,7 @@
     i32.ne
     if
     ;; 20 |         panic("wrong")
-      i32.const 838 ;; &"wrong"
+      i32.const 847 ;; &"wrong"
       i32.const 5
       i32.const 1
       call_indirect $table0 (param i32 i32)

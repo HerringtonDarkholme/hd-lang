@@ -381,7 +381,7 @@
           local.get $value
           i32.add
           local.tee $part.1
-          i32.const 16
+          i32.const 24 ;; &""
           local.set $part.0
           if
             local.get $part.1
@@ -726,7 +726,7 @@
         local.get $value
         i32.add
         local.tee $part.1
-        i32.const 16
+        i32.const 24 ;; &""
         local.set $part.0
         if
           local.get $part.1
@@ -872,7 +872,7 @@
           i32.rem_u
           i32.eqz
           if
-            i32.const 1072 ;; &"red"
+            i32.const 1080 ;; &"red"
             local.set $t1
             i32.const 3
             local.set $t2
@@ -882,7 +882,7 @@
             i32.and
             i32.eqz
             if
-              i32.const 1075 ;; &"blue"
+              i32.const 1083 ;; &"blue"
               local.set $t1
               i32.const 4
               local.set $t2
@@ -1463,7 +1463,7 @@
           i32.rem_u
           i32.eqz
           if
-            i32.const 1072 ;; &"red"
+            i32.const 1080 ;; &"red"
             local.set $index
             i32.const 3
             local.set $t1
@@ -1473,11 +1473,11 @@
             i32.and
             i32.eqz
             if (result i32)
-              i32.const 1075 ;; &"blue"
+              i32.const 1083 ;; &"blue"
               local.set $index
               i32.const 4
             else
-              i32.const 1091 ;; &"green"
+              i32.const 1099 ;; &"green"
               local.set $index
               i32.const 5
             end

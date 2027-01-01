@@ -67,13 +67,13 @@
       local.get $t.1.len
       i32.store $heap offset=8
       local.get $t3
-      i32.const 532 ;; &"a"
+      i32.const 540 ;; &"a"
       i32.const 1
       call $"push_in_room[string]"
       i32.const 0
       local.set $t.1.len
       local.get $t3
-      i32.const 533 ;; &"b"
+      i32.const 541 ;; &"b"
       i32.const 1
       call $"push_in_room[string]"
       i32.const 0
@@ -427,7 +427,7 @@
       call $rt:panic'3
       unreachable
     end
-    i32.const 16
+    i32.const 24
     local.set $t3
     local.get $t2
     if

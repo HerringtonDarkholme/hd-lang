@@ -143,7 +143,7 @@
     ;; 18 |     match s:
       return
     end
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
   )
 )

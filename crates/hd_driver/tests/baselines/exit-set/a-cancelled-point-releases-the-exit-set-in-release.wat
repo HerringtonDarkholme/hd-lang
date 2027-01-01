@@ -422,7 +422,7 @@
     local.get $frame
     if
       local.get $frame
-      i32.const 24
+      i32.const 24 ;; &""
       i32.add
       local.set $t1
     else
@@ -459,7 +459,7 @@
           local.get $at
           i32.eqz
           if
-            i32.const 664 ;; &"x"
+            i32.const 672 ;; &"x"
             i32.const 1
             local.get $t1
             i32.load $heap offset=8
@@ -548,7 +548,7 @@
                   call $rt:frame_ensure'2
                   drop
                   local.tee $frame
-                  i32.const 24
+                  i32.const 24 ;; &""
                   i32.add
                   local.set $t1
                   local.get $frame
@@ -557,7 +557,7 @@
                   local.get $frame
                   local.get $frame
                   i32.load $heap offset=12
-                  i32.const 24
+                  i32.const 24 ;; &""
                   i32.or
                   i32.store $heap offset=12
                   br 2
@@ -614,7 +614,7 @@
           call $unsigned_width
           local.tee $provider0.vtable
           local.tee $provider1.vtable
-          i32.const 16
+          i32.const 24 ;; &""
           local.set $provider0
           if
             local.get $provider1.vtable

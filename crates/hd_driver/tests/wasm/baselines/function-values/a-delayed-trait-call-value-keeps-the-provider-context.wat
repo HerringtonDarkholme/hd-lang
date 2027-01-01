@@ -50,8 +50,8 @@
   (func $inferred (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 15 |     invoke(Fn::call, logged, +15)
     block
-      i32.const 504 ;; &vtable[inferred#1]
-      i32.const 516 ;; &vtable[logged#adapter]
+      i32.const 512 ;; &vtable[inferred#1]
+      i32.const 524 ;; &vtable[logged#adapter]
       i32.const 15
       i32.const 1
       i32.const 0

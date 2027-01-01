@@ -667,7 +667,7 @@
     local.get $frame
     if
       local.get $frame
-      i32.const 24
+      i32.const 24 ;; &""
       i32.add
       local.set $t1
     else
@@ -718,7 +718,7 @@
                   call $rt:new/class-1
                   local.set $t3
                   local.get $t1
-                  i32.const 4208 ;; &vtable[_, _]
+                  i32.const 4224 ;; &vtable[_, _]
                   i32.store $heap offset=12
                   local.get $t1
                   local.get $t3
@@ -750,7 +750,7 @@
                     end
                   end
                   local.get $t1
-                  i32.const 4320 ;; &vtable[main#1]
+                  i32.const 4336 ;; &vtable[main#1]
                   i32.store $heap offset=24
                   local.get $t1
                   i32.load $heap offset=24
@@ -759,7 +759,7 @@
                   local.get $t4
                   call $"crossing_number[fn((string)) -> string]"
                   local.set $t5
-                  i32.const 24
+                  i32.const 24 ;; &""
                   i32.const -2147450878
                   call $rt:new/class-2
                   local.tee $t4
@@ -828,7 +828,7 @@
                         call $rt:frame_ensure'2
                         drop
                         local.tee $frame
-                        i32.const 24
+                        i32.const 24 ;; &""
                         i32.add
                         local.set $t1
                         local.get $frame
@@ -837,7 +837,7 @@
                         local.get $frame
                         local.get $frame
                         i32.load $heap offset=12
-                        i32.const 24
+                        i32.const 24 ;; &""
                         i32.or
                         i32.store $heap offset=12
                         br 2
@@ -964,10 +964,10 @@
                 i32.const 5
                 i32.store $heap offset=52
                 local.get $t1
-                i32.const 4600 ;; &"thumb"
+                i32.const 4616 ;; &"thumb"
                 i32.store $heap offset=48
                 local.get $t1
-                i32.const 4332 ;; &vtable[main#3]
+                i32.const 4348 ;; &vtable[main#3]
                 i32.store $heap offset=56
                 local.get $t1
                 i32.load $heap offset=56
@@ -976,7 +976,7 @@
                 local.get $t3
                 call $"crossing_number[fn((string)) -> string]"
                 local.set $t5
-                i32.const 24
+                i32.const 24 ;; &""
                 i32.const -2147483646
                 call $rt:new/class-2
                 local.tee $t3
@@ -1056,7 +1056,7 @@
                       call $rt:frame_ensure'2
                       drop
                       local.tee $frame
-                      i32.const 24
+                      i32.const 24 ;; &""
                       i32.add
                       local.set $t1
                       local.get $frame
@@ -1065,7 +1065,7 @@
                       local.get $frame
                       local.get $frame
                       i32.load $heap offset=12
-                      i32.const 24
+                      i32.const 24 ;; &""
                       i32.or
                       i32.store $heap offset=12
                       br 2
@@ -1198,13 +1198,13 @@
                   br_if 0
                   local.get $b.0
                   local.get $provider0
-                  i32.const 2952
+                  i32.const 2968
                   local.set $b.0
                   local.set $text.0
                   local.set $t7
                   br 1
                 end
-                i32.const 16 ;; &""
+                i32.const 24 ;; &""
                 local.set $t7
               end
               local.get $b.0
@@ -1220,7 +1220,7 @@
               local.get $text.0
               i32.add
               local.tee $b.0
-              i32.const 16 ;; &""
+              i32.const 24 ;; &""
               local.set $t3
               if
                 local.get $b.0
@@ -2252,7 +2252,7 @@
       local.set $t1
       local.tee $t2
       if (result i32)
-        i32.const 4536 ;; &vtable[std/remote/crossing_absent#adapter]
+        i32.const 4552 ;; &vtable[std/remote/crossing_absent#adapter]
         local.get $t2
         local.get $t1
         i32.const 0

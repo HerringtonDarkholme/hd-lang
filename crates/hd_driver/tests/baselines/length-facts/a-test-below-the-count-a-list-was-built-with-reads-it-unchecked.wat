@@ -1121,7 +1121,7 @@
     local.get $t2
     i32.add
     local.tee $t11
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t12
     if
       local.get $t11

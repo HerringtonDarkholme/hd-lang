@@ -92,9 +92,9 @@
           call $"impl[T] List[T].len[Pair]"
           i32.ge_u
           if
-            i32.const 113 ;; &"index-out-of-bounds"
+            i32.const 122 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 132 ;; &"list index out of bounds"
+            i32.const 141 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -237,9 +237,9 @@
           call $"impl[T] List[T].len[Pair]"
           i32.ge_u
           if
-            i32.const 303 ;; &"index-out-of-bounds"
+            i32.const 312 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 322 ;; &"list index out of bounds"
+            i32.const 331 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)

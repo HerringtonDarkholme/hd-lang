@@ -38,7 +38,7 @@
     i32.add
     local.tee $width
     local.tee $t0
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $destination
     if
       local.get $t0
@@ -159,7 +159,7 @@
               i32.const 4
               i32.eq
               local.set $h'2
-              i32.const 941 ;; &"flag"
+              i32.const 949 ;; &"flag"
               local.get $h'2
               select
               local.set $self

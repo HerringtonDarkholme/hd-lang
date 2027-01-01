@@ -78,7 +78,7 @@
     local.get $self.0
     local.get $start
     i32.add
-    i32.const 16
+    i32.const 384 ;; &""
     local.get $start
     local.get $stop
     i32.ne

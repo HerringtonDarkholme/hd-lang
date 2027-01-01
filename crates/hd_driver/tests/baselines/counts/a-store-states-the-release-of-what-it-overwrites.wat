@@ -158,7 +158,7 @@
     local.get $n
     i32.add
     local.tee $t0
-    i32.const 16
+    i32.const 400 ;; &""
     local.set $t1
     if
       local.get $t0

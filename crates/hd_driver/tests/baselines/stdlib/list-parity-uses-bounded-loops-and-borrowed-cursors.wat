@@ -71,25 +71,25 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      i32.const 1008 ;; &"aa"
+      i32.const 1024 ;; &"aa"
       i32.const 2
       call $"push_in_room[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 1010 ;; &"ab"
+      i32.const 1026 ;; &"ab"
       i32.const 2
       call $"push_in_room[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 1012 ;; &"bbb"
+      i32.const 1028 ;; &"bbb"
       i32.const 3
       call $"push_in_room[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 1015 ;; &"cc"
+      i32.const 1031 ;; &"cc"
       i32.const 2
       call $"push_in_room[string]"
       i32.const 0
@@ -349,7 +349,7 @@
                   local.set $t3
                   i32.const 0
                   local.set $t2
-                  i32.const 24
+                  i32.const 40
                   local.set $t4
                   br 1
                 else
@@ -479,7 +479,7 @@
       local.get $t2
       i32.store $heap offset=8
       local.get $t3
-      i32.const 1017 ;; &"new"
+      i32.const 1033 ;; &"new"
       i32.const 3
       call $"push_in_room[string]"
       i32.const 0
@@ -562,7 +562,7 @@
                   local.set $t2
                   i32.const 0
                   local.set $t1
-                  i32.const 24
+                  i32.const 40
                   local.set $t2
                   br 1
                 else
@@ -617,7 +617,7 @@
       end
       i32.const 0
       local.set $t7
-      i32.const 1020 ;; &"empty"
+      i32.const 1036 ;; &"empty"
       i32.const 5
       local.set $t3
       local.set $t4
@@ -890,7 +890,7 @@
                   local.get $item
                   i32.const 0
                   local.set $item
-                  i32.const 24
+                  i32.const 40
                   local.set $item
                   local.set $item
                   br 1
@@ -1175,25 +1175,25 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      i32.const 1612 ;; &"aa"
+      i32.const 1628 ;; &"aa"
       i32.const 2
       call $"push_in_room[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 1614 ;; &"ab"
+      i32.const 1630 ;; &"ab"
       i32.const 2
       call $"push_in_room[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 1616 ;; &"bbb"
+      i32.const 1632 ;; &"bbb"
       i32.const 3
       call $"push_in_room[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 1619 ;; &"cc"
+      i32.const 1635 ;; &"cc"
       i32.const 2
       call $"push_in_room[string]"
       i32.const 0
@@ -1453,7 +1453,7 @@
                   local.set $t3
                   i32.const 0
                   local.set $t2
-                  i32.const 24
+                  i32.const 40
                   local.set $t4
                   br 1
                 else
@@ -1583,7 +1583,7 @@
       local.get $t2
       i32.store $heap offset=8
       local.get $t3
-      i32.const 1621 ;; &"new"
+      i32.const 1637 ;; &"new"
       i32.const 3
       call $"push_in_room[string]"
       i32.const 0
@@ -1666,7 +1666,7 @@
                   local.set $t2
                   i32.const 0
                   local.set $t1
-                  i32.const 24
+                  i32.const 40
                   local.set $t2
                   br 1
                 else
@@ -1721,7 +1721,7 @@
       end
       i32.const 0
       local.set $t7
-      i32.const 1624 ;; &"empty"
+      i32.const 1640 ;; &"empty"
       i32.const 5
       local.set $t3
       local.set $t4
@@ -1994,7 +1994,7 @@
                   local.get $item
                   i32.const 0
                   local.set $item
-                  i32.const 24
+                  i32.const 40
                   local.set $item
                   local.set $item
                   br 1
@@ -2267,7 +2267,7 @@
     i32.add
     local.tee $block
     local.tee $alignment'1
-    i32.const 1032 ;; &"aa"
+    i32.const 1048 ;; &"aa"
     i32.store $heap
     local.get $alignment'1
     i32.const 2
@@ -2276,25 +2276,25 @@
     i32.const 8
     i32.add
     local.tee $alignment'1
-    i32.const 1034 ;; &"ab"
+    i32.const 1050 ;; &"ab"
     i32.store $heap
     local.get $alignment'1
     i32.const 2
     i32.store $heap offset=4
     local.get $block
-    i32.const 16 ;; &""
+    i32.const 16
     i32.add
     local.tee $alignment'1
-    i32.const 1036 ;; &"bbb"
+    i32.const 1052 ;; &"bbb"
     i32.store $heap
     local.get $alignment'1
     i32.const 3
     i32.store $heap offset=4
     local.get $block
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     local.tee $alignment'1
-    i32.const 1039 ;; &"cc"
+    i32.const 1055 ;; &"cc"
     i32.store $heap
     local.get $alignment'1
     i32.const 2
@@ -2542,7 +2542,7 @@
     local.get $t1
     call $"impl[T < Debug, E < Debug] Debug for Result[T, E].debug[usize, usize]"
     local.get $t1
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
     local.set $block
@@ -2715,7 +2715,7 @@
     local.get $t1
     call $"impl[T < Debug] Debug for List[T].debug[string]"
     local.get $t1
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
     local.set $block
@@ -2930,7 +2930,7 @@
             local.get $t2
             call $"impl[T < Debug] Debug for List[T].debug[string]"
             local.get $t2
-            i32.const 16 ;; &""
+            i32.const 24 ;; &""
             i32.const 0
             call $"impl[T < Display] List[T].join[string]"
             local.set $range.start
@@ -3016,7 +3016,7 @@
       i32.add
       local.tee $block
       local.tee $t1
-      i32.const 1041 ;; &"new"
+      i32.const 1057 ;; &"new"
       i32.store $heap
       local.get $t1
       i32.const 3
@@ -3095,7 +3095,7 @@
       i32.const 8
       i32.add
       call $"release_value[std.collections.list.ListSplice[string, List[string], &()]]"
-      i32.const 1044 ;; &"empty"
+      i32.const 1060 ;; &"empty"
       local.set $block
       i32.const 5
       local.set $items

@@ -40,7 +40,7 @@
     local.get $i
     i32.add
     local.tee $t1
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t2
     if
       local.get $t1
@@ -481,7 +481,7 @@
   )
   (func $make (result i32)
     ;; 27 |     fn(value: string) -> string: value
-    i32.const 620 ;; &vtable[make#1]
+    i32.const 628 ;; &vtable[make#1]
   )
   (func $read (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; 31 |     value.len()

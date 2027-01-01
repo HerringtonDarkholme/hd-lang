@@ -349,13 +349,13 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      i32.const 1088 ;; &"a"
+      i32.const 1104 ;; &"a"
       i32.const 1
       call $"push_in_room[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 1089 ;; &"b"
+      i32.const 1105 ;; &"b"
       i32.const 1
       call $"push_in_room[string]"
       i32.const 0
@@ -399,7 +399,7 @@
       local.get $t2
       i32.store $heap offset=8
       local.get $t6
-      i32.const 1090 ;; &"c"
+      i32.const 1106 ;; &"c"
       i32.const 1
       call $"push_in_room[string]"
       i32.const 0
@@ -465,7 +465,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t11
       local.get $t3
-      i32.const 1091 ;; &" "
+      i32.const 1107 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t11
@@ -675,7 +675,7 @@
       local.set $words.len
       i32.const 1
       local.set $words.buffer.ptr
-      i32.const 1036 ;; &vtable[wire#1]
+      i32.const 1052 ;; &vtable[wire#1]
       local.tee $words.buffer.ptr
       local.tee $words.buffer.capacity
       call $retain_known
@@ -877,7 +877,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 24
+    i32.const 24 ;; &""
     call $alloc
     local.tee $block'1
     i32.const 1
@@ -890,7 +890,7 @@
     i32.add
     local.tee $block'1
     local.tee $block'2
-    i32.const 464 ;; &"a"
+    i32.const 472 ;; &"a"
     i32.store $heap
     local.get $block'2
     i32.const 1
@@ -899,7 +899,7 @@
     i32.const 8
     i32.add
     local.tee $block'2
-    i32.const 465 ;; &"b"
+    i32.const 473 ;; &"b"
     i32.store $heap
     local.get $block'2
     i32.const 1
@@ -945,7 +945,7 @@
     i32.add
     local.tee $block'2
     local.tee $t1
-    i32.const 466 ;; &"c"
+    i32.const 474 ;; &"c"
     i32.store $heap
     local.get $t1
     i32.const 1
@@ -1019,7 +1019,7 @@
     local.get $block'2
     i32.add
     local.tee $t3
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t4
     if
       local.get $t3
@@ -1190,12 +1190,12 @@
   (func $wire (param $base i32) (param $words.buffer.ptr i32) (param $words.buffer.capacity i32) (param $words.len i32) (result i32)
     ;; 23 |         base + i32(words.len())
     i64.const 0
-    i32.const 460 ;; &vtable[wire#1]
+    i32.const 468 ;; &vtable[wire#1]
     call $"crossing_number[fn((i32, List[string])) -> i32]"
     drop
     ;; 22 |     run_wire():
     i32.const 0
-    i32.const 460 ;; &vtable[wire#1]
+    i32.const 468 ;; &vtable[wire#1]
     ;; 23 |         base + i32(words.len())
     local.get $base
     local.get $words.buffer.ptr

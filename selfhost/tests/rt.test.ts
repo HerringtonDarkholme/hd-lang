@@ -139,6 +139,63 @@ each("a long chain is freed without native recursion", ALL, (kind) => {
   world.done();
 });
 
+test("64-bit drain spills across multiple chunks and frees all chunks without leaks (wasm64)", () => {
+  const world = new World("wasm64");
+  const count = 200;
+  const list = Number(world.wasm.nodes(count));
+  for (let k = 0; k < count; k++) {
+    let inner: Pointer = 0;
+    for (let j = 0; j < 3; j++) {
+      inner = node(world, inner, world.text(`item-${k}-${j}`));
+    }
+    world.store(list + 16 + k * world.word, Number(inner));
+  }
+  world.view.setUint32(list + 4, count, true);
+  world.wasm.release_ref(world.ptr(list));
+  assert.equal(world.wasm.Releasing.value, 0);
+  assert.equal(world.wasm.ReleaseHead.value, 0n);
+  assert.equal(world.wasm.ReleaseChunk.value, 0n);
+  world.done();
+});
+
+test("64-bit release_push preserves high-bit 64-bit addresses past 32 GiB (wasm64)", () => {
+  const world = new World("wasm64");
+  const pushed: bigint[] = [];
+  for (let k = 0; k < 150; k++) {
+    const base =
+      k % 3 === 0
+        ? 0xffff_8000_1234_0000n
+        : k % 3 === 1
+          ? 0x8000_0000_0000_0000n
+          : 0x0000_0010_0000_0000n;
+    const addr = base + BigInt(k * 16);
+    pushed.push(addr);
+    world.wasm.release_push(addr);
+  }
+  // Walk the doubly-linked chunks from top back to bottom and check every 64-bit slot.
+  const popped: bigint[] = [];
+  let chunk = Number(world.wasm.ReleaseChunk.value);
+  let top = Number(world.wasm.ReleaseTop.value);
+  const chunks: number[] = [];
+  while (chunk !== 0) {
+    chunks.push(chunk);
+    for (let i = top - 1; i >= 0; i--) {
+      popped.push(world.view.getBigUint64(chunk + 16 + i * 8, true));
+    }
+    chunk = Number(world.view.getBigUint64(chunk, true));
+    top = 62;
+  }
+  assert.equal(chunks.length, 3);
+  popped.reverse();
+  assert.deepEqual(popped, pushed);
+  for (const c of chunks) {
+    world.free(c);
+  }
+  world.wasm.ReleaseChunk.value = 0n;
+  world.wasm.ReleaseTop.value = 0;
+  world.done();
+});
+
 each(
   "the collector's hooks run an object's glue",
   ["wasm32", "wasm64", "threads", "checked"],

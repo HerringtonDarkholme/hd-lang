@@ -676,6 +676,10 @@ impl['a] Program for Names['a]:
         at := self.em.code.empty_data(HEADER)
         self.address(at)
 
+    fn empty_string(&mut self) -> u32:
+        at := self.em.code.empty_string_data()
+        self.address(at)
+
     fn printed(&self, t: u32) -> string:
         self.em.link.printed(t)
 

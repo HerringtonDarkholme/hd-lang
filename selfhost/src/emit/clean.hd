@@ -261,6 +261,7 @@ pub fn helper(h: &Helper) -> (usize, usize)?:
         .FreeFrame => .Some((1, 0))
         .ReleaseRef => .Some((1, 0))
         .ReleaseDrain => .Some((1, 0))
+        .ReleasePush => .Some((1, 0))
         .RetainKnown => .Some((1, 0))
         .ReleaseKnown => .Some((1, 0))
         .Fit => .Some((1, 0))
@@ -384,6 +385,7 @@ tests:
             .FreeFrame,
             .ReleaseRef,
             .ReleaseDrain,
+            .ReleasePush,
             .RetainKnown,
             .ReleaseKnown,
             .PanicStr,

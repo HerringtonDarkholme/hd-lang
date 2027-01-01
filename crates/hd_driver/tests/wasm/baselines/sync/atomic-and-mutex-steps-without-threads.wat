@@ -32,7 +32,7 @@
     local.get $t0
     i32.add
     local.tee $t3
-    i32.const 16 ;; &HITS
+    i32.const 48 ;; &""
     local.set $t4
     if
       local.get $t3

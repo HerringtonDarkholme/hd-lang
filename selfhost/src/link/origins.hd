@@ -12,7 +12,7 @@ use pkg.emit.codec.{Coded, In, Out}
 use pkg.emit.sym.{Global, Reason, Sym}
 use pkg.emit.unit.{CountAction, CountOrigin, Func, Ins}
 use pkg.hash.xxh3.Hash128
-use pkg.link.data.{Layout, STATIC_BASE, is_pending}
+use pkg.link.data.{Layout, is_pending}
 use pkg.link.linker.Linker
 use pkg.wasm_opt.ins.NONE
 
@@ -190,6 +190,7 @@ fn origin_of(f: &Func, at: u32) -> u32?:
 pub fn is_wrapper(l: &Linker, id: u32) -> bool:
     match &l.m.names[id]:
         .Helper(.ReleaseDrain) => true
+        .Helper(.ReleasePush) => true
         .Helper(.CycleTrace) => true
         .Helper(_) => l.action(id) == .Some(CountAction.Release)
         _ => false
@@ -243,7 +244,6 @@ fn counts(l: &Linker, id: u32, f: &Func, places: &List[(u32, u32)]) -> List[Coun
 
 fn statics(l: &Linker, f: &Func, n: &Numbers) -> List[(u32, StaticData)]:
     let mut found: Map[u32, StaticData] = {}
-    let empty = false
     for at in f.statics.as_ref().unwrap_or(&[]):
         # The literal of a binding that no code names any more.
         if is_pending(at):
@@ -254,11 +254,7 @@ fn statics(l: &Linker, f: &Func, n: &Numbers) -> List[(u32, StaticData)]:
             .None =>
                 match l.data.content(at):
                     .Some(bytes) => found[address] = .Bytes(bytes)
-                    # Data that starts where the empty buffer is names the
-                    # address first.
-                    .None => empty = empty || address == STATIC_BASE
-    if empty && !found.contains_key(&STATIC_BASE):
-        found[STATIC_BASE] = .Named("\"\"")
+                    .None => pass
     for i in &f.body:
         match i:
             .VTable(k) =>

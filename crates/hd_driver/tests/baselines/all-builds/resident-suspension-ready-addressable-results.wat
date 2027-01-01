@@ -399,7 +399,7 @@
             local.get $early
             i32.store $heap offset=8
     ;; 18 |     tag := "ready"
-            i32.const 624 ;; &"ready"
+            i32.const 632 ;; &"ready"
             i32.const 5
             local.set $tag.1
             local.set $early
@@ -1334,7 +1334,7 @@
           call $"impl StringBuilder.room_signed"
           local.get $t22
           local.get $provider0
-          i32.const 629 ;; &" "
+          i32.const 637 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t5
@@ -1356,7 +1356,7 @@
           local.set $t3
           local.get $t22
           local.get $t9
-          i32.const 629 ;; &" "
+          i32.const 637 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t22
@@ -1366,7 +1366,7 @@
           call $"impl StringBuilder.room_signed"
           local.get $t22
           local.get $t17
-          i32.const 629 ;; &" "
+          i32.const 637 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t11
@@ -2843,7 +2843,7 @@
             local.get $early
             i32.store $heap offset=8
     ;; 18 |     tag := "ready"
-            i32.const 1056 ;; &"ready"
+            i32.const 1068 ;; &"ready"
             i32.const 5
             local.set $tag.1
             local.set $early
@@ -3794,7 +3794,7 @@
           call $"impl StringBuilder.room_signed"
           local.get $t22
           local.get $provider0
-          i32.const 1061 ;; &" "
+          i32.const 1073 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t5
@@ -3816,7 +3816,7 @@
           local.set $t3
           local.get $t22
           local.get $t9
-          i32.const 1061 ;; &" "
+          i32.const 1073 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t22
@@ -3826,7 +3826,7 @@
           call $"impl StringBuilder.room_signed"
           local.get $t22
           local.get $t17
-          i32.const 1061 ;; &" "
+          i32.const 1073 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t11
@@ -5329,7 +5329,7 @@
             i32.load $heap offset=16
             local.get $second
             i32.add
-            i32.const 576 ;; &"ready"
+            i32.const 588 ;; &"ready"
             i32.const 5
             local.set $t1
             local.set $second
@@ -5345,7 +5345,7 @@
           i32.const 1
           i32.add
     ;; 15 |     let value = +40
-          i32.const 576 ;; &"ready"
+          i32.const 588 ;; &"ready"
           local.set $second
           local.set $early
     ;; 21 |     (first + second + 1, tag)
@@ -5590,7 +5590,7 @@
     local.get $frame
     if
       local.get $frame
-      i32.const 24
+      i32.const 24 ;; &""
       i32.add
       local.set $t1
     else
@@ -5678,7 +5678,7 @@
                     call $rt:frame_ensure'2
                     drop
                     local.tee $frame
-                    i32.const 24
+                    i32.const 24 ;; &""
                     i32.add
                     local.set $t1
                     local.get $frame
@@ -5687,7 +5687,7 @@
                     local.get $frame
                     local.get $frame
                     i32.load $heap offset=12
-                    i32.const 24
+                    i32.const 24 ;; &""
                     i32.or
                     i32.store $heap offset=12
                     br 2
@@ -5803,7 +5803,7 @@
                   call $rt:frame_ensure'2
                   drop
                   local.tee $frame
-                  i32.const 24
+                  i32.const 24 ;; &""
                   i32.add
                   local.set $t1
                   local.get $frame
@@ -5812,7 +5812,7 @@
                   local.get $frame
                   local.get $frame
                   i32.load $heap offset=12
-                  i32.const 24
+                  i32.const 24 ;; &""
                   i32.or
                   i32.store $heap offset=12
                   br 2
@@ -5982,7 +5982,7 @@
           local.get $t3
           i32.add
           local.tee $result.1
-          i32.const 16
+          i32.const 24 ;; &""
           local.set $result.0
           if
             local.get $result.1
@@ -7520,7 +7520,7 @@
             i32.load $heap offset=16
             local.get $second
             i32.add
-            i32.const 1056 ;; &"ready"
+            i32.const 1068 ;; &"ready"
             i32.const 5
             local.set $t1
             local.set $second
@@ -7536,7 +7536,7 @@
           i32.const 1
           i32.add
     ;; 15 |     let value = +40
-          i32.const 1056 ;; &"ready"
+          i32.const 1068 ;; &"ready"
           local.set $second
           local.set $early
     ;; 21 |     (first + second + 1, tag)
@@ -7797,7 +7797,7 @@
     local.get $frame
     if
       local.get $frame
-      i32.const 24
+      i32.const 24 ;; &""
       i32.add
       local.set $t1
     else
@@ -7885,7 +7885,7 @@
                     call $rt:frame_ensure'2
                     drop
                     local.tee $frame
-                    i32.const 24
+                    i32.const 24 ;; &""
                     i32.add
                     local.set $t1
                     local.get $frame
@@ -7894,7 +7894,7 @@
                     local.get $frame
                     local.get $frame
                     i32.load $heap offset=12
-                    i32.const 24
+                    i32.const 24 ;; &""
                     i32.or
                     i32.store $heap offset=12
                     br 2
@@ -8016,7 +8016,7 @@
                   call $rt:frame_ensure'2
                   drop
                   local.tee $frame
-                  i32.const 24
+                  i32.const 24 ;; &""
                   i32.add
                   local.set $t1
                   local.get $frame
@@ -8025,7 +8025,7 @@
                   local.get $frame
                   local.get $frame
                   i32.load $heap offset=12
-                  i32.const 24
+                  i32.const 24 ;; &""
                   i32.or
                   i32.store $heap offset=12
                   br 2
@@ -8201,7 +8201,7 @@
           local.get $t3
           i32.add
           local.tee $result.1
-          i32.const 16
+          i32.const 24 ;; &""
           local.set $result.0
           if
             local.get $result.1

@@ -43,10 +43,10 @@
   )
   (func $shelf (result i32 i32 i32) (local $t0 i32)
     ;; 20 |     Shelf { items: START.clone() }
-    i32.const 16 ;; &START
+    i32.const 28 ;; &START
     i32.load $heap offset=8
     local.set $t0
-    i32.const 16 ;; &START
+    i32.const 28 ;; &START
     i32.const 0
     local.get $t0
     call $"impl[T < Clone] List[T] #2.cloned[i64]"
@@ -106,14 +106,14 @@
       unreachable
     end
     local.get $h.buckets.buffer.ptr
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     i64.load $heap
     i64.const 1
     i64.add
     local.set $value'1
     local.get $h.buckets.buffer.ptr
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     local.get $value'1
     i64.store $heap
@@ -136,22 +136,22 @@
     i64.add
     i64.store $heap offset=16
     local.get $h.buckets.buffer.ptr
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     i64.load $heap
     i64.const 1
     i64.add
     local.set $value'1
     local.get $h.buckets.buffer.ptr
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     local.get $value'1
     i64.store $heap
     ;; 34 |     let mut s = shelf()
-    i32.const 16 ;; &START
+    i32.const 28 ;; &START
     i32.load $heap offset=8
     local.set $s.items.len
-    i32.const 16 ;; &START
+    i32.const 28 ;; &START
     i32.const 0
     local.get $s.items.len
     call $"impl[T < Clone] List[T] #2.cloned[i64]"
@@ -245,14 +245,14 @@
     i32.add
     local.set $h.buckets.buffer.capacity
     i32.const 0
-    i32.const 16 ;; &START
+    i32.const 28 ;; &START
     i32.load $heap offset=8
     i32.ge_u
     if
       call $rt:panic
       unreachable
     end
-    i32.const 16 ;; &START
+    i32.const 28 ;; &START
     i32.load $heap
     i64.load $heap
     local.tee $value'3
@@ -290,7 +290,7 @@
     local.get $h.buckets.buffer.ptr
     i32.add
     local.tee $t0
-    i32.const 16 ;; &START
+    i32.const 24 ;; &""
     local.set $t1
     if
       local.get $t0

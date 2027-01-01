@@ -5,7 +5,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $helper'1 (result i32 i32)
     ;; 15 |     sink.set("helper")
-    i32.const 392 ;; &"helper"
+    i32.const 401 ;; &"helper"
     i32.const 6
   )
   (func $helper.poll (param $t0 i32) (result i32 i32 i32) (local $t1 i32)
@@ -36,7 +36,7 @@
     i32.or
     i32.store $heap offset=12
     i32.const 1
-    i32.const 392
+    i32.const 401
     i32.const 6
     local.get $t0
     local.get $t0

@@ -576,7 +576,7 @@
     local.get $frame
     if
       local.get $frame
-      i32.const 24
+      i32.const 24 ;; &""
       i32.add
       local.set $t1
     else
@@ -713,7 +713,7 @@
                     i32.const 7
                     i32.add
                     local.tee $t12
-                    i32.const 16 ;; &".hd-tmp"
+                    i32.const 24 ;; &""
                     local.set $t13
                     if
                       local.get $t12
@@ -898,7 +898,7 @@
                           call $rt:frame_ensure'2
                           drop
                           local.tee $frame
-                          i32.const 24
+                          i32.const 24 ;; &""
                           i32.add
                           local.set $t1
                           local.get $frame
@@ -907,7 +907,7 @@
                           local.get $frame
                           local.get $frame
                           i32.load $heap offset=12
-                          i32.const 24
+                          i32.const 24 ;; &""
                           i32.or
                           i32.store $heap offset=12
                           br 2
@@ -1172,7 +1172,7 @@
                         call $rt:frame_ensure'2
                         drop
                         local.tee $frame
-                        i32.const 24
+                        i32.const 24 ;; &""
                         i32.add
                         local.set $t1
                         local.get $frame
@@ -1181,7 +1181,7 @@
                         local.get $frame
                         local.get $frame
                         i32.load $heap offset=12
-                        i32.const 24
+                        i32.const 24 ;; &""
                         i32.or
                         i32.store $heap offset=12
                         br 2
@@ -1403,7 +1403,7 @@
                         call $rt:frame_ensure'2
                         drop
                         local.tee $frame
-                        i32.const 24
+                        i32.const 24 ;; &""
                         i32.add
                         local.set $t1
                         local.get $frame
@@ -1412,7 +1412,7 @@
                         local.get $frame
                         local.get $frame
                         i32.load $heap offset=12
-                        i32.const 24
+                        i32.const 24 ;; &""
                         i32.or
                         i32.store $heap offset=12
                         br 2

@@ -260,12 +260,12 @@
       local.set $t2
       i32.load8_u $heap
       if
-        i32.const 187 ;; &"true"
+        i32.const 196 ;; &"true"
         local.set $t2
         i32.const 4
         local.set $t1
       else
-        i32.const 191 ;; &"false"
+        i32.const 200 ;; &"false"
         local.set $t2
         i32.const 5
         local.set $t1
@@ -369,7 +369,7 @@
       local.set $t2
       i32.const 0
       local.set $t14
-      i32.const 16
+      i32.const 24 ;; &""
       local.set $t15
       if
         local.get $t1
@@ -436,7 +436,7 @@
       call $write_signed_sized
       local.get $t18
       local.get $t5
-      i32.const 560 ;; &" "
+      i32.const 572 ;; &" "
       i32.const 1
       local.set $t1
       local.set $t2
@@ -486,7 +486,7 @@
       call $rt:release_ref
       local.get $t18
       local.get $provider1
-      i32.const 560 ;; &" "
+      i32.const 572 ;; &" "
       i32.const 1
       local.set $t1
       local.set $t2

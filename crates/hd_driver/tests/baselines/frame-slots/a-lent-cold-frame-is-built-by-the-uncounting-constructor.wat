@@ -95,11 +95,11 @@
             local.get $t1
             i32.load $heap
             local.set $n
+            i32.const 520 ;; &""
+            local.set $provider0.vtable
             i32.const 0
             local.set $provider0
-            i32.const 16 ;; &""
-            local.set $provider0.vtable
-            i32.const 512 ;; &"x"
+            i32.const 521 ;; &"x"
             local.set $run.0
             i32.const 1
             local.set $run.1

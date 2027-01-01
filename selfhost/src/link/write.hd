@@ -33,6 +33,7 @@ use pkg.link.number.{
     function_types,
     named_by,
     reports,
+    vtable_parents_offset,
 }
 use pkg.link.origins
 use pkg.link.origins.FunctionOrigins
@@ -353,14 +354,17 @@ fn folded(order: &List[u32], same: &List[u32]) -> List[u32]:
 # The spaced data as the next link of the program finds it.
 fn statics_of(l: &Linker, w: &mut Numbers, layout: &Layout) -> Statics:
     let (blocks, pointers) = l.data.blocks(layout)
+    pw := if l.p.memory64: 8u32 else: 4
     let mut parents: List[(u32, u32, u32)] = []
     for k in 0..l.m.vtables.len():
         let (header, table) = w.shelves[k]
         if table != NONE:
             v := &l.m.vtables[k]
+            p0 := vtable_parents_offset(v.slots.len(), l.p.memory64)
             for (n, p) in v.parents.iter().enumerate():
-                parents.push((table, header + 4 * u32(v.slots.len() + n), *p))
+                parents.push((table, header + p0 + pw * u32(n), *p))
     Statics {
+        memory64: l.p.memory64,
         blocks,
         pointers,
         tables: replace(&mut w.tables, []),

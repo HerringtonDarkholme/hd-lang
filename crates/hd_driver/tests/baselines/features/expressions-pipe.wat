@@ -122,7 +122,7 @@
     i32.const 1
     i32.add
     local.tee $t1
-    i32.const 16
+    i32.const 320 ;; &""
     local.set $t2
     if
       local.get $t1
@@ -169,7 +169,7 @@
     i32.const 1
     i32.add
     local.tee $t1
-    i32.const 16
+    i32.const 320 ;; &""
     local.set $t2
     if
       local.get $t1
@@ -212,7 +212,7 @@
     i32.const 1
     i32.add
     local.tee $t1
-    i32.const 16
+    i32.const 320 ;; &""
     local.set $t2
     if
       local.get $t1
@@ -246,7 +246,7 @@
     i32.const 1
     i32.add
     local.tee $t1
-    i32.const 16
+    i32.const 320 ;; &""
     local.set $t2
     if
       local.get $t1

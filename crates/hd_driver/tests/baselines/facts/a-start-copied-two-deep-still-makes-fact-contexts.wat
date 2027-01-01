@@ -73,7 +73,7 @@
     i32.const 8
     i32.add
     local.get $provider1.vtable
-    i32.const 652 ;; &vtable[rt:type_id]
+    i32.const 664 ;; &vtable[rt:type_id]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]"
     local.get $t0
     i32.load $heap offset=8
@@ -166,7 +166,7 @@
     i32.const 32
     i32.add
     local.get $provider1.vtable
-    i32.const 656 ;; &vtable[rt:type_id]
+    i32.const 668 ;; &vtable[rt:type_id]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]"
     local.get $t0
     i32.load $heap offset=32

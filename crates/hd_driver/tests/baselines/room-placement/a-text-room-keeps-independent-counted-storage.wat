@@ -51,7 +51,7 @@
       i32.store $heap offset=8
     ;; 9 |     first.append_text("value=")
       local.get $first
-      i32.const 328 ;; &"value="
+      i32.const 344 ;; &"value="
       i32.const 6
       call $"impl TextSink for TextRoom.append_text"
       i32.const 0
@@ -208,7 +208,7 @@
       i32.store $heap offset=8
     ;; 9 |     first.append_text("value=")
       local.get $first
-      i32.const 328 ;; &"value="
+      i32.const 344 ;; &"value="
       i32.const 6
       call $"impl TextSink for TextRoom.append_text"
       i32.const 0
@@ -348,7 +348,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 16 ;; &""
+    i32.const 528 ;; &""
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -360,7 +360,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 599 ;; &"value="
+    i32.const 611 ;; &"value="
     i32.const 6
     call $"impl TextSink for TextRoom.append_text"
     ;; 10 |     let mut second = first

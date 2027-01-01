@@ -103,7 +103,7 @@
       local.set $t8
       i32.const 0
       local.set $t9
-      i32.const 16
+      i32.const 40 ;; &""
       local.set $t10
       if
         local.get $t7
@@ -170,7 +170,7 @@
       call $write_unsigned_sized
       local.get $t13
       local.get $t4
-      i32.const 756 ;; &" "
+      i32.const 764 ;; &" "
       i32.const 1
       local.set $t7
       local.set $t8
@@ -367,15 +367,15 @@
   (func $main#1 (param $env i32) (param $s i32) (param $ctx i32) (result i64) (local $t0 i32)
     ;; 20 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: add(2)).join())
     local.get $s
-    i32.const 752 ;; &vtable[main#2]
+    i32.const 760 ;; &vtable[main#2]
     call $"impl['s] Scope['s].spawn[u64]"
     local.tee $t0
     call $wait
     i32.eqz
     if
-      i32.const 128 ;; &"thread-stopped"
+      i32.const 137 ;; &"thread-stopped"
       i32.const 14
-      i32.const 142 ;; &"a thread stopped before its closure returned"
+      i32.const 151 ;; &"a thread stopped before its closure returned"
       i32.const 44
       i32.const 5
       call_indirect $table0 (param i32 i32 i32 i32)

@@ -6,7 +6,7 @@
 ## Cost: O(steps) a place, and O(values) a construction or a read. A type
 ## kept in locals has at most [`INDIRECT`] values.
 use pkg.emit.cell
-use pkg.emit.code.{Code, EMPTY_STRING, F32, F64, I32, I64, V128, vector_half}
+use pkg.emit.code.{Code, F32, F64, I32, I64, V128, vector_half}
 use pkg.emit.discr.{Making, from_bits, making, meets, to_bits}
 use pkg.emit.emitter.Em
 use pkg.emit.indirect
@@ -593,6 +593,6 @@ pub fn identity(em: &mut Em, i: u32, r: u32) -> Result[void, string]:
     em.comp(r, 0)?
     if !em.link.cx.wasm64:
         em.code.op(op.I64_EXTEND_I32_U)
-    em.code.addr(EMPTY_STRING)
+    em.code.empty_string()
     em.code.addr(0)
     em.store(i)

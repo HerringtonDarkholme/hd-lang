@@ -126,7 +126,6 @@ std/rt.scan/utf8_vector_start#2
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_uninit#0 [string, std.time.Timestamp]
 std/meta/Structure.structure tuple.structure handle 0 0#1 [std.fs.StoredFile, List[u8]]
 std/fs/impl MemoryFs.file_at#0
-std/fs/memory_unescape#0
 std/meta/Structure.structure tuple.structure handle 0 3#0 [std.fs.StoredFile, usize]
 std/path/Dialect.structure walk#0 [std.core.EqualWalker[std.path.Dialect, &()]]
 std/rt.alloc/free#0

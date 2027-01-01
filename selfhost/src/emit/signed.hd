@@ -73,8 +73,11 @@ struct Slots:
     supers: usize = 0
 
 impl Slots:
-    fn drive(&self, k: usize, blocking: bool) -> u32:
-        let at = self.methods.len() + self.supers
+    fn drive(&self, k: usize, blocking: bool, wide: bool) -> u32:
+        let at = if wide && self.supers > 0:
+            ((self.methods.len() + 1) & ~1) + 2 * self.supers
+        else:
+            self.methods.len() + self.supers
         if blocking:
             at += [for (awaits, _) in &self.drives if awaits => awaits].len()
         for j in 0..k:
@@ -151,7 +154,8 @@ impl Signed:
                 pool,
                 env,
                 from,
-                fn(def: u32) -> usize: self.slots(def).methods.len()
+                fn(def: u32) -> usize: self.slots(def).methods.len(),
+                wide=self.build.settings.wasm64,
             )
             self.walks[from] = found
         # ruled out: it was put there above.
@@ -226,12 +230,18 @@ impl Signed:
             trait_family_alone(&*self.build.paths, trait_)
         else:
             trait_family(&*pool, &*self.build.paths, &mut self.canons, trait_, actual_args)
+        wide := self.build.settings.wasm64
+        drive := if can && says & AWAITED != 0: Option.Some(slots.drive(k, false, wide)) else: .None
+        blocking := if can && says & BLOCKING != 0:
+            Option.Some(slots.drive(k, true, wide))
+        else:
+            .None
         .Some(
             DynCall {
                 family,
                 slot: word(k),
-                drive: if can && says & AWAITED != 0: .Some(slots.drive(k, false)) else: .None,
-                blocking: if can && says & BLOCKING != 0: .Some(slots.drive(k, true)) else: .None,
+                drive,
+                blocking,
                 ready: says & COMPLETES != 0,
                 suspends,
                 transfers: self.transfers(lay, method, args),

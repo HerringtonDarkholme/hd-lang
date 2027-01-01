@@ -1,25 +1,27 @@
 # @dump: stdout
 # @target: wasm64
-# On Wasm64 a byte list still holds fewer than 2^32 bytes, so an offset or
-# length at 2^32 is past it although it fits `usize`. A Cursor write there
-# (std-io.cursor.write-overflow) and a MemoryFs file's write and set_len
-# there (std-fs.file.set-len-range) return an IoError and change nothing;
-# none stops with heap-exhausted.
+# On Wasm64 a byte list holds at most `room_bytes()` (`0xFFFF_FFFF_FFFE_0000`,
+# reserving 128 KiB for allocator metadata), so an offset or length at
+# `0xFFFF_FFFF_FFFF_0000` (`18446744073709486080`) is past it although it fits
+# `usize`. A Cursor write there (std-io.cursor.write-overflow) and a MemoryFs
+# file's write and set_len there (std-fs.file.set-len-range) return an IoError
+# and change nothing; none stops with heap-exhausted.
 use std.fs.{FsRead, FsWrite, MemoryFs, OpenOptions}
 use std.io.{Cursor, Read, Seek, SeekFrom, Write}
 use std.path.Path
 
 pub fn main!() -> void $ Console:
+    limit := 18446744073709486080u64
     let mut target = Cursor::new([7, 8])
-    target.set_position(4294967296u64)
+    target.set_position(limit)
     println("cursor write: ${target.write!([9]).is_err()}")
     println("cursor after: ${target.position()} ${debug(target.clone().into_inner())}")
     files := MemoryFs::new()
     files.write_bytes!(Path("file"), [1, 2, 3]).unwrap()
     $.with(FsRead=files, FsWrite=files):
         using! file = OpenOptions::new().read(true).write(true).open!(Path("file")).unwrap()
-        println("set_len: ${file.set_len!(4294967296u64).is_err()}")
-        _ := file.seek!(SeekFrom.Start(4294967296u64)).unwrap()
+        println("set_len: ${file.set_len!(limit).is_err()}")
+        _ := file.seek!(SeekFrom.Start(limit)).unwrap()
         println("write: ${file.write!([9]).is_err()}")
         _ := file.seek!(SeekFrom.Start(0)).unwrap()
         println("file after: ${debug(file.read!(9).unwrap())}")

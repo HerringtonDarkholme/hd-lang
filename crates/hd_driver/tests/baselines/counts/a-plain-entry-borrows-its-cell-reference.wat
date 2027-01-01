@@ -21,19 +21,19 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16 ;; &""
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16 ;; &""
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
     block
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.const 0
       local.set $t1
       local.set $t2
@@ -51,7 +51,7 @@
       i32.store $heap offset=4
     ;; 28 |     sink() = "kept"
       local.get $sink
-      i32.const 716 ;; &"kept"
+      i32.const 724 ;; &"kept"
       i32.const 4
       local.set $t3
       local.set $t4
@@ -90,7 +90,7 @@
       local.set $provider0
     end
     local.get $t0
-    i32.const 16 ;; &""
+    i32.const 16
     i32.add
     global.set $stack
   )
@@ -673,7 +673,7 @@
     local.get $frame
     if
       local.get $frame
-      i32.const 24
+      i32.const 24 ;; &""
       i32.add
       local.set $sink
     else
@@ -739,7 +739,7 @@
                   call $rt:frame_ensure'2
                   drop
                   local.tee $frame
-                  i32.const 24
+                  i32.const 24 ;; &""
                   i32.add
                   local.set $sink
                   local.get $frame
@@ -748,7 +748,7 @@
                   local.get $frame
                   local.get $frame
                   i32.load $heap offset=12
-                  i32.const 24
+                  i32.const 24 ;; &""
                   i32.or
                   i32.store $heap offset=12
                   br 2
@@ -799,7 +799,7 @@
             br 1
           end
     ;; 18 |     let mut sink = Sink { text: "" }
-          i32.const 16 ;; &""
+          i32.const 24 ;; &""
           i32.const 0
           local.set $t2
           local.set $t1
@@ -834,7 +834,7 @@
     ;; 19 |     sink() = "helper"
           local.get $sink
           local.tee $t2
-          i32.const 720 ;; &"helper"
+          i32.const 728 ;; &"helper"
           i32.const 6
           local.set $t4
           local.set $t5
@@ -942,7 +942,7 @@
     call $rt:frame_ensure'2
     drop
     local.tee $frame
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     local.set $sink
     local.get $frame

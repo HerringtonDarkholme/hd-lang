@@ -51,7 +51,7 @@
     local.get $t2
     call $rt:release_known
     local.get $t2
-    i32.const 540 ;; &vtable[rt:dyn_trap, rt:drive]
+    i32.const 548 ;; &vtable[rt:dyn_trap, rt:drive]
     ;; 23 |         println(read!())
     call $read
     local.get $provider0
@@ -95,7 +95,7 @@
     i32.store $heap
     local.get $t0
     ;; 23 |         println(read!())
-    i32.const 420 ;; &vtable[rt:dyn_trap, _]
+    i32.const 428 ;; &vtable[rt:dyn_trap, _]
     call $read
     local.get $provider0
     local.get $provider0.vtable

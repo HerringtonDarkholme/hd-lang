@@ -2763,7 +2763,7 @@
       local.get $t9
       i32.load $heap
       local.get $t3
-      i32.const 24
+      i32.const 24 ;; &""
       i32.mul
       i32.add
       local.set $t3
@@ -3122,7 +3122,7 @@
             local.get $t9
             i32.load $heap
             local.get $t18
-            i32.const 24
+            i32.const 24 ;; &""
             i32.mul
             i32.add
             local.set $t18
@@ -3221,7 +3221,7 @@
         local.get $t9
         i32.load $heap
         local.get $t21
-        i32.const 24
+        i32.const 24 ;; &""
         i32.mul
         i32.add
         local.set $t23
@@ -3266,7 +3266,7 @@
           local.get $t9
           i32.load $heap offset=32
           local.get $t25
-          i32.const 16 ;; &""
+          i32.const 16
           i32.mul
           i32.add
           local.set $t25
@@ -3625,7 +3625,7 @@
                 local.get $t9
                 i32.load $heap offset=32
                 local.get $t22
-                i32.const 16 ;; &""
+                i32.const 16
                 i32.mul
                 i32.add
                 local.set $t22
@@ -3724,7 +3724,7 @@
             local.get $t9
             i32.load $heap offset=32
             local.get $t33
-            i32.const 16 ;; &""
+            i32.const 16
             i32.mul
             i32.add
             local.set $t35
@@ -3826,7 +3826,7 @@
             local.get $t26
             i32.load $heap
             local.get $t28
-            i32.const 16 ;; &""
+            i32.const 16
             i32.mul
             i32.add
             local.set $t28
@@ -4184,7 +4184,7 @@
                   local.get $t26
                   i32.load $heap
                   local.get $t21
-                  i32.const 16 ;; &""
+                  i32.const 16
                   i32.mul
                   i32.add
                   local.set $t21
@@ -4285,7 +4285,7 @@
                 local.get $t26
                 i32.load $heap
                 local.get $t25
-                i32.const 16 ;; &""
+                i32.const 16
                 i32.mul
                 i32.add
                 local.get $t27
@@ -4463,10 +4463,10 @@
                 local.get $t28
                 call $rt:release_ref
               end
+              i32.const 24 ;; &""
+              local.set $t28
               i32.const 0
               local.set $t27
-              i32.const 16 ;; &""
-              local.set $t28
             end
             i32.const 0
             local.set $t2
@@ -8192,7 +8192,7 @@
       local.get $t9
       i32.load $heap
       local.get $t1
-      i32.const 24
+      i32.const 24 ;; &""
       i32.mul
       i32.add
       local.set $t8
@@ -8800,7 +8800,7 @@
             local.get $t9
             i32.load $heap
             local.get $t18
-            i32.const 24
+            i32.const 24 ;; &""
             i32.mul
             i32.add
             local.set $t18
@@ -8899,7 +8899,7 @@
         local.get $t9
         i32.load $heap
         local.get $t21
-        i32.const 24
+        i32.const 24 ;; &""
         i32.mul
         i32.add
         local.set $t23
@@ -8944,7 +8944,7 @@
           local.get $t9
           i32.load $heap offset=32
           local.get $t1
-          i32.const 16 ;; &""
+          i32.const 16
           i32.mul
           i32.add
           local.set $t25
@@ -9552,7 +9552,7 @@
                 local.get $t9
                 i32.load $heap offset=32
                 local.get $t29
-                i32.const 16 ;; &""
+                i32.const 16
                 i32.mul
                 i32.add
                 local.set $t29
@@ -9651,7 +9651,7 @@
             local.get $t9
             i32.load $heap offset=32
             local.get $t32
-            i32.const 16 ;; &""
+            i32.const 16
             i32.mul
             i32.add
             local.set $t34
@@ -9753,7 +9753,7 @@
             local.get $t24
             i32.load $heap
             local.get $t1
-            i32.const 16 ;; &""
+            i32.const 16
             i32.mul
             i32.add
             local.set $t30
@@ -10360,7 +10360,7 @@
                   local.get $t24
                   i32.load $heap
                   local.get $t31
-                  i32.const 16 ;; &""
+                  i32.const 16
                   i32.mul
                   i32.add
                   local.set $t31
@@ -10460,7 +10460,7 @@
                 local.get $t24
                 i32.load $heap
                 local.get $t3
-                i32.const 16 ;; &""
+                i32.const 16
                 i32.mul
                 i32.add
                 local.get $t25
@@ -10663,10 +10663,10 @@
                 local.get $t30
                 call $rt:release_ref
               end
+              i32.const 24 ;; &""
+              local.set $t30
               i32.const 0
               local.set $t29
-              i32.const 16 ;; &""
-              local.set $t30
             end
             i32.const 0
             local.set $t2

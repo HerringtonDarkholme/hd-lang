@@ -42,7 +42,7 @@
       end
       local.get $start
       i32.add
-      i32.const 16
+      i32.const 336 ;; &""
       local.get $start
       local.get $end
       i32.ne
@@ -78,7 +78,7 @@
       end
       local.get $t0
       i32.add
-      i32.const 16
+      i32.const 336 ;; &""
       local.get $t0
       local.get $t1
       i32.ne

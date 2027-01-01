@@ -365,7 +365,7 @@
       local.set $t2
       i32.const 0
       local.set $t13
-      i32.const 16
+      i32.const 24 ;; &""
       local.set $t14
       if
         local.get $t1
@@ -432,7 +432,7 @@
       call $write_unsigned_sized
       local.get $t17
       local.get $t3
-      i32.const 556 ;; &" "
+      i32.const 564 ;; &" "
       i32.const 1
       local.set $t1
       local.set $t2
@@ -482,7 +482,7 @@
       call $write_unsigned_sized
       local.get $t17
       local.get $t4
-      i32.const 556 ;; &" "
+      i32.const 564 ;; &" "
       i32.const 1
       local.set $t1
       local.set $t2

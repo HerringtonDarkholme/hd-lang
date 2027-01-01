@@ -12,7 +12,7 @@
     block
       ;; ...
     ;; 20 |         assert(read("[1]").get("a").is_none())
-      i32.const 8594 ;; &"[1]"
+      i32.const 8610 ;; &"[1]"
       i32.const 3
       call $read
       local.set $t0
@@ -41,7 +41,7 @@
       local.get $t1
       i64.store $heap offset=16
       local.get $value
-      i32.const 8597 ;; &"a"
+      i32.const 8613 ;; &"a"
       i32.const 1
       call $"impl Json.get"
       local.set $t0
@@ -117,7 +117,7 @@
       local.set $value
       local.get $t2
       drop
-      i32.const 16 ;; &""
+      i32.const 1152 ;; &""
       i32.const 0
       local.set $t3
       local.set $t4
@@ -128,8 +128,8 @@
       local.set $t9
       i32.eqz
       if
-        i32.const 7595 ;; &"assertion-failed"
-        i32.const 16 ;; &""
+        i32.const 7611 ;; &"assertion-failed"
+        i32.const 16
         local.get $t9
         local.get $t8
         i32.const 47
@@ -226,7 +226,7 @@
   (func $$test0 (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i64) (local $t6 i32)
     ;; ...
     ;; 20 |         assert(read("[1]").get("a").is_none())
-    i32.const 7162 ;; &"[1]"
+    i32.const 7178 ;; &"[1]"
     i32.const 3
     call $parse
     drop
@@ -271,7 +271,7 @@
     local.get $t6
     i32.const 104
     i32.add
-    i32.const 7165 ;; &"a"
+    i32.const 7181 ;; &"a"
     i32.const 1
     call $"impl Json.get"
     drop
@@ -338,9 +338,9 @@
     local.get $t1
     i32.eqz
     if
-      i32.const 7146 ;; &"assertion-failed"
-      i32.const 16 ;; &""
-      i32.const 16 ;; &""
+      i32.const 7162 ;; &"assertion-failed"
+      i32.const 16
+      i32.const 1064 ;; &""
       i32.const 0
       i32.const 34
       call_indirect $table0 (param i32 i32 i32 i32)

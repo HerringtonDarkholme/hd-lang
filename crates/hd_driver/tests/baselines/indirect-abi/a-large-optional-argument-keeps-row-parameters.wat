@@ -102,7 +102,7 @@
     call $unsigned_width
     local.tee $at
     local.tee $t0
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t1
     if
       local.get $t0
@@ -159,7 +159,7 @@
     call $unsigned_width
     local.tee $at
     local.tee $t0
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t1
     if
       local.get $t0

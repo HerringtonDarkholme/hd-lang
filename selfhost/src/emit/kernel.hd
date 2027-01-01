@@ -3,7 +3,7 @@
 ##
 ## Cost: O(1) a call.
 use pkg.emit.arith.{Num, extend, mask, native, num, operate, wrap_to}
-use pkg.emit.code.{EMPTY_STRING, F32, HEAP, I32, I64}
+use pkg.emit.code.{F32, HEAP, I32, I64}
 use pkg.emit.discr.making
 use pkg.emit.drive
 use pkg.emit.dyn_value
@@ -309,7 +309,7 @@ fn text_intrinsic(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[
         return em.store(i)
     if key == "mem_new_string":
         s := em.code.local(em.code.ptr())
-        em.code.addr(EMPTY_STRING)
+        em.code.empty_string()
         em.code.set(s)
         em.push(args[0])?
         em.code.addr_nonzero()

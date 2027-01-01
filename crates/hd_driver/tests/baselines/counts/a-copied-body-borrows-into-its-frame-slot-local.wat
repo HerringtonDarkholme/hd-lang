@@ -164,7 +164,7 @@
           end
         end
         local.get $provider1
-        i32.const 456 ;; &"fresh"
+        i32.const 465 ;; &"fresh"
         local.set $provider1.vtable
         i32.const 5
         local.set $self.1
@@ -243,7 +243,7 @@
     local.get $provider1
     i32.add
     local.tee $t7
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t8
     if
       local.get $t7
@@ -399,7 +399,7 @@
     ;; 33 |     let mut value = Record { text, n: 1 }
     local.get $text.0
     ;; 35 |     view.text = "fresh"
-    i32.const 456 ;; &"fresh"
+    i32.const 465 ;; &"fresh"
     local.set $text.0
     i32.const 5
     local.set $text.1

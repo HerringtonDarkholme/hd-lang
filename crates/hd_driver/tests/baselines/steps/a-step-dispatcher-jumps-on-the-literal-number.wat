@@ -108,7 +108,7 @@
             call $"wire_read[(i32)]"
             local.set $t2
             if
-              i32.const 4476 ;; &vtable[std/remote/crossing_absent#adapter]
+              i32.const 4492 ;; &vtable[std/remote/crossing_absent#adapter]
               local.set $t3
               local.get $ctx
               i64.const -5451866295234159286
@@ -211,7 +211,7 @@
           local.get $t9
           call $"wire_read[()]"
           if
-            i32.const 4488 ;; &vtable[std/remote/crossing_absent#adapter]
+            i32.const 4504 ;; &vtable[std/remote/crossing_absent#adapter]
             local.tee $t1
             i32.const 0
             local.set $t7

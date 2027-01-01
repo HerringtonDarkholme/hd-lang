@@ -8,7 +8,7 @@
 ## `EarlyCSE` does along a dominating path.
 ##
 ## Cost: O(parts) a concatenation, O(1) an equality.
-use pkg.emit.code.{EMPTY_STRING, HEAP, I32, I64}
+use pkg.emit.code.{HEAP, I32, I64}
 use pkg.emit.discr.making
 use pkg.emit.emitter.Em
 use pkg.emit.literals.{Literals, some_bytes}
@@ -47,7 +47,7 @@ impl Texts:
 ## room, else into one new buffer.
 pub fn concat(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
     if parts.is_empty():
-        em.code.addr(EMPTY_STRING)
+        em.code.empty_string()
         em.code.addr(0)
         return em.store(i)
     if parts.len() == 1:
@@ -96,7 +96,7 @@ pub fn concat(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
         em.code.get(len)
         em.code.addr_op(op.I32_EQZ, op.I64_EQZ)
         em.code.if_giving(ptr)
-        em.code.addr(EMPTY_STRING)
+        em.code.empty_string()
         em.code.op(op.ELSE)
     em.code.get(len)
     em.code.helper(Helper.Str)
@@ -229,7 +229,7 @@ pub fn slice(em: &mut Em, i: u32, args: &List[u32], checked: bool) -> Result[voi
     em.comp(text, 0)?
     em.code.get(lo)
     em.code.addr_op(op.I32_ADD, op.I64_ADD)
-    em.code.addr(EMPTY_STRING)
+    em.code.empty_string()
     em.code.get(lo)
     em.code.get(hi)
     em.code.addr_op(op.I32_NE, op.I64_NE)

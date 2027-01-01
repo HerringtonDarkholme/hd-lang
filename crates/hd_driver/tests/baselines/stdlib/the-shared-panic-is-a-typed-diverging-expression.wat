@@ -53,7 +53,7 @@
       local.get $value
       call $"assert_equal[i64]"
     ;; 42 |     assert_equal(record(.Some(Packet { text: "kept" })).text, "kept")
-      i32.const 1657 ;; &"kept"
+      i32.const 1673 ;; &"kept"
       i32.const 4
       local.set $value
       local.get $value
@@ -63,21 +63,21 @@
       call $retain
       local.get $t2
       local.get $value
-      i32.const 1657 ;; &"kept"
+      i32.const 1673 ;; &"kept"
       i32.const 4
       call $"assert_equal.reason[string]"
       local.set $t3
       local.set $t4
       local.get $t2
       local.get $value
-      i32.const 1657 ;; &"kept"
+      i32.const 1673 ;; &"kept"
       i32.const 4
       local.get $t4
       local.get $t3
       call $"assert_equal[string]"
     ;; 43 |     assert_equal(variant(.Some(Choice::Text("variant"))), Choice::Text("variant"))
       i32.const 0
-      i32.const 1661 ;; &"variant"
+      i32.const 1677 ;; &"variant"
       i32.const 7
       i32.const 7
       i64.extend_i32_u
@@ -93,7 +93,7 @@
       local.set $t2
       local.tee $t3
       i32.const 0
-      i32.const 1661 ;; &"variant"
+      i32.const 1677 ;; &"variant"
       i32.const 7
       i32.const 7
       i64.extend_i32_u
@@ -144,7 +144,7 @@
       call $"assert_equal[std.rt_tests.stage_case.Choice]"
     ;; 44 |     assert_equal(pair(.Some((9, "pair"))), (9, "pair"))
       i64.const 9
-      i32.const 1668 ;; &"pair"
+      i32.const 1684 ;; &"pair"
       i32.const 4
       local.set $value
       local.set $t2
@@ -157,7 +157,7 @@
       local.set $t2
       local.tee $t1
       i64.const 9
-      i32.const 1668 ;; &"pair"
+      i32.const 1684 ;; &"pair"
       i32.const 4
       local.set $t3
       local.set $t4
@@ -272,9 +272,9 @@
         return
       end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-      i32.const 1865 ;; &"integer-overflow"
+      i32.const 1881 ;; &"integer-overflow"
       i32.const 16
-      i32.const 1881 ;; &"typed range failure"
+      i32.const 1897 ;; &"typed range failure"
       i32.const 19
       i32.const 16
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -309,9 +309,9 @@
         br 1
       end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-      i32.const 1865 ;; &"integer-overflow"
+      i32.const 1881 ;; &"integer-overflow"
       i32.const 16
-      i32.const 1881 ;; &"typed range failure"
+      i32.const 1897 ;; &"typed range failure"
       i32.const 19
       i32.const 16
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -332,44 +332,38 @@
     local.get $value.2
     call $"stopped[(i64, string)]"
   )
-  (func $"stopped[fn() -> i64]" (param $value i32) (result i32) (local $t0 i32)
+  (func $"stopped[fn() -> i64]" (param $value i32) (result i32)
     ;; 18 |     match value:
     block
       block
         block
-          block
-    ;; 19 |         .Some(found) => found
-            local.get $value
-            if
-              br 1
-            else
-              br 2
-            end
-    ;; 18 |     match value:
-            unreachable
-          end
     ;; 19 |         .Some(found) => found
           local.get $value
-          local.tee $t0
-          call $retain_known
+          i32.eqz
+          br_if 1
+          br 0
     ;; 18 |     match value:
-          br 1
+          unreachable
         end
-    ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-        i32.const 1865 ;; &"integer-overflow"
-        i32.const 16
-        i32.const 1881 ;; &"typed range failure"
-        i32.const 19
-        i32.const 16
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
+    ;; 19 |         .Some(found) => found
+        local.get $value
+        call $retain_known
     ;; 18 |     match value:
-        br 0
+        br 1
       end
-      local.get $value
-      call $rt:release_known
+    ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
+      i32.const 1881 ;; &"integer-overflow"
+      i32.const 16
+      i32.const 1897 ;; &"typed range failure"
+      i32.const 19
+      i32.const 16
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    ;; 18 |     match value:
     end
-    local.get $t0
+    local.get $value
+    call $rt:release_known
+    local.get $value
   )
   (func $"stopped[std.rt_tests.stage_case.Choice]" (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (result i32 i32 i32 i64) (local $found.0 i32) (local $t2 i32) (local $t1 i32) (local $t0 i64)
     ;; 18 |     match value:
@@ -412,9 +406,9 @@
           br 1
         end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-        i32.const 1865 ;; &"integer-overflow"
+        i32.const 1881 ;; &"integer-overflow"
         i32.const 16
-        i32.const 1881 ;; &"typed range failure"
+        i32.const 1897 ;; &"typed range failure"
         i32.const 19
         i32.const 16
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -454,9 +448,9 @@
         br 1
       end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-      i32.const 1865 ;; &"integer-overflow"
+      i32.const 1881 ;; &"integer-overflow"
       i32.const 16
-      i32.const 1881 ;; &"typed range failure"
+      i32.const 1897 ;; &"typed range failure"
       i32.const 19
       i32.const 16
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -477,55 +471,46 @@
     local.get $value.1
     call $"stopped[std.rt_tests.stage_case.Packet]"
   )
-  (func $"stopped[(i64, string)]" (param $value.0 i32) (param $value.1 i32) (param $value.2 i64) (result i64 i32 i32) (local $t1 i32) (local $t0 i32) (local $found.0 i64)
+  (func $"stopped[(i64, string)]" (param $value.0 i32) (param $value.1 i32) (param $value.2 i64) (result i64 i32 i32) (local $found.0 i64)
     ;; 18 |     match value:
     block
       block
         block
-          block
     ;; 19 |         .Some(found) => found
-            local.get $value.0
-            if
-              local.get $value.2
-              local.set $found.0
-              br 1
-            else
-              br 2
-            end
-    ;; 18 |     match value:
-            unreachable
-          end
-    ;; 19 |         .Some(found) => found
-          local.get $found.0
           local.get $value.0
-          local.get $value.1
-          local.set $t0
-          local.set $t1
-          local.get $t1
-          call $retain
-    ;; 18 |     match value:
+          i32.eqz
+          br_if 1
+          local.get $value.2
           local.set $found.0
-          br 1
-        end
-    ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-        i32.const 1865 ;; &"integer-overflow"
-        i32.const 16
-        i32.const 1881 ;; &"typed range failure"
-        i32.const 19
-        i32.const 16
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
+          br 0
     ;; 18 |     match value:
-        br 0
+          unreachable
+        end
+    ;; 19 |         .Some(found) => found
+        local.get $found.0
+        local.get $value.0
+        call $retain
+    ;; 18 |     match value:
+        local.set $found.0
+        br 1
       end
-      local.get $value.0
-      local.get $value.1
-      local.get $value.2
-      call $"release_value[(i64, string)?]"
+    ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
+      i32.const 1881 ;; &"integer-overflow"
+      i32.const 16
+      i32.const 1897 ;; &"typed range failure"
+      i32.const 19
+      i32.const 16
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    ;; 18 |     match value:
     end
+    local.get $value.0
+    local.get $value.1
+    local.get $value.2
+    call $"release_value[(i64, string)?]"
     local.get $found.0
-    local.get $t1
-    local.get $t0
+    local.get $value.0
+    local.get $value.1
   )
   (func $variant (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (result i32 i32 i32 i64)
     ;; 29 |     stopped(value)
@@ -590,7 +575,7 @@
       local.get $value
       call $"assert_equal[i64]"
     ;; 42 |     assert_equal(record(.Some(Packet { text: "kept" })).text, "kept")
-      i32.const 1833 ;; &"kept"
+      i32.const 1849 ;; &"kept"
       i32.const 4
       local.set $value
       local.get $value
@@ -600,21 +585,21 @@
       call $retain
       local.get $t2
       local.get $value
-      i32.const 1833 ;; &"kept"
+      i32.const 1849 ;; &"kept"
       i32.const 4
       call $"assert_equal.reason[string]"
       local.set $t3
       local.set $t4
       local.get $t2
       local.get $value
-      i32.const 1833 ;; &"kept"
+      i32.const 1849 ;; &"kept"
       i32.const 4
       local.get $t4
       local.get $t3
       call $"assert_equal[string]"
     ;; 43 |     assert_equal(variant(.Some(Choice::Text("variant"))), Choice::Text("variant"))
       i32.const 0
-      i32.const 1837 ;; &"variant"
+      i32.const 1853 ;; &"variant"
       i32.const 7
       i32.const 7
       i64.extend_i32_u
@@ -630,7 +615,7 @@
       local.set $t2
       local.tee $t3
       i32.const 0
-      i32.const 1837 ;; &"variant"
+      i32.const 1853 ;; &"variant"
       i32.const 7
       i32.const 7
       i64.extend_i32_u
@@ -681,7 +666,7 @@
       call $"assert_equal[std.rt_tests.stage_case.Choice]"
     ;; 44 |     assert_equal(pair(.Some((9, "pair"))), (9, "pair"))
       i64.const 9
-      i32.const 1844 ;; &"pair"
+      i32.const 1860 ;; &"pair"
       i32.const 4
       local.set $value
       local.set $t2
@@ -694,7 +679,7 @@
       local.set $t2
       local.tee $t1
       i64.const 9
-      i32.const 1844 ;; &"pair"
+      i32.const 1860 ;; &"pair"
       i32.const 4
       local.set $t3
       local.set $t4
@@ -809,9 +794,9 @@
         return
       end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-      i32.const 2231 ;; &"integer-overflow"
+      i32.const 2247 ;; &"integer-overflow"
       i32.const 16
-      i32.const 2247 ;; &"typed range failure"
+      i32.const 2263 ;; &"typed range failure"
       i32.const 19
       i32.const 16
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -846,9 +831,9 @@
         br 1
       end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-      i32.const 2231 ;; &"integer-overflow"
+      i32.const 2247 ;; &"integer-overflow"
       i32.const 16
-      i32.const 2247 ;; &"typed range failure"
+      i32.const 2263 ;; &"typed range failure"
       i32.const 19
       i32.const 16
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -869,44 +854,38 @@
     local.get $value.2
     call $"stopped[(i64, string)]"
   )
-  (func $"stopped[fn() -> i64]" (param $value i32) (result i32) (local $t0 i32)
+  (func $"stopped[fn() -> i64]" (param $value i32) (result i32)
     ;; 18 |     match value:
     block
       block
         block
-          block
-    ;; 19 |         .Some(found) => found
-            local.get $value
-            if
-              br 1
-            else
-              br 2
-            end
-    ;; 18 |     match value:
-            unreachable
-          end
     ;; 19 |         .Some(found) => found
           local.get $value
-          local.tee $t0
-          call $rt:retain_known
+          i32.eqz
+          br_if 1
+          br 0
     ;; 18 |     match value:
-          br 1
+          unreachable
         end
-    ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-        i32.const 2231 ;; &"integer-overflow"
-        i32.const 16
-        i32.const 2247 ;; &"typed range failure"
-        i32.const 19
-        i32.const 16
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
+    ;; 19 |         .Some(found) => found
+        local.get $value
+        call $rt:retain_known
     ;; 18 |     match value:
-        br 0
+        br 1
       end
-      local.get $value
-      call $rt:release_known
+    ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
+      i32.const 2247 ;; &"integer-overflow"
+      i32.const 16
+      i32.const 2263 ;; &"typed range failure"
+      i32.const 19
+      i32.const 16
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    ;; 18 |     match value:
     end
-    local.get $t0
+    local.get $value
+    call $rt:release_known
+    local.get $value
   )
   (func $"stopped[std.rt_tests.stage_case.Choice]" (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (result i32 i32 i32 i64) (local $found.0 i32) (local $t2 i32) (local $t1 i32) (local $t0 i64)
     ;; 18 |     match value:
@@ -949,9 +928,9 @@
           br 1
         end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-        i32.const 2231 ;; &"integer-overflow"
+        i32.const 2247 ;; &"integer-overflow"
         i32.const 16
-        i32.const 2247 ;; &"typed range failure"
+        i32.const 2263 ;; &"typed range failure"
         i32.const 19
         i32.const 16
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -991,9 +970,9 @@
         br 1
       end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-      i32.const 2231 ;; &"integer-overflow"
+      i32.const 2247 ;; &"integer-overflow"
       i32.const 16
-      i32.const 2247 ;; &"typed range failure"
+      i32.const 2263 ;; &"typed range failure"
       i32.const 19
       i32.const 16
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -1014,55 +993,46 @@
     local.get $value.1
     call $"stopped[std.rt_tests.stage_case.Packet]"
   )
-  (func $"stopped[(i64, string)]" (param $value.0 i32) (param $value.1 i32) (param $value.2 i64) (result i64 i32 i32) (local $t1 i32) (local $t0 i32) (local $found.0 i64)
+  (func $"stopped[(i64, string)]" (param $value.0 i32) (param $value.1 i32) (param $value.2 i64) (result i64 i32 i32) (local $found.0 i64)
     ;; 18 |     match value:
     block
       block
         block
-          block
     ;; 19 |         .Some(found) => found
-            local.get $value.0
-            if
-              local.get $value.2
-              local.set $found.0
-              br 1
-            else
-              br 2
-            end
-    ;; 18 |     match value:
-            unreachable
-          end
-    ;; 19 |         .Some(found) => found
-          local.get $found.0
           local.get $value.0
-          local.get $value.1
-          local.set $t0
-          local.set $t1
-          local.get $t1
-          call $retain
-    ;; 18 |     match value:
+          i32.eqz
+          br_if 1
+          local.get $value.2
           local.set $found.0
-          br 1
-        end
-    ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-        i32.const 2231 ;; &"integer-overflow"
-        i32.const 16
-        i32.const 2247 ;; &"typed range failure"
-        i32.const 19
-        i32.const 16
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
+          br 0
     ;; 18 |     match value:
-        br 0
+          unreachable
+        end
+    ;; 19 |         .Some(found) => found
+        local.get $found.0
+        local.get $value.0
+        call $retain
+    ;; 18 |     match value:
+        local.set $found.0
+        br 1
       end
-      local.get $value.0
-      local.get $value.1
-      local.get $value.2
-      call $"release_value[(i64, string)?]"
+    ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
+      i32.const 2247 ;; &"integer-overflow"
+      i32.const 16
+      i32.const 2263 ;; &"typed range failure"
+      i32.const 19
+      i32.const 16
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    ;; 18 |     match value:
     end
+    local.get $value.0
+    local.get $value.1
+    local.get $value.2
+    call $"release_value[(i64, string)?]"
     local.get $found.0
-    local.get $t1
-    local.get $t0
+    local.get $value.0
+    local.get $value.1
   )
   (func $variant (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (result i32 i32 i32 i64)
     ;; 29 |     stopped(value)
@@ -1118,7 +1088,7 @@
     if
       local.get $actual
       i64.const 7
-      i32.const 16 ;; &""
+      i32.const 880 ;; &""
       i32.const 0
       i32.const 4
       call_indirect $table0 (param i64 i64 i32 i32)
@@ -1127,7 +1097,7 @@
     ;; 42 |     assert_equal(record(.Some(Packet { text: "kept" })).text, "kept")
     i32.const 4
     local.set $actual.1
-    i32.const 928 ;; &"kept"
+    i32.const 944 ;; &"kept"
     local.set $actual.0
     block
       local.get $actual.1
@@ -1136,7 +1106,7 @@
       if
         local.get $actual.0
         local.get $actual.1
-        i32.const 928 ;; &"kept"
+        i32.const 944 ;; &"kept"
         i32.const 4
         call $bytes_mismatch
         local.get $actual.1
@@ -1145,9 +1115,9 @@
       end
       local.get $actual.0
       local.get $actual.1
-      i32.const 928 ;; &"kept"
+      i32.const 944 ;; &"kept"
       i32.const 4
-      i32.const 16 ;; &""
+      i32.const 880 ;; &""
       i32.const 0
       i32.const 5
       call_indirect $table0 (param i32 i32 i32 i32 i32 i32)
@@ -1161,7 +1131,7 @@
     i32.const 0
     i32.store $heap offset=72
     local.get $t0
-    i32.const 932 ;; &"variant"
+    i32.const 948 ;; &"variant"
     i32.store $heap offset=76
     local.get $t0
     i64.const 7
@@ -1173,7 +1143,7 @@
     i32.const 0
     i32.store $heap offset=96
     local.get $t0
-    i32.const 932 ;; &"variant"
+    i32.const 948 ;; &"variant"
     i32.store $heap offset=100
     local.get $t0
     i64.const 7
@@ -1221,7 +1191,7 @@
       local.get $t0
       i64.const 0
       i64.store $heap offset=104
-      i32.const 16 ;; &""
+      i32.const 880 ;; &""
       i32.const 0
       i32.const 6
       call_indirect $table0 (param i32 i32 i32 i64 i32 i32 i32 i64 i32 i32)
@@ -1267,7 +1237,7 @@
     i64.const 9
     i64.store $heap offset=32
     local.get $t0
-    i32.const 939 ;; &"pair"
+    i32.const 955 ;; &"pair"
     i32.store $heap offset=24
     local.get $t0
     i32.const 4
@@ -1279,7 +1249,7 @@
     i64.const 9
     i64.store $heap offset=56
     local.get $t0
-    i32.const 939 ;; &"pair"
+    i32.const 955 ;; &"pair"
     i32.store $heap offset=48
     local.get $t0
     i32.const 4
@@ -1323,7 +1293,7 @@
       local.get $t0
       i32.const 0
       i32.store $heap offset=52
-      i32.const 16 ;; &""
+      i32.const 880 ;; &""
       i32.const 0
       i32.const 7
       call_indirect $table0 (param i64 i32 i32 i64 i32 i32 i32 i32)
@@ -1367,7 +1337,7 @@
     if
       local.get $actual
       i64.const 11
-      i32.const 16 ;; &""
+      i32.const 880 ;; &""
       i32.const 0
       i32.const 4
       call_indirect $table0 (param i64 i64 i32 i32)
@@ -1392,7 +1362,7 @@
     if
       local.get $actual
       i64.const 13
-      i32.const 16 ;; &""
+      i32.const 880 ;; &""
       i32.const 0
       i32.const 4
       call_indirect $table0 (param i64 i64 i32 i32)

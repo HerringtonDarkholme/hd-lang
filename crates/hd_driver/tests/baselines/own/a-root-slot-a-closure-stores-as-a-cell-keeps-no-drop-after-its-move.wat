@@ -117,7 +117,7 @@
     i32.load $heap offset=4
     local.set $env
     block
-      i32.const 536 ;; &"b"
+      i32.const 544 ;; &"b"
       i32.const 1
       local.set $ctx
       local.set $value.0
@@ -361,7 +361,7 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t2
-      i32.const 537 ;; &"a"
+      i32.const 545 ;; &"a"
       i32.const 1
       call $"push_in_room[string]"
       i32.const 0
@@ -608,7 +608,7 @@
               call $"impl StringBuilder.value_at"
               local.tee $t8
               i32.const 0
-              i32.const 538 ;; &"r"
+              i32.const 546 ;; &"r"
               i32.const 1
               call $"impl StringBuilder.room_text"
               local.get $t8
@@ -745,7 +745,7 @@
                   local.set $self.start
                   i32.const 0
                   local.set $self.end
-                  i32.const 512
+                  i32.const 520
                   local.set $self.start
                   br 1
                 else
@@ -852,7 +852,7 @@
       local.get $add.1
       i32.store $heap offset=8
       local.get $t1
-      i32.const 537 ;; &"a"
+      i32.const 545 ;; &"a"
       i32.const 1
       call $"push_in_room[string]"
       i32.const 0
@@ -1128,7 +1128,7 @@
                   local.get $add.0
                   i32.const 0
                   local.set $add.0
-                  i32.const 512
+                  i32.const 520
                   local.set $add.0
                   local.set $add.0
                   br 1

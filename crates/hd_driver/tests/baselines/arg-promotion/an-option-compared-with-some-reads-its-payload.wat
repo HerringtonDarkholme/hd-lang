@@ -118,7 +118,7 @@
     local.get $text
     i32.load $heap
     local.get $text
-    i32.const 16 ;; &""
+    i32.const 384 ;; &""
     i32.store $heap
     local.get $text
     i32.const 0

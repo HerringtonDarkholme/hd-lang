@@ -20,14 +20,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 24 ;; &""
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 24 ;; &""
     i32.sub
     local.tee $t0
     global.set $stack
@@ -117,7 +117,7 @@
     local.get $local.items.buffer.capacity
     i32.add
     local.tee $t4
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t5
     if
       local.get $t4
@@ -295,7 +295,7 @@
     local.get $block
     i32.add
     local.tee $t3
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t4
     if
       local.get $t3
@@ -416,7 +416,7 @@
       call $rt:release_known
     end
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     global.set $stack
   )

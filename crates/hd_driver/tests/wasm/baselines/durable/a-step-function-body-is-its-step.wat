@@ -577,7 +577,7 @@
             local.get $t1
             i64.load $heap
             local.set $cents
-            i32.const 3332 ;; &vtable[charge#1]
+            i32.const 3348 ;; &vtable[charge#1]
             local.set $t5
             local.get $t1
             local.get $t5
@@ -640,7 +640,7 @@
                 local.set $t5
               end
               local.get $t5
-              i32.const 3408 ;; &"app.main.charge"
+              i32.const 3424 ;; &"app.main.charge"
               i32.const 15
               local.get $t6
               i32.const 0
@@ -1688,7 +1688,7 @@
     local.get $frame
     if
       local.get $frame
-      i32.const 24
+      i32.const 24 ;; &""
       i32.add
       local.set $t1
     else
@@ -1752,7 +1752,7 @@
                   call $rt:frame_ensure'1
                   drop
                   local.tee $frame
-                  i32.const 24
+                  i32.const 24 ;; &""
                   i32.add
                   local.set $t1
                   local.get $frame
@@ -1761,7 +1761,7 @@
                   local.get $frame
                   local.get $frame
                   i32.load $heap offset=12
-                  i32.const 24
+                  i32.const 24 ;; &""
                   i32.or
                   i32.store $heap offset=12
                   br 2
@@ -1838,7 +1838,7 @@
           i32.add
           local.tee $width
           local.tee $provider0.vtable
-          i32.const 16
+          i32.const 24 ;; &""
           local.set $provider0
           if
             local.get $provider0.vtable
@@ -2164,7 +2164,7 @@
             i64.load $heap
             local.set $cents
             local.get $t1
-            i32.const 1488 ;; &vtable[charge#1]
+            i32.const 1504 ;; &vtable[charge#1]
             i32.store $heap offset=8
             local.get $t1
             i32.load $heap offset=8
@@ -2215,7 +2215,7 @@
                 local.set $t7
               end
               local.get $t7
-              i32.const 1552 ;; &"app.main.charge"
+              i32.const 1568 ;; &"app.main.charge"
               i32.const 15
               local.get $t5
               i32.const 0

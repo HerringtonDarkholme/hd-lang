@@ -20,14 +20,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 24 ;; &""
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 24 ;; &""
     i32.sub
     local.tee $t0
     global.set $stack
@@ -44,7 +44,7 @@
     i32.add
     local.tee $block
     local.tee $key.0
-    i32.const 405 ;; &"key00"
+    i32.const 414 ;; &"key00"
     i32.store $heap
     local.get $key.0
     i32.const 5
@@ -53,25 +53,25 @@
     i32.const 8
     i32.add
     local.tee $key.0
-    i32.const 410 ;; &"key03"
+    i32.const 419 ;; &"key03"
     i32.store $heap
     local.get $key.0
     i32.const 5
     i32.store $heap offset=4
     local.get $block
-    i32.const 16 ;; &""
+    i32.const 16
     i32.add
     local.tee $key.0
-    i32.const 415 ;; &"key15"
+    i32.const 424 ;; &"key15"
     i32.store $heap
     local.get $key.0
     i32.const 5
     i32.store $heap offset=4
     local.get $block
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     local.tee $key.0
-    i32.const 420 ;; &"other"
+    i32.const 429 ;; &"other"
     i32.store $heap
     local.get $key.0
     i32.const 5
@@ -80,7 +80,7 @@
     i32.const 32
     i32.add
     local.tee $key.0
-    i32.const 425 ;; &"x"
+    i32.const 434 ;; &"x"
     i32.store $heap
     local.get $key.0
     i32.const 1
@@ -89,7 +89,7 @@
     i32.const 40
     i32.add
     local.tee $key.0
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.store $heap
     local.get $key.0
     i32.const 0
@@ -246,7 +246,7 @@
             local.get $block
             i32.add
             local.tee $t6
-            i32.const 16 ;; &""
+            i32.const 24 ;; &""
             local.set $t7
             if
               local.get $t6
@@ -522,7 +522,7 @@
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     global.set $stack
   )
@@ -533,7 +533,7 @@
     i32.eq
     local.set $key.1
     local.get $key.0
-    i32.const 405 ;; &"key00"
+    i32.const 414 ;; &"key00"
     local.get $key.1
     select
     local.set $key.0
@@ -812,7 +812,7 @@
               i32.eq
               local.set $key.1
               local.get $key.0
-              i32.const 405 ;; &"key00"
+              i32.const 414 ;; &"key00"
               local.get $key.1
               select
               local.set $key.0
@@ -888,7 +888,7 @@
     i32.eq
     local.set $key.1
     local.get $key.0
-    i32.const 405 ;; &"key00"
+    i32.const 414 ;; &"key00"
     local.get $key.1
     select
     local.set $key.0
@@ -987,7 +987,7 @@
                                       i32.eq
                                       local.set $key.1
                                       local.get $key.0
-                                      i32.const 405 ;; &"key00"
+                                      i32.const 414 ;; &"key00"
                                       local.get $key.1
                                       select
                                       local.set $key.0

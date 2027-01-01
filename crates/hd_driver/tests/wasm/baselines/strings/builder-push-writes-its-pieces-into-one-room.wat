@@ -149,7 +149,7 @@
     i32.const 1
     local.set $t1
     local.tee $alignment'2
-    i32.const 500 ;; &"north"
+    i32.const 509 ;; &"north"
     i32.store $heap
     local.get $alignment'2
     i32.const 5
@@ -169,7 +169,7 @@
       local.get $alignment'1
       i32.store $heap offset=28
       local.get $t0
-      i32.const 24
+      i32.const 24 ;; &""
       i32.add
       i32.const 1
       call_indirect $table0 (param i32)
@@ -186,7 +186,7 @@
     i32.const 8
     i32.add
     local.tee $alignment'2
-    i32.const 505 ;; &"south"
+    i32.const 514 ;; &"south"
     i32.store $heap
     local.get $alignment'2
     i32.const 5
@@ -294,7 +294,7 @@
             i32.const 1
             i32.add
             local.tee $text.1
-            i32.const 16
+            i32.const 24 ;; &""
             local.set $text.0'2
             if
               local.get $text.1

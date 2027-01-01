@@ -750,14 +750,26 @@ pub fn function_objects(l: &Linker) -> List[bool]:
         is_object[*k] = true
     is_object
 
-# The bytes of `v`, a word a slot.
-fn table_size(v: &VTable) -> u32:
-    4 * u32(v.slots.len() + v.parents.len() + v.drives.len())
+## The byte offset of `v`'s parent vtable pointers: immediately after `slots`
+## on 32-bit, and 8-byte aligned on 64-bit.
+pub fn vtable_parents_offset(slots: usize, memory64: bool) -> u32:
+    if memory64: u32((4 * slots + 7) & ~7) else: u32(4 * slots)
+
+# The bytes of `v`: 4-byte method slots, `word()`-byte parent pointers (aligned
+# to 8 bytes on 64-bit), then 4-byte drive slots.
+fn table_size(v: &VTable, memory64: bool) -> u32:
+    if v.parents.is_empty():
+        return 4 * u32(v.slots.len() + v.drives.len())
+    pw := if memory64: 8u32 else: 4
+    vtable_parents_offset(v.slots.len(), memory64) + pw * u32(v.parents.len()) + 4 * u32(
+        v.drives.len(),
+    )
 
 # The static data where an edit elsewhere leaves it, with the vtables among it. A
 # vtable is known by its functions.
 fn spread_out(l: &Linker, w: &mut Numbers, live: &List[bool]) -> Layout:
     is_object := function_objects(l)
+    table_align := if l.p.memory64: 8u32 else: 4
     let mut keys: List[u64] = []
     let mut things: List[Thing] = []
     for k in 0..l.m.vtables.len():
@@ -771,8 +783,8 @@ fn spread_out(l: &Linker, w: &mut Numbers, live: &List[bool]) -> Layout:
             of.u64(keys.get(usize(*p)).unwrap_or(0))
         keys.push(xxh3_128(&of.bytes).lo)
         if live[k]:
-            size := table_size(v) + (if is_object[k]: 8 else: 0)
-            things.push(Thing { key: keys[k], size, align: 4 })
+            size := table_size(v, l.p.memory64) + (if is_object[k]: 8 else: 0)
+            things.push(Thing { key: keys[k], size, align: table_align })
     w.tables = [for t in &things => Shelf { key: t.key, size: t.size, at: 0 }]
     layout := l.data.spread_out(things)
     let next: usize = 0
@@ -791,14 +803,17 @@ fn spread_out(l: &Linker, w: &mut Numbers, live: &List[bool]) -> Layout:
 # The static data in place, with the vtables among it.
 fn lay_out(l: &Linker, w: &mut Numbers, live: &List[bool], keep: (&List[bool])?) -> Layout:
     is_object := function_objects(l)
+    align := if l.p.memory64: 8u32 else: 4
     let at: u32 = 0
     for k in 0..l.m.vtables.len():
         v := &l.m.vtables[k]
-        if live[k] && is_object[k]:
-            at += 8
+        if live[k]:
+            at = (at + align - 1) & ~(align - 1)
+            if is_object[k]:
+                at += 8
         w.vtable.push(at)
         if live[k]:
-            at += table_size(v)
+            at += table_size(v, l.p.memory64)
     layout := l.data.lay_out(at, keep)
     for k in 0..w.vtable.len():
         w.vtable[k] = if live[k]: w.vtable[k] + layout.gap else: 0
@@ -812,18 +827,22 @@ fn fill_tables(
     layout: &mut Layout,
     words: &mut List[u32],
 ) -> void:
+    pw := if l.p.memory64: 8u32 else: 4
     for k in 0..l.m.vtables.len():
         if !live[k]:
             continue
         v := &l.m.vtables[k]
-        let word = w.vtable[k] - STATIC_BASE
+        base := w.vtable[k] - STATIC_BASE
+        let word = base
         for s in &v.slots:
             layout.write(word, if *s == NONE: 0 else: w.slot_of(*s))
             word += 4
-        for p in &v.parents:
-            layout.write(word, w.vtable[*p])
-            words.push(word)
-            word += 4
+        if !v.parents.is_empty():
+            word = base + vtable_parents_offset(v.slots.len(), l.p.memory64)
+            for p in &v.parents:
+                layout.write_ptr(word, u64(w.vtable[*p]))
+                words.push(word)
+                word += pw
         for s in &v.drives:
             layout.write(word, if *s == NONE: 0 else: w.slot_of(*s))
             word += 4

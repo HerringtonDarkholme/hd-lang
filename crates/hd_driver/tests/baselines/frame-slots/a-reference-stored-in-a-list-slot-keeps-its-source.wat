@@ -183,9 +183,9 @@
           call $"impl[T] List[T].len[&P]"
           i32.ge_u
           if
-            i32.const 65 ;; &"index-out-of-bounds"
+            i32.const 74 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 84 ;; &"list index out of bounds"
+            i32.const 93 ;; &"list index out of bounds"
             i32.const 24
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -267,7 +267,7 @@
       call $"impl StringBuilder.value_at"
       local.tee $previous
       i32.const 0
-      i32.const 431 ;; &"j"
+      i32.const 440 ;; &"j"
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $previous

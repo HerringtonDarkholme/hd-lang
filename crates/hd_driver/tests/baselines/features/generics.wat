@@ -15,14 +15,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16 ;; &""
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16 ;; &""
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
@@ -65,7 +65,7 @@
         local.set $alignment
         br 1
       end
-      i32.const 16 ;; &""
+      i32.const 496 ;; &""
       local.set $t2
     end
     local.get $out.buffer.ptr
@@ -124,7 +124,7 @@
     local.get $xs.len
     call $rt:release_spilled
     local.get $t0
-    i32.const 16 ;; &""
+    i32.const 16
     i32.add
     global.set $stack
   )

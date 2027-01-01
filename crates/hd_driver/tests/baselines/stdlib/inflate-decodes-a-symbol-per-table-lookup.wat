@@ -21,14 +21,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 24 ;; &""
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 24 ;; &""
     i32.sub
     local.tee $text.0
     global.set $stack
@@ -200,7 +200,7 @@
       local.get $block
       i32.add
       local.tee $provider0
-      i32.const 16
+      i32.const 24 ;; &""
       local.set $provider0.vtable
       if
         local.get $provider0
@@ -209,7 +209,7 @@
         local.set $provider0.vtable
       end
       local.get $provider0.vtable
-      i32.const 1236 ;; &"called `Result::unwrap()` on an `Err` value: "
+      i32.const 1248 ;; &"called `Result::unwrap()` on an `Err` value: "
       i32.const 45
       memory.copy $heap $heap
       local.get $provider0.vtable
@@ -241,7 +241,7 @@
     local.get $provider0
     local.get $provider0.vtable
     local.get $text.0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     global.set $stack
     return_call $"println[usize]"

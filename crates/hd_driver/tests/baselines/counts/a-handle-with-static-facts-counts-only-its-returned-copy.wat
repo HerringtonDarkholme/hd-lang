@@ -54,70 +54,70 @@
         br 1
       end
     end
-    i32.const 368
+    i32.const 376
     local.get $alignment
     i32.store $heap
-    i32.const 368
+    i32.const 376
     i32.const 0
     i32.store $heap offset=4
-    i32.const 368
+    i32.const 376
     i32.const 0
     i32.store $heap offset=8
-    i32.const 368
+    i32.const 376
     i32.const 1
     i32.store $heap offset=12
-    i32.const 368
+    i32.const 376
     i32.const 1
     i32.store $heap offset=16
-    i32.const 368
+    i32.const 376
     i32.const 1
     i32.store $heap offset=20
-    i32.const 368
+    i32.const 376
     i32.const 1
     i32.store $heap offset=24
-    i32.const 368
+    i32.const 376
     i32.const 1
     i32.store $heap offset=28
-    i32.const 408
-    i32.const 448 ;; &"value"
+    i32.const 416
+    i32.const 456 ;; &"value"
     i32.store $heap offset=16
-    i32.const 408
+    i32.const 416
     i32.const 5
     i32.store $heap offset=20
-    i32.const 408
+    i32.const 416
     i32.const 0
     i32.store $heap offset=24
-    i32.const 408
-    i32.const 368
+    i32.const 416
+    i32.const 376
     i32.store $heap offset=28
-    i32.const 408
+    i32.const 416
     i32.const 0
     i32.store $heap offset=8
-    i32.const 408
+    i32.const 416
     i32.const 0
     i32.store $heap offset=12
-    i32.const 408
+    i32.const 416
     i32.const 0
     i32.store8 $heap offset=33
-    i32.const 408
+    i32.const 416
     i32.const 0
     i32.store8 $heap offset=34
-    i32.const 408
+    i32.const 416
     i32.const 0
     i32.store8 $heap offset=32
-    i32.const 408
-    i32.const 340 ;; &vtable[Record.structure handle 0 0#1]
+    i32.const 416
+    i32.const 348 ;; &vtable[Record.structure handle 0 0#1]
     i32.store $heap
-    i32.const 408
+    i32.const 416
     i32.const 0
     i32.store8 $heap offset=36
-    i32.const 408
-    i32.const 352 ;; &vtable[Record.structure handle 0 0#2]
+    i32.const 416
+    i32.const 360 ;; &vtable[Record.structure handle 0 0#2]
     i32.store $heap offset=4
-    i32.const 408
+    i32.const 416
     global.set $"Record.structure handle 0 0#once"
     i32.const 1
     global.set $"Record.structure handle 0 0#once.1"
-    i32.const 408
+    i32.const 416
   )
 )

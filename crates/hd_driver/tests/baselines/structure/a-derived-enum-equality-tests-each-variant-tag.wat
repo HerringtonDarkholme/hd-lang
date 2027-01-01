@@ -470,7 +470,7 @@
       global.set $stack
       return
     end
-    i32.const 877 ;; &"Marked.value"
+    i32.const 893 ;; &"Marked.value"
     i32.const 12
     call $rt:to_buf
     call $hd:rt/fact
@@ -529,7 +529,7 @@
     ;; 37 |     @stamp()
     local.get $t1
     ;; 35 | @derive(Eq)
-    i32.const 760 ;; &vtable[_]
+    i32.const 772 ;; &vtable[_]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]"
     local.get $t0
     i32.load $heap offset=8

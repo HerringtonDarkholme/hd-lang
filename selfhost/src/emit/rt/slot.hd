@@ -180,7 +180,7 @@ pub fn dyn_dispatch(
         .Some(only) => b.call(only, &given, &types(results))
         .None =>
             for off in steps:
-                table = b.widen(b.load(.I32, table, *off))
+                table = b.load(b.reference(), table, *off)
             b.call_at(b.load(.I32, table, 4 * word), &given, &types(results))
     b.last(&gives)
     b.finish()

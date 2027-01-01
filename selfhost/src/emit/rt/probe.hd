@@ -195,6 +195,7 @@ pub fn global_class(g: &Global, memory64: bool) -> u8:
         .NodeFree => I32
         .WakeBit => I32
         .AllPolls => I32
+        .ReleaseTop => I32
         .Releasing => I32
         .Tracing => I32
         _ => ptr

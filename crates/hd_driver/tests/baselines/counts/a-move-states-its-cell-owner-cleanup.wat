@@ -139,7 +139,7 @@
                   local.set $provider0
                 end
                 local.get $provider0
-                i32.const 531 ;; &"text"
+                i32.const 544 ;; &"text"
                 i32.const 4
                 local.get $t1
                 i32.load $heap offset=8
@@ -338,7 +338,7 @@
           i32.load $heap offset=4
           call $"println[i32]"
     ;; 28 |     println(stack("stack"))
-          i32.const 535 ;; &"stack"
+          i32.const 548 ;; &"stack"
           i32.const 5
           i32.const 10
           call_indirect $table0 (param i32 i32) (result i32 i32)
@@ -355,7 +355,7 @@
           i32.const 0
           local.set $provider0.vtable
     ;; 29 |     println(direct("direct"))
-          i32.const 540 ;; &"direct"
+          i32.const 553 ;; &"direct"
           i32.const 6
           i32.const 11
           call_indirect $table0 (param i32 i32) (result i32 i32)

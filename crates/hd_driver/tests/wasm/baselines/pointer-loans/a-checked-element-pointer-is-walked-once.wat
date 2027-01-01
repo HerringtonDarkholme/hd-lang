@@ -40,7 +40,7 @@
     i32.const 1
     i32.store8 $heap offset=8
     local.get $t1
-    i32.const 640 ;; &"a"
+    i32.const 649 ;; &"a"
     i32.store $heap
     local.get $t1
     i32.const 1
@@ -54,7 +54,7 @@
     i32.const 0
     i32.store8 $heap offset=8
     local.get $t2
-    i32.const 641 ;; &"z"
+    i32.const 650 ;; &"z"
     i32.store $heap
     local.get $t2
     i32.const 1
@@ -210,7 +210,7 @@
     i32.const 1
     i32.store8 $heap offset=8
     local.get $block'1
-    i32.const 642 ;; &"c"
+    i32.const 651 ;; &"c"
     i32.store $heap
     local.get $block'1
     i32.const 1
@@ -372,7 +372,7 @@
     local.get $other
     i32.load $heap
     local.get $other
-    i32.const 643 ;; &"b"
+    i32.const 652 ;; &"b"
     i32.store $heap
     local.get $other
     i32.const 1
@@ -389,7 +389,7 @@
     ;; 19 |     *held = "c"
     i32.load $heap
     local.get $c
-    i32.const 642 ;; &"c"
+    i32.const 651 ;; &"c"
     i32.store $heap
     local.get $c
     i32.const 1

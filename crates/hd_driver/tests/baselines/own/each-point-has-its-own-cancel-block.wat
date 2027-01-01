@@ -923,7 +923,7 @@
     local.get $env
     i32.load $heap offset=28
     local.set $env
-    i32.const 720 ;; &"cleanup"
+    i32.const 728 ;; &"cleanup"
     i32.const 7
     local.get $ctx
     local.get $env

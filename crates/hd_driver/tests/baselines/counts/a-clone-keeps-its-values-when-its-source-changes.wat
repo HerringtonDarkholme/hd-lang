@@ -11,7 +11,7 @@
     block
       i32.const 0
       local.set $at
-      i32.const 813 ;; &"changed"
+      i32.const 821 ;; &"changed"
       i32.const 7
       local.set $value.1
       local.set $value.0
@@ -29,9 +29,9 @@
           call $"impl[T] List[T].len[string]"
           i32.ge_u
           if
-            i32.const 313 ;; &"index-out-of-bounds"
+            i32.const 322 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 332 ;; &"list index out of bounds"
+            i32.const 341 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -109,7 +109,7 @@
     local.get $values
     i32.load $heap
     local.tee $values
-    i32.const 877 ;; &"changed"
+    i32.const 885 ;; &"changed"
     i32.store $heap
     local.get $values
     i32.const 7
@@ -148,7 +148,7 @@
     local.get $values
     i32.load $heap
     local.tee $values
-    i32.const 1309 ;; &"changed"
+    i32.const 1317 ;; &"changed"
     i32.store $heap
     local.get $values
     i32.const 7
@@ -184,7 +184,7 @@
     local.get $values
     i32.load $heap
     local.tee $values
-    i32.const 877 ;; &"changed"
+    i32.const 885 ;; &"changed"
     i32.store $heap
     local.get $values
     i32.const 7

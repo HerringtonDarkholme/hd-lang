@@ -71,7 +71,7 @@
     local.get $t0
     i32.const 3
     i32.store $heap offset=16
-    i32.const 24
+    i32.const 24 ;; &""
     call $alloc
     local.tee $block
     i32.const 1
@@ -138,7 +138,7 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=64
-    i32.const 16 ;; &""
+    i32.const 16
     call $alloc
     local.tee $alignment
     i32.const 1
@@ -190,7 +190,7 @@
     local.get $alignment
     i32.add
     local.tee $t3
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     local.set $destination
     if
       local.get $t3
@@ -469,7 +469,7 @@
     local.get $alignment
     call $"impl[T < Debug] Debug for List[T].debug[bool]"
     local.get $alignment
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
     local.set $block
@@ -522,7 +522,7 @@
     i64.const 7
     i64.store $heap offset=16
     local.get $block
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     i64.const 2
     i64.store $heap
@@ -613,7 +613,7 @@
     local.get $alignment
     i32.add
     local.tee $destination
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     local.set $at'1
     if
       local.get $destination
@@ -757,7 +757,7 @@
     local.get $t1
     i32.add
     local.tee $t2
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     local.set $t3
     if
       local.get $t2
@@ -905,7 +905,7 @@
     local.get $t1
     i32.add
     local.tee $text.0
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     local.set $t2
     if
       local.get $text.0
@@ -1198,7 +1198,7 @@
     local.get $alignment
     call $"impl[T < Debug] Debug for List[T].debug[i64]"
     local.get $alignment
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
     local.set $block
@@ -1279,7 +1279,7 @@
     call $unsigned_width
     local.tee $block
     local.tee $t1
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     local.set $alignment
     if
       local.get $t1

@@ -58,7 +58,7 @@
     i32.store $heap offset=32
     local.get $t0
     ;; 11 |     out.push("header:")
-    i32.const 407 ;; &"header:"
+    i32.const 417 ;; &"header:"
     i32.const 7
     call $"impl StringBuilder.push"
     ;; 12 |     out.reserve(128)
@@ -67,7 +67,7 @@
     call $"impl StringBuilder.reserve"
     ;; 13 |     out.push("tail")
     local.get $t0
-    i32.const 414 ;; &"tail"
+    i32.const 424 ;; &"tail"
     i32.const 4
     call $"impl StringBuilder.push"
     ;; 14 |     out.build()

@@ -92,7 +92,7 @@
           local.get $t3
           i32.eqz
           if
-            i32.const 499 ;; &"n"
+            i32.const 512 ;; &"n"
             i32.const 1
             local.set $provider0
             local.set $provider0.vtable
@@ -757,38 +757,23 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $change'2 (param $n i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $change'2 (param $n i32) (result i32)
     ;; 13 |     n.text = "m"
-    block
-      local.get $n
-      i32.const 579 ;; &"m"
-      i32.const 1
-      local.set $t0
-      local.set $t0
-      i32.load $heap
-      local.get $n
-      i32.load $heap offset=4
-      local.set $t0
-      local.get $n
-      i32.const 579 ;; &"m"
-      i32.store $heap
-      local.get $n
-      i32.const 1
-      i32.store $heap offset=4
-      call $rt:release_ref
+    local.get $n
+    i32.load $heap
+    local.get $n
+    i32.const 592 ;; &"m"
+    i32.store $heap
+    local.get $n
+    i32.const 1
+    i32.store $heap offset=4
+    call $rt:release_ref
     ;; 14 |     n.text.len()
-      local.get $n
-      call $"impl string.len"
-      local.set $t0
+    local.get $n
+    call $"impl string.len"
     ;; 13 |     n.text = "m"
-      i32.const 0
-      local.set $t1
-      local.get $n
-      call $rt:release_known
-      i32.const 0
-      local.set $n
-    end
-    local.get $t0
+    local.get $n
+    call $rt:release_known
   )
   (func $change.poll (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t2 i32)
     ;; 13 |     n.text = "m"

@@ -576,7 +576,7 @@
             local.set $t5
             br 1
           end
-          i32.const 516 ;; &"x"
+          i32.const 529 ;; &"x"
           local.set $provider0.vtable
           i32.const 1
           local.set $t3
@@ -796,7 +796,7 @@
     local.get $n
     i32.add
     local.tee $t0
-    i32.const 16
+    i32.const 528 ;; &""
     local.set $t1
     if
       local.get $t0

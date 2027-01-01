@@ -23,7 +23,7 @@
         unreachable
       end
       local.get $t0
-      i32.const 546 ;; &"!"
+      i32.const 555 ;; &"!"
       i32.const 1
       call $str_append
       local.set $t0

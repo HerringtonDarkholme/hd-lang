@@ -143,6 +143,7 @@ fn roots(p: &Program) -> List[(string, Helper)]:
         ("new_large", .NewFixed(4000)),
         ("release_ref", .ReleaseRef),
         ("release_known_ref", .ReleaseKnown),
+        ("release_push", .ReleasePush),
         ("retain_ref", .RetainKnown),
         ("retain_any", .RetainAny),
         ("free_frame", .FreeFrame),
@@ -310,6 +311,7 @@ tests:
             let mut all = roots(&p)
             for h in [
                 Helper.ReleaseDrain,
+                .ReleasePush,
                 .FreeClassLoaded,
                 .AllocClass(2, 32),
                 .CycleTrace,

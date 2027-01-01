@@ -180,7 +180,7 @@
           local.get $t4
           i32.eqz
           if
-            i32.const 3592 ;; &vtable[main#1]
+            i32.const 3608 ;; &vtable[main#1]
             local.set $provider0
             local.get $t1
             local.get $provider0
@@ -356,7 +356,7 @@
                 local.set $provider0
               end
               local.get $provider0
-              i32.const 3920 ;; &"based"
+              i32.const 3936 ;; &"based"
               i32.const 5
               local.get $t5
               i32.const 1

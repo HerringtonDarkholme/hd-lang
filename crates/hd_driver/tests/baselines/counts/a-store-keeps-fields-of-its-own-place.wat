@@ -186,7 +186,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 652 ;; &"a"
+    i32.const 661 ;; &"a"
     i32.const 1
     i64.const 1
     call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i64]"
@@ -378,7 +378,7 @@
     local.get $t0
     i32.const 96
     i32.add
-    i32.const 652 ;; &"a"
+    i32.const 661 ;; &"a"
     i32.const 1
     i64.const 1
     call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i64]"
@@ -746,7 +746,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    i32.const 652 ;; &"a"
+    i32.const 661 ;; &"a"
     i32.const 1
     i64.const 1
     call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i64]"

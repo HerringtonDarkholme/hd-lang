@@ -25,7 +25,7 @@
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $m i32) (local $s.0 i32) (local $s.1 i32) (local $value'1 i64) (local $value'2 i64) (local $width'2 i32) (local $value'3 i64) (local $width'3 i32) (local $value'4 i64) (local $value'5 i64) (local $value'6 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $destination i32) (local $at i32) (local $width'1 i32)
     ;; 40 |     let (s, m) = nested("s", 2)
-    i32.const 344 ;; &"s"
+    i32.const 352 ;; &"s"
     i32.const 2
     local.set $width'1
     i32.const 1
@@ -114,7 +114,7 @@
     local.set $m
     i32.const 5
     local.set $width'1
-    i32.const 340 ;; &vtable[recursive#1]
+    i32.const 348 ;; &vtable[recursive#1]
     local.get $width'1
     local.get $width'1
     i32.const 0
@@ -167,7 +167,7 @@
     local.get $width'1
     i32.add
     local.tee $t7
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t8
     if
       local.get $t7
@@ -442,7 +442,7 @@
   )
   (func $recursive (param $n i32) (result i32)
     ;; 37 |     down(n, n)
-    i32.const 340 ;; &vtable[recursive#1]
+    i32.const 348 ;; &vtable[recursive#1]
     local.get $n
     local.get $n
     i32.const 0
@@ -464,7 +464,7 @@
     i32.sub
     local.set $env
     i32.const 1
-    i32.const 340 ;; &vtable[recursive#1]
+    i32.const 348 ;; &vtable[recursive#1]
     local.get $v
     local.get $env
     i32.const 0

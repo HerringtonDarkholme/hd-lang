@@ -401,7 +401,7 @@
             i32.load $heap offset=24
             local.set $t7
             local.get $provider0
-            i32.const 920 ;; &"a.txt"
+            i32.const 928 ;; &"a.txt"
             i32.const 5
             local.get $provider0.vtable
             local.get $t7
@@ -576,7 +576,7 @@
                   local.get $frame
                   local.get $frame
                   i32.load $heap offset=12
-                  i32.const 24
+                  i32.const 24 ;; &""
                   i32.or
                   i32.store $heap offset=12
                   br 2
@@ -834,12 +834,12 @@
               local.set $t5
               i32.load8_u $heap
               if
-                i32.const 280 ;; &"true"
+                i32.const 289 ;; &"true"
                 local.set $t5
                 i32.const 4
                 local.set $t4
               else
-                i32.const 284 ;; &"false"
+                i32.const 293 ;; &"false"
                 local.set $t5
                 i32.const 5
                 local.set $t4
@@ -896,10 +896,10 @@
               i32.load $heap offset=8
               i32.ge_u
               if
-                i32.const 193 ;; &"index-out-of-bounds"
+                i32.const 202 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 212 ;; &"list index out of bounds"
-                i32.const 24
+                i32.const 221 ;; &"list index out of bounds"
+                i32.const 24 ;; &""
                 i32.const 12
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
@@ -1056,7 +1056,7 @@
               i32.wrap_i64
               local.tee $t28
               local.tee $t4
-              i32.const 16
+              i32.const 24 ;; &""
               local.set $t5
               if
                 local.get $t4
@@ -1110,7 +1110,7 @@
               call $write_signed_sized
               local.get $t32
               local.get $t18
-              i32.const 925 ;; &" "
+              i32.const 933 ;; &" "
               i32.const 1
               local.set $t4
               local.set $t5
@@ -1172,7 +1172,7 @@
               local.set $provider0.vtable
               local.get $t32
               local.get $provider1.vtable
-              i32.const 925 ;; &" "
+              i32.const 933 ;; &" "
               i32.const 1
               local.set $t4
               local.set $t5
@@ -1222,7 +1222,7 @@
               call $write_unsigned_sized
               local.get $t32
               local.get $t24
-              i32.const 925 ;; &" "
+              i32.const 933 ;; &" "
               i32.const 1
               local.set $t4
               local.set $t5
@@ -1272,7 +1272,7 @@
               call $write_unsigned_sized
               local.get $t32
               local.get $t26
-              i32.const 925 ;; &" "
+              i32.const 933 ;; &" "
               i32.const 1
               local.set $t4
               local.set $t5
@@ -1404,7 +1404,7 @@
             i32.wrap_i64
             local.tee $t3
             local.tee $t4
-            i32.const 16
+            i32.const 24 ;; &""
             local.set $t5
             if
               local.get $t4
@@ -1433,7 +1433,7 @@
             local.set $t8
             local.get $t16
             i32.const 0
-            i32.const 926 ;; &"error "
+            i32.const 934 ;; &"error "
             i32.const 6
             local.set $t4
             local.set $t5

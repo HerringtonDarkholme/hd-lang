@@ -115,6 +115,7 @@ fn cost(body: &List[Ins], n: usize) -> usize:
             || c == op.BR
             || names_local(c)
             || number_const(c)
+            || c == STATIC
         )
         if !free:
             all += 1

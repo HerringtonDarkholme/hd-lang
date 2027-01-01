@@ -76,7 +76,7 @@
       local.get $t2
       i64.store $heap offset=8
       local.get $t8
-      i32.const 776 ;; &"a"
+      i32.const 788 ;; &"a"
       i32.const 1
       i32.const 1
       call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]"
@@ -146,7 +146,7 @@
       local.set $t12
       i32.const 0
       local.set $t13
-      i32.const 16
+      i32.const 24 ;; &""
       local.set $t14
       if
         local.get $t11
@@ -364,7 +364,7 @@
       local.set $t12
       i32.const 0
       local.set $t13
-      i32.const 16
+      i32.const 24 ;; &""
       local.set $t14
       if
         local.get $t11
@@ -501,7 +501,7 @@
       local.set $t12
       i32.const 0
       local.set $t13
-      i32.const 16
+      i32.const 24 ;; &""
       local.set $t14
       if
         local.get $t11

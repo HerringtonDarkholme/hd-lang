@@ -105,7 +105,7 @@
                 local.set $provider0
               end
               local.get $provider0
-              i32.const 1224 ;; &"hd"
+              i32.const 1236 ;; &"hd"
               i32.const 2
               local.get $t1
               i32.load $heap
@@ -721,7 +721,7 @@
                 local.set $provider0
               end
               local.get $provider0
-              i32.const 1176 ;; &"hd"
+              i32.const 1184 ;; &"hd"
               i32.const 2
               local.get $t1
               i32.load $heap

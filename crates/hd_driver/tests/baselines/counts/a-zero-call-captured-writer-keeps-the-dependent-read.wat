@@ -224,7 +224,7 @@
     i32.load $heap offset=4
     local.set $env
     block
-      i32.const 892 ;; &"b"
+      i32.const 900 ;; &"b"
       i32.const 1
       local.set $ctx
       local.set $at
@@ -289,9 +289,9 @@
           i32.load $heap offset=8
           i32.ge_u
           if
-            i32.const 63 ;; &"index-out-of-bounds"
+            i32.const 72 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 82 ;; &"list index out of bounds"
+            i32.const 91 ;; &"list index out of bounds"
             i32.const 24
             i32.const 7
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -543,7 +543,7 @@
     i32.load $heap offset=4
     local.set $env
     block
-      i32.const 893 ;; &"f"
+      i32.const 901 ;; &"f"
       i32.const 1
       local.set $ctx
       local.set $t0
@@ -635,7 +635,7 @@
       local.get $t4
       local.get $change.1
       i32.store $heap offset=8
-      i32.const 894 ;; &"a"
+      i32.const 902 ;; &"a"
       i32.const 1
       local.set $change.1
       local.set $change.0
@@ -803,9 +803,9 @@
       i32.load $heap offset=8
       i32.ge_u
       if
-        i32.const 63 ;; &"index-out-of-bounds"
+        i32.const 72 ;; &"index-out-of-bounds"
         i32.const 19
-        i32.const 82 ;; &"list index out of bounds"
+        i32.const 91 ;; &"list index out of bounds"
         i32.const 24
         i32.const 7
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -907,7 +907,7 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 895 ;; &"e"
+      i32.const 903 ;; &"e"
       i32.const 1
       local.set $change.1
       local.set $h

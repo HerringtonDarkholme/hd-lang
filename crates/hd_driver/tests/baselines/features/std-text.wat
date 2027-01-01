@@ -31,7 +31,7 @@
     local.tee $t0
     global.set $stack
     ;; 19 |     for f in line.split(","):
-    i32.const 501 ;; &","
+    i32.const 510 ;; &","
     i32.load8_u $heap
     local.tee $t1
     local.get $t1

@@ -10,7 +10,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
     ;; 10 |     println(text.lower())
-    i32.const 329 ;; &"AbC_09"
+    i32.const 338 ;; &"AbC_09"
     i32.const 6
     i32.const 0
     call $ascii_case
@@ -28,7 +28,7 @@
       call $rt:release_ref
     end
     ;; 11 |     println(text.upper())
-    i32.const 329 ;; &"AbC_09"
+    i32.const 338 ;; &"AbC_09"
     i32.const 6
     i32.const 1
     call $ascii_case
@@ -96,7 +96,7 @@
             local.get $t1
             local.get $t2
             i32.add
-            i32.const 24
+            i32.const 24 ;; &""
             i32.add
             i64.load $heap
             i64.or
@@ -229,7 +229,7 @@
       return
     end
     local.get $t0
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t6
     if
       local.get $t0

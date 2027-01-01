@@ -350,7 +350,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 540 ;; &"Leaf"
+    i32.const 548 ;; &"Leaf"
     i32.const 4
     call $"read_parsed[Leaf, std.encoding.json.JsonReader]"
     local.set $value.0

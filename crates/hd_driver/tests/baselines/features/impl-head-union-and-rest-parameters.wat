@@ -34,7 +34,7 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 544 ;; &"a"
+      i32.const 552 ;; &"a"
       i32.const 1
       local.set $union.1
       local.set $union.0
@@ -69,13 +69,13 @@
       local.get $t3
       i32.store $heap offset=8
       local.get $t6
-      i32.const 544 ;; &"a"
+      i32.const 552 ;; &"a"
       i32.const 1
       call $"push_in_room[string]"
       i32.const 0
       local.set $t3
       local.get $t6
-      i32.const 545 ;; &"b"
+      i32.const 553 ;; &"b"
       i32.const 1
       call $"push_in_room[string]"
       i32.const 0
@@ -228,7 +228,7 @@
       local.set $t2
       i32.const 0
       local.set $t11
-      i32.const 16
+      i32.const 24 ;; &""
       local.set $t12
       if
         local.get $t1
@@ -295,7 +295,7 @@
       call $write_unsigned_sized
       local.get $rest
       local.get $t3
-      i32.const 546 ;; &" "
+      i32.const 554 ;; &" "
       i32.const 1
       local.set $t1
       local.set $t2

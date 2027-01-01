@@ -63,6 +63,8 @@ enum Name:
 # A function's body and what its code has of it.
 struct Body['a]:
     f: &'a Code
+    # Whether the heap (memory 0) uses 64-bit addresses.
+    wide: bool
     # What the names are that it has numbers for, and the location of the first.
     names: List[Name]
     first: u32
@@ -87,6 +89,7 @@ struct Body['a]:
     frame: Arg
     start: Arg
     size: u32
+    size_arg: Arg
     # Where in them the last slot is.
     place: Arg
 
@@ -189,10 +192,12 @@ pub fn direct(f: &mut Func, names: (usize, usize)) -> Result[void, string]:
     # First comes which name is the first of its stack's three, from 1 on, or 0
     # if it needs no stack.
     stack := u32(f.r.number())
+    wide := f.env.module.memories.first().unwrap_or(false)
     code := restored(&f.r.bytes, f.r.at)
-    inside := places(&code)
+    inside := places(&code, wide)
     let mut b = Body {
         f: &code,
+        wide,
         names: read_names(&mut *f, names),
         first: f.shift,
         stack,
@@ -207,6 +212,7 @@ pub fn direct(f: &mut Func, names: (usize, usize)) -> Result[void, string]:
         frame: .Const(0),
         start: .Const(0),
         size: NO_VALUE,
+        size_arg: .Const(0),
         place: .Const(0),
     }
     if code.op.contains(&Op.Slot):
@@ -220,7 +226,7 @@ pub fn direct(f: &mut Func, names: (usize, usize)) -> Result[void, string]:
         end := if k + 1 < code.blocks.len(): usize(code.blocks[k + 1]) else: code.op.len()
         for i in usize(code.blocks[k])..end:
             # Nothing reads what code gives that never runs.
-            let at: Arg? = if f.dead: .None else: b.placed(&mut *f, i)
+            let at: Arg? = if f.dead || wide: .None else: b.placed(&mut *f, i)
             value := match at:
                 _ if f.dead => Arg.Const(0)
                 _ if b.unread(i) => .Tmp(NO_VALUE)
@@ -311,10 +317,16 @@ impl['a] Body['a]:
     fn open(&mut self, f: &mut Func) -> void:
         self.size = f.temporary()
         f.il.frame(self.size)
+        self.size_arg = if self.wide:
+            f.one(q.I64, ops.EXTUW, .Tmp(self.size))
+        else:
+            .Tmp(self.size)
+        ty := if self.wide: q.I64 else: q.I32
+        cmp := if self.wide: ops.CULTL else: ops.CULTW
         top := self.stack - 1
         let (at, least) = (self.global(f, top), self.global(f, top + 1))
-        left := f.two(q.I32, ops.SUB, at, least)
-        short := f.two(q.I32, ops.CULTW, left, .Tmp(self.size))
+        left := f.two(ty, ops.SUB, at, least)
+        short := f.two(q.I32, cmp, left, self.size_arg)
         let (stop, go) = (f.new_label(), f.new_label())
         f.il.branch(short, stop, go)
         f.label(stop, 0.0)
@@ -324,14 +336,15 @@ impl['a] Body['a]:
         f.il.call(.None, why, &[])
         f.il.stop()
         f.label(go, f.ran)
-        new := f.two(q.I32, ops.SUB, at, .Tmp(self.size))
+        new := f.two(ty, ops.SUB, at, self.size_arg)
         self.set_global(f, top, new)
-        self.start = f.one(q.I64, ops.EXTUW, new)
+        self.start = if self.wide: new else: f.one(q.I64, ops.EXTUW, new)
         self.frame = f.two(q.I64, ops.ADD, f.heap, self.start)
 
     # Gives them back.
     fn close(&self, f: &mut Func) -> void:
-        old := f.two(q.I32, ops.ADD, self.start, .Tmp(self.size))
+        ty := if self.wide: q.I64 else: q.I32
+        old := f.two(ty, ops.ADD, self.start, self.size_arg)
         self.set_global(f, self.stack - 1, old)
 
     # Where a variable of an instance's is, as `Name.Global` says.
@@ -345,11 +358,11 @@ impl['a] Body['a]:
 
     fn global(&self, f: &mut Func, name: u32) -> Arg:
         from := self.place_of(f, name)
-        f.load(q.I32, ops.LOAD, from)
+        f.load(if self.wide: q.I64 else: q.I32, ops.LOAD, from)
 
     fn set_global(&self, f: &mut Func, name: u32, value: Arg) -> void:
         to := self.place_of(f, name)
-        f.il.store(ops.STOREW, value, to)
+        f.il.store(if self.wide: ops.STOREL else: ops.STOREW, value, to)
 
     fn function(&self, name: u64) -> usize:
         let .Func(index) = self.names[usize(name)] else:
@@ -433,7 +446,11 @@ impl['a] Body['a]:
                     _ => panic("a function is no value")
             .SetNamed =>
                 to := self.place_of(f, u32(imm))
-                f.il.store(store(of, if of == .I64 || of == .F64: 8 else: 4), a, to)
+                f.il.store(
+                    store(of, if of == .I64 || of == .F64 || of == .Ptr: 8 else: 4),
+                    a,
+                    to,
+                )
                 none
             .Symbol => self.address(f, u32(imm))
             .Get => f.one(given, ops.COPY, .Tmp(self.vars + u32(imm)))
@@ -449,7 +466,8 @@ impl['a] Body['a]:
                             at := self.place(f, code.args[from])
                             f.il.one(self.places + x, q.I64, ops.COPY, at)
                 none
-            .Offset if of_place(code, i).is_some() => self.place(f, of_place(code, i).unwrap_or(0))
+            .Offset if !self.wide && of_place(code, i).is_some() =>
+                self.place(f, of_place(code, i).unwrap_or(0))
             .SignOf =>
                 f.one(given, if code.size[i] == 1: ops.EXTSB else: ops.EXTSH, a)
             .IntOfS =>

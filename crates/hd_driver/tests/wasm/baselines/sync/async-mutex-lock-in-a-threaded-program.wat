@@ -812,7 +812,7 @@
                 end
                 br_table 1 2 0
               end
-              i32.const 812 ;; &vtable[main#1]
+              i32.const 820 ;; &vtable[main#1]
               local.set $result.1
             end
             block
@@ -1026,7 +1026,7 @@
           call $unsigned_width
           local.tee $provider0.vtable
           local.tee $result.1
-          i32.const 16
+          i32.const 48 ;; &""
           local.set $provider0
           if
             local.get $result.1
@@ -1050,7 +1050,7 @@
               i32.wrap_i64
               i32.const 255
               i32.and
-              i32.const 48
+              i32.const 48 ;; &""
               i32.add
               i32.store8 $heap
               local.get $extra

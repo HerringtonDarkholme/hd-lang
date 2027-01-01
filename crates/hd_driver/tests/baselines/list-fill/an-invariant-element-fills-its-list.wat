@@ -391,7 +391,7 @@
     i32.add
     local.tee $block
     local.tee $t1
-    i32.const 520 ;; &"a"
+    i32.const 529 ;; &"a"
     i32.store $heap
     local.get $t1
     i32.const 1
@@ -400,7 +400,7 @@
     i32.const 8
     i32.add
     local.tee $t1
-    i32.const 521 ;; &"b"
+    i32.const 530 ;; &"b"
     i32.store $heap
     local.get $t1
     i32.const 1
@@ -409,7 +409,7 @@
     i32.const 16
     i32.add
     local.tee $t1
-    i32.const 522 ;; &"c"
+    i32.const 531 ;; &"c"
     i32.store $heap
     local.get $t1
     i32.const 1

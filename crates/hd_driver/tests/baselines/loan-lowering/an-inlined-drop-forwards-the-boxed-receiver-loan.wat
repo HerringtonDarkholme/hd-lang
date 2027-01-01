@@ -74,7 +74,7 @@
       local.get $initial.seed
       i64.store $heap offset=8
       local.get $t1
-      i32.const 680 ;; &"present"
+      i32.const 692 ;; &"present"
       i32.const 7
       i64.const 3
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
@@ -314,7 +314,7 @@
         unreachable
       end
       local.get $initial.used
-      i32.const 664 ;; &bytes[8]
+      i32.const 676 ;; &bytes[8]
       local.set $initial.size
       local.get $initial.size
       call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]"
@@ -338,7 +338,7 @@
         unreachable
       end
       local.get $initial.used
-      i32.const 672 ;; &bytes[8]
+      i32.const 684 ;; &bytes[8]
       local.set $initial.size
       local.get $initial.size
       call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]"
@@ -2097,7 +2097,7 @@
       local.get $self'1
       i32.load $heap offset=4
       local.set $self'1
-      i32.const 687 ;; &"other"
+      i32.const 699 ;; &"other"
       i32.const 5
       local.set $key.1
       local.set $key.0
@@ -3985,7 +3985,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1082 ;; &"present"
+    i32.const 1098 ;; &"present"
     i32.const 7
     i64.const 3
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
@@ -4144,7 +4144,7 @@
       unreachable
     end
     local.get $t8
-    i32.const 984 ;; &bytes[8]
+    i32.const 1000 ;; &bytes[8]
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]"
     i64.load $heap
     local.get $provider0
@@ -4162,7 +4162,7 @@
       unreachable
     end
     local.get $t8
-    i32.const 992 ;; &bytes[8]
+    i32.const 1008 ;; &bytes[8]
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]"
     i64.load $heap
     local.get $provider0
@@ -5525,7 +5525,7 @@
       i64.const 0
       i64.store $heap
       local.get $t0
-      i32.const 1089 ;; &"other"
+      i32.const 1105 ;; &"other"
       i32.store $heap offset=8
       local.get $t0
       i32.const 5

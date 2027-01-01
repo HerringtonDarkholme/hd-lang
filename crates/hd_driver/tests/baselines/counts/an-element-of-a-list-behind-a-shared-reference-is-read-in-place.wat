@@ -57,14 +57,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 24 ;; &""
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 24 ;; &""
     i32.sub
     local.tee $t0
     global.set $stack
@@ -134,11 +134,11 @@
     i32.load $heap offset=4
     i32.load8_u $heap
     if (result i32)
-      i32.const 518 ;; &"true"
+      i32.const 527 ;; &"true"
       local.set $block'2
       i32.const 4
     else
-      i32.const 522 ;; &"false"
+      i32.const 531 ;; &"false"
       local.set $block'2
       i32.const 5
     end
@@ -156,11 +156,11 @@
     i32.load $heap
     i32.load8_u $heap
     if (result i32)
-      i32.const 518 ;; &"true"
+      i32.const 527 ;; &"true"
       local.set $t2
       i32.const 4
     else
-      i32.const 522 ;; &"false"
+      i32.const 531 ;; &"false"
       local.set $t2
       i32.const 5
     end
@@ -182,11 +182,11 @@
     i32.const 1
     call $rt:release_spilled
     if (result i32)
-      i32.const 518 ;; &"true"
+      i32.const 527 ;; &"true"
       local.set $block'1
       i32.const 4
     else
-      i32.const 522 ;; &"false"
+      i32.const 531 ;; &"false"
       local.set $block'1
       i32.const 5
     end
@@ -204,7 +204,7 @@
     local.get $t4
     i32.add
     local.tee $t8
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t9
     if
       local.get $t8
@@ -323,22 +323,22 @@
     local.set $block'1
     ;; 44 |     println("$before_swap $before_store")
     if (result i32)
-      i32.const 518 ;; &"true"
+      i32.const 527 ;; &"true"
       local.set $block'2
       i32.const 4
     else
-      i32.const 522 ;; &"false"
+      i32.const 531 ;; &"false"
       local.set $block'2
       i32.const 5
     end
     local.set $t1
     local.get $block'1
     if (result i32)
-      i32.const 518 ;; &"true"
+      i32.const 527 ;; &"true"
       local.set $block'1
       i32.const 4
     else
-      i32.const 522 ;; &"false"
+      i32.const 531 ;; &"false"
       local.set $block'1
       i32.const 5
     end
@@ -350,7 +350,7 @@
     local.get $t2
     i32.add
     local.tee $t4
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t5
     if
       local.get $t4
@@ -388,7 +388,7 @@
       call $rt:release_known
     end
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     global.set $stack
   )

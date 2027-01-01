@@ -31,7 +31,7 @@
     ;; 12 |     pairs := text.split(",").map(fn(s): Pair { name: s, note: s }).collect::[List[Pair]]()
     local.get $text.0
     local.get $text.1
-    i32.const 533 ;; &","
+    i32.const 549 ;; &","
     i32.load8_u $heap
     local.tee $text.0
     local.get $text.0

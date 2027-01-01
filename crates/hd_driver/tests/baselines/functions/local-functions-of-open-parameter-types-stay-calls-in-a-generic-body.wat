@@ -97,7 +97,7 @@
     local.get $t3
     i32.add
     local.tee $t15
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t16
     if
       local.get $t15
@@ -383,7 +383,7 @@
       call $rt:release_known
     end
     ;; 56 |     println("${held("a")} ${literal("b")}")
-    i32.const 625 ;; &"a"
+    i32.const 633 ;; &"a"
     i32.const 1
     i32.const 3
     i32.const 0

@@ -123,7 +123,7 @@
                 i32.const 0
                 local.set $entry.name.1
               else
-                i32.const 376 ;; &"x"
+                i32.const 385 ;; &"x"
                 i32.const 1
                 local.set $entries.buffer.capacity
                 local.set $entries.len
@@ -162,7 +162,7 @@
               local.set $entry.path.0
               i32.const 0
               local.set $entry.path.1
-              i32.const 16 ;; &""
+              i32.const 384 ;; &""
               i32.const 0
               local.get $entries.len
               local.get $entries.buffer.capacity

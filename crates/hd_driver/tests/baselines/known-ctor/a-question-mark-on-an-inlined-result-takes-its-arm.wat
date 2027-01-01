@@ -42,7 +42,7 @@
       local.get $width
       i32.add
       local.tee $t0
-      i32.const 16
+      i32.const 24 ;; &""
       local.set $t1
       if
         local.get $t0
@@ -665,7 +665,7 @@
     if
     ;; 34 |         return .Err("big")
       i32.const 1
-      i32.const 388 ;; &"big"
+      i32.const 397 ;; &"big"
       i32.const 3
       i64.const 3
       return
@@ -829,7 +829,7 @@
       i32.add
       local.tee $r.0
       local.tee $t0
-      i32.const 16
+      i32.const 24 ;; &""
       local.set $destination
       if
         local.get $t0
@@ -893,7 +893,7 @@
       local.get $t0
       return
     end
-    i32.const 391 ;; &"none"
+    i32.const 400 ;; &"none"
     i32.const 4
   )
   (func $shown (param $r.0 i32) (param $r.1 i32) (param $r.2 i32) (param $r.3 i64) (result i32 i32) (local $value'1 i64) (local $value'2 i64) (local $destination i32)
@@ -928,7 +928,7 @@
       local.get $r.1
       i32.add
       local.tee $r.2
-      i32.const 16
+      i32.const 24 ;; &""
       local.set $r.0
       if
         local.get $r.2

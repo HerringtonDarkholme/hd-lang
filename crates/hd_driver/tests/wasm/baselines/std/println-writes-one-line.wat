@@ -105,7 +105,7 @@
       local.set $t3
       local.get $t2
       if
-        i32.const 16 ;; &"println: write_sync returned .Err(ConsoleError)"
+        i32.const 25 ;; &"println: write_sync returned .Err(ConsoleError)"
         i32.const 47
         i32.const 0
         call_indirect $table0 (param i32 i32)

@@ -113,7 +113,7 @@
   (func $second (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t4 i32) (local $t5 i32)
     ;; 48 |     "second-" + "y".repeat(40)
     block
-      i32.const 611 ;; &"y"
+      i32.const 620 ;; &"y"
       i32.const 1
       i32.const 40
       call $"impl string.repeat"
@@ -291,7 +291,7 @@
       i32.eqz
       if
     ;; 85 |         panic("the reference read another value than its original")
-        i32.const 619 ;; &"the reference read another value than its original"
+        i32.const 628 ;; &"the reference read another value than its original"
         i32.const 50
         i32.const 1
         call_indirect $table0 (param i32 i32)
@@ -299,7 +299,7 @@
     ;; 84 |     if seen != orig():
       end
     ;; 86 |     println("ok")
-      i32.const 669 ;; &"ok"
+      i32.const 678 ;; &"ok"
       i32.const 2
       local.get $provider0
       local.get $provider0.vtable
@@ -516,7 +516,7 @@
               local.get $self.inclusive
               i32.add
               local.set $self.inclusive
-              i32.const 671 ;; &"j"
+              i32.const 680 ;; &"j"
               i32.const 1
               local.get $self.inclusive
               call $"impl string.repeat"
@@ -638,7 +638,7 @@
   (func $fresh (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t4 i32)
     ;; 51 |     "w-" + "x".repeat(40)
     block
-      i32.const 672 ;; &"x"
+      i32.const 681 ;; &"x"
       i32.const 1
       i32.const 40
       call $"impl string.repeat"
@@ -774,7 +774,7 @@
       call $"impl Slots.get_ref"
       i32.const 0
       local.set $seen.1
-      i32.const 675 ;; &"slot"
+      i32.const 684 ;; &"slot"
       i32.const 4
       call $"impl[T] T?.expect[&string]"
       call $hold_ref
@@ -1045,7 +1045,7 @@
   (func $orig (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t4 i32) (local $t5 i32)
     ;; 45 |     "orig-" + "z".repeat(40)
     block
-      i32.const 679 ;; &"z"
+      i32.const 688 ;; &"z"
       i32.const 1
       i32.const 40
       call $"impl string.repeat"

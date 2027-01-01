@@ -116,13 +116,13 @@
       local.get $t2
       i32.store $heap offset=8
       local.get $t6
-      i32.const 544 ;; &"ab"
+      i32.const 552 ;; &"ab"
       i32.const 2
       call $"push_in_room[string]"
       i32.const 0
       local.set $t2
       local.get $t6
-      i32.const 546 ;; &"c"
+      i32.const 554 ;; &"c"
       i32.const 1
       call $"push_in_room[string]"
       i32.const 0
@@ -175,7 +175,7 @@
       i32.load $heap offset=8
       local.set $t3
       local.set $t4
-      i32.const 504 ;; &vtable[nothing#adapter]
+      i32.const 512 ;; &vtable[nothing#adapter]
       local.set $t6
       local.get $t4
       local.get $t3
@@ -256,7 +256,7 @@
       call $"impl StringBuilder.room_unsigned"
       local.get $t15
       local.get $t4
-      i32.const 547 ;; &" "
+      i32.const 555 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t15
@@ -266,7 +266,7 @@
       call $"impl StringBuilder.room_unsigned"
       local.get $t15
       local.get $t8
-      i32.const 547 ;; &" "
+      i32.const 555 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t15
@@ -949,7 +949,7 @@
                   local.get $self'3
                   i32.const 0
                   local.set $self'3
-                  i32.const 520
+                  i32.const 528
                   local.set $self'3
                   local.set $self'1
                   br 1
@@ -1500,7 +1500,7 @@
     local.tee $remaining'1
     call $unsigned_width
     local.set $block'1
-    i32.const 24
+    i32.const 24 ;; &""
     call $alloc
     local.tee $block'2
     i32.const 1
@@ -1513,7 +1513,7 @@
     i32.add
     local.tee $block'2
     local.tee $block'3
-    i32.const 464 ;; &"ab"
+    i32.const 472 ;; &"ab"
     i32.store $heap
     local.get $block'3
     i32.const 2
@@ -1522,7 +1522,7 @@
     i32.const 8
     i32.add
     local.tee $block'3
-    i32.const 466 ;; &"c"
+    i32.const 474 ;; &"c"
     i32.store $heap
     local.get $block'3
     i32.const 1
@@ -1552,7 +1552,7 @@
     local.get $block'3
     i32.const 1
     i32.const 1
-    i32.const 460 ;; &vtable[nothing#adapter]
+    i32.const 468 ;; &vtable[nothing#adapter]
     call $after_call
     i64.extend_i32_s
     local.tee $value'1
@@ -1590,7 +1590,7 @@
     local.get $block'3
     i32.add
     local.tee $t3
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t4
     if
       local.get $t3
@@ -2013,7 +2013,7 @@
     local.tee $remaining'1
     call $unsigned_width
     local.set $block'1
-    i32.const 24
+    i32.const 24 ;; &""
     call $allocate
     local.tee $block'2
     i32.const 1
@@ -2026,7 +2026,7 @@
     i32.add
     local.tee $block'2
     local.tee $block'3
-    i32.const 944 ;; &"ab"
+    i32.const 952 ;; &"ab"
     i32.store $heap
     local.get $block'3
     i32.const 2
@@ -2035,7 +2035,7 @@
     i32.const 8
     i32.add
     local.tee $block'3
-    i32.const 946 ;; &"c"
+    i32.const 954 ;; &"c"
     i32.store $heap
     local.get $block'3
     i32.const 1
@@ -2065,7 +2065,7 @@
     local.get $block'3
     i32.const 1
     i32.const 1
-    i32.const 940 ;; &vtable[nothing#adapter]
+    i32.const 948 ;; &vtable[nothing#adapter]
     call $after_call
     i64.extend_i32_s
     local.tee $value'1
@@ -2103,7 +2103,7 @@
     local.get $block'3
     i32.add
     local.tee $t3
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t4
     if
       local.get $t3

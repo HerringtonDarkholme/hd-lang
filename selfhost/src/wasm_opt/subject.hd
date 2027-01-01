@@ -280,6 +280,7 @@ impl Link:
                 .Helper(.ReleaseKnown) => "-"
                 .Helper(.ReleaseRef) => "m"
                 .Helper(.ReleaseDrain) => "m"
+                .Helper(.ReleasePush) => "m"
                 .Helper(.Panic(_)) => "!"
                 .Helper(.PanicStr) => "!"
                 .Helper(.PanicWith) => "!"

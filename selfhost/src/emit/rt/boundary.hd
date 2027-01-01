@@ -16,7 +16,7 @@
 ## address and its decoder the address to fill, each part at its offset.
 ##
 ## Cost: linear in the value's bytes; no value is copied twice.
-use pkg.emit.code.{EMPTY_STRING, F32, F64, I32, I64}
+use pkg.emit.code.{F32, F64, I32, I64}
 use pkg.emit.discr
 use pkg.emit.layout.{Flat, HEADER, Is, Leaf}
 use pkg.emit.rt.count.{count, counts}
@@ -644,7 +644,7 @@ impl['a] Codec['a]:
 
     fn dec_text(&mut self) -> List[u32]:
         n := self.read_length()
-        text := self.starts(self.size(u64(EMPTY_STRING)))
+        text := self.starts(self.text(&""))
         after := self.when(n)
         made := self.ask(.Str, &[self.widen(n)], self.reference())
         self.set(text, made)

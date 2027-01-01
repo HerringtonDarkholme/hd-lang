@@ -41,7 +41,7 @@
       i32.or
       i32.store $heap offset=12
     end
-    i32.const 588 ;; &"offline"
+    i32.const 600 ;; &"offline"
     i32.const 7
     local.get $frame
     if
@@ -1052,7 +1052,7 @@
     local.get $frame
     if
       local.get $frame
-      i32.const 24
+      i32.const 24 ;; &""
       i32.add
       local.set $t1
     else
@@ -1091,7 +1091,7 @@
     ;; 10 |     result := apply!(fallback(other, ())):
             local.set $t4
     ;; 11 |         let failed: Result[i32, string] = .Err("offline")
-            i32.const 548 ;; &vtable[main#2]
+            i32.const 560 ;; &vtable[main#2]
             local.set $base
     ;; 8 |     let base: i32 = 40
           end
@@ -1141,7 +1141,7 @@
                   call $rt:frame_ensure'2
                   drop
                   local.tee $frame
-                  i32.const 24
+                  i32.const 24 ;; &""
                   i32.add
                   local.set $t1
                   local.get $frame
@@ -1150,7 +1150,7 @@
                   local.get $frame
                   local.get $frame
                   i32.load $heap offset=12
-                  i32.const 24
+                  i32.const 24 ;; &""
                   i32.or
                   i32.store $heap offset=12
                   br 2
@@ -1256,7 +1256,7 @@
           i32.add
           local.tee $base
           local.tee $provider0.vtable
-          i32.const 16
+          i32.const 24 ;; &""
           local.set $provider0
           if
             local.get $provider0.vtable

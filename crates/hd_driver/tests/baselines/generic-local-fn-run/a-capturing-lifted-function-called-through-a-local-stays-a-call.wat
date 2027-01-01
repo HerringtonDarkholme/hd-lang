@@ -60,7 +60,7 @@
     i32.add
     local.tee $block
     local.tee $t0
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $destination
     if
       local.get $t0
