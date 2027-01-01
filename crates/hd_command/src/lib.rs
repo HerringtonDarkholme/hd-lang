@@ -506,9 +506,9 @@ pub(crate) fn default_jobs() -> usize {
         .and_then(|v| v.parse::<usize>().ok())
         .filter(|n| *n >= 1)
         .unwrap_or_else(|| {
-            let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
             // Read once: later this command's own threads run too.
             static BUSY: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+            let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
             let busy = *BUSY.get_or_init(busy_cores);
             free_cores(u32::try_from(cores).unwrap_or(u32::MAX), busy)
         })
