@@ -138,8 +138,8 @@ information. Work that correctness needs is never skipped to meet it.
 The crates, their roles and their layers are in
 [ARCHITECTURE.md](ARCHITECTURE.md); each crate's direct dependencies are
 in its `Cargo.toml`. The compiler proper is hd (`selfhost/`),
-so the Rust crates are its hosts and its driver: `hd_base` is the leaf,
-`hd_driver` runs the stages, and the engines and commands are above it.
+so the Rust crates are its hosts: `hd_base` is the leaf,
+`hd_driver` gives the driver in hd its sources, store and threads, and the engines and commands are above it.
 
 ### 2.2 Rules
 

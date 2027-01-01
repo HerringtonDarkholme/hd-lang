@@ -557,6 +557,7 @@ std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [u8]
 std/collections.list/impl[T] List[T].extend#0 [u8, List[u8]]
 std/rt.entry/host_provider#0 [std.fs.File]
 std/collections.list/impl ByteBuffer for List[u8].take_text#0
+std/rt.alloc/retain_known#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0

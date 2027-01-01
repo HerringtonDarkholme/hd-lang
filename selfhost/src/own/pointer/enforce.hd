@@ -13,10 +13,11 @@
 ## An access that needs no check keeps its row, with the reason. An instance
 ## that reaches no type that a loan may hold has no rows.
 ##
-## Cost: the crossings and the loans once, and a sort where a loan's site is
-## no access.
+## Cost: the crossings and the loans once, a sort where a loan's site is no
+## access, and what [`at_once`](pkg.own.pointer.at_once.run) reads.
 use std.collections.Set
 use std.ops.Fn
+use pkg.own.pointer.at_once
 use pkg.own.pointer.decide.WHOLE_STEP
 use pkg.tir.enforced.{Activation, Crossing, Enforced, Hold, Key, Kind, Loan, Needs, Reach, Why}
 use pkg.own.pointer.facts.{Access, READ_STEP, ROOT_STEP}
@@ -24,7 +25,7 @@ use pkg.own.pointer.found.Found
 use pkg.own.pointer.loans.Loan as Site
 use pkg.tir.body.{Body, word}
 use pkg.tir.tag.{READ, REF}
-use pkg.tir.topo.view
+use pkg.tir.topo.{Topology, view}
 use pkg.types.intern.NONE
 
 ## The shared loans at which the state of an object counts no more itself
@@ -56,9 +57,13 @@ struct Enforce['t]:
     # Per loan of `found`, the hold and the crossing of what it lends, which
     # alone may be exclusive.
     lent: List[(u32, u32)]
+    # Per activation of `out` the `LoanBegin` of its loan.
+    begins: List[u32] = []
 
+## `topo` is that of `b`; one of no body does where `found` has no activation.
 pub fn enforce(
     b: &Body,
+    topo: &Topology,
     found: &Found,
     answers: &Answers,
     object: impl Fn(u32) -> bool,
@@ -101,6 +106,7 @@ pub fn enforce(
                 Loan { begin: g.begin, first, last: first + 1, from: g.from, to: g.to },
             )
     e.out.loans.sort_by_key(fn(l: &Loan) -> u32: l.begin)
+    _ := at_once.run(b, topo, &e.begins, &mut e.out)
     e.cancels()
     e.number_keys()
     e.out
@@ -267,6 +273,7 @@ impl['t] Enforce['t]:
             l := &self.found.loans[usize(k)]
             if hold != NONE:
                 self.out.activations.push(Activation { at, crossing, hold })
+                self.begins.push(l.begin)
                 continue
             # The check of a loan that is not kept was a write's, unless the
             # call of an inlined receiver checks it here.
@@ -274,6 +281,7 @@ impl['t] Enforce['t]:
                 continue
             if self.out.crossings[usize(crossing)].needs.any():
                 self.out.activations.push(Activation { at, crossing, hold })
+                self.begins.push(l.begin)
 
     # The loans that each suspension may hold. Cost: a sort of the loans, and
     # the rows it makes.
@@ -331,6 +339,7 @@ tests:
     use pkg.own.pointer.cases.{OBJECT, begin, close, field_of, nest, read, write}
     use pkg.own.pointer.enforce_cases.{case, exclusive, two_phase}
     use pkg.tir.body.{LOAN_EXCL, REF_MUT}
+    use pkg.tir.topo.topology
 
     fn needs(plan: &Enforced) -> List[Needs]:
         [for c in &plan.crossings => c.needs]
@@ -379,7 +388,7 @@ tests:
         let mut c = two_phase(false)
         let mut found = c.found.clone()
         found.loans[0].inlined = true
-        checked := enforce(&c.body, &found, &c.answers, fn(_def): false)
+        checked := enforce(&c.body, &topology(&c.body), &found, &c.answers, fn(_def): false)
         assert_equal(needs(&checked)[0], .NoExclusive)
         assert_equal([for a in &checked.activations => (a.crossing, a.hold)], [(0, NONE)])
 

@@ -84,11 +84,13 @@ fn main() {
         || std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some()
         || std::env::var("HD_NATIVE_STAGES").as_deref() == Ok("0")
     {
+        println!("cargo::metadata=held=");
         return;
     }
     let mut hashes = String::from(
         "pub(crate) fn stage_hash(made: super::Made) -> hd_base::Hash128 { match made {\n",
     );
+    let mut held_meta = Vec::with_capacity(STAGES.len());
     let variants = ["Front", "Opt", "Code", "HostAbi", "Cache"];
     let stages: [(&str, _); STAGES.len()] = std::array::from_fn(|i| {
         let (stage, parts) = STAGES[i];
@@ -100,16 +102,18 @@ fn main() {
                 module.display()
             )
         });
+        let digest = hd_base::hash128(&wasm);
+        held_meta.push(format!("{stage}:{:032x}", digest.0));
         let _ = writeln!(
             hashes,
             "    super::Made::{} => hd_base::Hash128(0x{:032x}),",
-            variants[i],
-            hd_base::hash128(&wasm).0
+            variants[i], digest.0
         );
         let sources = translate::translate(stage, &wasm, parts)
             .unwrap_or_else(|why| panic!("hd's {stage} stage has no Rust form: {why}"));
         (stage, sources)
     });
+    println!("cargo::metadata=held={}", held_meta.join(","));
     hashes.push_str("} }\n");
     std::fs::write(
         std::path::Path::new(&variable("OUT_DIR")).join("stage_hashes.rs"),

@@ -71,13 +71,17 @@ pub fn main() -> void $ Console:
     let mut items = [Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }]
     shared := items.clone()
     element(&mut items, 0)
+> app/main/main
+>   retain app.main.Item [batches, depots] (stored)
+>   release app.main.Item [batches, depots] (last use)
     through_reference(&mut items[0])
     let mut o = Outer { item: Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }, tag: "t" }
     field(&mut o)
     replaced(&mut items[0])
     call_between(&mut items, 0)
     println(used_after(&mut items, 0) + o.item.r + shared[0].r + local_part())
-> app/main/main
+>   retain app.main.Item [batches, depots] (stored)
+>   release app.main.Item [batches, depots] (last use)
 >   release List[app.main.Item] (last use)
 >   release app.main.Outer [item.batches, item.depots, tag.0] (last use)
 >   release Map[string, i64] (last use)

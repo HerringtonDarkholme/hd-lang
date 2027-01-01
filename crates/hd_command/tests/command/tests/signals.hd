@@ -39,7 +39,7 @@ fn handles!(
     engine: string,
     more: List[string],
 ) -> void $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
-    unix()
+    unix("it has no signals")
     at := place!("signals", [("main.hd", program!("signals/program.hd"))])
     # cost: one run for each pair of a wait and a signal.
     for (kind, signal, handled) in [
@@ -78,7 +78,7 @@ fn ends!(
     engine: string,
     signal: string,
 ) -> void $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
-    unix()
+    unix("it has no signals")
     # cost: three runs.
     for (what, child) in [("waiting", "-"), ("computing", "-"), ("child", "sleep")]:
         at := place!(what, [("main.hd", program!("interrupt_signal/$what.hd"))])
@@ -111,7 +111,7 @@ it("ends by a termination on `native`", timeout=5minutes):
 # waits of its kind. Once a test's only wait is cancelled, the same signal
 # takes its default action and ends the test host.
 fn waits!(engine: string) -> void $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
-    unix()
+    unix("it has no signals")
     at := place!(
         "waits",
         [
@@ -144,7 +144,7 @@ it("completes the waits of a signal's kind in a test on `native`", timeout=2minu
 # completes and the test passes; with no wait of its kind, the signal's default
 # action ends `hd test`.
 fn hears!(engine: string) -> void $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
-    unix()
+    unix("it has no signals")
     # cost: two runs.
     for (file, heard) in [("hd_waits", true), ("hd_unhandled", false)]:
         at := place!(

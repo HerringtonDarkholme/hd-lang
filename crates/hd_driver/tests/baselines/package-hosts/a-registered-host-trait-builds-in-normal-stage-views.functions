@@ -2,7 +2,6 @@
 == @build: dev
 std/rt.alloc/release_acyclic#0
 std/rt.alloc/unlink#0
-std/rt.alloc/retain#0
 std/rt.alloc/free_block#0
 rt:hd:pkg:ad3fdf7322e7708c2cc2a1db8c02f968/read
 rt:panic_with
@@ -15,6 +14,7 @@ rt:panic#0
 rt:to_buf
 rt:panic#1
 rt:panic#2
+rt:entry_poll
 rt:release_drain
 rt:memory_fill/0/0
 rt:memory_copy/0/1
@@ -94,10 +94,10 @@ rt:release_known
 rt:panic#0
 rt:panic_with
 rt:release_ref
+rt:retain_known
 rt:panic#1
 rt:panic#2
 rt:str
-rt:retain_known
 rt:entry_init
 rt:checked_poll
 rt:dec

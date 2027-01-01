@@ -245,6 +245,10 @@ impl Run {
         if self.durable {
             runner = runner.isolating_steps();
         }
+        let _span = hd_base::trace::span("case", || {
+            let slug = case.test.snapshot.as_ref().map_or("", |s| &s.slug);
+            format!("{} {slug}", case.name)
+        });
         hd_host::testing::execute_case(&case.test, &mut runner, property, &mut done)
     }
 }

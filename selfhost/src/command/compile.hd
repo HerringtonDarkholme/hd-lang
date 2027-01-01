@@ -403,6 +403,10 @@ pub struct Image:
     pub epochs: bool = false
     ## Where the last one may be. It is taken when it is of the same inputs.
     pub there: string? = .None
+    ## When building a standalone executable, the digest of its baked runtime
+    ## configuration (program name, resolved limits, and consent), so a grant
+    ## edit invalidates the existing executable.
+    pub config_key: Hash128? = .None
 
 ## A module that the compiler keeps, and what it says of itself.
 pub struct Module:
@@ -418,6 +422,9 @@ pub struct Module:
     pub text: string? = .None
     ## The C tables of [`How.c_tables`]; none of a module that was there.
     pub c_tables: CTables? = .None
+    ## The baked standalone config digest read from an existing standalone
+    ## executable (`asked/build.rs`), when reused via `Image.there`.
+    pub config_key: Hash128? = .None
 
 ## The C-bound host traits of a package: each its path and its library, and
 ## their tables in that order.
@@ -488,6 +495,9 @@ pub fn module!(
         .Some(image) =>
             w.u8(1)
             w.u8(if image.epochs: 1 else: 0)
+            w.u8(if image.config_key.is_some(): 1 else: 0)
+            for key in image.config_key:
+                w.hash(key)
             put_text(&mut w, image.there)
         .None =>
             w.u8(0)
@@ -509,12 +519,14 @@ fn read_module(r: &mut Reader) -> Result[Module, string]:
     said := read_said(r)
     text := read_text(r)
     c_tables := read_c_tables(r)
+    let config_key: Hash128? = if r.u8() == 1: .Some(r.hash()) else: .None
     number := r.u64()
     .Ok(
         Module {
             ...module_of(number, image, said.map_err(fault_of)?),
             text,
             c_tables: c_tables.transpose()?,
+            config_key,
         },
     )
 
@@ -579,6 +591,33 @@ pub fn native!(module: u64, epochs: bool, path: string) -> Result[void, string] 
     w.u64(module)
     w.u8(if epochs: 1 else: 0)
     w.str(path)
+    asked!(w, fn(_r): ())
+
+## Packages `module` into a standalone native executable at `path`, baking
+## `program`, `config_key`, `limits`, `consent`, optional precomputed
+## `cli.cap.total.refuse` refusal message, and resolved C-provider libraries;
+## the module's number then means the embedded image.
+pub fn executable!(
+    module: u64,
+    epochs: bool,
+    path: string,
+    program: string,
+    config_key: Hash128,
+    limits: &Limits,
+    consent: &Consent,
+    denied_message: string?,
+    libraries: &List[Library],
+) -> Result[void, string] $ Launcher:
+    let mut w = job("executable")
+    w.u64(module)
+    w.u8(if epochs: 1 else: 0)
+    w.str(path)
+    w.str(program)
+    w.hash(config_key)
+    limits.write(&mut w)
+    consent.write(&mut w)
+    put_text(&mut w, denied_message)
+    put_libraries(&mut w, libraries)
     asked!(w, fn(_r): ())
 
 ## What a file that should hold a module of `hd build` holds.

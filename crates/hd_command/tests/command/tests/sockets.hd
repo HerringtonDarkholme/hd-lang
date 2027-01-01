@@ -33,8 +33,7 @@ it("waits on sockets and gives up on them", timeout=2minutes):
     runs!("sockets", "Http = [\"127.0.0.1\"]\nNet = [\"127.0.0.1\"]\n")
 
 it("holds sockets to their grants and bounds", timeout=2minutes):
-    # Windows refuses a connection that finds a full queue.
-    unix()
+    unix("it refuses a connection that finds a full queue")
     runs!("net", "Net = [\"127.0.0.1\", \"[::1]:9\"]\nProcess = [\"node\"]\n")
 
 it("reads answers and follows redirects", timeout=4minutes):

@@ -10,7 +10,7 @@ fn missing<T>() -> Result<T, String> {
 }
 
 pub(crate) fn run(
-    _image: hd_run::artifact::Image<'_>,
+    _module: &crate::asked::build::Module,
     _host: &HostSetup,
     _c: &[crate::node::CLibrary],
     _sampling: Option<&std::path::Path>,
@@ -25,6 +25,27 @@ pub(crate) fn worker_stack() -> usize {
 }
 
 pub(crate) fn native_key(_epochs: bool) -> Result<hd_base::Hash128, String> {
+    missing()
+}
+pub(crate) fn standalone_key() -> Result<hd_base::Hash128, String> {
+    missing()
+}
+pub(crate) fn open_standalone(_path: &std::path::Path) -> Result<hd_run::artifact::Native, String> {
+    missing()
+}
+pub(crate) fn open_standalone_keys(
+    _path: &std::path::Path,
+) -> Result<(hd_run::artifact::Native, hd_base::Hash128, hd_base::Hash128), String> {
+    missing()
+}
+pub(crate) fn package_standalone(
+    _native_bytes: &[u8],
+    _program: String,
+    _grants: hd_run::Grants,
+    _config_key: hd_base::Hash128,
+    _denied_message: Option<String>,
+    _c: &[crate::node::CLibrary],
+) -> Result<Vec<u8>, String> {
     missing()
 }
 pub(crate) fn precompile_reusing(

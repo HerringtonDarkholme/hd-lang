@@ -1,10 +1,10 @@
 //! The stages in a test process, each in a Node process (`node` on PATH)
-//! which its first job starts: the `lex` stage for `hd_base::syntax::names`,
-//! the front, optimizer and code stages for the driver
-//! (`hd_driver::selfhost::embedded`, which runs them in process when it is
-//! built with `native`), the host bindings' generators, the ABI model's program,
-//! the one that prints a body and the runners of the stage cases and of the
-//! conformance suite.
+//! which its first job starts: the `driver` stage for `hd_driver` and
+//! `hd_base::syntax::names`, the front, optimizer and code stages for the
+//! driver (`hd_driver::selfhost::embedded`, which runs them in process when it
+//! is built with `native`), the host bindings' generators, the ABI model's
+//! program, the one that prints a body and the runners of the stage cases and
+//! of the conformance suite.
 //!
 //! Each stage is verified against `hd-stages.manifest` (`StageDir::dev`) and
 //! copied once to an immutable hash-named file in `$TMPDIR/hd-test-stages/`,
@@ -28,25 +28,31 @@ use crate::{Front, Program, StageDir, StageRunner, Texts};
 /// The runner of the driver's stages, and each one's manifest digest.
 pub struct Embedded {
     pub runner: Arc<dyn StageRunner>,
+    pub driver: Hash128,
     pub front: Hash128,
     pub opt: Hash128,
     pub code: Hash128,
+    /// What tells the engine that `runner` has from another: for `hd_engine` a
+    /// hash of its sources.
+    pub engine: Hash128,
 }
 
 impl Embedded {
-    /// The stages on `runner`. A key is its module's on every engine, since
-    /// the results are the same.
+    /// The stages on `runner`, whose engine is `engine`. A stage's key is its
+    /// module's on every engine, since the results are the same.
     ///
     /// cost: one manifest lookup per stage.
     #[must_use]
-    pub fn on(runner: Arc<dyn StageRunner>) -> Embedded {
+    pub fn on(runner: Arc<dyn StageRunner>, engine: Result<Hash128, String>) -> Embedded {
         let dir = StageDir::dev().unwrap_or_else(|why| panic!("{why}"));
         let hash = |p: Program| dir.hash(p).unwrap_or_else(|why| panic!("{why}"));
         Embedded {
             runner,
+            driver: hash(Program::Driver),
             front: hash(Program::Front),
             opt: hash(Program::Opt),
             code: hash(Program::Code),
+            engine: engine.unwrap_or_else(|why| panic!("{why}")),
         }
     }
 }
@@ -84,8 +90,8 @@ fn start(programs: &[Program]) -> Result<NodeStages, String> {
     Ok(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()))
 }
 
-/// The stages that every build of the driver runs, on Node, and the `lex`
-/// stage, which finds its modules.
+/// The stages that every build of the driver runs, on Node, including the
+/// `driver` stage, and the one that keeps the compile cache.
 ///
 /// # Panics
 /// The stage's file cannot be read or written.
@@ -93,10 +99,25 @@ fn start(programs: &[Program]) -> Result<NodeStages, String> {
 pub fn embedded() -> &'static Embedded {
     static STAGES: OnceLock<Embedded> = OnceLock::new();
     STAGES.get_or_init(|| {
-        let runner = start(&[Program::Front, Program::Opt, Program::Code, Program::Lex])
-            .unwrap_or_else(|why| panic!("{why}"));
-        Embedded::on(Arc::new(runner))
+        let runner = start(&[
+            Program::Driver,
+            Program::Front,
+            Program::Opt,
+            Program::Code,
+            Program::Cache,
+        ])
+        .unwrap_or_else(|why| panic!("{why}"));
+        Embedded::on(Arc::new(runner), Ok(hd_base::hash128(b"node")))
     })
+}
+
+/// The stage that keeps the compile cache, for `hd_cache`'s own tests.
+///
+/// # Errors
+/// The stage failed to start.
+pub fn cache() -> Result<crate::Answering, String> {
+    static STAGE: Runner = Runner(Program::Cache, OnceLock::new());
+    STAGE.tool().map(crate::answering)
 }
 
 /// The generators of the host bindings, on a Node process of their own.
@@ -145,15 +166,14 @@ pub fn abi_model(sources: &[(String, String)]) -> Result<Vec<(String, String)>, 
     Ok((0..count).map(|_| (text(), text())).collect())
 }
 
-/// The text of the body whose wire form is `body`
-/// (`selfhost/src/bin/tir_view_stage.hd`). `fields` answers what the program
-/// asks: the names and types of the fields that the text wants.
+/// A fresh `tir_view` stage instance (`selfhost/src/bin/tir_view_stage.hd`)
+/// invoked by `DriverHost` via `OP_STAGE_CALL` for `Host::render_tir`.
 ///
 /// # Errors
-/// The body or an answer does not read.
-pub fn tir_view(body: Vec<u8>, fields: &mut dyn FnMut(&[u8]) -> Vec<u8>) -> Result<String, String> {
+/// The stage failed to start.
+pub fn tir_view_instance() -> Result<Box<dyn Front>, String> {
     static STAGE: Runner = Runner(Program::TirView, OnceLock::new());
-    String::from_utf8(STAGE.run(body, fields)?).map_err(|e| e.to_string())
+    STAGE.tool()
 }
 
 /// The runner of the stage cases (`selfhost/src/bin/cases_stage.hd`).
@@ -195,27 +215,111 @@ fn length(rest: &mut &[u8]) -> usize {
     usize::try_from(hd_base::leb::take(rest, 32).expect("a whole length")).expect("fits usize")
 }
 
-/// The answer to `job`, one of the page's editor's
-/// (`selfhost/src/bin/edit_stage.hd`), from an instance of its own, with `serve`
-/// for what it asks.
+/// The playground's combined `page.wasm` stage (`selfhost/src/bin/page_stage.hd`),
+/// run natively on Node for `hd_web`'s tests so native tests execute the exact
+/// same stage as the browser without pulling web code into `driver_stage.hd`.
 ///
-/// # Errors
-/// The build holds no such stage, or it failed.
-pub fn editor(
-    job: Vec<u8>,
-    serve: &mut (dyn FnMut(&[u8]) -> Vec<u8> + '_),
-) -> Result<Vec<u8>, String> {
-    static STAGE: Runner = Runner(Program::Edit, OnceLock::new());
-    let [answer, ..] = STAGE.tool()?.run(job, serve)?;
-    answer.ok_or("the stage gave no answer".to_owned())
+/// # Panics
+/// `target/stages/page.wasm` is missing or unreadable (run `bash scripts/build-stages.sh`).
+#[must_use]
+pub fn page() -> &'static Embedded {
+    static PAGE: OnceLock<Embedded> = OnceLock::new();
+    PAGE.get_or_init(|| {
+        let stages = StageDir::dev().unwrap_or_else(|why| panic!("{why}"));
+        let path = stages.path(Program::Page);
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| {
+            panic!(
+                "stage `page` ({}) cannot be read: {e}; run: bash scripts/build-stages.sh",
+                path.display()
+            )
+        });
+        assert!(
+            bytes.starts_with(b"\0asm"),
+            "stage `page` ({}) is not a WebAssembly module",
+            path.display()
+        );
+        let hash = hd_base::hash128(&bytes);
+        let dir = std::env::temp_dir().join("hd-test-stages");
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+        let copied = dir.join(Program::Page.wasm_file(hash));
+        if !copied.is_file() {
+            publish(&copied, &bytes).unwrap_or_else(|why| panic!("{why}"));
+        }
+        let nodes = Arc::new(NodeStages::new(
+            &[(Program::Page, copied.as_path())],
+            &dir,
+            OsStr::new("node"),
+            |_| (),
+        ));
+        Embedded {
+            runner: Arc::new(PageNodeStages(nodes)),
+            driver: hash,
+            front: hash,
+            opt: hash,
+            code: hash,
+            engine: hd_base::hash128(b"node"),
+        }
+    })
+}
+
+/// `StageRunner` over `page.wasm` on Node matching `crates/hd_web/src/stage.rs`:
+/// first job byte selects `FRONT=1`, `CODE=2`, `OPT=3`, or `TEXTS=4`, and each
+/// `Program::Driver` (`TEXTS`) job runs on a fresh instance dropped on return.
+struct PageNodeStages(Arc<NodeStages>);
+
+impl PageNodeStages {
+    fn resident(&self, first: Vec<u8>) -> Result<Box<dyn Front>, String> {
+        let mut stage = self.0.tool(Program::Page)?;
+        stage.run(first, &mut |_| Vec::new())?;
+        Ok(stage)
+    }
+}
+
+impl StageRunner for PageNodeStages {
+    fn front(&self) -> Result<Box<dyn Front>, String> {
+        self.resident(vec![1])
+    }
+
+    fn code(&self) -> Result<Box<dyn Front>, String> {
+        self.resident(vec![2])
+    }
+
+    fn opt(&self, mut settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
+        settings.insert(0, 3);
+        self.resident(settings)
+    }
+
+    fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
+        match program {
+            Program::Driver => Ok(Box::new(PageTexts(Arc::clone(&self.0)))),
+            _ => Err(format!(
+                "the page's compiler has no `{}` stage",
+                program.name()
+            )),
+        }
+    }
+}
+
+struct PageTexts(Arc<NodeStages>);
+
+impl Front for PageTexts {
+    fn run(
+        &mut self,
+        job: Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<crate::UnitColumns, String> {
+        let mut stage = self.0.tool(Program::Page)?;
+        stage.run(vec![4], &mut |_| Vec::new())?;
+        stage.run(job, serve)
+    }
 }
 
 static TEXTS: Texts = Texts::new(|| {
-    static STAGE: Runner = Runner(Program::Lex, OnceLock::new());
+    static STAGE: Runner = Runner(Program::Driver, OnceLock::new());
     STAGE.tool()
 });
 
-/// Gives `hd_base::syntax` the `lex` stage, in a test whose subject calls it.
+/// Gives `hd_base::syntax` the `driver` stage, in a test whose subject calls it.
 pub fn install_lexer() {
     hd_base::syntax::install_lexer(hd_base::syntax::Lexer {
         modules: |job, ask| TEXTS.modules(job, ask),
@@ -240,19 +344,19 @@ mod tests {
         let cache_dir = root.join("cache");
         StageDir::dev()
             .expect("checkout stages")
-            .copy_to(&stage_dir, &[Program::Lex], "")
-            .expect("copy lex stage");
+            .copy_to(&stage_dir, &[Program::Driver], "")
+            .expect("copy driver stage");
         let opened = StageDir::open(&stage_dir, None, "test").expect("open stage dir");
-        let copied = written_in(&opened, &cache_dir, Program::Lex).expect("copy verified stage");
+        let copied = written_in(&opened, &cache_dir, Program::Driver).expect("copy verified stage");
         // Overwrite the source stage file before Node ever starts.
-        std::fs::write(stage_dir.join("lex.wasm"), b"not wasm").expect("replace lex.wasm");
+        std::fs::write(stage_dir.join("driver.wasm"), b"not wasm").expect("replace driver.wasm");
         let stages = NodeStages::new(
-            &[(Program::Lex, copied.as_path())],
+            &[(Program::Driver, copied.as_path())],
             &cache_dir,
             OsStr::new("node"),
             |_| (),
         );
-        let mut tool = stages.tool(Program::Lex).expect("start lex on Node");
+        let mut tool = stages.tool(Program::Driver).expect("start driver on Node");
         let mut job = vec![0u8; 16];
         job.push(b'r');
         let [answer, ..] = tool

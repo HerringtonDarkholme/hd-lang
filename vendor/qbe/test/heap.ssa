@@ -218,9 +218,159 @@ function w $known(w %a, w %b) {
 	ret 0
 }
 
+# an element is the heap, a list and 64 bits of an index: a store at one index may
+# reach another's, and no global
+export
+function w $element(w %a, w %i, w %j) {
+@start
+	%h =l heap
+	%g =l add %h, -568
+	%u =w loadw %g
+	%e =l extuw %a
+	%b =l add %h, %e
+	%ie =l extuw %i
+	%io =l mul %ie, 4
+	%p =l add %b, %io
+	%x =w loadw %p
+	%x1 =w add %x, 1
+	%je =l extuw %j
+	%jo =l mul %je, 4
+	%q =l add %b, %jo
+	storew %x1, %q
+	%y =w loadw %p
+	%q4 =l add %q, 4
+	%z =w loadw %q4
+	storew 50, %p
+	%z1 =w loadw %q4
+	%w =w loadw %g
+	%r =w mul %x, 10
+	%r1 =w add %r, %y
+	%r2 =w mul %r1, 100
+	%r3 =w add %r2, %z
+	%r4 =w mul %r3, 100
+	%r5 =w add %r4, %z1
+	%r6 =w sub %u, %w
+	%r7 =w add %r5, %r6
+	ret %r7
+}
+
+# a list whose end is the reference 0: its address is the heap's, on the way in, on
+# the way round, and where a step finds none
+export
+function w $chain(w %a, w %n) {
+@start
+	%h =l heap
+	jnz %a, @some, @none
+@some
+	%e =l extuw %a
+	%p =l add %h, %e
+	jmp @loop
+@none
+	jmp @loop
+@loop
+	%q =l phi @some %p, @none %h, @next %q1
+	%r =w phi @some 0, @none 7, @next %r1
+	%i =w phi @some 0, @none 0, @next %i1
+	%z =w ceql %q, %h
+	jnz %z, @end, @body
+@body
+	%v4 =l add %q, 4
+	%v =w loadw %v4
+	%r1 =w add %r, %v
+	%i1 =w add %i, 1
+	%c =w cultw %i1, %n
+	jnz %c, @step, @cut
+@step
+	%s =w loadw %q
+	%se =l extuw %s
+	%sp =l add %h, %se
+	jmp @next
+@cut
+	jmp @next
+@next
+	%q1 =l phi @step %sp, @cut %h
+	jmp @loop
+@end
+	%w =w sub %q, %h
+	%r2 =w add %r, %w
+	ret %r2
+}
+
+# the reference of an address, which wraps in 32 bits, and a new address of it
+export
+function w $back(w %a, w %i) {
+@start
+	%h =l heap
+	%e =l extuw %a
+	%p =l add %h, %e
+	%ie =l extuw %i
+	%io =l mul %ie, 8
+	%q =l add %p, %io
+	%s =w sub %q, %h
+	storew %s, %p
+	jnz %s, @some, @none
+@some
+	%se =l extuw %s
+	%sp =l add %h, %se
+	%x =w loadw %sp
+	ret %x
+@none
+	ret -1
+}
+
+# an address with a constant, a list and an index, whose only reads are in two
+# blocks after it, one of them in a loop
+export
+function w $sunk(w %a, w %i, w %n) {
+@start
+	%h =l heap
+	%e =l extuw %a
+	%b =l add %h, %e
+	%ie =l extuw %i
+	%io =l mul %ie, 8
+	%q =l add %b, %io
+	%q4 =l add %q, 4
+	jnz %n, @loop, @one
+@one
+	%x =w loadw %q4
+	ret %x
+@loop
+	%k =w phi @start %n, @loop %k1
+	%r =w phi @start 0, @loop %r1
+	%y =w loadw %q4
+	%y1 =w add %y, 1
+	storew %y1, %q4
+	%r1 =w add %r, %y
+	%k1 =w sub %k, 1
+	jnz %k1, @loop, @end
+@end
+	ret %r1
+}
+
+# some of the bits of the heap's address, which one way knows: not that address
+export
+function w $masked(w %a) {
+@start
+	%h =l heap
+	jnz %a, @some, @none
+@some
+	%v =l add %h, 0
+	jmp @join
+@none
+	%v =l copy 1
+@join
+	%m =l and %v, 3
+	%c =w ceql %m, %h
+	jnz %c, @yes, @not
+@yes
+	ret 10
+@not
+	ret 20
+}
+
 # >>> driver
 # #include <assert.h>
-# #ifdef __x86_64__
+# #if defined __x86_64__ || defined __aarch64__
 # extern unsigned global(unsigned, unsigned);
 # extern unsigned edge(unsigned, unsigned, unsigned);
 # extern unsigned chase(unsigned, unsigned);
@@ -229,17 +379,34 @@ function w $known(w %a, w %b) {
 # extern unsigned later(unsigned);
 # extern unsigned twice(unsigned, unsigned);
 # extern unsigned known(unsigned, unsigned);
+# extern unsigned element(unsigned, unsigned, unsigned);
+# extern unsigned chain(unsigned, unsigned);
+# extern unsigned masked(unsigned);
+# extern unsigned back(unsigned, unsigned);
+# extern unsigned sunk(unsigned, unsigned, unsigned);
 # static unsigned long at[200];
 # static unsigned run(void *f, unsigned a, unsigned b, unsigned c) {
+# #ifdef __x86_64__
 # 	unsigned r;
 # 	__asm__ volatile("push %%r15\n\tmov %5, %%r15\n\tcall *%4\n\tpop %%r15"
 # 		: "=a"(r), "+D"(a), "+S"(b), "+d"(c)
 # 		: "b"(f), "r"((long)(at + 100))
 # 		: "rcx", "r8", "r9", "r10", "r11", "memory", "cc");
 # 	return r;
+# #else
+# 	register unsigned long x0 __asm__("x0") = a, x1 __asm__("x1") = b;
+# 	register unsigned long x2 __asm__("x2") = c;
+# 	register void *x8 __asm__("x8") = f, *x9 __asm__("x9") = at + 100;
+# 	__asm__ volatile("mov x28, x9\n\tblr x8"
+# 		: "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x8), "+r"(x9) :
+# 		: "x3", "x4", "x5", "x6", "x7", "x10", "x11", "x12", "x13", "x14",
+# 		"x15", "x16", "x17", "x28", "x30", "memory", "cc");
+# 	return x0;
+# #endif
 # }
 # int main(void) {
 # 	unsigned *h = (unsigned *)(at + 100);
+# 	assert(run(masked, 1, 0, 0) == 20 && run(masked, 0, 0, 0) == 20);
 # 	h[-142] = 21;
 # 	assert(run(global, 40, 7, 0) == 42 && h[10] == 7);
 # 	h[-1] = 5, h[0] = 100, h[6] = 3, h[7] = 4;
@@ -260,9 +427,40 @@ function w $known(w %a, w %b) {
 # 	h[7] = 3;
 # 	assert(run(twice, 32, 32, 0) == 337);
 # 	assert(run(known, 32, 0, 0) == 65534 + 1 + 7);
+# 	h[10] = 1, h[11] = 2, h[12] = 3, h[13] = 4;
+# 	assert(run(element, 40, 0, 2) == 110404 && h[10] == 50 && h[12] == 2);
+# 	h[10] = 1, h[12] = 3;
+# 	assert(run(element, 40, 1, 1) == 230303 && h[11] == 50);
+# 	h[11] = 2;
+# 	assert(run(element, 40, 2, 1) == 330350 && h[11] == 4 && h[12] == 50);
+# 	h[0] = 99, h[1] = 98;
+# 	h[10] = 56, h[11] = 5, h[14] = 72, h[15] = 6, h[18] = 0, h[19] = 8;
+# 	assert(run(chain, 0, 9, 0) == 7);
+# 	assert(run(chain, 40, 9, 0) == 19);
+# 	assert(run(chain, 40, 3, 0) == 19);
+# 	assert(run(chain, 40, 2, 0) == 11);
+# 	assert(run(chain, 72, 1, 0) == 8);
+# 	h[16] = 77;
+# 	assert(run(back, 40, 3, 0) == 77 && h[10] == 64);
+# 	assert(run(back, 40, -5, 0) == -1u && h[10] == 0);
+# 	assert(run(back, 40, 0, 0) == 40);
+# 	h[17] = 30;
+# 	assert(run(sunk, 40, 3, 0) == 30);
+# 	assert(run(sunk, 40, 3, 3) == 93 && h[17] == 33);
 # 	return 0;
 # }
 # #else
 # int main(void) { return 0; }
 # #endif
+# <<<
+# >>> code amd64
+# global 1 -0x[0-9a-f]+\(%r15\)
+# fields 1 0xe\(%r15,%rdi,1\)
+# later 5 [0-9a-f]\(%r15,%rdi,1\)
+# <<<
+
+# >>> code arm64
+# fields 2 ^add
+# later 1 ^add
+# global 1 ^ldr
 # <<<

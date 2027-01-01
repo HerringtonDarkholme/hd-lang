@@ -1,18 +1,49 @@
 # test: changing read-only state requires FsWrite only and preserves other mode bits
-# Spec std/fs: std-fs.write.set-readonly, std-fs.write.set-readonly-mode, std-fs.write.set-readonly-provider.
+# Spec std/fs: std-fs.write.set-readonly, std-fs.write.set-readonly-mode, std-fs.write.set-readonly-provider, std-fs.entry.readonly-access.
 # expect-stdout: readonly mutation uses FsWrite only
-use std.fs.{FsError, FsRead, FsWrite, MemoryFs, set_readonly, temp_dir, write_text}
+use std.fs.{
+    Entry,
+    FsError,
+    FsRead,
+    FsWrite,
+    MemoryFs,
+    read_text,
+    set_permissions,
+    set_readonly,
+    stat,
+    temp_dir,
+    write_text,
+}
 use std.path.Path
 use std.testing.{assert, assert_equal}
 
-pub fn main!() -> void $ FsWrite + Console:
+fn protect!(path: Path, readonly: bool) -> void $ FsWrite:
+    set_readonly!(path, readonly).unwrap()
+
+fn entry!(path: Path) -> Entry $ FsRead:
+    stat!(path).unwrap().unwrap()
+
+pub fn main!() -> void $ FsRead + FsWrite + Console:
     using! root = temp_dir!("hd-readonly-write-").unwrap()
     path := root.path.join("file")
     write_text!(path, "seed").unwrap()
-    set_readonly!(path, true).unwrap()
-    assert_equal(write_text!(path, "blocked"), .Err(FsError.PermissionDenied(path)))
-    set_readonly!(path, false).unwrap()
+    set_permissions!(path, 0o751).unwrap()
+    # Windows reports the modes that its read-only attribute stands for.
+    mode := entry!(path).mode.unwrap()
+    protect!(path, true)
+    assert(entry!(path).readonly)
+    assert_equal(entry!(path).mode, .Some(mode & 0o7555))
+    # Read-only metadata is no access check: a superuser may write all the same.
+    match write_text!(path, "forced"):
+        .Ok(_) => assert_equal(read_text!(path), .Ok("forced"))
+        .Err(error) =>
+            assert_equal(error, FsError.PermissionDenied(path))
+            assert_equal(read_text!(path), .Ok("seed"))
+    protect!(path, false)
+    assert(!entry!(path).readonly)
+    assert_equal(entry!(path).mode, .Some(mode & 0o7555 | 0o222))
     write_text!(path, "writable").unwrap()
+    assert_equal(read_text!(path), .Ok("writable"))
     for windows in [false, true]:
         files := if windows: MemoryFs::with_dialect(.Windows) else: MemoryFs::new()
         files.write_text!(Path("file"), "seed").unwrap()

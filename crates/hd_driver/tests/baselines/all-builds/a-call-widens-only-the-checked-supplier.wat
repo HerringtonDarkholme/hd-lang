@@ -4,8 +4,8 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "needs_base" (func $needs_base (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "needs_base" (func $needs_base (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $projected (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 30 |     needs_base()
@@ -21,7 +21,7 @@
     local.get $provider0
     call $retain_known
     local.get $provider0
-    call $rt:release_ref
+    call $rt:release_known
     local.get $provider0
     local.get $provider0.vtable
     call $needs_base
@@ -34,8 +34,8 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
-  (import "fixture" "needs_base" (func $needs_base (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "needs_base" (func $needs_base (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $projected (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 30 |     needs_base()
@@ -51,7 +51,7 @@
     local.get $provider0
     call $rt:retain_known
     local.get $provider0
-    call $rt:release_ref
+    call $rt:release_known
     local.get $provider0
     local.get $provider0.vtable
     call $needs_base

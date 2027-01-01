@@ -341,6 +341,24 @@ impl<T: 'static> Store<T> {
         self.0.data
     }
 
+    /// Consumes the store and returns `T` (so the caller runs all host drops)
+    /// while leaving the store's OS virtual-memory mappings (`heaps`, `stack`,
+    /// `tables`, `Module` code) for process exit to reclaim in one teardown.
+    ///
+    /// Only for single-shot processes that exit immediately after (`hd-runtime`).
+    #[must_use]
+    pub fn into_data_leaking_vm(self) -> T {
+        let Inner {
+            core,
+            on_epoch,
+            links,
+            hosts,
+            data,
+        } = *self.0;
+        std::mem::forget((core, on_epoch, links, hosts));
+        data
+    }
+
     #[must_use]
     pub fn engine(&self) -> &Engine {
         &self.0.core.engine

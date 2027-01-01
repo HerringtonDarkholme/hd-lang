@@ -1,6 +1,6 @@
 // The worker side of the editor's hover and completion: one request to the
-// compiler wasm (goals 8 to 10, crates/hd_web/src/wire.rs), which answers what
-// `hd lsp` shows (crates/hd_web/src/lsp.rs). Positions are
+// compiler wasm (goals 8 to 10, selfhost/src/lsp/web_wire.hd), which answers what
+// `hd lsp` shows (selfhost/src/lsp/web_session.hd). Positions are
 // UTF-16 code units, the protocol's default encoding and CodeMirror's.
 
 import {

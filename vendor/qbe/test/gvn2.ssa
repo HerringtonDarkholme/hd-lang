@@ -29,3 +29,11 @@ function w $test(w %c) {
 # int test(int);
 # int main(void) { return test(0); }
 # <<<
+
+# >>> code amd64
+# test 2 ^ret
+# <<<
+
+# >>> code arm64
+# test 2 ^ret
+# <<<

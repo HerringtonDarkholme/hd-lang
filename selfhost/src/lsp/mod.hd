@@ -1,1 +1,1 @@
-pub use self.{message, page, repl, server, show, text, uri, web_wire}
+pub use self.{message, repl, server, show, text, uri, web_session, web_wire}

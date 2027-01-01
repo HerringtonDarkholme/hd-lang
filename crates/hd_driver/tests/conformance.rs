@@ -16,7 +16,7 @@
 //!
 //! | Variable | What it does |
 //! | --- | --- |
-//! | `HD_CONFORMANCE_ONLY=a,b` | takes the cases whose path or rule contains a part, and prints why each other than a pass is none. Only CI (`CI=true`) runs the suite without it, or with it more than half of the suite. It also names std's modules (`std/`, `std-doc/`) and the places of the examples |
+//! | `HD_CONFORMANCE_ONLY=a,b` | takes the cases whose path or rule contains a part, and prints why each other than a pass is none. Only CI (`CI=true`) runs the suite without it, or with it more than half of the suite. Such a run starts from what the last ones compiled (`hd_testkit::Entries::keep`), except on CI. It also names std's modules (`std/`, `std-doc/`) and the places of the examples |
 //! | `HD_CONFORMANCE_ENGINE` | `node`, the default; `native`, which runs each program on both engines, fails when they differ, and judges by `native`; `native-only`. Each engine runs a build made for it (`docs/compiler/optimizer.md` §5, Q3). Both need `--features native` |
 //! | `HD_CONFORMANCE_PIPELINE` | `dev`, the default, or `optimized` |
 //! | `HD_CONFORMANCE_CHECKED=1` | builds with the checked runtime (`docs/compiler/wasm.md` §23.24): a leak, a double free or a count change on a freed block panics `count-audit` |
@@ -43,7 +43,7 @@ use std::time::Instant;
 
 use hd_base::Hash128;
 use hd_base::diag::Severity;
-use hd_cache::{CacheStore, EntryKind, MemoryStore};
+use hd_cache::{CacheStore, EntryKind};
 use hd_driver::sched::SerialOrder;
 use hd_driver::{
     CacheVerification, Dependency, EngineTarget, Executor, Goal, Host, NoClock, OptLevel, Output,
@@ -51,7 +51,7 @@ use hd_driver::{
 };
 use hd_project::{MemorySources, SourceSet};
 use hd_stages::testing::CONFORMANCE;
-use hd_testkit::SingleFlight;
+use hd_testkit::SuiteStore;
 use hd_testkit::runner::{self, Answer};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -127,15 +127,9 @@ struct Run {
     work: Work,
 }
 
-/// The suite's store. Its threads start together on a cold std, so their
-/// builds share their misses of the kinds that a build writes soon after it
-/// misses them: one build makes such an entry while the others wait for it. A
-/// `depfiles` entry is written when its build ends, so it stays out.
-type Store = SingleFlight<MemoryStore>;
-
 /// What the builds of one run share.
 struct Suite {
-    store: Store,
+    store: SuiteStore,
 }
 
 /// What one job made so far.
@@ -370,8 +364,9 @@ fn built(build: &Build, store: &dyn CacheStore, threads: usize, audit: bool) -> 
             entry: entry.clone(),
         },
         Making::Tests { module } => Goal::Tests {
-            module: Some(module.clone()),
+            modules: Some(vec![module.clone()]),
             filter: None,
+            link: true,
         },
         Making::Scenario { entry, held } => Goal::Scenario {
             entry: entry.clone(),
@@ -502,16 +497,13 @@ fn run(part: &Value) {
         answer.unwrap_or_else(|why| panic!("conformance harness error: {why}"))
     };
     let suite = Suite {
-        store: SingleFlight::new(
-            MemoryStore::default(),
-            &[
-                EntryKind::Check,
-                EntryKind::Graph,
-                EntryKind::Parse,
-                EntryKind::Link,
-            ],
-        ),
+        store: hd_testkit::suite_store(),
     };
+    // A run of named cases starts from what the last ones stored, but for one
+    // that compares its builds with those of an empty store.
+    let set = |name: &str| std::env::var_os(name).is_some();
+    let keeps = set("HD_CONFORMANCE_ONLY") && !set("HD_CONFORMANCE_DETERMINISM");
+    let _kept = (keeps && hd_testkit::may_keep()).then(|| suite.store.inner().keep());
     let plan = json!({ "Plan": { "part": part, "given": given } });
     let plan = result(ask(&suite, &plan));
     // The stack that `hd` gives its command thread, under which the compiler

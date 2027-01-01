@@ -1,4 +1,5 @@
 #![deny(unsafe_code)]
+#![cfg_attr(not(feature = "compiler"), allow(dead_code, unused_imports))]
 //! `hd_host`: hd's own engine and the default profile's host
 //! (`docs/compiler/back-half.md` §11.4; `docs/compiler/engines-and-test-runner.md` §18; `crates/hd_host/DESIGN.md`
 //! §17.5).
@@ -35,6 +36,7 @@ pub mod abi;
 mod cache;
 mod cancel;
 mod checked_report;
+#[cfg(feature = "compiler")]
 mod code_cache;
 mod codec;
 mod console;
@@ -48,45 +50,60 @@ pub mod internals;
 mod limits;
 pub mod native;
 mod net;
+mod network;
 #[allow(unsafe_code)]
 mod precompiled;
 mod process;
 mod profiles;
 mod run;
 mod runtime;
+#[cfg(feature = "compiler")]
 mod sampling;
+#[cfg(feature = "compiler")]
 pub mod scenario;
 mod server;
+#[cfg(feature = "compiler")]
 mod session;
+#[cfg(feature = "compiler")]
 mod stage;
+pub mod standalone;
 mod steps;
 mod sys;
+#[cfg(feature = "compiler")]
 mod test_engine;
+#[cfg(feature = "compiler")]
 pub mod testing;
 mod time;
 mod workers;
 
 pub use cancel::HostInterrupt;
+#[cfg(feature = "compiler")]
 pub use code_cache::{CodeCache, CodeCacheStats, code_cache_stats, install_code_cache};
 pub use engine::{EngineConfig, Module, NativeEngine, thread_stack};
 pub(crate) use engine::{engine_config, new_store};
 pub use host::{HostIo, Wrapped};
 pub use instance::NativeInstance;
+pub use network::Network;
 pub use profiles::RuntimeProfile;
 pub(crate) use run::Shared;
-pub use run::{
-    Captured, RunOptions, Sample, run_captured, run_captured_with_profile, run_native, run_wasm,
-};
+#[cfg(feature = "compiler")]
+pub use run::{Captured, Sample, run_captured, run_captured_with_profile, run_wasm};
+pub use run::{RunOptions, run_native};
 pub use runtime::io::io_started;
+#[cfg(feature = "compiler")]
 pub use session::{NativeSession, Ran, Stopper};
+#[cfg(feature = "compiler")]
 pub use stage::{Resident, SendBindings, Stage};
+#[cfg(feature = "compiler")]
 pub use test_engine::{
     NamedProgram, NativeBodyRunner, PreparedTest, TestEngine, TestEnvironment, TestHostKind,
     TestModule,
 };
 
+#[cfg(feature = "compiler")]
 pub use hd_engine::{StageFiles, keep_stage, stage_image};
+pub use precompiled::load as load_native;
+#[cfg(feature = "compiler")]
 pub use precompiled::{
-    kept_stage, load as load_native, precompile, precompile_key, precompile_reusing,
-    precompile_stage, stage_key,
+    kept_stage, precompile, precompile_key, precompile_reusing, precompile_stage, stage_key,
 };

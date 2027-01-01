@@ -451,11 +451,17 @@
     i32.load $heap offset=4
     local.set $facts
     local.tee $t1
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $t1
-      call $retain
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t1
+        call $rt:retain_known
+      else
+        call $skipped_test
+      end
     else
       call $skipped_test
     end
@@ -648,11 +654,15 @@
     i32.load $heap offset=4
     local.set $facts
     local.tee $t1
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $t1
-      call $retain
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t1
+        call $retain_known
+      end
     end
     local.get $t0
     local.get $facts

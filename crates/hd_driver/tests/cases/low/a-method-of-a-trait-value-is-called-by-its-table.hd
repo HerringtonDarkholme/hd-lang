@@ -1,0 +1,27 @@
+# @dump: low
+# @build: native
+# expected: `total` gets the object and the address of its type's table, reads the
+# method from the table and calls it with the object alone.
+trait Shape:
+    fn area(&self) -> f64
+
+struct Square:
+    side: f64
+
+impl Shape for Square:
+    fn area(&self) -> f64:
+        self.side * self.side
+
+struct Half:
+    of: *dyn Shape
+
+impl Shape for Half:
+    fn area(&self) -> f64:
+        self.of.area() * 0.5
+
+fn halved(of: *dyn Shape) -> *dyn Shape:
+    box(Half { of })
+
+# subject
+fn total(shape: &dyn Shape) -> f64:
+    shape.area() + 1.0

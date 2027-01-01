@@ -298,9 +298,9 @@
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $probe (param $p i32) (param $alias i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32)
@@ -466,26 +466,27 @@
     i32.sub
     local.tee $p
     i32.load $heap
+    i32.const 4128768
+    i32.and
+    i32.eqz
+    if
+      local.get $alias
+      i32.const 682 ;; &"after the loop"
+      i32.const 14
+      call $"impl[T] List[T].push[string]"
+    ;; 26 |     for round in 0..2:
+      return
+    ;; 28 |     alias.items.push("after the loop")
+    end
+    local.get $p
+    i32.load $heap
     i32.const 2097152
     i32.and
     if
       call $rt:panic'2
       unreachable
     end
-    local.get $p
-    if
-      local.get $p
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      if
-        call $rt:panic'3
-        unreachable
-      end
-    end
-    local.get $alias
-    i32.const 682 ;; &"after the loop"
-    i32.const 14
-    call $"impl[T] List[T].push[string]"
+    call $rt:panic'3
+    unreachable
   )
 )

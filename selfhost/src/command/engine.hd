@@ -33,8 +33,6 @@ pub fn named(name: string) -> Result[Engine, string]:
     match name:
         "node" => .Ok(.Node)
         "native" => .Ok(.Native)
-        # What hd 0.0.16 calls the engine that is in its process.
-        "wasmtime" => .Ok(.Native)
         _ => .Err("`$name` is no engine; the engines are `node` and `native`")
 
 let NO_NATIVE: string = "this build of hd has no native engine; rebuild with `--features native`"
@@ -142,10 +140,6 @@ tests:
         ("node", "native", true, "Engine.Node, named"),
         ("native", "v8", true, "Engine.Native, named"),
         ("", "native", false, "HD_ENGINE: $NO_NATIVE"),
-        # Another name of `native`.
-        ("", "wasmtime", true, "Engine.Native"),
-        ("wasmtime", "node", true, "Engine.Native, named"),
-        ("wasmtime", "", false, NO_NATIVE),
         ("", "v8", true, "HD_ENGINE: `v8` is no engine; the engines are `node` and `native`"),
     ], body=fn!(row: (string, string, bool, string)):
         said := $.with(

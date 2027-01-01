@@ -1,3 +1,4 @@
+# skip arm64-text (hd writes objects there, and only those have it)
 # "is a lane not 0?" asks for a bit of the vector, and nothing else does
 
 export
@@ -56,4 +57,19 @@ function w $zero(l %p) {
 # 		&& not1(a) && not1(b) && !not1(c)
 # 		&& zero(a) && zero(b) && !zero(c));
 # }
+# <<<
+# >>> code amd64
+# any8 1 ^pmovmskb
+# not1 1 ^pmovmskb
+# zero 1 ^pmovmskb
+# any64 1 ^pmovmskb
+# any8 1 ^pcmpeq
+# any64 1 ^pcmpeq
+# <<<
+# >>> code arm64
+# any8 1 ^umaxp
+# any64 1 ^umaxp
+# not1 1 ^umaxp
+# any8 0 ^(cmeq|mvn|eor)
+# any64 0 ^(cmeq|mvn|eor)
 # <<<

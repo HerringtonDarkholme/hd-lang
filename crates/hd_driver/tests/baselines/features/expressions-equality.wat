@@ -34,7 +34,7 @@
       i32.const 0
     end
   )
-  (func $map_eq (param $a.slots.ptr i32) (param $a.slots.capacity i32) (param $a.entry_capacity i32) (param $a.size i32) (param $a.used i32) (param $a.seed i64) (param $b.slots.ptr i32) (param $b.slots.capacity i32) (param $b.entry_capacity i32) (param $b.size i32) (param $b.used i32) (param $b.seed i64) (result i32) (local $t0 i32)
+  (func $map_eq (param $a.slots.ptr i32) (param $a.slots.capacity i32) (param $a.entry_capacity i32) (param $a.size i32) (param $a.used i32) (param $a.first i32) (param $a.seed i64) (param $b.slots.ptr i32) (param $b.slots.capacity i32) (param $b.entry_capacity i32) (param $b.size i32) (param $b.used i32) (param $b.first i32) (param $b.seed i64) (result i32) (local $t0 i32)
     ;; 27 |     a == b
     global.get $stack
     global.get $stack_limit
@@ -69,6 +69,9 @@
     local.get $a.used
     i32.store $heap offset=72
     local.get $t0
+    local.get $a.first
+    i32.store $heap offset=76
+    local.get $t0
     local.get $a.seed
     i64.store $heap offset=56
     local.get $t0
@@ -89,6 +92,9 @@
     local.get $t0
     local.get $b.used
     i32.store $heap offset=32
+    local.get $t0
+    local.get $b.first
+    i32.store $heap offset=36
     local.get $t0
     local.get $b.seed
     i64.store $heap offset=16

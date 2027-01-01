@@ -12,8 +12,8 @@
 ##
 ## The loop has the graph and decides everything: what is about to run, on which
 ## worker, and what to take from the records (`pkg.graph.run`,
-## `pkg.graph.turns`). The compiler has the bytes that jobs give to one another,
-## the store and the threads (`crates/hd_driver/src/front/board.rs`). It is
+## `pkg.graph.turns`). The coordinator has the bytes that jobs give to one another,
+## the store and the threads (`selfhost/src/front/coordinator.hd`). It is
 ## asked:
 ##
 ## - `project`, with the [`Project`], which it hands to the other instances;

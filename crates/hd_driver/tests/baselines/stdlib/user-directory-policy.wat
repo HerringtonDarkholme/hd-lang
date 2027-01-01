@@ -8,9 +8,9 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] T?.map[std.path.Path, std.path.Path, std.host.user_directory#closure1]" (func $"impl[T] T?.map[std.path.Path, std.path.Path, std.host.user_directory#closure1]" (param i32 i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl[T] T?.map[std.path.Path, std.path.Path, std.host.user_directory#closure2]" (func $"impl[T] T?.map[std.path.Path, std.path.Path, std.host.user_directory#closure2]" (param i32 i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]" (param i32) (result i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]" (param i32) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (param i32 i32 i32 i32 i32)))
-  (import "fixture" "impl ScriptedSys.new" (func $"impl ScriptedSys.new" (param i32 i32 i32 i32 i32 i64) (result i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl ScriptedSys.new" (func $"impl ScriptedSys.new" (param i32 i32 i32 i32 i32 i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "home_dir" (func $home_dir (param i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "release_value[std.host.HostError]" (func $"release_value[std.host.HostError]" (param i32 i32 i32 i32 i32)))
@@ -577,7 +577,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t10 i32) (local $message.0 i32) (local $message.1 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $value.1'3 i32) (local $value.0 i32) (local $value.1'1 i32) (local $value.1'2 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t1 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t10 i32) (local $message.0 i32) (local $message.1 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $value.1'3 i32) (local $value.0 i32) (local $value.1'1 i32) (local $value.1'2 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t1 i64)
     ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     global.get $stack
     global.get $stack_limit
@@ -601,24 +601,28 @@
     local.set $value.0
     local.set $value.1'3
     local.set $t2
+    local.set $t3
     local.get $t0
     i64.const 0
     i64.store $heap offset=136
     local.get $t0
-    local.get $t2
+    local.get $t3
     i32.store $heap offset=144
     local.get $t0
-    local.get $value.1'3
+    local.get $t2
     i32.store $heap offset=148
     local.get $t0
-    local.get $value.0
+    local.get $value.1'3
     i32.store $heap offset=160
     local.get $t0
-    local.get $value.1'2
+    local.get $value.0
     i32.store $heap offset=164
     local.get $t0
-    local.get $value.1'1
+    local.get $value.1'2
     i32.store $heap offset=168
+    local.get $t0
+    local.get $value.1'1
+    i32.store $heap offset=172
     local.get $t0
     local.get $t1
     i64.store $heap offset=152
@@ -641,6 +645,8 @@
     local.get $t0
     i32.load $heap offset=168
     local.get $t0
+    i32.load $heap offset=172
+    local.get $t0
     i64.load $heap offset=152
     call $"impl ScriptedSys.new"
     local.set $t1
@@ -649,54 +655,61 @@
     local.set $value.0
     local.set $value.1'3
     local.set $t2
+    local.set $t3
     i32.const 72
     i32.const 1
     call $rt:new
-    local.tee $t3
-    local.get $t2
+    local.tee $t4
+    local.get $t3
     i32.store $heap
-    local.get $t3
-    local.get $value.1'3
+    local.get $t4
+    local.get $t2
     i32.store $heap offset=4
-    local.get $t3
-    local.get $value.0
+    local.get $t4
+    local.get $value.1'3
     i32.store $heap offset=16
-    local.get $t3
-    local.get $value.1'2
+    local.get $t4
+    local.get $value.0
     i32.store $heap offset=20
-    local.get $t3
-    local.get $value.1'1
+    local.get $t4
+    local.get $value.1'2
     i32.store $heap offset=24
-    local.get $t3
+    local.get $t4
+    local.get $value.1'1
+    i32.store $heap offset=28
+    local.get $t4
     local.get $t1
     i64.store $heap offset=8
-    local.get $t3
+    local.get $t4
     i32.const 1
     i32.store $heap offset=32
-    local.get $t3
+    local.get $t4
     i32.const 1
     i32.store $heap offset=36
-    local.get $t3
+    local.get $t4
     i32.const 1
     i32.store $heap offset=40
-    local.get $t3
+    local.get $t4
     i32.const 1
     i32.store $heap offset=44
-    local.get $t3
+    local.get $t4
     i32.const 1
     i32.store $heap offset=48
-    local.get $t3
+    local.get $t4
     i32.const 1
     i32.store $heap offset=52
-    local.get $t3
+    local.get $t4
     i32.const 1
     i32.store $heap offset=56
-    local.get $t3
+    local.get $t4
     i32.const 1
     i32.store $heap offset=60
-    local.get $t3
+    local.get $t4
     i32.const 1
     i32.store $heap offset=64
+    local.get $t4
+    i32.const 1
+    i32.store $heap offset=68
     i32.const 1
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]"
     local.set $t1
@@ -705,24 +718,28 @@
     local.set $value.0
     local.set $value.1'3
     local.set $t2
+    local.set $t3
     local.get $t0
     i64.const 0
     i64.store $heap offset=96
     local.get $t0
-    local.get $t2
+    local.get $t3
     i32.store $heap offset=104
     local.get $t0
-    local.get $value.1'3
+    local.get $t2
     i32.store $heap offset=108
     local.get $t0
-    local.get $value.0
+    local.get $value.1'3
     i32.store $heap offset=120
     local.get $t0
-    local.get $value.1'2
+    local.get $value.0
     i32.store $heap offset=124
     local.get $t0
-    local.get $value.1'1
+    local.get $value.1'2
     i32.store $heap offset=128
+    local.get $t0
+    local.get $value.1'1
+    i32.store $heap offset=132
     local.get $t0
     local.get $t1
     i64.store $heap offset=112
@@ -745,6 +762,8 @@
     local.get $t0
     i32.load $heap offset=128
     local.get $t0
+    i32.load $heap offset=132
+    local.get $t0
     i64.load $heap offset=112
     call $"impl ScriptedSys.new"
     local.set $t1
@@ -753,58 +772,65 @@
     local.set $value.0
     local.set $value.1'3
     local.set $t2
+    local.set $t3
     i32.const 72
     i32.const 2
     call $rt:new
-    local.tee $t4
-    local.get $t2
+    local.tee $t5
+    local.get $t3
     i32.store $heap
-    local.get $t4
-    local.get $value.1'3
+    local.get $t5
+    local.get $t2
     i32.store $heap offset=4
-    local.get $t4
-    local.get $value.0
+    local.get $t5
+    local.get $value.1'3
     i32.store $heap offset=16
-    local.get $t4
-    local.get $value.1'2
+    local.get $t5
+    local.get $value.0
     i32.store $heap offset=20
-    local.get $t4
-    local.get $value.1'1
+    local.get $t5
+    local.get $value.1'2
     i32.store $heap offset=24
-    local.get $t4
+    local.get $t5
+    local.get $value.1'1
+    i32.store $heap offset=28
+    local.get $t5
     local.get $t1
     i64.store $heap offset=8
-    local.get $t4
+    local.get $t5
     i32.const 1
     i32.store $heap offset=32
-    local.get $t4
+    local.get $t5
     i32.const 1
     i32.store $heap offset=36
-    local.get $t4
+    local.get $t5
     i32.const 1
     i32.store $heap offset=40
-    local.get $t4
+    local.get $t5
     i32.const 1
     i32.store $heap offset=44
-    local.get $t4
+    local.get $t5
     i32.const 1
     i32.store $heap offset=48
-    local.get $t4
+    local.get $t5
     i32.const 1
     i32.store $heap offset=52
-    local.get $t4
+    local.get $t5
     i32.const 1
     i32.store $heap offset=56
-    local.get $t4
+    local.get $t5
     i32.const 1
     i32.store $heap offset=60
-    local.get $t4
+    local.get $t5
     i32.const 1
     i32.store $heap offset=64
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=68
     ;; 9 |         println(home_dir().expect("home").expect("available home"))
-    local.get $t4
+    local.get $t5
     i32.const 1520 ;; &vtable[rt:dyn_slot]
-    local.get $t3
+    local.get $t4
     i32.const 1516 ;; &vtable[rt:dyn_slot]
     call $home_dir
     local.set $value.1'1
@@ -812,7 +838,7 @@
     local.set $value.0
     local.set $value.1'3
     local.tee $t2
-    local.set $t5
+    local.set $t3
     local.get $value.1'3
     local.set $t6
     local.get $value.0
@@ -849,7 +875,7 @@
     i32.const 5
     i32.ne
     if
-      local.get $t5
+      local.get $t3
       local.set $t2
       local.get $t6
       local.set $value.1'1
@@ -860,7 +886,7 @@
       local.get $t9
       local.set $value.1'3
       i32.const 0
-      local.set $t5
+      local.set $t3
       i32.const 0
       local.set $t6
       i32.const 0
@@ -953,9 +979,9 @@
     local.get $provider0.vtable
     call $"println[std.path.Path]"
     ;; 10 |         println(config_dir().expect("config").expect("available config"))
-    local.get $t4
+    local.get $t5
     i32.const 1520 ;; &vtable[rt:dyn_slot]
-    local.get $t3
+    local.get $t4
     i32.const 1516 ;; &vtable[rt:dyn_slot]
     call $config_dir
     local.set $value.0
@@ -963,7 +989,7 @@
     local.set $value.1'2
     local.set $value.1'1
     local.tee $t2
-    local.set $t5
+    local.set $t3
     local.get $value.1'1
     local.set $t6
     local.get $value.1'2
@@ -1000,7 +1026,7 @@
     i32.const 5
     i32.ne
     if
-      local.get $t5
+      local.get $t3
       local.set $t2
       local.get $t6
       local.set $value.0
@@ -1011,7 +1037,7 @@
       local.get $t9
       local.set $value.1'1
       i32.const 0
-      local.set $t5
+      local.set $t3
       i32.const 0
       local.set $t6
       i32.const 0
@@ -1104,9 +1130,9 @@
     local.get $provider0.vtable
     call $"println[std.path.Path]"
     ;; 11 |         println(cache_dir().expect("cache").expect("available cache"))
-    local.get $t4
+    local.get $t5
     i32.const 1520 ;; &vtable[rt:dyn_slot]
-    local.get $t3
+    local.get $t4
     i32.const 1516 ;; &vtable[rt:dyn_slot]
     call $cache_dir
     local.set $value.1'2
@@ -1114,7 +1140,7 @@
     local.set $value.1'3
     local.set $value.0
     local.tee $t2
-    local.set $t5
+    local.set $t3
     local.get $value.0
     local.set $t6
     local.get $value.1'3
@@ -1151,7 +1177,7 @@
     i32.const 5
     i32.ne
     if
-      local.get $t5
+      local.get $t3
       local.set $t2
       local.get $t6
       local.set $value.1'2
@@ -1162,7 +1188,7 @@
       local.get $t9
       local.set $value.0
       i32.const 0
-      local.set $t5
+      local.set $t3
       i32.const 0
       local.set $t6
       i32.const 0
@@ -1255,9 +1281,9 @@
     local.get $provider0.vtable
     call $"println[std.path.Path]"
     ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
-    local.get $t4
+    local.get $t5
     call $rt:release_known
-    local.get $t3
+    local.get $t4
     call $rt:release_known
     local.get $t0
     i32.const 176
@@ -1419,7 +1445,7 @@
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "join" (func $join (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, string]" (param i32) (result i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, string]" (param i32) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.host.HostError]" (func $"release_value[std.host.HostError]" (param i32 i32 i32 i32 i32)))
@@ -1877,7 +1903,7 @@
     local.get $t10
     local.get $t11
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $value.0'2 i32) (local $value.1'2 i32) (local $value.0'1 i32) (local $value.1'1 i32) (local $t0 i32) (local $values.slots.ptr i32) (local $t1 i32) (local $t2 i32) (local $values.seed i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.0'2 i32) (local $value.1'2 i32) (local $value.0'1 i32) (local $value.1'1 i32) (local $t0 i32) (local $values.slots.capacity i32) (local $values.slots.ptr i32) (local $t1 i32) (local $t2 i32) (local $values.seed i64)
     ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     global.get $stack
     global.get $stack_limit
@@ -1900,6 +1926,7 @@
     local.set $value.0'1
     local.set $value.1'2
     local.set $value.0'2
+    local.set $values.slots.capacity
     local.set $values.slots.ptr
     local.get $t0
     i64.const 0
@@ -1908,17 +1935,20 @@
     local.get $values.slots.ptr
     i32.store $heap offset=144
     local.get $t0
-    local.get $value.0'2
+    local.get $values.slots.capacity
     i32.store $heap offset=148
     local.get $t0
-    local.get $value.1'2
+    local.get $value.0'2
     i32.store $heap offset=160
     local.get $t0
-    local.get $value.0'1
+    local.get $value.1'2
     i32.store $heap offset=164
     local.get $t0
-    local.get $value.1'1
+    local.get $value.0'1
     i32.store $heap offset=168
+    local.get $t0
+    local.get $value.1'1
+    i32.store $heap offset=172
     local.get $t0
     local.get $values.seed
     i64.store $heap offset=152
@@ -1944,6 +1974,9 @@
     local.set $value.0'2
     local.get $t0
     i32.load $heap offset=168
+    local.set $values.slots.capacity
+    local.get $t0
+    i32.load $heap offset=172
     local.set $values.slots.ptr
     local.get $t0
     i64.load $heap offset=152
@@ -1964,8 +1997,11 @@
     local.get $value.0'2
     i32.store $heap offset=20
     local.get $t1
-    local.get $values.slots.ptr
+    local.get $values.slots.capacity
     i32.store $heap offset=24
+    local.get $t1
+    local.get $values.slots.ptr
+    i32.store $heap offset=28
     local.get $t1
     local.get $values.seed
     i64.store $heap offset=8
@@ -1996,10 +2032,14 @@
     local.get $t1
     i32.const 1
     i32.store $heap offset=64
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=68
     i32.const 1
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, string]"
     local.set $values.seed
     local.set $values.slots.ptr
+    local.set $values.slots.capacity
     local.set $value.0'2
     local.set $value.1'2
     local.set $value.0'1
@@ -2020,8 +2060,11 @@
     local.get $value.0'2
     i32.store $heap offset=124
     local.get $t0
-    local.get $values.slots.ptr
+    local.get $values.slots.capacity
     i32.store $heap offset=128
+    local.get $t0
+    local.get $values.slots.ptr
+    i32.store $heap offset=132
     local.get $t0
     local.get $values.seed
     i64.store $heap offset=112
@@ -2038,15 +2081,18 @@
     local.set $values.slots.ptr
     local.get $t0
     i32.load $heap offset=108
-    local.set $value.0'2
+    local.set $values.slots.capacity
     local.get $t0
     i32.load $heap offset=120
-    local.set $value.1'2
+    local.set $value.0'2
     local.get $t0
     i32.load $heap offset=124
-    local.set $value.0'1
+    local.set $value.1'2
     local.get $t0
     i32.load $heap offset=128
+    local.set $value.0'1
+    local.get $t0
+    i32.load $heap offset=132
     local.set $value.1'1
     local.get $t0
     i64.load $heap offset=112
@@ -2058,17 +2104,20 @@
     local.get $values.slots.ptr
     i32.store $heap
     local.get $t2
-    local.get $value.0'2
+    local.get $values.slots.capacity
     i32.store $heap offset=4
     local.get $t2
-    local.get $value.1'2
+    local.get $value.0'2
     i32.store $heap offset=16
     local.get $t2
-    local.get $value.0'1
+    local.get $value.1'2
     i32.store $heap offset=20
     local.get $t2
-    local.get $value.1'1
+    local.get $value.0'1
     i32.store $heap offset=24
+    local.get $t2
+    local.get $value.1'1
+    i32.store $heap offset=28
     local.get $t2
     local.get $values.seed
     i64.store $heap offset=8
@@ -2099,6 +2148,9 @@
     local.get $t2
     i32.const 1
     i32.store $heap offset=64
+    local.get $t2
+    i32.const 1
+    i32.store $heap offset=68
     ;; 9 |         println(home_dir().expect("home").expect("available home"))
     i32.const 0
     local.get $t2
@@ -2110,8 +2162,8 @@
     local.set $value.0'1
     local.set $value.1'2
     local.set $value.0'2
-    local.tee $values.slots.ptr
-    local.set $t3
+    local.tee $values.slots.capacity
+    local.set $values.slots.ptr
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -2130,12 +2182,12 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=24
-    local.get $values.slots.ptr
+    local.get $values.slots.capacity
     i32.const 5
     i32.ne
     if
       local.get $t0
-      local.get $t3
+      local.get $values.slots.ptr
       i32.store $heap offset=8
       local.get $t0
       local.get $value.0'2
@@ -2201,8 +2253,8 @@
     local.set $value.0'2
     local.set $value.0'1
     local.set $value.1'1
-    local.tee $values.slots.ptr
-    local.set $t3
+    local.tee $values.slots.capacity
+    local.set $values.slots.ptr
     local.get $t0
     i64.const 0
     i64.store $heap offset=32
@@ -2221,12 +2273,12 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=56
-    local.get $values.slots.ptr
+    local.get $values.slots.capacity
     i32.const 5
     i32.ne
     if
       local.get $t0
-      local.get $t3
+      local.get $values.slots.ptr
       i32.store $heap offset=40
       local.get $t0
       local.get $value.1'1
@@ -2292,8 +2344,8 @@
     local.set $value.1'1
     local.set $value.0'2
     local.set $value.1'2
-    local.tee $values.slots.ptr
-    local.set $t3
+    local.tee $values.slots.capacity
+    local.set $values.slots.ptr
     local.get $t0
     i64.const 0
     i64.store $heap offset=64
@@ -2312,12 +2364,12 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=88
-    local.get $values.slots.ptr
+    local.get $values.slots.capacity
     i32.const 5
     i32.ne
     if
       local.get $t0
-      local.get $t3
+      local.get $values.slots.ptr
       i32.store $heap offset=72
       local.get $t0
       local.get $value.1'2

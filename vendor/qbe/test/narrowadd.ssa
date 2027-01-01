@@ -161,3 +161,13 @@ export function w $u8_dec_also_ret(l %p) {
 # 	return 0;
 # }
 # <<<
+# >>> code amd64
+# u8_inc_extub_ne1 1 ^movz
+# u8_inc_extub_ne1 1 ^test %eax,%eax
+# u8_dec_jnz 1 ^cmp \$0x1,
+# <<<
+# >>> code arm64
+# u8_inc_extub_ne1 0 ^(and|uxtb)
+# u8_inc_extub_ne1 1 ^cbnz
+# u8_dec_jnz 0 ^(and|uxtb)
+# <<<

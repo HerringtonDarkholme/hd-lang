@@ -8,7 +8,6 @@ std/rt.alloc/release_acyclic#0
 app/main/main#0
 std/rt.alloc/move_table#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [List[(usize, usize)]]
-std/rt.alloc/retain#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[(usize, usize)]]
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0

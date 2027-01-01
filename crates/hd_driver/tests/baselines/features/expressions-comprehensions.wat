@@ -7,7 +7,7 @@
   (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[User]" (func $"impl[T] Drop for ListIntoIter[T].drop[User]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[User]" (func $"impl[T] Drop for Buffer[T].drop[User]" (param i32)))
   (import "fixture" "map_seed" (func $map_seed (result i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i64]" (param i32 i32 i32 i64) (result i32 i64)))
   (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
@@ -138,7 +138,7 @@
     i32.add
     global.set $stack
   )
-  (func $by_name (param $users.buffer.ptr i32) (param $users.buffer.capacity i32) (param $users.len i32) (result i32 i32 i32 i32 i32 i64) (local $u.name.1 i32) (local $t4 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $u.id i64) (local $t8 i64)
+  (func $by_name (param $users.buffer.ptr i32) (param $users.buffer.capacity i32) (param $users.len i32) (result i32 i32 i32 i32 i32 i32 i64) (local $u.name.1 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $u.id i64) (local $t9 i64)
     ;; 19 |     {for u in users if u.active => u.name: u.id}
     global.get $stack
     global.get $stack_limit
@@ -163,14 +163,15 @@
     local.set $t2
     local.set $t3
     local.set $t4
-    local.get $t2
     local.set $t5
-    local.get $u.name.1
+    local.get $t2
     local.set $t6
-    local.get $t1
+    local.get $u.name.1
     local.set $t7
-    local.get $u.id
+    local.get $t1
     local.set $t8
+    local.get $u.id
+    local.set $t9
     local.get $t0
     i64.const 0
     i64.store $heap offset=40
@@ -206,13 +207,13 @@
           i32.const 0
           local.set $users.buffer.ptr
           local.get $t0
-          local.get $t4
+          local.get $t5
           i32.store $heap offset=8
           local.get $t0
-          local.get $t3
+          local.get $t4
           i32.store $heap offset=12
           local.get $t0
-          local.get $t5
+          local.get $t3
           i32.store $heap offset=24
           local.get $t0
           local.get $t6
@@ -222,6 +223,9 @@
           i32.store $heap offset=32
           local.get $t0
           local.get $t8
+          i32.store $heap offset=36
+          local.get $t0
+          local.get $t9
           i64.store $heap offset=16
           local.get $t0
           i32.const 8
@@ -234,13 +238,13 @@
           drop
           local.get $t0
           i32.load $heap offset=8
-          local.set $t4
+          local.set $t5
           local.get $t0
           i32.load $heap offset=12
-          local.set $t3
+          local.set $t4
           local.get $t0
           i32.load $heap offset=24
-          local.set $t5
+          local.set $t3
           local.get $t0
           i32.load $heap offset=28
           local.set $t6
@@ -248,8 +252,11 @@
           i32.load $heap offset=32
           local.set $t7
           local.get $t0
-          i64.load $heap offset=16
+          i32.load $heap offset=36
           local.set $t8
+          local.get $t0
+          i64.load $heap offset=16
+          local.set $t9
         end
         local.get $users.buffer.ptr
         global.get $heap_floor
@@ -269,12 +276,13 @@
     i32.const 48
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[User]"
+    local.get $t5
     local.get $t4
     local.get $t3
-    local.get $t5
     local.get $t6
     local.get $t7
     local.get $t8
+    local.get $t9
     local.get $t0
     i32.const 64
     i32.add

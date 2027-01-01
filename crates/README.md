@@ -1,8 +1,9 @@
 # The hd Compiler
 
-The Rust compiler is the Cargo workspace at the repository root. It
-compiles hd source through typed IR to Wasm, then runs the module on V8
-through Node, or in process on hd's own engine. Rust commands below run from the
+The compiler is written in hd ([`selfhost/`](../selfhost)). The Cargo workspace
+at the repository root runs it: the threads, files and store of a run, the
+`hd` command's process, and the hosts that run a compiled program on V8 through
+Node, or in process on hd's own engine. Rust commands below run from the
 repository root. The toolchain is pinned in
 [`rust-toolchain.toml`](../rust-toolchain.toml).
 
@@ -20,8 +21,8 @@ in each crate's `Cargo.toml`.
 | `hd_cache` | Cache keys, entry framing, memory and disk stores | [Cache](hd_cache/DESIGN.md#5-cache) |
 | `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_host/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
 | `hd_host` | The host of the native engine: its providers, and the runs of programs, tests and stages | [Runtime and host interface](hd_host/DESIGN.md) |
-| `hd_engine` | hd's own engine for Wasm modules: machine code by the vendored QBE, and the runtime that runs it | [Native Engine](#native-engine) |
-| `hd_driver` | The threads, bytes and store of a run, and what it reads of each stage's output: an interface's index (`iface`), typed bodies (`tir`), the pipelines (`opt`), the module (`wasm`) and the threads (`sched`) | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview), [resolution](../docs/compiler/resolution.md), [TIR](../docs/compiler/tir.md#41311-the-typed-ir-tir), [optimizer](../docs/compiler/optimizer.md), [Wasm](../docs/compiler/wasm.md#23-linear-memory-layout), [scheduler](../docs/compiler/scheduler.md) |
+| `hd_engine` | (the package `hd_native_engine`) hd's own engine for Wasm modules: machine code by the vendored QBE, and the runtime that runs it | [Native Engine](#native-engine) |
+| `hd_driver` | The host of a run, whose steps `selfhost/src/driver` decides: the sources, the bytes and the store (`host`) and the threads (`sched`); and what tests and tools read of a typed body (`tir`) and of the module (`wasm`) | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview), [resolution](../docs/compiler/resolution.md), [TIR](../docs/compiler/tir.md#41311-the-typed-ir-tir), [optimizer](../docs/compiler/optimizer.md), [Wasm](../docs/compiler/wasm.md#23-linear-memory-layout), [scheduler](../docs/compiler/scheduler.md) |
 | `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_features` | No code: the one set of features every test build asks for | [One Feature Set](#one-feature-set) |
@@ -73,8 +74,7 @@ cargo build --bin hd --features native   # Node and native
 
 An `hd` built without the feature refuses the engine when it reads the name,
 with ``this build of hd has no native engine; rebuild with `--features
-native` ``. It never falls back to Node. `wasmtime` is another name of `native`
-on the command line and in `HD_ENGINE`.
+native` ``. It never falls back to Node.
 
 Every build that runs is tuned for the engine that runs it
 ([optimization pipelines](../docs/compiler/optimizer.md), §5): `hd run`,
@@ -102,7 +102,7 @@ run unchanged.
 ```sh
 cargo test --workspace --all-features    # everything, as CI runs it
 cargo test --features native             # default members plus the engine
-cargo test -p hd_engine                  # each instruction against Node, and traces
+cargo test -p hd_native_engine           # each instruction against Node, and traces
 cargo test -p hd_host            # the host alone
 HD_CONFORMANCE_ENGINE=native cargo test --features native -p hd_driver --test conformance
 ```
@@ -266,13 +266,30 @@ and the generated host ABI files
 HD_BLESS=1 cargo test -p hd_driver --test stages
 ```
 
-`HD_STAGE_ONLY` runs only the stage cases whose path under `tests/cases/`
-starts with one of its comma-separated prefixes. A narrowed run checks and
-blesses only those cases' baselines.
+While you edit, name the cases that you work on, and run the stages in
+process with `native`:
 
 ```sh
-HD_STAGE_ONLY=own/,iteration/heap-pop-descends-to-leaf.hd cargo test -p hd_driver --test stages
+HD_STAGE_ONLY=own/,iteration/heap-pop-descends-to-leaf.hd \
+  cargo test -p hd_driver --features native --test stages
+HD_CONFORMANCE_ONLY=lang/references/matching-through-a-reference/ \
+  cargo test -p hd_driver --features native --test conformance \
+  specification_conformance_passes_except_known_failures -- --exact
 ```
+
+`HD_STAGE_ONLY` runs only the stage cases whose path in a suite's folder
+(`tests/cases/` for the first suite) starts with one of its comma-separated
+prefixes, and no other test of the file. It checks and blesses only those
+cases' baselines, and fails when no suite has such a case.
+`HD_CONFORMANCE_ONLY` takes the cases whose path or rule contains a part.
+
+Such a run keeps the parts that it compiled in `target/tests-kept`, so the next
+one starts with std checked. It finds a part only under the same compiler
+(every crate's sources and the driver, front, optimizer and code stages), the
+same std and the same engine sources, so an edit of any of these compiles std
+again. It links and runs each case again. A run of all cases, one with
+`HD_CONFORMANCE_DETERMINISM` and one with `CI` set start from nothing and keep
+nothing. To start from nothing yourself, set `CI=true` or delete the folder.
 
 The `checked-report` feature also audits dynamic retain/release pairs. Set
 `HD_COUNT_AUDIT_REPORT` to a JSONL file while running explicitly selected
@@ -375,7 +392,7 @@ the optimizer stage and the code stage. To try an edit of one, run
   front, optimizer and code stages as machine code in process
   (`hd_driver::selfhost::embedded`), as `hd` does. Without the feature they
   run on Node, which takes a tenth longer for the stage cases and 1.6 times as
-  long for a conformance sample (4 cores, 2026-12-26). The images are in
+  long for a conformance sample (4 cores). The images are in
   `target/stages/native`, with the machine code of each function. So the first
   run after an edit of one function takes 3 s more, and the first of all 13 s
   more.
@@ -476,7 +493,7 @@ implementations in their required home. The directive requires only the
 
 CI keeps two shards and every selected case. Their checked-in assignments are
 `hd_driver/tests/data/conformance-shards.tsv`, generated from the complete
-Compare logs of green run 52011317000. The runtime cases and the others are
+Compare logs of green run 52964081893. The runtime cases and the others are
 assigned independently, and so is each path-hash quarter of them: a mode builds
 one quarter twice and audits it, which takes several times as long. Within one
 group each next case, by descending measured microseconds, goes to the lighter
@@ -488,8 +505,8 @@ Measured worker-time estimates from that run (not predicted CI elapsed time):
 
 | Selection | Shard 0 | Shard 1 |
 | --- | ---: | ---: |
-| All cases / Compare | 1395.5 s | 1395.6 s |
-| Runtime only / optimized | 1320.5 s | 1320.7 s |
+| All cases / Compare | 684.1 s | 684.0 s |
+| Runtime cases / the other modes | 647.2 s | 647.1 s |
 
 When timings drift or many cases are added/changed, download both **completed**
 Compare job logs from a green run and regenerate (it needs `xxhash`):

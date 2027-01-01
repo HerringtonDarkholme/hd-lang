@@ -10,7 +10,7 @@
 ## Cost: O(1) an instruction, and what [`Build.settle`] says.
 use pkg.emit.layout.{HEADER, Leaf, outermost}
 use pkg.low.fold
-use pkg.low.func.{Func, NO_VALUE, Op, Ty}
+use pkg.low.func.{Func, INSIDE, NO_VALUE, Op, Ty}
 use pkg.low.lanes.{EXTRACT, SPLAT}
 use pkg.low.variant.class_ty
 
@@ -228,9 +228,24 @@ impl Build:
         if off == 0:
             return at
         if self.ty(at) != .Ptr:
-            return self.with(.Add, at, u64(off))
+            more := self.f.number(self.ty(at), u64(off))
+            return self.along(at, more)
         by := self.f.number(.I64, u64(off))
         self.f.add(.Offset, .Some(.Ptr), &[at, by])
+
+    ## The reference `by` bytes past the one `at`, to a place in the heap or the end
+    ## of one.
+    pub fn along(&mut self, at: u32, by: u32) -> u32:
+        self.inside(.Add, at, by)
+
+    ## `op`, a sum or a product, of `a` and `b`, which says a place in the heap.
+    pub fn inside(&mut self, op: Op, a: u32, b: u32) -> u32:
+        made := self.f.op.len()
+        v := self.pair(op, a, b)
+        # Not a number, nor `a` itself, which another says what it is.
+        if usize(v) >= made && self.f.op[usize(v)] == op:
+            self.note(usize(v), INSIDE)
+        v
 
     ## The address of the header before the object at address `at`.
     pub fn header(&mut self, at: u32) -> u32:

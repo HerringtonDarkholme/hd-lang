@@ -205,8 +205,7 @@ list of records, and store them in the entry of the unit or module with
 their positions as anchors and code lines (§3.7). At the end of a run one
 job, `report` (`selfhost/src/check/reported.hd`), takes the rows of every
 unit and module, built and stored alike, and places all of them in the
-files. The Rust passes report through a `DiagBuf`, which also holds the
-placed rows. One more job of the run (`selfhost/src/diag/settled.hd`) orders
+files. The placed rows reach Rust as a `DiagBuf`. One more job of the run (`selfhost/src/diag/settled.hd`) orders
 them all, keeps one of each, gives each its file, line and column, and words
 its texts for the user: a package by its name, test code by its file. The
 renderer reads its reports at output;
@@ -502,8 +501,8 @@ alone. `selfhost/src/syntax/file_skim.hd` makes it and
 `selfhost/src/modules/skims.hd` reads it, and Rust hands its bytes on. It
 holds the hashes of the source, the API text, the template text, the code
 lines without plain comments (so a comment edit keeps it) and the
-documentation; the code lines, first and apart, since Rust reads them
-(`crates/hd_driver/src/front/wire.rs`) and they grow with the text; the `use` lines with their paths and shapes; the paths of a `tests:` block's uses, and flags such as whether the
+documentation; the code lines, first and apart, since the driver reads them
+(`selfhost/src/driver/run.hd`, `crates/hd_driver/src/lib.rs`) and they grow with the text; the `use` lines with their paths and shapes; the paths of a `tests:` block's uses, and flags such as whether the
 file may declare a host trait.
 
 **The item index** comes from the full parse (`Parse.items`): the
@@ -791,10 +790,10 @@ The keys are recomputed from the skims, not stored.
 | `finish` | one function's finish in a release link |
 | `lint` | a root module's lint findings |
 | `uses` | a module's uses index, which references read |
-| `clpack` | one module's machine code: per function, the engine's key and its serialized code |
+| `clpack` | one program's machine code: per function, the engine's key and its serialized code |
 
 Positions in `check` entries are relative to code lines (§3.7), so
-emission never needs the syntax tree. `clpack` holds one module's machine code
+emission never needs the syntax tree. `clpack` holds one program's machine code
 ([engines §18.2](engines-and-test-runner.md#182-compile-caches)).
 
 ### 3.21 The Jobs Of A Run

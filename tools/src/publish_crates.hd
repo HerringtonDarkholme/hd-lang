@@ -35,6 +35,7 @@ pub struct Crate:
     pub name: string
     pub version: string
     pub publish: List[string]? = .None
+    pub repository: string? = .None
     pub dependencies: List[Dependency]
 
 @derive(Deserialize)
@@ -51,7 +52,7 @@ let LARGEST: u64 = 10_485_760
 # has it: together they are above `LARGEST`. The other stages are the page's
 # and those that only tests run.
 let STAGED: List[(string, List[string])] = [
-    ("hd_stages", ["front", "hd", "lex", "durable", "host_abi", "cache"]),
+    ("hd_stages", ["front", "hd", "driver", "durable", "frames", "host_abi", "cache"]),
     ("hd_stages_code", ["opt", "code"]),
 ]
 
@@ -210,29 +211,37 @@ pub fn index_path(name: string) -> string:
 struct Version:
     vers: string
 
-fn published!(root: Path, crate: &Crate) -> Result[bool, ToolError] $ Process + Clock + Console:
-    url := "https://index.crates.io/${index_path(crate.name)}"
+# What a GET of `url` answers: its body, or none where there is nothing.
+fn fetched!(root: Path, url: string) -> Result[string?, ToolError] $ Process + Clock + Console:
     output := command!(
         root,
         [
             "curl",
             "--silent",
             "--show-error",
+            "--retry",
+            "3",
+            "--user-agent",
+            "publish-crates",
             "--max-time",
             "30",
             "--write-out",
             "\n%{http_code}",
             url,
         ],
-        seconds=35,
+        seconds=130,
     )?
-    lines := output.trim_end().split("\n").collect::[List[string]]()
-    code := lines[lines.len() - 1]
-    if code == "404":
-        return .Ok(false)
-    if code != "200":
-        return .Err(.Host("$url: HTTP $code"))
-    for line in lines.slice(0, lines.len() - 1):
+    let (body, code) = output.trim_end()
+        .rsplit_once("\n")
+        .ok_or(ToolError.Host("$url: no HTTP status"))?
+    match code:
+        "200" => .Ok(.Some(body))
+        "404" => .Ok(.None)
+        _ => .Err(.Host("$url: HTTP $code"))
+
+fn published!(root: Path, crate: &Crate) -> Result[bool, ToolError] $ Process + Clock + Console:
+    rows := fetched!(root, "https://index.crates.io/${index_path(crate.name)}")?.unwrap_or("")
+    for line in rows.split("\n"):
         if (
             !line.is_empty()
             && decode::[Version](line)
@@ -241,6 +250,28 @@ fn published!(root: Path, crate: &Crate) -> Result[bool, ToolError] $ Process + 
         ):
             return .Ok(true)
     .Ok(false)
+
+@derive(Deserialize)
+struct Entry:
+    repository: string? = .None
+
+@derive(Deserialize)
+struct Answer:
+    crate: Entry
+
+# Why `crate` can't be uploaded, from what crates.io says of its name: another
+# project has the name.
+fn taken(crate: &Crate, answer: string?) -> Result[string?, ToolError]:
+    let .Some(answer) = answer else:
+        return .Ok(.None)
+    there := decode::[Answer](answer).map_err(fn(error): ToolError.Host("$error"))?.crate.repository
+    if there == crate.repository:
+        return .Ok(.None)
+    .Ok(
+        .Some(
+            "crates.io has a crate ${crate.name} of another project (${there.unwrap_or("no repository")}); give ours another package name",
+        ),
+    )
 
 fn install!(
     root: Path,
@@ -272,6 +303,32 @@ fn smoke!(
     for file in ["regex.hd", "hd-std.manifest", "regex/LICENSE-UNICODE.txt"]:
         if stat!(tree.join(file)).map_err(fn(error): ToolError.Host("$error"))?.is_none():
             return .Err(.Host("the installed std tree $tree has no $file"))
+    stage_trees := list_dir!(tree_home.join("stages")).map_err(fn(error): ToolError.Host("$error"))?
+    if (
+        stage_trees.len() != 1
+        || !pattern("^[0-9a-f]{32}\$")?.is_match(stage_trees[0].path.file_name().unwrap_or(""))
+    ):
+        return .Err(.Host("HD_HOME/stages must hold one tree named by its hash"))
+    stage_tree := stage_trees[0].path
+    stage_entries := list_dir!(stage_tree).map_err(fn(error): ToolError.Host("$error"))?
+    let mut native_stages: usize = 0
+    for entry in &stage_entries:
+        name := entry.path.file_name().unwrap_or("")
+        if name.ends_with(".wasm"):
+            return .Err(.Host("the installed stages tree $stage_tree must hold no .wasm: $name"))
+        if name.ends_with(".native"):
+            native_stages += 1
+    if (
+        stat!(stage_tree.join("hd-stages.manifest"))
+            .map_err(fn(error): ToolError.Host("$error"))?
+            .is_none()
+        || native_stages == 0
+    ):
+        return .Err(
+            .Host(
+                "the installed stages tree $stage_tree must hold hd-stages.manifest and .native images",
+            ),
+        )
     using! dirs = Directories::new(false)
     elsewhere := dirs.create!("install")?
     source := """use std.regex.Regex
@@ -298,6 +355,69 @@ pub fn main() -> void \$ Console:
     compiled := work.join("cache/native/stages")
     if stat!(compiled).map_err(fn(error): ToolError.Host("$error"))?.is_some():
         return .Err(.Host("a first run made images in $compiled that cargo install did not make"))
+    pkg_dir := elsewhere.join("standalone-pkg")
+    create_dir_all!(pkg_dir.join("src")).map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(
+        pkg_dir.join("hd.toml"),
+        "[package]\nname = \"standalone-smoke\"\n\n[capabilities]\nConsole = true\n",
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(pkg_dir.join("src/main.hd"), source).map_err(fn(error): ToolError.Host("$error"))?
+    built := execute!(pkg_dir, [string(hd), "build", "--release"], run_env.clone())?
+    if built.status != .Some(0):
+        return .Err(
+            .Host(
+                "the installed hd failed to build a standalone executable: ${built.stderr}${built.stdout}",
+            ),
+        )
+    exe_name := if string(hd).ends_with(".exe"): "standalone-smoke.exe" else: "standalone-smoke"
+    standalone := pkg_dir.join("build/release/$exe_name")
+    ran_exe := execute!(elsewhere, [string(standalone)], [("PATH", .Some(""))])?
+    if ran_exe.status != .Some(0) || ran_exe.stdout != "true\n":
+        return .Err(
+            .Host(
+                "the built standalone executable did not run without hd: ${ran_exe.stderr}${ran_exe.stdout}",
+            ),
+        )
+    panic_dir := elsewhere.join("standalone-panic")
+    create_dir_all!(panic_dir.join("src")).map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(
+        panic_dir.join("hd.toml"),
+        "[package]\nname = \"boom\"\n\n[capabilities]\nConsole = true\n",
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(
+        panic_dir.join("src/main.hd"),
+        "fn explode() -> void:\n    panic(\"kaboom\")\n\npub fn main() -> void \$ Console:\n    explode()\n",
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    built_panic := execute!(panic_dir, [string(hd), "build", "--release"], run_env.clone())?
+    if built_panic.status != .Some(0):
+        return .Err(
+            .Host(
+                "the installed hd failed to build a panicking standalone executable: ${built_panic.stderr}${built_panic.stdout}",
+            ),
+        )
+    boom_name := if string(hd).ends_with(".exe"): "boom.exe" else: "boom"
+    boom_exe := panic_dir.join("build/release/$boom_name")
+    ran_boom := execute!(elsewhere, [string(boom_exe)], [("PATH", .Some(""))])?
+    if (
+        ran_boom.status != .Some(3)
+        || !ran_boom.stderr.contains("kaboom")
+        || !ran_boom.stderr.contains("src/main.hd:")
+        || !ran_boom.stderr.contains("explode")
+    ):
+        return .Err(
+            .Host(
+                "the panicking standalone executable must exit 3 with named frames (got ${debug(ran_boom.status)}): ${ran_boom.stderr}",
+            ),
+        )
+    if stat!(compiled).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+        return .Err(
+            .Host(
+                "building standalone executables made stage images in $compiled that cargo install did not make",
+            ),
+        )
     marker := "## Quote text for literal use in a regular expression."
     if (
         string::from_utf8_lossy(read_bytes!(hd).map_err(fn(error): ToolError.Host("$error"))?)
@@ -380,7 +500,7 @@ pub fn run!(
         [
             env("HD").unwrap_or("hd"),
             "--engine",
-            "wasmtime",
+            "native",
             string(root.join("target/stages/build/stages_manifest.wasm")),
             "--",
             "--version",
@@ -442,6 +562,12 @@ pub fn run!(
         .find(fn(crate): crate.name == "hd-lang")
         .ok_or(ToolError.Host("hd-lang is not a publishable crate of the workspace"))?
     println("${crates.len()} crates: ${crates.map(fn(crate): crate.name).join(" ")}")
+    # An upload can't be taken back, so a name that isn't ours ends the run first.
+    for crate in &crates:
+        # cost: one request for each crate that hd publishes.
+        match taken(crate, fetched!(root, "https://crates.io/api/v1/crates/${crate.name}")?)?:
+            .Some(why) => return .Err(.Host(why))
+            .None => pass
     home := work.join("home")
     hd_home := work.join("hd-home")
     cargo_home := work.join("cargo-home")
@@ -610,6 +736,28 @@ tests:
             assert(is_built_of_qbe("vendor/qbe/$file"), file)
         for file in ["vendor/qbe/test/abi8.c", "vendor/qbe/tools/log2.c", "vendor/qbe/doc/il.txt"]:
             assert(!is_built_of_qbe(file), file)
+
+    it("a crate name that another project has on crates.io is an error"):
+        ours := Crate {
+            name: "hd_run",
+            version: "1",
+            repository: .Some("https://github.com/HerringtonDarkholme/hd-lang"),
+            dependencies: [],
+        }
+        assert_equal(taken(&ours, .None).expect("free"), .None)
+        assert_equal(
+            taken(
+                &ours,
+                .Some(
+                    "{\"crate\": {\"name\": \"hd_run\", \"repository\": \"https://github.com/HerringtonDarkholme/hd-lang\"}}",
+                ),
+            )
+                .expect("ours"),
+            .None,
+        )
+        for theirs in ["\"https://github.com/other/project\"", "null"]:
+            why := taken(&ours, .Some("{\"crate\": {\"repository\": $theirs}}")).expect("read")
+            assert(why.unwrap_or("").contains("hd_run of another project"), theirs)
 
     it("a package that crates.io refuses is an error before any upload"):
         assert_equal(too_large("a", LARGEST), .None)

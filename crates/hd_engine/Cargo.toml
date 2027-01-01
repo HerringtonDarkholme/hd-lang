@@ -1,5 +1,6 @@
 [package]
-name = "hd_engine"
+# Another project has the name `hd_engine` on crates.io.
+name = "hd_native_engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,13 +10,27 @@ repository.workspace = true
 include = ["/src/**", "/build.rs", "/qbe/**", "/qbe.files"]
 description = "hd's own engine for WebAssembly: a module to machine code with QBE, and the runtime that runs it (hd compiler internals, no stable API; install `hd-lang`)"
 
+[lib]
+name = "hd_engine"
+
+[features]
+default = ["compiler"]
+compiler = [
+    "dep:fxprof-processed-profile",
+    "dep:rayon",
+    "dep:serde_json",
+    "dep:sha2",
+    "dep:wasmparser",
+]
+testing = []
+
 [dependencies]
-fxprof-processed-profile = "0.8.1"
+fxprof-processed-profile = { version = "0.8.1", optional = true }
 hd_base = { workspace = true }
-rayon = "1"
-serde_json = "1"
-sha2 = { version = "0.10", default-features = false }
-wasmparser = { version = "0.261.0", default-features = false, features = ["features", "simd", "std", "validate"] }
+rayon = { version = "1", optional = true }
+serde_json = { version = "1", optional = true }
+sha2 = { version = "0.10", default-features = false, optional = true }
+wasmparser = { version = "0.261.0", default-features = false, features = ["features", "simd", "std", "validate"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.190"

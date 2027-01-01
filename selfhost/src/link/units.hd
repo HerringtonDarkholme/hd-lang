@@ -209,8 +209,14 @@ impl Units:
             unit.codes[k] = (base + at, n)
         .Some(Got { unit, from: base + start, len, tys: replace(&mut i.tys, []) })
 
-    # What the store holds of each of `asked`, by `keys`.
-    fn stored(&mut self, asked: &List[Asked], keys: &List[Hash128?]) -> List[Got?]:
+    # What the store holds of each of `asked`, by `keys`, while what it was made
+    # of is unchanged, or `as_was`, whatever changed since.
+    fn stored(
+        &mut self,
+        asked: &List[Asked],
+        keys: &List[Hash128?],
+        as_was: bool = false,
+    ) -> List[Got?]:
         let mut out: List[Got?] = [for _ in 0..asked.len() => .None]
         let mut question = writer()
         let mut at: List[usize] = []
@@ -239,7 +245,7 @@ impl Units:
                 types := next_blob(&mut i.r)
                 unit := next_blob(&mut i.r)
                 reads := next_blob(&mut i.r)
-                if reads._1 > 0 && self.asker.is_some():
+                if reads._1 > 0 && self.asker.is_some() && !as_was:
                     self.verifier.scan_span(
                         i.r.bytes_ref(),
                         reads._0,
@@ -255,30 +261,32 @@ impl Units:
                 self.verifier.flush(&mut *asker, batch)
             .None => pass
         for (k, insts, types, unit, reads) in hits:
-            out[k] = self.entry(&mut i, &asked[k], insts, types, unit, reads)
+            if as_was || self.is_fresh(&mut i, insts, reads):
+                out[k] = self.entry(&mut i, &asked[k], types, unit)
         self.hold(i.r.give())
         out
 
-    # The entry of `of` at the spans in `i`, while both its instance reads and
-    # its red-green `reads` are unchanged.
-    fn entry(
-        &mut self,
-        i: &mut In,
-        of: &Asked,
-        insts: (usize, usize),
-        types: (usize, usize),
-        unit: (usize, usize),
-        reads: (usize, usize),
-    ) -> Got?:
-        let mut keys = self.keys?
+    # Whether the instance reads at `insts` in `i` and the red-green ones at `reads`
+    # are unchanged.
+    fn is_fresh(&mut self, i: &mut In, insts: (usize, usize), reads: (usize, usize)) -> bool:
+        let .Some(mut keys) = self.keys else:
+            return false
         i.r.seek(insts._0)
         let mut fresh = true
         for _ in 0..insts._1 / 32:
             fresh = fresh && keys.fresh(&i.r.hash(), i.r.hash())
         if fresh && reads._1 > 0 && self.asker.is_some():
             fresh = self.verifier.unchanged_span(i.r.bytes_ref(), reads._0, reads._1, true, false)
-        if !fresh:
-            return .None
+        fresh
+
+    # The entry of `of` at the spans in `i`.
+    fn entry(
+        &mut self,
+        i: &mut In,
+        of: &Asked,
+        types: (usize, usize),
+        unit: (usize, usize),
+    ) -> Got?:
         i.r.seek(types._0)
         let tys: List[u32]? = if types._1 == 0:
             .Some([])
@@ -570,12 +578,13 @@ impl Units:
 
     ## The units that the store has under the keys `of`, of instances with the
     ## type arguments beside them, where all are there and their bytes have the
-    ## hashes that are third.
+    ## hashes that are third. What they were made of may have changed since: an
+    ## edit of a function changes what its callers' units read too.
     pub fn earlier(&mut self, of: &List[(Hash128, u32, Hash128)]) -> List[Unit]?:
         asked := [for (_, args, _) in of => Asked.Inst(NONE, args)]
         let mut out: List[Unit] = []
         for (k, got) in (
-            self.stored(&asked, &[for (key, _, _) in of => .Some(key)])
+            self.stored(&asked, &[for (key, _, _) in of => .Some(key)], as_was=true)
                 .into_iter()
                 .enumerate()
         ):
@@ -1003,6 +1012,11 @@ tests:
         _ := of.instances(&insts(3)).unwrap()
         units := of.earlier(&before).unwrap()
         assert_equal([for unit in &units => code(unit, &of.bytes)], shown(&made, &old))
+        # The first reads the second, which changed too.
+        let mut both = link(fake, 3, &[7, 8, 9], 2, false)
+        _ := both.instances(&insts(3)).unwrap()
+        earlier := both.earlier(&before).unwrap()
+        assert_equal([for unit in &earlier => code(unit, &both.bytes)], shown(&made, &old))
         let mut others = before.clone()
         others[1]._2 = old.print((0, 1))
         assert(of.earlier(&others).is_none())

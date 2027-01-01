@@ -1,0 +1,174 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked | native release
+# Several stores fill each local here with words or nodes that something else
+# holds. What was read from it before a store is used after it, and its source
+# changes: an item of a list, a field behind a `&mut`, an entry of a map.
+use std.meta.inline
+
+enum Shape:
+    Word(text: string)
+    Pair(left: string, right: string)
+    Nest(inner: *Shape)
+    End
+
+struct Held:
+    text: string
+    items: List[string]
+    table: Map[string, string]
+    link: (*mut Held)?
+
+@inline(.Never)
+fn fresh(s: string, n: i64) -> string:
+    "$s-$n-long enough to be counted on the heap"
+
+@inline(.Never)
+fn junk(n: i64) -> usize:
+    let mut xs: List[string] = []
+    for i in 0..n:
+        xs.push(fresh("junk", i))
+    xs.len()
+
+@inline(.Never)
+fn rotate(a: string, b: string, c: string, n: i64) -> string:
+    let mut x = a
+    let mut y = b
+    let mut z = c
+    for _ in 0..n:
+        (x, y, z) = (y, z, x)
+    "$x|$y|$z"
+
+@inline(.Never)
+fn fib(a: string, b: string) -> string:
+    let mut prev = a
+    let mut cur = b
+    for _ in 0..3:
+        t := cur
+        cur = prev
+        prev = t
+    prev + "/" + cur
+
+# The words of a list whose items go while the cursor names one.
+@inline(.Never)
+fn longest(xs: &mut List[string]) -> string:
+    let mut best = xs[0]
+    let mut second = xs[1]
+    for i in 0..xs.len():
+        if xs[i].len() >= best.len():
+            second = best
+            best = xs[i]
+        xs[i] = fresh("gone", i64(i))
+        _ := junk(2)
+    best + "+" + second
+
+@inline(.Never)
+fn clears(xs: &mut List[string]) -> string:
+    let mut best = xs[0]
+    for i in 1..xs.len():
+        if i % 2 == 0:
+            best = xs[i]
+    xs.clear()
+    _ := junk(6)
+    best
+
+@inline(.Never)
+fn param_room(h: &mut Held) -> string:
+    text := h.text
+    let mut word = h.text
+    for i in 0..4:
+        h.items.push(fresh("item", i))
+        if i == 1:
+            word = h.items[0]
+        if i == 2:
+            h.items[0] = fresh("new", i)
+        if i == 3:
+            h.text = fresh("text", i)
+        _ := junk(3)
+    "$text $word ${h.text}"
+
+@inline(.Never)
+fn alias_room(h: *mut Held, text: &string) -> string:
+    h.items[0] = fresh("over", 1)
+    _ := junk(3)
+    h.items.len().to_string()
+
+@inline(.Never)
+fn through(h: *mut Held) -> string:
+    let at = h
+    let mut out: List[string] = []
+    while true:
+        let .Some(n) = at.link else:
+            break
+        out.push(n.text)
+        n.text = fresh("changed", i64(out.len()))
+        at = n
+        h.link = n.link
+        _ := junk(3)
+    out.push(at.text)
+    out.join(",")
+
+@inline(.Never)
+fn arms(s: Shape, t: string) -> string:
+    match s:
+        .Word(x) if x.len() > 200 => x + t
+        .Pair(x, _) if x.len() > 200 => x + t
+        .Pair(a, b) => b + a
+        .Word(x) => x + x
+        .Nest(x) =>
+            let at = x
+            let out = ""
+            while true:
+                match &*at:
+                    .Nest(y) => at = y
+                    .Word(w) =>
+                        out = w
+                        break
+                    _ => break
+            out + t
+        .End => t
+
+@inline(.Never)
+fn or_arms(s: Shape) -> string:
+    match s:
+        .Word(x) => x
+        .Pair(x, _) if x.len() > 2 => x
+        .Pair(_, _) => "no"
+        _ => "other"
+
+@inline(.Never)
+fn lookup(h: &mut Held, keys: &List[string]) -> string:
+    let mut found = h.text
+    for k in keys:
+        match h.table.get(k).copied():
+            .Some(v) =>
+                found = v
+                _ := h.table.remove(k)
+            .None => h.table[*k] = fresh("put", 1)
+        _ := junk(3)
+    found
+
+pub fn main() -> void $ Console:
+    a := fresh("a", 1)
+    b := fresh("b", 2)
+    c := fresh("c", 3)
+    println(rotate(a, b, c, 4))
+    println(rotate(fresh("a", 1), fresh("b", 2), fresh("c", 3), 5))
+    println(fib(fresh("a", 1), b))
+    let mut xs = [fresh("x", 1), fresh("xx", 2), fresh("xxx", 3), fresh("y", 4)]
+    println(longest(&mut xs))
+    println(clears(&mut xs))
+    let mut h = Held { text: fresh("t", 0), items: [fresh("i", 0)], table: {}, link: .None }
+    println(param_room(&mut h))
+    let list: *mut Held = box(h)
+    for i in 0..4:
+        list = box(Held { text: fresh("link", i), items: [], table: {}, link: .Some(list) })
+    println(through(list))
+    println(arms(Shape.Nest(box(Shape.Nest(box(Shape.Word(fresh("deep", 1)))))), b))
+    println(arms(.Word(fresh("w", 1)), b))
+    println(arms(.Pair(fresh("l", 1), fresh("r", 1)), b))
+    println(or_arms(.Word(fresh("w", 1))))
+    println(or_arms(.Pair(fresh("l", 1), fresh("r", 1))))
+    let mut g = Held { text: fresh("t", 0), items: [], table: {}, link: .None }
+    g.table[a] = fresh("va", 1)
+    g.table[b] = fresh("vb", 1)
+    println(lookup(&mut g, &[a, c, b]))
+    println("${g.table.len()} $a $b $c")

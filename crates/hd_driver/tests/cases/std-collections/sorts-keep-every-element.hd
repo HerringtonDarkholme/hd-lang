@@ -1,0 +1,75 @@
+# @dump: stdout
+# @build: release | release checked
+# expected: every line says `ok`: a sort keeps each element exactly once,
+# whatever its size is and even if the order contradicts itself, where the
+# merge from both ends of a small sort could take one twice.
+
+struct Wide:
+    key: u32
+    name: string
+    a: f64
+    b: f64
+
+struct Nothing:
+    pass
+
+impl Eq for Nothing:
+    fn eq(&self, other: &Nothing) -> bool:
+        true
+
+impl PartialOrd for Nothing:
+    fn partial_cmp(&self, other: &Nothing) -> Ordering?:
+        .Some(.Equal)
+
+impl Ord for Nothing:
+    fn cmp(&self, other: &Nothing) -> Ordering:
+        .Equal
+
+fn next(state: &mut u32) -> u32:
+    *state = state.wrapping_mul(1664525).wrapping_add(1013904223)
+    *state >> 8
+
+fn every_one(names: &List[string]) -> bool:
+    let mut seen = [for _ in names => false]
+    for name in names:
+        at := name.parse::[usize]().unwrap_or(0)
+        if seen[at]:
+            return false
+        seen[at] = true
+    true
+
+fn in_order(items: &List[Wide]) -> bool:
+    for at in 1..items.len():
+        if items[at - 1].key > items[at].key:
+            return false
+    true
+
+pub fn main() -> void $ Console:
+    let mut state: u32 = 7
+    let kept = true
+    let sorted = true
+    for size in 2..130:
+        let mut names = [for at in 0..size => "$at"]
+        names.sort_by(fn(left, right):
+            match next(&mut state) % 3:
+                0 => .Less
+                1 => .Equal
+                _ => .Greater
+        )
+        kept = kept && every_one(&names)
+        let mut wide = [for at in 0..size => Wide {
+            key: next(&mut state) % 50,
+            name: "$at",
+            a: 0.5,
+            b: 1.5,
+        }]
+        wide.sort_by(fn(a, b): a.key.cmp(&b.key))
+        sorted = sorted && in_order(&wide)
+        kept = kept && every_one(&wide.map(fn(w): w.name))
+        wide.sort_by_key(fn(w): "${w.key % 10}")
+        kept = kept && every_one(&wide.map(fn(w): w.name))
+    println(if kept: "ok: each element once" else: "an element is lost")
+    println(if sorted: "ok: in order" else: "out of order")
+    let mut nothing = [for _ in 0..100 => Nothing]
+    nothing.sort()
+    println("ok: ${nothing.len()} values of no size")

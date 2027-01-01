@@ -287,7 +287,7 @@
                 end
               end
               local.get $provider0
-              call $rt:release_ref
+              call $rt:release_known
               i32.const 1
               i32.const 0
               call $rt:ctx_new

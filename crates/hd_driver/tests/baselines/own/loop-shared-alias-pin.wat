@@ -8,19 +8,19 @@
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter[i32]" (func $"impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter[i32]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next[i32]" (func $"impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next[i32]" (param i32) (result i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T] List[T].len[i32]" (func $"impl[T] List[T].len[i32]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[i32]" (func $"impl[T] Buffer[T].capacity[i32]" (param i32) (result i32)))
-  (import "fixture" "rt:panic'4" (func $rt:panic'4))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] Buffer[T].at[i32]" (func $"impl[T] Buffer[T].at[i32]" (param i32 i32) (result i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $alias_push (local $a i32) (local $c i32) (local $t3 i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $self i32) (local $value i32)
+  (func $alias_push (local $a i32) (local $c i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $size i32) (local $value i32)
     ;; 5 |     a := box([+1, 2])
     global.get $stack
     global.get $stack_limit
@@ -39,7 +39,7 @@
     i32.const 2
     call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
     local.set $c
-    local.set $self
+    local.set $size
     local.set $value
     local.get $t0
     i64.const 0
@@ -48,7 +48,7 @@
     local.get $value
     i32.store $heap offset=32
     local.get $t0
-    local.get $self
+    local.get $size
     i32.store $heap offset=36
     local.get $t0
     local.get $c
@@ -68,7 +68,7 @@
     local.set $c
     local.get $t0
     i32.load $heap offset=36
-    local.set $self
+    local.set $size
     local.get $t0
     i32.load $heap offset=40
     local.set $value
@@ -79,7 +79,7 @@
     local.get $c
     i32.store $heap
     local.get $a
-    local.get $self
+    local.get $size
     i32.store $heap offset=4
     local.get $a
     local.get $value
@@ -109,7 +109,7 @@
       local.get $t1
       local.tee $value
       i32.load $heap
-      local.tee $self
+      local.tee $size
       i32.const 2031616
       i32.and
       i32.const 2031616
@@ -119,7 +119,7 @@
         call $loan_unshare
       else
         local.get $value
-        local.get $self
+        local.get $size
         i32.const 65536
         i32.sub
         i32.store $heap
@@ -129,7 +129,7 @@
     local.set $t1
     local.get $c
     i32.load $heap
-    local.tee $self
+    local.tee $size
     i32.const 2031616
     i32.and
     i32.const 2031616
@@ -139,7 +139,7 @@
       call $loan_share
     else
       local.get $c
-      local.get $self
+      local.get $size
       i32.const 65536
       i32.add
       i32.store $heap
@@ -147,7 +147,7 @@
     local.get $a
     call $"impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter[i32]"
     local.set $c
-    local.set $self
+    local.set $size
     local.set $value
     ;; 5 |     a := box([+1, 2])
     local.get $t0
@@ -158,7 +158,7 @@
     local.get $value
     i32.store $heap offset=8
     local.get $t0
-    local.get $self
+    local.get $size
     i32.store $heap offset=12
     local.get $t0
     local.get $c
@@ -167,92 +167,93 @@
     i32.const 8
     i32.add
     local.set $t2
-    loop
-      local.get $t2
-      call $"impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next[i32]"
-      local.tee $c
-      if
+    block
+      loop
+        local.get $t2
+        call $"impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next[i32]"
+        local.tee $c
+        i32.eqz
+        br_if 1
     ;; 8 |         b.push(*c) # panic: borrow-conflict
         local.get $a
         i32.const 4
         i32.sub
-        local.tee $t3
+        local.tee $size
         i32.load $heap
-        i32.const 2097152
+        i32.const 4128768
         i32.and
+        i32.eqz
         if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $a
-        local.set $self
-        local.get $c
-        i32.load $heap
-        local.set $value
-        local.get $t3
-        if
-          local.get $t3
+          local.get $c
           i32.load $heap
-          i32.const 4128768
-          i32.and
+          local.set $value
+          local.get $a
+          call $"impl[T] List[T].len[i32]"
+          local.tee $size
+          local.get $a
+          call $"impl[T] Buffer[T].capacity[i32]"
+          i32.ge_u
+          if
+            local.get $a
+            i32.const 4
+            i32.sub
+            i32.load $heap
+            i32.const 4128768
+            i32.and
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $a
+            i32.const 1
+            call_indirect $table0 (param i32)
+          end
+          local.get $a
+          local.get $size
+          call $"impl[T] Buffer[T].at[i32]"
+          local.get $value
+          i32.store $heap
+          local.get $size
+          local.tee $value
+          i32.const -2
+          i32.gt_u
           if
             call $rt:panic'3
             unreachable
           end
-        end
-        local.get $self
-        call $"impl[T] List[T].len[i32]"
-        local.tee $c
-        local.get $self
-        call $"impl[T] Buffer[T].capacity[i32]"
-        i32.ge_u
-        if
-          local.get $self
+          local.get $value
+          i32.const 1
+          i32.add
+          local.set $size
+          local.get $a
           i32.const 4
           i32.sub
           i32.load $heap
           i32.const 4128768
           i32.and
           if
-            call $rt:panic'4
+            call $rt:panic'2
             unreachable
           end
-          local.get $self
-          i32.const 1
-          call_indirect $table0 (param i32)
-        end
-        local.get $self
-        local.get $c
-        call $"impl[T] Buffer[T].at[i32]"
-        local.get $value
-        i32.store $heap
-        local.get $c
-        i32.const -2
-        i32.gt_u
-        if
-          call $rt:panic'5
-          unreachable
-        end
-        local.get $c
-        i32.const 1
-        i32.add
-        local.set $c
-        local.get $self
-        i32.const 4
-        i32.sub
-        i32.load $heap
-        i32.const 4128768
-        i32.and
-        if
-          call $rt:panic'4
-          unreachable
-        end
-        local.get $self
-        local.get $c
-        i32.store $heap offset=8
+          local.get $a
+          local.get $size
+          i32.store $heap offset=8
     ;; 7 |     for c in &*a:
-        br 1
+          br 1
+    ;; 8 |         b.push(*c) # panic: borrow-conflict
+        end
       end
+      local.get $size
+      i32.load $heap
+      i32.const 2097152
+      i32.and
+      if
+        call $rt:panic'4
+        unreachable
+      end
+      call $rt:panic'5
+      unreachable
+    ;; 7 |     for c in &*a:
     end
     local.get $t1
     if

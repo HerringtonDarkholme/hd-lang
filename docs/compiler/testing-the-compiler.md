@@ -42,6 +42,13 @@ body, unit, loan facts or link, so each test still makes those itself. A
 test in `hd_testkit/src/stdlib.rs` compares it with what an empty store
 gets, entry by entry.
 
+A run of the stage cases or of conformance that names its cases
+(`HD_STAGE_ONLY`, `HD_CONFORMANCE_ONLY`) keeps what it compiled there too, in
+the store that `hd` has (`hd_cache::packed`). A key holds the compiler, its
+stages and std, and each engine has a folder, so a changed one finds nothing.
+No link of a program is kept. A run of a whole suite and every run on CI start
+empty (`hd_testkit/src/suite.rs`).
+
 ### 8.3 Differential And Conformance Testing
 
 - **Portable conformance suite.** `crates/hd_driver/tests/conformance.rs`
@@ -83,7 +90,7 @@ fn duplicate(text: string) -> (string, string):
 ```
 
 `@dump` lists one or more of `tokens`, `tree`, `tir`, `own`, `wat`,
-`counts`, `layout`, `diagnostics`, `spans`, `fixed`, `stdout`,
+`low`, `counts`, `layout`, `diagnostics`, `spans`, `fixed`, `stdout`,
 `functions`, or `tests`. `diagnostics` lists every
 diagnostic of the case's `Analyze` build as
 `severity: file:line:column: code: message`, in source order. `spans`
@@ -107,6 +114,14 @@ operation belongs to its starting line; locals and function headings
 accompany the first kept instruction. Layouts belong to their declarations.
 Diagnostics without a per-view source attribution follow the source.
 The renderer builds once per view, rather than once per source line.
+
+The builds of a test run share one store. A case takes std's owned bodies
+and compiled units from it, makes only those of its own code, and prepares
+for the `own` view only the bodies that the view shows, so a case costs
+its own size and not std's. The view of a body doesn't depend on whether
+the build made it or took it. A case that is a module of std
+(`# @build: std`) shares no body, because it changes the package that
+the stored ones belong to.
 
 An optional `# subject` immediately before a statement/item narrows the
 dump to it and the lines indented deeper after it (including an `else` at
@@ -148,6 +163,14 @@ The views keep their stage's evidence:
   concrete call. Per-instruction origins preserve source attribution.
   Functions, globals, static data, local names/field paths and signatures
   print by name; unrelated module numbering and labels are removed.
+- `low`: the low-level IR of the same functions, which the machine code
+  backend compiles (`selfhost/src/low/DESIGN.md`), so every build of the
+  case is `native`. A native build runs none of the Wasm that its `wat`
+  shows. Functions, static data, table slots and variables print by name,
+  each instruction once below its source line, and constants, parameters
+  and addresses where they are used. The text leaves out what the
+  backend's SSA form does too: the sets and gets of a variable with one
+  value, and blocks that only jump. What QBE does with it is not here.
 - `counts`: surviving retain/release/free sites, with counted type/value
   labels; a `native` inline fast path and fallback are one static site.
 - `layout`: concrete struct fields, offsets, sizes/alignment, counted
@@ -185,8 +208,10 @@ tuned for its own engine target. There is **one** `KNOWN_FAILURES.tsv`.
 A case that passes on one engine and fails on the other is a bug with
 its own issue, and its row names that engine.
 
-CI runs the runtime conformance cases on Node and `native`. It does not
-run that suite in Firefox or a browser JSPI configuration.
+CI runs the runtime conformance cases on Node and `native`, in the dev
+and the optimized pipeline each and in dev with the checked runtime, and
+on Node in optimized with it too. It does not run that suite in Firefox
+or a browser JSPI configuration.
 
 ### 21.3 Module Checks
 

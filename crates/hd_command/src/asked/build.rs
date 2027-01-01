@@ -19,6 +19,9 @@ use hd_base::wire::{Reader, Writer};
 use hd_cache::CacheStore;
 use hd_driver::diagnostics::{Diag, encode};
 use hd_driver::{BuildProfile, CachePlace, Goal, HostTargets, OptLevel, WasmFeatures};
+use hd_project::SourceSet as _;
+#[cfg(feature = "native")]
+use hd_run::artifact::Image;
 use hd_run::artifact::Native;
 
 use super::{cache_put, flag, maybe_place, number, put_text, text, whole};
@@ -36,6 +39,13 @@ pub(crate) struct Module {
     pub(crate) native: Option<Native>,
     /// The key that its native image gets.
     key: Hash128,
+    /// What names the program over its edits: where its sources or its file
+    /// are. None for one that a durable run or another process handed over.
+    #[cfg_attr(
+        not(feature = "native"),
+        expect(dead_code, reason = "Node keeps its own code")
+    )]
+    pub(crate) program: Option<Hash128>,
 }
 
 impl Module {
@@ -45,6 +55,7 @@ impl Module {
             linked: false,
             native: None,
             key: Hash128(0),
+            program: None,
         }
     }
 
@@ -54,6 +65,17 @@ impl Module {
             linked: false,
             key: native.key,
             native: Some(native),
+            program: None,
+        }
+    }
+
+    /// What an engine runs of it.
+    #[cfg(feature = "native")]
+    pub(crate) fn image(&self) -> Image<'_> {
+        match &self.native {
+            Some(native) => Image::Native(native),
+            None if self.linked => Image::Linked(&self.wasm),
+            None => Image::Wasm(&self.wasm),
         }
     }
 
@@ -296,8 +318,9 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     let (program, entry) = (number(r), text(r));
     let settings = settings(r)?;
     let c_tables = flag(r);
-    // A native image: whether with epoch checks, and one that is there.
-    let native = flag(r).then(|| flag(r));
+    // A native image: whether with epoch checks, optional standalone config key,
+    // and one that is there.
+    let native = flag(r).then(|| (flag(r), flag(r).then(|| r.hash())));
     let image = text(r).map(PathBuf::from);
     let place = maybe_place(r);
     whole(r)?;
@@ -308,9 +331,14 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
         program.only_program(entry);
     }
     program.c_tables = c_tables;
-    // The key of the image: the module's, and the native compiler's settings.
+    // The key of the embedded or standalone native code image depends only on
+    // the compiled module and engine settings so `hd run --release` can reuse
+    // the code image inside `build/release/NAME[.exe]` (`cli.run.native-release`).
+    // For `hd build`, `config_key` and `stub_key` are checked separately on the
+    // embedded `StandaloneConfig`.
+    let want_standalone = native.is_some_and(|(_, ck)| ck.is_some());
     let key = match native.zip(place) {
-        Some((epochs, place)) => {
+        Some(((epochs, _), place)) => {
             let mut key = hd_base::StableHasher::new("native-image");
             key.hash(place.key());
             key.hash(engine::in_process::native_key(epochs)?);
@@ -318,14 +346,33 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
         }
         None => None,
     };
-    let there = image
-        .zip(key)
-        .and_then(|(path, key)| Native::open(&path).ok().filter(|image| image.key == key));
+    let there: Option<(Native, Option<Hash128>)> = match image.zip(key) {
+        Some((path, key)) => {
+            if want_standalone {
+                let want_stub = engine::in_process::standalone_key()?;
+                engine::in_process::open_standalone_keys(&path)
+                    .ok()
+                    .filter(|(img, _, stub)| img.key == key && *stub == want_stub)
+                    .map(|(img, cfg, _)| (img, Some(cfg)))
+            } else {
+                Native::open(&path)
+                    .ok()
+                    .filter(|img| img.key == key)
+                    .or_else(|| {
+                        engine::in_process::open_standalone(&path)
+                            .ok()
+                            .filter(|img| img.key == key)
+                    })
+                    .map(|img| (img, None))
+            }
+        }
+        None => None,
+    };
     let mut out = Writer::default();
-    if let Some(there) = there {
+    if let Some((there, baked_cfg)) = there {
         out.bytes.extend(encode(&[]));
         out.u8(1);
-        describe(&mut out, Module::native(there), None, None);
+        describe(&mut out, Module::native(there), None, None, baked_cfg);
         return Ok(out.bytes);
     }
     let store = crate::last_store();
@@ -343,21 +390,43 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
         let module = Module {
             key: key.unwrap_or(Hash128(0)),
             linked: true,
+            program: name_of(&program, settings),
             ..Module::wasm(wasm)
         };
-        describe(&mut out, module, text.as_deref(), c_tables);
+        describe(&mut out, module, text.as_deref(), c_tables, None);
     }
     crate::publish_last(store);
     Ok(out.bytes)
 }
 
+/// What names a build of `program` over its edits: where its sources are, its
+/// entry and its pipeline.
+fn name_of(program: &Program, (profile, pipeline): (BuildProfile, Pipeline)) -> Option<Hash128> {
+    let mut name = hd_base::StableHasher::new("run");
+    name.hash(program.sources.identity()?);
+    name.str(&program.entry);
+    name.u64(u64::from(profile == BuildProfile::Release));
+    name.u64(u64::from(pipeline.level == OptLevel::Dev));
+    Some(name.finish())
+}
+
 /// Keeps `module` and says its number, whether it is an image, and what it
 /// says of itself.
-fn describe(out: &mut Writer, module: Module, text: Option<&str>, c_tables: Option<Vec<u8>>) {
+fn describe(
+    out: &mut Writer,
+    module: Module,
+    text: Option<&str>,
+    c_tables: Option<Vec<u8>>,
+    config_key: Option<Hash128>,
+) {
     out.u8(module.native.is_some().into());
     put_said(out, module.metadata());
     put_text(out, text);
     put_c_tables(out, c_tables);
+    out.u8(config_key.is_some().into());
+    if let Some(key) = config_key {
+        out.hash(key);
+    }
     out.u64(kept().add(module));
 }
 
@@ -458,6 +527,42 @@ pub(super) fn native(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(Vec::new())
 }
 
+/// Compiles a module to a standalone native executable at `path`, embedding
+/// the prebuilt `hd-runtime` stub, baked grants, C-provider libraries,
+/// precomputed `cli.cap.total.refuse` message, and lazy panic line-table stage
+/// (`frames`). The module's number then names the embedded image.
+pub(super) fn executable(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let (at, epochs) = (number(r), flag(r));
+    let path = PathBuf::from(r.str());
+    let program = r.str().to_owned();
+    let config_key = r.hash();
+    let grants = super::run::grants(r);
+    let denied_message = text(r).map(str::to_owned);
+    let c = super::run::libraries(r);
+    whole(r)?;
+    let module = kept().take(at)?;
+    let real = path.parent().zip(path.file_name());
+    let real = real.and_then(|(dir, name)| Some(hd_run::canonicalize(dir).ok()?.join(name)));
+    let artifact = real.as_deref().unwrap_or(&path);
+    let native_bytes =
+        engine::in_process::precompile_reusing(&module.wasm, artifact, epochs, module.linked)
+            .and_then(|bytes| hd_run::artifact::encode(bytes, &module.wasm, module.key))?;
+    let exe_bytes = engine::in_process::package_standalone(
+        &native_bytes,
+        program,
+        grants,
+        config_key,
+        denied_message,
+        &c,
+    )?;
+    hd_stages::publish_executable(&path, &exe_bytes)?;
+    let native = engine::in_process::open_standalone(&path)?;
+    if let Some(slot) = kept().modules.get_mut(at) {
+        *slot = Some(Module::native(native));
+    }
+    Ok(Vec::new())
+}
+
 /// The module or image that a file has (Prebuilt Modules, `cli.wasm.*`):
 /// what it says of itself, or why it cannot be read. The program judges that.
 /// Opening a native image reads only its 40-byte tail and small startup
@@ -480,8 +585,16 @@ fn prebuilt_open(path: &Path, image: bool) -> Vec<u8> {
     let module = if image {
         Native::open(path).map(Module::native)
     } else {
+        let program = hd_run::canonicalize(path).ok().map(|path| {
+            let mut name = hd_base::StableHasher::new("file");
+            name.bytes(path.as_os_str().as_encoded_bytes());
+            name.finish()
+        });
         std::fs::read(path)
-            .map(Module::wasm)
+            .map(|wasm| Module {
+                program,
+                ..Module::wasm(wasm)
+            })
             .map_err(|e| e.to_string())
     };
     let mut out = Writer::default();

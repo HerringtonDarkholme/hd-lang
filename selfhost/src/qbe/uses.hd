@@ -22,12 +22,14 @@ use pkg.qbe.wasm.Bytes
 
 ## The most that a function may cost to be written in place of every call.
 pub let MOST: usize = 15
+## The bits of what a caller sees of a function ([`Uses.seen`]).
+pub let SEEN: u32 = 5
 
 # The most that one with a single call may, and the most that a function may
-# with all bodies that are written in it, as QBE takes longer over an
-# instruction the more there are.
+# with all bodies that are written in it: QBE takes longer over an instruction
+# the more there are, and an edit of one body compiles all that are with it.
 let MOST_ONCE: u32 = 200
-let MOST_WITH: u32 = 5000
+let MOST_WITH: u32 = 1500
 
 # What is known of a function of the module's own: its cost, that with what is
 # moved to it, which one calls it, or none or more, whether some call of it may have
@@ -161,21 +163,32 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
     for function in &module.named:
         if *function >= imported:
             uses[*function - imported].caller = MORE
-    # One is moved to a caller that is written once itself, as a small one is that no
-    # call may have in its place, and not into itself by way of others.
-    for k in 0..uses.len():
+    # One is moved to its caller, if that is written once itself, as a small one is
+    # that no call may have in its place. It goes once it has all that moves to
+    # itself, so that what a caller takes depends on that caller's own callees
+    # alone. Functions that only call each other around have no first one, and none
+    # of them moves.
+    let mut waits: List[u32] = List::filled(uses.len(), 0)
+    for of in &uses:
+        if of.caller < MORE:
+            waits[usize(of.caller)] += 1
+    let mut ready = [for (k, n) in waits.iter().enumerate() if *n == 0 => k]
+    while (next := ready.pop()).is_some():
+        k := next.unwrap()
         of := uses[k]
-        if of.caller >= MORE || of.cost > MOST_ONCE:
+        if of.caller >= MORE:
             continue
-        by := uses[usize(of.caller)]
-        if by.open && by.cost <= u32(MOST):
-            continue
-        let to = usize(of.caller)
-        while uses[to].moved:
-            to = usize(uses[to].caller)
-        if to != k && uses[to].with + of.with <= MOST_WITH:
+        to := usize(of.caller)
+        if (
+            of.cost <= MOST_ONCE
+            && (!uses[to].open || uses[to].cost > u32(MOST))
+            && uses[to].with + of.with <= MOST_WITH
+        ):
             uses[k].moved = true
             uses[to].with += of.with
+        waits[to] -= 1
+        if waits[to] == 0:
+            ready.push(to)
     Uses { uses, started, sites: site }
 
 # Notes what the function `k` calls by its names, whose rows are at `rows._0`,
@@ -227,6 +240,12 @@ impl Uses:
 
     pub fn cost(&self, function: usize) -> usize:
         usize(self.uses[function].cost)
+
+    ## All that a function which calls `function` learns here, but for a module with
+    ## counts, in [`SEEN`] bits: whether it is moved, or its cost up to where a call
+    ## of it stays a call.
+    pub fn seen(&self, function: usize) -> u32:
+        if self.is_moved(function): 0 else: min(self.uses[function].cost, u32(MOST) + 1)
 
     ## Whether the body of `function` is written in place of the one call of
     ## it, and nowhere else.
@@ -391,3 +410,33 @@ tests:
             )
             let mut r = bytes_of(bytes)
             assert_equal(uses_of(&module, &mut r).is_moved(0), cold)
+
+    it("moves to each caller what it calls, whatever moved elsewhere"):
+        # fn 0 calls 1..=12 once each, and each of those one of 13..=24. All weigh
+        # about 180, so fn 0 has no room for all, but each other one for its own.
+        fn body(calls: u64) -> Func:
+            let mut f = Func {}
+            _ := f.block()
+            let v = f.add(.Param, .Some(.I32), &[])
+            for _ in 0..180 - 3 * calls:
+                v = f.add(.Add, .Some(.I32), &[v, v])
+            for k in 0..calls:
+                v = f.add(.Call, .Some(.I32), &[v], imm=k)
+            _ := f.add(.Return, .None, &[v])
+            f
+        let mut all = [direct_body(&body(12), &[for k in 1..=12 => k])]
+        for k in 1..=12:
+            all.push(direct_body(&body(1), &[12 + k]))
+        for _ in 1..=12:
+            all.push(direct_body(&body(0), &[]))
+        # Two that only call each other.
+        all.push(direct_body(&body(1), &[26]))
+        all.push(direct_body(&body(1), &[25]))
+        let (module, bytes) = module_of(&all)
+        let mut r = bytes_of(bytes)
+        uses := uses_of(&module, &mut r)
+        for k in 13..=24:
+            assert(uses.is_moved(k))
+        taken := [for k in 1..=12 if uses.is_moved(k) => k].len()
+        assert(taken > 0 && taken < 12)
+        assert(!uses.is_moved(0) && !uses.is_moved(25) && !uses.is_moved(26))

@@ -168,11 +168,10 @@ fn how(options: &Options) -> How:
 fn is_path(word: string) -> bool:
     runnable_file(word).is_some() || word.contains("/") || word.contains("\\")
 
-## The extension of a FILE that `hd` runs: `hd`, `wasm`, `native`, or for one
-## release `cwasm`.
+## The extension of a FILE that `hd` runs: `hd`, `wasm` or `native`.
 fn runnable_file(word: string) -> string?:
     extension := Path(word).extension()?.to_ascii_lowercase()
-    if ["hd", "wasm", "native", "cwasm"].contains(&extension): .Some(extension) else: .None
+    if ["hd", "wasm", "native"].contains(&extension): .Some(extension) else: .None
 
 ## `hd run [NAME]`.
 pub fn run!(
@@ -382,8 +381,7 @@ fn written!(
             ),
         )
     extension := runnable_file(file)
-    legacy := extension == .Some("cwasm")
-    image := extension == .Some("native") || legacy
+    image := extension == .Some("native")
     if options.release:
         kind := if image: "native" else: "wasm"
         return .Err(
@@ -417,11 +415,7 @@ fn written!(
         ready.hosts = .Packages(found.homes.clone())
         ready.table = found.program.capabilities.clone()
         ready.directory = .Some(found.files.directory)
-    json := options.json
-    status := start!(ready, options, reporter)
-    if legacy && status == 0 && !json:
-        eprintln("note: '.cwasm' was renamed to '.native'; rebuild to write '.native'")
-    .Ok(status)
+    .Ok(start!(ready, options, reporter))
 
 ## The package around the module `file`.
 fn around!(
@@ -547,19 +541,10 @@ tests:
                 "exec 7 /tmp/none/x.native() native limits: consent: 0/0",
             ],
         ),
-        (
-            "/tmp/none/x.cwasm --engine native",
-            [
-                "prebuilt /tmp/none/x.cwasm image",
-                "exec 7 /tmp/none/x.cwasm() native limits: consent: 0/0",
-            ],
-        ),
     ], body=fn!(row: (string, List[string])):
         world := shop!()
         said := if row._0.contains("--durable"):
             "durable run abc; continue it with `hd resume abc`\n"
-        else if row._0.contains(".cwasm"):
-            "note: '.cwasm' was renamed to '.native'; rebuild to write '.native'\n"
         else:
             ""
         assert_equal(world.run!(file, row._0), (0, "", said))

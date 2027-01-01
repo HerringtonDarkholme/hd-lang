@@ -225,7 +225,7 @@
     i32.add
     global.set $stack
   )
-  (func $borrow_then_change#1 (param $env i32) (param $ctx i32) (local $previous i32) (local $key i32)
+  (func $borrow_then_change#1 (param $env i32) (param $ctx i32) (local $key i32) (local $previous i32)
     ;; 11 |     let mut change = fn() -> void:
     local.get $env
     i32.load $heap offset=4
@@ -245,22 +245,19 @@
     i32.sub
     local.tee $previous
     i32.load $heap
-    i32.const 2097152
+    i32.const 4128768
     i32.and
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $previous
     if
       local.get $previous
       i32.load $heap
-      i32.const 4128768
+      i32.const 2097152
       i32.and
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
+      call $rt:panic'3
+      unreachable
     end
     local.get $env
     call $"impl[T] List[T].len[*P]"

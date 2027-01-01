@@ -1,0 +1,1546 @@
+## Self-hosted playground session coordinator (`pkg.lsp.web_session`; #3384),
+## running inside `page_stage.hd` (`WEB = 0x77`) over the single domain-agnostic
+## `DriverHost`.
+##
+## Owns all 12 browser goals in one hop (Run, Check, Test, ReplStart, ReplInput,
+## ReplOutcome, ReplRebuild, Hover, Complete, Resolve, Parse, plus Engine),
+## calling `pkg.driver.run.run_driver` directly in-process inside per-build
+## scoped sub-runs (`OP_RUN_BEGIN` / `OP_RUN_END`) so each build has its own
+## isolated `KvBoard` and frees all unkept blobs and temporary source sets on
+## completion.
+##
+## Cost: one O(N) pass over wire input and JSON output; `GOAL_PARSE` short-
+## circuits directly via `pkg.syntax.file.File` + `pkg.diag.settled.settled`
+## without touching `std` or `CacheStore`; `GOAL_RESOLVE` reads only the
+## queried item's declaring module text without compiling.
+use std.collections.{Map, Set}
+use std.text.StringBuilder
+use pkg.diag.record.{Place, Report, read_reports, write_reports}
+use pkg.diag.render.push_quoted
+use pkg.diag.rows.write_row
+use pkg.diag.settled.settled
+use pkg.driver.host.{DriverHost, RunSet}
+use pkg.driver.run.{
+    BACK_CACHED_LINK,
+    BACK_NONE,
+    BACK_OK,
+    BACK_REFUSED,
+    BACK_STOP,
+    BACK_TIR_ONLY,
+    DRIVER_OK,
+    DriverReq,
+    F_HAS_QUERY,
+    F_HAS_SESSION,
+    F_SESSION_LINKED,
+    F_SINGLE_FILE,
+    F_VERIFY_OWN,
+    F_VERIFY_TIR,
+    F_WANTS_POSITIONS,
+    REQ_GOAL_ANALYZE,
+    REQ_GOAL_CHECK_TESTS,
+    REQ_GOAL_ENGINE,
+    REQ_GOAL_PROGRAM,
+    REQ_GOAL_REPL_INPUT,
+    REQ_GOAL_TESTS,
+    STAGE_EMIT,
+    STAGE_LINK,
+    STAGE_PACKAGE_RESULT,
+    STOP_KIND_BUG,
+    STOP_KIND_LIMIT,
+    STOP_KIND_UNSUPPORTED,
+    SetInfo,
+    Toolchains,
+    run_request,
+}
+use pkg.front.done.{FrontWant, read_front_done}
+use pkg.hash.stable.stable
+use pkg.hash.xxh3.Hash128
+use pkg.host.Compiler
+use pkg.ide.wire.{Candidate, FIELD, LOCAL, METHOD, MODULE, read_candidates, read_reference}
+use pkg.lsp.show.{hover, offered}
+use pkg.lsp.web_wire.{
+    GOAL_CHECK,
+    GOAL_COMPLETE,
+    GOAL_HOVER,
+    GOAL_PARSE,
+    GOAL_REPL_INPUT,
+    GOAL_REPL_OUTCOME,
+    GOAL_REPL_REBUILD,
+    GOAL_REPL_START,
+    GOAL_RESOLVE,
+    GOAL_RUN,
+    GOAL_TEST,
+    decode_request,
+    encode_optional_field,
+    error_json,
+}
+use pkg.modules.packages.ShownRoot
+use pkg.modules.paths.{Root, in_program, module_below, package_ident, repl_input, root_of}
+use pkg.modules.refs.Facts
+use pkg.modules.skims.read_skim
+use pkg.modules.table.{Package, discover}
+use pkg.modules.test_programs.{Wanted, programs as discover_test_programs}
+use pkg.resolve.diag.{Diag, Label, Severity}
+use pkg.resolve.src.Span
+use pkg.syntax.file.File
+use pkg.syntax.file_skim.file_skim
+use pkg.syntax.lexer.lex
+use pkg.syntax.parser.PAGE_CHAIN_LINKS
+use pkg.types.intern.NONE
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+## Playground package name.
+let PACKAGE: string = "playground"
+
+## Request envelope kinds between `crates/hd_web/src/lib.rs` and `web_session.hd`.
+pub let KIND_WIRE: u8 = 0
+pub let KIND_ENGINE: u8 = 1
+
+## Response status bytes (`hd_web::STATUS_*`).
+pub let STATUS_OK: u8 = 0
+pub let STATUS_ERRORS: u8 = 1
+pub let STATUS_MALFORMED: u8 = 2
+
+## State update action tags in `WebReply`.
+pub let STATE_UNCHANGED: u8 = 0
+pub let STATE_CLEAR: u8 = 1
+pub let STATE_SET: u8 = 2
+
+## Delta list update action tags in `WebReply`.
+pub let DELTA_UNCHANGED: u8 = 0
+pub let DELTA_CLEAR_ALL: u8 = 1
+pub let DELTA_SET_PENDING: u8 = 2
+pub let DELTA_COMMIT_PENDING: u8 = 3
+pub let DELTA_DROP_PENDING: u8 = 4
+
+struct WebEnv:
+    kind: u8
+    toolchains: Toolchains
+    std_hash: Hash128
+    std_has_id: bool
+    std_id: Hash128
+    std_listing_blob: u32
+    repl_state_blob: u32
+    lsp_state_blob: u32
+    repl_deltas: List[u32]
+    debug_verify: bool
+    payload: List[u8]
+
+struct WebReply:
+    status: u8
+    json: string
+    wasm_blobs: List[u32] = []
+    repl_state_action: u8 = STATE_UNCHANGED
+    repl_state_blob: u32 = 0
+    repl_delta_action: u8 = DELTA_UNCHANGED
+    repl_delta_blob: u32 = 0
+    lsp_state_action: u8 = STATE_UNCHANGED
+    lsp_state_blob: u32 = 0
+    modules_checked: List[string] = []
+
+struct BuildSpec:
+    package: string
+    goal_kind: u8
+    entry: string = ""
+    test_module: string? = .None
+    repl_input: u32 = 0
+    repl_from: u32? = .None
+    repl_failed: List[u32] = []
+    repl_text: string? = .None
+    single_file: bool = false
+    wants_positions: bool = true
+    has_session: bool = false
+    session_deltas: List[u32] = []
+    check_roots: List[string]? = .None
+    query: (u8, u32, string)? = .None
+
+struct PlannedCase:
+    program: usize
+    file: string
+    line: u32
+    name: string
+    kind: string
+    ignore: string?
+    expect_panic: string?
+    run: (u32, u32)?
+
+struct BuildOutcome:
+    reports: List[Report]
+    wasm_blob: u32
+    wasm_len: u32
+    delta_blob: u32
+    cases: List[PlannedCase]
+    editor: List[u8]
+    modules: List[string]
+    files: List[string]
+    mod_packages: List[u32]
+    modules_checked: List[string]
+    stopped: bool = false
+
+struct ReplState:
+    files: List[(string, string)]
+    failed: List[u32]
+    last: u32
+    waiting: u32?
+
+## Top-level entrypoint invoked by `page_stage.hd` (`WEB = 0x77`).
+pub fn answer_web(compiler: *mut dyn Compiler, job: List[u8]) -> List[u8]:
+    host := DriverHost { compiler }
+    let .Some(env) = read_env(job) else:
+        host.abort("UnitGraph", "the web request envelope does not read")
+        return encode_reply(&refused("the web request envelope does not read"))
+    reply := if env.kind == KIND_ENGINE:
+        handle_engine(compiler, &host, &env)
+    else if env.kind == KIND_WIRE:
+        handle_wire(compiler, &host, &env)
+    else:
+        refused("unknown web request kind")
+    encode_reply(&reply)
+
+fn read_env(job: List[u8]) -> WebEnv?:
+    let mut r = reader(job)
+    kind := r.u8()
+    toolchains := Toolchains { front: r.hash(), bodies: r.hash(), program: r.hash() }
+    std_hash := r.hash()
+    std_has_id := r.u8() != 0
+    std_id := if std_has_id: r.hash() else: Hash128 { lo: 0, hi: 0 }
+    std_listing_blob := r.u32()
+    repl_state_blob := r.u32()
+    lsp_state_blob := r.u32()
+    repl_deltas := [for _ in 0..r.count() => r.u32()]
+    debug_verify := r.u8() != 0
+    payload := r.blob()
+    if !r.ok() || !r.at_end():
+        return .None
+    .Some(
+        WebEnv {
+            kind,
+            toolchains,
+            std_hash,
+            std_has_id,
+            std_id,
+            std_listing_blob,
+            repl_state_blob,
+            lsp_state_blob,
+            repl_deltas,
+            debug_verify,
+            payload,
+        },
+    )
+
+fn encode_reply(rep: &WebReply) -> List[u8]:
+    let mut w = writer()
+    w.u8(rep.status)
+    w.str(rep.json)
+    w.len(rep.wasm_blobs.len())
+    for b in &rep.wasm_blobs:
+        w.u32(*b)
+    w.u8(rep.repl_state_action)
+    if rep.repl_state_action == STATE_SET:
+        w.u32(rep.repl_state_blob)
+    w.u8(rep.repl_delta_action)
+    if rep.repl_delta_action == DELTA_SET_PENDING:
+        w.u32(rep.repl_delta_blob)
+    w.u8(rep.lsp_state_action)
+    if rep.lsp_state_action == STATE_SET:
+        w.u32(rep.lsp_state_blob)
+    w.len(rep.modules_checked.len())
+    for m in &rep.modules_checked:
+        w.str(*m)
+    w.bytes
+
+fn refused(reason: string) -> WebReply:
+    WebReply { status: STATUS_MALFORMED, json: error_json(reason) }
+
+fn status_of(reports: &List[Report]) -> u8:
+    if reports.iter().any(fn(d): d.is_error()): STATUS_ERRORS else: STATUS_OK
+
+# ---- Wire goal dispatch ----
+
+fn handle_wire(compiler: *mut dyn Compiler, host: &DriverHost, env: &WebEnv) -> WebReply:
+    decoded := decode_request(env.payload.clone())
+    let mut r = reader(decoded)
+    if r.u8() == 0:
+        return WebReply { status: STATUS_MALFORMED, json: r.str() }
+    goal := r.u8()
+    count := r.count()
+    let mut files: List[(string, string)] = List::with_capacity(count)
+    for _ in 0..count:
+        files.push((r.str(), r.str()))
+    entry := r.str()
+
+    # Goal 11 (`GOAL_PARSE`): short-circuits before touching `std` or `store`.
+    if goal == GOAL_PARSE:
+        if !r.ok() || !r.at_end():
+            return refused("the decoded request does not read")
+        return handle_parse(&files, entry)
+
+    if goal == GOAL_RUN:
+        if !r.ok() || !r.at_end():
+            return refused("the decoded request does not read")
+        return handle_run(compiler, host, env, &files, entry)
+
+    if goal == GOAL_CHECK:
+        if !r.ok() || !r.at_end():
+            return refused("the decoded request does not read")
+        return handle_check(compiler, host, env, &files, entry)
+
+    if goal == GOAL_TEST:
+        if !r.ok() || !r.at_end():
+            return refused("the decoded request does not read")
+        return handle_test(compiler, host, env, &files, entry)
+
+    if goal == GOAL_REPL_START:
+        if !r.ok() || !r.at_end():
+            return refused("the decoded request does not read")
+        return handle_repl_start(host, &files)
+
+    if goal == GOAL_REPL_INPUT:
+        text := r.str()
+        has_num := r.u8() != 0
+        let num: u32? = if has_num: .Some(r.u32()) else: .None
+        if !r.ok() || !r.at_end():
+            return refused("the decoded request does not read")
+        return handle_repl_input(compiler, host, env, text, num, false)
+
+    if goal == GOAL_REPL_OUTCOME:
+        input := r.u32()
+        outcome := r.u8()
+        if !r.ok() || !r.at_end():
+            return refused("the decoded request does not read")
+        return handle_repl_outcome(host, env, input, outcome)
+
+    if goal == GOAL_REPL_REBUILD:
+        text := r.str()
+        number := r.u32()
+        if !r.ok() || !r.at_end():
+            return refused("the decoded request does not read")
+        return handle_repl_input(compiler, host, env, text, .Some(number), true)
+
+    if goal == GOAL_HOVER || goal == GOAL_COMPLETE:
+        has_placed := r.u8() != 0
+        let placed: (u32, string)? = if has_placed: .Some((r.u32(), r.str())) else: .None
+        if !r.ok() || !r.at_end():
+            return refused("the decoded request does not read")
+        if goal == GOAL_HOVER:
+            return handle_hover(compiler, host, env, &files, entry, placed)
+        return handle_complete(compiler, host, env, &files, entry, placed)
+
+    if goal == GOAL_RESOLVE:
+        completion := r.u32()
+        place := r.u32()
+        if !r.ok() || !r.at_end():
+            return refused("the decoded request does not read")
+        return handle_resolve(host, env, completion, place)
+
+    refused("unknown goal byte")
+
+# ---- Goal 11: Parse (no std, no store) ----
+
+fn handle_parse(files: &List[(string, string)], entry: string) -> WebReply:
+    let mut found_text: string? = .None
+    for (p, t) in files:
+        if p == entry:
+            found_text = .Some(t)
+            break
+    let .Some(text) = found_text else:
+        return refused("the entry is none of the files")
+    reports := parse_reports(entry, text)
+    WebReply { status: status_of(&reports), json: compile_json(&reports, false, &[], &[]) }
+
+## Parses `text` as `path` with browser chain limits and settles diagnostics
+## directly in-process without touching `std` or `CacheStore`.
+pub fn parse_reports(path: string, text: string) -> List[Report]:
+    parsed := File::new(text.to_utf8(), PAGE_CHAIN_LINKS)
+    if parsed.parse.diagnostics.is_empty():
+        return []
+    rows := [for d in &parsed.parse.diagnostics => Diag {
+        code: d.code,
+        span: Span { file: 0, lo: d.lo, hi: d.hi },
+        message: d.message,
+        fixes: d.fixes.clone(),
+        severity: .Error,
+        labels: [],
+    }]
+    settle_rows(&[path], &[], &[], &rows, fn(_req): text.to_utf8())
+
+# ---- Goal 0 (Run), Goal 1 (Check), Goal 2 (Test), Engine ----
+
+fn is_single_file(file_count: usize, entry: string) -> bool:
+    file_count == 1 && root_of(entry)._0 == Root.Flat
+
+fn handle_run(
+    compiler: *mut dyn Compiler,
+    host: &DriverHost,
+    env: &WebEnv,
+    files: &List[(string, string)],
+    entry: string,
+) -> WebReply:
+    prog_files := [for (p, t) in files if in_program(entry, p) => (p, t)]
+    spec := BuildSpec {
+        package: PACKAGE,
+        goal_kind: REQ_GOAL_PROGRAM,
+        entry: module_below(entry),
+        single_file: is_single_file(files.len(), entry),
+        wants_positions: true,
+    }
+    out := run_scoped_build(compiler, host, env, &prog_files, &spec, false)
+    if out.stopped:
+        return refused("the stage stopped while compiling")
+    has_err := out.reports.iter().any(fn(d): d.is_error())
+    let mut wasm_blobs: List[u32] = []
+    if !has_err && out.wasm_blob != 0:
+        wasm_blobs.push(out.wasm_blob)
+    else if out.wasm_blob != 0:
+        host.blob_free(&[out.wasm_blob])
+    WebReply {
+        status: if has_err: STATUS_ERRORS else: STATUS_OK,
+        json: compile_json(&out.reports, false, &[], &[]),
+        wasm_blobs,
+        modules_checked: out.modules_checked,
+    }
+
+fn handle_check(
+    compiler: *mut dyn Compiler,
+    host: &DriverHost,
+    env: &WebEnv,
+    files: &List[(string, string)],
+    entry: string,
+) -> WebReply:
+    spec := BuildSpec {
+        package: PACKAGE,
+        goal_kind: REQ_GOAL_ANALYZE,
+        single_file: is_single_file(files.len(), entry),
+        wants_positions: false,
+    }
+    out := run_scoped_build(compiler, host, env, files, &spec, false)
+    if out.stopped:
+        return refused("the stage stopped while checking")
+    if out.wasm_blob != 0:
+        host.blob_free(&[out.wasm_blob])
+    WebReply {
+        status: status_of(&out.reports),
+        json: compile_json(&out.reports, false, &[], &[]),
+        modules_checked: out.modules_checked,
+    }
+
+fn handle_test(
+    compiler: *mut dyn Compiler,
+    host: &DriverHost,
+    env: &WebEnv,
+    files: &List[(string, string)],
+    entry: string,
+) -> WebReply:
+    # Sort files by path bytes (matching `MemorySources`'s `BTreeMap` order).
+    let mut sorted = files.clone()
+    sorted.sort_by_key(fn(pair: &(string, string)): pair._0)
+    # Deduplicate same path keeping last (matching `MemorySources::insert`).
+    let mut deduped: List[(string, string)] = []
+    for (p, t) in sorted:
+        if !deduped.is_empty() && deduped[deduped.len() - 1]._0 == p:
+            deduped[deduped.len() - 1] = (p, t)
+        else:
+            deduped.push((p, t))
+
+    file_names := [for (p, _) in &deduped => p]
+    pkg_table := discover([Package { name: PACKAGE, identity: PACKAGE, files: file_names }])
+    planned_progs := discover_test_programs(&pkg_table, &Wanted {}, fn(mods):
+        let mut facts_out: List[Facts] = []
+        for m in mods:
+            idx := pkg_table.modules[*m].listed
+            text := deduped[idx]._1
+            facts := match read_skim(file_skim(&lex(text.to_utf8()), text)):
+                .Some(s) => s.facts
+                .None => Facts {}
+            facts_out.push(facts)
+        facts_out
+    )
+
+    single := is_single_file(deduped.len(), entry)
+    let mut all_reports: List[Report] = []
+    let mut seen_reports: Set[List[u8]] = Set::new()
+    let mut all_cases: List[PlannedCase] = []
+    let mut built_files: List[string?] = []
+    let mut built_blobs: List[u32] = []
+    let mut built_lens: List[u32] = []
+    let mut first_checked: List[string] = []
+
+    for (prog_idx, prog) in planned_progs.iter().enumerate():
+        keep_files := [for i in &prog.keep => deduped[*i]]
+        spec := BuildSpec {
+            package: PACKAGE,
+            goal_kind: REQ_GOAL_TESTS,
+            test_module: prog.module,
+            single_file: single,
+            wants_positions: true,
+        }
+        out := run_scoped_build(compiler, host, env, &keep_files, &spec, false)
+        if out.stopped:
+            host.blob_free(&built_blobs)
+            return refused("the stage stopped while building tests")
+        if prog_idx == 0:
+            first_checked = out.modules_checked
+        for rep in &out.reports:
+            if seen_reports.insert(report_key(rep)):
+                all_reports.push(rep.clone())
+        for tc in out.cases:
+            all_cases.push(
+                PlannedCase {
+                    program: prog_idx,
+                    file: tc.file,
+                    line: tc.line,
+                    name: tc.name,
+                    kind: tc.kind,
+                    ignore: tc.ignore,
+                    expect_panic: tc.expect_panic,
+                    run: tc.run,
+                },
+            )
+        own_file := prog.file.map(fn(i): deduped[i]._0)
+        built_files.push(own_file)
+        built_blobs.push(out.wasm_blob)
+        built_lens.push(out.wasm_len)
+
+    # Sort cases stably by (file, line), matching `cli.test.report.order`.
+    all_cases.sort_by_key(fn(c: &PlannedCase): (c.file, c.line))
+
+    has_err := all_reports.iter().any(fn(d): d.is_error())
+    let mut prog_summaries: List[(string?, u32)] = []
+    let mut wasm_blobs: List[u32] = []
+    if has_err:
+        host.blob_free(&built_blobs)
+    else:
+        for i in 0..built_files.len():
+            prog_summaries.push((built_files[i], built_lens[i]))
+            if built_blobs[i] != 0:
+                wasm_blobs.push(built_blobs[i])
+    WebReply {
+        status: if has_err: STATUS_ERRORS else: STATUS_OK,
+        json: compile_json(&all_reports, true, &prog_summaries, &all_cases),
+        wasm_blobs,
+        modules_checked: first_checked,
+    }
+
+fn handle_engine(compiler: *mut dyn Compiler, host: &DriverHost, env: &WebEnv) -> WebReply:
+    spec := BuildSpec { package: "engine", goal_kind: REQ_GOAL_ENGINE, wants_positions: true }
+    out := run_scoped_build(compiler, host, env, &[], &spec, false)
+    if out.stopped:
+        return refused("the property engine stage stopped")
+    if out.wasm_blob == 0 || out.reports.iter().any(fn(d): d.is_error()):
+        if out.wasm_blob != 0:
+            host.blob_free(&[out.wasm_blob])
+        msgs := [for d in &out.reports => d.message].join("; ")
+        return refused("the property engine did not build: $msgs")
+    WebReply { status: STATUS_OK, json: "", wasm_blobs: [out.wasm_blob] }
+
+# ---- REPL goals (4..=7) ----
+
+fn read_repl_state(host: &DriverHost, blob_id: u32) -> ReplState?:
+    if blob_id == 0:
+        return .None
+    bytes := host.blob_read(blob_id)
+    if bytes.is_empty():
+        return .None
+    let mut r = reader(bytes)
+    files := [for _ in 0..r.count() => (r.str(), r.str())]
+    failed := [for _ in 0..r.count() => r.u32()]
+    last := r.u32()
+    let waiting: u32? = if r.u8() != 0: .Some(r.u32()) else: .None
+    if !r.ok() || !r.at_end():
+        return .None
+    .Some(ReplState { files, failed, last, waiting })
+
+fn write_repl_state(host: &DriverHost, st: &ReplState) -> u32:
+    let mut w = writer()
+    w.len(st.files.len())
+    for (p, t) in &st.files:
+        w.str(p)
+        w.str(t)
+    w.len(st.failed.len())
+    for f in &st.failed:
+        w.u32(*f)
+    w.u32(st.last)
+    match st.waiting:
+        .Some(n) =>
+            w.u8(1)
+            w.u32(n)
+        .None => w.u8(0)
+    host.blob_put(&w.bytes)
+
+fn repl_file_name(n: u32) -> string:
+    "repl#$n"
+
+fn handle_repl_start(host: &DriverHost, files: &List[(string, string)]) -> WebReply:
+    for (path, _) in files:
+        if repl_input(path).is_some():
+            return refused("the file $path is named as an input")
+    st := ReplState { files: files.clone(), failed: [], last: 0, waiting: .None }
+    state_blob := write_repl_state(host, &st)
+    WebReply {
+        status: STATUS_OK,
+        json: repl_json(0, &[]),
+        repl_state_action: STATE_SET,
+        repl_state_blob: state_blob,
+        repl_delta_action: DELTA_CLEAR_ALL,
+    }
+
+fn handle_repl_input(
+    compiler: *mut dyn Compiler,
+    host: &DriverHost,
+    env: &WebEnv,
+    text: string,
+    explicit_number: u32?,
+    rebuilding: bool,
+) -> WebReply:
+    let .Some(mut st) = read_repl_state(host, env.repl_state_blob) else:
+        return refused("no REPL session: start one first")
+    for n in st.waiting:
+        return refused("input $n has no outcome yet")
+    number := explicit_number.unwrap_or(st.last + 1)
+    if number <= st.last:
+        return refused("input $number does not come after input ${st.last}")
+    st.last = number
+    file := repl_file_name(number)
+    # Replace or append `repl#N`.
+    let mut updated = false
+    for i in 0..st.files.len():
+        if st.files[i]._0 == file:
+            st.files[i] = (file, text)
+            updated = true
+            break
+    if !updated:
+        st.files.push((file, text))
+
+    from_num := if rebuilding: 1u32 else: number
+    let repl_text: string? = if from_num == number: .Some(text) else: .None
+    spec := BuildSpec {
+        package: PACKAGE,
+        goal_kind: REQ_GOAL_REPL_INPUT,
+        repl_input: number,
+        repl_from: .Some(from_num),
+        repl_failed: st.failed.clone(),
+        repl_text,
+        wants_positions: true,
+        has_session: true,
+        session_deltas: if rebuilding: [] else: env.repl_deltas.clone()
+    }
+    out := run_scoped_build(compiler, host, env, &st.files, &spec, false)
+    if out.stopped:
+        return refused("the stage stopped while building REPL input")
+
+    let mut diags = filter_for_input(&out.reports, file)
+    let mut wasm_blob: u32 = 0
+    if !diags.iter().any(fn(d): d.is_error()):
+        if out.wasm_blob != 0:
+            wasm_blob = out.wasm_blob
+        else:
+            diags.push(Report { message: "no Wasm produced", place: Place { file: .Some(file) } })
+    else if out.wasm_blob != 0:
+        host.blob_free(&[out.wasm_blob])
+
+    let mut delta_action = DELTA_UNCHANGED
+    let mut delta_blob: u32 = 0
+    if wasm_blob != 0:
+        st.waiting = .Some(number)
+        if out.delta_blob != 0:
+            delta_action = DELTA_SET_PENDING
+            delta_blob = out.delta_blob
+    else:
+        if out.delta_blob != 0:
+            host.blob_free(&[out.delta_blob])
+        st.files = [for (p, t) in st.files if p != file => (p, t)]
+
+    state_blob := write_repl_state(host, &st)
+    let wasm_blobs: List[u32] = if wasm_blob != 0: [wasm_blob] else: []
+    WebReply {
+        status: status_of(&diags),
+        json: repl_json(number, &diags),
+        wasm_blobs,
+        repl_state_action: STATE_SET,
+        repl_state_blob: state_blob,
+        repl_delta_action: delta_action,
+        repl_delta_blob: delta_blob,
+        modules_checked: out.modules_checked,
+    }
+
+fn handle_repl_outcome(host: &DriverHost, env: &WebEnv, input: u32, outcome: u8) -> WebReply:
+    let .Some(mut st) = read_repl_state(host, env.repl_state_blob) else:
+        return refused("no REPL session: start one first")
+    if st.waiting != .Some(input):
+        return refused("input $input does not wait for its outcome")
+    st.waiting = .None
+    let mut delta_action = DELTA_DROP_PENDING
+    let mut word = "failed"
+    if outcome == 0:
+        delta_action = DELTA_COMMIT_PENDING
+        word = "joined"
+    else if outcome == 1:
+        delta_action = DELTA_DROP_PENDING
+        file := repl_file_name(input)
+        st.files = [for (p, t) in st.files if p != file => (p, t)]
+        word = "dropped"
+    else:
+        delta_action = DELTA_COMMIT_PENDING
+        st.failed.push(input)
+        word = "failed"
+    state_blob := write_repl_state(host, &st)
+    WebReply {
+        status: STATUS_OK,
+        json: "{\"diagnostics\":[],\"input\":$input,\"outcome\":\"$word\"}",
+        repl_state_action: STATE_SET,
+        repl_state_blob: state_blob,
+        repl_delta_action: delta_action,
+    }
+
+## Keeps every error, plus only warnings located in `file` (`hd_driver::diagnostics::for_input`).
+pub fn filter_for_input(reports: &List[Report], file: string) -> List[Report]:
+    [for d in reports if d.is_error() || d.place.file == .Some(file) => d.clone()]
+
+# ---- LSP goals (8: Hover, 9: Complete, 10: Resolve) ----
+
+fn handle_hover(
+    compiler: *mut dyn Compiler,
+    host: &DriverHost,
+    env: &WebEnv,
+    files: &List[(string, string)],
+    entry: string,
+    placed: (u32, string)?,
+) -> WebReply:
+    let .Some((offset, open)) = placed else:
+        return WebReply { status: STATUS_OK, json: "{\"hover\":null}" }
+    overlaid := overlay_file(files, entry, open)
+    spec := ide_spec(files.len(), entry, offset, 2)
+    # Run inside explicit scope so `src_read_mod` stays live while rendering hover.
+    let (json, stopped) = run_ide_hover(compiler, host, env, &overlaid, &spec)
+    if stopped:
+        return refused("the stage stopped during hover")
+    WebReply { status: STATUS_OK, json }
+
+fn handle_complete(
+    compiler: *mut dyn Compiler,
+    host: &DriverHost,
+    env: &WebEnv,
+    files: &List[(string, string)],
+    entry: string,
+    placed: (u32, string)?,
+) -> WebReply:
+    prev_completions := read_lsp_completions(host, env.lsp_state_blob)
+    completions := prev_completions + 1
+    let .Some((offset, open)) = placed else:
+        let mut w = writer()
+        w.u32(completions)
+        w.u8(0)
+        blob := host.blob_put(&w.bytes)
+        return WebReply {
+            status: STATUS_OK,
+            json: "{\"completion\":[]}",
+            lsp_state_action: STATE_SET,
+            lsp_state_blob: blob,
+        }
+    overlaid := overlay_file(files, entry, open)
+    spec := ide_spec(files.len(), entry, offset, 1)
+    let (json, state_bytes, stopped) = run_ide_complete(
+        compiler,
+        host,
+        env,
+        &overlaid,
+        &spec,
+        completions,
+    )
+    if stopped:
+        return refused("the stage stopped during completion")
+    blob := host.blob_put(&state_bytes)
+    WebReply { status: STATUS_OK, json, lsp_state_action: STATE_SET, lsp_state_blob: blob }
+
+fn handle_resolve(host: &DriverHost, env: &WebEnv, completion: u32, place: u32) -> WebReply:
+    if env.lsp_state_blob == 0:
+        return WebReply { status: STATUS_OK, json: "{\"documentation\":null}" }
+    bytes := host.blob_read(env.lsp_state_blob)
+    let mut r = reader(bytes)
+    saved := r.u32()
+    has_answer := r.u8() != 0
+    if !r.ok() || completion != saved || !has_answer:
+        return WebReply { status: STATUS_OK, json: "{\"documentation\":null}" }
+    editor := r.blob()
+    let mut sources: Map[string, (bool, string)] = {}
+    for _ in 0..r.count():
+        m := r.str()
+        is_std := r.u8() != 0
+        val := r.str()
+        sources[m] = (is_std, val)
+    if !r.ok() || !r.at_end():
+        return refused("the saved completion state does not read")
+    found := read_candidates(editor).unwrap_or([])
+    let mut shown: string? = .None
+    for c in found.get(usize(place)):
+        for src in c.source.as_ref():
+            for (is_std, val) in sources.get(&src.module):
+                let text: string? = if is_std:
+                    raw := host.src_read_path(0, val)
+                    if raw.is_empty(): .None else: string::from_utf8(raw).ok()
+                else:
+                    .Some(val)
+                for t in text:
+                    for doc in offered(c.name, src, t):
+                        shown = .Some(doc)
+    WebReply { status: STATUS_OK, json: encode_optional_field("documentation", shown) }
+
+fn read_lsp_completions(host: &DriverHost, blob_id: u32) -> u32:
+    if blob_id == 0:
+        return 0
+    bytes := host.blob_read_slice(blob_id, 0, 4)
+    if bytes.len() < 4:
+        return 0
+    let mut r = reader(bytes)
+    r.u32()
+
+fn overlay_file(
+    files: &List[(string, string)],
+    entry: string,
+    open: string,
+) -> List[(string, string)]:
+    [for (p, t) in files => if p == entry: (p, open) else: (p, t)]
+
+fn ide_spec(file_count: usize, entry: string, offset: u32, ask: u8) -> BuildSpec:
+    match repl_input(entry):
+        .Some(n) =>
+            BuildSpec {
+                package: PACKAGE,
+                goal_kind: REQ_GOAL_REPL_INPUT,
+                repl_input: n,
+                single_file: is_single_file(file_count, entry),
+                wants_positions: false,
+                check_roots: .Some([entry]),
+                query: .Some((ask, offset, entry)),
+            }
+        .None =>
+            BuildSpec {
+                package: PACKAGE,
+                goal_kind: REQ_GOAL_CHECK_TESTS,
+                single_file: is_single_file(file_count, entry),
+                wants_positions: false,
+                check_roots: .Some([entry]),
+                query: .Some((ask, offset, entry)),
+            }
+
+fn report_key(rep: &Report) -> List[u8]:
+    let mut w = writer()
+    write_reports(&mut w, &[rep.clone()])
+    w.bytes
+
+fn mem_entries(files: &List[(string, string)]) -> List[(string, Hash128)]:
+    let mut by_path: Map[string, Hash128] = Map::new()
+    for (path, text) in files:
+        let mut h = stable("source-content-stamp")
+        raw := text.to_utf8()
+        h.bytes(&raw, 0, raw.len())
+        _ := by_path.insert(path, h.finish())
+    let mut entries: List[(string, Hash128)] = [for (p, s) in by_path.iter() => (*p, *s)]
+    entries.sort_by_key(fn(e: &(string, Hash128)): e._0)
+    entries
+
+fn module_index(modules: &List[string]) -> Map[string, usize]:
+    let mut index: Map[string, usize] = Map::new()
+    for (m, name) in modules.iter().enumerate():
+        if !index.contains_key(name):
+            _ := index.insert(*name, m)
+    index
+
+fn run_ide_hover(
+    compiler: *mut dyn Compiler,
+    host: &DriverHost,
+    env: &WebEnv,
+    files: &List[(string, string)],
+    spec: &BuildSpec,
+) -> (string, bool):
+    std_pkg_wire := host.blob_read(env.std_listing_blob)
+    root_entries := mem_entries(files)
+    _ := host.run_begin(&[RunSet::Mem(base=.None, files=files.clone()), RunSet::Parent(0)], &[])
+    req := build_driver_req(env, &std_pkg_wire, spec, [], &root_entries)
+    done_bytes := run_request(compiler, req)
+    out := decode_build_outcome(host, &done_bytes, true, false)
+    let mut shown: string? = .None
+    if !out.stopped:
+        mod_idx := module_index(&out.modules)
+        for (of, _) in read_reference(out.editor):
+            for found in of:
+                let mut source: string? = .None
+                for d in found.declared.as_ref():
+                    source = read_module_text(host, &mod_idx, d.module)
+                shown = .Some(hover(&found, source))
+    _ := host.run_end(&[])
+    (encode_optional_field("hover", shown), out.stopped)
+
+fn run_ide_complete(
+    compiler: *mut dyn Compiler,
+    host: &DriverHost,
+    env: &WebEnv,
+    files: &List[(string, string)],
+    spec: &BuildSpec,
+    completions: u32,
+) -> (string, List[u8], bool):
+    std_pkg_wire := host.blob_read(env.std_listing_blob)
+    root_entries := mem_entries(files)
+    _ := host.run_begin(&[RunSet::Mem(base=.None, files=files.clone()), RunSet::Parent(0)], &[])
+    req := build_driver_req(env, &std_pkg_wire, spec, [], &root_entries)
+    done_bytes := run_request(compiler, req)
+    out := decode_build_outcome(host, &done_bytes, true, false)
+    if out.stopped:
+        _ := host.run_end(&[])
+        return ("{\"completion\":[]}", [], true)
+
+    found := read_candidates(out.editor.clone()).unwrap_or([])
+    json := offers_json(completions, &found)
+
+    # Save compact resolve state: std modules store only their file path (read
+    # lazily from set 0 on resolve); user modules store their text.
+    mod_idx := module_index(&out.modules)
+    let mut seen: Set[string] = Set::new()
+    let mut saved_mods: List[(string, bool, string)] = []
+    for c in &found:
+        for src in c.source.as_ref():
+            if seen.insert(src.module):
+                for m_ref in mod_idx.get(&src.module):
+                    m := *m_ref
+                    if out.mod_packages.get(m).unwrap_or(0) == 1:
+                        saved_mods.push((src.module, true, out.files[m]))
+                    else:
+                        text := string::from_utf8_lossy(host.src_read_mod(m))
+                        saved_mods.push((src.module, false, text))
+
+    _ := host.run_end(&[])
+
+    let mut sw = writer()
+    sw.u32(completions)
+    sw.u8(1)
+    sw.blob(&out.editor)
+    sw.len(saved_mods.len())
+    for (m, is_std, val) in &saved_mods:
+        sw.str(m)
+        sw.u8(if is_std: 1 else: 0)
+        sw.str(val)
+    (json, sw.bytes, false)
+
+fn read_module_text(host: &DriverHost, mod_idx: &Map[string, usize], target: string) -> string?:
+    match mod_idx.get(&target):
+        .Some(m) => string::from_utf8(host.src_read_mod(*m)).ok()
+        .None => .None
+
+fn offers_json(completion: u32, found: &List[Candidate]) -> string:
+    out := StringBuilder::new()
+    out.push("{\"completion\":[")
+    for (place, c) in found.iter().enumerate():
+        if place > 0:
+            out.push(",")
+        out.push("{\"label\":")
+        push_quoted(out, c.name)
+        out.push(",\"kind\":\"${kind_name(c.kind)}\",\"detail\":")
+        if c.detail.is_empty():
+            out.push("null")
+        else:
+            push_quoted(out, c.detail)
+        out.push(",\"key\":")
+        if c.source.is_some():
+            out.push("[$completion,$place]")
+        else:
+            out.push("null")
+        out.push("}")
+    out.push("]}")
+    out.build()
+
+fn kind_name(kind: u8) -> string:
+    if kind == LOCAL:
+        "local"
+    else if kind == METHOD:
+        "method"
+    else if kind == FIELD:
+        "field"
+    else if kind == MODULE:
+        "module"
+    else:
+        "item"
+
+# ---- Scoped in-process `run_request` execution ----
+
+fn run_scoped_build(
+    compiler: *mut dyn Compiler,
+    host: &DriverHost,
+    env: &WebEnv,
+    files: &List[(string, string)],
+    spec: &BuildSpec,
+    ide_only: bool,
+) -> BuildOutcome:
+    std_pkg_wire := host.blob_read(env.std_listing_blob)
+    root_entries := mem_entries(files)
+    child_deltas := host.run_begin(
+        &[RunSet::Mem(base=.None, files=files.clone()), RunSet::Parent(0)],
+        &spec.session_deltas,
+    )
+    req := build_driver_req(env, &std_pkg_wire, spec, child_deltas, &root_entries)
+    done_bytes := run_request(compiler, req)
+    let mut out = decode_build_outcome(
+        host,
+        &done_bytes,
+        ide_only,
+        spec.goal_kind == REQ_GOAL_TESTS,
+    )
+    let mut keep: List[u32] = []
+    let mut wasm_idx: usize? = .None
+    if out.wasm_blob != 0:
+        wasm_idx = .Some(keep.len())
+        keep.push(out.wasm_blob)
+    let mut delta_idx: usize? = .None
+    if out.delta_blob != 0:
+        delta_idx = .Some(keep.len())
+        keep.push(out.delta_blob)
+    kept := host.run_end(&keep)
+    out.wasm_blob = match wasm_idx:
+        .Some(i) => kept.get(i).unwrap_or(0)
+        .None => 0
+    out.delta_blob = match delta_idx:
+        .Some(i) => kept.get(i).unwrap_or(0)
+        .None => 0
+    out
+
+fn set_info(id: Hash128?, identity: string) -> SetInfo:
+    let mut fb = stable("unnamed-source-set")
+    fb.str(identity)
+    SetInfo { id, fallback_id: fb.finish() }
+
+fn build_driver_req(
+    env: &WebEnv,
+    std_pkg_wire: &List[u8],
+    spec: &BuildSpec,
+    session_deltas: List[u32],
+    root_entries: &List[(string, Hash128)],
+) -> DriverReq:
+    ident := package_ident(spec.package)
+
+    let mut open_w = writer()
+    open_w.u32(2)
+    # Package 0: root package.
+    open_w.str(spec.package)
+    open_w.str(ident)
+    open_w.u8(0)
+    open_w.len(0)
+    open_w.len(0)
+    open_w.len(0)
+    open_w.len(root_entries.len())
+    for (path, _) in root_entries:
+        open_w.str(path)
+    for (_, stamp) in root_entries:
+        open_w.hash(stamp)
+    open_w.u8(0)
+    open_w.u8(0)
+    # Package 1: pre-encoded `std` package entry.
+    open_w.raw(std_pkg_wire)
+    # Neither package has `[host]` manifest declarations.
+    open_w.u8(0)
+    open_w.u8(0)
+
+    goal_debug := format_goal_debug(spec)
+    about_desc := "$goal_debug Checked None false false"
+
+    let mut flags: u32 = 0
+    if spec.single_file:
+        flags |= F_SINGLE_FILE
+    if spec.wants_positions:
+        flags |= F_WANTS_POSITIONS
+    if env.debug_verify:
+        flags |= F_VERIFY_TIR | F_VERIFY_OWN
+    if spec.has_session:
+        flags |= F_HAS_SESSION | F_SESSION_LINKED
+    if spec.query.is_some():
+        flags |= F_HAS_QUERY
+
+    DriverReq {
+        toolchains: env.toolchains,
+        std_hash: env.std_hash,
+        package: spec.package,
+        package_ident: ident,
+        pkg_idents: [ident, "std"],
+        goal_kind: spec.goal_kind,
+        goal_debug,
+        about_goal_desc: about_desc,
+        entry: spec.entry,
+        test_modules: spec.test_module.map(fn(m): [m]),
+        repl_input: spec.repl_input,
+        repl_from: spec.repl_from,
+        repl_failed: spec.repl_failed.clone(),
+        repl_text: spec.repl_text,
+        flags,
+        open_packages_wire: open_w.bytes,
+        sets: [
+            set_info(.None, spec.package),
+            set_info(if env.std_has_id: .Some(env.std_id) else: .None, "std")
+        ],
+        check_roots: spec.check_roots.clone(),
+        query: spec.query,
+        session_deltas,
+    }
+
+fn format_goal_debug(spec: &BuildSpec) -> string:
+    if spec.goal_kind == REQ_GOAL_PROGRAM:
+        "Program { entry: \"${spec.entry}\" }"
+    else if spec.goal_kind == REQ_GOAL_TESTS:
+        m := match spec.test_module:
+            .Some(s) => "Some([\"$s\"])"
+            .None => "None"
+        "Tests { modules: $m, filter: None, link: true }"
+    else if spec.goal_kind == REQ_GOAL_ANALYZE:
+        "Analyze"
+    else if spec.goal_kind == REQ_GOAL_CHECK_TESTS:
+        "CheckTests"
+    else if spec.goal_kind == REQ_GOAL_REPL_INPUT:
+        "ReplInput { input: ${spec.repl_input} }"
+    else:
+        "Engine"
+
+# ---- `DriverDone` + `FrontDone` decoding ----
+
+fn decode_build_outcome(
+    host: &DriverHost,
+    bytes: &List[u8],
+    ide_only: bool,
+    need_wasm_len: bool,
+) -> BuildOutcome:
+    empty := BuildOutcome {
+        reports: [],
+        wasm_blob: 0,
+        wasm_len: 0,
+        delta_blob: 0,
+        cases: [],
+        editor: [],
+        modules: [],
+        files: [],
+        mod_packages: [],
+        modules_checked: [],
+        stopped: true,
+    }
+    let mut r = reader(bytes.clone())
+    if r.at_end() || r.u8() != DRIVER_OK:
+        return empty
+    front_blob := r.u32()
+    front_bytes := host.blob_read(front_blob)
+    host.blob_free(&[front_blob])
+    let .Some(mut f) = read_front_done(
+        front_bytes,
+        FrontWant {
+            diags: true,
+            modules: true,
+            shown_roots: true,
+            editor: true,
+            test_plan: true,
+            modules_checked: true,
+        },
+    ) else:
+        host.abort("UnitGraph", "the front coordinator's result does not read")
+        return empty
+    nowhere := Span { file: usize(NONE), lo: 0, hi: 0 }
+    for what in f.bug:
+        f.diags.push(
+            Diag {
+                code: "unsupported",
+                span: nowhere,
+                message: "internal-error: the compiler hit a bug in stage unit-iface ($what); please report it",
+                fixes: [],
+                severity: .Error,
+                labels: [],
+            },
+        )
+    for u in &f.unsupported:
+        f.diags.push(
+            Diag {
+                code: "unsupported",
+                span: Span { file: u.module, lo: u.lo, hi: u.hi },
+                message: "stage body: ${u.what} is not supported",
+                fixes: [],
+                severity: .Error,
+                labels: [],
+            },
+        )
+    if !f.poison.is_empty():
+        f.diags.push(
+            Diag {
+                code: "unsupported",
+                span: nowhere,
+                message: "internal-error: the compiler hit a bug in stage module-finish (TIR verifier: invariant 3: poison in `${f.poison}`, in a program without errors); please report it",
+                fixes: [],
+                severity: .Error,
+                labels: [],
+            },
+        )
+    files := [for m in &f.modules => m.shown]
+    modules := [for m in &f.modules => m.path]
+    mod_packages := [for m in &f.modules => m.package]
+    let .Some(cases) = decode_test_plan(&f.test_plan_blob, &files) else:
+        host.abort("UnitGraph", "the front coordinator's result does not read")
+        return empty
+
+    let mut wasm_blob: u32 = 0
+    let mut delta_blob: u32 = 0
+    back_tag := r.u8()
+    if back_tag == BACK_NONE:
+        pass
+    else if back_tag == BACK_CACHED_LINK:
+        _ := [for _ in 0..r.count() => r.u32()]
+        wasms := [for _ in 0..r.count() => r.u32()]
+        if !wasms.is_empty():
+            wasm_blob = wasms[0]
+            if wasms.len() > 1:
+                host.blob_free(&wasms.slice(1, wasms.len()))
+    else if back_tag == BACK_TIR_ONLY:
+        skip_tir_texts(&mut r)
+    else if back_tag == BACK_OK:
+        wasms := [for _ in 0..r.count() => r.u32()]
+        _ := [for _ in 0..r.count() => r.u32()]
+        origins_blob := r.u32()
+        if origins_blob != 0:
+            host.blob_free(&[origins_blob])
+        delta_blob = r.u32()
+        if !wasms.is_empty():
+            wasm_blob = wasms[0]
+            if wasms.len() > 1:
+                host.blob_free(&wasms.slice(1, wasms.len()))
+        # Skip notes, layouts, tir_text, own_text, counters tail.
+        for _ in 0..r.count():
+            _ := r.str()
+        for _ in 0..r.count():
+            _ := r.str()
+            r.skip_blob()
+        skip_tir_texts(&mut r)
+        skip_own_texts(&mut r)
+        _ := r.rest()
+    else if back_tag == BACK_REFUSED:
+        code := r.str()
+        msg := r.str()
+        span := read_opt_span(&mut r).unwrap_or(Span { file: usize(NONE), lo: 0, hi: 0 })
+        skip_tir_texts(&mut r)
+        skip_own_texts(&mut r)
+        _ := r.rest()
+        f.diags.push(Diag { code, span, message: msg, fixes: [], severity: .Error, labels: [] })
+    else if back_tag == BACK_STOP:
+        stage_tag := r.u8()
+        kind_tag := r.u8()
+        code := r.str()
+        msg := r.str()
+        primary := read_opt_span(&mut r)
+        layout := read_opt_span(&mut r)
+        skip_tir_texts(&mut r)
+        skip_own_texts(&mut r)
+        _ := r.rest()
+        f.diags.push(make_stop_diag(stage_tag, kind_tag, code, msg, primary, layout))
+    else:
+        host.abort("UnitGraph", "the driver stage result does not read")
+        return empty
+
+    if !r.ok():
+        host.abort("UnitGraph", "the driver stage result does not read")
+        return empty
+
+    let compiler = host.compiler
+    let reports = if ide_only || f.diags.is_empty():
+        []
+    else:
+        settle_rows(&files, &modules, &f.shown_roots, &f.diags, fn(req):
+            s := string::from_utf8_lossy(req.clone())
+            match s.strip_prefix("text ").and_then(fn(n): n.parse::[usize]().ok()):
+                .Some(m) => DriverHost { compiler }.src_read_mod(m)
+                .None => []
+        )
+
+    has_err := reports.iter().any(fn(d): d.is_error())
+    if has_err:
+        let mut to_free: List[u32] = []
+        if wasm_blob != 0:
+            to_free.push(wasm_blob)
+            wasm_blob = 0
+        if delta_blob != 0:
+            to_free.push(delta_blob)
+            delta_blob = 0
+        host.blob_free(&to_free)
+
+    wasm_len := if need_wasm_len && wasm_blob != 0: host.blob_len(wasm_blob) else: 0u32
+    BuildOutcome {
+        reports,
+        wasm_blob,
+        wasm_len,
+        delta_blob,
+        cases,
+        editor: f.editor.unwrap_or([]),
+        modules,
+        files,
+        mod_packages,
+        modules_checked: f.modules_checked,
+        stopped: false,
+    }
+
+fn decode_test_plan(bytes: &List[u8], files: &List[string]) -> List[PlannedCase]?:
+    if bytes.is_empty():
+        return .Some([])
+    let mut r = reader(bytes.clone())
+    let mut out: List[PlannedCase] = []
+    for _ in 0..r.count():
+        m := usize(r.u32())
+        line := r.u32()
+        name := r.str()
+        kind := r.str()
+        _ := r.str()
+        ignore := read_opt_str(&mut r)
+        expect_panic := read_opt_str(&mut r)
+        let run: (u32, u32)? = if r.u8() == 1: .Some((r.u32(), r.u32())) else: .None
+        _ := r.u32()
+        file := files.get(m).unwrap_or("")
+        out.push(PlannedCase { program: 0, file, line, name, kind, ignore, expect_panic, run })
+    if r.ok() && r.at_end(): .Some(out) else: .None
+
+fn settle_rows(
+    names: &List[string],
+    modules: &List[string],
+    roots: &List[ShownRoot],
+    rows: &List[Diag],
+    ask: fn(&List[u8]) -> List[u8],
+) -> List[Report]:
+    if rows.is_empty():
+        return []
+    let mut w = writer()
+    w.len(names.len())
+    for n in names:
+        w.str(*n)
+    w.len(modules.len())
+    for m in modules:
+        w.str(*m)
+    w.len(roots.len())
+    for root in roots:
+        w.str(root.root)
+        w.str(root.ident)
+        write_opt_str(&mut w, root.key)
+    w.len(rows.len())
+    for d in rows:
+        write_row(d, &mut w)
+    ans := settled(w.bytes, ask)
+    let mut r = reader(ans)
+    for _ in 0..r.count():
+        _ := r.u32()
+    read_reports(&mut r)
+
+fn make_stop_diag(
+    stage_tag: u8,
+    kind_tag: u8,
+    code: string,
+    msg: string,
+    primary: Span?,
+    layout: Span?,
+) -> Diag:
+    stage_name := if stage_tag == STAGE_EMIT:
+        "emit"
+    else if stage_tag == STAGE_LINK:
+        "link"
+    else if stage_tag == STAGE_PACKAGE_RESULT:
+        "package-result"
+    else:
+        "collect"
+    span := primary.unwrap_or(Span { file: usize(NONE), lo: 0, hi: 0 })
+    if kind_tag == STOP_KIND_BUG:
+        Diag {
+            code: "unsupported",
+            span,
+            message: "internal-error: the compiler hit a bug in stage $stage_name ($msg); please report it",
+            fixes: [],
+            severity: .Error,
+            labels: [],
+        }
+    else if kind_tag == STOP_KIND_LIMIT:
+        let mut labels: List[Label] = []
+        for lspan in layout:
+            if lspan.file != span.file || lspan.lo != span.lo || lspan.hi != span.hi:
+                labels.push(
+                    Label {
+                        span: lspan,
+                        message: "the above error was encountered while instantiating this code",
+                    },
+                )
+        Diag { code, span, message: msg, fixes: [], severity: .Error, labels }
+    else if kind_tag == STOP_KIND_UNSUPPORTED:
+        Diag {
+            code: "unsupported",
+            span,
+            message: "stage $stage_name: $msg is not supported",
+            fixes: [],
+            severity: .Error,
+            labels: [],
+        }
+    else:
+        Diag {
+            code: "unsupported",
+            span,
+            message: "internal-error: the compiler hit a bug in stage $stage_name ($msg); please report it",
+            fixes: [],
+            severity: .Error,
+            labels: [],
+        }
+
+# ---- Direct JSON formatting ----
+
+## Property test base seed (64-bit FNV-1a shifted right by 1, matching
+## `hd_driver::TestCase::base_seed`).
+pub fn base_seed(kind: string, name: string) -> i64?:
+    if kind != "it_prop" && kind != "it_prop_with":
+        return .None
+    let mut h: u64 = 0xCBF2_9CE4_8422_2325
+    for b in name.bytes():
+        h = (h ^ u64(b)).wrapping_mul(0x0100_0000_01B3)
+    .Some(i64(h >> 1))
+
+fn push_opt_str(out: *mut StringBuilder, value: string?) -> void:
+    match value:
+        .Some(s) => push_quoted(out, s)
+        .None => out.push("null")
+
+fn push_opt_u64(out: *mut StringBuilder, value: u64?) -> void:
+    match value:
+        .Some(n) => out.push("$n")
+        .None => out.push("null")
+
+fn push_reports(out: *mut StringBuilder, reports: &List[Report]) -> void:
+    out.push("[")
+    for (i, d) in reports.iter().enumerate():
+        if i > 0:
+            out.push(",")
+        out.push("{\"path\":")
+        push_opt_str(out, d.place.file)
+        out.push(",\"code\":")
+        push_opt_str(out, d.code)
+        out.push(",\"severity\":\"${(if d.is_error(): "error" else: "warning")}\",\"message\":")
+        push_quoted(out, d.message)
+        out.push(",\"line\":")
+        push_opt_u64(out, d.place.line)
+        out.push(",\"column\":")
+        push_opt_u64(out, d.place.column)
+        out.push(",\"endLine\":")
+        push_opt_u64(out, d.place.end_line)
+        out.push(",\"endColumn\":")
+        push_opt_u64(out, d.place.end_column)
+        out.push("}")
+    out.push("]")
+
+fn compile_json(
+    reports: &List[Report],
+    is_test: bool,
+    programs: &List[(string?, u32)],
+    cases: &List[PlannedCase],
+) -> string:
+    out := StringBuilder::new()
+    out.push("{\"diagnostics\":")
+    push_reports(out, reports)
+    if is_test:
+        out.push(",\"programs\":[")
+        for (i, (file, size)) in programs.iter().enumerate():
+            if i > 0:
+                out.push(",")
+            out.push("{\"file\":")
+            push_opt_str(out, file)
+            out.push(",\"size\":$size}")
+        out.push("],\"tests\":[")
+        for (i, t) in cases.iter().enumerate():
+            if i > 0:
+                out.push(",")
+            out.push("{\"program\":${t.program},\"name\":")
+            push_quoted(out, t.name)
+            out.push(",\"file\":")
+            push_quoted(out, t.file)
+            out.push(",\"line\":${t.line},\"kind\":")
+            push_quoted(out, t.kind)
+            out.push(",\"ignore\":")
+            push_opt_str(out, t.ignore)
+            out.push(",\"expectPanic\":")
+            push_opt_str(out, t.expect_panic)
+            out.push(",\"seed\":")
+            match base_seed(t.kind, t.name):
+                .Some(s) => out.push("$s")
+                .None => out.push("null")
+            out.push(",\"run\":")
+            match t.run:
+                .Some((a, b)) => out.push("[$a,$b]")
+                .None => out.push("null")
+            out.push("}")
+        out.push("]")
+    out.push("}")
+    out.build()
+
+fn repl_json(input: u32, reports: &List[Report]) -> string:
+    out := StringBuilder::new()
+    out.push("{\"diagnostics\":")
+    push_reports(out, reports)
+    out.push(",\"input\":$input}")
+    out.build()
+
+# ---- Wire reader/writer helpers ----
+
+fn read_opt_str(r: &mut Reader) -> string?:
+    if r.u8() == 0: .None else: .Some(r.str())
+
+fn write_opt_str(w: &mut Writer, value: string?) -> void:
+    match value:
+        .Some(s) =>
+            w.u8(1)
+            w.str(s)
+        .None => w.u8(0)
+
+fn read_opt_span(r: &mut Reader) -> Span?:
+    if r.u8() == 0:
+        return .None
+    .Some(Span { file: usize(r.u32()), lo: r.u32(), hi: r.u32() })
+
+fn skip_tir_texts(r: &mut Reader) -> void:
+    for _ in 0..r.count():
+        _ := r.str()
+        _ := r.str()
+
+fn skip_own_texts(r: &mut Reader) -> void:
+    for _ in 0..r.count():
+        _ := r.str()
+        _ := r.str()
+        for _ in 0..r.count():
+            _ := r.u32()
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("parses syntax errors in-process without std or store"):
+        ok := parse_reports("src/main.hd", "x := unknown_name\n")
+        assert(ok.is_empty())
+        bad := parse_reports("src/main.hd", "x := (1 + 2\n")
+        assert_equal(bad.len(), 1)
+        assert_equal(bad[0].code, .Some("unclosed-delimiter"))
+
+    it("filters REPL diagnostics to all errors and current-input warnings"):
+        let reports = [
+            Report {
+                code: .Some("unused"),
+                severity: .Warning,
+                message: "old",
+                place: Place { file: .Some("repl#1") },
+            },
+            Report {
+                code: .Some("unused"),
+                severity: .Warning,
+                message: "cur",
+                place: Place { file: .Some("repl#2") },
+            },
+            Report {
+                code: .Some("type-mismatch"),
+                severity: .Error,
+                message: "err",
+                place: Place { file: .Some("src/lib.hd") },
+            },
+        ]
+        kept := filter_for_input(&reports, "repl#2")
+        assert_equal([for d in &kept => d.message], ["cur", "err"])
+
+    it("computes deterministic FNV-1a property base seeds"):
+        assert_equal(base_seed("it", "adds"), .None)
+        s1 := base_seed("it_prop", "reverses")
+        s2 := base_seed("it_prop_with", "reverses")
+        assert(s1.is_some())
+        assert_equal(s1, s2)

@@ -19,20 +19,22 @@ pub struct Ran:
 
 ## The cases to run, in order: all of them, or with `only`, which is
 ## `HD_STAGE_ONLY`, those whose paths under `cases/` start with one of its
-## prefixes, which have commas between them (`own/` or `own/a-case.hd`).
+## prefixes, which have commas between them (`own/` or `own/a-case.hd`). That
+## may be none, as another suite can have them.
 pub fn plan!(only: string?) -> Result[List[string], string] $ Suite:
-    all := below!("cases")?.filter(fn(p): p.ends_with(".hd"))
-    if all.is_empty():
-        return .Err("no `.hd` cases")
     let .Some(only) = only else:
-        return .Ok(all)
+        all := below!("cases")?.filter(fn(p): p.ends_with(".hd"))
+        return if all.is_empty(): .Err("no `.hd` cases") else: .Ok(all)
     prefixes := [for p in only.split(",") if !p.is_empty() => "cases/$p"]
-    chosen := all.filter(fn(path):
-        prefixes.any(fn(p): path.starts_with(*p))
+    # A folder that a prefix names a part or the whole of, or one below it.
+    holds := fn(folder: string) -> bool:
+        prefixes.any(fn(p): p.starts_with("$folder/") || folder.starts_with(*p))
+    files := below!("cases", enters=holds)?
+    .Ok(
+        files.filter(fn(path):
+            path.ends_with(".hd") && prefixes.any(fn(p): path.starts_with(*p))
+        )
     )
-    if chosen.is_empty():
-        return .Err("HD_STAGE_ONLY=$only selects no case")
-    .Ok(chosen)
 
 ## Runs the case at `path`: compares each of its views with its baseline, or
 ## with `bless` writes the baselines.
@@ -127,6 +129,8 @@ tests:
         files: Map[string, string] = {}
         ran: Output = printed("hi\n")
         why: string? = .None
+        # The folders that were listed.
+        listed: *mut List[string] = box([])
 
     fn printed(text: string) -> Output:
         .Ended(0, text.to_utf8(), [])
@@ -136,6 +140,7 @@ tests:
             .Ok(self.files.get(&path).copied())
 
         fn list!(&self, path: string) -> Result[List[(string, bool)]?, string]:
+            self.listed.push(path)
             let mut names: Map[string, bool] = {}
             for (file, _) in &self.files:
                 match file.strip_prefix("$path/"):
@@ -166,6 +171,9 @@ tests:
             program: Program,
             asked: List[Asked],
         ) -> Result[Module, string]:
+            .Err("no build")
+
+        fn code!(&mut self, goal: Goal, build: Build, program: Program) -> Result[List[u8], string]:
             .Err("no build")
 
         fn bodies!(
@@ -244,10 +252,20 @@ tests:
         assert(report.contains("other/one.tokens differs"))
         assert(report.contains("other/gone.tokens has no case"))
         $.with(Suite=suite):
-            assert_equal(
-                plan!(.Some("missing/")).err(),
-                .Some("HD_STAGE_ONLY=missing/ selects no case"),
-            )
+            assert_equal(plan!(.Some("missing/")), .Ok([]))
+
+    it("prefixes choose cases of folders at any depth, and a run lists no other folder"):
+        suite := suite([("a/b/x.hd", ""), ("a/b/y.hd", ""), ("a/c.hd", ""), ("ab/z.hd", "")])
+        for (only, chosen) in [
+            ("a", ["a/b/x.hd", "a/b/y.hd", "a/c.hd", "ab/z.hd"]),
+            ("a/", ["a/b/x.hd", "a/b/y.hd", "a/c.hd"]),
+            ("a/b/y,ab/", ["a/b/y.hd", "ab/z.hd"]),
+            ("a/b", ["a/b/x.hd", "a/b/y.hd"]),
+        ]:
+            suite.listed.clear()
+            $.with(Suite=suite):
+                assert_equal(plan!(.Some(only)), .Ok(chosen.map(fn(c): "cases/$c")))
+            assert_equal(suite.listed.contains(&"cases/ab"), only != "a/" && only != "a/b")
 
     it("cases run in the order of their paths' parts"):
         suite := suite([("a-b/x.hd", ""), ("b.hd", ""), ("a/y.hd", ""), ("a/notes.md", "")])

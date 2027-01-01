@@ -10,9 +10,9 @@
 //!
 //! The selection is process-wide, as swapping the compiler binary would
 //! be: [`install`] runs once, before any run, and its stages' keys join
-//! the compiler's identity in every toolchain key ([`identity`]), so
-//! results a Rust stage produced are never read back as a ported one's,
-//! and the other way round. The last release built the front stage, and
+//! the compiler's identity in the toolchain keys of what they make
+//! ([`identity`], [`crate::toolchains`]), so no result of one build of a stage
+//! is read back as another's. The last release built the front stage, and
 //! that one resolves the others while this compiler builds them
 //! ([`install_first`]), as a bootstrap's stage 0 builds its stage 1.
 //!
@@ -44,6 +44,8 @@ pub use hd_stages::{Front, StageRunner, UnitColumns};
 /// A stage beside the front one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Ported {
+    /// The unified compilation driver (`selfhost/src/bin/driver_stage.hd`).
+    Driver,
     /// The optimizer and the ownership passes, which have no Rust
     /// implementation: an instance's body in; the body its passes make out.
     Opt,
@@ -56,6 +58,7 @@ impl Ported {
     /// The name that the `selfhost/` package uses.
     fn name(self) -> &'static str {
         match self {
+            Ported::Driver => "driver",
             Ported::Opt => "opt",
             Ported::Code => "code",
         }
@@ -65,7 +68,22 @@ impl Ported {
 struct Installed {
     runner: Arc<dyn StageRunner>,
     opt: bool,
+    /// Each stage's name and key, in the order in which the stages read each
+    /// other's results, and where the part that ends with each [`Until`] ends.
     identity: String,
+    ends: [usize; 3],
+}
+
+/// The last stage of a part of the compiler's identity: its results are made
+/// by it and the stages before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Until {
+    /// The driver, which asks each stage, and the front stage.
+    Front,
+    /// The optimizer's too.
+    Opt,
+    /// All of them.
+    Code,
 }
 
 static INSTALLED: OnceLock<Installed> = OnceLock::new();
@@ -90,15 +108,31 @@ fn installs(
     front: Hash128,
     stages: &[(Ported, Hash128)],
 ) -> Installed {
-    let mut identity = format!("selfhost front={:032x}", front.0);
-    for (stage, key) in stages {
-        let _ = write!(identity, " {}={:032x}", stage.name(), key.0);
-    }
+    let mut identity = "selfhost".to_owned();
+    let mut then = |name: &str, key: Option<Hash128>| {
+        if let Some(key) = key {
+            let _ = write!(identity, " {name}={:032x}", key.0);
+        }
+        identity.len()
+    };
+    let key = |stage| {
+        stages
+            .iter()
+            .find(|(s, _)| *s == stage)
+            .map(|(_, key)| *key)
+    };
+    then(Ported::Driver.name(), key(Ported::Driver));
+    let ends = [
+        then("front", Some(front)),
+        then(Ported::Opt.name(), key(Ported::Opt)),
+        then(Ported::Code.name(), key(Ported::Code)),
+    ];
     let selected = |stage| stages.iter().any(|(s, _)| *s == stage);
     Installed {
         runner,
         opt: selected(Ported::Opt),
         identity,
+        ends,
     }
 }
 
@@ -108,10 +142,14 @@ fn installs(
 fn installed() -> Option<&'static Installed> {
     #[cfg(feature = "testing")]
     INSTALLED.get_or_init(|| {
-        hd_stages::testing::install_lexer();
+        install_lexer();
         let embedded = embedded();
         let runner = Arc::clone(&embedded.runner);
-        let stages = [(Ported::Opt, embedded.opt), (Ported::Code, embedded.code)];
+        let stages = [
+            (Ported::Driver, embedded.driver),
+            (Ported::Opt, embedded.opt),
+            (Ported::Code, embedded.code),
+        ];
         installs(runner, embedded.front, &stages)
     });
     INSTALLED.get()
@@ -134,17 +172,18 @@ pub fn embedded() -> &'static hd_stages::testing::Embedded {
         STAGES.get_or_init(|| {
             let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/stages/native");
             let stages = hd_stages_native::Stages::kept_in(dir.as_ref());
-            Embedded::on(Arc::new(stages))
+            Embedded::on(Arc::new(stages), hd_host::stage_key(false))
         })
     }
     #[cfg(not(feature = "native"))]
     hd_stages::testing::embedded()
 }
 
-/// The ported stages' part of the compiler's identity, when any runs.
+/// The part of the compiler's identity of the stages up to `until`, when any
+/// runs.
 #[must_use]
-pub fn identity() -> Option<&'static str> {
-    installed().map(|i| i.identity.as_str())
+pub(crate) fn identity(until: Until) -> Option<&'static str> {
+    installed().and_then(|i| i.identity.get(..i.ends[until as usize]))
 }
 
 /// What runs the optimizer's stage.
@@ -179,9 +218,12 @@ pub type CustomStageMaker = Arc<dyn Fn(&[u8]) -> Result<Box<dyn Front>, String> 
 
 #[derive(Clone)]
 enum StageKind {
+    Driver,
     Front,
     Opt(Arc<[u8]>),
     Code,
+    #[cfg(feature = "testing")]
+    TirView,
     #[cfg(feature = "testing")]
     Custom(CustomStageMaker, Arc<[u8]>),
 }
@@ -258,11 +300,16 @@ impl Held<'_> {
             Some(front) => front.run(job, serve),
             none => {
                 let fresh = match &self.session.kind {
+                    StageKind::Driver => installed()
+                        .ok_or_else(|| NOT_INSTALLED.to_owned())
+                        .and_then(|installed| installed.runner.tool(hd_stages::Program::Driver)),
                     StageKind::Front => installed()
                         .ok_or_else(|| NOT_INSTALLED.to_owned())
                         .and_then(|installed| installed.runner.front()),
                     StageKind::Opt(settings) => opt().and_then(|r| r.opt(settings.to_vec())),
                     StageKind::Code => code().and_then(StageRunner::code),
+                    #[cfg(feature = "testing")]
+                    StageKind::TirView => hd_stages::testing::tir_view_instance(),
                     #[cfg(feature = "testing")]
                     StageKind::Custom(make, init) => make(init),
                 };
@@ -271,6 +318,7 @@ impl Held<'_> {
         };
         if ran.is_ok() {
             match &self.session.kind {
+                StageKind::Driver => {}
                 StageKind::Front => hd_base::work::add(Counter::StageJobs, 1),
                 StageKind::Opt(_) => {
                     hd_base::work::add(Counter::StageCalls, 1);
@@ -278,7 +326,7 @@ impl Held<'_> {
                 }
                 StageKind::Code => hd_base::work::add(Counter::StageCalls, 1),
                 #[cfg(feature = "testing")]
-                StageKind::Custom(..) => {}
+                StageKind::TirView | StageKind::Custom(..) => {}
             }
         }
         ran.map_err(|why| {
@@ -328,59 +376,34 @@ impl Held<'_> {
         }
         answer.ok_or_else(|| bug(NOTHING))
     }
-
-    /// What the templates of a module ask of the members of a tuple or a
-    /// union, keyed by template path hash, for `job`, of the module at `path`.
-    ///
-    /// # Errors
-    /// As [`Self::file`]'s.
-    pub(crate) fn plans(
-        &mut self,
-        path: &str,
-        job: Vec<u8>,
-        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> hd_base::StageResult<Vec<(Hash128, Arc<[u8]>)>> {
-        let bug = |why: &str| {
-            let what = format!("the front stage failed on the bodies of {path}: {why}");
-            NotImplemented::bug(Stage::Body, what)
-        };
-        let answer = self.does(job, serve, bug)?;
-        let mut r = hd_base::wire::Reader::new(&answer);
-        let read_err = || bug("its answer does not read");
-        let count = r.count();
-        let mut hashes = Vec::with_capacity(count);
-        for _ in 0..count {
-            let (parent, kind, seg) = (r.u32(), r.u8(), r.str());
-            if kind >= 8 {
-                return Err(read_err());
-            }
-            let ph = if parent == crate::tir::NONE {
-                Hash128(0)
-            } else {
-                *hashes.get(parent as usize).ok_or_else(read_err)?
-            };
-            hashes.push(crate::checked::child_path_hash(ph, kind, seg));
-        }
-        for _ in 0..r.count() {
-            r.blob();
-        }
-        for _ in 0..r.count() {
-            r.u8();
-            let words = r.count();
-            r.skip(words.checked_mul(4).ok_or_else(read_err)?);
-        }
-        let mut out = Vec::new();
-        for _ in 0..r.count() {
-            let Some(&h) = hashes.get(r.u32() as usize) else {
-                return Err(read_err());
-            };
-            out.push((h, r.blob().into()));
-        }
-        (r.ok() && r.at_end()).then_some(out).ok_or_else(read_err)
-    }
 }
 
 impl Session {
+    /// Human-readable stage label for diagnostics (`"driver"`, `"front"`,
+    /// `"opt"`, `"code"`, `"tir_view"`).
+    pub(crate) fn label(&self) -> &'static str {
+        match &self.kind {
+            StageKind::Driver => "driver",
+            StageKind::Front => "front",
+            StageKind::Opt(_) => "opt",
+            StageKind::Code => "code",
+            #[cfg(feature = "testing")]
+            StageKind::TirView => "tir_view",
+            #[cfg(feature = "testing")]
+            StageKind::Custom(..) => "custom",
+        }
+    }
+
+    /// At most `most` driver-stage instances.
+    pub(crate) fn holding_driver(most: usize) -> Session {
+        Session {
+            kind: StageKind::Driver,
+            instances: Mutex::default(),
+            freed: Condvar::new(),
+            most: most.max(1),
+        }
+    }
+
     /// At most `most` front-stage instances, for a run on that many threads.
     pub(crate) fn holding(most: usize) -> Session {
         Session {
@@ -405,6 +428,17 @@ impl Session {
     pub(crate) fn holding_code(most: usize) -> Session {
         Session {
             kind: StageKind::Code,
+            instances: Mutex::default(),
+            freed: Condvar::new(),
+            most: most.max(1),
+        }
+    }
+
+    /// Test-only `tir_view` stage instances (`Host::render_tir`).
+    #[cfg(feature = "testing")]
+    pub(crate) fn holding_tir_view(most: usize) -> Session {
+        Session {
+            kind: StageKind::TirView,
             instances: Mutex::default(),
             freed: Condvar::new(),
             most: most.max(1),
@@ -519,7 +553,7 @@ fn install_lexer() {
 
 static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| {
     let installed = installed().ok_or(NOT_INSTALLED)?;
-    installed.runner.tool(hd_stages::Program::Lex)
+    installed.runner.tool(hd_stages::Program::Driver)
 });
 
 /// The file `text`, from an instance of its own.

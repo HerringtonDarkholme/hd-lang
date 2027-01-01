@@ -1,9 +1,9 @@
-//! The stages of the page's compiler, for a build and for the editor: one module that `hd_stages` holds packed, which the page runs
-//! beside this one (`compiler-host.ts`), since a Wasm module cannot run
-//! another.
+//! The stages of the page's compiler, for a build and for the editor: one
+//! module that `hd_stages` holds packed, which the page runs beside this one
+//! (`compiler-host.ts`), since a Wasm module cannot run another.
 
 use std::ops::Range;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use hd_driver::selfhost::{self, Front, Ported, StageRunner};
 use hd_stages::{Program, UnitColumns, packed};
@@ -18,8 +18,6 @@ const CODE: u8 = 2;
 /// The optimizer's settings follow.
 const OPT: u8 = 3;
 const TEXTS: u8 = 4;
-/// The last byte of a `TEXTS` job for the playground's wire/editor jobs.
-const WEB: u8 = b'w';
 
 /// What the page does for the compiler's stages.
 #[derive(Clone, Copy)]
@@ -38,40 +36,17 @@ pub struct Page {
 /// # Errors
 /// A stage is selected already.
 pub fn install(page: Page) -> Result<(), String> {
-    edit_with(move |mut job, serve| {
-        job.push(WEB);
-        answered("lsp", Texts(page).run(job, serve)?)
-    });
     // One key for all: the frame holds them.
     let key = hd_base::hash128(packed::FRAME);
     selfhost::install(
         Arc::new(page),
         key,
-        &[(Ported::Opt, key), (Ported::Code, key)],
+        &[
+            (Ported::Driver, key),
+            (Ported::Opt, key),
+            (Ported::Code, key),
+        ],
     )
-}
-
-type Editor = dyn Fn(Vec<u8>, &mut Serve<'_>) -> Result<Vec<u8>, String> + Send + Sync;
-
-static EDITOR: OnceLock<Box<Editor>> = OnceLock::new();
-
-/// Has `run` do the editor's jobs, unless something does already. Native
-/// tests, whose front stage a Node process runs, select only this.
-pub fn edit_with(
-    run: impl Fn(Vec<u8>, &mut Serve<'_>) -> Result<Vec<u8>, String> + Send + Sync + 'static,
-) {
-    let _ = EDITOR.set(Box::new(run));
-}
-
-/// The answer to `job` (`selfhost/src/lsp/page.hd`), during which `serve`
-/// answers what it asks, from an instance that ends with it, so hovers do not
-/// add to a page's memory.
-///
-/// # Errors
-/// This build has no stage, or it failed.
-pub fn editor(job: Vec<u8>, serve: &mut Serve<'_>) -> Result<Vec<u8>, String> {
-    let run = EDITOR.get().ok_or_else(|| absent("lsp"))?;
-    run(job, serve)
 }
 
 impl Page {
@@ -103,19 +78,20 @@ impl StageRunner for Page {
         self.resident(settings)
     }
 
-    /// Of the `lex` stage, what the page uses: its reports, and the programs of
-    /// a test run.
+    /// Of the `driver` stage, what the page uses: top-level compilation,
+    /// diagnostic reports, test-program discovery, and the playground's
+    /// session coordinator (`selfhost/src/lsp/web_session.hd`).
     fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
         match program {
-            Program::Lex => Ok(Box::new(Texts(*self))),
+            Program::Driver => Ok(Box::new(Texts(*self))),
             _ => Err(absent(program.name())),
         }
     }
 }
 
-/// What puts a run's diagnostics in order and words them, and finds the
-/// programs of a test run. Each job has an
-/// instance that ends with it, so it does not add to a page's memory.
+/// What runs top-level web/driver/report/module jobs in `page_stage.hd`. Each
+/// job has a fresh instance that ends with it, so repeated requests do not add
+/// to a page's memory.
 struct Texts(Page);
 
 impl Front for Texts {
@@ -158,15 +134,6 @@ impl Drop for Resident {
 
 fn absent(stage: &str) -> String {
     format!("the page's compiler has no `{stage}` stage")
-}
-
-/// The one column of the answer of `stage`, which gives no other.
-fn answered(stage: &str, given: UnitColumns) -> Result<Vec<u8>, String> {
-    let [answer, rest @ ..] = given;
-    if rest.iter().any(Option::is_some) {
-        return Err(format!("the {stage} stage gave another column"));
-    }
-    answer.ok_or_else(|| format!("the {stage} stage gave no answer"))
 }
 
 /// The columns of an answer (the form of `Answers` in `compiler-host.ts`), or

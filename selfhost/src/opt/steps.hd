@@ -269,7 +269,7 @@ pub let STEPS: List[StepInfo] = [
         origin: O_CLEANUP,
         gate: [.Flag(F_CONST_FOLD)],
         reads: [],
-        dirty: .All(H_INSTANCE),
+        dirty: .Always,
     },
     StepInfo {
         name: "Fold",

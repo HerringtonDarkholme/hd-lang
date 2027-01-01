@@ -952,7 +952,7 @@ printed:
 
 - `hd run`, `hd test` and the playground keep the anchors in the linked
   module's `hd.lines` (§13.10). On a panic or a failing
-  test, a job of the `lex` stage looks the anchors up in the modules' current
+  test, a job of the `driver` stage looks the anchors up in the modules' current
   `check` entries (`selfhost/src/diag/frames.hd`): one says which code line
   each instruction stands on, or how many newlines below it, and the file's
   skim says which line that is. That is one pass over the program's line

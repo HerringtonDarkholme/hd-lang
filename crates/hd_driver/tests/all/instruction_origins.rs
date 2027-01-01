@@ -210,8 +210,9 @@ fn instruction_origins_cover_wide_erased_and_suspending_bodies() {
             }
         } else {
             Goal::Tests {
-                module: None,
+                modules: None,
                 filter: None,
+                link: true,
             }
         };
         let plain = compile_goal(

@@ -11,7 +11,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $map_index (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (param $k.0 i32) (param $k.1 i32) (result i32) (local $t0 i32)
+  (func $map_index (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.first i32) (param $m.seed i64) (param $k.0 i32) (param $k.1 i32) (result i32) (local $t0 i32)
     ;; 7 |     m[&k].len()
     global.get $stack
     global.get $stack_limit
@@ -46,6 +46,9 @@
     local.get $m.used
     i32.store $heap offset=32
     local.get $t0
+    local.get $m.first
+    i32.store $heap offset=36
+    local.get $t0
     local.get $m.seed
     i64.store $heap offset=16
     local.get $t0
@@ -78,7 +81,7 @@
     i32.add
     global.set $stack
   )
-  (func $map_index_take (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (param $k.0 i32) (param $k.1 i32) (result i32 i32) (local $t0 i32)
+  (func $map_index_take (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.first i32) (param $m.seed i64) (param $k.0 i32) (param $k.1 i32) (result i32 i32) (local $t0 i32)
     ;; 10 |     m[&k]
     global.get $stack
     global.get $stack_limit
@@ -112,6 +115,9 @@
     local.get $t0
     local.get $m.used
     i32.store $heap offset=32
+    local.get $t0
+    local.get $m.first
+    i32.store $heap offset=36
     local.get $t0
     local.get $m.seed
     i64.store $heap offset=16

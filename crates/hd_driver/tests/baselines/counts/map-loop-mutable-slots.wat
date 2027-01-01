@@ -3,6 +3,9 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $sum (param $items i32) (result i32) (local $t0 i32) (local $total i32) (local $t1 i32) (local $value i32)
     ;; 10 |     for (key, value) in items:
+    local.get $items
+    i32.load $heap offset=28
+    local.set $t0
     loop
       block
         block

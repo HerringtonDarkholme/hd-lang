@@ -20,6 +20,7 @@ pub use self.{
     program,
     range,
     runtime,
+    show,
     stored,
     suspend,
     table,

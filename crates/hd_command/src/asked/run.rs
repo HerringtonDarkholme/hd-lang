@@ -28,7 +28,7 @@ use crate::node::CLibrary;
 /// Where a program that ran writes how it ended, on standard error, whose
 /// standard output is its own (`cli.json.run.program`): text lines, or with
 /// `--format json` JSON lines (`cli.json.run`), worded by `selfhost/src/diag`
-/// on the `lex` stage.
+/// on the `driver` stage.
 pub(crate) struct Reporter {
     pub(crate) json: bool,
     pub(crate) errors: usize,
@@ -302,11 +302,7 @@ impl Next {
         let mut reporter = self.reporter;
         let ended = crate::engine::run(
             self.engine,
-            match &self.module.native {
-                Some(native) => hd_run::artifact::Image::Native(native),
-                None if self.module.linked => hd_run::artifact::Image::Linked(&self.module.wasm),
-                None => hd_run::artifact::Image::Wasm(&self.module.wasm),
-            },
+            &self.module,
             &self.host,
             self.site.map(crate::node::Scratch),
             &self.c,

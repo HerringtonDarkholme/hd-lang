@@ -1,0 +1,16 @@
+# @dump: wat
+# Nothing between the `&mut self` receiver `&mut *p` and its call can tell a
+# shared loan from an exclusive one, so the loan is exclusive (0x200000) when
+# it is taken: one check of the state and one write of it, and no second step
+# at the call. An object that is already lent shared panics with the cause
+# that the second step would give.
+struct Counter:
+    n: i32
+
+impl Counter:
+    fn add(&mut self, k: i32, other: *mut Counter) -> void:
+        self.n += k
+        other.n += 1
+
+fn bump(p: *mut Counter, other: *mut Counter) -> void:
+    p.add(p.n, other)

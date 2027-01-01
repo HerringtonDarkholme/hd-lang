@@ -6,76 +6,76 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 100 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t0 i32) (local $files i32) (local $self.2 i32) (local $message.0'1 i32) (local $message.1'3 i32) (local $message.0'2 i32) (local $message.1'1 i32) (local $message.0'3 i32) (local $message.1'2 i32) (local $self.0 i32) (local $self.1 i32) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $files'2 i32) (local $files'1 i32) (local $message.1'2 i32) (local $message.0'1 i32) (local $message.0'2 i32) (local $message.0'3 i32) (local $self.2 i32) (local $message.1'3 i32) (local $message.1'1 i32) (local $message.1'4 i32) (local $message.1'5 i32) (local $message.0'4 i32)
     ;; ...
     ;; 14 |         copy_dir_all!(Path("source"), Path("destination")).expect("copy tree")
     i32.const 7555 ;; &"source"
     i32.const 6
     i32.const 7561 ;; &"destination"
     i32.const 11
-    local.get $files
+    local.get $files'1
     i32.const 6980 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive, rt:drive]
-    local.get $self.1
+    local.get $files'2
     i32.const 7012 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive]
     call $copy_dir_all
-    local.set $self.2
+    local.set $message.1'1
     local.set $message.0'1
     local.set $message.0'2
-    local.set $message.1'1
     local.set $message.0'3
+    local.set $self.2
     i32.const 7572 ;; &"copy tree"
     local.set $message.1'2
     i32.const 9
     local.set $message.1'3
     local.get $message.0'2
-    local.set $self.0
+    local.set $message.1'4
     local.get $message.0'1
-    local.set $t0
-    local.get $self.2
-    local.set $t1
+    local.set $message.1'5
+    local.get $message.1'1
+    local.set $message.0'4
     i32.const 16
     i32.const 6
     call $rt:new/class-2
-    local.tee $t2
+    local.tee $t0
     i32.const 0
     i32.store $heap
-    local.get $t2
+    local.get $t0
     i32.const 0
     i32.store $heap offset=4
-    local.get $t2
+    local.get $t0
     i32.const 0
     i32.store $heap offset=8
-    local.get $t2
+    local.get $t0
     i32.const 0
     i32.store $heap offset=12
-    local.get $message.0'3
+    local.get $self.2
     if
-      local.get $message.1'1
-      local.set $message.0'3
-      local.get $self.0
+      local.get $message.0'3
       local.set $self.2
-      local.get $t0
+      local.get $message.1'4
+      local.set $message.1'1
+      local.get $message.1'5
       local.set $message.0'1
-      local.get $t1
+      local.get $message.0'4
       local.set $message.0'2
       i32.const 0
-      local.set $message.1'1
+      local.set $message.0'3
       i32.const 0
-      local.set $self.0
+      local.set $message.1'4
       i32.const 0
-      local.set $t0
+      local.set $message.1'5
       i32.const 0
-      local.set $t1
-      local.get $t2
-      local.get $message.0'3
-      i32.store $heap
-      local.get $t2
+      local.set $message.0'4
+      local.get $t0
       local.get $self.2
+      i32.store $heap
+      local.get $t0
+      local.get $message.1'1
       i32.store $heap offset=4
-      local.get $t2
+      local.get $t0
       local.get $message.0'1
       i32.store $heap offset=8
-      local.get $t2
+      local.get $t0
       local.get $message.0'2
       i32.store $heap offset=12
       local.get $message.1'2
@@ -88,16 +88,16 @@
       local.set $message.1'3
       local.get $message.0'2
       local.get $message.0'1
-      local.get $t2
+      local.get $t0
       i32.const 7036 ;; &vtable[rt:dyn_slot]
       i32.const 79
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $t2
+    local.get $t0
     call $rt:release_known
     i32.const 0
-    local.set $t2
+    local.set $t0
     ;; ...
   )
 )
@@ -108,76 +108,76 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 99 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t0 i32) (local $files i32) (local $self.2 i32) (local $message.0'1 i32) (local $message.1'3 i32) (local $message.0'2 i32) (local $message.1'1 i32) (local $message.0'3 i32) (local $message.1'2 i32) (local $self.0 i32) (local $self.1 i32) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $files'2 i32) (local $files'1 i32) (local $message.1'2 i32) (local $message.0'1 i32) (local $message.0'2 i32) (local $message.0'3 i32) (local $self.2 i32) (local $message.1'3 i32) (local $message.1'1 i32) (local $message.1'4 i32) (local $message.1'5 i32) (local $message.0'4 i32)
     ;; ...
     ;; 14 |         copy_dir_all!(Path("source"), Path("destination")).expect("copy tree")
     i32.const 7987 ;; &"source"
     i32.const 6
     i32.const 7993 ;; &"destination"
     i32.const 11
-    local.get $files
+    local.get $files'1
     i32.const 7412 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive, rt:drive]
-    local.get $self.1
+    local.get $files'2
     i32.const 7444 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive]
     call $copy_dir_all
-    local.set $self.2
+    local.set $message.1'1
     local.set $message.0'1
     local.set $message.0'2
-    local.set $message.1'1
     local.set $message.0'3
+    local.set $self.2
     i32.const 8004 ;; &"copy tree"
     local.set $message.1'2
     i32.const 9
     local.set $message.1'3
     local.get $message.0'2
-    local.set $self.0
+    local.set $message.1'4
     local.get $message.0'1
-    local.set $t0
-    local.get $self.2
-    local.set $t1
+    local.set $message.1'5
+    local.get $message.1'1
+    local.set $message.0'4
     i32.const 16
     i32.const 6
     call $rt:new
-    local.tee $t2
+    local.tee $t0
     i32.const 0
     i32.store $heap
-    local.get $t2
+    local.get $t0
     i32.const 0
     i32.store $heap offset=4
-    local.get $t2
+    local.get $t0
     i32.const 0
     i32.store $heap offset=8
-    local.get $t2
+    local.get $t0
     i32.const 0
     i32.store $heap offset=12
-    local.get $message.0'3
+    local.get $self.2
     if
-      local.get $message.1'1
-      local.set $message.0'3
-      local.get $self.0
+      local.get $message.0'3
       local.set $self.2
-      local.get $t0
+      local.get $message.1'4
+      local.set $message.1'1
+      local.get $message.1'5
       local.set $message.0'1
-      local.get $t1
+      local.get $message.0'4
       local.set $message.0'2
       i32.const 0
-      local.set $message.1'1
+      local.set $message.0'3
       i32.const 0
-      local.set $self.0
+      local.set $message.1'4
       i32.const 0
-      local.set $t0
+      local.set $message.1'5
       i32.const 0
-      local.set $t1
-      local.get $t2
-      local.get $message.0'3
-      i32.store $heap
-      local.get $t2
+      local.set $message.0'4
+      local.get $t0
       local.get $self.2
+      i32.store $heap
+      local.get $t0
+      local.get $message.1'1
       i32.store $heap offset=4
-      local.get $t2
+      local.get $t0
       local.get $message.0'1
       i32.store $heap offset=8
-      local.get $t2
+      local.get $t0
       local.get $message.0'2
       i32.store $heap offset=12
       local.get $message.1'2
@@ -190,16 +190,16 @@
       local.set $message.1'3
       local.get $message.0'2
       local.get $message.0'1
-      local.get $t2
+      local.get $t0
       i32.const 7468 ;; &vtable[rt:dyn_slot]
       i32.const 79
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $t2
+    local.get $t0
     call $rt:release_known
     i32.const 0
-    local.set $t2
+    local.set $t0
     ;; ...
   )
 )
@@ -211,68 +211,68 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 43 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $files i32) (local $self.2'2 i32) (local $self.1'1 i32) (local $self.2'1 i32) (local $self.4 i32) (local $self.3 i32) (local $self.1'2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $files'2 i32) (local $self.2 i32) (local $self.0'2 i32) (local $files'1 i32) (local $self.1 i32) (local $self.0'1 i32)
     ;; ...
     ;; 14 |         copy_dir_all!(Path("source"), Path("destination")).expect("copy tree")
     i32.const 2915 ;; &"source"
     i32.const 6
     i32.const 2921 ;; &"destination"
     i32.const 11
-    local.get $self.2'1
+    local.get $files'1
     i32.const 2712 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, _, _, _, _]
-    local.get $files
+    local.get $files'2
     i32.const 2744 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, _, _, _]
     call $copy_dir_all
-    local.set $self.4
-    local.set $self.3
-    local.set $self.2'2
-    local.set $self.1'1
+    local.set $self.2
+    local.set $self.1
+    local.set $self.0'1
+    local.set $self.0'2
     i32.const 16
     i32.const 8
     call $rt:new/class-2
-    local.tee $self.1'2
+    local.tee $t0
     i32.const 0
     i32.store $heap
-    local.get $self.1'2
+    local.get $t0
     i32.const 0
     i32.store $heap offset=4
-    local.get $self.1'2
+    local.get $t0
     i32.const 0
     i32.store $heap offset=8
-    local.get $self.1'2
+    local.get $t0
     i32.const 0
     i32.store $heap offset=12
     if
-      local.get $self.1'2
-      local.get $self.1'1
+      local.get $t0
+      local.get $self.0'2
       i32.store $heap
-      local.get $self.1'2
-      local.get $self.2'2
+      local.get $t0
+      local.get $self.0'1
       i32.store $heap offset=4
-      local.get $self.1'2
-      local.get $self.3
+      local.get $t0
+      local.get $self.1
       i32.store $heap offset=8
-      local.get $self.1'2
-      local.get $self.4
+      local.get $t0
+      local.get $self.2
       i32.store $heap offset=12
       i32.const 2932 ;; &"copy tree"
       i32.const 9
-      local.get $self.1'2
+      local.get $t0
       i32.const 2768 ;; &vtable[rt:dyn_slot]
       i32.const 28
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $self.1'2
+    local.get $t0
     if
-      local.get $self.1'2
+      local.get $t0
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $self.1'2
+        local.get $t0
         call $rt:release_known
       end
     end

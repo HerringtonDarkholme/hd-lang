@@ -348,8 +348,6 @@ struct Blk {
 
 	Blk *idom;
 	Blk *dom, *dlink;
-	Blk **fron;
-	uint nfron;
 	int depth;
 
 	Blk **pred;
@@ -431,10 +429,12 @@ struct Alias {
 	enum {
 		HNone,
 		HBase, /* hd's heap address, which Oheap gives */
-		HPos,  /* the zero-extended word of the base */
+		HPos,  /* the zero-extended word of the base, and more if not 0 */
 		HIn,   /* the sum of the two */
 	} heap; /* what the offset is from, if not from the base */
 	int base;
+	int more;    /* what is added to a word that is an object's: an element's
+	              * index times its size, which stays within the heap */
 	int64_t offset;
 	union {
 		Sym sym;
@@ -1081,7 +1081,6 @@ void fillcfg(Fn *);
 void filldom(Fn *);
 int sdom(Blk *, Blk *);
 int dom(Blk *, Blk *);
-void fillfron(Fn *);
 void loopiter(Fn *, void (*)(Blk *, Blk *));
 void filldepth(Fn *);
 Blk *lca(Blk *, Blk *);
@@ -1115,6 +1114,10 @@ void filluse(Fn *);
 int ssa(Fn *);
 void redefine(Fn *);
 void ssacheck(Fn *);
+void qbe_ssa_work(uint64_t [2]);
+#ifdef QBE_COUNT_WORK
+extern THREAD uint64_t qbe_dom_work;
+#endif
 
 /* copy.c */
 void copyfree(void);

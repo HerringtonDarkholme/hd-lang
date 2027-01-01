@@ -1,3 +1,4 @@
+# skip arm64-obj (no code of hd takes a variable number of arguments)
 export
 function d $f(l %x, ...) {
 @start

@@ -28,3 +28,11 @@ function w $test() {
 # extern int test(void);
 # int main() { return !(test() == 1); }
 # <<<
+
+# >>> code amd64
+# test 4 ^mov
+# <<<
+
+# >>> code arm64
+# test 4 ^mov
+# <<<

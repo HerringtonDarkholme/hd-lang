@@ -2,12 +2,12 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "str_eq" (func $str_eq (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "copy_clone[string]" (func $"copy_clone[string]" (param i32) (result i32 i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -262,13 +262,6 @@
                   end
                 end
               else
-                local.get $t10
-                global.get $heap_floor
-                i32.ge_u
-                if
-                  local.get $t10
-                  call $retain
-                end
                 local.get $t0
                 i64.const 0
                 i64.store $heap offset=56
@@ -290,13 +283,6 @@
                 local.get $t10
                 local.get $t9
                 call $"impl FoldHasher.write_long_str"
-                local.get $t10
-                global.get $heap_floor
-                i32.ge_u
-                if
-                  local.get $t10
-                  call $rt:release_ref
-                end
                 local.get $t0
                 i64.load $heap offset=64
                 local.set $t6
@@ -758,13 +744,6 @@
             end
           end
         else
-          local.get $t21
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t21
-            call $retain
-          end
           local.get $t0
           i64.const 0
           i64.store $heap offset=16
@@ -786,13 +765,6 @@
           local.get $t21
           local.get $t2
           call $"impl FoldHasher.write_long_str"
-          local.get $t21
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t21
-            call $rt:release_ref
-          end
           local.get $t0
           i64.load $heap offset=24
           local.set $t7
@@ -1337,13 +1309,6 @@
             end
           end
         else
-          local.get $t3
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t3
-            call $retain
-          end
           local.get $t0
           i64.const 0
           i64.store $heap offset=16
@@ -1365,13 +1330,6 @@
           local.get $t3
           local.get $t4
           call $"impl FoldHasher.write_long_str"
-          local.get $t3
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t3
-            call $rt:release_ref
-          end
           local.get $t0
           i64.load $heap offset=24
           local.set $t8

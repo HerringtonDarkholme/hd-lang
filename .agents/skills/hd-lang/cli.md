@@ -240,7 +240,7 @@ Common categories: `explicit-panic` (a `panic(...)` call, a failed
 `hd run --release --engine native --profile[=FILE]` records guest stacks
 as Firefox profiler JSON with hd function names. Without a joined path it
 writes `profile.json` in the working directory. The same flag works with
-`hd FILE.hd` and portable `.wasm` modules. A `.cwasm` from `hd build --release`
+`hd FILE.hd` and portable `.wasm` modules. A `.native` from `hd build --release`
 has no sampling checks, so it refuses `--profile` and `--time-limit` with status
 101; profile through `hd run --release` instead.
 

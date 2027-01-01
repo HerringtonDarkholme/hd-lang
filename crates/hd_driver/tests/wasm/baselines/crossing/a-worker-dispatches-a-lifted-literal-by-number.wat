@@ -16,6 +16,7 @@
   (import "fixture" "impl dyn Workers.run[u32]" (func $"impl dyn Workers.run[u32]" (param i32 i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl dyn Workers.run[string]" (func $"impl dyn Workers.run[string]" (param i32 i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "crossing_number[fn((string)) -> string]" (func $"crossing_number[fn((string)) -> string]" (param i64 i32) (result i64)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
@@ -841,11 +842,15 @@
                     i32.store $heap offset=28
     ;; 31 |     a := workers.run!(fn() -> u32: side * 2)
                     local.get $workers.0
-                    global.get $heap_floor
-                    i32.ge_u
                     if
                       local.get $workers.0
-                      call $retain
+                      i32.const 8
+                      i32.sub
+                      i32.load $heap
+                      if
+                        local.get $workers.0
+                        call $retain_known
+                      end
                     end
                     local.get $t2
                     i32.const 4320 ;; &vtable[main#1]
@@ -915,11 +920,17 @@
                 local.get $t2
                 i32.load $heap offset=52
                 local.tee $workers.0
-                global.get $heap_floor
-                i32.ge_u
                 if
                   local.get $workers.0
-                  call $rt:release_ref
+                  i32.const 8
+                  i32.sub
+                  i32.load $heap
+                  global.get $tracing
+                  i32.or
+                  if
+                    local.get $workers.0
+                    call $rt:release_known
+                  end
                 end
                 local.get $t2
                 local.get $self.1
@@ -1073,11 +1084,17 @@
               local.get $t2
               i32.load $heap offset=52
               local.tee $t5
-              global.get $heap_floor
-              i32.ge_u
               if
                 local.get $t5
-                call $rt:release_ref
+                i32.const 8
+                i32.sub
+                i32.load $heap
+                global.get $tracing
+                i32.or
+                if
+                  local.get $t5
+                  call $rt:release_known
+                end
               end
               i32.const 1
               local.set $t5
@@ -1085,11 +1102,17 @@
               local.get $t2
               i32.load $heap offset=24
               local.tee $frame
-              global.get $heap_floor
-              i32.ge_u
               if
                 local.get $frame
-                call $rt:release_ref
+                i32.const 8
+                i32.sub
+                i32.load $heap
+                global.get $tracing
+                i32.or
+                if
+                  local.get $frame
+                  call $rt:release_known
+                end
               end
     ;; 32 |     b := workers.run!(fn() -> string: name)
             end
@@ -1120,11 +1143,17 @@
               local.get $t2
               i32.load $heap offset=56
               local.tee $t5
-              global.get $heap_floor
-              i32.ge_u
               if
                 local.get $t5
-                call $rt:release_ref
+                i32.const 8
+                i32.sub
+                i32.load $heap
+                global.get $tracing
+                i32.or
+                if
+                  local.get $t5
+                  call $rt:release_known
+                end
               end
               i32.const 1
               local.set $t5
@@ -1238,11 +1267,17 @@
       local.get $t2
       i32.load $heap offset=56
       local.tee $frame
-      global.get $heap_floor
-      i32.ge_u
       if
         local.get $frame
-        call $rt:release_ref
+        i32.const 8
+        i32.sub
+        i32.load $heap
+        global.get $tracing
+        i32.or
+        if
+          local.get $frame
+          call $rt:release_known
+        end
       end
     ;; 33 |     println("${a.unwrap_or(0)} ${b.unwrap_or("")}")
       local.get $t2

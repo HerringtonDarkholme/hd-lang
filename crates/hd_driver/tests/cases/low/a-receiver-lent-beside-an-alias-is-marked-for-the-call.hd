@@ -1,0 +1,17 @@
+# @dump: low
+# @build: native
+# expected: `sync` adds one exclusive loan to the descriptor of `rows[at]` before the
+# call, or panics where the object has a loan, and takes it off after the call. `add`
+# checks that nothing has `from` lent to change before it reads it.
+use std.meta.inline
+
+struct Row:
+    hits: i64
+
+impl Row:
+    @inline(.Never)
+    fn add(&mut self, from: *Row) -> void:
+        self.hits = self.hits.wrapping_add(from.hits)
+
+fn sync(rows: &List[*mut Row], at: usize, from: *Row) -> void:
+    rows[at].add(from)

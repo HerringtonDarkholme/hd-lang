@@ -42,6 +42,7 @@ rt:dec#0
 rt:dec#1
 rt:panic#4
 rt:panic#5
+rt:entry_poll
 rt:release_drain
 rt:panic#6
 rt:alloc_class/1

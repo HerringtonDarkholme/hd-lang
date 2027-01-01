@@ -13,12 +13,15 @@ use std.http.{
 use std.io.{BufReader, IoError, Read, Write}
 use std.net.{Net, TcpStream, connect}
 use std.process.{Command, Process, Stdio}
-use std.task.join
+use std.task.{join, race}
 use std.time.{Clock, ms, s, sleep}
 
 # Whether `/busy` has its place, and whether it may end.
 let held: bool = false
 let released: bool = false
+
+# Whether the last `/slow` that a client sent runs.
+let started: bool = false
 
 fn stream!(sink: BodySink) -> void $ Clock:
     let mut out = sink
@@ -39,6 +42,7 @@ fn handle!(request: Request) -> Response $ Clock + RequestInfo:
     path := request.url.path
     match path:
         "/slow" =>
+            started = true
             sleep!(s(60))
             Response::status(.Ok).set_text("late")
         "/busy" =>
@@ -193,6 +197,25 @@ fn uploaded!(port: u16, request: string) -> (Client, Reply) $ Clock + Net:
         sleep!(ms(5))
     panic("unreachable")
 
+fn runs!() -> bool $ Clock:
+    # cost: until the server runs `/slow`.
+    while !started:
+        sleep!(ms(1))
+    true
+
+fn refused!(client: &mut Client) -> bool:
+    _ := client.reply!()
+    false
+
+# Sends `/slow` until the server has room for it, and returns once it runs.
+fn starts!(client: &mut Client) -> void $ Clock:
+    started = false
+    client.send!(get("/slow"))
+    # cost: until the request before it has ended.
+    while !race!(runs(), refused(client)):
+        sleep!(ms(5))
+        client.send!(get("/slow"))
+
 # What a request gets while `/busy` has the only place, which it then gives up.
 fn beside!(client: &mut Client) -> Reply $ Clock:
     # cost: until the server runs `/busy`.
@@ -289,8 +312,7 @@ fn ask!(port: u16) -> void $ Clock + Console + Net + Process:
 
     # A client that leaves, and work past its bound, free their places.
     let mut gone = dial!(port)
-    gone.send!(get("/slow"))
-    sleep!(ms(20))
+    starts!(&mut gone)
     _ := gone.stream.close()
     say("after a client that left", &admitted!(&mut next, "/"))
     say("work", &admitted!(&mut next, "/work"))
@@ -307,8 +329,7 @@ fn ask!(port: u16) -> void $ Clock + Console + Net + Process:
     let mut up = BufReader::new(stop.take_stdout().expect("its output"))
     _ := up.read_line!().expect("a shell that is up")
     let mut go = stop.take_stdin().expect("its input")
-    next.send!(get("/slow"))
-    sleep!(ms(20))
+    starts!(&mut next)
     go.write!("\n".to_utf8()).expect("a shell that reads")
     say("stop", &Reply { ...next.reply!(), body: "" })
     _ := stop.wait!().expect("a signal")

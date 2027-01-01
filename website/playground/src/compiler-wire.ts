@@ -2,7 +2,7 @@
 // exports of crates/hd_web (crates/hd_web/DESIGN.md §3.1). A request is the file
 // count, each file's path and text, the entry path, then one goal byte and
 // the goal's own fields; counts, numbers and lengths are unsigned LEB128 and
-// strings UTF-8 (crates/hd_web/src/wire.rs). The response is JSON text plus
+// strings UTF-8 (selfhost/src/lsp/web_wire.hd). The response is JSON text plus
 // the program's bytes. WAT uses those same Run bytes with the optional
 // hd_wat printer module. The hover and completion goals answer as the
 // language server does (encodePosition). The REPL goals build one module

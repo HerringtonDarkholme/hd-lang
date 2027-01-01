@@ -1,7 +1,10 @@
+use std.task.join
 use std.time.{Clock, ms, sleep}
 
-pub fn main!() -> void $ Console + Clock:
+fn ready!() -> void $ Console:
     println("ready")
-    let mut forever = sleep(ms(600000))
-    forever!()
+
+pub fn main!() -> void $ Console + Clock:
+    # `join!` starts the wait first, so a signal sent after the line finds it.
+    _ := join!(sleep(ms(600000)), ready())
     println("never")

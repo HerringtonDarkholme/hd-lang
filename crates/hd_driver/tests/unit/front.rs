@@ -24,7 +24,7 @@
 //! 7. Unreadable REPL `leaves` reports a stage bug instead of vanishing.
 //! 8. One failed front instance reports once across subsequent callers.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -32,8 +32,8 @@ use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_cache::MemoryStore;
 use hd_driver::testing::{
-    TestHost, front_op, host_op, probe_corrupt_leaves, probe_front_request, probe_session_ended_by,
-    with_front_spawn_limit, with_host_blob_bytes, with_host_call_counts,
+    TestHost, host_op, probe_session_ended_by, with_front_spawn_limit, with_host_blob_bytes,
+    with_host_call_counts,
 };
 use hd_driver::{Executor, Goal, Packages, build_packages};
 use hd_project::MemorySources;
@@ -84,13 +84,10 @@ fn parse_pub_lets(src: &str) -> PubLets<'_> {
     PubLets { u8s, u32s }
 }
 
-/// Every `pub let` constant in `selfhost/src/driver/protocol.hd`,
-/// `selfhost/src/front/protocol.hd`, `selfhost/src/graph/project.hd`, and
-/// `selfhost/src/graph/about.hd` matches `hd_driver::host::op` and
-/// `hd_driver::front::op` in name, type, value, and order.
+/// Every `pub let` constant in `selfhost/src/driver/protocol.hd` matches
+/// `hd_driver::host::op` in name, type, value, and order.
 #[test]
 fn protocol_constants_match_selfhost_protocol_hd() {
-    // 1. Unified domain-agnostic `DriverHost` protocol (`selfhost/src/driver/protocol.hd`).
     let host_src = include_str!("../../../../selfhost/src/driver/protocol.hd");
     let host_proto = parse_pub_lets(host_src);
     assert_eq!(
@@ -124,89 +121,6 @@ fn protocol_constants_match_selfhost_protocol_hd() {
         }
         assert!(!seen.is_empty(), "missing constants for prefix `{prefix}`");
     }
-
-    // 2. Front-specific wire constants (`selfhost/src/front/protocol.hd`).
-    let front_src = include_str!("../../../../selfhost/src/front/protocol.hd");
-    let front_proto = parse_pub_lets(front_src);
-    assert_eq!(
-        front_proto.u8s.as_slice(),
-        front_op::ALL_U8,
-        "selfhost/src/front/protocol.hd and hd_driver::front::op u8 constants drifted"
-    );
-    assert_eq!(
-        front_proto.u32s.as_slice(),
-        front_op::ALL_U32,
-        "selfhost/src/front/protocol.hd and hd_driver::front::op u32 constants drifted"
-    );
-
-    for prefix in ["SESS_", "FOUND_", "ORDER_", "NS_", "KIND_", "WORK_"] {
-        let mut seen = BTreeSet::new();
-        for &(name, val) in front_op::ALL_U8 {
-            if name.starts_with(prefix) {
-                assert!(
-                    seen.insert(val),
-                    "duplicate value {val} for `{name}` in `{prefix}*`"
-                );
-            }
-        }
-        assert!(!seen.is_empty(), "missing constants for prefix `{prefix}`");
-    }
-
-    let mut run_bits = BTreeSet::new();
-    for &(name, val) in front_op::ALL_U32 {
-        if name.starts_with("RUN_") {
-            assert!(
-                val.is_power_of_two(),
-                "flag `{name}` ({val}) must be a power of two"
-            );
-            assert!(run_bits.insert(val), "duplicate bit {val} for `{name}`");
-        }
-    }
-    assert!(!run_bits.is_empty(), "missing RUN_* constants");
-
-    // 3. `selfhost/src/graph/project.hd`: `Project.flags` and `ASKS_*`.
-    let project_src = include_str!("../../../../selfhost/src/graph/project.hd");
-    let (project_flags_section, _) = project_src
-        .split_once("## What is true of a module")
-        .expect("project.hd module flags marker");
-    let proj_u32: BTreeMap<&str, u32> = parse_pub_lets(project_flags_section)
-        .u32s
-        .into_iter()
-        .collect();
-    let mut proj_bits = BTreeSet::new();
-    for &(name, val) in front_op::project::ALL_U32 {
-        assert_eq!(
-            proj_u32.get(name).copied(),
-            Some(val),
-            "Project.flags `{name}` drifted between graph/project.hd and front::op::project"
-        );
-        assert!(val.is_power_of_two(), "Project flag `{name}` must be a bit");
-        assert!(proj_bits.insert(val), "duplicate Project flag bit `{name}`");
-    }
-
-    let hd_asks: Vec<(&str, u8)> = parse_pub_lets(project_src)
-        .u8s
-        .into_iter()
-        .filter(|(n, _)| n.starts_with("ASKS_"))
-        .collect();
-    assert_eq!(
-        hd_asks.as_slice(),
-        front_op::project::ALL_U8,
-        "ASKS_* drifted between graph/project.hd and front::op::project"
-    );
-
-    // 4. `selfhost/src/graph/about.hd`: `GOAL_*`.
-    let about_src = include_str!("../../../../selfhost/src/graph/about.hd");
-    let hd_goals: Vec<(&str, u8)> = parse_pub_lets(about_src)
-        .u8s
-        .into_iter()
-        .filter(|(n, _)| n.starts_with("GOAL_"))
-        .collect();
-    assert_eq!(
-        hd_goals.as_slice(),
-        front_op::goal::ALL_U8,
-        "GOAL_* drifted between graph/about.hd and front::op::goal"
-    );
 }
 
 /// Every unknown opcode, unknown sub-opcode, invalid blob id, or out-of-context
@@ -326,7 +240,7 @@ fn unknown_front_requests_record_stage_bug_and_stop() {
         ),
         (
             "coordinator-only OP_STAGE_CALL outside coordinator",
-            vec![host_op::OP_STAGE_CALL],
+            vec![host_op::OP_STAGE_CALL, 1, host_op::RESULT_BYTES],
             false,
             "coordinator-only request opcode",
         ),
@@ -335,6 +249,24 @@ fn unknown_front_requests_record_stage_bug_and_stop() {
             vec![host_op::OP_STAGE_END],
             false,
             "coordinator-only request opcode",
+        ),
+        (
+            "coordinator-only OP_RUN_BEGIN outside coordinator",
+            vec![host_op::OP_RUN_BEGIN],
+            false,
+            "coordinator-only request opcode",
+        ),
+        (
+            "coordinator-only OP_RUN_END outside coordinator",
+            vec![host_op::OP_RUN_END],
+            false,
+            "coordinator-only request opcode",
+        ),
+        (
+            "OP_RUN_END without matching OP_RUN_BEGIN",
+            vec![host_op::OP_RUN_END, 0, 0, 0, 0],
+            true,
+            "without matching OP_RUN_BEGIN",
         ),
         (
             "unknown OP_BLOB_GATHER mode",
@@ -403,12 +335,6 @@ fn unknown_front_requests_record_stage_bug_and_stop() {
             "empty task kind in RT_TASK_BEGIN",
         ),
         (
-            "unknown OP_EXT session sub-opcode",
-            vec![host_op::OP_EXT, 99],
-            true,
-            "unknown OP_EXT session sub-opcode 99",
-        ),
-        (
             "out-of-range OP_POOL_SEND worker index",
             bad_pool_send.bytes,
             true,
@@ -417,13 +343,17 @@ fn unknown_front_requests_record_stage_bug_and_stop() {
     ];
 
     for (label, req, with_coord, expected) in cases {
-        let (bug, stopped) = probe_front_request(&host, req, *with_coord);
-        let msg = bug.unwrap_or_else(|| panic!("{label}: expected stage bug"));
+        let mut th = TestHost::new(&host);
+        let res = if *with_coord {
+            th.serve_coord(req)
+        } else {
+            th.serve(req)
+        };
+        let msg = res.expect_err(&format!("{label}: expected host error"));
         assert!(
             msg.contains(expected),
             "{label}: expected `{expected}` in `{msg}`"
         );
-        assert!(stopped, "{label}: OP_SRC_STATUS did not signal stop");
     }
 }
 
@@ -746,21 +676,6 @@ fn all_workers_failing_to_start_falls_back_to_serial() {
     assert_eq!(actual, expected);
 }
 
-/// An unreadable `leaves` blob from the front stage reports a stage bug
-/// instead of silently dropping the REPL session.
-#[test]
-fn unreadable_leaves_reports_a_stage_bug() {
-    let sources = MemorySources::default();
-    let store = MemoryStore::default();
-    let host = hd_testkit::serial_host(&sources, &store);
-    let (rendered, go_on) = probe_corrupt_leaves(&host).expect("the header decodes");
-    assert!(
-        rendered.contains("what its inputs leave does not read"),
-        "expected unreadable-leaves stage bug in `{rendered}`"
-    );
-    assert!(!go_on, "corrupt leaves must stop the run");
-}
-
 /// After a front stage instance fails, `Session::ended_by` reports the first
 /// caller once and keeps every subsequent caller quiet.
 #[test]
@@ -769,5 +684,182 @@ fn one_failed_front_instance_reports_once_across_callers() {
         probe_session_ended_by(3),
         Some((1, 3)),
         "expected one report and three silenced follow-up callers"
+    );
+}
+
+/// Scoped sub-runs (`OP_RUN_BEGIN` / `OP_RUN_END`) give each run its own
+/// `BlobArena`, `KvBoard`, and `SourceState`, isolate claims across runs,
+/// share caller blobs zero-copy into the child, move kept blobs back to the
+/// caller on exit, and drop everything else whole. Over 100 sub-runs, live
+/// blobs grow strictly with what is kept.
+#[test]
+fn scoped_subruns_isolate_claims_and_reclaim_unkept_blobs_over_100_runs() {
+    let sources = MemorySources::default();
+    let store = MemoryStore::default();
+    let host = hd_testkit::serial_host(&sources, &store);
+
+    let begin_mem_req = |base: Option<u32>, files: &[(&str, &str)], shared: &[u32]| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_RUN_BEGIN);
+        w.u32(1);
+        w.u8(host_op::RUN_SET_MEM);
+        match base {
+            Some(b) => {
+                w.u8(1);
+                w.u32(b);
+            }
+            None => w.u8(0),
+        }
+        w.len_of(files);
+        for &(p, t) in files {
+            w.str(p);
+            w.str(t);
+        }
+        w.len_of(shared);
+        for &id in shared {
+            w.u32(id);
+        }
+        w.bytes
+    };
+    let end_req = |keep: &[u32]| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_RUN_END);
+        w.len_of(keep);
+        for &id in keep {
+            w.u32(id);
+        }
+        w.bytes
+    };
+    let put_blob_req = |payload: &[u8]| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_BLOB_PUT);
+        w.u8(0);
+        w.u32(1);
+        w.blob(payload);
+        w.bytes
+    };
+    let read_path_req = |set_id: u32, path: &str| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_SRC_READ);
+        w.u8(host_op::SRC_SET_PATH);
+        w.u32(set_id);
+        w.str(path);
+        w.bytes
+    };
+    let claim_req = |ns: u8, key: u32| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_CLAIM);
+        w.u8(ns);
+        w.u32(key);
+        w.bytes
+    };
+    let finish_claim_req = |ns: u8, key: u32, val: &[u8]| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_CLAIM_FINISH);
+        w.u8(ns);
+        w.u32(key);
+        w.u32(1);
+        w.u8(host_op::CLAIM_PART_INLINE);
+        w.blob(val);
+        w.bytes
+    };
+    let read_u32s = |bytes: &[u8]| -> Vec<u32> {
+        let mut r = Reader::new(bytes);
+        let out: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+        assert!(r.ok() && r.at_end());
+        out
+    };
+
+    let ((), live_bytes_after, _) = with_host_blob_bytes(|| {
+        let mut th = TestHost::new(&host);
+        let shared_root = th.push_arc(Arc::from(&b"shared-session"[..]));
+        let mut kept_ids = Vec::new();
+
+        for run in 1..=100u32 {
+            let main_src = format!("x := {run}\n");
+            let helper_src = format!("y := {run}\n");
+            let child_shared = read_u32s(
+                &th.serve_coord(&begin_mem_req(
+                    None,
+                    &[("src/main.hd", &main_src), ("src/helper.hd", &helper_src)],
+                    &[shared_root],
+                ))
+                .unwrap(),
+            );
+            assert_eq!(child_shared.len(), 1);
+            assert_eq!(th.blob_bytes(child_shared[0]).unwrap(), b"shared-session");
+            assert_eq!(
+                th.serve_coord(&read_path_req(0, "src/main.hd")).unwrap(),
+                main_src.as_bytes()
+            );
+
+            // Nested overlay over parent set 0 overrides `src/main.hd` while reading `src/helper.hd` from parent.
+            let ov_src = format!("x := {}\n", run + 1000);
+            let _ = read_u32s(
+                &th.serve_coord(&begin_mem_req(Some(0), &[("src/main.hd", &ov_src)], &[]))
+                    .unwrap(),
+            );
+            assert_eq!(
+                th.serve_coord(&read_path_req(0, "src/main.hd")).unwrap(),
+                ov_src.as_bytes()
+            );
+            assert_eq!(
+                th.serve_coord(&read_path_req(0, "src/helper.hd")).unwrap(),
+                helper_src.as_bytes()
+            );
+            assert!(read_u32s(&th.serve_coord(&end_req(&[])).unwrap()).is_empty());
+
+            // Claim (ns=1, key=7) MUST win fresh in EVERY sub-run (never answered
+            // by an earlier sub-run's completed claim).
+            assert_eq!(
+                th.serve_coord(&claim_req(1, 7)).unwrap(),
+                [host_op::CLAIM_WON],
+                "sub-run {run} saw a leaked claim from an earlier sub-run"
+            );
+            th.serve_coord(&finish_claim_req(1, 7, &run.to_le_bytes()))
+                .unwrap();
+            let hit = th.serve_coord(&claim_req(1, 7)).unwrap();
+            assert_eq!(&hit[1..], &run.to_le_bytes());
+
+            // Allocate 3 temp blobs and 1 optionally-kept blob inside the child arena.
+            for k in 0..3u32 {
+                let _ = th
+                    .serve_coord(&put_blob_req(&vec![u8::try_from(k).unwrap(); 256]))
+                    .unwrap();
+            }
+
+            let keep_this_run = run % 10 == 0;
+            let mut keep_slice = Vec::new();
+            if keep_this_run {
+                let r = th
+                    .serve_coord(&put_blob_req(format!("kept-{run}").as_bytes()))
+                    .unwrap();
+                let mut pr = Reader::new(&r);
+                let _ = (pr.u32(), pr.u32(), pr.count());
+                keep_slice.push(pr.u32());
+            }
+
+            let returned = read_u32s(&th.serve_coord(&end_req(&keep_slice)).unwrap());
+            assert_eq!(returned.len(), keep_slice.len());
+            if keep_this_run {
+                kept_ids.push((run, returned[0]));
+            }
+
+            // Root live blob count equals EXACTLY `shared_root` + kept count.
+            assert_eq!(th.live_blob_count(), 1 + kept_ids.len(), "run {run}");
+        }
+
+        // Verify all 10 kept blobs survived intact in the root arena.
+        assert_eq!(kept_ids.len(), 10);
+        for &(run, kid) in &kept_ids {
+            assert_eq!(
+                th.blob_bytes(kid).unwrap(),
+                format!("kept-{run}").as_bytes()
+            );
+        }
+    });
+    assert_eq!(
+        live_bytes_after, 0,
+        "BlobArena leaked bytes after TestHost drop"
     );
 }

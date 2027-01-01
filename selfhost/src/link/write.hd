@@ -267,7 +267,8 @@ pub fn write(
             w.exports(&s.exports)
             w.custom(&STARTS, starts_of(&native.starts))
             data := previous.map(fn(_p): n.global[n.session_data])
-            w.custom(&PROGRAM, native.program(&s, &imports, data, l.p.threads, l.p.memory64)?)
+            program := native.program(&s, &imports, data, l.p.threads, l.p.memory64, l.p.checked())?
+            w.custom(&PROGRAM, program)
         .None => w.program(l, &s, &imports, previous, replace(&mut code.bytes, bytes_out(0)).done())
     if !code.lines.is_empty():
         w.custom(&"hd.lines", counted_rows(&code.lines))

@@ -93,6 +93,27 @@ function w $truth(w %x, l %p) {
 	ret %r
 }
 
+# an address in hd's heap that is the heap's own, by a sum with 0, or another
+export
+function w $null(w %a) {
+@start
+	%h =l heap
+	jnz %a, @some, @none
+@some
+	%e =l extuw %a
+	%v =l add %h, %e
+	jmp @join
+@none
+	%v =l add %h, 0
+@join
+	%c =w ceql %v, %h
+	jnz %c, @yes, @not
+@yes
+	ret 10
+@not
+	ret 20
+}
+
 # a && b, where b reads at p only if a holds: the way that knows a to be 0 jumps
 # past b, and the other way leaves b alone to test
 export
@@ -242,6 +263,7 @@ function w $either(l %p, w %n, l %q) {
 # >>> driver
 # #include <math.h>
 # extern int both(int, int), not(long, long, double, double);
+# extern int null(int);
 # extern int less(double, double), truth(int, char *);
 # extern int ways(int, int, int, int), loop(int);
 # extern int either(void *, int, void *);
@@ -255,6 +277,7 @@ function w $either(l %p, w %n, l %q) {
 # 	if (not(3, 2, NAN, 1) != 076) return 5;
 # 	if (less(1, 2) != 1 || less(2, 1) != 0 || less(NAN, 1) != 0) return 6;
 # 	if (truth(0, b) != 10 || truth(256, b+1) != 101) return 7;
+# 	if (null(0) != 10 || null(8) != 20) return 20;
 # 	if (word("if", 2, 0) != 1 || word("of", 2, 0) != 0) return 8;
 # 	if (word(0, 3, "if") != 0) return 9;
 # 	if (bits("\4", 4, 0) != 104 || bits("\2", 4, 0) != 2) return 10;
@@ -262,7 +285,7 @@ function w $either(l %p, w %n, l %q) {
 # 	if (ways(1, 1, 1, 2) != 10 || ways(1, 1, 2, 2) != 12) return 13;
 # 	if (ways(1, 2, 0, 0) != 10 || ways(2, 1, 0, 0) != 12) return 14;
 # 	if (loop(7) != 35) return 15;
-# 	if (either("if", 2, 0) != 1 || either("or", 3, 0) != 1) return 17;
+# 	if (either("if", 2, 0) != 1 || either("or", 3, "of") != 1) return 17;
 # 	if (either("or", 2, "or") != 0 || either(0, 4, "or") != 0) return 18;
 # #if defined(OBJ) && defined(__x86_64__)
 # 	/* two compares and their jumps, no setcc */
@@ -274,4 +297,18 @@ function w $either(l %p, w %n, l %q) {
 # #endif
 # 	return 0;
 # }
+# <<<
+# >>> code amd64
+# both 0 ^set
+# less 1 ^ja
+# less 0 ^set
+# not 1 ^setge
+# not 1 ^setne %r
+# truth 2 ^ret
+# <<<
+# >>> code arm64
+# both 0 ^cset
+# less 1 ^b\.mi
+# not 1 ^cset .*, ge
+# truth 2 ^ret
 # <<<

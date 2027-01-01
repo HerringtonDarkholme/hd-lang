@@ -28,6 +28,11 @@ struct Asked {
     file: Option<String>,
     /// `--filter PATTERN`: a program without a selected case is not built.
     filter: Option<String>,
+    /// The files whose cases are built, as discovery lists them, for a run
+    /// that chose from the list of all.
+    only: Option<Vec<String>>,
+    /// Whether the cases are linked, not only listed.
+    link: bool,
     engine: EngineKind,
     release: bool,
     /// Whether the unit tests' program is split into chunks (§19.1).
@@ -42,11 +47,31 @@ impl Asked {
             root: PathBuf::from(r.str()),
             file: text_owned(r),
             filter: text_owned(r),
+            only: flag(r).then(|| (0..r.count()).map(|_| r.str().to_owned()).collect()),
+            link: flag(r),
             engine: asked::build::engine(r)?,
             release: flag(r),
             chunks: flag(r),
             wanted: Wanted::read(r.blob()),
         })
+    }
+
+    /// The modules whose cases `spec` has, none for every module's: its own,
+    /// or those of the chosen files that are no program of their own.
+    fn modules_of(&self, spec: &hd_driver::TestProgram, package: &str) -> Option<Vec<String>> {
+        let Some(only) = &self.only else {
+            return spec.module.clone().map(|module| vec![module]);
+        };
+        let keep: hd_base::HashSet<&str> = match &spec.file {
+            Some(file) => std::iter::once(file.as_str()).collect(),
+            None => spec.keep.iter().map(String::as_str).collect(),
+        };
+        let taken = only.iter().filter(|file| keep.contains(file.as_str()));
+        Some(
+            taken
+                .map(|file| hd_project::module_path(package, file))
+                .collect(),
+        )
     }
 }
 
@@ -107,10 +132,11 @@ fn hold(asked: Asked, loaded: disk::Program, built: Vec<Built>) {
     }));
 }
 
-/// The program of `asked`; the package before it has ended.
+/// The program of `asked`; another package before it has ended.
 fn begin(asked: &Asked) -> Result<disk::Program, String> {
     let last = lock(&PACKAGE).take();
-    if let Some(last) = last {
+    // `hd test --affected` lists the cases of a package, and then builds some.
+    if let Some(last) = last.filter(|last| last.asked.number != asked.number) {
         asked::forget(last.asked.number);
     }
     asked::loaded(asked.number)
@@ -290,7 +316,17 @@ fn make(
         docs: &docs,
         joined: asked.file.is_none(),
     };
-    let specs = hd_driver::test_programs(&program.package, &program.sources, &tested, store);
+    let mut specs = hd_driver::test_programs(&program.package, &program.sources, &tested, store);
+    // The chosen files of each program, by the modules whose cases it has.
+    let mut chosen = Vec::new();
+    specs.retain(|spec| {
+        let modules = asked.modules_of(spec, &program.package);
+        let built = modules.as_ref().is_none_or(|modules| !modules.is_empty());
+        if built {
+            chosen.push(modules);
+        }
+        built
+    });
     let executor = crate::executor_of(crate::default_jobs());
     let pipeline = crate::Pipeline::of(asked.engine, asked.release);
     // On Node, each case runs in its chunk's program (§19.1).
@@ -308,11 +344,12 @@ fn make(
     let mut built: Vec<Built> = Vec::new();
     // The programs' modules, each kept once for their panic frames.
     let mut positions = hd_driver::PositionPool::default();
-    for spec in specs {
+    for (spec, modules) in specs.into_iter().zip(chosen) {
         let sources = program.sources.for_test(&spec.keep);
         let goal = Goal::Tests {
-            module: spec.module,
+            modules,
             filter: asked.filter.clone(),
+            link: asked.link,
         };
         let mut out = with_host(program.std, sources.as_ref(), store, executor, |host| {
             hd_driver::build_packages(host, &program.package, &packages, &goal)
@@ -387,13 +424,8 @@ fn put_made(w: &mut Writer, files: &mut Files, out: &mut hd_driver::Output, file
     for case in &out.tests {
         put_case(w, case);
     }
-    let needs = if file.is_none() {
-        &out.case_needs[..]
-    } else {
-        &[]
-    };
-    w.len_of(needs);
-    for (file, names) in needs {
+    w.len_of(&out.case_needs);
+    for (file, names) in &out.case_needs {
         w.str(file);
         put_texts(w, names);
     }
@@ -497,6 +529,8 @@ fn asked_of(root: &Path, file: Option<&str>, engine: EngineKind) -> Asked {
         root: root.to_path_buf(),
         file: file.map(str::to_owned),
         filter: None,
+        only: None,
+        link: true,
         engine,
         release: false,
         chunks: engine == EngineKind::Node,

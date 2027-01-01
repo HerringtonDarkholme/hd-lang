@@ -2,10 +2,9 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]" (param i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -233,13 +232,6 @@
         end
       end
     else
-      local.get $text.0
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $text.0
-        call $retain
-      end
       local.get $t0
       i64.const 0
       i64.store $heap offset=16
@@ -261,13 +253,6 @@
       local.get $text.0
       local.get $text.1
       call $"impl FoldHasher.write_long_str"
-      local.get $text.0
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $text.0
-        call $rt:release_ref
-      end
       local.get $t0
       i64.load $heap offset=24
       local.set $hasher.accumulator

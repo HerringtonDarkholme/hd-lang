@@ -15,17 +15,30 @@ description = "The host of hd's own engine and its providers (hd compiler intern
 test = false
 
 [features]
-# What `tests/unit` reaches inside the engine and its test hooks; the
-# dev-dependency on itself below turns it on.
-testing = []
+default = ["compiler"]
+compiler = ["hd_engine/compiler", "dep:hd_cache", "dep:sha2", "hd_run/durable-files", "hd_run/serde"]
+runtime-bin = []
+# What `tests/unit` and `tests/standalone` reach inside the engine, its test
+# hooks, and the standalone runtime stub; the dev-dependency on itself turns it on.
+testing = ["compiler", "runtime-bin"]
+
+[[bin]]
+name = "hd-runtime-min"
+path = "src/bin/hd_runtime.rs"
+required-features = ["runtime-bin"]
+
+[[bin]]
+name = "hd-runtime-min-offline"
+path = "src/bin/hd_runtime_offline.rs"
+required-features = ["runtime-bin"]
 
 [dependencies]
 tempfile = "=3.27.0"
 hd_base = { workspace = true }
 # The compiled cache's private `clpack` entries (`code_cache.rs`).
-hd_cache = { workspace = true, features = ["disk"] }
+hd_cache = { workspace = true, features = ["disk"], optional = true }
 hd_host_abi = { workspace = true, features = ["wire"] }
-hd_run = { workspace = true }
+hd_run = { workspace = true, default-features = false }
 # Session inputs (docs/compiler/live-execution.md): the session module name and keys.
 # The path sandbox (`fs/sandbox.rs`): a granted directory is opened once
 # and every file operation resolves under its handle (`cli.cap.scope.path`).
@@ -56,7 +69,8 @@ tokio = { version = "=1.53.2", default-features = false, features = [
     "sync",
     "time",
 ] }
-hd_engine = { workspace = true }
+hd_engine = { workspace = true, default-features = false }
+sha2 = { version = "0.10", default-features = false, optional = true }
 
 [lints]
 workspace = true
@@ -105,6 +119,10 @@ hostname = "0.4"
 # reads the host name for `Sys.hostname` (`sys/platform.rs`); `fs` makes FIFOs
 # and reads descriptor flags in tests.
 rustix = { version = "=1.1.6", default-features = false, features = ["fs", "mm", "param", "process", "std", "system", "termios"] }
+
+[target.'cfg(target_env = "musl")'.dependencies]
+# The allocator of the static runtime (`src/bin/hd_runtime_offline.rs`).
+dlmalloc = "=0.2.14"
 
 [target.'cfg(unix)'.dev-dependencies]
 # Only `tests/child_signals.rs`: rustix has no thread signal mask.

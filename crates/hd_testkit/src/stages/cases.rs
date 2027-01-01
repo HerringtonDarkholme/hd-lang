@@ -6,7 +6,7 @@
 //! cost: one instance per case, about 1 ms, on one Node process per thread,
 //! one request per baseline, and one or two per view.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use hd_stages::testing::CASES;
 use serde::{Deserialize, Serialize};
@@ -52,6 +52,11 @@ enum Ask {
         program: Box<Program>,
         asked: Vec<answers::Asked>,
     },
+    Code {
+        goal: builds::Goal,
+        build: Build,
+        program: Box<Program>,
+    },
     Bodies {
         goal: builds::Goal,
         build: Build,
@@ -69,32 +74,60 @@ pub(super) fn program(text: &str) -> Result<Program, String> {
     jobs::alone::<Result<_, _>>(&Job::Program { text })?
 }
 
-/// Runs every case of the crate whose `tests` folder is `tests`: the `.hd`
+/// Runs every case of the suite whose folder is `tests`: the `.hd`
 /// files below its `cases`, whose baselines are below its `baselines`.
-/// The programs of `native` builds
-/// run on `native`. `HD_BLESS=1` writes the baselines, `HD_STAGE_ONLY` runs the cases whose
-/// paths start with one of its prefixes, and `HD_TEST_JOBS` caps the threads.
+/// The programs of `native` builds run on `native`. `HD_BLESS=1` writes the
+/// baselines, `HD_STAGE_ONLY` runs the cases whose paths start with one of its
+/// prefixes, and `HD_TEST_JOBS` caps the threads.
+///
+/// `suites` are the folders that `HD_STAGE_ONLY` may name a case of. A suite
+/// that has none of those passes, when another one has.
+///
+/// A run of the cases that `HD_STAGE_ONLY` names starts from what the last such
+/// runs stored ([`crate::Entries::keep`]), and any other from nothing.
 ///
 /// # Panics
-/// A case fails, or no case is chosen.
-pub fn run_dir(tests: &Path, native: Native) {
+/// A case fails, or `HD_STAGE_ONLY` names no case of `suites`.
+pub fn run_dir(tests: &Path, suites: &[PathBuf], native: Native) {
     let bless = std::env::var("HD_BLESS").is_ok_and(|bless| bless == "1");
     let only = std::env::var("HD_STAGE_ONLY").ok();
-    let report = run(tests, native, bless, only.as_deref()).unwrap_or_else(|why| why);
+    let paths = planned(tests, native, only.as_deref()).unwrap_or_else(|why| panic!("{why}"));
+    if let Some(only) = only.as_deref().filter(|_| paths.is_empty()) {
+        let has = |suite: &PathBuf| planned(suite, native, Some(only)).is_ok_and(|c| !c.is_empty());
+        assert!(
+            suites.iter().any(has),
+            "HD_STAGE_ONLY={only} selects no case"
+        );
+        return;
+    }
+    let keeps = only.is_some() && crate::may_keep();
+    let _kept = keeps.then(|| builds::shared_store().inner().keep());
+    let report = run(tests, native, bless, &paths, only.is_none()).unwrap_or_else(|why| why);
     assert!(report.is_empty(), "in {}:\n{report}", tests.display());
 }
 
-/// What is wrong with the suite, empty for nothing. A program that ends
-/// early is an error of the whole run, so no baseline is taken for one that
-/// no case has.
-fn run(tests: &Path, native: Native, bless: bool, only: Option<&str>) -> Result<String, String> {
+/// The cases to run of the suite `tests`.
+fn planned(tests: &Path, native: Native, only: Option<&str>) -> Result<Vec<String>, String> {
+    let plan = Job::Plan { only };
+    let serve = &mut |request: &[u8]| serve(tests, native, request);
+    runner::job::<Result<_, String>>(&CASES, &plan, serve)?
+}
+
+/// What is wrong with the cases at `paths`, empty for nothing. They are the
+/// `whole` suite or some of it. A program that ends early is an error of the
+/// whole run, so no baseline is taken for one that no case has.
+fn run(
+    tests: &Path,
+    native: Native,
+    bless: bool,
+    paths: &[String],
+    whole: bool,
+) -> Result<String, String> {
     let ask = |asked: &Job<'_>| {
         runner::job::<Result<Value, String>>(&CASES, asked, &mut |request| {
             serve(tests, native, request)
         })?
     };
-    let paths: Vec<String> =
-        serde_json::from_value(ask(&Job::Plan { only })?).map_err(|e| e.to_string())?;
     let threads = runner::threads(usize::MAX);
     let order: Vec<usize> = (0..paths.len()).collect();
     let ran = runner::beside(threads, None, &order, |at| {
@@ -106,7 +139,7 @@ fn run(tests: &Path, native: Native, bless: bool, only: Option<&str>) -> Result<
     });
     let finish = Job::Finish {
         ran: ran.into_iter().collect::<Result<_, _>>()?,
-        whole: only.is_none(),
+        whole,
         bless,
     };
     serde_json::from_value(ask(&finish)?).map_err(|e| e.to_string())
@@ -128,6 +161,11 @@ fn serve(tests: &Path, native: Native, request: &[u8]) -> Vec<u8> {
                 program,
                 asked,
             } => Some(answers::module(goal, &program, build, &asked)),
+            Ask::Code {
+                goal,
+                build,
+                program,
+            } => builds::build(goal, &program, build).wasm.clone(),
             Ask::Bodies {
                 goal,
                 build,
@@ -164,7 +202,7 @@ pub fn show(text: &str, view: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::run;
+    use super::planned;
 
     /// The program against real files and builds: what it does with
     /// them is `selfhost/src/cases/run.hd`'s to test.
@@ -189,7 +227,10 @@ mod tests {
         }
         write("cases/other/two.hd", "# @dump: fixed\n# é\n");
         let native: super::Native = |_, _| Err("no engine".into());
-        let run = |bless, only| run(&root, native, bless, only);
+        let run = |bless, only: Option<&str>| {
+            let paths = planned(&root, native, only)?;
+            super::run(&root, native, bless, &paths, only.is_none())
+        };
         let missing = run(false, None).unwrap();
         assert!(
             missing.contains("baselines/other/two.fixed does not exist"),
@@ -207,7 +248,7 @@ mod tests {
         assert!(orphan.starts_with("baselines/other/gone.fixed has no case"));
         assert_eq!(run(true, None).unwrap(), "");
         assert!(!root.join("baselines/other/gone.fixed").exists());
-        assert!(run(false, Some("missing/")).is_err());
+        assert_eq!(run(false, Some("missing/")).unwrap(), "");
 
         // A build that panics fails its case, and the run goes on.
         write(

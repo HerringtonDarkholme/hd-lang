@@ -29,6 +29,24 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `--engine wasmtime` and `HD_ENGINE=wasmtime` are errors, as v0.0.17 said
+  (`cli.engine.native.rules`, #3384). To migrate, write `native`, or leave the
+  flag out.
+- `hd FILE.cwasm` is no longer a way to run a native image (#3384). To migrate,
+  build again with `hd build --release`, which writes `NAME.native`. A program
+  that hd 0.0.16 installed as a native image says to install it again.
+- `hd build --release` on the `native` engine now writes a standalone native
+  executable (`build/release/NAME`, with `.exe` on Windows) instead of
+  `build/release/NAME.native` (`cli.build.artifact.native`, #3384). Debug
+  `hd build` continues to write `build/debug/NAME.wasm`. The standalone
+  executable bundles the small `hd-runtime` stub, the compiled `.native` image,
+  the package's resolved capability grants, and a lazy panic line-table
+  formatter, and runs directly without `hd` installed. Pass `--format native`
+  to write a bare `.native` image (for `hd FILE.native` or Rust embedders) or
+  `--format wasm` to write a portable `.wasm` module.
+
+## v0.0.17 — 2026-12-31
+
 - `hd build --release --engine native` and `hd install --engine native` now
   write `NAME.native` in place of `NAME.cwasm` (`cli.build.artifact.native`,
   #3384); `hd run --release` reads `NAME.native`, and `hd FILE.native` runs it.
@@ -37,10 +55,14 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   Update scripts and invocations from `NAME.cwasm` to `NAME.native` and rebuild
   with `hd build --release`.
 - The `hd` binary no longer embeds its compiler stage Wasm modules; it loads
-  them from `lib/stages` beside the executable (or from `$HD_HOME/stages/` for
-  `cargo install`), verified against `hd-stages.manifest`, just as it already
-  loads `lib/std` (#3384). A copied `hd` binary now needs `lib/stages` beside
-  it, or `HD_STAGES` pointing at a matching stages directory.
+  its compiler stages from `lib/stages` beside the executable (or from
+  `$HD_HOME/stages/` for `cargo install`), verified against
+  `hd-stages.manifest`, just as it already loads `lib/std` (#3384). Shipped
+  releases and native `cargo install` installs hold only `hd-stages.manifest`
+  and the prebuilt `.native` stage images (no `.wasm` stage files); checkouts
+  keep `.wasm` stages under `target/stages/`. A copied `hd` binary needs
+  `lib/stages` beside it, or `HD_STAGES` pointing at a matching stages
+  directory.
 - On Node, a call that acts on a link itself (`remove!`, `rename!`,
   `hard_link!`, `lstat!`, `read_link!`, `symlink!`) needs a scoped `FsRead` or
   `FsWrite` grant that covers the link, not only the place it leads to, as on

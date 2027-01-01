@@ -1,0 +1,178 @@
+# what moves to its use, or out of a loop: a shift that an operand of arm64
+# holds, the extension of an index that only a trap reads as it is, and the
+# extension of a parameter
+
+export
+function l $shift(l %a, l %b, l %c) {
+@start
+	%s =l shl %b, 3
+	%x =l mul %a, %c
+	%y =l xor %x, %a
+	%t =l sub %y, %s
+	ret %t
+}
+
+# the shifted value changes before the use
+export
+function l $twice(l %a, l %b, l %c) {
+@start
+	%s =l shl %b, 3
+	%x =l mul %a, %s
+	%y =l xor %x, %c
+	%t =l add %y, %s
+	ret %t
+}
+
+export
+function w $at(l %p, w %i, l %n) {
+@start
+	%x =l extsw %i
+	%c =w cultl %x, %n
+	jnz %c, @ok, @trap
+@trap
+	call $fail(l %x, l %n)
+	hlt
+@ok
+	%o =l shl %x, 2
+	%a =l add %p, %o
+	%v =w loadw %a
+	ret %v
+}
+
+# the parameters are used as bytes and halves alone, each time round
+export
+function w $bytes(w %a, w %b, w %n) {
+@start
+@loop
+	%k =w phi @start 0, @loop %k1
+	%h =w phi @start 0, @loop %h1
+	%x =w extub %a
+	%y =w extuh %b
+	%m =w mul %h, 31
+	%s =w add %m, %x
+	%h1 =w xor %s, %y
+	%k1 =w add %k, 1
+	%c =w cultw %k1, %n
+	jnz %c, @loop, @end
+@end
+	ret %h1
+}
+
+# one of them is used whole too
+export
+function w $whole(w %a, w %n) {
+@start
+@loop
+	%k =w phi @start 0, @loop %k1
+	%h =w phi @start 0, @loop %h1
+	%x =w extub %a
+	%m =w mul %h, 31
+	%s =w add %m, %x
+	%h1 =w xor %s, %a
+	%k1 =w add %k, 1
+	%c =w cultw %k1, %n
+	jnz %c, @loop, @end
+@end
+	ret %h1
+}
+
+# a hash whose value of each step is shifted by the next one, not by the last;
+# it is the seed's if the loop does not run
+export
+function l $hash(l %p, l %n, l %seed) {
+@start
+	%z =w ceql %n, 0
+	jnz %z, @end, @loop
+@loop
+	%i =l phi @start 0, @loop %i1
+	%h =l phi @start %seed, @loop %h1
+	%a =l add %p, %i
+	%b =l loadub %a
+	%x =l shr %h, 3
+	%h1 =l xor %x, %b
+	%i1 =l add %i, 1
+	%c =w cultl %i1, %n
+	jnz %c, @loop, @end
+@end
+	%r =l phi @start %seed, @loop %h1
+	ret %r
+}
+
+# what is xored into a sum is shifted first: the shift waits for the end
+export
+function l $reduce(l %p, l %n, l %seed) {
+@start
+	%z =w ceql %n, 0
+	jnz %z, @end, @loop
+@loop
+	%i =l phi @start 0, @loop %i1
+	%h =l phi @start %seed, @loop %h1
+	%o =l shl %i, 3
+	%a =l add %p, %o
+	%b =l loadl %a
+	%x =l shr %b, 7
+	%h1 =l xor %h, %x
+	%i1 =l add %i, 1
+	%c =w cultl %i1, %n
+	jnz %c, @loop, @end
+@end
+	%r =l phi @start %seed, @loop %h1
+	ret %r
+}
+
+# >>> driver
+# #include <assert.h>
+# #include <setjmp.h>
+# typedef unsigned long long u64;
+# extern u64 shift(u64, u64, u64), twice(u64, u64, u64), hash(unsigned char *, u64, u64), reduce(u64 *, u64, u64);
+# extern int at(int *, int, u64);
+# extern unsigned bytes(unsigned, unsigned, unsigned), whole(unsigned, unsigned);
+# static jmp_buf out;
+# static long long bad;
+# void fail(long long i, u64 n) { bad = i * 100 + n; longjmp(out, 1); }
+# int main(void) {
+# 	int a[] = {5, 6, 7, 8};
+# 	unsigned char s[] = {200, 3, 90, 7, 255, 0, 128};
+# 	unsigned n, k, h, g;
+# 	u64 r;
+# 	assert(shift(11, 5, 13) == ((11 * 13) ^ 11) - 40);
+# 	assert(twice(11, 5, 13) == ((11 * 40) ^ 13) + 40);
+# 	assert(at(a, 0, 4) == 5 && at(a, 3, 4) == 8);
+# 	if (!setjmp(out))
+# 		at(a, -1, 4), assert(0);
+# 	assert(bad == -96);
+# 	if (!setjmp(out))
+# 		at(a, 4, 4), assert(0);
+# 	assert(bad == 404);
+# 	for (n=1; n<9; n++) {
+# 		for (k=h=g=0; k<n; k++) {
+# 			h = (h * 31 + 0x9a) ^ 0xfedc;
+# 			g = (g * 31 + 0x9a) ^ 0x1239a;
+# 		}
+# 		assert(bytes(0x1239a, 0x7fedc, n) == h);
+# 		assert(whole(0x1239a, n) == g);
+# 	}
+# 	for (n=0; n<8; n++) {
+# 		for (k=0, r=0xfedcba9876543210; k<n; k++)
+# 			r = r >> 3 ^ s[k];
+# 		assert(hash(s, n, 0xfedcba9876543210) == r);
+# 	}
+# 	for (n=0; n<5; n++) {
+# 		u64 w[] = {0xfedcba9876543210, 1234567, 127, 128, 1ull << 63};
+# 		for (k=0, r=99; k<n+1 && n<5; k++)
+# 			r ^= w[k] >> 7;
+# 		assert(reduce(w, n + 1, 99) == r && reduce(w, 0, n) == n);
+# 	}
+# 	return 0;
+# }
+# <<<
+
+# >>> code amd64
+# reduce 1 ; jb [^;]*; .*; shr
+# <<<
+
+# >>> code arm64
+# shift 1 ^sub .*, lsl #3
+# shift 0 ^lsl
+# at 0 ^sxtw
+# <<<

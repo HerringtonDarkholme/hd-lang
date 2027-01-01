@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "map_seed" (func $map_seed (result i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[u32, *List[u32]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[u32, *List[u32]]" (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
@@ -14,7 +14,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $main (local $found i32) (local $current i32) (local $value i32) (local $hash i32) (local $at i32) (local $t2 i32) (local $t0 i32) (local $base i32) (local $gmask i32) (local $g i32) (local $pattern i64) (local $ctrl i64) (local $m i64) (local $t1 i32)
+  (func $main (local $found i32) (local $current i32) (local $hash i32) (local $at i32) (local $t2 i32) (local $t0 i32) (local $base i32) (local $gmask i32) (local $g i32) (local $value i32) (local $pattern i64) (local $ctrl i64) (local $m i64) (local $t1 i32)
     ;; 11 |     let mut children: Map[u32, *mut List[u32]] = {}
     global.get $stack
     global.get $stack_limit
@@ -39,22 +39,26 @@
     local.set $base
     local.set $gmask
     local.set $g
+    local.set $value
     local.get $t0
     i64.const 0
     i64.store $heap
     i32.store $heap offset=8
     local.get $t0
-    local.get $g
+    local.get $value
     i32.store $heap offset=12
     local.get $t0
-    local.get $gmask
+    local.get $g
     i32.store $heap offset=24
     local.get $t0
-    local.get $base
+    local.get $gmask
     i32.store $heap offset=28
     local.get $t0
-    local.get $current
+    local.get $base
     i32.store $heap offset=32
+    local.get $t0
+    local.get $current
+    i32.store $heap offset=36
     local.get $t0
     local.get $pattern
     i64.store $heap offset=16

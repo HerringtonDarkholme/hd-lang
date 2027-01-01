@@ -167,7 +167,7 @@
     i32.add
     global.set $stack
   )
-  (func $element#1 (param $env i32) (param $ctx i32) (local $previous i32) (local $key i32) (local $t0 i32) (local $t1 i32)
+  (func $element#1 (param $env i32) (param $ctx i32) (local $key i32) (local $previous i32) (local $t0 i32) (local $t1 i32)
     ;; 25 |     change := fn() -> void: ps[0] = box(P { name: "b" })
     local.get $env
     i32.load $heap offset=4
@@ -199,22 +199,19 @@
     i32.sub
     local.tee $previous
     i32.load $heap
-    i32.const 2097152
+    i32.const 4128768
     i32.and
-    if
-      call $rt:panic'3
-      unreachable
-    end
-    local.get $previous
     if
       local.get $previous
       i32.load $heap
-      i32.const 4128768
+      i32.const 2097152
       i32.and
       if
-        call $rt:panic'4
+        call $rt:panic'3
         unreachable
       end
+      call $rt:panic'4
+      unreachable
     end
     local.get $env
     i32.load $heap offset=8

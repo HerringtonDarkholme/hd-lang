@@ -1058,9 +1058,7 @@ impl TirBuilder {
 ```
 
 - The builder is the only writer of TIR. An open block's instruction list
-  lives on a scratch stack until the block closes. The Rust `TirBuilder`
-  (`src/ir/builder.rs`) makes the bodies of Rust tests alone, and verifies
-  none.
+  lives on a scratch stack until the block closes.
 - The checker holds a concrete `TirBuilder` (`Ck::b`); there is no
   builder trait and no discarding sink.
 - **Open literals.** Literal width is decided per connected literal
@@ -1210,7 +1208,9 @@ The verifier checks each of these:
     value has exactly one consumer or one `Drop` on each path; no `Read`
     of a place follows its `move` on any path without a `Store` in
     between; no `borrow` value is live across a write to an overlapping
-    place, or across a suspension point unless it views an owned value,
+    place (a `Store` that fills a binding local anew is one only for what is
+    used by that local's name: a `borrow` that loaded its value lives on
+    across it), or across a suspension point unless it views an owned value,
     which no other code reaches while the body waits and the frame keeps
     to its consumer (a guard's view of its scrutinee), a reference
     parameter's referent, or a field of a parameter the body never
@@ -1304,13 +1304,16 @@ from the solver, so neither is checked again.
     `move` read or a `Drop` of an overlapping place, joined over every
     path and to a fixed point around loops, with a `Store` that covers
     the place refilling it; a `borrow` value live (a backward liveness
-    walk over the structured control flow, one bit per borrow, loops to a
+    walk over the structured control flow, two bits per borrow, loops to a
     fixed point) at a write of an overlapping place or a suspension
     point, where a use of a value is a use of each borrow it lives on (a
     `borrow` read rooted at a borrow, a read of a binding local), a
     control instruction reads its operands before its blocks run, a
     borrow's own `Drop` is no use, and a write through the borrow's own
     value (into its list's buffer, behind its reference) keeps it; a
+    borrow of a counted object's field that a local with several stores
+    walks through, live at a call that may write anything but locals
+    whose address it is given; a
     binding local (a `Store` of a borrow) stored with an owned value,
     dropped, moved out of, addressed or in the exit set, and a counted
     parameter outside the exit set (one the body does not own) stored

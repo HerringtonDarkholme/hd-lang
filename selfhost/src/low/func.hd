@@ -286,7 +286,7 @@ impl Eq for Op:
 impl Op:
     # How many of its operands, from the first, are addresses that it reads or
     # writes at, or that its result is one from.
-    fn addresses(&self) -> usize:
+    pub fn addresses(&self) -> usize:
         match self:
             .Offset => 1
             .LoadS => 1
@@ -312,6 +312,10 @@ pub let OWN: u8 = 8
 pub let COLD: u8 = 16
 ## No way leads to the `Stop`.
 pub let NEVER: u8 = 32
+## The sum or the product is of a place in the heap: it is below the end of its
+## type wherever something reads or writes there, so one of wider numbers is the
+## same. LLVM says so of an address by `getelementptr inbounds nuw`.
+pub let INSIDE: u8 = 64
 
 pub let NO_VALUE: u32 = 0xFFFF_FFFF
 
@@ -571,6 +575,9 @@ impl Func:
                     outside[i] = self.op[i] == .Offset
             if self.known[i] & NEVER != 0 && self.op[i] != .Stop:
                 return .Some("%$i goes on, and no way leads to it")
+            if self.known[i] & INSIDE != 0:
+                if self.op[i] != .Add && self.op[i] != .Mul || !whole(self.ty[i]):
+                    return .Some("%$i is no sum or product, and it is inside the heap")
             match self.typed(i, from, to - from):
                 .Some(wrong) => return .Some("%$i: $wrong")
                 .None => pass
@@ -1130,6 +1137,28 @@ tests:
             _ := f.add(.Stop, .None, &[])
             f.known[f.op.len() - 1] = NEVER
             assert_equal(f.verify().is_some(), wrong)
+
+    it("only a whole sum or product of numbers is inside the heap"):
+        inside := fn(op: Op, ty: Ty) -> string?:
+            let mut f = Func { params: [ty, ty] }
+            _ := f.block()
+            a := f.add(.Param, .Some(ty), &[])
+            b := f.add(.Param, .Some(ty), &[], imm=1)
+            v := f.add(op, .Some(ty), &[a, b])
+            f.known[usize(v)] = INSIDE
+            _ := f.add(.Return, .None, &[])
+            f.verify()
+        wrong := "%2 is no sum or product, and it is inside the heap"
+        for (op, ty, right) in [
+            (Op.Add, Ty.I32, true),
+            (Op.Mul, Ty.I32, true),
+            (Op.Add, Ty.I64, true),
+            (Op.Sub, Ty.I32, false),
+            (Op.And, Ty.I32, false),
+            (Op.Add, Ty.F64, false),
+            (Op.Mul, Ty.F32, false),
+        ]:
+            assert_equal(inside(op, ty), if right: .None else: .Some(wrong))
 
     it("refuses a block that goes on into the next"):
         let mut f = sum()

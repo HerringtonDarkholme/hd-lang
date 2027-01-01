@@ -1,6 +1,6 @@
-//! The `lex` stage (`selfhost/src/bin/lex_stage.hd`): what finds a build's
-//! modules and a text's names, what orders and words a run's diagnostics,
-//! and what says where a linked module's code stands.
+//! The `driver` stage (`selfhost/src/bin/driver_stage.hd`): what drives a
+//! build, finds a build's modules and a text's names, orders and words a run's
+//! diagnostics, and says where a linked module's code stands.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -55,7 +55,7 @@ impl Texts {
     }
 
     /// Runs a self-contained job of `kind` (`f` frames, `n` function names,
-    /// `s` profile names) on the shared `lex` stage.
+    /// `s` profile names) on the shared `driver` stage.
     ///
     /// # Errors
     /// The stage failed.
@@ -81,7 +81,7 @@ impl Texts {
         let given = running.run(job, ask)?;
         *slot = Some(running);
         let [Some(answer), ..] = given else {
-            return Err("the `lex` stage gave no answer".to_owned());
+            return Err("the `driver` stage gave no answer".to_owned());
         };
         Ok(answer)
     }

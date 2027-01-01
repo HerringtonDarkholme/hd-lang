@@ -1,12 +1,13 @@
 use std.durable.step_do
-use std.time.{Clock, ms, sleep}
+use std.fs.{FsRead, read_text}
+use std.path.Path
 
-pub fn main!() -> void $ Console + Clock:
+pub fn main!() -> void $ Console + FsRead:
     println("before")
     n := 4
     got := step_do!("slow", fn!() -> i32:
         println("step start")
-        sleep!(ms(6000))
+        _ := read_text!(Path("go"))
         println("step end")
         n * 10
     )

@@ -95,7 +95,12 @@ dependency set, executables a test may start, and data files it may read
 (`cli.test.fingerprint`). A comment edit therefore reruns the affected
 tests.
 
-1. Check with test code as `hd test` does.
+1. Check with test code as `hd test` does, and list the cases without
+   linking any (`Goal::Tests` without `link`). What a fingerprint holds is
+   known then: the files that each group reaches, and, from the rows of its
+   cases, whether it reads the environment, reads files or starts a program.
+   The list is kept in the cache, so a run with nothing changed reads that
+   alone.
 2. Select each case group whose fingerprint differs from its record or
    has no record. A group that failed, or ran only partly under a filter,
    has no record, so it is selected until it passes in full.
@@ -114,8 +119,8 @@ that reached them changes.
   the chosen executable's entry module from its reachable items and run
   it under the default profile.
 - **`hd build`:** check the whole package. On errors, stop. Otherwise
-  write `build/debug/NAME.wasm` per executable, or `build/release/` with
-  `--release`.
+  write `build/debug/NAME.wasm` per executable, or a standalone executable at
+  `build/release/NAME` (`NAME.exe` on Windows) with `--release` on `native`.
 - **A library-only package**: `hd build` checks it and writes only its
   cache entries. It writes no `.wasm` file.
 - **A script**: an entry module with top-level statements and no `main`
@@ -166,7 +171,7 @@ in parallel, as they are checked.
 format diagnostics and JSON summaries directly in `hd`
 (`selfhost/src/diag/render.hd`). After `hd` hands off a user program to the
 engine (`asked/run.rs`), `Reporter` formats any final error or `--format json`
-summary through the shared `lex` stage (`selfhost/src/bin/lex_stage.hd`, which
+summary through the shared `driver` stage (`selfhost/src/bin/driver_stage.hd`, which
 also serves `frame_lines`, `name_functions`, and `name_profile`), so a normal
 text run with no error never starts it, and every diagnostic and summary shares
 one wording. When the stage cannot run, the messages go to standard error
@@ -186,19 +191,23 @@ temporary folder too: its image would else be the one entry of the cache that
 it empties, and Windows removes no file that runs.
 
 A release holds the images too, in `stages/` of the `lib/` beside `hd`, and there `hd`
-makes none: making them was 8.5 of the 9.2 seconds of a first `hd FILE` (4 cores,
-2026-12-26). The release's own `hd` writes them with `hd --stage-images DIR`,
+makes none: making them was 8.5 of the 9.2 seconds of a first `hd FILE` (4
+cores). The release's own `hd` writes `hd-stages.manifest` and the `.native`
+images (with no `.wasm` stage files) with `hd --stage-images DIR`,
 and the smoke test of the archive fails when a command made one. An image is for
 a level of processors, not for the machine that made it
 (`hd_host/src/precompiled.rs`, `FEATURES`), so its key is the same on a
 user's machine. One without that level and a run under `HD_WORK` find no image
-of their key and make their own, as above. `cargo install hd-lang` makes the
-images in its build script and keeps them in `$HD_HOME/stages/`
+of their key and compile metered or host-specific images from `.wasm` modules,
+so they need `HD_STAGES` pointing at a folder with the `.wasm` files (such as a
+checkout's `target/stages`). `cargo install hd-lang` makes the
+images in its build script and keeps them (and `hd-stages.manifest`, with no
+`.wasm` files on native host builds) in `$HD_HOME/stages/`
 (`crates/hd-lang/build.rs`).
 rustc and Go ship a compiler that is ready to run too; hd keeps the images
 beside the program, not in it, since a mapped file costs a run only the pages
-that it touches. The four stages that `hd_native` holds as code of `hd` itself
-have no image. The images of the others are 16 MB.
+that it touches. The five stages that `hd_native` holds as code of `hd` itself
+have no image. The images of the others are 13 MB.
 
 **The program `hd`** (`launcher.rs`, #3384). The commands that are written in
 hd are one program, `selfhost/src/bin/hd.hd`, a module per command in
@@ -234,11 +243,11 @@ public constant is ([`fn.crossing.global`](../../spec/lang/07-functions.md#r-fn.
 1.6 s with one job, 0.88 s with two and 0.54 s with four, on 4 cores.
 
 **What it asks of the compiler** (`asked.rs`, `asked/`,
-`selfhost/src/command/compile.hd`). The driver is in Rust until pieces 15 to
-17 of #3384 are done, so a command that compiles sends it a job through
-`Launcher.compile!` and gets bytes back. A job is a whole compile, such as all
+`selfhost/src/command/compile.hd`). A command that compiles sends the driver
+a job through `Launcher.compile!` and gets bytes back, until the command calls
+the driver itself (#3384). A job is a whole compile, such as all
 that `hd check` checks, and never one part of it: each kind of job needs a
-form of its own on both sides, and all of them go with the Rust driver. The
+form of its own on both sides, and all of them go then. The
 program reads the command line, words the report and picks the exit status.
 The compiler runs on a thread with a pool worker's stack, and the program's
 other tasks run on. Its new cache entries reach the disk when the program has
@@ -493,9 +502,10 @@ Continuing §7.3 at step 4:
 1. Check (§7.5), build the program in the dev pipeline, or with
    `--release` in the optimized pipeline and the release profile, and
    compile it in process; the engine takes each function's machine code
-   from the module's `clpack` entry when an earlier run compiled it
+   from the program's `clpack` entry when an earlier run compiled it
    (docs/compiler/engines-and-test-runner.md §18.2), so a warm run
-   of the same module translates and compiles none. This describes the
+   of the same module translates and compiles none, and a run after an
+   edit only what changed. This describes the
    portable-Wasm path. Built native release artifacts instead map the
    precompiled image without reading Wasm (§20.3); their unsafe
    loading contract is confined to the native-artifact boundary.
@@ -523,9 +533,14 @@ replaces the pinned limit.
 
 - Dev, Node, and explicit `--format wasm` builds write portable Wasm to
   `build/{debug,release}/NAME.wasm`, or `files/STEM.wasm` for `hd build FILE`.
-  Release builds for `native` instead write `.native` native images at those
-  locations. Matching source, manifest, toolchain and engine compatibility
-  keys permit reuse without translation or compilation.
+  Release builds for `native` instead write standalone executables at
+  `build/release/NAME` (`NAME.exe` on Windows) or `files/STEM`, bundling
+  `hd-runtime` (or, for a program that imports no `Http`, `HttpServer` or
+  `Net` and has no C provider, the smaller `hd-runtime-offline`, which a
+  release for Linux has as a static executable), the `.native` image, resolved grants, and the lazy `frames`
+  panic formatter; `--format native` writes a bare `.native` image in either
+  profile. Matching source, manifest, config, toolchain and engine keys permit
+  reuse without recompilation or repacking.
 - Native images include the metadata needed for imports, exports and source
   positions. Publication replaces the file atomically, preserving existing
   mappings; direct execution loads the open image without copying its code.

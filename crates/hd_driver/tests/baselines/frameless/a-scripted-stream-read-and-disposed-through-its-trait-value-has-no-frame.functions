@@ -161,6 +161,7 @@ rt:collect
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
+rt:entry_poll
 rt:new
 rt:panic#11
 rt:alloc_class/1

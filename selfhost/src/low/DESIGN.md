@@ -58,7 +58,9 @@ Wasm.
   `low/stored.hd` is a function's bytes. None of them knows a backend.
 - `low/suspend.hd` is a function that waits, `low/drive.hd` what drives one, and
   `low/frame.hd` finds what such a function keeps in its frame.
-- `qbe/low.hd` writes QBE's input from it.
+- `qbe/low.hd` writes QBE's input from it, and `qbe/inside.hd` finds which references
+  are addresses of 64 bits there: those that are `INSIDE` the heap where they are
+  accessed.
 - `emit/direct.hd` lowers an instance and puts it in its unit: its bytes for the
   native engine, or its Wasm. There is no other lowering, so what this one refuses is
   an error.

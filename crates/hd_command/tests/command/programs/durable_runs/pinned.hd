@@ -1,11 +1,11 @@
 use std.cli.{Args, args}
+use std.console.{ConsoleInput, read_line}
 use std.fs.{FsRead, read_text}
 use std.path.Path
-use std.time.{Clock, ms, sleep}
 
-pub fn main!() -> void $ Console + Clock + Args + FsRead:
+pub fn main!() -> void $ Console + ConsoleInput + Args + FsRead:
     println("ready")
-    sleep!(ms(6000))
+    _ := read_line!()
     println(args().join(" "))
     match read_text!(Path("note.txt")):
         .Ok(text) => println(text)

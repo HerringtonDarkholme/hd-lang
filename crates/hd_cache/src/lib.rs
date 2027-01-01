@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! `hd_cache`: the `CacheStore` interface with the memory stores,
-//! the files of native code,
+//! the disk store that the `cache` stage decides about ([`packed`]), the files
+//! of native code,
 //! entry framing (`crates/hd_cache/DESIGN.md` §5) and the key rules of §5.3. Entries are
 //! bytes by `(kind, key)`; every key is `H(tag, fields...)` over content,
 //! never a run ID.
@@ -9,6 +10,8 @@ use hd_base::{Hash128, StableHasher};
 
 #[cfg(feature = "disk")]
 mod loose;
+#[cfg(feature = "disk")]
+pub mod packed;
 pub mod store;
 #[cfg(feature = "disk")]
 pub use loose::{LockFile, LooseStore};

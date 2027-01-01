@@ -34,7 +34,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 16 funcref))
-  (func $maybe_change (param $alias i32) (param $change i32) (local $self i32) (local $value.1 i32) (local $size'1 i32) (local $t0 i32) (local $value.0 i32) (local $size'2 i32)
+  (func $maybe_change (param $alias i32) (param $change i32) (local $value.0'1 i32) (local $value.1 i32) (local $size'1 i32) (local $t0 i32) (local $value.0'2 i32) (local $size'2 i32)
     ;; 18 |     if change:
     local.get $change
     if
@@ -44,54 +44,51 @@
       i32.sub
       local.tee $change
       i32.load $heap
-      i32.const 2097152
+      i32.const 4128768
       i32.and
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $alias
-      local.set $self
-      local.get $change
       if
         local.get $change
         i32.load $heap
-        i32.const 4128768
+        i32.const 2097152
         i32.and
         if
-          call $rt:panic'2
+          call $rt:panic'1
           unreachable
         end
+        call $rt:panic'2
+        unreachable
       end
-      i32.const 960 ;; &"alias"
+      local.get $alias
       local.set $change
+      i32.const 960 ;; &"alias"
+      local.set $value.0'1
       i32.const 5
       local.set $value.1
-      local.get $self
+      local.get $alias
       call $"impl[T] List[T].len[string]"
       local.tee $size'1
-      local.get $self
+      local.get $alias
       call $"impl string.len"
       i32.ge_u
       if
-        local.get $self
+        local.get $change
         i32.const 7
         call_indirect $table0 (param i32)
       end
-      local.get $self
+      local.get $change
       local.get $size'1
       call $"impl[T] Buffer[T].at[string]"
       local.set $t0
-      local.get $change
-      local.set $value.0
+      local.get $value.0'1
+      local.set $value.0'2
       local.get $value.1
       local.set $size'2
       i32.const 0
-      local.set $change
+      local.set $value.0'1
       i32.const 0
       local.set $value.1
       local.get $t0
-      local.get $value.0
+      local.get $value.0'2
       i32.store $heap
       local.get $t0
       local.get $size'2
@@ -104,14 +101,14 @@
         call $rt:panic'3
         unreachable
       end
-      local.get $self
+      local.get $change
       local.get $size'2
       i32.const 1
       i32.add
       i32.store $heap offset=8
     ;; 18 |     if change:
       i32.const 0
-      local.set $self
+      local.set $change
     end
     local.get $alias
     call $rt:release_known
@@ -469,50 +466,47 @@
       i32.sub
       local.tee $provider1.vtable
       i32.load $heap
-      i32.const 2097152
+      i32.const 4128768
       i32.and
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $p
-      local.set $provider0
-      local.get $provider1.vtable
       if
         local.get $provider1.vtable
         i32.load $heap
-        i32.const 4128768
+        i32.const 2097152
         i32.and
         if
-          call $rt:panic'2
+          call $rt:panic'1
           unreachable
         end
+        call $rt:panic'2
+        unreachable
       end
-      i32.const 969 ;; &"after"
+      local.get $p
       local.set $provider1.vtable
+      i32.const 969 ;; &"after"
+      local.set $provider0
       i32.const 5
       local.set $provider1
-      local.get $provider0
+      local.get $p
       call $"impl[T] List[T].len[string]"
       local.tee $size'1
-      local.get $provider0
+      local.get $p
       call $"impl string.len"
       i32.ge_u
       if
-        local.get $provider0
+        local.get $provider1.vtable
         i32.const 7
         call_indirect $table0 (param i32)
       end
-      local.get $provider0
+      local.get $provider1.vtable
       local.get $size'1
       call $"impl[T] Buffer[T].at[string]"
       local.set $t1
-      local.get $provider1.vtable
+      local.get $provider0
       local.set $value.0
       local.get $provider1
       local.set $size'2
       i32.const 0
-      local.set $provider1.vtable
+      local.set $provider0
       i32.const 0
       local.set $provider1
       local.get $t1
@@ -529,13 +523,13 @@
         call $rt:panic'3
         unreachable
       end
-      local.get $provider0
+      local.get $provider1.vtable
       local.get $size'2
       i32.const 1
       i32.add
       i32.store $heap offset=8
       i32.const 0
-      local.set $provider0
+      local.set $provider1.vtable
     ;; 34 |     println(p.items.len())
       local.get $p
       call $"impl[T] List[T].len[string]"
@@ -1435,22 +1429,19 @@
       i32.sub
       local.tee $change
       i32.load $heap
-      i32.const 2097152
+      i32.const 4128768
       i32.and
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $change
       if
         local.get $change
         i32.load $heap
-        i32.const 4128768
+        i32.const 2097152
         i32.and
         if
-          call $rt:panic'2
+          call $rt:panic'1
           unreachable
         end
+        call $rt:panic'2
+        unreachable
       end
       local.get $alias
       i32.load $heap offset=8
@@ -1888,49 +1879,44 @@
       i32.sub
       local.tee $provider1
       i32.load $heap
-      i32.const 2097152
+      i32.const 4128768
       i32.and
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $provider0.vtable
-      local.set $provider1.vtable
-      local.get $provider1
       if
         local.get $provider1
         i32.load $heap
-        i32.const 4128768
+        i32.const 2097152
         i32.and
         if
-          call $rt:panic'2
+          call $rt:panic'1
           unreachable
         end
+        call $rt:panic'2
+        unreachable
       end
-      local.get $provider1.vtable
+      local.get $provider0.vtable
       i32.load $heap offset=8
       local.tee $provider1
-      local.get $provider1.vtable
+      local.get $provider0.vtable
       i32.load $heap offset=4
       i32.ge_u
       if
-        local.get $provider1.vtable
+        local.get $provider0.vtable
         i32.const 7
         call_indirect $table0 (param i32)
       end
-      local.get $provider1.vtable
+      local.get $provider0.vtable
       i32.load $heap
       local.get $provider1
       i32.const 8
       i32.mul
       i32.add
-      local.tee $t5
+      local.tee $provider1.vtable
       i32.const 909 ;; &"after"
       i32.store $heap
-      local.get $t5
+      local.get $provider1.vtable
       i32.const 5
       i32.store $heap offset=4
-      local.get $provider1.vtable
+      local.get $provider0.vtable
       local.get $provider1
       i32.const 1
       i32.add
@@ -1960,46 +1946,46 @@
     ;; 31 |     p := box(Slots { items: ["held"] })
     end
     local.get $t1
-    local.set $t5
+    local.set $provider1.vtable
     local.get $t8
     if
-      local.get $t5
-      local.get $t5
+      local.get $provider1.vtable
+      local.get $provider1.vtable
       i32.load $heap offset=12
       i32.const 64
       i32.or
       i32.store $heap offset=12
-      local.get $t5
-      local.get $t5
+      local.get $provider1.vtable
+      local.get $provider1.vtable
       i32.load $heap offset=12
       i32.const -17
       i32.and
       i32.store $heap offset=12
-      local.get $t5
-      local.get $t5
+      local.get $provider1.vtable
+      local.get $provider1.vtable
       i32.load $heap offset=12
       i32.const -129
       i32.and
       local.get $t4
       i32.or
       i32.store $heap offset=12
-      local.get $t5
+      local.get $provider1.vtable
       local.get $t0
       i32.const 32
       i32.add
       global.set $stack
       return
     end
-    local.get $t5
+    local.get $provider1.vtable
     if
-      local.get $t5
-      local.get $t5
+      local.get $provider1.vtable
+      local.get $provider1.vtable
       i32.load $heap offset=12
       i32.const 64
       i32.or
       i32.store $heap offset=12
-      local.get $t5
-      local.get $t5
+      local.get $provider1.vtable
+      local.get $provider1.vtable
       i32.load $heap offset=12
       i32.const -129
       i32.and

@@ -11,8 +11,7 @@ use std.testing.{TestRunner, assert_equal}
 use std.time.minutes
 
 it("keeps a program to the files under its grants", timeout=2minutes):
-    # The tree has symbolic links.
-    unix()
+    unix("a symbolic link needs a right that a user lacks")
     # cost: one run for each engine.
     for engine in engines():
         at := place!(

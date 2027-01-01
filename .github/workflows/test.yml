@@ -307,7 +307,7 @@ jobs:
         [
           {"shard": "cli", "part": "0/2", "invert": "", "pattern": "^crates/hd_command/all$", "filter": ""},
           {"shard": "cli", "part": "1/2", "invert": "", "pattern": "^crates/hd_command/all$", "filter": "in_hd::"},
-          {"shard": "host", "invert": "", "pattern": "^crates/hd_host/|^crates/hd_command/(hd|hd_command)$", "filter": ""},
+          {"shard": "host", "invert": "", "pattern": "^crates/hd_host/|^crates/hd_command/(hd|hd-runtime[a-z-]*|hd_command)$", "filter": ""},
           {"shard": "driver workloads and conformance", "invert": "", "pattern": "^crates/hd_driver/(all|conformance)$", "filter": "--skip pathological::"},
           {"shard": "driver pathological", "invert": "", "pattern": "^crates/hd_driver/all$", "filter": "pathological::"},
           {"shard": "driver stages", "invert": "", "pattern": "^crates/hd_driver/stages$", "filter": ""},
@@ -421,7 +421,7 @@ jobs:
           set -euo pipefail
           mkdir -p target/tools
           cargo --config .github/cargo-tests.toml test --release --all-features --workspace --no-run --timings --message-format=json-render-diagnostics > target/ci-build.json
-          cp target/release/hd target/release/examples/count_ops target/tools/
+          cp target/release/hd target/release/hd-runtime target/release/hd-runtime-offline target/release/examples/count_ops target/tools/
           echo "$PWD/target/release" >> "$GITHUB_PATH"
           jq -r --arg root "$PWD/" 'select(.reason == "compiler-artifact" and .executable != null)
             | [(.manifest_path | ltrimstr($root) | rtrimstr("/Cargo.toml")), .target.name,
@@ -744,6 +744,14 @@ jobs:
           timeout 150 node --test tests/rt.test.ts tests/tasks.test.ts
           # Their own compiler runs may take 120 s.
           timeout 150 node --test tests/std.test.ts
+
+      # Each operation of hd's own IR on x86-64 machine code, against Node; the
+      # arm64 engine job runs the same.
+      - name: Test hd's operations on the engine
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        working-directory: selfhost
+        run: timeout 100 hd --release tests/qbe/ops.hd
 
       # Host, metrics, spec-tool and script tests (pnpm test). No workflow ran
       # them, so three host failures sat unseen on main (#2418).
@@ -1110,18 +1118,9 @@ jobs:
           zstd -dc target/ci-common.tar.zst | tar -xf -
           echo "$PWD/target/tools" >> "$GITHUB_PATH"
 
-      # The scale check and its self-test count the work of the stages, which
-      # `HD_WORK` asks for, on machine code that counts: 45 CPU seconds.
-      - name: Make the stages' machine code that counts
-        id: counted
-        background: true
-        run: HD_STAGES="$PWD/target/stages" HD_WORK="$RUNNER_TEMP/images.json" target/tools/hd --stage-images target/tools/lib/stages
-
       - *pnpm
       - *node
       - *packages
-
-      - wait: [counted]
 
       # The build of 1,000 derived structs is the longest run, 30 s on one core
       # (4 cores, 2026-12-27), with a limit of 120 s.
@@ -1132,11 +1131,14 @@ jobs:
           # The `hd` comes from the test build, whose `--all-features` turns on
           # `dist`, and a dist `hd` runs programs on `native`. The scale check
           # measures the compiler's work, so it selects the Node engine: an
-          # engine in the same process counts its own work too.
+          # engine in the same process counts its own work too. `HD_WORK`
+          # compiles metered stage images from `.wasm` modules, so `HD_STAGES`
+          # points at `target/stages`.
           - name: Scale check
             if: ${{ !cancelled() }}
             env:
               HD_ENGINE: node
+              HD_STAGES: ${{ github.workspace }}/target/stages
             run: pnpm run metrics -- --hd target/tools/hd --only scale
 
           # Its self-test: the same `hd` with its planted quadratic loop turned
@@ -1146,6 +1148,7 @@ jobs:
             shell: bash
             env:
               HD_ENGINE: node
+              HD_STAGES: ${{ github.workspace }}/target/stages
             run: |
               set -uo pipefail
               status=0
@@ -1715,7 +1718,7 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         timeout-minutes: 10
         shell: bash
-        run: cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_engine
+        run: cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_native_engine
 
       - *host-runtime
       - *host-command
@@ -1744,11 +1747,11 @@ jobs:
       - *use-sccache
 
       - name: Lint the engine
-        run: cargo clippy -p hd_engine --all-targets -- -D warnings
+        run: cargo clippy -p hd_native_engine --all-targets -- -D warnings
 
       - name: Test the engine
         if: ${{ !cancelled() }}
-        run: cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_engine
+        run: cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_native_engine
 
       # hd's host functions, sessions and threads, on this engine.
       - name: Test the host on the engine
@@ -1762,6 +1765,70 @@ jobs:
           HD="$(bash scripts/stage0.sh)"
           export HD
           cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_host --features testing
+
+      # What the engine makes for arm64 from hd's own source, whose operations
+      # reach QBE by other code than a Wasm file's instructions do: each on the
+      # edges of its types, against Node.
+      # cost: `hd` itself, whose crates but for a few the step before built,
+      # and 20 s of the programs (4 cores, 2026-12-31).
+      - name: Test hd's operations on the engine
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        timeout-minutes: 8
+        run: |
+          HD="$(bash scripts/stage0.sh)"
+          cargo --config .github/cargo-host-tests.toml build --release --locked -p hd_command --features native
+          cd selfhost
+          timeout 200 "$HD" --release tests/qbe/ops.hd -- --hd ../target/release/hd
+
+  # QBE's own tests (vendor/qbe/test), which run the code of functions written
+  # in QBE's language, so a wrong rewrite of QBE fails here by its own name.
+  # As text and as objects, which are what hd makes, without weights of blocks
+  # and with random ones; then each operation on vectors against C. x86-64 also
+  # compares its objects with the assembler's, and gives the writers of both
+  # machines every instruction with every kind of operand.
+  # cost: under a minute of work a machine (4 cores, 2026-12-31). No Rust, no
+  # stages, so it waits for no other job. scripts/ci-todo.sh takes it for a
+  # part of the family `engine` by its name.
+  qbe:
+    name: Engine tests on ${{ matrix.os }} (QBE's own)
+    needs: dedupe
+    if: contains(fromJSON(needs.dedupe.outputs.todo), 'engine')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: bash
+        working-directory: vendor/qbe
+    steps:
+      - *checkout
+
+      # With QBE's asserts, which a release of hd leaves out.
+      - name: Build QBE
+        run: make -j4 CFLAGS="-std=c11 -O1 -g -w" qbe qbe-arm64
+
+      - name: Test QBE
+        run: timeout 200 make -j4 -k --output-sync=target check-modes
+
+      # `hd` is the pinned release: Ubuntu's own `hd` is hexdump.
+      - name: Test the operations on vectors
+        if: ${{ !cancelled() }}
+        run: timeout 100 make check-vectors HD="$(bash ../../scripts/stage0.sh)"
+
+      # The same 800 functions each time, against the same ones in C.
+      - name: Test random functions
+        if: ${{ !cancelled() }}
+        run: timeout 100 make check-random HD="$(bash ../../scripts/stage0.sh)"
+
+      # `make forms` wants llvm-mc, which is beside the real clang.
+      - name: Compare with the assembler
+        if: ${{ !cancelled() && runner.arch == 'X64' }}
+        run: |
+          clang="$(realpath "$(command -v clang)")"
+          PATH="${clang%/*}:$PATH" timeout 150 make -j2 -k --output-sync=target check-same forms
 
   # Split from the tests so the longest suite overlaps with the rest. Each
   # mode runs the Build job's conformance binary.
@@ -1780,18 +1847,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Four modes, each partitioned by case with no repeats, evenly by
+        # Six modes, each partitioned by case with no repeats, evenly by
         # measured time (scripts/conformance-shards.py):
-        # - Each mode still builds a quarter of the runtime cases twice, on one
-        #   thread and on eight, cold and warm on the shared store, and needs
-        #   the same bytes (HD_CONFORMANCE_DETERMINISM, #2479, #2485).
+        # - Each mode but `checked native` still builds a quarter of the runtime
+        #   cases twice, on one thread and on eight, cold and warm on the shared
+        #   store, and needs the same bytes (HD_CONFORMANCE_DETERMINISM, #2479,
+        #   #2485).
         # - Parse and type cases (4,533 of 8,875) only check, so their verdict
         #   is the same in every mode. Only `node and native` runs them; the
         #   others run the runtime cases (HD_CONFORMANCE_PHASE=runtime).
         # - `node and native` runs every case on Node too, so there is no
         #   separate Node-only run.
         partition: ["0/2", "1/2"]
-        mode: [node and native, checked, optimized, checked optimized]
+        mode: [node and native, checked, optimized, checked optimized, optimized native, checked native]
         include:
           # Every engine: each runs a build tuned for its own target and the
           # outputs are compared (docs/compiler/optimizer.md (optimization
@@ -1830,6 +1898,24 @@ jobs:
             checked: "1"
             phase: runtime
             determinism: "3/4"
+          # What a release build for hd's own engine, the shipped default, runs:
+          # its passes and its machine code differ from Node's and from dev's.
+          # Alone, since `optimized` has the same cases on Node.
+          - mode: optimized native
+            engine: native-only
+            pipeline: optimized
+            checked: ""
+            phase: runtime
+            determinism: "2/4"
+          # The count audit and the leak report of the code that native runs,
+          # whose count operations are not Node's (owner, 2026-12-31). It builds
+          # each case once: `node and native` builds dev's twice.
+          - mode: checked native
+            engine: native-only
+            pipeline: ""
+            checked: "1"
+            phase: runtime
+            determinism: ""
     steps:
       - name: Check out
         uses: actions/checkout@v7

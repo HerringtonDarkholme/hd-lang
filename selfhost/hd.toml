@@ -35,10 +35,10 @@ module = "bin.case_steps"
 name = "front-stage"
 module = "bin.front_stage"
 
-# The lexer for texts outside a file's parse, an instance per process.
+# The unified driver & text-tool stage, replacing `lex_stage.hd` 1-for-1.
 [[executable]]
-name = "lex-stage"
-module = "bin.lex_stage"
+name = "driver-stage"
+module = "bin.driver_stage"
 
 # Not a stage: parses files alone, for `scripts/hd-conformance.sh parse`.
 [[executable]]

@@ -44,11 +44,13 @@ pub(crate) struct Spawn {
     pub(crate) config: crate::engine::EngineConfig,
     pub(crate) engine: Arc<hd_engine::Engine>,
     pub(crate) profile: crate::profiles::RuntimeProfile,
+    pub(crate) network: crate::Network,
     pub(crate) module: Arc<hd_engine::Module>,
     /// The module's package contract, which a step instance binds its C
     /// providers by (`cli.durable.step.host`).
     pub(crate) package: Option<Arc<crate::host::package::Package>>,
     /// A test program's host kind, whose imports its threads link too.
+    #[cfg(feature = "compiler")]
     pub(crate) test: Option<crate::test_engine::TestHostKind>,
 }
 
@@ -169,6 +171,7 @@ fn start(spawn: &Spawn) -> Option<mpsc::Sender<Job>> {
         profile: spawn.profile,
     };
     let module = crate::engine::Module(Arc::clone(&spawn.module), None, spawn.package.clone());
+    let network = spawn.network;
     std::thread::Builder::new()
         .name("hd-worker".into())
         .stack_size(crate::engine::thread_stack(&spawn.config))
@@ -181,6 +184,7 @@ fn start(spawn: &Spawn) -> Option<mpsc::Sender<Job>> {
                 String::new(),
                 hd_run::Grants::default(),
                 None,
+                network,
             );
             host.workers.port = Some((rx, None));
             if let Ok(mut inst) = engine.instantiate_worker(&module, host)
@@ -200,13 +204,14 @@ fn start(spawn: &Spawn) -> Option<mpsc::Sender<Job>> {
 /// caller waits for that. Cost: one thread and one instance per thread.
 pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: usize) -> bool {
     let (tx, rx) = mpsc::channel();
-    let (engine, module, package, test) = (
+    let (engine, module, package) = (
         Arc::clone(&spawn.engine),
         Arc::clone(&spawn.module),
         spawn.package.clone(),
-        spawn.test,
     );
-    let profile = spawn.profile;
+    #[cfg(feature = "compiler")]
+    let test = spawn.test;
+    let (profile, network) = (spawn.profile, spawn.network);
     let epochs = spawn.config.epochs;
     let started = std::thread::Builder::new()
         .name("hd-thread".into())
@@ -219,15 +224,23 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: 
                 String::new(),
                 hd_run::Grants::default(),
                 None,
+                network,
             );
             host.workers.heap = Some(heap);
             let run = crate::engine::new_store(&engine, host, epochs)
                 .map_err(|e| format!("{e:?}"))
                 .and_then(|mut store| {
                     let mut linker = hd_engine::Linker::new(&engine);
-                    if let Some(kind) = test {
+                    #[cfg(feature = "compiler")]
+                    let is_test = if let Some(kind) = test {
                         crate::host::define_test(&mut linker, &module, kind)?;
+                        true
                     } else {
+                        false
+                    };
+                    #[cfg(not(feature = "compiler"))]
+                    let is_test = false;
+                    if !is_test {
                         // The package's provider imports link as the main
                         // instance's do, with no provider behind them.
                         let mut defined = hd_base::HashSet::default();

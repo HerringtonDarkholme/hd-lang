@@ -4,18 +4,17 @@
 //! that a test build compiles this library once, not again in test mode
 //! (`[lib] test = false`).
 
-use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 
-pub use crate::back::op as back_op;
-pub use crate::front::op as front_op;
-pub use crate::front::{
-    probe_corrupt_leaves, probe_front_request, probe_session_ended_by, with_front_spawn_limit,
-};
+use hd_base::{NotImplemented, Stage};
+
 pub use crate::host::blobs::with_blob_bytes as with_host_blob_bytes;
 pub use crate::host::op as host_op;
+pub use crate::host::pool::with_front_spawn_limit;
 pub use crate::host::{TestHost, with_host_call_counts};
-use crate::{Run, lock};
+use crate::lock;
+use crate::selfhost::Until;
 
 /// What a red-green query asks (`selfhost/src/program/red_green.hd`).
 #[repr(u8)]
@@ -62,37 +61,36 @@ pub struct Price {
 
 /// Checks armed on one test thread, shared with each build it starts.
 #[derive(Default)]
-pub(crate) struct Armed {
+struct Armed {
     verify_stored: AtomicBool,
     prices: AtomicBool,
     priced: Mutex<Vec<Price>>,
     forget: AtomicU16,
+    edited: AtomicU8,
 }
 
 thread_local! {
     static ARMED: Arc<Armed> = Arc::default();
 }
 
-pub(crate) fn armed() -> Arc<Armed> {
-    ARMED.with(Arc::clone)
+pub(crate) fn verifies_stored() -> bool {
+    ARMED.with(|a| a.verify_stored.load(Ordering::Relaxed))
 }
 
-pub(crate) fn verifies_stored(run: &Run<'_>) -> bool {
-    run.armed.verify_stored.load(Ordering::Relaxed)
+pub(crate) fn forget_bits() -> u16 {
+    ARMED.with(|a| a.forget.load(Ordering::Relaxed))
 }
 
-pub(crate) fn forget_bits(run: &Run<'_>) -> u16 {
-    run.armed.forget.load(Ordering::Relaxed)
+pub(crate) fn prices_armed() -> bool {
+    ARMED.with(|a| a.prices.load(Ordering::Relaxed))
 }
 
-pub(crate) fn prices_armed(run: &Run<'_>) -> bool {
-    run.armed.prices.load(Ordering::Relaxed)
-}
-
-pub(crate) fn record_prices(run: &Run<'_>, prices: Vec<Price>) {
-    if run.armed.prices.load(Ordering::Relaxed) {
-        lock(&run.armed.priced).extend(prices);
-    }
+pub(crate) fn record_prices(prices: Vec<Price>) {
+    ARMED.with(|a| {
+        if a.prices.load(Ordering::Relaxed) {
+            lock(&a.priced).extend(prices);
+        }
+    });
 }
 
 /// Leaves the read kinds `kinds` out of every record the next builds on
@@ -100,6 +98,32 @@ pub(crate) fn record_prices(run: &Run<'_>, prices: Vec<Price>) {
 pub fn forget_reads(kinds: &[ReadKind]) {
     let bits = kinds.iter().fold(0, |bits, &k| bits | 1u16 << (k as u8));
     ARMED.with(|a| a.forget.store(bits, Ordering::Relaxed));
+}
+
+/// A stage as the keys of a run's entries tell it from the others
+/// (`crate::toolchains`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyedStage {
+    /// The driver or the front stage.
+    Front,
+    Opt,
+    Code,
+}
+
+/// Keys the next builds on this thread as another build of `stage` would be,
+/// or as this one for `None`.
+pub fn edit_stage(stage: Option<KeyedStage>) {
+    let tag = stage.map_or(0, |stage| stage as u8 + 1);
+    ARMED.with(|a| a.edited.store(tag, Ordering::Relaxed));
+}
+
+pub(crate) fn edited_stage() -> Option<Until> {
+    match ARMED.with(|a| a.edited.load(Ordering::Relaxed)) {
+        1 => Some(Until::Front),
+        2 => Some(Until::Opt),
+        3 => Some(Until::Code),
+        _ => None,
+    }
 }
 
 /// Verifies each body that the next builds on this thread take from the store.
@@ -170,12 +194,29 @@ pub const fn verifies_tir(debug: bool, checked: bool, requested: bool) -> bool {
     crate::verifies_tir(debug, checked, requested)
 }
 
-/// The bodies that the checked entry of module `m` in `out` has for a checked
-/// build, if the run held its entry.
+/// Test-only probe exercising `selfhost::Session::ended_by` after a front
+/// stage failure.
 #[must_use]
-pub fn checked_bodies(out: &crate::Output, m: usize) -> Option<Vec<Vec<u8>>> {
-    let section = out.checks[m].as_ref()?.get(3)?;
-    let index = crate::body_index(section, hd_base::BuildProfile::Checked)?;
-    let bodies = index.into_iter();
-    Some(bodies.map(|(_, at)| section.bytes[at].to_vec()).collect())
+pub fn probe_session_ended_by(extra_calls: usize) -> Option<(usize, usize)> {
+    let session = crate::selfhost::Session::holding(2);
+    let first_err = {
+        let mut held = session.hold().ok()?;
+        held.does(
+            b"parse bad 00000000000000000000000000000000".to_vec(),
+            &mut |_| Vec::new(),
+            |why| NotImplemented::bug(Stage::Parse, format!("probe trap: {why}")),
+        )
+        .expect_err("expected front trap")
+    };
+    let mut told = usize::from(session.ended_by(&first_err) == Some(true));
+    let mut silenced = 0;
+    for _ in 0..extra_calls {
+        let err = session.hold().err()?;
+        match session.ended_by(&err) {
+            Some(true) => told += 1,
+            Some(false) => silenced += 1,
+            None => {}
+        }
+    }
+    Some((told, silenced))
 }

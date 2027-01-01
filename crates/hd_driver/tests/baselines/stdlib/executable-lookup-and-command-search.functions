@@ -329,6 +329,7 @@ std/process/impl Command.spawn#0.drop
 std/process/impl Command.spawn#0.cancel
 std/rt.alloc/span_pages#0
 std/text/impl string.escape_debug#0
+std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/rt.checked/free_sized#0
 std/process/Command.args#0
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].variant#0 [(string, string?)]
@@ -532,6 +533,7 @@ std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.meta.FieldRecord[std.process.Command, bool]]
 std/rt.alloc/retain_value#0 [std.process.ProcessOutput]
 std/rt.alloc/release_value#0 [string??]
+std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [Result[i32, std.process.ProcessError]]
 std/rt.alloc/release_value#0 [Result[std.process.ProcessOutput, std.process.ProcessError]]
 rt:dyn_slot#0
@@ -820,6 +822,7 @@ std/process/impl Command.spawn#0.poll
 std/process/impl Command.spawn#0.drop
 std/process/impl Command.spawn#0.cancel
 std/text/impl string.escape_debug#0
+std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/format/dbg_nested#adapter
@@ -918,6 +921,7 @@ std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 std/rt.alloc/release_value#0 [std.meta.Member]
 std/rt.alloc/release_value#0 [std.format.DebugWriter]
 std/rt.alloc/release_value#0 [std.format.DebugWriter]
+std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.process.ProcessOutput]
 std/rt.alloc/release_value#0 [std.process.ProcessError]

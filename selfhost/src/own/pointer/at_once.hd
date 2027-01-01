@@ -1,0 +1,383 @@
+## Which two-phase loans may be exclusive from the start. Such a loan is shared
+## until its call, so that the call's other arguments may still read the object
+## (`ref.excl.two-phase`): a check, a count of a shared loan, a second check and
+## the change to an exclusive one. Where nothing between the loan's site and its
+## activation can tell the difference, one check and one count are enough.
+##
+## Something can tell when it
+##
+## - looks at the state of an object or changes it: a crossing that needs a
+##   check, a loan that the program keeps, the end of one, a release;
+## - may do so out of sight: a call, a suspension;
+## - may stop the program first, with a panic of its own, or leave the way to
+##   the activation.
+##
+## Rust has the same rule before it has a two-phase borrow at all: rustc's
+## `allow_two_phase_borrow` leaves a borrow that needs no reservation mutable
+## from its start. There the type of the adjustment decides, here what the
+## instance does, since a shared loan costs time only here.
+use pkg.tir.body.{Body, REF_LOCAL, REF_TAKES}
+use pkg.tir.enforced.{Activation, Crossing, Enforced, Loan}
+use pkg.tir.tag.{
+    AND,
+    BLOCK,
+    COERCE,
+    COPY_STRUCT,
+    FLAG_CLEAR,
+    FLAG_SET,
+    IF,
+    INTRINSIC,
+    IN_RANGE,
+    IS,
+    ITEM_REF,
+    I_EMPTY,
+    I_STR_EQ,
+    I_STR_INDEX,
+    I_TAG_MAP,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOAN_END,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    ON_OVERFLOW,
+    ON_SHIFT,
+    ON_ZERO,
+    OR,
+    PRIM,
+    READ,
+    REF,
+    REF_IDENTITY,
+    RETAIN,
+    SCOPE,
+    STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
+}
+use pkg.tir.topo.Topology
+use pkg.types.intern.NONE
+
+# The instructions that run through whatever their operands, but for the
+# objects that their places cross, and run no code but their own blocks.
+let QUIET: List[u8] = [
+    READ,
+    STORE,
+    IS,
+    AND,
+    OR,
+    ITEM_REF,
+    REF_IDENTITY,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    COPY_STRUCT,
+    BLOCK,
+    SCOPE,
+    IF,
+    SWITCH_INT,
+    SWITCH_TAG,
+    FLAG_SET,
+    FLAG_CLEAR,
+    RETAIN,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOAN_END,
+]
+
+fn quiet_table() -> List[bool]:
+    let mut out: List[bool] = List::filled(256, false)
+    for t in &QUIET:
+        out[usize(*t)] = true
+    out
+
+let QUIET_TAG: List[bool] = quiet_table()
+
+## Whether instruction `i` of an elaborated body always runs through to the next
+## one of its block, and looks at no loan but those of what it crosses, takes or
+## ends itself. One that makes an object does not: there may be no room for it.
+pub fn is_quiet(b: &Body, i: usize) -> bool:
+    tag := b.tags[i]
+    if QUIET_TAG[usize(tag)]:
+        return true
+    if tag == PRIM:
+        return b.a[i] & (ON_OVERFLOW | ON_ZERO | ON_SHIFT) == 0
+    if tag == REF:
+        # A counted one may be to a copy that it makes.
+        return b.b[i] & (REF_LOCAL | REF_TAKES) == REF_LOCAL
+    if tag == COERCE:
+        return b.same_value_coercion(i) || b.wraps_some(i)
+    if tag == INTRINSIC:
+        op := b.a[i]
+        return op == I_STR_INDEX | IN_RANGE || op == I_STR_EQ || op == I_EMPTY || op == I_TAG_MAP
+    false
+
+## Whether crossing `c` looks at its object's state, or its loan does. The store
+## that makes a variable's cell needs room for it.
+pub fn is_met(c: &Crossing) -> bool:
+    match c.reach:
+        .Cell(_) => true
+        _ => c.needs.any() || c.held
+
+## Whether `loan` holds an object beside that of crossing `c` which may be the
+## same one. A type stands for its objects, and a trait value for any.
+pub fn holds_twice(plan: &Enforced, loan: &Loan, c: u32) -> bool:
+    lent := &plan.crossings[usize(c)]
+    erased := match lent.reach:
+        .Erased(_) => true
+        _ => false
+    for k in loan.first..loan.last:
+        other := plan.holds[usize(k)].crossing
+        if other != c && (erased || plan.crossings[usize(other)].object == lent.object):
+            return true
+    false
+
+# The rows between the sites and their activations, each read once.
+struct Walk['t]:
+    b: &'t Body
+    topo: &'t Topology
+    plan: &'t Enforced
+    # The rows before this one are read, but for those that no way holds.
+    next: u32 = 0
+    # The first crossing at `next` or past it.
+    crossing: usize = 0
+    # The rows read that can tell, in order.
+    told: List[u32] = []
+    # The rows read, for the counted test.
+    work: usize = 0
+
+impl['t] Walk['t]:
+    # Whether nothing past row `from` and before row `to` can tell. It reads on
+    # from where the last call ended, up to the first row that can tell. The
+    # sites come in order, so what an earlier call left out is before `from`.
+    fn is_silent(&mut self, from: u32, to: u32) -> bool:
+        k := self.told.partition_point(fn(i): i <= from)
+        if k < self.told.len():
+            return self.told[k] >= to
+        if self.next <= from:
+            self.next = from + 1
+            self.crossing = self.plan.crossings_at(from + 1)
+        sub := self.topo.sub[usize(from)]
+        while self.next < to:
+            i := self.next
+            self.next += 1
+            self.work += 1
+            if self.tells(i, sub):
+                self.told.push(i)
+                return false
+        true
+
+    # Whether the loan that `begin` takes at the site `at` may do without its
+    # activation `to`. Its own `LoanBegin` tells it nothing, but any other loan.
+    fn is_free(&mut self, at: u32, begin: u32, to: u32) -> bool:
+        if self.topo.blk[usize(at)] != self.topo.blk[usize(to)]:
+            return false
+        if at == begin || self.plan.loan_of(begin).is_none():
+            return self.is_silent(at, to)
+        if !self.is_silent(at, begin):
+            return false
+        if self.told.last().is_none_or(fn(i): i < begin):
+            self.told.push(begin)
+        self.is_silent(begin, to)
+
+    fn tells(&mut self, i: u32, sub: u32) -> bool:
+        let met = false
+        rows := &self.plan.crossings
+        while self.crossing < rows.len() && rows[self.crossing].at <= i:
+            met = met || rows[self.crossing].at == i && is_met(&rows[self.crossing])
+            self.crossing += 1
+        if met || self.topo.sub[usize(i)] != sub || !is_quiet(self.b, usize(i)):
+            return true
+        tag := self.b.tags[usize(i)]
+        begin := if tag == LOAN_CLOSE: self.b.a[usize(i)] else: i
+        (tag == LOAN_CLOSE || tag == LOAN_BEGIN) && self.plan.loan_of(begin).is_some()
+
+# Whether a crossing of the same site after `c` looks at a loan: its check would
+# come after the one that `c` now makes for the activation too.
+fn is_followed(plan: &Enforced, c: usize) -> bool:
+    rows := &plan.crossings
+    let k = c + 1
+    while k < rows.len() && rows[k].at == rows[c].at:
+        if is_met(&rows[k]):
+            return true
+        k += 1
+    false
+
+## Makes each loan exclusive from its start that may be, and drops its
+## activation. `begins` gives the `LoanBegin` of each activation's loan. Gives
+## the rows that it read.
+##
+## Cost: a sort of the activations, and the rows between a site and its
+## activation, each at most once however the calls nest.
+pub fn run(b: &Body, topo: &Topology, begins: &List[u32], plan: &mut Enforced) -> usize:
+    if plan.activations.is_empty():
+        return 0
+    let mut order: List[(u32, u32)] = [for k in 0..plan.activations.len() => (
+        plan.crossings[usize(plan.activations[k].crossing)].at,
+        u32(k),
+    )]
+    order.sort()
+    let mut free: List[bool] = List::filled(plan.activations.len(), false)
+    let mut walk = Walk { b, topo, plan }
+    for (at, k) in &order:
+        a := &plan.activations[usize(k)]
+        begin := begins[usize(k)]
+        twice := match plan.loan_of(begin):
+            .Some(loan) => holds_twice(plan, &loan, a.crossing)
+            .None => false
+        alone := !twice && !is_followed(plan, usize(a.crossing))
+        free[usize(k)] = alone && walk.is_free(at, begin, a.at)
+    work := walk.work
+    let mut left: List[Activation] = []
+    for k in 0..free.len():
+        a := plan.activations[k]
+        if !free[k]:
+            left.push(a)
+            continue
+        c := &mut plan.crossings[usize(a.crossing)]
+        c.needs = .NoLoans
+        c.activation = a.at
+        if a.hold != NONE:
+            plan.holds[usize(a.hold)].kind = .Exclusive
+    plan.activations = left
+    work
+
+tests:
+    use std.ops.FnMut
+    use std.testing.{assert, assert_equal}
+    use pkg.own.draft.{Draft, PAIR}
+    use pkg.own.pointer.cases.{OBJECT, begin, close, field_of, read, write}
+    use pkg.own.pointer.enforce_cases.{Case, case}
+    use pkg.tir.body.{LOAN_ACTIVATE, READ_COPY, REF_MUT}
+    use pkg.tir.enforced.Kind
+    use pkg.tir.tag.{P_ADD, P_DIV}
+    use pkg.tir.topo.topology
+    use pkg.types.pool.{BOOL, I32, STRING}
+
+    # A `&mut self` call on `p.0` whose other arguments `between` makes. The
+    # program keeps the call's loan, and those that `between` gives.
+    fn call(mut between: impl FnMut(&mut Draft, u32, u32) -> List[(u32, u32)]) -> Case:
+        case(true, fn(d, p, q):
+            r := field_of(d, p, REF_MUT)
+            l := begin(d, r, 0)
+            let mut kept = between(d, p, q)
+            _ := begin(d, r, LOAN_ACTIVATE)
+            _ := d.call(50, [r], u32(I32))
+            close(d, l, NONE)
+            kept.push((r, 0))
+            kept
+        )
+
+    # The kinds of the loans that `c` takes, which the verifier agrees to.
+    fn kinds(c: &Case) -> List[Kind]:
+        plan := c.plan()
+        assert_equal(c.judged(&plan), [])
+        [for h in &plan.holds => h.kind]
+
+    fn sum(d: &mut Draft, word: u32) -> void:
+        one := d.b.const_value(u32(I32), 1)
+        pair := d.b.record(&[one, one])
+        _ := d.b.emit(PRIM, word, pair, u32(I32), 1)
+
+    it("a receiver's loan whose arguments touch no object is exclusive at once"):
+        c := call(fn(d, _p, _q):
+            l := d.binding(u32(I32))
+            sum(d, P_ADD)
+            d.b.set(l, d.b.const_value(u32(I32), 1), 1)
+            _ := d.b.get(l, READ_COPY, u32(I32), 1)
+            d.choose(d.param(u32(BOOL)), fn(d): sum(d, P_ADD), fn(_d): pass)
+            []
+        )
+        assert_equal(kinds(&c), [.Exclusive])
+        plan := c.plan()
+        assert_equal(plan.activations, [])
+        first := &plan.crossings[0]
+        assert_equal(first.needs, .NoLoans)
+        at := usize(first.activation)
+        assert_equal((c.body.tags[at], c.body.b[at]), (LOAN_BEGIN, LOAN_ACTIVATE))
+
+    it("one whose arguments may tell is shared until its call"):
+        for how in 0..8:
+            let mut c = call(fn(d, p, q):
+                if how == 0:
+                    read(d, q)
+                if how == 1:
+                    write(d, p)
+                if how == 2:
+                    _ := d.call(51, [], u32(I32))
+                if how == 3:
+                    sum(d, P_ADD)
+                if how == 4:
+                    sum(d, P_DIV)
+                if how == 5:
+                    _ := d.make(u32(STRING))
+                if how == 6:
+                    d.wait()
+                if how == 7:
+                    l := d.local(PAIR)
+                    _ := d.drop_local(l)
+                []
+            )
+            for i in 0..c.body.len():
+                if c.body.tags[i] == PRIM:
+                    c.body.a[i] = c.body.a[i] | (if how == 3: ON_OVERFLOW else: ON_ZERO)
+            assert_equal((how, kinds(&c)), (how, [.TwoPhase]))
+
+    it("a loan that starts or ends between them tells, if the program keeps it"):
+        for kept in [true, false]:
+            c := case(true, fn(d, p, q):
+                other := field_of(d, q, 0)
+                o := begin(d, other, 0)
+                r := field_of(d, p, REF_MUT)
+                l := begin(d, r, 0)
+                close(d, o, NONE)
+                _ := begin(d, r, LOAN_ACTIVATE)
+                close(d, l, NONE)
+                if kept: [(other, 0), (r, 0)] else: [(r, 0)]
+            )
+            assert_equal(kinds(&c), if kept: [.Shared, .TwoPhase] else: [.Exclusive])
+
+    it("a call that may not come after the site keeps its loan shared"):
+        c := case(true, fn(d, p, _q):
+            r := field_of(d, p, REF_MUT)
+            l := begin(d, r, 0)
+            on := d.param(u32(BOOL))
+            d.choose(on, fn(d): _ := begin(d, r, LOAN_ACTIVATE), fn(_d): pass)
+            close(d, l, NONE)
+            [(r, 0)]
+        )
+        assert_equal(kinds(&c), [.TwoPhase])
+
+    it("a loan that holds a second object of its type stays shared"):
+        # `(*p.1).0` of an object and a pointer in it, of another type.
+        for step in [0u32, 1]:
+            let mut c = call(fn(_d, _p, _q): [])
+            let mut plan = c.plan()
+            plan.crossings.push(plan.crossings[0])
+            plan.crossings[1].object = OBJECT + step
+            plan.holds.push(plan.holds[0])
+            plan.holds[1].crossing = 1
+            loan := Loan { begin: plan.loans[0].begin, first: 0, last: 2, from: 0, to: 9 }
+            assert_equal(holds_twice(&plan, &loan, 0), step == 0)
+
+    it("reads each row once, however the calls nest"):
+        fn work(depth: usize) -> usize:
+            c := case(true, fn(d, p, _q):
+                let mut open: List[(u32, u32)] = []
+                for _ in 0..depth:
+                    r := field_of(d, p, REF_MUT)
+                    open.push((r, begin(d, r, 0)))
+                sum(d, P_ADD)
+                kept := [for (r, _) in &open => (r, 0u32)]
+                while true:
+                    let .Some((r, l)) = open.pop() else:
+                        break
+                    _ := begin(d, r, LOAN_ACTIVATE)
+                    close(d, l, NONE)
+                kept
+            )
+            topo := topology(&c.body)
+            let mut plan = c.plan()
+            begins := [for l in &plan.loans => l.begin]
+            run(&c.body, &topo, &begins, &mut plan)
+        small := work(50)
+        assert(small > 0 && work(200) <= 4 * small + 8, "50 calls take $small rows")

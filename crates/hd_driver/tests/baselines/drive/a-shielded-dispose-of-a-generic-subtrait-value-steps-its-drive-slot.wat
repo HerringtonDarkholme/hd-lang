@@ -3,6 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:free_frame" (func $rt:free_frame (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
@@ -334,7 +335,7 @@
           i32.load $heap offset=4
           local.set $pool.1
           local.get $pool.0
-          call $rt:release_ref
+          call $rt:release_known
           i32.const 1
           local.set $t11
           br 2
@@ -345,7 +346,7 @@
       local.set $t12
       local.get $t2
       i32.load $heap
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $pool.0
       local.get $t2
@@ -469,7 +470,7 @@
     if
       local.get $t0
       i32.load $heap offset=24
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
     i32.load $heap offset=16

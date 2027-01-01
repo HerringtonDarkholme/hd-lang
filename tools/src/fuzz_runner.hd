@@ -86,10 +86,8 @@ tests:
         assert_equal(console.output().join(""), ${debug(expected)})
 """
 
-# The engines every profile runs on; outputs and exit status must agree. The
-# published hd 0.0.16, which this may test, calls its own engine `wasmtime`,
-# and a later one takes that name too.
-let ENGINES: List[string] = ["wasmtime", "node"]
+# The engines every profile runs on; outputs and exit status must agree.
+let ENGINES: List[string] = ["native", "node"]
 
 # Runs `args` with `--engine` set to each of [`ENGINES`], in order.
 fn on_engines!(

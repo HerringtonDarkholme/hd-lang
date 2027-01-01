@@ -6,7 +6,8 @@
   (func $values (param $items i32) (result i32 i32 i32)
     ;; 13 |     items.values()
     local.get $items
-    i32.const 0
+    local.get $items
+    i32.load $heap offset=28
     local.get $items
     i32.load $heap offset=20
   )

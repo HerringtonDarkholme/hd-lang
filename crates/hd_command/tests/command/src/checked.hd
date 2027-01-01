@@ -124,10 +124,8 @@ impl Package:
         args: List[string] = [],
         jobs: string = "1",
     ) -> (List[u8], usize) $ Env + FsRead + FsWrite + Process:
-        release := args.contains(&"--release")
-        folder := if release: "release" else: "debug"
-        # A dev build is a module for both engines.
-        image := release && args.contains(&"native") && !args.contains(&"--format")
+        folder := if args.contains(&"--release"): "release" else: "debug"
+        image := args.join(" ").contains("--format native")
         let (_, links) = self.links!(["build", args...], jobs)
         (if image: self.image!(folder) else: self.built!(folder), links)
 

@@ -114,8 +114,8 @@ interface CompileResult {
   store once its entries pass 64 MiB (`STORE_CAP_BYTES`); the next
   compile is then cold.
 
-**Wire format** (`hd_web::wire`, which documents each goal's fields and
-answers). Requests are LEB128 length-prefixed UTF-8: the file count,
+**Wire format** (`selfhost/src/lsp/web_wire.hd` and `selfhost/src/lsp/web_session.hd`,
+which decode each goal's fields and format its JSON answer). Requests are LEB128 length-prefixed UTF-8: the file count,
 then path and text pairs, then the entry, then a goal byte (0 run,
 1 check, 2 test, 4 repl start, 5 repl input, 6 repl outcome,
 7 repl rebuild input, 8 hover, 9 completion, 10 completion resolve,
@@ -134,7 +134,7 @@ While a compile runs, the page answers the front stage through three more:
 **Hover** (goal 8) takes the playground's files, the hovered file as the
 entry, then its 0-based line and UTF-16 character, and answers
 `{"hover":M}`: `hd lsp`'s hover Markdown, or `null` at no name
-(`src/lsp.rs`,
+(`selfhost/src/lsp/web_session.hd`,
 [language-server.md](../../docs/compiler/language-server.md#4-the-playground)).
 **Completion** (goal 9) takes the same fields and answers
 `{"completion":[{"label","kind","detail","key"}]}`, sorted by label.
@@ -144,9 +144,9 @@ documentation. **Parse**
 compile does, without std or a check: the website asks it of every
 fenced block, to know which are hd.
 
-**REPL goals** drive one REPL session per worker through
-`Session::repl_start`, `repl_input`, `repl_rebuild_input_as` and
-`repl_outcome`. Each request builds or settles one module; JS links it.
+**REPL goals** drive one REPL session per worker
+(`handle_repl_start`, `handle_repl_input` and `handle_repl_outcome` in
+`selfhost/src/lsp/web_session.hd`). Each request builds or settles one module; JS links it.
 
 | Goal byte | Request after the goal byte | Response JSON | Output kind 1 |
 | --- | --- | --- | --- |
@@ -295,9 +295,9 @@ interface while it runs. The page writes the question into the buffer that
 `hd_ask_input` gives, `hd_ask` answers it inside the call of `run_job`, and
 `hd_ask_output` is the answer's address. An answer never asks another.
 
-**The editor.** A job that begins `lsp ` is the editor's
-(`selfhost/src/lsp/page.hd`): the place of a hover or a completion in the text
-to analyze, or what to show of the run's answer.
+**The playground session.** A `TEXTS` job ending in `0x77` (`WEB`) runs
+`selfhost/src/lsp/web_session.hd`: request decoding, compilation, REPL state,
+and hover/completion/resolve directly over `DriverHost`.
 
 The module is held packed: `scripts/pack-stage.ts` drops the sections that
 say where its code came from, which no page reads, and stores the rest in a
@@ -317,7 +317,7 @@ makes (`selfhost/src/opt/dev_builds.hd`).
 
 ## Web Unicode Normalization
 
-The front stage checks identifiers, and the `lex` stage the paths of modules,
+The front stage checks identifiers, and the `driver` stage the paths of modules,
 with their own tables (`selfhost/src/unicode/`). The page's Rust holds no
 Unicode normalization tables and asks JS for none. The module stage folds the
 case of the path parts that are not ASCII with `string.lower` and

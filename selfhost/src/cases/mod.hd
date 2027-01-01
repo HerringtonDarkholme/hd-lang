@@ -12,7 +12,8 @@
 ## - `reports`: the `diagnostics`, `spans` and `fixed` views.
 ## - `runs`: the `stdout`, `functions` and `tests` views.
 ## - `wat`: the view of the instructions that a build makes of the subject.
-## - `selectors`: the functions that a case names for that view.
+## - `low`: the view of the low-level IR that a native build makes of it.
+## - `selectors`: the functions that a case names for those two views.
 ## - `text`: the lines of a text, and a text in quotes.
 ## - `diff`: the lines that differ.
 ## - `run`: which cases run, one case, and the baselines that no case has.

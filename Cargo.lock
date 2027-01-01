@@ -270,6 +270,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dlmalloc"
+version = "0.2.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad5208a115eaba24916f7456929832e310a81518c641f93fee4f89aa93aa3675"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -483,17 +494,19 @@ dependencies = [
 
 [[package]]
 name = "hd-lang"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "hd_command",
  "hd_driver",
+ "hd_host",
+ "hd_native",
  "hd_stages",
  "hd_stages_code",
 ]
 
 [[package]]
 name = "hd_base"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "hashbrown",
  "xxhash-rust",
@@ -501,16 +514,18 @@ dependencies = [
 
 [[package]]
 name = "hd_cache"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
+ "getrandom 0.4.3",
  "hd_base",
+ "hd_stages",
+ "hd_testkit",
 ]
 
 [[package]]
 name = "hd_command"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
- "getrandom 0.4.3",
  "hd_base",
  "hd_cache",
  "hd_command",
@@ -537,7 +552,7 @@ dependencies = [
 
 [[package]]
 name = "hd_driver"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "hd_base",
  "hd_cache",
@@ -555,25 +570,6 @@ dependencies = [
  "unicode-ident",
  "unicode-normalization",
  "wasmparser 0.261.0",
-]
-
-[[package]]
-name = "hd_engine"
-version = "0.0.16"
-dependencies = [
- "cc",
- "fxprof-processed-profile",
- "hd_base",
- "hd_testkit",
- "libc",
- "rayon",
- "rustix",
- "serde_json",
- "sha2",
- "tempfile",
- "wasm-encoder 0.261.0",
- "wasmparser 0.261.0",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -601,19 +597,20 @@ dependencies = [
 
 [[package]]
 name = "hd_host"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "cap-fs-ext",
  "cap-primitives",
  "cap-std",
+ "dlmalloc",
  "flate2",
  "getrandom 0.4.3",
  "hd_base",
  "hd_cache",
  "hd_driver",
- "hd_engine",
  "hd_host",
  "hd_host_abi",
+ "hd_native_engine",
  "hd_project",
  "hd_run",
  "hd_stages",
@@ -628,6 +625,7 @@ dependencies = [
  "rayon",
  "rustix",
  "rustls",
+ "sha2",
  "socket2",
  "tempfile",
  "tokio",
@@ -639,7 +637,7 @@ dependencies = [
 
 [[package]]
 name = "hd_host_abi"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "hd_base",
  "hd_stages",
@@ -647,7 +645,7 @@ dependencies = [
 
 [[package]]
 name = "hd_native"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "hd_base",
  "hd_stages",
@@ -662,8 +660,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "hd_native_engine"
+version = "0.0.17"
+dependencies = [
+ "cc",
+ "fxprof-processed-profile",
+ "hd_base",
+ "hd_testkit",
+ "libc",
+ "rayon",
+ "rustix",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "wasm-encoder 0.261.0",
+ "wasmparser 0.261.0",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "hd_project"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "hd_base",
  "hd_testkit",
@@ -672,7 +689,7 @@ dependencies = [
 
 [[package]]
 name = "hd_run"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "ctrlc",
  "hd_base",
@@ -689,7 +706,7 @@ dependencies = [
 
 [[package]]
 name = "hd_stages"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "hd_base",
  "hd_run",
@@ -704,11 +721,11 @@ dependencies = [
 
 [[package]]
 name = "hd_stages_code"
-version = "0.0.16"
+version = "0.0.17"
 
 [[package]]
 name = "hd_stages_native"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "hd_base",
  "hd_host",

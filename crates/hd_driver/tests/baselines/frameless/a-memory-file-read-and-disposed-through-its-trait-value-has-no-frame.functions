@@ -44,6 +44,7 @@ std/rt.scan/bytes_index_pair#0
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].next#0 [std.fs.StoredFile]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].missing#0 [std.fs.StoredFile, u32]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.fs.StoredFile, List[u8]]
+std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.skip_deleted#0 [u64, *std.fs.StoredFile]
 std/rt.alloc/settle#0
 std/path_windows_internal/join#0
 std/rt.alloc/alloc_class#0
@@ -307,6 +308,7 @@ rt:new
 rt:panic#11
 rt:alloc_class/4
 rt:alloc_class/6
+rt:entry_poll
 rt:alloc_class/14
 rt:free_class_loaded
 rt:memory_copy/0/0

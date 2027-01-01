@@ -12,6 +12,16 @@ description = "The `hd` command as a library: commands, disk sources and cache, 
 name = "hd"
 path = "src/main.rs"
 
+[[bin]]
+name = "hd-runtime"
+path = "src/bin/hd_runtime.rs"
+required-features = ["native"]
+
+[[bin]]
+name = "hd-runtime-offline"
+path = "src/bin/hd_runtime_offline.rs"
+required-features = ["native"]
+
 [features]
 # Local release-server hook; enabled by this crate's test-only self dependency.
 testing = []
@@ -31,7 +41,6 @@ plant-quadratic = []
 
 [dependencies]
 hd_base = { workspace = true }
-getrandom = "0.4"
 hd_cache = { workspace = true, features = ["disk"] }
 hd_driver = { workspace = true, features = ["threads", "checked-report"] }
 hd_host_abi = { workspace = true }

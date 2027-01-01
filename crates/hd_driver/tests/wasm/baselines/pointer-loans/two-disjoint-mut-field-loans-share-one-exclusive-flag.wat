@@ -3,7 +3,7 @@
   (import "fixture" "loan_shared" (func $loan_shared (param i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $both (param $t i32) (param $other i32) (result i32) (local $y'1 i32) (local $y'2 i32) (local $x i32) (local $size i32) (local $self i32) (local $t0 i64)
+  (func $both (param $t i32) (param $other i32) (result i32) (local $y'1 i32) (local $y'2 i32) (local $x i32) (local $self i32) (local $size i32) (local $t0 i64)
     ;; 14 |     x := &mut t.a
     local.get $t
     i32.const 4
@@ -14,7 +14,7 @@
     i32.load $heap
     i32.const 4128768
     i32.and
-    local.tee $size
+    local.tee $self
     i32.const 21
     i32.shr_u
     i64.const 0
@@ -24,11 +24,11 @@
     i32.const 0
     i32.ne
     i32.ne
-    local.set $self
-    local.get $size
+    local.set $size
+    local.get $self
     i32.const 2031616
     i32.and
-    local.tee $size
+    local.tee $self
     i32.const 2031616
     i32.eq
     if
@@ -36,12 +36,12 @@
       call $loan_shared
       local.set $x
     else
-      local.get $size
+      local.get $self
       i32.const 16
       i32.shr_u
       local.set $x
     end
-    local.get $self
+    local.get $size
     local.get $x
     i64.const 0
     i32.wrap_i64

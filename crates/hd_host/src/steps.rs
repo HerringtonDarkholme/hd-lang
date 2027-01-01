@@ -81,10 +81,20 @@ pub(crate) fn call(
     let (done, ended) = oneshot::channel();
     // A test case's steps under `hd test --durable` start from the case's
     // program (`cli.test.durable`); a durable run's from its module.
+    #[cfg(feature = "compiler")]
     let source = match (&host.test_steps, &host.workers.spawn) {
         (Some(steps), _) => Source::Test(steps.clone()),
         (None, Some(spawn)) => Source::Run(spawn.instantiator()),
         (None, None) => {
+            return Err(
+                Stop::Internal("a step instance has no module to start from".into()).into(),
+            );
+        }
+    };
+    #[cfg(not(feature = "compiler"))]
+    let source = match &host.workers.spawn {
+        Some(spawn) => Source::Run(spawn.instantiator()),
+        None => {
             return Err(
                 Stop::Internal("a step instance has no module to start from".into()).into(),
             );
@@ -109,6 +119,7 @@ enum Source {
     /// A durable run's module, which `hd.init`, then `hd.step` run.
     Run((crate::engine::NativeEngine, crate::engine::Module)),
     /// A test case's program under `hd test --durable`.
+    #[cfg(feature = "compiler")]
     Test(crate::test_engine::TestSteps),
 }
 
@@ -116,6 +127,7 @@ impl Source {
     fn stack(&self) -> usize {
         match self {
             Source::Run((engine, _)) => crate::engine::thread_stack(&engine.config),
+            #[cfg(feature = "compiler")]
             Source::Test(steps) => crate::engine::thread_stack(&steps.prepared.engine.config),
         }
     }
@@ -125,6 +137,7 @@ impl Source {
             Source::Run((engine, module)) => engine
                 .instantiate_step(module, host)
                 .map_err(|e| format!("{e:?}")),
+            #[cfg(feature = "compiler")]
             Source::Test(steps) => steps.instantiate(host),
         }
     }

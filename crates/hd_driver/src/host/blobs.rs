@@ -132,7 +132,7 @@ fn slot_of(slots: &[Option<Blob>], id: u32) -> Result<Blob, String> {
 
 /// Zero-copy opaque blob arena (`BlobId` 0 = empty, `1..=N` = `slots[id - 1]`).
 #[derive(Default)]
-pub(crate) struct BlobArena {
+pub struct BlobArena {
     slots: RwLock<Vec<Option<Blob>>>,
 }
 
@@ -178,15 +178,6 @@ impl BlobArena {
         Self::push_locked(&mut g, Blob::Text(text))
     }
 
-    pub(crate) fn push_bytes(&self, bytes: &[u8]) -> u32 {
-        if bytes.is_empty() {
-            return 0;
-        }
-        // Allocate before taking `wlock`.
-        let sec = CacheSection::whole(Arc::from(bytes));
-        self.push(sec)
-    }
-
     pub(crate) fn push_owned(&self, bytes: Vec<u8>) -> u32 {
         if bytes.is_empty() {
             return 0;
@@ -204,6 +195,29 @@ impl BlobArena {
         secs.into_iter()
             .map(|s| s.map_or(0, |sec| Self::push_locked(&mut g, Blob::Section(sec))))
             .collect()
+    }
+
+    pub(crate) fn push_blobs(&self, blobs: Vec<Blob>) -> Vec<u32> {
+        let mut g = wlock(&self.slots);
+        blobs
+            .into_iter()
+            .map(|b| Self::push_locked(&mut g, b))
+            .collect()
+    }
+
+    /// Reads the raw bytes of blob `id` (`0` = empty slice).
+    pub fn read(&self, id: u32) -> Result<Vec<u8>, String> {
+        Ok(self.get(id)?.as_bytes().to_vec())
+    }
+
+    /// Reads blob `id` as an `Arc<[u8]>`, sharing the allocation when whole.
+    pub fn read_arc(&self, id: u32) -> Result<Arc<[u8]>, String> {
+        Ok(self.get(id)?.into_section().into_arc())
+    }
+
+    #[cfg(feature = "testing")]
+    pub(crate) fn live_count(&self) -> usize {
+        rlock(&self.slots).iter().filter(|s| s.is_some()).count()
     }
 
     pub(crate) fn get(&self, id: u32) -> Result<Blob, String> {
@@ -301,6 +315,9 @@ impl BlobArena {
         }
         let blob = self.get(id)?;
         let bytes = blob.as_bytes();
+        if len == op::READ_LEN {
+            return Ok(u32_of(bytes.len()).to_le_bytes().to_vec());
+        }
         let slice = match len {
             op::READ_ALL => bytes.get(off..),
             op::READ_LEN_PREFIXED => bytes.get(off..off.saturating_add(4)).and_then(|h| {

@@ -1,11 +1,11 @@
 ## Starts a durable run and holds it at one point, for a test of what `hd`
 ## does with a run that is running or stopped.
 ##
-## `holding HD LINES ROWS ARGS...` starts `HD ARGS`. It waits until the
-## program has printed LINES and the run's journal has ROWS rows, or until it
-## has grown no more for a moment when ROWS is `quiet`: the rows of a step
-## depend on its polls. Then it prints the run's id and `hd`'s process id, and
-## waits for a line of its input, or the input's end. It then stops `hd` as
+## `holding HD LINES ROWS ARGS...` starts `HD ARGS`, with an input that has
+## no line and does not end. It waits until the program has printed LINES and
+## the run's journal has ROWS rows. Then it prints the run's id and `hd`'s
+## process id, and waits for a line of its input, or the input's end. It then
+## stops `hd` as
 ## Ctrl-C does and says `stopped`. It sends SIGTERM, which ends `hd` as SIGINT
 ## does (`cli.cancel.kill`): a program started in the background ignores
 ## SIGINT.
@@ -26,30 +26,28 @@ pub fn main!() -> void $ Args + Clock + Console + ConsoleInput + Process:
     named := args()
     let (hd, lines, rows) = (named[0], named[1], named[2])
     command := Command::new(hd).args([for arg in named.iter().skip(3) => *arg])
-    let mut run = command.input(.Null).stdout(.Piped).stderr(.Piped).spawn!().expect(hd)
+    let mut run = command.input(.Piped).stdout(.Piped).stderr(.Piped).spawn!().expect(hd)
     let mut errors = BufReader::new(run.take_stderr().expect("standard error"))
     let mut out = BufReader::new(run.take_stdout().expect("standard output"))
     id := announced(errors.read_line!().expect("standard error").unwrap_or(""))
     for line in lines.lines():
         assert_equal(out.read_line!().expect("standard output"), .Some(line + "\n"))
     let count = journaled!(hd, id)
-    let since = monotonic()
-    if rows == "quiet":
-        while elapsed(since) < 300ms:
-            sleep!(20ms)
-            now := journaled!(hd, id)
-            if now != count:
-                (count, since) = (now, monotonic())
-    else:
-        wanted := rows.parse::[u64]().expect(rows)
-        while count < wanted:
-            if elapsed(since) > 1minutes:
-                panic("$count rows, not $wanted")
-            sleep!(10ms)
-            count = journaled!(hd, id)
+    since := monotonic()
+    wanted := rows.parse::[u64]().expect(rows)
+    while count < wanted:
+        if elapsed(since) > 1minutes:
+            panic("$count rows, not $wanted")
+        sleep!(10ms)
+        count = journaled!(hd, id)
     println("$id ${run.id()}")
     _ := read_line!().expect("the word to stop")
     run.terminate()
+    # `wait!` closes the input first, and a program that reads its end before the
+    # signal comes finishes the run. `try_wait!` leaves the input open.
+    # cost: one question each 10 ms until `hd` ends.
+    while run.try_wait!().expect("its state").is_none():
+        sleep!(10ms)
     ended := run.wait!().expect("its end")
     # Windows has no signals: it ends the process with status 1.
     stopped := ended.signal == .Some(15) || ended.signal.is_none() && ended.status == 1

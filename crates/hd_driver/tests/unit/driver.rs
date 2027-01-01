@@ -55,8 +55,9 @@ mod cache_section_tests {
             &partial,
             &tests,
             super::Goal::Tests {
-                module: None,
+                modules: None,
                 filter: None,
+                link: true,
             },
         );
     }
@@ -142,8 +143,8 @@ mod main_capability_tests {
             let Some(m) = full.files.iter().position(|path| path == file) else {
                 return Err(format!("missing {file}"));
             };
-            assert!(checked_bodies(&full, m).is_some());
-            assert!(checked_bodies(&diagnostics, m).is_none());
+            assert!(!full.bodies(m).is_empty());
+            assert!(diagnostics.bodies(m).is_empty());
         }
         let lines = hd_testkit::stages::spans::lines(&full, &[("app/value", 0)]);
         assert_eq!(lines, [Some(("src/lib.hd".to_owned(), 1))]);
@@ -170,6 +171,57 @@ mod verification_tests {
 mod native_release_metadata_tests {
     use super::*;
 
+    /// A test run leaves out the module of an executable, whose host trait the
+    /// manifest still lists: `[host]` is checked against the package's sources
+    /// on disk, not against those of the build.
+    #[test]
+    fn a_listed_host_trait_may_be_in_a_module_that_the_build_leaves_out() {
+        let probe = include_str!(
+            "../../../../spec/conformance/cli/native-release-path/provider/src/lib.hd"
+        );
+        let mut built = MemorySources::default();
+        built.insert(
+            "src/lib.hd",
+            &include_str!("programs/lib/native_metadata_body.hd").replace("INDEX", "0"),
+        );
+        let mut on_disk = built.clone();
+        on_disk.insert("src/server.hd", probe);
+        let store = MemoryStore::default();
+        let host = hd_testkit::serial_host(&built, &store);
+        let checked = |sources: &MemorySources| {
+            let packages = Packages {
+                host_packages: vec![listing("server.Probe")],
+                host_declaration_sources: vec![sources],
+                ..Packages::default()
+            };
+            build_packages(&host, "app", &packages, &Goal::Analyze)
+        };
+        let out = checked(&on_disk);
+        assert!(!out.diags.has_errors(), "{}", out.render());
+        let nowhere = checked(&built).render();
+        assert!(nowhere.contains("`server.Probe` is listed"), "{nowhere}");
+    }
+
+    /// The root package, whose `[host]` lists the trait at `trait_path`.
+    fn listing(trait_path: &str) -> HostPackage {
+        HostPackage {
+            package: 0,
+            identity: "/local/native-metadata".to_owned(),
+            versioned_source: None,
+            declarations: Some(hd_project::HostDeclarations {
+                providers: Some(vec![hd_project::HostProvider {
+                    trait_path: trait_path.to_owned(),
+                    path: None,
+                    c: Some("hd_probe".to_owned()),
+                    malformed: None,
+                    line: 1,
+                }]),
+                line: 1,
+            }),
+            manifest: "hd.toml".to_owned(),
+        }
+    }
+
     #[test]
     fn metadata_query_checks_no_bodies_as_program_size_grows() {
         for count in [10, 100] {
@@ -188,22 +240,7 @@ mod native_release_metadata_tests {
             let store = MemoryStore::default();
             let host = hd_testkit::serial_host(&files, &store);
             let packages = Packages {
-                host_packages: vec![HostPackage {
-                    package: 0,
-                    identity: "/local/native-metadata".to_owned(),
-                    versioned_source: None,
-                    declarations: Some(hd_project::HostDeclarations {
-                        providers: Some(vec![hd_project::HostProvider {
-                            trait_path: "Probe".to_owned(),
-                            path: None,
-                            c: Some("hd_probe".to_owned()),
-                            malformed: None,
-                            line: 1,
-                        }]),
-                        line: 1,
-                    }),
-                    manifest: "hd.toml".to_owned(),
-                }],
+                host_packages: vec![listing("Probe")],
                 host_declaration_sources: vec![&files],
                 ..Packages::default()
             };

@@ -25,11 +25,11 @@
 //! ([`remove_unused`]).
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use hd_base::Hash128;
-use hd_driver::selfhost::{Front, Ported};
+use hd_driver::selfhost::{Front, Ported, StageRunner};
 #[cfg(not(feature = "native"))]
 use hd_stages::host_abi::HostAbi;
 use hd_stages::{Program, StageDir};
@@ -101,6 +101,10 @@ pub(crate) fn stage_hash(program: Program) -> Result<Hash128, String> {
     stages()?.hash(program)
 }
 
+/// Shared runner installed for the driver & text stages so `driver.native` is
+/// compiled and mapped at most once per process.
+static DRIVER_RUNNER: OnceLock<Arc<dyn StageRunner>> = OnceLock::new();
+
 /// Has the driver run the stages.
 pub(crate) fn install() -> Result<(), String> {
     hd_base::syntax::install_lexer(hd_base::syntax::Lexer {
@@ -112,14 +116,16 @@ pub(crate) fn install() -> Result<(), String> {
     let (key, keys) = (
         dir.hash(Program::Front)?,
         [
+            (Ported::Driver, dir.hash(Program::Driver)?),
             (Ported::Opt, dir.hash(Program::Opt)?),
             (Ported::Code, dir.hash(Program::Code)?),
         ],
     );
     let runner = crate::engine::stage_runner(
-        &[Program::Front, Program::Opt, Program::Code],
+        &[Program::Driver, Program::Front, Program::Opt, Program::Code],
         exit_unusable,
     )?;
+    let _ = DRIVER_RUNNER.set(Arc::clone(&runner));
     hd_driver::selfhost::install(runner, key, &keys)
 }
 
@@ -164,25 +170,22 @@ fn shipped(dir: &Path, key: Hash128, path: &Path) -> Option<PathBuf> {
     crate::engine::has_stage_image(&file, key).then_some(file)
 }
 
-/// `hd --stage-images DIR`: copies the runtime `.wasm` modules and a versioned
-/// `hd-stages.manifest` to `dir`, and writes the image of each program of
-/// [`Program::RUN`] that this `hd` does not hold as its own machine code, for
-/// a release to hold as `lib/stages/`. A build that is not optimized holds none.
+/// `hd --stage-images DIR`: writes a versioned `hd-stages.manifest` and the
+/// `.native` image of each program of [`Program::RUN`] that this `hd` does not
+/// hold as its own machine code, for a release to hold as `lib/stages/`.
+/// No `.wasm` stage files are shipped: `hd_native` holds the five translated
+/// stages and `lib/stages/` holds the `.native` images for the rest.
 ///
-/// cost: a copy of the 8 runtime `.wasm` files plus a native compile of each
-/// module not held by `hd_native`, on `cli.jobs` threads, about 5 CPU seconds.
+/// cost: a native compile of each module not held by `hd_native`, on
+/// `cli.jobs` threads, about 5 CPU seconds, plus writing the manifest.
 #[cfg(feature = "native")]
 pub(crate) fn ship(dir: &Path) -> Result<(), String> {
-    stages()?.copy_to(dir, &Program::RUN, env!("CARGO_PKG_VERSION"))?;
-    let dest = StageDir::open(
-        dir,
-        Some(env!("CARGO_PKG_VERSION")),
-        "rerun `hd --stage-images`",
-    )?;
+    let source = stages()?;
     let images = Program::RUN
         .into_iter()
-        .filter(|&p| !dest.hash(p).is_ok_and(|h| hd_stages_native::holds(p, h)));
-    hd_stages_native::write_images(&dest, dir, images, crate::default_jobs()).map(|_| ())
+        .filter(|&p| !source.hash(p).is_ok_and(|h| hd_stages_native::holds(p, h)));
+    hd_stages_native::write_images(source, dir, images, crate::default_jobs())?;
+    source.write_manifest(dir, &Program::RUN, env!("CARGO_PKG_VERSION"))
 }
 
 /// cost: one manifest lookup, and the stage's image made once per module.
@@ -329,13 +332,19 @@ pub(crate) fn start_durable() -> Result<Box<dyn Front>, String> {
     load_tool(Program::Durable, exit_unusable)
 }
 
-/// Starts the stage that keeps the compile cache (`crate::kept`).
-pub(crate) fn start_cache() -> Result<Box<dyn Front>, String> {
-    load_tool(Program::Cache, |_| ())
+/// Starts the stage that keeps the compile cache (`hd_cache::packed`).
+pub(crate) fn start_cache() -> Result<hd_cache::packed::Running, String> {
+    load_tool(Program::Cache, |_| ()).map(hd_stages::answering)
 }
 
-/// The lexer of texts outside a file's parse. The first such text starts it.
-static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| load_tool(Program::Lex, exit_unusable));
+/// The driver/text stage for jobs outside a build. Reuses `DRIVER_RUNNER` when
+/// installed so `driver.native` is loaded once per process.
+static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| {
+    if let Some(runner) = DRIVER_RUNNER.get() {
+        return runner.tool(Program::Driver);
+    }
+    load_tool(Program::Driver, exit_unusable)
+});
 
 /// The image of `program` in this `hd`, which its first use makes.
 ///
@@ -667,30 +676,32 @@ mod tests {
         let root = std::env::temp_dir();
         let dir = hd_testkit::Scratch::new(&root.to_string_lossy(), "hd-node-stage-copy");
         let stages = dir.join("stages");
-        StageDir::dev()?.copy_to(&stages, &[Program::Lex], "")?;
+        StageDir::dev()?.copy_to(&stages, &[Program::Driver], "")?;
         let opened = StageDir::open(&stages, None, "test")?;
-        let hash = opened.hash(Program::Lex)?;
-        let path = images_dir().join(Program::Lex.wasm_file(hash));
+        let hash = opened.hash(Program::Driver)?;
+        let path = images_dir().join(Program::Driver.wasm_file(hash));
         let copied = published(
             &opened,
-            Program::Lex,
+            Program::Driver,
             crate::engine::stage_image,
             hash,
             &path,
         )?;
-        assert_ne!(copied, stages.join("lex.wasm"));
+        assert_ne!(copied, stages.join("driver.wasm"));
         // Replace the original stage file after verification and before Node opens it.
-        std::fs::write(stages.join("lex.wasm"), b"corrupted").map_err(|e| e.to_string())?;
+        std::fs::write(stages.join("driver.wasm"), b"corrupted").map_err(|e| e.to_string())?;
         let host = keep(hd_stages::node::keep_host)?;
         let runner = hd_stages::node::NodeStages::new(
-            &[(Program::Lex, copied.as_path())],
+            &[(Program::Driver, copied.as_path())],
             &host,
             crate::node::node_program(),
             |_| (),
         );
         let mut job = vec![0u8; 16];
         job.push(b'r');
-        let [answer, ..] = runner.tool(Program::Lex)?.run(job, &mut |_| Vec::new())?;
+        let [answer, ..] = runner
+            .tool(Program::Driver)?
+            .run(job, &mut |_| Vec::new())?;
         assert!(answer.is_some());
         Ok(())
     }

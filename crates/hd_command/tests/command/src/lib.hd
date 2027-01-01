@@ -208,10 +208,13 @@ pub fn set_modified!(path: Path, time: Timestamp) -> void $ FsWrite:
     using! file = OpenOptions::new().write(true).open!(path).unwrap()
     file.set_modified!(time).unwrap()
 
-## Skips a test on Windows, which has no such file or signal.
-pub fn unix() -> void $ Sys + TestRunner:
+## Skips a test on Windows, and says why it cannot run there.
+pub fn unix(why: string) -> void $ Sys + TestRunner:
     if $.use(Sys).os() == .Ok("windows"):
-        skip("not on Windows")
+        skip("on Windows: $why")
+
+## Why [`unix`] skips a test that nothing known keeps from Windows.
+pub let UNTRIED: string = "nobody has run it there yet (#3384)"
 
 ## Whether the command under test has hd's own engine.
 pub fn has_native() -> bool $ Env:

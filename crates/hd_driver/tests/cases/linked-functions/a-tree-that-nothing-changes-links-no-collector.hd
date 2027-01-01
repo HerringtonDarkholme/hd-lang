@@ -1,0 +1,23 @@
+# @dump: functions
+# @build: release program
+# Each `*mut Tree` that `box` makes is weakened at once, so nothing writes a
+# tree that exists and none is on a cycle (`docs/compiler/wasm.md` §23.28): no
+# `std/rt.cycle/` function and no `rt:collect`.
+struct Tree:
+    key: u32
+    left: (*Tree)? = .None
+    right: (*Tree)? = .None
+
+fn insert(tree: (*Tree)?, key: u32) -> *Tree:
+    let .Some(node) = tree else:
+        return box(Tree { key })
+    if key < node.key:
+        box(Tree { key: node.key, left: .Some(insert(node.left, key)), right: node.right })
+    else:
+        box(Tree { key: node.key, left: node.left, right: .Some(insert(node.right, key)) })
+
+pub fn main() -> void $ Console:
+    let tree: (*Tree)? = .None
+    for key in [4u32, 2, 7]:
+        tree = .Some(insert(tree, key))
+    println("${tree.is_some()}")

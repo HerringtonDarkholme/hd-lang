@@ -1,0 +1,346 @@
+# ARM64 constant multiply cost model (<=2 ops vs one 3-cycle mul, LLVM performMulCombine):
+#   24 = (2+1)<<3, 40 = (4+1)<<3, 48 = (2+1)<<4  -> add lsl #k + lsl/add (<=2 ops)
+#   7 = 8-1, 15 = 16-1                           -> lsl #k + sub (2 ops)
+#   56 = (8-1)<<3, 28 = (8-1)<<2, 112, 120       -> >2 ops, keep/fold to 1 mul (or madd)
+#   Exceptions for 2-op decompositions:
+#     (a) sole use is same-block add/sub not folded into a single load/store -> madd/msub
+#     (b) 64-bit operand is extuw/extsw with 32-bit constant -> keep mul (smull/umull guard)
+
+export function l $mul24(l %x) {
+@s
+	%r =l mul %x, 24
+	ret %r
+}
+
+export function l $mul40(l %x) {
+@s
+	%r =l mul %x, 40
+	ret %r
+}
+
+export function l $mul48(l %x) {
+@s
+	%r =l mul %x, 48
+	ret %r
+}
+
+export function l $mul56(l %x) {
+@s
+	%r =l mul %x, 56
+	ret %r
+}
+
+export function l $mul7(l %x) {
+@s
+	%r =l mul %x, 7
+	ret %r
+}
+
+export function l $split24(l %x) {
+@s
+	%t =l mul %x, 3
+	%r =l mul %t, 8
+	ret %r
+}
+
+export function l $split40(l %x) {
+@s
+	%t =l mul %x, 5
+	%r =l mul %t, 8
+	ret %r
+}
+
+export function l $split48(l %x) {
+@s
+	%t =l mul %x, 6
+	%r =l mul %t, 8
+	ret %r
+}
+
+export function l $split56(l %x) {
+@s
+	%t =l mul %x, 7
+	%r =l mul %t, 8
+	ret %r
+}
+
+export function l $split120(l %x) {
+@s
+	%t =l mul %x, 15
+	%r =l mul %t, 8
+	ret %r
+}
+
+export function w $mul56_w(w %x) {
+@s
+	%t =w mul %x, 7
+	%r =w mul %t, 8
+	ret %r
+}
+
+export function w $mul48_w(w %x) {
+@s
+	%t =w mul %x, 6
+	%r =w mul %t, 8
+	ret %r
+}
+
+export function l $mul_neg1(l %x) {
+@s
+	%r =l mul %x, -1
+	ret %r
+}
+
+export function w $mul_neg1_w(w %x) {
+@s
+	%r =w mul %x, -1
+	ret %r
+}
+
+export function d $load48_multi(l %b, l %i) {
+@s
+	%t =l mul %i, 6
+	%o =l mul %t, 8
+	%p =l add %b, %o
+	%a =d loadd %p
+	%p1 =l add %p, 8
+	%c =d loadd %p1
+	%r =d add %a, %c
+	ret %r
+}
+
+export function d $load56_multi(l %b, l %i) {
+@s
+	%t =l mul %i, 7
+	%o =l mul %t, 8
+	%p =l add %b, %o
+	%a =d loadd %p
+	%p1 =l add %p, 8
+	%c =d loadd %p1
+	%r =d add %a, %c
+	ret %r
+}
+
+# Strides 12, 24, 48 added to a base: one use -> madd; two uses -> add lsl + lsl
+export function l $stride12_one(l %b, l %i) {
+@s
+	%o =l mul %i, 12
+	%p =l add %b, %o
+	ret %p
+}
+
+export function l $stride24_one(l %b, l %i) {
+@s
+	%o =l mul %i, 24
+	%p =l add %b, %o
+	ret %p
+}
+
+export function l $stride48_one(l %b, l %i) {
+@s
+	%o =l mul %i, 48
+	%p =l add %b, %o
+	ret %p
+}
+
+export function l $stride12_split_one(l %b, l %i) {
+@s
+	%t =l mul %i, 3
+	%o =l mul %t, 4
+	%p =l add %b, %o
+	ret %p
+}
+
+export function l $stride24_split_one(l %b, l %i) {
+@s
+	%t =l mul %i, 3
+	%o =l mul %t, 8
+	%p =l add %b, %o
+	ret %p
+}
+
+export function l $stride48_split_one(l %b, l %i) {
+@s
+	%t =l mul %i, 6
+	%o =l mul %t, 8
+	%p =l add %b, %o
+	ret %p
+}
+
+export function l $stride12_two(l %b, l %i, l %out) {
+@s
+	%o =l mul %i, 12
+	%p =l add %b, %o
+	storel %o, %out
+	ret %p
+}
+
+export function l $stride24_two(l %b, l %i, l %out) {
+@s
+	%o =l mul %i, 24
+	%p =l add %b, %o
+	storel %o, %out
+	ret %p
+}
+
+export function l $stride48_two(l %b, l %i, l %out) {
+@s
+	%o =l mul %i, 48
+	%p =l add %b, %o
+	storel %o, %out
+	ret %p
+}
+
+export function l $sub24_one(l %b, l %i) {
+@s
+	%o =l mul %i, 24
+	%p =l sub %b, %o
+	ret %p
+}
+
+export function l $extuw_mul24(w %i) {
+@s
+	%e =l extuw %i
+	%r =l mul %e, 24
+	ret %r
+}
+
+export function l $extsw_mul48(w %i) {
+@s
+	%e =l extsw %i
+	%r =l mul %e, 48
+	ret %r
+}
+
+export function l $extuw_split48(w %i) {
+@s
+	%e =l extuw %i
+	%t =l mul %e, 6
+	%r =l mul %t, 8
+	ret %r
+}
+
+export function d $load24_single(l %b, l %i) {
+@s
+	%o =l mul %i, 24
+	%p =l add %b, %o
+	%a =d loadd %p
+	ret %a
+}
+
+# >>> driver
+# #include <assert.h>
+# #include <stdint.h>
+# extern int64_t mul24(int64_t), mul40(int64_t), mul48(int64_t), mul56(int64_t), mul7(int64_t);
+# extern int64_t split24(int64_t), split40(int64_t), split48(int64_t), split56(int64_t), split120(int64_t);
+# extern uint32_t mul56_w(uint32_t), mul48_w(uint32_t), mul_neg1_w(uint32_t);
+# extern int64_t mul_neg1(int64_t);
+# extern double load48_multi(double *, int64_t), load56_multi(double *, int64_t), load24_single(double *, int64_t);
+# extern int64_t stride12_one(int64_t, int64_t), stride24_one(int64_t, int64_t), stride48_one(int64_t, int64_t);
+# extern int64_t stride12_split_one(int64_t, int64_t), stride24_split_one(int64_t, int64_t), stride48_split_one(int64_t, int64_t);
+# extern int64_t stride12_two(int64_t, int64_t, int64_t *), stride24_two(int64_t, int64_t, int64_t *), stride48_two(int64_t, int64_t, int64_t *);
+# extern int64_t sub24_one(int64_t, int64_t);
+# extern uint64_t extuw_mul24(uint32_t), extuw_split48(uint32_t);
+# extern int64_t extsw_mul48(int32_t);
+# int main(void) {
+# 	int64_t xs[] = {0, 1, -1, 7, 12345, -999999, 0x7fffffffLL};
+# 	double buf[64];
+# 	int64_t out = 0;
+# 	for (int i = 0; i < 64; i++) buf[i] = (double)(i + 1);
+# 	for (unsigned k = 0; k < sizeof(xs)/sizeof(xs[0]); k++) {
+# 		int64_t x = xs[k];
+# 		uint32_t w = (uint32_t)x;
+# 		int32_t sw = (int32_t)x;
+# 		assert(mul24(x) == x * 24);
+# 		assert(mul40(x) == x * 40);
+# 		assert(mul48(x) == x * 48);
+# 		assert(mul56(x) == x * 56);
+# 		assert(mul7(x) == x * 7);
+# 		assert(split24(x) == x * 24);
+# 		assert(split40(x) == x * 40);
+# 		assert(split48(x) == x * 48);
+# 		assert(split56(x) == x * 56);
+# 		assert(split120(x) == x * 120);
+# 		assert(mul56_w(w) == w * 56u);
+# 		assert(mul48_w(w) == w * 48u);
+# 		assert(mul_neg1(x) == -x);
+# 		assert(mul_neg1_w(w) == 0u - w);
+# 		assert(stride12_one(1000, x) == 1000 + x * 12);
+# 		assert(stride24_one(1000, x) == 1000 + x * 24);
+# 		assert(stride48_one(1000, x) == 1000 + x * 48);
+# 		assert(stride12_split_one(1000, x) == 1000 + x * 12);
+# 		assert(stride24_split_one(1000, x) == 1000 + x * 24);
+# 		assert(stride48_split_one(1000, x) == 1000 + x * 48);
+# 		assert(stride12_two(1000, x, &out) == 1000 + x * 12 && out == x * 12);
+# 		assert(stride24_two(1000, x, &out) == 1000 + x * 24 && out == x * 24);
+# 		assert(stride48_two(1000, x, &out) == 1000 + x * 48 && out == x * 48);
+# 		assert(sub24_one(1000, x) == 1000 - x * 24);
+# 		assert(extuw_mul24(w) == (uint64_t)w * 24ULL);
+# 		assert(extsw_mul48(sw) == (int64_t)sw * 48LL);
+# 		assert(extuw_split48(w) == (uint64_t)w * 48ULL);
+# 	}
+# 	assert(load48_multi(buf, 2) == buf[12] + buf[13]);
+# 	assert(load56_multi(buf, 3) == buf[21] + buf[22]);
+# 	assert(load24_single(buf, 2) == buf[6]);
+# 	return 0;
+# }
+# <<<
+# >>> code arm64
+# mul24 0 ^mul
+# mul24 1 ^add .*, lsl #1$
+# mul40 0 ^mul
+# mul40 1 ^add .*, lsl #2$
+# mul48 0 ^mul
+# mul48 1 ^add .*, lsl #1$
+# mul56 1 ^mul
+# mul56 0 ^sub
+# mul7 0 ^mul
+# mul7 1 ^sub
+# split24 0 ^mul
+# split40 0 ^mul
+# split48 0 ^mul
+# split48 1 ^add .*, lsl #1$
+# split56 1 ^mul
+# split56 0 ^sub
+# split120 1 ^mul
+# split120 0 ^sub
+# load48_multi 1 ^madd
+# load48_multi 0 ^lsl
+# load56_multi 1 ^madd
+# load56_multi 0 ^sub
+# stride12_one 1 ^madd
+# stride12_one 0 ^lsl
+# stride24_one 1 ^madd
+# stride24_one 0 ^lsl
+# stride48_one 1 ^madd
+# stride48_one 0 ^lsl
+# stride12_split_one 1 ^madd
+# stride12_split_one 0 ^lsl
+# stride24_split_one 1 ^madd
+# stride24_split_one 0 ^lsl
+# stride48_split_one 1 ^madd
+# stride48_split_one 0 ^lsl
+# stride12_two 0 ^mul
+# stride12_two 0 ^madd
+# stride12_two 1 ^add .*, lsl #1$
+# stride12_two 1 ^lsl 
+# stride24_two 0 ^mul
+# stride24_two 0 ^madd
+# stride24_two 1 ^add .*, lsl #1$
+# stride24_two 1 ^lsl 
+# stride48_two 0 ^mul
+# stride48_two 0 ^madd
+# stride48_two 1 ^add .*, lsl #1$
+# stride48_two 1 ^lsl 
+# sub24_one 1 ^msub
+# sub24_one 0 ^lsl
+# extuw_mul24 1 ^mul
+# extuw_mul24 0 ^lsl
+# extsw_mul48 1 ^mul
+# extsw_mul48 0 ^lsl
+# extuw_split48 1 ^mul
+# extuw_split48 0 ^lsl
+# load24_single 0 ^mul
+# load24_single 0 ^madd
+# load24_single 1 ^add .*, lsl #1$
+# <<<

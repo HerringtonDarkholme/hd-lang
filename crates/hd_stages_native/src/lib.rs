@@ -213,6 +213,7 @@ pub struct Stages {
     /// Held while a program loads, so two threads do not both make its image.
     loading: Mutex<()>,
     code: OnceLock<FrontStage>,
+    driver: OnceLock<FrontStage>,
     front: OnceLock<FrontStage>,
     opt: OnceLock<FrontStage>,
     /// The one program of a tool, when it runs one.
@@ -230,17 +231,29 @@ impl Stages {
             unusable,
             loading: Mutex::new(()),
             code: OnceLock::new(),
+            driver: OnceLock::new(),
             front: OnceLock::new(),
             opt: OnceLock::new(),
             tool: OnceLock::new(),
         }
     }
 
-    /// The stages that every build of `hd` holds. Each keeps its image in the
+    /// The stages that every build of `hd` holds, and the one that keeps the
+    /// compile cache. Each keeps its image in the
     /// folder `dir`, which the processes of a checkout's tests share.
     #[must_use]
     pub fn kept_in(dir: &'static Path) -> Stages {
-        Stages::kept(dir, &[Program::Front, Program::Opt, Program::Code], |_| ())
+        Stages::kept(
+            dir,
+            &[
+                Program::Driver,
+                Program::Front,
+                Program::Opt,
+                Program::Code,
+                Program::Cache,
+            ],
+            |_| (),
+        )
     }
 
     /// The checkout's `programs`, with their images kept in the folder `dir`
@@ -331,6 +344,10 @@ impl StageRunner for Stages {
     }
 
     fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
-        Ok(Box::new(self.start(&self.tool, program)?))
+        let slot = match program {
+            Program::Driver => &self.driver,
+            _ => &self.tool,
+        };
+        Ok(Box::new(self.start(slot, program)?))
     }
 }

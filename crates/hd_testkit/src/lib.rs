@@ -27,6 +27,7 @@ pub mod pipe_race;
 pub mod runner;
 pub mod stages;
 mod stdlib;
+mod suite;
 pub use flight::{FlightRun, SingleFlight};
 pub use hd_stages::testing::install_lexer;
 
@@ -40,6 +41,7 @@ pub use stdlib::{
     OverlayStore, copy_std_fixture, engine_file, engine_wasm, fresh_std_library, serial_host,
     std_library, std_sources, std_with, warm_std_store,
 };
+pub use suite::{Entries, SuiteStore, may_keep, suite_store};
 
 /// What the driver keeps of the file `text`.
 ///

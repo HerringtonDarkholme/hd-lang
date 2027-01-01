@@ -9,10 +9,6 @@
 mod origins;
 pub mod views;
 
-use std::collections::BTreeSet;
-
-use hd_base::Hash128;
-
 pub use origins::{FunctionOrigins, InstructionOrigin, StaticData, read_origins};
 
 /// What instruction selection may use beside what every engine runs, which is
@@ -50,36 +46,5 @@ pub const fn shared_heap_pages(target: hd_base::WasmTarget) -> u64 {
     match target {
         hd_base::WasmTarget::Wasm32 => 1 << 16,
         hd_base::WasmTarget::Wasm64 => 1 << 18,
-    }
-}
-
-/// What the modules of a REPL session define, for a later one to import.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Session {
-    /// The linker's own form of it (`pkg.link.session.Session`), which only a
-    /// later link reads; empty before the first module.
-    form: Vec<u8>,
-    /// The initializers that they ran.
-    ran: BTreeSet<Hash128>,
-}
-
-impl Session {
-    /// The session `self` with one module more, after which the linker's form
-    /// is `form`, and which ran `inits`.
-    #[must_use]
-    pub fn with(&self, form: Vec<u8>, inits: &[Hash128]) -> Self {
-        let ran = self.ran().chain(inits.iter().copied()).collect();
-        Session { form, ran }
-    }
-
-    /// The linker's form of it.
-    #[must_use]
-    pub fn form(&self) -> &[u8] {
-        &self.form
-    }
-
-    /// The initializers that its modules ran, which no later one runs again.
-    pub fn ran(&self) -> impl Iterator<Item = Hash128> + '_ {
-        self.ran.iter().copied()
     }
 }

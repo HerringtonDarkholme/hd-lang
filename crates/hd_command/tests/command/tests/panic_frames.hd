@@ -339,7 +339,7 @@ it("prints the frames of a stored build's panics"):
 it("reports a trap in an inlined function of an image"):
     native()
     root := shop!("main", "a_copy_inside_a_copy_reports_each_frame")
-    build!(&root, ["--engine", "native", "--release"])
+    build!(&root, ["--engine", "native", "--release", "--format", "native"])
     ran := root.hd!(["--engine", "native", "build/release/shop.native"])
     exits(&ran, 3)
     assert(ran.stderr.contains("integer-division-by-zero"), ran.stderr)
@@ -347,7 +347,7 @@ it("reports a trap in an inlined function of an image"):
 it("reports the frames that an image kept, without its sources"):
     native()
     root := shop!("main", "native_recursive")
-    build!(&root, ["--engine", "native", "--release"])
+    build!(&root, ["--engine", "native", "--release", "--format", "native"])
     rename!(root.root.join("src"), root.root.join("hidden-sources")).unwrap()
     ran := root.hd!(["--engine", "native", "build/release/shop.native"])
     exits(&ran, 3)

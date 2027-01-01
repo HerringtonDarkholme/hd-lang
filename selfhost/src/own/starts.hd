@@ -1,7 +1,8 @@
 ## The counts of addresses that are the start of their allocation. A string's
 ## address, or a trait value's data, may lie inside the block that holds it, so
 ## a count of one searches for the block. One of a string that this body made
-## needs no search. This follows each value from where it is made through the
+## needs no search, nor does one of a `*dyn T`, whose type says so
+## (`single_address` in `pkg.emit.layout`). This follows each value from where it is made through the
 ## body's locals, as Swift's Ownership SSA follows forwarding uses, and marks
 ## the counts of values whose every source is an allocation or the empty
 ## string (`STARTS` in their reasons). A part behind a reference, a call's

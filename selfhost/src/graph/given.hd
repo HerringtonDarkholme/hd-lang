@@ -15,7 +15,6 @@ pub use pkg.graph.project.{
     DERIVES,
     ENTERED,
     ENTRY,
-    FIXTURE,
     HAS_TESTS,
     INTERFACES,
     Input,
@@ -92,7 +91,12 @@ pub struct Kept:
 
 pub struct Given:
     pub flags: u32
+    ## What every key of a parse, an interface or a check holds: std, the target
+    ## and this stage.
     pub toolchain: Hash128
+    ## What the key of a program holds: `toolchain`, and the stages that take
+    ## what this one gives.
+    pub compiler: Hash128
     ## What the keys of the root package's modules hold of it, and what those
     ## of a dependency's hold of the root.
     pub root: Hash128

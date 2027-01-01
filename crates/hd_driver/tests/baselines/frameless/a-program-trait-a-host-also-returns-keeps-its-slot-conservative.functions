@@ -131,6 +131,7 @@ std/rt.cycle/sweep#0
 std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
 std/rt.cycle/release#0

@@ -2522,7 +2522,7 @@
     i32.add
     global.set $stack
   )
-  (func $listed (param $part.items i32) (param $part.start i32) (param $part.end i32) (result i32 i32 i32) (local $out.buffer.ptr i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t2 i32) (local $t1 i32) (local $index i32) (local $value.0 i32) (local $t0 i32) (local $value.1 i32)
+  (func $listed (param $part.items i32) (param $part.start i32) (param $part.end i32) (result i32 i32 i32) (local $out.buffer.ptr i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t2 i32) (local $t1 i32) (local $index i32) (local $value.0 i32) (local $value.1 i32) (local $t0 i32)
     ;; 19 |     let mut out: List[string] = []
     global.get $stack
     global.get $stack_limit
@@ -2582,18 +2582,9 @@
           local.tee $index
     ;; 21 |         out.push(*item)
           i32.load $heap
-          local.tee $value.0
+          local.set $value.0
           local.get $index
           i32.load $heap offset=4
-          local.set $index
-          local.tee $value.1
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $value.1
-            call $retain
-          end
-          local.get $index
           local.set $value.1
           local.get $out.len
           local.get $out.buffer.capacity
@@ -2625,6 +2616,13 @@
           i32.mul
           i32.add
           local.tee $index
+          local.get $value.0
+          global.get $heap_floor
+          i32.ge_u
+          if
+            local.get $value.0
+            call $retain
+          end
           local.get $value.0
           i32.store $heap
           local.get $index

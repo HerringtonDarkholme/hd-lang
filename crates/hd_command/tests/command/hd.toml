@@ -32,10 +32,6 @@ module = "paused"
 name = "relay"
 module = "relay"
 
-[[executable]]
-name = "interrupted"
-module = "interrupted"
-
 [capabilities]
 Args = true
 Clock = true
@@ -44,8 +40,8 @@ ConsoleInput = true
 Env = true
 FsRead = true
 Process = true
+Sys = true
 
 [dev-capabilities]
 FsWrite = true
 Net = true
-Sys = true

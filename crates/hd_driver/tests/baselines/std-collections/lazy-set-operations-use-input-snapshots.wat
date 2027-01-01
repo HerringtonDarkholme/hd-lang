@@ -68,7 +68,8 @@
   (func $difference_count (param $left i32) (param $right i32) (result i32)
     ;; 19 |     left.difference(right).count()
     local.get $left
-    i32.const 0
+    local.get $left
+    i32.load $heap offset=28
     local.get $left
     i32.load $heap offset=20
     local.get $right
@@ -92,15 +93,19 @@
     local.get $right
     return_call $"impl[T < Eq & Hash] Set[T].is_disjoint[i32]"
   )
-  (func $"impl[T < Eq & Hash] Set[T].symmetric_difference[i32]" (param $t0 i32) (param $t1 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32)
+  (func $"impl[T < Eq & Hash] Set[T].symmetric_difference[i32]" (param $t0 i32) (param $t2 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t1 i32)
     ;; (no span)
     local.get $t0
-    i32.const 0
-    local.get $t0
+    local.tee $t1
+    local.get $t1
+    i32.load $heap offset=28
+    local.get $t1
     i32.load $heap offset=20
+    local.get $t2
+    local.get $t2
+    local.tee $t1
     local.get $t1
-    local.get $t1
-    i32.const 0
+    i32.load $heap offset=28
     local.get $t1
     i32.load $heap offset=20
     local.get $t0
