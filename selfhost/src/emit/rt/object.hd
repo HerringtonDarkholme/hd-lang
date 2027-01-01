@@ -40,10 +40,9 @@ fn small_class(size: u32) -> (u32, u32)?:
     .None
 
 ## Std's allocator metadata (`std.rt.alloc`) as only Wasm32 reads it inline
-## ([`new_helper`]): a word per class, the address of its head's record, then
-## from `RECORDS` a record of 16 bytes per page.
+## ([`new_helper`]): a word per class, the address of its head's record. The
+## record of page `p` is 16 bytes, `16 * p` bytes before the table's base.
 let HEADS: u32 = 16
-let RECORDS: u32 = 1024
 ## From here a word per class from the first: its list of ready blocks.
 let READY: u32 = 680
 ## In a record: the page's free list, and its counts, which are the blocks made
@@ -157,7 +156,7 @@ pub fn alloc_class(p: &Program, class: u32, bytes: u32) -> Unit:
     b.place(empty)
     b.leave(b.pair(.LessU, b.number(65536 / bytes - 1), made), slow)
     b.store(record, COUNTS, b.with(.Add, counts, ALIVE + 1))
-    page := b.with(.Shl, b.with(.Sub, b.pair(.Sub, record, table), u64(RECORDS)), 12)
+    page := b.with(.Shl, b.pair(.Sub, table, record), 12)
     b.give(&[b.pair(.Add, page, b.with(.Mul, made, u64(bytes)))])
     # A collection becomes due only as candidates gain blocks nothing frees,
     # so their class's pages fill and reach this path.
@@ -205,11 +204,11 @@ fn push_freed(b: &mut Rt, p: &Program, block: u32, desc: u32) -> u32:
     other := b.then(b.pair(.LessU, b.with(.Sub, own, 1), b.number(BUFFERED - 1)))
     table := b.ask_inst(p.runtime.small_metadata, &[], .I32)
     # 16 bytes a page of 2^16.
-    record := b.pair(.Add, table, b.with(.And, b.with(.ShrU, block, 12), 0xFFFF0))
-    b.store(block, 0, b.load(.I32, record, RECORDS + FREE))
-    b.store(record, RECORDS + FREE, block)
-    counts := b.with(.Sub, b.load(.I32, record, RECORDS + COUNTS), ALIVE)
-    b.store(record, RECORDS + COUNTS, counts)
+    record := b.pair(.Sub, table, b.with(.And, b.with(.ShrU, block, 12), 0xFFFF0))
+    b.store(block, 0, b.load(.I32, record, FREE))
+    b.store(record, FREE, block)
+    counts := b.with(.Sub, b.load(.I32, record, COUNTS), ALIVE)
+    b.store(record, COUNTS, counts)
     # Neither empty nor, by the top bit, full before.
     b.leave(b.pair(.LessU, b.with(.Sub, counts, ALIVE), b.number(0x7FFF_0000)), done)
     b.inst(p.runtime.small_freed, &[block])

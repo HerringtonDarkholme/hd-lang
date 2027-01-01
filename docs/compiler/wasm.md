@@ -417,13 +417,15 @@ the page table:
 4. A static or free page: no count; static pages are immortal, and a live
    reference never points into a free page.
 
-The page table is one record of four words (16 bytes) per heap page, an
-array in memory 0 whose base and length are allocator globals, after 1024
-bytes that hold each class's first span with room, its ready blocks (§23.6),
-and the sizes and reciprocals of the classes. A record's first word is the page's entry. The
-other three are a class span's state (§23.6), so a page itself holds blocks
-alone. It starts at one page (4,032 records, 252 MiB of heap) and moves to a
-larger run when the heap outgrows it.
+The page table is an array in memory 0 whose base and length are allocator
+globals. Upward from its base come 1024 bytes that hold each class's first
+span with room, its ready blocks (§23.6), and the sizes and reciprocals of
+the classes, and then one entry per heap page, a word. Downward from it comes
+one record of four words (16 bytes) per heap page, which holds a class span's
+state (§23.6), so a page itself holds blocks alone. An interior address reads
+the entry, and a free whose class is known the record. The table starts at
+one page (3,225 heap pages, 201 MiB) and moves to a larger run when the heap
+outgrows it.
 
 | Entry, top 2 bits | Low 30 bits | Page |
 | --- | --- | --- |
@@ -445,7 +447,7 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
   size: the page table identifies the class.
 - **Spans of one class.** Classes through 2048 bytes use one page;
   medium classes use four pages, keeping unused tail space at or below 12.5%.
-  The span's record in the page table (§23.5) holds its entry, its free
+  The span's record in the page table (§23.5) holds its class, its free
   list, the next and previous pages of its class's list, and its counts: the
   live blocks and the blocks made so far in one word. A fresh span is
   bump-allocated. A freed slot goes on its own span's free list at once.

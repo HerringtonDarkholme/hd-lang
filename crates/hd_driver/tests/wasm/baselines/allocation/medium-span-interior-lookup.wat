@@ -15,7 +15,7 @@
       return
     end
     i32.const 1024
-    i32.const 16
+    i32.const 4
     local.get $page_number
     i32.mul
     i32.add
@@ -95,7 +95,7 @@
       i32.and
       local.set $page_number
       i32.const 1024
-      i32.const 16
+      i32.const 4
       local.get $page_number
       i32.mul
       i32.add

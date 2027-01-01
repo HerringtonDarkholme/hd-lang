@@ -75,10 +75,8 @@
         i32.const 65537
         i32.add
         i32.store $heap offset=12
-        local.get $t1
         local.get $t0
-        i32.sub
-        i32.const 1024
+        local.get $t1
         i32.sub
         i32.const 12
         i32.shl

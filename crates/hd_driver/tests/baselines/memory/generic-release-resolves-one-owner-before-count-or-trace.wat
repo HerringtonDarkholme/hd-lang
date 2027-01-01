@@ -157,7 +157,7 @@
         local.tee $t2
         i32.const 1024
         i32.add
-        i32.const 16
+        i32.const 4
         local.get $t1
         i32.mul
         i32.add
@@ -246,7 +246,7 @@
           local.get $t2
           i32.const 1024
           i32.add
-          i32.const 16
+          i32.const 4
           local.get $t1
           i32.mul
           i32.add
@@ -566,7 +566,7 @@
         local.tee $t2
         i32.const 1024
         i32.add
-        i32.const 16
+        i32.const 4
         local.get $t1
         i32.mul
         i32.add
@@ -655,7 +655,7 @@
           local.get $t2
           i32.const 1024
           i32.add
-          i32.const 16
+          i32.const 4
           local.get $t1
           i32.mul
           i32.add
