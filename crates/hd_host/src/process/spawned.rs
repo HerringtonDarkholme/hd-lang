@@ -39,6 +39,9 @@ use crate::runtime::native_io::io_error;
 use crate::runtime::reactor::{Done, Owner};
 
 use super::native::{self, Group, Reader, Started, Writer};
+#[cfg(not(feature = "compiler"))]
+use super::test_child::Found;
+#[cfg(feature = "compiler")]
 use super::test_child::{self, Found, Running};
 
 /// The handle registry interface of a spawned child.
@@ -73,6 +76,7 @@ struct Child {
 /// program as a child instance.
 enum Run {
     Process(Group),
+    #[cfg(feature = "compiler")]
     Instance(Running),
 }
 
@@ -105,11 +109,15 @@ pub(crate) fn start(
     }
     let b = bytes(caller, usize_arg(params, 0)?)?;
     let host = caller.data_mut();
+    #[cfg(feature = "compiler")]
     let cwd = host.environment.as_ref().map(|e| e.cwd.clone());
+    #[cfg(not(feature = "compiler"))]
+    let cwd: Option<std::path::PathBuf> = None;
     let call = Call::dec(&mut Dec::new(&b))?;
     let refused = |error| Ret::ready(native::failed(error));
     // `run!`'s checks and refusals, in its order, by the same provider;
     // then `input` may not append, since an input is no destination.
+    #[cfg(feature = "compiler")]
     let found = match &host.environment {
         Some(environment) if host.testing.is_some() => {
             test_child::find(&b, &host.grants, environment, &host.env_overlay)?
@@ -121,6 +129,14 @@ pub(crate) fn start(
                 Found::Process(request)
             }
         },
+    };
+    #[cfg(not(feature = "compiler"))]
+    let found = match native::start(&b, &host.grants, cwd.as_deref())? {
+        native::Start::Refused(encoded) => Found::Ready(encoded),
+        native::Start::Run(mut request) => {
+            request.inherit_environment(&host.env_overlay);
+            Found::Process(request)
+        }
     };
     if !matches!(found, Found::Ready(_))
         && matches!(call.input, Some(OutputDestination::Append { .. }))
@@ -148,6 +164,7 @@ pub(crate) fn start(
     };
     let name = match &found {
         Found::Ready(_) => unreachable!("ruled out: returned the refusal above"),
+        #[cfg(feature = "compiler")]
         Found::Instance(named) => named.name.clone(),
         Found::Process(request) => request.name.clone(),
     };
@@ -163,7 +180,9 @@ pub(crate) fn start(
                     )
                     .await
                 }
-                _ => Ok(None),
+                #[cfg(feature = "compiler")]
+                Found::Instance(_) => Ok(None),
+                Found::Ready(_) => Ok(None),
             };
             let routed = if path.is_ok() {
                 sources.prepare().await
@@ -198,6 +217,7 @@ fn register(host: &mut Host, prepared: Prepared) -> hd_engine::Result<Ret> {
     };
     let mut request = match found {
         Found::Ready(encoded) => return Ok(Ret::encoded(encoded)),
+        #[cfg(feature = "compiler")]
         Found::Instance(mut named) => {
             let name = named.name.clone();
             named.route(routed);
@@ -359,6 +379,7 @@ fn child(id: Id, host: &mut Host, number: u32) -> hd_engine::Result<Ret> {
         Id::ProcessChildProcessKill => {
             match &mut child.run {
                 Some(Run::Process(group)) => group.kill(),
+                #[cfg(feature = "compiler")]
                 Some(Run::Instance(running)) => running.kill(),
                 None => {}
             }
@@ -368,6 +389,7 @@ fn child(id: Id, host: &mut Host, number: u32) -> hd_engine::Result<Ret> {
             if let Some(run) = &mut child.run {
                 match run {
                     Run::Process(group) => group.terminate(),
+                    #[cfg(feature = "compiler")]
                     Run::Instance(running) => running.terminate(),
                 }
             }
@@ -413,6 +435,7 @@ fn child(id: Id, host: &mut Host, number: u32) -> hd_engine::Result<Ret> {
                     .map_err(|error| ProcessError::Other {
                         message: format!("try_wait: {error}"),
                     }),
+                #[cfg(feature = "compiler")]
                 Some(Run::Instance(running)) => running.try_wait()?,
                 None => Err(lost()),
             };
@@ -448,6 +471,7 @@ fn child(id: Id, host: &mut Host, number: u32) -> hd_engine::Result<Ret> {
                         .offload(native::wait(name.clone(), group, stdout, stderr)),
                     not_run,
                 ),
+                #[cfg(feature = "compiler")]
                 Run::Instance(running) => pending(
                     host.reactor
                         .offload(running.wait(name.clone(), stdout, stderr)),

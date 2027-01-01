@@ -688,18 +688,21 @@ hd test src/billing.hd    # the tests of module billing
 6. r[cli.check.tests.doc] `hd check --tests` also checks the package's [doc tests](../lang/10-modules.md#doc-tests), except compile-fail ones, which only `hd test` judges.
 7. r[cli.check.all] `hd check --all` checks the library, the executables, the test code, and the package's [tasks](#tasks).
 8. r[cli.build.directory] The **build directory** is the directory `build` in the package directory, where `hd` writes its build and cache output.
-9. r[cli.build.output.artifact] A whole-package `hd build` writes each executable NAME to `build/PROFILE/NAME.EXT`, using the selected profile directory and artifact extension.
-10. r[cli.build.output.file-artifact] `hd build FILE` writes FILE's module to `build/PROFILE/files/STEM.EXT`, where STEM is FILE's name without `.hd`.
+9. r[cli.build.output.artifact] A whole-package `hd build` writes each executable NAME to `build/PROFILE/NAME` (or `NAME.exe` on Windows) for a standalone native executable, or `build/PROFILE/NAME.EXT` when a format extension applies.
+10. r[cli.build.output.file-artifact] `hd build FILE` writes FILE's artifact to `build/PROFILE/files/STEM` (or `STEM.exe` on Windows, or `STEM.EXT` with an extension), where STEM is FILE's name without `.hd`.
 11. r[cli.build.library-only.no-artifact] A whole-package `hd build` of a package with no executable checks the package and writes no executable artifact.
 12. r[cli.build.library-only.cache] It still writes the package's interface and its entries in the [compiled cache](#compiled-cache), so a dependent's next command reuses them.
 13. r[cli.build.artifact.profile-directory] PROFILE is `release` with `--release`, and `debug` otherwise.
-14. r[cli.build.artifact.native] A release build for `native` uses the extension `.native`, unless `--format wasm` requests portable output.
-15. r[cli.build.artifact.portable] A dev build, a Node build, or a build with `--format wasm` uses `.wasm`.
-16. r[cli.build.artifact.native-pipeline] Native release output is optimized for speed, with inlining, within the command's compiler-thread budget.
-17. r[cli.run.native-release] A release `hd run` on `native` reuses the corresponding native build artifact when its sources, manifest and compiler settings are unchanged.
-18. r[cli.build.depth-error] `hd build`, `hd run`, `hd test`, and `hd FILE` report the one error that only building a program finds: the [instantiation limit](../lang/04-type-system.md#r-types.generic.instantiation-depth.error)'s `instantiation-too-deep`.
-19. r[cli.check.no-depth-error] `hd check` builds no program, so it does not report the instantiation limit. It does report a [generic call cycle](../lang/04-type-system.md#r-types.generic.polymorphic-recursion) that grows. A package that `hd check` accepts may still fail `hd build`.
-20. r[cli.build.facts-at-run-time] Checking or building a program evaluates no fact. A fact's panic is the runtime panic `fact-evaluation-failed` of the running program that reads it.
+14. r[cli.build.artifact.native] A release build for `native` writes a standalone executable with no extension (`.exe` on Windows). It bundles the runtime stub, `.native` image, resolved grants, and lazy panic formatter. Passing `--format native` writes a bare `.native` image in either profile.
+15. r[cli.build.standalone.files-collision] A standalone release executable named `files` is refused because it collides with `build/release/files/`. Rename the executable, or pass `--format native` or `--format wasm`.
+16. r[cli.build.standalone.path-scopes] Relative filesystem grants baked into a standalone executable resolve against the source package directory at build time, as [`cli.install.path-scopes`](#r-cli.install.path-scopes) does. Copying or moving the executable keeps those resolved scopes.
+17. r[cli.build.standalone.host] A standalone executable cannot bundle package-owned JavaScript `@host` providers. `hd build` refuses them and suggests `--format wasm`, `--format native`, or a C provider. C-bound `@host` providers resolve their shared libraries at build time.
+18. r[cli.build.artifact.portable] A dev build, a Node build, or a build with `--format wasm` writes a portable `.wasm` module.
+19. r[cli.build.artifact.native-pipeline] Native release output is optimized for speed, with inlining, within the command's compiler-thread budget.
+20. r[cli.run.native-release] A release `hd run` on `native` reuses the built standalone executable or bare `.native` image when sources, manifest and settings match.
+21. r[cli.build.depth-error] `hd build`, `hd run`, `hd test`, and `hd FILE` report the one error that only building a program finds: the [instantiation limit](../lang/04-type-system.md#r-types.generic.instantiation-depth.error)'s `instantiation-too-deep`.
+22. r[cli.check.no-depth-error] `hd check` builds no program, so it does not report the instantiation limit. It does report a [generic call cycle](../lang/04-type-system.md#r-types.generic.polymorphic-recursion) that grows. A package that `hd check` accepts may still fail `hd build`.
+23. r[cli.build.facts-at-run-time] Checking or building a program evaluates no fact. A fact's panic is the runtime panic `fact-evaluation-failed` of the running program that reads it.
 
 ```sh
 hd check     # 0: checking compiles no instantiation

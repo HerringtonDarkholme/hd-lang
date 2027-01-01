@@ -118,3 +118,16 @@ codegen-units = 1
 opt-level = "z"
 panic = "abort"
 strip = true
+
+# The prebuilt runtime stub (`hd-runtime`) packaged into standalone executables.
+# Fat LTO + strip keeps the binary compact (~3.6 MiB, well under the 5 MB
+# shipped target), `opt-level = 3` avoids the +34-42% host I/O regression
+# measured under `opt-level = "z"`, and default `panic = "unwind"` preserves
+# Drop cleanup (foreground terminal pgrp, child process groups, temp dirs) and
+# exit status 101 on host panics.
+[profile.runtime]
+inherits = "release"
+lto = true
+codegen-units = 1
+opt-level = 3
+strip = "symbols"

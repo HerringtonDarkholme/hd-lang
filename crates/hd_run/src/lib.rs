@@ -33,7 +33,7 @@ pub use grant::{
 pub use hd_base::path::{canonicalize, plain_path};
 pub use imports::{
     StartupSummary, cut_section, line_sections, metadata_projection, module_exports,
-    module_imports, sections_of,
+    module_imports, sections_of, validate_startup_metadata,
 };
 
 /// A frame of an engine's backtrace: function index, module byte offset.
@@ -63,7 +63,8 @@ impl NativeProfiler {
 /// A guest exit stays distinct from a host termination with the same status.
 /// The host streams guest diagnostics in order. Only driver diagnostics that
 /// have not yet been streamed need writing at the consumer boundary.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 pub enum RunEnd {
     Exit(u8),
     Panic {
@@ -254,6 +255,7 @@ export function runStatus(end: "Panic" | "Cancelled" | "Stopped"): number {{
         assert_eq!(std::fs::read_to_string(file).ok(), Some(expected));
     }
 
+    #[cfg(feature = "serde")]
     #[test]
     fn guest_exits_do_not_imply_a_host_stop() -> Result<(), serde_json::Error> {
         for code in [3, 130] {

@@ -13,6 +13,7 @@ use crate::runtime::reactor::{Done, Reactor, Stream, Work};
 /// The same logical directory is used by filesystem calls and Sys reads.
 /// Only the first ordinary-instance call asks the OS; test children have
 /// their own directory and never change the process-global cwd.
+#[cfg(feature = "compiler")]
 pub(crate) fn working_directory<'a>(
     environment: Option<&'a crate::test_engine::TestEnvironment>,
     cached: &'a mut Option<std::path::PathBuf>,
@@ -21,6 +22,17 @@ pub(crate) fn working_directory<'a>(
         (Some(environment), _) => &environment.cwd,
         (None, Some(cwd)) => cwd,
         (None, cached @ None) => cached.insert(std::env::current_dir()?),
+    })
+}
+
+#[cfg(not(feature = "compiler"))]
+pub(crate) fn working_directory<'a>(
+    _environment: Option<&'a ()>,
+    cached: &'a mut Option<std::path::PathBuf>,
+) -> std::io::Result<&'a std::path::Path> {
+    Ok(match cached {
+        Some(cwd) => cwd,
+        cached @ None => cached.insert(std::env::current_dir()?),
     })
 }
 
@@ -130,11 +142,16 @@ pub struct Host {
     /// The returned native handles this instance issued
     /// (`module.host.package.native-handles`).
     pub(crate) handles: crate::native::Handles,
+    #[cfg(feature = "compiler")]
     pub(crate) testing: Option<crate::testing::State>,
     /// The property engine's step under way, in the engine's own instance
     /// (`crate::testing::engine`).
+    #[cfg(feature = "compiler")]
     pub(crate) engine: Option<std::sync::Arc<std::sync::Mutex<crate::testing::engine::EngineIo>>>,
+    #[cfg(feature = "compiler")]
     pub(crate) environment: Option<crate::test_engine::TestEnvironment>,
+    #[cfg(not(feature = "compiler"))]
+    pub(crate) environment: Option<()>,
     /// The process's working directory, read at the first filesystem call
     /// that has no test environment. macOS's `getcwd` opens, inspects and
     /// closes the directory, so reading it per call cost a third of a
@@ -171,6 +188,7 @@ pub struct Host {
     /// A test case under `hd test --durable` (`cli.test.durable`): its
     /// steps run in step instances of this case, as a durable run's do,
     /// with no journal. A step instance's own host has none.
+    #[cfg(feature = "compiler")]
     pub(crate) test_steps: Option<crate::test_engine::TestSteps>,
     /// A step instance's host, which starts no step of its own
     /// (`std-durable.step-do.nested`).
@@ -187,6 +205,7 @@ pub struct Host {
     pub(crate) calls: u64,
     /// `Workers` and `WorkerPort` (`std-remote.workers.host`).
     pub(crate) workers: crate::workers::State,
+    #[cfg(feature = "compiler")]
     pub(crate) sampling: Option<crate::sampling::Collector>,
 }
 
@@ -204,7 +223,10 @@ pub(crate) struct StepHost {
     interrupt: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     c_libraries: std::sync::Arc<[crate::native::c::Library]>,
     process_cwd: Option<std::path::PathBuf>,
+    #[cfg(feature = "compiler")]
     environment: Option<crate::test_engine::TestEnvironment>,
+    #[cfg(not(feature = "compiler"))]
+    environment: Option<()>,
     env_overlay: crate::process::environment::Environment,
     /// In a durable run, the engine of the step attempt that the instance
     /// runs, whose rows go in the run's journal (`cli.durable.step.calls`).
@@ -284,7 +306,9 @@ impl Host {
             parked: false,
             fuel: u64::MAX,
             handles: crate::native::Handles::default(),
+            #[cfg(feature = "compiler")]
             testing: None,
+            #[cfg(feature = "compiler")]
             engine: None,
             environment: None,
             process_cwd: None,
@@ -298,12 +322,14 @@ impl Host {
             durable: None,
             muted: false,
             durable_replay: false,
+            #[cfg(feature = "compiler")]
             test_steps: None,
             in_step: false,
             dispatching: None,
             temp_names: std::collections::VecDeque::new(),
             calls: 0,
             workers: crate::workers::State::default(),
+            #[cfg(feature = "compiler")]
             sampling: None,
         }
     }
@@ -424,7 +450,10 @@ impl Host {
             interrupt: self.interrupt.clone(),
             c_libraries: std::sync::Arc::clone(&self.c_libraries),
             process_cwd: self.process_cwd.clone(),
+            #[cfg(feature = "compiler")]
             environment: self.environment.clone(),
+            #[cfg(not(feature = "compiler"))]
+            environment: self.environment,
             env_overlay: self.env_overlay.clone(),
             step: None,
         }
@@ -432,10 +461,13 @@ impl Host {
 
     /// The category and message of the panic reported, if one was, and
     /// forgets it.
-    pub(crate) fn take_panic(&mut self) -> Option<crate::testing::PanicInfo> {
-        self.panic
-            .take()
-            .map(|report| crate::testing::PanicInfo::from_report(&report))
+    /// The category and message of the panic reported, if one was, and
+    /// forgets it.
+    pub(crate) fn take_panic_parts(&mut self) -> Option<(String, String)> {
+        let report = self.panic.take()?;
+        let line = report.trim_end_matches(['\r', '\n']);
+        let (category, message) = line.split_once(": ").map_or(("", line), |(c, m)| (c, m));
+        Some((category.to_owned(), message.to_owned()))
     }
 
     pub(crate) fn report_timeout(&mut self, millis: i64) {

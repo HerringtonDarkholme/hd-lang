@@ -296,8 +296,9 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     let (program, entry) = (number(r), text(r));
     let settings = settings(r)?;
     let c_tables = flag(r);
-    // A native image: whether with epoch checks, and one that is there.
-    let native = flag(r).then(|| flag(r));
+    // A native image: whether with epoch checks, optional standalone config key,
+    // and one that is there.
+    let native = flag(r).then(|| (flag(r), flag(r).then(|| r.hash())));
     let image = text(r).map(PathBuf::from);
     let place = maybe_place(r);
     whole(r)?;
@@ -308,9 +309,14 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
         program.only_program(entry);
     }
     program.c_tables = c_tables;
-    // The key of the image: the module's, and the native compiler's settings.
+    // The key of the embedded or standalone native code image depends only on
+    // the compiled module and engine settings so `hd run --release` can reuse
+    // the code image inside `build/release/NAME[.exe]` (`cli.run.native-release`).
+    // For `hd build`, `config_key` and `stub_key` are checked separately on the
+    // embedded `StandaloneConfig`.
+    let want_standalone = native.is_some_and(|(_, ck)| ck.is_some());
     let key = match native.zip(place) {
-        Some((epochs, place)) => {
+        Some(((epochs, _), place)) => {
             let mut key = hd_base::StableHasher::new("native-image");
             key.hash(place.key());
             key.hash(engine::in_process::native_key(epochs)?);
@@ -318,14 +324,33 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
         }
         None => None,
     };
-    let there = image
-        .zip(key)
-        .and_then(|(path, key)| Native::open(&path).ok().filter(|image| image.key == key));
+    let there: Option<(Native, Option<Hash128>)> = match image.zip(key) {
+        Some((path, key)) => {
+            if want_standalone {
+                let want_stub = engine::in_process::standalone_key()?;
+                engine::in_process::open_standalone_keys(&path)
+                    .ok()
+                    .filter(|(img, _, stub)| img.key == key && *stub == want_stub)
+                    .map(|(img, cfg, _)| (img, Some(cfg)))
+            } else {
+                Native::open(&path)
+                    .ok()
+                    .filter(|img| img.key == key)
+                    .or_else(|| {
+                        engine::in_process::open_standalone(&path)
+                            .ok()
+                            .filter(|img| img.key == key)
+                    })
+                    .map(|img| (img, None))
+            }
+        }
+        None => None,
+    };
     let mut out = Writer::default();
-    if let Some(there) = there {
+    if let Some((there, baked_cfg)) = there {
         out.bytes.extend(encode(&[]));
         out.u8(1);
-        describe(&mut out, Module::native(there), None, None);
+        describe(&mut out, Module::native(there), None, None, baked_cfg);
         return Ok(out.bytes);
     }
     let store = crate::last_store();
@@ -345,7 +370,7 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
             linked: true,
             ..Module::wasm(wasm)
         };
-        describe(&mut out, module, text.as_deref(), c_tables);
+        describe(&mut out, module, text.as_deref(), c_tables, None);
     }
     crate::publish_last(store);
     Ok(out.bytes)
@@ -353,11 +378,21 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
 
 /// Keeps `module` and says its number, whether it is an image, and what it
 /// says of itself.
-fn describe(out: &mut Writer, module: Module, text: Option<&str>, c_tables: Option<Vec<u8>>) {
+fn describe(
+    out: &mut Writer,
+    module: Module,
+    text: Option<&str>,
+    c_tables: Option<Vec<u8>>,
+    config_key: Option<Hash128>,
+) {
     out.u8(module.native.is_some().into());
     put_said(out, module.metadata());
     put_text(out, text);
     put_c_tables(out, c_tables);
+    out.u8(config_key.is_some().into());
+    if let Some(key) = config_key {
+        out.hash(key);
+    }
     out.u64(kept().add(module));
 }
 
@@ -452,6 +487,42 @@ pub(super) fn native(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
             .and_then(|bytes| hd_run::artifact::encode(bytes, &module.wasm, module.key))?;
     crate::publish(&path, &bytes)?;
     let native = Native::open(&path)?;
+    if let Some(slot) = kept().modules.get_mut(at) {
+        *slot = Some(Module::native(native));
+    }
+    Ok(Vec::new())
+}
+
+/// Compiles a module to a standalone native executable at `path`, embedding
+/// the prebuilt `hd-runtime` stub, baked grants, C-provider libraries,
+/// precomputed `cli.cap.total.refuse` message, and lazy panic line-table stage
+/// (`frames`). The module's number then names the embedded image.
+pub(super) fn executable(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let (at, epochs) = (number(r), flag(r));
+    let path = PathBuf::from(r.str());
+    let program = r.str().to_owned();
+    let config_key = r.hash();
+    let grants = super::run::grants(r);
+    let denied_message = text(r).map(str::to_owned);
+    let c = super::run::libraries(r);
+    whole(r)?;
+    let module = kept().take(at)?;
+    let real = path.parent().zip(path.file_name());
+    let real = real.and_then(|(dir, name)| Some(hd_run::canonicalize(dir).ok()?.join(name)));
+    let artifact = real.as_deref().unwrap_or(&path);
+    let native_bytes =
+        engine::in_process::precompile_reusing(&module.wasm, artifact, epochs, module.linked)
+            .and_then(|bytes| hd_run::artifact::encode(bytes, &module.wasm, module.key))?;
+    let exe_bytes = engine::in_process::package_standalone(
+        &native_bytes,
+        program,
+        grants,
+        config_key,
+        denied_message,
+        &c,
+    )?;
+    hd_stages::publish_executable(&path, &exe_bytes)?;
+    let native = engine::in_process::open_standalone(&path)?;
     if let Some(slot) = kept().modules.get_mut(at) {
         *slot = Some(Module::native(native));
     }

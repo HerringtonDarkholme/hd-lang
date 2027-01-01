@@ -5,7 +5,7 @@
 use pkg.durable.{held, refused}
 use pkg.{Place, exits, has_native, native, place, prints, program}
 use std.fs.{FsRead, FsWrite, read_bytes, write_bytes}
-use std.host.Env
+use std.host.{Env, Sys}
 use std.process.{Process, ProcessOutput}
 use std.testing.{TestRunner, skip}
 use std.time.minutes
@@ -44,7 +44,7 @@ it("runs its native image, and no other engine does", timeout=5minutes):
     image := "build/release/shop.native"
     run := fn!(engine: string) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
         at.hd!(["--engine", engine, image])
-    exits(&at.hd!(["build", "--release", "--engine", "native"]), 0)
+    exits(&at.hd!(["build", "--release", "--engine", "native", "--format", "native"]), 0)
     own := run!("native")
     assert_equal((own.status, own.stdout, own.stderr), (0, "shop\n", ""))
     not := run!("node")
@@ -105,6 +105,27 @@ it("stops a durable run that goes on with hd resume", timeout=5minutes):
     at.write!([(config, pinned.replace("\"engine\": \"native\"", "\"engine\": \"wasmtime\""))])
     ran := at.hd!(["resume", run.id])
     assert_equal((ran.status, ran.stdout), (0, "after\n"), ran.stderr)
+
+it("builds standalone native executables in release and .wasm in debug", timeout=5minutes):
+    native()
+    at := shop!("pub fn main() -> void $ Console:\n    println(\"standalone\")\n")
+    windows := $.use(Sys).os() == .Ok("windows")
+    ext := if windows: ".exe" else: ""
+    # Debug build on `native` writes `NAME.wasm` and no standalone executable.
+    exits(&at.hd!(["build", "--engine", "native"]), 0)
+    assert(at.has!("build/debug/shop.wasm"), "debug build must write build/debug/shop.wasm")
+    assert(!at.has!("build/debug/shop$ext"), "debug build must write no standalone executable")
+    # Release build on `native` writes a standalone executable that runs without `hd`.
+    exits(&at.hd!(["build", "--release", "--engine", "native"]), 0)
+    exe := at.root.join("build/release/shop$ext")
+    assert(at.has!("build/release/shop$ext"), "release standalone exe missing")
+    ran := at.through!(exe.to_string(), [])
+        .env("PATH", "")
+        .env_remove("HD_STD")
+        .env_remove("HD_STAGES")
+        .run!()
+        .expect("run standalone exe")
+    assert_equal((ran.status, ran.stdout, ran.stderr), (0, "standalone\n", ""))
 
 it("is an error in a build without it"):
     if has_native():

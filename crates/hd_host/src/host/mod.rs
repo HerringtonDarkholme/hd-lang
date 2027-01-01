@@ -58,8 +58,13 @@ pub fn imports(profile: crate::RuntimeProfile) -> Vec<(&'static str, String)> {
     kind::Kind::imports(profile)
 }
 pub use boundary::Wrapped;
+#[cfg(not(feature = "compiler"))]
+#[allow(unused_imports)]
+pub(crate) use link::define_session;
+pub(crate) use link::resolve_plain;
 pub use link::{deadlock, define, unsupported_message};
-pub(crate) use link::{define_session, define_test, resolve_plain};
+#[cfg(feature = "compiler")]
+pub(crate) use link::{define_session, define_test};
 pub(crate) use output::OutputError;
 pub(crate) use reply::{Ret, bytes, deliver_batch, handle, int_arg, text, usize_arg};
 pub use reply::{complete, heap_bytes};

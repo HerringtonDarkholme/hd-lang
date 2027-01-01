@@ -291,6 +291,7 @@ fn hd_stage_images_ships_native_without_wasm() {
     );
     assert!(shipped.join(hd_stages::MANIFEST).is_file());
     let mut native_count = 0usize;
+    let mut has_frames = false;
     for entry in std::fs::read_dir(&shipped).expect("read shipped dir") {
         let name = entry.expect("entry").file_name();
         let name = name.to_string_lossy();
@@ -300,9 +301,13 @@ fn hd_stage_images_ships_native_without_wasm() {
         );
         if name.ends_with(".native") {
             native_count += 1;
+            if name.starts_with("frames-") {
+                has_frames = true;
+            }
         }
     }
     assert!(native_count > 0, "expected .native stage images");
+    assert!(has_frames, "expected frames-*.native stage image");
     let file = scratch.join("hello.hd");
     std::fs::write(
         &file,
@@ -398,50 +403,238 @@ fn hd_jobs_one_runs_a_ten_thousand_call_chain_in_check_fmt_and_repl() {
 
 #[cfg(feature = "native")]
 #[test]
-fn hd_runs_prebuilt_native_directly_with_args_and_panic_frames() {
-    let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "direct-prebuilt-native");
+fn standalone_build_reuse_moved_scopes_denied_and_host_packages() {
+    let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "standalone-e2e");
+    let pkg = scratch.join("pkg");
+    let elsewhere = scratch.join("elsewhere");
+    let outside = scratch.join("outside.txt");
+    std::fs::create_dir_all(pkg.join("src")).expect("src");
+    std::fs::create_dir_all(pkg.join("data")).expect("data");
+    std::fs::create_dir_all(&elsewhere).expect("elsewhere");
+    std::fs::write(pkg.join("data/msg.txt"), "from-pkg-data").expect("msg");
+    std::fs::write(&outside, "secret").expect("outside");
     std::fs::write(
-        scratch.join("hd.toml"),
-        "[package]\nname = \"app\"\n\n[capabilities]\nConsole = true\nArgs = true\n",
+        pkg.join("hd.toml"),
+        "[package]\nname = \"demo\"\n\n[capabilities]\nArgs = true\nConsole = true\nFsRead = [\"data/\"]\n",
     )
-    .expect("write hd.toml");
-    std::fs::create_dir_all(scratch.join("src")).expect("create src");
-    let source = "use std.cli.{Args, args}\npub fn main() -> void $ Console + Args:\n    got := args()\n    if got.len() > 0 && got[0] == \"boom\":\n        panic(\"kaboom\")\n    println(\"ok:${got.len()}\")\n";
-    std::fs::write(scratch.join("src/main.hd"), source).expect("write src/main.hd");
-    let built = hd(&scratch, &["build", "--release", "--engine", "native"]);
+    .expect("hd.toml");
+    std::fs::write(
+        pkg.join("src/main.hd"),
+        r#"use std.cli.Args
+use std.fs.{FsRead, read_text}
+use std.path.Path
+
+pub fn main!() -> void $ Args + Console + FsRead:
+    args := $.use(Args).list()
+    target := args.get(0).unwrap_or("")
+    match read_text!(Path(target)):
+        .Ok(text) => println("OK:$text")
+        .Err(.NotGranted(_)) => println("NOT_GRANTED")
+        .Err(e) => println("ERR:$e")
+"#,
+    )
+    .expect("main.hd");
+
+    let cache = scratch.join("cache");
+    let run_hd = |cwd: &std::path::Path, args: &[&str]| {
+        hd_cmd(cwd, &cache).args(args).output().expect("run hd")
+    };
+
+    // 1. Debug `hd build --engine native` writes `demo.wasm` and no standalone
+    //    executable; `--release` writes the standalone executable.
+    let debug_built = run_hd(&pkg, &["build", "--engine", "native"]);
+    assert!(
+        debug_built.status.success(),
+        "debug hd build failed:\n{}",
+        String::from_utf8_lossy(&debug_built.stderr)
+    );
+    let exe_name = if cfg!(windows) { "demo.exe" } else { "demo" };
+    assert!(pkg.join("build/debug/demo.wasm").is_file());
+    assert!(!pkg.join("build/debug").join(exe_name).exists());
+
+    let built = run_hd(&pkg, &["build", "--release", "--engine", "native"]);
     assert!(
         built.status.success(),
-        "build failed: {}",
+        "hd build failed:\n{}",
         String::from_utf8_lossy(&built.stderr)
     );
-    let image = "build/release/app.native";
+    let exe = pkg.join("build/release").join(exe_name);
+    assert!(exe.is_file(), "missing standalone exe at {}", exe.display());
 
-    // Plain run with `-- ARGS` uses the direct `.native` fast path.
-    let ok = hd(&scratch, &["--engine", "native", image, "--", "a", "b"]);
-    assert!(
-        ok.status.success(),
-        "run failed: {}",
-        String::from_utf8_lossy(&ok.stderr)
+    // 2. Copying the standalone exe to another folder preserves its build-time
+    //    resolved `FsRead = ["data/"]` scope (`cli.build.standalone.path-scopes`).
+    let copied = elsewhere.join(exe_name);
+    std::fs::copy(&exe, &copied).expect("copy standalone exe");
+    let msg_path = pkg.join("data/msg.txt");
+    let ok = std::process::Command::new(&copied)
+        .current_dir(&elsewhere)
+        .arg(&msg_path)
+        .output()
+        .expect("run copied exe ok");
+    assert_eq!(ok.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&ok.stdout), "OK:from-pkg-data\n");
+
+    let denied = std::process::Command::new(&copied)
+        .current_dir(&elsewhere)
+        .arg(&outside)
+        .output()
+        .expect("run copied exe denied");
+    assert_eq!(denied.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&denied.stdout), "NOT_GRANTED\n");
+
+    // 3. `hd run --release --engine native` reuses the standalone exe without
+    //    writing a separate `demo.native` (`cli.run.native-release`).
+    let ran = run_hd(
+        &pkg,
+        &[
+            "run",
+            "--release",
+            "--engine",
+            "native",
+            "--",
+            &msg_path.to_string_lossy(),
+        ],
     );
-    assert_eq!(String::from_utf8_lossy(&ok.stdout), "ok:2\n");
-
-    // Panic still prints source line frames from cold metadata.
-    let panicked = hd(&scratch, &["--engine", "native", image, "--", "boom"]);
-    assert_eq!(panicked.status.code(), Some(3));
-    let stderr = String::from_utf8_lossy(&panicked.stderr);
-    assert!(stderr.contains("kaboom"), "{stderr}");
-    assert!(stderr.contains("src/main.hd:5"), "{stderr}");
-
-    // `--cap` falls back cleanly through the CLI stage and refuses to start.
-    let denied = hd(
-        &scratch,
-        &["--engine", "native", "--cap", "Args=false", image],
-    );
-    assert_eq!(denied.status.code(), Some(101));
-    let denied_err = String::from_utf8_lossy(&denied.stderr);
     assert!(
-        denied_err.contains("denied-capability") && denied_err.contains("Args"),
-        "{denied_err}"
+        ran.status.success(),
+        "hd run --release failed:\n{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "OK:from-pkg-data\n");
+    assert!(
+        !pkg.join("build/release/demo.native").exists(),
+        "hd run --release must reuse build/release/{exe_name} instead of writing demo.native"
+    );
+
+    // 4. Total deny (`Env = false` in hd.toml) is computed by `denied.hd` at
+    //    build time and refused at standalone startup with status 101.
+    let deny_pkg = scratch.join("deny-pkg");
+    std::fs::create_dir_all(deny_pkg.join("src")).expect("src");
+    std::fs::write(
+        deny_pkg.join("hd.toml"),
+        "[package]\nname = \"denied\"\n\n[capabilities]\nConsole = true\nEnv = false\n",
+    )
+    .expect("hd.toml");
+    std::fs::write(
+        deny_pkg.join("src/main.hd"),
+        "use std.host.Env\n\npub fn main() -> void $ Console + Env:\n    println($.use(Env).get(\"HOME\").unwrap_or(\"none\"))\n",
+    )
+    .expect("main.hd");
+    let deny_built = run_hd(&deny_pkg, &["build", "--release", "--engine", "native"]);
+    assert!(
+        deny_built.status.success(),
+        "deny build failed:\n{}",
+        String::from_utf8_lossy(&deny_built.stderr)
+    );
+    let deny_exe = deny_pkg.join("build/release").join(if cfg!(windows) {
+        "denied.exe"
+    } else {
+        "denied"
+    });
+    let deny_ran = std::process::Command::new(&deny_exe)
+        .output()
+        .expect("run denied exe");
+    assert_eq!(deny_ran.status.code(), Some(101));
+    let deny_err = String::from_utf8_lossy(&deny_ran.stderr);
+    assert!(
+        deny_err.contains("denied-capability") && deny_err.contains("Env"),
+        "expected denied-capability Env message, got:\n{deny_err}"
+    );
+
+    // 5. A package with a JS-only `@host` trait is refused at `hd build` for
+    //    standalone native output (`cli.build.standalone.host`).
+    let js_pkg = scratch.join("js-host-pkg");
+    std::fs::create_dir_all(js_pkg.join("src")).expect("src");
+    std::fs::write(
+        js_pkg.join("hd.toml"),
+        "[package]\nname = \"jshost\"\n\n[host]\n\"main.Server\" = \"provider.ts\"\n\n[capabilities]\nConsole = true\n\"pkg.main.Server\" = true\n",
+    )
+    .expect("hd.toml");
+    std::fs::write(
+        js_pkg.join("provider.ts"),
+        "export default { read() { return 7; }, async wait() { return 8; } };\n",
+    )
+    .expect("provider.ts");
+    std::fs::write(
+        js_pkg.join("src/main.hd"),
+        include_str!("../command/programs/native_companion/main.hd"),
+    )
+    .expect("main.hd");
+    let js_built = run_hd(&js_pkg, &["build", "--release", "--engine", "native"]);
+    assert_eq!(js_built.status.code(), Some(101));
+    let js_err = String::from_utf8_lossy(&js_built.stderr);
+    assert!(
+        js_err.contains("JavaScript provider") && js_err.contains("--format wasm"),
+        "expected JS-only host refusal, got:\n{js_err}"
+    );
+
+    // 6. Package named `files`: standalone release build collides with
+    //    `build/release/files/` and is refused cleanly in both orders.
+    let single_exe = if cfg!(windows) { "a.exe" } else { "a" };
+    for (label, single_first) in [("pkg-then-file", false), ("file-then-pkg", true)] {
+        let fpkg = scratch.join(format!("files-{label}"));
+        std::fs::create_dir_all(fpkg.join("src")).expect("src");
+        std::fs::write(
+            fpkg.join("hd.toml"),
+            "[package]\nname = \"files\"\n\n[capabilities]\nConsole = true\n",
+        )
+        .expect("hd.toml");
+        std::fs::write(
+            fpkg.join("src/main.hd"),
+            "pub fn main() -> void $ Console:\n    println(\"pkg\")\n",
+        )
+        .expect("main.hd");
+        std::fs::write(
+            fpkg.join("src/a.hd"),
+            "pub fn main() -> void $ Console:\n    println(\"file\")\n",
+        )
+        .expect("a.hd");
+        if single_first {
+            let sf = run_hd(
+                &fpkg,
+                &["build", "--release", "--engine", "native", "src/a.hd"],
+            );
+            assert!(
+                sf.status.success(),
+                "{label} single-file failed:\n{}",
+                String::from_utf8_lossy(&sf.stderr)
+            );
+            assert!(fpkg.join("build/release/files").join(single_exe).is_file());
+        }
+        let whole = run_hd(&fpkg, &["build", "--release", "--engine", "native"]);
+        assert_eq!(whole.status.code(), Some(101), "{label} whole must fail");
+        let werr = String::from_utf8_lossy(&whole.stderr);
+        assert!(
+            werr.contains("collides with the single-file build directory"),
+            "{label}: {werr}"
+        );
+        if !single_first {
+            let sf = run_hd(
+                &fpkg,
+                &["build", "--release", "--engine", "native", "src/a.hd"],
+            );
+            assert!(
+                sf.status.success(),
+                "{label} single-file after refusal failed:\n{}",
+                String::from_utf8_lossy(&sf.stderr)
+            );
+        }
+        assert!(fpkg.join("build/release/files").join(single_exe).is_file());
+    }
+
+    // 7. `HD_RUNTIME` pointing at a nonexistent file fails explicitly instead
+    //    of silently falling through to a sibling `hd-runtime`.
+    let bad_rt = scratch.join("no-such-runtime");
+    let bad_built = hd_cmd(&pkg, &cache)
+        .env("HD_RUNTIME", &bad_rt)
+        .args(["build", "--release", "--engine", "native"])
+        .output()
+        .expect("run hd with bad HD_RUNTIME");
+    assert_eq!(bad_built.status.code(), Some(101));
+    let bad_err = String::from_utf8_lossy(&bad_built.stderr);
+    assert!(
+        bad_err.contains("HD_RUNTIME") && bad_err.contains("no-such-runtime"),
+        "expected explicit HD_RUNTIME error, got:\n{bad_err}"
     );
 }
 

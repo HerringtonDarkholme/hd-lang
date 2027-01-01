@@ -3,54 +3,22 @@
 //! the image of a module hd built itself that it keeps in its compiled
 //! cache (`code_cache::compile_image`).
 
+#[cfg(feature = "compiler")]
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
+#[cfg(feature = "compiler")]
 use hd_base::Hash128;
 use hd_run::{LoadError, artifact::Native};
 
 use crate::{EngineConfig, Module, NativeEngine, RuntimeProfile};
-
-/// Fast cache of the 4 standard precompiled engines (`(epochs, metered)` with
-/// default stack and no external profiler), bypassing `cache::ondemand`'s
-/// `HashMap` and `ModuleCache` which precompiled `.native` loads never use.
-fn fast_engine(config: EngineConfig) -> Result<NativeEngine, String> {
-    if config.profiler.is_none()
-        && config.compilation_jobs == 1
-        && !config.linked
-        && config.max_wasm_stack == EngineConfig::default().max_wasm_stack
-    {
-        static FAST: [OnceLock<Result<Arc<hd_engine::Engine>, String>>; 4] = [
-            OnceLock::new(),
-            OnceLock::new(),
-            OnceLock::new(),
-            OnceLock::new(),
-        ];
-        let slot = (usize::from(config.epochs) << 1) | usize::from(config.metered);
-        let engine = FAST[slot]
-            .get_or_init(|| {
-                hd_engine::Engine::new(&crate::engine_config(config))
-                    .map(Arc::new)
-                    .map_err(|e| format!("{e:#}"))
-            })
-            .as_ref()
-            .map(Arc::clone)
-            .map_err(Clone::clone)?;
-        return Ok(NativeEngine {
-            config,
-            engine,
-            profile: RuntimeProfile::Default,
-        });
-    }
-    engine_of(config)
-}
 
 /// The engine of release images: a plain run's has no epoch checks, one with
 /// a time limit or sampling needs them. The choice is in the image's key
 /// ([`precompile_key`]): an image of one choice never loads into the other's
 /// engine.
 fn engine(jobs: usize, epochs: bool) -> Result<NativeEngine, String> {
-    fast_engine(EngineConfig {
+    engine_of(EngineConfig {
         compilation_jobs: jobs,
         epochs,
         ..EngineConfig::default()
@@ -60,7 +28,7 @@ fn engine(jobs: usize, epochs: bool) -> Result<NativeEngine, String> {
 /// The engine of the compiler's own stages: a plain run's, without the
 /// program's profiler (`EngineConfig::profiler`).
 pub(crate) fn stage_engine(jobs: usize, metered: bool) -> Result<NativeEngine, String> {
-    fast_engine(EngineConfig {
+    engine_of(EngineConfig {
         compilation_jobs: jobs,
         epochs: false,
         profiler: None,
@@ -80,16 +48,19 @@ fn engine_of(config: EngineConfig) -> Result<NativeEngine, String> {
 
 /// The native compiler's version, target and compilation settings, with
 /// or without epoch checks.
+#[cfg(feature = "compiler")]
 pub fn precompile_key(epochs: bool) -> Result<Hash128, String> {
     engine(1, epochs).map(|engine| crate::code_cache::salt(&engine.engine))
 }
 
 /// [`precompile_key`] of a compiler stage's image ([`precompile_stage`]).
+#[cfg(feature = "compiler")]
 pub fn stage_key(metered: bool) -> Result<Hash128, String> {
     stage_engine(1, metered).map(|engine| crate::code_cache::salt(&engine.engine))
 }
 
 /// Compiles a release image, without the code cache.
+#[cfg(feature = "compiler")]
 pub fn precompile(wasm: &[u8], jobs: usize, epochs: bool) -> Result<Vec<u8>, String> {
     precompile_on(&engine(jobs, epochs)?, wasm)
 }
@@ -97,6 +68,7 @@ pub fn precompile(wasm: &[u8], jobs: usize, epochs: bool) -> Result<Vec<u8>, Str
 /// Compiles the image of a compiler stage, which [`crate::Stage::load`]
 /// loads. Its code counts the instructions it runs when `metered`
 /// (`EngineConfig::metered`).
+#[cfg(feature = "compiler")]
 pub fn precompile_stage(wasm: &[u8], jobs: usize, metered: bool) -> Result<Vec<u8>, String> {
     precompile_on(&stage_engine(jobs, metered)?, wasm)
 }
@@ -111,6 +83,7 @@ pub fn precompile_stage(wasm: &[u8], jobs: usize, metered: bool) -> Result<Vec<u
 /// cost: one engine and one look at the file; a compile of a new module, and
 /// after an edit of one function the translation of each function and the hash
 /// of it.
+#[cfg(feature = "compiler")]
 pub fn kept_stage(dir: &Path, name: &str, wasm: &[u8]) -> Result<PathBuf, String> {
     let jobs = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let engine = stage_engine(jobs, false)?;
@@ -159,12 +132,14 @@ pub fn kept_stage(dir: &Path, name: &str, wasm: &[u8]) -> Result<PathBuf, String
     Ok(path)
 }
 
+#[cfg(feature = "compiler")]
 fn precompile_on(engine: &NativeEngine, wasm: &[u8]) -> Result<Vec<u8>, String> {
     let _trace = precompile_span(engine.config.compilation_jobs);
     let image = engine.engine.precompile_module(wasm);
     image.map_err(|e| format!("{e:#}"))
 }
 
+#[cfg(feature = "compiler")]
 fn precompile_span(jobs: usize) -> hd_base::trace::Span {
     hd_base::trace::span("phase", || format!("native precompile jobs={jobs}"))
 }
@@ -174,6 +149,7 @@ fn precompile_span(jobs: usize) -> hd_base::trace::Span {
 /// cache (#2826); without one, [`precompile`]. The image is the same either
 /// way. `linked` says that hd's own link wrote the module for this engine
 /// (`EngineConfig::linked`).
+#[cfg(feature = "compiler")]
 pub fn precompile_reusing(
     wasm: &[u8],
     jobs: usize,
@@ -244,10 +220,19 @@ unsafe fn load_on(
     let mut loaded = None;
     for engine in engines {
         let engine = engine()?;
+        let length = usize::try_from(native.len())
+            .map_err(|_| "native image length exceeds address space".to_owned())?;
         // SAFETY: the caller chose this native-code artifact, or hd produced
         // it. The open handle is the same file that supplied its metadata;
         // build/install publish new files instead of rewriting mapped images.
-        match unsafe { hd_engine::Module::deserialize_open_file(&engine.engine, native.file()?) } {
+        match unsafe {
+            hd_engine::Module::deserialize_open_file_at(
+                &engine.engine,
+                native.file()?,
+                native.offset(),
+                length,
+            )
+        } {
             Ok(module) => {
                 loaded = Some((engine, module));
                 break;
@@ -279,6 +264,7 @@ unsafe fn load_on(
 
 /// The module `image` holds, or `None` when this engine cannot run it
 /// (another version, target or setting), which is a miss.
+#[cfg(feature = "compiler")]
 #[must_use]
 pub fn load_image(engine: &hd_engine::Engine, image: &[u8]) -> Option<hd_engine::Module> {
     let _trace = hd_base::trace::span("phase", || "native load image".into());

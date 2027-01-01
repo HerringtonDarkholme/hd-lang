@@ -106,11 +106,11 @@ it("names Node when a package host trait has none", timeout=5minutes):
 
 it("keeps and repairs the companions of a native release", timeout=5minutes):
     at := hosted!()
-    build!(&at, "native", ["--release"])
+    build!(&at, "native", ["--release", "--format", "native"])
     assert(at.has!("build/release/probe.native"))
     assert(!at.has!("build/release/probe.wasm"))
     assert(at.has!("build/release/probe.host.mjs"))
     text := at.read!("build/release/probe.host.rs")
     remove_file!(at.root.join("build/release/probe.host.rs")).unwrap()
-    build!(&at, "native", ["--release"])
+    build!(&at, "native", ["--release", "--format", "native"])
     assert_equal(at.read!("build/release/probe.host.rs"), text)
