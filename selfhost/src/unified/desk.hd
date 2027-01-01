@@ -119,6 +119,10 @@ impl Desk:
     pub fn wait(&self) -> Next:
         self.asked.wait_while(&self.state, fn(state): state.asks.is_empty() && !state.closed, taken)
 
+    ## Opens it again after [`Desk.close`].
+    pub fn open(&self) -> void:
+        self.state.lock(fn(state): state.closed = false)
+
     ## Tells the clerk that no more is asked.
     pub fn close(&self) -> void:
         self.state.lock(fn(state): state.closed = true)

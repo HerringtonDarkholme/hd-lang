@@ -92,10 +92,38 @@ fn leak(text: String) -> &'static str {
     Box::leak(text.into_boxed_str())
 }
 
+/// The compiled companion's dispatch, registered as the companion that a build
+/// writes registers it: under the built module's identity and module.
+fn seven(contract: &hd_host_abi::schema::Contract) -> hd_host::native::Bindings {
+    let server = &contract.interfaces[0];
+    let encoded = Box::leak(contract.encode().into_boxed_slice());
+    let mut bindings = hd_host::native::Bindings::new(encoded);
+    let provider: Box<dyn probe::Server> = Box::new(Seven);
+    bindings.register_dispatch(
+        leak(server.identity.to_string()),
+        leak(server.module.clone()),
+        Box::new(provider),
+        probe::dispatch_Server,
+    );
+    bindings
+}
+
+/// The app manifest consents to the trait (`native-two-keys`): a registration
+/// alone grants nothing.
+fn consented() -> hd_run::HostSetup {
+    let trait_path = "pkg.main.Server".to_owned();
+    hd_run::HostSetup {
+        grants: hd_run::Grants::with_consent([(trait_path, true)].into_iter().collect()),
+        limits: hd_run::Limits::default(),
+        args: vec![],
+        program: "probe".into(),
+    }
+}
+
 #[test]
 fn the_companion_of_a_native_build_answers_its_guest() {
-    use hd_host::{EngineConfig, HostIo, NativeEngine, native};
-    use hd_run::{Grants, HostSetup, Instance as _, Limits, Outcome};
+    use hd_host::{EngineConfig, HostIo, NativeEngine};
+    use hd_run::{Instance as _, Outcome};
 
     let root = package("native-companion-run", MANIFEST, MAIN);
     build(&root, &["--engine", "native"]);
@@ -127,16 +155,7 @@ fn the_companion_of_a_native_build_answers_its_guest() {
             .and_then(|l| l.split('"').next())
     );
 
-    // The compiled companion's dispatch, registered as the written one
-    // registers it: under the built module's identity and module.
-    let mut bindings = native::Bindings::new(Box::leak(contract.encode().into_boxed_slice()));
-    let provider: Box<dyn probe::Server> = Box::new(Seven);
-    bindings.register_dispatch(
-        leak(server.identity.to_string()),
-        leak(server.module.clone()),
-        Box::new(provider),
-        probe::dispatch_Server,
-    );
+    let bindings = seven(&contract);
     let engine = NativeEngine::new(EngineConfig::default()).expect("engine");
     let module = engine
         .load(&wasm, &hd_cache::MemoryStore::default())
@@ -147,14 +166,7 @@ fn the_companion_of_a_native_build_answers_its_guest() {
         err: Box::new(std::io::sink()),
         input: None,
     };
-    // The app manifest consents to the trait (`native-two-keys`): a
-    // registration alone grants nothing.
-    let setup = HostSetup {
-        grants: Grants::with_consent([("pkg.main.Server".to_owned(), true)].into_iter().collect()),
-        limits: Limits::default(),
-        args: vec![],
-        program: "probe".into(),
-    };
+    let setup = consented();
     let mut instance = engine
         .instantiate_with_bindings(&module, &setup, io, bindings)
         .expect("the registered provider loads");
@@ -163,6 +175,40 @@ fn the_companion_of_a_native_build_answers_its_guest() {
     // thread, wakes the instance (`cli.host.package.native-completion-forms`).
     assert_eq!(hd_run::drive(&mut instance, 16), Outcome::Exit(0));
     drop(instance);
+    assert_eq!(
+        String::from_utf8(stdout.0.lock().expect("output").clone()).expect("utf-8"),
+        "7\n8\n"
+    );
+}
+
+/// The same provider answers a program of OS pointers, whose plain call takes
+/// its result from the exchange buffer and no length.
+#[test]
+#[allow(unsafe_code)]
+fn a_program_of_os_pointers_is_answered_too() {
+    let root = package("native-companion-os", MANIFEST, MAIN);
+    build(&root, &["--engine", "native", "--format", "native"]);
+    let path = root.join("build/debug/probe.native");
+    let native = hd_run::artifact::Native::open(&path).expect("the program opens");
+    let metadata = native.full_metadata().expect("its metadata");
+    let contract = hd_host_abi::schema::from_wasm(&metadata)
+        .expect("a valid contract")
+        .expect("a package host contract");
+    let stdout = Captured::default();
+    let io = hd_host::HostIo {
+        out: Box::new(stdout.clone()),
+        err: Box::new(std::io::sink()),
+        input: None,
+    };
+    let bindings = || seven(&contract);
+    let options = hd_host::RunOptions {
+        bindings: Some(&bindings),
+        ..Default::default()
+    };
+    // SAFETY: the `hd` under test made the image just now, and nothing else
+    // writes in its directory.
+    let end = unsafe { hd_host::run_native(&native, &consented(), io, &options) };
+    assert_eq!(end.expect("the program runs"), hd_run::Outcome::Exit(0));
     assert_eq!(
         String::from_utf8(stdout.0.lock().expect("output").clone()).expect("utf-8"),
         "7\n8\n"

@@ -62,7 +62,17 @@ fn asked(
         ]
     }
     sets := [set.clone(), std.get().set.clone()]
-    run(Asked { std: std.clone(), sets, target, threads, job: encode_cmd_req(&req) }, "test", cache.clone())
+    run(
+        &Asked {
+            std: std.clone(),
+            sets,
+            target: if builds: 2 else: 0,
+            threads,
+            job: encode_cmd_req(&req),
+        },
+        "test",
+        cache.clone(),
+    )
 
 # Twelve modules, and a main that calls each.
 fn many() -> Arc[SourceSet]:
