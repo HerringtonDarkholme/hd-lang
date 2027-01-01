@@ -355,6 +355,78 @@ fn hd_stage_images_ships_native_without_wasm() {
     );
 }
 
+/// The program that serves a test case's sockets is in a release too: the first
+/// use of one, in an empty cache, compiles no image. An image of another key under
+/// its name is not run: `hd` makes its own.
+#[cfg(all(feature = "native", unix))]
+#[test]
+fn a_release_serves_sockets_without_a_compile() {
+    let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "served-image");
+    let shipped = scratch.join("shipped");
+    copy_images(&shipped, |program| program != "served");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_hd"))
+        .args(["--stage-images", &shipped.to_string_lossy()])
+        .env("HD_CACHE", shared_objects(scratch.join("release-cache")))
+        .output()
+        .expect("run hd --stage-images");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    let served = |dir: &std::path::Path| -> Vec<std::path::PathBuf> {
+        let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        entries
+            .map(|entry| entry.path())
+            .filter(|path| {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                name.starts_with("served-") && name.ends_with(".native")
+            })
+            .collect()
+    };
+    let [image] = &served(&shipped)[..] else {
+        panic!("a release holds one image of the serving program");
+    };
+    let package = scratch.join("package");
+    std::fs::create_dir_all(package.join("src")).expect("src");
+    std::fs::create_dir_all(package.join("tests")).expect("tests");
+    for (file, text) in [
+        (
+            "hd.toml",
+            "[package]\nname = \"first\"\n\n[dev-capabilities]\nNet = [\"127.0.0.1\"]\n",
+        ),
+        ("src/lib.hd", ""),
+        (
+            "tests/first.hd",
+            "use std.net.Net\n\nit(\"listens\"):\n    \
+             listener := $.use(Net).listen!(\"127.0.0.1\", 0).unwrap()\n    \
+             _ := listener.close()\n",
+        ),
+    ] {
+        std::fs::write(package.join(file), text).expect("write");
+    }
+    let test = |cache: &std::path::Path| {
+        let ran = std::process::Command::new(env!("CARGO_BIN_EXE_hd"))
+            .args(["test", "--engine", "native"])
+            .current_dir(&package)
+            .env("HD_STAGES", &shipped)
+            .env("HD_CACHE", cache)
+            .output()
+            .expect("run hd test");
+        let said = String::from_utf8_lossy(&ran.stdout);
+        assert!(said.contains("1 passed; 0 failed"), "{said}{ran:?}");
+    };
+    let fresh = scratch.join("fresh-cache");
+    test(&fresh);
+    assert!(
+        !fresh.join("native/stages").exists(),
+        "hd compiled an image that the release holds"
+    );
+    let whole = std::fs::read(image).expect("the image");
+    let other = hd_run::artifact::with_key(whole, hd_base::hash128(b"another hd"));
+    std::fs::write(image, other.expect("a whole image")).expect("write");
+    let refused = scratch.join("refused-cache");
+    test(&refused);
+    assert_eq!(served(&refused.join("native/stages")).len(), 1);
+}
+
 #[test]
 fn hd_jobs_one_runs_a_ten_thousand_call_chain_in_check_fmt_and_repl() {
     let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "ten-thousand-call-chain");

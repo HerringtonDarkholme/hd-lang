@@ -3,6 +3,7 @@ use pkg.metrics_capture.{Captured, run as capture}
 use pkg.metrics_process.HdCommand
 use pkg.metrics_temp.Directories
 use pkg.release_notes.Patterns
+use pkg.release_pack.socket_test
 use pkg.spec_rules.pattern
 use std.encoding.{Deserialize, Serialize}
 use std.encoding.json.{decode, encode}
@@ -416,6 +417,22 @@ pub fn main() -> void \$ Console:
         return .Err(
             .Host(
                 "building standalone executables made stage images in $compiled that cargo install did not make",
+            ),
+        )
+    sockets := elsewhere.join("sockets")
+    socket_test!(sockets)?
+    served := execute!(sockets, [string(hd), "test"], run_env.clone())?
+    if served.status != .Some(0):
+        return .Err(
+            .Host("the installed hd failed a test with a socket: ${served.stderr}${served.stdout}"),
+        )
+    if (
+        !string(hd).ends_with(".exe")
+        && stat!(compiled).map_err(fn(error): ToolError.Host("$error"))?.is_some()
+    ):
+        return .Err(
+            .Host(
+                "a test with a socket made an image in $compiled that cargo install did not make",
             ),
         )
     marker := "## Quote text for literal use in a regular expression."

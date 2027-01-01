@@ -86,6 +86,22 @@ fn runtime_stub!(
         ),
     )
 
+## Writes a package to the new folder `directory` whose one test case opens a socket.
+pub fn socket_test!(directory: Path) -> Result[void, ToolError] $ FsWrite:
+    files := [
+        ("hd.toml", "[package]\nname = \"first\"\n\n[dev-capabilities]\nNet = [\"127.0.0.1\"]\n"),
+        ("src/lib.hd", ""),
+        (
+            "tests/first.hd",
+            "use std.net.Net\n\nit(\"listens\"):\n    listener := \$.use(Net).listen!(\"127.0.0.1\", 0).unwrap()\n    _ := listener.close()\n",
+        ),
+    ]
+    for folder in ["src", "tests"]:
+        create_dir_all!(directory.join(folder)).map_err(fn(error): ToolError.Host("$error"))?
+    for (file, text) in files:
+        write_text!(directory.join(file), text).map_err(fn(error): ToolError.Host("$error"))?
+    .Ok(())
+
 pub fn pack!(
     root: Path,
     requested: string?,
@@ -233,10 +249,22 @@ pub fn pack!(
             .is_some()
     ):
         return .Err(.Host("building a standalone binary compiled a stage that lib/stages lacked"))
+    # A test case's sockets are served by a program of hd's own, which is in
+    # lib/stages too. On Windows the host has its own sockets.
+    if !windows:
+        sockets := unpacked.join("sockets")
+        socket_test!(sockets)?
+        _ := smoke!(sockets, executable, ["test"])?
+        if (
+            stat!(sockets.join("cache/native/stages"))
+                .map_err(fn(error): ToolError.Host("$error"))?
+                .is_some()
+        ):
+            return .Err(.Host("a test with a socket compiled an image that lib/stages lacked"))
     write_text!(Path("$archive.sha256"), "${checksum!(archive)?}  $name\n")
         .map_err(fn(error): ToolError.Host("$error"))?
     println(
-        "$target: unpacked archive passed --version, hello-world, and standalone panic frames on its native runner",
+        "$target: unpacked archive passed --version, hello-world, standalone panic frames and a socket test on its native runner",
     )
     .Ok(())
 

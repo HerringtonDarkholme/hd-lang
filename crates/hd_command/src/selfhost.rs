@@ -153,8 +153,28 @@ impl Image {
         {
             return Ok(shipped);
         }
-        published(dir, self.program, self.make, self.key, &self.path)
+        published(self.key, &self.path, || {
+            (self.make)(&dir.read(self.program)?, self.key)
+        })
     }
+}
+
+/// The file of the image `name`, of key `key`, that is no stage's: the release's,
+/// or the cache's, which `make` makes when there is none. One of another key under
+/// that name is not run.
+///
+/// cost: as [`Image::file`].
+#[cfg(all(feature = "native", unix))]
+pub(crate) fn image_file(
+    key: Hash128,
+    name: &str,
+    make: impl FnOnce() -> Result<Vec<u8>, String>,
+) -> Result<PathBuf, String> {
+    let path = images_dir().join(name);
+    if let Some(shipped) = shipped(stages()?.root(), key, &path) {
+        return Ok(shipped);
+    }
+    published(key, &path, make)
 }
 
 /// The image of key `key` that the release's folder `dir` holds under the
@@ -169,10 +189,12 @@ fn shipped(dir: &Path, key: Hash128, path: &Path) -> Option<PathBuf> {
 /// `.native` image of each program of [`Program::RUN`] that this `hd` does not
 /// hold as its own machine code, for a release to hold as `lib/stages/`.
 /// No `.wasm` stage files are shipped: `hd_native` holds the five translated
-/// stages and `lib/stages/` holds the `.native` images for the rest.
+/// stages and `lib/stages/` holds the `.native` images for the rest, and that of
+/// the program that serves host calls ([`ship_served`]).
 ///
 /// cost: a native compile of each module not held by `hd_native`, on
-/// `cli.jobs` threads, about 5 CPU seconds, plus writing the manifest.
+/// `cli.jobs` threads, about 5 CPU seconds, plus writing the manifest and a
+/// build of the serving program, 2 CPU seconds.
 #[cfg(feature = "native")]
 pub(crate) fn ship(dir: &Path) -> Result<(), String> {
     let source = stages()?;
@@ -180,7 +202,27 @@ pub(crate) fn ship(dir: &Path) -> Result<(), String> {
         .into_iter()
         .filter(|&p| !source.hash(p).is_ok_and(|h| hd_stages_native::holds(p, h)));
     hd_stages_native::write_images(source, dir, images, crate::default_jobs())?;
-    source.write_manifest(dir, &Program::RUN, env!("CARGO_PKG_VERSION"))
+    source.write_manifest(dir, &Program::RUN, env!("CARGO_PKG_VERSION"))?;
+    ship_served(dir)
+}
+
+/// `hd --serving-image DIR`: adds to the release's folder `dir`, which has the
+/// stages' images, that of the program that serves host calls
+/// (`engine/served.rs`), made by those stages and with this `hd`'s std.
+///
+/// cost: one build of a small program, 2 CPU seconds, or one look at the file.
+#[cfg(feature = "native")]
+pub(crate) fn ship_served(dir: &Path) -> Result<(), String> {
+    // The host of Windows has its own providers (`hd_host::served`).
+    #[cfg(unix)]
+    {
+        // The image's key names them.
+        install()?;
+        crate::engine::served::ship(dir)?;
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
 }
 
 /// cost: one manifest lookup, and the stage's image made once per module.
@@ -421,16 +463,13 @@ pub(crate) fn program_glue() -> Result<String, String> {
     Ok(glue)
 }
 
-/// The file of the image of `program`, of key `key`: `path`, or a file of this
-/// process alone when that cannot be written. `make` makes it now when there
-/// is none (reading and verifying `program`'s `.wasm` from `stages`), and then
-/// the old ones of its folder go ([`remove_unused`]).
+/// The file of the image of key `key`: `path`, or a file of this process alone
+/// when that cannot be written. `make` makes it now when there is none, and
+/// then the old ones of its folder go ([`remove_unused`]).
 fn published(
-    stages: &StageDir,
-    program: Program,
-    make: Make,
     key: Hash128,
     path: &Path,
+    make: impl FnOnce() -> Result<Vec<u8>, String>,
 ) -> Result<PathBuf, String> {
     if let Some(kept) = kept_image(key, path) {
         return Ok(kept);
@@ -447,7 +486,7 @@ fn published(
     if first.is_some() && crate::engine::has_stage_image(path, key) {
         return Ok(path.to_owned());
     }
-    let image = make(&stages.read(program)?, key)?;
+    let image = make()?;
     let name = path.file_name().unwrap_or_default();
     let dir = keep(|dir| crate::publish(&dir.join(name), &image))?;
     remove_unused(&dir);
@@ -663,13 +702,9 @@ mod tests {
         let opened = StageDir::open(&stages, None, "test")?;
         let hash = opened.hash(Program::Driver)?;
         let path = images_dir().join(Program::Driver.wasm_file(hash));
-        let copied = published(
-            &opened,
-            Program::Driver,
-            crate::engine::stage_image,
-            hash,
-            &path,
-        )?;
+        let copied = published(hash, &path, || {
+            crate::engine::stage_image(&opened.read(Program::Driver)?, hash)
+        })?;
         assert_ne!(copied, stages.join("driver.wasm"));
         // Replace the original stage file after verification and before Node opens it.
         std::fs::write(stages.join("driver.wasm"), b"corrupted").map_err(|e| e.to_string())?;

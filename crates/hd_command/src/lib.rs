@@ -252,6 +252,14 @@ fn dispatch_command() -> ExitCode {
             return selfhost::ship(Path::new(&dir))
                 .map_or_else(|error| fail(&error), |()| ExitCode::SUCCESS);
         }
+        #[cfg(feature = "native")]
+        Some(arg) if arg == "--serving-image" => {
+            let Some(dir) = std::env::args_os().nth(2) else {
+                return launcher::command(&[]);
+            };
+            return selfhost::ship_served(Path::new(&dir))
+                .map_or_else(|error| fail(&error), |()| ExitCode::SUCCESS);
+        }
         _ => {}
     }
     let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();

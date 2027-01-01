@@ -239,6 +239,16 @@ pub fn encode(mut native: Vec<u8>, wasm: &[u8], key: Hash128) -> Result<Vec<u8>,
     Ok(native)
 }
 
+/// Gives the whole image `image` another build-input key.
+///
+/// cost: the tail alone.
+pub fn with_key(mut image: Vec<u8>, key: Hash128) -> Result<Vec<u8>, String> {
+    parse_bytes(&image)?;
+    let tail = image.len() - TAIL;
+    image[tail..tail + 16].copy_from_slice(&key.0.to_le_bytes());
+    Ok(image)
+}
+
 /// A program image. Native images carry only the metadata needed by hd;
 /// the execution engine maps their machine code from the open file.
 #[derive(Clone, Copy)]
@@ -252,7 +262,7 @@ pub enum Image<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Native, OLD_MAGICS, encode};
+    use super::{Native, OLD_MAGICS, encode, with_key};
     use hd_base::Hash128;
 
     #[test]
@@ -261,7 +271,10 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("dir");
         let wasm = b"\0asm\x01\0\0\0";
         let key = Hash128(0x0123_4567_89ab_cdef_fedc_ba98_7654_3210);
-        let bytes = encode(vec![1, 2, 3, 4], wasm, key).expect("encode");
+        let bytes = encode(vec![1, 2, 3, 4], wasm, Hash128(7)).expect("encode");
+        let bytes = with_key(bytes, key).expect("a whole image");
+        assert_eq!(bytes, encode(vec![1, 2, 3, 4], wasm, key).expect("encode"));
+        assert!(with_key(bytes[1..20].to_vec(), key).is_err());
         let ok_path = dir.join("ok.native");
         std::fs::write(&ok_path, &bytes).expect("write");
         assert_eq!(Native::open_key(&ok_path), Ok(key));

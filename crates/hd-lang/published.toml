@@ -6,10 +6,12 @@
 
 [features]
 default = ["images"]
-# The images of the compiler's own programs, made by `build.rs`.
-images = ["dep:hd_stages_native"]
+# The images of the compiler's own programs, made by `build.rs`, which is an `hd`
+# too: the program that serves host calls is compiled with the std it installs.
+images = ["dep:hd_command", "dep:hd_stages_native"]
 
 [build-dependencies]
+hd_command = { workspace = true, features = ["dist"], optional = true }
 hd_stages_native = { workspace = true, optional = true }
 
 # `cargo install` builds with this package's profile. It is `dist`, but for

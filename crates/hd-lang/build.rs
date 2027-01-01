@@ -13,24 +13,38 @@
 //! `hd-stages.manifest` into `$HD_HOME/stages/<digest>/`, and compiles the
 //! images of the programs `hd_native` does not hold as machine code (`images`
 //! feature, added by `published.toml`). Without them the first command compiles
-//! those programs. A checkout build does not pass `DEP_HD_STAGES_DIR`, so
+//! those programs. This script then runs itself as `hd --serving-image`, which
+//! compiles the program that serves host calls with the std it installed
+//! (`hd_command/src/engine/served.rs`). A checkout build does not pass `DEP_HD_STAGES_DIR`, so
 //! editing `selfhost/` never reruns this script.
 //!
 //! cost: one byte comparison of the F std files (B bytes, now 92 and 2.3 MB)
 //! against an installed tree; on a difference one copy, O(F + B), and one
-//! rename. A rebuild of the same std writes nothing. The images take 5
+//! rename. A rebuild of the same std writes nothing. The images take 7
 //! processor seconds, or a look at each when they are there.
 
 #![allow(unexpected_cfgs, reason = "`published.toml` declares `images`")]
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 /// The manifest's name in a std tree (`hd_project::deps::stdlib::MANIFEST`).
 const MANIFEST: &str = "hd-std.manifest";
 /// The manifest's name in a stages directory (`hd_stages::MANIFEST`).
 const STAGES_MANIFEST: &str = "hd-stages.manifest";
 
-fn main() {
+fn main() -> ExitCode {
+    // Cargo gives a build script no arguments: this is `hd`, which
+    // `install_served` or a build of the program itself started.
+    #[cfg(feature = "images")]
+    if std::env::args_os().len() > 1 {
+        return hd_command::main();
+    }
+    install();
+    ExitCode::SUCCESS
+}
+
+fn install() {
     println!("cargo::rerun-if-env-changed=HD_HOME");
     println!("cargo::rerun-if-env-changed=HOME");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
@@ -57,9 +71,10 @@ fn main() {
         println!("cargo::error=no home directory for the hd std tree; set HD_HOME");
         return;
     };
-    if let Err(e) = install_stages(&home) {
+    let stages = install_stages(&home).unwrap_or_else(|e| {
         println!("cargo::error={e}");
-    }
+        None
+    });
     let dest = home.join("std").join(hash);
     // A deleted or edited tree reruns this script, even in a kept target
     // directory, so `cargo install --force hd-lang` restores it.
@@ -71,7 +86,15 @@ fn main() {
             .collect();
         place(&pairs, MANIFEST, &bytes, &dest)
     }) {
-        Ok(()) => println!("cargo::rustc-env=HD_INSTALLED_STD={}", dest.display()),
+        Ok(()) => {
+            println!("cargo::rustc-env=HD_INSTALLED_STD={}", dest.display());
+            #[cfg(feature = "images")]
+            if let Some(stages) = &stages {
+                install_served(stages, &dest);
+            }
+            #[cfg(not(feature = "images"))]
+            let _ = stages;
+        }
         Err(e) => println!(
             "cargo::error=cannot install std to {}: {e}; set HD_HOME",
             dest.display()
@@ -79,14 +102,43 @@ fn main() {
     }
 }
 
+/// Adds the image of the program that serves host calls to `stages`, whose images
+/// compile it, with the std in `std`. It has the key of the `hd` that this package
+/// builds, since both are the same build of `hd_driver`. An `hd` that finds no
+/// image of its key makes one, so a failure is no error.
+#[cfg(feature = "images")]
+fn install_served(stages: &Path, std: &Path) {
+    // The script of another profile is another build, and may hold other stages.
+    if std::env::var("PROFILE").as_deref() != Ok("release") {
+        return;
+    }
+    let cache = PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_default()).join("served-cache");
+    let made = std::env::current_exe().and_then(|hd| {
+        std::process::Command::new(hd)
+            .arg("--serving-image")
+            .arg(stages)
+            .env("HD_STD", std)
+            .env("HD_STAGES", stages)
+            .env("HD_CACHE", &cache)
+            .output()
+    });
+    let _ = std::fs::remove_dir_all(&cache);
+    let why = match made {
+        Ok(made) if made.status.success() => return,
+        Ok(made) => String::from_utf8_lossy(&made.stderr).replace('\n', " "),
+        Err(error) => error.to_string(),
+    };
+    println!("cargo::warning=the first use of a socket in a test will compile a program: {why}");
+}
+
 /// Installs the packaged stage `.wasm` modules and `hd-stages.manifest` into
 /// `$HD_HOME/stages/<digest>/`, and (when building for the host with `images`)
 /// precompiles the `.native` images of programs `hd_native` does not hold as
 /// machine code. Images are for this machine's kind, so cross-builds make none
-/// and their `hd` makes them on first use.
-fn install_stages(home: &Path) -> Result<(), String> {
+/// and their `hd` makes them on first use. Gives the folder if it has images.
+fn install_stages(home: &Path) -> Result<Option<PathBuf>, String> {
     let Some(primary) = std::env::var_os("DEP_HD_STAGES_DIR").map(PathBuf::from) else {
-        return Ok(());
+        return Ok(None);
     };
     let secondary = std::env::var_os("DEP_HD_STAGES_CODE_DIR").map(PathBuf::from);
     let manifest = std::fs::read_to_string(primary.join(STAGES_MANIFEST))
@@ -167,7 +219,7 @@ fn install_stages(home: &Path) -> Result<(), String> {
         })?;
     }
     println!("cargo::rustc-env=HD_INSTALLED_STAGES={}", dest.display());
-    Ok(())
+    Ok(prebuild.then_some(dest))
 }
 
 /// Builds the tree in a temporary sibling and renames it into place, so a
