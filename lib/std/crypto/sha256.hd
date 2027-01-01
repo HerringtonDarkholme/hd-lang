@@ -11,10 +11,10 @@
 # std.crypto.sha256: the SHA-256 hash of bytes, per FIPS 180-4
 # (spec/std/crypto.md).
 use std.crypto.{Digest}
-use std.crypto.block_internal.{BlockHash, BlockState}
+use std.crypto.block_internal.{BlockHash, BlockState, digest_of}
 use std.io.{Write, IoError}
 use std.meta.inline
-use std.crypto.words_internal.{word_be as word}
+use std.crypto.words_internal.{block_address, put_be, word_be as word}
 
 # The 32-byte SHA-256 digest of `bytes` (r-std-crypto.sha256).
 ## Returns the Sha256 digest of `bytes`.
@@ -31,7 +31,7 @@ use std.crypto.words_internal.{word_be as word}
 ## assert_equal(digest.to_hex(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
 ## ```
 pub fn sha256(bytes: &List[u8]) -> Digest:
-    Sha256::new().update(bytes).finish()
+    digest_of::[Sha256State](bytes)
 
 type State = (u32, u32, u32, u32, u32, u32, u32, u32)
 
@@ -65,15 +65,19 @@ impl BlockState for Sha256State:
     fn compress(self, bytes: &List[u8], at: usize) -> Sha256State:
         Sha256State { words: compress(self.words, bytes, at) }
 
-    fn digest(self) -> List[u8]:
-        let mut digest: List[u8] = []
+    fn digest_size() -> usize:
+        32
+
+    fn write(self, to: usize) -> void:
         let (a, b, c, d, e, f, g, h) = self.words
-        for word in [a, b, c, d, e, f, g, h]:
-            digest.push(u8(word >> 24))
-            digest.push(u8(word >> 16))
-            digest.push(u8(word >> 8))
-            digest.push(u8(word))
-        digest
+        put_be(to, a)
+        put_be(to + 4, b)
+        put_be(to + 8, c)
+        put_be(to + 12, d)
+        put_be(to + 16, e)
+        put_be(to + 20, f)
+        put_be(to + 24, g)
+        put_be(to + 28, h)
 
 # A SHA-256 computation that takes its input in pieces (r-std-crypto.sha256.decl-struct),
 # used as a box, `*mut`.
@@ -174,22 +178,23 @@ fn round(s: State, k: u32, w: u32) -> State:
 # schedule kept as sixteen locals that each round from 16 on rewrites in
 # place, and each round's constant written into its call.
 fn compress(state: State, bytes: &List[u8], at: usize) -> State:
-    let w0 = word(bytes, at + 0)
-    let w1 = word(bytes, at + 4)
-    let w2 = word(bytes, at + 8)
-    let w3 = word(bytes, at + 12)
-    let w4 = word(bytes, at + 16)
-    let w5 = word(bytes, at + 20)
-    let w6 = word(bytes, at + 24)
-    let w7 = word(bytes, at + 28)
-    let w8 = word(bytes, at + 32)
-    let w9 = word(bytes, at + 36)
-    let w10 = word(bytes, at + 40)
-    let w11 = word(bytes, at + 44)
-    let w12 = word(bytes, at + 48)
-    let w13 = word(bytes, at + 52)
-    let w14 = word(bytes, at + 56)
-    let w15 = word(bytes, at + 60)
+    block := block_address(bytes, at, 64)
+    let w0 = word(block + 0)
+    let w1 = word(block + 4)
+    let w2 = word(block + 8)
+    let w3 = word(block + 12)
+    let w4 = word(block + 16)
+    let w5 = word(block + 20)
+    let w6 = word(block + 24)
+    let w7 = word(block + 28)
+    let w8 = word(block + 32)
+    let w9 = word(block + 36)
+    let w10 = word(block + 40)
+    let w11 = word(block + 44)
+    let w12 = word(block + 48)
+    let w13 = word(block + 52)
+    let w14 = word(block + 56)
+    let w15 = word(block + 60)
     let s = state
     s = round(s, 0x428a2f98, w0)
     s = round(s, 0x71374491, w1)

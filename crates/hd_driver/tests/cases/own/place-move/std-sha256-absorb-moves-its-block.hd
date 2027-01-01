@@ -2,7 +2,7 @@
 # @build: release
 # @helper: std/crypto.block_internal/impl[S < Copy & BlockState] BlockHash[S].absorb
 # `absorb`, which every block hash shares, takes `self.block` into a
-# local (`take`), pushes to it and stores it back: the field is read
+# local (`take`), appends to it and stores it back: the field is read
 # nowhere between, and `compress` is given only a reference, so the
 # function has no retain and no release.
 use std.crypto.sha256
