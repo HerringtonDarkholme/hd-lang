@@ -45,7 +45,7 @@ fn epoll_ctl(poll: i32, operation: i32, file: i32, event: usize) -> i32:
 fn epoll_wait(poll: i32, events: usize, most: i32, milliseconds: i32) -> i32:
     panic("extern")
 
-@extern("c", fixed=1, symbol="syscall")
+@extern("c", "syscall", fixed=1)
 fn epoll_pwait2(
     number: i64,
     poll: i64,

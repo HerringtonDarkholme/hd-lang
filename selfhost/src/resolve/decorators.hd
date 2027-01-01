@@ -477,7 +477,7 @@ pub fn intrinsic_line(l: &Lower, n: usize) -> (usize, string)?:
 
 # The key of the C function that line `d` says `n` is: [`C_KEY`], its name, and
 # `/` and the number of its parameters before C's `...` if it has one. None if
-# the line is no `@extern("c")` with at most a `symbol` and a `fixed` after it.
+# the line is no `@extern("c")` with at most another name and a `fixed` after it.
 # Cost: O(the line).
 fn c_key(src: &Src, n: usize, d: usize) -> string?:
     args := src.children(arguments(src, d)?)
@@ -491,12 +491,16 @@ fn c_key(src: &Src, n: usize, d: usize) -> string?:
             if src.kind(args[k]) != ARGUMENT || literal_text(src, value)? != "c":
                 return .None
             continue
-        if src.kind(args[k]) != NAMED_ARGUMENT:
+        if k == 1 && src.kind(args[k]) == ARGUMENT:
+            symbol = literal_text(src, value)?
+        else if (
+            fixed.is_empty()
+            && src.kind(args[k]) == NAMED_ARGUMENT
+            && src.text(src.span_tokens(args[k])._0) == "fixed"
+        ):
+            fixed = "/${usize.parse(src.node_text(value)).ok()?}"
+        else:
             return .None
-        match src.text(src.span_tokens(args[k])._0):
-            "symbol" => symbol = literal_text(src, value)?
-            "fixed" => fixed = "/${usize.parse(src.node_text(value)).ok()?}"
-            _ => return .None
     .Some("$C_KEY$symbol$fixed")
 
 fn is_intrinsic(l: &Lower, n: usize) -> bool:

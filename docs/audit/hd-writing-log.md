@@ -3128,3 +3128,6 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2027-01-01 | reactor in std (#3384) | type | `for s in source` with `source: &(T?)` from `for source in &list`. | `unsatisfied-trait-bound`: a borrowed optional is not iterable | Partly | An index loop: `for s in list[at]`. | Opus 5.6 |
 | 2027-01-01 | reactor in std (#3384) | syntax | A block closure as an argument, with a comma after its body. | `syntax-error`: expected a line ending | Partly | A named function. | Opus 5.6 |
 | 2027-01-01 | reactor in std (#3384) | type | `race!(f!(), g!())` and `join!(f!(), g!())`. | `type-mismatch`: pass the cold call | Yes | `race!(f(), g())`. | Opus 5.6 |
+| 2027-01-01 | C functions in std (#3384) | syntax | `b"text\0"` for bytes. | `syntax-error` | Partly | `"text\0".to_utf8()`. | Opus 5.6 |
+| 2027-01-01 | C functions in std (#3384) | API | `char(byte)`. | `not-callable`: `char` is not a function: only numeric types convert by a constructor-style call | Yes | Compare the bytes. | Opus 5.6 |
+| 2027-01-01 | C functions in std (#3384) | ownership | `vs[0] = x` of a `let vs`. | `not-writable`: bind it with `let mut` | Yes | `let mut vs`. | Opus 5.6 |
