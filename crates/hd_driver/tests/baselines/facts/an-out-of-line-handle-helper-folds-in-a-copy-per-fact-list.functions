@@ -63,9 +63,9 @@ rt:panic#4
 rt:release_ref
 rt:panic#5
 rt:to_buf
-rt:panic#6
 rt:new/class-1
 rt:new/class-3
+rt:panic#6
 rt:panic#7
 rt:panic#8
 rt:entry_init

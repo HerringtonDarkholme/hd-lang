@@ -14,27 +14,23 @@
     call_indirect $table0 (param i32) (result i32)
     i32.const 0
     call $"impl Group.get"
-    local.set $s.0
+    local.tee $s.0
     local.set $s.1
-    block
-      block
-        local.get $s.0
-        i32.eqz
-        br_if 0
-        br 1
-      end
+    local.get $s.0
+    i32.eqz
+    if
       call $rt:panic
       unreachable
     end
+    local.tee $s.0
     local.get $s.1
-    local.get $s.0
     i32.load $heap
     call_indirect $table0 (param i32) (result i32)
-    local.get $s.1
+    local.get $s.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $s.1
+      local.get $s.0
       call $rt:release_ref
     end
   )

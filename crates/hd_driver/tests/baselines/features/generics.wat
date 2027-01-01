@@ -10,7 +10,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $use_generic (param $s.0 i32) (param $s.1 i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $out.buffer.ptr i32) (local $t1 i32) (local $t2 i32) (local $alignment i32) (local $t0 i32)
+  (func $use_generic (param $s.0 i32) (param $s.1 i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $out.buffer.capacity i32) (local $t0 i32) (local $out.buffer.ptr i32) (local $value.1 i32) (local $t1 i32)
     ;; 22 |     ident(s).len() + size(&xs) + first(xs).unwrap_or("").len() + keep(s).len()
     global.get $stack
     global.get $stack_limit
@@ -32,65 +32,55 @@
     local.set $out.buffer.ptr
     local.get $xs.len
     if (result i32)
-      i32.const 0
       local.get $xs.len
-      i32.ge_u
+      i32.const 0
+      i32.le_u
       if
         call $rt:panic'2
         unreachable
       end
       local.get $xs.buffer.ptr
       i32.load $heap
+      local.tee $out.buffer.capacity
       local.get $xs.buffer.ptr
       i32.load $heap offset=4
-      local.set $t1
-      local.tee $t2
+      local.set $value.1
+      local.tee $t1
       global.get $heap_floor
       i32.ge_u
       if
-        local.get $t2
+        local.get $t1
         call $retain
       end
-      local.get $t2
+      local.get $value.1
     else
       i32.const 0
     end
-    local.set $t2
-    block
-      block
-        local.get $t2
-        i32.eqz
-        br_if 0
-        local.get $t1
-        local.set $alignment
-        br 1
-      end
+    local.set $value.1
+    local.get $out.buffer.capacity
+    if (result i32)
+      local.get $value.1
+    else
       i32.const 16 ;; &""
-      local.set $t2
+      local.set $out.buffer.capacity
+      i32.const 0
     end
-    local.get $out.buffer.ptr
-    local.get $alignment
-    local.get $t2
+    local.set $value.1
+    local.get $out.buffer.capacity
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $out.buffer.capacity
       call $rt:release_ref
     end
+    local.get $out.buffer.ptr
+    local.get $value.1
     i32.add
-    local.set $t1
-    i32.const 4
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $alignment
+    i32.const 4
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -104,20 +94,19 @@
     i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=12
-    local.set $alignment
+    local.set $out.buffer.capacity
     local.tee $out.buffer.ptr
-    local.tee $t2
+    local.tee $value.1
     local.get $s.0
     i32.store $heap
-    local.get $t2
+    local.get $value.1
     local.get $s.1
     i32.store $heap offset=4
-    local.get $t1
-    i32.const 1
     local.get $out.buffer.ptr
-    local.get $alignment
+    local.get $out.buffer.capacity
     i32.const 1
     call $rt:release_spilled
+    i32.const 1
     i32.add
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity

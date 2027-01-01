@@ -11,6 +11,7 @@
 ## Cost: O(edges), and the depth of the loops around a block for each loop that
 ## it leaves.
 use pkg.low.func.{NO_VALUE, dominators}
+use std.cmp.min
 
 pub struct Layout:
     ## The blocks that code reaches, each after all that lead to it but for the
@@ -27,12 +28,18 @@ pub struct Layout:
     ## order.
     pub under: List[List[u32]]
     pub after: List[List[u32]]
+    ## Whether nothing goes on after the code of the block and of all that lies in it:
+    ## each way through it ends the function, or goes round a loop.
+    pub shuts: List[bool]
 
 ## The layout of the blocks that go to `next` ([`Func.next`](pkg.low.func)).
 ##
-## ruled out: a loop that code enters at two places. No lowering makes one, as
-## every loop is a loop of the source or of a helper.
-pub fn layout(next: &List[(u32, u32)]) -> Layout:
+## ruled out: a loop that code enters at two places. Only a resumed run makes one,
+## which `pkg.low.entries` leads through the loop's start before this.
+##
+## Where `at` names a block for others, it does what they do and branches to what
+## they go to, and they have no code of their own ([`Tables.at`](pkg.low.table)).
+pub fn layout(next: &List[(u32, u32)], stops: &List[bool], at: &List[u32]) -> Layout:
     n := next.len()
     let mut out = Layout {
         rank: List::filled(n, NO_VALUE),
@@ -40,29 +47,45 @@ pub fn layout(next: &List[(u32, u32)]) -> Layout:
         placed: List::filled(n, false),
         under: [for _ in 0..n => []],
         after: [for _ in 0..n => []],
+        shuts: List::filled(n, false),
     }
+    if n == 1 && next[0usize] == (NO_VALUE, NO_VALUE):
+        out.order = [0]
+        out.rank = [0]
+        out.shuts = [true]
+        return out
     order(next, &mut out)
     let (found, idom) = dominators(next)
     let mut above: List[u32] = List::filled(n, NO_VALUE)
     for k in 1..found.len():
         above[usize(found[k])] = found[usize(idom[k])]
-    # The blocks that lead to each, and how many of them go forward.
-    let mut into: List[List[u32]] = [for _ in 0..n => []]
+    # How many blocks lead forward to each.
     let mut ways: List[u32] = List::filled(n, 0)
+    let loops = false
     for b in &out.order:
         let (yes, no) = next[usize(*b)]
+        of := does(at, *b)
         for to in [yes, no]:
             if to == NO_VALUE:
                 continue
-            into[usize(to)].push(*b)
             if out.rank[usize(to)] <= out.rank[usize(*b)]:
                 out.loops[usize(to)] = true
+                loops = true
             else:
                 ways[usize(to)] += 1
-    let (inside, around, depth) = nest(&out, &into)
+                # A table branches to each of its blocks.
+                if of != NO_VALUE && does(at, to) != of:
+                    out.placed[usize(to)] = true
+    shut(next, &above, &mut out)
+    let none: List[u32] = List::filled(n, NO_VALUE)
+    let (inside, around, depth) = if loops: nest(next, &out) else: (none, [], [])
     for b in out.order.slice(1, out.order.len()):
+        of := does(at, b)
+        if of != NO_VALUE && of != b:
+            continue
+        table := does(at, above[usize(b)])
+        over := if table == NO_VALUE: above[usize(b)] else: table
         at := usize(b)
-        over := above[at]
         # The outermost loop that holds the block above and not this one.
         let left = NO_VALUE
         let (ours, theirs) = (inside[at], inside[usize(over)])
@@ -72,13 +95,41 @@ pub fn layout(next: &List[(u32, u32)]) -> Layout:
             else:
                 left = theirs
                 theirs = around[usize(theirs)]
+        many := ways[at] > 1 || out.placed[at]
+        if stops[at] && !many:
+            continue
         if left != NO_VALUE:
             out.after[usize(left)].push(b)
             out.placed[at] = true
-        else if ways[at] > 1:
+        else if many:
             out.under[usize(over)].push(b)
             out.placed[at] = true
     out
+
+# Finds the blocks that no way leaves forward, with all that they dominate: a way
+# leaves each block below the one that dominates what it leads to.
+fn shut(next: &List[(u32, u32)], above: &List[u32], out: &mut Layout) -> void:
+    # How many blocks dominate each, and the least of that among those that dominate
+    # what the ways from it, and from what it dominates, lead to.
+    let mut depth: List[u32] = List::filled(next.len(), 0)
+    for b in &out.order:
+        if above[usize(*b)] != NO_VALUE:
+            depth[usize(*b)] = depth[usize(above[usize(*b)])] + 1
+    let mut least = depth.clone()
+    for k in 0..out.order.len():
+        b := usize(out.order[out.order.len() - 1 - k])
+        let (yes, no) = next[b]
+        for to in [yes, no]:
+            if to != NO_VALUE && out.rank[usize(to)] > out.rank[b]:
+                least[b] = min(least[b], depth[usize(above[usize(to)])])
+        out.shuts[b] = least[b] == depth[b]
+        if above[b] != NO_VALUE:
+            over := usize(above[b])
+            least[over] = min(least[over], least[b])
+
+# The block that does what `b` does, if a table does.
+fn does(at: &List[u32], b: u32) -> u32:
+    at.get(usize(b)).unwrap_or(NO_VALUE)
 
 # How many loops hold what `loop_` does.
 fn deep(depth: &List[u32], loop_: u32) -> u32:
@@ -112,8 +163,15 @@ fn order(next: &List[(u32, u32)], out: &mut Layout) -> void:
 #
 # As LLVM's `LoopInfo` does: from the innermost loop out, a walk back from the
 # ways to its start, which steps over a loop that is known as one block.
-fn nest(l: &Layout, into: &List[List[u32]]) -> (List[u32], List[u32], List[u32]):
+fn nest(next: &List[(u32, u32)], l: &Layout) -> (List[u32], List[u32], List[u32]):
     n := l.rank.len()
+    # The blocks that lead to each.
+    let mut into: List[List[u32]] = [for _ in 0..n => []]
+    for b in &l.order:
+        let (yes, no) = next[usize(*b)]
+        for to in [yes, no]:
+            if to != NO_VALUE:
+                into[usize(to)].push(*b)
     let mut inside: List[u32] = List::filled(n, NO_VALUE)
     let mut around: List[u32] = List::filled(n, NO_VALUE)
     # The outermost known loop, by a path that each search shortens.
@@ -152,22 +210,42 @@ fn nest(l: &Layout, into: &List[List[u32]]) -> (List[u32], List[u32], List[u32])
 tests:
     use std.testing.assert_equal
 
+    fn laid(next: &List[(u32, u32)]) -> Layout:
+        layout(next, &[for _ in next => false], &[])
+
     it("a block that two ways lead to comes after the one that splits them"):
         # 0 -> 1, 2; 1 -> 3; 2 -> 3
-        l := layout(&[(1, 2), (3, NO_VALUE), (3, NO_VALUE), (NO_VALUE, NO_VALUE)])
+        l := laid(&[(1, 2), (3, NO_VALUE), (3, NO_VALUE), (NO_VALUE, NO_VALUE)])
         assert_equal(&l.under[0], &[3])
         assert_equal(l.placed, [false, false, false, true])
 
+    it("nothing goes on after a block whose ways all end or go round"):
+        # 0 -> 1, 2; 1 -> 3, 4; 2 -> 5, 6; 3 and 4 end; 5 -> 2; 6 -> 7, 8; 7 -> 8
+        l := laid(
+            &[
+                (1, 2),
+                (3, 4),
+                (5, 6),
+                (NO_VALUE, NO_VALUE),
+                (NO_VALUE, NO_VALUE),
+                (2, NO_VALUE),
+                (7, 8),
+                (8, NO_VALUE),
+                (NO_VALUE, NO_VALUE),
+            ],
+        )
+        assert_equal(l.shuts, [true, true, true, true, true, true, true, false, true])
+
     it("what a loop leaves to comes after the loop"):
         # 0 -> 1; 1 -> 3, 2; 2 -> 1
-        l := layout(&[(1, NO_VALUE), (3, 2), (1, NO_VALUE), (NO_VALUE, NO_VALUE)])
+        l := laid(&[(1, NO_VALUE), (3, 2), (1, NO_VALUE), (NO_VALUE, NO_VALUE)])
         assert_equal(l.loops, [false, true, false, false])
         assert_equal(&l.after[1], &[3])
         assert_equal(l.placed, [false, false, false, true])
 
     it("a way out of two loops goes after the outer one"):
         # 1 { 2 { 3 -> 2, 4 } 4 -> 1, 5; 3 leaves to 6 by 7 }
-        l := layout(
+        l := laid(
             &[
                 (1, NO_VALUE),
                 (2, NO_VALUE),
@@ -185,5 +263,5 @@ tests:
 
     it("a loop in what follows another is not in it"):
         # 1 -> 1, 2; 2 -> 2, 3
-        l := layout(&[(1, NO_VALUE), (1, 2), (2, 3), (NO_VALUE, NO_VALUE)])
+        l := laid(&[(1, NO_VALUE), (1, 2), (2, 3), (NO_VALUE, NO_VALUE)])
         assert_equal((l.after[1].clone(), l.after[2].clone()), ([2], [3]))

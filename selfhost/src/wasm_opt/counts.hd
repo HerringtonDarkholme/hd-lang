@@ -1,5 +1,5 @@
-## The rules on counts: a retain and a release that cancel, calls that do
-## nothing, and the inlined fast paths of a count.
+## The rules on counts: a retain and a release that cancel, and calls that do
+## nothing.
 use std.ops.Fn
 use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.op
@@ -252,120 +252,6 @@ pub fn drop_quiet(f: &mut Func, free: &List[u32?]) -> bool:
     origins.finish(f)
     true
 
-# A header's flag of an object whose last release the collector must see.
-let BUFFERED: u32 = 0x4000_0000
-
-fn known(i: &Ins) -> bool?:
-    match i:
-        .CallCount(c, _) if c.of == .Known => .Some(c.retain)
-        _ => .None
-
-## Inlines the fast paths of the counts on known block starts: a retain adds
-## one to the header's count unless the address is null or a static object of
-## count 0, and a release that leaves a count above zero takes one off. A
-## last count, an unbuffered object that takes part in cycle collection, or a
-## release while the collector traces (`env.tracing`) still calls the helper,
-## which does all the rest. `acyclic` drops the two collector tests, as no
-## object takes part. Gives whether anything changed.
-pub fn inline(f: &mut Func, env: &Env, acyclic: bool) -> bool:
-    let any = false
-    for i in &f.body:
-        any = any || known(i).is_some()
-    if !any || (!acyclic && env.tracing == NONE):
-        return false
-    wide := f.memory64
-    let ptr: u8 = if wide: 1 else: 0
-    t := new_local(f, ptr)
-    b := new_local(f, ptr)
-    c := new_local(f, 0)
-    load := fn(offset: u64) -> Ins: .Op(mem(op.I32_LOAD, offset, 2, 0))
-    let store: Ins = .Op(mem(op.I32_STORE, 0, 2, 0))
-    let tracing: Ins = .GlobalGet(env.tracing)
-    # The header's address in `b` and its count in `c` and on the stack, out
-    # of the enclosing block for null.
-    header := [
-        set(t),
-        ins(op.BLOCK),
-        get(t),
-        ins(if wide: op.I64_EQZ else: op.I32_EQZ),
-        ins1(op.BR_IF, 0),
-        get(t),
-        if wide: i64c(8) else: i32c(8),
-        ins(if wide: op.I64_SUB else: op.I32_SUB),
-        tee(b),
-        load(0),
-        tee(c),
-    ]
-    let mut origins = remap(f)
-    body := take_body(f)
-    let mut out: List[Ins] = List::with_capacity(body.len() + 8)
-    for at in 0..body.len():
-        let .Some(retain) = known(&body[at]) else:
-            out.push(body[at])
-            origins.copy(at, at + 1)
-            continue
-        start := out.len()
-        out.extend(header.clone())
-        if retain:
-            out.extend([ins(op.I32_EQZ), ins1(op.BR_IF, 0)])
-        else:
-            out.extend([i32c(1), ins(op.I32_GT_U)])
-            if !acyclic:
-                out.extend([tracing, ins(op.I32_EQZ), ins(op.I32_AND)])
-                # Only high bits 10 need candidate registration; 11 is
-                # already buffered, and 00 and 01 are noncyclic.
-                out.extend(
-                    [
-                        get(b),
-                        load(4),
-                        i32c((0u32).wrapping_sub(BUFFERED)),
-                        ins(op.I32_GE_S),
-                        ins(op.I32_AND),
-                    ],
-                )
-            out.push(ins(op.IF))
-        out.extend([get(b), get(c), i32c(1), ins(if retain: op.I32_ADD else: op.I32_SUB)])
-        origin := origins.first(at, at + 1)
-        origins.repeat(origin, out.len() - start)
-        # The store carries the count's note, marked as inlined.
-        origins.repeat(inlined(f, origin), 1)
-        out.push(store)
-        let after = out.len()
-        if !retain:
-            # A count of 0 is a static object's, except while the collector
-            # traces: a gray object's count may have reached 0, and `visit`
-            # must still see the reference.
-            out.extend([ins(op.ELSE), get(c)])
-            if !acyclic:
-                out.extend([tracing, ins(op.I32_OR)])
-            out.extend([ins(op.IF), get(t), body[at], ins(op.END), ins(op.END)])
-        out.push(ins(op.END))
-        origins.repeat(origin, out.len() - after)
-    f.body = out
-    origins.finish(f)
-    true
-
-# The origin of the code that does the count noted at `origin` in place.
-fn inlined(f: &mut Func, origin: u32?) -> u32?:
-    let .Some(at) = origin else:
-        return origin
-    let .Some(base) = f.count_origin_base else:
-        return origin
-    if at < base || usize(at - base) >= f.count_origins.len():
-        return origin
-    note := f.count_origins[at - base].clone()
-    f.count_origins.push(
-        CountOrigin {
-            origin: note.origin,
-            site: note.site,
-            action: note.action,
-            subject: note.subject,
-            reason: note.reason,
-            inlined: true,
-        },
-    )
-    .Some(base + u32(f.count_origins.len()) - 1)
-
 tests:
     use pkg.low.func.Func as Code
     use pkg.low.stored.closed
@@ -419,16 +305,6 @@ tests:
         let mut f = case(1, 0, "get 0; call 1; get 0; call 2; get 0; call 3")
         assert(drop_quiet(&mut f, &free))
         assert_equal(text(&f), "get 0; Drop; get 0; call 2; get 0; call 3")
-
-    it("an inlined release still calls the helper for the last count"):
-        let mut f = case(1, 0, "get 0; release 4")
-        assert(inline(&mut f, &Env { tracing: 0 }, true))
-        assert_equal(
-            text(&f),
-            "get 0; set 1; Block; get 1; I32Eqz; BrIf 0; get 1; i32 8; I32Sub; tee 2; I32Load 0 2 0; tee 3; i32 1; I32GtU; If; get 2; get 3; i32 1; I32Sub; I32Store 0 2 0; Else; get 3; If; get 1; release 4; End; End; End",
-        )
-        let mut g = case(1, 0, "get 0; release 4")
-        assert(!inline(&mut g, &Env {}, false))
 
     # An init that has 7, and stores it if `stores`.
     fn init(stores: bool) -> Func:

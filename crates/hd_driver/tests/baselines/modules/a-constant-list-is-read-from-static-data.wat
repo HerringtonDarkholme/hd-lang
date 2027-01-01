@@ -17,10 +17,10 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $third (result i32)
     ;; 11 |     squares[2]
-    i32.const 2
     i32.const 16 ;; &squares
     i32.load $heap offset=8
-    i32.ge_u
+    i32.const 2
+    i32.le_u
     if
       call $rt:panic
       unreachable

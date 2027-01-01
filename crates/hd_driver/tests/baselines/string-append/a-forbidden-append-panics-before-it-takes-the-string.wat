@@ -3,44 +3,38 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "str_append" (func $str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $grow (param $page i32) (param $text i32) (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
-    block
-      ;; ...
+  (func $grow (param $page i32) (param $text i32) (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
+    ;; ...
     ;; 12 |     page.text += "!"
-      local.get $page
-      i32.load $heap
-      local.get $page
-      i32.load $heap offset=4
-      local.set $t0
-      local.get $page
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t0
-      i32.const 546 ;; &"!"
-      i32.const 1
-      call $str_append
-      local.set $t0
-      local.set $t1
-      local.get $page
-      i32.load $heap
-      local.set $t2
-      local.get $page
-      i32.load $heap offset=4
-      local.set $t2
-      local.get $page
-      local.get $t1
-      i32.store $heap
-      local.get $page
-      local.get $t0
-      i32.store $heap offset=4
-      ;; ...
+    local.get $page
+    i32.load $heap
+    local.set $t0
+    local.get $page
+    i32.load $heap offset=4
+    local.set $t1
+    local.get $page
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    if
+      call $rt:panic
+      unreachable
     end
+    local.get $t0
+    local.get $t1
+    i32.const 546 ;; &"!"
+    i32.const 1
+    call $str_append
+    local.set $t1
+    local.set $t0
+    local.get $page
+    local.get $t0
+    i32.store $heap
+    local.get $page
+    local.get $t1
+    i32.store $heap offset=4
+    ;; ...
   )
 )

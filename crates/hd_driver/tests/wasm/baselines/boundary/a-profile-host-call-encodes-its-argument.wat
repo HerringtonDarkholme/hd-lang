@@ -54,7 +54,7 @@
     i64.xor
     call $rt:leb_put
   )
-  (func $rt:dec'1 (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t6 i32) (local $t1 i64) (local $t4 i32) (local $t5 i32)
+  (func $rt:dec'1 (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t4 i32) (local $t5 i32)
     ;; (no span)
     local.get $t0
     call $rt:leb_get
@@ -68,14 +68,13 @@
     end
     local.get $t1
     i32.wrap_i64
-    local.set $t2
+    local.tee $t2
     memory.size $buf
     i32.const 16
     i32.shl
     local.get $t0
     i32.sub
-    local.get $t2
-    i32.lt_u
+    i32.gt_u
     if
       call $rt:panic'1
       unreachable
@@ -107,9 +106,7 @@
       local.get $t4
       i32.const 8
       i32.add
-      local.tee $t6
-      local.set $t3
-      local.get $t6
+      local.tee $t3
       local.get $t0
       local.get $t2
       call $rt:memory_copy/1/0

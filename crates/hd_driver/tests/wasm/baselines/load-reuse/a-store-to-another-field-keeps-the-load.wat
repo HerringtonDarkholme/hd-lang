@@ -2,13 +2,13 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $same (param $p i32) (result i64) (local $x i64)
-    ;; 18 |     p.a = x + 1
-    local.get $p
     ;; 17 |     x := p.a
     local.get $p
     i64.load $heap
-    local.tee $x
+    local.set $x
     ;; 18 |     p.a = x + 1
+    local.get $p
+    local.get $x
     i64.const 1
     i64.add
     i64.store $heap
@@ -24,13 +24,11 @@
     i64.load $heap
     local.set $x
     ;; 37 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i64.lt_s
+      if
     ;; 38 |         p.a = p.a + x
         local.get $p
         local.get $p
@@ -44,10 +42,10 @@
         i64.add
         local.set $i
     ;; 37 |     while i < n:
-        br 0
+        br 1
+    ;; 35 |     x := p.a
       end
     end
-    ;; 40 |     x
     local.get $x
   )
   (func $two (param $p i32) (param $q i32) (result i64) (local $x i64)
@@ -65,20 +63,18 @@
     local.get $x
     i64.add
   )
-  (func $loop_apart (param $p i32) (param $n i64) (result i64) (local $t0 i64) (local $x i64) (local $i i64)
+  (func $loop_apart (param $p i32) (param $n i64) (result i64) (local $x i64) (local $i i64) (local $t0 i64)
     ;; 27 |     x := p.a
     local.get $p
     i64.load $heap
-    local.tee $t0
-    local.set $x
+    local.tee $x
     ;; 29 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    local.set $t0
+    loop
+      local.get $i
+      local.get $n
+      i64.lt_s
+      if
     ;; 30 |         p.b += p.a
         local.get $p
         local.get $p
@@ -92,27 +88,26 @@
         i64.add
         local.set $i
     ;; 29 |     while i < n:
-        br 0
+        br 1
+    ;; 27 |     x := p.a
       end
     end
-    ;; 32 |     x
     local.get $x
   )
-  (func $apart (param $p i32) (result i64) (local $t0 i64) (local $x i64)
-    ;; 13 |     p.b = x + 1
-    local.get $p
+  (func $apart (param $p i32) (result i64) (local $t0 i64)
     ;; 12 |     x := p.a
     local.get $p
     i64.load $heap
-    local.tee $t0
-    local.tee $x
+    local.set $t0
     ;; 13 |     p.b = x + 1
+    local.get $p
+    local.get $t0
     i64.const 1
     i64.add
     i64.store $heap offset=8
     ;; 14 |     p.a + x
     local.get $t0
-    local.get $x
+    local.get $t0
     i64.add
   )
 )

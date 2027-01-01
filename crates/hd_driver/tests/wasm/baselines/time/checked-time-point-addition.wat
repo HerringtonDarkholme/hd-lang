@@ -3,7 +3,7 @@
   ;; @helper std/time/checked_point_add: inlined or removed by this build
   (import "fixture" "impl Timestamp.checked_add" (func $"impl Timestamp.checked_add" (param i64 i32 i64) (result i32 i64 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (func $advance (param $point.seconds i64) (param $point.nanos i32) (param $duration i64) (result i64 i32) (local $t0 i32)
+  (func $advance (param $point.seconds i64) (param $point.nanos i32) (param $duration i64) (result i64 i32)
     ;; 8 |     point + duration
     local.get $point.seconds
     local.get $point.nanos
@@ -11,19 +11,12 @@
     call $"impl Timestamp.checked_add"
     local.set $point.nanos
     local.set $point.seconds
-    local.set $t0
-    block
-      block
-        local.get $t0
-        i32.eqz
-        br_if 0
-        local.get $point.seconds
-        local.get $point.nanos
-        return
-      end
+    i32.eqz
+    if
       call $rt:panic
       unreachable
     end
-    unreachable
+    local.get $point.seconds
+    local.get $point.nanos
   )
 )

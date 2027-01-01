@@ -5,138 +5,136 @@
   ;; @helper std/iter/impl[U < Clone, 'a] CloneItem[U] for &'a U.cloned_item: inlined or removed by this build
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[i32]" (func $"impl[T < Clone] List[T] #2.cloned[i32]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $cloned_last (param $source i32) (result i32 i32 i32 i32 i32) (local $cursor.source.source.front i32)
+  (func $cloned_last (param $source i32) (result i32 i32 i32 i32 i32) (local $cursor.source.source.remaining i32) (local $t2 i32) (local $t3 i32) (local $t1 i32) (local $t0 i32) (local $t4 i32)
     ;; 33 |     let mut cursor = source.iter().cloned().rev()
     local.get $source
-    i32.load $heap
-    local.get $source
     i32.load $heap offset=8
+    local.tee $cursor.source.source.remaining
+    local.get $source
+    i32.load $heap
     local.set $source
-    local.set $cursor.source.source.front
     ;; 34 |     cursor.next()
-    block
-      local.get $source
-      i32.eqz
-      br_if 0
-      local.get $source
+    i32.eqz
+    if
+    else
+      local.get $cursor.source.source.remaining
       i32.const 1
       i32.sub
-      local.set $source
-      local.get $cursor.source.source.front
+      local.set $cursor.source.source.remaining
       local.get $source
+      local.get $cursor.source.source.remaining
       i32.const 16
       i32.mul
       i32.add
-      local.set $source
-      i32.const 1
-      local.get $source
       call $"impl Clone for Token.clone"
-      return
+      local.set $cursor.source.source.remaining
+      local.set $t0
+      local.set $t1
+      i32.const 1
+      local.set $t2
+      local.set $t3
+      local.get $cursor.source.source.remaining
+      local.set $t4
+    ;; 33 |     let mut cursor = source.iter().cloned().rev()
     end
-    i32.const 0
-    i32.const 0
-    i32.const 0
-    i32.const 0
-    i32.const 0
+    local.get $t2
+    local.get $t3
+    local.get $t1
+    local.get $t0
+    local.get $t4
   )
-  (func $copied_last (param $source i32) (result i32 i32) (local $cursor.source.source.front i32)
+  (func $copied_last (param $source i32) (result i32 i32) (local $cursor.source.source.remaining i32) (local $t0 i32) (local $t1 i32)
     ;; 29 |     let mut cursor = source.iter().copied().rev()
     local.get $source
-    i32.load $heap
-    local.get $source
     i32.load $heap offset=8
+    local.set $cursor.source.source.remaining
+    local.get $source
+    i32.load $heap
     local.set $source
-    local.set $cursor.source.source.front
     ;; 30 |     cursor.next()
-    block
-      local.get $source
-      i32.eqz
-      br_if 0
-      local.get $source
+    local.get $cursor.source.source.remaining
+    i32.eqz
+    if
+    else
+      local.get $cursor.source.source.remaining
       i32.const 1
       i32.sub
-      local.set $source
-      local.get $cursor.source.source.front
+      local.set $cursor.source.source.remaining
       local.get $source
+      local.get $cursor.source.source.remaining
       i32.const 4
       i32.mul
       i32.add
-      local.set $source
-      i32.const 1
-      local.get $source
       i32.load $heap
-      return
+      i32.const 1
+      local.set $t0
+      local.set $t1
+    ;; 29 |     let mut cursor = source.iter().copied().rev()
     end
-    i32.const 0
-    i32.const 0
+    local.get $t0
+    local.get $t1
   )
-  (func $copied_first (param $source i32) (result i32 i32) (local $cursor.source.front i32)
+  (func $copied_first (param $source i32) (result i32 i32) (local $cursor.source.front i32) (local $t0 i32) (local $t1 i32)
     ;; 21 |     let mut cursor = source.iter().copied()
     local.get $source
     i32.load $heap
+    local.set $cursor.source.front
     local.get $source
     i32.load $heap offset=8
-    local.set $source
-    local.set $cursor.source.front
     ;; 22 |     cursor.next()
-    block
-      block
-        block
-          local.get $source
-          i32.eqz
-          br_if 2
-          br 1
-        end
-      end
+    i32.eqz
+    if
+    else
       i32.const 1
+      local.set $t0
       local.get $cursor.source.front
       i32.load $heap
-      return
+      local.set $t1
+    ;; 21 |     let mut cursor = source.iter().copied()
     end
-    i32.const 0
-    i32.const 0
+    local.get $t0
+    local.get $t1
   )
-  (func $cloned_first (param $source i32) (result i32 i32 i32 i32 i32) (local $cursor.source.front i32)
+  (func $cloned_first (param $source i32) (result i32 i32 i32 i32 i32) (local $cursor.source.front'1 i32) (local $t2 i32) (local $t3 i32) (local $t1 i32) (local $t0 i32) (local $cursor.source.front'2 i32)
     ;; 25 |     let mut cursor = source.iter().cloned()
     local.get $source
     i32.load $heap
+    local.set $cursor.source.front'1
     local.get $source
     i32.load $heap offset=8
-    local.set $source
-    local.set $cursor.source.front
     ;; 26 |     cursor.next()
-    block
-      block
-        block
-          local.get $source
-          i32.eqz
-          br_if 2
-          br 1
-        end
-      end
-      i32.const 1
-      local.get $cursor.source.front
+    i32.eqz
+    if
+    else
+      local.get $cursor.source.front'1
       call $"impl Clone for Token.clone"
-      return
+      local.set $cursor.source.front'2
+      local.set $t0
+      local.set $t1
+      i32.const 1
+      local.set $t2
+      local.set $t3
+    ;; 25 |     let mut cursor = source.iter().cloned()
     end
-    i32.const 0
-    i32.const 0
-    i32.const 0
-    i32.const 0
-    i32.const 0
+    local.get $t2
+    local.get $t3
+    local.get $t1
+    local.get $t0
+    local.get $cursor.source.front'2
   )
-  (func $"impl Clone for Token.clone" (param $self i32) (result i32 i32 i32 i32)
+  (func $"impl Clone for Token.clone" (param $self i32) (result i32 i32 i32 i32) (local $t0 i32)
     ;; 18 |         Token { value: self.value + 1, owner: self.owner.clone() }
+    local.get $self
+    i32.const 4
+    i32.add
+    local.set $t0
     local.get $self
     i32.load $heap
     i32.const 1
     i32.add
-    local.get $self
-    i32.const 4
-    i32.add
-    local.tee $self
+    local.get $t0
     i32.const 0
-    local.get $self
+    local.get $t0
     i32.load $heap offset=8
     call $"impl[T < Clone] List[T] #2.cloned[i32]"
   )

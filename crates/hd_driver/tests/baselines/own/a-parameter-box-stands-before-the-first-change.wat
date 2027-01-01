@@ -7,82 +7,83 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 11 funcref))
-  (func $escaping (param $size i32) (param $t0 i32) (param $t1 i32) (result i32) (local $items i32)
+  (func $escaping (param $items.buffer.ptr i32) (param $items.buffer.capacity i32) (param $items.len i32) (result i32) (local $read.1 i32)
     ;; 25 |     read := fn() -> usize: items.len()
     i32.const 32
     i32.const 1
     call $rt:new/class-3
-    local.tee $items
-    local.get $size
+    local.tee $read.1
+    local.get $items.buffer.ptr
     i32.store $heap
-    local.get $items
-    local.get $t0
+    local.get $read.1
+    local.get $items.buffer.capacity
     i32.store $heap offset=4
-    local.get $items
-    local.get $t1
+    local.get $read.1
+    local.get $items.len
     i32.store $heap offset=8
-    local.get $items
+    local.get $read.1
     i32.const 1
     i32.store $heap offset=12
-    local.get $items
+    local.get $read.1
     i32.const 1
     i32.store $heap offset=16
-    local.get $items
+    local.get $read.1
     i32.const 1
     i32.store $heap offset=20
-    local.get $items
+    local.get $read.1
     i32.const 1
     i32.store $heap offset=24
-    local.get $items
+    local.get $read.1
     i32.const 1
     i32.store $heap offset=28
-    local.get $items
+    local.get $read.1
     if
-      local.get $items
+      local.get $read.1
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $items
+        local.get $read.1
         call $retain_known
       end
     end
+    local.get $read.1
+    local.set $items.buffer.ptr
     ;; 26 |     items.push(91)
-    local.get $items
+    local.get $read.1
     i32.load $heap offset=8
-    local.set $size
-    local.get $items
+    local.tee $items.buffer.capacity
+    local.get $read.1
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
-      local.get $items
+      local.get $read.1
       i32.const 4
       call_indirect $table0 (param i32)
     end
-    local.get $items
+    local.get $read.1
     i32.load $heap
-    local.get $size
+    local.get $items.buffer.capacity
     i32.const 4
     i32.mul
     i32.add
     i32.const 91
     i32.store $heap
-    local.get $items
-    local.get $size
+    local.get $read.1
+    local.get $items.buffer.capacity
     i32.const 1
     i32.add
     i32.store $heap offset=8
-    local.get $items
+    local.get $read.1
     if
-      local.get $items
+      local.get $read.1
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $items
+        local.get $read.1
         call $rt:release_known
       end
     end
@@ -90,13 +91,14 @@
     i32.const 8
     i32.const -2147450878
     call $rt:new/class-1
-    local.tee $size
+    local.tee $items.buffer.capacity
     i32.const 5
     i32.store $heap
-    local.get $size
-    local.get $items
+    local.get $items.buffer.capacity
+    local.get $items.buffer.ptr
     i32.store $heap offset=4
-    local.get $size
+    ;; 25 |     read := fn() -> usize: items.len()
+    local.get $items.buffer.capacity
   )
   (func $escaping#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 25 |     read := fn() -> usize: items.len()

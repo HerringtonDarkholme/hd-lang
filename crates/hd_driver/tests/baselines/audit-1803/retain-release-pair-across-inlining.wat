@@ -4,89 +4,92 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $at i32) (local $t0 i32) (local $remaining i64) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $result.0 i32) (local $result.1 i32) (local $at i32) (local $remaining i64)
     ;; 17 |     println("${twice("ab" + "c")}")
     i32.const 3
     i32.const 0
     call $rt:new
-    local.tee $at
-    local.tee $t0
+    local.tee $result.1
     i32.const 25185
     i32.store16 $heap align=1
-    local.get $t0
+    local.get $result.1
     i32.const 99
     i32.store8 $heap offset=2
-    local.get $at
+    local.get $result.1
     i32.const 3
     call $twice
-    local.get $at
-    global.get $heap_floor
-    i32.ge_u
+    local.get $result.1
     if
-      local.get $at
-      call $rt:release_known
+      local.get $result.1
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $result.1
+        call $rt:release_known
+      end
     end
     i64.extend_i32_u
     local.tee $remaining
     call $unsigned_width
     local.tee $at
-    local.tee $t0
+    local.tee $result.1
     i32.const 16
-    local.set $t1
+    local.set $result.0
     if
-      local.get $t0
+      local.get $result.1
       i32.const 0
       call $rt:new
-      local.set $t1
+      local.set $result.0
     end
-    local.get $t1
+    local.get $result.0
     local.get $at
     i32.add
     local.set $at
-    block
-      loop
-        local.get $at
-        i32.const 1
-        i32.sub
-        local.tee $at
-        local.get $remaining
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $remaining
-        i64.const 10
-        i64.div_u
-        local.tee $remaining
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    loop
+      local.get $at
+      i32.const 1
+      i32.sub
+      local.tee $at
+      local.get $remaining
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $remaining
+      i64.const 10
+      i64.div_u
+      local.tee $remaining
+      i64.const 0
+      i64.ne
+      br_if 0
     end
-    local.get $t1
-    local.get $t0
+    local.get $result.0
+    local.get $result.1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t1
-    global.get $heap_floor
-    i32.ge_u
+    local.get $result.0
     if
-      local.get $t1
-      call $rt:release_known
+      local.get $result.0
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $result.0
+        call $rt:release_known
+      end
     end
   )
   (func $twice (param $s.0 i32) (param $s.1 i32) (result i32)
-    ;; 13 |     t := id(s)
-    local.get $s.1
-    local.get $s.1
     ;; 14 |     t.len() + t.len()
+    local.get $s.1
+    local.get $s.1
     i32.add
   )
   (func $id (param $s.0 i32) (param $s.1 i32) (result i32 i32)

@@ -4,12 +4,12 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $bump (param $items i32) (param $index i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value.quantity i64) (local $t3 i32)
+  (func $bump (param $items i32) (param $index i32) (local $previous.revision i32) (local $value.batches i32) (local $value.sku i32) (local $value.depots i32) (local $value.quantity i64) (local $value.revision i32)
     ;; 17 |     previous := items[index]
-    local.get $index
     local.get $items
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $index
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -20,63 +20,62 @@
     i32.const 24
     i32.mul
     i32.add
-    local.tee $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i64.load $heap
-    local.get $t0
+    local.tee $previous.revision
     i32.load $heap offset=16
-    local.get $t0
+    local.tee $value.batches
+    local.get $previous.revision
     i32.load $heap offset=20
-    local.set $t1
-    local.get $t0
+    local.set $value.sku
+    local.get $previous.revision
+    i32.load $heap offset=8
+    local.set $value.depots
+    local.get $previous.revision
+    i64.load $heap
+    local.set $value.quantity
+    local.get $previous.revision
     i32.load $heap offset=12
-    local.set $t0
+    local.set $previous.revision
     ;; 18 |     items[index] = Item { ...previous, revision: previous.revision + 1 }
-    local.tee $t2
+    local.tee $value.revision
     if
-      local.get $t2
+      local.get $value.revision
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t2
+        local.get $value.revision
         call $retain_known
       end
     end
-    ;; 17 |     previous := items[index]
-    local.get $t1
-    ;; 18 |     items[index] = Item { ...previous, revision: previous.revision + 1 }
+    local.get $value.sku
     if
-      local.get $t1
+      local.get $value.sku
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t1
+        local.get $value.sku
         call $retain_known
       end
     end
-    ;; 17 |     previous := items[index]
-    local.get $t0
-    ;; 18 |     items[index] = Item { ...previous, revision: previous.revision + 1 }
+    local.get $value.sku
+    local.get $previous.revision
     i32.const 1
     i32.add
-    local.set $t0
-    local.set $value.quantity
+    local.set $value.revision
     local.get $items
     i32.load $heap
     local.get $index
     i32.const 24
     i32.mul
     i32.add
-    local.tee $t3
+    local.tee $previous.revision
     i32.load $heap offset=16
-    local.get $t3
+    local.get $previous.revision
     i32.load $heap offset=20
-    local.set $t3
+    local.set $previous.revision
     call $rt:release_known
-    local.get $t3
+    local.get $previous.revision
     call $rt:release_known
     local.get $items
     i32.load $heap
@@ -84,24 +83,24 @@
     i32.const 24
     i32.mul
     i32.add
-    local.set $items
-    local.set $index
-    local.get $items
-    local.get $index
+    local.set $previous.revision
+    local.get $value.depots
+    local.set $value.sku
+    local.set $value.depots
+    local.get $previous.revision
+    local.get $value.revision
+    local.get $previous.revision
+    local.get $value.sku
     i32.store $heap offset=8
-    local.get $items
+    local.get $previous.revision
     local.get $value.quantity
     i64.store $heap
-    local.get $items
-    local.get $t2
+    local.get $previous.revision
+    local.get $value.batches
     i32.store $heap offset=16
-    local.get $items
-    ;; 17 |     previous := items[index]
-    local.get $t1
-    ;; 18 |     items[index] = Item { ...previous, revision: previous.revision + 1 }
+    local.get $previous.revision
+    local.get $value.depots
     i32.store $heap offset=20
-    local.get $items
-    local.get $t0
     i32.store $heap offset=12
   )
 )

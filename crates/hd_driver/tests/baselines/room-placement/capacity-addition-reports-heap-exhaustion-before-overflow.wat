@@ -4,9 +4,7 @@
   (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
   (func $main
     ;; 6 |     _ := collection_capacity_sum(~usize(0), 1)
-    i32.const 0
     i32.const -1
-    i32.xor
     i32.const 1
     call $collection_capacity_sum
     drop
@@ -17,9 +15,7 @@
   (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
   (func $main
     ;; 6 |     _ := collection_capacity_sum(~usize(0), 1)
-    i32.const 0
     i32.const -1
-    i32.xor
     i32.const 1
     call $collection_capacity_sum
     drop
@@ -30,9 +26,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (func $main
     ;; 6 |     _ := collection_capacity_sum(~usize(0), 1)
-    block
-      call $rt:panic
-      unreachable
-    end
+    call $rt:panic
+    unreachable
   )
 )

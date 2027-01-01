@@ -27,19 +27,19 @@ fn count_later!(n: i64, wait: Suspend[void]) -> void $ Meter:
 > app/main/count_later
 >   release Suspend[()] (last use)
 >   release Suspend[()] (last use)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
 > app/main/count_later
 >   release Suspend[()] (cancelled)
 >   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/count_later
 >   retain counted reference (stored)
-> app/main/count_later
->   retain counted reference (stored)
         $.use(Meter).record(i)
         wait!()
 >   retain Suspend[()] (conservative: copy read)
->   retain counted reference (stored)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release Suspend[()] (cancelled)
 >   release Suspend[()] (last use)

@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe (result i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t8 i32) (local $t0 i32)
+  (func $probe (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t1 i64)
     ;; 18 |     read(&source(7)[&"key"])
     global.get $stack
     global.get $stack_limit
@@ -24,67 +24,54 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 7
-      call $source
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.set $t4
-      local.set $t5
-      local.set $t6
-      local.set $t7
-      local.get $t0
-      i64.const 0
-      i64.store $heap
+    i32.const 7
+    call $source
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.set $t4
+    local.set $t5
+    local.set $t6
+    local.set $t7
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t7
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t6
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $t4
+    i32.store $heap offset=28
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=36
+    local.get $t0
+    local.get $t1
+    i64.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 616 ;; &bytes[8]
+    call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, u32]"
+    call $read
+    local.set $t2
+    i32.const 1
+    if
       local.get $t0
       i32.const 8
       i32.add
-      local.tee $t8
-      local.get $t7
-      i32.store $heap
-      local.get $t8
-      local.get $t6
-      i32.store $heap offset=4
-      local.get $t8
-      local.get $t5
-      i32.store $heap offset=16
-      local.get $t8
-      local.get $t4
-      i32.store $heap offset=20
-      local.get $t8
-      local.get $t3
-      i32.store $heap offset=24
-      local.get $t8
-      local.get $t2
-      i32.store $heap offset=28
-      local.get $t8
-      local.get $t1
-      i64.store $heap offset=8
-      local.get $t8
-      i32.const 616 ;; &bytes[8]
-      call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, u32]"
-      local.set $t2
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t3
-      local.get $t2
-      call $read
-      local.set $t3
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t2
-      local.get $t8
-      if
-        local.get $t8
-        call $"release_value[Map[string, u32]]"
-      end
-      i32.const 0
-      local.set $t8
+      call $"release_value[Map[string, u32]]"
     end
-    local.get $t3
+    local.get $t2
     local.get $t0
     i32.const 40
     i32.add

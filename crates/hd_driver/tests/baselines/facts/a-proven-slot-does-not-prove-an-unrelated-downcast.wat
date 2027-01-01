@@ -2,36 +2,24 @@
 == @build: v8 release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl Facts.find[i64]" (func $"impl Facts.find[i64]" (param i32) (result i32 i64)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 129))
-  (func $read'1 (param $t0 i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $value i64)
+  (func $read'1 (param $facts i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $value i64)
+    ;; ...
     ;; 10 |     value := facts.find::[i64]().unwrap()
-    i32.const 0
-    local.get $t0
     i32.load $heap offset=8
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic'1
       unreachable
     end
-    i32.const 1
-    local.get $t0
+    ;; ...
     i32.load $heap
     i32.load $heap
     i64.load $heap
     local.set $value
-    local.set $t0
-    block
-      block
-        local.get $t0
-        i32.eqz
-        br_if 0
-        br 1
-      end
-      call $rt:panic'2
-      unreachable
-    end
     ;; ...
   )
   (func $read'2 (param $facts i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $value i64)
@@ -39,14 +27,8 @@
     local.get $facts
     call $"impl Facts.find[i64]"
     local.set $value
-    local.set $facts
-    block
-      block
-        local.get $facts
-        i32.eqz
-        br_if 0
-        br 1
-      end
+    i32.eqz
+    if
       call $rt:panic'2
       unreachable
     end
@@ -56,36 +38,24 @@
 == @build: v8 release checked
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl Facts.find[i64]" (func $"impl Facts.find[i64]" (param i32) (result i32 i64)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 129))
-  (func $read'1 (param $t0 i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $value i64)
+  (func $read'1 (param $facts i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $value i64)
+    ;; ...
     ;; 10 |     value := facts.find::[i64]().unwrap()
-    i32.const 0
-    local.get $t0
     i32.load $heap offset=8
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic'1
       unreachable
     end
-    i32.const 1
-    local.get $t0
+    ;; ...
     i32.load $heap
     i32.load $heap
     i64.load $heap
     local.set $value
-    local.set $t0
-    block
-      block
-        local.get $t0
-        i32.eqz
-        br_if 0
-        br 1
-      end
-      call $rt:panic'2
-      unreachable
-    end
     ;; ...
   )
   (func $read'2 (param $facts i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $value i64)
@@ -93,14 +63,8 @@
     local.get $facts
     call $"impl Facts.find[i64]"
     local.set $value
-    local.set $facts
-    block
-      block
-        local.get $facts
-        i32.eqz
-        br_if 0
-        br 1
-      end
+    i32.eqz
+    if
       call $rt:panic'2
       unreachable
     end

@@ -5,13 +5,11 @@
   (func $direct_pointer_reference (param $header i32) (param $pointers i32) (param $n i32) (result i32) (local $i i32) (local $total i32)
     ;; ...
     ;; 20 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i32.lt_u
+      if
     ;; 21 |         raw.offset(i).write(i)
         local.get $pointers
         local.get $i
@@ -29,9 +27,8 @@
     ;; 23 |             panic_with("index", "index")
           call $rt:panic
           unreachable
-    ;; 22 |         if i >= header.length:
-        end
     ;; 24 |         total = total + i
+        end
         local.get $total
         local.get $i
         i32.add
@@ -42,7 +39,7 @@
         i32.add
         local.set $i
     ;; 20 |     while i < n:
-        br 0
+        br 1
       end
     end
     ;; ...

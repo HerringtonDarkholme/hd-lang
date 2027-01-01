@@ -9,63 +9,58 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $stepped_inside (param $n i32) (result i32) (local $alignment i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $t0 i32) (local $k i32) (local $xs i32) (local $s i32) (local $t4 i32) (local $value i32) (local $t1 i32) (local $t2 i32) (local $t3 v128)
+  (func $stepped_inside (param $n i32) (result i32) (local $t1 i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $k i32) (local $s i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 v128) (local $t6 v128)
     ;; 42 |     let mut xs: List[usize] = []
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 8
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 8
+    i32.const 16
     i32.sub
-    local.tee $xs
+    local.tee $t0
     global.set $stack
     i32.const 4
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
+    local.set $xs.buffer.ptr
     i32.const 1
-    local.set $t0
+    local.set $t1
     ;; 44 |     while k < n:
-    block
-      loop
-        local.get $k
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $k
+      local.get $n
+      i32.lt_u
+      if
     ;; 45 |         xs.push(k)
-        local.get $xs.buffer.capacity
         local.get $xs.len
-        i32.le_u
+        local.get $xs.buffer.capacity
+        i32.ge_u
         if
-          local.get $xs
-          local.get $alignment
-          i32.store $heap
-          local.get $xs
+          local.get $t0
+          local.get $xs.buffer.ptr
+          i32.store $heap offset=8
+          local.get $t0
           local.get $xs.buffer.capacity
-          i32.store $heap offset=4
-          local.get $xs
+          i32.store $heap offset=12
+          local.get $t0
+          i32.const 8
+          i32.add
           i32.const 0
           call_indirect $table0 (param i32)
-          local.get $xs
-          i32.load $heap
-          local.get $xs
-          i32.load $heap offset=4
+          local.get $t0
+          i32.load $heap offset=8
+          local.get $t0
+          i32.load $heap offset=12
           local.set $xs.buffer.capacity
-          local.set $alignment
+          local.set $xs.buffer.ptr
           i32.const 1
-          local.set $t0
+          local.set $t1
         end
-        local.get $alignment
+        local.get $xs.buffer.ptr
         local.get $xs.len
         i32.const 4
         i32.mul
@@ -82,137 +77,128 @@
         i32.add
         local.set $k
     ;; 44 |     while k < n:
-        br 0
+        br 1
+    ;; 48 |     let s: usize = 0
       end
     end
     ;; 49 |     for j in 0..n:
     local.get $n
-    local.tee $k
+    local.set $k
+    local.get $n
     local.get $xs.len
     i32.ge_u
     if
       local.get $xs.len
       local.set $k
     end
-    i32.const 0
-    local.get $n
-    i32.lt_u
-    local.set $value
     local.get $n
     i32.const 0
-    local.get $value
+    local.get $n
+    i32.const 0
+    i32.gt_u
     select
     i32.const 0
     i32.sub
-    local.tee $value
+    local.tee $t2
     i32.const 4
     i32.ge_u
     if
-      i32.const 0
-      local.get $k
-      i32.lt_u
-      local.set $t1
       local.get $k
       i32.const 0
-      local.get $t1
+      local.get $k
+      i32.const 0
+      i32.gt_u
       select
       i32.const 0
       i32.sub
-      local.tee $t1
+      local.tee $t3
       i32.const 4
       i32.ge_u
       if
-        local.get $t1
-        local.get $value
-        i32.lt_u
-        local.set $t2
-        local.get $t1
-        local.get $value
+        local.get $t3
         local.get $t2
+        local.get $t2
+        local.get $t3
+        i32.gt_u
         select
-        local.set $value
-        i32.const 0
-        local.get $xs.len
-        i32.lt_u
-        local.set $t1
+        local.set $t2
         local.get $xs.len
         i32.const 0
-        local.get $t1
+        local.get $xs.len
+        i32.const 0
+        i32.gt_u
         select
         i32.const 0
         i32.sub
-        local.tee $t1
+        local.tee $t3
         i32.const 4
         i32.ge_u
         if
-          local.get $t1
-          local.get $value
-          i32.lt_u
-          local.set $s
-          local.get $t1
-          local.get $value
-          local.get $s
+          local.get $t3
+          local.get $t2
+          local.get $t2
+          local.get $t3
+          i32.gt_u
           select
           local.set $s
           v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
-          local.set $t3
-          block
-            loop
-              local.get $t3
-              local.get $alignment
-              local.get $t4
-              i32.const 4
-              i32.mul
-              i32.add
-              v128.load $heap
-              local.get $t4
-              i32.const 4
-              i32.add
-              local.set $t4
-              i32x4.add
-              local.set $t3
-              local.get $s
-              i32.const 4
-              i32.sub
-              local.tee $value
-              local.set $s
-              local.get $value
-              i32.const 4
-              i32.lt_u
-              br_if 1
-              br 0
-            end
+          local.set $t4
+          loop
+            local.get $xs.buffer.ptr
+            local.get $t5
+            i32.const 4
+            i32.mul
+            i32.add
+            v128.load $heap
+            local.set $t6
+            local.get $t5
+            i32.const 4
+            i32.add
+            local.set $t5
+            local.get $t4
+            local.get $t6
+            i32x4.add
+            local.set $t4
+            local.get $s
+            i32.const 4
+            i32.sub
+            local.tee $s
+            i32.const 4
+            i32.ge_u
+            br_if 0
           end
-          local.get $t3
-          local.get $t3
+          local.get $t4
+          local.get $t4
           v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
           i8x16.swizzle
           i32x4.add
-          local.tee $t3
-          local.get $t3
+          local.set $t6
+          i32.const 0
+          local.get $t6
+          local.get $t6
           v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
           i8x16.swizzle
           i32x4.add
           i32x4.extract_lane 0
+          i32.add
           local.set $s
         end
       end
     end
-    block
-      loop
-        local.get $t4
-        local.get $k
-        i32.ge_u
-        br_if 1
-        local.get $t4
-        local.tee $value
+    loop
+      local.get $t5
+      local.get $k
+      i32.lt_u
+      if
+        local.get $t5
+        local.tee $t2
         i32.const 1
         i32.add
-        local.set $t4
+        local.set $t5
     ;; 50 |         s += xs[j]
         local.get $s
-        local.get $alignment
-        local.get $value
+        local.get $xs.buffer.ptr
+        local.get $t2
         i32.const 4
         i32.mul
         i32.add
@@ -220,35 +206,34 @@
         i32.add
         local.set $s
     ;; 49 |     for j in 0..n:
-        br 0
+        br 1
       end
     end
-    local.get $t4
+    local.get $t5
     local.get $n
     i32.lt_u
     if
     ;; 50 |         s += xs[j]
       call $rt:panic'2
       unreachable
-    ;; 49 |     for j in 0..n:
-    end
     ;; 42 |     let mut xs: List[usize] = []
-    local.get $t0
+    end
+    local.get $t1
     if
       local.get $xs.buffer.capacity
       if
-        local.get $alignment
+        local.get $xs.buffer.ptr
         local.get $xs.buffer.capacity
         i32.const 4
         i32.mul
         call $free_room
       end
     else
-      local.get $t0
+      local.get $t1
       if
         local.get $xs.buffer.capacity
         if
-          local.get $alignment
+          local.get $xs.buffer.ptr
           local.get $xs.buffer.capacity
           i32.const 4
           i32.mul
@@ -256,366 +241,111 @@
         end
       end
     end
-    ;; 51 |     s
     local.get $s
-    ;; 42 |     let mut xs: List[usize] = []
-    local.get $xs
-    i32.const 8
+    local.get $t0
+    i32.const 16
     i32.add
     global.set $stack
   )
-  (func $filtered (param $n i32) (result i32) (local $alignment i32) (local $t2 i32) (local $t3 i32) (local $t1 i32) (local $value i32) (local $t0 i32) (local $s i32) (local $t7 i32) (local $t4 i32) (local $t5 i32) (local $t6 v128)
+  (func $filtered (param $n i32) (result i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $k i32) (local $value i32) (local $s i32) (local $t6 i32) (local $t0 i32) (local $t5 v128) (local $t7 v128)
     ;; 9 |     xs := [for k in 0..n if k % 2 == 0 => k]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 8
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 8
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
     i32.const 4
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
-    block
-      loop
-        block
-          block
-            local.get $t1
-            local.get $n
-            i32.ge_u
-            br_if 3
-            local.get $t1
-            local.tee $value
-            i32.const 1
-            i32.add
-            local.set $t1
-            local.get $value
-            i32.const 1
-            i32.and
-            i32.eqz
-            if
-              local.get $t2
-              local.get $t3
-              i32.le_u
-              if
-                local.get $t0
-                local.get $alignment
-                i32.store $heap
-                local.get $t0
-                local.get $t2
-                i32.store $heap offset=4
-                local.get $t0
-                i32.const 0
-                call_indirect $table0 (param i32)
-                local.get $t0
-                i32.load $heap
-                local.get $t0
-                i32.load $heap offset=4
-                local.set $t2
-                local.set $alignment
-              end
-              local.get $alignment
-              local.get $t3
-              i32.const 4
-              i32.mul
-              i32.add
-              local.get $value
-              i32.store $heap
-              local.get $t3
-              i32.const 1
-              i32.add
-              local.set $t3
-            end
-            br 1
-          end
-        end
-        br 0
-      end
-    end
-    ;; 11 |     for j in 0..n:
-    local.get $n
-    local.tee $t1
-    local.get $t3
-    i32.ge_u
-    if
-      local.get $t3
-      local.set $t1
-    end
-    i32.const 0
-    local.get $n
-    i32.lt_u
-    local.set $value
-    local.get $n
-    i32.const 0
-    local.get $value
-    select
-    i32.const 0
-    i32.sub
-    local.tee $value
-    i32.const 4
-    i32.ge_u
-    if
-      i32.const 0
-      local.get $t1
-      i32.lt_u
-      local.set $t4
-      local.get $t1
-      i32.const 0
-      local.get $t4
-      select
-      i32.const 0
-      i32.sub
-      local.tee $t4
-      i32.const 4
-      i32.ge_u
-      if
-        local.get $t4
-        local.get $value
-        i32.lt_u
-        local.set $t5
-        local.get $t4
-        local.get $value
-        local.get $t5
-        select
-        local.set $value
-        i32.const 0
-        local.get $t3
-        i32.lt_u
-        local.set $t4
-        local.get $t3
-        i32.const 0
-        local.get $t4
-        select
-        i32.const 0
-        i32.sub
-        local.tee $t4
-        i32.const 4
-        i32.ge_u
-        if
-          local.get $t4
-          local.get $value
-          i32.lt_u
-          local.set $s
-          local.get $t4
-          local.get $value
-          local.get $s
-          select
-          local.set $s
-          v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
-          local.set $t6
-          block
-            loop
-              local.get $t6
-              local.get $alignment
-              local.get $t7
-              i32.const 4
-              i32.mul
-              i32.add
-              v128.load $heap
-              local.get $t7
-              i32.const 4
-              i32.add
-              local.set $t7
-              i32x4.add
-              local.set $t6
-              local.get $s
-              i32.const 4
-              i32.sub
-              local.tee $value
-              local.set $s
-              local.get $value
-              i32.const 4
-              i32.lt_u
-              br_if 1
-              br 0
-            end
-          end
-          local.get $t6
-          local.get $t6
-          v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
-          i8x16.swizzle
-          i32x4.add
-          local.tee $t6
-          local.get $t6
-          v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
-          i8x16.swizzle
-          i32x4.add
-          i32x4.extract_lane 0
-          local.set $s
-        end
-      end
-    end
-    block
-      loop
-        local.get $t7
-        local.get $t1
-        i32.ge_u
-        br_if 1
-        local.get $t7
-        local.tee $value
-        i32.const 1
-        i32.add
-        local.set $t7
-    ;; 12 |         s += xs[j]
-        local.get $s
-        local.get $alignment
-        local.get $value
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        i32.add
-        local.set $s
-    ;; 11 |     for j in 0..n:
-        br 0
-      end
-    end
-    local.get $t7
-    local.get $n
-    i32.lt_u
-    if
-    ;; 12 |         s += xs[j]
-      call $rt:panic'2
-      unreachable
-    ;; 11 |     for j in 0..n:
-    end
-    local.get $t2
-    if
-      local.get $alignment
+    local.set $t1
+    loop
       local.get $t2
-      i32.const 4
-      i32.mul
-      call $free_room
-    end
-    ;; 13 |     s
-    local.get $s
-    ;; 9 |     xs := [for k in 0..n if k % 2 == 0 => k]
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
-  )
-  (func $left_early (param $n i32) (param $stop i32) (result i32) (local $alignment i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $xs i32) (local $s i32) (local $t4 i32) (local $t2 i32) (local $t3 v128)
-    ;; 31 |     let mut xs: List[usize] = []
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 8
-    i32.lt_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    global.get $stack
-    i32.const 8
-    i32.sub
-    local.tee $xs
-    global.set $stack
-    i32.const 4
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
-    i32.const 1
-    local.set $t0
-    ;; 32 |     for k in 0..n:
-    block
-      loop
-        local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $value
+      local.get $n
+      i32.lt_u
+      if
+        local.get $t2
+        local.tee $k
         i32.const 1
         i32.add
-        local.set $t1
-    ;; 33 |         if k == stop:
-        local.get $value
-        local.get $stop
-        i32.eq
+        local.set $t2
+        local.get $k
+        i32.const 1
+        i32.and
         br_if 1
-    ;; 35 |         xs.push(k)
-        local.get $xs.buffer.capacity
-        local.get $xs.len
-        i32.le_u
+        local.get $k
+        local.set $value
+        local.get $t3
+        local.get $t4
+        i32.ge_u
         if
-          local.get $xs
-          local.get $alignment
-          i32.store $heap
-          local.get $xs
-          local.get $xs.buffer.capacity
-          i32.store $heap offset=4
-          local.get $xs
+          local.get $t0
+          local.get $t1
+          i32.store $heap offset=8
+          local.get $t0
+          local.get $t4
+          i32.store $heap offset=12
+          local.get $t0
+          i32.const 8
+          i32.add
           i32.const 0
           call_indirect $table0 (param i32)
-          local.get $xs
-          i32.load $heap
-          local.get $xs
-          i32.load $heap offset=4
-          local.set $xs.buffer.capacity
-          local.set $alignment
-          i32.const 1
-          local.set $t0
+          local.get $t0
+          i32.load $heap offset=8
+          local.get $t0
+          i32.load $heap offset=12
+          local.set $k
+          local.set $t1
+          local.get $k
+          local.set $t4
         end
-        local.get $alignment
-        local.get $xs.len
+        local.get $t1
+        local.get $t3
         i32.const 4
         i32.mul
         i32.add
         local.get $value
         i32.store $heap
-        local.get $xs.len
+        local.get $t3
         i32.const 1
         i32.add
-        local.set $xs.len
-    ;; 32 |     for k in 0..n:
-        br 0
+        local.set $t3
+        br 1
       end
     end
-    ;; 37 |     for j in 0..n:
+    ;; 11 |     for j in 0..n:
     local.get $n
-    local.tee $stop
-    local.get $xs.len
-    i32.ge_u
+    local.set $t2
+    local.get $t3
+    local.get $n
+    i32.le_u
     if
-      local.get $xs.len
-      local.set $stop
+      local.get $t3
+      local.set $t2
     end
-    i32.const 0
-    local.get $n
-    i32.lt_u
-    local.set $t1
     local.get $n
     i32.const 0
-    local.get $t1
+    local.get $n
+    i32.const 0
+    i32.gt_u
     select
     i32.const 0
     i32.sub
-    local.tee $t1
+    local.tee $k
     i32.const 4
     i32.ge_u
     if
+      local.get $t2
       i32.const 0
-      local.get $stop
-      i32.lt_u
-      local.set $value
-      local.get $stop
+      local.get $t2
       i32.const 0
-      local.get $value
+      i32.gt_u
       select
       i32.const 0
       i32.sub
@@ -624,21 +354,17 @@
       i32.ge_u
       if
         local.get $value
-        local.get $t1
-        i32.lt_u
-        local.set $t2
+        local.get $k
+        local.get $k
         local.get $value
-        local.get $t1
-        local.get $t2
+        i32.gt_u
         select
-        local.set $t1
+        local.set $k
+        local.get $t3
         i32.const 0
-        local.get $xs.len
-        i32.lt_u
-        local.set $value
-        local.get $xs.len
+        local.get $t3
         i32.const 0
-        local.get $value
+        i32.gt_u
         select
         i32.const 0
         i32.sub
@@ -647,683 +373,46 @@
         i32.ge_u
         if
           local.get $value
-          local.get $t1
-          i32.lt_u
-          local.set $s
+          local.get $k
+          local.get $k
           local.get $value
-          local.get $t1
-          local.get $s
-          select
-          local.set $s
-          v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
-          local.set $t3
-          block
-            loop
-              local.get $t3
-              local.get $alignment
-              local.get $t4
-              i32.const 4
-              i32.mul
-              i32.add
-              v128.load $heap
-              local.get $t4
-              i32.const 4
-              i32.add
-              local.set $t4
-              i32x4.add
-              local.set $t3
-              local.get $s
-              i32.const 4
-              i32.sub
-              local.tee $t1
-              local.set $s
-              local.get $t1
-              i32.const 4
-              i32.lt_u
-              br_if 1
-              br 0
-            end
-          end
-          local.get $t3
-          local.get $t3
-          v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
-          i8x16.swizzle
-          i32x4.add
-          local.tee $t3
-          local.get $t3
-          v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
-          i8x16.swizzle
-          i32x4.add
-          i32x4.extract_lane 0
-          local.set $s
-        end
-      end
-    end
-    block
-      loop
-        local.get $t4
-        local.get $stop
-        i32.ge_u
-        br_if 1
-        local.get $t4
-        local.tee $t1
-        i32.const 1
-        i32.add
-        local.set $t4
-    ;; 38 |         s += xs[j]
-        local.get $s
-        local.get $alignment
-        local.get $t1
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        i32.add
-        local.set $s
-    ;; 37 |     for j in 0..n:
-        br 0
-      end
-    end
-    local.get $t4
-    local.get $n
-    i32.lt_u
-    if
-    ;; 38 |         s += xs[j]
-      call $rt:panic'2
-      unreachable
-    ;; 37 |     for j in 0..n:
-    end
-    ;; 31 |     let mut xs: List[usize] = []
-    local.get $t0
-    if
-      local.get $xs.buffer.capacity
-      if
-        local.get $alignment
-        local.get $xs.buffer.capacity
-        i32.const 4
-        i32.mul
-        call $free_room
-      end
-    else
-      local.get $t0
-      if
-        local.get $xs.buffer.capacity
-        if
-          local.get $alignment
-          local.get $xs.buffer.capacity
-          i32.const 4
-          i32.mul
-          call $free_room
-        end
-      end
-    end
-    ;; 39 |     s
-    local.get $s
-    ;; 31 |     let mut xs: List[usize] = []
-    local.get $xs
-    i32.const 8
-    i32.add
-    global.set $stack
-  )
-  (func $truncated (param $n i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32) (local $s i32) (local $t6 i32) (local $t3 i32) (local $t4 i32) (local $t5 v128)
-    ;; 16 |     let mut xs = [for k in 0..n => k]
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 8
-    i32.lt_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    global.get $stack
-    i32.const 8
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    block
-      block
-        i32.const 0
-        local.get $n
-        i32.ge_u
-        i32.eqz
-        br_if 0
-        br 1
-      end
-      local.get $n
-      i64.extend_i32_u
-      i64.const 0
-      i64.sub
-      i64.const 1
-      i64.sub
-      local.tee $jumps
-      i64.const 4294967295
-      i64.ge_u
-      if
-        i32.const -1
-        local.set $capacity'1
-        br 1
-      end
-      local.get $jumps
-      i32.wrap_i64
-      i32.const 1
-      i32.add
-      local.set $capacity'1
-    end
-    local.get $capacity'1
-    local.set $capacity'2
-    i32.const 4
-    local.set $alignment
-    block
-      local.get $capacity'2
-      i64.extend_i32_u
-      i64.const 4
-      i64.mul
-      local.tee $jumps
-      i64.eqz
-      br_if 0
-      local.get $jumps
-      i64.const 4294836224
-      i64.gt_u
-      if
-        call $rt:panic'3
-        unreachable
-      end
-      local.get $jumps
-      i32.wrap_i64
-      i32.const 8
-      i32.add
-      call $alloc
-      local.tee $alignment
-      i32.const 1
-      i32.store $heap
-      local.get $alignment
-      i32.const 0
-      i32.store $heap offset=4
-      local.get $alignment
-      i32.const 8
-      i32.add
-      local.set $alignment
-    end
-    block
-      loop
-        local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $capacity'2
-        i32.const 1
-        i32.add
-        local.set $t1
-        local.get $capacity'1
-        local.get $t2
-        i32.le_u
-        if
-          local.get $t0
-          local.get $alignment
-          i32.store $heap
-          local.get $t0
-          local.get $capacity'1
-          i32.store $heap offset=4
-          local.get $t0
-          i32.const 0
-          call_indirect $table0 (param i32)
-          local.get $t0
-          i32.load $heap
-          local.get $t0
-          i32.load $heap offset=4
-          local.set $capacity'1
-          local.set $alignment
-        end
-        local.get $alignment
-        local.get $t2
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $capacity'2
-        i32.store $heap
-        local.get $t2
-        i32.const 1
-        i32.add
-        local.set $t2
-        br 0
-      end
-    end
-    ;; 17 |     xs.truncate(1)
-    i32.const 1
-    local.get $t2
-    i32.lt_u
-    if
-      i32.const 1
-      local.set $t2
-    end
-    ;; 19 |     for j in 0..n:
-    local.get $n
-    local.tee $t1
-    local.get $t2
-    i32.ge_u
-    if
-      local.get $t2
-      local.set $t1
-    end
-    i32.const 0
-    local.get $n
-    i32.lt_u
-    local.set $capacity'2
-    local.get $n
-    i32.const 0
-    local.get $capacity'2
-    select
-    i32.const 0
-    i32.sub
-    local.tee $capacity'2
-    i32.const 4
-    i32.ge_u
-    if
-      i32.const 0
-      local.get $t1
-      i32.lt_u
-      local.set $t3
-      local.get $t1
-      i32.const 0
-      local.get $t3
-      select
-      i32.const 0
-      i32.sub
-      local.tee $t3
-      i32.const 4
-      i32.ge_u
-      if
-        local.get $t3
-        local.get $capacity'2
-        i32.lt_u
-        local.set $t4
-        local.get $t3
-        local.get $capacity'2
-        local.get $t4
-        select
-        local.set $capacity'2
-        i32.const 0
-        local.get $t2
-        i32.lt_u
-        local.set $t3
-        local.get $t2
-        i32.const 0
-        local.get $t3
-        select
-        i32.const 0
-        i32.sub
-        local.tee $t3
-        i32.const 4
-        i32.ge_u
-        if
-          local.get $t3
-          local.get $capacity'2
-          i32.lt_u
-          local.set $s
-          local.get $t3
-          local.get $capacity'2
-          local.get $s
+          i32.gt_u
           select
           local.set $s
           v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
           local.set $t5
-          block
-            loop
-              local.get $t5
-              local.get $alignment
-              local.get $t6
-              i32.const 4
-              i32.mul
-              i32.add
-              v128.load $heap
-              local.get $t6
-              i32.const 4
-              i32.add
-              local.set $t6
-              i32x4.add
-              local.set $t5
-              local.get $s
-              i32.const 4
-              i32.sub
-              local.tee $capacity'2
-              local.set $s
-              local.get $capacity'2
-              i32.const 4
-              i32.lt_u
-              br_if 1
-              br 0
-            end
+          loop
+            local.get $t1
+            local.get $t6
+            i32.const 4
+            i32.mul
+            i32.add
+            v128.load $heap
+            local.set $t7
+            local.get $t6
+            i32.const 4
+            i32.add
+            local.set $t6
+            local.get $t5
+            local.get $t7
+            i32x4.add
+            local.set $t5
+            local.get $s
+            i32.const 4
+            i32.sub
+            local.tee $s
+            i32.const 4
+            i32.ge_u
+            br_if 0
           end
           local.get $t5
           local.get $t5
           v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
           i8x16.swizzle
           i32x4.add
-          local.tee $t5
-          local.get $t5
-          v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
-          i8x16.swizzle
-          i32x4.add
-          i32x4.extract_lane 0
-          local.set $s
-        end
-      end
-    end
-    block
-      loop
-        local.get $t6
-        local.get $t1
-        i32.ge_u
-        br_if 1
-        local.get $t6
-        local.tee $capacity'2
-        i32.const 1
-        i32.add
-        local.set $t6
-    ;; 20 |         s += xs[j]
-        local.get $s
-        local.get $alignment
-        local.get $capacity'2
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        i32.add
-        local.set $s
-    ;; 19 |     for j in 0..n:
-        br 0
-      end
-    end
-    local.get $t6
-    local.get $n
-    i32.lt_u
-    if
-    ;; 20 |         s += xs[j]
-      call $rt:panic'2
-      unreachable
-    ;; 19 |     for j in 0..n:
-    end
-    local.get $capacity'1
-    if
-      local.get $alignment
-      local.get $capacity'1
-      i32.const 4
-      i32.mul
-      call $free_room
-    end
-    ;; 21 |     s
-    local.get $s
-    ;; 16 |     let mut xs = [for k in 0..n => k]
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
-  )
-  (func $popped (param $n i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $s i32) (local $t6 i32) (local $t5 v128) (local $t7 v128)
-    ;; 24 |     let mut xs = [for k in 0..n => k]
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 8
-    i32.lt_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    global.get $stack
-    i32.const 8
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    block
-      block
-        i32.const 0
-        local.get $n
-        i32.ge_u
-        i32.eqz
-        br_if 0
-        br 1
-      end
-      local.get $n
-      i64.extend_i32_u
-      i64.const 0
-      i64.sub
-      i64.const 1
-      i64.sub
-      local.tee $jumps
-      i64.const 4294967295
-      i64.ge_u
-      if
-        i32.const -1
-        local.set $capacity'1
-        br 1
-      end
-      local.get $jumps
-      i32.wrap_i64
-      i32.const 1
-      i32.add
-      local.set $capacity'1
-    end
-    local.get $capacity'1
-    local.set $capacity'2
-    i32.const 4
-    local.set $alignment
-    block
-      local.get $capacity'2
-      i64.extend_i32_u
-      i64.const 4
-      i64.mul
-      local.tee $jumps
-      i64.eqz
-      br_if 0
-      local.get $jumps
-      i64.const 4294836224
-      i64.gt_u
-      if
-        call $rt:panic'3
-        unreachable
-      end
-      local.get $jumps
-      i32.wrap_i64
-      i32.const 8
-      i32.add
-      call $alloc
-      local.tee $alignment
-      i32.const 1
-      i32.store $heap
-      local.get $alignment
-      i32.const 0
-      i32.store $heap offset=4
-      local.get $alignment
-      i32.const 8
-      i32.add
-      local.set $alignment
-    end
-    block
-      loop
-        local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $capacity'2
-        i32.const 1
-        i32.add
-        local.set $t1
-        local.get $capacity'1
-        local.get $t2
-        i32.le_u
-        if
-          local.get $t0
-          local.get $alignment
-          i32.store $heap
-          local.get $t0
-          local.get $capacity'1
-          i32.store $heap offset=4
-          local.get $t0
-          i32.const 0
-          call_indirect $table0 (param i32)
-          local.get $t0
-          i32.load $heap
-          local.get $t0
-          i32.load $heap offset=4
-          local.set $capacity'1
-          local.set $alignment
-        end
-        local.get $alignment
-        local.get $t2
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $capacity'2
-        i32.store $heap
-        local.get $t2
-        i32.const 1
-        i32.add
-        local.set $t2
-        br 0
-      end
-    end
-    ;; 25 |     let s: usize = xs.pop().unwrap_or(0)
-    block
-      local.get $t2
-      i32.eqz
-      br_if 0
-      local.get $alignment
-      local.get $t2
-      i32.const 1
-      i32.sub
-      i32.const 4
-      i32.mul
-      i32.add
-      i32.load $heap
-      local.get $t2
-      i32.const 1
-      i32.sub
-      local.set $t2
-      local.set $t3
-      i32.const 1
-      local.set $t4
-    end
-    block
-      block
-        local.get $t4
-        i32.eqz
-        br_if 0
-        local.get $t3
-        local.set $s
-        br 1
-      end
-    end
-    ;; 26 |     for j in 0..n:
-    local.get $n
-    local.tee $t1
-    local.get $t2
-    i32.ge_u
-    if
-      local.get $t2
-      local.set $t1
-    end
-    i32.const 0
-    local.get $n
-    i32.lt_u
-    local.set $t4
-    local.get $n
-    i32.const 0
-    local.get $t4
-    select
-    i32.const 0
-    i32.sub
-    local.tee $t4
-    i32.const 4
-    i32.ge_u
-    if
-      i32.const 0
-      local.get $t1
-      i32.lt_u
-      local.set $t3
-      local.get $t1
-      i32.const 0
-      local.get $t3
-      select
-      i32.const 0
-      i32.sub
-      local.tee $t3
-      i32.const 4
-      i32.ge_u
-      if
-        local.get $t3
-        local.get $t4
-        i32.lt_u
-        local.set $capacity'2
-        local.get $t3
-        local.get $t4
-        local.get $capacity'2
-        select
-        local.set $t4
-        i32.const 0
-        local.get $t2
-        i32.lt_u
-        local.set $t3
-        local.get $t2
-        i32.const 0
-        local.get $t3
-        select
-        i32.const 0
-        i32.sub
-        local.tee $t3
-        i32.const 4
-        i32.ge_u
-        if
-          local.get $t3
-          local.get $t4
-          i32.lt_u
-          local.set $capacity'2
-          local.get $t3
-          local.get $t4
-          local.get $capacity'2
-          select
-          local.set $t4
-          v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
-          local.set $t5
-          block
-            loop
-              local.get $t5
-              local.get $alignment
-              local.get $t6
-              i32.const 4
-              i32.mul
-              i32.add
-              v128.load $heap
-              local.get $t6
-              i32.const 4
-              i32.add
-              local.set $t6
-              i32x4.add
-              local.set $t5
-              local.get $t4
-              i32.const 4
-              i32.sub
-              local.tee $t3
-              local.set $t4
-              local.get $t3
-              i32.const 4
-              i32.lt_u
-              br_if 1
-              br 0
-            end
-          end
-          local.get $t5
-          local.get $t5
-          v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
-          i8x16.swizzle
-          i32x4.add
-          local.tee $t5
           local.set $t7
-          local.get $s
-          local.get $t5
+          i32.const 0
+          local.get $t7
           local.get $t7
           v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
           i8x16.swizzle
@@ -1334,113 +423,355 @@
         end
       end
     end
-    block
-      loop
+    loop
+      local.get $t6
+      local.get $t2
+      i32.lt_u
+      if
         local.get $t6
-        local.get $t1
-        i32.ge_u
-        br_if 1
-        local.get $t6
-        local.tee $t4
+        local.tee $k
         i32.const 1
         i32.add
         local.set $t6
-    ;; 27 |         s += xs[j]
+    ;; 12 |         s += xs[j]
         local.get $s
-        local.get $alignment
-        local.get $t4
+        local.get $t1
+        local.get $k
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
         i32.add
         local.set $s
-    ;; 26 |     for j in 0..n:
-        br 0
+    ;; 11 |     for j in 0..n:
+        br 1
       end
     end
     local.get $t6
     local.get $n
     i32.lt_u
     if
-    ;; 27 |         s += xs[j]
+    ;; 12 |         s += xs[j]
       call $rt:panic'2
       unreachable
-    ;; 26 |     for j in 0..n:
+    ;; 11 |     for j in 0..n:
     end
-    local.get $capacity'1
+    local.get $t4
     if
-      local.get $alignment
-      local.get $capacity'1
+      local.get $t1
+      local.get $t4
       i32.const 4
       i32.mul
       call $free_room
     end
-    ;; 28 |     s
+    ;; 9 |     xs := [for k in 0..n if k % 2 == 0 => k]
     local.get $s
-    ;; 24 |     let mut xs = [for k in 0..n => k]
     local.get $t0
-    i32.const 8
+    i32.const 16
     i32.add
     global.set $stack
   )
-  (func $other_bound (param $n i32) (param $m i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32) (local $s i32) (local $t5 i32) (local $t3 i32) (local $t4 v128)
-    ;; 54 |     xs := [for k in 0..m => k]
+  (func $left_early (param $n i32) (param $stop i32) (result i32) (local $t1 i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $t2 i32) (local $k i32) (local $value i32) (local $s i32) (local $t4 i32) (local $t0 i32) (local $t3 v128) (local $t5 v128)
+    ;; 31 |     let mut xs: List[usize] = []
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 8
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 8
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    i32.const 4
+    local.set $xs.buffer.ptr
+    i32.const 1
+    local.set $t1
+    ;; 32 |     for k in 0..n:
+    loop
+      local.get $t2
+      local.get $n
+      i32.lt_u
+      if
+        local.get $t2
+        local.tee $k
+        i32.const 1
+        i32.add
+        local.set $t2
+    ;; 33 |         if k == stop:
+        local.get $k
+        local.get $stop
+        i32.ne
+        if
+    ;; 35 |         xs.push(k)
+          local.get $k
+          local.set $value
+          local.get $xs.len
+          local.get $xs.buffer.capacity
+          i32.ge_u
+          if
+            local.get $t0
+            local.get $xs.buffer.ptr
+            i32.store $heap offset=8
+            local.get $t0
+            local.get $xs.buffer.capacity
+            i32.store $heap offset=12
+            local.get $t0
+            i32.const 8
+            i32.add
+            i32.const 0
+            call_indirect $table0 (param i32)
+            local.get $t0
+            i32.load $heap offset=8
+            local.get $t0
+            i32.load $heap offset=12
+            local.set $k
+            local.set $xs.buffer.ptr
+            local.get $k
+            local.set $xs.buffer.capacity
+            i32.const 1
+            local.set $t1
+          end
+          local.get $xs.buffer.ptr
+          local.get $xs.len
+          i32.const 4
+          i32.mul
+          i32.add
+          local.get $value
+          i32.store $heap
+          local.get $xs.len
+          i32.const 1
+          i32.add
+          local.set $xs.len
+    ;; 32 |     for k in 0..n:
+          br 2
+    ;; 36 |     let s: usize = 0
+        end
+      end
+    end
+    ;; 37 |     for j in 0..n:
+    local.get $n
+    local.set $stop
+    local.get $n
+    local.get $xs.len
+    i32.ge_u
+    if
+      local.get $xs.len
+      local.set $stop
+    end
+    local.get $n
+    i32.const 0
+    local.get $n
+    i32.const 0
+    i32.gt_u
+    select
+    i32.const 0
+    i32.sub
+    local.tee $t2
+    i32.const 4
+    i32.ge_u
+    if
+      local.get $stop
+      i32.const 0
+      local.get $stop
+      i32.const 0
+      i32.gt_u
+      select
+      i32.const 0
+      i32.sub
+      local.tee $k
+      i32.const 4
+      i32.ge_u
+      if
+        local.get $k
+        local.get $t2
+        local.get $t2
+        local.get $k
+        i32.gt_u
+        select
+        local.set $t2
+        local.get $xs.len
+        i32.const 0
+        local.get $xs.len
+        i32.const 0
+        i32.gt_u
+        select
+        i32.const 0
+        i32.sub
+        local.tee $k
+        i32.const 4
+        i32.ge_u
+        if
+          local.get $k
+          local.get $t2
+          local.get $t2
+          local.get $k
+          i32.gt_u
+          select
+          local.set $s
+          v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+          local.set $t3
+          loop
+            local.get $xs.buffer.ptr
+            local.get $t4
+            i32.const 4
+            i32.mul
+            i32.add
+            v128.load $heap
+            local.set $t5
+            local.get $t4
+            i32.const 4
+            i32.add
+            local.set $t4
+            local.get $t3
+            local.get $t5
+            i32x4.add
+            local.set $t3
+            local.get $s
+            i32.const 4
+            i32.sub
+            local.tee $s
+            i32.const 4
+            i32.ge_u
+            br_if 0
+          end
+          local.get $t3
+          local.get $t3
+          v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
+          i8x16.swizzle
+          i32x4.add
+          local.set $t5
+          i32.const 0
+          local.get $t5
+          local.get $t5
+          v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
+          i8x16.swizzle
+          i32x4.add
+          i32x4.extract_lane 0
+          i32.add
+          local.set $s
+        end
+      end
+    end
+    loop
+      local.get $t4
+      local.get $stop
+      i32.lt_u
+      if
+        local.get $t4
+        local.tee $t2
+        i32.const 1
+        i32.add
+        local.set $t4
+    ;; 38 |         s += xs[j]
+        local.get $s
+        local.get $xs.buffer.ptr
+        local.get $t2
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        i32.add
+        local.set $s
+    ;; 37 |     for j in 0..n:
+        br 1
+      end
+    end
+    local.get $t4
+    local.get $n
+    i32.lt_u
+    if
+    ;; 38 |         s += xs[j]
+      call $rt:panic'2
+      unreachable
+    ;; 31 |     let mut xs: List[usize] = []
+    end
+    local.get $t1
+    if
+      local.get $xs.buffer.capacity
+      if
+        local.get $xs.buffer.ptr
+        local.get $xs.buffer.capacity
+        i32.const 4
+        i32.mul
+        call $free_room
+      end
+    else
+      local.get $t1
+      if
+        local.get $xs.buffer.capacity
+        if
+          local.get $xs.buffer.ptr
+          local.get $xs.buffer.capacity
+          i32.const 4
+          i32.mul
+          call $free_room
+        end
+      end
+    end
+    local.get $s
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $truncated (param $n i32) (result i32) (local $t3 i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $value i32) (local $s i32) (local $t7 i32) (local $t0 i32) (local $t2 i32) (local $jumps i64) (local $t6 v128) (local $t8 v128)
+    ;; 16 |     let mut xs = [for k in 0..n => k]
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
     block
-      block
-        i32.const 0
-        local.get $m
-        i32.ge_u
-        i32.eqz
-        br_if 0
-        br 1
-      end
-      local.get $m
-      i64.extend_i32_u
-      i64.const 0
-      i64.sub
-      i64.const 1
-      i64.sub
-      local.tee $jumps
-      i64.const 4294967295
-      i64.ge_u
+      i32.const 0
+      local.get $n
+      i32.lt_u
       if
-        i32.const -1
-        local.set $capacity'1
-        br 1
+        local.get $n
+        i64.extend_i32_u
+        i64.const 0
+        i64.sub
+        i64.const 1
+        i64.sub
+        local.tee $jumps
+        i64.const 4294967295
+        i64.ge_u
+        if
+          i32.const -1
+          local.set $t1
+          br 2
+        else
+          local.get $jumps
+          i32.wrap_i64
+          i32.const 1
+          i32.add
+          local.set $t1
+          br 2
+        end
       end
-      local.get $jumps
-      i32.wrap_i64
-      i32.const 1
-      i32.add
-      local.set $capacity'1
     end
-    local.get $capacity'1
-    local.set $capacity'2
-    i32.const 4
-    local.set $alignment
-    block
-      local.get $capacity'2
-      i64.extend_i32_u
-      i64.const 4
-      i64.mul
-      local.tee $jumps
-      i64.eqz
-      br_if 0
+    local.get $t1
+    i64.extend_i32_u
+    i64.const 4
+    i64.mul
+    local.tee $jumps
+    i64.eqz
+    if (result i32)
+      i32.const 4
+    else
       local.get $jumps
       i64.const 4294836224
       i64.gt_u
@@ -1453,190 +784,779 @@
       i32.const 8
       i32.add
       call $alloc
-      local.tee $alignment
+      local.tee $t2
       i32.const 1
       i32.store $heap
-      local.get $alignment
+      local.get $t2
       i32.const 0
       i32.store $heap offset=4
-      local.get $alignment
+      local.get $t2
       i32.const 8
       i32.add
-      local.set $alignment
     end
-    block
-      loop
-        local.get $t1
-        local.get $m
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $capacity'2
+    local.set $t3
+    loop
+      local.get $t4
+      local.get $n
+      i32.lt_u
+      if
+        local.get $t4
+        local.tee $t2
         i32.const 1
         i32.add
-        local.set $t1
-        local.get $capacity'1
+        local.set $t4
         local.get $t2
-        i32.le_u
+        local.set $value
+        local.get $t5
+        local.get $t1
+        i32.ge_u
         if
           local.get $t0
-          local.get $alignment
-          i32.store $heap
+          local.get $t3
+          i32.store $heap offset=8
           local.get $t0
-          local.get $capacity'1
-          i32.store $heap offset=4
+          local.get $t1
+          i32.store $heap offset=12
           local.get $t0
+          i32.const 8
+          i32.add
           i32.const 0
           call_indirect $table0 (param i32)
           local.get $t0
-          i32.load $heap
+          i32.load $heap offset=8
           local.get $t0
-          i32.load $heap offset=4
-          local.set $capacity'1
-          local.set $alignment
+          i32.load $heap offset=12
+          local.set $t2
+          local.set $t3
+          local.get $t2
+          local.set $t1
         end
-        local.get $alignment
-        local.get $t2
+        local.get $t3
+        local.get $t5
         i32.const 4
         i32.mul
         i32.add
-        local.get $capacity'2
+        local.get $value
         i32.store $heap
-        local.get $t2
+        local.get $t5
         i32.const 1
         i32.add
-        local.set $t2
-        br 0
+        local.set $t5
+        br 1
       end
     end
-    ;; 56 |     for j in 0..n:
+    ;; 17 |     xs.truncate(1)
+    local.get $t5
+    i32.const 1
+    i32.gt_u
+    if
+      i32.const 1
+      local.set $t5
+    ;; 18 |     let s: usize = 0
+    end
+    ;; 19 |     for j in 0..n:
     local.get $n
-    local.tee $m
-    local.get $t2
+    local.set $t4
+    local.get $n
+    local.get $t5
     i32.ge_u
     if
-      local.get $t2
-      local.set $m
+      local.get $t5
+      local.set $t4
     end
-    i32.const 0
-    local.get $n
-    i32.lt_u
-    local.set $t1
     local.get $n
     i32.const 0
-    local.get $t1
+    local.get $n
+    i32.const 0
+    i32.gt_u
     select
     i32.const 0
     i32.sub
-    local.tee $t1
+    local.tee $t2
     i32.const 4
     i32.ge_u
     if
+      local.get $t4
       i32.const 0
-      local.get $m
-      i32.lt_u
-      local.set $capacity'2
-      local.get $m
+      local.get $t4
       i32.const 0
-      local.get $capacity'2
+      i32.gt_u
       select
       i32.const 0
       i32.sub
-      local.tee $capacity'2
+      local.tee $value
       i32.const 4
       i32.ge_u
       if
-        local.get $capacity'2
-        local.get $t1
-        i32.lt_u
-        local.set $t3
-        local.get $capacity'2
-        local.get $t1
-        local.get $t3
+        local.get $value
+        local.get $t2
+        local.get $t2
+        local.get $value
+        i32.gt_u
         select
-        local.set $t1
+        local.set $t2
+        local.get $t5
         i32.const 0
-        local.get $t2
-        i32.lt_u
-        local.set $capacity'2
-        local.get $t2
+        local.get $t5
         i32.const 0
-        local.get $capacity'2
+        i32.gt_u
         select
         i32.const 0
         i32.sub
-        local.tee $capacity'2
+        local.tee $value
         i32.const 4
         i32.ge_u
         if
-          local.get $capacity'2
-          local.get $t1
-          i32.lt_u
-          local.set $s
-          local.get $capacity'2
-          local.get $t1
-          local.get $s
+          local.get $value
+          local.get $t2
+          local.get $t2
+          local.get $value
+          i32.gt_u
           select
           local.set $s
           v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
-          local.set $t4
-          block
-            loop
-              local.get $t4
-              local.get $alignment
-              local.get $t5
-              i32.const 4
-              i32.mul
-              i32.add
-              v128.load $heap
-              local.get $t5
-              i32.const 4
-              i32.add
-              local.set $t5
-              i32x4.add
-              local.set $t4
-              local.get $s
-              i32.const 4
-              i32.sub
-              local.tee $t1
-              local.set $s
-              local.get $t1
-              i32.const 4
-              i32.lt_u
-              br_if 1
-              br 0
-            end
+          local.set $t6
+          loop
+            local.get $t3
+            local.get $t7
+            i32.const 4
+            i32.mul
+            i32.add
+            v128.load $heap
+            local.set $t8
+            local.get $t7
+            i32.const 4
+            i32.add
+            local.set $t7
+            local.get $t6
+            local.get $t8
+            i32x4.add
+            local.set $t6
+            local.get $s
+            i32.const 4
+            i32.sub
+            local.tee $s
+            i32.const 4
+            i32.ge_u
+            br_if 0
           end
-          local.get $t4
-          local.get $t4
+          local.get $t6
+          local.get $t6
           v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
           i8x16.swizzle
           i32x4.add
-          local.tee $t4
-          local.get $t4
+          local.set $t8
+          i32.const 0
+          local.get $t8
+          local.get $t8
           v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
           i8x16.swizzle
           i32x4.add
           i32x4.extract_lane 0
+          i32.add
           local.set $s
         end
       end
     end
+    loop
+      local.get $t7
+      local.get $t4
+      i32.lt_u
+      if
+        local.get $t7
+        local.tee $t2
+        i32.const 1
+        i32.add
+        local.set $t7
+    ;; 20 |         s += xs[j]
+        local.get $s
+        local.get $t3
+        local.get $t2
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        i32.add
+        local.set $s
+    ;; 19 |     for j in 0..n:
+        br 1
+      end
+    end
+    local.get $t7
+    local.get $n
+    i32.lt_u
+    if
+    ;; 20 |         s += xs[j]
+      call $rt:panic'2
+      unreachable
+    ;; 19 |     for j in 0..n:
+    end
+    local.get $t1
+    if
+      local.get $t3
+      local.get $t1
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
+    ;; 16 |     let mut xs = [for k in 0..n => k]
+    local.get $s
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $popped (param $n i32) (result i32) (local $t3 i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $value i32) (local $t6 i32) (local $t8 i32) (local $t0 i32) (local $t2 i32) (local $jumps i64) (local $t7 v128) (local $t9 v128)
+    ;; 24 |     let mut xs = [for k in 0..n => k]
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
     block
-      loop
+      i32.const 0
+      local.get $n
+      i32.lt_u
+      if
+        local.get $n
+        i64.extend_i32_u
+        i64.const 0
+        i64.sub
+        i64.const 1
+        i64.sub
+        local.tee $jumps
+        i64.const 4294967295
+        i64.ge_u
+        if
+          i32.const -1
+          local.set $t1
+          br 2
+        else
+          local.get $jumps
+          i32.wrap_i64
+          i32.const 1
+          i32.add
+          local.set $t1
+          br 2
+        end
+      end
+    end
+    local.get $t1
+    i64.extend_i32_u
+    i64.const 4
+    i64.mul
+    local.tee $jumps
+    i64.eqz
+    if (result i32)
+      i32.const 4
+    else
+      local.get $jumps
+      i64.const 4294836224
+      i64.gt_u
+      if
+        call $rt:panic'3
+        unreachable
+      end
+      local.get $jumps
+      i32.wrap_i64
+      i32.const 8
+      i32.add
+      call $alloc
+      local.tee $t2
+      i32.const 1
+      i32.store $heap
+      local.get $t2
+      i32.const 0
+      i32.store $heap offset=4
+      local.get $t2
+      i32.const 8
+      i32.add
+    end
+    local.set $t3
+    loop
+      local.get $t4
+      local.get $n
+      i32.lt_u
+      if
+        local.get $t4
+        local.tee $t2
+        i32.const 1
+        i32.add
+        local.set $t4
+        local.get $t2
+        local.set $value
         local.get $t5
-        local.get $m
+        local.get $t1
         i32.ge_u
-        br_if 1
+        if
+          local.get $t0
+          local.get $t3
+          i32.store $heap offset=8
+          local.get $t0
+          local.get $t1
+          i32.store $heap offset=12
+          local.get $t0
+          i32.const 8
+          i32.add
+          i32.const 0
+          call_indirect $table0 (param i32)
+          local.get $t0
+          i32.load $heap offset=8
+          local.get $t0
+          i32.load $heap offset=12
+          local.set $t2
+          local.set $t3
+          local.get $t2
+          local.set $t1
+        end
+        local.get $t3
         local.get $t5
-        local.tee $t1
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $value
+        i32.store $heap
+        local.get $t5
         i32.const 1
         i32.add
         local.set $t5
+        br 1
+      end
+    end
+    ;; 25 |     let s: usize = xs.pop().unwrap_or(0)
+    local.get $t5
+    i32.eqz
+    if (result i32)
+      i32.const 0
+    else
+      local.get $t3
+      local.get $t5
+      i32.const 1
+      i32.sub
+      i32.const 4
+      i32.mul
+      i32.add
+      i32.load $heap
+      local.get $t5
+      i32.const 1
+      i32.sub
+      local.set $t5
+      i32.const 1
+      local.set $t6
+    end
+    local.set $t4
+    local.get $t6
+    if (result i32)
+      local.get $t4
+    else
+      i32.const 0
+    end
+    local.set $t4
+    ;; 26 |     for j in 0..n:
+    local.get $n
+    local.set $t6
+    local.get $n
+    local.get $t5
+    i32.ge_u
+    if
+      local.get $t5
+      local.set $t6
+    end
+    local.get $n
+    i32.const 0
+    local.get $n
+    i32.const 0
+    i32.gt_u
+    select
+    i32.const 0
+    i32.sub
+    local.tee $t2
+    i32.const 4
+    i32.ge_u
+    if
+      local.get $t6
+      i32.const 0
+      local.get $t6
+      i32.const 0
+      i32.gt_u
+      select
+      i32.const 0
+      i32.sub
+      local.tee $value
+      i32.const 4
+      i32.ge_u
+      if
+        local.get $value
+        local.get $t2
+        local.get $t2
+        local.get $value
+        i32.gt_u
+        select
+        local.set $t2
+        local.get $t5
+        i32.const 0
+        local.get $t5
+        i32.const 0
+        i32.gt_u
+        select
+        i32.const 0
+        i32.sub
+        local.tee $value
+        i32.const 4
+        i32.ge_u
+        if
+          local.get $value
+          local.get $t2
+          local.get $t2
+          local.get $value
+          i32.gt_u
+          select
+          local.set $t2
+          v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+          local.set $t7
+          loop
+            local.get $t3
+            local.get $t8
+            i32.const 4
+            i32.mul
+            i32.add
+            v128.load $heap
+            local.set $t9
+            local.get $t8
+            i32.const 4
+            i32.add
+            local.set $t8
+            local.get $t7
+            local.get $t9
+            i32x4.add
+            local.set $t7
+            local.get $t2
+            i32.const 4
+            i32.sub
+            local.tee $t2
+            i32.const 4
+            i32.ge_u
+            br_if 0
+          end
+          local.get $t7
+          local.get $t7
+          v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
+          i8x16.swizzle
+          i32x4.add
+          local.set $t9
+          local.get $t4
+          local.get $t9
+          local.get $t9
+          v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
+          i8x16.swizzle
+          i32x4.add
+          i32x4.extract_lane 0
+          i32.add
+          local.set $t4
+        end
+      end
+    end
+    loop
+      local.get $t8
+      local.get $t6
+      i32.lt_u
+      if
+        local.get $t8
+        local.tee $t2
+        i32.const 1
+        i32.add
+        local.set $t8
+    ;; 27 |         s += xs[j]
+        local.get $t4
+        local.get $t3
+        local.get $t2
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        i32.add
+        local.set $t4
+    ;; 26 |     for j in 0..n:
+        br 1
+      end
+    end
+    local.get $t8
+    local.get $n
+    i32.lt_u
+    if
+    ;; 27 |         s += xs[j]
+      call $rt:panic'2
+      unreachable
+    ;; 26 |     for j in 0..n:
+    end
+    local.get $t1
+    if
+      local.get $t3
+      local.get $t1
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
+    ;; 24 |     let mut xs = [for k in 0..n => k]
+    local.get $t4
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $other_bound (param $n i32) (param $m i32) (result i32) (local $t3 i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $value i32) (local $s i32) (local $t7 i32) (local $t0 i32) (local $t2 i32) (local $jumps i64) (local $t6 v128) (local $t8 v128)
+    ;; 54 |     xs := [for k in 0..m => k]
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    block
+      i32.const 0
+      local.get $m
+      i32.lt_u
+      if
+        local.get $m
+        i64.extend_i32_u
+        i64.const 0
+        i64.sub
+        i64.const 1
+        i64.sub
+        local.tee $jumps
+        i64.const 4294967295
+        i64.ge_u
+        if
+          i32.const -1
+          local.set $t1
+          br 2
+        else
+          local.get $jumps
+          i32.wrap_i64
+          i32.const 1
+          i32.add
+          local.set $t1
+          br 2
+        end
+      end
+    end
+    local.get $t1
+    i64.extend_i32_u
+    i64.const 4
+    i64.mul
+    local.tee $jumps
+    i64.eqz
+    if (result i32)
+      i32.const 4
+    else
+      local.get $jumps
+      i64.const 4294836224
+      i64.gt_u
+      if
+        call $rt:panic'3
+        unreachable
+      end
+      local.get $jumps
+      i32.wrap_i64
+      i32.const 8
+      i32.add
+      call $alloc
+      local.tee $t2
+      i32.const 1
+      i32.store $heap
+      local.get $t2
+      i32.const 0
+      i32.store $heap offset=4
+      local.get $t2
+      i32.const 8
+      i32.add
+    end
+    local.set $t3
+    loop
+      local.get $t4
+      local.get $m
+      i32.lt_u
+      if
+        local.get $t4
+        local.tee $t2
+        i32.const 1
+        i32.add
+        local.set $t4
+        local.get $t2
+        local.set $value
+        local.get $t5
+        local.get $t1
+        i32.ge_u
+        if
+          local.get $t0
+          local.get $t3
+          i32.store $heap offset=8
+          local.get $t0
+          local.get $t1
+          i32.store $heap offset=12
+          local.get $t0
+          i32.const 8
+          i32.add
+          i32.const 0
+          call_indirect $table0 (param i32)
+          local.get $t0
+          i32.load $heap offset=8
+          local.get $t0
+          i32.load $heap offset=12
+          local.set $t2
+          local.set $t3
+          local.get $t2
+          local.set $t1
+        end
+        local.get $t3
+        local.get $t5
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $value
+        i32.store $heap
+        local.get $t5
+        i32.const 1
+        i32.add
+        local.set $t5
+        br 1
+      end
+    end
+    ;; 56 |     for j in 0..n:
+    local.get $n
+    local.set $m
+    local.get $t5
+    local.get $n
+    i32.le_u
+    if
+      local.get $t5
+      local.set $m
+    end
+    local.get $n
+    i32.const 0
+    local.get $n
+    i32.const 0
+    i32.gt_u
+    select
+    i32.const 0
+    i32.sub
+    local.tee $t4
+    i32.const 4
+    i32.ge_u
+    if
+      local.get $m
+      i32.const 0
+      local.get $m
+      i32.const 0
+      i32.gt_u
+      select
+      i32.const 0
+      i32.sub
+      local.tee $t2
+      i32.const 4
+      i32.ge_u
+      if
+        local.get $t2
+        local.get $t4
+        local.get $t4
+        local.get $t2
+        i32.gt_u
+        select
+        local.set $t4
+        local.get $t5
+        i32.const 0
+        local.get $t5
+        i32.const 0
+        i32.gt_u
+        select
+        i32.const 0
+        i32.sub
+        local.tee $t2
+        i32.const 4
+        i32.ge_u
+        if
+          local.get $t2
+          local.get $t4
+          local.get $t4
+          local.get $t2
+          i32.gt_u
+          select
+          local.set $s
+          v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+          local.set $t6
+          loop
+            local.get $t3
+            local.get $t7
+            i32.const 4
+            i32.mul
+            i32.add
+            v128.load $heap
+            local.set $t8
+            local.get $t7
+            i32.const 4
+            i32.add
+            local.set $t7
+            local.get $t6
+            local.get $t8
+            i32x4.add
+            local.set $t6
+            local.get $s
+            i32.const 4
+            i32.sub
+            local.tee $s
+            i32.const 4
+            i32.ge_u
+            br_if 0
+          end
+          local.get $t6
+          local.get $t6
+          v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
+          i8x16.swizzle
+          i32x4.add
+          local.set $t8
+          i32.const 0
+          local.get $t8
+          local.get $t8
+          v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
+          i8x16.swizzle
+          i32x4.add
+          i32x4.extract_lane 0
+          i32.add
+          local.set $s
+        end
+      end
+    end
+    loop
+      local.get $t7
+      local.get $m
+      i32.lt_u
+      if
+        local.get $t7
+        local.tee $t4
+        i32.const 1
+        i32.add
+        local.set $t7
     ;; 57 |         s += xs[j]
         local.get $s
-        local.get $alignment
-        local.get $t1
+        local.get $t3
+        local.get $t4
         i32.const 4
         i32.mul
         i32.add
@@ -1644,10 +1564,10 @@
         i32.add
         local.set $s
     ;; 56 |     for j in 0..n:
-        br 0
+        br 1
       end
     end
-    local.get $t5
+    local.get $t7
     local.get $n
     i32.lt_u
     if
@@ -1656,19 +1576,18 @@
       unreachable
     ;; 56 |     for j in 0..n:
     end
-    local.get $capacity'1
+    local.get $t1
     if
-      local.get $alignment
-      local.get $capacity'1
+      local.get $t3
+      local.get $t1
       i32.const 4
       i32.mul
       call $free_room
     end
-    ;; 58 |     s
-    local.get $s
     ;; 54 |     xs := [for k in 0..m => k]
+    local.get $s
     local.get $t0
-    i32.const 8
+    i32.const 16
     i32.add
     global.set $stack
   )

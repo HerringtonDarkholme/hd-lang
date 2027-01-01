@@ -3,13 +3,11 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $total (param $head i32) (result i32) (local $n i32)
-    ;; 17 |     while true:
-    block
-      loop
+    ;; 18 |         match cur:
+    loop
+      local.get $head
     ;; 19 |             .Some(c) =>
-        local.get $head
-        i32.eqz
-        br_if 1
+      if
     ;; 20 |                 n += c.name.len()
         local.get $n
         local.get $head
@@ -21,10 +19,10 @@
         i32.load $heap offset=8
         local.set $head
     ;; 17 |     while true:
-        br 0
+        br 1
+    ;; 15 |     let n: usize = 0
       end
     end
-    ;; 23 |     n
     local.get $n
   )
   (func $push_front (param $head i32) (param $name.0 i32) (param $name.1 i32) (result i32) (local $t0 i32)

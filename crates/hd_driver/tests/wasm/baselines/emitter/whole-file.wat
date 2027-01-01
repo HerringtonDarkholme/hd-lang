@@ -17,8 +17,8 @@
     local.get $value
     i32.const 1
     i32.add
-    ;; 5 |     copy + 2
     local.tee $value
+    ;; 5 |     copy + 2
     i32.const 2147483645
     i32.gt_s
     if

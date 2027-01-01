@@ -27,27 +27,34 @@
     call $rt:release_spilled
     local.get $values.len
   )
-  (func $collect (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $block i32) (local $t0 i32)
+  (func $spread_list (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32)
+    ;; 23 |     count(xs...)
+    local.get $xs.buffer.ptr
+    local.get $xs.buffer.capacity
+    local.get $xs.len
+    call $rt:release_spilled
+    local.get $xs.len
+  )
+  (func $collect (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32)
     ;; 26 |     count(a, b)
     i32.const 24
     call $alloc
-    local.tee $block
+    local.tee $t0
     i32.const 1
     i32.store $heap
-    local.get $block
+    local.get $t0
     i32.const 0
     i32.store $heap offset=4
-    local.get $block
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $block
     local.tee $t0
     local.get $a.0
     i32.store $heap
     local.get $t0
     local.get $a.1
     i32.store $heap offset=4
-    local.get $block
+    local.get $t0
     i32.const 8
     i32.add
     local.tee $a.0
@@ -56,7 +63,7 @@
     local.get $a.0
     local.get $b.1
     i32.store $heap offset=4
-    local.get $block
+    local.get $t0
     i32.const 2
     i32.const 2
     call $rt:release_spilled

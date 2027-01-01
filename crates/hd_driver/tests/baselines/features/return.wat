@@ -8,26 +8,24 @@
     local.get $r.name.0
     local.get $r.name.1
   )
-  (func $ret_new (param $n i64) (result i32 i32) (local $value'1 i64) (local $width i32) (local $value'2 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
+  (func $ret_new (param $n i64) (result i32 i32) (local $width i32) (local $t0 i32) (local $result.1 i32) (local $destination i32) (local $remaining i64)
     ;; 16 |     "n=${n}"
     local.get $n
-    local.tee $value'1
-    local.tee $value'2
     i64.const 0
     i64.lt_s
     if (result i64)
       i64.const 0
-      local.get $value'2
+      local.get $n
       i64.const 1
       i64.add
       i64.sub
       i64.const 1
       i64.add
     else
-      local.get $value'2
+      local.get $n
     end
     call $unsigned_width
-    local.get $value'1
+    local.get $n
     i64.const 0
     i64.lt_s
     i32.add
@@ -35,19 +33,19 @@
     i32.const 2
     local.get $width
     i32.add
-    local.tee $t0
+    local.tee $result.1
     i32.const 16
-    local.set $t1
+    local.set $t0
     if
-      local.get $t0
+      local.get $result.1
       i32.const 0
       call $rt:new
-      local.set $t1
+      local.set $t0
     end
-    local.get $t1
+    local.get $t0
     i32.const 15726
     i32.store16 $heap align=1
-    local.get $t1
+    local.get $t0
     i32.const 2
     i32.add
     local.set $destination
@@ -65,34 +63,32 @@
     else
       local.get $n
     end
-    local.set $value'1
+    local.set $remaining
     local.get $destination
     local.get $width
     i32.add
     local.set $width
-    block
-      loop
-        local.get $width
-        i32.const 1
-        i32.sub
-        local.tee $width
-        local.get $value'1
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'1
-        i64.const 10
-        i64.div_u
-        local.tee $value'1
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    loop
+      local.get $width
+      i32.const 1
+      i32.sub
+      local.tee $width
+      local.get $remaining
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $remaining
+      i64.const 10
+      i64.div_u
+      local.tee $remaining
+      i64.const 0
+      i64.ne
+      br_if 0
     end
     local.get $n
     i64.const 0
@@ -102,19 +98,19 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t1
     local.get $t0
+    local.get $result.1
   )
   (func $ret_ref_field (param $r i32) (result i32)
     ;; 19 |     &r.name
     local.get $r
   )
-  (func $use_rets (param $t1 i32) (param $t0 i32) (result i32)
+  (func $use_rets (param $r.name.0 i32) (param $r.name.1 i32) (result i32)
     ;; 22 |     ret_param(r.name).len() + ret_field(r).len() + ret_ref_field(&r).len()
-    local.get $t0
-    local.get $t0
+    local.get $r.name.1
+    local.get $r.name.1
     i32.add
-    local.get $t0
+    local.get $r.name.1
     i32.add
   )
 )

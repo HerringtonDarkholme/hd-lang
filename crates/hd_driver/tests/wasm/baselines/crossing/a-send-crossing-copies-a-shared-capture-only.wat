@@ -15,36 +15,39 @@
     i32.const 1
     i32.add
   )
-  (func $moved (param $size i32) (result i32) (local $block i32)
+  (func $moved (param $size i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 23 |     items := [size, size]
     i32.const 16
     call $alloc
-    local.tee $block
+    local.tee $t0
     i32.const 1
     i32.store $heap
-    local.get $block
+    local.get $t0
     i32.const 0
     i32.store $heap offset=4
-    local.get $block
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $block
+    local.tee $t0
     local.get $size
     i32.store $heap
-    local.get $block
+    local.get $t0
     local.get $size
     i32.store $heap offset=4
+    ;; 24 |     run(fn() -> usize: items.len())
     i32.const 2
-    local.tee $size
+    local.set $size
+    i32.const 2
+    ;; 23 |     items := [size, size]
+    local.tee $t1
     if
-      local.get $block
-      local.get $size
+      local.get $t0
+      local.get $t1
       i32.const 4
       i32.mul
       call $free_room
     end
-    ;; 24 |     run(fn() -> usize: items.len())
-    i32.const 2
+    local.get $size
   )
   (func $shared (param $items.buffer.ptr i32) (param $items.buffer.capacity i32) (param $items.len i32) (result i32) (local $t0 i32)
     ;; 16 |     let mut kept = items
@@ -77,11 +80,10 @@
     ;; 17 |     kept.push(1)
     local.get $t0
     i32.load $heap offset=16
-    local.set $items.buffer.ptr
+    local.tee $items.buffer.ptr
     local.get $t0
     i32.load $heap offset=12
-    local.get $items.buffer.ptr
-    i32.le_u
+    i32.ge_u
     if
       local.get $t0
       i32.const 8
@@ -102,18 +104,15 @@
     i32.const 1
     i32.add
     i32.store $heap offset=16
-    ;; 18 |     copy := kept.clone()
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $items.buffer.ptr
-    ;; 16 |     let mut kept = items
+    ;; 19 |     n := run(fn() -> usize: copy.len())
     local.get $t0
     ;; 18 |     copy := kept.clone()
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    local.get $items.buffer.ptr
+    local.get $t0
+    i32.load $heap offset=16
     call $"impl[T < Clone] List[T] #2.cloned[i32]"
     local.set $items.buffer.ptr
     local.set $items.buffer.capacity
@@ -121,8 +120,8 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
-    i32.store $heap offset=32
     ;; 19 |     n := run(fn() -> usize: copy.len())
+    i32.store $heap offset=32
     local.get $t0
     local.get $items.buffer.capacity
     i32.store $heap offset=36
@@ -130,13 +129,13 @@
     local.get $items.buffer.ptr
     i32.store $heap offset=40
     local.get $t0
+    i32.load $heap offset=40
+    local.set $items.buffer.ptr
+    local.get $t0
     i32.load $heap offset=32
     local.get $t0
     i32.load $heap offset=36
-    local.get $t0
-    i32.load $heap offset=40
     ;; 20 |     n + kept.len()
-    local.set $items.buffer.ptr
     local.set $items.buffer.capacity
     local.set $items.len
     local.get $items.buffer.capacity
@@ -147,9 +146,7 @@
       i32.mul
       call $free_room
     end
-    ;; 19 |     n := run(fn() -> usize: copy.len())
     local.get $items.buffer.ptr
-    ;; 20 |     n + kept.len()
     local.get $t0
     i32.load $heap offset=16
     local.get $t0

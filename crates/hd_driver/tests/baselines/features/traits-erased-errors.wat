@@ -3,119 +3,69 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"impl Display for FsError.to_string" (param $self i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $"impl Display for FsError.to_string" (param $self i32) (result i32 i32) (local $path.1 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+    ;; 15 |         match *self:
+    local.get $self
+    i32.load $heap offset=4
+    local.set $path.1
+    ;; 16 |             FsError.NotFound(path) => "not found: " + path
+    i32.const 11
+    local.get $path.1
+    i32.add
+    local.tee $t0
     ;; 15 |         match *self:
     local.get $self
     i32.load $heap
-    local.get $self
-    i32.load $heap offset=4
-    ;; 16 |             FsError.NotFound(path) => "not found: " + path
     local.set $self
-    local.set $t0
-    i32.const 11
-    local.get $self
-    i32.add
-    local.tee $t1
+    ;; 16 |             FsError.NotFound(path) => "not found: " + path
     i32.const 0
     call $rt:new
+    local.tee $t1
     local.tee $t2
-    local.tee $t3
-    local.tee $t4
     i32.const 32
     i32.store8 $heap offset=10
-    local.get $t4
+    local.get $t2
     i32.const 14948
     i32.store16 $heap offset=8 align=1
-    local.get $t4
+    local.get $t2
     i64.const 7959390400869068654
     i64.store $heap align=1
-    local.get $t3
+    local.get $t1
     i32.const 11
     i32.add
-    local.get $t0
     local.get $self
+    local.get $path.1
     call $rt:memory_copy/0/0
-    local.get $t2
+    ;; 15 |         match *self:
     local.get $t1
+    local.get $t0
   )
   (func $load (param $path.0 i32) (param $path.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 24 |     text := read_config(path)?
-    block
-      block
-        block
-          local.get $path.1
-          if
-            local.get $path.1
-            i32.const 1
-            i32.add
-            local.set $t0
-            local.get $path.0
-            local.get $path.1
-            local.get $t0
-            i32.const 0
-            call $text_after
-            local.tee $t1
-            local.get $path.1
-            i32.add
-            i32.const 33
-            i32.store8 $heap
-            br 1
-          else
-            br 2
-          end
-        end
-        br 1
-      end
-      block
-        i32.const 8
-        i32.const 1
-        call $rt:new/class-1
-        local.tee $t0
-        local.get $path.0
-        i32.store $heap
-        local.get $t0
-        local.get $path.1
-        i32.store $heap offset=4
-        i32.const 1
-        local.get $t0
-        i32.const 364 ;; &vtable[]
-        return
-      end
-    end
-    local.get $path.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $path.0
-      call $rt:release_ref
-    end
-    i32.const 0
-    local.get $t1
-    local.get $t0
-  )
-  (func $read_config (param $path.0 i32) (param $path.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32)
-    ;; 21 |     if path.len() > 0: .Ok(path + "!") else: .Err(FsError.NotFound(path))
     local.get $path.1
-    if (result i32)
+    if
       local.get $path.1
-      local.tee $t0
       i32.const 1
       i32.add
-      local.set $path.1
+      local.set $t0
       local.get $path.0
-      local.get $t0
       local.get $path.1
+      local.get $t0
       i32.const 0
       call $text_after
       local.tee $t1
-      local.get $t0
+      local.get $path.1
       i32.add
       i32.const 33
       i32.store8 $heap
+      local.get $t0
+      local.get $t1
+      local.set $t0
+      local.set $t1
       local.get $path.0
       global.get $heap_floor
       i32.ge_u
@@ -124,12 +74,59 @@
         call $rt:release_ref
       end
       i32.const 0
+      local.get $t0
       local.get $t1
-      local.set $path.0
+      return
+    end
+    i32.const 8
+    i32.const 1
+    call $rt:new/class-1
+    local.tee $t0
+    local.get $path.0
+    i32.store $heap
+    local.get $t0
+    local.get $path.1
+    i32.store $heap offset=4
+    i32.const 1
+    local.get $t0
+    i32.const 364 ;; &vtable[]
+  )
+  (func $read_config (param $path.0'2 i32) (param $path.1'1 i32) (result i32 i32 i32) (local $t0 i32) (local $path.0'1 i32) (local $path.1'2 i32)
+    ;; 21 |     if path.len() > 0: .Ok(path + "!") else: .Err(FsError.NotFound(path))
+    local.get $path.1'1
+    if (result i32)
+      local.get $path.1'1
+      i32.const 1
+      i32.add
+      local.set $path.0'1
+      local.get $path.0'2
+      local.get $path.1'1
+      local.get $path.0'1
+      i32.const 0
+      call $text_after
+      local.tee $path.1'2
+      local.get $path.1'1
+      i32.add
+      i32.const 33
+      i32.store8 $heap
+      local.get $path.0'2
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $path.0'2
+        call $rt:release_ref
+      end
+      local.get $path.1'2
+      local.set $path.0'2
+      local.get $path.0'1
     else
       i32.const 1
+      local.set $t0
+      local.get $path.1'1
     end
-    local.get $path.0
-    local.get $path.1
+    local.set $path.1'1
+    local.get $t0
+    local.get $path.0'2
+    local.get $path.1'1
   )
 )

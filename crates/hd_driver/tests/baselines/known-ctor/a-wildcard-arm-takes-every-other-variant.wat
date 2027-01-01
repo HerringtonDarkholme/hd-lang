@@ -4,161 +4,133 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $wildcard (param $n i32) (result i32)
     ;; 17 |     match make(n):
-    block
-      block
-        local.get $n
-        i32.eqz
-        br_if 0
-        local.get $n
-        i32.const 1
-        i32.eq
-        i32.eqz
-        br_if 1
-        br 1
-      end
-    ;; 18 |         .Text(text) => text.len()
-      i32.const 5
-    ;; 17 |     match make(n):
-      return
-    end
-    i32.const 0
-  )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $value i32) (local $remaining i64) (local $t1 i32) (local $t2 i32)
-    ;; 22 |     for n in 0..3:
-    loop
-      block
-        block
-          local.get $t0
-          i32.const 3
-          i32.ge_u
-          br_if 0
-          local.get $t0
-          local.tee $value
-          i32.const 1
-          i32.add
-          local.set $t0
-    ;; 23 |         println("${wildcard(n)}")
-          block
-            block
-              block
-                local.get $value
-                i32.eqz
-                br_if 0
-                local.get $value
-                i32.const 1
-                i32.eq
-                i32.eqz
-                br_if 1
-                br 1
-              end
-              i32.const 5
-              local.set $value
-              br 1
-            end
-            i32.const 0
-            local.set $value
-          end
-          local.get $value
-          i64.extend_i32_u
-          local.tee $remaining
-          call $unsigned_width
-          local.tee $value
-          local.tee $t1
-          i32.const 16
-          local.set $t2
-          if
-            local.get $t1
-            i32.const 0
-            call $rt:new
-            local.set $t2
-          end
-          local.get $t2
-          local.get $value
-          i32.add
-          local.set $value
-          block
-            loop
-              local.get $value
-              i32.const 1
-              i32.sub
-              local.tee $value
-              local.get $remaining
-              i64.const 10
-              i64.rem_u
-              i32.wrap_i64
-              i32.const 255
-              i32.and
-              i32.const 48
-              i32.add
-              i32.store8 $heap
-              local.get $remaining
-              i64.const 10
-              i64.div_u
-              local.tee $remaining
-              i64.eqz
-              br_if 1
-              br 0
-            end
-          end
-          local.get $t2
-          local.get $t1
-          local.get $provider0
-          local.get $provider0.vtable
-          call $"println[string]"
-    ;; 22 |     for n in 0..3:
-          local.get $t2
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t2
-            call $rt:release_known
-          end
-          br 1
-        end
-        block
-          return
-        end
-      end
-      br 0
-    end
-  )
-  (func $make (param $n i32) (result i32 i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
-    ;; 14 |     if n == 0: .Text("hello") else if n == 1: .Pair("hi", "there") else: .Empty
     local.get $n
     i32.eqz
     if (result i32)
+      i32.const 5
+    else
+      i32.const 0
+    end
+  )
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $result.0 i32) (local $at i32) (local $result.1 i32) (local $remaining i64)
+    ;; 22 |     for n in 0..3:
+    loop
+      local.get $t0
+      i32.const 3
+      i32.lt_u
+      if
+        local.get $t0
+        local.tee $at
+        i32.const 1
+        i32.add
+        local.set $t0
+    ;; 23 |         println("${wildcard(n)}")
+        local.get $at
+        i32.eqz
+        if (result i32)
+          i32.const 5
+        else
+          i32.const 0
+        end
+        i64.extend_i32_u
+        local.tee $remaining
+        call $unsigned_width
+        local.tee $at
+        local.tee $result.1
+        i32.const 16
+        local.set $result.0
+        if
+          local.get $result.1
+          i32.const 0
+          call $rt:new
+          local.set $result.0
+        end
+        local.get $result.0
+        local.get $at
+        i32.add
+        local.set $at
+        loop
+          local.get $at
+          i32.const 1
+          i32.sub
+          local.tee $at
+          local.get $remaining
+          i64.const 10
+          i64.rem_u
+          i32.wrap_i64
+          i32.const 255
+          i32.and
+          i32.const 48
+          i32.add
+          i32.store8 $heap
+          local.get $remaining
+          i64.const 10
+          i64.div_u
+          local.tee $remaining
+          i64.const 0
+          i64.ne
+          br_if 0
+        end
+        local.get $result.0
+        local.get $result.1
+        local.get $provider0
+        local.get $provider0.vtable
+        call $"println[string]"
+    ;; 22 |     for n in 0..3:
+        local.get $result.0
+        if
+          local.get $result.0
+          i32.const 8
+          i32.sub
+          i32.load $heap
+          if
+            local.get $result.0
+            call $rt:release_known
+          end
+        end
+        br 1
+      end
+    end
+  )
+  (func $make (param $n i32) (result i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t2 i32)
+    ;; 14 |     if n == 0: .Text("hello") else if n == 1: .Pair("hi", "there") else: .Empty
+    local.get $n
+    i32.eqz
+    if
       i32.const 329 ;; &"hello"
       local.set $t0
       i32.const 5
       local.set $n
-      i32.const 0
     else
       local.get $n
       i32.const 1
       i32.eq
       if (result i32)
-        i32.const 334 ;; &"hi"
-        i32.const 336 ;; &"there"
-        local.set $t1
-        local.set $t0
-        i32.const 5
-        local.set $t2
-        i32.const 2
-        local.set $t3
         i32.const 1
+        local.set $t1
+        i32.const 334 ;; &"hi"
+        local.set $t0
+        i32.const 2
+        local.set $t2
+        i32.const 336 ;; &"there"
+        local.set $t3
+        i32.const 5
       else
         i32.const 2
+        local.set $t1
+        i32.const 0
       end
-      local.get $t3
+      local.get $t2
       local.set $n
+      local.set $t4
     end
+    local.get $t1
     local.get $t0
     local.get $n
-    local.get $t1
-    local.get $t2
+    local.get $t3
+    local.get $t4
   )
 )

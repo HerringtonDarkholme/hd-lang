@@ -9,37 +9,32 @@
   )
   (func $set (param $xs i32) (param $i i32) (param $v i32)
     ;; 7 |     match xs.get_mut(i):
-    block
-      local.get $i
-      local.get $xs
-      i32.load $heap offset=8
-      i32.ge_u
-      br_if 0
-      local.get $xs
-      i32.load $heap
-      local.get $i
-      i32.const 4
-      i32.mul
-      i32.add
-    ;; 8 |         .Some(r) => *r = v
-      local.get $v
-      i32.store $heap
-    ;; 7 |     match xs.get_mut(i):
-      return
-    end
-    block
+    local.get $xs
+    i32.load $heap offset=8
+    local.get $i
+    i32.le_u
+    if
     ;; 9 |         .None => panic("index")
       call $rt:panic'1
       unreachable
     ;; 7 |     match xs.get_mut(i):
     end
+    local.get $xs
+    i32.load $heap
+    local.get $i
+    i32.const 4
+    i32.mul
+    i32.add
+    ;; 8 |         .Some(r) => *r = v
+    local.get $v
+    i32.store $heap
   )
   (func $first (param $xs i32) (result i32)
     ;; 12 |     a := &xs[0]
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic'2
       unreachable

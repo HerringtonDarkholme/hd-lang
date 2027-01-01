@@ -36,9 +36,9 @@ pub fn main() -> void $ Console:
 >   retain string (stored)
 >   retain counted reference (stored)
 >   release string (last use)
->   release counted reference (overwritten)
+>   release fn(&app.main.Link) -> bool (overwritten)
         l.gate.keep = fn(m): false
->   release counted reference (overwritten)
+>   release fn(&app.main.Link) -> bool (overwritten)
         tag.len() > 0
 >   release string (last use)
     println("${g.admit(alias)}")
@@ -77,10 +77,10 @@ pub fn main() -> void $ Console:
 >   release string (last use)
 >   release string (last use)
     g.keep = fn(l):
->   release counted reference (overwritten)
+>   release fn(&app.main.Link) -> bool (overwritten)
         l.gate.keep = fn(m): false
 > app/main/main
->   release counted reference (overwritten)
+>   release fn(&app.main.Link) -> bool (overwritten)
         tag.len() > 0
     println("${g.admit(alias)}")
 >   release *mut app.main.Gate (last use)

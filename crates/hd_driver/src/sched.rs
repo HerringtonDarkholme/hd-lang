@@ -1,7 +1,7 @@
 //! `hd_driver::sched`: the threads that a run keeps busy (`docs/compiler/scheduler.md`
 //! §6.2): the maps inside one task and, with the feature `threads`, their pool
 //! and jobs that wait for one another. Which jobs a run has, and in which order
-//! they start, its loop says (`selfhost/src/graph/job.hd`).
+//! they start, its loop says (`selfhost/src/front/coordinator.hd`).
 
 #[cfg(feature = "threads")]
 pub mod pool;

@@ -49,7 +49,7 @@ fn borrowed(text: &mut string, suffix: string) -> void:
 fn replace(text: &mut string) -> string:
     *text = "replacement"
 > app/main/replace
->   release counted reference (overwritten)
+>   release string (overwritten)
     "!"
 
 fn changed_rhs(text: &mut string) -> void:
@@ -58,7 +58,7 @@ fn changed_rhs(text: &mut string) -> void:
 >   retain string (second owner)
 >   release string (overwritten)
 >   release string (last use)
->   release counted reference (overwritten)
+>   release string (overwritten)
 
 fn joined(left: string, right: string) -> string:
     left + right

@@ -10,11 +10,8 @@
     local.get $xs.buffer.capacity
     i32.const 0
     local.get $xs.len
-    ;; 13 |         .filter(fn(s: &string) -> bool: s.len() > 2)
     i32.const 0
-    ;; 14 |         .map(fn(s: string) -> string: s + "!")
     i32.const 1
-    ;; 12 |     xs.into_iter()
     return_call $"impl[T] FromIterator[T] for List[T].from_iter[string, std.iter.MapIter[std.iter.Filter[std.collections.list.ListIntoIter[string], string, loud#closure1], string, string, loud#closure2]]"
   )
   (func $lens (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32)

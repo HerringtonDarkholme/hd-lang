@@ -8,32 +8,30 @@
   (import "fixture" "table0" (table $table0 9 funcref))
   (func $notify (param $send i32) (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
     ;; 9 |     send("ada")
-    block
-      local.get $send
-      i32.const 360 ;; &"ada"
-      i32.const 3
-      i32.const 1
-      i32.const 0
-      call $rt:ctx_new
-      local.tee $t0
-      i64.const 1312385014722269772
-      i64.store $heap offset=16
-      local.get $t0
-      local.get $provider0
-      i32.store $heap offset=24
-      local.get $t0
-      local.get $provider0.vtable
-      i32.store $heap offset=28
-      local.get $provider0
-      call $retain
-      local.get $t0
-      local.get $send
-      i32.load $heap
-      call_indirect $table0 (param i32 i32 i32 i32)
-      local.get $t0
-      call $rt:release_ref
-      local.get $send
-      call $rt:release_known
-    end
+    i32.const 1
+    i32.const 0
+    call $rt:ctx_new
+    local.tee $t0
+    i64.const 1312385014722269772
+    i64.store $heap offset=16
+    local.get $t0
+    local.get $provider0
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $provider0.vtable
+    i32.store $heap offset=28
+    local.get $provider0
+    call $retain
+    local.get $send
+    i32.const 360 ;; &"ada"
+    i32.const 3
+    local.get $t0
+    local.get $send
+    i32.load $heap
+    call_indirect $table0 (param i32 i32 i32 i32)
+    local.get $t0
+    call $rt:release_ref
+    local.get $send
+    call $rt:release_known
   )
 )

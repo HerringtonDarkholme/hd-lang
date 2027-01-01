@@ -7,27 +7,26 @@
   (import "fixture" "Marked.structure handle 0 0" (func $"Marked.structure handle 0 0" (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "Marked.structure handle 0 1" (func $"Marked.structure handle 0 1" (result i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value'1 i64) (local $value'2 i64) (local $width i32) (local $value'3 i64) (local $t0 i32) (local $destination i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $width i32) (local $destination i32) (local $result.1 i32) (local $value'2 i64) (local $value'1 i64)
     ;; 59 |     println("${Marked::count()}")
     call $"derive Probe for Marked.count"
     local.tee $value'1
-    local.tee $value'2
-    local.tee $value'3
+    local.set $value'2
+    local.get $value'1
     i64.const 0
     i64.lt_s
     if (result i64)
       i64.const 0
-      local.get $value'3
+      local.get $value'1
       i64.const 1
       i64.add
       i64.sub
       i64.const 1
       i64.add
     else
-      local.get $value'3
+      local.get $value'1
     end
     call $unsigned_width
     local.get $value'2
@@ -35,11 +34,11 @@
     i64.lt_s
     i32.add
     local.tee $width
-    local.tee $t0
+    local.tee $result.1
     i32.const 16
     local.set $destination
     if
-      local.get $t0
+      local.get $result.1
       i32.const 0
       call $rt:new
       local.set $destination
@@ -63,29 +62,27 @@
     local.get $width
     i32.add
     local.set $width
-    block
-      loop
-        local.get $width
-        i32.const 1
-        i32.sub
-        local.tee $width
-        local.get $value'2
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'2
-        i64.const 10
-        i64.div_u
-        local.tee $value'2
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    loop
+      local.get $width
+      i32.const 1
+      i32.sub
+      local.tee $width
+      local.get $value'2
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $value'2
+      i64.const 10
+      i64.div_u
+      local.tee $value'2
+      i64.const 0
+      i64.ne
+      br_if 0
     end
     local.get $value'1
     i64.const 0
@@ -96,102 +93,86 @@
       i32.store8 $heap
     end
     local.get $destination
-    local.get $t0
+    local.get $result.1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     local.get $destination
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $destination
-      call $rt:release_known
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      global.get $tracing
+      i32.or
+      if
+        local.get $destination
+        call $rt:release_known
+      end
     end
   )
-  (func $"derive Probe for Marked.count" (result i64) (local $count i64) (local $h i32) (local $self i32) (local $t0 i32)
-    block
+  (func $"derive Probe for Marked.count" (result i64) (local $h i32) (local $self i32) (local $t0 i32) (local $count i64)
     ;; (no span)
-      call $"Marked.structure handle 0 0"
-      local.set $h
-      block
-        block
-          local.get $h
-          i32.load $heap offset=28
-          local.set $self
-          i32.const 0
-          local.get $self
-          i32.load $heap offset=8
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $self
-          i32.load $heap
-          i32.load $heap
-          local.set $self
-          block
-            block
-              local.get $self
-              i32.eqz
-              br_if 0
-              local.get $self
-              i32.load $heap
-              local.get $self
-              i32.load $heap offset=4
-              i32.const 4
-              i32.eq
-              local.set $self
-              i32.const 941 ;; &"flag"
-              local.get $self
-              select
-              local.set $t0
-              local.get $self
-              local.get $t0
-              i32.load $heap align=1
-              i32.const 1734437990
-              i32.eq
-              i32.and
-              if
-                i64.const 1
-                local.set $count
-              end
-              br 1
-            end
-          end
-          br 1
-        end
+    call $"Marked.structure handle 0 0"
+    local.tee $h
+    i32.load $heap offset=28
+    local.tee $self
+    i32.load $heap offset=8
+    i32.const 0
+    i32.le_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $self
+    i32.load $heap
+    i32.load $heap
+    local.tee $self
+    if
+      local.get $self
+      i32.load $heap offset=4
+      i32.const 4
+      i32.eq
+      local.tee $t0
+      local.get $self
+      i32.load $heap
+      i32.const 941 ;; &"flag"
+      local.get $t0
+      select
+      i32.load $heap
+      i32.const 1734437990
+      i32.eq
+      i32.and
+      if
+        i64.const 1
+        local.set $count
       end
+    end
+    local.get $h
+    if
       local.get $h
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      global.get $tracing
+      i32.or
       if
         local.get $h
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        global.get $tracing
-        i32.or
-        if
-          local.get $h
-          call $rt:release_known
-        end
+        call $rt:release_known
       end
-      call $"Marked.structure handle 0 1"
-      local.set $h
-      block
+    end
+    call $"Marked.structure handle 0 1"
+    local.tee $h
+    if
+      local.get $h
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      global.get $tracing
+      i32.or
+      if
         local.get $h
-        if
-          local.get $h
-          i32.const 8
-          i32.sub
-          i32.load $heap
-          global.get $tracing
-          i32.or
-          if
-            local.get $h
-            call $rt:release_known
-          end
-        end
-        br 1
+        call $rt:release_known
       end
     end
     local.get $count

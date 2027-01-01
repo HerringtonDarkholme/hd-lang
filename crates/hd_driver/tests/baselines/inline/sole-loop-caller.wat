@@ -6,325 +6,311 @@
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $block'2 i32) (local $block'3 i32) (local $block'4 i32) (local $block'5 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value i32) (local $key i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $paths.buffer.ptr i32) (local $rows.buffer.ptr i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $total i32) (local $value i32) (local $point.1 i32)
     ;; 15 |     rows := [[2, 3], [4, -1]]
     i32.const 32
     call $alloc
-    local.tee $block'1
+    local.tee $total
     i32.const 1
     i32.store $heap
-    local.get $block'1
+    local.get $total
     i32.const 0
     i32.store $heap offset=4
-    local.get $block'1
+    local.get $total
     i32.const 8
     i32.add
-    local.tee $block'1
+    local.tee $total
     i32.const 16
     call $alloc
-    local.tee $block'2
+    local.tee $t0
     i32.const 1
     i32.store $heap
-    local.get $block'2
+    local.get $t0
     i32.const 0
     i32.store $heap offset=4
-    local.get $block'2
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $block'2
+    local.tee $t0
     i32.const 2
     i32.store $heap
-    local.get $block'2
+    local.get $t0
     i32.const 3
     i32.store $heap offset=4
     i32.const 16
     call $alloc
-    local.tee $block'3
+    local.tee $value
     i32.const 1
     i32.store $heap
-    local.get $block'3
+    local.get $value
     i32.const 0
     i32.store $heap offset=4
-    local.get $block'3
+    local.get $value
     i32.const 8
     i32.add
-    local.tee $block'3
+    local.tee $value
     i32.const 4
     i32.store $heap
-    local.get $block'3
+    local.get $value
     i32.const -1
     i32.store $heap offset=4
-    local.tee $block'4
-    local.get $block'2
+    local.get $t0
     i32.store $heap
-    local.get $block'4
+    local.get $total
     i32.const 2
     i32.store $heap offset=4
-    local.get $block'4
+    local.get $total
     i32.const 2
     i32.store $heap offset=8
-    local.get $block'1
+    local.get $total
     i32.const 12
     i32.add
-    local.tee $block'2
-    local.get $block'3
+    local.tee $t0
+    local.get $value
     i32.store $heap
-    local.get $block'2
+    local.get $t0
     i32.const 2
     i32.store $heap offset=4
-    local.get $block'2
+    local.get $t0
     i32.const 2
     i32.store $heap offset=8
+    local.get $total
+    local.set $rows.buffer.ptr
     ;; 16 |     paths := [[(0usize, 1usize), (1usize, 0usize)], [(0usize, 0usize), (1usize, 1usize)], [(1usize, 0usize)]]
     i32.const 44
     call $alloc
-    local.tee $block'2
+    local.tee $total
     i32.const 1
     i32.store $heap
-    local.get $block'2
+    local.get $total
     i32.const 0
     i32.store $heap offset=4
-    local.get $block'2
+    local.get $total
     i32.const 8
     i32.add
-    local.tee $block'2
+    local.tee $total
     i32.const 24
     call $alloc
-    local.tee $block'3
+    local.tee $t0
     i32.const 1
     i32.store $heap
-    local.get $block'3
+    local.get $t0
     i32.const 0
     i32.store $heap offset=4
-    local.get $block'3
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $block'3
-    local.tee $block'4
+    local.tee $t0
     i32.const 0
     i32.store $heap
-    local.get $block'4
+    local.get $t0
     i32.const 1
     i32.store $heap offset=4
-    local.get $block'3
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $block'4
+    local.tee $value
     i32.const 1
     i32.store $heap
-    local.get $block'4
+    local.get $value
     i32.const 0
     i32.store $heap offset=4
     i32.const 24
     call $alloc
-    local.tee $block'4
+    local.tee $value
     i32.const 1
     i32.store $heap
-    local.get $block'4
+    local.get $value
     i32.const 0
     i32.store $heap offset=4
-    local.get $block'4
+    local.get $value
     i32.const 8
     i32.add
-    local.tee $block'4
-    local.tee $block'5
+    local.tee $value
     i32.const 0
     i32.store $heap
-    local.get $block'5
+    local.get $value
     i32.const 0
     i32.store $heap offset=4
-    local.get $block'4
+    local.get $value
     i32.const 8
     i32.add
-    local.tee $block'5
+    local.tee $point.1
     i32.const 1
     i32.store $heap
-    local.get $block'5
+    local.get $point.1
     i32.const 1
     i32.store $heap offset=4
     i32.const 16
     call $alloc
-    local.tee $block'5
+    local.tee $point.1
     i32.const 1
     i32.store $heap
-    local.get $block'5
+    local.get $point.1
     i32.const 0
     i32.store $heap offset=4
-    local.get $block'5
+    local.get $point.1
     i32.const 8
     i32.add
-    local.tee $block'5
-    local.tee $t0
+    local.tee $point.1
     i32.const 1
     i32.store $heap
-    local.get $t0
+    local.get $point.1
     i32.const 0
     i32.store $heap offset=4
-    local.tee $t0
-    local.get $block'3
-    i32.store $heap
     local.get $t0
+    i32.store $heap
+    local.get $total
     i32.const 2
     i32.store $heap offset=4
-    local.get $t0
+    local.get $total
     i32.const 2
     i32.store $heap offset=8
-    local.get $block'2
+    local.get $total
     i32.const 12
     i32.add
-    local.tee $block'3
-    local.get $block'4
+    local.tee $t0
+    local.get $value
     i32.store $heap
-    local.get $block'3
+    local.get $t0
     i32.const 2
     i32.store $heap offset=4
-    local.get $block'3
+    local.get $t0
     i32.const 2
     i32.store $heap offset=8
-    local.get $block'2
+    local.get $total
     i32.const 24
     i32.add
-    local.tee $block'3
-    local.get $block'5
+    local.tee $t0
+    local.get $point.1
     i32.store $heap
-    local.get $block'3
+    local.get $t0
     i32.const 1
     i32.store $heap offset=4
-    local.get $block'3
+    local.get $t0
     i32.const 1
     i32.store $heap offset=8
+    local.get $total
+    local.set $paths.buffer.ptr
     i32.const 3
-    local.tee $block'3
-    i32.const 3
-    local.tee $block'4
     ;; 17 |     for i in 0..paths.len():
-    i32.ge_u
-    if
-      local.get $block'4
-      local.set $block'3
-    end
-    block
-      loop
+    local.set $t0
+    loop
+      local.get $t1
+      local.tee $total
+      local.get $t0
+      i32.lt_u
+      if
         local.get $t1
-        local.get $block'3
-        i32.ge_u
-        if
-          local.get $t1
-          i32.const 3
-          i32.lt_u
-          if
-    ;; 18 |         println(score(&rows, &paths[i]))
-            call $rt:panic
-            unreachable
-    ;; 17 |     for i in 0..paths.len():
-          end
-          br 2
-        end
-        local.get $t1
-        local.tee $block'4
+        local.tee $point.1
         i32.const 1
         i32.add
         local.set $t1
     ;; 18 |         println(score(&rows, &paths[i]))
-        local.get $block'2
-        local.get $block'4
+        local.get $paths.buffer.ptr
+        local.get $point.1
         i32.const 12
         i32.mul
         i32.add
-        local.set $block'4
+        local.tee $point.1
+        i32.const 0
+        local.tee $total
+        local.set $t2
+        i32.load $heap offset=8
+        local.set $t3
+        local.get $point.1
+        i32.load $heap
+        local.set $t4
         block
-          i32.const 0
-          local.set $block'5
-          local.get $block'4
-          i32.load $heap offset=8
-          local.set $t0
-          i32.const 0
-          local.set $t2
-          local.get $block'4
-          i32.load $heap
-          local.set $block'4
           block
             loop
               local.get $t2
-              local.get $t0
-              i32.ge_u
-              br_if 1
-              local.get $t2
-              local.tee $value
-              i32.const 1
-              i32.add
-              local.set $t2
-              local.get $block'4
-              local.get $value
-              i32.const 8
-              i32.mul
-              i32.add
-              local.tee $value
-              i32.load $heap
-              local.get $value
-              i32.load $heap offset=4
-              local.set $value
-              local.tee $key
-              i32.const 2
-              i32.ge_u
+              local.get $t3
+              i32.lt_u
               if
-                call $rt:panic
-                unreachable
+                local.get $t2
+                local.tee $point.1
+                i32.const 1
+                i32.add
+                local.set $t2
+                local.get $t4
+                local.get $point.1
+                i32.const 8
+                i32.mul
+                i32.add
+                local.tee $point.1
+                i32.load $heap
+                local.tee $value
+                local.get $point.1
+                i32.load $heap offset=4
+                local.set $point.1
+                i32.const 2
+                i32.ge_u
+                if
+                  call $rt:panic
+                  unreachable
+                end
+                local.get $rows.buffer.ptr
+                local.get $value
+                i32.const 12
+                i32.mul
+                i32.add
+                local.tee $value
+                local.get $point.1
+                local.get $value
+                i32.load $heap offset=8
+                i32.ge_u
+                if
+                  call $rt:panic
+                  unreachable
+                end
+                i32.load $heap
+                local.get $point.1
+                i32.const 4
+                i32.mul
+                i32.add
+                i32.load $heap
+                local.tee $value
+                i32.const 0
+                i32.lt_s
+                br_if 2
+                local.get $total
+                local.get $value
+                i32.add
+                local.set $total
+                br 1
               end
-              local.get $block'1
-              local.get $key
-              i32.const 12
-              i32.mul
-              i32.add
-              local.set $key
-              local.get $value
-              local.get $key
-              i32.load $heap offset=8
-              i32.ge_u
-              if
-                call $rt:panic
-                unreachable
-              end
-              local.get $key
-              i32.load $heap
-              local.get $value
-              i32.const 4
-              i32.mul
-              i32.add
-              i32.load $heap
-              local.tee $value
-              i32.const 0
-              i32.lt_s
-              if
-                br 3
-              end
-              local.get $block'5
-              local.get $value
-              i32.add
-              local.set $block'5
-              br 0
             end
+            br 1
           end
         end
-        local.get $block'5
+        local.get $total
         local.get $provider0
         local.get $provider0.vtable
         call $"println[i32]"
     ;; 17 |     for i in 0..paths.len():
-        br 0
+        br 1
       end
     end
+    local.get $total
+    local.get $t0
+    i32.lt_u
+    if
+    ;; 18 |         println(score(&rows, &paths[i]))
+      call $rt:panic
+      unreachable
     ;; 15 |     rows := [[2, 3], [4, -1]]
-    local.get $block'2
+    end
+    local.get $paths.buffer.ptr
     i32.const 3
     i32.const 3
     call $rt:release_spilled'1
-    local.get $block'1
+    local.get $rows.buffer.ptr
     i32.const 2
     i32.const 2
     call $rt:release_spilled'2
   )
-  (func $score (param $data i32) (param $path i32) (result i32) (local $total i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $key i32)
+  (func $score (param $data i32) (param $path i32) (result i32) (local $total i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $point.1 i32) (local $self i32)
     ;; 6 |     for i in 0..path.len():
     local.get $path
     i32.load $heap offset=8
@@ -342,73 +328,71 @@
       loop
         local.get $t2
         local.get $t0
-        i32.ge_u
-        br_if 1
-        local.get $t2
-        local.tee $value
-        i32.const 1
-        i32.add
-        local.set $t2
+        i32.lt_u
+        if
+          local.get $t2
+          local.tee $point.1
+          i32.const 1
+          i32.add
+          local.set $t2
     ;; 7 |         point := path[i]
-        local.get $path
-        local.get $value
-        i32.const 8
-        i32.mul
-        i32.add
-        local.tee $value
-        i32.load $heap
-        local.get $value
-        i32.load $heap offset=4
-        local.set $value
+          local.get $path
+          local.get $point.1
+          i32.const 8
+          i32.mul
+          i32.add
+          local.tee $point.1
+          i32.load $heap
+          local.tee $self
+          local.get $point.1
+          i32.load $heap offset=4
+          local.set $point.1
     ;; 8 |         value := data[point._0][point._1]
-        local.tee $key
-        local.get $t1
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $data
-        local.get $key
-        i32.const 12
-        i32.mul
-        i32.add
-        local.set $key
-        local.get $value
-        local.get $key
-        i32.load $heap offset=8
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $key
-        i32.load $heap
-        local.get $value
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        local.tee $value
+          local.get $t1
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $data
+          local.get $self
+          i32.const 12
+          i32.mul
+          i32.add
+          local.tee $self
+          local.get $point.1
+          local.get $self
+          i32.load $heap offset=8
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          i32.load $heap
+          local.get $point.1
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          local.tee $point.1
     ;; 9 |         if value < 0:
-        i32.const 0
-        i32.lt_s
-        if
-    ;; 10 |             return total
-          local.get $total
-          return
-    ;; 9 |         if value < 0:
-        end
+          i32.const 0
+          i32.lt_s
+          br_if 2
     ;; 11 |         total += value
-        local.get $total
-        local.get $value
-        i32.add
-        local.set $total
+          local.get $total
+          local.get $point.1
+          i32.add
+          local.set $total
     ;; 6 |     for i in 0..path.len():
-        br 0
+          br 1
+    ;; 5 |     let total = 0
+        end
       end
+      local.get $total
+      return
+    ;; 10 |             return total
     end
-    ;; 12 |     total
     local.get $total
   )
 )

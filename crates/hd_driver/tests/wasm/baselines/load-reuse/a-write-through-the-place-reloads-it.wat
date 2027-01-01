@@ -76,13 +76,11 @@
     i64.load $heap
     local.set $s
     ;; 131 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i64.lt_s
+      if
     ;; 132 |         bump(p)
         local.get $p
         call $"impl Wrap.inc"
@@ -98,10 +96,10 @@
         i64.add
         local.set $i
     ;; 131 |     while i < n:
-        br 0
+        br 1
+    ;; 129 |     let mut s = p.a
       end
     end
-    ;; 135 |     s
     local.get $s
   )
   (func $looped_alias (param $p i32) (param $n i64) (result i64) (local $s i64) (local $i i64)
@@ -110,13 +108,11 @@
     i64.load $heap
     local.set $s
     ;; 80 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i64.lt_s
+      if
     ;; 81 |         add_one(&mut p.a)
         local.get $p
         call $"impl Wrap.inc"
@@ -132,10 +128,10 @@
         i64.add
         local.set $i
     ;; 80 |     while i < n:
-        br 0
+        br 1
+    ;; 78 |     let mut s = p.a
       end
     end
-    ;; 84 |     s
     local.get $s
   )
   (func $direct_mut (param $p i32) (result i64) (local $x i64)
@@ -158,13 +154,11 @@
     i64.load $heap
     local.set $s
     ;; 103 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i64.lt_s
+      if
     ;; 104 |         bump_ptr(q)
         local.get $q
         call $"impl Wrap.inc"
@@ -180,10 +174,10 @@
         i64.add
         local.set $i
     ;; 103 |     while i < n:
-        br 0
+        br 1
+    ;; 101 |     let mut s = p.a
       end
     end
-    ;; 107 |     s
     local.get $s
   )
   (func $inlined_mut (param $p i32) (result i64) (local $x i64)
@@ -238,12 +232,15 @@
     local.get $c
     i32.load $heap
     local.tee $t0
+    ;; 111 |     bump_ptr(c.inner)
+    local.get $c
+    i32.load $heap
+    local.set $c
+    ;; 110 |     x := c.inner.a
     i64.load $heap
     local.set $x
     ;; 111 |     bump_ptr(c.inner)
     local.get $c
-    i32.load $heap
-    local.tee $c
     if
       local.get $c
       i32.const 8

@@ -2,14 +2,20 @@
 ## the memory that need no name of the program's.
 ##
 ## Code goes on in one place at a time, as with LLVM's `IRBuilder`, and a label is
-## placed where the code after it goes. [`Lower`](pkg.low.lower) builds the code
+## placed where the code after it goes. As there, an operation of two constants is
+## a constant, and one that changes nothing is its operand; and what a variable
+## holds is what it was set to in the same block, if it was. [`Lower`](pkg.low.lower) builds the code
 ## of a body with it, and [`Rt`](pkg.low.runtime) a function of the runtime.
 ##
 ## Cost: O(1) an instruction, and what [`Build.settle`] says.
 use pkg.emit.layout.{HEADER, Leaf, outermost}
+use pkg.low.fold
 use pkg.low.func.{Func, INSIDE, NO_VALUE, Op, Ty}
 use pkg.low.lanes.{EXTRACT, SPLAT}
 use pkg.low.variant.class_ty
+
+# In place of the block of a label that nothing jumps to.
+let WENT_ON: u32 = NO_VALUE - 1
 
 pub struct Build:
     pub f: Func = Func {}
@@ -17,9 +23,12 @@ pub struct Build:
     pub wasm64: bool
     ## Whether code may run here: not after what ends a block.
     pub open: bool = true
-    # The block of each label, once it has one, and whether code goes there.
+    # The block of each label, once it has one, and in how many places code goes
+    # there.
     labels: List[u32] = []
-    reached: List[bool] = []
+    ways: List[u32] = []
+    # What each variable was set to last, and how many blocks there were then.
+    held: List[(u32, u32)] = []
 
 pub fn new_build(wasm64: bool) -> Build:
     let mut b = Build { wasm64 }
@@ -32,35 +41,47 @@ impl Build:
     ## A place that code may go to.
     pub fn label(&mut self) -> u32:
         self.labels.push(NO_VALUE)
-        self.reached.push(false)
+        self.ways.push(0)
         u32(self.labels.len() - 1)
 
     ## Whether code goes to `label`.
     pub fn goes_to(&self, label: u32) -> bool:
-        self.reached[usize(label)]
+        self.ways[usize(label)] != 0
 
     ## Has code go to `label` that is written later, or by another part.
     pub fn reach(&mut self, label: u32) -> void:
-        self.reached[usize(label)] = true
+        self.ways[usize(label)] += 2
 
     ## Code goes on at `label`, if any goes there.
     pub fn place(&mut self, label: u32) -> void:
         self.jump(label)
-        if self.reached[usize(label)]:
+        if self.ways[usize(label)] != 0:
             self.labels[usize(label)] = self.f.block()
             self.open = true
+
+    ## Like [`Build.place`], for a label that only code before it goes to: where
+    ## that is the code just before alone, its block goes on.
+    pub fn go_on(&mut self, label: u32) -> void:
+        let alone = self.open && self.ways[usize(label)] == 0
+        if !self.open && self.ways[usize(label)] == 1:
+            alone = self.f.take_jump(label)
+        if alone:
+            self.labels[usize(label)] = WENT_ON
+            self.open = true
+        else:
+            self.place(label)
 
     pub fn jump(&mut self, label: u32) -> void:
         if self.open:
             self.f.jump(label)
-            self.reached[usize(label)] = true
+            self.ways[usize(label)] += 1
             self.open = false
 
     ## Goes to `yes` if `on` is not 0, else to `no`.
     pub fn branch(&mut self, on: u32, yes: u32, no: u32) -> void:
         self.f.branch(on, yes, no)
-        self.reached[usize(yes)] = true
-        self.reached[usize(no)] = true
+        self.ways[usize(yes)] += 1
+        self.ways[usize(no)] += 1
         self.open = false
 
     ## Code does not come here.
@@ -80,11 +101,18 @@ impl Build:
         for k in 0..self.f.next.len():
             let (yes, no) = self.f.next[k]
             self.f.next[k] = (self.block_of(yes), self.block_of(no))
-        self.f.clear_unset()
+        # Every `Set` is one of [`Build.set`].
+        if self.held.len() < self.f.vars.len() || self.held.any(fn(h): h._1 == 0):
+            self.f.clear_unset()
 
     ## The block of `label`, once it has one.
     pub fn block_of(&self, label: u32) -> u32:
-        if label == NO_VALUE: label else: self.labels[usize(label)]
+        if label == NO_VALUE:
+            return label
+        b := self.labels[usize(label)]
+        if b == WENT_ON:
+            panic("ruled out: only the code before a label that code went on at goes there")
+        b
 
     ## What follows runs if `on` is not 0, up to where the label it gives is
     ## placed.
@@ -107,7 +135,38 @@ impl Build:
         self.f.ty[usize(v)].unwrap_or(.I32)
 
     pub fn two(&mut self, op: Op, ty: Ty, a: u32, b: u32) -> u32:
+        match self.whole(b):
+            .Some(y) =>
+                match self.whole(a):
+                    .Some(x) =>
+                        match fold.both(op, self.ty(a) == .I64, x, y):
+                            .Some(z) => return self.f.number(ty, z)
+                            .None => pass
+                    .None if fold.keeps(op, y) => return a
+                    .None => pass
+            _ => pass
         self.f.add(op, .Some(ty), &[a, b])
+
+    ## The integer that value `v` always is.
+    pub fn whole(&self, v: u32) -> u64?:
+        match (self.f.op[usize(v)], self.f.ty[usize(v)]):
+            (.Const, .Some(.I32)) => .Some(self.f.imm[usize(v)])
+            (.Const, .Some(.I64)) => .Some(self.f.imm[usize(v)])
+            _ => .None
+
+    ## The low half of `v`, an `I64`.
+    pub fn narrow(&mut self, v: u32) -> u32:
+        match self.whole(v):
+            .Some(x) => self.f.number(.I32, x & 0xFFFF_FFFF)
+            .None => self.f.add(.Narrow, .Some(.I32), &[v])
+
+    ## `v`, an `I32`, as an `I64`.
+    pub fn widen(&mut self, v: u32, signed: bool) -> u32:
+        match self.whole(v):
+            .Some(x) =>
+                self.f.number(.I64, if signed: fold.signed(x) else: x)
+            .None =>
+                self.f.add(if signed: .WidenS else: .WidenU, .Some(.I64), &[v])
 
     ## `op` of `a` and `b`, of the type of `a`, or an `I32` when it compares them.
     pub fn pair(&mut self, op: Op, a: u32, b: u32) -> u32:
@@ -131,8 +190,14 @@ impl Build:
 
     pub fn set(&mut self, var_: u32, v: u32) -> void:
         _ := self.f.add(.Set, .None, &[v], imm=u64(var_))
+        while self.held.len() <= usize(var_):
+            self.held.push((0, 0))
+        self.held[usize(var_)] = (v, u32(self.f.blocks.len()))
 
     pub fn get(&mut self, var_: u32) -> u32:
+        match self.held.get(usize(var_)):
+            .Some((v, at)) if usize(at) == self.f.blocks.len() => return v
+            _ => pass
         ty := self.f.vars[usize(var_)]
         self.f.add(.Get, .Some(ty), &[], imm=u64(var_))
 
@@ -175,8 +240,11 @@ impl Build:
 
     ## `op`, a sum or a product, of `a` and `b`, which says a place in the heap.
     pub fn inside(&mut self, op: Op, a: u32, b: u32) -> u32:
+        made := self.f.op.len()
         v := self.pair(op, a, b)
-        self.note(usize(v), INSIDE)
+        # Not a number, nor `a` itself, which another says what it is.
+        if usize(v) >= made && self.f.op[usize(v)] == op:
+            self.note(usize(v), INSIDE)
         v
 
     ## The address of the header before the object at address `at`.
@@ -239,3 +307,63 @@ fn compares(op: Op) -> bool:
         .LessEqualS => true
         .LessEqualU => true
         _ => false
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    # A function's builder with one parameter, an `I32`.
+    fn started() -> (Build, u32):
+        let mut b = new_build(false)
+        b.f.params.push(.I32)
+        p := b.f.add(.Param, .Some(.I32), &[])
+        (b, p)
+
+    it("an operation of constants is one, and one that changes nothing is its operand"):
+        let (b, p) = started()
+        let mut b = b
+        four := b.f.number(.I32, 4)
+        let all: List[(Op, u64, u64?)] = [
+            (.Mul, 3, .Some(12)),
+            (.LessS, 0xFFFF_FFFF, .Some(0)),
+            (.DivU, 0, .None),
+        ]
+        for (op, k, wanted) in all:
+            v := b.with(op, four, k)
+            assert_equal(b.whole(v), wanted)
+        assert_equal(b.with(.Add, p, 0), p)
+        assert_equal(b.with(.Shl, p, 0), p)
+        assert(b.with(.Mul, p, 0) != p)
+
+    it("a variable is what its block set it to"):
+        let (b, p) = started()
+        let mut b = b
+        x := b.var_(.I32)
+        b.set(x, p)
+        assert_equal(b.get(x), p)
+        after := b.then(p)
+        assert(b.get(x) != p)
+        b.set(x, b.f.number(.I32, 1))
+        b.place(after)
+        v := b.get(x)
+        assert_equal(b.whole(v), .None)
+
+    it("a block goes on at a label that only the code just before it goes to"):
+        for (ways, blocks) in [(0usize, 1usize), (1, 1), (2, 4)]:
+            let (b, p) = started()
+            let mut b = b
+            x := b.var_(.I32)
+            b.set(x, p)
+            end := b.label()
+            if ways == 2:
+                no := b.then(p)
+                b.jump(end)
+                b.place(no)
+            if ways != 0:
+                b.jump(end)
+            b.go_on(end)
+            assert_equal(b.f.blocks.len(), blocks)
+            assert_equal(b.get(x) == p, ways != 2)
+            _ := b.f.add(.Return, .None, &[])
+            b.open = false
+            b.settle()
+            assert_equal(b.f.verify(), .None)

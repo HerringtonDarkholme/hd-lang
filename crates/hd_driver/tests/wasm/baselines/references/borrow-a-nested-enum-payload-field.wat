@@ -2,56 +2,21 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $replace (param $value i32) (local $t1 f64) (local $t0 i32) (local $t2 i32) (local $t3 i32)
-    ;; 15 |     match value:
-    block
-      block
-        block
-          block
+  (func $replace (param $value i32)
     ;; 16 |         .Some(Payload { text }) => *text = Text { value: "changed" }
-            local.get $value
-            i32.load $heap
-            if
-              local.get $value
-              f64.load $heap offset=8
-              local.get $value
-              i32.load $heap
-              local.get $value
-              i32.load $heap offset=4
-              local.set $t0
-              local.set $t0
-              local.set $t1
-              br 1
-            else
-              br 2
-            end
+    local.get $value
+    i32.load $heap
+    if
+      local.get $value
+      i32.load $heap
+      local.get $value
+      i32.const 231 ;; &"changed"
+      i32.store $heap
+      local.get $value
+      i32.const 7
+      i32.store $heap offset=4
+      call $rt:release_ref
     ;; 15 |     match value:
-            unreachable
-          end
-    ;; 16 |         .Some(Payload { text }) => *text = Text { value: "changed" }
-          i32.const 231 ;; &"changed"
-          i32.const 7
-          local.set $t0
-          local.set $t2
-          local.get $value
-          i32.load $heap
-          local.get $value
-          i32.load $heap offset=4
-          local.set $t3
-          local.get $value
-          local.get $t2
-          i32.store $heap
-          local.get $value
-          local.get $t0
-          i32.store $heap offset=4
-          call $rt:release_ref
-    ;; 15 |     match value:
-          i32.const 0
-          local.set $value
-          br 1
-        end
-        br 0
-      end
     end
   )
 )

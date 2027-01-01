@@ -3,11 +3,12 @@
   (import "fixture" "take" (func $take (param i32 i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32)))
-  (func $split (param $pair.left.name.0 i32) (param $pair.left.name.1 i32) (param $pair.right.name.0 i32) (param $pair.right.name.1 i32) (param $early i32) (local $t0 i32)
+  (func $split (param $pair.left.name.0 i32) (param $pair.left.name.1 i32) (param $pair.right.name.0 i32) (param $pair.right.name.1 i32) (param $early i32) (local $t0 i32) (local $t1 i32)
     ;; 36 |     if early:
     i32.const 1
     local.set $t0
     i32.const 1
+    local.set $t1
     local.get $early
     if
     ;; 37 |         take(pair.left)
@@ -22,6 +23,7 @@
       call $take
     ;; 36 |     if early:
     end
+    local.get $t1
     if
       local.get $t0
       if

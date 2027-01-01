@@ -3,7 +3,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
-  (func $reuse (param $n.0 i32) (param $n.1 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $alignment'1 i32) (local $alignment'2 i32)
+  (func $reuse (param $n.0 i32) (param $n.1 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)
     ;; 28 |     (Rec { name: n, tags: [] }, Rec { name: n, tags: [] })
     local.get $n.0
     global.get $heap_floor
@@ -12,28 +12,14 @@
       local.get $n.0
       call $retain
     end
-    i32.const 4
-    local.set $alignment'1
-    block
-      block
-        br 1
-      end
-    end
-    i32.const 4
-    local.set $alignment'2
-    block
-      block
-        br 1
-      end
-    end
     local.get $n.0
     local.get $n.1
-    local.get $alignment'1
+    i32.const 4
     i32.const 0
     i32.const 0
     local.get $n.0
     local.get $n.1
-    local.get $alignment'2
+    i32.const 4
     i32.const 0
     i32.const 0
   )

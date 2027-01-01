@@ -3,30 +3,28 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $sum (param $items i32) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $size i32)
+  (func $sum (param $items i32) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $i i32) (local $size i32)
     ;; 9 |     for i in 0..items.len():
     local.get $items
     i32.load $heap offset=8
     local.set $t0
-    block
-      loop
+    loop
+      local.get $t1
+      local.get $t0
+      i32.lt_u
+      if
         local.get $t1
-        local.get $t0
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $value
+        local.tee $i
         i32.const 1
         i32.add
         local.set $t1
     ;; 10 |         items.push(0)
         local.get $items
         i32.load $heap offset=8
-        local.set $size
+        local.tee $size
         local.get $items
         i32.load $heap offset=4
-        local.get $size
-        i32.le_u
+        i32.ge_u
         if
           local.get $items
           i32.const 0
@@ -46,7 +44,7 @@
         i32.add
         i32.store $heap offset=8
     ;; 11 |         total += items[i]
-        local.get $value
+        local.get $i
         local.get $items
         i32.load $heap offset=8
         i32.ge_u
@@ -57,7 +55,7 @@
         local.get $total
         local.get $items
         i32.load $heap
-        local.get $value
+        local.get $i
         i32.const 4
         i32.mul
         i32.add
@@ -65,7 +63,7 @@
         i32.add
         local.set $total
     ;; 9 |     for i in 0..items.len():
-        br 0
+        br 1
       end
     end
     ;; ...

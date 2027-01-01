@@ -10,52 +10,46 @@
     i32.add
     i32.store $heap
   )
-  (func $recursive_owned (param $point i32) (param $depth i32) (result i32)
+  (func $recursive_owned (param $point i32) (param $depth i32) (result i32) (local $t0 i32)
     ;; 35 |     below := if depth == 0: 0 else: recursive_owned(point, depth - 1)
     local.get $depth
     i32.eqz
-    if (result i32)
-      i32.const 0
+    if
     else
       local.get $point
       local.get $depth
       i32.const 1
       i32.sub
       call $recursive_owned
-    end
-    local.set $depth
+      local.set $t0
     ;; 36 |     field.len() + below
+    end
     local.get $point
     i32.load $heap offset=4
-    ;; 35 |     below := if depth == 0: 0 else: recursive_owned(point, depth - 1)
-    local.get $depth
-    ;; 36 |     field.len() + below
+    local.get $t0
     i32.add
   )
   (func $project (param $point i32) (result i32)
     ;; 27 |     identity(&point.x)
     local.get $point
   )
-  (func $recursive_borrowed (param $point i32) (param $depth i32) (result i32)
+  (func $recursive_borrowed (param $point i32) (param $depth i32) (result i32) (local $t0 i32)
     ;; 41 |     below := if depth == 0: 0 else: recursive_borrowed(point, depth - 1)
     local.get $depth
     i32.eqz
-    if (result i32)
-      i32.const 0
+    if
     else
       local.get $point
       local.get $depth
       i32.const 1
       i32.sub
       call $recursive_borrowed
-    end
-    local.set $depth
+      local.set $t0
     ;; 42 |     field.len() + below
+    end
     local.get $point
     i32.load $heap offset=4
-    ;; 41 |     below := if depth == 0: 0 else: recursive_borrowed(point, depth - 1)
-    local.get $depth
-    ;; 42 |     field.len() + below
+    local.get $t0
     i32.add
   )
 )

@@ -14,30 +14,21 @@
   )
   (func $"count[i32]" (param $n i32) (param $x i32) (result i32) (local $t0 i32)
     ;; 19 |     if n == 0: 0 else: count(n - 1, x) + 1
-    block (result i32)
-      loop (result i32)
+    loop
+      local.get $n
+      if
         local.get $n
-        i32.eqz
-        if (result i32)
-          i32.const 0
-        else
-          local.get $n
-          i32.const 1
-          i32.sub
-          local.get $x
-          local.set $x
-          local.set $n
-          i32.const 1
-          local.get $t0
-          i32.add
-          local.set $t0
-          br 1
-        end
+        i32.const 1
+        i32.sub
+        local.get $t0
+        i32.const 1
+        i32.add
+        local.set $t0
+        local.set $n
+        br 1
       end
     end
-    ;; (no span)
     local.get $t0
-    i32.add
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 22 |     println(twice::[u32](1, 2))
@@ -67,7 +58,7 @@
     call $"count[i32]"
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[u32]"
+    call $"println[u32]"
   )
   (func $"pick[u32]" (param $a i32) (param $b i32) (param $c i32) (result i32)
     ;; 11 |     if c: a else: b

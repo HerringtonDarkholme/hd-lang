@@ -34,10 +34,6 @@
     local.tee $t0
     global.set $stack
     ;; 15 |     apply(add, 3) + apply(add, 4)
-    local.get $t0
-    ;; 14 |     add := fn(x: i64) -> i64: x + k + i64(label.len())
-    i32.const 0
-    ;; 15 |     apply(add, 3) + apply(add, 4)
     local.get $label.0
     global.get $heap_floor
     i32.ge_u
@@ -47,19 +43,21 @@
     end
     local.get $t0
     i64.const 0
-    i64.store $heap
-    i32.store $heap offset=8
+    i64.store $heap offset=32
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=40
     local.get $t0
     local.get $k
-    i64.store $heap offset=16
+    i64.store $heap offset=48
     local.get $t0
     local.get $label.0
-    i32.store $heap offset=24
+    i32.store $heap offset=56
     local.get $t0
     local.get $label.1
-    i32.store $heap offset=28
+    i32.store $heap offset=60
     local.get $t0
-    i32.const 8
+    i32.const 40
     i32.add
     i64.const 3
     call $apply
@@ -79,23 +77,21 @@
     end
     local.get $t0
     i64.const 0
-    i64.store $heap offset=32
+    i64.store $heap
     local.get $t0
-    ;; 14 |     add := fn(x: i64) -> i64: x + k + i64(label.len())
     i32.const 0
-    ;; 15 |     apply(add, 3) + apply(add, 4)
-    i32.store $heap offset=40
+    i32.store $heap offset=8
     local.get $t0
     local.get $k
-    i64.store $heap offset=48
+    i64.store $heap offset=16
     local.get $t0
     local.get $label.0
-    i32.store $heap offset=56
+    i32.store $heap offset=24
     local.get $t0
     local.get $label.1
-    i32.store $heap offset=60
+    i32.store $heap offset=28
     local.get $t0
-    i32.const 40
+    i32.const 8
     i32.add
     i64.const 4
     call $apply
@@ -125,11 +121,9 @@
     local.get $x
     local.get $env
     i64.load $heap offset=8
-    local.get $env
-    i32.load $heap offset=20
-    local.set $env
     i64.add
     local.get $env
+    i32.load $heap offset=20
     i64.extend_i32_u
     i64.add
   )

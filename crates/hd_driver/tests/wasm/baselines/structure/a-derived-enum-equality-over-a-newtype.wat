@@ -4,80 +4,34 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $"derive Eq for Len.eq" (param $self i32) (param $other i32) (result i32)
     block
-      block
-        block
-          block
-            block
     ;; (no span)
-              local.get $self
-              i32.load $heap
-              br_if 0
-              block
-                block
-                  block
-                    local.get $other
-                    i32.load $heap
-                    i32.eqz
-                    br_if 2
-                    br 1
-                  end
-                end
-                block
-                  br 6
-                end
-              end
-              local.get $self
-              i32.const 8
-              i32.add
-              local.set $self
-              block
-                block
-                  block
-                    block
-                      block
-                        local.get $other
-                        i32.load $heap
-                        br_if 0
-                        local.get $other
-                        i32.const 8
-                        i32.add
-                        local.set $other
-                        br 1
-                      end
-                      call $rt:panic
-                      unreachable
-                    end
-                    local.get $self
-                    f64.load $heap
-                    local.get $other
-                    f64.load $heap
-                    f64.eq
-                    br_if 2
-                    br 1
-                  end
-                end
-                block
-                  br 6
-                end
-              end
-              br 1
-            end
-            block
-              block
-                block
-                  local.get $other
-                  i32.load $heap
-                  br_if 2
-                  br 1
-                end
-              end
-              block
-                br 5
-              end
-            end
-          end
-          br 1
+      local.get $self
+      i32.load $heap
+      i32.eqz
+      if
+        local.get $other
+        i32.load $heap
+        br_if 1
+        local.get $self
+        i32.const 8
+        i32.add
+        local.get $other
+        i32.load $heap
+        if
+          call $rt:panic
+          unreachable
         end
+        f64.load $heap
+        local.get $other
+        f64.load $heap offset=8
+        f64.eq
+        i32.eqz
+        br_if 1
+      else
+        local.get $other
+        i32.load $heap
+        i32.eqz
+        br_if 1
       end
       i32.const 1
       return

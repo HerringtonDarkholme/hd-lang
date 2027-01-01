@@ -9,78 +9,69 @@
   (import "fixture" "releasing" (global $releasing (mut i32)))
   (import "fixture" "release_head" (global $release_head (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $total f64) (local $t0 i32) (local $value i32) (local $t1 f64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $total f64) (local $t2 f64)
     ;; 18 |     for i in 0..1000:
-    block
-      loop
+    loop
+      local.get $t0
+      i32.const 1000
+      i32.lt_u
+      if
         local.get $t0
-        i32.const 1000
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $value
+        local.tee $t1
         i32.const 1
         i32.add
         local.set $t0
     ;; 20 |         total = total + v.a + v.b + v.c
         local.get $total
     ;; 19 |         v := make(f64(i))
-        local.get $value
+        local.get $t1
         f64.convert_i32_u
         local.tee $total
         local.get $total
         f64.const 0x1p+0
         f64.add
-        local.set $t1
+        local.set $t2
         local.get $total
         f64.const 0x1p+1
         f64.add
         local.set $total
     ;; 20 |         total = total + v.a + v.b + v.c
         f64.add
-    ;; 19 |         v := make(f64(i))
-        local.get $t1
-    ;; 20 |         total = total + v.a + v.b + v.c
+        local.get $t2
         f64.add
-    ;; 19 |         v := make(f64(i))
         local.get $total
-    ;; 20 |         total = total + v.a + v.b + v.c
         f64.add
         local.set $total
     ;; 18 |     for i in 0..1000:
-        br 0
+        br 1
+    ;; 21 |     println(i64(total))
       end
     end
-    ;; 21 |     println(i64(total))
     local.get $total
     i64.trunc_sat_f64_s
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[i64]"
+    call $"println[i64]"
   )
-  (func $make (param $x f64) (result i32) (local $t0 f64) (local $t1 f64) (local $t2 i32)
+  (func $make (param $x f64) (result i32) (local $t0 i32)
     ;; 14 |     box(P3 { a: x, b: x + 1.0, c: x + 2.0 })
-    local.get $x
-    f64.const 0x1p+0
-    f64.add
-    local.set $t0
-    local.get $x
-    f64.const 0x1p+1
-    f64.add
-    local.set $t1
     i32.const 24
     i32.const 0
     call $rt:new/class-2
-    local.tee $t2
+    local.tee $t0
     local.get $x
     f64.store $heap
-    local.get $t2
     local.get $t0
+    local.get $x
+    f64.const 0x1p+0
+    f64.add
     f64.store $heap offset=8
-    local.get $t2
-    local.get $t1
+    local.get $t0
+    local.get $x
+    f64.const 0x1p+1
+    f64.add
     f64.store $heap offset=16
-    local.get $t2
+    local.get $t0
   )
   (func $rt:release_known (param $t0 i32) (local $t1 i32)
     ;; (no span)
@@ -180,78 +171,69 @@
   (import "fixture" "releasing" (global $releasing (mut i32)))
   (import "fixture" "release_head" (global $release_head (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $total f64) (local $t0 i32) (local $value i32) (local $t1 f64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $total f64) (local $t2 f64)
     ;; 18 |     for i in 0..1000:
-    block
-      loop
+    loop
+      local.get $t0
+      i32.const 1000
+      i32.lt_u
+      if
         local.get $t0
-        i32.const 1000
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $value
+        local.tee $t1
         i32.const 1
         i32.add
         local.set $t0
     ;; 20 |         total = total + v.a + v.b + v.c
         local.get $total
     ;; 19 |         v := make(f64(i))
-        local.get $value
+        local.get $t1
         f64.convert_i32_u
         local.tee $total
         local.get $total
         f64.const 0x1p+0
         f64.add
-        local.set $t1
+        local.set $t2
         local.get $total
         f64.const 0x1p+1
         f64.add
         local.set $total
     ;; 20 |         total = total + v.a + v.b + v.c
         f64.add
-    ;; 19 |         v := make(f64(i))
-        local.get $t1
-    ;; 20 |         total = total + v.a + v.b + v.c
+        local.get $t2
         f64.add
-    ;; 19 |         v := make(f64(i))
         local.get $total
-    ;; 20 |         total = total + v.a + v.b + v.c
         f64.add
         local.set $total
     ;; 18 |     for i in 0..1000:
-        br 0
+        br 1
+    ;; 21 |     println(i64(total))
       end
     end
-    ;; 21 |     println(i64(total))
     local.get $total
     i64.trunc_sat_f64_s
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[i64]"
+    call $"println[i64]"
   )
-  (func $make (param $x f64) (result i32) (local $t0 f64) (local $t1 f64) (local $t2 i32)
+  (func $make (param $x f64) (result i32) (local $t0 i32)
     ;; 14 |     box(P3 { a: x, b: x + 1.0, c: x + 2.0 })
-    local.get $x
-    f64.const 0x1p+0
-    f64.add
-    local.set $t0
-    local.get $x
-    f64.const 0x1p+1
-    f64.add
-    local.set $t1
     i32.const 24
     i32.const 0
     call $rt:new/class-2
-    local.tee $t2
+    local.tee $t0
     local.get $x
     f64.store $heap
-    local.get $t2
     local.get $t0
+    local.get $x
+    f64.const 0x1p+0
+    f64.add
     f64.store $heap offset=8
-    local.get $t2
-    local.get $t1
+    local.get $t0
+    local.get $x
+    f64.const 0x1p+1
+    f64.add
     f64.store $heap offset=16
-    local.get $t2
+    local.get $t0
   )
   (func $rt:release_known (param $t0 i32) (local $t1 i32)
     ;; (no span)
@@ -352,78 +334,69 @@
   (import "fixture" "releasing" (global $releasing (mut i32)))
   (import "fixture" "release_head" (global $release_head (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $total f64) (local $t0 i32) (local $value i32) (local $t1 f64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $total f64) (local $t2 f64)
     ;; 18 |     for i in 0..1000:
-    block
-      loop
+    loop
+      local.get $t0
+      i32.const 1000
+      i32.lt_u
+      if
         local.get $t0
-        i32.const 1000
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $value
+        local.tee $t1
         i32.const 1
         i32.add
         local.set $t0
     ;; 20 |         total = total + v.a + v.b + v.c
         local.get $total
     ;; 19 |         v := make(f64(i))
-        local.get $value
+        local.get $t1
         f64.convert_i32_u
         local.tee $total
         local.get $total
         f64.const 0x1p+0
         f64.add
-        local.set $t1
+        local.set $t2
         local.get $total
         f64.const 0x1p+1
         f64.add
         local.set $total
     ;; 20 |         total = total + v.a + v.b + v.c
         f64.add
-    ;; 19 |         v := make(f64(i))
-        local.get $t1
-    ;; 20 |         total = total + v.a + v.b + v.c
+        local.get $t2
         f64.add
-    ;; 19 |         v := make(f64(i))
         local.get $total
-    ;; 20 |         total = total + v.a + v.b + v.c
         f64.add
         local.set $total
     ;; 18 |     for i in 0..1000:
-        br 0
+        br 1
+    ;; 21 |     println(i64(total))
       end
     end
-    ;; 21 |     println(i64(total))
     local.get $total
     i64.trunc_sat_f64_s
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[i64]"
+    call $"println[i64]"
   )
-  (func $make (param $x f64) (result i32) (local $t0 f64) (local $t1 f64) (local $t2 i32)
+  (func $make (param $x f64) (result i32) (local $t0 i32)
     ;; 14 |     box(P3 { a: x, b: x + 1.0, c: x + 2.0 })
-    local.get $x
-    f64.const 0x1p+0
-    f64.add
-    local.set $t0
-    local.get $x
-    f64.const 0x1p+1
-    f64.add
-    local.set $t1
     i32.const 24
     i32.const 0
     call $rt:new
-    local.tee $t2
+    local.tee $t0
     local.get $x
     f64.store $heap
-    local.get $t2
     local.get $t0
+    local.get $x
+    f64.const 0x1p+0
+    f64.add
     f64.store $heap offset=8
-    local.get $t2
-    local.get $t1
+    local.get $t0
+    local.get $x
+    f64.const 0x1p+1
+    f64.add
     f64.store $heap offset=16
-    local.get $t2
+    local.get $t0
   )
   (func $rt:release_known (param $t0 i32)
     ;; (no span)

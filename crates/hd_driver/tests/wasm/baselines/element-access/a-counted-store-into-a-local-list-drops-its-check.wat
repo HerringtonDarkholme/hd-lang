@@ -2,44 +2,42 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $ramp (param $n i32) (result i64) (local $alignment i32) (local $xs.len i32) (local $t1 i32) (local $value i64) (local $s i64) (local $t0 i32)
+  (func $ramp (param $n i32) (result i64) (local $xs.buffer.ptr i32) (local $xs.len i32) (local $t1 i32) (local $t0 i32) (local $s i64)
     ;; ...
     ;; 11 |     for i in 0..xs.len():
     local.get $xs.len
-    local.tee $n
+    local.set $n
+    local.get $xs.len
     local.get $xs.len
     i32.ge_u
     if
       local.get $xs.len
       local.set $n
     end
-    block
-      loop
-        local.get $t0
-        local.get $n
-        i32.ge_u
-        br_if 1
+    loop
+      local.get $t0
+      local.get $n
+      i32.lt_u
+      if
         local.get $t0
         local.tee $t1
         i32.const 1
         i32.add
         local.set $t0
     ;; 12 |         xs[i] = i64(i) * 2
-        local.get $t1
-        i64.extend_i32_u
-        i64.const 2
-        i64.mul
-        local.set $value
-        local.get $alignment
+        local.get $xs.buffer.ptr
         local.get $t1
         i32.const 8
         i32.mul
         i32.add
-        local.get $value
+        local.get $t1
+        i64.extend_i32_u
+        i64.const 2
+        i64.mul
         i64.store $heap
     ;; 13 |         s = s + xs[i]
         local.get $s
-        local.get $alignment
+        local.get $xs.buffer.ptr
         local.get $t1
         i32.const 8
         i32.mul
@@ -48,7 +46,7 @@
         i64.add
         local.set $s
     ;; 11 |     for i in 0..xs.len():
-        br 0
+        br 1
       end
     end
     local.get $t0
@@ -58,7 +56,6 @@
     ;; 12 |         xs[i] = i64(i) * 2
       call $rt:panic
       unreachable
-    ;; 11 |     for i in 0..xs.len():
     end
     ;; ...
   )

@@ -20,9 +20,8 @@
       local.get $value
       i64.add
       i64.store $heap
-    ;; 15 |         if self.mode == 0:
-    else
     ;; 17 |         else if self.mode == 1:
+    else
       local.get $t0
       i32.const 1
       i32.eq
@@ -36,9 +35,8 @@
         i64.const 1099511628211
         i64.mul
         i64.store $heap
-    ;; 17 |         else if self.mode == 1:
-      else
     ;; 19 |         else if self.mode == 2:
+      else
         local.get $t0
         i32.const 2
         i32.eq
@@ -52,9 +50,8 @@
           local.get $value
           i64.xor
           i64.store $heap
-    ;; 19 |         else if self.mode == 2:
-        else
     ;; 21 |         else if self.mode == 3:
+        else
           local.get $t0
           i32.const 3
           i32.eq
@@ -70,9 +67,8 @@
             i64.const 2862933555777941757
             i64.mul
             i64.store $heap
-    ;; 21 |         else if self.mode == 3:
-          else
     ;; 23 |         else if self.mode == 4:
+          else
             local.get $t0
             i32.const 4
             i32.eq
@@ -88,9 +84,8 @@
               i64.const 3202034522624059733
               i64.mul
               i64.store $heap
-    ;; 23 |         else if self.mode == 4:
-            else
     ;; 26 |             self.total = self.total + value * 3
+            else
               local.get $self
               local.get $self
               i64.load $heap
@@ -99,17 +94,12 @@
               i64.mul
               i64.add
               i64.store $heap
-    ;; 23 |         else if self.mode == 4:
-            end
-    ;; 21 |         else if self.mode == 3:
-          end
-    ;; 19 |         else if self.mode == 2:
-        end
-    ;; 17 |         else if self.mode == 1:
-      end
-    ;; 15 |         if self.mode == 0:
-    end
     ;; 27 |         if self.count > 8:
+            end
+          end
+        end
+      end
+    end
     local.get $self
     i32.load $heap offset=12
     local.tee $t0
@@ -118,9 +108,10 @@
     if
     ;; 28 |             self.total = self.total ^ (self.total >> 29)
       local.get $self
-      local.get $self
       i64.load $heap
-      local.tee $value
+      local.set $value
+      local.get $self
+      local.get $value
       local.get $value
       i64.const 29
       i64.shr_u
@@ -135,17 +126,17 @@
       i64.store $heap
     ;; 30 |             self.total = self.total ^ (self.total >> 32)
       local.get $self
-      local.get $self
       i64.load $heap
-      local.tee $value
+      local.set $value
+      local.get $self
+      local.get $value
       local.get $value
       i64.const 32
       i64.shr_u
       i64.xor
       i64.store $heap
-    ;; 27 |         if self.count > 8:
-    end
     ;; 31 |         self.count = self.count + 1
+    end
     local.get $self
     local.get $t0
     i32.const 1

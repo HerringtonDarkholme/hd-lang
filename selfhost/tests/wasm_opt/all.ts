@@ -32,8 +32,8 @@ const GROUPS: { flags: string[]; passes: string[] }[] = [
       "rotate",
     ],
   },
-  { flags: ["--counts", "1"], passes: ["inline-counts", "count-tests"] },
-  { flags: ["--counts", "1", "--tracing", "0"], passes: ["optimize", "optimize-calls"] },
+  { flags: ["--counts", "1"], passes: ["count-tests"] },
+  { flags: ["--counts", "1", "--tracing", "0"], passes: ["optimize"] },
 ];
 const FILES = ["cases.txt", "cases64.txt"];
 const here = import.meta.dirname;
@@ -88,9 +88,12 @@ async function check(
   ]);
   process.stderr.write(ran.stderr);
   process.stdout.write(`${file}\n${ran.stdout}`);
-  // A pass that left every function alone has no line of totals.
+  // A pass that left every function alone has no line of totals, or, as the only
+  // one, whose line does not name it, one of no change.
   const totals = new Set(ran.stdout.split("\n").map((line) => line.split(" ", 1)[0]));
-  const idle = passes.filter((pass) => !totals.has(pass));
+  const idle = passes.length === 1
+    ? passes.filter(() => !/"changed":[1-9]/.test(ran.stdout))
+    : passes.filter((pass) => !totals.has(pass));
   return [
     ...(ran.status === 0 ? [] : [`${file}: ${passes.join(",")}: see above`]),
     ...idle.map((pass) => `${file}: ${pass} changed no function`),

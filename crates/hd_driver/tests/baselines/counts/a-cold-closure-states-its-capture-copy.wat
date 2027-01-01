@@ -41,36 +41,31 @@
     i32.store $heap offset=4
     local.get $t0
   )
-  (func $number#1'1 (param $frame i32) (param $env i32) (param $ctx i32) (result i32 i32) (local $value i32) (local $t0 i32)
+  (func $number#1'1 (param $frame i32) (param $env i32) (param $ctx i32) (result i32 i32) (local $t0 i32)
     ;; 8 |     fn!() -> usize: value
     local.get $frame
     if
-      local.get $frame
       local.get $frame
       i32.load $heap offset=12
       local.tee $ctx
       i32.const 128
       i32.and
       local.set $t0
+      local.get $frame
       local.get $ctx
       i32.const 128
       i32.or
       i32.store $heap offset=12
     end
     local.get $frame
-    i32.eqz
-    if
-      local.get $env
-      i32.load $heap offset=4
-      local.set $value
-    end
-    local.get $frame
-    if
+    if (result i32)
       local.get $frame
       i32.load $heap offset=24
-      local.set $value
+    else
+      local.get $env
+      i32.load $heap offset=4
     end
-    local.get $value
+    local.set $ctx
     local.get $frame
     if
       local.get $frame
@@ -79,10 +74,6 @@
       i32.const 64
       i32.or
       i32.store $heap offset=12
-    end
-    i32.const 0
-    local.get $frame
-    if
       local.get $frame
       local.get $frame
       i32.load $heap offset=12
@@ -92,6 +83,8 @@
       i32.or
       i32.store $heap offset=12
     end
+    local.get $ctx
+    i32.const 0
   )
   (func $number#1.poll (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t2 i32)
     ;; 8 |     fn!() -> usize: value
@@ -206,31 +199,21 @@
     i32.store $heap offset=24
     local.get $t0
   )
-  (func $text#1'1 (param $frame i32) (param $env i32) (param $ctx i32) (result i32 i32 i32) (local $value.0 i32) (local $value.1 i32) (local $t0 i32)
+  (func $text#1'1 (param $frame i32) (param $env i32) (param $ctx i32) (result i32 i32 i32) (local $t0 i32) (local $value.0 i32) (local $value.1 i32)
     ;; 5 |     fn!() -> string: value
     local.get $frame
     if
-      local.get $frame
       local.get $frame
       i32.load $heap offset=12
       local.tee $ctx
       i32.const 128
       i32.and
       local.set $t0
+      local.get $frame
       local.get $ctx
       i32.const 128
       i32.or
       i32.store $heap offset=12
-    end
-    local.get $frame
-    i32.eqz
-    if
-      local.get $env
-      i32.load $heap offset=4
-      local.set $value.0
-      local.get $env
-      i32.load $heap offset=8
-      local.set $value.1
     end
     local.get $frame
     if
@@ -241,16 +224,23 @@
       i32.load $heap offset=28
       local.set $value.1
     else
-      local.get $value.0
+      local.get $env
+      i32.load $heap offset=4
+      local.tee $ctx
+      local.set $value.0
+      local.get $env
+      i32.load $heap offset=8
+      local.set $value.1
+      local.get $ctx
       global.get $heap_floor
       i32.ge_u
       if
-        local.get $value.0
+        local.get $ctx
         call $retain
       end
     end
     local.get $value.0
-    local.get $value.1
+    local.set $ctx
     local.get $frame
     if
       local.get $frame
@@ -259,10 +249,6 @@
       i32.const 64
       i32.or
       i32.store $heap offset=12
-    end
-    i32.const 0
-    local.get $frame
-    if
       local.get $frame
       local.get $frame
       i32.load $heap offset=12
@@ -272,6 +258,9 @@
       i32.or
       i32.store $heap offset=12
     end
+    local.get $ctx
+    local.get $value.1
+    i32.const 0
   )
   (func $text#1.poll (param $t0 i32) (result i32 i32 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 5 |     fn!() -> string: value

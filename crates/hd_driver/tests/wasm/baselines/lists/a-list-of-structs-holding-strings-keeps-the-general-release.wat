@@ -27,18 +27,16 @@
     local.get $s.0
     local.get $s.1
   )
-  (func $count (param $text.0 i32) (param $text.1 i32) (result i32)
+  (func $count (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32) (local $pairs.len i32)
     ;; 12 |     pairs := text.split(",").map(fn(s): Pair { name: s, note: s }).collect::[List[Pair]]()
-    local.get $text.0
-    local.get $text.1
     i32.const 533 ;; &","
     i32.load8_u $heap
-    local.tee $text.0
+    local.tee $pairs.len
+    local.set $t0
     local.get $text.0
-    i64.extend_i32_u
-    i64.const 4294967295
-    i64.and
-    i32.wrap_i64
+    local.get $text.1
+    local.get $t0
+    local.get $pairs.len
     i32.const 0
     i64.const 0
     i32.const 0
@@ -48,9 +46,9 @@
     i32.const 0
     i32.const 0
     call $"impl[T] FromIterator[T] for List[T].from_iter[Pair, std.iter.MapIter[std.text.Split, string, Pair, count#closure1]]"
-    local.tee $text.0
+    local.tee $pairs.len
     call $rt:release_spilled
     ;; 13 |     pairs.len()
-    local.get $text.0
+    local.get $pairs.len
   )
 )

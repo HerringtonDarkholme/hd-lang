@@ -2,29 +2,29 @@
 (module
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $three (param $a i64) (param $b i64) (param $c i64) (result i32 i32 i32) (local $block i32)
+  (func $three (param $a i64) (param $b i64) (param $c i64) (result i32 i32 i32) (local $t0 i32)
     ;; 11 |     [a, b, c]
     i32.const 32
     call $alloc
-    local.tee $block
+    local.tee $t0
     i32.const 1
     i32.store $heap
-    local.get $block
+    local.get $t0
     i32.const 0
     i32.store $heap offset=4
-    local.get $block
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $block
+    local.tee $t0
     local.get $a
     i64.store $heap
-    local.get $block
+    local.get $t0
     local.get $b
     i64.store $heap offset=8
-    local.get $block
+    local.get $t0
     local.get $c
     i64.store $heap offset=16
-    local.get $block
+    local.get $t0
     i32.const 3
     i32.const 3
   )

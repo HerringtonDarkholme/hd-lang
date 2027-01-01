@@ -16,7 +16,6 @@ use pkg.emit.code.{ABSOLUTE, F32, F64, I32, I64, V128, new_code}
 use pkg.emit.drive
 use pkg.emit.dyn_value
 use pkg.emit.emitter.Em
-use pkg.emit.frame.EXHAUSTED
 use pkg.emit.kernel.runs
 use pkg.emit.layout.{COUNTED, Cx, HEADER, LOCAL}
 use pkg.emit.once as onces
@@ -26,7 +25,6 @@ use pkg.emit.own
 use pkg.emit.place
 use pkg.emit.request.{
     CHECKED,
-    COINDUCTIVE,
     HELD,
     HELD_ACTIVE,
     NATIVE,
@@ -45,16 +43,20 @@ use pkg.emit.unit
 use pkg.emit.unit.{Address, Count, CountAction, CountOrigin, Func, Ins, Of, Piece, Site}
 use pkg.hash.xxh3.Hash128
 use pkg.link.wide.{counts, lowered as passed}
+use pkg.low.adapter.in_own_bytes
 use pkg.low.beside
 use pkg.low.beside.Beside
+use pkg.low.entries
 use pkg.low.func as low
 use pkg.low.call.{Callee, Target}
+use pkg.low.halves
 use pkg.low.held.{Frame, held}
-use pkg.low.lower.{Binding, Program, Shape, Start, Word, lower as to_low}
+use pkg.low.lower.{Binding, Called, Program, Shape, Start, Word, lower as to_low}
 use pkg.low.once.Once
-use pkg.low.runtime.{For, Rt, over as builder}
+use pkg.low.runtime.{EXHAUSTED, For, Rt, over as builder}
 use pkg.low.stored.closed
 use pkg.low.suspend.Cold
+use pkg.low.variant.class_of
 use pkg.low.wasm
 use pkg.low.wide
 use pkg.opt.builds.optimizes
@@ -129,9 +131,9 @@ fn shape(em: &mut Em) -> Result[Shape, string]:
     else:
         s.providers = of.row.len()
         s.context = of.flags & ROW_PARAMS != 0
-        s.gives = em.census.gives_there && !em.susp.on
-    if em.susp.on:
-        s.plan = em.susp.plan
+        s.gives = em.makes.gives_there && !em.framed
+    if em.framed:
+        s.plan = em.plan
     .Ok(s)
 
 ## What the frame of the waiting function that is about to be written holds before its
@@ -258,11 +260,32 @@ fn written(names: Names, name: string, f: low.Func) -> Func:
     if names.native:
         names.keep(f)
     else:
-        if f.op.contains(&low.Op.Slot):
+        f := if halves.needed(&f): halves.run(&f) else: f
+        if f.has_slot():
             names.stack()
         names.em.code.f.origin_at = names.em.code.f.origin_root
+        if names.em.link.on(ORIGINS):
+            names.names.places = names.places(&f)
         wasm.write(&f, &names.names, &mut names.em.code)
     replace(&mut names.em.code.f, Func { memory64: names.em.link.cx.wasm64 })
+
+## Ends the unit of an instance whose worker is written: its own function
+## calls the worker with a block of its frame for the result, and
+## gives the address of it, which stays whole until another function runs.
+pub fn wrap(em: &mut Em) -> Result[void, string]:
+    size := place.memory(em, em.asked.ret)?.size
+    worker := Sym.Part(em.key, Part.Indirect)
+    id := em.code.symbol(worker.clone())
+    f := replace(&mut em.code.f, Func { memory64: em.link.cx.wasm64 })
+    outer := Func {
+        name: "${f.name}#leaves",
+        params: f.params.slice(0, f.params.len() - 1),
+        results: [em.code.ptr()],
+        memory64: f.memory64,
+    }
+    em.code.unit.defines.push((id, f))
+    em.code.f = made(em, outer, fn(b): in_own_bytes(b, worker.clone(), &b.params(), size))
+    .Ok(())
 
 # Whether a type of the body is a local reference to what holds one, or holds one
 # itself: only through those may a call write one argument where another leads.
@@ -284,22 +307,75 @@ fn stores(em: &mut Em) -> bool:
 fn function(em: &mut Em, shape: &Shape) -> Result[void, string]:
     b := em.b
     let (facts, counting) = (em.facts, em.counting)
-    let mut names = Names { em, native: true }
-    made := to_low(b, facts, &mut names, counting, shape)?
+    native := native(em)
+    let mut names = Names { em, native }
+    let mut made = to_low(b, facts, &mut names, counting, shape)?
     if names.em.link.verifies():
         match made.verify():
             .Some(why) => return .Err("a lowered function: $why")
             .None => pass
-    names.keep(made)
+    names.framed()
+    if native:
+        names.keep(made)
+        return .Ok(())
+    if names.em.framed:
+        entries.run(&mut made)
+    names.closures(&made)
+    name := names.em.code.f.name.clone()
+    f := written(names, name, made)
+    em.code.f = f
     .Ok(())
 
 impl['a] Names['a]:
+    # Has the unit know how many bytes the frame of the function has, if it has one.
+    fn framed(&mut self) -> void:
+        let .Some(n) = self.size else:
+            return
+        key := self.em.key
+        for e in &mut self.em.code.unit.edits:
+            match e:
+                .Frame(of, _) if of == key => *e = .Frame(of, n)
+                _ => pass
+
+    # Has the unit know what each closure that `f` calls takes and gives: no callee
+    # of the request says it.
+    #
+    # Cost: O(instructions).
+    fn closures(&mut self, f: &low.Func) -> void:
+        word := self.em.code.ptr()
+        class := fn(ty: low.Ty?) -> u8:
+            match ty:
+                .Some(.Ptr) => word
+                .Some(ty) => class_of(ty)
+                .None => word
+        for i in 0..f.op.len():
+            match f.op[i]:
+                .Call => pass
+                _ => continue
+            let .Some(.Call(to, _)) = self.names.of(f.imm[i]).first() else:
+                continue
+            key := match self.em.code.name(to):
+                .Some(.Inst(key)) => key
+                _ => continue
+            if key == self.em.key || self.em.link.callee_at(key).is_some():
+                continue
+            if self.em.closures.contains_key(&key):
+                continue
+            let (from, end) = f.operands(i)
+            params := [for k in from..end => class(f.ty[usize(f.args[k])])]
+            let mut results: List[u8] = []
+            let k = i
+            while k < f.op.len() && f.ty[k].is_some() && (k == i || f.gives_more(k)):
+                results.push(class(f.ty[k]))
+                k += 1
+            self.em.closures[key] = (params, results)
+
     # Stores `whole`, a function for the machine, as the one being written.
     fn keep(&mut self, whole: low.Func) -> void:
         let reference: low.Ty = if self.em.link.cx.wasm64: .I64 else: .I32
         f := if wide.needed(&whole): wide.run(&whole, reference) else: whole
         let stack: u64 = 0
-        if f.op.contains(&low.Op.Slot):
+        if f.has_slot():
             stack = u64(self.names.from.len()) + 1
             self.stack()
         if self.em.link.on(ORIGINS):
@@ -311,21 +387,12 @@ impl['a] Names['a]:
         to.packed = .Some(.Low(closed(&f, stack)))
         to.coalesced = true
         to.cleaned = true
-        match self.size:
-            .Some(n) =>
-                key := self.em.key
-                for e in &mut self.em.code.unit.edits:
-                    match e:
-                        .Frame(of, _) if of == key => *e = .Frame(of, n)
-                        _ => pass
-            .None => pass
 
-    # Notes for tools where each instruction of `f` is from, and what those that
-    # count do, as [`Func.push`](pkg.emit.unit.Func) and `note_count` do for Wasm's.
+    # Where in the body each instruction of `f` is from, for tools.
     #
     # Cost: O(instructions), and the copies around each.
-    fn trace(&mut self, f: &low.Func) -> void:
-        let mut origins: List[u32?] = []
+    fn places(&self, f: &low.Func) -> List[u32?]:
+        let mut places: List[u32?] = []
         # Neighbours are often from one place.
         let last = NONE
         let own: u32? = .None
@@ -334,7 +401,15 @@ impl['a] Names['a]:
             if at != last:
                 last = at
                 own = if at == NONE: .None else: self.em.own_anchor(at)
-            origins.push(own)
+            places.push(own)
+        places
+
+    # Notes for tools where each instruction of `f` is from, and what those that
+    # count do, as [`Func.push`](pkg.emit.unit.Func) and `note_count` do for Wasm's.
+    #
+    # Cost: O(instructions).
+    fn trace(&mut self, f: &low.Func) -> void:
+        let mut origins = self.places(f)
         to := &mut self.em.code
         to.f.origins_before_opt = origins.clone()
         base := to.f.count_origin_base.unwrap_or(0)
@@ -373,19 +448,36 @@ impl['a] Names['a]:
         limit := self.em.code.global(.StackLimit)
         _ := self.name(.GlobalGet(top))
         _ := self.name(.GlobalGet(limit))
-        _ := self.call(.Helper(.Panic(EXHAUSTED)))
+        _ := self.call(NONE, .Helper(.Panic(EXHAUSTED)))
 
     fn name(&mut self, i: Ins) -> u32:
         self.names.add([i])
 
-    # The name of a call of `s` from the instruction being lowered.
-    fn call(&mut self, s: Sym) -> u32:
+    # The name of a call of `s` from instruction `i`. Tools are told of one that counts.
+    fn call(&mut self, i: u32, s: Sym) -> u32:
         id := self.em.code.symbol(s)
-        self.name(.Call(id, Site { at: self.em.code.f.at, tail: false }))
+        at := self.name(.Call(id, Site { at: self.em.code.f.at, tail: false }))
+        if self.em.link.on(ORIGINS):
+            match self.em.code.count_action(id):
+                .Some(action) => self.note(at, action, "counted reference", i)
+                .None => pass
+        at
+
+    # Tells tools that the call by name `at` from instruction `i` is `action` on
+    # `subject`, for the reason that the lowering gave last, or else the
+    # instruction's own.
+    fn note(&mut self, at: u32, action: CountAction, subject: string, i: u32) -> void:
+        let why: Reason? = match &self.why:
+            .Some(why) => .Some(why.clone())
+            .None if i != NONE => own.reason_at(self.em, i)
+            _ => .None
+        reason := why.unwrap_or(Reason.Conservative("drop"))
+        self.names.notes[at] = wasm.Note { action, subject, reason, source: true }
 
     fn address(&mut self, at: DataAddr) -> u32:
         if at.data == ABSOLUTE:
-            return self.name(.Op(with(op.I32_CONST, u64(at.offset))))
+            code := if self.em.link.cx.wasm64: op.I64_CONST else: op.I32_CONST
+            return self.name(.Op(with(code, u64(at.offset))))
         self.em.code.f.mark_static(at)
         self.name(.Static(at))
 
@@ -461,7 +553,7 @@ impl['a] Program for Names['a]:
             (k >= 64 || (lent >> u64(k)) & 1 == 0)
             && self.em.link.cx.holds(params[k], COUNTED)
         )]
-        symbol := self.call(if gives: .Part(key, Part.Indirect) else: .Inst(key))
+        symbol := self.call(NONE, if gives: .Part(key, Part.Indirect) else: .Inst(key))
         itself := key == self.em.key
         cold := self.em.link.on(NATIVE) && flags & NO_INLINE != 0
         .Ok(
@@ -574,14 +666,14 @@ impl['a] Program for Names['a]:
             .Some(found) => Option.Some(found)
         let (h, parts) = found.ok_or("the runtime's $key")?
         self.em.anchor_at(i)
-        .Ok((self.call(.Helper(h)), parts))
+        .Ok((self.call(i, .Helper(h)), parts))
 
     fn known(&mut self, v: u32) -> bool?:
         self.em.guards.value(v, self.em.link.on(THREADS))
 
     fn stops(&mut self, i: u32, why: string) -> u32:
         self.em.anchor_at(i)
-        self.call(.Helper(.Panic(why)))
+        self.call(i, .Helper(.Panic(why)))
 
     fn cx(&mut self) -> &mut Cx:
         &mut self.em.link.cx
@@ -591,34 +683,38 @@ impl['a] Program for Names['a]:
 
     fn symbol(&mut self, i: u32, s: Sym) -> u32:
         self.em.anchor_at(i)
-        self.call(s)
+        self.call(i, s)
 
     fn count(&mut self, i: u32, s: Sym, t: u32, width: usize, retain: bool, of: Of?) -> u32:
         self.em.anchor_at(i)
-        if self.native && !self.em.link.on(ORIGINS):
-            return self.call(s)
         at := match of:
             .Some(of) if !self.native =>
                 count := Count { to: self.em.code.symbol(s), width: u16(width), retain, of }
                 self.name(.CallCount(count, Site { at: self.em.code.f.at, tail: false }))
             # A release that runs hooks, and any of the machine's.
-            _ => self.call(s)
-        subject := if t == NONE || !self.em.link.on(ORIGINS):
-            "counted reference"
-        else:
-            self.em.link.shown(t).subject
-        let said: Reason? = match &self.why:
-            .Some(why) => .Some(why.clone())
-            .None if i != NONE => own.reason_at(self.em, i)
-            _ => .None
-        why := said.unwrap_or(Reason.Conservative("drop"))
-        self.names.notes[at] = wasm.Note {
-            action: if retain: .Retain else: .Release,
-            subject,
-            reason: why,
-            source: true,
-        }
+            _ => self.call(i, s)
+        if self.em.link.on(ORIGINS):
+            subject := if t == NONE: "counted reference" else: self.em.link.shown(t).subject
+            self.note(at, if retain: .Retain else: .Release, subject, i)
+            # The data of a `*dyn` is counted by the table of its page.
+            by_table := t != NONE && self.em.link.cx.reference(t).map(fn(r): r._1).unwrap_or(false)
+            if by_table:
+                match self.names.notes.get_mut(&at):
+                    .Some(note) if note.reason != .Cancelled => note.reason = .ByDesign
+                    _ => pass
         at
+
+    fn at(&mut self, i: u32) -> void:
+        if i != NONE:
+            self.em.anchor_at(i)
+
+    fn called(&mut self, param: bool, first: u32, what: Called) -> void:
+        names := match what:
+            .Word(word) => [word]
+            .Local(l) => self.em.names_of(l)
+        into := if param: &mut self.names.params else: &mut self.names.vars
+        for k in 0..names.len():
+            into[first + u32(k)] = names[k].clone()
 
     fn because(&mut self, why: u32) -> void:
         self.why = if why == NONE: .None else: .Some(own.from_word(why))
@@ -672,6 +768,10 @@ impl['a] Program for Names['a]:
         at := place.constant(self.em, r)?
         .Ok(self.address(at))
 
+    fn literal(&mut self, v: u32) -> Result[u32, string]:
+        at := place.literal(self.em, v)?
+        .Ok(self.address(at))
+
     fn empty_buffer(&mut self) -> u32:
         at := self.em.code.empty_data(HEADER)
         self.address(at)
@@ -686,7 +786,8 @@ impl['a] Program for Names['a]:
     fn signature(&mut self, i: u32, params: List[u8], results: List[u8]) -> u32:
         self.em.anchor_at(i)
         word := if self.em.link.cx.wasm64: I64 else: I32
-        many := counts(u32(params.len()), u32(results.len()))
+        # In Wasm the link gives such a call its frame, by the type it has here.
+        many := self.native && counts(u32(params.len()), u32(results.len()))
         let (params, results) = if many: passed(&params, &results, word) else: (params, results)
         of := self.em.code.signature(params, results)
         self.name(.CallIndirect(of, Site { at: self.em.code.f.at, tail: false }))

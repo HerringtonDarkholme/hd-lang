@@ -6,7 +6,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"spread[main#closure1]" (param $callback.0 i32) (param $callback.1 i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $"spread[main#closure1]" (param $callback.0 i32) (param $callback.1 i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32)
     ;; 13 |     callback(arguments...)
     global.get $stack
     global.get $stack_limit
@@ -20,38 +20,24 @@
     global.get $stack
     i32.const 16
     i32.sub
-    local.tee $t0
+    local.tee $callback.0
     global.set $stack
-    block
-      local.get $arguments.0.buffer.ptr
-      local.get $arguments.0.buffer.capacity
-      local.get $arguments.0.len
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      i32.const 0
-      local.set $arguments.0.buffer.ptr
-      i32.const 0
-      local.set $arguments.0.buffer.capacity
-      i32.const 0
-      local.set $arguments.0.len
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $callback.0
-      local.get $callback.1
-      i32.store $heap offset=4
-      local.get $callback.0
-      local.get $t3
-      local.get $t2
-      local.get $t1
-      local.get $arguments.1
-      i32.const 0
-      call $main#1
-      local.set $callback.0
-    end
     local.get $callback.0
-    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $callback.0
+    local.get $callback.1
+    i32.store $heap offset=12
+    local.get $callback.0
+    i32.const 8
+    i32.add
+    local.get $arguments.0.buffer.ptr
+    local.get $arguments.0.buffer.capacity
+    local.get $arguments.0.len
+    local.get $arguments.1
+    i32.const 0
+    call $main#1
+    local.get $callback.0
     i32.const 16
     i32.add
     global.set $stack
@@ -64,7 +50,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"spread[main#closure1]" (param $callback.0 i32) (param $callback.1 i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $"spread[main#closure1]" (param $callback.0 i32) (param $callback.1 i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32)
     ;; 13 |     callback(arguments...)
     global.get $stack
     global.get $stack_limit
@@ -78,38 +64,24 @@
     global.get $stack
     i32.const 16
     i32.sub
-    local.tee $t0
+    local.tee $callback.0
     global.set $stack
-    block
-      local.get $arguments.0.buffer.ptr
-      local.get $arguments.0.buffer.capacity
-      local.get $arguments.0.len
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      i32.const 0
-      local.set $arguments.0.buffer.ptr
-      i32.const 0
-      local.set $arguments.0.buffer.capacity
-      i32.const 0
-      local.set $arguments.0.len
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $callback.0
-      local.get $callback.1
-      i32.store $heap offset=4
-      local.get $callback.0
-      local.get $t3
-      local.get $t2
-      local.get $t1
-      local.get $arguments.1
-      i32.const 0
-      call $main#1
-      local.set $callback.0
-    end
     local.get $callback.0
-    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $callback.0
+    local.get $callback.1
+    i32.store $heap offset=12
+    local.get $callback.0
+    i32.const 8
+    i32.add
+    local.get $arguments.0.buffer.ptr
+    local.get $arguments.0.buffer.capacity
+    local.get $arguments.0.len
+    local.get $arguments.1
+    i32.const 0
+    call $main#1
+    local.get $callback.0
     i32.const 16
     i32.add
     global.set $stack
@@ -120,22 +92,18 @@
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (func $"spread[main#closure1]" (param $callback.0 i32) (param $callback.1 i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32)
     ;; 13 |     callback(arguments...)
-    local.get $arguments.0.buffer.ptr
     local.get $arguments.0.len
     local.get $arguments.1
     i32.add
     local.get $callback.1
     i32.add
-    local.set $callback.0
-    local.set $callback.1
     local.get $arguments.0.buffer.capacity
     if
-      local.get $callback.1
+      local.get $arguments.0.buffer.ptr
       local.get $arguments.0.buffer.capacity
       i32.const 4
       i32.mul
       call $free_room
     end
-    local.get $callback.0
   )
 )

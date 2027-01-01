@@ -10,7 +10,7 @@
     call $read
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[i32]"
+    call $"println[i32]"
   )
   (func $read (result i32) (local $t0 i32)
     ;; 16 |     point := Point { x: +7 }
@@ -36,11 +36,9 @@
     i32.store $heap offset=8
     ;; 18 |     invoke(fn(): reference.x)
     i32.const 0
-    ;; 17 |     reference := &point
     local.get $t0
     i32.const 8
     i32.add
-    ;; 18 |     invoke(fn(): reference.x)
     call $"invoke[read#closure1]"
     ;; 16 |     point := Point { x: +7 }
     local.get $t0

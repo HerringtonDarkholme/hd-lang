@@ -2,49 +2,43 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"impl Grid.update" (param $self'1 i32) (local $value'1 i32) (local $value'2 i32) (local $self'2 i32)
+  (func $"impl Grid.update" (param $self'1 i32) (local $self'2 i32) (local $y i32) (local $self'3 i32)
     ;; ...
     loop
-      block
-        block
+      ;; ...
+      if
+        ;; ...
+        loop
           ;; ...
-          block
-            loop
-              ;; ...
     ;; 23 |                 self.cells[y][x].update()
-              local.get $self'1
-              local.get $value'1
-              i32.const 12
-              i32.mul
-              i32.add
-              local.set $self'2
-              local.get $value'2
-              local.get $self'2
-              i32.load $heap offset=8
-              i32.ge_u
-              if
-                call $rt:panic
-                unreachable
-              end
-              local.get $self'2
-              i32.load $heap
-              local.get $value'2
-              i32.const 4
-              i32.mul
-              i32.add
-              i32.load $heap
-              local.tee $value'2
-              local.get $value'2
-              i32.load8_u $heap offset=1
-              i32.store8 $heap
-              ;; ...
-            end
+          local.get $self'1
+          local.get $y
+          i32.const 12
+          i32.mul
+          i32.add
+          local.set $self'2
+          local.get $self'3
+          local.get $self'2
+          i32.load $heap offset=8
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
           end
+          local.get $self'2
+          i32.load $heap
+          local.get $self'3
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          local.tee $self'3
+          local.get $self'3
+          i32.load8_u $heap offset=1
+          i32.store8 $heap
           ;; ...
         end
-        ;; ...
       end
-      ;; ...
     end
   )
 )

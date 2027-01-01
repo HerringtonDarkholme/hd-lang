@@ -12,7 +12,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $walk (param $entries.buffer.ptr i32) (param $entries.buffer.capacity i32) (param $entries.len i32) (param $flag i32) (result i32) (local $total i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $entry.name.0 i32) (local $entry.name.1 i32) (local $entry.path.0 i32) (local $entry.path.1 i32) (local $t4 i64) (local $t5 i64)
+  (func $walk (param $entries.buffer.ptr i32) (param $entries.buffer.capacity i32) (param $entries.len i32) (param $flag i32) (result i32) (local $t1 i32) (local $entry.name.0 i32) (local $total i32) (local $t2 i32) (local $entry.name.1 i32) (local $entry.path.0 i32) (local $entry.path.1 i32) (local $t3 i32) (local $t0 i32) (local $t4 i64)
     ;; 14 |     let mut total: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -28,203 +28,183 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      i32.const 0
-      local.set $total
     ;; 15 |     for entry in entries:
-      local.get $entries.buffer.ptr
-      local.get $entries.buffer.capacity
-      local.get $entries.len
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      i32.const 0
-      local.set $entries.buffer.ptr
-      i32.const 0
-      local.set $entries.buffer.capacity
-      i32.const 0
-      local.set $entries.len
-      local.get $t3
-      local.get $t2
-      local.get $t1
-      call $"impl[T] Iterable[T] for List[T].into_iter[Entry]"
-      local.set $entries.buffer.ptr
-      local.set $entries.buffer.capacity
-      local.set $entries.len
-      local.set $t1
+    local.get $entries.buffer.ptr
+    local.get $entries.buffer.capacity
+    local.get $entries.len
+    call $"impl[T] Iterable[T] for List[T].into_iter[Entry]"
+    local.set $entries.buffer.ptr
+    local.set $entries.buffer.capacity
+    local.set $entries.len
+    local.set $entry.name.0
     ;; 14 |     let mut total: usize = 0
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $t2
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    i32.const 1
+    local.set $t1
     ;; 15 |     for entry in entries:
-      local.get $t1
-      i32.store $heap
+    local.get $t0
+    local.get $entry.name.0
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $entries.len
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $entries.buffer.capacity
+    i32.store $heap offset=16
+    local.get $t0
+    local.get $entries.buffer.ptr
+    i32.store $heap offset=20
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.set $t2
+    loop
       local.get $t2
-      local.get $entries.len
-      i32.store $heap offset=4
-      local.get $t2
-      local.get $entries.buffer.capacity
-      i32.store $heap offset=8
-      local.get $t2
-      local.get $entries.buffer.ptr
-      i32.store $heap offset=12
-      local.get $t2
+      call $"impl[T] Iterator[T] for ListIntoIter[T].next[Entry]"
       local.set $entries.buffer.ptr
-      block
-        loop
-          local.get $entries.buffer.ptr
-          call $"impl[T] Iterator[T] for ListIntoIter[T].next[Entry]"
-          local.set $entries.buffer.capacity
-          local.set $entries.len
-          local.set $t1
-          local.set $t3
-          block
-            block
-              block
-                local.get $t3
-                if
-                  local.get $t3
-                  local.get $t1
-                  local.get $entries.len
-                  local.get $entries.buffer.capacity
-                  local.set $entry.path.1
-                  local.set $entry.path.0
-                  local.set $entry.name.1
-                  local.set $entry.name.0
-                  i32.const 0
-                  local.set $t3
-                  i32.const 0
-                  local.set $t1
-                  i32.const 0
-                  local.set $entries.len
-                  i32.const 0
-                  local.set $entries.buffer.capacity
-                  i32.const 352
-                  local.set $t3
-                  br 1
-                else
-                  br 2
-                end
-                unreachable
-              end
+      local.set $entries.buffer.capacity
+      local.set $entries.len
+      local.tee $entry.name.0
+      local.set $entry.name.1
+      local.get $entries.len
+      local.set $entry.path.0
+      local.get $entries.buffer.capacity
+      local.set $entry.path.1
+      local.get $entries.buffer.ptr
+      local.set $t3
+      local.get $entry.name.0
+      if
+        local.get $entry.name.1
+        local.set $entry.name.0
+        local.get $entry.path.0
+        local.set $entries.buffer.ptr
+        local.get $entry.path.1
+        local.set $entries.buffer.capacity
+        local.get $t3
+        local.set $entries.len
+        i32.const 0
+        local.set $entry.path.0
+        i32.const 0
+        local.set $entry.path.1
+        i32.const 0
+        local.set $t3
+        i32.const 352 ;; &empty-buffer
+        local.set $entry.name.1
+        local.get $entries.buffer.ptr
+        local.set $entry.name.1
+        local.get $entries.buffer.capacity
+        local.set $entry.path.0
+        local.get $entries.len
+        local.set $entry.path.1
     ;; 16 |         child := if flag: entry.name else: "x"
-              local.get $flag
-              if
-                local.get $entry.name.0
-                local.get $entry.name.1
-                local.set $entries.buffer.capacity
-                local.set $entries.len
-                i32.const 0
-                local.set $entry.name.0
-                i32.const 0
-                local.set $entry.name.1
-              else
-                i32.const 376 ;; &"x"
-                i32.const 1
-                local.set $entries.buffer.capacity
-                local.set $entries.len
-              end
-    ;; 17 |         total += sizes(child, entry.path)
-              local.get $total
-              local.get $entry.path.0
-              call $retain
-              local.get $entries.len
-              local.get $entries.buffer.capacity
-              local.get $entry.path.0
-              local.get $entry.path.1
-              call $sizes
-              local.set $total
-              i64.extend_i32_u
-              local.get $total
-              i64.extend_i32_u
-              i64.add
-              local.tee $t4
-              i64.const 4294967295
-              i64.gt_u
-              if
-                call $rt:panic'2
-                unreachable
-              end
-              local.get $t4
-              i32.wrap_i64
-              local.tee $total
-    ;; 18 |         total += sizes("", entry.path)
-              local.set $total
-              local.get $entry.path.0
-              local.get $entry.path.1
-              local.set $entries.buffer.capacity
-              local.set $entries.len
-              i32.const 0
-              local.set $entry.path.0
-              i32.const 0
-              local.set $entry.path.1
-              i32.const 16 ;; &""
-              i32.const 0
-              local.get $entries.len
-              local.get $entries.buffer.capacity
-              call $sizes
-              local.get $total
-              i64.extend_i32_u
-              local.set $t4
-              i64.extend_i32_u
-              local.set $t5
-              local.get $t4
-              local.get $t5
-              i64.add
-              local.tee $t4
-              i64.const 4294967295
-              i64.gt_u
-              if
-                call $rt:panic'2
-                unreachable
-              end
-              local.get $t4
-              i32.wrap_i64
-              local.set $total
-    ;; 15 |     for entry in entries:
-              br 1
-            end
-            br 2
-            br 0
-          end
+        local.get $flag
+        if
           local.get $entry.name.0
+          local.set $entries.len
           local.get $entry.name.1
-          local.get $entry.path.0
-          local.get $entry.path.1
-          call $"release_value[Entry]"
+          local.set $entries.buffer.capacity
           i32.const 0
           local.set $entry.name.0
           i32.const 0
           local.set $entry.name.1
-          i32.const 0
-          local.set $entry.path.0
-          i32.const 0
-          local.set $entry.path.1
-          br 0
+        else
+          i32.const 376 ;; &"x"
+          local.set $entries.len
+          i32.const 1
+          local.set $entries.buffer.capacity
+    ;; 17 |         total += sizes(child, entry.path)
         end
+        local.get $entry.path.0
+        call $retain
+        local.get $total
+        i64.extend_i32_u
+        local.get $entries.len
+        local.get $entries.buffer.capacity
+        local.get $entry.path.0
+        local.get $entry.path.1
+        call $sizes
+        i64.extend_i32_u
+        i64.add
+        local.tee $t4
+        i32.wrap_i64
+        local.tee $entries.buffer.capacity
+        i64.extend_i32_u
+        local.get $t4
+        i64.ne
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $entries.buffer.capacity
+        local.set $total
+    ;; 18 |         total += sizes("", entry.path)
+        local.get $entry.path.0
+        local.set $entries.len
+        local.get $entry.path.1
+        local.set $entries.buffer.ptr
+        i32.const 0
+        local.set $entry.path.0
+        i32.const 0
+        local.set $entry.path.1
+        local.get $entries.buffer.capacity
+        i64.extend_i32_u
+        i32.const 16 ;; &""
+        i32.const 0
+        local.get $entries.len
+        local.get $entries.buffer.ptr
+        call $sizes
+        i64.extend_i32_u
+        i64.add
+        local.tee $t4
+        i32.wrap_i64
+        local.tee $entries.buffer.ptr
+        i64.extend_i32_u
+        local.get $t4
+        i64.ne
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $entries.buffer.ptr
+        local.set $total
+    ;; 15 |     for entry in entries:
+        local.get $entry.name.0
+        local.get $entry.name.1
+        local.get $entry.path.0
+        local.get $entry.path.1
+        call $"release_value[Entry]"
+        i32.const 0
+        local.set $entry.name.0
+        i32.const 0
+        local.set $entry.name.1
+        i32.const 0
+        local.set $entry.path.0
+        i32.const 0
+        local.set $entry.path.1
+        br 1
       end
-      i32.const 0
-      local.set $entries.buffer.ptr
-      local.get $t2
-      if
-        local.get $t2
-        call $"release_value[std.collections.list.ListIntoIter[Entry]]"
-      end
-      i32.const 0
-      local.set $t2
-    ;; 14 |     let mut total: usize = 0
     end
+    i32.const 0
+    local.set $t2
+    local.get $t1
+    if
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"release_value[std.collections.list.ListIntoIter[Entry]]"
+    end
+    i32.const 0
+    local.set $t1
+    ;; 14 |     let mut total: usize = 0
     local.get $total
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $sizes (param $path i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $name i32) (local $t0 i32) (local $t4 i64)
+  (func $sizes (param $name.0 i32) (param $name.1 i32) (param $path.0 i32) (param $path.1 i32) (result i32) (local $t0 i32) (local $t1 i64)
     ;; 11 |     name.len() + path.len()
     global.get $stack
     global.get $stack_limit
@@ -242,78 +222,64 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap
+    i64.store $heap offset=16
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $name
-    local.get $path
-    i32.store $heap
-    local.get $name
-    local.get $t1
-    i32.store $heap offset=4
+    local.get $name.0
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $name.1
+    i32.store $heap offset=28
     local.get $t0
     i64.const 0
-    i64.store $heap offset=16
+    i64.store $heap
+    i32.const 1
+    local.set $name.0
+    local.get $t0
+    local.get $path.0
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $path.1
+    i32.store $heap offset=12
     local.get $t0
     i32.const 24
     i32.add
-    local.tee $path
-    local.get $t2
-    i32.store $heap
-    local.get $path
-    local.get $t3
-    i32.store $heap offset=4
-    block
-      local.get $name
-      call $"impl string.len"
-      local.set $t1
-      i32.const 0
-      local.set $t2
-      local.get $name
-      if
-        local.get $name
-        i32.load $heap
-        local.get $name
-        i32.load $heap offset=4
-        local.set $name
-        call $rt:release_ref
-      end
-      i32.const 0
-      local.set $name
-      local.get $path
-      call $"impl string.len"
-      local.set $t2
-      i32.const 0
-      local.set $t3
-      local.get $path
-      if
-        local.get $path
-        i32.load $heap
-        local.get $path
-        i32.load $heap offset=4
-        local.set $path
-        call $rt:release_ref
-      end
-      i32.const 0
-      local.set $path
-      local.get $t1
-      i64.extend_i32_u
-      local.get $t2
-      i64.extend_i32_u
-      i64.add
-      local.tee $t4
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t4
-      i32.wrap_i64
-      local.set $path
+    call $"impl string.len"
+    local.set $name.1
+    i32.const 1
+    if
+      local.get $t0
+      i32.load $heap offset=24
+      call $rt:release_ref
     end
-    local.get $path
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl string.len"
+    local.set $path.0
+    local.get $name.0
+    if
+      local.get $t0
+      i32.load $heap offset=8
+      call $rt:release_ref
+    end
+    i32.const 0
+    local.set $name.0
+    local.get $name.1
+    i64.extend_i32_u
+    local.get $path.0
+    i64.extend_i32_u
+    i64.add
+    local.tee $t1
+    i32.wrap_i64
+    local.tee $name.0
+    i64.extend_i32_u
+    local.get $t1
+    i64.ne
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $name.0
     local.get $t0
     i32.const 32
     i32.add

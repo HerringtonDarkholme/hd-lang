@@ -12,7 +12,7 @@
     i32.load $heap offset=8
     i64.extend_i32_u
   )
-  (func $lend (param $n i64) (result i64) (local $block i32) (local $t0 i32)
+  (func $lend (param $n i64) (result i64) (local $t0 i32) (local $t1 i32)
     ;; 11 |     xs := [n, n]
     global.get $stack
     global.get $stack_limit
@@ -30,26 +30,26 @@
     global.set $stack
     i32.const 24
     call $alloc
-    local.tee $block
+    local.tee $t1
     i32.const 1
     i32.store $heap
-    local.get $block
+    local.get $t1
     i32.const 0
     i32.store $heap offset=4
-    local.get $block
+    local.get $t1
     i32.const 8
     i32.add
-    local.tee $block
+    local.tee $t1
     local.get $n
     i64.store $heap
-    local.get $block
+    local.get $t1
     local.get $n
     i64.store $heap offset=8
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $block
+    local.get $t1
     i32.store $heap offset=8
     local.get $t0
     i32.const 2

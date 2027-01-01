@@ -7,16 +7,13 @@
     local.get $holder
     i32.load $heap
     local.set $holder
-    block
-      loop
-        local.get $i
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-    ;; 25 |         raw := *reference
-        local.get $holder
+    loop
+      local.get $i
+      local.get $n
+      i32.lt_u
+      if
     ;; 26 |         raw.offset(i).write(i)
+        local.get $holder
         local.get $i
         i32.const 4
         i32.mul
@@ -32,9 +29,8 @@
     ;; 28 |             panic_with("index", "index")
           call $rt:panic
           unreachable
-    ;; 27 |         if i >= header.length:
-        end
     ;; 29 |         total = total + i
+        end
         local.get $total
         local.get $i
         i32.add
@@ -45,7 +41,7 @@
         i32.add
         local.set $i
     ;; 24 |     while i < n:
-        br 0
+        br 1
       end
     end
     ;; ...

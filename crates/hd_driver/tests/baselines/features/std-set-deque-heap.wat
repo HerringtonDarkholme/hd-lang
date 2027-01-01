@@ -12,7 +12,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $seen (param $s i32) (param $a.0 i32) (param $a.1 i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
+  (func $seen (param $s i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32)
     ;; 12 |     _ := s.insert(a)
     global.get $stack
     global.get $stack_limit
@@ -32,10 +32,10 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $b.0
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $b.1
     i32.store $heap offset=12
     local.get $s
     local.get $a.0
@@ -63,7 +63,7 @@
     i32.add
     global.set $stack
   )
-  (func $queue (param $q i32) (param $a.0 i32) (param $a.1 i32) (result i32) (local $t0 i32)
+  (func $queue (param $q i32) (param $a.0 i32) (param $a.1 i32) (result i32)
     ;; 16 |     q.push_back(a)
     local.get $q
     local.get $a.0
@@ -73,30 +73,31 @@
     local.get $q
     call $"impl[T] Deque[T].pop_front[string]"
     local.set $q
-    local.set $a.0
-    block
-      block
+    local.tee $a.0
     ;; 18 |         .Some(x) => x.len()
-        local.get $a.0
-        i32.eqz
-        br_if 0
-        local.get $q
+    if (result i32)
+      local.get $q
     ;; 17 |     match q.pop_front():
-        local.set $t0
-        br 1
-      end
+    else
+      i32.const 0
+    ;; 16 |     q.push_back(a)
     end
+    ;; 17 |     match q.pop_front():
+    local.set $q
     ;; 16 |     q.push_back(a)
     local.get $a.0
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $a.0
-      call $rt:release_ref
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $a.0
+        call $rt:release_ref
+      end
     end
-    local.get $t0
+    local.get $q
   )
-  (func $top (param $h i32) (param $a.0 i32) (param $a.1 i32) (result i32) (local $t0 i32)
+  (func $top (param $h i32) (param $a.0 i32) (param $a.1 i32) (result i32)
     ;; 22 |     h.push(a)
     local.get $h
     local.get $a.0
@@ -106,27 +107,28 @@
     local.get $h
     call $"impl[T < Ord] Heap[T].pop[string]"
     local.set $h
-    local.set $a.0
-    block
-      block
+    local.tee $a.0
     ;; 24 |         .Some(x) => x.len()
-        local.get $a.0
-        i32.eqz
-        br_if 0
-        local.get $h
+    if (result i32)
+      local.get $h
     ;; 23 |     match h.pop():
-        local.set $t0
-        br 1
-      end
+    else
+      i32.const 0
+    ;; 22 |     h.push(a)
     end
+    ;; 23 |     match h.pop():
+    local.set $h
     ;; 22 |     h.push(a)
     local.get $a.0
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $a.0
-      call $rt:release_ref
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $a.0
+        call $rt:release_ref
+      end
     end
-    local.get $t0
+    local.get $h
   )
 )

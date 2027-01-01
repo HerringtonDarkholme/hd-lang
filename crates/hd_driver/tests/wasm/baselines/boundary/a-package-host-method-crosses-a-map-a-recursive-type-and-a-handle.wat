@@ -19,8 +19,8 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t1 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t9 i32) (local $t0 i32) (local $t10 i64) (local $t11 i64) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32)
+  (import "fixture" "table0" (table $table0 9 funcref))
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t1 i64) (local $t8 i64) (local $t9 i64) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32)
     ;; 23 |     store := $.use(Store)
     global.get $stack
     global.get $stack_limit
@@ -36,550 +36,469 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $provider0
     ;; 24 |     println("${store.tally({"a": +1})}")
-      local.set $t1
-      i32.const 1
-      call $map_seed
-      call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]"
-      local.set $t2
-      local.set $t3
-      local.set $t4
-      local.set $t5
-      local.set $t6
-      local.set $t7
-      local.set $t8
+    i32.const 1
+    call $map_seed
+    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.set $t4
+    local.set $t5
+    local.set $t6
+    local.set $t7
     ;; 23 |     store := $.use(Store)
-      local.get $t0
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
+    ;; 24 |     println("${store.tally({"a": +1})}")
+    local.get $t0
+    local.get $t7
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $t6
+    i32.store $heap offset=36
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=48
+    local.get $t0
+    local.get $t4
+    i32.store $heap offset=52
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=56
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=60
+    local.get $t0
+    local.get $t1
+    i64.store $heap offset=40
+    local.get $t0
+    i32.const 32
+    i32.add
+    i32.const 776 ;; &"a"
+    i32.const 1
+    i32.const 1
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]"
+    drop
+    drop
+    local.get $provider0
+    local.get $t0
+    i32.load $heap offset=32
+    local.get $t0
+    i32.load $heap offset=36
+    local.get $t0
+    i32.load $heap offset=48
+    local.get $t0
+    i32.load $heap offset=52
+    local.get $t0
+    i32.load $heap offset=56
+    local.get $t0
+    i32.load $heap offset=60
+    local.get $t0
+    i64.load $heap offset=40
+    local.get $provider0.vtable
+    i32.load $heap
+    call_indirect $table0 (param i32 i32 i32 i32 i32 i32 i32 i64) (result i32)
+    i64.extend_i32_s
+    local.tee $t1
+    local.tee $t8
+    local.tee $t9
+    i64.const 0
+    i64.lt_s
+    if
       i64.const 0
-      i64.store $heap
-      local.get $t0
+      local.get $t9
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+      local.set $t9
+    end
+    local.get $t9
+    call $unsigned_width
+    local.get $t8
+    i64.const 0
+    i64.lt_s
+    i32.add
+    local.set $t2
+    i32.const 0
+    local.get $t2
+    i32.add
+    local.set $t10
+    i32.const 0
+    local.set $t11
+    i32.const 0
+    local.set $t12
+    i32.const 16
+    local.set $t13
+    local.get $t10
+    if
+      local.get $t10
+      local.tee $t11
+      i32.const 0
+      local.set $t12
+      i32.const -9
+      i32.gt_u
+      if
+        call $rt:panic'2
+        unreachable
+      end
+      local.get $t11
       i32.const 8
       i32.add
-      local.tee $t9
-    ;; 24 |     println("${store.tally({"a": +1})}")
-      local.get $t8
+      call $alloc
+      local.tee $t11
+      i32.const 1
       i32.store $heap
-      local.get $t9
-      local.get $t7
+      local.get $t11
+      local.get $t12
       i32.store $heap offset=4
-      local.get $t9
-      local.get $t6
-      i32.store $heap offset=16
-      local.get $t9
-      local.get $t5
-      i32.store $heap offset=20
-      local.get $t9
-      local.get $t4
-      i32.store $heap offset=24
-      local.get $t9
-      local.get $t3
-      i32.store $heap offset=28
-      local.get $t9
-      local.get $t2
-      i64.store $heap offset=8
-      local.get $t9
-      i32.const 776 ;; &"a"
-      i32.const 1
-      i32.const 1
-      call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]"
-      drop
-      drop
-      i32.const 0
-      local.set $t3
-      local.get $t9
-      i32.load $heap
-      local.get $t9
-      i32.load $heap offset=4
-      local.get $t9
-      i32.load $heap offset=16
-      local.get $t9
-      i32.load $heap offset=20
-      local.get $t9
-      i32.load $heap offset=24
-      local.get $t9
-      i32.load $heap offset=28
-      local.get $t9
-      i64.load $heap offset=8
-      local.set $t2
-      local.set $t3
-      local.set $t4
-      local.set $t5
-      local.set $t6
-      local.set $t7
-      local.set $t8
-      local.get $t1
-      local.get $t8
-      local.get $t7
-      local.get $t6
-      local.get $t5
-      local.get $t4
-      local.get $t3
-      local.get $t2
-      local.get $provider0.vtable
-      i32.load $heap
-      call_indirect $table0 (param i32 i32 i32 i32 i32 i32 i32 i64) (result i32)
-      i64.extend_i32_s
-      local.tee $t2
-      local.tee $t10
-      local.tee $t11
-      i64.const 0
-      i64.lt_s
-      if
-        local.get $t11
-        i64.const 1
-        i64.add
-        local.set $t11
-        i64.const 0
-        local.get $t11
-        i64.sub
-        i64.const 1
-        i64.add
-        local.set $t11
-      end
       local.get $t11
-      call $unsigned_width
-      local.get $t10
-      i64.const 0
-      i64.lt_s
+      i32.const 8
       i32.add
-      local.tee $t1
-      local.set $t3
-      i32.const 0
-      local.get $t3
-      i32.add
-      local.tee $t12
-      i32.const 0
       local.set $t13
-      i32.const 0
-      local.set $t14
-      i32.const 16
-      local.set $t15
-      if
-        local.get $t12
-        local.tee $t13
-        i32.const 0
-        local.set $t14
-        i32.const -9
-        i32.gt_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $t13
-        i32.const 8
-        i32.add
-        call $alloc
-        local.tee $t13
-        i32.const 1
-        i32.store $heap
-        local.get $t13
-        local.get $t14
-        i32.store $heap offset=4
-        local.get $t13
-        i32.const 8
-        i32.add
-        local.set $t15
-      end
-      local.get $t15
-      local.get $t12
-      local.set $t3
-      local.tee $t4
-      local.tee $t5
-      call $retain
-      local.get $t5
-      local.get $t3
-      drop
-      local.tee $t12
-      local.get $t12
-      call $rt:release_ref
-      i32.const 0
-      local.get $t2
-      local.get $t1
-      local.set $t12
-      local.set $t10
-      local.set $t13
-      local.set $t14
-      local.get $t10
-      local.get $t14
-      i64.extend_i32_u
-      local.get $t13
-      i64.extend_i32_u
-      i64.add
-      local.tee $t10
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic'3
-        unreachable
-      end
-      local.get $t10
-      i32.wrap_i64
-      local.get $t12
-      call $write_signed_sized
-      local.get $t4
-      local.get $t3
-      local.get $provider1
-      local.get $provider1.vtable
-      call $"println[string]"
-    ;; 25 |     _ := store.grow(Tree.Node([Tree.Leaf(+1)]))
-      i32.const 1
-      i32.const 0
-      local.set $t12
-      local.tee $t13
-      i32.const 16
-      i32.const 4
-      call $room
-      local.get $t13
-      local.get $t12
-      local.set $t1
-      local.set $t3
-      local.set $t4
-    ;; 23 |     store := $.use(Store)
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=40
-      local.get $t0
-      i32.const 48
-      i32.add
-      local.tee $t5
-    ;; 25 |     _ := store.grow(Tree.Node([Tree.Leaf(+1)]))
-      local.get $t4
-      i32.store $heap
-      local.get $t5
-      local.get $t3
-      i32.store $heap offset=4
-      local.get $t5
-      local.get $t1
-      i32.store $heap offset=8
-      i32.const 0
-      i32.const 1
-      i32.const 0
-      i32.const 0
-      local.set $t1
-      local.set $t3
-      local.set $t4
-      local.set $t6
-      local.get $t5
-      local.get $t6
-      local.get $t4
-      local.get $t3
-      local.get $t1
-      call $"push_in_room[Tree]"
-      i32.const 0
-      local.set $t1
-      local.get $t5
-      i32.load $heap
-      local.get $t5
-      i32.load $heap offset=4
-      local.get $t5
-      i32.load $heap offset=8
-      local.set $t1
-      local.set $t3
-      local.set $t4
-      i32.const 1
-      local.set $t5
-      local.get $provider0
-      local.get $t5
-      local.get $t4
-      local.get $t3
-      local.get $t1
-      local.get $provider0.vtable
-      i32.load $heap offset=4
-      call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32 i32 i32 i32)
-      local.set $t1
-      local.set $t3
-      local.set $t4
-      local.tee $t5
-      i32.const 1
-      i32.sub
-      i32.const 1
-      i32.lt_u
-      if
-        local.get $t5
-        local.get $t4
-        local.get $t3
-        local.get $t1
-        call $rt:release_spilled
-      end
-      i32.const 0
-      local.set $t5
-      i32.const 0
-      local.set $t4
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t1
-    ;; 26 |     println("${store.pair(Tree.Leaf(+1), Tree.Leaf(+2))}")
-      local.get $provider0
-      i32.const 0
-      i32.const 1
-      i32.const 0
-      i32.const 0
-      local.set $t1
-      local.set $t3
-      local.set $t4
-      i32.const 0
-      i32.const 2
-      i32.const 0
-      i32.const 0
-      local.set $t5
-      local.set $t6
-      local.set $t7
-      local.set $t8
-      local.get $t4
-      local.get $t3
-      local.get $t1
-      local.get $t8
-      local.get $t7
-      local.get $t6
-      local.get $t5
-      local.get $provider0.vtable
-      i32.load $heap offset=8
-      call_indirect $table0 (param i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)
-      i64.extend_i32_s
-      local.tee $t2
-      local.tee $t10
-      local.tee $t11
-      i64.const 0
-      i64.lt_s
-      if
-        local.get $t11
-        i64.const 1
-        i64.add
-        local.set $t11
-        i64.const 0
-        local.get $t11
-        i64.sub
-        i64.const 1
-        i64.add
-        local.set $t11
-      end
-      local.get $t11
-      call $unsigned_width
-      local.get $t10
-      i64.const 0
-      i64.lt_s
-      i32.add
-      local.tee $t1
-      local.set $t3
-      i32.const 0
-      local.get $t3
-      i32.add
-      local.tee $t12
-      i32.const 0
-      local.set $t13
-      i32.const 0
-      local.set $t14
-      i32.const 16
-      local.set $t15
-      if
-        local.get $t12
-        local.tee $t13
-        i32.const 0
-        local.set $t14
-        i32.const -9
-        i32.gt_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $t13
-        i32.const 8
-        i32.add
-        call $alloc
-        local.tee $t13
-        i32.const 1
-        i32.store $heap
-        local.get $t13
-        local.get $t14
-        i32.store $heap offset=4
-        local.get $t13
-        i32.const 8
-        i32.add
-        local.set $t15
-      end
-      local.get $t15
-      local.get $t12
-      local.set $t3
-      local.tee $t4
-      local.tee $t5
-      call $retain
-      local.get $t5
-      local.get $t3
-      drop
-      local.tee $t12
-      local.get $t12
-      call $rt:release_ref
-      i32.const 0
-      local.get $t2
-      local.get $t1
-      local.set $t12
-      local.set $t10
-      local.set $t13
-      local.set $t14
-      local.get $t10
-      local.get $t14
-      i64.extend_i32_u
-      local.get $t13
-      i64.extend_i32_u
-      i64.add
-      local.tee $t10
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic'3
-        unreachable
-      end
-      local.get $t10
-      i32.wrap_i64
-      local.get $t12
-      call $write_signed_sized
-      local.get $t4
-      local.get $t3
-      local.get $provider1
-      local.get $provider1.vtable
-      call $"println[string]"
-    ;; 27 |     println("${store.open().read()}")
-      local.get $provider0
-      local.get $provider0.vtable
-      i32.load $heap offset=12
-      call_indirect $table0 (param i32) (result i32 i32)
-      local.set $t1
-      local.set $t3
-      i32.const 0
-      local.set $provider0
-      i32.const 0
-      local.set $provider0.vtable
-      local.get $t3
-      local.get $t1
-      local.set $provider0
-      local.tee $provider0.vtable
-      call $retain
-      local.get $t3
-      call $rt:release_known
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t1
-      local.get $provider0.vtable
-      local.get $provider0
-      i32.load $heap
-      call_indirect $table0 (param i32) (result i32)
-      local.set $t1
-      local.get $provider0.vtable
-      call $rt:release_ref
-      i32.const 0
-      local.set $provider0.vtable
-      i32.const 0
-      local.set $provider0
-      local.get $t1
-      i64.extend_i32_s
-      local.tee $t2
-      local.tee $t10
-      local.tee $t11
-      i64.const 0
-      i64.lt_s
-      if
-        local.get $t11
-        i64.const 1
-        i64.add
-        local.set $t11
-        i64.const 0
-        local.get $t11
-        i64.sub
-        i64.const 1
-        i64.add
-        local.set $t11
-      end
-      local.get $t11
-      call $unsigned_width
-      local.get $t10
-      i64.const 0
-      i64.lt_s
-      i32.add
-      local.tee $provider0
-      local.set $provider0.vtable
-      i32.const 0
-      local.get $provider0.vtable
-      i32.add
-      local.tee $t12
-      i32.const 0
-      local.set $t13
-      i32.const 0
-      local.set $t14
-      i32.const 16
-      local.set $t15
-      if
-        local.get $t12
-        local.tee $t13
-        i32.const 0
-        local.set $t14
-        i32.const -9
-        i32.gt_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $t13
-        i32.const 8
-        i32.add
-        call $alloc
-        local.tee $t13
-        i32.const 1
-        i32.store $heap
-        local.get $t13
-        local.get $t14
-        i32.store $heap offset=4
-        local.get $t13
-        i32.const 8
-        i32.add
-        local.set $t15
-      end
-      local.get $t15
-      local.get $t12
-      local.set $provider0.vtable
-      local.tee $t1
-      local.tee $t3
-      call $retain
-      local.get $t3
-      local.get $provider0.vtable
-      drop
-      local.tee $t12
-      local.get $t12
-      call $rt:release_ref
-      i32.const 0
-      local.get $t2
-      local.get $provider0
-      local.set $t12
-      local.set $t10
-      local.set $t13
-      local.set $t14
-      local.get $t10
-      local.get $t14
-      i64.extend_i32_u
-      local.get $t13
-      i64.extend_i32_u
-      i64.add
-      local.tee $t10
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic'3
-        unreachable
-      end
-      local.get $t10
-      i32.wrap_i64
-      local.get $t12
-      call $write_signed_sized
-      local.get $t1
-      local.get $provider0.vtable
-      local.get $provider1
-      local.get $provider1.vtable
-      call $"println[string]"
-    ;; 23 |     store := $.use(Store)
     end
+    local.get $t13
+    local.get $t10
+    local.set $t3
+    local.tee $t4
+    call $retain
+    local.get $t4
+    local.get $t3
+    drop
+    local.tee $t10
+    call $rt:release_ref
+    local.get $t10
+    i32.const 0
+    local.get $t1
+    local.get $t2
+    local.set $t10
+    local.set $t8
+    local.set $t11
+    local.tee $t12
+    i64.extend_i32_u
+    local.get $t11
+    i64.extend_i32_u
+    i64.add
+    local.tee $t9
+    i32.wrap_i64
+    local.tee $t12
+    i64.extend_i32_u
+    local.get $t9
+    i64.ne
+    if
+      call $rt:panic'3
+      unreachable
+    end
+    local.get $t8
+    local.get $t12
+    local.get $t10
+    call $write_signed_sized
+    local.get $t4
+    local.get $t3
+    local.get $provider1
+    local.get $provider1.vtable
+    call $"println[string]"
+    ;; 25 |     _ := store.grow(Tree.Node([Tree.Leaf(+1)]))
+    i32.const 1
+    local.tee $t10
+    i32.const 16
+    i32.const 4
+    call $room
+    local.get $t10
+    i32.const 0
+    local.set $t3
+    local.set $t4
+    local.set $t2
+    ;; 23 |     store := $.use(Store)
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    ;; 25 |     _ := store.grow(Tree.Node([Tree.Leaf(+1)]))
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t4
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 0
+    i32.const 1
+    i32.const 0
+    i32.const 0
+    call $"push_in_room[Tree]"
+    local.get $provider0
+    i32.const 1
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
+    local.get $provider0.vtable
+    i32.load $heap offset=4
+    call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32 i32 i32 i32)
+    local.set $t3
+    local.set $t4
+    local.set $t2
+    local.tee $t5
+    i32.const 1
+    i32.sub
+    i32.const 1
+    i32.lt_u
+    if
+      local.get $t5
+      local.get $t2
+      local.get $t4
+      local.get $t3
+      call $rt:release_spilled
+    ;; 26 |     println("${store.pair(Tree.Leaf(+1), Tree.Leaf(+2))}")
+    end
+    local.get $provider0
+    i32.const 0
+    i32.const 1
+    i32.const 0
+    i32.const 0
+    i32.const 0
+    i32.const 2
+    i32.const 0
+    i32.const 0
+    local.get $provider0.vtable
+    i32.load $heap offset=8
+    call_indirect $table0 (param i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)
+    i64.extend_i32_s
+    local.tee $t1
+    local.tee $t8
+    local.tee $t9
+    i64.const 0
+    i64.lt_s
+    if
+      i64.const 0
+      local.get $t9
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+      local.set $t9
+    end
+    local.get $t9
+    call $unsigned_width
+    local.get $t8
+    i64.const 0
+    i64.lt_s
+    i32.add
+    local.set $t6
+    i32.const 0
+    local.get $t6
+    i32.add
+    local.set $t10
+    i32.const 0
+    local.set $t11
+    i32.const 0
+    local.set $t12
+    i32.const 16
+    local.set $t13
+    local.get $t10
+    if
+      local.get $t10
+      local.tee $t11
+      i32.const 0
+      local.set $t12
+      i32.const -9
+      i32.gt_u
+      if
+        call $rt:panic'2
+        unreachable
+      end
+      local.get $t11
+      i32.const 8
+      i32.add
+      call $alloc
+      local.tee $t11
+      i32.const 1
+      i32.store $heap
+      local.get $t11
+      local.get $t12
+      i32.store $heap offset=4
+      local.get $t11
+      i32.const 8
+      i32.add
+      local.set $t13
+    end
+    local.get $t13
+    local.get $t10
+    local.set $t7
+    local.tee $t2
+    call $retain
+    local.get $t2
+    local.get $t7
+    drop
+    local.tee $t10
+    call $rt:release_ref
+    local.get $t10
+    i32.const 0
+    local.get $t1
+    local.get $t6
+    local.set $t10
+    local.set $t8
+    local.set $t11
+    local.tee $t12
+    i64.extend_i32_u
+    local.get $t11
+    i64.extend_i32_u
+    i64.add
+    local.tee $t9
+    i32.wrap_i64
+    local.tee $t12
+    i64.extend_i32_u
+    local.get $t9
+    i64.ne
+    if
+      call $rt:panic'3
+      unreachable
+    end
+    local.get $t8
+    local.get $t12
+    local.get $t10
+    call $write_signed_sized
+    local.get $t2
+    local.get $t7
+    local.get $provider1
+    local.get $provider1.vtable
+    call $"println[string]"
+    ;; 27 |     println("${store.open().read()}")
+    local.get $provider0
+    local.get $provider0.vtable
+    i32.load $heap offset=12
+    call_indirect $table0 (param i32) (result i32 i32)
+    local.set $t7
+    local.set $t2
+    i32.const 0
+    local.set $provider0
+    i32.const 0
+    local.set $provider0.vtable
+    local.get $t2
+    call $retain
+    local.get $t2
+    call $rt:release_known
+    local.get $t2
+    local.get $t7
+    i32.load $heap
+    call_indirect $table0 (param i32) (result i32)
+    local.set $t7
+    local.get $t2
+    call $rt:release_ref
+    local.get $t7
+    i64.extend_i32_s
+    local.tee $t1
+    local.tee $t8
+    local.tee $t9
+    i64.const 0
+    i64.lt_s
+    if
+      i64.const 0
+      local.get $t9
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+      local.set $t9
+    end
+    local.get $t9
+    call $unsigned_width
+    local.get $t8
+    i64.const 0
+    i64.lt_s
+    i32.add
+    local.set $t7
+    i32.const 0
+    local.get $t7
+    i32.add
+    local.set $t10
+    i32.const 0
+    local.set $t11
+    i32.const 0
+    local.set $t12
+    i32.const 16
+    local.set $t13
+    local.get $t10
+    if
+      local.get $t10
+      local.tee $t11
+      i32.const 0
+      local.set $t12
+      i32.const -9
+      i32.gt_u
+      if
+        call $rt:panic'2
+        unreachable
+      end
+      local.get $t11
+      i32.const 8
+      i32.add
+      call $alloc
+      local.tee $t11
+      i32.const 1
+      i32.store $heap
+      local.get $t11
+      local.get $t12
+      i32.store $heap offset=4
+      local.get $t11
+      i32.const 8
+      i32.add
+      local.set $t13
+    end
+    local.get $t13
+    local.get $t10
+    local.set $t2
+    local.tee $t6
+    call $retain
+    local.get $t6
+    local.get $t2
+    drop
+    local.tee $t10
+    call $rt:release_ref
+    local.get $t10
+    i32.const 0
+    local.get $t1
+    local.get $t7
+    local.set $t10
+    local.set $t8
+    local.set $t11
+    local.tee $t12
+    i64.extend_i32_u
+    local.get $t11
+    i64.extend_i32_u
+    i64.add
+    local.tee $t9
+    i32.wrap_i64
+    local.tee $t12
+    i64.extend_i32_u
+    local.get $t9
+    i64.ne
+    if
+      call $rt:panic'3
+      unreachable
+    end
+    local.get $t8
+    local.get $t12
+    local.get $t10
+    call $write_signed_sized
+    local.get $t6
+    local.get $t2
+    local.get $provider1
+    local.get $provider1.vtable
+    call $"println[string]"
+    ;; 23 |     store := $.use(Store)
     local.get $t0
     i32.const 64
     i32.add

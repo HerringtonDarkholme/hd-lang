@@ -17,88 +17,92 @@
     ;; 8 |     &p.name
     local.get $p
   )
-  (func $borrow_then_change (result i32 i32) (local $block i32) (local $t0 i32) (local $d i32) (local $t1 i32) (local $t2 i32)
+  (func $borrow_then_change (result i32 i32) (local $t0 i32) (local $t1 i32) (local $d i32) (local $self i32) (local $t2 i32)
     ;; 11 |     let mut ps = [box(P { name: "a" })]
     i32.const 12
     call $alloc
-    local.tee $block
+    local.tee $d
     i32.const 1
     i32.store $heap
-    local.get $block
+    local.get $d
     i32.const 0
     i32.store $heap offset=4
-    local.get $block
+    local.get $d
     i32.const 8
     i32.add
-    local.tee $block
+    local.tee $d
     i32.const 8
     i32.const 1
     call $rt:new/class-1
-    local.tee $t0
+    local.tee $self
     i32.const 476 ;; &"a"
     i32.store $heap
-    local.get $t0
+    local.get $self
     i32.const 1
     i32.store $heap offset=4
-    local.get $t0
+    local.get $self
     i32.store $heap
     i32.const 32
     i32.const -2147483646
     call $rt:new/class-3
-    local.tee $t0
-    local.get $block
+    local.tee $self
+    local.set $t0
+    local.get $self
+    local.get $d
     i32.store $heap
-    local.get $t0
+    local.get $self
     i32.const 1
     i32.store $heap offset=4
-    local.get $t0
+    local.get $self
     i32.const 1
     i32.store $heap offset=8
-    local.get $t0
+    local.get $self
     i32.const 1
     i32.store $heap offset=12
-    local.get $t0
+    local.get $self
     i32.const 1
     i32.store $heap offset=16
-    local.get $t0
+    local.get $self
     i32.const 1
     i32.store $heap offset=20
-    local.get $t0
+    local.get $self
     i32.const 1
     i32.store $heap offset=24
-    local.get $t0
+    local.get $self
     i32.const 1
     i32.store $heap offset=28
     ;; 14 |     d := name_of(ps[0])
-    local.get $t0
+    local.get $self
     i32.const 4
     i32.sub
-    local.tee $block
-    i32.load $heap
     local.tee $d
+    local.set $t1
+    local.get $d
+    i32.load $heap
+    local.tee $t2
     i32.const 2031616
     i32.and
     i32.const 2031616
     i32.eq
     if
-      local.get $block
+      local.get $d
       call $loan_share
     else
-      local.get $block
       local.get $d
+      local.get $t2
       i32.const 65536
       i32.add
       i32.store $heap
     end
-    i32.const 0
-    local.get $t0
+    local.get $self
     i32.load $heap offset=8
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic'1
       unreachable
     end
-    local.get $t0
+    local.get $self
     i32.load $heap
     i32.load $heap
     local.set $d
@@ -106,10 +110,10 @@
     i32.const 8
     i32.const 1
     call $rt:new/class-1
-    local.tee $t1
+    local.tee $self
     i32.const 477 ;; &"b"
     i32.store $heap
-    local.get $t1
+    local.get $self
     i32.const 1
     i32.store $heap offset=4
     local.get $t0
@@ -131,15 +135,15 @@
       call $rt:panic'3
       unreachable
     end
-    i32.const 0
+    local.get $t0
     local.get $t0
     i32.load $heap offset=8
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic'1
       unreachable
     end
-    local.get $t0
     i32.load $heap
     i32.load $heap
     local.tee $t2
@@ -157,24 +161,25 @@
     end
     local.get $t0
     i32.load $heap
-    local.get $t1
+    local.get $self
     i32.store $heap
     ;; 16 |     *d
     local.get $d
     i32.load $heap
+    local.tee $self
     local.get $d
     i32.load $heap offset=4
     local.set $d
-    local.tee $t1
+    local.tee $t2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t2
       call $retain
     end
-    local.get $block
+    local.get $t1
     if
-      local.get $block
+      local.get $t1
       i32.load $heap
       local.tee $t2
       i32.const 2031616
@@ -182,17 +187,17 @@
       i32.const 2031616
       i32.eq
       if
-        local.get $block
+        local.get $t1
         call $loan_unshare
       else
-        local.get $block
+        local.get $t1
         local.get $t2
         i32.const 65536
         i32.sub
         i32.store $heap
       end
-    end
     ;; 11 |     let mut ps = [box(P { name: "a" })]
+    end
     local.get $t0
     if
       local.get $t0
@@ -206,7 +211,7 @@
         call $rt:release_known
       end
     end
-    local.get $t1
+    local.get $self
     local.get $d
   )
 )

@@ -6,90 +6,104 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"impl Counter.add" (param $self i32) (param $k i32) (param $other i32) (local $t0 i64) (local $t1 i32)
+  (func $"impl Counter.add" (param $self i32) (param $k i32) (param $other i32) (local $t0 i64)
     ;; 12 |         self.n += k
-    block
-      local.get $self
-      i32.load $heap
-      i64.extend_i32_s
-      local.get $k
-      i64.extend_i32_s
-      i64.add
-      local.tee $t0
-      i64.const 2147483647
-      i64.gt_s
-      local.get $t0
-      i64.const -2147483648
-      i64.lt_s
-      i32.or
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $t0
-      i32.wrap_i64
-      local.set $k
-      local.get $self
-      i32.load $heap
-      local.set $t1
-      local.get $self
-      local.get $k
-      i32.store $heap
+    local.get $self
+    i32.load $heap
+    i64.extend_i32_s
+    local.get $k
+    i64.extend_i32_s
+    i64.add
+    local.tee $t0
+    i32.wrap_i64
+    local.tee $k
+    i64.extend_i32_s
+    local.get $t0
+    i64.ne
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    local.get $self
+    local.get $k
+    i32.store $heap
     ;; 13 |         other.n += 1
-      local.get $other
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 2097152
-      i32.and
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $other
-      i32.load $heap
-      local.tee $self
-      i32.const 2147483646
-      i32.gt_s
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $self
-      i32.const 1
-      i32.add
-      local.get $other
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      if
-        call $rt:panic'3
-        unreachable
-      end
-      local.set $self
-      local.get $other
-      i32.load $heap
-      local.set $k
-      local.get $other
-      local.get $self
-      i32.store $heap
+    local.get $other
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $other
+    i32.load $heap
+    local.tee $self
+    i32.const 2147483646
+    i32.gt_s
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    local.get $self
+    i32.const 1
+    i32.add
+    local.set $self
+    local.get $other
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    if
+      call $rt:panic'3
+      unreachable
+    end
+    local.get $other
+    local.get $self
+    i32.store $heap
     ;; 12 |         self.n += k
-      local.get $other
-      call $rt:release_known
-    end
+    local.get $other
+    call $rt:release_known
   )
-  (func $bump (param $p i32) (param $other i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $bump (param $p i32) (param $other'1 i32) (local $t1 i32) (local $t3 i32) (local $t2 i32) (local $t0 i32) (local $other'2 i32)
     ;; 16 |     p.add(p.n, other)
-    block
-      local.get $p
-      i32.const 4
-      i32.sub
+    local.get $p
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $p
+    i32.load $heap
+    local.set $t0
+    local.get $other'1
+    local.set $other'2
+    i32.const 0
+    local.set $other'1
+    local.get $p
+    i32.const 4
+    i32.sub
+    local.tee $other'1
+    local.set $t1
+    local.get $other'1
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    local.get $t2
+    i32.ne
+    if
+      local.get $other'1
       i32.load $heap
       i32.const 2097152
       i32.and
-      local.get $t0
+      local.get $t2
       i32.const 2097152
       i32.and
       i32.ne
@@ -97,83 +111,54 @@
         call $rt:panic'2
         unreachable
       end
-      local.get $p
-      i32.load $heap
-      local.set $t1
-      local.get $other
-      local.set $t2
-      i32.const 0
-      local.set $other
-      local.get $p
-      i32.const 4
-      i32.sub
-      local.tee $other
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      local.get $t0
-      i32.ne
-      if
-        local.get $other
-        i32.load $heap
-        i32.const 2097152
-        i32.and
-        local.get $t0
-        i32.const 2097152
-        i32.and
-        i32.ne
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        call $rt:panic'4
-        unreachable
-      end
-      local.get $p
-      local.get $t3
-      if
-        local.get $t3
-        local.get $t3
-        i32.load $heap
-        i32.const 2097152
-        i32.sub
-        i32.store $heap
-        local.get $t0
-        i32.const 2097152
-        i32.sub
-        local.set $t0
-      end
-      local.get $other
-      local.tee $t3
-      local.get $t3
-      i32.load $heap
-      i32.const 2097152
-      i32.add
-      i32.store $heap
-      local.get $t0
-      i32.const 2097152
-      i32.add
-      local.set $t0
-      local.get $t1
-      local.get $t2
-      call $"impl Counter.add"
-      local.get $t3
-      if
-        local.get $t3
-        local.get $t3
-        i32.load $heap
-        i32.const 2097152
-        i32.sub
-        i32.store $heap
-        local.get $t0
-        i32.const 2097152
-        i32.sub
-        local.set $t0
-        i32.const 0
-        local.set $t3
-      end
-      local.get $p
-      call $rt:release_known
+      call $rt:panic'4
+      unreachable
     end
+    local.get $t3
+    if
+      local.get $t2
+      i32.const 2097152
+      i32.sub
+      local.set $t2
+      local.get $t3
+      local.get $t3
+      i32.load $heap
+      i32.const 2097152
+      i32.sub
+      i32.store $heap
+    end
+    local.get $t1
+    local.set $t3
+    local.get $t2
+    i32.const 2097152
+    i32.add
+    local.set $t2
+    local.get $t1
+    local.get $t1
+    i32.load $heap
+    i32.const 2097152
+    i32.add
+    i32.store $heap
+    local.get $p
+    local.get $t0
+    local.get $other'2
+    call $"impl Counter.add"
+    local.get $t1
+    if
+      local.get $t2
+      i32.const 2097152
+      i32.sub
+      local.set $t2
+      local.get $t3
+      local.get $t3
+      i32.load $heap
+      i32.const 2097152
+      i32.sub
+      i32.store $heap
+      i32.const 0
+      local.set $t3
+    end
+    local.get $p
+    call $rt:release_known
   )
 )

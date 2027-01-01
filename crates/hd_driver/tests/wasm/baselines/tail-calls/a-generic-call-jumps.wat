@@ -4,25 +4,19 @@
     ;; 6 |     if n == 0:
     loop
       local.get $n
-      i64.eqz
+      i64.const 0
+      i64.ne
       if
-    ;; 7 |         return 0
-        i64.const 0
-        return
-    ;; 6 |     if n == 0:
-      end
     ;; 8 |     count(x, n - 1)
-      local.get $x
-      local.get $n
-      i64.const 1
-      i64.sub
-      local.set $n
-      local.set $x
-      br 0
-    ;; (no span)
-      return
+        local.get $n
+        i64.const 1
+        i64.sub
+        local.set $n
+        br 1
+    ;; 7 |         return 0
+      end
     end
-    unreachable
+    i64.const 0
   )
   (func $count_ints (param $n i64) (result i64)
     ;; 11 |     count(1, n)

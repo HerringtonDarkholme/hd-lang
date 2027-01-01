@@ -2,37 +2,29 @@
 (module
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (func $other_bind (param $small.0 i32) (param $small.1 i32) (param $small.2 i32) (param $small.3 i32) (param $small.4 i32) (param $n i32) (result i32)
-    ;; 24 |     match (small, n):
-    block
-      block
     ;; 25 |         (.Some(p), 1) => p.width
-        local.get $small.0
-        i32.eqz
-        br_if 1
-        local.get $n
-        i32.const 1
-        i32.eq
-        i32.eqz
-        br_if 1
-        br 0
-    ;; 24 |     match (small, n):
-      end
-    ;; 25 |         (.Some(p), 1) => p.width
-      local.get $small.1
-    ;; 24 |     match (small, n):
-      local.get $small.3
+    local.get $small.0
+    if
+      local.get $n
+      i32.const 1
+      i32.eq
       if
-        local.get $small.2
+        local.get $small.1
+    ;; 24 |     match (small, n):
         local.get $small.3
-        call $free_room
-      end
-      return
-    end
+        if
+          local.get $small.2
+          local.get $small.3
+          call $free_room
+        end
+        return
     ;; 26 |         other => width(other._0)
-    block
-      local.get $small.0
-      i32.eqz
-      br_if 0
+      else
+      end
+    else
+    end
+    local.get $small.0
+    if (result i32)
       local.get $small.1
       local.get $small.3
       if
@@ -40,32 +32,23 @@
         local.get $small.3
         call $free_room
       end
-      return
+    else
+      i32.const 0
+    ;; 24 |     match (small, n):
     end
-    i32.const 0
   )
-  (func $make (param $width i32) (result i32 i32 i32 i32 i32) (local $alignment i32)
+  (func $make (param $width i32) (result i32 i32 i32 i32 i32)
     ;; 21 |     .Some(Photo { width: width, pixels: [] })
     i32.const 1
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
-    i32.const 1
     local.get $width
-    local.get $alignment
+    i32.const 1
     i32.const 0
     i32.const 0
   )
   (func $width (param $photo.0 i32) (param $photo.1 i32) (param $photo.2 i32) (param $photo.3 i32) (param $photo.4 i32) (result i32)
-    ;; 16 |     match photo:
-    block
     ;; 17 |         .Some(p) => p.width
-      local.get $photo.0
-      i32.eqz
-      br_if 0
+    local.get $photo.0
+    if (result i32)
       local.get $photo.1
     ;; 16 |     match photo:
       local.get $photo.3
@@ -74,110 +57,59 @@
         local.get $photo.3
         call $free_room
       end
-      return
-    end
-    i32.const 0
-  )
-  (func $made (param $w i32) (result i32) (local $alignment i32) (local $other.0 i32) (local $t1 i32) (local $t0 i32)
-    ;; 34 |     match make(w):
-    i32.const 1
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
-    block
-      block
-    ;; 35 |         .Some(p) if p.width > 3 => p.width
-        local.get $w
-        i32.const 3
-        i32.gt_u
-        br_if 0
-    ;; 36 |         other => width(other) + 100
-        i32.const 1
-        local.set $other.0
-    ;; 35 |         .Some(p) if p.width > 3 => p.width
-        br 1
-    ;; 34 |     match make(w):
-      end
-    ;; 35 |         .Some(p) if p.width > 3 => p.width
-      local.get $w
-    ;; 34 |     match make(w):
+    else
       i32.const 0
-      if
-        local.get $alignment
-        local.get $t0
-        call $free_room
-      end
-      return
     end
-    ;; 36 |         other => width(other) + 100
-    block
-      block
-        local.get $other.0
-        i32.eqz
-        br_if 0
-        local.get $w
-        i32.const 0
-        if
-          local.get $alignment
-          local.get $t0
-          call $free_room
-        end
-        local.set $t1
-        br 1
-      end
-    end
-    local.get $t1
-    i32.const 100
-    i32.add
   )
-  (func $guarded (param $small.0 i32) (param $small.1 i32) (param $small.2 i32) (param $small.3 i32) (param $small.4 i32) (result i32) (local $t0 i32)
-    ;; 29 |     match small:
-    block
-      block
-    ;; 30 |         .Some(p) if p.width > 3 => p.width
-        local.get $small.0
-        i32.eqz
-        br_if 1
-        local.get $small.1
-        i32.const 3
-        i32.gt_u
-        i32.eqz
-        br_if 1
-        br 0
-    ;; 29 |     match small:
-      end
-    ;; 30 |         .Some(p) if p.width > 3 => p.width
-      local.get $small.1
-    ;; 29 |     match small:
-      local.get $small.3
-      if
-        local.get $small.2
-        local.get $small.3
-        call $free_room
-      end
-      return
+  (func $made (param $w i32) (result i32)
+    ;; 35 |         .Some(p) if p.width > 3 => p.width
+    local.get $w
+    i32.const 3
+    i32.gt_u
+    if (result i32)
+      local.get $w
+    ;; 36 |         other => width(other) + 100
+    else
+      local.get $w
+      i32.const 100
+      i32.add
+    ;; 34 |     match make(w):
     end
-    ;; 31 |         other => width(other) + 100
-    block
-      block
-        local.get $small.0
-        i32.eqz
-        br_if 0
+  )
+  (func $guarded (param $small.0 i32) (param $small.1 i32) (param $small.2 i32) (param $small.3 i32) (param $small.4 i32) (result i32)
+    ;; 30 |         .Some(p) if p.width > 3 => p.width
+    local.get $small.0
+    if
+      local.get $small.1
+      i32.const 3
+      i32.gt_u
+      if
         local.get $small.1
+    ;; 29 |     match small:
         local.get $small.3
         if
           local.get $small.2
           local.get $small.3
           call $free_room
         end
-        local.set $t0
-        br 1
+        return
+    ;; 31 |         other => width(other) + 100
+      else
       end
+    else
     end
-    local.get $t0
+    local.get $small.0
+    if (result i32)
+      local.get $small.1
+      local.get $small.3
+      if
+        local.get $small.2
+        local.get $small.3
+        call $free_room
+      end
+    else
+      i32.const 0
+    end
     i32.const 100
     i32.add
   )

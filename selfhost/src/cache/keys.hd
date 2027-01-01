@@ -7,7 +7,7 @@ use pkg.hash.stable.{Stable, stable}
 ## The version of the entries' layout (`docs/compiler/data-structures.md`
 ## §3.20). It is a part of every toolchain key, so a change of the layout
 ## misses and never misreads. `crates/hd_cache` reads the number from this line.
-pub let LAYOUT_VERSION: u16 = 86
+pub let LAYOUT_VERSION: u16 = 88
 
 # All but the top byte of a hash, in its high half.
 let REST: u64 = 0x00FF_FFFF_FFFF_FFFF
@@ -70,7 +70,7 @@ pub fn iface_key(reads: Hash128, answers: &List[Named]) -> Hash128:
 ## The check of a module: its tokens, and what it reads of each unit in
 ## `closure`. An edit of a unit that keeps what this one reads of it stops
 ## there. The token hash leaves out plain comments and blank lines, so
-## a `parse` entry says that the file's bytes parse (`pkg.graph.job`).
+## a `parse` entry says that the file's bytes parse (`pkg.graph.run`).
 pub fn check_key(
     toolchain: Hash128,
     package: Hash128,

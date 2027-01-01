@@ -769,28 +769,6 @@ each("structured arguments and tags cross", ALL, (kind) => {
   world.done();
 });
 
-each("a frame takes over what a cold call saved", ALL, (kind) => {
-  const world = new World(kind);
-  const text = world.text("t");
-  const saved = 4096;
-  world.bytes.fill(0, saved, saved + 56);
-  world.store(saved + 8, Number(text[0]));
-  // Made for its slots alone, it takes no count until it is handed out.
-  const [at, owes] = world.wasm.frame_ensure(world.ptr(0), world.ptr(saved), 0, 0);
-  world.tasks.set(Number(at), { spec: { op: "hold" }, step: 0, text: "" });
-  assert.equal(owes, 1);
-  assert.equal(world.flags(at), RUNNING);
-  assert.equal(world.load(Number(at) + 48), Number(text[0]));
-  assert.equal(world.count(Number(text[0])), 1);
-  assert.deepEqual(world.wasm.frame_ensure(at, world.ptr(saved), owes, 1), [at, 0]);
-  assert.equal(world.count(Number(text[0])), 2);
-  assert.deepEqual(world.wasm.frame_ensure(at, world.ptr(saved), 0, 1), [at, 0]);
-  world.drop(text);
-  world.drop(text);
-  world.drop(at);
-  world.done();
-});
-
 each("a frame is polled by one caller, and not once it is done", ALL, (kind) => {
   for (const [flags, message] of [
     [ACTIVE, /suspension-reentrant-poll/],

@@ -16,7 +16,7 @@ impl User:
     fn rename(&mut self, n: string) -> void:
         self.name = n
 > app/main/impl User.rename
->   release counted reference (overwritten)
+>   release string (overwritten)
 
 fn unbound(u: User) -> usize:
     f := User::name_len
@@ -28,8 +28,6 @@ fn bound(u: User) -> usize:
 
 fn bound_mut(u: *mut User, n: string) -> void:
     f := u::rename
-> app/main/bound_mut
->   (no span) release counted reference (overwritten)
     f(n)
 
 fn adapter(us: List[User]) -> usize:

@@ -7,13 +7,11 @@
     ;; 25 |     fn(value: List[string]) -> usize: dynamic.read(value)
     local.get $env
     i32.load $heap offset=4
-    local.get $env
-    i32.load $heap offset=8
-    local.set $env
     local.get $value.buffer.ptr
     local.get $value.buffer.capacity
     local.get $value.len
     local.get $env
+    i32.load $heap offset=8
     i32.load $heap offset=4
     call_indirect $table0 (param i32 i32 i32 i32) (result i32)
   )
@@ -53,13 +51,11 @@
     ;; 22 |     fn(value: List[string]) -> Suspend[List[string]]: dynamic.echo(value)
     local.get $env
     i32.load $heap offset=4
-    local.get $env
-    i32.load $heap offset=8
-    local.set $env
     local.get $value.buffer.ptr
     local.get $value.buffer.capacity
     local.get $value.len
     local.get $env
+    i32.load $heap offset=8
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32 i32) (result i32)
   )

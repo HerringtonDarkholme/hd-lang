@@ -22,6 +22,7 @@ use pkg.emit.request.{
     Inst,
     Link,
     PROMOTE_ARGS,
+    READY,
     RETURNED_LOANS,
     ROOT,
     ROW_PARAMS,
@@ -30,7 +31,6 @@ use pkg.emit.request.{
     WORKER,
 }
 use pkg.emit.signed.{DynCall, Row}
-use pkg.emit.susp.may_wait
 use pkg.evidence.arguments
 use pkg.evidence.verify
 use pkg.evidence.arguments.{Function, Passes, Rows}
@@ -62,11 +62,10 @@ pub struct Ask['a]:
     ## of another: a plain function.
     pub cold: bool
 
-## What the passes leave beside the body: its facts, whether some type of it is one
-## that no register holds, and how each function that the link makes of it is called.
+## What the passes leave beside the body: its facts, and how each function that the
+## link makes of it is called.
 pub struct Linked:
     pub facts: Facts
-    pub blocks: bool
     pub functions: List[Convention]
 
 ## Runs the passes on `b`, the link's copy of its body `at`, whose functions
@@ -101,7 +100,7 @@ pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[L
     known.refs.retain(fn(i): link.cx.needs_drop(b.ty[usize(*i)]))
     if !known.refs.is_empty():
         known.quiet = (*link.sites.quiet(at, b)).clone()
-    let (mut facts, blocks) = passes.run(&mut link.cx, b, &functions, &known)?
+    let mut facts = passes.run(&mut link.cx, b, &functions, &known)?
     suspends(b, &facts, &functions, &waits)
     if link.verifies():
         match check(b, &facts, &functions):
@@ -119,7 +118,7 @@ pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[L
                 .Some(why) => return .Err("a pass of the link: $why")
                 .None => pass
     facts.anchor_len = anchors
-    .Ok(Linked { facts, blocks, functions })
+    .Ok(Linked { facts, functions })
 
 # Whether an instruction of a tag may read a row: a scope, a read of a provider, a
 # context or a call.
@@ -127,6 +126,22 @@ let ROWED: List[bool] = [for t in 0..tag.TAG_NAMES.len() => rowed(u8(t))]
 
 fn rowed(t: u8) -> bool:
     t == tag.WITH || t == tag.CONTEXT_NEW || t == tag.PROVIDER_GET || has_footer(t)
+
+fn ready_instance(link: &Link, to: &Target) -> u32?:
+    let .Call(c) = to else:
+        return .None
+    let .Instance(at) = c.kind else:
+        return .None
+    if link.callees[usize(at)].flags & READY != 0: .Some(at) else: .None
+
+## Whether a bang call of tag `t`, which reaches `to`, may have to wait.
+fn may_wait(link: &Link, t: u8, to: (&Target)?) -> bool:
+    if t != tag.AWAIT:
+        return is_await(t)
+    match to:
+        .Some(.Dyn(.Some(slot))) => !slot.ready
+        .Some(other) => ready_instance(link, other).is_none()
+        .None => true
 
 # What each function of `asks` takes for its row, and what its calls pass.
 fn rows(link: &mut Link, b: &Body, asks: &List[Ask], made_by: &List[u32]) -> Result[Rows, string]:

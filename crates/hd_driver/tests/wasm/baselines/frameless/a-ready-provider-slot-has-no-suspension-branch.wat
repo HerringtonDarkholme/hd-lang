@@ -7,7 +7,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t0 i32) (local $t1 i32)
     ;; 22 |     $.with(Read=box(Ready { value: 7 })):
     i32.const 4
@@ -50,9 +50,9 @@
     end
     local.get $t2
     call $rt:release_known
+    ;; 23 |         println(read!())
     local.get $t2
     i32.const 540 ;; &vtable[rt:dyn_trap, rt:drive]
-    ;; 23 |         println(read!())
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -71,9 +71,9 @@
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $provider0.vtable
     drop
-    local.get $provider0.vtable
     local.get $provider0
     call $rt:release_ref
+    local.get $provider0.vtable
   )
 )
 == @build: release program
@@ -93,8 +93,8 @@
     local.tee $t0
     i32.const 7
     i32.store $heap
-    local.get $t0
     ;; 23 |         println(read!())
+    local.get $t0
     i32.const 420 ;; &vtable[rt:dyn_trap, _]
     call $read
     local.get $provider0
@@ -102,11 +102,15 @@
     call $"println[i32]"
     ;; 22 |     $.with(Read=box(Ready { value: 7 })):
     local.get $t0
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $t0
-      call $rt:release_known
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t0
+        call $rt:release_known
+      end
     end
   )
   (func $read (param $provider0 i32) (param $provider0.vtable i32) (result i32)

@@ -12,78 +12,75 @@
     i32.load $heap offset=4
     local.tee $env
     i32.load $heap
+    local.tee $ctx
     local.get $env
     i32.load $heap offset=4
     local.set $env
-    local.tee $ctx
-    call $retain
+    if
+      local.get $ctx
+      call $retain
+    end
     local.get $ctx
     local.get $env
   )
-  (func $shared (param $seed i32) (result i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $t2 i32)
+  (func $shared (param $seed i32) (result i32) (local $read.1'1 i32) (local $read.1'2 i32) (local $read.1'3 i32)
     ;; 9 |     let value: Choice = ._0(seed)
-    block
-      i32.const 0
-      local.set $t0
-      i32.const 8
-      i32.const 1
-      call $rt:new/class-1
-      local.tee $value
-      local.get $t0
-      i32.store $heap
-      local.get $value
-      local.get $seed
-      i32.store $heap offset=4
+    i32.const 8
+    i32.const 1
+    call $rt:new/class-1
+    local.tee $read.1'1
+    i32.const 0
+    i32.store $heap
+    local.get $read.1'1
+    local.get $seed
+    i32.store $heap offset=4
     ;; 10 |     read := fn() -> Choice: value
-      local.get $value
-      call $retain_known
-      i32.const 6
-      local.get $value
-      local.set $seed
+    local.get $read.1'1
+    call $retain_known
+    i32.const 5
+    local.set $seed
+    local.get $read.1'1
+    local.set $read.1'2
     ;; 11 |     value = ._1("changed")
-      i32.const 268 ;; &"changed"
-      i32.const 7
-      local.set $t0
-      local.set $t1
-      local.get $value
-      i32.load $heap
-      local.get $value
-      i32.load $heap offset=4
-      local.set $t2
-      local.get $value
-      local.get $t1
-      i32.store $heap
-      local.get $value
-      local.get $t0
-      i32.store $heap offset=4
+    local.get $read.1'1
+    i32.load $heap
+    local.set $read.1'3
+    local.get $read.1'1
+    i32.const 268 ;; &"changed"
+    i32.store $heap
+    local.get $read.1'1
+    i32.const 7
+    i32.store $heap offset=4
+    local.get $read.1'3
+    if
+      local.get $read.1'3
       call $rt:release_ref
-      local.get $value
-      call $rt:release_known
-      i32.const 0
-      local.set $value
-    ;; 12 |     read
-      local.get $seed
-      local.set $t0
-      local.set $t1
-      i32.const 0
-      local.set $seed
-      i32.const 0
-      local.set $seed
-      i32.const 8
-      i32.const -2147450878
-      call $rt:new/class-1
-      local.tee $seed
-      local.get $t1
-      i32.store $heap
-      local.get $seed
-      local.get $t0
-      i32.store $heap offset=4
-      local.get $seed
-    ;; 9 |     let value: Choice = ._0(seed)
-      local.get $value
-      call $rt:release_known
-      local.set $seed
     end
+    local.get $read.1'1
+    call $rt:release_known
+    i32.const 0
+    local.set $read.1'1
+    ;; 12 |     read
+    local.get $seed
+    local.set $read.1'1
+    local.get $read.1'2
+    local.set $read.1'3
+    i32.const 0
+    local.set $seed
+    i32.const 0
+    local.set $read.1'2
+    i32.const 8
+    i32.const -2147450878
+    call $rt:new/class-1
+    local.tee $seed
+    local.get $read.1'1
+    i32.store $heap
+    local.get $seed
+    local.get $read.1'3
+    i32.store $heap offset=4
+    ;; 9 |     let value: Choice = ._0(seed)
+    i32.const 0
+    call $rt:release_known
     local.get $seed
   )
 )

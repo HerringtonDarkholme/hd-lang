@@ -20,19 +20,19 @@
     end
     local.get $provider0
   )
-  (func $install (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
+  (func $install (param $s.0 i32) (param $s.1 i32) (result i32) (local $f i32)
     ;; 21 |     f := box(Fixed { n: s })
     i32.const 8
     i32.const 1
     call $rt:new/class-1
-    local.tee $t0
+    local.tee $f
     local.get $s.0
     i32.store $heap
-    local.get $t0
+    local.get $f
     local.get $s.1
     i32.store $heap offset=4
-    local.get $t0
     ;; 23 |         ask()
+    local.get $f
     call $"impl Namer for Fixed.name"
     local.set $s.0
     local.tee $s.1
@@ -43,31 +43,32 @@
       call $rt:release_ref
     end
     ;; 21 |     f := box(Fixed { n: s })
-    local.get $t0
-    global.get $heap_floor
-    i32.ge_u
+    local.get $f
     if
-      local.get $t0
-      call $rt:release_known
+      local.get $f
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $f
+        call $rt:release_known
+      end
     end
-    ;; 23 |         ask()
     local.get $s.0
   )
   (func $"impl Namer for Fixed.name" (param $self i32) (result i32 i32) (local $t0 i32)
     ;; 15 |         self.n
     local.get $self
     i32.load $heap
+    local.tee $t0
     local.get $self
     i32.load $heap offset=4
-    local.set $self
-    local.tee $t0
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t0
       call $retain
     end
-    local.get $t0
-    local.get $self
   )
 )

@@ -36,7 +36,7 @@ impl Tree:
                 old := n.value
 >   retain *mut app.main.Blob (stored)
                 n.value = value
->   release counted reference (overwritten)
+>   release *mut app.main.Blob (overwritten)
                 return .Some(old)
             current = if key < n.key: n.left else: n.right
         .None
@@ -51,7 +51,7 @@ impl Tree:
             if key == n.key:
 >   release *mut app.main.Node (last use)
                 n.value = value
->   release counted reference (overwritten)
+>   release *mut app.main.Blob (overwritten)
                 return n.left
             current = if key < n.key: n.left else: n.right
 >   release *mut app.main.Node (last use)
@@ -64,7 +64,7 @@ impl Tree:
 >   release *mut app.main.Node (last use)
         self.nodes.push(.None)
         n.value = value
->   release counted reference (overwritten)
+>   release *mut app.main.Blob (overwritten)
         n.key == key
 
 pub fn main() -> void $ Console:

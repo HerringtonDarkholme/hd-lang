@@ -5,17 +5,17 @@
   (func $rt:hd:rt/step (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32)
     ;; (no span)
     i32.const 44
-    i32.const 10
+    i32.const 11
     call $rt:new
     local.tee $t0
     i32.const 0
     i32.const 44
     memory.fill $heap
     local.get $t0
-    i32.const 65
+    i32.const 66
     i32.store $heap
     local.get $t0
-    i32.const 66
+    i32.const 67
     i32.store $heap offset=4
     local.get $t0
     i32.const -1

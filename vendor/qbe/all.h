@@ -1088,6 +1088,7 @@ int fillloop(Fn *);
 void simpljmp(Fn *);
 int ifgraph(Blk *, Blk **, Blk **, Blk **);
 void simplcfg(Fn *);
+int joinsame(Fn *);
 int threadjmp(Fn *);
 int threadvars(Fn *);
 

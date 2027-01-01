@@ -36,20 +36,11 @@
     local.get $t0
   )
   (func $shared (param $s.0 i32) (param $s.1 i32) (result i32 i32)
-    ;; 19 |     let mut t = s
+    ;; 21 |     add()
     local.get $s.0
     local.get $s.1
-    ;; 21 |     add()
     i32.const 265 ;; &"x"
     i32.const 1
     call $str_append
-  )
-  (func $capture_call (param $s.0 i32) (param $s.1 i32) (result i32)
-    ;; 10 |     f() + f()
-    local.get $s.1
-    ;; 9 |     f := fn() -> usize: s.len()
-    local.get $s.1
-    ;; (no span)
-    i32.add
   )
 )

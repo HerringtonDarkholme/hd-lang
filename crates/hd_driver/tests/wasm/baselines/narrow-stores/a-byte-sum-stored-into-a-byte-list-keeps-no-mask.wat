@@ -8,10 +8,10 @@
     i32.const 15
     i32.and
     local.set $v
-    local.get $i
     local.get $counts
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -25,10 +25,10 @@
   )
   (func $bump_and_read (param $counts i32) (param $i i32) (result i32) (local $c i32)
     ;; 10 |     let c = counts[i].wrapping_add(1)
-    local.get $i
     local.get $counts
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -50,19 +50,25 @@
     i32.add
     local.get $c
     i32.store8 $heap
-    ;; 12 |     c
+    ;; 10 |     let c = counts[i].wrapping_add(1)
     local.get $c
   )
-  (func $bump_wide (param $counts i32) (param $i i32) (local $t0 i32)
+  (func $bump_wide (param $counts i32) (param $i i32)
     ;; 18 |     counts[i] = counts[i].wrapping_add(1)
-    local.get $i
     local.get $counts
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable
     end
+    local.get $counts
+    i32.load $heap
+    local.get $i
+    i32.const 2
+    i32.mul
+    i32.add
     local.get $counts
     i32.load $heap
     local.get $i
@@ -72,22 +78,14 @@
     i32.load16_u $heap
     i32.const 1
     i32.add
-    local.set $t0
-    local.get $counts
-    i32.load $heap
-    local.get $i
-    i32.const 2
-    i32.mul
-    i32.add
-    local.get $t0
     i32.store16 $heap
   )
-  (func $bump (param $counts i32) (param $i i32) (local $t0 i32)
+  (func $bump (param $counts i32) (param $i i32)
     ;; 7 |     counts[i] = counts[i].wrapping_add(1)
-    local.get $i
     local.get $counts
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -96,15 +94,13 @@
     i32.load $heap
     local.get $i
     i32.add
-    i32.load8_u $heap
-    i32.const 1
-    i32.add
-    local.set $t0
     local.get $counts
     i32.load $heap
     local.get $i
     i32.add
-    local.get $t0
+    i32.load8_u $heap
+    i32.const 1
+    i32.add
     i32.store8 $heap
   )
 )
