@@ -151,7 +151,7 @@ hd build/debug/greeter.wasm --cap Console=false   # refused before it starts: 10
 14. r[cli.wasm.build-level] `hd build` records its optimization level in the module, and `hd FILE.wasm` uses that level.
 15. r[cli.wasm.legacy-level] A module without a recorded optimization level runs with the dev pipeline.
 16. r[cli.wasm.release-flag] `hd FILE.wasm` rejects `--release`, because the module determines its optimization level.
-17. r[cli.native.run] When FILE ends in `.native`, `hd FILE` loads and runs the native artifact without translating its Wasm program. For one release, `.cwasm` runs the same way, with a note on standard error that the extension was renamed to `.native`.
+17. r[cli.native.run] When FILE ends in `.native`, `hd FILE` loads and runs the native artifact without translating its Wasm program.
 18. r[cli.native.engine] A `.native` artifact runs only on the engine it was built for, [`native`](#r-cli.engine.native). Selecting another engine is an error that names the artifact's engine and suggests `--format wasm` for portable output.
 19. r[cli.native.host] Native artifacts use the same host imports, capability checks, arguments and exit-status protocol as prebuilt Wasm modules.
 20. r[cli.native.standalone] A native artifact contains its host and source-position metadata and requires no original source checkout to run.
@@ -1126,7 +1126,6 @@ hd run --engine no-such-name  # a usage error: exits 101 and runs no program
 11. r[cli.engine.unknown] A NAME that the implementation does not offer is a usage error, by [`cli.exit.hd-failure`](#r-cli.exit.hd-failure). That includes an engine that this build lacks.
 12. r[cli.engine.unknown.no-run] A command that rejects its engine name runs no program, and never falls back to another engine.
 13. r[cli.engine.native] The engine `native` is hd's own. It runs programs and tests in process.
-14. r[cli.engine.native.rules] `--engine` and `HD_ENGINE` take the name `wasmtime` as another name of `native`.
 
 > **Note.** Without the flag, a module requiring a package host trait runs
 > on Node, by

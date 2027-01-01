@@ -571,10 +571,7 @@ it("builds for `native` what every engine runs", timeout=5minutes):
             ("src/main.hd", program!("prints_ok.hd")),
         ],
     )
-    for how in [
-        ["--engine", "native"],
-        ["--engine=native", "--release", "--format", "native"],
-    ]:
+    for how in [["--engine", "native"], ["--engine=native", "--release", "--format", "native"]]:
         exits(&at.hd!(["build", how...]), 0)
     for (engine, module) in [
         ("native", "build/debug/shop.wasm"),

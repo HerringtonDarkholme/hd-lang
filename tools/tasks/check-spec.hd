@@ -87,7 +87,7 @@ fn run!(
     let status = external!(
         root.join("selfhost"),
         env("HD_TOOLS_HD").unwrap_or("hd"),
-        ["run", "--release", "--engine", "wasmtime", "format", "--", string(root)],
+        ["run", "--release", "--engine", "native", "format", "--", string(root)],
         "std or a conformance fixture needs formatting: cd selfhost && hd run --release format -- --write ..",
         quiet=true,
     )?

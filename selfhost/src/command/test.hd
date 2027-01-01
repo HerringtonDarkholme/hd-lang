@@ -761,8 +761,9 @@ tests:
                     w.u8(1)
                     w.u8(0)
                     put_sections(&mut w, &[])
-                    w.u8(0)
-                    w.u8(0)
+                    # Neither its text, C tables, nor an executable's settings.
+                    for _ in 0..3:
+                        w.u8(0)
                     w.u64(7)
                 "test source" =>
                     put(&mut w, [.None])

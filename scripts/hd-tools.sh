@@ -41,8 +41,7 @@ if [[ "$OSTYPE" == msys* || "$OSTYPE" == cygwin* ]]; then
 else
   export HD_TOOLS_CWD="$PWD"
 fi
-# The published hd may run this, whose name for its engine a later one takes too.
-tools_run_flags=(--release --engine wasmtime)
+tools_run_flags=(--release --engine native)
 tools_deadline="${HD_TOOLS_TIME_LIMIT:-10min}"
 # Two existing Cargo links may each take 15 minutes, plus Binaryen's 3.
 if [[ "$tools_task" == build-web-compiler ]]; then
@@ -61,7 +60,7 @@ if [[ "$tools_task" == publish-crates ]]; then
 fi
 # Keep the existing fuzzer driver's checked arithmetic and long-run deadline.
 if [[ "$tools_task" == fuzz-programs ]]; then
-  tools_run_flags=(--engine wasmtime)
+  tools_run_flags=(--engine native)
   tools_deadline="${HD_TOOLS_TIME_LIMIT:-${HD_FUZZ_TIME_LIMIT:-1h}}"
   # The driver defaults to the same compiler selected by this bootstrap.
   tools_explicit=false

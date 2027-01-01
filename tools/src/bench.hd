@@ -361,15 +361,8 @@ fn build!(
         [hd, "build", "--release", "--engine", engine, format..., extra...],
         &environment,
     )?
-    # hd 0.0.16 wrote `.cwasm` for native release builds; newer builds write `.native`.
-    artifact := if engine == "native" && !checked:
-        native_path := dir.join("build/release/$flat.native")
-        if stat!(native_path).map_err(fn(error): ToolError.Host("$error"))?.is_some():
-            native_path
-        else:
-            dir.join("build/release/$flat.cwasm")
-    else:
-        dir.join("build/release/$flat.wasm")
+    extension := if engine == "native" && !checked: "native" else: "wasm"
+    artifact := dir.join("build/release/$flat.$extension")
     let mut grants = JsonObject::new()
     grants.set("FsRead", json_value(&input.read)?)
     let mut config = JsonObject::new()
@@ -750,10 +743,7 @@ pub fn run!(
                 input=&input,
             )?
             row.set("${engine}BuildMs", json_value(&f64(elapsed(build_start).as_milliseconds()))?)
-            format_name := if engine == "native":
-                if string(wasm).ends_with(".cwasm"): "cwasm" else: "native"
-            else:
-                "wasm"
+            format_name := if engine == "native": "native" else: "wasm"
             row.set("${engine}Format", json_value(&format_name)?)
             bytes := stat!(wasm)
                 .map_err(fn(error): ToolError.Host("$error"))?

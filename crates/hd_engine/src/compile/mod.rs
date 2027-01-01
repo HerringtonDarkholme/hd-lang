@@ -392,7 +392,10 @@ mod builder {
     /// whose own calls have such a body. QBE leaves no code of many a small one.
     ///
     /// Cost: O(log sites) a location and a body.
-    fn named<'a>(object: &qbe::Object, sites: &'a [Site]) -> impl Iterator<Item = &'a Site> {
+    pub(super) fn named<'a>(
+        object: &qbe::Object,
+        sites: &'a [Site],
+    ) -> impl Iterator<Item = &'a Site> {
         let mut named = vec![false; sites.len()];
         // The bodies' places are in their order, and a body comes after the one
         // that calls it.
