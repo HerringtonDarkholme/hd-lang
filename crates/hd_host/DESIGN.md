@@ -285,6 +285,9 @@ starts in a millisecond. Each call costs two switches between threads, about 25
 microseconds. The clients that a server's request hands out are the program's own. A
 process that offers no such program, an embedder or any on Windows, has the host's
 providers.
+The files of these runs are the host's (`crates/hd_host/src/fs`): a call on a file waits for
+nothing, and two switches between threads would take many times as long as the call
+([docs/future-work/SERVED_FILES.md](../../docs/future-work/SERVED_FILES.md)).
 
 **Who sleeps.** Where a native program waits for times or for its own open files, it
 sleeps itself, in `epoll_wait` or `kevent` (`lib/std/rt/reactor.hd`), and not in
