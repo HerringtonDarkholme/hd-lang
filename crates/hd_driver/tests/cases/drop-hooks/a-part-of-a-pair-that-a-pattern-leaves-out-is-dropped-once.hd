@@ -1,0 +1,55 @@
+# @dump: stdout
+# @build: std checked | std release checked
+# A `for` takes apart the pair of an inlined `next`, whose exits jump to their
+# arms in release: a part that the pattern names moves into its binding, one that
+# it leaves out is dropped, and each hook runs once. The exit audit finds no
+# count left.
+use std.meta.inline
+use std.rt.Drop
+
+let made: usize = 0
+let gone: usize = 0
+
+struct Item:
+    name: string
+
+impl !Copy for Item
+
+impl Drop for Item:
+    fn drop(&mut self) -> void:
+        gone = gone + 1
+
+fn item(name: string) -> Item:
+    made = made + 1
+    Item { name: name }
+
+struct Items:
+    at: usize
+    end: usize
+
+impl Iterator[(Item, (usize, Item))] for Items:
+    @inline
+    fn next(&mut self) -> (Item, (usize, Item))?:
+        if self.at >= self.end:
+            return .None
+        self.at += 1
+        .Some((item("a"), (self.at, item("bc"))))
+
+pub fn main() -> void $ Console:
+    let n: usize = 0
+    for (a, (k, b)) in Items { at: 0, end: 3 }:
+        n += a.name.len() + k + b.name.len()
+    println("${n} made ${made} gone ${gone}")
+    for (_, (_, b)) in Items { at: 0, end: 3 }:
+        if b.name.len() == 1:
+            break
+        n += b.name.len()
+    println("${n} made ${made} gone ${gone}")
+    for (a, _) in Items { at: 0, end: 3 }:
+        n += a.name.len()
+        if n > 22:
+            break
+    println("${n} made ${made} gone ${gone}")
+    for (_, (k, _)) in Items { at: 0, end: 3 }:
+        n += k
+    println("${n} made ${made} gone ${gone}")

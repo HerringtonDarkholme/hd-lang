@@ -299,7 +299,10 @@ emitt(char *s, Tpl *tpl, Ins *i, E *e)
 
 	switch (*s) {
 	case '+':
-		if (req(i->arg[1], i->to)) {
+		if (req(i->arg[1], i->to)
+		/* a load into the result takes the copy's place, and the address
+		 * can be in that register */
+		|| (rtype(i->arg[1]) == RMem && !req(i->arg[0], i->to))) {
 			ref = i->arg[0];
 			i->arg[0] = i->arg[1];
 			i->arg[1] = ref;

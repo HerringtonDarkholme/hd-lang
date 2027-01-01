@@ -576,6 +576,52 @@ covers(Tree *t, Blk *a, Blk *b)
 	return t->at[b->id] - t->at[a->id] < t->size[a->id];
 }
 
+/* The blocks that jump back to b have their places in the dominators' tree from
+ * *lo to *hi.  Returns their number. */
+static uint
+backs(Tree *t, Blk *b, uint *lo, uint *hi)
+{
+	uint a, n, at;
+
+	*lo = -1;
+	*hi = 0;
+	for (n=a=0; a<b->npred; a++)
+		if (covers(t, b, b->pred[a])) {
+			at = t->at[b->pred[a]->id];
+			*lo = at < *lo ? at : *lo;
+			*hi = at > *hi ? at : *hi;
+			n++;
+		}
+	return n;
+}
+
+/* what gives variable p of the loop at b its next value, which is c more */
+static Ins *
+nextof(Fn *fn, Tree *t, Blk *b, Phi *p, int64_t *c)
+{
+	Ins *i;
+	Ref r;
+	uint a, back;
+
+	r = R;
+	back = 0;
+	for (a=0; a<p->narg; a++)
+		if (covers(t, b, p->blk[a])) {
+			if (back++ && !req(r, p->arg[a]))
+				return 0;
+			r = p->arg[a];
+		}
+	if (back == 0 || back == p->narg)
+		return 0;
+	i = defby(fn, r, Oadd, Osub);
+	if (!i || i->cls != p->cls || !req(i->arg[0], p->to)
+	|| !isconbits(fn, i->arg[1], c))
+		return 0;
+	if (i->op == Osub)
+		*c = -(uint64_t)*c;
+	return i;
+}
+
 /* the variables of loops, and of[t] = 2 * v for the variable v's temporary t
  * and 2 * v + 1 for that of its next value, v from 1 on */
 static uint
@@ -584,46 +630,51 @@ steps(Fn *fn, Tree *t, Step **st, uint *of)
 	Blk *b;
 	Phi *p;
 	Ins *i;
-	Ref r;
 	int64_t c;
-	uint a, n, back, at, lo, hi;
+	uint n, lo, hi;
 
 	n = 0;
 	for (b=fn->start; b; b=b->link) {
-		lo = -1;
-		hi = 0;
-		for (a=0; a<b->npred; a++)
-			if (covers(t, b, b->pred[a])) {
-				at = t->at[b->pred[a]->id];
-				lo = at < lo ? at : lo;
-				hi = at > hi ? at : hi;
-			}
-		if (lo > hi)
+		if (!backs(t, b, &lo, &hi))
 			continue;
 		for (p=b->phi; p; p=p->link) {
-			r = R;
-			back = 0;
-			for (a=0; a<p->narg; a++)
-				if (covers(t, b, p->blk[a])) {
-					if (back++ && !req(r, p->arg[a]))
-						break;
-					r = p->arg[a];
-				}
-			if (a < p->narg || back == 0 || back == p->narg
-			|| p->cls != Kw)
+			if (p->cls != Kw)
 				continue;
-			i = defby(fn, r, Oadd, Osub);
-			if (!i || i->cls != Kw || !req(i->arg[0], p->to)
-			|| !isconbits(fn, i->arg[1], &c) || of[i->to.val])
+			i = nextof(fn, t, b, p, &c);
+			if (!i || of[i->to.val])
 				continue;
 			vgrow(st, ++n + 1);
-			(*st)[n] = (Step){b, p, i->op == Osub ? (int64_t)-(uint64_t)c : c,
-				lo, hi};
+			(*st)[n] = (Step){b, p, c, lo, hi};
 			of[p->to.val] = 2*n;
 			of[i->to.val] = 2*n + 1;
 		}
 	}
 	return n;
+}
+
+/* adds the n instructions of in to their blocks */
+static void
+insert(Init *in, uint nin)
+{
+	Blk *b;
+	Ins *ni;
+	Init *j;
+	uint n, nins;
+
+	qsort(in, nin, sizeof in[0], initcmp);
+	for (j=in; j<&in[nin];) {
+		b = j->b;
+		ni = vnew(0, sizeof ni[0], PHeap);
+		nins = 0;
+		for (n=0; n<=b->nins; n++) {
+			for (; j<&in[nin] && j->b == b && j->at == n; j++)
+				addins(&ni, &nins, &j->i);
+			if (n < b->nins)
+				addins(&ni, &nins, &b->ins[n]);
+		}
+		idup(b, ni, nins);
+		vfree(ni);
+	}
 }
 
 enum {
@@ -703,16 +754,16 @@ int
 loopaddrs(Fn *fn)
 {
 	Blk *b, *h;
-	Ins *i, *x, *ni;
+	Ins *i, *x;
 	Phi *p, *q;
 	Step *st, *s;
 	Elem *el, *e, *f, *g, *end;
 	Ref r, w;
 	int64_t k;
 	Tree t;
-	Init *in, *j;
+	Init *in;
 	uchar *is;
-	uint *of, a, m, n, nel, nin, nins;
+	uint *of, a, m, n, nel, nin;
 
 	m = 0;
 	for (b=fn->start; b && !m; b=b->link)
@@ -813,20 +864,219 @@ loopaddrs(Fn *fn)
 	}
 	if (nin == 0)
 		return 0;
-	qsort(in, nin, sizeof in[0], initcmp);
-	for (j=in; j<&in[nin];) {
-		b = j->b;
-		ni = vnew(0, sizeof ni[0], PHeap);
-		nins = 0;
-		for (n=0; n<=b->nins; n++) {
-			for (; j<&in[nin] && j->b == b && j->at == n; j++)
-				addins(&ni, &nins, &j->i);
-			if (n < b->nins)
-				addins(&ni, &nins, &b->ins[n]);
-		}
-		idup(b, ni, nins);
-		vfree(ni);
+	insert(in, nin);
+	return 1;
+}
+
+/* Is variable p of the loop at h, which goes on with i, only there to leave the
+ * loop once it is 0?  Each trip tests it then, in the blocks that use it. */
+static int
+countsdown(Fn *fn, Tree *t, Blk *h, Phi *p, Ins *i, uint lo, uint hi)
+{
+	Use *u;
+	Blk *b;
+	uint at;
+	int ends;
+
+	u = fn->tmp[i->to.val].use;
+	for (; u<&fn->tmp[i->to.val].use[fn->tmp[i->to.val].nuse]; u++)
+		if (u->type != UPhi || u->u.phi != p)
+			return 0;
+	ends = 0;
+	u = fn->tmp[p->to.val].use;
+	for (; u<&fn->tmp[p->to.val].use[fn->tmp[p->to.val].nuse]; u++) {
+		if (u->type == UIns && u->u.ins == i)
+			continue;
+		if (u->type != UJmp)
+			return 0;
+		b = fn->rpo[u->bid];
+		if (b->jmp.type != Jjnz)
+			return 0;
+		at = t->at[b->id];
+		ends |= b->s2->loop < h->loop
+			&& at <= lo && hi - at < t->size[b->id];
 	}
+	return ends;
+}
+
+/* A loop over a list has an address that goes on by the size of an element, and
+ * the number of those that are left.  That is 0 when the address is the first
+ * one plus all of them, so a comparison with that end stands for it, and the
+ * loop counts nothing, as after LLVM's linear function test replacement
+ * (IndVarSimplify).  A loop over two lists has two numbers, and two ends of one
+ * address.
+ *
+ * The number is below 2^32 and the address has 64 bits, which do not wrap in as
+ * many trips, and the loop ends at 0: so they meet once.
+ *
+ * Returns 0 if there is none.  O(I), and for each loop its variables. */
+int
+loopends(Fn *fn)
+{
+	Blk *b, *from;
+	Phi *p, **pp, *m;
+	Ins *i;
+	Init *in;
+	Use *u;
+	Tree t;
+	Ref r, end;
+	int64_t c, k;
+	uint a, lo, hi, nin, nu;
+
+	nin = 0;
+	in = 0;
+	for (b=fn->start; b; b=b->link) {
+		for (a=0; a<b->npred; a++)
+			if (b->pred[a]->id >= b->id)
+				break;
+		if (a == b->npred || b->npred < 2)
+			continue;
+		if (!in) {
+			in = vnew(0, sizeof in[0], PFn);
+			filltree(fn, &t);
+			fillloop(fn);
+		}
+		if (backs(&t, b, &lo, &hi) != b->npred - 1)
+			continue;
+		/* the address, which something reads or writes */
+		for (m=b->phi; m; m=m->link)
+			if (m->cls == Kl && (i = nextof(fn, &t, b, m, &k))
+			&& k == (int32_t)k && k != 0
+			&& fn->tmp[m->to.val].nuse > 1)
+				break;
+		if (!m)
+			continue;
+		for (a=0; covers(&t, b, m->blk[a]); a++)
+			;
+		from = m->blk[a];
+		for (pp=&b->phi; (p=*pp);) {
+			if (p->cls != Kw || !(i = nextof(fn, &t, b, p, &c)) || (int32_t)c != -1
+			|| !countsdown(fn, &t, b, p, i, lo, hi)) {
+				pp = &p->link;
+				continue;
+			}
+			*pp = p->link;
+			for (a=0; p->blk[a] != from; a++)
+				;
+			if (isconbits(fn, p->arg[a], &c))
+				r = getcon((uint64_t)(uint32_t)c * k, fn);
+			else {
+				vgrow(&in, nin += 2);
+				r = newtmp("end", Kl, fn);
+				in[nin-2] = (Init){from, from->nins, {.op = Oextuw,
+					.cls = Kl, .to = r, .arg = {p->arg[a]}}};
+				end = newtmp("end", Kl, fn);
+				in[nin-1] = (Init){from, from->nins, {.op = Omul,
+					.cls = Kl, .to = end, .arg = {r, getcon(k, fn)}}};
+				r = end;
+			}
+			end = newtmp("end", Kl, fn);
+			vgrow(&in, ++nin);
+			for (a=0; m->blk[a] != from; a++)
+				;
+			in[nin-1] = (Init){from, from->nins, {.op = Oadd,
+				.cls = Kl, .to = end, .arg = {m->arg[a], r}}};
+			nu = fn->tmp[p->to.val].nuse;
+			for (u=fn->tmp[p->to.val].use; nu-->0; u++) {
+				if (u->type != UJmp)
+					continue;
+				r = newtmp("end", Kw, fn);
+				vgrow(&in, ++nin);
+				in[nin-1] = (Init){fn->rpo[u->bid], fn->rpo[u->bid]->nins,
+					{.op = Ocnel, .cls = Kw, .to = r,
+					.arg = {m->to, end}}};
+				fn->rpo[u->bid]->jmp.arg = r;
+			}
+			*i = (Ins){.op = Onop};
+		}
+	}
+	if (nin == 0)
+		return 0;
+	insert(in, nin);
+	return 1;
+}
+
+/* A variable of a loop and its next value are two values at once from the
+ * addition to the last use of the variable, which takes a second register and a
+ * copy on each trip.  So an addition of a constant goes to the end of its block,
+ * or before the first use of the next value, if the variable is used on the way:
+ * as LLVM picks the place of an induction variable's increment
+ * (LoopStrengthReduce).
+ *
+ * Returns 0 if none moved.  O(I + P). */
+int
+latesteps(Fn *fn)
+{
+	Blk *b;
+	Ins *i, *i1, **step;
+	Phi *p;
+	Init *in;
+	uint *of, *last, *open, a, n, v, at, from, nin, nopen;
+	Ref r;
+
+	of = alloc(fn->ntmp * sizeof of[0]);
+	n = 0;
+	for (b=fn->start; b; b=b->link)
+		for (p=b->phi; p; p=p->link)
+			for (a=0; a<p->narg; a++) {
+				i = defby(fn, p->arg[a], Oadd, Osub);
+				if (i && req(i->arg[0], p->to) && rtype(i->arg[1]) == RCon) {
+					of[i->to.val] = p->to.val;
+					n++;
+				}
+			}
+	if (n == 0)
+		return 0;
+	/* step[v] is the addition to variable v that was passed in this block,
+	 * and last[v] is behind the last use of v since then */
+	step = alloc(fn->ntmp * sizeof step[0]);
+	last = alloc(fn->ntmp * sizeof last[0]);
+	open = alloc(n * sizeof open[0]);
+	in = vnew(0, sizeof in[0], PFn);
+	nin = 0;
+	for (b=fn->start; b; b=b->link) {
+		nopen = 0;
+		for (at=0; at<b->nins;) {
+			igroup(b, &b->ins[at], &i, &i1);
+			from = at;
+			at = i1 - b->ins;
+			for (; i<i1; i++) {
+				for (n=0; n<2; n++) {
+					r = i->arg[n];
+					if (rtype(r) != RTmp)
+						continue;
+					v = of[r.val];
+					if (step[r.val])
+						last[r.val] = at;
+					else if (v && step[v] && req(step[v]->to, r)) {
+						if (last[v] && last[v] < at) {
+							vgrow(&in, ++nin);
+							in[nin-1] = (Init){b, from, *step[v]};
+							*step[v] = (Ins){.op = Onop};
+						}
+						step[v] = 0;
+					}
+				}
+				if (rtype(i->to) == RTmp && (v = of[i->to.val])) {
+					step[v] = i;
+					last[v] = 0;
+					open[nopen++] = v;
+				}
+			}
+		}
+		while (nopen) {
+			v = open[--nopen];
+			if (step[v] && last[v] && !req(b->jmp.arg, TMP(v))) {
+				vgrow(&in, ++nin);
+				in[nin-1] = (Init){b, b->nins, *step[v]};
+				*step[v] = (Ins){.op = Onop};
+			}
+			step[v] = 0;
+		}
+	}
+	if (nin == 0)
+		return 0;
+	insert(in, nin);
 	return 1;
 }
 
