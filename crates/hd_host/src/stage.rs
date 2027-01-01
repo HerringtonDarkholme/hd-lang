@@ -277,9 +277,13 @@ async fn run(
         let init = instance.get_typed_func::<(), ()>(&mut *store, "hd.init")?;
         let poll = instance.get_typed_func::<i32, i32>(&mut *store, "hd.poll")?;
         // The exchange buffer, and the heap that the references a call lends
-        // its provider address.
-        store.data_mut().memory = instance.get_memory(&mut *store, "hd.x");
-        store.data_mut().c_heap = instance.get_export(&mut *store, "hd.heap");
+        // its provider address (or compact VmCtx in native-pointer mode).
+        if instance.vmctx_ptr(&*store).is_some() {
+            store.data_mut().attach_native(instance);
+        } else {
+            store.data_mut().memory = instance.get_memory(&mut *store, "hd.x");
+            store.data_mut().c_heap = instance.get_export(&mut *store, "hd.heap");
+        }
         Ok((init, poll))
     };
     let (init, poll) = entries(&mut store).map_err(|e| format!("{e:#}"))?;

@@ -158,19 +158,19 @@ pub(crate) fn call(
     // is borrowed.
     let written = match id {
         Id::FsWriteFileWriterWrite | Id::FsReadFileWrite => {
-            let encoded = bytes(caller, usize_arg(params, 1)?)?;
+            let encoded = bytes(caller, params, 1)?;
             Vec::<u8>::dec(&mut Dec::new(&encoded))?
         }
         _ => Vec::new(),
     };
     let seek_from = if id == Id::FsReadFileSeek {
-        let encoded = bytes(caller, usize_arg(params, 1)?)?;
+        let encoded = bytes(caller, params, 1)?;
         Some(SeekFrom::dec(&mut Dec::new(&encoded))?)
     } else {
         None
     };
     let times = if id == Id::FsReadFileSetTimes {
-        let encoded = bytes(caller, usize_arg(params, 1)?)?;
+        let encoded = bytes(caller, params, 1)?;
         Some(FileTimes::dec(&mut Dec::new(&encoded))?)
     } else {
         None

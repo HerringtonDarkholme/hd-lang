@@ -60,13 +60,21 @@ use crate::profiles::RuntimeProfile;
 use crate::runtime::reactor::Waker;
 
 /// Private compiler/host ABI, absent from ordinary programs.
-#[derive(Clone)]
-struct SessionInfo {
-    epoch: u32,
-    data_bytes: u32,
-    table_len: u32,
-    relocations: Vec<u32>,
+///
+/// Version `1` uses 32-bit Wasm linear addresses (`ptr_bytes = 4`).
+/// Version `2` uses 64-bit native pointers (`ptr_bytes = 8`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionInfo {
+    pub epoch: u32,
+    pub data_bytes: u32,
+    pub table_len: u32,
+    /// Pointer width in bytes: `4` for v1 (32-bit Wasm), `8` for v2 (64-bit native).
+    pub ptr_bytes: u8,
+    pub relocations: Vec<u32>,
 }
+
+/// Compile-time base offset subtracted when relocating session data pointers.
+pub const SESSION_DATA_BASE: u64 = 16;
 
 fn leb(bytes: &[u8], at: &mut usize) -> Result<usize, String> {
     hd_base::leb::get(bytes, at, 32)
@@ -75,7 +83,45 @@ fn leb(bytes: &[u8], at: &mut usize) -> Result<usize, String> {
 }
 
 impl SessionInfo {
-    fn read(wasm: &[u8]) -> Result<Option<Self>, String> {
+    /// Decodes a raw `hd.session` manifest payload (version 1 or version 2).
+    ///
+    /// Cost: O(relocations.len()).
+    pub fn decode(data: &[u8]) -> Result<Self, String> {
+        if data.len() < 20 || !data.len().is_multiple_of(4) {
+            return Err("truncated session manifest".into());
+        }
+        let words: Vec<_> = data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| u32::from_le_bytes(*b))
+            .collect();
+        let ptr_bytes: u8 = match words[0] {
+            1 => 4,
+            2 => 8,
+            _ => return Err("unsupported session manifest".into()),
+        };
+        if words[4] as usize != words.len() - 5 {
+            return Err("unsupported session manifest".into());
+        }
+        let width = u32::from(ptr_bytes);
+        if words[5..]
+            .iter()
+            .any(|offset| offset.checked_add(width).is_none_or(|end| end > words[2]))
+        {
+            return Err("session relocation is outside its static segment".into());
+        }
+        Ok(Self {
+            epoch: words[1],
+            data_bytes: words[2],
+            table_len: words[3],
+            ptr_bytes,
+            relocations: words[5..].to_vec(),
+        })
+    }
+
+    /// Reads the `hd.session` custom section from a Wasm module (version 1 or 2).
+    pub fn read(wasm: &[u8]) -> Result<Option<Self>, String> {
         if wasm.get(..8) != Some(b"\0asm\x01\0\0\0") {
             return Err("not a Wasm module".into());
         }
@@ -100,34 +146,71 @@ impl SessionInfo {
             if info.is_some() {
                 return Err("duplicate session manifests".into());
             }
-            let data = &body[end..];
-            if data.len() < 20 || !data.len().is_multiple_of(4) {
-                return Err("truncated session manifest".into());
-            }
-            let words: Vec<_> = data
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|b| u32::from_le_bytes(*b))
-                .collect();
-            if words[0] != 1 || words[4] as usize != words.len() - 5 {
-                return Err("unsupported session manifest".into());
-            }
-            if words[5..]
-                .iter()
-                .any(|offset| offset.checked_add(4).is_none_or(|end| end > words[2]))
-            {
-                return Err("session relocation is outside its static segment".into());
-            }
-            info = Some(Self {
-                epoch: words[1],
-                data_bytes: words[2],
-                table_len: words[3],
-                relocations: words[5..].to_vec(),
-            });
+            info = Some(Self::decode(&body[end..])?);
         }
         Ok(info)
     }
+
+    /// Whether this manifest uses 64-bit native pointers (version 2).
+    #[must_use]
+    pub fn is_native(&self) -> bool {
+        self.ptr_bytes == 8
+    }
+}
+
+/// Applies 64-bit pointer relocations in `segment` for a v2 (`ptr_bytes == 8`)
+/// session module placed at runtime address `data` from compile-time base
+/// `base_offset` (typically [`SESSION_DATA_BASE`]).
+///
+/// For each offset in `relocations`, reads `u64::from_le_bytes`, computes
+/// `word.wrapping_add(data).wrapping_sub(base_offset)`, and writes back 8 bytes.
+///
+/// Cost: O(relocations.len()), zero allocations.
+pub fn relocate_64(
+    segment: &mut [u8],
+    data: u64,
+    base_offset: u64,
+    relocations: &[u32],
+) -> Result<(), String> {
+    for &offset in relocations {
+        let start = usize::try_from(offset).map_err(|_| "session relocation overflow")?;
+        let end = start.checked_add(8).ok_or("session relocation overflow")?;
+        let slot = segment
+            .get_mut(start..end)
+            .ok_or("session relocation is outside its static segment")?;
+        let mut word = [0u8; 8];
+        word.copy_from_slice(slot);
+        let value = u64::from_le_bytes(word)
+            .wrapping_add(data)
+            .wrapping_sub(base_offset);
+        slot.copy_from_slice(&value.to_le_bytes());
+    }
+    Ok(())
+}
+
+/// Applies 64-bit pointer relocations directly at process address `data`
+/// spanning `data_bytes` bytes.
+///
+/// # Safety
+/// `data..data + data_bytes` must be a live, writable guest static segment.
+#[allow(unsafe_code)]
+unsafe fn relocate_64_raw(
+    data: u64,
+    data_bytes: usize,
+    base_offset: u64,
+    relocations: &[u32],
+) -> Result<(), String> {
+    if relocations.is_empty() {
+        return Ok(());
+    }
+    let ptr = usize::try_from(data).map_err(|_| "session relocation address overflow")?;
+    if ptr == 0 || ptr.checked_add(data_bytes).is_none() || isize::try_from(data_bytes).is_err() {
+        return Err("session relocation segment address is invalid".into());
+    }
+    // SAFETY: caller guarantees `ptr..ptr + data_bytes` is a live writable
+    // guest segment, and bounds/non-null were checked above.
+    let segment = unsafe { std::slice::from_raw_parts_mut(ptr as *mut u8, data_bytes) };
+    relocate_64(segment, data, base_offset, relocations)
 }
 
 struct LinkedModule {
@@ -139,7 +222,7 @@ struct LinkedModule {
     info: SessionInfo,
     number: u32,
     source: String,
-    data: u32,
+    data: u64,
     keeps_code: bool,
 }
 
@@ -232,10 +315,14 @@ struct Linked {
     /// Retains recoverable evidence if a restore fails after replacing the
     /// Store. Its old instance handles must never be used in the new Store.
     restore_failed: Option<Vec<u8>>,
+    /// Whether this linked session uses native 64-bit OS pointers (v2 manifest
+    /// or `VmCtx`-backed modules) and therefore rolls back via pure journal
+    /// replay with zero linear-memory `MemoryImage` snapshots.
+    native: bool,
 }
 
 impl Linked {
-    fn new(cap: usize, execution: u128) -> Self {
+    fn new(cap: usize, execution: u128, native: bool) -> Self {
         Self {
             instances: HashMap::default(),
             modules: Vec::new(),
@@ -255,6 +342,7 @@ impl Linked {
             cap,
             cancelled: None,
             restore_failed: None,
+            native,
         }
     }
 }
@@ -483,6 +571,27 @@ impl NativeSession {
         self.run_linked(wasm, code, info, sources, live)
     }
 
+    /// Runs a pre-loaded native-pointer session module (`Module::from_native`,
+    /// [`SessionInfo`] v2) against initialized linked storage, or rolls back
+    /// via pure journal replay (`hd_run::journal::Replay`) when `live` is
+    /// `None` or after Ctrl-C cancellation.
+    pub fn run_native(
+        &mut self,
+        module: Arc<hd_engine::Module>,
+        code: Hash128,
+        info: SessionInfo,
+        sources: &[(u32, &str)],
+        live: Option<u32>,
+    ) -> Result<Ran, String> {
+        if !info.is_native() || module.vmctx_layout().is_none() {
+            return Err(
+                "run_native requires a v2 SessionInfo and a native-pointer module with VmCtx"
+                    .into(),
+            );
+        }
+        self.run_linked_with(code, info, sources, live, Some(module), None)
+    }
+
     /// Replays historical evidence into a fresh linked base, then adopts
     /// that initialized instance. Later inputs import it without replay.
     /// The evidence is the session's own journal, or `journal`.
@@ -538,7 +647,8 @@ impl NativeSession {
             .and_then(Recorder::journal)
             .ok_or("the rebuilt journal is missing")?
             .to_vec();
-        let mut linked = Linked::new(cap, execution);
+        let native = info.is_native() || module.vmctx_layout().is_some();
+        let mut linked = Linked::new(cap, execution, native);
         linked.instances.insert(0, instance);
         linked.epochs = 1;
         linked.last_code = Some(code);
@@ -550,12 +660,14 @@ impl NativeSession {
             info,
             number,
             source,
-            data: 16,
+            data: SESSION_DATA_BASE,
             keeps_code: true,
         });
         linked.sources = inputs;
         linked.archives.push(bytes);
-        linked.checkpoint = Some(self.capture_linked(&linked)?);
+        if !native {
+            linked.checkpoint = Some(self.capture_linked(&linked)?);
+        }
         self.run.store.data_mut().journal = Some(self.new_recorder(usize::MAX, execution));
         self.linked = Some(linked);
         Ok(ran)
@@ -576,6 +688,18 @@ impl NativeSession {
         info: SessionInfo,
         sources: &[(u32, &str)],
         live: Option<u32>,
+    ) -> Result<Ran, String> {
+        self.run_linked_with(code, info, sources, live, None, Some(wasm))
+    }
+
+    fn run_linked_with(
+        &mut self,
+        code: Hash128,
+        info: SessionInfo,
+        sources: &[(u32, &str)],
+        live: Option<u32>,
+        preloaded: Option<Arc<hd_engine::Module>>,
+        wasm: Option<&[u8]>,
     ) -> Result<Ran, String> {
         let mut linked = if let Some(linked) = self.linked.take() {
             linked
@@ -599,7 +723,11 @@ impl NativeSession {
                 .as_mut()
                 .expect("journal")
                 .cap = usize::MAX;
-            Linked::new(cap, execution)
+            let native = info.is_native()
+                || preloaded
+                    .as_ref()
+                    .is_some_and(|m| m.vmctx_layout().is_some());
+            Linked::new(cap, execution, native)
         };
         let result = (|| {
             if linked.restore_failed.is_some() {
@@ -623,7 +751,11 @@ impl NativeSession {
                     return Err("changed session code needs a historical rebuild".into());
                 }
                 let interrupt = self.run.store.data_mut().interrupt.take();
-                let restored = self.restore_linked(&mut linked);
+                let restored = if linked.native {
+                    self.rollback_native_linked(&mut linked)
+                } else {
+                    self.restore_linked(&mut linked)
+                };
                 self.run.store.data_mut().interrupt = interrupt;
                 self.flag.store(false, Ordering::Relaxed);
                 restored?;
@@ -633,7 +765,11 @@ impl NativeSession {
                 // Keep a stop pressed while compiling the new input from
                 // aborting rollback of the previous cancelled one (#3413).
                 let interrupt = self.run.store.data_mut().interrupt.take();
-                let restored = self.restore_linked(&mut linked);
+                let restored = if linked.native {
+                    self.rollback_native_linked(&mut linked)
+                } else {
+                    self.restore_linked(&mut linked)
+                };
                 self.run.store.data_mut().interrupt = interrupt;
                 restored?;
             }
@@ -645,7 +781,10 @@ impl NativeSession {
             if info.epoch != linked.epochs || info.table_len < linked.table_len {
                 return Err("the module is not an extension of this initialized session".into());
             }
-            let module = self.load(wasm, &info)?;
+            let module = match preloaded {
+                Some(module) => module,
+                None => self.load(wasm.ok_or("missing session Wasm bytes")?, &info)?,
+            };
             // cost: inspect only this new module's exports. Exported code
             // or new table slots can be called by a later input.
             let keeps_code = info.epoch == 0
@@ -699,35 +838,37 @@ impl NativeSession {
                 linked.dead_code_bytes = linked.dead_code_bytes.saturating_add(code_bytes);
             }
             linked.modules.push(part);
-            let compact = linked.dead_code_bytes >= self.linked_live_bytes(&linked)?;
-            let journal = self
-                .run
-                .store
-                .data()
-                .journal
-                .as_ref()
-                .and_then(Recorder::journal)
-                .ok_or("the linked journal is full")?;
-            if journal.len() > linked.cap || compact {
-                let archive = journal.to_vec();
-                linked.checkpoint = Some(self.capture_linked(&linked)?);
-                linked.archives.push(archive);
-                self.run.store.data_mut().journal =
-                    Some(self.new_recorder(usize::MAX, linked.execution));
-            }
-            if compact {
-                linked.modules.retain(|part| part.keeps_code);
-                // A late Stop belongs to the completed input, not to
-                // maintenance of its already-committed state.
-                let interrupt = self.run.store.data_mut().interrupt.take();
-                let restored = self.restore_linked(&mut linked);
-                self.run.store.data_mut().interrupt = interrupt;
-                self.flag.store(false, Ordering::Relaxed);
-                restored?;
-                linked.dead_code_bytes = 0;
-                #[cfg(feature = "testing")]
-                {
-                    linked.compactions += 1;
+            if !linked.native {
+                let compact = linked.dead_code_bytes >= self.linked_live_bytes(&linked)?;
+                let journal = self
+                    .run
+                    .store
+                    .data()
+                    .journal
+                    .as_ref()
+                    .and_then(Recorder::journal)
+                    .ok_or("the linked journal is full")?;
+                if journal.len() > linked.cap || compact {
+                    let archive = journal.to_vec();
+                    linked.checkpoint = Some(self.capture_linked(&linked)?);
+                    linked.archives.push(archive);
+                    self.run.store.data_mut().journal =
+                        Some(self.new_recorder(usize::MAX, linked.execution));
+                }
+                if compact {
+                    linked.modules.retain(|part| part.keeps_code);
+                    // A late Stop belongs to the completed input, not to
+                    // maintenance of its already-committed state.
+                    let interrupt = self.run.store.data_mut().interrupt.take();
+                    let restored = self.restore_linked(&mut linked);
+                    self.run.store.data_mut().interrupt = interrupt;
+                    self.flag.store(false, Ordering::Relaxed);
+                    restored?;
+                    linked.dead_code_bytes = 0;
+                    #[cfg(feature = "testing")]
+                    {
+                        linked.compactions += 1;
+                    }
                 }
             }
             Ok(ran)
@@ -742,25 +883,27 @@ impl NativeSession {
         let base = linked.instances.get(&0).ok_or("missing session base")?;
         let store = &mut self.run.store;
         let mut bytes = linked.live_code_bytes;
-        // cost: two memory sizes, not a scan of the session or its history.
-        // Charge two word scans (capture and restore) even for an empty
-        // heap. Also budget the previous image's nonzero granules at full
-        // size for copying. Like Go's mgcpacer, estimate the next cycle
-        // from the last live set. Even if every page changes, the scan
-        // floor bounds bytes visited per byte of reclaimed code.
-        for (index, name) in MEMORIES.into_iter().enumerate() {
-            let memory = base
-                .get_memory(&mut *store, name)
-                .ok_or("missing session memory")?;
-            let len = memory.data_size(&*store);
-            let scans = len.div_ceil(std::mem::size_of::<usize>()).saturating_mul(2);
-            let copied = linked.checkpoint.as_ref().map_or(0, |c| {
-                c.memories[index]
-                    .pages
-                    .len()
-                    .saturating_mul(MemoryImage::GRANULE)
-            });
-            bytes = bytes.saturating_add(len.min(scans.saturating_add(copied)));
+        if !linked.native {
+            // cost: two memory sizes, not a scan of the session or its history.
+            // Charge two word scans (capture and restore) even for an empty
+            // heap. Also budget the previous image's nonzero granules at full
+            // size for copying. Like Go's mgcpacer, estimate the next cycle
+            // from the last live set. Even if every page changes, the scan
+            // floor bounds bytes visited per byte of reclaimed code.
+            for (index, name) in MEMORIES.into_iter().enumerate() {
+                let memory = base
+                    .get_memory(&mut *store, name)
+                    .ok_or("missing session memory")?;
+                let len = memory.data_size(&*store);
+                let scans = len.div_ceil(std::mem::size_of::<usize>()).saturating_mul(2);
+                let copied = linked.checkpoint.as_ref().map_or(0, |c| {
+                    c.memories[index]
+                        .pages
+                        .len()
+                        .saturating_mul(MemoryImage::GRANULE)
+                });
+                bytes = bytes.saturating_add(len.min(scans.saturating_add(copied)));
+            }
         }
         Ok(bytes
             .saturating_add(
@@ -780,13 +923,45 @@ impl NativeSession {
         instances: &mut HashMap<u32, hd_engine::Instance>,
         globals: &HashMap<(u32, String), hd_engine::Global>,
         checkpoint: Option<&Checkpoint>,
-    ) -> Result<u32, String> {
-        let mut data = 0_u32;
+    ) -> Result<u64, String> {
+        let mut data = 0_u64;
+        let wide = part.info.is_native();
         if part.info.epoch > 0 {
             let base = *instances.get(&0).ok_or("missing session base")?;
             let store = &mut self.run.store;
             if checkpoint.is_some() {
                 data = part.data;
+            } else if wide {
+                let bytes = u64::from(part.info.data_bytes)
+                    .checked_add(8)
+                    .ok_or("session data overflow")?;
+                let alloc = base
+                    .get_typed_func::<i64, i64>(&mut *store, "hd.session.alloc")
+                    .map_err(|e| e.to_string())?;
+                let block = alloc
+                    .call(&mut *store, bytes.cast_signed())
+                    .map_err(|e| e.to_string())?
+                    .cast_unsigned();
+                if base.vmctx_ptr(&*store).is_some() {
+                    let block_ptr =
+                        usize::try_from(block).map_err(|_| "session data address overflow")?;
+                    crate::host::write_native_bytes(
+                        block_ptr,
+                        &[0; 8],
+                        store.data().is_multithreaded(),
+                    )
+                    .map_err(|e| e.to_string())?;
+                } else {
+                    let heap = base
+                        .get_memory(&mut *store, "hd.session.heap")
+                        .ok_or("missing session heap")?;
+                    let at = usize::try_from(block).map_err(|_| "session data address overflow")?;
+                    heap.write(&mut *store, at, &[0; 8])
+                        .map_err(|e| e.to_string())?;
+                }
+                data = block
+                    .checked_add(8)
+                    .ok_or("session data address overflow")?;
             } else {
                 let bytes = part
                     .info
@@ -805,32 +980,48 @@ impl NativeSession {
                     .ok_or("missing session heap")?;
                 heap.write(&mut *store, block as usize, &[0; 8])
                     .map_err(|e| e.to_string())?;
-                data = block
-                    .checked_add(8)
-                    .ok_or("session data address overflow")?;
+                data = u64::from(
+                    block
+                        .checked_add(8)
+                        .ok_or("session data address overflow")?,
+                );
             }
-            let table = base
-                .get_table(&mut *store, "hd.session.table")
-                .ok_or("missing session table")?;
-            let length = checkpoint.map_or(u64::from(part.info.table_len), |c| c.table_len);
-            let size = table.size(&*store);
-            if size < length {
-                table
-                    .grow(&mut *store, length - size, hd_engine::Ref::Func(None))
-                    .map_err(|e| e.to_string())?;
+            if !wide || part.info.table_len > 0 || checkpoint.is_some() {
+                let table = base
+                    .get_table(&mut *store, "hd.session.table")
+                    .ok_or("missing session table")?;
+                let length = checkpoint.map_or(u64::from(part.info.table_len), |c| c.table_len);
+                let size = table.size(&*store);
+                if size < length {
+                    table
+                        .grow(&mut *store, length - size, hd_engine::Ref::Func(None))
+                        .map_err(|e| e.to_string())?;
+                }
             }
             self.linker.allow_shadowing(true);
             for import in part.module.imports().filter(|i| session_import(i.module())) {
                 let value = if import.module() == "hd:session" && import.name() == "data" {
-                    let global = hd_engine::Global::new(
-                        &mut *store,
-                        hd_engine::GlobalType::new(
-                            hd_engine::ValType::I32,
-                            hd_engine::Mutability::Const,
-                        ),
-                        hd_engine::Val::I32(data.cast_signed()),
-                    )
-                    .map_err(|e| e.to_string())?;
+                    let (ty, val) = if wide {
+                        (
+                            hd_engine::GlobalType::new(
+                                hd_engine::ValType::I64,
+                                hd_engine::Mutability::Const,
+                            ),
+                            hd_engine::Val::I64(data.cast_signed()),
+                        )
+                    } else {
+                        let data32 = u32::try_from(data)
+                            .map_err(|_| "session data address overflows 32 bits")?;
+                        (
+                            hd_engine::GlobalType::new(
+                                hd_engine::ValType::I32,
+                                hd_engine::Mutability::Const,
+                            ),
+                            hd_engine::Val::I32(data32.cast_signed()),
+                        )
+                    };
+                    let global =
+                        hd_engine::Global::new(&mut *store, ty, val).map_err(|e| e.to_string())?;
                     hd_engine::Extern::Global(global)
                 } else {
                     let epoch: u32 = import
@@ -875,21 +1066,55 @@ impl NativeSession {
                 }
             }
         } else if checkpoint.is_none() {
-            let memory = instance
-                .get_memory(&mut *store, "hd.session.heap")
-                .ok_or("missing session heap")?;
-            for offset in &part.info.relocations {
-                let at = data
-                    .checked_add(*offset)
-                    .ok_or("session relocation overflow")? as usize;
-                let mut word = [0; 4];
-                memory
-                    .read(&*store, at, &mut word)
-                    .map_err(|e| e.to_string())?;
-                let value = u32::from_le_bytes(word).wrapping_add(data).wrapping_sub(16);
-                memory
-                    .write(&mut *store, at, &value.to_le_bytes())
-                    .map_err(|e| e.to_string())?;
+            if wide {
+                if instance.vmctx_ptr(&*store).is_some() {
+                    #[allow(unsafe_code)]
+                    // SAFETY: `data..data + data_bytes` was allocated by
+                    // `hd.session.alloc` above and is owned by this session.
+                    unsafe {
+                        relocate_64_raw(
+                            data,
+                            part.info.data_bytes as usize,
+                            SESSION_DATA_BASE,
+                            &part.info.relocations,
+                        )?;
+                    }
+                } else {
+                    let memory = instance
+                        .get_memory(&mut *store, "hd.session.heap")
+                        .ok_or("missing session heap")?;
+                    let start = usize::try_from(data).map_err(|_| "session relocation overflow")?;
+                    let end = start
+                        .checked_add(part.info.data_bytes as usize)
+                        .ok_or("session relocation overflow")?;
+                    let segment = memory
+                        .data_mut(&mut *store)
+                        .get_mut(start..end)
+                        .ok_or("session relocation is outside its static segment")?;
+                    relocate_64(segment, data, SESSION_DATA_BASE, &part.info.relocations)?;
+                }
+            } else {
+                let data32 =
+                    u32::try_from(data).map_err(|_| "session data address overflows 32 bits")?;
+                let memory = instance
+                    .get_memory(&mut *store, "hd.session.heap")
+                    .ok_or("missing session heap")?;
+                for offset in &part.info.relocations {
+                    let at = data32
+                        .checked_add(*offset)
+                        .ok_or("session relocation overflow")?
+                        as usize;
+                    let mut word = [0; 4];
+                    memory
+                        .read(&*store, at, &mut word)
+                        .map_err(|e| e.to_string())?;
+                    let value = u32::from_le_bytes(word)
+                        .wrapping_add(data32)
+                        .wrapping_sub(16);
+                    memory
+                        .write(&mut *store, at, &value.to_le_bytes())
+                        .map_err(|e| e.to_string())?;
+                }
             }
         }
         instances.insert(part.info.epoch, instance);
@@ -956,6 +1181,81 @@ impl NativeSession {
             epochs: linked.epochs,
             table_len,
         })
+    }
+
+    /// Native-mode Ctrl-C rollback: tears down the entire native session
+    /// `Store` (all `VmCtx` instances, OS-heap allocations, and pending host
+    /// ops) and replays every kept (non-cancelled) input in epoch order via
+    /// [`hd_run::journal::Replay`]. Never touches linear-memory `MemoryImage`
+    /// 4 KiB page diffs.
+    ///
+    /// Cost: O(kept inputs) fresh instantiations and journal-replayed host
+    /// calls, zero live host I/O.
+    fn rollback_native_linked(&mut self, linked: &mut Linked) -> Result<(), String> {
+        let current = self
+            .run
+            .store
+            .data()
+            .journal
+            .as_ref()
+            .and_then(Recorder::journal)
+            .ok_or("missing active journal")?
+            .to_vec();
+        let full_bytes = if linked.archives.is_empty() {
+            current
+        } else {
+            let mut chunks: Vec<&[u8]> = linked.archives.iter().map(Vec::as_slice).collect();
+            if !current.is_empty() {
+                chunks.push(&current);
+            }
+            if chunks.len() == 1 {
+                chunks[0].to_vec()
+            } else {
+                join_chunks(&self.journal_backend, &chunks)?
+            }
+        };
+        let mut recorded_inputs = if full_bytes.is_empty() {
+            Vec::new()
+        } else {
+            self.load_record(&full_bytes)?.1
+        };
+        recorded_inputs.retain(|input| {
+            Some(input.number) != linked.cancelled
+                && !matches!(input.end, Some(End::Stopped | End::Cancelled))
+        });
+        linked.restore_failed = Some(full_bytes);
+        linked.history.take();
+        linked.instances.clear();
+        linked.globals.clear();
+        linked.checkpoint = None;
+        linked.archives.clear();
+        let recorder = self.new_recorder(usize::MAX, linked.execution);
+        self.restart(recorder)?;
+        if recorded_inputs.len() != linked.modules.len() {
+            return Err("the native session journal does not match its kept inputs".into());
+        }
+        let mut instances = HashMap::default();
+        let globals = HashMap::default();
+        let mut data_offsets = Vec::with_capacity(linked.modules.len());
+        for (part, input) in linked.modules.iter().zip(&recorded_inputs) {
+            if part.number != input.number || !input.ran(&part.source) {
+                return Err("the native session journal does not match its session input".into());
+            }
+            data_offsets.push(self.instantiate_linked(part, &mut instances, &globals, None)?);
+            let instance = *instances
+                .get(&part.info.epoch)
+                .ok_or("missing native replay instance")?;
+            self.replay(instance, input, &part.source, part.code)?;
+        }
+        linked.instances = instances;
+        linked.globals = globals;
+        for (part, data) in linked.modules.iter_mut().zip(data_offsets) {
+            part.data = data;
+        }
+        linked.cancelled = None;
+        linked.restore_failed = None;
+        linked.history.take();
+        Ok(())
     }
 
     fn restore_linked(&mut self, linked: &mut Linked) -> Result<(), String> {

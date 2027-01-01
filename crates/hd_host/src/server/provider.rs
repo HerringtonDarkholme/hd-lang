@@ -220,7 +220,7 @@ pub(crate) fn call(
     let buffer = if method.id == Id::HttpServerAccept {
         Vec::new()
     } else {
-        bytes(caller, usize_arg(params, offset)?)?
+        bytes(caller, params, offset)?
     };
     let mut dec = Dec::new(&buffer);
     if matches!(

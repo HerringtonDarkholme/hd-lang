@@ -58,14 +58,18 @@ pub fn imports(profile: crate::RuntimeProfile) -> Vec<(&'static str, String)> {
     kind::Kind::imports(profile)
 }
 pub use boundary::Wrapped;
+#[cfg(feature = "testing")]
+pub use boundary::{put_heap, region_bytes};
 pub use link::{deadlock, define, unsupported_message};
 pub(crate) use link::{define_session, define_test};
 pub(crate) use output::OutputError;
-pub(crate) use reply::{Ret, bytes, deliver_batch, handle, int_arg, text, usize_arg};
-pub use reply::{complete, heap_bytes};
+pub(crate) use reply::{Ret, deliver_batch, handle, int_arg, usize_arg};
+pub use reply::{bytes, complete, guest_heap_bytes, read_native_bytes, text, write_native_bytes};
+#[cfg(feature = "testing")]
+pub use reply::{heap_bytes, put_bytes};
 pub(crate) use state::StepHost;
 pub(crate) use state::working_directory;
-pub use state::{Host, HostIo};
+pub use state::{GuestMemory, Host, HostIo};
 
 /// Why the host stopped the instance, for the driver's panic report.
 #[derive(Debug)]

@@ -27,11 +27,17 @@ fn exported(instance: Instance, store: &mut Store<Host>, name: &str) -> Option<u
 }
 
 /// The bytes of the `u64` counters, whose address and number two exports
-/// answer. A program with threads imports its heap, which they share, so its
-/// counters are copied.
+/// answer. In native-pointer mode (`GuestMemory::Native`), reads directly from
+/// the 64-bit pointer `start`; in linear mode, reads from `workers.heap` or
+/// `hd.heap`.
 fn counters(instance: Instance, store: &mut Store<Host>) -> Option<Cow<'_, [u8]>> {
     let start = exported(instance, store, "hd.cycles.pointer")?;
     let bytes = exported(instance, store, "hd.cycles.length")?.checked_mul(8)?;
+    if store.data().is_native_memory() {
+        return crate::host::read_native_bytes(start, bytes, store.data().is_multithreaded())
+            .ok()
+            .map(Cow::Owned);
+    }
     let place = start..start.checked_add(bytes)?;
     if let Some(heap) = &store.data().workers.heap {
         return Some(Cow::Owned(shared(heap.data().get(place)?)));

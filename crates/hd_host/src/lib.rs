@@ -70,7 +70,7 @@ pub use cancel::HostInterrupt;
 pub use code_cache::{CodeCache, CodeCacheStats, code_cache_stats, install_code_cache};
 pub use engine::{EngineConfig, Module, NativeEngine, thread_stack};
 pub(crate) use engine::{engine_config, new_store};
-pub use host::{HostIo, Wrapped};
+pub use host::{GuestMemory, HostIo, Wrapped};
 pub use instance::NativeInstance;
 pub use profiles::RuntimeProfile;
 pub(crate) use run::Shared;
@@ -78,7 +78,7 @@ pub use run::{
     Captured, RunOptions, Sample, run_captured, run_captured_with_profile, run_native, run_wasm,
 };
 pub use runtime::io::io_started;
-pub use session::{NativeSession, Ran, Stopper};
+pub use session::{NativeSession, Ran, SESSION_DATA_BASE, SessionInfo, Stopper, relocate_64};
 pub use stage::{Resident, SendBindings, Stage};
 pub use test_engine::{
     NamedProgram, NativeBodyRunner, PreparedTest, TestEngine, TestEnvironment, TestHostKind,
