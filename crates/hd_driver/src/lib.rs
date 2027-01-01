@@ -1005,8 +1005,7 @@ impl PackedSection {
     }
 
     fn block_len(&self, n: usize) -> usize {
-        let mut blocks = SectionEntry::blocks(self.len);
-        blocks.nth(n).map_or(0, |at| at.len())
+        SectionEntry::block_at(self.len, n).len()
     }
 
     /// Block `n`, if the entry has its plain bytes.
@@ -1037,11 +1036,12 @@ impl PackedSection {
             return Cow::Borrowed(&self.whole()[range]);
         }
         let mut out = Cow::Borrowed(&[][..]);
+        if range.is_empty() {
+            return out;
+        }
         let first = SectionEntry::block_of(range.start);
-        for (n, at) in SectionEntry::blocks(self.len).enumerate().skip(first) {
-            if at.start >= range.end {
-                break;
-            }
+        for n in first..=SectionEntry::block_of(range.end - 1) {
+            let at = SectionEntry::block_at(self.len, n);
             let block = self.block(n);
             let (from, to) = (range.start.max(at.start), range.end.min(at.end));
             let part = &block[from - at.start..to - at.start];

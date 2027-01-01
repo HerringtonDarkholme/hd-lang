@@ -349,17 +349,24 @@ impl SectionEntry {
 
     /// The plain bytes that each block of a packed section `len` long has.
     pub fn blocks(len: usize) -> impl ExactSizeIterator<Item = Range<usize>> {
-        let start = |n: usize| match n {
-            0 => 0,
-            1..FULL => FIRST << (n - 1),
-            _ => (n - FULL + 1) * BLOCK,
-        };
         let count = if len == 0 {
             0
         } else {
             Self::block_of(len - 1) + 1
         };
-        (0..count).map(move |n| start(n)..len.min(start(n + 1)))
+        (0..count).map(move |n| Self::block_at(len, n))
+    }
+
+    /// The plain bytes that block `n` of a packed section `len` long has, if it
+    /// has so many blocks. cost: O(1).
+    #[must_use]
+    pub fn block_at(len: usize, n: usize) -> Range<usize> {
+        let start = |n: usize| match n {
+            0 => 0,
+            1..FULL => FIRST << (n - 1),
+            _ => (n - FULL + 1) * BLOCK,
+        };
+        start(n)..len.min(start(n + 1))
     }
 
     /// The block that byte `at` of a packed section is in.
