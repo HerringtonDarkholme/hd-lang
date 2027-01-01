@@ -267,11 +267,14 @@ fn parse_manifest(text: &str) -> Result<(String, Vec<(String, Hash128)>), String
     Ok((version, files))
 }
 
-/// Directory of stage `.wasm` files attested by `hd-stages.manifest`.
+/// Directory of stage `.wasm` files attested by `hd-stages.manifest`, with an
+/// optional secondary directory for stages packaged in a sibling crate
+/// (`hd_stages_code` holds `opt.wasm` and `code.wasm`).
 /// Opening checks the manifest alone; each `.wasm` is verified when read.
 #[derive(Clone, Debug)]
 pub struct StageDir {
     root: PathBuf,
+    secondary: Option<PathBuf>,
     files: Vec<(String, Hash128)>,
     remedy: &'static str,
 }
@@ -280,6 +283,27 @@ impl StageDir {
     /// Opens `root`, verifying its manifest and version. cost: one manifest read.
     pub fn open(
         root: &Path,
+        expected_version: Option<&str>,
+        remedy: &'static str,
+    ) -> Result<StageDir, String> {
+        Self::open_in(root, None, expected_version, remedy)
+    }
+
+    /// Opens `primary` (holding `hd-stages.manifest`) with an optional
+    /// `secondary` directory searched when a stage `.wasm` is not in `primary`.
+    /// cost: one manifest read.
+    pub fn open_split(
+        primary: &Path,
+        secondary: Option<&Path>,
+        expected_version: Option<&str>,
+        remedy: &'static str,
+    ) -> Result<StageDir, String> {
+        Self::open_in(primary, secondary, expected_version, remedy)
+    }
+
+    fn open_in(
+        root: &Path,
+        secondary: Option<&Path>,
         expected_version: Option<&str>,
         remedy: &'static str,
     ) -> Result<StageDir, String> {
@@ -312,6 +336,7 @@ impl StageDir {
         }
         Ok(StageDir {
             root: root.to_owned(),
+            secondary: secondary.map(Path::to_owned),
             files,
             remedy,
         })
@@ -360,7 +385,17 @@ impl StageDir {
 
     #[must_use]
     pub fn path(&self, program: Program) -> PathBuf {
-        self.root.join(program.file_name())
+        let name = program.file_name();
+        let primary = self.root.join(&name);
+        if !primary.is_file()
+            && let Some(sec) = &self.secondary
+        {
+            let alt = sec.join(&name);
+            if alt.is_file() {
+                return alt;
+            }
+        }
+        primary
     }
 
     /// Reads `program`'s `.wasm` and verifies its manifest digest and header. cost: O(file bytes).
@@ -368,10 +403,17 @@ impl StageDir {
         let (expected, path) = (self.hash(program)?, self.path(program));
         let (name, rem) = (program.name(), self.remedy);
         let bytes = std::fs::read(&path).map_err(|e| {
-            format!(
-                "stage `{name}` ({}) cannot be read: {e}; {rem}",
-                path.display()
-            )
+            if e.kind() == std::io::ErrorKind::NotFound {
+                format!(
+                    "stage `{name}` ({}) cannot be read: {e}; shipped releases omit `.wasm` stage modules, so set HD_STAGES to a directory containing them (such as a checkout's `target/stages` built by `bash scripts/build-stages.sh`)",
+                    path.display()
+                )
+            } else {
+                format!(
+                    "stage `{name}` ({}) cannot be read: {e}; {rem}",
+                    path.display()
+                )
+            }
         })?;
         let found = hash128(&bytes);
         if found != expected {
@@ -389,6 +431,26 @@ impl StageDir {
             ));
         }
         Ok(bytes)
+    }
+
+    /// Writes a versioned `hd-stages.manifest` for `programs` into `dest`
+    /// without copying `.wasm` files (for shipped native installations whose
+    /// stages run from `hd_native` or prebuilt `.native` images).
+    pub fn write_manifest(
+        &self,
+        dest: &Path,
+        programs: &[Program],
+        version: &str,
+    ) -> Result<(), String> {
+        std::fs::create_dir_all(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+        let mut entries = Vec::with_capacity(programs.len());
+        for &program in programs {
+            entries.push((program.file_name(), self.hash(program)?));
+        }
+        publish(
+            &dest.join(MANIFEST),
+            format_manifest(version, &entries).as_bytes(),
+        )
     }
 
     /// Copies `programs` into `dest` atomically, writing `hd-stages.manifest` last.
@@ -442,6 +504,37 @@ mod tests {
         std::fs::write(root.join(MANIFEST), format_manifest("", &entries)).unwrap();
         let opened = StageDir::open(&root, None, "r").unwrap();
         assert_eq!(opened.read(Program::Front).unwrap(), wasm);
+        let manifest_only = root.join("manifest-only");
+        opened
+            .write_manifest(&manifest_only, &[Program::Front], "0.0.1")
+            .unwrap();
+        let shipped = StageDir::open(&manifest_only, Some("0.0.1"), "r").unwrap();
+        assert_eq!(shipped.hash(Program::Front).unwrap(), hash128(wasm));
+        assert!(!manifest_only.join("front.wasm").exists());
+        let missing = shipped.read(Program::Front).unwrap_err();
+        assert!(missing.contains("HD_STAGES"), "{missing}");
+        assert!(missing.contains("target/stages"), "{missing}");
+        // Split stage directories read `.wasm` modules from `secondary` when absent from `primary`.
+        let split_primary = root.join("split-primary");
+        let split_secondary = root.join("split-secondary");
+        std::fs::create_dir_all(&split_primary).unwrap();
+        std::fs::create_dir_all(&split_secondary).unwrap();
+        let opt_wasm = b"\0asm\x01\0\0\0\x00";
+        std::fs::write(split_primary.join("front.wasm"), wasm).unwrap();
+        std::fs::write(split_secondary.join("opt.wasm"), opt_wasm).unwrap();
+        let split_manifest = format_manifest(
+            "0.0.1",
+            &[
+                ("front.wasm".to_owned(), hash128(wasm)),
+                ("opt.wasm".to_owned(), hash128(opt_wasm)),
+            ],
+        );
+        std::fs::write(split_primary.join(MANIFEST), split_manifest).unwrap();
+        let split =
+            StageDir::open_split(&split_primary, Some(&split_secondary), Some("0.0.1"), "r")
+                .unwrap();
+        assert_eq!(split.read(Program::Front).unwrap(), wasm);
+        assert_eq!(split.read(Program::Opt).unwrap(), opt_wasm);
         std::fs::write(root.join("front.wasm"), b"\0asm\x02\0\0\0").unwrap();
         assert!(
             opened

@@ -36,7 +36,11 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo::rustc-link-arg-bin=hd-runtime=-Wl,-headerpad,0x100");
     }
-    if std::env::var("PROFILE").as_deref() != Ok("release") {
+    // Workspace debug builds and tests write nothing to `~/.hd`. Published
+    // packages carry `DEP_HD_STAGES_DIR` and install in every profile,
+    // including `cargo install --debug`.
+    let published = std::env::var_os("DEP_HD_STAGES_DIR").is_some();
+    if !published && std::env::var("PROFILE").as_deref() != Ok("release") {
         return;
     }
     let dep = |key: &str| std::env::var_os(format!("DEP_HD_STD_{key}")).map(PathBuf::from);
@@ -92,46 +96,74 @@ fn install_stages(home: &Path) -> Result<(), String> {
         .find_map(|l| l.strip_prefix("digest "))
         .filter(|h| h.len() == 32)
         .ok_or_else(|| format!("invalid packaged {STAGES_MANIFEST}"))?;
-    let dirs = [Some(&primary), secondary.as_ref()];
-    let pairs = manifest
-        .lines()
-        .skip(2)
-        .filter_map(|l| l.split_once(' '))
-        .take_while(|(n, _)| *n != "digest")
-        .map(|(name, _)| {
-            let src = dirs
-                .into_iter()
-                .flatten()
-                .map(|d| d.join(name))
-                .find(|p| p.is_file())
-                .ok_or_else(|| format!("packaged stage `{name}` is missing"))?;
-            Ok((src, PathBuf::from(name)))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
     let dest = home.join("stages").join(digest);
     // A deleted or edited stage tree reruns this script so `--force` restores it.
     println!("cargo::rerun-if-changed={}", dest.display());
-    place(&pairs, STAGES_MANIFEST, manifest.as_bytes(), &dest).map_err(|e| {
-        format!(
-            "cannot install stages to {}: {e}; set HD_HOME",
-            dest.display()
-        )
-    })?;
     #[cfg(feature = "images")]
-    if std::env::var_os("HOST") == std::env::var_os("TARGET") {
-        use hd_stages_native::{Program, StageDir};
-        let jobs = std::env::var("NUM_JOBS")
-            .ok()
-            .and_then(|n| n.parse().ok())
-            .unwrap_or(1);
-        let programs = Program::RUN
-            .into_iter()
-            .filter(|p| !Program::TRANSLATED.contains(p));
-        let stages = StageDir::open(&dest, Some(env!("CARGO_PKG_VERSION")), "reinstall hd-lang")?;
-        // A deleted image reruns this script, as a std file does.
-        for file in hd_stages_native::write_images(&stages, &dest, programs, jobs)? {
-            println!("cargo::rerun-if-changed={}", file.display());
+    let prebuild = std::env::var_os("HOST") == std::env::var_os("TARGET");
+    #[cfg(not(feature = "images"))]
+    let prebuild = false;
+    if prebuild {
+        // Native host install: ship only `hd-stages.manifest` and the prebuilt
+        // `.native` images (no `.wasm` stage files). `hd_native/codegen/main.rs`
+        // reports which stages it actually compiled for this target profile via
+        // `DEP_HD_NATIVE_HELD` (so `--debug`, `OPT_LEVEL=0`, debug assertions,
+        // and `HD_NATIVE_STAGES=0` never miss an image). `StageDir::open_split`
+        // reads `opt.wasm` and `code.wasm` from `secondary` (`hd_stages_code`).
+        place(&[], STAGES_MANIFEST, manifest.as_bytes(), &dest).map_err(|e| {
+            format!(
+                "cannot install stages to {}: {e}; set HD_HOME",
+                dest.display()
+            )
+        })?;
+        #[cfg(feature = "images")]
+        {
+            use hd_stages_native::{Program, StageDir};
+            let jobs = std::env::var("NUM_JOBS")
+                .ok()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(1);
+            let held = parse_held(std::env::var("DEP_HD_NATIVE_HELD").ok().as_deref());
+            let stages = StageDir::open_split(
+                &primary,
+                secondary.as_deref(),
+                Some(env!("CARGO_PKG_VERSION")),
+                "reinstall hd-lang",
+            )?;
+            let programs = Program::RUN.into_iter().filter(|&p| {
+                !stages.hash(p).is_ok_and(|h| {
+                    held.iter()
+                        .any(|(name, digest)| name == p.name() && *digest == h.0)
+                })
+            });
+            // A deleted image reruns this script, as a std file does.
+            for file in hd_stages_native::write_images(&stages, &dest, programs, jobs)? {
+                println!("cargo::rerun-if-changed={}", file.display());
+            }
         }
+    } else {
+        let dirs = [Some(&primary), secondary.as_ref()];
+        let pairs = manifest
+            .lines()
+            .skip(2)
+            .filter_map(|l| l.split_once(' '))
+            .take_while(|(n, _)| *n != "digest")
+            .map(|(name, _)| {
+                let src = dirs
+                    .into_iter()
+                    .flatten()
+                    .map(|d| d.join(name))
+                    .find(|p| p.is_file())
+                    .ok_or_else(|| format!("packaged stage `{name}` is missing"))?;
+                Ok((src, PathBuf::from(name)))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        place(&pairs, STAGES_MANIFEST, manifest.as_bytes(), &dest).map_err(|e| {
+            format!(
+                "cannot install stages to {}: {e}; set HD_HOME",
+                dest.display()
+            )
+        })?;
     }
     println!("cargo::rustc-env=HD_INSTALLED_STAGES={}", dest.display());
     Ok(())
@@ -187,6 +219,20 @@ fn place(
         Err(_) if same() => std::fs::remove_dir_all(&temp),
         Err(error) => Err(error),
     }
+}
+
+/// Parses `DEP_HD_NATIVE_HELD` (`stage:hex32,...`) emitted by
+/// `crates/hd_native/codegen/main.rs` for the target build profile.
+#[cfg(feature = "images")]
+fn parse_held(raw: Option<&str>) -> Vec<(String, u128)> {
+    raw.unwrap_or("")
+        .split(',')
+        .filter_map(|entry| {
+            let (name, hex) = entry.split_once(':')?;
+            let digest = u128::from_str_radix(hex, 16).ok()?;
+            Some((name.to_owned(), digest))
+        })
+        .collect()
 }
 
 /// Every file under `root`, relative to it. cost: one listing per directory.

@@ -483,18 +483,19 @@ dependencies = [
 
 [[package]]
 name = "hd-lang"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "hd_command",
  "hd_driver",
  "hd_host",
+ "hd_native",
  "hd_stages",
  "hd_stages_code",
 ]
 
 [[package]]
 name = "hd_base"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "hashbrown",
  "xxhash-rust",
@@ -502,7 +503,7 @@ dependencies = [
 
 [[package]]
 name = "hd_cache"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "getrandom 0.4.3",
  "hd_base",
@@ -512,7 +513,7 @@ dependencies = [
 
 [[package]]
 name = "hd_command"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "hd_base",
  "hd_cache",
@@ -540,7 +541,7 @@ dependencies = [
 
 [[package]]
 name = "hd_driver"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "hd_base",
  "hd_cache",
@@ -562,7 +563,7 @@ dependencies = [
 
 [[package]]
 name = "hd_engine"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "cc",
  "fxprof-processed-profile",
@@ -604,7 +605,7 @@ dependencies = [
 
 [[package]]
 name = "hd_host"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "cap-fs-ext",
  "cap-primitives",
@@ -643,7 +644,7 @@ dependencies = [
 
 [[package]]
 name = "hd_host_abi"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "hd_base",
  "hd_stages",
@@ -651,7 +652,7 @@ dependencies = [
 
 [[package]]
 name = "hd_native"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "hd_base",
  "hd_stages",
@@ -667,7 +668,7 @@ dependencies = [
 
 [[package]]
 name = "hd_project"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "hd_base",
  "hd_testkit",
@@ -676,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "hd_run"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "ctrlc",
  "hd_base",
@@ -693,7 +694,7 @@ dependencies = [
 
 [[package]]
 name = "hd_stages"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "hd_base",
  "hd_run",
@@ -708,11 +709,11 @@ dependencies = [
 
 [[package]]
 name = "hd_stages_code"
-version = "0.0.16"
+version = "0.0.17"
 
 [[package]]
 name = "hd_stages_native"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "hd_base",
  "hd_host",

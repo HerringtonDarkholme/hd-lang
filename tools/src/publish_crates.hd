@@ -272,6 +272,32 @@ fn smoke!(
     for file in ["regex.hd", "hd-std.manifest", "regex/LICENSE-UNICODE.txt"]:
         if stat!(tree.join(file)).map_err(fn(error): ToolError.Host("$error"))?.is_none():
             return .Err(.Host("the installed std tree $tree has no $file"))
+    stage_trees := list_dir!(tree_home.join("stages")).map_err(fn(error): ToolError.Host("$error"))?
+    if (
+        stage_trees.len() != 1
+        || !pattern("^[0-9a-f]{32}\$")?.is_match(stage_trees[0].path.file_name().unwrap_or(""))
+    ):
+        return .Err(.Host("HD_HOME/stages must hold one tree named by its hash"))
+    stage_tree := stage_trees[0].path
+    stage_entries := list_dir!(stage_tree).map_err(fn(error): ToolError.Host("$error"))?
+    let mut native_stages: usize = 0
+    for entry in &stage_entries:
+        name := entry.path.file_name().unwrap_or("")
+        if name.ends_with(".wasm"):
+            return .Err(.Host("the installed stages tree $stage_tree must hold no .wasm: $name"))
+        if name.ends_with(".native"):
+            native_stages += 1
+    if (
+        stat!(stage_tree.join("hd-stages.manifest"))
+            .map_err(fn(error): ToolError.Host("$error"))?
+            .is_none()
+        || native_stages == 0
+    ):
+        return .Err(
+            .Host(
+                "the installed stages tree $stage_tree must hold hd-stages.manifest and .native images",
+            ),
+        )
     using! dirs = Directories::new(false)
     elsewhere := dirs.create!("install")?
     source := """use std.regex.Regex
@@ -305,8 +331,7 @@ pub fn main() -> void \$ Console:
         "[package]\nname = \"standalone-smoke\"\n\n[capabilities]\nConsole = true\n",
     )
         .map_err(fn(error): ToolError.Host("$error"))?
-    write_text!(pkg_dir.join("src/main.hd"), source)
-        .map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(pkg_dir.join("src/main.hd"), source).map_err(fn(error): ToolError.Host("$error"))?
     built := execute!(pkg_dir, [string(hd), "build", "--release"], run_env.clone())?
     if built.status != .Some(0):
         return .Err(
@@ -314,16 +339,52 @@ pub fn main() -> void \$ Console:
                 "the installed hd failed to build a standalone executable: ${built.stderr}${built.stdout}",
             ),
         )
-    exe_name := if string(hd).ends_with(".exe"):
-        "standalone-smoke.exe"
-    else:
-        "standalone-smoke"
+    exe_name := if string(hd).ends_with(".exe"): "standalone-smoke.exe" else: "standalone-smoke"
     standalone := pkg_dir.join("build/release/$exe_name")
     ran_exe := execute!(elsewhere, [string(standalone)], [("PATH", .Some(""))])?
     if ran_exe.status != .Some(0) || ran_exe.stdout != "true\n":
         return .Err(
             .Host(
                 "the built standalone executable did not run without hd: ${ran_exe.stderr}${ran_exe.stdout}",
+            ),
+        )
+    panic_dir := elsewhere.join("standalone-panic")
+    create_dir_all!(panic_dir.join("src")).map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(
+        panic_dir.join("hd.toml"),
+        "[package]\nname = \"boom\"\n\n[capabilities]\nConsole = true\n",
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(
+        panic_dir.join("src/main.hd"),
+        "fn explode() -> void:\n    panic(\"kaboom\")\n\npub fn main() -> void \$ Console:\n    explode()\n",
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    built_panic := execute!(panic_dir, [string(hd), "build", "--release"], run_env.clone())?
+    if built_panic.status != .Some(0):
+        return .Err(
+            .Host(
+                "the installed hd failed to build a panicking standalone executable: ${built_panic.stderr}${built_panic.stdout}",
+            ),
+        )
+    boom_name := if string(hd).ends_with(".exe"): "boom.exe" else: "boom"
+    boom_exe := panic_dir.join("build/release/$boom_name")
+    ran_boom := execute!(elsewhere, [string(boom_exe)], [("PATH", .Some(""))])?
+    if (
+        ran_boom.status != .Some(3)
+        || !ran_boom.stderr.contains("kaboom")
+        || !ran_boom.stderr.contains("src/main.hd:")
+        || !ran_boom.stderr.contains("explode")
+    ):
+        return .Err(
+            .Host(
+                "the panicking standalone executable must exit 3 with named frames (got ${debug(ran_boom.status)}): ${ran_boom.stderr}",
+            ),
+        )
+    if stat!(compiled).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+        return .Err(
+            .Host(
+                "building standalone executables made stage images in $compiled that cargo install did not make",
             ),
         )
     marker := "## Quote text for literal use in a regular expression."

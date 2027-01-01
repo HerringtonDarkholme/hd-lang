@@ -43,6 +43,11 @@ pub fn main!() -> void $ Args + Clock + Console + ConsoleInput + Process:
     println("$id ${run.id()}")
     _ := read_line!().expect("the word to stop")
     run.terminate()
+    # `wait!` closes the input first, and a program that reads its end before the
+    # signal comes finishes the run. `try_wait!` leaves the input open.
+    # cost: one question each 10 ms until `hd` ends.
+    while run.try_wait!().expect("its state").is_none():
+        sleep!(10ms)
     ended := run.wait!().expect("its end")
     # Windows has no signals: it ends the process with status 1.
     stopped := ended.signal == .Some(15) || ended.signal.is_none() && ended.status == 1

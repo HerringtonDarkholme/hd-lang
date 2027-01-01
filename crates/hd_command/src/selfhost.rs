@@ -170,25 +170,22 @@ fn shipped(dir: &Path, key: Hash128, path: &Path) -> Option<PathBuf> {
     crate::engine::has_stage_image(&file, key).then_some(file)
 }
 
-/// `hd --stage-images DIR`: copies the runtime `.wasm` modules and a versioned
-/// `hd-stages.manifest` to `dir`, and writes the image of each program of
-/// [`Program::RUN`] that this `hd` does not hold as its own machine code, for
-/// a release to hold as `lib/stages/`. A build that is not optimized holds none.
+/// `hd --stage-images DIR`: writes a versioned `hd-stages.manifest` and the
+/// `.native` image of each program of [`Program::RUN`] that this `hd` does not
+/// hold as its own machine code, for a release to hold as `lib/stages/`.
+/// No `.wasm` stage files are shipped: `hd_native` holds the five translated
+/// stages and `lib/stages/` holds the `.native` images for the rest.
 ///
-/// cost: a copy of the 8 runtime `.wasm` files plus a native compile of each
-/// module not held by `hd_native`, on `cli.jobs` threads, about 5 CPU seconds.
+/// cost: a native compile of each module not held by `hd_native`, on
+/// `cli.jobs` threads, about 5 CPU seconds, plus writing the manifest.
 #[cfg(feature = "native")]
 pub(crate) fn ship(dir: &Path) -> Result<(), String> {
-    stages()?.copy_to(dir, &Program::RUN, env!("CARGO_PKG_VERSION"))?;
-    let dest = StageDir::open(
-        dir,
-        Some(env!("CARGO_PKG_VERSION")),
-        "rerun `hd --stage-images`",
-    )?;
+    let source = stages()?;
     let images = Program::RUN
         .into_iter()
-        .filter(|&p| !dest.hash(p).is_ok_and(|h| hd_stages_native::holds(p, h)));
-    hd_stages_native::write_images(&dest, dir, images, crate::default_jobs()).map(|_| ())
+        .filter(|&p| !source.hash(p).is_ok_and(|h| hd_stages_native::holds(p, h)));
+    hd_stages_native::write_images(source, dir, images, crate::default_jobs())?;
+    source.write_manifest(dir, &Program::RUN, env!("CARGO_PKG_VERSION"))
 }
 
 /// cost: one manifest lookup, and the stage's image made once per module.

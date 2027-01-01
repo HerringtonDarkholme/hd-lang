@@ -33,8 +33,10 @@ path = "src/bin/hd_runtime.rs"
 [dependencies]
 hd_command = { workspace = true, features = ["dist"] }
 hd_host = { workspace = true }
-# Only for `build.rs`: published crates pass their std and stage dirs as `DEP_*`.
+# Only for `build.rs`: published crates pass their std, stage, and built-in
+# native stage metadata as `DEP_*`.
 hd_driver = { workspace = true }
+hd_native = { workspace = true }
 hd_stages = { workspace = true }
 hd_stages_code = { workspace = true }
 
