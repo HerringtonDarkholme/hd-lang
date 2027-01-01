@@ -22,6 +22,9 @@ Process = true
 /// What the image depends on: this compiler, its standard library and the
 /// program. The engine refuses one that another engine made.
 pub(crate) fn key() -> Result<Hash128, String> {
+    // `hd fetch` may ask before it compiles anything, and what names this compiler is
+    // its stages.
+    crate::asked::with_stages()?;
     let mut h = StableHasher::new("served-v1");
     h.str(&hd_driver::compiler());
     h.hash(crate::stdlib::library()?.hash);

@@ -621,7 +621,6 @@ dependencies = [
  "hyper",
  "hyper-util",
  "libloading",
- "nix",
  "process-wrap",
  "rayon",
  "rustix",

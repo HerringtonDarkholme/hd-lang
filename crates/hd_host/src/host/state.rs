@@ -10,8 +10,8 @@ use super::Stop;
 use crate::runtime::reactor::{Done, Reactor, Stream, Work};
 
 /// The same logical directory is used by filesystem calls and Sys reads.
-/// Only the first ordinary-instance call asks the OS; test children have
-/// their own directory and never change the process-global cwd.
+/// Only the first ordinary-instance call asks the OS; a test case has the
+/// directory of its package and never changes the process-global cwd.
 #[cfg(feature = "compiler")]
 pub(crate) fn working_directory<'a>(
     environment: Option<&'a crate::test_engine::TestEnvironment>,
@@ -199,10 +199,6 @@ pub struct Host {
     /// closes the directory, so reading it per call cost a third of a
     /// regular file read; nothing changes the directory while a guest runs.
     pub(crate) process_cwd: Option<std::path::PathBuf>,
-    /// Pairs a test child's command added to the process's environment,
-    /// in order: `Env` reads a later pair for a name before the process's
-    /// own value.
-    pub(crate) env_overlay: crate::process::environment::Environment,
     base_deadline: Option<Instant>,
     /// `--time-limit`: a durable resume arms it again where its replay
     /// ends, so the replay does not spend it.
@@ -273,7 +269,6 @@ pub(crate) struct StepHost {
     environment: Option<crate::test_engine::TestEnvironment>,
     #[cfg(not(feature = "compiler"))]
     environment: Option<()>,
-    env_overlay: crate::process::environment::Environment,
     /// In a durable run, the engine of the step attempt that the instance
     /// runs, whose rows go in the run's journal (`cli.durable.step.calls`).
     pub(crate) step: Option<super::Wrapped>,
@@ -302,7 +297,6 @@ impl StepHost {
         host.c_libraries = self.c_libraries;
         host.process_cwd = self.process_cwd;
         host.environment = self.environment;
-        host.env_overlay = self.env_overlay;
         host.in_step = true;
         host.durable = self.step;
         host
@@ -381,7 +375,6 @@ impl Host {
             engine: None,
             environment: None,
             process_cwd: None,
-            env_overlay: crate::process::environment::Environment::default(),
             base_deadline: deadline,
             time_limit,
             interrupt: None,
@@ -441,7 +434,7 @@ impl Host {
     /// text, if it is set.
     pub(crate) fn scope(&self, key: &str) -> String {
         if key == "HD_SERVER_PORT" {
-            let port = self.env_overlay.get(key);
+            let port = crate::sys::env::variable(key);
             return port.map_or_else(String::new, |port| format!("={port}"));
         }
         let own = cfg!(any(target_os = "linux", target_os = "macos"))
@@ -602,7 +595,6 @@ impl Host {
             environment: self.environment.clone(),
             #[cfg(not(feature = "compiler"))]
             environment: self.environment,
-            env_overlay: self.env_overlay.clone(),
             step: None,
         }
     }
@@ -700,33 +692,26 @@ impl Host {
     /// # Errors
     /// A number is not one this host issues, or the table is in use.
     pub(crate) fn lose(&mut self, lost: &[(String, u64)]) -> Result<(), String> {
+        #[cfg(windows)]
         use crate::process::spawned::{CHILD, OUTPUT, STDIN, lost_child};
         let mut held: Vec<crate::native::handles::Reserved> = Vec::new();
         for (kind, number) in lost {
             let number = *number;
-            #[cfg(unix)]
-            if matches!(
-                kind.as_str(),
-                "ChildStdin"
-                    | "ChildOutput"
-                    | "ChildProcess"
-                    | "TcpStream"
-                    | "TcpListener"
-                    | "UdpSocket"
-            ) {
-                self.served.lose(number);
-            }
             let n = || u32::try_from(number).map_err(|_| format!("`{kind}` {number} is no handle"));
             match kind.as_str() {
                 "File" => held.push((n()?, crate::fs::file::FILE, None)),
                 "FileWriter" => held.push((n()?, crate::fs::file::FILE_WRITER, None)),
+                #[cfg(unix)]
+                "ChildStdin" | "ChildOutput" | "ChildProcess" | "TcpStream" | "TcpListener"
+                | "UdpSocket" => self.served.lose(number),
+                #[cfg(windows)]
                 "ChildStdin" => held.push((n()?, STDIN, None)),
+                #[cfg(windows)]
                 "ChildOutput" => held.push((n()?, OUTPUT, None)),
+                #[cfg(windows)]
                 "ChildProcess" => held.push((n()?, CHILD, Some(lost_child()))),
-                "TcpStream" | "TcpListener" | "UdpSocket" => {
-                    #[cfg(windows)]
-                    self.net.lose(number);
-                }
+                #[cfg(windows)]
+                "TcpStream" | "TcpListener" | "UdpSocket" => self.net.lose(number),
                 "StdinHandle" | "Write" | "Console" | "Clock" | "Http" => {}
                 other => return Err(format!("a durable resume cannot lose a `{other}`")),
             }
@@ -825,9 +810,7 @@ impl Host {
             // SAFETY: only `std.rt.names` calls this, with an end of a pipe that it has
             // made for this call, and it uses that end no more.
             let to = unsafe { OwnedFd::from_raw_fd(to) };
-            let signal = self
-                .reactor
-                .terminate(move || drop(to))
+            let signal = hd_run::signals::wait(hd_run::signals::Kind::Terminate, move || drop(to))
                 .map_err(Stop::Internal)?;
             self.stop = Some(signal);
         }

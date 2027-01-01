@@ -238,9 +238,6 @@ impl NativeEngine {
         #[cfg(unix)]
         {
             host.serving = options.serving.cloned();
-            if let Some(shared) = options.serving {
-                host.env_overlay = shared.environment.clone();
-            }
         }
         let bindings = options.bindings.map(|make| make());
         let mut inst = self.instantiate_native(m, host, bindings, Entry::Main, options.engine)?;

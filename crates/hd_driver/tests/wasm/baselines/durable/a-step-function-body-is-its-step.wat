@@ -605,12 +605,12 @@
               local.get $cents
               i64.store $heap
               local.get $t2
-              i32.const 3348 ;; &vtable[charge#1]
+              i32.const 3372 ;; &vtable[charge#1]
               i32.store $heap offset=8
-              i32.const 3348 ;; &vtable[charge#1]
+              i32.const 3372 ;; &vtable[charge#1]
               call $retain_known
               i64.const 0
-              i32.const 3348 ;; &vtable[charge#1]
+              i32.const 3372 ;; &vtable[charge#1]
               call $"crossing_number[fn!((i64)) -> i64]"
               local.set $t7
               i32.const 24
@@ -620,7 +620,7 @@
               i32.const 19
               i32.store $heap
               local.get $t3
-              i32.const 3348 ;; &vtable[charge#1]
+              i32.const 3372 ;; &vtable[charge#1]
               i32.store $heap offset=4
               local.get $t3
               local.get $cents
@@ -637,7 +637,7 @@
               i32.const 0
               local.set $t6
               i32.const 0
-              i32.const 3424 ;; &"app.main.charge"
+              i32.const 3448 ;; &"app.main.charge"
               i32.const 15
               local.get $t3
               i32.const 0
@@ -2110,10 +2110,10 @@
               local.get $cents
               i64.store $heap
               local.get $t2
-              i32.const 1504 ;; &vtable[charge#1]
+              i32.const 1528 ;; &vtable[charge#1]
               i32.store $heap offset=8
               i64.const 0
-              i32.const 1504 ;; &vtable[charge#1]
+              i32.const 1528 ;; &vtable[charge#1]
               call $"crossing_number[fn!((i64)) -> i64]"
               local.set $t6
               i32.const 24
@@ -2123,7 +2123,7 @@
               i32.const 17
               i32.store $heap
               local.get $t3
-              i32.const 1504 ;; &vtable[charge#1]
+              i32.const 1528 ;; &vtable[charge#1]
               i32.store $heap offset=4
               local.get $t3
               local.get $cents
@@ -2136,7 +2136,7 @@
               i32.store $heap offset=8
     ;; 14 | @step
               i32.const 0
-              i32.const 1568 ;; &"app.main.charge"
+              i32.const 1592 ;; &"app.main.charge"
               i32.const 15
               local.get $t3
               i32.const 0

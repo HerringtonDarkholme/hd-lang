@@ -17,8 +17,6 @@ mod flight;
 mod jobs;
 mod kept;
 pub mod node;
-#[cfg(target_os = "macos")]
-pub mod pipe_race;
 pub mod runner;
 pub mod stages;
 mod stdlib;

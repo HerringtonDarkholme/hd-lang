@@ -78,6 +78,12 @@ pub(crate) fn fail(message: &str) -> ExitCode {
 /// default main-thread stacks are 1 MiB), commands keep the dedicated
 /// `WORKER_STACK` thread.
 pub fn main() -> ExitCode {
+    #[cfg(all(feature = "native", unix))]
+    hd_host::served::offer(engine::served::opened);
+    #[cfg(feature = "native")]
+    if let Some(status) = engine::in_process::packed() {
+        return status;
+    }
     #[cfg(not(target_os = "linux"))]
     work::return_freed_memory();
     work::allow_huge_pages();
@@ -85,8 +91,6 @@ pub fn main() -> ExitCode {
     let trace = work::start_trace();
     #[cfg(feature = "native")]
     engine::stages::keep_own();
-    #[cfg(all(feature = "native", unix))]
-    hd_host::served::offer(engine::served::opened);
     let status = run_main();
     join_publishing();
     selfhost::finish();

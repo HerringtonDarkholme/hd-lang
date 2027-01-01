@@ -69,14 +69,14 @@ pub enum Done {
     #[cfg(windows)]
     Server(crate::server::provider::Reply),
     /// Executable lookup's encoded optional path or error.
+    #[cfg(windows)]
     ProcessLookup(crate::codec::Enc),
     /// A spawn's resolved request, before it owns any child.
+    #[cfg(windows)]
     ProcessPrepared(crate::process::spawned::Prepared),
     /// `Process.run!`: how the child's run ended.
+    #[cfg(windows)]
     Process(crate::process::native::Ran),
-    /// `Process.run!` of a test case's named child, run on a thread of its
-    /// own: the encoded result, or `None` for the time-limit trap.
-    Child(Option<crate::codec::Enc>),
     /// A `Net` operation's result.
     #[cfg(windows)]
     Net(crate::net::Done),
@@ -406,8 +406,6 @@ pub struct Reactor {
     /// every pending operation.
     ready: Vec<(i128, i32)>,
     pub inbox: Arc<Inbox>,
-    /// Embedded named children own signals independently of the host OS process.
-    pub(crate) signal_domain: Option<hd_run::signals::Domain>,
     /// Standard input, until a reader thread takes it.
     input: Option<Box<dyn BufRead + Send>>,
     /// Asks the reader thread for one more chunk.
@@ -434,7 +432,6 @@ impl Reactor {
             timers: BTreeSet::new(),
             ready: Vec::new(),
             inbox: Arc::default(),
-            signal_domain: None,
             at_end: input.is_none(),
             input,
             requests: None,
@@ -607,29 +604,13 @@ impl Reactor {
             inbox: Arc::clone(&self.inbox),
             handle: self.next(),
         };
-        let subscription = match &self.signal_domain {
-            Some(domain) => domain.wait(kind, move || wake.wake()),
-            None => hd_run::signals::wait(kind, move || wake.wake())?,
-        };
+        let subscription = hd_run::signals::wait(kind, move || wake.wake())?;
         Ok(self.start(
             None,
             Work::Signal {
                 _subscription: subscription,
             },
         ))
-    }
-
-    /// Calls `then` once when the program is asked to stop (SIGTERM), as long as the
-    /// result is there.
-    pub(crate) fn terminate(
-        &self,
-        then: impl FnOnce() + Send + 'static,
-    ) -> Result<hd_run::signals::Subscription, String> {
-        let kind = hd_run::signals::Kind::Terminate;
-        match &self.signal_domain {
-            Some(domain) => Ok(domain.wait(kind, then)),
-            None => hd_run::signals::wait(kind, then),
-        }
     }
 
     /// An operation whose work is `work`, run as a task on the `hd-io`
@@ -1084,6 +1065,10 @@ impl Reactor {
         limit: Option<Instant>,
         interrupt: Option<&AtomicBool>,
     ) -> i64 {
+        // The program waits for more than the input here, or it had called `hd:rt/block`.
+        if watch >= 0 && self.unasked() {
+            self.request();
+        }
         let inbox = Arc::clone(&self.inbox);
         let mut queue = loop {
             let mut queue = inbox.queue.lock().unwrap_or_else(PoisonError::into_inner);

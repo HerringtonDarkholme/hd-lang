@@ -434,9 +434,32 @@ pub fn open_self() -> Result<Embedded, OpenError> {
 ///
 /// Never falls back to executing `argv[1]`: an unpackaged or stripped binary
 /// exits with status 101 and an error message.
-#[allow(unsafe_code)]
 pub fn runtime_main(network: crate::Network) -> ExitCode {
-    let embedded = match open_self() {
+    let embedded = open_self();
+    #[cfg(unix)]
+    if embedded
+        .as_ref()
+        .is_ok_and(|embedded| embedded.serving_range.is_some())
+    {
+        crate::served::offer(own_serving);
+    }
+    run(embedded, std::env::args().skip(1).collect(), network)
+}
+
+/// Runs the program that [`pack`] made the file `path` of, with the arguments `args`, to
+/// its end in this process.
+#[cfg(feature = "compiler")]
+pub fn run_packed(path: &Path, args: Vec<String>) -> ExitCode {
+    run(open_embedded(path), args, crate::Network::ALL)
+}
+
+#[allow(unsafe_code)]
+fn run(
+    embedded: Result<Embedded, OpenError>,
+    args: Vec<String>,
+    network: crate::Network,
+) -> ExitCode {
+    let embedded = match embedded {
         Ok(embedded) => embedded,
         Err(OpenError::NotPackaged(why) | OpenError::Corrupted(why)) => {
             eprintln!("error: {why}");
@@ -450,11 +473,6 @@ pub fn runtime_main(network: crate::Network) -> ExitCode {
         }
         return ExitCode::from(101);
     }
-    #[cfg(unix)]
-    if embedded.serving_range.is_some() {
-        crate::served::offer(own_serving);
-    }
-    let args: Vec<String> = std::env::args().skip(1).collect();
     let setup = hd_run::HostSetup {
         grants: embedded.config.grants.clone(),
         limits: hd_run::Limits {
@@ -703,6 +721,15 @@ pub fn package(
     package_cached(runtime_stub, images, config, None)
 }
 
+/// A program with its grants, like [`package`] but with no runtime of its own:
+/// [`run_packed`] of another process runs it.
+///
+/// cost: O(images + config) bytes, single linear pass.
+#[cfg(feature = "compiler")]
+pub fn pack(images: &Images<'_>, config: &StandaloneConfig) -> Result<Vec<u8>, String> {
+    appended(&[], images, &config.encode())
+}
+
 /// Like [`package`], optionally caching the SHA-256 hashes of the unchanged
 /// Mach-O runtime stub pages under `cache_dir` so repeated `hd build`
 /// invocations do not re-hash the ~3.6 MiB stub on every edit.
@@ -731,23 +758,29 @@ pub fn package_cached(
             cache_dir,
         )
     } else if runtime_stub.starts_with(b"\x7fELF") || runtime_stub.starts_with(b"MZ") {
-        let payload_offset = (runtime_stub.len() as u64)
-            .checked_next_multiple_of(ELF_PE_ALIGN)
-            .ok_or("executable size overflows")?;
-        let (trailer, end) = images.place(payload_offset, &config_bytes, ELF_PE_ALIGN)?;
-        let total = usize::try_from(end)
-            .ok()
-            .and_then(|end| end.checked_add(TRAILER_LEN))
-            .ok_or("executable size overflows")?;
-        let mut out = Vec::with_capacity(total);
-        out.extend_from_slice(runtime_stub);
-        out.resize(payload_offset as usize, 0);
-        images.write(&config_bytes, &trailer, &mut out);
-        out.extend_from_slice(&trailer.encode());
-        Ok(out)
+        appended(runtime_stub, images, &config_bytes)
     } else {
         Err("unsupported runtime stub binary format (expected ELF, PE, or 64-bit Mach-O)".into())
     }
+}
+
+/// `stub`, and the parts of a program after it.
+#[cfg(feature = "compiler")]
+fn appended(stub: &[u8], images: &Images<'_>, config: &[u8]) -> Result<Vec<u8>, String> {
+    let payload_offset = (stub.len() as u64)
+        .checked_next_multiple_of(ELF_PE_ALIGN)
+        .ok_or("executable size overflows")?;
+    let (trailer, end) = images.place(payload_offset, config, ELF_PE_ALIGN)?;
+    let total = usize::try_from(end)
+        .ok()
+        .and_then(|end| end.checked_add(TRAILER_LEN))
+        .ok_or("executable size overflows")?;
+    let mut out = Vec::with_capacity(total);
+    out.extend_from_slice(stub);
+    out.resize(payload_offset as usize, 0);
+    images.write(config, &trailer, &mut out);
+    out.extend_from_slice(&trailer.encode());
+    Ok(out)
 }
 
 /// The name, without `.exe`, of the runtime stub for a program with these

@@ -8,7 +8,7 @@ use crate::abi::{HostMethod, Id};
 use crate::host::{Host, Ret, Stop, usize_arg};
 
 mod clock;
-mod env;
+pub(crate) mod env;
 pub(crate) mod platform;
 pub(crate) mod random;
 mod signals;

@@ -103,10 +103,16 @@ fn route(
     _caller: &mut Caller<'_, Host>,
     _params: &[Val],
 ) -> hd_engine::Result<Ret> {
-    Err(Stop::Internal(format!(
+    Err(unserved(method))
+}
+
+/// A call that only the serving program makes, in a process that offers none.
+#[cfg(not(windows))]
+pub(crate) fn unserved(method: &HostMethod) -> hd_engine::Error {
+    Stop::Internal(format!(
         "this process offers no program that serves `{}` `{}`",
         method.trait_.module(),
         method.name
     ))
-    .into())
+    .into()
 }

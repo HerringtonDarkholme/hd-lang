@@ -48,6 +48,7 @@ use std.process.{
     Process,
     ProcessError,
     ProcessOutput,
+    ProcessOutputBytes,
     Stdio,
     StdioSource,
 }
@@ -139,6 +140,8 @@ struct Calls[C]:
     # What ends each call that a worker has.
     running: Map[u64, *mut WaitCell] = {}
     held: Map[i64, Held] = {}
+    # What the outputs of children say that they are of, by handle, if that is no program.
+    names: Map[i64, string] = {}
     # The last handle's number.
     last: i64
     ended: bool = false
@@ -326,14 +329,15 @@ impl[C < Codec & 'static] Calls[C]:
             .Some(.Output(output)) => .Ok(output)
             _ => .Err(.Closed)
 
-    # The command of a call that starts a child, which is given `files`.
-    fn command(&self, call: &Call, files: &List[*mut OpenFile]) -> Command:
-        let command: Command = self.taken(call)
+    # The command of a call that starts a child, which is given `files`, and the name that
+    # its output has, if that is not the program's.
+    fn command(&self, call: &Call, files: &List[*mut OpenFile]) -> (Command, string?):
+        let (command, name) = self.taken::[(Command, string?)](call)
         # No other call gives its child an input.
         input := if call.method == "spawn": self.routes(command.input, files) else: .None
         stdout := self.routes(command.stdout, files)
         stderr := self.routes(command.stderr, files)
-        Command { ...command, input, stdout, stderr }
+        (Command { ...command, input, stdout, stderr }, name)
 
     # `to` with the id that a source has here. The host names a file by the system's
     # number of it, and an end of a child's pipe by its handle.
@@ -417,14 +421,30 @@ fn starts![C < Codec & 'static](calls: *mut Calls[C], call: &Call) -> List[u8]:
         for file in &files:
             file.close()
     )
-    command := calls.command(call, &files)
+    let (command, name) = calls.command(call, &files)
     match call.method:
-        "run" => codec.put(&process.run!(command))
-        "output_bytes" => codec.put(&process.output_bytes!(command))
+        "run" =>
+            codec.put(&process.run!(command).map(fn(output): named(output, name)))
+        "output_bytes" =>
+            made := process.output_bytes!(command)
+            codec.put(&made.map(fn(output): named_bytes(output, name)))
         "status" => codec.put(&process.status!(command))
         _ =>
-            made := process.spawn!(command)
-            codec.put(&made.map(fn(child): u64(calls.keep(.Child(child)))))
+            made := process.spawn!(command).map(fn(child): calls.keep(.Child(child)))
+            for number in made.ok():
+                for name in name:
+                    calls.names[number] = name
+            codec.put(&made.map(fn(number): u64(number)))
+
+# The same of bytes as of text below.
+fn named_bytes(output: ProcessOutputBytes, name: string?) -> ProcessOutputBytes:
+    program := name.unwrap_or(output.program)
+    ProcessOutputBytes { ...output, program }
+
+# `output` as that of the program `name`, if it has one.
+fn named(output: ProcessOutput, name: string?) -> ProcessOutput:
+    program := name.unwrap_or(output.program)
+    ProcessOutput { ...output, program }
 
 # The same of a call of a child or of its pipes.
 fn child![C < Codec & 'static](calls: *mut Calls[C], call: &Call) -> List[u8]:
@@ -438,8 +458,10 @@ fn child![C < Codec & 'static](calls: *mut Calls[C], call: &Call) -> List[u8]:
             child := calls.child(call)
             # The wait ends the handle (r-std-process.child.wait).
             calls.held[call.numbers[0]] = .Closed
+            name := calls.names.remove(&call.numbers[0])
             match child:
-                .Some(child) => codec.put(&child.wait!())
+                .Some(child) =>
+                    codec.put(&child.wait!().map(fn(output): named(output, name)))
                 .None => codec.put(&Result::[ProcessOutput, ProcessError].Err(lost()))
         "ChildStdin.write" => codec.put(&feed!(calls, call))
         "ChildStdin.flush" => codec.put(&flush!(calls, call))
@@ -606,6 +628,7 @@ fn counts(held: &Map[i64, Held]) -> List[(string, u64)]:
 
 # Closes a handle, whose calls under way end with `Closed`.
 fn close[C < Codec & 'static](calls: *mut Calls[C], number: i64) -> Result[void, NetError]:
+    _ := calls.names.remove(&number)
     match calls.held.insert(number, .Closed):
         .Some(.Stream(stream)) => stream.inner.close()
         .Some(.Listener(listener)) => listener.close()

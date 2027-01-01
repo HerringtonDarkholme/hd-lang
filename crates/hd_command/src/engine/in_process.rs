@@ -209,6 +209,86 @@ pub(crate) fn package_standalone(
     host::standalone::package_cached(&stub_bytes, &images, &config, Some(&stub_cache))
 }
 
+/// The first word of an `hd` that only runs a pack of [`Packs`], which is the next.
+const RUN_PACK: &str = "--run-pack";
+
+/// Runs the pack that this process was started for, if it was for one.
+pub(crate) fn packed() -> Option<std::process::ExitCode> {
+    let mut words = std::env::args_os().skip(1);
+    if words.next()? != RUN_PACK {
+        return None;
+    }
+    let path = std::path::PathBuf::from(words.next()?);
+    let args = words.map(|word| word.to_string_lossy().into_owned());
+    Some(host::standalone::run_packed(&path, args.collect()))
+}
+
+/// A folder of programs that `hd` starts as processes of their own
+/// (`host::standalone::pack`), until this is dropped.
+pub(crate) struct Packs {
+    dir: std::path::PathBuf,
+    count: usize,
+}
+
+/// A program of [`Packs`], which hd linked, with its grants and C providers.
+pub(crate) struct Pack<'a> {
+    pub(crate) name: String,
+    /// Names it among the builds that take machine code from each other.
+    pub(crate) artifact: &'a std::path::Path,
+    pub(crate) wasm: &'a [u8],
+    pub(crate) grants: hd_run::Grants,
+    pub(crate) c: &'a [crate::node::CLibrary],
+}
+
+impl Packs {
+    pub(crate) fn new() -> Result<Packs, String> {
+        let since = std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_nanos());
+        let dir = std::env::temp_dir().join(format!("hd-packs-{}-{since}", std::process::id()));
+        let mut make = std::fs::DirBuilder::new();
+        // They are code, so no other user may have made the folder or write to it.
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+        make.create(&dir)
+            .map_err(|e| format!("{}: {e}", dir.display()))?;
+        Ok(Packs { dir, count: 0 })
+    }
+
+    /// Adds `pack`: what starts it, and the words before its own.
+    pub(crate) fn add(&mut self, pack: Pack<'_>) -> Result<(String, Vec<String>), String> {
+        let code = precompile_reusing(pack.wasm, pack.artifact, false, true)?;
+        let native = hd_run::artifact::encode(code, pack.wasm, hd_base::Hash128(0))?;
+        let frames = crate::selfhost::stage_image(hd_stages::Program::Frames)?.file()?;
+        let frames = std::fs::read(&frames).map_err(|e| format!("{}: {e}", frames.display()))?;
+        let images = host::standalone::Images {
+            native: &native,
+            frames: &frames,
+            serving: &[],
+        };
+        let config = host::standalone::StandaloneConfig {
+            program: pack.name,
+            grants: pack.grants,
+            wall_ms: None,
+            config_key: hd_base::Hash128(0),
+            stub_key: hd_base::Hash128(0),
+            denied_message: None,
+            c_libraries: libraries(pack.c),
+        };
+        let path = self.dir.join(self.count.to_string());
+        self.count += 1;
+        std::fs::write(&path, host::standalone::pack(&images, &config)?)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let hd = std::env::current_exe().map_err(|e| format!("the path of hd: {e}"))?;
+        let text = |path: &std::path::Path| path.to_string_lossy().into_owned();
+        Ok((text(&hd), vec![RUN_PACK.to_owned(), text(&path)]))
+    }
+}
+
+impl Drop for Packs {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
 /// The image that serves the system calls of an executable with these imports, or
 /// nothing if it needs none.
 fn serving_image(imports: &[(String, String)]) -> Result<Vec<u8>, String> {

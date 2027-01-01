@@ -28,8 +28,8 @@ use crate::abi::{self, HostMethod, Id, Output, Trait};
 use crate::codec::{Dec, Enc, Wire as _};
 use crate::host::offload::{finished, not_completed};
 use crate::host::{Host, HostIo, Ret, Stop, bytes, int_arg};
-use crate::process::environment::Environment;
-use crate::process::routing::{self, Sent};
+use crate::process::command;
+use crate::process::sent::{self, Sent};
 use crate::runtime::reactor::{Done, Inbox};
 
 /// Gives the serving program's native image, which it makes if there is none yet.
@@ -70,8 +70,6 @@ pub struct Reply {
 /// What an instance and the one that serves it share.
 #[derive(Default)]
 pub struct Shared {
-    /// The program's environment, which has a server's port.
-    pub(crate) environment: Environment,
     state: Mutex<State>,
     /// The reply of a call that does not wait came, or the serving program ended.
     replied: Condvar,
@@ -335,14 +333,10 @@ impl Client {
         &mut self,
         offer: Offer,
         setup: hd_run::HostSetup,
-        environment: &Environment,
         inbox: Arc<Inbox>,
     ) -> Result<&Arc<Shared>, String> {
         if self.running.is_none() {
-            let shared = Arc::new(Shared {
-                environment: environment.clone(),
-                ..Shared::default()
-            });
+            let shared = Arc::new(Shared::default());
             shared.state().inbox = Some(inbox);
             let lost = std::mem::take(&mut self.lost);
             let theirs = Arc::clone(&shared);
@@ -542,20 +536,14 @@ fn given(method: &str, result: &[u8]) -> Option<i64> {
 
 /// Whether a program serves the calls of `method`, as far as hd has providers
 /// that need nothing of this host. What a server's request hands out is the
-/// program's own, and so are this process's number and the handles' numbers. A test
-/// case's child may be a program of its package, which runs here.
+/// program's own, and so are this process's number and the handles' numbers.
 pub(crate) fn serves(host: &Host, method: &HostMethod) -> bool {
     let has = match method.trait_ {
         Trait::Net | Trait::Http => true,
-        Trait::Process => {
-            host.environment.is_none()
-                && !matches!(
-                    method.id,
-                    Id::ProcessId
-                        | Id::ProcessChildStdinHostHandle
-                        | Id::ProcessChildOutputHostHandle
-                )
-        }
+        Trait::Process => !matches!(
+            method.id,
+            Id::ProcessId | Id::ProcessChildStdinHostHandle | Id::ProcessChildOutputHostHandle
+        ),
         Trait::HttpServer => !crate::request_clients::has(method.id),
         _ => false,
     };
@@ -594,12 +582,17 @@ pub(crate) fn call(
     };
     let host = caller.data_mut();
     check(method, &numbers, &bytes, host.served.last)?;
+    if method.id == Id::ProcessWhich
+        && let Some(answer) = command::find(host, &bytes)
+    {
+        return Ret::ready(answer);
+    }
     // The serving program has the program's grants, and checks each call by them.
     let offer = *OFFER
         .get()
         .ok_or_else(|| Stop::Internal("nothing serves the host's calls".into()))?;
     let setup = hd_run::HostSetup {
-        grants: host.grants.clone(),
+        grants: command::granted(host),
         limits: hd_run::Limits::default(),
         args: Vec::new(),
         program: "hd-serve".into(),
@@ -607,7 +600,7 @@ pub(crate) fn call(
     let inbox = host.reactor.inbox();
     let shared = Arc::clone(
         host.served
-            .start(offer, setup, &host.env_overlay, inbox)
+            .start(offer, setup, inbox)
             .map_err(|why| stopped(&why))?,
     );
     let mut files = Vec::new();
@@ -616,13 +609,12 @@ pub(crate) fn call(
         Id::ProcessRun | Id::ProcessOutputBytes | Id::ProcessStatus | Id::ProcessSpawn
     ) {
         let spawn = method.id == Id::ProcessSpawn;
-        match routing::send(host, &bytes, spawn, |pipes| {
+        match sent::send(host, &bytes, spawn, |pipes| {
             let asked = message(kind::CALL, 0, "are_open", pipes, &[]);
             Ok(shared.ask(asked, || Ok(()))? == [1])
         })? {
-            Sent::AsItIs => {}
             Sent::Refused(why) => return Ret::ready(why),
-            Sent::With(command, given) => {
+            Sent::Command(command, given) => {
                 bytes = command;
                 files = given;
                 numbers.extend(files.iter().map(|file| i64::from(file.as_raw_fd())));

@@ -151,11 +151,9 @@ pub(crate) fn call(
         };
         if let Some(server) = reply.started.take() {
             let stopping = server.clone();
-            let signal = caller
-                .data()
-                .reactor
-                .terminate(move || stopping.stop())
-                .map_err(Stop::Internal)?;
+            let signal =
+                hd_run::signals::wait(hd_run::signals::Kind::Terminate, move || stopping.stop())
+                    .map_err(Stop::Internal)?;
             caller.data_mut().server.server = Some(server);
             caller.data_mut().server.signal = Some(signal);
         }
@@ -194,7 +192,7 @@ pub(crate) fn call(
             })));
         }
         // cli.cap.scope.server.*: the grant and HD_SERVER_PORT pick the address.
-        let port = caller.data().env_overlay.get("HD_SERVER_PORT");
+        let port = crate::sys::env::variable("HD_SERVER_PORT");
         let address = match caller.data().grants.listen_address(port.as_deref()) {
             Ok(address) => address,
             Err(refusal) => {

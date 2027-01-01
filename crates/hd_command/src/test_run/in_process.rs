@@ -110,7 +110,7 @@ impl Run {
         // One instance of the property engine for each worker.
         let prepare = |wasm| engine.prepare(&engine.compile_image(wasm)?, TestHostKind::Unit);
         let property = self.property.as_deref().map(prepare).transpose()?;
-        let children = self.children(config)?;
+        let (children, _packs) = self.children()?;
         let taken = AtomicUsize::new(0);
         let (run, taken) = (&self, &taken);
         let (programs, property, children) = (&programs, property.as_ref(), &children);
@@ -192,23 +192,42 @@ impl Run {
         runs.into_iter().enumerate().map(prepare).collect()
     }
 
-    fn children(&mut self, config: EngineConfig) -> Result<Vec<NamedProgram>, String> {
-        let mut children = std::mem::take(&mut self.native)
-            .into_iter()
-            .map(|child| {
-                let c = engine::libraries(&child.c);
-                NamedProgram::compile_with_c(config, child.name, &child.wasm, child.grants, c)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+    /// The children that a case may start, each a process, and the files of those that
+    /// run on this engine, for as long as the cases run.
+    ///
+    /// cost: one compilation of each program, from the code cache where it has the
+    /// functions, and one file.
+    fn children(&mut self) -> Result<(Vec<NamedProgram>, Option<engine::Packs>), String> {
+        let mut children = Vec::new();
+        let native = std::mem::take(&mut self.native);
+        let mut packs = None;
+        for child in native {
+            let packs = match &mut packs {
+                Some(packs) => packs,
+                packs => packs.insert(engine::Packs::new()?),
+            };
+            let (program, args) = packs.add(engine::Pack {
+                artifact: &self.package.root().join(&child.name),
+                name: child.name.clone(),
+                wasm: &child.wasm,
+                grants: child.grants,
+                c: &child.c,
+            })?;
+            children.push(NamedProgram {
+                name: child.name,
+                program,
+                args,
+            });
+        }
         let node = crate::node::node_program().to_string_lossy();
         for (name, words) in std::mem::take(&mut self.commands) {
-            children.push(NamedProgram::command(
+            children.push(NamedProgram {
                 name,
-                node.clone().into_owned(),
-                words,
-            ));
+                program: node.clone().into_owned(),
+                args: words,
+            });
         }
-        Ok(children)
+        Ok((children, packs))
     }
 
     fn case(

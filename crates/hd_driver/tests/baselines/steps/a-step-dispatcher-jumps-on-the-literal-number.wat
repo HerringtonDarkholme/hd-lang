@@ -119,7 +119,7 @@
         i32.store $heap offset=28
         local.get $t1
         call $retain
-        i32.const 4504 ;; &vtable[std/remote/crossing_absent#adapter]
+        i32.const 4532 ;; &vtable[std/remote/crossing_absent#adapter]
         local.get $t6
         local.get $ctx
         local.set $t7
@@ -138,7 +138,7 @@
         local.set $t1
         local.get $ctx
         call $rt:release_ref
-        i32.const 4504 ;; &vtable[std/remote/crossing_absent#adapter]
+        i32.const 4532 ;; &vtable[std/remote/crossing_absent#adapter]
         call $rt:release_known
         i32.const 1
         local.set $ctx
@@ -195,7 +195,7 @@
         local.get $t10
         call $"wire_read[()]"
         if
-          i32.const 4492 ;; &vtable[std/remote/crossing_absent#adapter]
+          i32.const 4520 ;; &vtable[std/remote/crossing_absent#adapter]
           i32.const 0
           local.set $t7
           local.set $t8
@@ -207,7 +207,7 @@
           i32.store $heap offset=24
           local.get $t8
           local.set $t4
-          i32.const 4492 ;; &vtable[std/remote/crossing_absent#adapter]
+          i32.const 4520 ;; &vtable[std/remote/crossing_absent#adapter]
           call $rt:release_known
           i32.const 1
           local.set $ctx

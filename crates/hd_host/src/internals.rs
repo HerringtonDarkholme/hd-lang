@@ -409,8 +409,8 @@ pub mod net {
     }
 }
 
+#[cfg(windows)]
 pub mod process {
-    pub use crate::process::environment::Environment;
     pub mod native {
         pub use crate::process::native::*;
     }

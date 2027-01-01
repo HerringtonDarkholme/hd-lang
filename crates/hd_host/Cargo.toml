@@ -55,7 +55,6 @@ libloading = "=0.9.1"
 tokio = { version = "=1.53.2", default-features = false, features = [
     "io-util",
     "net",
-    "process",
     "rt",
     "sync",
     "time",
@@ -65,12 +64,6 @@ sha2 = { version = "0.10", default-features = false, optional = true }
 
 [lints]
 workspace = true
-
-# No harness: the test must own every thread to choose which one may take
-# SIGCHLD (#160).
-[[test]]
-name = "child_signals"
-harness = false
 
 [dev-dependencies]
 hd_host = { path = ".", features = ["testing"] }
@@ -98,8 +91,8 @@ rustls = { version = "0.23", default-features = false, features = ["std"] }
 socket2 = "0.6"
 ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }
 webpki-roots = "=1.0.9"
-# Synchronous Windows pipe handles need Tokio's file adapter.
-tokio = { version = "=1.53.2", default-features = false, features = ["fs"] }
+# The children of `Process`; synchronous Windows pipe handles need Tokio's file adapter.
+tokio = { version = "=1.53.2", default-features = false, features = ["fs", "process"] }
 # Optional by-handle identity fields; cap-fs-ext's dev/ino accessors unwrap them.
 cap-primitives = "=4.0.3"
 # `Process.run!` puts each child in a Job object whose termination kills
@@ -126,7 +119,3 @@ dlmalloc = "=0.2.14"
 [target.'cfg(windows)'.dev-dependencies]
 # Makes a bound socket that does not listen, for the connector's tests.
 socket2 = { version = "0.6", features = ["all"] }
-
-[target.'cfg(unix)'.dev-dependencies]
-# Only `tests/child_signals.rs`: rustix has no thread signal mask.
-nix = { version = "0.31.3", default-features = false, features = ["signal"] }

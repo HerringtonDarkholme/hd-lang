@@ -2,9 +2,6 @@ use hd_host::internals::process::native::{Output, Request};
 use hd_host::internals::runtime::reactor::{Done, Reactor, Work};
 use std::io;
 
-#[cfg(unix)]
-mod unix;
-#[cfg(windows)]
 mod windows;
 
 /// A request for `name` with `argv` and `input`.

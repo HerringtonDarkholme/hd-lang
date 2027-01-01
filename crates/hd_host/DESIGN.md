@@ -287,19 +287,25 @@ microseconds. The clients that a server's request hands out are the program's ow
 A command may name a file that the host has open. The host checks such a command as that
 program will, since one that is refused takes no file, and lets go of the file: what it
 sends has the system's number of a copy, which is that program's from when it takes the
-message (`process::routing::send`). The pipes of children are that program's own. It
+message (`crates/hd_host/src/process/sent.rs`). The pipes of children are that program's own. It
 reaps the children and its host kills what is left, so an interrupt and the end of the
 run find them as in a native run. An `abort` returns once the call has ended there, and
-with it the child that nobody waits for. A test case's children are the host's, since one
-of them may be a program of its package, which runs in this process. A
-process that offers no such program, an embedder or any on Windows, starts children by
-the host's provider.
+with it the child that nobody waits for.
 
-So the host has no sockets, HTTP client or HTTP server of its own on Linux and macOS:
-`crates/hd_host/src/{net,http,server}`, and ureq, hyper and rustls under them, are for
-Windows alone. A program that embeds the engine there and runs a program that may not
-call the system itself has to offer the serving program (`hd_host::served::offer`), or
-each of its network calls ends the run with an internal error.
+A test case starts the programs of its package, by name (`cli.test.process`), and each is
+a process: `hd` itself, whose first word is `--run-pack` and whose second is a file with
+the program's image, its grants and the places of its C libraries
+(`standalone::pack`, `crates/hd_command/src/engine/in_process.rs`), which `hd test` writes
+once for each program and removes at its end. For a program of Node's engine it is Node.
+The host looks the name up, checks the command in the case's directory, and sends one with
+absolute paths (`crates/hd_host/src/process/command.rs`).
+
+So the host has no sockets, HTTP client, HTTP server or children of its own on Linux and
+macOS: `crates/hd_host/src/{net,http,server}` and most of `process`, with ureq, hyper and
+rustls under them, are for Windows alone. A program that embeds the engine there and runs
+a program that may not call the system itself has to offer the serving program
+(`hd_host::served::offer`), or each of its calls of the network or of a child ends the run
+with an internal error.
 
 The files of these runs are the host's (`crates/hd_host/src/fs`): a call on a file waits for
 nothing, and two switches between threads would take many times as long as the call
