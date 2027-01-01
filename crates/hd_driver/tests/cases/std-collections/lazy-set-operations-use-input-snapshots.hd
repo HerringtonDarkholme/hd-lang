@@ -10,6 +10,7 @@
 use std.collections.Set
 
 fn union_count(left: &Set[i32], right: &Set[i32]) -> usize:
+    # subject
     left.union(right).count()
 
 fn shared_count(left: &Set[i32], right: &Set[i32]) -> usize:
@@ -22,6 +23,7 @@ fn symmetric_count(left: &Set[i32], right: &Set[i32]) -> usize:
     left.symmetric_difference(right).count()
 
 fn subset(left: &Set[i32], right: &Set[i32]) -> bool:
+    # subject
     left.is_subset(right)
 
 fn superset(left: &Set[i32], right: &Set[i32]) -> bool:

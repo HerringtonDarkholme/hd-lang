@@ -32,15 +32,19 @@ fn unwrap[T](value: Carrier[T]) -> T:
     value.value
 
 pub fn through_generic(p: *mut Slots, alias: *mut Slots) -> string:
+    # subject: wat
     held := keep((42, p.get_ref().expect("slot")))
 > app/main/through_generic
 >   release *mut app.main.Slots (last use)
 >   release *mut app.main.Slots (last use)
+    # subject: wat
     alias.items.push("grown")
+    # subject: wat
     *held._1
 >   retain string (stored)
 
 pub fn through_optional(p: *mut Slots, q: *mut Slots, alias: *mut Slots) -> string:
+    # subject: wat
     held := optional(.Some(p.get_ref().expect("slot")), q.get_ref().expect("slot"))
 > app/main/through_optional
 >   release *mut app.main.Slots (last use)
@@ -51,6 +55,7 @@ pub fn through_optional(p: *mut Slots, q: *mut Slots, alias: *mut Slots) -> stri
 >   retain string (stored)
 
 pub fn through_struct(p: *mut Slots, alias: *mut Slots) -> string:
+    # subject: wat
     held := unwrap(Carrier { padding: 42, value: p.get_ref().expect("slot") })
 > app/main/through_struct
 >   release *mut app.main.Slots (last use)
@@ -91,13 +96,17 @@ fn unwrap[T](value: Carrier[T]) -> T:
     value.value
 
 pub fn through_generic(p: *mut Slots, alias: *mut Slots) -> string:
+    # subject: wat
     held := keep((42, p.get_ref().expect("slot")))
+    # subject: wat
     alias.items.push("grown")
+    # subject: wat
     *held._1
 > app/main/through_generic
 >   retain string (stored)
 
 pub fn through_optional(p: *mut Slots, q: *mut Slots, alias: *mut Slots) -> string:
+    # subject: wat
     held := optional(.Some(p.get_ref().expect("slot")), q.get_ref().expect("slot"))
     alias.items.push("grown")
     *held
@@ -105,6 +114,7 @@ pub fn through_optional(p: *mut Slots, q: *mut Slots, alias: *mut Slots) -> stri
 >   retain string (stored)
 
 pub fn through_struct(p: *mut Slots, alias: *mut Slots) -> string:
+    # subject: wat
     held := unwrap(Carrier { padding: 42, value: p.get_ref().expect("slot") })
     alias.items.push("grown")
     *held

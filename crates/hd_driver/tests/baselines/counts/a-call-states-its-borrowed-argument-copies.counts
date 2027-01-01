@@ -24,11 +24,13 @@ fn store_pair(first: string, second: string, into: &mut List[string] = &mut []) 
     into.len()
 
 fn text(value: string) -> usize:
+    # subject: wat
     store(value)
 > app/main/text
 >   (no span) release List[string]? (last use)
 
 fn collection(values: List[string]) -> usize:
+    # subject: wat
     store(values)
 > app/main/collection
 >   (no span) release List[List[string]]? (last use)
@@ -37,11 +39,13 @@ fn generic[T](value: T) -> usize:
     store(value)
 
 fn pair(first: string, second: string) -> usize:
+    # subject: wat
     store_pair(first, second)
 > app/main/pair
 >   (no span) release List[string]? (last use)
 
 fn scalar(value: i32) -> usize:
+    # subject: wat
     store(value)
 > app/main/scalar
 >   (no span) release List[i32]? (last use)
@@ -51,4 +55,5 @@ fn length(value: string) -> usize:
     value.len()
 
 fn lent(value: string) -> usize:
+    # subject: wat
     length(value) + value.len()

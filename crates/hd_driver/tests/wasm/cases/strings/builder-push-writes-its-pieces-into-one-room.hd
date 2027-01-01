@@ -3,9 +3,13 @@
 # Interpolation builds its measured string before an ordinary method call.
 # The wrapper may inline through the ordinary inliner; no callee-specific
 # rule writes directly into the receiver. Element strings are snapshots.
+# expected: `word` writes its digits into the room that it reserved in the
+# builder. Better: so does `lines`, which today makes a string and copies it
+# in.
 use std.text.StringBuilder
 
 fn word(b: &mut StringBuilder, i: usize) -> void:
+    # subject
     b.push("w${u64(i) * 7919 % 50_021}")
 
 fn lines(level: string) -> string:
@@ -14,5 +18,6 @@ fn lines(level: string) -> string:
     names.push("south")
     b := StringBuilder::new()
     for row in 0..4:
+        # subject
         b.push("${row % 86400} ${names[row % names.len()]} $level\n")
     b.build()

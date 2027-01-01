@@ -19,4 +19,5 @@ fn after!(text: string) -> usize $ Clock:
 >   release counted reference (last use)
 > app/main/after
 >   retain counted reference (stored)
+    # subject: wat
     text.len()

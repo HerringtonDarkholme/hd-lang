@@ -8,6 +8,7 @@ struct Row:
     cells: List[i32] = [0, 0]
 
 fn add(rows: &mut List[Row], row: usize, at: usize, amount: i32) -> void:
+    # subject: wat
     rows[row].cells[at] += amount
 
 pub fn main() -> void $ Console:

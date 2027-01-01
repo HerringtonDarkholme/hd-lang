@@ -3,6 +3,8 @@
 # @helper: std/collections.map/impl[K, V] Map[K, V] #2.rehash
 # Capacity is rounded once; rehash shares automatic growth's cached-hash
 # move walk.
+# expected: `with_capacity` and `reserve` round the capacity once, and
+# `rehash` moves each entry by its stored hash, with no call to hash a key.
 fn reserved(capacity: usize) -> Map[string, usize]:
     Map::with_capacity(capacity)
 

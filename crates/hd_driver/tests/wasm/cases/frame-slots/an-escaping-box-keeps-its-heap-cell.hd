@@ -1,9 +1,17 @@
 # @dump: wat
+# @calls: app/main/returned
+# @calls: app/main/stolen_via_mut_struct
+# @calls: app/main/outlives_loop
+# @calls: app/main/copied_by_lent_callee
+# @calls: app/main/stolen_through_borrowing_chain
+# @calls: app/main/stolen_through_lent_mid_call
+# @calls: app/main/returned_via_ref_join
 # @build: v8 release
 # Any `box(e)` that escapes — returned, stored in a collection, stolen
 # through a `&mut` struct wrapper, carried past its loop round, or copied
 # and stored by a callee whose parameter was lent for ABI — keeps its
 # heap cell (`rt:new`).
+# expected: each `box` that escapes calls `rt:new`.
 use std.meta.inline
 
 struct Counter:

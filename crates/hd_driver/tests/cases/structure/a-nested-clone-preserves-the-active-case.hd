@@ -2,6 +2,8 @@
 # @build: release
 # A nested structural clone selects the actual tag, including the
 # empty arm, and preserves the payload of either nonempty arm.
+# expected: the program prints 0, 7 and -7: the clone keeps the case and the
+# payload of each item.
 struct Row:
     items: List[i64]
 
@@ -14,6 +16,7 @@ struct Wrap:
     item: Choice
 
 fn copy(w: &Wrap) -> Wrap:
+    # subject: wat
     w.clone()
 
 fn read(w: Wrap) -> i64:

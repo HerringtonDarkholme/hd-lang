@@ -6,19 +6,24 @@
 # Cold constructor packet.
 # A locally called plain closure keeps its shared scalar in a frame slot.
 fn generic(captured: string) -> (fn(i32) -> (string, i32), fn(string) -> (string, string)):
+    # subject: wat
     fn pair[T](value: T) -> (string, T):
         (captured, value)
+    # subject: wat
     (pair::[i32], pair::[string])
 
 fn counter() -> (fn!() -> usize):
     let count: usize = 0
     fn!() -> usize:
+        # subject: wat
         count += 1
         count
 
 fn framed() -> usize:
     let count: usize = 0
     let mut next = fn() -> usize:
+        # subject: wat
         count += 1
         count
+    # subject: wat
     next()

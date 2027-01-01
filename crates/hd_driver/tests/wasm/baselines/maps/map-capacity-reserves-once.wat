@@ -12,7 +12,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $reserved (param $capacity i32) (result i32 i32 i32 i32 i32 i32 i64)
-    ;; 7 |     Map::with_capacity(capacity)
+    ;; 9 |     Map::with_capacity(capacity)
     local.get $capacity
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, usize]"
   )
@@ -78,7 +78,7 @@
     call $"impl[K < Eq & Hash, V] Map[K, V] #2.rehash[string, usize]"
   )
   (func $reserve (param $items i32) (param $additional i32)
-    ;; 10 |     items.reserve(additional)
+    ;; 12 |     items.reserve(additional)
     local.get $items
     local.get $additional
     call $"impl[K < Eq & Hash, V] Map[K, V] #2.reserve[string, usize]"

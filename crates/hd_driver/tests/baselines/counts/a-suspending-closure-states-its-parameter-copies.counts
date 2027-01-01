@@ -23,4 +23,5 @@ fn make() -> (fn!(string) -> usize $ Clock):
 >   release counted reference (last use)
 >   release string (last use)
 >   release counted reference (last use)
+        # subject: wat
         text.len()

@@ -16,6 +16,7 @@ fn total(parts...: List[string]) -> usize:
 >   local $4 p: string [read assigned captured]
 >   %0 = Store [$1] 0:usize : ()
 >   %28 = Block %27 : usize
+    # subject: wat
     for p in parts:
 >   %1 = Read move [$0] : List[string]
 >   %2 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%1) : ListIntoIter[string]
@@ -43,6 +44,7 @@ fn total(parts...: List[string]) -> usize:
 >   %27 = Read copy [$1] : usize
 
 fn three(a: string, b: string, c: string) -> usize:
+    # subject: wat
     total(a, b, c)
 > app/main/three
 >   local $0 a: string [param read]
@@ -65,6 +67,7 @@ fn three(a: string, b: string, c: string) -> usize:
 >   %13 = Block %12 : usize
 
 fn spread(xs: List[string]) -> usize:
+    # subject: wat
     total(xs...)
 > app/main/spread
 >   local $0 xs: List[string] [param read]
@@ -73,6 +76,7 @@ fn spread(xs: List[string]) -> usize:
 >   %2 = Block %1 : usize
 
 fn none() -> usize:
+    # subject: wat
     total()
 > app/main/none
 >   local $0 $ref: List[string] [assigned]
@@ -92,6 +96,7 @@ fn through_value(a: string, b: string) -> usize:
 >   %0 = ItemRef app/main/total [] : fn(List[string]...) -> usize
 >   %1 = Store [$2] %0 : ()
 >   %13 = Block %12 : usize
+    # subject: wat
     f(a, b)
 >   %2 = Read copy [$2] : fn(List[string]...) -> usize
 >   %3 = Read copy [$0] : string

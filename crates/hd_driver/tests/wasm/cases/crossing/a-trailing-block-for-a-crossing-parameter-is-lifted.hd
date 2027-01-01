@@ -10,6 +10,9 @@
 # `send` copies its shared `words` before the call, and the body takes
 # its captures on entry. Before the fix the `Wire` block was passed
 # unlifted and its call trapped.
+# expected: `wire` moves its captures into one tuple and passes the lifted
+# code; `send` copies the shared `words` before the call, and the block takes
+# its captures on entry.
 use std.meta.{Send, Wire}
 
 fn run_wire[T < Wire](code: fn() -> T + Wire) -> T:
@@ -19,11 +22,14 @@ fn run_send[T < Send](code: fn() -> T + Send) -> T:
     code()
 
 fn wire(base: i32, words: List[string]) -> i32:
+    # subject
     run_wire():
         base + i32(words.len())
 
 fn send(words: List[string]) -> usize:
+    # subject
     shared := words.clone()
+    # subject
     count := run_send():
         shared.len()
     count + words.len()

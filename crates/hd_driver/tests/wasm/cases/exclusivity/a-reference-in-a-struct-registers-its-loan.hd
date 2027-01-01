@@ -1,4 +1,6 @@
 # @dump: tir wat
+# expected: `in_struct`, `in_tuple` and `in_option` begin a loan of the `User`
+# at `held`, and the write of `alias.name` checks it.
 struct User:
     name: string
     age: i32
@@ -10,17 +12,23 @@ struct Held['a]:
     name: &'a string
 
 fn in_struct(t: &Team, alias: *mut User) -> string:
+    # subject: wat
     held := Held { name: &t.lead.name }
+    # subject: wat
     alias.name = "b"
     *held.name
 
 fn in_tuple(t: &Team, alias: *mut User) -> string:
+    # subject: wat
     held := (&t.lead.name, +1)
+    # subject: wat
     alias.name = "b"
     *held._0
 
 fn in_option(t: &Team, alias: *mut User) -> string:
+    # subject: wat
     let held: Option[&string] = .Some(&t.lead.name)
+    # subject: wat
     alias.name = "b"
     match held:
         .Some(name) => *name

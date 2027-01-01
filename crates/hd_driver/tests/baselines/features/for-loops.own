@@ -41,6 +41,7 @@ fn over_value(xs: List[string]) -> usize:
 >   %36 = Loop %35 - : ()
 >   %37 = LoanEnd [$3] : ()
 >   %38 = Drop [$2] : ()
+        # subject: wat
         n += x.len()
 >   %14 = Read copy [$1] : usize
 >   %15 = Read borrow [$4] : string
@@ -127,6 +128,7 @@ fn over_ref(xs: &List[string]) -> usize:
 >   %65 = Block - : ()
 >   %66 = Loop %65 - : ()
 >   %67 = Drop [$2] : ()
+        # subject: wat
         n += x.len()
 >   %45 = Read copy [$1] : usize
 >   %46 = Read borrow [$4] : &string
@@ -216,6 +218,7 @@ fn over_mut(xs: &mut List[string]) -> void:
 >   %65 = Loop %64 - : ()
 >   %66 = Drop [$1] : ()
 >   %67 = Block - : ()
+        # subject: wat
         *x += "!"
 >   %49 = Read borrow [*$3] : string
 >   %50 = Intrinsic StrConcat [%49 "!"] : string
@@ -325,6 +328,7 @@ fn keep_each(xs: List[string]) -> List[string]:
 >   %143 = Loop %142 - : ()
 >   %144 = LoanEnd [$4] : ()
 >   %145 = Drop [$3] : ()
+        # subject: wat
         out.push(x)
 >   %78 = Block - : ()
 >   %79 = Block - : ()
@@ -579,3 +583,4 @@ fn comprehension(xs: List[string]) -> List[usize]:
 >   exit sub 0 drops [$0]
 >   storage sub 0: $2 slot, $28 slot
 >   summary kept [$0]
+    #               ^^^^^^^ wat

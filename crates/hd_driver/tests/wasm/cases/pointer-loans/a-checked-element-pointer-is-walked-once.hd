@@ -20,10 +20,12 @@ fn lend(c: *mut Cell, other: *mut Cell) -> void:
 
 @inline(.Never)
 fn alive_at(cells: &List[List[*mut Cell]], x: usize, y: usize) -> bool:
+    # subject
     cells[y][x].alive
 
 @inline(.Never)
 fn flag_at(cells: &List[List[Cell]], x: usize, y: usize) -> bool:
+    # subject
     cells[y][x].alive
 
 pub fn main() -> void $ Console:

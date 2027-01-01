@@ -15,4 +15,5 @@ pub trait Vault:
 
 pub fn main() -> void $ Vault:
     let m: Map[string, i32] = {"a": +1}
+    # subject
     _ := $.use(Vault).keep(m)

@@ -18,6 +18,7 @@ struct Outer:
     tag: string
 
 fn element(items: &mut List[Item], i: usize) -> void:
+    # subject: wat
     previous := items[i]
 > app/main/element
 >   local $0 items: &mut List[Item] [param read]
@@ -72,6 +73,7 @@ fn element(items: &mut List[Item], i: usize) -> void:
 >   %35 = LoanEnd [%33] : ()
 >   %36 = Store [$2] %34 : ()
 >   %96 = Block - : ()
+    # subject: wat
     items[i] = Item { ...previous, r: previous.r + 1 }
 >   %37 = Read copy [$1] : usize
 >   %38 = Read borrow [$2] : Item
@@ -133,6 +135,7 @@ fn element(items: &mut List[Item], i: usize) -> void:
 >   summary kept [] writes
 
 fn through_reference(p: &mut Item) -> void:
+    # subject: wat
     *p = Item { ...*p, r: p.r + 1 }
 > app/main/through_reference
 >   local $0 p: &mut Item [param read]
@@ -144,6 +147,7 @@ fn through_reference(p: &mut Item) -> void:
 >   summary kept [$0] writes
 
 fn field(o: &mut Outer) -> void:
+    # subject: wat
     o.item = Item { ...o.item, r: o.item.r + 1 }
 > app/main/field
 >   local $0 o: &mut Outer [param read]
@@ -269,6 +273,7 @@ fn local_part() -> usize:
 >   %106 = NewStruct [%105 "t"] : Outer
 >   %107 = Store [$4] %106 : ()
 >   %130 = Block %127 : usize
+    # subject: wat
     o.item = Item { ...o.item, r: o.item.r + 1 }
 >   %108 = Read borrow [$4 .item] : Item
 >   %109 = Read move [$4 .item .batches] : *List[i64]
@@ -297,6 +302,7 @@ fn local_part() -> usize:
 >   summary kept [] writes
 
 fn replaced(p: &mut Item) -> void:
+    # subject: wat
     *p = Item { ...*p, batches: box([1]) }
 > app/main/replaced
 >   local $0 p: &mut Item [param read]
@@ -400,6 +406,7 @@ fn replaced(p: &mut Item) -> void:
 >   summary kept [$0] writes
 
 fn used_after(items: &mut List[Item], i: usize) -> usize:
+    # subject: wat
     previous := items[i]
 > app/main/used_after
 >   local $0 items: &mut List[Item] [param read]
@@ -455,6 +462,7 @@ fn used_after(items: &mut List[Item], i: usize) -> usize:
 >   %36 = LoanEnd [%33] : ()
 >   %37 = Store [$2] %34 : ()
 >   %96 = Block %95 : usize
+    # subject: wat
     items[i] = Item { ...previous, r: 1 }
 >   %38 = Read copy [$1] : usize
 >   %39 = Read borrow [$2] : Item
@@ -655,6 +663,7 @@ fn grow(items: &mut List[Item], i: usize) -> usize:
     +7
 
 fn call_between(items: &mut List[Item], i: usize) -> void:
+    # subject: wat
     items[i] = Item { ...items[i], r: grow(items, i) }
 > app/main/call_between
 >   local $0 items: &mut List[Item] [param read]

@@ -190,6 +190,7 @@ impl Parser:
 >   summary kept [] writes recursive
 
 fn length_after_loan(text: string) -> Result[*i32, string]:
+    # subject: wat
     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
 > app/main/length_after_loan
 >   local $0 text: string [param read]
@@ -233,10 +234,12 @@ fn length_after_loan(text: string) -> Result[*i32, string]:
 >   %25 = Block - : never
 >   %26 = SwitchTag %18 [#0 %21 %25] : *i32
 >   %27 = Store [$2] %26 : ()
+    # subject: wat
     parser.whitespace()
 >   %28 = Ref mut local frame [$1] : &mut Parser
 >   %29 = Call app/main/impl Parser.whitespace[] (%28) : ()
 >   %30 = LoanEnd [%28] : ()
+    # subject: wat
     if parser.at != parser.chars.len():
 >   %31 = Read copy [$1 .at] : usize
 >   %32 = Read copy [$1 .chars .len] : usize
@@ -292,6 +295,7 @@ fn length_across_write(text: string) -> usize:
 >   %73 = If %70 [%72 -] : ()
 >   %74 = Release %75 Exit local $0 #2 : ()
 >   %75 = Block %68 : usize
+    # subject: wat
     chars := parser.chars.clone()
 >   %17 = Ref local frame [$1 .chars] : &List[char]
 >   %18 = Read borrow [%17] : &List[char]
@@ -342,6 +346,7 @@ fn length_across_write(text: string) -> usize:
 >   %62 = Block - : ()
 >   %63 = Scope %62 [] : ()
 >   %64 = Drop [$1] : ()
+    # subject: wat
     chars.len()
 >   %65 = Read copy [$2 .len] : usize
 >   %66 = Break L0 %65 : never

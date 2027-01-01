@@ -2,6 +2,8 @@
 # Moves took every counted part of a value but one before its drop in the
 # same block, so the drop is that part's (`Drop [%n .a] last`). With two
 # parts left, or a move in another block, it stays the whole value's.
+# expected: `field`, `deep` and the two arms of `payload` drop the one counted
+# part that they did not take; `two` drops the whole value.
 struct Pair:
     n: i32
     a: string
@@ -33,11 +35,15 @@ fn three(k: i32) -> Three:
 fn shape(k: i32) -> Shape:
     if k == 0: Shape.Both("x$k", k, "y$k") else if k == 1: Shape.One("z$k") else: Shape.Empty
 
-# subject
+# subject: own
 fn each(k: i32) -> string:
+    # subject: wat
     field := pair(k).b
+    # subject: wat
     deep := nest(k).left.a
+    # subject: wat
     two := three(k).b
+    # subject: wat
     payload := match shape(k):
         .Both(a, _, _) => a
         .One(a) => a

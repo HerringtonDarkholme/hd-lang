@@ -11,6 +11,7 @@ struct Note:
     text: string
 
 fn change!(n: *mut Note) -> usize:
+    # subject: wat
     n.text = "m"
 > std/rt_tests.stage_case/change
 >   release string (overwritten)
@@ -34,6 +35,7 @@ pub fn main!() -> void $ Console:
 >   release counted reference (last use)
 > std/rt_tests.stage_case/main
 >   retain counted reference (stored)
+    # subject: wat
     let (a, _) = join!(change(n), other())
 >   release counted reference (last use)
 >   release Suspend[usize] (last use)

@@ -45,6 +45,7 @@ impl[T < Copy & Ord] Queue[T]:
         let parent = start
 >   %3 = Read copy [$1] : usize
 >   %4 = Store [$4] %3 : ()
+        # subject: wat
         while parent < size / 2:
 >   %5 = Read copy [$4] : usize
 >   %6 = Read copy [$3] : usize

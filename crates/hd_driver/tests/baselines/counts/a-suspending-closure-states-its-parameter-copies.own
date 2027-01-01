@@ -52,6 +52,7 @@ fn make() -> (fn!(string) -> usize $ Clock):
 >   %60 = Scope %59 [] : Duration
 >   %61 = Await std/time/sleep[] (%60) : ()
 >   %62 = Release %61 Operation child #2 : ()
+        # subject: wat
         text.len()
 >   %63 = Read borrow [$0] : string
 >   %64 = Call std/core/bytes_len[] (%63) : usize

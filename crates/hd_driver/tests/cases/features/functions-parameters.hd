@@ -14,12 +14,15 @@ fn bumped(mut t: Tagged, s: string) -> Tagged:
     t
 
 fn bump_only(mut t: Tagged, s: string) -> usize:
+    # subject: wat
     t.tags.push(s)
     t.tags.len()
 
 fn last_use(t: Tagged, s: string) -> Tagged:
+    # subject: wat
     bumped(t, s)
 
 fn kept_after(t: Tagged, s: string) -> usize:
+    # subject: wat
     u := bumped(t.clone(), s)
     u.tags.len() + t.tags.len()

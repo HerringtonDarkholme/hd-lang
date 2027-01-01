@@ -23,13 +23,18 @@ fn fwd['a](value: &'a string) -> &'a string:
     value
 
 fn through_call(p: *mut Slots, alias: *mut Slots) -> string:
+    # subject: wat
     r := keep(p.get_ref().expect("slot"))
+    # subject: wat
     alias.push()
+    # subject: wat
     *r
 
 fn through_inline(p: *mut Slots, alias: *mut Slots) -> string:
+    # subject: wat
     r := fwd(p.get_ref().expect("slot"))
     alias.push()
+    # subject: wat
     *r
 
 pub fn main() -> void $ Console:

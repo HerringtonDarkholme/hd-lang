@@ -9,10 +9,13 @@ trait Work:
     fn later!(&self) -> i32 $ Tag
 
 fn ordinary(work: &dyn Work) -> i32 $ Tag:
+    # subject: wat
     work.run()
 
 fn cold(work: &dyn Work) -> Suspend[i32] $ Tag:
+    # subject: wat
     work.later()
 
 fn awaited!(work: &dyn Work) -> i32 $ Tag:
     work.later!()
+    #^^^ wat

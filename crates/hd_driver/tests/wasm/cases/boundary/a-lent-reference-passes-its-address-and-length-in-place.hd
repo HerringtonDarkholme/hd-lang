@@ -7,6 +7,9 @@
 # parameter: a list's address and length, or a number's address, as a C
 # provider's is. Nothing is encoded into the exchange buffer, and a `&mut`
 # one is lent in place: no copy precedes the call.
+# expected: each helper passes the address and the length, or the address
+# alone, to the import and writes no exchange buffer; no list is copied before
+# the call.
 
 @host
 pub trait Lend:
@@ -19,7 +22,10 @@ pub fn main() -> void $ Lend + Console:
     let words: List[u32] = [1, 2]
     let mut into: List[i32] = [3]
     let big: i64 = 4
+    # subject
     n := lend.total(&words)
+    # subject
     lend.fill(&mut into)
+    # subject
     m := lend.read(&big)
     println("${n} ${into.len()} ${m}")

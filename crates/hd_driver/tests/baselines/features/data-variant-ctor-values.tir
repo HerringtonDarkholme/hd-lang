@@ -48,6 +48,7 @@ fn wrap_all(errors: List[FsError]) -> List[SyncError]:
 >   %30 = Loop %29 - : ()
 >   %31 = Read move [$1] : List[SyncError]
 >   %32 = Block %31 : List[SyncError]
+    #                   ^^^^^^^^^^^^^^^ wat
 
 fn wrap_with(errors: List[FsError], wrap: fn(FsError) -> SyncError) -> List[SyncError]:
     [for e in errors => wrap(e)]
@@ -87,8 +88,10 @@ fn wrap_with(errors: List[FsError], wrap: fn(FsError) -> SyncError) -> List[Sync
 >   %31 = Loop %30 - : ()
 >   %32 = Read move [$2] : List[SyncError]
 >   %33 = Block %32 : List[SyncError]
+    #                   ^^^^^^^ wat
 
 fn as_value(errors: List[FsError]) -> List[SyncError]:
+    # subject: wat
     wrap_with(errors, SyncError.Fs)
 > app/main/as_value
 >   local $0 errors: List[FsError] [param read]
@@ -102,6 +105,7 @@ fn as_value(errors: List[FsError]) -> List[SyncError]:
 >   %6 = Block %5 : List[SyncError]
 
 fn named(p: string) -> SyncError:
+    # subject: wat
     SyncError.Retry(error=FsError.NotFound(p), attempt=1)
 > app/main/named
 >   local $0 p: string [param read]

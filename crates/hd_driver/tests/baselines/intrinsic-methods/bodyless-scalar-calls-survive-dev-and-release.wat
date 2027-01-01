@@ -2,23 +2,9 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "assert_equal[i64]" (func $"assert_equal[i64]" (param i64 i64 i32 i32)))
-  (import "fixture" "assert_equal[f64?]" (func $"assert_equal[f64?]" (param i32 f64 i32 f64 i32 i32)))
-  (import "fixture" "impl f64.from_bits" (func $"impl f64.from_bits" (param i64) (result f64)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i64]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "push_in_room[i64]" (func $"push_in_room[i64]" (param i32 i64)))
-  (import "fixture" "scalar_sort" (func $scalar_sort (param i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[u64, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[u64, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[i64]]" (func $"release_value[List[i64]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $integer_min (param $left i64) (param $right i64) (result i64)
-    ;; 24 |     min(left, right)
-    local.get $left
-    local.get $right
-    call $"min[i64]"
-  )
   (func $"min[i64]" (param $left i64) (param $right i64) (result i64) (local $t0 i32)
     ;; (no span)
     global.get $stack
@@ -47,11 +33,11 @@
     local.get $t0
     local.get $right
     i64.store $heap offset=8
-    ;; 12 |     match left.cmp(&right):
+    ;; 15 |     match left.cmp(&right):
     local.get $t0
     i64.load $heap offset=24
     local.set $left
-    ;; 13 |         .Greater => right
+    ;; 16 |         .Greater => right
     local.get $t0
     i64.load $heap offset=8
     local.set $right
@@ -64,11 +50,11 @@
     local.get $right
     i64.lt_s
     i32.sub
-    ;; 12 |     match left.cmp(&right):
+    ;; 15 |     match left.cmp(&right):
     i32.const 2
     i32.eq
     if
-    ;; 14 |         _ => left
+    ;; 17 |         _ => left
       local.get $t0
       i64.load $heap offset=8
     ;; (no span)
@@ -81,297 +67,6 @@
     local.get $left
     local.get $t0
     i32.const 32
-    i32.add
-    global.set $stack
-  )
-  (func $main (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t1 i64) (local $nan f64) (local $t5 f64)
-    ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 48
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 48
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    i64.const -4
-    i64.const 3
-    call $integer_min
-    local.tee $t1
-    i64.const -4
-    drop
-    drop
-    i32.const 16 ;; &""
-    i32.const 0
-    local.set $t2
-    local.set $t3
-    local.get $t1
-    i64.const -4
-    local.get $t3
-    local.get $t2
-    call $"assert_equal[i64]"
-    ;; 34 |     assert_equal(float_min(4.0, -3.0), .Some(-3.0))
-    f64.const 0x1p+2
-    f64.const -0x1.8p+1
-    call $float_min
-    local.set $nan
-    local.tee $t2
-    local.get $nan
-    i32.const 1
-    f64.const -0x1.8p+1
-    drop
-    drop
-    drop
-    drop
-    i32.const 16 ;; &""
-    i32.const 0
-    local.set $t3
-    local.set $t4
-    local.get $t2
-    local.get $nan
-    i32.const 1
-    f64.const -0x1.8p+1
-    local.get $t4
-    local.get $t3
-    call $"assert_equal[f64?]"
-    ;; 35 |     assert_equal(float_min(-0.0, 0.0), .Some(-0.0))
-    f64.const -0x0p+0
-    f64.const 0x0p+0
-    call $float_min
-    local.set $nan
-    local.tee $t3
-    local.get $nan
-    i32.const 1
-    f64.const -0x0p+0
-    drop
-    drop
-    drop
-    drop
-    i32.const 16 ;; &""
-    i32.const 0
-    local.set $t4
-    local.set $t2
-    local.get $t3
-    local.get $nan
-    i32.const 1
-    f64.const -0x0p+0
-    local.get $t2
-    local.get $t4
-    call $"assert_equal[f64?]"
-    ;; 36 |     nan := f64::from_bits(0x7ff8000000000001)
-    i64.const 9221120237041090561
-    call $"impl f64.from_bits"
-    local.tee $nan
-    ;; 37 |     assert_equal(float_min(nan, 1.0), .None)
-    f64.const 0x1p+0
-    call $float_min
-    local.set $t5
-    local.tee $t4
-    local.get $t5
-    i32.const 0
-    f64.const 0x0p+0
-    drop
-    drop
-    drop
-    drop
-    i32.const 16 ;; &""
-    i32.const 0
-    local.set $t2
-    local.set $t3
-    local.get $t4
-    local.get $t5
-    i32.const 0
-    f64.const 0x0p+0
-    local.get $t3
-    local.get $t2
-    call $"assert_equal[f64?]"
-    ;; 38 |     assert_equal(float_min(1.0, nan), .None)
-    f64.const 0x1p+0
-    local.get $nan
-    call $float_min
-    local.set $t5
-    local.tee $t2
-    local.get $t5
-    i32.const 0
-    f64.const 0x0p+0
-    drop
-    drop
-    drop
-    drop
-    i32.const 16 ;; &""
-    i32.const 0
-    local.set $t3
-    local.set $t4
-    local.get $t2
-    local.get $t5
-    i32.const 0
-    f64.const 0x0p+0
-    local.get $t4
-    local.get $t3
-    call $"assert_equal[f64?]"
-    ;; 39 |     assert_equal(float_min(nan, nan), .None)
-    local.get $nan
-    local.get $nan
-    call $float_min
-    local.set $nan
-    local.tee $t3
-    local.get $nan
-    i32.const 0
-    f64.const 0x0p+0
-    drop
-    drop
-    drop
-    drop
-    i32.const 16 ;; &""
-    i32.const 0
-    local.set $t4
-    local.set $t2
-    local.get $t3
-    local.get $nan
-    i32.const 0
-    f64.const 0x0p+0
-    local.get $t2
-    local.get $t4
-    call $"assert_equal[f64?]"
-    ;; 40 |     let mut values: List[i64] = [3, -4, 1]
-    i32.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i64]"
-    local.set $t4
-    local.set $t2
-    local.set $t3
-    ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    ;; 40 |     let mut values: List[i64] = [3, -4, 1]
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=32
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=36
-    local.get $t0
-    local.get $t4
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 32
-    i32.add
-    i64.const 3
-    call $"push_in_room[i64]"
-    local.get $t0
-    i32.const 32
-    i32.add
-    i64.const -4
-    call $"push_in_room[i64]"
-    local.get $t0
-    i32.const 32
-    i32.add
-    i64.const 1
-    call $"push_in_room[i64]"
-    local.get $t0
-    i32.load $heap offset=32
-    local.set $t4
-    local.get $t0
-    i32.load $heap offset=36
-    local.set $t2
-    local.get $t0
-    i32.load $heap offset=40
-    local.set $t3
-    ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    ;; 40 |     let mut values: List[i64] = [3, -4, 1]
-    local.get $t0
-    local.get $t4
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=16
-    ;; 41 |     scalar_sort(&mut values)
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $scalar_sort
-    ;; 42 |     assert_equal(values[0], -4i64)
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[u64, usize]"
-    i64.load $heap
-    local.tee $t1
-    i64.const -4
-    drop
-    drop
-    i32.const 16 ;; &""
-    i32.const 0
-    local.set $t3
-    local.set $t2
-    local.get $t1
-    i64.const -4
-    local.get $t2
-    local.get $t3
-    call $"assert_equal[i64]"
-    ;; 43 |     assert_equal(values[1], 1i64)
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 1
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[u64, usize]"
-    i64.load $heap
-    local.tee $t1
-    i64.const 1
-    drop
-    drop
-    i32.const 16 ;; &""
-    i32.const 0
-    local.set $t3
-    local.set $t2
-    local.get $t1
-    i64.const 1
-    local.get $t2
-    local.get $t3
-    call $"assert_equal[i64]"
-    ;; 44 |     assert_equal(values[2], 3i64)
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 2
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[u64, usize]"
-    i64.load $heap
-    local.tee $t1
-    i64.const 3
-    drop
-    drop
-    i32.const 16 ;; &""
-    i32.const 0
-    local.set $t3
-    local.set $t2
-    local.get $t1
-    i64.const 3
-    local.get $t2
-    local.get $t3
-    call $"assert_equal[i64]"
-    ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
-    i32.const 1
-    if
-      local.get $t0
-      i32.const 8
-      i32.add
-      call $"release_value[List[i64]]"
-    end
-    local.get $t0
-    i32.const 48
     i32.add
     global.set $stack
   )
@@ -403,11 +98,11 @@
     local.get $t0
     local.get $right
     f64.store $heap offset=24
-    ;; 18 |     match left.partial_cmp(&right):
+    ;; 22 |     match left.partial_cmp(&right):
     local.get $t0
     f64.load $heap offset=8
     local.set $left
-    ;; 19 |         .Some(.Greater) => .Some(right)
+    ;; 23 |         .Some(.Greater) => .Some(right)
     local.get $t0
     f64.load $heap offset=24
     local.set $right
@@ -430,19 +125,19 @@
     i32.and
     select
     local.tee $t1
-    ;; 18 |     match left.partial_cmp(&right):
+    ;; 22 |     match left.partial_cmp(&right):
     i32.const 2
     i32.lt_u
     if
     ;; (no span)
       i32.const 1
       local.set $t1
-    ;; 20 |         .Some(_) => .Some(left)
+    ;; 24 |         .Some(_) => .Some(left)
       local.get $t0
       f64.load $heap offset=8
     ;; (no span)
       local.set $left
-    ;; 18 |     match left.partial_cmp(&right):
+    ;; 22 |     match left.partial_cmp(&right):
     else
       local.get $t1
       i32.const 3
@@ -451,7 +146,7 @@
     ;; (no span)
         i32.const 1
         local.set $t1
-    ;; 19 |         .Some(.Greater) => .Some(right)
+    ;; 23 |         .Some(.Greater) => .Some(right)
         local.get $t0
         f64.load $heap offset=24
     ;; (no span)
@@ -470,14 +165,8 @@
     i32.add
     global.set $stack
   )
-  (func $float_min (param $left f64) (param $right f64) (result i32 f64)
-    ;; 27 |     min_partial(left, right)
-    local.get $left
-    local.get $right
-    call $"min_partial[f64]"
-  )
   (func $scalar_sort#1 (param $env i32) (param $left i32) (param $right i32) (param $ctx i32) (result i32) (local $t0 i64) (local $t1 i64)
-    ;; 30 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
+    ;; 35 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
     local.get $left
     i64.load $heap
     local.tee $t0
@@ -495,24 +184,9 @@
 )
 == @build: release
 (module
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "check_equal[f64?]" (func $"check_equal[f64?]" (param i32 f64 i32 f64 i32 i32)))
-  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (func $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (param i32 i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
-  (func $integer_min (param $left i64) (param $right i64) (result i64)
-    ;; 24 |     min(left, right)
-    local.get $left
-    local.get $right
-    return_call $"min[i64]"
-  )
   (func $"min[i64]" (param $left i64) (param $right i64) (result i64)
-    ;; 13 |         .Greater => right
+    ;; 16 |         .Greater => right
     local.get $right
     local.get $left
     local.get $right
@@ -521,218 +195,8 @@
     ;; (no span)
     select
   )
-  (func $main (local $t0 i32) (local $t1 i32) (local $actual'2 i64) (local $actual'1 i64) (local $actual.1 f64)
-    ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    i64.const -4
-    i64.const 3
-    call $"min[i64]"
-    local.tee $actual'1
-    local.set $actual'2
-    local.get $actual'1
-    i64.const -4
-    i64.ne
-    if
-      local.get $actual'2
-      i64.const -4
-      i32.const 16 ;; &""
-      i32.const 0
-      i32.const 2
-      call_indirect $table0 (param i64 i64 i32 i32)
-      unreachable
-    ;; 34 |     assert_equal(float_min(4.0, -3.0), .Some(-3.0))
-    end
-    f64.const 0x1p+2
-    f64.const -0x1.8p+1
-    call $"min_partial[f64]"
-    i32.const 1
-    f64.const -0x1.8p+1
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[f64?]"
-    ;; 35 |     assert_equal(float_min(-0.0, 0.0), .Some(-0.0))
-    f64.const -0x0p+0
-    f64.const 0x0p+0
-    call $"min_partial[f64]"
-    i32.const 1
-    f64.const -0x0p+0
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[f64?]"
-    ;; 36 |     nan := f64::from_bits(0x7ff8000000000001)
-    i64.const 9221120237041090561
-    f64.reinterpret_i64
-    local.tee $actual.1
-    ;; 37 |     assert_equal(float_min(nan, 1.0), .None)
-    f64.const 0x1p+0
-    call $"min_partial[f64]"
-    i32.const 0
-    f64.const 0x0p+0
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[f64?]"
-    ;; 38 |     assert_equal(float_min(1.0, nan), .None)
-    f64.const 0x1p+0
-    local.get $actual.1
-    call $"min_partial[f64]"
-    i32.const 0
-    f64.const 0x0p+0
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[f64?]"
-    ;; 39 |     assert_equal(float_min(nan, nan), .None)
-    local.get $actual.1
-    local.get $actual.1
-    call $"min_partial[f64]"
-    i32.const 0
-    f64.const 0x0p+0
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[f64?]"
-    ;; 40 |     let mut values: List[i64] = [3, -4, 1]
-    i32.const 32
-    call $alloc
-    local.tee $t1
-    i32.const 1
-    i32.store $heap
-    local.get $t1
-    i32.const 0
-    i32.store $heap offset=4
-    local.get $t1
-    i32.const 8
-    i32.add
-    local.tee $t1
-    i64.const 3
-    i64.store $heap
-    local.get $t1
-    i64.const -4
-    i64.store $heap offset=8
-    local.get $t1
-    i64.const 1
-    i64.store $heap offset=16
-    ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    ;; 40 |     let mut values: List[i64] = [3, -4, 1]
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 3
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 3
-    i32.store $heap offset=16
-    ;; 41 |     scalar_sort(&mut values)
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 3
-    call $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]"
-    ;; 42 |     assert_equal(values[0], -4i64)
-    local.get $t0
-    i32.load $heap offset=16
-    i32.const 0
-    i32.le_u
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    i64.load $heap
-    local.tee $actual'1
-    local.set $actual'2
-    local.get $actual'1
-    i64.const -4
-    i64.ne
-    if
-      local.get $actual'2
-      i64.const -4
-      i32.const 16 ;; &""
-      i32.const 0
-      i32.const 2
-      call_indirect $table0 (param i64 i64 i32 i32)
-      unreachable
-    end
-    ;; 43 |     assert_equal(values[1], 1i64)
-    local.get $t0
-    i32.load $heap offset=16
-    i32.const 1
-    i32.le_u
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    i64.load $heap offset=8
-    local.tee $actual'1
-    local.set $actual'2
-    local.get $actual'1
-    i64.const 1
-    i64.ne
-    if
-      local.get $actual'2
-      i64.const 1
-      i32.const 16 ;; &""
-      i32.const 0
-      i32.const 2
-      call_indirect $table0 (param i64 i64 i32 i32)
-      unreachable
-    end
-    ;; 44 |     assert_equal(values[2], 3i64)
-    local.get $t0
-    i32.load $heap offset=16
-    i32.const 2
-    i32.le_u
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    i64.load $heap offset=16
-    local.tee $actual'1
-    local.set $actual'2
-    local.get $actual'1
-    i64.const 3
-    i64.ne
-    if
-      local.get $actual'2
-      i64.const 3
-      i32.const 16 ;; &""
-      i32.const 0
-      i32.const 2
-      call_indirect $table0 (param i64 i64 i32 i32)
-      unreachable
-    ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"impl[T] Drop for Buffer[T].drop[i64]"
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
-  )
   (func $"min_partial[f64]" (param $left f64) (param $right f64) (result i32 f64) (local $t0 i32)
-    ;; 19 |         .Some(.Greater) => .Some(right)
+    ;; 23 |         .Some(.Greater) => .Some(right)
     local.get $left
     local.get $left
     f64.eq
@@ -761,14 +225,8 @@
     local.get $t0
     local.get $right
   )
-  (func $float_min (param $left f64) (param $right f64) (result i32 f64)
-    ;; 27 |     min_partial(left, right)
-    local.get $left
-    local.get $right
-    return_call $"min_partial[f64]"
-  )
   (func $scalar_sort#1 (param $env i32) (param $left i32) (param $right i32) (param $ctx i32) (result i32) (local $t0 i64) (local $t1 i64)
-    ;; 30 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
+    ;; 35 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
     local.get $left
     i64.load $heap
     local.tee $t0

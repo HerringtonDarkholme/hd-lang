@@ -13,11 +13,13 @@ struct Holder:
     store: *dyn Store
 
 fn keep() -> *dyn Store $ Store:
+    # subject: wat
     $.use(Store)
 > app/main/keep
 >   retain app.main.Store (stored)
 
 fn holder() -> Holder $ Store:
+    # subject: wat
     Holder { store: $.use(Store) }
 > app/main/holder
 >   retain app.main.Store (stored)
@@ -34,6 +36,7 @@ fn fetch!() -> usize $ Store:
 >   release counted reference (last use)
 > app/main/fetch
 >   retain counted reference (stored)
+    # subject: wat
     $.use(Store).get().len()
 >   release string (last use)
 

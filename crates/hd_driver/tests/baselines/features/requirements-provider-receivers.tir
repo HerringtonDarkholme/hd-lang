@@ -53,6 +53,7 @@ fn count(n: i64) -> void $ Meter:
 >   %28 = Block - : ()
 >   %29 = Loop %28 - : ()
 >   %30 = Block - : ()
+        # subject: wat
         $.use(Meter).record(i)
 >   %8 = ProviderGet Meter : Meter
 >   %9 = Coerce %8 [ProviderAsRef -] : &mut dyn Meter
@@ -89,6 +90,7 @@ fn count_later!(n: i64, wait: Suspend[void]) -> void $ Meter:
 >   %30 = Block - : ()
 >   %31 = Loop %30 - : ()
 >   %32 = Block - : ()
+        # subject: wat
         $.use(Meter).record(i)
 >   %8 = ProviderGet Meter : Meter
 >   %9 = Coerce %8 [ProviderAsRef -] : &mut dyn Meter

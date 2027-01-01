@@ -17,18 +17,22 @@ fn double(x: i32) -> i32:
 
 @inline(.Never)
 fn named() -> Handler:
+    # subject: wat
     Handler { run: double, maybe: .None }
 
 @inline(.Never)
 fn capturing(k: i32) -> Handler:
+    # subject: wat
     Handler { run: fn(x: i32) -> i32: x + k, maybe: .Some(double) }
 
 @inline(.Never)
 fn call_field(h: &Handler, x: i32) -> i32:
+    # subject: wat
     (h.run)(x)
 
 @inline(.Never)
 fn call_local(f: fn(i32) -> i32, x: i32) -> i32:
+    # subject: wat
     f(x)
 
 pub fn main() -> void $ Console:

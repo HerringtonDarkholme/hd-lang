@@ -3,18 +3,23 @@
 # `ps` is a use of `q`: `q` lives in a slot of the frame, and its `Drop`
 # follows the last read of `ps[0]`. `d` read `p` through the old slot, so `p`
 # lives until `d`'s last use. The slot takes no count, and neither does `&q`.
+# expected: `ps[0] = &q` stores the address of `q`'s slot and counts nothing;
+# `p` and `q` are dropped after the last line reads them.
 struct P:
     name: string
 
 fn make(n: i32) -> P:
     P { name: "n${n}" }
 
-# subject
+# subject: own
 fn replaced(k: i32) -> usize:
     p := make(k)
     q := make(k + 1)
+    # subject: wat
     let mut ps = [&p]
     d := &ps[0].name
+    # subject: wat
     ps[0] = &q
     junk := "j${k}"
+    # subject: wat
     d.len() + ps[0].name.len() + junk.len()

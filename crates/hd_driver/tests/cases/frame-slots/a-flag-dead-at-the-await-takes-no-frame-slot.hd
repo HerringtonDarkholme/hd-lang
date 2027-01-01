@@ -19,12 +19,16 @@ impl Drop for Item:
     fn drop(&mut self) -> void:
         self.name = "dropped"
 
-# subject
+# subject: own
 fn wait!(kept: Item, bag: *mut List[Item], ready: bool, early: bool) -> void $ Clock:
     if ready:
+        # subject: wat
         item := Item { name: "x" }
         if early:
+            # subject: wat
             bag.push(item)
+    # subject: wat
     sleep!(ms(1))
     if early:
+        # subject: wat
         bag.push(kept)

@@ -8,17 +8,20 @@ use std.meta.inline
 @inline(.Never)
 fn target(a: string, b: string) -> usize:
     let t = a
+    # subject: wat
     t += "x"
     t.len() + a.len() + b.len()
 
 @inline(.Never)
 fn only_copy(a: string) -> usize:
     let t = a
+    # subject: wat
     t += "x"
     t.len()
 
 @inline(.Never)
 fn list_copy(a: List[usize]) -> usize:
+    # subject: wat
     let mut t = a.clone()
     t.push(3)
     t.len() + a.len()
@@ -27,11 +30,13 @@ fn list_copy(a: List[usize]) -> usize:
 fn early_copy(a: string) -> usize:
     let t = a
     n := a.len()
+    # subject: wat
     t += "x"
     n + t.len()
 
 @inline(.Never)
 fn early_list_copy(a: List[usize]) -> usize:
+    # subject: wat
     let mut t = a.clone()
     n := a.len()
     t.push(3)
@@ -43,6 +48,7 @@ enum Answer:
 
 @inline(.Never)
 fn take_payload(answer: Answer) -> string:
+    # subject: wat
     match answer:
         .Good(value) => value
         .Bad => "no answer"

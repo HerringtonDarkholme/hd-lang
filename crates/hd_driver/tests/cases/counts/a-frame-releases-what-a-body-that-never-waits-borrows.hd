@@ -10,6 +10,7 @@ struct Note:
     text: string
 
 fn change!(n: *mut Note) -> usize:
+    # subject: wat
     n.text = "m"
     n.text.len()
 
@@ -18,5 +19,6 @@ fn other!() -> usize:
 
 pub fn main!() -> void $ Console:
     n := box::[Note](Note { text: "n" })
+    # subject: wat
     let (a, _) = join!(change(n), other())
     println("$a")

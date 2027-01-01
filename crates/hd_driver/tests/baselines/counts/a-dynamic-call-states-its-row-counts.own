@@ -10,6 +10,7 @@ trait Work:
     fn later!(&self) -> i32 $ Tag
 
 fn ordinary(work: &dyn Work) -> i32 $ Tag:
+    # subject: wat
     work.run()
 > app/main/ordinary
 >   local $0 work: &dyn Work [param read]
@@ -21,6 +22,7 @@ fn ordinary(work: &dyn Work) -> i32 $ Tag:
 >   summary kept [] writes
 
 fn cold(work: &dyn Work) -> Suspend[i32] $ Tag:
+    # subject: wat
     work.later()
 > app/main/cold
 >   local $0 work: &dyn Work [param read]
@@ -60,3 +62,4 @@ fn awaited!(work: &dyn Work) -> i32 $ Tag:
 >   summary none
 >   cancel %10 releases [%2147483648 %4294967295]
 >   cancel %15 releases [%4 %19]
+    #^^^ wat

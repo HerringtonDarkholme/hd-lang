@@ -18,7 +18,9 @@ struct Outer:
     tag: string
 
 fn element(items: &mut List[Item], i: usize) -> void:
+    # subject: wat
     previous := items[i]
+    # subject: wat
     items[i] = Item { ...previous, r: previous.r + 1 }
 > app/main/element
 >   retain *List[i64] (stored)
@@ -26,9 +28,11 @@ fn element(items: &mut List[Item], i: usize) -> void:
 >   release app.main.Item [batches, depots] (last use)
 
 fn through_reference(p: &mut Item) -> void:
+    # subject: wat
     *p = Item { ...*p, r: p.r + 1 }
 
 fn field(o: &mut Outer) -> void:
+    # subject: wat
     o.item = Item { ...o.item, r: o.item.r + 1 }
 
 fn local_part() -> usize:
@@ -36,20 +40,24 @@ fn local_part() -> usize:
 > app/main/local_part
 >   release Map[string, i64] (last use)
 >   release List[i64] (last use)
+    # subject: wat
     o.item = Item { ...o.item, r: o.item.r + 1 }
     o.item.r + o.item.batches.len()
 >   release app.main.Outer [item.batches, item.depots, tag.0] (last use)
 
 fn replaced(p: &mut Item) -> void:
+    # subject: wat
     *p = Item { ...*p, batches: box([1]) }
 > app/main/replaced
 >   retain *Map[string, i64] (stored)
 >   release app.main.Item [batches, depots] (overwritten)
 
 fn used_after(items: &mut List[Item], i: usize) -> usize:
+    # subject: wat
     previous := items[i]
 > app/main/used_after
 >   retain app.main.Item [batches, depots] (stored)
+    # subject: wat
     items[i] = Item { ...previous, r: 1 }
 >   release app.main.Item [batches, depots] (last use)
     previous.r
@@ -61,6 +69,7 @@ fn grow(items: &mut List[Item], i: usize) -> usize:
     +7
 
 fn call_between(items: &mut List[Item], i: usize) -> void:
+    # subject: wat
     items[i] = Item { ...items[i], r: grow(items, i) }
 > app/main/call_between
 >   retain *List[i64] (stored)

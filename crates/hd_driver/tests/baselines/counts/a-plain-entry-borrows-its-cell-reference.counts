@@ -20,9 +20,11 @@ fn helper!() -> string:
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
+    # subject: wat
     let mut sink = Sink { text: "" }
     sink() = "helper"
 >   release string (overwritten)
+    # subject: wat
     text_of(&sink)
 
 @inline(.Never)
@@ -32,9 +34,11 @@ fn text_of(sink: &Sink) -> string:
 >   retain string (stored)
 
 pub fn main!() -> void $ Console:
+    # subject: wat
     let mut sink = Sink { text: "" }
 > app/main/main
 >   release Suspend[string] (last use)
+    # subject: wat
     sink() = "kept"
 >   release string (overwritten)
     println(sink.text)

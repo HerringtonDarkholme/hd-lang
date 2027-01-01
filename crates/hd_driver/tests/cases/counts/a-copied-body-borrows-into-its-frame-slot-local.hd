@@ -4,6 +4,8 @@
 # borrows the caller's value whether it is copied or called (#3143): the
 # copy's result is a scalar read through the reference, no alias of it.
 # A write of the counted field through the reference still owns.
+# expected: neither `copied` nor `called` counts `text`; `replaced`, which
+# writes the field through the reference, does.
 use std.cli.{Args, args}
 use std.meta.inline
 
@@ -40,10 +42,13 @@ pub fn main() -> void $ Console + Args:
     text := "b" + "eta"
     let total: i64 = 0
     for _ in 0..rounds:
+        # subject: wat
         total += copied(text)
     for _ in 0..rounds:
+        # subject: wat
         total += called(text)
     let length: usize = 0
     for _ in 0..rounds:
+        # subject: wat
         length += replaced(text)
     println("$total $length ${text.len()}")

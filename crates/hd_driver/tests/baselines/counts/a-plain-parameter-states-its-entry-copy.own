@@ -57,6 +57,7 @@ fn word(i: i32) -> string:
 > app/main/same
 >   local $0 value: T [param read]
 >   %0 = Retain %3 Entry local $0 #0 : ()
+# subject: wat
 fn same[T](value: T) -> T:
     value
 >   %1 = Read move [$0] : T
@@ -71,6 +72,7 @@ fn same[T](value: T) -> T:
 >   %0 = Retain %4 Entry local $0 #0 : ()
 >   %1 = Retain %8 Entry local $0 #0 : ()
 fn keep[T < 'static & Copy](value: T) -> fn() -> T:
+    # subject: wat
     fn() -> T: value
 >   %2 = Read move [$0] : T
 >   %3 = Intrinsic Empty [] : ()
@@ -85,6 +87,7 @@ fn keep[T < 'static & Copy](value: T) -> fn() -> T:
 
 @cold
 fn make() -> fn(string) -> string:
+    # subject: wat
     fn(value: string) -> string: value
 > app/main/make
 >   local $0 value: string [param read]
@@ -99,6 +102,7 @@ fn make() -> fn(string) -> string:
 
 @cold
 fn read(value: &string) -> usize:
+    # subject: wat
     value.len()
 > app/main/read
 >   local $0 value: &string [param read]
@@ -141,6 +145,7 @@ pub fn main() -> void $ Console:
 >   %2 = Store [$0] %0 : ()
 >   %36 = Box #2 #1 : ()
 >   %198 = Block - : ()
+    # subject: wat
     println(same(original))
 >   %3 = Read borrow [$0] : string
 >   %4 = Call app/main/same[string] (%3) : string
@@ -163,6 +168,7 @@ pub fn main() -> void $ Console:
     call := make()
 >   %19 = Call app/main/make[] () : fn(string) -> string
 >   %20 = Store [$1] %19 : ()
+    # subject: wat
     println(call(original))
 >   %21 = Read move [$1] : fn(string) -> string
 >   %22 = Intrinsic Empty [] : ()
@@ -184,6 +190,7 @@ pub fn main() -> void $ Console:
 >   %37 = Store [$2] %35 : ()
 >   %38 = Ref take mut [$2] : *mut Named
 >   %39 = Store [$3] %38 : ()
+    # subject: wat
     println(same(shared).text)
 >   %40 = Read borrow [$3] : *mut Named
 >   %41 = Call app/main/same[*mut Named] (%40) : *mut Named
@@ -329,6 +336,7 @@ pub fn main() -> void $ Console:
 >   %179 = Break L4 - : never
 >   %180 = Block - : ()
 >   %181 = Scope %180 [] : ()
+    # subject: wat
     println(unique(items).len())
 >   %182 = Read move [$4] : List[i32]
 >   %183 = Intrinsic Empty [] : ()

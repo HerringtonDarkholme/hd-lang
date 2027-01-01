@@ -23,6 +23,7 @@ impl Parser:
         let word = mark
 >   %2 = Read copy [$1] : usize
 >   %3 = Store [$3] %2 : ()
+        # subject: wat
         while word < held:
 >   %4 = Read copy [$3] : usize
 >   %5 = Read copy [$2] : usize
@@ -51,6 +52,7 @@ impl Parser:
 >   %25 = Store [*$0 .held] %24 : ()
 
     fn refill(&mut self, n: usize) -> void:
+        # subject: wat
         for i in 0..n:
 > app/main/impl Parser.refill
 >   local $1 n: usize [param read]
@@ -95,6 +97,7 @@ impl Parser:
 >   %2 = Read move [$2] : List[usize]
 >   %3 = Store [$3] %2 : ()
 >   %35 = Block %34 : usize
+        # subject: wat
         for i in 0..n:
 >   %4 = Read copy [$1] : usize
 >   %5 = NewStruct [0:usize %4 0:bool] : Range[usize]

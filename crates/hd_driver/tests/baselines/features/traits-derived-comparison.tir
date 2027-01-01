@@ -13,6 +13,7 @@ struct Key:
     n: i32
 
 fn same(a: Key, b: Key) -> bool:
+    # subject: wat
     a == b
 > app/main/same
 >   local $0 a: Key [param read captured]
@@ -23,6 +24,7 @@ fn same(a: Key, b: Key) -> bool:
 >   %3 = Block %2 : bool
 
 fn before(a: Key, b: Key) -> bool:
+    # subject: wat
     a < b
 > app/main/before
 >   local $0 a: Key [param read captured]
@@ -54,6 +56,8 @@ fn lookup(m: Map[Key, string], k: Key) -> usize:
 >   %20 = Match %2 [%19 %7 %9] : usize
 >   %21 = LoanClose %3 : ()
 >   %22 = Block %20 : usize
+        #       ^^ wat
+        # subject: wat
         .Some(v) => v.len()
 >   %4 = Read copy [$2] : &string
 >   %5 = Call std/text/impl string.len[] (%4) : usize
@@ -85,3 +89,4 @@ fn tuple_key(m: Map[(string, i32), i32], s: string) -> i32:
 >   %8 = LoanClose %6 : ()
 >   %9 = Call std/option/impl[T] T?.unwrap_or[i32] (%7, 0:i32) : i32
 >   %10 = Block %9 : i32
+    #     ^^^^^^^ wat

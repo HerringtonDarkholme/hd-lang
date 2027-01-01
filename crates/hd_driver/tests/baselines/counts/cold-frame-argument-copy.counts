@@ -12,6 +12,7 @@ fn length!(text: string) -> usize:
 > app/main/length
 >   release string (cancelled)
 >   release counted reference (last use)
+    # subject: wat
     text.len()
 
 # Keep the frame path live: the stored closure can wait.

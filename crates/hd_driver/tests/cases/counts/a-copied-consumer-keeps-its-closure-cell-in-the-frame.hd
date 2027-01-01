@@ -7,6 +7,9 @@
 # A callee that writes the closure field through its `&mut` keeps the
 # count. A closure pushed onto a list does not: `seen` is declared outside
 # the loop, and `steps` holds it no longer than the frame does.
+# expected: no round of `summed` counts `seen`; `written`, whose `reset` may
+# write the closure, counts it. Better: no count in `kept`, where each closure
+# on the list takes one today.
 use std.cli.{Args, args}
 use std.meta.inline
 use std.iter.Iterator
@@ -32,6 +35,7 @@ fn summed(rounds: i64) -> void $ Console:
                 seen += 1
                 *value * round
             )
+        # subject: wat
         total += sum(mapped)
     println("$total $seen")
 
@@ -46,6 +50,7 @@ fn written(rounds: i64) -> void $ Console:
     let seen: usize = 0
     let total: i64 = 0
     for round in 0..rounds:
+        # subject: wat
         let mut stepper = Stepper {
             step: fn(value: i64) -> i64:
                 seen += 1
@@ -60,6 +65,7 @@ fn kept(rounds: i64) -> void $ Console:
     let seen: usize = 0
     let mut steps: List[fn(i64) -> i64] = []
     for round in 0..rounds:
+        # subject: wat
         steps.push(fn(value: i64) -> i64:
             seen += 1
             value * round

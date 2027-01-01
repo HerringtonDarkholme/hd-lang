@@ -6,6 +6,8 @@
 # `*Team` tests its exclusive bit too. `Plain` is lent by no reference, so
 # its accesses check nothing. Each lending function writes through another
 # pointer, so elision keeps its loans.
+# expected: a write or a `&mut` of a `User` tests the mask 0x3f0000, a read or
+# a `&` the bit 0x200000, and a write of `Plain` tests nothing.
 struct User:
     name: string
     age: i32

@@ -6,6 +6,8 @@
 # The dependent result `d` points into what the root holds: `Drop [$ps]`
 # and `Drop [$h]` follow `*d`, not the read, so a writer the loop never
 # calls leaves the root alive (#1700, `ref.box.root`).
+# expected: `d` holds a loan of what `ps` or `h` holds until `*d` is copied,
+# and their drops come after.
 use std.ops.FnMut
 
 struct P:
@@ -204,6 +206,7 @@ fn element() -> string:
 >   %64 = Closure #1 : closure fn() -> ()
 >   %65 = Retain %64 Operation captures #0 : ()
 >   %66 = Store [$3] %64 : ()
+    # subject: wat
     d := name_of(ps[0])
 >   %67 = Ref local [$2] : &List[*mut P]
 >   %68 = LoanBegin %67 #0 : ()
@@ -216,6 +219,7 @@ fn element() -> string:
 >   %74 = Read move [$3] : closure fn() -> ()
 >   %75 = Intrinsic Empty [] : ()
 >   %76 = Call app/main/repeat[closure fn() -> ()] (0:usize, %74) : ()
+    # subject: wat
     *d
 >   %77 = Read copy [*$5] : string
 >   %78 = Retain %77 Value #0 : ()
@@ -265,6 +269,7 @@ fn field() -> string:
 >   %19 = Closure #1 : closure fn() -> ()
 >   %20 = Retain %19 Operation captures #0 : ()
 >   %21 = Store [$2] %19 : ()
+    # subject: wat
     d := name_of(h.p)
 >   %22 = Ref local [$1 .p *] : &P
 >   %23 = LoanBegin %22 #0 : ()
@@ -274,6 +279,7 @@ fn field() -> string:
 >   %26 = Read move [$2] : closure fn() -> ()
 >   %27 = Intrinsic Empty [] : ()
 >   %28 = Call app/main/repeat[closure fn() -> ()] (0:usize, %26) : ()
+    # subject: wat
     *d
 >   %29 = Read copy [*$4] : string
 >   %30 = Retain %29 Value #0 : ()

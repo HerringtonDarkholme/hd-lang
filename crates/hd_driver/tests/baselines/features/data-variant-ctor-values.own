@@ -202,6 +202,7 @@ fn wrap_all(errors: List[FsError]) -> List[SyncError]:
 >   exit sub 0 drops [$0]
 >   storage sub 0: $2 slot, $27 slot
 >   summary kept [$0]
+    #                   ^^^^^^^^^^^^^^^ wat
 
 fn wrap_with(errors: List[FsError], wrap: fn(FsError) -> SyncError) -> List[SyncError]:
     [for e in errors => wrap(e)]
@@ -400,8 +401,10 @@ fn wrap_with(errors: List[FsError], wrap: fn(FsError) -> SyncError) -> List[Sync
 >   exit sub 0 drops [$0]
 >   storage sub 0: $3 slot, $28 slot
 >   summary kept [$0] borrows [$1] writes
+    #                   ^^^^^^^ wat
 
 fn as_value(errors: List[FsError]) -> List[SyncError]:
+    # subject: wat
     wrap_with(errors, SyncError.Fs)
 > app/main/as_value
 >   local $0 errors: List[FsError] [param read]
@@ -427,6 +430,7 @@ fn named(p: string) -> SyncError:
 > app/main/named
 >   local $0 p: string [param read]
 >   %0 = Retain %5 Entry local $0 #0 : ()
+    # subject: wat
     SyncError.Retry(error=FsError.NotFound(p), attempt=1)
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()

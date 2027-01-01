@@ -1,4 +1,6 @@
 # @dump: own counts wat
+# @calls: app/main/scalar
+# @calls: app/main/bump
 # @build: v8 release
 # expected: insertion takes the string key's stated count only on a miss; scalar keys need none.
 fn bump(items: &mut Map[string, i32], key: string) -> void:

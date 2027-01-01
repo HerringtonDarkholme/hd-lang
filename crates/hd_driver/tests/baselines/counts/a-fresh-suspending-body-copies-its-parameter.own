@@ -48,6 +48,7 @@ fn after!(text: string) -> usize $ Clock:
 >   %75 = Block - : ()
 >   %76 = If %73 [%75 -] : ()
 >   %77 = Block - : ()
+    # subject: wat
     text.len()
 >   %63 = Read borrow [$0] : string
 >   %64 = Call std/core/bytes_len[] (%63) : usize

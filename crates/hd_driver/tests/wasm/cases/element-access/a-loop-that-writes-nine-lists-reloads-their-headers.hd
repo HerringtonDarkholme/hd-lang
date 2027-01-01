@@ -3,6 +3,9 @@
 # A loop's summary names at most eight buffer rooms it writes; past them
 # it may write any header, so each access in it loads the length and
 # the buffer address again (#1706).
+# expected: the nine lengths and buffer addresses load once, before the loop,
+# since no write can change a header; the name and the comment above are from
+# when a ninth list made each access load them again.
 
 fn clear(
     a: &mut List[u8],

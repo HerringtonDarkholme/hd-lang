@@ -4,6 +4,8 @@
 # A match payload is boxed before the match so its arm can borrow it.
 # Another arm reaches the scope's release without filling that box (#2195).
 # The skipped binding must start empty even when that arm does not return.
+# expected: the cell of the payload holds no value before `Json.get` tests the
+# variant, so the release of the arm that does not fill it finds no count.
 use std.encoding.json.{parse, Json}
 
 fn read(text: string) -> Json:

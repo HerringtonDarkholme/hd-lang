@@ -15,25 +15,31 @@ fn run_with(f: fn(string) -> void, suffix: string) -> void:
 
 fn captured(text: string, suffix: string) -> string:
     let current = text
+    # subject: wat
     let mut append = fn() -> void: current += suffix
     run(append)
     current
 
 fn dynamic(text: string, suffix: string) -> string:
     let current = text
+    # subject: wat
     let mut append = fn(suffix: string) -> void: current += suffix
     run_with(append, suffix)
     current
 
 fn borrowed(text: &mut string, suffix: string) -> void:
+    # subject: wat
     *text += suffix
 
 fn replace(text: &mut string) -> string:
+    # subject: wat
     *text = "replacement"
     "!"
 
 fn changed_rhs(text: &mut string) -> void:
+    # subject: wat
     *text += replace(text)
 
 fn joined(left: string, right: string) -> string:
+    # subject: wat
     left + right

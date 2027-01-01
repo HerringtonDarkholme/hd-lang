@@ -5,12 +5,14 @@
 # its slot has no header, and `TOTAL.lock` takes no loan on it. Threads
 # that lock it at once would race on a loan count, which is a plain add
 # (#2503).
+# expected: `add` locks `TOTAL` and adds no loan to a header.
 use std.sync.Mutex
 use std.thread.{Scope, scope}
 
 TOTAL := Mutex::[u64]::new(0)
 
 fn add(n: u64) -> u64:
+    # subject
     TOTAL.lock(fn(t: &mut u64) -> u64:
         *t += n
         *t

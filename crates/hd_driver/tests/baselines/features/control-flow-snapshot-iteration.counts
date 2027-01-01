@@ -7,9 +7,11 @@
 # `cursor_then_push` explicitly snapshots the list before borrowing it.
 fn doubled(values: List[string]) -> List[string]:
     let mut out = values
+    # subject: wat
     for v in out.clone():
 > app/main/doubled
 >   release std.collections.list.ListIntoIter[string] (last use)
+        # subject: wat
         out.push(v)
     out
 
@@ -17,10 +19,12 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
     let mut items = values
 > app/main/cursor_then_push
 >   release List[string] (last use)
+    # subject: wat
     snapshot := items.clone()
     for first in snapshot.iter():
 >   release List[string] (last use)
 >   release List[string] (last use)
+        # subject: wat
         items.push(s)
         return first.len() + items.len()
     items.push(s)

@@ -1,8 +1,11 @@
 # @dump: wat
+# @calls: app/main/waits
 # @build: v8 release
 # `bump!(&mut tally)` is the last access of `tally`, in a suspending body:
 # a resume enters the body at the suspension point, so no reference takes
 # the local, and `tally` lives in a slot of the frame object (#1707).
+# expected: `tally` has a slot in the frame of `waits`: nothing makes a cell
+# for it.
 use std.time.{Clock, ms, sleep}
 
 struct Tally:
@@ -12,7 +15,7 @@ fn bump!(t: &mut Tally) -> void $ Clock:
     sleep!(ms(1))
     t.n = t.n + 1
 
-# subject
 fn waits!() -> void $ Clock:
     let mut tally = Tally { n: 0 }
+    # subject
     bump!(&mut tally)

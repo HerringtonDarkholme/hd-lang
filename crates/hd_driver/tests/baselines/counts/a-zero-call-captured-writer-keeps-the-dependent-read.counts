@@ -6,6 +6,8 @@
 # The dependent result `d` points into what the root holds: `Drop [$ps]`
 # and `Drop [$h]` follow `*d`, not the read, so a writer the loop never
 # calls leaves the root alive (#1700, `ref.box.root`).
+# expected: `d` holds a loan of what `ps` or `h` holds until `*d` is copied,
+# and their drops come after.
 use std.ops.FnMut
 
 struct P:
@@ -32,8 +34,10 @@ fn element() -> string:
 > app/main/element
 >   release *mut app.main.P (last use)
 >   retain *mut List[*mut app.main.P] (stored)
+    # subject: wat
     d := name_of(ps[0])
     repeat(0, change)
+    # subject: wat
     *d
 >   retain string (stored)
 
@@ -45,8 +49,10 @@ fn field() -> string:
     change := fn() -> void: h.p = box(P { name: "f" })
 > app/main/field
 >   release *app.main.P (overwritten)
+    # subject: wat
     d := name_of(h.p)
     repeat(0, change)
+    # subject: wat
     *d
 >   retain string (stored)
 

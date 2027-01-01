@@ -34,6 +34,7 @@ impl Error for YamlError
 >   local $1 path: string [read assigned]
 >   %14 = Block %13 : string
 enum FsError:
+    # subject: wat
     @error("not found: $path")
 >   %2 = Read copy [$1] : string
 >   %3 = Call std/text/impl StringBuilder.text_width[] (%2) : usize
@@ -152,6 +153,7 @@ fn parse(text: string) -> Result[i64, YamlError]:
 >   %8 = NewVariant #0 [0:i64] : Result[i64, YamlError]
 
 fn load(text: string) -> Result[i64, LoadError]:
+    # subject: wat
     value := parse(text)?
 > app/main/load
 >   local $0 text: string [param read]
@@ -168,11 +170,13 @@ fn load(text: string) -> Result[i64, LoadError]:
 >   %9 = SwitchTag %1 [#0 %3 %8] : i64
 >   %10 = Store [$1] %9 : ()
 >   %13 = Block %12 : Result[i64, LoadError]
+    # subject: wat
     .Ok(value)
 >   %11 = Read copy [$1] : i64
 >   %12 = NewVariant #0 [%11] : Result[i64, LoadError]
 
 fn message(e: &LoadError) -> usize:
+    # subject: wat
     e.to_string().len()
 > app/main/message
 >   local $0 e: &LoadError [param read]

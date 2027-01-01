@@ -26,6 +26,8 @@ fn stored!() -> i32 $ Clock:
 >   release counted reference (last use)
 > app/main/stored
 >   retain counted reference (stored)
+    #                           ^^^^^^ wat
+    # subject: wat
     pending!()
 >   release counted reference (last use)
 >   retain counted reference (stored)

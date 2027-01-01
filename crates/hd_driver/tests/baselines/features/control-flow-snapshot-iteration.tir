@@ -16,6 +16,7 @@ fn doubled(values: List[string]) -> List[string]:
 >   %0 = Read move [$0] : List[string]
 >   %1 = Store [$1] %0 : ()
 >   %28 = Block %27 : List[string]
+    # subject: wat
     for v in out.clone():
 >   %2 = Ref local [$1] : &List[string]
 >   %3 = Call std/core/Clone.clone for List[string] [] via Impl (%2) : List[string]
@@ -34,6 +35,7 @@ fn doubled(values: List[string]) -> List[string]:
 >   %24 = Match %9 [%23 %13 %15] : ()
 >   %25 = Block - : ()
 >   %26 = Loop %25 - : ()
+        # subject: wat
         out.push(v)
 >   %10 = Ref mut local [$1] : &mut List[string]
 >   %11 = Read copy [$4] : string
@@ -54,6 +56,7 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
 >   %0 = Read move [$0] : List[string]
 >   %1 = Store [$2] %0 : ()
 >   %52 = Block %51 : usize
+    # subject: wat
     snapshot := items.clone()
 >   %2 = Ref local [$2] : &List[string]
 >   %3 = Call std/core/Clone.clone for List[string] [] via Impl (%2) : List[string]
@@ -81,6 +84,7 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
 >   %44 = Block - : ()
 >   %45 = Loop %44 - : ()
 >   %46 = LoanClose %7 : ()
+        # subject: wat
         items.push(s)
 >   %14 = Ref mut local [$2] : &mut List[string]
 >   %15 = Read copy [$1] : string

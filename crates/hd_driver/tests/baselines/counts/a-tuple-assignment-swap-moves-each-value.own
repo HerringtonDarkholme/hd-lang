@@ -39,6 +39,7 @@ fn swap_locals(a: string, b: string) -> string:
 >   %6 = Intrinsic StrConcat [%5 %3] : string
 
 fn swap_elements(names: &mut List[string], i: usize, j: usize) -> void:
+    # subject: wat
     (names[i], names[j]) = (names[j], names[i])
 > app/main/swap_elements
 >   local $0 names: &mut List[string] [param read]
@@ -151,6 +152,7 @@ fn swap_elements(names: &mut List[string], i: usize, j: usize) -> void:
 >   %92 = Block - : ()
 
 fn swap_fields(pair: &mut Pair) -> void:
+    # subject: wat
     (pair.left, pair.right) = (pair.right, pair.left)
 > app/main/swap_fields
 >   local $0 pair: &mut Pair [param read]
@@ -200,6 +202,7 @@ fn swap_locals(a: string, b: string) -> string:
 >   summary kept [] borrows [$0 $1]
 
 fn swap_elements(names: &mut List[string], i: usize, j: usize) -> void:
+    # subject: wat
     (names[i], names[j]) = (names[j], names[i])
 > app/main/swap_elements
 >   local $0 names: &mut List[string] [param read]
@@ -405,6 +408,7 @@ fn swap_elements(names: &mut List[string], i: usize, j: usize) -> void:
 >   summary kept [] writes
 
 fn swap_fields(pair: &mut Pair) -> void:
+    # subject: wat
     (pair.left, pair.right) = (pair.right, pair.left)
 > app/main/swap_fields
 >   local $0 pair: &mut Pair [param read]

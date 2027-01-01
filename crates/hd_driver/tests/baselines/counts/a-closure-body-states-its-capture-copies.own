@@ -55,6 +55,7 @@ fn word(i: i32) -> string:
 >   %0 = Retain %4 Entry local $0 #0 : ()
 >   %1 = Retain %8 Entry local $0 #0 : ()
 fn keep[T < 'static & Copy](value: T) -> fn() -> T:
+    # subject: wat
     fn() -> T: value
 >   %2 = Read move [$0] : T
 >   %3 = Intrinsic Empty [] : ()
@@ -73,6 +74,7 @@ fn keep[T < 'static & Copy](value: T) -> fn() -> T:
 >   %0 = Retain %8 Entry local $0 #0 : ()
 >   %1 = Retain %12 Entry local $0 #0 : ()
 fn lend(value: string) -> fn() -> usize:
+    # subject: wat
     fn() -> usize: value.len()
 >   %2 = Read borrow [$0] : string
 >   %3 = Call std/core/bytes_len[] (%2) : usize

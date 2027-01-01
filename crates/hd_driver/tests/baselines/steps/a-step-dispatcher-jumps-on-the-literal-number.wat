@@ -34,7 +34,7 @@
                 ;; ...
                 if
                   ;; ...
-    ;; 21 |     println(got)
+    ;; 23 |     println(got)
                 end
                 local.get $t0
                 local.get $t1

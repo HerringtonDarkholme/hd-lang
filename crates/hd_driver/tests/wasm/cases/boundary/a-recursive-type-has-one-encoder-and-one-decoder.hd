@@ -14,3 +14,4 @@ pub trait Vault:
 
 pub fn main() -> void $ Vault:
     _ := $.use(Vault).keep(Token.Node([Token.Leaf(+1)]))
+    #    ^^^^^^^^^^^^

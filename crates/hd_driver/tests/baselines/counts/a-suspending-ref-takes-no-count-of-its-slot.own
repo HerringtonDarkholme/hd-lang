@@ -3,6 +3,8 @@
 # @build: v8 release
 # The whole-local reference is a local reference to tally's slot in the
 # frame object (#1707), so it takes no count, and no cell is made.
+# expected: `direct!` passes the address of `tally`'s slot in its frame to
+# `bump!`, with no cell and no count.
 struct Tally:
     n: i64
 
@@ -58,6 +60,7 @@ fn direct!() -> i64:
 >   %2 = Box #0 #0 : ()
 >   %3 = Store [$0] %1 : ()
 >   %10 = Block %8 : i64
+    # subject: wat
     bump!(&mut tally)
 >   %4 = Ref mut local [$0] : &mut Tally
 >   %5 = Await app/main/bump[] (%4) : ()
@@ -65,6 +68,7 @@ fn direct!() -> i64:
 >   %7 = LoanEnd [%4] : ()
 >   %12 = Drop [$0] : ()
 >   %13 = Return - #2 : never
+    # subject: wat
     tally.n
 >   %8 = Read copy [$0 .n] : i64
 >   %9 = Drop [$0] : ()

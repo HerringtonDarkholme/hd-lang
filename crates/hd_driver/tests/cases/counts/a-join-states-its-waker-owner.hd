@@ -1,4 +1,5 @@
 # @dump: own counts wat
+# @calls: app/main/both
 # @build: v8 release
 # expected: ready, cancellation and frame teardown read the join's waker-release contract.
 use std.task.join

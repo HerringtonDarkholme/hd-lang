@@ -8,7 +8,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $callback i32) (local $t0 i32)
-    ;; 29 |     let callback: fn() -> i32 $ Named = original
+    ;; 31 |     let callback: fn() -> i32 $ Named = original
     i32.const 8
     i32.const -2147450878
     call $rt:new/class-1
@@ -22,10 +22,10 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $t0
-    ;; 30 |     $.with(Named=box(S { n: 4 })):
+    ;; 32 |     $.with(Named=box(S { n: 4 })):
     i32.const 4
     i32.store $heap
-    ;; 31 |         println(invoke(callback))
+    ;; 33 |         println(invoke(callback))
     local.get $callback
     call $retain_known
     local.get $callback
@@ -35,18 +35,18 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
-    ;; 30 |     $.with(Named=box(S { n: 4 })):
+    ;; 32 |     $.with(Named=box(S { n: 4 })):
     local.get $t0
     call $rt:release_known
-    ;; 29 |     let callback: fn() -> i32 $ Named = original
+    ;; 31 |     let callback: fn() -> i32 $ Named = original
     i32.const 4
     i32.const 0
     call $rt:new/class-1
     local.tee $t0
-    ;; 32 |     $.with(Named=box(S { n: 6 })):
+    ;; 34 |     $.with(Named=box(S { n: 6 })):
     i32.const 6
     i32.store $heap
-    ;; 33 |         println(invoke(callback))
+    ;; 35 |         println(invoke(callback))
     local.get $callback
     local.get $t0
     i32.const 500 ;; &vtable[]
@@ -54,7 +54,7 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
-    ;; 29 |     let callback: fn() -> i32 $ Named = original
+    ;; 31 |     let callback: fn() -> i32 $ Named = original
     local.get $t0
     call $rt:release_known
   )
@@ -68,7 +68,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $callback i32) (local $t0 i32)
-    ;; 29 |     let callback: fn() -> i32 $ Named = original
+    ;; 31 |     let callback: fn() -> i32 $ Named = original
     i32.const 8
     i32.const -2147450878
     call $rt:new
@@ -82,10 +82,10 @@
     i32.const 0
     call $rt:new
     local.tee $t0
-    ;; 30 |     $.with(Named=box(S { n: 4 })):
+    ;; 32 |     $.with(Named=box(S { n: 4 })):
     i32.const 4
     i32.store $heap
-    ;; 31 |         println(invoke(callback))
+    ;; 33 |         println(invoke(callback))
     local.get $callback
     call $rt:retain_known
     local.get $callback
@@ -95,18 +95,18 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
-    ;; 30 |     $.with(Named=box(S { n: 4 })):
+    ;; 32 |     $.with(Named=box(S { n: 4 })):
     local.get $t0
     call $rt:release_known
-    ;; 29 |     let callback: fn() -> i32 $ Named = original
+    ;; 31 |     let callback: fn() -> i32 $ Named = original
     i32.const 4
     i32.const 0
     call $rt:new
     local.tee $t0
-    ;; 32 |     $.with(Named=box(S { n: 6 })):
+    ;; 34 |     $.with(Named=box(S { n: 6 })):
     i32.const 6
     i32.store $heap
-    ;; 33 |         println(invoke(callback))
+    ;; 35 |         println(invoke(callback))
     local.get $callback
     local.get $t0
     i32.const 936 ;; &vtable[]
@@ -114,7 +114,7 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
-    ;; 29 |     let callback: fn() -> i32 $ Named = original
+    ;; 31 |     let callback: fn() -> i32 $ Named = original
     local.get $t0
     call $rt:release_known
   )
@@ -132,7 +132,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 11 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $callback i32) (local $t0 i32) (local $t1 i32)
-    ;; 29 |     let callback: fn() -> i32 $ Named = original
+    ;; 31 |     let callback: fn() -> i32 $ Named = original
     i32.const 8
     i32.const -2147450878
     call $rt:new/class-1
@@ -146,65 +146,8 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $t0
-    ;; 30 |     $.with(Named=box(S { n: 4 })):
+    ;; 32 |     $.with(Named=box(S { n: 4 })):
     i32.const 4
-    i32.store $heap
-    ;; 31 |         println(invoke(callback))
-    i32.const 1
-    i32.const 0
-    call $rt:ctx_new
-    local.tee $t1
-    i64.const 4001368541509488683
-    i64.store $heap offset=16
-    local.get $t1
-    local.get $t0
-    i32.store $heap offset=24
-    local.get $t1
-    i32.const 380 ;; &vtable[]
-    i32.store $heap offset=28
-    local.get $t0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t0
-      call $retain
-    end
-    local.get $callback
-    local.get $t1
-    local.get $callback
-    i32.load $heap
-    call_indirect $table0 (param i32 i32) (result i32)
-    local.get $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $rt:release_ref
-    end
-    local.get $provider0
-    local.get $provider0.vtable
-    call $"println[i32]"
-    ;; 30 |     $.with(Named=box(S { n: 4 })):
-    local.get $t0
-    if
-      local.get $t0
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $t0
-        call $rt:release_known
-      end
-    end
-    ;; 29 |     let callback: fn() -> i32 $ Named = original
-    i32.const 4
-    i32.const 0
-    call $rt:new/class-1
-    local.tee $t0
-    ;; 32 |     $.with(Named=box(S { n: 6 })):
-    i32.const 6
     i32.store $heap
     ;; 33 |         println(invoke(callback))
     i32.const 1
@@ -241,7 +184,64 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
-    ;; 29 |     let callback: fn() -> i32 $ Named = original
+    ;; 32 |     $.with(Named=box(S { n: 4 })):
+    local.get $t0
+    if
+      local.get $t0
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      global.get $tracing
+      i32.or
+      if
+        local.get $t0
+        call $rt:release_known
+      end
+    end
+    ;; 31 |     let callback: fn() -> i32 $ Named = original
+    i32.const 4
+    i32.const 0
+    call $rt:new/class-1
+    local.tee $t0
+    ;; 34 |     $.with(Named=box(S { n: 6 })):
+    i32.const 6
+    i32.store $heap
+    ;; 35 |         println(invoke(callback))
+    i32.const 1
+    i32.const 0
+    call $rt:ctx_new
+    local.tee $t1
+    i64.const 4001368541509488683
+    i64.store $heap offset=16
+    local.get $t1
+    local.get $t0
+    i32.store $heap offset=24
+    local.get $t1
+    i32.const 380 ;; &vtable[]
+    i32.store $heap offset=28
+    local.get $t0
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t0
+      call $retain
+    end
+    local.get $callback
+    local.get $t1
+    local.get $callback
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    local.get $t1
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t1
+      call $rt:release_ref
+    end
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[i32]"
+    ;; 31 |     let callback: fn() -> i32 $ Named = original
     local.get $t0
     if
       local.get $t0
@@ -284,7 +284,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 10 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $callback i32) (local $t0 i32) (local $t1 i32)
-    ;; 29 |     let callback: fn() -> i32 $ Named = original
+    ;; 31 |     let callback: fn() -> i32 $ Named = original
     i32.const 8
     i32.const -2147450878
     call $rt:new
@@ -298,73 +298,8 @@
     i32.const 0
     call $rt:new
     local.tee $t0
-    ;; 30 |     $.with(Named=box(S { n: 4 })):
+    ;; 32 |     $.with(Named=box(S { n: 4 })):
     i32.const 4
-    i32.store $heap
-    ;; 31 |         println(invoke(callback))
-    i32.const 1
-    i32.const 0
-    call $rt:ctx_new
-    local.tee $t1
-    i64.const 4001368541509488683
-    i64.store $heap offset=16
-    local.get $t1
-    local.get $t0
-    i32.store $heap offset=24
-    local.get $t1
-    i32.const 860 ;; &vtable[]
-    i32.store $heap offset=28
-    local.get $t0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t0
-      call $retain
-    else
-      call $skipped_test
-    end
-    local.get $callback
-    local.get $t1
-    local.get $callback
-    i32.load $heap
-    call_indirect $table0 (param i32 i32) (result i32)
-    local.get $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $rt:release_ref
-    else
-      call $skipped_test
-    end
-    local.get $provider0
-    local.get $provider0.vtable
-    call $"println[i32]"
-    ;; 30 |     $.with(Named=box(S { n: 4 })):
-    local.get $t0
-    if
-      local.get $t0
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $t0
-        call $rt:release_known
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
-    ;; 29 |     let callback: fn() -> i32 $ Named = original
-    i32.const 4
-    i32.const 0
-    call $rt:new
-    local.tee $t0
-    ;; 32 |     $.with(Named=box(S { n: 6 })):
-    i32.const 6
     i32.store $heap
     ;; 33 |         println(invoke(callback))
     i32.const 1
@@ -405,7 +340,72 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
-    ;; 29 |     let callback: fn() -> i32 $ Named = original
+    ;; 32 |     $.with(Named=box(S { n: 4 })):
+    local.get $t0
+    if
+      local.get $t0
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      global.get $tracing
+      i32.or
+      if
+        local.get $t0
+        call $rt:release_known
+      else
+        call $skipped_test
+      end
+    else
+      call $skipped_test
+    end
+    ;; 31 |     let callback: fn() -> i32 $ Named = original
+    i32.const 4
+    i32.const 0
+    call $rt:new
+    local.tee $t0
+    ;; 34 |     $.with(Named=box(S { n: 6 })):
+    i32.const 6
+    i32.store $heap
+    ;; 35 |         println(invoke(callback))
+    i32.const 1
+    i32.const 0
+    call $rt:ctx_new
+    local.tee $t1
+    i64.const 4001368541509488683
+    i64.store $heap offset=16
+    local.get $t1
+    local.get $t0
+    i32.store $heap offset=24
+    local.get $t1
+    i32.const 860 ;; &vtable[]
+    i32.store $heap offset=28
+    local.get $t0
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t0
+      call $retain
+    else
+      call $skipped_test
+    end
+    local.get $callback
+    local.get $t1
+    local.get $callback
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    local.get $t1
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t1
+      call $rt:release_ref
+    else
+      call $skipped_test
+    end
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[i32]"
+    ;; 31 |     let callback: fn() -> i32 $ Named = original
     local.get $t0
     if
       local.get $t0

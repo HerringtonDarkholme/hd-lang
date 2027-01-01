@@ -17,6 +17,7 @@ fn length!(text: string) -> usize:
 >   %17 = Block - : ()
 >   %18 = If %15 [%17 -] : ()
 >   %19 = Block - : ()
+    # subject: wat
     text.len()
 >   %5 = Read borrow [$0] : string
 >   %6 = Call std/core/bytes_len[] (%5) : usize

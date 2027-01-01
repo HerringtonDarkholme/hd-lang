@@ -179,6 +179,7 @@ fn fwd['a](value: &'a string) -> &'a string:
 >   %2 = Block %0 : &string
 
 fn through_call(p: *mut Slots, alias: *mut Slots) -> string:
+    # subject: wat
     r := keep(p.get_ref().expect("slot"))
 > app/main/through_call
 >   local $0 p: *mut Slots [param read]
@@ -204,12 +205,14 @@ fn through_call(p: *mut Slots, alias: *mut Slots) -> string:
 >   %27 = If %24 [%26 -] : ()
 >   %28 = Release %29 Exit local $1 #2 : ()
 >   %29 = Block %14 : string
+    # subject: wat
     alias.push()
 >   %9 = Read borrow [$1] : *mut Slots
 >   %10 = LoanBegin %9 #0 : ()
 >   %11 = LoanBegin %9 #2 : ()
 >   %12 = Call app/main/impl Slots.push[] (%9) : ()
 >   %13 = LoanClose %10 : ()
+    # subject: wat
     *r
 >   %14 = Read copy [*$2] : string
 >   %15 = Retain %14 Value #0 : ()
@@ -218,6 +221,7 @@ fn through_call(p: *mut Slots, alias: *mut Slots) -> string:
 >   %18 = Drop [$2] : ()
 
 fn through_inline(p: *mut Slots, alias: *mut Slots) -> string:
+    # subject: wat
     r := fwd(p.get_ref().expect("slot"))
 > app/main/through_inline
 >   local $0 p: *mut Slots [param read]
@@ -254,6 +258,7 @@ fn through_inline(p: *mut Slots, alias: *mut Slots) -> string:
 >   %15 = LoanBegin %13 #2 : ()
 >   %16 = Call app/main/impl Slots.push[] (%13) : ()
 >   %17 = LoanClose %14 : ()
+    # subject: wat
     *r
 >   %18 = Read copy [*$2] : string
 >   %19 = Retain %18 Value #0 : ()

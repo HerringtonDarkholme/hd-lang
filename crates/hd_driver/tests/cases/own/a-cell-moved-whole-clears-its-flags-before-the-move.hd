@@ -29,14 +29,18 @@ fn relayed!(value: Token) -> Token:
     pause!()
     value
 
-# subject
+# subject: own
 fn moved_cell!(early: bool) -> usize:
     value := Token { id: 1 }
+    # subject: wat
     _ := read(&value)
     other := relayed!(Token { id: 2 })
+    # subject: wat
     _ := read(&value)
     if early:
+        # subject: wat
         return take(value)
+    # subject: wat
     other.id
 
 # A suspension point: awaiting a suspending closure, so a caller of

@@ -18,6 +18,7 @@ impl Error for YamlError
 
 @error
 enum FsError:
+    # subject: wat
     @error("not found: $path")
     NotFound(path: string)
     Busy
@@ -47,8 +48,11 @@ fn parse(text: string) -> Result[i64, YamlError]:
     .Ok(+0)
 
 fn load(text: string) -> Result[i64, LoadError]:
+    # subject: wat
     value := parse(text)?
+    # subject: wat
     .Ok(value)
 
 fn message(e: &LoadError) -> usize:
+    # subject: wat
     e.to_string().len()

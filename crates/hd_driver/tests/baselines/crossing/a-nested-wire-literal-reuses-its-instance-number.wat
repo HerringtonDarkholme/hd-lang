@@ -11,7 +11,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 17 funcref))
   (func $make#3 (param $env i32) (param $t3 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i64)
-    ;; 15 |         run(fn() -> i32: n + 1)
+    ;; 17 |         run(fn() -> i32: n + 1)
     local.get $env
     i32.const -8
     i32.add
@@ -70,7 +70,7 @@
     local.get $t1
   )
   (func $make#2 (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
-    ;; 15 |         run(fn() -> i32: n + 1)
+    ;; 17 |         run(fn() -> i32: n + 1)
     local.get $t0
     i32.const 2147483646
     i32.gt_s
@@ -84,7 +84,7 @@
   )
   (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64)
     ;; ...
-    ;; 15 |         run(fn() -> i32: n + 1)
+    ;; 17 |         run(fn() -> i32: n + 1)
     i32.const 904 ;; &vtable[make#2]
     call $retain_known
     i64.const 0
@@ -124,7 +124,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 16 funcref))
   (func $make#3 (param $env i32) (param $t3 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i64)
-    ;; 15 |         run(fn() -> i32: n + 1)
+    ;; 17 |         run(fn() -> i32: n + 1)
     local.get $env
     i32.const -8
     i32.add
@@ -183,7 +183,7 @@
     local.get $t1
   )
   (func $make#2 (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
-    ;; 15 |         run(fn() -> i32: n + 1)
+    ;; 17 |         run(fn() -> i32: n + 1)
     local.get $t0
     i32.const 2147483646
     i32.gt_s
@@ -197,7 +197,7 @@
   )
   (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64)
     ;; ...
-    ;; 15 |         run(fn() -> i32: n + 1)
+    ;; 17 |         run(fn() -> i32: n + 1)
     i32.const 1340 ;; &vtable[make#2]
     call $rt:retain_known
     i64.const 0
@@ -236,7 +236,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 14 funcref))
   (func $make#3 (param $env i32) (param $t3 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i64)
-    ;; 15 |         run(fn() -> i32: n + 1)
+    ;; 17 |         run(fn() -> i32: n + 1)
     local.get $env
     i32.const -8
     i32.add
@@ -300,14 +300,14 @@
     local.get $ctx
   )
   (func $make#2 (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
-    ;; 15 |         run(fn() -> i32: n + 1)
+    ;; 17 |         run(fn() -> i32: n + 1)
     local.get $t0
     i32.const 1
     i32.add
   )
   (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64)
     ;; ...
-    ;; 15 |         run(fn() -> i32: n + 1)
+    ;; 17 |         run(fn() -> i32: n + 1)
     i64.const 0
     i32.const 584 ;; &vtable[make#2]
     call $"crossing_number[fn((i32)) -> i32]"
@@ -344,7 +344,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 13 funcref))
   (func $make#3 (param $env i32) (param $t3 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i64)
-    ;; 15 |         run(fn() -> i32: n + 1)
+    ;; 17 |         run(fn() -> i32: n + 1)
     local.get $env
     i32.const -8
     i32.add
@@ -412,14 +412,14 @@
     local.get $ctx
   )
   (func $make#2 (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
-    ;; 15 |         run(fn() -> i32: n + 1)
+    ;; 17 |         run(fn() -> i32: n + 1)
     local.get $t0
     i32.const 1
     i32.add
   )
   (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64)
     ;; ...
-    ;; 15 |         run(fn() -> i32: n + 1)
+    ;; 17 |         run(fn() -> i32: n + 1)
     i64.const 0
     i32.const 1020 ;; &vtable[make#2]
     call $"crossing_number[fn((i32)) -> i32]"

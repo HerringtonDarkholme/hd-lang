@@ -10,12 +10,14 @@ trait Work:
     fn later!(&self) -> i32 $ Tag
 
 fn ordinary(work: &dyn Work) -> i32 $ Tag:
+    # subject: wat
     work.run()
 > app/main/ordinary
 >   retain counted reference (stored)
 >   release counted reference (last use)
 
 fn cold(work: &dyn Work) -> Suspend[i32] $ Tag:
+    # subject: wat
     work.later()
 > app/main/cold
 >   retain counted reference (stored)
@@ -40,3 +42,4 @@ fn awaited!(work: &dyn Work) -> i32 $ Tag:
 > app/main/awaited
 >   retain counted reference (by design)
 >   retain counted reference (stored)
+    #^^^ wat

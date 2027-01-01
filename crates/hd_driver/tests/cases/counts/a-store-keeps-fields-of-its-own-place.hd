@@ -17,25 +17,33 @@ struct Outer:
     tag: string
 
 fn element(items: &mut List[Item], i: usize) -> void:
+    # subject: wat
     previous := items[i]
+    # subject: wat
     items[i] = Item { ...previous, r: previous.r + 1 }
 
 fn through_reference(p: &mut Item) -> void:
+    # subject: wat
     *p = Item { ...*p, r: p.r + 1 }
 
 fn field(o: &mut Outer) -> void:
+    # subject: wat
     o.item = Item { ...o.item, r: o.item.r + 1 }
 
 fn local_part() -> usize:
     let mut o = Outer { item: Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }, tag: "t" }
+    # subject: wat
     o.item = Item { ...o.item, r: o.item.r + 1 }
     o.item.r + o.item.batches.len()
 
 fn replaced(p: &mut Item) -> void:
+    # subject: wat
     *p = Item { ...*p, batches: box([1]) }
 
 fn used_after(items: &mut List[Item], i: usize) -> usize:
+    # subject: wat
     previous := items[i]
+    # subject: wat
     items[i] = Item { ...previous, r: 1 }
     previous.r
 
@@ -44,6 +52,7 @@ fn grow(items: &mut List[Item], i: usize) -> usize:
     +7
 
 fn call_between(items: &mut List[Item], i: usize) -> void:
+    # subject: wat
     items[i] = Item { ...items[i], r: grow(items, i) }
 
 pub fn main() -> void $ Console:

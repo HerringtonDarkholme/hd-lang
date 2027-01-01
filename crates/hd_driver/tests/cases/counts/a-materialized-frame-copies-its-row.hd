@@ -1,4 +1,5 @@
 # @dump: own counts wat
+# @calls: app/main/pause
 # @build: v8 release
 # expected: Cold and Materialize each declare their provider-row copy; only a new frame takes it.
 use std.time.{Clock, ms, sleep}

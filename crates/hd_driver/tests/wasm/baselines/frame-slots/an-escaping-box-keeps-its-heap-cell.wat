@@ -2,476 +2,165 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "steal_from_walker" (func $steal_from_walker (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "mid_stash" (func $mid_stash (param i32 i32) (result i64)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
-  (func $stolen_via_mut_struct (param $x i64) (param $out i32) (local $t0 i32) (local $c i32)
-    ;; 28 |     c := box(Counter { n: x })
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
+  (import "fixture" "stash_and_read" (func $stash_and_read (param i32 i32) (result i64)))
+  (import "fixture" "steal_chain" (func $steal_chain (param i32 i32)))
+  (func $stolen_via_mut_struct (param $x i64) (param $out i32)
+    ;; ...
     if
+    ;; 36 |     c := box(Counter { n: x })
       call $rt:panic
-      unreachable
+      ;; ...
     end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    i32.const 8
-    i32.const 0
+    ;; ...
     call $rt:new/class-1
-    local.tee $c
-    local.get $x
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    ;; 29 |     let mut w = Walker { counter: c }
-    local.get $t0
-    local.get $c
-    i32.store $heap offset=8
-    ;; 30 |     steal_from_walker(&mut w, out)
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.get $out
-    call $steal_from_walker'1
-    ;; 28 |     c := box(Counter { n: x })
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $out
+    ;; ...
+    ;; 38 |     steal_from_walker(&mut w, out)
+    call $steal_from_walker
+    ;; ...
     if
-      local.get $out
-      i32.const 8
-      i32.sub
-      i32.load $heap
+      ;; ...
       if
-        local.get $out
+        ;; ...
+    ;; 36 |     c := box(Counter { n: x })
         call $rt:release_known
       end
     end
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
+    ;; ...
   )
-  (func $stash_and_read (param $c i32) (param $out i32) (result i64) (local $size i32)
-    ;; 21 |     out.push(c)
-    local.get $c
-    if
-      local.get $c
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $c
-        call $retain_known
-      end
-    end
-    local.get $out
-    i32.load $heap offset=8
-    local.tee $size
-    local.get $out
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      local.get $out
-      i32.const 0
-      call_indirect $table0 (param i32)
-    end
-    local.get $out
-    i32.load $heap
-    local.get $size
-    i32.const 4
-    i32.mul
-    i32.add
-    local.get $c
-    i32.store $heap
-    local.get $out
-    local.get $size
-    i32.const 1
-    i32.add
-    i32.store $heap offset=8
-    ;; 22 |     c.n
-    local.get $c
-    i64.load $heap
-  )
-  (func $stolen_through_lent_mid_call (param $x i64) (param $out i32) (result i64) (local $c i32)
-    ;; 59 |     c := box(Counter { n: x })
-    i32.const 8
-    i32.const 0
+  (func $stolen_through_lent_mid_call (param $x i64) (param $out i32) (result i64)
+    ;; ...
+    ;; 67 |     c := box(Counter { n: x })
     call $rt:new/class-1
-    local.tee $c
-    local.get $x
-    i64.store $heap
-    ;; 60 |     mid_stash(c, out)
-    local.get $c
-    local.get $out
+    ;; ...
+    ;; 68 |     mid_stash(c, out)
     call $mid_stash
-    ;; 59 |     c := box(Counter { n: x })
-    local.get $c
+    ;; ...
     if
-      local.get $c
-      i32.const 8
-      i32.sub
-      i32.load $heap
+      ;; ...
       if
-        local.get $c
+        ;; ...
+    ;; 67 |     c := box(Counter { n: x })
         call $rt:release_known
       end
     end
   )
-  (func $returned_via_ref_join (param $cond i32) (param $x i64) (param $y i64) (result i32) (local $t0 i32) (local $t1 i32)
-    ;; 63 |     a := box(Counter { n: x })
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 32
-    i32.lt_u
+  (func $returned_via_ref_join (param $cond i32) (param $x i64) (param $y i64) (result i32)
+    ;; ...
     if
+    ;; 71 |     a := box(Counter { n: x })
       call $rt:panic
-      unreachable
+      ;; ...
     end
-    global.get $stack
-    i32.const 32
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    i32.const 8
-    i32.const 0
+    ;; ...
     call $rt:new/class-1
-    local.tee $t1
-    local.get $x
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
-    i32.const 8
-    i32.const 0
+    ;; ...
     call $rt:new/class-1
-    local.tee $t1
-    ;; 64 |     b := box(Counter { n: y })
-    local.get $y
-    i64.store $heap
-    ;; 63 |     a := box(Counter { n: x })
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
-    ;; 64 |     b := box(Counter { n: y })
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=24
-    ;; 65 |     r := if cond: &a else: &b
-    local.get $cond
-    if (result i32)
-      local.get $t0
-      i32.const 8
-      i32.add
-    else
-      local.get $t0
-      i32.const 24
-      i32.add
-    ;; 66 |     *r
-    end
-    i32.load $heap
-    local.tee $t1
+    ;; ...
     if
-      local.get $t1
-      i32.const 8
-      i32.sub
-      i32.load $heap
+      ;; ...
       if
-        local.get $t1
+        ;; ...
+    ;; 74 |     *r
         call $retain_known
       end
     end
-    ;; 63 |     a := box(Counter { n: x })
-    local.get $t0
-    i32.load $heap offset=24
-    local.tee $cond
+    ;; ...
     if
-      local.get $cond
-      i32.const 8
-      i32.sub
-      i32.load $heap
+      ;; ...
       if
-        local.get $cond
+        ;; ...
+    ;; 71 |     a := box(Counter { n: x })
         call $rt:release_known
       end
     end
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $cond
+    ;; ...
     if
-      local.get $cond
-      i32.const 8
-      i32.sub
-      i32.load $heap
+      ;; ...
       if
-        local.get $cond
+        ;; ...
         call $rt:release_known
       end
     end
-    local.get $t1
-    local.get $t0
-    i32.const 32
-    i32.add
-    global.set $stack
+    ;; ...
   )
-  (func $copied_by_lent_callee (param $x i64) (param $out i32) (result i64) (local $c i32)
-    ;; 51 |     c := box(Counter { n: x })
-    i32.const 8
-    i32.const 0
+  (func $copied_by_lent_callee (param $x i64) (param $out i32) (result i64)
+    ;; ...
+    ;; 59 |     c := box(Counter { n: x })
     call $rt:new/class-1
-    local.tee $c
-    local.get $x
-    i64.store $heap
-    ;; 52 |     stash_and_read(c, out)
-    local.get $c
-    local.get $out
+    ;; ...
+    ;; 60 |     stash_and_read(c, out)
     call $stash_and_read
-    ;; 51 |     c := box(Counter { n: x })
-    local.get $c
+    ;; ...
     if
-      local.get $c
-      i32.const 8
-      i32.sub
-      i32.load $heap
+      ;; ...
       if
-        local.get $c
+        ;; ...
+    ;; 59 |     c := box(Counter { n: x })
         call $rt:release_known
       end
     end
   )
-  (func $outlives_loop (param $n i64) (result i64) (local $saved'2 i32) (local $saved'1 i32) (local $t0 i64) (local $t1 i64)
-    ;; 34 |     for i in 0..n:
+  (func $outlives_loop (param $n i64) (result i64)
     loop
-      local.get $t0
-      local.get $n
-      i64.lt_s
+      ;; ...
       if
-        local.get $t0
-        local.tee $t1
-        i64.const 1
-        i64.add
-        local.set $t0
-        i32.const 8
-        i32.const 0
+        ;; ...
+    ;; 42 |     for i in 0..n:
         call $rt:new/class-1
-        local.tee $saved'1
-    ;; 35 |         saved = .Some(box(Counter { n: i }))
-        local.get $t1
-        i64.store $heap
-        local.get $saved'2
+        ;; ...
         if
-          local.get $saved'2
+          ;; ...
           if
-            local.get $saved'2
-            i32.const 8
-            i32.sub
-            i32.load $heap
+            ;; ...
             if
-              local.get $saved'2
+              ;; ...
+    ;; 43 |         saved = .Some(box(Counter { n: i }))
               call $rt:release_known
             end
           end
         end
-        local.get $saved'1
-        local.set $saved'2
-    ;; 34 |     for i in 0..n:
-        br 1
-    ;; 36 |     match saved:
+        ;; ...
       end
     end
-    local.get $saved'2
-    ;; 37 |         .Some(c) => c.n
-    if (result i64)
-      local.get $saved'2
-      i64.load $heap
-    ;; 36 |     match saved:
-    else
-      i64.const 0
-    ;; 33 |     let mut saved: *mut Counter? = .None
-    end
-    ;; 36 |     match saved:
-    local.set $n
-    ;; 33 |     let mut saved: *mut Counter? = .None
-    local.get $saved'2
+    ;; ...
     if
-      local.get $saved'2
+      ;; ...
       if
-        local.get $saved'2
-        i32.const 8
-        i32.sub
-        i32.load $heap
+        ;; ...
         if
-          local.get $saved'2
+          ;; ...
+    ;; 41 |     let mut saved: *mut Counter? = .None
           call $rt:release_known
         end
       end
     end
-    local.get $n
+    ;; ...
   )
-  (func $steal_from_walker'1 (param $w i32) (param $out i32) (local $size i32)
-    ;; 17 |     out.push(w.counter)
-    local.get $w
-    i32.load $heap
-    local.set $w
-    local.get $out
-    i32.load $heap offset=8
-    local.tee $size
-    local.get $out
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      local.get $out
-      i32.const 0
-      call_indirect $table0 (param i32)
-    end
-    local.get $out
-    i32.load $heap
-    local.get $size
-    i32.const 4
-    i32.mul
-    i32.add
-    local.get $w
-    if
-      local.get $w
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $w
-        call $retain_known
-      end
-    end
-    local.get $w
-    i32.store $heap
-    local.get $out
-    local.get $size
-    i32.const 1
-    i32.add
-    i32.store $heap offset=8
-  )
-  (func $mid_stash (param $c i32) (param $out i32) (result i64)
-    ;; 48 |     stash_and_read(c, out)
-    local.get $c
-    local.get $out
-    return_call $stash_and_read
-  )
-  (func $stolen_through_borrowing_chain (param $x i64) (param $dst i32) (local $c i32)
-    ;; 55 |     c := box(Counter { n: x })
-    i32.const 8
-    i32.const 0
+  (func $stolen_through_borrowing_chain (param $x i64) (param $dst i32)
+    ;; ...
+    ;; 63 |     c := box(Counter { n: x })
     call $rt:new/class-1
-    local.tee $c
-    local.get $x
-    i64.store $heap
-    ;; 56 |     steal_chain(dst, c)
-    local.get $dst
-    local.get $c
+    ;; ...
+    ;; 64 |     steal_chain(dst, c)
     call $steal_chain
-    ;; 55 |     c := box(Counter { n: x })
-    local.get $c
+    ;; ...
     if
-      local.get $c
-      i32.const 8
-      i32.sub
-      i32.load $heap
+      ;; ...
       if
-        local.get $c
+        ;; ...
+    ;; 63 |     c := box(Counter { n: x })
         call $rt:release_known
       end
     end
   )
-  (func $steal_from_walker'2 (param $w i32) (param $out i32) (local $size i32)
-    ;; 17 |     out.push(w.counter)
-    local.get $w
-    i32.load $heap
-    local.tee $w
-    if
-      local.get $w
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $w
-        call $retain_known
-      end
-    end
-    local.get $out
-    i32.load $heap offset=8
-    local.tee $size
-    local.get $out
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      local.get $out
-      i32.const 0
-      call_indirect $table0 (param i32)
-    end
-    local.get $out
-    i32.load $heap
-    local.get $size
-    i32.const 4
-    i32.mul
-    i32.add
-    local.get $w
-    i32.store $heap
-    local.get $out
-    local.get $size
-    i32.const 1
-    i32.add
-    i32.store $heap offset=8
-  )
-  (func $steal_chain (param $dst i32) (param $c i32)
-    ;; 44 |     *dst = y
-    local.get $c
-    if
-      local.get $c
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $c
-        call $retain_known
-      end
-    end
-    local.get $dst
-    i32.load $heap
-    local.get $dst
-    local.get $c
-    i32.store $heap
-    local.tee $dst
-    if
-      local.get $dst
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $dst
-        call $rt:release_known
-      end
-    end
-  )
-  (func $returned (param $x i64) (result i32) (local $t0 i32)
-    ;; 25 |     box(Counter { n: x })
-    i32.const 8
-    i32.const 0
+  (func $returned (param $x i64) (result i32)
+    ;; ...
+    ;; 33 |     box(Counter { n: x })
     call $rt:new/class-1
-    local.tee $t0
-    local.get $x
-    i64.store $heap
-    local.get $t0
+    ;; ...
   )
 )

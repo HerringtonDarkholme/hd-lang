@@ -1,6 +1,8 @@
 # @dump: stdout wat
 # @build: dev | checked | release | release checked
 # Shared ancestors retain both widening routes; a late sibling is reachable.
+# expected: `read` widens `x` to `&dyn Left` and to `&dyn Right` by one load
+# of `Top`'s table each, and calls `d` and `t` through the table.
 trait Base:
     fn d(&self) -> i32
 
@@ -30,12 +32,15 @@ impl Tail for S:
 impl Top for S
 
 fn left(x: &dyn Left) -> i32:
+    # subject: wat
     x.d()
 
 fn right(x: &dyn Right) -> i32:
+    # subject: wat
     x.d()
 
 fn read(x: &dyn Top) -> i32:
+    # subject: wat
     x.d() + x.t() + left(x) + right(x)
 
 pub fn main() -> void $ Console:

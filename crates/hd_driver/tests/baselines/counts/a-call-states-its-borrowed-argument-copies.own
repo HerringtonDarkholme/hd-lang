@@ -224,6 +224,7 @@ fn text(value: string) -> usize:
 >   local $0 value: string [param read]
 >   local $1 $room: List[string]? [read assigned captured captured-assigned]
 >   %0 = Retain %18 Entry local $0 #0 : ()
+    # subject: wat
     store(value)
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
@@ -248,6 +249,7 @@ fn text(value: string) -> usize:
 >   summary kept [$0] writes
 
 fn collection(values: List[string]) -> usize:
+    # subject: wat
     store(values)
 > app/main/collection
 >   local $0 values: List[string] [param read]
@@ -307,6 +309,7 @@ fn pair(first: string, second: string) -> usize:
 >   local $2 $room: List[string]? [read assigned captured captured-assigned]
 >   %0 = Retain %24 Entry local $0 #0 : ()
 >   %1 = Retain %24 Entry local $1 #0 : ()
+    # subject: wat
     store_pair(first, second)
 >   %2 = Read move [$0] : string
 >   %3 = Intrinsic Empty [] : ()
@@ -336,6 +339,7 @@ fn pair(first: string, second: string) -> usize:
 >   summary kept [$0 $1] writes
 
 fn scalar(value: i32) -> usize:
+    # subject: wat
     store(value)
 > app/main/scalar
 >   local $0 value: i32 [param read]
@@ -376,6 +380,7 @@ fn length(value: string) -> usize:
 >   summary kept [] borrows [$0]
 
 fn lent(value: string) -> usize:
+    # subject: wat
     length(value) + value.len()
 > app/main/lent
 >   local $0 value: string [param read]

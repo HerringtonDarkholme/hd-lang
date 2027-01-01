@@ -14,12 +14,14 @@
 fn list_untested(xs: &List[i32], head: usize, n: usize) -> i32:
     let sum = +0
     for i in 0..n:
+        # subject
         sum += xs[(head + i) & (xs.len() - 1)] + xs[head]
     sum
 
 fn uniq_untested(xs: &List[i32], head: usize, n: usize) -> i32:
     let sum = +0
     for i in 0..n:
+        # subject
         sum += xs[(head + i) & (xs.len() - 1)]
     sum
 
@@ -27,6 +29,7 @@ fn list_other_test(xs: &List[i32], ys: &List[i32], head: usize, n: usize) -> i32
     let sum = +0
     if ys.len() > 0:
         for i in 0..n:
+            # subject
             sum += xs[(head + i) & (xs.len() - 1)]
     sum
 
@@ -34,6 +37,7 @@ fn uniq_other_mask(xs: &List[i32], ys: &List[i32], head: usize, n: usize) -> i32
     let sum = +0
     if xs.len() > 0 && ys.len() > 0:
         for i in 0..n:
+            # subject
             sum += xs[(head + i) & (ys.len() - 1)]
     sum
 
@@ -43,6 +47,7 @@ fn list_changed(xs: &mut List[i32], head: usize, n: usize) -> i32:
         mask := xs.len() - 1
         for i in 0..n:
             _ := xs.pop()
+            # subject
             sum += xs[(head + i) & mask]
     sum
 
@@ -54,6 +59,7 @@ fn count_or_zero(xs: &List[i32]) -> i32:
 fn uniq_after_inlined_return(xs: &List[i32], head: usize, n: usize) -> i32:
     let sum = count_or_zero(xs)
     for i in 0..n:
+        # subject
         sum += xs[(head + i) & (xs.len() - 1)]
     sum
 
@@ -62,5 +68,6 @@ fn uniq_after_plain_if(xs: &List[i32], head: usize, n: usize) -> i32:
     for i in 0..n:
         if xs.len() == 0:
             sum += 1
+        # subject
         sum += xs[(head + i) & (xs.len() - 1)]
     sum

@@ -7,19 +7,24 @@
 # the loop in `total` takes no count per element.
 fn total(parts...: List[string]) -> usize:
     let n: usize = 0
+    # subject: wat
     for p in parts:
         n += p.len()
     n
 
 fn three(a: string, b: string, c: string) -> usize:
+    # subject: wat
     total(a, b, c)
 
 fn spread(xs: List[string]) -> usize:
+    # subject: wat
     total(xs...)
 
 fn none() -> usize:
+    # subject: wat
     total()
 
 fn through_value(a: string, b: string) -> usize:
     f := total
+    # subject: wat
     f(a, b)

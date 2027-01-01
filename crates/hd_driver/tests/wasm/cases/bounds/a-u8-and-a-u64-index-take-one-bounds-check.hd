@@ -4,10 +4,13 @@
 # (std-num.unsigned.index): a `u8` widens with no code, and a `u64` past
 # `usize` saturates to an index no list reaches. Each read keeps the one
 # bounds check a `usize` index has, after the widening or the saturation.
+# expected: each read tests one index: the `u8` as it is, and the `u64` after
+# one test that makes one past `usize` the greatest index.
 fn small(xs: &List[i32], n: u8) -> i32:
     let total: i32 = 0
     let i: u8 = 0
     while i < n:
+        # subject: wat
         total += xs[i]
         i += 1
     total
@@ -16,6 +19,7 @@ fn wide(xs: &List[i32], n: u64) -> i32:
     let total: i32 = 0
     let i: u64 = 0
     while i < n:
+        # subject: wat
         total += xs[i]
         i += 1
     total

@@ -34,6 +34,7 @@ fn helper!() -> string:
 >   %4 = Box #0 #1 : ()
 >   %13 = Block %10 : string
 >   %14 = Return - #2 : never
+    # subject: wat
     let mut sink = Sink { text: "" }
 >   %3 = NewStruct [""] : Sink
 >   %5 = Store [$0] %3 : ()
@@ -41,6 +42,7 @@ fn helper!() -> string:
 >   %6 = Ref mut local [$0] : &mut Sink
 >   %7 = Call std/ops/Update.update for Sink [string] via Impl (%6, "helper") : ()
 >   %8 = LoanEnd [%6] : ()
+    # subject: wat
     text_of(&sink)
 >   %9 = Ref local [$0] : &Sink
 >   %10 = Call app/main/text_of[] (%9) : string
@@ -59,6 +61,7 @@ fn text_of(sink: &Sink) -> string:
 >   %2 = Block %0 : string
 
 pub fn main!() -> void $ Console:
+    # subject: wat
     let mut sink = Sink { text: "" }
 > app/main/main
 >   local $0 sink: Sink [read assigned captured captured-assigned]
@@ -69,6 +72,7 @@ pub fn main!() -> void $ Console:
 >   %4 = Box #0 #0 : ()
 >   %5 = Store [$0] %3 : ()
 >   %15 = Block - : ()
+    # subject: wat
     sink() = "kept"
 >   %6 = Ref mut local [$0] : &mut Sink
 >   %7 = Call std/ops/Update.update for Sink [string] via Impl (%6, "kept") : ()

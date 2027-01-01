@@ -15,7 +15,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $next_non_space (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
-    ;; 10 |     let mut cursor = text.chars().peekable()
+    ;; 12 |     let mut cursor = text.chars().peekable()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -57,14 +57,14 @@
     local.get $t0
     local.get $text.0
     i32.store $heap offset=8
-    ;; 11 |     cursor.next_if(fn(character): character != ' ')
+    ;; 13 |     cursor.next_if(fn(character): character != ' ')
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
     call $"impl[I < Iterator[T], T] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]"
     local.set $text.0
-    ;; 10 |     let mut cursor = text.chars().peekable()
+    ;; 12 |     let mut cursor = text.chars().peekable()
     i32.const 1
     if
       local.get $t0
@@ -78,7 +78,7 @@
     global.set $stack
   )
   (func $peek_then_next (param $text.0 i32) (param $text.1 i32) (result i32) (local $t3 i32) (local $self'2 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $self'1 i32)
-    ;; 5 |     let mut cursor = text.chars().peekable()
+    ;; 7 |     let mut cursor = text.chars().peekable()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -122,13 +122,13 @@
     local.get $t0
     local.get $text.0
     i32.store $heap offset=8
-    ;; 6 |     _ := cursor.peek()
+    ;; 8 |     _ := cursor.peek()
     local.get $t0
     i32.const 8
     i32.add
     call $"impl[I < Iterator[T], T] Peekable[I, T].peek[std.text.Chars, char]"
     drop
-    ;; 7 |     cursor.next()
+    ;; 9 |     cursor.next()
     local.get $t0
     i32.const 8
     i32.add
@@ -230,7 +230,7 @@
       i32.const 0
       local.set $self'2
     end
-    ;; 5 |     let mut cursor = text.chars().peekable()
+    ;; 7 |     let mut cursor = text.chars().peekable()
     i32.const 0
     local.set $self'1
     local.get $t3
@@ -248,7 +248,7 @@
     global.set $stack
   )
   (func $next_non_space#1 (param $env i32) (param $character i32) (param $ctx i32) (result i32)
-    ;; 11 |     cursor.next_if(fn(character): character != ' ')
+    ;; 13 |     cursor.next_if(fn(character): character != ' ')
     local.get $character
     i32.load $heap
     i32.const 32
@@ -268,7 +268,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $next_non_space (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32)
-    ;; 10 |     let mut cursor = text.chars().peekable()
+    ;; 12 |     let mut cursor = text.chars().peekable()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -301,13 +301,13 @@
     local.get $t0
     i32.const 1114113
     i32.store $heap offset=8
-    ;; 11 |     cursor.next_if(fn(character): character != ' ')
+    ;; 13 |     cursor.next_if(fn(character): character != ' ')
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
     call $"impl[I < Iterator[T], T] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]"
-    ;; 10 |     let mut cursor = text.chars().peekable()
+    ;; 12 |     let mut cursor = text.chars().peekable()
     local.get $t0
     i32.load $heap offset=12
     local.tee $text.0
@@ -323,7 +323,7 @@
     global.set $stack
   )
   (func $peek_then_next (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32)
-    ;; 5 |     let mut cursor = text.chars().peekable()
+    ;; 7 |     let mut cursor = text.chars().peekable()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -356,13 +356,13 @@
     local.get $t0
     i32.const 1114113
     i32.store $heap offset=8
-    ;; 6 |     _ := cursor.peek()
+    ;; 8 |     _ := cursor.peek()
     local.get $t0
     i32.const 8
     i32.add
     call $"impl[I < Iterator[T], T] Peekable[I, T].peek[std.text.Chars, char]"
     drop
-    ;; 7 |     cursor.next()
+    ;; 9 |     cursor.next()
     local.get $t0
     i32.load $heap offset=8
     local.tee $text.0
@@ -425,7 +425,7 @@
       end
       local.get $text.0
     end
-    ;; 5 |     let mut cursor = text.chars().peekable()
+    ;; 7 |     let mut cursor = text.chars().peekable()
     local.get $t0
     i32.load $heap offset=12
     local.tee $text.0
@@ -441,7 +441,7 @@
     global.set $stack
   )
   (func $next_non_space#1 (param $env i32) (param $character i32) (param $ctx i32) (result i32)
-    ;; 11 |     cursor.next_if(fn(character): character != ' ')
+    ;; 13 |     cursor.next_if(fn(character): character != ' ')
     local.get $character
     i32.load $heap
     i32.const 32

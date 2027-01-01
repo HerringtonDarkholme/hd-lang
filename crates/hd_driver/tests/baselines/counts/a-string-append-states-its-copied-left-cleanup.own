@@ -62,6 +62,7 @@ fn captured(text: string, suffix: string) -> string:
 >   %36 = Drop [$1] : ()
 >   %37 = Drop [$2] : ()
 >   %38 = Block %33 : string
+    # subject: wat
     let mut append = fn() -> void: current += suffix
 >   %8 = Read copy [$2] : string
 >   %9 = Retain %8 Value #0 : ()
@@ -121,6 +122,7 @@ fn dynamic(text: string, suffix: string) -> string:
 >   %41 = If %38 [%40 -] : ()
 >   %42 = Release %43 Exit local $1 #2 : ()
 >   %43 = Block %34 : string
+    # subject: wat
     let mut append = fn(suffix: string) -> void: current += suffix
 >   %6 = Retain %19 Entry local $3 #0 : ()
 >   %7 = Read copy [$2] : string
@@ -162,6 +164,7 @@ fn dynamic(text: string, suffix: string) -> string:
 >   summary kept [$0] borrows [$1] writes
 
 fn borrowed(text: &mut string, suffix: string) -> void:
+    # subject: wat
     *text += suffix
 > app/main/borrowed
 >   local $0 text: &mut string [param read]
@@ -180,6 +183,7 @@ fn borrowed(text: &mut string, suffix: string) -> void:
 >   summary kept [] borrows [$1] writes
 
 fn replace(text: &mut string) -> string:
+    # subject: wat
     *text = "replacement"
 > app/main/replace
 >   local $0 text: &mut string [param read]
@@ -190,6 +194,7 @@ fn replace(text: &mut string) -> string:
     "!"
 
 fn changed_rhs(text: &mut string) -> void:
+    # subject: wat
     *text += replace(text)
 > app/main/changed_rhs
 >   local $0 text: &mut string [param read]
@@ -208,6 +213,7 @@ fn changed_rhs(text: &mut string) -> void:
 >   summary kept [] writes
 
 fn joined(left: string, right: string) -> string:
+    # subject: wat
     left + right
 > app/main/joined
 >   local $0 left: string [param read]

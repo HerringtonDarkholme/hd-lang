@@ -8,11 +8,14 @@
 # `call_indirect`. `each` keeps nothing of its argument, so `total`'s cell
 # is a slot of `main`'s frame (#1449), held as an uncounted address: no
 # `rt:new`, and no retain or release of any capture.
+# expected: `apply` and `each` call the closure's code directly with its
+# captures, and nothing counts `k` or `total`.
 use std.ops.{Fn, FnMut}
 use std.meta.inline
 
 @inline(.Never)
 fn apply[F < Fn(i32) -> i32](f: F, x: i32) -> i32:
+    # subject: wat
     f(x) + f(x + 1)
 
 @inline(.Never)
@@ -20,12 +23,15 @@ fn each[F < FnMut(i32) -> void](xs: List[i32], mut f: F) -> void:
     for x in xs:
 > app/main/each
 >   release std.collections.list.ListIntoIter[i32] (last use)
+        # subject: wat
         f(x)
 
 pub fn main() -> void $ Console:
     let k = +3
     let total = +0
+    # subject: wat
     each([1, 2], fn(x): total += x)
     println("${apply(fn(x): x * k, 4)} $total")
 > app/main/main
 >   retain string (stored)
+    #          ^^^^^^^^^^^^^^^^^^^^^^ wat

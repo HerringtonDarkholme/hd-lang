@@ -133,6 +133,7 @@ fn wrap(f: fn(i32) -> i32) -> (fn(i32) -> i32):
 
 @inline(.Never)
 fn lent(n: i32) -> i32:
+    # subject: wat
     g := fn(x: i32): x + n
 > app/main/lent
 >   local $0 n: i32 [param read captured]
@@ -146,6 +147,7 @@ fn lent(n: i32) -> i32:
 >   %4 = Closure #1 : closure fn(i32) -> i32
 >   %5 = Store [$2] %4 : ()
 >   %24 = Block %23 : i32
+    # subject: wat
     call(g, 1) + call(fn(x: i32): x * n, 7)
 >   %6 = Read copy [$2] : closure fn(i32) -> i32
 >   %7 = Retain %6 Value #0 : ()
@@ -254,6 +256,7 @@ fn kept(n: i32) -> List[fn(i32) -> i32]:
 >   %66 = Box #2 #0 : ()
 >   %67 = Store [$2] %64 : ()
 >   %216 = Block %214 : List[fn(i32) -> i32]
+    # subject: wat
     out.push(give(fn(x: i32): x + n))
 >   %68 = Read copy [$3] : i32
 >   %69 = Read copy [$0] : i32
@@ -301,6 +304,7 @@ fn kept(n: i32) -> List[fn(i32) -> i32]:
 >   %110 = Break L11 - : never
 >   %111 = Block - : ()
 >   %112 = Scope %111 [] : ()
+    # subject: wat
     out.push(hold(fn(x: i32): x * n).f)
 >   %113 = Read copy [$4] : i32
 >   %114 = Read copy [$0] : i32
@@ -349,6 +353,7 @@ fn kept(n: i32) -> List[fn(i32) -> i32]:
 >   %156 = Break L7 - : never
 >   %157 = Block - : ()
 >   %158 = Scope %157 [] : ()
+    # subject: wat
     put(&mut out, fn(x: i32): x - n)
 >   %159 = Ref mut local frame [$2] : &mut List[fn(i32) -> i32]
 >   %160 = Read copy [$5] : i32
@@ -359,6 +364,7 @@ fn kept(n: i32) -> List[fn(i32) -> i32]:
 >   %165 = Call app/main/put[] (%159, %164) : ()
 >   %165 keeps %164
 >   %166 = LoanEnd [%159] : ()
+    # subject: wat
     out.push(wrap(fn(x: i32): x * x + n))
 >   %167 = Read copy [$6] : i32
 >   %168 = Read copy [$6] : i32

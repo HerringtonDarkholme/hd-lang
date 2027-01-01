@@ -71,8 +71,10 @@ fn length(slot: &string) -> string:
     *slot
 
 fn probe(p: *mut Outer, alias: *mut Outer) -> string:
+    # subject: wat
     seen := length(hold_ref(p.items.get_ref(1).expect("slot")))
     for round in 0..16:
+        # subject: wat
         alias.items.push(fresh())
     junk := churn()
     _ := junk.len()

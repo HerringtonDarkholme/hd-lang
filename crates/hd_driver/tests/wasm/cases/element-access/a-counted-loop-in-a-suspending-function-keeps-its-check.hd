@@ -4,12 +4,16 @@
 # blocks in the middle, so the dominance the range proof reads does not
 # hold there, and each element read keeps its bounds check. No resume enters
 # the loop, so the list's buffer is read from the frame once, before it.
+# expected: the loop tests `i` against the list's length each round, and reads
+# the list's buffer from the frame once, before it.
 use std.time.{Clock, ms, sleep}
 
 fn waits!(xs: List[i32]) -> i32 $ Clock:
     sleep!(ms(1))
     let sum = +0
+    # subject
     n := xs.len()
+    # subject
     for i in 0..n:
         sum += xs[i]
     sum

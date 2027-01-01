@@ -5,8 +5,10 @@
 # local (`take`), appends to it and stores it back: the field is read
 # nowhere between, and `compress` is given only a reference, so the
 # function has no retain and no release.
+# expected: `absorb` has no retain and no release.
 use std.crypto.sha256
 
 fn main() -> void:
     h := sha256.Sha256.new()
+    # subject
     _ := h.update(&[1u8, 2u8])

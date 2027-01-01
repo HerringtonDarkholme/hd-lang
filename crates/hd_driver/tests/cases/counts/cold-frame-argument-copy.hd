@@ -3,6 +3,7 @@
 # expected: the cold frame stores the incoming count and releases it if abandoned.
 fn length!(text: string) -> usize:
     pause!()
+    # subject: wat
     text.len()
 
 # Keep the frame path live: the stored closure can wait.

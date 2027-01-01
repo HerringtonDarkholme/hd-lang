@@ -18,17 +18,21 @@ fn wrap_all(errors: List[FsError]) -> List[SyncError]:
 >   retain app.main.SyncError (stored)
 >   release app.main.FsError? (last use)
 >   release std.collections.list.ListIntoIter[app.main.FsError] (last use)
+    #                   ^^^^^^^^^^^^^^^ wat
 
 fn wrap_with(errors: List[FsError], wrap: fn(FsError) -> SyncError) -> List[SyncError]:
     [for e in errors => wrap(e)]
 > app/main/wrap_with
 >   release app.main.FsError? (last use)
 >   release std.collections.list.ListIntoIter[app.main.FsError] (last use)
+    #                   ^^^^^^^ wat
 
 fn as_value(errors: List[FsError]) -> List[SyncError]:
+    # subject: wat
     wrap_with(errors, SyncError.Fs)
 > app/main/as_value
 >   retain app.main.FsError (stored)
 
 fn named(p: string) -> SyncError:
+    # subject: wat
     SyncError.Retry(error=FsError.NotFound(p), attempt=1)

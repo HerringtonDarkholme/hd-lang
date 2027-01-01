@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (func $clear (param $a i32) (param $b i32) (param $c i32) (param $d i32) (param $e i32) (param $f i32) (param $g i32) (param $h i32) (param $k i32) (param $n i32) (local $t22 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t0 i32) (local $t20 i32) (local $t21 v128)
-    ;; 20 |     for i in 0..n:
+    ;; 23 |     for i in 0..n:
     local.get $a
     i32.load $heap offset=8
     local.tee $t0
@@ -361,13 +361,13 @@
         i32.add
         local.set $t22
         local.get $a
-    ;; 21 |         a[i] = 0
+    ;; 24 |         a[i] = 0
         local.get $t2
         local.get $a
         i32.add
         i32.const 0
         i32.store8 $heap
-    ;; 22 |         b[i] = 0
+    ;; 25 |         b[i] = 0
         local.get $a
         local.get $t3
         i32.ge_u
@@ -380,7 +380,7 @@
         i32.add
         i32.const 0
         i32.store8 $heap
-    ;; 23 |         c[i] = 0
+    ;; 26 |         c[i] = 0
         local.get $t5
         i32.ge_u
         if
@@ -392,7 +392,7 @@
         i32.add
         i32.const 0
         i32.store8 $heap
-    ;; 24 |         d[i] = 0
+    ;; 27 |         d[i] = 0
         local.get $a
         local.get $t7
         i32.ge_u
@@ -405,7 +405,7 @@
         i32.add
         i32.const 0
         i32.store8 $heap
-    ;; 25 |         e[i] = 0
+    ;; 28 |         e[i] = 0
         local.get $a
         local.get $t9
         i32.ge_u
@@ -418,7 +418,7 @@
         i32.add
         i32.const 0
         i32.store8 $heap
-    ;; 26 |         f[i] = 0
+    ;; 29 |         f[i] = 0
         local.get $a
         local.get $t11
         i32.ge_u
@@ -431,7 +431,7 @@
         i32.add
         i32.const 0
         i32.store8 $heap
-    ;; 27 |         g[i] = 0
+    ;; 30 |         g[i] = 0
         local.get $a
         local.get $t13
         i32.ge_u
@@ -444,7 +444,7 @@
         i32.add
         i32.const 0
         i32.store8 $heap
-    ;; 28 |         h[i] = 0
+    ;; 31 |         h[i] = 0
         local.get $a
         local.get $t15
         i32.ge_u
@@ -457,7 +457,7 @@
         i32.add
         i32.const 0
         i32.store8 $heap
-    ;; 29 |         k[i] = 0
+    ;; 32 |         k[i] = 0
         local.get $a
         local.get $t17
         i32.ge_u
@@ -470,7 +470,7 @@
         i32.add
         i32.const 0
         i32.store8 $heap
-    ;; 20 |     for i in 0..n:
+    ;; 23 |     for i in 0..n:
         br 1
       end
     end
@@ -478,10 +478,10 @@
     local.get $n
     i32.lt_u
     if
-    ;; 21 |         a[i] = 0
+    ;; 24 |         a[i] = 0
       call $rt:panic
       unreachable
-    ;; 20 |     for i in 0..n:
+    ;; 23 |     for i in 0..n:
     end
   )
 )

@@ -5,10 +5,14 @@
 # it stands for, so each constructor jumps to its `?` arm with the payload
 # bound, a string error included, and no tag is built or tested. A `?` on
 # a call that is not inlined keeps its switch.
+# expected: `quarter` jumps from each constructor of `half` to the arm of `?`
+# and tests no tag; `checked` tests the one of `opaque`'s result. Better:
+# `sum` tests none either; today it calls `parse`.
 use std.console.println
 use std.meta.inline
 
 @inline
+# subject: wat
 fn parse(a: i64) -> Result[i64, string]:
     if a < 0:
 > app/main/parse
@@ -180,6 +184,7 @@ fn parse(a: i64) -> Result[i64, string]:
 >   summary kept [] writes
 
 @inline
+# subject: wat
 fn half(a: i64) -> i64?:
     if a % 2 == 0:
 > app/main/half
@@ -199,6 +204,7 @@ fn half(a: i64) -> i64?:
 >   %9 = NewVariant #0 [] : i64?
 >   summary kept []
 
+# subject: wat
 pub fn sum(a: i64, b: i64) -> Result[i64, string]:
     x := parse(a)?
 > app/main/sum
@@ -232,6 +238,7 @@ pub fn sum(a: i64, b: i64) -> Result[i64, string]:
 >   %21 = NewVariant #0 [%20] : Result[i64, string]
 >   summary kept [] writes
 
+# subject: wat
 pub fn quarter(a: i64) -> i64?:
     h := half(a)?
 > app/main/quarter
@@ -303,6 +310,7 @@ fn opaque(a: i64) -> Result[i64, string]:
 >   %7 = NewVariant #0 [%6] : Result[i64, string]
 >   summary kept []
 
+# subject: wat
 pub fn checked(a: i64) -> Result[i64, string]:
     x := opaque(a)?
 > app/main/checked

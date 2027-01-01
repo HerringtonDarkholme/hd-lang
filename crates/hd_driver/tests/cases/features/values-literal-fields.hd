@@ -14,17 +14,21 @@ struct Shelf:
     items: List[i64]
 
 fn histogram() -> Histogram:
+    # subject: wat
     Histogram { buckets: [0, 0, 0, 0] }
 
 fn shelf() -> Shelf:
+    # subject: wat
     Shelf { items: START.clone() }
 
 impl Histogram:
     fn add(&mut self, at: usize) -> void:
+        # subject: wat
         self.buckets[at] = self.buckets[at] + 1
 
 impl Shelf:
     fn put(&mut self, v: i64) -> void:
+        # subject: wat
         self.items[0] = v
 
 pub fn main() -> void $ Console:

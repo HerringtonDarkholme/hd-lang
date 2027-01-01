@@ -4,15 +4,20 @@
 # then a push and a third loop: the first two loops' reads check nothing
 # (the list's region around each holds from the read), the third keeps
 # its check, as the push closes its region.
+# expected: the reads of the first two loops check nothing, and the read of
+# the third checks its index.
 fn total(xs: &mut List[i64]) -> i64:
     n := xs.len()
     let s = 0i64
     for i in 0..n:
+        # subject
         s = s + xs[i]
     for i in 0..n:
+        # subject
         s = s + xs[i]
     xs.push(5)
     for i in 0..n:
+        # subject
         s = s + xs[i]
     s
 

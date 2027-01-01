@@ -11,6 +11,9 @@
 # `holds` test decides the getter's own variant check, so it goes. A member with a fact keeps its handle,
 # unread too: building it runs `stamp` once, so `Marked.eq` counts one
 # evaluation.
+# expected: `Dir.eq` compares the tags, `Shape.eq` reads each member in place,
+# with no call; `Marked.eq` runs `stamp` once. Better: no second test of a
+# payload's variant, whose failure panics today.
 @derive(Eq)
 enum Dir:
     North
@@ -29,6 +32,7 @@ struct Marker:
     number: i32
 
 fn stamp() -> Marker:
+    # subject: wat
     evaluations += 1
     Marker { number: evaluations }
 
@@ -38,9 +42,11 @@ struct Marked:
     value: i64
 
 fn same_dir(a: Dir, b: Dir) -> bool:
+    # subject: wat
     a == b
 
 fn same_shape(a: Shape, b: Shape) -> bool:
+    # subject: wat
     a == b
 
 pub fn main() -> void $ Console:

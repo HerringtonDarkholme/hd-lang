@@ -1,5 +1,7 @@
 # @dump: stdout wat counts
 # @build: dev | release
+# expected: `read` begins its loan at `p.first()` and ends it once on each way
+# out, after it copied `*value`.
 use std.meta.inline
 
 struct Slots:
@@ -20,10 +22,13 @@ fn maybe_change(alias: *mut Slots, change: bool) -> void:
 
 @inline(.Never)
 fn read(p: *mut Slots, alias: *mut Slots, early: bool) -> string:
+    # subject: wat
     value := p.first()
     maybe_change(alias, false)
     if early:
+        # subject: wat
         return *value
+    # subject: wat
     *value
 
 pub fn main() -> void $ Console:

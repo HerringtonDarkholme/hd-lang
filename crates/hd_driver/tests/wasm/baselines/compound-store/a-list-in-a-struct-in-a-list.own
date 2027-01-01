@@ -25,6 +25,7 @@ struct Row:
 >   storage sub 0: $0 slot
 
 fn add(rows: &mut List[Row], row: usize, at: usize, amount: i32) -> void:
+    # subject: wat
     rows[row].cells[at] += amount
 > app/main/add
 >   local $0 rows: &mut List[Row] [param read]
@@ -205,6 +206,7 @@ struct Row:
 >   summary kept []
 
 fn add(rows: &mut List[Row], row: usize, at: usize, amount: i32) -> void:
+    # subject: wat
     rows[row].cells[at] += amount
 > app/main/add
 >   local $0 rows: &mut List[Row] [param read]

@@ -5,6 +5,9 @@
 # one nested in a generic item's local function at that item's
 # arguments, and one called through a local that holds it. A recursive
 # one copies until its cycle is found, as any function's does.
+# expected: `siblings`, `nested` and `aliased` have no call, and `recursive`
+# calls `down`.
+# subject: wat
 fn siblings(x: i32) -> i32:
     fn one[T](v: T) -> T:
         v
@@ -15,6 +18,7 @@ fn siblings(x: i32) -> i32:
     let (a, b) = two(x)
     a + b
 
+# subject: wat
 fn nested[U < 'static](u: U, n: i32) -> (U, i32):
     fn outer[T](t: T, k: i32) -> (T, i32):
         fn inner[V](v: V) -> V:
@@ -22,6 +26,7 @@ fn nested[U < 'static](u: U, n: i32) -> (U, i32):
         (inner(t), inner(k) + n)
     outer(u, n)
 
+# subject: wat
 fn aliased(x: i32) -> i32:
     fn twice[T < Copy](v: T) -> (T, T):
         (v, v)
@@ -29,6 +34,7 @@ fn aliased(x: i32) -> i32:
     let (a, b) = f(x)
     a + b
 
+# subject: wat
 fn recursive(n: i32) -> i32:
     fn down[T](v: T, k: i32) -> i32:
         if k == 0:

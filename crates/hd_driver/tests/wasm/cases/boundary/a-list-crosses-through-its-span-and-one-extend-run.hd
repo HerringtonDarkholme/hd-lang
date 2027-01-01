@@ -14,4 +14,5 @@ pub trait Vault:
 
 pub fn main() -> void $ Vault:
     let xs: List[i64] = [1, 2]
+    # subject
     _ := $.use(Vault).keep(xs)

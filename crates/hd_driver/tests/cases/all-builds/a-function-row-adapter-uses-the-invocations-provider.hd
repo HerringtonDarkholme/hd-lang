@@ -1,6 +1,8 @@
 # @dump: stdout wat
 # @build: dev | checked | release | release checked
 # A converted function captures its original callable, never a provider.
+# expected: `callback` holds the code of `original` and no provider; each
+# `invoke` passes the provider of its own `with`.
 trait Base:
     fn base(&self) -> i32
 

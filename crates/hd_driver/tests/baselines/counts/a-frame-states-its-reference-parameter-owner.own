@@ -20,6 +20,7 @@ fn read!(value: &i32) -> i32:
 >   %16 = Block - : ()
 >   %17 = If %14 [%16 -] : ()
 >   %18 = Block - : ()
+    # subject: wat
     *value
 >   %8 = Read copy [*$0] : i32
 >   %9 = Drop [$0] : ()
@@ -29,6 +30,7 @@ fn read!(value: &i32) -> i32:
 >   cancel %10 releases [%4 %14]
 
 fn plain(value: &i32) -> i32:
+    # subject: wat
     *value
 > app/main/plain
 >   local $0 value: &i32 [param read]

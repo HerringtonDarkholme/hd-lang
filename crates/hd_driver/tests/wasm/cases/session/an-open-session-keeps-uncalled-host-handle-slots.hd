@@ -2,6 +2,8 @@
 # @repl: 2
 # A session keeps the File slots future inputs may call, even when this
 # input only opens the handle. Uncalled slots must trap, without imports.
+# expected: the handle's table has a slot for each method of `File`, and a
+# slot that no input calls traps without an import.
 file := $.use(FsRead).open!(Path("not-executed"))
 
 # @input: 1

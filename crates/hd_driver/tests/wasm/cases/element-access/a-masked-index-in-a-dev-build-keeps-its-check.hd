@@ -3,10 +3,13 @@
 # The masked-index proof runs in release only (owner, 2026-11-11), so a
 # dev build keeps the bounds check of `xs[(head + i) & (xs.len() - 1)]`;
 # the counted loop's own range proof runs in every mode.
+# expected: `xs[(head + i) & (xs.len() - 1)]` has a bounds check, and `xs[i]`
+# of `ranged` has none.
 fn list_arm(xs: &List[i32], head: usize, n: usize) -> i32:
     let sum = +0
     if xs.len() > 0:
         for i in 0..n:
+            # subject
             sum += xs[(head + i) & (xs.len() - 1)]
     sum
 
@@ -14,5 +17,6 @@ fn ranged(xs: &List[i32]) -> i32:
     let sum = +0
     n := xs.len()
     for i in 0..n:
+        # subject
         sum += xs[i]
     sum

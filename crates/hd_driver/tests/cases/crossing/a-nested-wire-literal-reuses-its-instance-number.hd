@@ -1,6 +1,8 @@
 # @dump: stdout wat
 # @build: dev | checked | release | release checked
 # A Wire literal in an ordinary stored callback retains its code identity.
+# expected: the inner literal is lifted once, so both closures that `make`
+# returns pass the same code.
 use std.meta.inline
 use std.meta.Wire
 

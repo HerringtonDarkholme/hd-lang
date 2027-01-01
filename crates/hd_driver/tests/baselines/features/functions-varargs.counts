@@ -8,6 +8,7 @@
 # the loop in `total` takes no count per element.
 fn total(parts...: List[string]) -> usize:
     let n: usize = 0
+    # subject: wat
     for p in parts:
 > app/main/total
 >   release string? (last use)
@@ -16,18 +17,21 @@ fn total(parts...: List[string]) -> usize:
     n
 
 fn three(a: string, b: string, c: string) -> usize:
+    # subject: wat
     total(a, b, c)
 > app/main/three
 >   release string? (last use)
 >   release std.collections.list.ListIntoIter[string] (last use)
 
 fn spread(xs: List[string]) -> usize:
+    # subject: wat
     total(xs...)
 > app/main/spread
 >   release string? (last use)
 >   release std.collections.list.ListIntoIter[string] (last use)
 
 fn none() -> usize:
+    # subject: wat
     total()
 > app/main/none
 >   release string? (last use)
@@ -35,6 +39,7 @@ fn none() -> usize:
 
 fn through_value(a: string, b: string) -> usize:
     f := total
+    # subject: wat
     f(a, b)
 > app/main/through_value
 >   release string? (last use)

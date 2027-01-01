@@ -63,7 +63,7 @@
                   i32.const 8
                   i32.and
                   br_if 3
-    ;; 5 | file := $.use(FsRead).open!(Path("not-executed"))
+    ;; 7 | file := $.use(FsRead).open!(Path("not-executed"))
                   local.get $t1
                   i32.load $heap offset=16
                   local.tee $t5
@@ -110,7 +110,7 @@
               local.get $t2
               local.get $provider0
               i32.store $heap offset=8
-    ;; 5 | file := $.use(FsRead).open!(Path("not-executed"))
+    ;; 7 | file := $.use(FsRead).open!(Path("not-executed"))
               local.get $provider0
               call $hd:session:0/hd.session.f.39
               i32.const 0
@@ -182,7 +182,7 @@
             i32.or
             i32.store $heap offset=12
           end
-    ;; 5 | file := $.use(FsRead).open!(Path("not-executed"))
+    ;; 7 | file := $.use(FsRead).open!(Path("not-executed"))
           local.get $t1
           call $rt:cancel_child
           local.set $provider0
@@ -272,7 +272,7 @@
         i32.add
         global.set $stack
         return
-    ;; 5 | file := $.use(FsRead).open!(Path("not-executed"))
+    ;; 7 | file := $.use(FsRead).open!(Path("not-executed"))
       end
       local.get $t5
       local.tee $provider0

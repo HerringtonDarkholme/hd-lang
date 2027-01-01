@@ -13,6 +13,7 @@ fn word(i: i32) -> string:
 
 @cold
 fn keep[T < 'static & Copy](value: T) -> fn() -> T:
+    # subject: wat
     fn() -> T: value
 > app/main/keep
 >   retain *List[string] (stored)
@@ -21,6 +22,7 @@ fn keep[T < 'static & Copy](value: T) -> fn() -> T:
 
 @cold
 fn lend(value: string) -> fn() -> usize:
+    # subject: wat
     fn() -> usize: value.len()
 
 pub fn main() -> void $ Console:

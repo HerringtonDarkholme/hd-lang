@@ -15,7 +15,9 @@ fn swap_locals(a: string, b: string) -> string:
     x + y
 
 fn swap_elements(names: &mut List[string], i: usize, j: usize) -> void:
+    # subject: wat
     (names[i], names[j]) = (names[j], names[i])
 
 fn swap_fields(pair: &mut Pair) -> void:
+    # subject: wat
     (pair.left, pair.right) = (pair.right, pair.left)

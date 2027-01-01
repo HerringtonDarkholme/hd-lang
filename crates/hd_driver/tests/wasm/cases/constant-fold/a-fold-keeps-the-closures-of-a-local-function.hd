@@ -4,6 +4,8 @@
 # local functions `both` and `deep`, which no `Closure` makes, and the
 # closures they make. Its reachability starts at each such sub-body, not
 # only at the item's own, so no closure's sub-body loses its `Closure`.
+# expected: `both` and `deep` each call the code of the closure that they
+# made.
 use std.ops.Fn
 
 fn identity[F < Fn() -> string](value: F) -> F:
@@ -20,9 +22,12 @@ impl[T < Display & 'static & Copy] Shelf[T]:
         fn both[V < Display & 'static & Copy](v: V, t: T, u: U) -> string:
             fn deep[W < Display & 'static & Copy](w: W, v: V) -> string:
                 c := identity(fn(): "<$w $v>")
+                # subject
                 apply(c)
             c := identity(fn(): "[$v $t $u]")
+            # subject
             apply(c) + deep(+9, v)
+        # subject
         both("q", self.item, extra)
 
 pub fn main() -> void $ Console:

@@ -8,6 +8,8 @@
 # under the open context. `hd.step`'s poll fills the root's context with
 # the providers of `main`'s row (`Console`, `Clock`). On this host a step
 # runs in place, so `main` prints 21 and 7.
+# expected: `step_pick` picks an arm by two direct tests of the number, and
+# each arm decodes its captures and makes the frame of its code.
 use std.durable.step_do
 use std.time.{Clock, ms, sleep}
 

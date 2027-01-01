@@ -5,6 +5,8 @@
 # map, a recursive enum and a returned handle: the JS glue's schema names
 # each (module.host.package.js-values), and the handle's trait gets its
 # own interface. A recursive type crossing twice one way has one codec.
+# expected: each method of `Store` is one call of its helper, and `read` one
+# of the helper of `Cursor`.
 pub enum Tree:
     Leaf(n: i32)
     Node(kids: List[Tree])
@@ -22,6 +24,10 @@ pub trait Store:
 pub fn main() -> void $ Store + Console:
     store := $.use(Store)
     println("${store.tally({"a": +1})}")
+    #          ^^^^^^^^^^^^^^^^^^^^^^
+    # subject
     _ := store.grow(Tree.Node([Tree.Leaf(+1)]))
     println("${store.pair(Tree.Leaf(+1), Tree.Leaf(+2))}")
+    #          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
     println("${store.open().read()}")
+    #          ^^^^^^^^^^^^^^^^^^^

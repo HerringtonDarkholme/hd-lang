@@ -20,6 +20,7 @@ fn swap_locals(a: string, b: string) -> string:
     x + y
 
 fn swap_elements(names: &mut List[string], i: usize, j: usize) -> void:
+    # subject: wat
     (names[i], names[j]) = (names[j], names[i])
 > app/main/swap_elements
 >   retain string (stored)
@@ -28,6 +29,7 @@ fn swap_elements(names: &mut List[string], i: usize, j: usize) -> void:
 >   release string (last use)
 
 fn swap_fields(pair: &mut Pair) -> void:
+    # subject: wat
     (pair.left, pair.right) = (pair.right, pair.left)
 == @build: release
 # @dump: own counts wat
@@ -47,6 +49,7 @@ fn swap_locals(a: string, b: string) -> string:
     x + y
 
 fn swap_elements(names: &mut List[string], i: usize, j: usize) -> void:
+    # subject: wat
     (names[i], names[j]) = (names[j], names[i])
 > app/main/swap_elements
 >   retain string (stored)
@@ -55,4 +58,5 @@ fn swap_elements(names: &mut List[string], i: usize, j: usize) -> void:
 >   release string (last use)
 
 fn swap_fields(pair: &mut Pair) -> void:
+    # subject: wat
     (pair.left, pair.right) = (pair.right, pair.left)

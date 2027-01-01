@@ -5,6 +5,8 @@
 # Bodyless scalar intrinsic declarations remain calls in the post-pipeline
 # ownership view in both builds; only the backend lowers them to instructions.
 # Generic helpers stay out of line so both concrete specializations are visible.
+# expected: each `cmp` and `partial_cmp` is a call in the ownership view and a
+# few comparisons in the Wasm.
 use std.cmp.Ordering
 use std.meta.inline
 use std.testing.assert_equal
@@ -18,6 +20,7 @@ use std.testing.assert_equal
 >   %2 = Retain %34 Entry local $0 #0 : ()
 >   %3 = Retain %34 Entry local $1 #0 : ()
 fn min[T < Ord](left: T, right: T) -> T:
+    # subject: wat
     match left.cmp(&right):
 >   %0 = FlagSet [$0] #3 : ()
 >   %1 = FlagSet [$1] #2 : ()
@@ -63,6 +66,7 @@ fn min[T < Ord](left: T, right: T) -> T:
 >   %2 = Retain %43 Entry local $0 #0 : ()
 >   %3 = Retain %43 Entry local $1 #0 : ()
 fn min_partial[T < PartialOrd](left: T, right: T) -> T?:
+    # subject: wat
     match left.partial_cmp(&right):
 >   %0 = FlagSet [$0] #3 : ()
 >   %1 = FlagSet [$1] #2 : ()
@@ -128,6 +132,7 @@ fn float_min(left: f64, right: f64) -> f64?:
 >   %3 = Block %2 : f64?
 
 fn scalar_sort(values: &mut List[i64]) -> void:
+    # subject: wat
     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
 > app/main/scalar_sort
 >   local $0 values: &mut List[i64] [param read]
@@ -244,6 +249,8 @@ pub fn main() -> void:
 # Bodyless scalar intrinsic declarations remain calls in the post-pipeline
 # ownership view in both builds; only the backend lowers them to instructions.
 # Generic helpers stay out of line so both concrete specializations are visible.
+# expected: each `cmp` and `partial_cmp` is a call in the ownership view and a
+# few comparisons in the Wasm.
 use std.cmp.Ordering
 use std.meta.inline
 use std.testing.assert_equal
@@ -257,6 +264,7 @@ use std.testing.assert_equal
 >   %2 = Retain %34 Entry local $0 #0 : ()
 >   %3 = Retain %34 Entry local $1 #0 : ()
 fn min[T < Ord](left: T, right: T) -> T:
+    # subject: wat
     match left.cmp(&right):
 >   %0 = FlagSet [$0] #3 : ()
 >   %1 = FlagSet [$1] #2 : ()
@@ -303,6 +311,7 @@ fn min[T < Ord](left: T, right: T) -> T:
 >   %2 = Retain %43 Entry local $0 #0 : ()
 >   %3 = Retain %43 Entry local $1 #0 : ()
 fn min_partial[T < PartialOrd](left: T, right: T) -> T?:
+    # subject: wat
     match left.partial_cmp(&right):
 >   %0 = FlagSet [$0] #3 : ()
 >   %1 = FlagSet [$1] #2 : ()
@@ -371,6 +380,7 @@ fn float_min(left: f64, right: f64) -> f64?:
 >   summary kept []
 
 fn scalar_sort(values: &mut List[i64]) -> void:
+    # subject: wat
     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
 > app/main/scalar_sort
 >   local $0 values: &mut List[i64] [param read]

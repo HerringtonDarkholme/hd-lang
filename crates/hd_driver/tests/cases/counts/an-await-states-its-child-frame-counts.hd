@@ -9,4 +9,6 @@ fn read!() -> i32 $ Clock:
 
 fn stored!() -> i32 $ Clock:
     let pending: Suspend[i32] = read()
+    #                           ^^^^^^ wat
+    # subject: wat
     pending!()

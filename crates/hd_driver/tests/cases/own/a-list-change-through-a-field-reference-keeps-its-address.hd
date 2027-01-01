@@ -5,6 +5,9 @@
 # parameter, to `List.reserve` and `List.truncate`. A field of a local
 # struct that no other reference reaches is a part of that local, so
 # `local_field` reserves its list by value, in Wasm locals with no frame.
+# expected: `through_reference` passes the address of `buffers.items` to
+# `reserve` and `truncate`; `local_field` has no frame and keeps the list in
+# locals.
 
 use std.meta.inline
 
@@ -14,15 +17,20 @@ struct Buffers:
 
 @inline(.Never)
 fn through_reference(buffers: &mut Buffers, count: usize) -> void:
+    # subject: wat
     buffers.items.reserve(count)
     buffers.items.push(count)
+    # subject: wat
     buffers.items.truncate(2)
     buffers.count += 1
 
 @inline(.Never)
 fn local_field(count: usize) -> Buffers:
+    # subject: wat
     let mut buffers = Buffers { items: [count], count: 0 }
+    # subject: wat
     buffers.items.reserve(count)
+    # subject: wat
     buffers.items.push(count + 1)
     buffers
 

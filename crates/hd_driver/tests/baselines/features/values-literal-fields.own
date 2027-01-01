@@ -15,6 +15,7 @@ struct Shelf:
     items: List[i64]
 
 fn histogram() -> Histogram:
+    # subject: wat
     Histogram { buckets: [0, 0, 0, 0] }
 > app/main/histogram
 >   local $0 $ref: List[i64] [read assigned mutated]
@@ -162,6 +163,7 @@ fn histogram() -> Histogram:
 >   summary kept []
 
 fn shelf() -> Shelf:
+    # subject: wat
     Shelf { items: START.clone() }
 > app/main/shelf
 >   %0 = Ref local [@app/main/START] : &List[i64]
@@ -181,6 +183,7 @@ fn shelf() -> Shelf:
 
 impl Histogram:
     fn add(&mut self, at: usize) -> void:
+        # subject: wat
         self.buckets[at] = self.buckets[at] + 1
 > app/main/impl Histogram.add
 >   local $0 self: &mut Histogram [param read]
@@ -283,6 +286,7 @@ impl Histogram:
 
 impl Shelf:
     fn put(&mut self, v: i64) -> void:
+        # subject: wat
         self.items[0] = v
 > app/main/impl Shelf.put
 >   local $0 self: &mut Shelf [param read]

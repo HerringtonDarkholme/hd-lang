@@ -6,6 +6,9 @@
 # and the `Drop` after the move goes (the bench `points` shape). A heap
 # cell a closure still holds cannot move, so `rounds_cell` borrows it and
 # its drop ends the box.
+# expected: `rounds` has no drop of `xs` after it moved it into `map` and into
+# the loop; `rounds_cell` lends its box to the loop, and its drop ends the
+# box.
 fn eat(s: string) -> usize:
 > app/main/eat
 >   local $0 s: string [param read captured]
@@ -158,6 +161,7 @@ fn rounds(n: usize) -> usize:
 >   %94 = Store [$6] %92 : ()
 >   %95 = Release %94 Operation #3 : ()
 >   %97 = Retain %139 Entry local $6 #0 : ()
+        # subject: wat
         xs = xs.map(fn(x): "$x$tag")
 >   %96 = Ref local frame [$2] : &List[string]
 >   %98 = Retain %139 Entry local $7 #0 : ()
@@ -235,6 +239,7 @@ fn rounds(n: usize) -> usize:
 >   %170 = FlagSet [$2] #19 : ()
     let mut total = 0
 >   %190 = Store [$10] 0:usize : ()
+    # subject: wat
     for x in xs:
 >   %191 = FlagClear [$2] #19 : ()
 >   %192 = Read move [$2] : List[string]
@@ -425,11 +430,13 @@ fn rounds_cell(n: usize) -> usize:
 >   %133 = LoanEnd [$5] : ()
 >   %134 = Drop [$4] : ()
 >   %135 = Drop [$3] : ()
+        # subject: wat
         add()
 >   %119 = Read borrow [$3] : closure fn() -> ()
 >   %120 = CallValue %119 [] : ()
     let mut total = 0
 >   %136 = Store [$6] 0:usize : ()
+    # subject: wat
     for x in &xs:
 >   %137 = Ref local [$2] : &List[string]
 >   %138 = LoanBegin %137 #0 : ()

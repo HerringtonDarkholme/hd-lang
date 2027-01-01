@@ -92,6 +92,7 @@ fn bump_only(mut t: Tagged, s: string) -> usize:
 >   local $12 $temporary_owner: bool [read assigned]
 >   local $13 $temporary_owner: bool [read assigned]
 >   %4 = Retain %87 Entry local $1 #0 : ()
+    # subject: wat
     t.tags.push(s)
 >   %0 = FlagSet [$0 .tags] #12 : ()
 >   %1 = FlagSet [$0 .tags .buffer] #13 : ()
@@ -195,6 +196,7 @@ fn last_use(t: Tagged, s: string) -> Tagged:
 >   local $11 t: Buffer[string] [read assigned mutated]
 >   local $15 $temporary_owner: bool [read assigned]
 >   %0 = Retain %62 Entry local $1 #0 : ()
+    # subject: wat
     bumped(t, s)
 >   %1 = Read move [$0] : Tagged
 >   %2 = Intrinsic Empty [] : ()
@@ -273,6 +275,7 @@ fn kept_after(t: Tagged, s: string) -> usize:
 >   local $14 t: Buffer[string] [read assigned mutated]
 >   local $17 $temporary_owner: bool [read assigned]
 >   %0 = Retain %76 Entry local $1 #0 : ()
+    # subject: wat
     u := bumped(t.clone(), s)
 >   %1 = Box #0 #0 : ()
 >   %2 = Ref local frame [$0] : &Tagged

@@ -139,11 +139,16 @@ fn module(
     codes: List[Code],
 ) -> void:
     let (names, calls) = (selected(&program.helpers), selected(&program.calls))
+    # A case that asks for the calls of some functions and has no mark is about them
+    # alone.
+    alone := !program.calls.is_empty() && !program.marked
     # Each function's excerpt, as words, before anything is named.
     let mut excerpts: List[Excerpt] = []
     for (one, code) in asked.iter().zip(codes):
         f := &built.functions[one.place]
         let show: Show = if names.has(f): .Whole else if calls.has(f): .Calls else: .Subject
+        if alone && show == .Subject:
+            continue
         rows := focused(program, &code, module, show)
         if !rows.is_empty():
             excerpts.push(Excerpt { function: f.clone(), code, rows })
@@ -949,7 +954,9 @@ tests:
                 (")", .None),
             ],
         )
-        shown := wat(&case.program, &built, &[], &asked, printed([code([("", .None)]), helper]))
+        other := code([("nop", .None), (")", .None)])
+        shown := wat(&case.program, &built, &[], &asked, printed([other, helper]))
+        assert(!shown.contains("(func \$f "))
         assert(
             shown.contains(
                 "  (func \$rt:enc\n    ;; ...\n    if\n      ;; ...\n    ;; (no span)\n      call_indirect \$table0 (param i32 i64) (result i32)\n    end\n    ;; ...\n  )\n",

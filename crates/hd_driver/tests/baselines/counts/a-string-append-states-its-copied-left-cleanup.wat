@@ -3,26 +3,12 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "str_append" (func $str_append (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
-  (func $run_with (param $f i32) (param $suffix.0 i32) (param $suffix.1 i32)
-    ;; 14 |     f(suffix)
-    local.get $f
-    local.get $suffix.0
-    local.get $suffix.1
-    i32.const 0
-    local.get $f
-    i32.load $heap
-    call_indirect $table0 (param i32 i32 i32 i32)
-  )
   (func $dynamic#1 (param $env i32) (param $suffix.0 i32) (param $suffix.1 i32) (param $ctx i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 24 |     let mut append = fn(suffix: string) -> void: current += suffix
+    ;; 26 |     let mut append = fn(suffix: string) -> void: current += suffix
     local.get $env
     i32.load $heap offset=4
     local.tee $env
@@ -82,7 +68,7 @@
     end
   )
   (func $borrowed (param $text i32) (param $suffix.0 i32) (param $suffix.1 i32)
-    ;; 29 |     *text += suffix
+    ;; 32 |     *text += suffix
     local.get $text
     local.get $text
     i32.load $heap
@@ -97,79 +83,8 @@
     local.get $suffix.0
     i32.store $heap offset=4
   )
-  (func $dynamic (param $text.0 i32) (param $text.1 i32) (param $suffix.0 i32) (param $suffix.1 i32) (result i32 i32) (local $t0 i32)
-    ;; 23 |     let current = text
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 32
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 32
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $text.0
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $text.1
-    i32.store $heap offset=12
-    ;; 25 |     run_with(append, suffix)
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=24
-    local.get $t0
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 24
-    i32.add
-    local.get $suffix.0
-    local.get $suffix.1
-    call $run_with
-    ;; 26 |     current
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $text.0
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $text.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $text.0
-      call $retain
-    end
-    ;; 23 |     let current = text
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $text.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $text.0
-      call $rt:release_ref
-    end
-    local.get $t0
-    i32.const 32
-    i32.add
-    global.set $stack
-  )
   (func $replace (param $text i32) (result i32 i32)
-    ;; 32 |     *text = "replacement"
+    ;; 36 |     *text = "replacement"
     local.get $text
     i32.load $heap
     local.get $text
@@ -185,11 +100,10 @@
       local.get $text
       call $rt:release_ref
     end
-    i32.const 352 ;; &"!"
-    i32.const 1
+    ;; ...
   )
   (func $changed_rhs (param $text i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t2 i32)
-    ;; 36 |     *text += replace(text)
+    ;; 41 |     *text += replace(text)
     local.get $text
     i32.load $heap
     local.tee $t0
@@ -255,112 +169,8 @@
       call $rt:release_ref
     end
   )
-  (func $captured (param $text.0 i32) (param $text.1 i32) (param $suffix.0 i32) (param $suffix.1 i32) (result i32 i32) (local $t0 i32)
-    ;; 17 |     let current = text
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 40
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 40
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $text.0
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $text.1
-    i32.store $heap offset=12
-    ;; 19 |     run(append)
-    local.get $suffix.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $suffix.0
-      call $retain
-    end
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.store $heap offset=28
-    local.get $t0
-    local.get $suffix.0
-    i32.store $heap offset=32
-    local.get $t0
-    local.get $suffix.1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 24
-    i32.add
-    call $run
-    local.get $suffix.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $suffix.0
-      call $rt:release_ref
-    end
-    local.get $suffix.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $suffix.0
-      call $rt:release_ref
-    end
-    ;; 20 |     current
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $text.0
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $text.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $text.0
-      call $retain
-    end
-    ;; 17 |     let current = text
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $text.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $text.0
-      call $rt:release_ref
-    end
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
-  )
-  (func $run (param $f i32)
-    ;; 10 |     f()
-    local.get $f
-    i32.const 0
-    local.get $f
-    i32.load $heap
-    call_indirect $table0 (param i32 i32)
-  )
   (func $captured#1 (param $env i32) (param $ctx i32) (local $t0 i32) (local $suffix.0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
-    ;; 18 |     let mut append = fn() -> void: current += suffix
+    ;; 19 |     let mut append = fn() -> void: current += suffix
     local.get $env
     i32.load $heap offset=4
     local.tee $ctx
@@ -426,7 +236,7 @@
     end
   )
   (func $joined (param $left.0 i32) (param $left.1 i32) (param $right.0 i32) (param $right.1 i32) (result i32 i32) (local $t0 i32)
-    ;; 39 |     left + right
+    ;; 45 |     left + right
     local.get $left.1
     local.get $right.1
     i32.add

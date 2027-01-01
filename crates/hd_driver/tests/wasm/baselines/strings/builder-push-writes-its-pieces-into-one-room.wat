@@ -2,24 +2,15 @@
 (module
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "free_room" (func $free_room (param i32 i32)))
-  (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
   (func $word (param $b i32) (param $i i32) (local $size i32) (local $destination i32) (local $remaining i64)
-    ;; 9 |     b.push("w${u64(i) * 7919 % 50_021}")
+    ;; 13 |     b.push("w${u64(i) * 7919 % 50_021}")
     local.get $i
     i64.extend_i32_u
     i64.const 7919
@@ -94,135 +85,13 @@
       i32.store $heap offset=8
     end
   )
-  (func $lines (param $level.0'2 i32) (param $level.1 i32) (result i32 i32) (local $t1 i32) (local $names.buffer.ptr i32) (local $names.buffer.capacity i32) (local $text.0 i32) (local $b i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $size i32) (local $t0 i32) (local $key i32) (local $at i32) (local $level.0'1 i32) (local $offset'1 i32) (local $offset'2 i32) (local $offset'3 i32) (local $offset'4 i32) (local $remaining i64)
-    ;; 12 |     let mut names: List[string] = []
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 32
-    i32.lt_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    global.get $stack
-    i32.const 32
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    ;; 13 |     names.push("north")
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i32.const 4
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 1
-    call_indirect $table0 (param i32)
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.set $names.buffer.capacity
-    local.tee $names.buffer.ptr
-    i32.const 1
-    local.set $t1
-    local.tee $key
-    i32.const 500 ;; &"north"
-    i32.store $heap
-    local.get $key
-    i32.const 5
-    i32.store $heap offset=4
-    i32.const 1
-    ;; 14 |     names.push("south")
-    local.get $names.buffer.capacity
-    i32.ge_u
-    if
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=16
-      local.get $t0
-      local.get $names.buffer.ptr
-      i32.store $heap offset=24
-      local.get $t0
-      local.get $names.buffer.capacity
-      i32.store $heap offset=28
-      local.get $t0
-      i32.const 24
-      i32.add
-      i32.const 1
-      call_indirect $table0 (param i32)
-      local.get $t0
-      i32.load $heap offset=24
-      local.get $t0
-      i32.load $heap offset=28
-      local.set $key
-      local.set $names.buffer.ptr
-      local.get $key
-      local.set $names.buffer.capacity
-      i32.const 1
-      local.set $t1
-    end
-    local.get $names.buffer.ptr
-    i32.const 8
-    i32.add
-    local.tee $key
-    i32.const 505 ;; &"south"
-    i32.store $heap
-    local.get $key
-    i32.const 5
-    i32.store $heap offset=4
-    ;; 15 |     b := StringBuilder::new()
-    i32.const 36
-    i32.const 1
-    call $rt:new/class-3
-    local.tee $key
-    i32.const 1
-    i32.store $heap
-    local.get $key
-    i32.const 0
-    i32.store $heap offset=4
-    local.get $key
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $key
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $key
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $key
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $key
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $key
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $key
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $key
-    local.set $b
-    ;; 16 |     for row in 0..4:
+  (func $lines (param $level.0'2 i32) (param $level.1 i32) (result i32 i32) (local $names.buffer.ptr i32) (local $text.0 i32) (local $b i32) (local $t0 i32) (local $t1 i32) (local $size i32) (local $key i32) (local $at i32) (local $level.0'1 i32) (local $offset'1 i32) (local $offset'2 i32) (local $offset'3 i32) (local $offset'4 i32) (local $remaining i64)
+    ;; ...
     loop
-      local.get $t2
-      i32.const 4
-      i32.lt_u
+      ;; ...
       if
-        local.get $t2
-        local.tee $key
-        i32.const 1
-        i32.add
-        local.set $t2
-    ;; 17 |         b.push("${row % 86400} ${names[row % names.len()]} $level\n")
+        ;; ...
+    ;; 22 |         b.push("${row % 86400} ${names[row % names.len()]} $level\n")
         local.get $key
         i32.const 86400
         i32.rem_u
@@ -237,7 +106,7 @@
         i32.const 2
         i32.ge_u
         if
-          call $rt:panic'2
+          call $rt:panic
           unreachable
         end
         local.get $names.buffer.ptr
@@ -252,9 +121,9 @@
         i32.load $heap offset=4
         local.set $key
         local.get $level.0'1
-        local.set $t3
+        local.set $t0
         local.get $key
-        local.set $t4
+        local.set $t1
         local.get $level.0'1
         global.get $heap_floor
         i32.ge_u
@@ -322,14 +191,14 @@
         local.get $text.0
         local.get $offset'2
         i32.add
-        local.get $t3
-        local.get $t4
+        local.get $t0
+        local.get $t1
         call $rt:memory_copy/0/0
-        local.get $t3
+        local.get $t0
         global.get $heap_floor
         i32.ge_u
         if
-          local.get $t3
+          local.get $t0
           call $rt:release_ref
         end
         local.get $text.0
@@ -378,60 +247,10 @@
           local.get $size
           i32.add
           i32.store $heap offset=8
-    ;; 16 |     for row in 0..4:
         end
-        local.get $text.0
-        if
-          local.get $text.0
-          i32.const 8
-          i32.sub
-          i32.load $heap
-          if
-            local.get $text.0
-            call $rt:release_known
-          end
-        end
-        br 1
-    ;; 12 |     let mut names: List[string] = []
+        ;; ...
       end
     end
-    local.get $t1
-    if
-      local.get $names.buffer.ptr
-      local.get $names.buffer.capacity
-      i32.const 2
-      call $rt:release_spilled
-    else
-      local.get $t1
-      if
-        local.get $names.buffer.capacity
-        if
-          local.get $names.buffer.ptr
-          local.get $names.buffer.capacity
-          i32.const 8
-          i32.mul
-          call $free_room
-        end
-    ;; 18 |     b.build()
-      end
-    end
-    local.get $b
-    call $"impl ByteBuffer for TextBuffer.take_text"
-    ;; 12 |     let mut names: List[string] = []
-    local.get $b
-    if
-      local.get $b
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $b
-        call $rt:release_known
-      end
-    end
-    local.get $t0
-    i32.const 32
-    i32.add
-    global.set $stack
+    ;; ...
   )
 )

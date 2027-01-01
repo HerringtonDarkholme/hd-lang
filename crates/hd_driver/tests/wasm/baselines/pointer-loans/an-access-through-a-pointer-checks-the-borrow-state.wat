@@ -12,7 +12,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $lend_lead (param $t i32) (param $other i32) (local $held i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 30 |     held := &mut t.lead
+    ;; 32 |     held := &mut t.lead
     local.get $t
     i32.const 4
     i32.sub
@@ -47,7 +47,7 @@
     i32.const 1
     call $rt:new/class-2
     local.tee $t0
-    ;; 31 |     other.lead = box(User { name: "d", age: +0 })
+    ;; 33 |     other.lead = box(User { name: "d", age: +0 })
     i32.const 593 ;; &"d"
     i32.store $heap
     local.get $t0
@@ -74,12 +74,12 @@
     i32.store $heap
     local.get $t2
     call $rt:release_known
-    ;; 30 |     held := &mut t.lead
+    ;; 32 |     held := &mut t.lead
     i32.const 12
     i32.const 1
     call $rt:new/class-2
     local.tee $t2
-    ;; 32 |     *held = box(User { name: "c", age: +0 })
+    ;; 34 |     *held = box(User { name: "c", age: +0 })
     i32.const 594 ;; &"c"
     i32.store $heap
     local.get $t2
@@ -106,7 +106,7 @@
       i32.store $heap
       i32.const 0
       local.set $t1
-    ;; 30 |     held := &mut t.lead
+    ;; 32 |     held := &mut t.lead
     end
     i32.const 0
     local.set $held
@@ -116,7 +116,7 @@
     call $rt:release_known
   )
   (func $plain (param $p i32)
-    ;; 47 |     p.name = "b"
+    ;; 49 |     p.name = "b"
     local.get $p
     i32.load $heap
     local.get $p
@@ -130,7 +130,7 @@
     call $rt:release_known
   )
   (func $write (param $u i32)
-    ;; 35 |     u.age = +2
+    ;; 37 |     u.age = +2
     local.get $u
     i32.const 4
     i32.sub
@@ -148,7 +148,7 @@
     call $rt:release_known
   )
   (func $mutate (param $u i32)
-    ;; 41 |     set(&mut u.age)
+    ;; 43 |     set(&mut u.age)
     local.get $u
     i32.const 4
     i32.sub
@@ -167,7 +167,7 @@
     call $rt:release_known
   )
   (func $read (param $t i32) (result i32) (local $t0 i32)
-    ;; 38 |     t.lead.age
+    ;; 40 |     t.lead.age
     local.get $t
     i32.const 4
     i32.sub
@@ -198,7 +198,7 @@
     local.get $t0
   )
   (func $lend (param $t i32) (param $other i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $held i32) (local $t3 i32)
-    ;; 20 |     held := &t.lead.name
+    ;; 22 |     held := &t.lead.name
     local.get $t
     i32.const 4
     i32.sub
@@ -275,7 +275,7 @@
       i32.add
       i32.store $heap
     end
-    ;; 21 |     other.name = "b"
+    ;; 23 |     other.name = "b"
     local.get $other
     i32.const 4
     i32.sub
@@ -297,7 +297,7 @@
     i32.store $heap offset=4
     local.get $t0
     call $rt:release_ref
-    ;; 22 |     *held
+    ;; 24 |     *held
     local.get $held
     i32.load $heap
     local.set $t0
@@ -331,7 +331,7 @@
       end
       i32.const 0
       local.set $t2
-    ;; 20 |     held := &t.lead.name
+    ;; 22 |     held := &t.lead.name
     end
     i32.const 0
     local.set $held
@@ -343,7 +343,7 @@
     local.get $t3
   )
   (func $lend_mut (param $t i32) (param $other i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $held i32)
-    ;; 25 |     held := &mut t.lead.age
+    ;; 27 |     held := &mut t.lead.age
     local.get $t
     i32.const 4
     i32.sub
@@ -398,7 +398,7 @@
     i32.const 2097152
     i32.add
     i32.store $heap
-    ;; 26 |     other.age = +4
+    ;; 28 |     other.age = +4
     local.get $other
     i32.const 4
     i32.sub
@@ -412,7 +412,7 @@
     local.get $other
     i32.const 4
     i32.store $heap offset=8
-    ;; 27 |     *held = +1
+    ;; 29 |     *held = +1
     local.get $held
     i32.const 1
     i32.store $heap
@@ -430,7 +430,7 @@
       i32.store $heap
       i32.const 0
       local.set $t2
-    ;; 25 |     held := &mut t.lead.age
+    ;; 27 |     held := &mut t.lead.age
     end
     i32.const 0
     local.set $held
@@ -440,7 +440,7 @@
     call $rt:release_known
   )
   (func $set (param $slot i32)
-    ;; 44 |     *slot = +3
+    ;; 46 |     *slot = +3
     local.get $slot
     i32.const 3
     i32.store $heap

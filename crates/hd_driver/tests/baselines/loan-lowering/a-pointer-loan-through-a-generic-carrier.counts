@@ -2,6 +2,8 @@
 == @build: dev
 # @dump: stdout wat counts
 # @build: dev | release
+# expected: `carried` begins its loan at `p.first()`, keeps it while `keep`
+# and `maybe_change` run, and ends it once after it copied `*held.value`.
 use std.meta.inline
 
 struct Slots:
@@ -31,10 +33,13 @@ fn keep[T](value: T) -> T:
 
 @inline(.Never)
 fn carried(p: *mut Slots, alias: *mut Slots) -> string:
+    # subject: wat
     held := keep(Carrier { value: p.first() })
 > app/main/carried
 >   release *mut app.main.Slots (last use)
+    # subject: wat
     maybe_change(alias, false)
+    # subject: wat
     *held.value
 >   retain string (stored)
 
@@ -50,6 +55,8 @@ pub fn main() -> void $ Console:
 == @build: release
 # @dump: stdout wat counts
 # @build: dev | release
+# expected: `carried` begins its loan at `p.first()`, keeps it while `keep`
+# and `maybe_change` run, and ends it once after it copied `*held.value`.
 use std.meta.inline
 
 struct Slots:
@@ -77,8 +84,11 @@ fn keep[T](value: T) -> T:
 
 @inline(.Never)
 fn carried(p: *mut Slots, alias: *mut Slots) -> string:
+    # subject: wat
     held := keep(Carrier { value: p.first() })
+    # subject: wat
     maybe_change(alias, false)
+    # subject: wat
     *held.value
 > app/main/carried
 >   retain string (stored)

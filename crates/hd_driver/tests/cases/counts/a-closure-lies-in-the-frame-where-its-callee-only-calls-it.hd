@@ -30,15 +30,21 @@ fn wrap(f: fn(i32) -> i32) -> (fn(i32) -> i32):
 
 @inline(.Never)
 fn lent(n: i32) -> i32:
+    # subject: wat
     g := fn(x: i32): x + n
+    # subject: wat
     call(g, 1) + call(fn(x: i32): x * n, 7)
 
 @inline(.Never)
 fn kept(n: i32) -> List[fn(i32) -> i32]:
     let mut out: List[fn(i32) -> i32] = []
+    # subject: wat
     out.push(give(fn(x: i32): x + n))
+    # subject: wat
     out.push(hold(fn(x: i32): x * n).f)
+    # subject: wat
     put(&mut out, fn(x: i32): x - n)
+    # subject: wat
     out.push(wrap(fn(x: i32): x * x + n))
     out
 

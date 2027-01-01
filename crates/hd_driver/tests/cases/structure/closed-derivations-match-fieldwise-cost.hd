@@ -5,6 +5,8 @@
 # @helper: app/main/derive Debug for Pair.debug
 # Compare derived and direct field operations. Both Debug implementations
 # should use literal names and only the struct writer (#3103).
+# expected: the derived `eq`, `hash` and `debug` do what the direct ones do,
+# and `debug` calls the struct writer alone.
 use std.format.{DebugWriter, debug}
 use std.hash.Hasher
 use std.meta.inline
@@ -35,12 +37,15 @@ fn derived_hash(value: &Pair) -> u64:
 @inline(.Never)
 fn direct_hash(value: &Pair) -> u64:
     let mut state = Sink { total: 0 }
+    # subject: wat
     value.first.hash(&mut state)
+    # subject: wat
     value.second.hash(&mut state)
     state.total
 
 @inline(.Never)
 fn direct_equal(left: &Pair, right: &Pair) -> bool:
+    # subject: wat
     left.first == right.first && left.second == right.second
 
 struct Direct:
@@ -48,9 +53,13 @@ struct Direct:
 
 impl Debug for Direct:
     fn debug(&self, out: *mut DebugWriter) -> void:
+        # subject: wat
         let mut fields = out.debug_struct("Pair")
+        # subject: wat
         _ := fields.field("first", &self.pair.first)
+        # subject: wat
         _ := fields.field("second", &self.pair.second)
+        # subject: wat
         fields.finish()
 
 pub fn main() -> void $ Console:

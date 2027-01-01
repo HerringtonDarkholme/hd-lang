@@ -13,9 +13,11 @@ fn read!(value: &i32) -> i32:
 >   release counted reference (last use)
 > app/main/read
 >   retain counted reference (by design)
+    # subject: wat
     *value
 
 fn plain(value: &i32) -> i32:
+    # subject: wat
     *value
 
 # Keep the frame path live: the stored closure can wait.

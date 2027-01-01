@@ -13,6 +13,7 @@ struct Key:
     n: i32
 
 fn same(a: Key, b: Key) -> bool:
+    # subject: wat
     a == b
 > app/main/same
 >   local $0 a: Key [param read captured]
@@ -39,6 +40,7 @@ fn same(a: Key, b: Key) -> bool:
 >   summary kept [] borrows [$0 $1]
 
 fn before(a: Key, b: Key) -> bool:
+    # subject: wat
     a < b
 > app/main/before
 >   local $0 a: Key [param read captured]
@@ -411,6 +413,8 @@ fn lookup(m: Map[Key, string], k: Key) -> usize:
 >   %320 = If %317 [%319 -] : ()
 >   %321 = Release %322 Exit local $0 #2 : ()
 >   %322 = Block %315 : usize
+        #       ^^ wat
+        # subject: wat
         .Some(v) => v.len()
 >   %299 = Read borrow [$2] : &string
 >   %300 = Read borrow [*%299] : string
@@ -808,3 +812,4 @@ fn tuple_key(m: Map[(string, i32), i32], s: string) -> i32:
 >   %347 = Block %336 : i32
 >   storage sub 0: $2 slot, $32 slot
 >   summary kept [$0] borrows [$1] writes
+    #     ^^^^^^^ wat

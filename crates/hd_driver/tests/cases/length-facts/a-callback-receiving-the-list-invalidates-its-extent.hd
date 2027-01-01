@@ -1,5 +1,7 @@
 # @dump: wat stdout
 # @build: dev | checked | release
+# expected: the loop keeps the bounds check of `xs[i]` in every build, as the
+# callback may clear the list.
 use std.meta.inline
 
 @inline(.Never)
@@ -11,8 +13,8 @@ fn probe_changed(n: usize) -> usize:
     let mut xs = [for i in 0..n => i]
     apply(&mut xs, fn(items: &mut List[usize]) -> void: items.clear())
     let sum: usize = 0
-    # subject
     for i in 0..n:
+        # subject: wat
         sum += xs[i]
     sum
 

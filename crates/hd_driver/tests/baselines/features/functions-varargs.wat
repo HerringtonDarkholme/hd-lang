@@ -11,7 +11,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $spread (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $n i32) (local $t0 i32)
-    ;; 18 |     total(xs...)
+    ;; 21 |     total(xs...)
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -81,7 +81,7 @@
     global.set $stack
   )
   (func $three (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (param $c.0 i32) (param $c.1 i32) (result i32) (local $n i32) (local $t0 i32) (local $p.1 i32)
-    ;; 15 |     total(a, b, c)
+    ;; 17 |     total(a, b, c)
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -186,22 +186,8 @@
     global.set $stack
   )
   (func $through_value (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $n i32) (local $t0 i32) (local $p.1 i32)
-    ;; 24 |     f := total
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    ;; 25 |     f(a, b)
+    ;; ...
+    ;; 30 |     f(a, b)
     i32.const 24
     call $alloc
     local.tee $p.1
@@ -276,33 +262,11 @@
     i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
-    ;; 24 |     f := total
-    local.get $n
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
+    ;; ...
   )
   (func $total (param $parts.buffer.ptr i32) (param $parts.buffer.capacity i32) (param $parts.len i32) (result i32) (local $n i32) (local $t0 i32)
-    ;; 9 |     let n: usize = 0
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    ;; 10 |     for p in parts:
+    ;; ...
+    ;; 11 |     for p in parts:
     local.get $t0
     local.get $parts.buffer.ptr
     i32.store $heap offset=8
@@ -323,14 +287,14 @@
       local.set $parts.buffer.ptr
       local.tee $parts.buffer.capacity
       if
-    ;; 11 |         n += p.len()
+    ;; 12 |         n += p.len()
         local.get $n
-    ;; 10 |     for p in parts:
+    ;; 11 |     for p in parts:
         local.get $parts.buffer.ptr
-    ;; 11 |         n += p.len()
+    ;; 12 |         n += p.len()
         i32.add
         local.set $n
-    ;; 10 |     for p in parts:
+    ;; 11 |     for p in parts:
         local.get $parts.buffer.capacity
         i32.eqz
         br_if 1
@@ -352,15 +316,10 @@
     i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
-    ;; 9 |     let n: usize = 0
-    local.get $n
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
+    ;; ...
   )
   (func $none (result i32) (local $n i32) (local $t0 i32) (local $p.1 i32) (local $p.0 i32)
-    ;; 21 |     total()
+    ;; 25 |     total()
     global.get $stack
     global.get $stack_limit
     i32.sub

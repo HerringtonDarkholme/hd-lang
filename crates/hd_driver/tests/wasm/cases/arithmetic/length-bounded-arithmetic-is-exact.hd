@@ -7,12 +7,14 @@
 # values keeps its test: a value may be any `i64`.
 pub fn scaled(xs: &List[(i64, i64, i64, i64)]) -> usize:
     let mut h: usize = 0
+    # subject
     for i in 0..xs.len():
         h = h ^ (i * 31)
     h
 
 pub fn pairs(xs: &List[i64]) -> usize:
     let mut h: usize = 0
+    # subject
     for i in 0..xs.len():
         for j in 0..xs.len():
             h = h ^ (i + j)
@@ -20,12 +22,14 @@ pub fn pairs(xs: &List[i64]) -> usize:
 
 pub fn widened(xs: &List[i64]) -> i64:
     let mut h: i64 = 0
+    # subject
     for i in 0..xs.len():
         h = h ^ (i64(i) * 31)
     h
 
 pub fn total(xs: &List[i64]) -> i64:
     let mut t: i64 = 0
+    # subject
     for i in 0..xs.len():
         t = t + xs[i]
     t

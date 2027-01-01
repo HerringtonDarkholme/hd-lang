@@ -10,6 +10,8 @@
 # move zeroes it, so its release finds zeros. A slot no move empties gets
 # none (`kept`). The checked runtime cases are in
 # `std_rt/drop_tests.hd`.
+# expected: each store to `held` sets a flag local, the move clears it, and
+# the release runs only while it is set; `counted` and `kept` have no flag.
 use std.meta.inline
 use std.rt.Drop
 
@@ -199,6 +201,7 @@ fn moved_each_round(n: usize) -> usize:
 >   %105 = Loop %104 - : ()
 >   %106 = LoanEnd [$3] : ()
 >   %107 = Drop [$2] : ()
+        # subject: wat
         let mut held = Held { id: i }
 >   %68 = Read copy [$4] : usize
 >   %69 = NewStruct [%68] : Held
@@ -217,6 +220,7 @@ fn moved_each_round(n: usize) -> usize:
 >   %89 = Drop [$5] : ()
 >   %90 = Block - : ()
 >   %91 = If %88 [%90 -] : ()
+            # subject: wat
             total = total + consume(held)
 >   %79 = Read copy [$1] : usize
 >   %80 = FlagClear [$5] #11 : ()
@@ -339,6 +343,7 @@ fn moved_then_stored(n: usize) -> usize:
 >   %76 = Prim Rem proven [%75 2:usize] : usize
 >   %77 = Prim Eq [%76 0:usize] : bool
 >   %86 = If %77 [%85 -] : ()
+            # subject: wat
             total = total + consume(held)
 >   %78 = Read copy [$2] : usize
 >   %79 = FlagClear [$1] #11 : ()
@@ -348,6 +353,7 @@ fn moved_then_stored(n: usize) -> usize:
 >   %83 = Prim Add overflow [%78 %82] : usize
 >   %84 = Store [$2] %83 : ()
 >   %85 = Block - : ()
+        # subject: wat
         held = Held { id: i }
 >   %87 = Read copy [$5] : usize
 >   %88 = NewStruct [%87] : Held
@@ -496,6 +502,7 @@ fn counted(n: usize) -> usize:
 >   %95 = Drop [$6] : ()
 >   %96 = Block - : ()
 >   %97 = If %94 [%96 -] : ()
+            # subject: wat
             total = total + eat(xs)
 >   %85 = Read copy [$1] : usize
 >   %86 = FlagClear [$6] #12 : ()
@@ -524,6 +531,7 @@ fn parameter(mut held: Held, early: bool) -> usize:
     if early:
 >   %5 = Read copy [$1] : bool
 >   %12 = If %5 [%11 -] : ()
+        # subject: wat
         return consume(held)
 >   %6 = FlagClear [$0] #2 : ()
 >   %7 = Read move [$0] : Held

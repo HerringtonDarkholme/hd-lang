@@ -12,6 +12,9 @@
 # again after each push, which may run allocation or release side
 # effects.
 # The loads of a `&mut` parameter are in a-write-through-the-place.
+# expected: `h.a` loads once in each function of a `&Held`, and before the
+# loop of `looped`; `nested` loads `b.n` and the list's fields again after
+# each push.
 use std.meta.inline
 use std.sync.Arc
 
@@ -32,23 +35,28 @@ fn grow(n: i64) -> i64:
     i64(xs.len())
 
 @inline(.Always)
+# subject
 fn after_grow(h: &Held) -> i64:
     grow(h.a) + h.a
 
+# subject
 fn direct(h: &Held) -> i64:
     x := h.a
     n := grow(x)
     h.a + n
 
+# subject
 fn method(h: &Held) -> i64:
     x := h.a
     n := h.share()
     h.a + x + n
 
+# subject
 fn inlined(h: &Held) -> i64:
     x := h.a
     after_grow(h) + x
 
+# subject
 fn looped(h: &Held, n: i64) -> i64:
     let mut s = 0i64
     let mut i = 0i64
@@ -57,6 +65,7 @@ fn looped(h: &Held, n: i64) -> i64:
         i += 1
     s
 
+# subject
 fn released(h: &Held) -> i64:
     x := h.a
     c := h.count.clone()
@@ -68,7 +77,10 @@ struct Bag:
     items: List[i64]
 
 fn nested(b: &*mut Bag) -> i64:
+    # subject
     x := b.n
+    # subject
     b.items.push(x)
     b.items.push(b.n + b.n)
+    # subject
     b.n + x + i64(b.items.len())

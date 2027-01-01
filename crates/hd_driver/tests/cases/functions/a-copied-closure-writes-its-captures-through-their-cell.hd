@@ -18,6 +18,7 @@ struct Holder[F < FnMut(i64) -> void]:
 fn drive[F < FnMut(i64) -> void](mut f: F, n: i64) -> void:
     let i: i64 = 0
     while i < n:
+        # subject: wat
         f(i)
         i += 1
 
@@ -25,7 +26,9 @@ fn drive[F < FnMut(i64) -> void](mut f: F, n: i64) -> void:
 fn alternate[F < FnMut(i64) -> void, G < FnMut(i64) -> void](mut f: F, mut g: G, n: i64) -> void:
     let i: i64 = 0
     while i < n:
+        # subject: wat
         f(i)
+        # subject: wat
         g(i)
         i += 1
 
@@ -35,11 +38,13 @@ fn keep[F < FnMut(i64) -> void](f: F) -> Holder[F]:
 
 fn written_then_read() -> i64:
     let total: i64 = 0
+    # subject: wat
     drive(fn(x: i64): total += x, 5)
     total * 2
 
 fn shared_by_two() -> i64:
     let count: i64 = 1
+    # subject: wat
     alternate(fn(x: i64): count += x, fn(x: i64): count *= 2, 3)
     count
 
@@ -47,6 +52,7 @@ fn escaping() -> i64:
     let count: i64 = 0
     let mut held = keep(fn(x: i64): count += x + 1)
     drive(held.run, 4)
+    # subject: wat
     (held.run)(100)
     count
 
@@ -58,6 +64,7 @@ fn bump(n: &mut usize) -> void:
 fn total_of[F < FnMut(&i64) -> i64](xs: &List[i64], mut f: F) -> i64:
     let total: i64 = 0
     for v in xs.span().iter():
+        # subject: wat
         total += f(v)
     total
 

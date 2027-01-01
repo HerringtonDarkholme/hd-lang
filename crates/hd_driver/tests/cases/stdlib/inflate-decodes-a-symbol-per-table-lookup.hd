@@ -37,3 +37,4 @@ pub fn main() -> void $ Console:
         0xff,
     ]
     println(decompress(stream, .Deflate, 100).unwrap().len())
+    #       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

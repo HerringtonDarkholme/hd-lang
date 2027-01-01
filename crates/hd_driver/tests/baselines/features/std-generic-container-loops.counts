@@ -19,6 +19,7 @@ impl[T < Copy & Ord] Queue[T]:
     pub fn settle(&mut self, start: usize, value: T) -> void:
         size := self.items.len()
         let parent = start
+        # subject: wat
         while parent < size / 2:
             left := 2 * parent + 1
             let larger = left

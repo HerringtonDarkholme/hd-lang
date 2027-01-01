@@ -1,4 +1,5 @@
 # @dump: own counts wat
+# @calls: app/main/generic
 # @build: v8 release
 # expected: scalar and record instances take no count of the existing cell; the reference is local at every instance.
 struct Tally:
@@ -9,7 +10,7 @@ fn copy![T < Copy](value: &T) -> T:
     *value
 
 fn generic![T < Copy](value: T) -> T:
-    # subject
+    # subject: own counts
     copy!(&value)
 
 pub fn main!() -> void $ Console:

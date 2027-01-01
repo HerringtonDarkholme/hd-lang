@@ -6,14 +6,18 @@
 # `cursor_then_push` explicitly snapshots the list before borrowing it.
 fn doubled(values: List[string]) -> List[string]:
     let mut out = values
+    # subject: wat
     for v in out.clone():
+        # subject: wat
         out.push(v)
     out
 
 fn cursor_then_push(values: List[string], s: string) -> usize:
     let mut items = values
+    # subject: wat
     snapshot := items.clone()
     for first in snapshot.iter():
+        # subject: wat
         items.push(s)
         return first.len() + items.len()
     items.push(s)

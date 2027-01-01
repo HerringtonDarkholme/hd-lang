@@ -7,6 +7,9 @@
 # `&mut`, a write into the room between the read and its use keeps the
 # count: a store through `cells[x]`, which writes through `Ptr.as_mut`,
 # and a call of `swap`.
+# expected: `nested`, `bound` and `field` read the flag in place and take no
+# count; `stored` and `swapped` count the cell before the write and release it
+# after the read.
 struct Cell:
     alive: bool = false
 
@@ -14,23 +17,33 @@ struct Grid:
     cells: List[List[*mut Cell]]
 
 fn nested(cells: &List[List[*mut Cell]], x: usize, y: usize) -> bool:
+    # subject: wat
     cells[y][x].alive
 
 fn bound(cells: &List[List[*mut Cell]], x: usize, y: usize) -> bool:
+    # subject: wat
     cell := cells[y][x]
+    # subject: wat
     cell.alive
 
 fn field(grid: &Grid, x: usize, y: usize) -> bool:
+    # subject: wat
     grid.cells[y][x].alive
 
 fn stored(cells: &mut List[*mut Cell], x: usize) -> bool:
+    # subject: wat
     cell := cells[x]
+    # subject: wat
     cells[x] = box(Cell {})
+    # subject: wat
     cell.alive
 
 fn swapped(cells: &mut List[*mut Cell], x: usize) -> bool:
+    # subject: wat
     cell := cells[x]
+    # subject: wat
     cells.swap(0, x)
+    # subject: wat
     cell.alive
 
 pub fn main() -> void $ Console:

@@ -5,13 +5,16 @@
 # a slot of `caller`'s frame object (#1707): no cell, and no count of the
 # reference. The frame is made at the declaration when `caller` runs
 # without one, and a Ready exit frees it.
+# expected: `text` has a slot in `caller`'s frame, with no cell, and
+# `size!(&text)` takes no count of it.
 use std.time.{Clock, ms, sleep}
 
 fn size!(text: &string) -> usize $ Clock:
     sleep!(ms(1))
     text.len()
 
-# subject
+# subject: own counts
 fn caller!(n: usize) -> usize $ Clock:
     let text = "x".repeat(n)
+    # subject: wat
     size!(&text)

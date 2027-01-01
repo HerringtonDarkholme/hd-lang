@@ -21,14 +21,17 @@ struct Wrap[T]:
 impl[T < Number & 'static] Wrap[T]:
     fn read(self) -> i32:
         token := self.value
+        # subject: wat
         invoke(fn() -> i32: token.number())
 
 @inline(.Never)
 fn invoke[F < Fn() -> i32](callback: F) -> i32:
+    # subject: wat
     callback()
 
 fn read[T < Number & 'static](seed: T) -> i32:
     token := seed
+    # subject: wat
     invoke(fn() -> i32: token.number())
 
 fn fixed(seed: i32) -> i32:

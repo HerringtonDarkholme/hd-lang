@@ -3,11 +3,14 @@
 # #2935: the first trip that stands in front of the loop keeps the loop's
 # test before the check and the read of the row `a[i]`. An empty loop with a
 # bad row prints; a running one panics at the access.
+# expected: the test of `k` against `n` stands before the check and the read
+# of the row, which the loop then does not repeat.
 use std.meta.inline
 
 @inline(.Never)
 fn total(a: &List[List[i64]], i: usize, n: usize) -> i64:
     let mut s: i64 = 0
+    # subject: wat
     for k in 0..n:
         s += a[i][k]
     s

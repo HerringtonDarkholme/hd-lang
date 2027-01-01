@@ -399,6 +399,7 @@ fn length(slot: &string) -> string:
 >   %2 = Block %0 : string
 
 fn probe(p: *mut Outer, alias: *mut Outer) -> string:
+    # subject: wat
     seen := length(hold_ref(p.items.get_ref(1).expect("slot")))
 > app/main/probe
 >   local $0 p: *mut Outer [param read]
@@ -515,6 +516,7 @@ fn probe(p: *mut Outer, alias: *mut Outer) -> string:
 >   %99 = Loop %98 - : ()
 >   %100 = LoanEnd [$4] : ()
 >   %101 = Drop [$3] : ()
+        # subject: wat
         alias.items.push(fresh())
 >   %79 = Ref mut local [*$1 .items] : &mut Slots
 >   %80 = LoanBegin %79 #0 : ()

@@ -9,6 +9,8 @@
 # move zeroes it, so its release finds zeros. A slot no move empties gets
 # none (`kept`). The checked runtime cases are in
 # `std_rt/drop_tests.hd`.
+# expected: each store to `held` sets a flag local, the move clears it, and
+# the release runs only while it is set; `counted` and `kept` have no flag.
 use std.meta.inline
 use std.rt.Drop
 
@@ -38,9 +40,11 @@ fn eat(xs: List[string]) -> usize:
 fn moved_each_round(n: usize) -> usize:
     let mut total = 0
     for i in 0..n:
+        # subject: wat
         let mut held = Held { id: i }
         bump(&mut held)
         if i % 2 == 0:
+            # subject: wat
             total = total + consume(held)
     total
 
@@ -50,7 +54,9 @@ fn moved_then_stored(n: usize) -> usize:
     for i in 0..n:
         bump(&mut held)
         if i % 2 == 0:
+            # subject: wat
             total = total + consume(held)
+        # subject: wat
         held = Held { id: i }
     total + held.id
 
@@ -60,12 +66,14 @@ fn counted(n: usize) -> usize:
         let mut xs: List[string] = ["a"]
         grow(&mut xs)
         if i % 2 == 0:
+            # subject: wat
             total = total + eat(xs)
     total
 
 fn parameter(mut held: Held, early: bool) -> usize:
     bump(&mut held)
     if early:
+        # subject: wat
         return consume(held)
     held.id
 

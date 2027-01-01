@@ -15,6 +15,7 @@ fn bumped(mut t: Tagged, s: string) -> Tagged:
     t
 
 fn bump_only(mut t: Tagged, s: string) -> usize:
+    # subject: wat
     t.tags.push(s)
 > app/main/bump_only
 >   release app.main.Tagged [name.0] (last use)
@@ -24,9 +25,11 @@ fn bump_only(mut t: Tagged, s: string) -> usize:
     t.tags.len()
 
 fn last_use(t: Tagged, s: string) -> Tagged:
+    # subject: wat
     bumped(t, s)
 
 fn kept_after(t: Tagged, s: string) -> usize:
+    # subject: wat
     u := bumped(t.clone(), s)
     u.tags.len() + t.tags.len()
 > app/main/kept_after

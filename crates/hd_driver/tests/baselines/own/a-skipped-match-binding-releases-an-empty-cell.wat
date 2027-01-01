@@ -10,7 +10,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $$test0 (local $t6 i32) (local $t3 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t0 i64) (local $t7 i32) (local $t8 i32)
     ;; ...
-    ;; 20 |         assert(read("[1]").get("a").is_none())
+    ;; 22 |         assert(read("[1]").get("a").is_none())
     i32.const 8578 ;; &"[1]"
     i32.const 3
     call $read
@@ -229,7 +229,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $$test0 (local $t0 i32) (local $t1 i32) (local $value.3 i32) (local $value.2 i32) (local $value.1 i32) (local $value.0 i32) (local $value.4 i32) (local $value.5 i64)
     ;; ...
-    ;; 20 |         assert(read("[1]").get("a").is_none())
+    ;; 22 |         assert(read("[1]").get("a").is_none())
     i32.const 7162 ;; &"[1]"
     i32.const 3
     call $parse

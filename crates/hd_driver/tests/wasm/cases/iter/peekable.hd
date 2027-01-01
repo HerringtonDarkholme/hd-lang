@@ -1,6 +1,8 @@
 # @dump: wat
 # @build: dev | release
 # Inline one-result cache; peeking does not allocate a collection.
+# expected: the item that `peek` read waits in locals, and no function
+# allocates.
 fn peek_then_next(text: string) -> char?:
     let mut cursor = text.chars().peekable()
     _ := cursor.peek()

@@ -6,6 +6,8 @@
 # `bounds` lives (invariant 23: "a borrow of [$0 [%44]] lives across
 # `Store`"). The payload's source folds the element's in, so `bounds`
 # keeps its own count and the element borrows.
+# expected: `bounds` takes a count before the loop that pushes, and the
+# element of `program` takes none.
 
 enum Inst:
     Char(i32)
@@ -40,6 +42,7 @@ fn lower(program: List[Inst]) -> List[i32]:
 >   %2 = Store [$1] %0 : ()
 >   %6 = Box #2 #0 : ()
 >   %170 = Block %168 : List[i32]
+    # subject: wat
     for inst in program:
 >   %3 = Read move [$0] : List[Inst]
 >   %4 = Intrinsic Empty [] : ()
@@ -103,6 +106,7 @@ fn lower(program: List[Inst]) -> List[i32]:
 >   %136 = Store [$5] %135 : ()
 >   %138 = Block - : never
 >   %148 = SwitchTag %12 [#0 %138 #1 %145 %147] : never
+            # subject: wat
             .Class(bounds, negated) =>
 >   %139 = Read move [%12 as #1 .0] : List[i32]
 >   %140 = Intrinsic Empty [] : ()

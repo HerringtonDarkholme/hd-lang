@@ -13,6 +13,7 @@ struct Holder:
     store: *dyn Store
 
 fn keep() -> *dyn Store $ Store:
+    # subject: wat
     $.use(Store)
 > app/main/keep
 >   %0 = ProviderGet Store : Store
@@ -20,6 +21,7 @@ fn keep() -> *dyn Store $ Store:
 >   %2 = Block %1 : *dyn Store
 
 fn holder() -> Holder $ Store:
+    # subject: wat
     Holder { store: $.use(Store) }
 > app/main/holder
 >   %0 = ProviderGet Store : Store
@@ -33,6 +35,7 @@ fn fetch!() -> usize $ Store:
 >   local $0 $ref: string [read assigned captured captured-assigned]
 >   %0 = Await app/main/pause[] () : ()
 >   %10 = Block %9 : usize
+    # subject: wat
     $.use(Store).get().len()
 >   %1 = ProviderGet Store : Store
 >   %2 = Coerce %1 [ProviderAsRef -] : &dyn Store

@@ -23,6 +23,7 @@ fn bumped(mut t: Tagged, s: string) -> Tagged:
 >   %3 = Read move [$0] : Tagged
 
 fn bump_only(mut t: Tagged, s: string) -> usize:
+    # subject: wat
     t.tags.push(s)
 > app/main/bump_only
 >   local $0 t: Tagged [param read assigned captured captured-assigned]
@@ -36,6 +37,7 @@ fn bump_only(mut t: Tagged, s: string) -> usize:
 >   %4 = Call std/collections.list/impl[T] List[T].len[string] (%3) : usize
 
 fn last_use(t: Tagged, s: string) -> Tagged:
+    # subject: wat
     bumped(t, s)
 > app/main/last_use
 >   local $0 t: Tagged [param read]
@@ -46,6 +48,7 @@ fn last_use(t: Tagged, s: string) -> Tagged:
 >   %3 = Block %2 : Tagged
 
 fn kept_after(t: Tagged, s: string) -> usize:
+    # subject: wat
     u := bumped(t.clone(), s)
 > app/main/kept_after
 >   local $0 t: Tagged [param read captured]

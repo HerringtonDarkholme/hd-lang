@@ -21,7 +21,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $alias_push (local $a i32) (local $c i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $size i32) (local $value i32)
-    ;; 5 |     a := box([+1, 2])
+    ;; 7 |     a := box([+1, 2])
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -99,7 +99,7 @@
     local.get $a
     i32.const 1
     i32.store $heap offset=28
-    ;; 7 |     for c in &*a:
+    ;; 9 |     for c in &*a:
     local.get $a
     i32.const 4
     i32.sub
@@ -149,11 +149,11 @@
     local.set $c
     local.set $size
     local.set $value
-    ;; 5 |     a := box([+1, 2])
+    ;; 7 |     a := box([+1, 2])
     local.get $t0
     i64.const 0
     i64.store $heap
-    ;; 7 |     for c in &*a:
+    ;; 9 |     for c in &*a:
     local.get $t0
     local.get $value
     i32.store $heap offset=8
@@ -174,7 +174,7 @@
         local.tee $c
         i32.eqz
         br_if 1
-    ;; 8 |         b.push(*c) # panic: borrow-conflict
+    ;; 10 |         b.push(*c) # panic: borrow-conflict
         local.get $a
         i32.const 4
         i32.sub
@@ -238,9 +238,9 @@
           local.get $a
           local.get $size
           i32.store $heap offset=8
-    ;; 7 |     for c in &*a:
+    ;; 9 |     for c in &*a:
           br 1
-    ;; 8 |         b.push(*c) # panic: borrow-conflict
+    ;; 10 |         b.push(*c) # panic: borrow-conflict
         end
       end
       local.get $size
@@ -253,7 +253,7 @@
       end
       call $rt:panic'5
       unreachable
-    ;; 7 |     for c in &*a:
+    ;; 9 |     for c in &*a:
     end
     local.get $t1
     if
@@ -321,7 +321,7 @@
       end
       i32.const 0
       local.set $t1
-    ;; 5 |     a := box([+1, 2])
+    ;; 7 |     a := box([+1, 2])
     end
     i32.const 0
     local.set $t2

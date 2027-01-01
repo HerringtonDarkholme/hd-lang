@@ -86,6 +86,7 @@ fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
 >   %82 = LoanClose %4 : ()
 >   %83 = Read move [$2] : List[(string, string)]
 >   %84 = Block %83 : List[(string, string)]
+    #                                                   ^^^^^^^^ wat
 
 fn names(users: List[User]) -> List[string]:
     [for u in users if u.active => u.name]
@@ -121,6 +122,7 @@ fn names(users: List[User]) -> List[string]:
 >   %28 = Loop %27 - : ()
 >   %29 = Read move [$1] : List[string]
 >   %30 = Block %29 : List[string]
+    #                              ^^^^^^ wat
 
 fn by_name(users: List[User]) -> Map[string, i64]:
     {for u in users if u.active => u.name: u.id}
@@ -157,6 +159,7 @@ fn by_name(users: List[User]) -> Map[string, i64]:
 >   %29 = Loop %28 - : ()
 >   %30 = Read move [$1] : Map[string, i64]
 >   %31 = Block %30 : Map[string, i64]
+    #                              ^^^^^^^^^^^^ wat
 
 fn sizes(users: List[User]) -> List[usize]:
     [for u in users if (n := u.name.len()) > 0 => n]
@@ -197,3 +200,4 @@ fn sizes(users: List[User]) -> List[usize]:
 >   %32 = Loop %31 - : ()
 >   %33 = Read move [$1] : List[usize]
 >   %34 = Block %33 : List[usize]
+    #                   ^^^^^^^^^^^^^^^^^ wat

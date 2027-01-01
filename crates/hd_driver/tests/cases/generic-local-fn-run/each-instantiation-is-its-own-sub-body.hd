@@ -9,15 +9,20 @@
 fn generic(captured: string) -> (string, i32, string):
     fn pair[T](value: T) -> (string, T):
         (captured, value)
+    # subject: wat
     let (a, n) = pair(1)
+    # subject: wat
     let (_, m) = pair(2)
+    # subject: wat
     let (_, s) = pair("s")
     (a, n + m, s)
 
 fn outer[T < Copy](x: T) -> (T, i32):
     fn wrap[U](u: U, t: T) -> (T, U):
         (t, u)
+    # subject: wat
     let (t, k) = wrap(4, x)
+    # subject: wat
     let (_, b) = wrap(true, x)
     (t, if b: k else: 0)
 
@@ -26,11 +31,13 @@ fn nested[T](x: T) -> T:
         fn b[U](u: U) -> U:
             u
         b(b(s))
+    # subject: wat
     a(a(x))
 
 fn countdown(n: i32) -> i32:
     fn down[S](k: i32, s: S) -> i32:
         if k == 0: 0 else: down(k - 1, s) + 1
+    # subject: wat
     down(n, "x") + down(n, 1)
 
 trait Area:
@@ -46,6 +53,7 @@ impl Area for Sq:
 fn bounded() -> i32:
     fn total[S < Area](a: S, b: S) -> i32:
         a.area() + b.area()
+    # subject: wat
     total(Sq { side: 2 }, Sq { side: 3 })
 
 trait Named:
@@ -53,6 +61,7 @@ trait Named:
     fn shout(self) -> string:
         fn twice[S < Copy](s: S) -> (S, S):
             (s, s)
+        # subject: wat
         let (a, b) = twice(self.name())
         a + b
 

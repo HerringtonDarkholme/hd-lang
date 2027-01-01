@@ -15,6 +15,7 @@ fn change!(n: *mut Note) -> usize:
 >   local $0 n: *mut Note [param read]
 >   %0 = Retain %10 Cold local $0 #0 : ()
 >   %1 = Retain %10 Entry local $0 #0 : ()
+    # subject: wat
     n.text = "m"
 >   %2 = Store [*$0 .text] "m" : ()
 >   %3 = Release %2 Operation #3 : ()
@@ -57,6 +58,7 @@ pub fn main!() -> void $ Console:
 >   %9 = Store [$1] %6 : ()
 >   %18 = Box #2 #257 : ()
 >   %40 = Block - : ()
+    # subject: wat
     let (a, _) = join!(change(n), other())
 >   %10 = Read move [$1] : *mut Note
 >   %11 = Intrinsic Empty [] : ()

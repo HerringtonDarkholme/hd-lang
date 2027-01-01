@@ -1,6 +1,8 @@
 # @dump: stdout wat
 # @build: std | std,checked | std,checked,release
 # A copyable text sink keeps snapshots independent while each one grows.
+# expected: the program prints `value=-7` and `value=42`: each `append` goes
+# to the storage of its own variable.
 use std.rt.bytes.TextRoom
 use std.rt.bytes.TextSink
 

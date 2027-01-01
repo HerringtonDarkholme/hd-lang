@@ -15,18 +15,22 @@ fn store_pair(first: string, second: string, into: &mut List[string] = &mut []) 
     into.len()
 
 fn text(value: string) -> usize:
+    # subject: wat
     store(value)
 
 fn collection(values: List[string]) -> usize:
+    # subject: wat
     store(values)
 
 fn generic[T](value: T) -> usize:
     store(value)
 
 fn pair(first: string, second: string) -> usize:
+    # subject: wat
     store_pair(first, second)
 
 fn scalar(value: i32) -> usize:
+    # subject: wat
     store(value)
 
 @cold
@@ -34,4 +38,5 @@ fn length(value: string) -> usize:
     value.len()
 
 fn lent(value: string) -> usize:
+    # subject: wat
     length(value) + value.len()

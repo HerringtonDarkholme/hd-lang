@@ -7,11 +7,9 @@
   (import "fixture" "rt:panic_with" (func $rt:panic_with (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[string]" (func $"impl[T] Buffer[T].at[string]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $swap_elements (param $names i32) (param $i i32) (param $j i32) (local $value.0'3 i32) (local $value.1'2 i32) (local $value.0'2 i32) (local $value.1'1 i32) (local $previous.0 i32) (local $value.0'1 i32) (local $value.1'3 i32)
-    ;; 18 |     (names[i], names[j]) = (names[j], names[i])
+    ;; 19 |     (names[i], names[j]) = (names[j], names[i])
     local.get $names
     local.get $j
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
@@ -114,7 +112,7 @@
     call $rt:release_ref
   )
   (func $swap_fields (param $pair i32) (local $t0 i32) (local $t1 i32)
-    ;; 21 |     (pair.left, pair.right) = (pair.right, pair.left)
+    ;; 23 |     (pair.left, pair.right) = (pair.right, pair.left)
     local.get $pair
     local.get $pair
     i32.load $heap offset=12
@@ -136,43 +134,16 @@
     local.get $t1
     i32.store $heap offset=12
   )
-  (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
-    ;; 15 |     x + y
-    local.get $b.1
-    local.get $a.1
-    i32.add
-    local.set $t0
-    local.get $b.0
-    local.get $b.1
-    local.get $t0
-    i32.const 0
-    call $text_after
-    local.tee $t1
-    local.get $b.1
-    i32.add
-    local.get $a.0
-    local.get $a.1
-    call $rt:memory_copy/0/0
-    ;; 12 |     let mut x = a
-    local.get $a.0
-    call $rt:release_ref
-    local.get $b.0
-    call $rt:release_ref
-    local.get $t1
-    local.get $t0
-  )
 )
 == @build: release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $swap_elements (param $names i32) (param $i i32) (param $j i32) (local $value.1'1 i32) (local $value.0'1 i32) (local $value.0'2 i32) (local $value.1'2 i32) (local $t0 i32)
-    ;; 18 |     (names[i], names[j]) = (names[j], names[i])
+    ;; 19 |     (names[i], names[j]) = (names[j], names[i])
     local.get $names
     i32.load $heap offset=8
     local.get $j
@@ -292,7 +263,7 @@
     i32.store $heap offset=4
   )
   (func $swap_fields (param $pair i32) (local $t0 i32) (local $t1 i32)
-    ;; 21 |     (pair.left, pair.right) = (pair.right, pair.left)
+    ;; 23 |     (pair.left, pair.right) = (pair.right, pair.left)
     local.get $pair
     local.get $pair
     i32.load $heap offset=12
@@ -313,26 +284,5 @@
     local.get $pair
     local.get $t1
     i32.store $heap offset=12
-  )
-  (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t0 i32)
-    ;; 15 |     x + y
-    local.get $b.1
-    local.get $a.1
-    i32.add
-    local.set $t0
-    local.get $b.0
-    local.get $b.1
-    local.get $t0
-    i32.const 0
-    call $text_after
-    local.tee $b.0
-    local.get $b.1
-    i32.add
-    local.get $a.0
-    local.get $a.1
-    call $rt:memory_copy/0/0
-    ;; 12 |     let mut x = a
-    local.get $b.0
-    local.get $t0
   )
 )

@@ -5,15 +5,18 @@
 # reads and writes with no bounds test, as for a list built by pushes. A
 # `0..n` range of an unsigned type counts `n` rounds, so the count is
 # `n` itself, which the test names.
+# expected: `flags[j] = true` and `flags[k]` have no bounds check.
 pub fn marks(n: usize, step: usize) -> usize:
     let mut flags = [for _ in 0..n => false]
     let j: usize = 0
     while j < n:
+        # subject: wat
         flags[j] = true
         j += step
     let count: usize = 0
     let k: usize = 0
     while k < n:
+        # subject: wat
         if flags[k]:
             count += 1
         k += 1

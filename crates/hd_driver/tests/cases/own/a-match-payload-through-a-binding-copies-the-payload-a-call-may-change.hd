@@ -5,6 +5,8 @@
 # `bounds` lives (invariant 23: "a borrow of [$0 [%44]] lives across
 # `Store`"). The payload's source folds the element's in, so `bounds`
 # keeps its own count and the element borrows.
+# expected: `bounds` takes a count before the loop that pushes, and the
+# element of `program` takes none.
 
 enum Inst:
     Char(i32)
@@ -13,9 +15,11 @@ enum Inst:
 
 fn lower(program: List[Inst]) -> List[i32]:
     let mut ranges = List::[i32].new()
+    # subject: wat
     for inst in program:
         match inst:
             .Char(value) => ranges.push(value)
+            # subject: wat
             .Class(bounds, negated) =>
                 for bound in bounds:
                     ranges.push(bound)

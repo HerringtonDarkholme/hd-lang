@@ -8,13 +8,6 @@
   (import "fixture" "copy_clone[string]" (func $"copy_clone[string]" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (func $value (param $parsed i32) (param $name.0 i32) (param $name.1 i32) (result i32 i32)
-    ;; 15 |     parsed.value(name)
-    local.get $parsed
-    local.get $name.0
-    local.get $name.1
-    return_call $"impl Parsed.value"
-  )
   (func $"impl Parsed.value" (param $t0 i32) (param $t1 i32) (param $t2 i32) (result i32 i32)
     ;; ...
     if
@@ -178,13 +171,6 @@
       ;; ...
     end
     ;; ...
-  )
-  (func $flag (param $parsed i32) (param $name.0 i32) (param $name.1 i32) (result i32)
-    ;; 12 |     parsed.flag(name)
-    local.get $parsed
-    local.get $name.0
-    local.get $name.1
-    return_call $"impl Parsed.flag"
   )
   (func $"impl Parsed.flag" (param $t0 i32) (param $t1 i32) (param $t2 i32) (result i32)
     ;; ...

@@ -15,8 +15,10 @@ impl Update[string] for Sink:
 
 fn helper!() -> string:
     pause!()
+    # subject: wat
     let mut sink = Sink { text: "" }
     sink() = "helper"
+    # subject: wat
     text_of(&sink)
 
 @inline(.Never)
@@ -24,7 +26,9 @@ fn text_of(sink: &Sink) -> string:
     sink.text
 
 pub fn main!() -> void $ Console:
+    # subject: wat
     let mut sink = Sink { text: "" }
+    # subject: wat
     sink() = "kept"
     println(sink.text)
     _ := helper()

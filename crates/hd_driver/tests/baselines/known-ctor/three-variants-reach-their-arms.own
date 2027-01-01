@@ -4,6 +4,8 @@
 # #2367: a three-variant enum whose inlined constructor function builds
 # each variant on its own path; the match after it takes each path
 # straight to its arm with the payload bound, for any enum.
+# expected: `area` has no tag: each return of `pick` goes to its own arm with
+# the payload in locals.
 use std.console.println
 use std.meta.inline
 
@@ -13,6 +15,7 @@ enum Shape:
     Box(i64, i64)
 
 @inline
+# subject: wat
 fn pick(k: i64) -> Shape:
     if k == 0:
 > app/main/pick
@@ -42,6 +45,7 @@ fn pick(k: i64) -> Shape:
 >   %17 = NewVariant #2 [%14 %16] : Shape
 >   summary kept []
 
+# subject: wat
 pub fn area(k: i64) -> i64:
     match pick(k):
 > app/main/area

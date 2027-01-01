@@ -19,7 +19,7 @@
 ## | `@c-host: TRAIT[=LIBRARY]...` | those that it binds to a C provider |
 ## | `@helpers: NAME...` | functions that the `wat` and `low` views print whole: a runtime name without `rt:` and `#k`, or an item's path |
 ## | `@helper: PATH` | one of them, whose path holds spaces |
-## | `@calls: PATH` | a function that the `wat` view prints the calls, copies and fills of, with the blocks around them |
+## | `@calls: PATH` | a function that the `wat` view prints the calls, copies and fills of, with the blocks around them; without a mark, nothing else |
 ## | `@repl: N` | the case is input `N` of a REPL session |
 ## | `@input: K` | begins an earlier input, numbered 1 up |
 ## | `@fuel: N` | the steps of fuel for each body, for a case that runs out |

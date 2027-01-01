@@ -3,15 +3,21 @@
 # #2217: aliased lists stay correct. In `captured`, the inlined closure
 # leaves `xs` no cell (#3018): its pushes and the updates write the one
 # local. In `copied`, the clone keeps its element while `xs` grows.
+# expected: in `captured`, `add` and `extend` write the one local that holds
+# `xs`; in `copied`, `copy` has its own buffer before `xs` grows.
 
 use std.meta.inline
 
 @inline(.Never)
 fn captured(count: usize) -> usize:
+    # subject: wat
     let mut xs: List[usize] = [count]
     let mut add = fn(value: usize) -> void: xs.push(value)
+    # subject: wat
     xs.reserve(count)
+    # subject: wat
     add(count + 1)
+    # subject: wat
     xs.extend([count + 2])
     add(count + 3)
     xs.len() * 10 + xs[3]
@@ -19,10 +25,13 @@ fn captured(count: usize) -> usize:
 @inline(.Never)
 fn copied(count: usize) -> List[usize]:
     let mut xs: List[usize] = [count]
+    # subject: wat
     copy := xs.clone()
+    # subject: wat
     xs.reserve(count)
     xs.push(count + 1)
     n := copy.len()
+    # subject: wat
     xs.extend(copy)
     xs.push(n)
     xs

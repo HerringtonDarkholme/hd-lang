@@ -6,5 +6,6 @@ use std.process.{Child, Command, Process, ProcessError}
 
 pub fn start_and_drop!(program: string) -> Result[void, ProcessError] $ Process:
     child := Command::new(program).spawn!()?
+    # subject
     _ := child.id()
     .Ok(())

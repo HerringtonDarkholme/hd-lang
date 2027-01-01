@@ -3,6 +3,8 @@
 # @build: v8 release
 # The whole-local reference is a local reference to tally's slot in the
 # frame object (#1707), so it takes no count, and no cell is made.
+# expected: `direct!` passes the address of `tally`'s slot in its frame to
+# `bump!`, with no cell and no count.
 struct Tally:
     n: i64
 
@@ -32,8 +34,10 @@ fn direct!() -> i64:
     let mut tally = Tally { n: 0 }
 > app/main/direct
 >   release counted reference (last use)
+    # subject: wat
     bump!(&mut tally)
 > app/main/direct
 >   release counted reference (last use)
 >   release counted reference (last use)
+    # subject: wat
     tally.n

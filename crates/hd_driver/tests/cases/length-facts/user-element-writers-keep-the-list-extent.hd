@@ -52,12 +52,16 @@ fn probe_proofs(n: usize) -> (usize, usize, usize, usize, usize):
     let c: usize = 0
     let d: usize = 0
     let e: usize = 0
-    # subject
     for i in 0..n:
+        # subject: wat
         a += user[i]
+        # subject: wat
         b += standard[i]
+        # subject: wat
         c += wrapper[i]
+        # subject: wat
         d += recursive[i]
+        # subject: wat
         e += growing[i]
     (a, b, c, d, e)
 

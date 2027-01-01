@@ -12,10 +12,12 @@ fn word(i: i32) -> string:
 
 @cold
 fn keep[T < 'static & Copy](value: T) -> fn() -> T:
+    # subject: wat
     fn() -> T: value
 
 @cold
 fn lend(value: string) -> fn() -> usize:
+    # subject: wat
     fn() -> usize: value.len()
 
 pub fn main() -> void $ Console:

@@ -3,6 +3,8 @@
 # A loop of three waits resumes by one switch on its state, here two comparisons.
 # Its cancelled run leaves by one more, which each wait on a cancelled child goes to
 # as well, so a wait holds no copy of that. Values stay in frame slots.
+# expected: the switch on the state is two comparisons, and a wait has no copy
+# of the way out of a cancelled run.
 use std.time.{Clock, Duration, sleep}
 
 # subject

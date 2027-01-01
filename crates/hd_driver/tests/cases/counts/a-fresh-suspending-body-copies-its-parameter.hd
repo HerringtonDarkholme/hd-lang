@@ -5,4 +5,5 @@ use std.time.{Clock, ms, sleep}
 
 fn after!(text: string) -> usize $ Clock:
     sleep!(ms(1))
+    # subject: wat
     text.len()

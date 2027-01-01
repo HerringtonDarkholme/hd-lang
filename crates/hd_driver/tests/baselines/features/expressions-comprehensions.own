@@ -298,6 +298,7 @@ fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
 >   exit sub 0 drops [$0 $1]
 >   storage sub 0: $0 slot, $1 slot, $40 slot
 >   summary kept [$0 $1]
+    #                                                   ^^^^^^^^ wat
 
 fn names(users: List[User]) -> List[string]:
     [for u in users if u.active => u.name]
@@ -466,6 +467,7 @@ fn names(users: List[User]) -> List[string]:
 >   exit sub 0 drops [$0]
 >   storage sub 0: $2 slot, $24 slot
 >   summary kept [$0]
+    #                              ^^^^^^ wat
 
 fn by_name(users: List[User]) -> Map[string, i64]:
     {for u in users if u.active => u.name: u.id}
@@ -531,6 +533,7 @@ fn by_name(users: List[User]) -> Map[string, i64]:
 >   exit sub 0 drops [$0]
 >   storage sub 0: $2 slot, $8 slot
 >   summary kept [$0] writes
+    #                              ^^^^^^^^^^^^ wat
 
 fn sizes(users: List[User]) -> List[usize]:
     [for u in users if (n := u.name.len()) > 0 => n]
@@ -711,3 +714,4 @@ fn sizes(users: List[User]) -> List[usize]:
 >   exit sub 0 drops [$0]
 >   storage sub 0: $2 slot, $26 slot
 >   summary kept [$0]
+    #                   ^^^^^^^^^^^^^^^^^ wat

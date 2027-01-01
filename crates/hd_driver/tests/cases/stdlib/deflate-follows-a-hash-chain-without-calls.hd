@@ -12,3 +12,4 @@ use std.compress.{Level, compress}
 pub fn main() -> void $ Console:
     let text: List[u8] = "abcabcabcabd abcabcabcabd".bytes().collect()
     println(compress(text, .Deflate, Level::new(6)).len())
+    #                                ^^^^^^^^^^^^^

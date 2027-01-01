@@ -4,7 +4,10 @@
 # whose parameter stands for the lend's key: its loan begins with an
 # own-loan count, and the inlined `self.len()` checks the list against
 # that count, not against 0.
+# expected: the loan of the inlined `push` adds to the list's own count, and
+# the check in `len` compares with that count.
 fn push_one(children: &Map[u32, *mut List[u32]]) -> void:
+    # subject
     children[&7].push(1)
 
 pub fn main() -> void:

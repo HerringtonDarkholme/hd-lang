@@ -5,6 +5,8 @@
 # (`shrinks`, `cleared`); `at` keeps its place from a longer row (`carried`); a
 # step may pass the end (`leaps`); and more lanes are read than the test finds
 # (`wide`).
+# expected: the vector access of each function tests its bounds before it
+# loads.
 use std.meta.inline
 use std.simd.Simd
 
@@ -12,6 +14,7 @@ use std.simd.Simd
 fn from_any(items: &List[u32], from: usize) -> u32:
     let (at, total) = (from, 0u32)
     while items.len() - at >= 4:
+        # subject
         total += Simd::[u32, 4]::load(items, at).lane(0)
         at += 4
     total
@@ -19,6 +22,7 @@ fn from_any(items: &List[u32], from: usize) -> u32:
 @inline(.Never)
 fn given(items: &List[u32], at: usize) -> u32:
     while items.len() - at >= 4:
+        # subject
         return Simd::[u32, 4]::load(items, at).lane(0)
     0
 
@@ -27,6 +31,7 @@ fn shrinks(items: &mut List[u32]) -> u32:
     size := items.len()
     let (at, total) = (0usize, 0u32)
     while size - at >= 4:
+        # subject
         total += Simd::[u32, 4]::load(items, at).lane(0)
         _ := items.pop()
         at += 4
@@ -38,6 +43,7 @@ fn cleared(times: usize) -> u32:
     let (at, total) = (0usize, 0u32)
     for _ in 0..times:
         while items.len() - at >= 4:
+            # subject
             total += Simd::[u32, 4]::load(&items, at).lane(0)
             at += 4
         items.clear()
@@ -48,6 +54,7 @@ fn carried(all: &List[List[u32]]) -> u32:
     let (at, total) = (0usize, 0u32)
     for row in all:
         while row.len() - at >= 4:
+            # subject
             total += Simd::[u32, 4]::load(row, at).lane(0)
             at += 4
     total
@@ -56,6 +63,7 @@ fn carried(all: &List[List[u32]]) -> u32:
 fn leaps(items: &List[u32]) -> u32:
     let (at, total) = (0usize, 0u32)
     while items.len() - at >= 4:
+        # subject
         total += Simd::[u32, 4]::load(items, at).lane(0)
         at += 5
     total
@@ -64,6 +72,7 @@ fn leaps(items: &List[u32]) -> u32:
 fn wide(items: &List[u32]) -> u32:
     let (at, total) = (0usize, 0u32)
     while items.len() - at >= 4:
+        # subject
         total += Simd::[u32, 4]::load(items, at + 1).lane(0)
         at += 4
     total

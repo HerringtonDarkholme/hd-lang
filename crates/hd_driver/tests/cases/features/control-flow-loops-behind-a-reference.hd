@@ -13,17 +13,20 @@ impl Parser:
     fn drain_into(&mut self, mark: usize) -> void:
         held := self.held
         let word = mark
+        # subject: wat
         while word < held:
             self.index.push(self.pending[word])
             word = word + 1
         self.held = mark
 
     fn refill(&mut self, n: usize) -> void:
+        # subject: wat
         for i in 0..n:
             self.index[i] = self.held
 
     fn snapshot(&mut self, n: usize) -> usize:
         let mut last: List[usize] = []
+        # subject: wat
         for i in 0..n:
             last = self.index.clone()
             self.index[i] = self.held

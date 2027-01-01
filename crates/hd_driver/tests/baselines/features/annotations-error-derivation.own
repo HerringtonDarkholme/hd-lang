@@ -186,6 +186,7 @@ impl Error for YamlError
 >   local $8 result: string [read]
 >   %55 = Block %54 : string
 enum FsError:
+    # subject: wat
     @error("not found: $path")
 >   %2 = Read copy [$1] : string
 >   %3 = Retain %2 Value #0 : ()
@@ -424,6 +425,7 @@ fn parse(text: string) -> Result[i64, YamlError]:
 >   summary kept [] borrows [$0]
 
 fn load(text: string) -> Result[i64, LoadError]:
+    # subject: wat
     value := parse(text)?
 > app/main/load
 >   local $0 text: string [param read]
@@ -476,11 +478,13 @@ fn load(text: string) -> Result[i64, LoadError]:
 >   %45 = If %42 [%44 -] : ()
 >   %46 = Release %47 Exit local $0 #2 : ()
 >   %47 = Block %41 : Result[i64, LoadError]
+    # subject: wat
     .Ok(value)
 >   %41 = NewVariant #0 [%40] : Result[i64, LoadError]
 >   summary kept [] borrows [$0]
 
 fn message(e: &LoadError) -> usize:
+    # subject: wat
     e.to_string().len()
 > app/main/message
 >   local $0 e: &LoadError [param read]

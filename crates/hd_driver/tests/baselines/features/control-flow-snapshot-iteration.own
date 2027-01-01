@@ -22,6 +22,7 @@ fn doubled(values: List[string]) -> List[string]:
 >   %3 = Store [$1] %0 : ()
 >   %21 = Box #2 #0 : ()
 >   %84 = Block %82 : List[string]
+    # subject: wat
     for v in out.clone():
 >   %4 = Ref local frame [$1] : &List[string]
 >   %5 = Read borrow [%4] : &List[string]
@@ -57,6 +58,7 @@ fn doubled(values: List[string]) -> List[string]:
 >   %79 = Loop %78 - : ()
 >   %80 = LoanEnd [$3] : ()
 >   %81 = Drop [$2] : ()
+        # subject: wat
         out.push(v)
 >   %27 = Block - : ()
 >   %28 = Block - : ()
@@ -125,6 +127,7 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
 >   %4 = Store [$2] %1 : ()
 >   %14 = Box #3 #0 : ()
 >   %167 = Block %165 : usize
+    # subject: wat
     snapshot := items.clone()
 >   %5 = Ref local frame [$2] : &List[string]
 >   %6 = Read borrow [%5] : &List[string]
@@ -191,6 +194,7 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
 >   %121 = Loop %120 - : ()
 >   %122 = Drop [$4] : ()
 >   %123 = Drop [$3] : ()
+        # subject: wat
         items.push(s)
 >   %55 = Block - : ()
 >   %56 = Block - : ()

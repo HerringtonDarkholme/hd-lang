@@ -56,6 +56,8 @@ fn stored!() -> i32 $ Clock:
 >   %4 = Call app/main/read[] () : Suspend[i32]
 >   %5 = Store [$0] %4 : ()
 >   %12 = Block %8 : i32
+    #                           ^^^^^^ wat
+    # subject: wat
     pending!()
 >   %6 = Read move [$0] : Suspend[i32]
 >   %7 = Intrinsic Empty [] : ()

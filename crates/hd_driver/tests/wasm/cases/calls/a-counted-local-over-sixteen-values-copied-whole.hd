@@ -12,6 +12,8 @@
 # copy in its block, the same way. `field_kept`'s `b` copies `o.inner`'s
 # leaves; `take(o)` passes `o`'s own address on and clears its TIR flag
 # (#2170), so its exit releases nothing.
+# expected: `let b = a` is one `memory.copy` where both live on, and none in
+# `moved`; a local that was moved whole to `take` is not released.
 struct Big:
     f0: i32
     f1: i32
@@ -43,30 +45,42 @@ fn take(o: Outer) -> i32: o.inner.f3 + i32(o.xs.len())
 
 fn copied(x: i32) -> i32:
     let a = mk(x)
+    # subject
     let b = a
+    # subject
     let n = take(b)
     n + i32(a.tag.len())
 
 fn moved(x: i32) -> i32:
     let a = mk(x)
+    # subject
     let b = a
+    # subject
     i32(b.tag.len())
 
 fn moved_on(x: i32) -> i32:
     let a = mk(x)
     if x > 5:
+        # subject
         return 0
+    # subject
     take(a) + 1
 
 fn copy_kept(x: i32) -> i32:
     let a = mk(x)
+    # subject
     let b = a
+    # subject
     let n = take(a)
+    # subject
     n + b.inner.f3 + i32(b.tag.len())
 
 fn field_kept(o: Outer) -> i32:
+    # subject
     let b = o.inner
+    # subject
     let n = take(o)
+    # subject
     n + b.f3 + i32(b.name.len())
 
 pub fn main() -> void $ Console:

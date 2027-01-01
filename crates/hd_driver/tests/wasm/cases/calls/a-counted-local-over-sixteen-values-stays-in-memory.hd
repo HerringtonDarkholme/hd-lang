@@ -8,6 +8,8 @@
 # `early` returns before the store with the flag clear, so its exit
 # releases nothing. `looped` stores once per round: each store sets the
 # flags again.
+# expected: each local is written in place and released at the exit under its
+# flags: `t.tag` only if it was not moved, and nothing after the early return.
 struct Big:
     f0: i32
     f1: i32
@@ -40,18 +42,25 @@ fn mk_outer(x: i32) -> Outer: Outer { inner: mk(x), v: x * 2, tag: "t${x}" }
 fn keep(s: string) -> string: s
 
 fn moved(x: i32) -> i32:
+    # subject
     let t = mk_outer(x)
+    # subject
     let s = keep(t.tag)
+    # subject
     t.v + i32(s.len())
 
 fn early(x: i32) -> i32:
     if x > 3:
+        # subject
         return 0
+    # subject
     let t = mk(x)
+    # subject
     t.f1 + i32(t.name.len())
 
 fn looped(n: i32) -> i32:
     let acc = 0
+    # subject
     for k in 0..n:
         let t = mk(k)
         acc += t.f2

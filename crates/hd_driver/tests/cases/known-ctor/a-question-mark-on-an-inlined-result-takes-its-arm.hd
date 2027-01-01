@@ -4,26 +4,33 @@
 # it stands for, so each constructor jumps to its `?` arm with the payload
 # bound, a string error included, and no tag is built or tested. A `?` on
 # a call that is not inlined keeps its switch.
+# expected: `quarter` jumps from each constructor of `half` to the arm of `?`
+# and tests no tag; `checked` tests the one of `opaque`'s result. Better:
+# `sum` tests none either; today it calls `parse`.
 use std.console.println
 use std.meta.inline
 
 @inline
+# subject: wat
 fn parse(a: i64) -> Result[i64, string]:
     if a < 0:
         return .Err("negative ${a}")
     .Ok(a * 2)
 
 @inline
+# subject: wat
 fn half(a: i64) -> i64?:
     if a % 2 == 0:
         return .Some(a / 2)
     .None
 
+# subject: wat
 pub fn sum(a: i64, b: i64) -> Result[i64, string]:
     x := parse(a)?
     y := parse(b)?
     .Ok(x + y)
 
+# subject: wat
 pub fn quarter(a: i64) -> i64?:
     h := half(a)?
     half(h)
@@ -34,6 +41,7 @@ fn opaque(a: i64) -> Result[i64, string]:
         return .Err("big")
     .Ok(a)
 
+# subject: wat
 pub fn checked(a: i64) -> Result[i64, string]:
     x := opaque(a)?
     .Ok(x + 1)

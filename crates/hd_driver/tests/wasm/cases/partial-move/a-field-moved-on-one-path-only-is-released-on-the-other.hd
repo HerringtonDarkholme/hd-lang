@@ -3,6 +3,8 @@
 # `entry.path` at the last use. `entry`'s drop at the round's end stays,
 # under `name`'s flag, so the second branch releases the name it kept;
 # known-null once deleted it, counting `name` as taken on every path.
+# expected: the end of each round releases `entry.name` on the path where
+# `child` did not take it.
 struct Entry:
     name: string
     path: string
@@ -12,6 +14,7 @@ fn sizes(name: string, path: string) -> usize:
 
 fn walk(entries: List[Entry], flag: bool) -> usize:
     let mut total: usize = 0
+    # subject
     for entry in entries:
         child := if flag: entry.name else: "x"
         total += sizes(child, entry.path)

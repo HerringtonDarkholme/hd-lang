@@ -2,6 +2,8 @@
 # @dump: own wat
 # Spec flow.for.ref.access and ref.elem.access.alias. The write check
 # stays after the shared element loan begins, inside the loop.
+# expected: `b.push(*c)` tests the loan of the list in each round, after `for`
+# began it, and the program panics there.
 fn alias_push() -> void:
     a := box([+1, 2])
 > app/main/alias_push

@@ -25,15 +25,20 @@ impl Parser:
         .Ok(box(+1))
 
 fn length_after_loan(text: string) -> Result[*i32, string]:
+    # subject: wat
     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
     root := parser.expression()?
+    # subject: wat
     parser.whitespace()
+    # subject: wat
     if parser.at != parser.chars.len():
         return .Err("trailing input")
     .Ok(root)
 
 fn length_across_write(text: string) -> usize:
     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
+    # subject: wat
     chars := parser.chars.clone()
     parser.chars.push('x')
+    # subject: wat
     chars.len()

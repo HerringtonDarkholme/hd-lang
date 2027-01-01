@@ -3,6 +3,9 @@
 # A default's parameters are its own locals. One it leaves unused, but a dev
 # caller passes owned, has a stated exit release (`last use`), as a function's
 # has; a constant default with one still folds to its constant at the call.
+# expected: the default of `second` releases its unused `first` at its exit.
+# Better: `limit` is the constant 64 at the call; today this dev build calls
+# `join.limit`.
 fn note(log: *mut List[string], text: string) -> string:
 > app/main/note
 >   local $0 log: *mut List[string] [param read]
@@ -65,6 +68,7 @@ fn join(
 >   %1 = Retain %46 Entry local $2 #0 : ()
     log: *mut List[string],
     first: string,
+    # subject: wat
     second: string = note(log, "second"),
 > app/main/join.second
 >   local $0 log: *mut List[string] [param read]
@@ -80,6 +84,7 @@ fn join(
 >   %8 = Release %9 Exit local $1 #2 : ()
 >   %9 = Block %3 : string
 >   exit sub 0 drops [$0]
+    # subject: wat
     limit: usize = 64,
 > app/main/join.limit
 >   local $0 log: *mut List[string] [param]
@@ -162,6 +167,7 @@ pub fn main() -> void $ Console:
 >   %3 = Ref take mut [$1] : *mut List[string]
 >   %4 = Store [$2] %3 : ()
 >   %18 = Block - : ()
+    # subject: wat
     println(join(log, "first"))
 >   %5 = Read move [$2] : *mut List[string]
 >   %6 = Intrinsic Empty [] : ()

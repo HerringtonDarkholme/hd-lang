@@ -4,9 +4,11 @@
 trait Wait:
     fn wait!(&mut self) -> void
 
-# subject
+# subject: own counts
 fn run!(text: string) -> void $ Wait:
     while true:
+        # subject: wat
         $.use(Wait).wait!()
+        # subject: wat
         _ := text.len()
         break

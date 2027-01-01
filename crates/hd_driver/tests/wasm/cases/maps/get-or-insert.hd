@@ -1,4 +1,5 @@
 # @dump: wat
+# @calls: app/main/increment_or_insert
 # @build: v8 release
 # expected: get-or-insert hashes and probes `word` once, reuses a miss's
 # probe for insertion, and its returned reference updates the stored entry.
