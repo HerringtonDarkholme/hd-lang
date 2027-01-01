@@ -77,12 +77,17 @@ fn cost(number: u32, length: usize) -> u32:
         _ => 1
 
 # What [`skipped`] does with each instruction of one byte: how many numbers
-# follow it, `ACCESS` or `STOP`, and in the bits above these what it costs.
+# follow it, `ACCESS` or `STOP`, in the bits above these what it costs, and
+# `SITE` if what follows it has a count of its own.
 let ACCESS: u8 = 3
 let STOP: u8 = 7
+let SITE: u8 = 0x80
 
 fn steps() -> List[u8]:
-    [for number in 0u32..256 => follows(number) | u8(cost(number, 0)) << 3]
+    [for number in 0u32..256 => follows(number) | u8(cost(number, 0)) << 3 | (if starts(number):
+        SITE
+    else:
+        0)]
 
 fn follows(number: u32) -> u8:
     match number:
@@ -101,19 +106,20 @@ fn follows(number: u32) -> u8:
         _ => 0
 
 # Goes past the instructions that say nothing but what they cost, up to `end`
-# or to one that says more, and gives their cost. Most of a module's are such:
-# this is [`next`] for them, without what it reads.
-fn skipped(r: &mut Bytes, end: usize, steps: &List[u8]) -> u32:
+# or to one that says more, and gives their cost and how many counts they start.
+# Most of a module's are such: this is [`next`] for them, without what it reads.
+fn skipped(r: &mut Bytes, end: usize, steps: &List[u8]) -> (u32, usize):
     bytes := &r.bytes
     let at = r.at
-    let sum: u32 = 0
+    let (sum, sites) = (0u32, 0usize)
     while at < end:
         step := steps[usize(bytes[at])]
         let follow = step & STOP
         if follow == STOP:
             break
         at += 1
-        sum += u32(step >> 3)
+        sum += u32(step & ~SITE) >> 3
+        sites += usize(step >> 7)
         if follow == ACCESS:
             # An access of a second memory says which.
             follow = if bytes[at] & 0x40 == 0: 2 else: 3
@@ -123,7 +129,7 @@ fn skipped(r: &mut Bytes, end: usize, steps: &List[u8]) -> u32:
             at += 1
             follow -= 1
     r.at = at
-    sum
+    (sum, sites)
 
 ## Whether code goes no further than the instruction before `r`'s place.
 pub fn is_last(r: &Bytes) -> bool:
@@ -161,7 +167,9 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
         let sum: u32 = 1
         while r.at < end:
             if !counted:
-                sum += skipped(r, end, &steps)
+                let (more, sites) = skipped(r, end, &steps)
+                sum += more
+                site += sites
                 if r.at >= end:
                     break
             i := next(r)
@@ -358,14 +366,15 @@ tests:
                 let mut code = [u8(first)]
                 code.extend(tail)
                 let mut r = bytes_of(code)
-                sum := skipped(&mut r, 1, &steps)
+                let (sum, sites) = skipped(&mut r, 1, &steps)
                 if steps[usize(first)] & STOP == STOP:
-                    assert_equal((first, sum, r.at), (first, 0, 0))
+                    assert_equal((first, sum, sites, r.at), (first, 0, 0, 0))
                     continue
                 at := r.at
                 r.at = 0
                 i := next(&mut r)
                 assert_equal((first, sum, at), (first, cost(i.number, r.at - i.from), r.at))
+                assert_equal((first, sites), (first, if starts(first): 1 else: 0))
 
     it("folds the call cost of a tiny callee without raising MOST"):
         # fn 0: leaf getter (0 ops -> cost 1)
