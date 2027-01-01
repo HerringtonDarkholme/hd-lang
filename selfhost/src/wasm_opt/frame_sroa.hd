@@ -1,7 +1,7 @@
 ## Rule 27: scalar replacement of non-escaping local-stack frames.
 ##
 ## A function's frame on the local stack is reserved at entry, its address in
-## one local, the frame base, and given back at every way out (`pkg.emit.frame`).
+## one local, the frame base, and given back at every way out (`pkg.low.wasm`).
 ## When every address derived from the frame base stays within scalar loads and
 ## stores of memory 0 at constant offsets inside the frame (never passed to a
 ## call, stored to memory, written to a global, returned, or joined across

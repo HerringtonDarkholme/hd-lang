@@ -1,7 +1,7 @@
 //! `hd_driver::sched`: the threads that a run keeps busy (`docs/compiler/scheduler.md`
 //! §6.2): the maps inside one task and, with the feature `threads`, their pool
 //! and jobs that wait for one another. Which jobs a run has, and in which order
-//! they start, its loop says (`selfhost/src/graph/job.hd`).
+//! they start, its loop says (`selfhost/src/front/coordinator.hd`).
 
 #[cfg(feature = "threads")]
 pub mod pool;
@@ -57,16 +57,4 @@ pub fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync + Send)
             .install(|| items.par_iter().with_min_len(min).map(f).collect());
     }
     items.iter().map(f).collect()
-}
-
-/// The order in which the jobs of a run on one thread start (§6.2,
-/// `selfhost/src/graph/turns.hd`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SerialOrder {
-    /// In the order they were asked for.
-    Fifo,
-    /// Highest rank first, then as they were asked for (§6.3).
-    Priority,
-    /// A seeded random choice: finds order dependence without threads (§8.1).
-    Shuffled(u64),
 }

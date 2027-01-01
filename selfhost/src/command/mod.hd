@@ -15,6 +15,7 @@ pub use self.{
     fetch,
     fmt,
     help,
+    hosts,
     install,
     loaded,
     lsp,

@@ -150,7 +150,7 @@ fn element() -> string:
 >   %13 = Store [$2] %10 : ()
 >   %14 = Retain %63 Entry local $2 #0 : ()
 >   %86 = Drop [$2] : ()
->   %87 = Block %80 : string
+>   %87 = Block %77 : string
     change := fn() -> void: ps[0] = box(P { name: "b" })
 >   %15 = NewStruct ["b"] : P
 >   %16 = Box #4 #1 : ()
@@ -208,23 +208,23 @@ fn element() -> string:
 >   %67 = Ref local [$2] : &List[*mut P]
 >   %68 = LoanBegin %67 #0 : ()
 >   %69 = Call std/ops/Index.index for List[*mut P] [usize] via Impl (%67, 0:usize) : &*mut P
->   %70 = Drop [%67] : ()
->   %71 = Ref local [**%69] : &P
->   %72 = LoanBegin %71 #0 : ()
->   %73 = Call app/main/name_of[] (%71) : &string
->   %74 = Drop [%71] : ()
->   %75 = Drop [%69] : ()
->   %76 = Store [$5] %73 : ()
+>   %70 = Ref local [**%69] : &P
+>   %71 = LoanBegin %70 #0 : ()
+>   %72 = Call app/main/name_of[] (%70) : &string
+>   %73 = Store [$5] %72 : ()
     repeat(0, change)
->   %77 = Read move [$3] : closure fn() -> ()
->   %78 = Intrinsic Empty [] : ()
->   %79 = Call app/main/repeat[closure fn() -> ()] (0:usize, %77) : ()
+>   %74 = Read move [$3] : closure fn() -> ()
+>   %75 = Intrinsic Empty [] : ()
+>   %76 = Call app/main/repeat[closure fn() -> ()] (0:usize, %74) : ()
     *d
->   %80 = Read copy [*$5] : string
->   %81 = Retain %80 Value #0 : ()
->   %82 = LoanClose %68 : ()
->   %83 = LoanClose %72 : ()
->   %84 = Drop [$5] : ()
+>   %77 = Read copy [*$5] : string
+>   %78 = Retain %77 Value #0 : ()
+>   %79 = LoanClose %68 : ()
+>   %80 = LoanClose %71 : ()
+>   %81 = Drop [$5] : ()
+>   %82 = Drop [%70] : ()
+>   %83 = Drop [%69] : ()
+>   %84 = Drop [%67] : ()
 >   %85 = Drop [$2] : ()
 >   exit sub 0 drops [$2]
 >   exit sub 1 drops [$2]
@@ -250,7 +250,7 @@ fn field() -> string:
 >   %7 = Store [$1] %5 : ()
 >   %8 = Retain %18 Entry local $1 #0 : ()
 >   %35 = Drop [$1] : ()
->   %36 = Block %30 : string
+>   %36 = Block %29 : string
     change := fn() -> void: h.p = box(P { name: "f" })
 >   %9 = NewStruct ["f"] : P
 >   %10 = Box #3 #1 : ()
@@ -269,17 +269,17 @@ fn field() -> string:
 >   %22 = Ref local [$1 .p *] : &P
 >   %23 = LoanBegin %22 #0 : ()
 >   %24 = Call app/main/name_of[] (%22) : &string
->   %25 = Drop [%22] : ()
->   %26 = Store [$4] %24 : ()
+>   %25 = Store [$4] %24 : ()
     repeat(0, change)
->   %27 = Read move [$2] : closure fn() -> ()
->   %28 = Intrinsic Empty [] : ()
->   %29 = Call app/main/repeat[closure fn() -> ()] (0:usize, %27) : ()
+>   %26 = Read move [$2] : closure fn() -> ()
+>   %27 = Intrinsic Empty [] : ()
+>   %28 = Call app/main/repeat[closure fn() -> ()] (0:usize, %26) : ()
     *d
->   %30 = Read copy [*$4] : string
->   %31 = Retain %30 Value #0 : ()
->   %32 = LoanClose %23 : ()
->   %33 = Drop [$4] : ()
+>   %29 = Read copy [*$4] : string
+>   %30 = Retain %29 Value #0 : ()
+>   %31 = LoanClose %23 : ()
+>   %32 = Drop [$4] : ()
+>   %33 = Drop [%22] : ()
 >   %34 = Drop [$1] : ()
 >   exit sub 0 drops [$1]
 >   exit sub 1 drops [$1]

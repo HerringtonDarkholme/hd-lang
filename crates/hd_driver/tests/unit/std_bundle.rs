@@ -101,10 +101,11 @@ fn the_native_manifest_describes_each_file_without_its_text() -> Result<(), Stri
     let bytes = std::fs::read(hd_driver::DEV_STD_MANIFEST).map_err(|error| error.to_string())?;
     let manifest = decode_manifest(&bytes).map_err(str::to_owned)?;
     assert_eq!(manifest.hash, hd_driver::NATIVE_STD_HASH);
-    hd_testkit::install_lexer();
     let mut docs = 0;
     let mut source_bytes = 0;
     let mut documents = Vec::new();
+    let mut sources = Vec::new();
+    let mut skims = Vec::new();
     for file in manifest.files {
         let raw = std::fs::read(std::path::Path::new(hd_driver::DEV_STD_ROOT).join(file.path))
             .map_err(|error| error.to_string())?;
@@ -115,15 +116,21 @@ fn the_native_manifest_describes_each_file_without_its_text() -> Result<(), Stri
             documents.push(file.path);
             continue;
         }
-        // The manifest's skim is the one the stage gives.
-        let text = std::str::from_utf8(&raw).map_err(|error| error.to_string())?;
-        assert_eq!(
-            bytes[file.metadata.clone()],
-            hd_testkit::file_skim(text)[..],
-            "{}",
-            file.path
-        );
         docs += raw.windows(2).filter(|window| *window == b"##").count();
+        sources.push((
+            file.path,
+            String::from_utf8(raw).map_err(|error| error.to_string())?,
+        ));
+        skims.push(file.metadata);
+    }
+    // Each skim is the one that the stage gives.
+    let given: Vec<_> = sources.iter().map(|(p, t)| (*p, t.as_str())).collect();
+    let fresh = std_archive(&given, Some(""));
+    let again = decode_manifest(&fresh).map_err(str::to_owned)?;
+    assert_eq!(again.files.len(), skims.len());
+    for (file, kept) in again.files.iter().zip(skims) {
+        let skim = &fresh[file.metadata.clone()];
+        assert!(bytes[kept] == *skim, "{}", file.path);
     }
     // Exactly the files std's documentation includes ship as documents
     // (`cli.doc.include.std`); `option.md` is the first.

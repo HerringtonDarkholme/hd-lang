@@ -1,6 +1,5 @@
-//! The `driver` stage (`selfhost/src/bin/driver_stage.hd`): what drives a
-//! build, finds a build's modules and a text's names, orders and words a run's
-//! diagnostics, and says where a linked module's code stands.
+//! The jobs of the `driver` stage (`selfhost/src/bin/driver_stage.hd`) that are
+//! no run of the driver: they word a report or name the code of a module.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -27,58 +26,19 @@ impl Texts {
         }
     }
 
-    /// The answer to `job`, about a build's modules
-    /// (`selfhost/src/modules/job.hd`), whose requests `ask` answers.
-    ///
-    /// # Errors
-    /// The stage failed.
-    pub fn modules(&self, job: &[u8], ask: hd_base::syntax::Ask<'_>) -> Result<Vec<u8>, String> {
-        self.one(job, b'm', ask)
-    }
-
-    /// The order and the reports of the diagnostics of `job`
-    /// (`selfhost/src/diag/settled.hd`), whose requests `ask` answers.
-    ///
-    /// # Errors
-    /// The stage failed.
-    pub fn reports(&self, job: &[u8], ask: hd_base::syntax::Ask<'_>) -> Result<Vec<u8>, String> {
-        self.one(job, b'r', ask)
-    }
-
-    /// Where the code of the linked module of `job` stands in its sources
-    /// (`selfhost/src/diag/frames.hd`), whose requests `ask` answers.
-    ///
-    /// # Errors
-    /// The stage failed.
-    pub fn places(&self, job: &[u8], ask: hd_base::syntax::Ask<'_>) -> Result<Vec<u8>, String> {
-        self.one(job, b'p', ask)
-    }
-
-    /// Runs a self-contained job of `kind` (`f` frames, `n` function names,
-    /// `s` profile names) on the shared `driver` stage.
+    /// Runs a self-contained job of `kind` (`l` reports, `u` a summary,
+    /// `f` frames, `n` function names, `s` profile names) on the shared `driver` stage.
     ///
     /// # Errors
     /// The stage failed.
     pub fn run_job(&self, kind: u8, job: &[u8]) -> Result<Vec<u8>, String> {
-        self.one(job, kind, &mut |_| Vec::new())
-    }
-
-    /// The answer to the job `text` of the kind `what`.
-    fn one(
-        &self,
-        text: &[u8],
-        what: u8,
-        ask: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Vec<u8>, String> {
-        let mut job = Vec::with_capacity(text.len() + 1);
-        job.extend_from_slice(text);
-        job.push(what);
+        let job = [job, &[kind]].concat();
         let mut slot = self.running.lock().unwrap_or_else(PoisonError::into_inner);
         let mut running = match slot.take() {
             Some(running) => running,
             None => (self.start)()?,
         };
-        let given = running.run(job, ask)?;
+        let given = running.run(job, &mut |_| Vec::new())?;
         *slot = Some(running);
         let [Some(answer), ..] = given else {
             return Err("the `driver` stage gave no answer".to_owned());
@@ -110,10 +70,7 @@ mod tests {
     fn a_stage_that_fails_is_dropped() {
         let texts = Texts::new(|| Ok(Box::new(Ends)));
         for _ in 0..2 {
-            assert_eq!(
-                texts.modules(b"a", &mut |_| Vec::new()).unwrap_err(),
-                "it ended"
-            );
+            assert_eq!(texts.run_job(b'u', b"a").unwrap_err(), "it ended");
             assert!(texts.running.lock().unwrap().is_none());
         }
     }

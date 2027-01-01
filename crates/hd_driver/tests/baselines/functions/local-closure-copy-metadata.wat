@@ -6,7 +6,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 29 funcref))
-  (func $borrowed (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32)
+  (func $borrowed (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32) (local $t0 i32)
     ;; 29 |     reader := fn() -> usize:
     global.get $stack
     global.get $stack_limit
@@ -26,19 +26,19 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $values.buffer.ptr
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $values.buffer.capacity
     i32.store $heap offset=12
     local.get $t0
-    local.get $t3
+    local.get $values.len
     i32.store $heap offset=16
     ;; 32 |     reader()
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 8
+    i32.const 7
     call_indirect $table0 (param i32) (result i32)
     i32.load $heap offset=4
     ;; 29 |     reader := fn() -> usize:

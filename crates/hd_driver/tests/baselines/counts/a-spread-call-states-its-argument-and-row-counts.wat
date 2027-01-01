@@ -19,24 +19,18 @@
     i32.load $heap
     return_call_indirect $table0 (param i32 i32 i32 i32 i32 i32 i32) (result i32)
   )
-  (func $spread (param $f i32) (param $values.0.0 i32) (param $values.0.1 i32) (param $values.1.buffer.ptr i32) (param $values.1.buffer.capacity i32) (param $values.1.len i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
+  (func $spread (param $f i32) (param $values.0.0 i32) (param $values.0.1 i32) (param $values.1.buffer.ptr i32) (param $values.1.buffer.capacity i32) (param $values.1.len i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 13 |     call(f, values)
-    local.get $f
-    local.get $values.0.0
-    local.get $values.0.1
-    local.get $values.1.buffer.ptr
-    local.get $values.1.buffer.capacity
-    local.get $values.1.len
     i32.const 1
     i32.const 0
     call $rt:ctx_new
-    local.tee $values.0.1
+    local.tee $t0
     i64.const -8941934570327064298
     i64.store $heap offset=16
-    local.get $values.0.1
+    local.get $t0
     local.get $provider0
     i32.store $heap offset=24
-    local.get $values.0.1
+    local.get $t0
     local.get $provider0.vtable
     i32.store $heap offset=28
     local.get $provider0
@@ -46,15 +40,21 @@
       local.get $provider0
       call $retain
     end
+    local.get $f
+    local.get $values.0.0
     local.get $values.0.1
+    local.get $values.1.buffer.ptr
+    local.get $values.1.buffer.capacity
+    local.get $values.1.len
+    local.get $t0
     local.get $f
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32 i32 i32 i32 i32) (result i32)
-    local.get $values.0.1
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $values.0.1
+      local.get $t0
       call $rt:release_ref
     end
     local.get $values.0.0

@@ -21,11 +21,11 @@
       i32.const 255
       i32.and
       call $rt:test_init_part'1
-    else
-      local.get $t0
-      i32.const 255
-      i32.and
-      call $rt:test_init_part'2
+      return
     end
+    local.get $t0
+    i32.const 255
+    i32.and
+    call $rt:test_init_part'2
   )
 )

@@ -89,6 +89,8 @@ pub struct Table:
     pub outside: List[(string, string)] = []
     # The module at each path: the first, when two files name one.
     at: Map[string, usize] = {}
+    # The paths right above those of the modules, with a module or without.
+    holders: Set[string] = Set::new()
 
 ## The module table of `packages`. Cost: a sort of the files and a few map
 ## lookups for each.
@@ -129,6 +131,8 @@ pub fn discover(packages: List[Package]) -> Table:
                 .Some(folded) => *folded
                 .None => path.to_ascii_lowercase()
             t.collision(m, path, *seen.get_or_insert(key, m), &mut flagged)
+            for end in path.rfind("."):
+                _ := t.holders.insert(path.slice(0, end))
     t.packages = packages
     t
 
@@ -317,6 +321,10 @@ impl Table:
         match self.at.get(&path):
             .Some(m) => .Some(*m)
             .None => .None
+
+    ## Whether `path` with one more segment may name a module.
+    pub fn holds_modules(&self, path: string) -> bool:
+        self.holders.contains(&path)
 
     ## The module whose child `path` names.
     pub fn parent(&self, path: string) -> usize?:

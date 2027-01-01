@@ -885,7 +885,7 @@ fs.writeFileSync(1, out.join("\n") + "\n");
 /// The same in the program that the translated module is linked to.
 const IN_RUST: &str = r#"
 use hd_cases_root::STAGE;
-use hd_native_rt::{Base, Host, Stopped, V, i8x16_bitmask, i8x16_bitmask_of_any_target};
+use hd_native_rt::{Base, Host, V, run, i8x16_bitmask, i8x16_bitmask_of_any_target};
 use std::fmt::Write as _;
 struct None_;
 impl Host for None_ {
@@ -915,23 +915,22 @@ fn main() {
             heap, exchange: exchange.as_mut_ptr(), pages: STAGE.pages,
             used: [0; 2], fresh: true,
             host: Box::leak(Box::new(None_)), commit: |_, _| true, error: String::new(),
+            stopped: None, back: 0,
         });
         for (start, bytes) in STAGE.data {
             at(*start as usize, bytes.len()).copy_from_slice(bytes);
         }
         (STAGE.start)(heap);
-        (STAGE.init)(heap);
+        run(c, STAGE.init, 0).unwrap();
         for n in 0..arguments[2].parse().unwrap() {
             for row in operands.chunks(48) {
                 at(1024, 48).copy_from_slice(row);
                 at(1072, 32).fill(0);
-                let poll = std::panic::AssertUnwindSafe(|| (STAGE.poll)(heap, n));
-                let ran = std::panic::catch_unwind(poll);
+                let ran = run(c, STAGE.poll, n);
                 for byte in at(1072, 32) {
                     write!(out, "{byte:02x}").unwrap();
                 }
-                if let Err(why) = ran {
-                    assert!(why.is::<Stopped>());
+                if ran.is_err() {
                     out.push_str(" trap");
                 }
                 out.push('\n');

@@ -8,42 +8,34 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $rotate (param $table i32) (local $right i32) (local $held.len i32) (local $held.buffer.capacity i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $rotate (param $table i32) (local $right i32) (local $held.buffer.capacity i32) (local $held.len i32) (local $t0 i32)
     ;; 19 |     swap(&mut table.rows, &mut table.spare)
-    local.get $table
     local.get $table
     i32.const 12
     i32.add
-    local.set $right
-    local.tee $held.len
+    local.tee $right
+    local.get $table
     i32.load $heap
-    local.get $held.len
+    local.get $table
     i32.load $heap offset=4
-    local.get $held.len
+    local.set $held.buffer.capacity
+    local.get $table
     i32.load $heap offset=8
     local.set $held.len
-    local.set $held.buffer.capacity
-    local.get $right
-    i32.load $heap
+    local.get $table
     local.get $right
     i32.load $heap offset=4
     local.get $right
     i32.load $heap offset=8
     local.set $t0
-    local.set $t1
-    local.set $t2
     local.get $table
-    local.get $t2
+    local.get $right
+    i32.load $heap
     i32.store $heap
-    local.get $table
-    local.get $t1
     i32.store $heap offset=4
     local.get $table
     local.get $t0
     i32.store $heap offset=8
-    local.set $table
-    local.get $right
-    local.get $table
     i32.store $heap
     local.get $right
     local.get $held.buffer.capacity
@@ -52,7 +44,7 @@
     local.get $held.len
     i32.store $heap offset=8
   )
-  (func $main (local $block'1 i32) (local $block'2 i32) (local $t0 i32) (local $t1 i32)
+  (func $main (local $t0 i32) (local $old.buffer.capacity i32) (local $old.len i32) (local $t1 i32)
     ;; 22 |     let mut table = Table { rows: [1], spare: [2] }
     global.get $stack
     global.get $stack_limit
@@ -70,37 +62,37 @@
     global.set $stack
     i32.const 12
     call $alloc
-    local.tee $block'1
+    local.tee $old.buffer.capacity
     i32.const 1
     i32.store $heap
-    local.get $block'1
+    local.get $old.buffer.capacity
     i32.const 0
     i32.store $heap offset=4
-    local.get $block'1
+    local.get $old.buffer.capacity
     i32.const 8
     i32.add
-    local.tee $block'1
+    local.tee $old.buffer.capacity
     i32.const 1
     i32.store $heap
     i32.const 12
     call $alloc
-    local.tee $block'2
+    local.tee $old.len
     i32.const 1
     i32.store $heap
-    local.get $block'2
+    local.get $old.len
     i32.const 0
     i32.store $heap offset=4
-    local.get $block'2
+    local.get $old.len
     i32.const 8
     i32.add
-    local.tee $block'2
+    local.tee $old.len
     i32.const 2
     i32.store $heap
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $block'1
+    local.get $old.buffer.capacity
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -109,7 +101,7 @@
     i32.const 1
     i32.store $heap offset=16
     local.get $t0
-    local.get $block'2
+    local.get $old.len
     i32.store $heap offset=20
     local.get $t0
     i32.const 1
@@ -125,38 +117,38 @@
     ;; 24 |     old := rebuild(&mut table, [3])
     i32.const 12
     call $alloc
-    local.tee $block'1
+    local.tee $old.len
     i32.const 1
     i32.store $heap
-    local.get $block'1
+    local.get $old.len
     i32.const 0
     i32.store $heap offset=4
-    local.get $block'1
+    local.get $old.len
     i32.const 8
     i32.add
-    local.tee $block'1
+    local.tee $old.len
     i32.const 3
     i32.store $heap
     local.get $t0
     i32.const 8
     i32.add
-    local.get $block'1
+    local.get $old.len
     i32.const 1
     i32.const 1
     call $rebuild
     ;; 25 |     if old.len() + table.rows.len() + table.spare.len() != 3:
-    local.set $block'2
-    local.set $block'1
+    local.set $old.len
+    local.set $old.buffer.capacity
     local.set $t1
-    local.get $block'1
+    local.get $old.buffer.capacity
     if
       local.get $t1
-      local.get $block'1
+      local.get $old.buffer.capacity
       i32.const 4
       i32.mul
       call $free_room
     end
-    local.get $block'2
+    local.get $old.len
     local.get $t0
     i32.load $heap offset=16
     i32.add
@@ -165,9 +157,9 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $block'1
+    local.tee $old.buffer.capacity
     call $"impl[T] Drop for Buffer[T].drop[i32]"
-    local.get $block'1
+    local.get $old.buffer.capacity
     i32.const 12
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[i32]"
@@ -178,9 +170,8 @@
     ;; 26 |         panic("bad")
       call $rt:panic'2
       unreachable
-    ;; 25 |     if old.len() + table.rows.len() + table.spare.len() != 3:
-    end
     ;; 22 |     let mut table = Table { rows: [1], spare: [2] }
+    end
     local.get $t0
     i32.const 32
     i32.add

@@ -2,19 +2,20 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $smear (param $rows i32) (param $i i32) (param $n i32) (result f64) (local $total f64) (local $t0 i32) (local $value i32) (local $self i32)
+  (func $smear (param $rows i32) (param $i i32) (param $n i32) (result f64) (local $t0 i32) (local $k i32) (local $self i32) (local $total f64)
     ;; 7 |     for k in 0..n:
-    block
-      loop
+    loop
+      local.get $t0
+      local.get $n
+      i32.lt_u
+      if
         local.get $t0
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $value
+        local.tee $self
         i32.const 1
         i32.add
         local.set $t0
+        local.get $self
+        local.set $k
     ;; 8 |         total += rows[i][k]
         local.get $i
         local.get $rows
@@ -30,8 +31,8 @@
         i32.const 12
         i32.mul
         i32.add
-        local.set $self
-        local.get $value
+        local.tee $self
+        local.get $k
         local.get $self
         i32.load $heap offset=8
         i32.ge_u
@@ -39,13 +40,14 @@
           call $rt:panic
           unreachable
         end
-        local.get $total
-        local.get $self
         i32.load $heap
-        local.get $value
+        local.get $k
         i32.const 8
         i32.mul
         i32.add
+        local.set $self
+        local.get $total
+        local.get $self
         f64.load $heap
         f64.add
         local.set $total
@@ -57,7 +59,7 @@
         i32.mul
         i32.add
         local.set $self
-        local.get $value
+        local.get $k
         local.get $self
         i32.load $heap offset=8
         i32.ge_u
@@ -67,17 +69,17 @@
         end
         local.get $self
         i32.load $heap
-        local.get $value
+        local.get $k
         i32.const 8
         i32.mul
         i32.add
         local.get $total
         f64.store $heap
     ;; 7 |     for k in 0..n:
-        br 0
+        br 1
+    ;; 6 |     let mut total = 0.0
       end
     end
-    ;; 10 |     total
     local.get $total
   )
 )

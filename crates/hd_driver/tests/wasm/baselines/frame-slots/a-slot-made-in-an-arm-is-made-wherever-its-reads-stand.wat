@@ -8,7 +8,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $maybe (param $n i32) (result i32) (local $s i32) (local $xs i32) (local $t0 i32)
+  (func $maybe (param $n i32) (result i32) (local $t1 i32) (local $s i32) (local $t0 i32)
     ;; 10 |     let s: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -30,51 +30,47 @@
     i32.gt_u
     if
     ;; 12 |         let mut xs: List[usize] = []
-      i32.const 4
-      local.set $s
-      block
-        block
-          br 1
-        end
-      end
       local.get $t0
       i64.const 0
       i64.store $heap
+      i32.const 1
+      local.set $t1
+      local.get $t0
+      i32.const 4
+      i32.store $heap offset=8
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=12
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=16
+    ;; 13 |         grow(&mut xs, n)
       local.get $t0
       i32.const 8
       i32.add
-      local.tee $xs
-      local.get $s
-      i32.store $heap
-      local.get $xs
-      i32.const 0
-      i32.store $heap offset=4
-      local.get $xs
-      i32.const 0
-      i32.store $heap offset=8
-    ;; 13 |         grow(&mut xs, n)
-      local.get $xs
       local.get $n
       call $"impl[T] List[T].push[usize]"
     ;; 14 |         s = xs[0]
+      local.get $t0
+      i32.load $heap offset=16
       i32.const 0
-      local.get $xs
-      i32.load $heap offset=8
-      i32.ge_u
+      i32.le_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $xs
-      i32.load $heap
+      local.get $t0
+      i32.load $heap offset=8
       i32.load $heap
       local.set $s
-    ;; 11 |     if n > 3:
+    ;; 15 |     s
     end
     ;; 10 |     let s: usize = 0
-    local.get $xs
+    local.get $t1
     if
-      local.get $xs
+      local.get $t0
+      i32.const 8
+      i32.add
       call $"impl[T] Drop for Buffer[T].drop[usize]"
     end
     local.get $s
@@ -87,11 +83,10 @@
     ;; 7 |     xs.push(v)
     local.get $xs
     i32.load $heap offset=8
-    local.set $size
+    local.tee $size
     local.get $xs
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
       local.get $xs
       i32.const 0

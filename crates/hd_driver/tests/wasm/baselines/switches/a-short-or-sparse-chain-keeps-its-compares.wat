@@ -3,58 +3,38 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (func $operator (param $op i32) (param $a i64) (param $b i64) (result i64)
-    ;; 11 |     match op:
+    ;; 12 |         '+' => a + b
     block
       block
         block
           block
             block
-    ;; 12 |         '+' => a + b
-              local.get $op
-              i32.const 43
-              i32.eq
-              br_if 0
-    ;; 13 |         '-' => a - b
-              local.get $op
-              i32.const 45
-              i32.eq
-              br_if 1
-    ;; 14 |         '*' => a * b
               local.get $op
               i32.const 42
-              i32.eq
-              br_if 2
-    ;; 15 |         '/' => a / b
-              local.get $op
-              i32.const 47
-              i32.eq
-              i32.eqz
-              br_if 4
-              br 3
-    ;; 11 |     match op:
+              i32.sub
+              br_table 2 0 4 1 4 3 4
             end
-    ;; 12 |         '+' => a + b
             local.get $a
             local.get $b
             i64.add
     ;; 11 |     match op:
             return
-          end
     ;; 13 |         '-' => a - b
+          end
           local.get $a
           local.get $b
           i64.sub
     ;; 11 |     match op:
           return
-        end
     ;; 14 |         '*' => a * b
+        end
         local.get $a
         local.get $b
         i64.mul
     ;; 11 |     match op:
         return
-      end
     ;; 15 |         '/' => a / b
+      end
       local.get $a
       local.get $b
       i64.eqz
@@ -80,662 +60,693 @@
     end
     i64.const 0
   )
-  (func $sparse (param $x i32) (result i32)
-    ;; 87 |     match x:
-    block
-      block
-        block
-          block
-            block
-              block
-                block
-                  block
-                    block
-                      block
-                        block
-                          block
-                            block
-                              block
-                                block
-                                  block
-                                    block
-                                      block
-                                        block
-                                          block
-                                            block
-                                              block
-                                                block
-                                                  block
-                                                    block
-                                                      block
-                                                        block
-                                                          block
-                                                            block
-                                                              block
-                                                                block
-                                                                  block
-                                                                    block
-                                                                      block
-                                                                        block
-                                                                          block
-                                                                            block
-                                                                              block
-                                                                                block
-                                                                                  block
-                                                                                    block
+  (func $sparse (param $x i32) (result i32) (local $t0 i32)
     ;; 88 |         0 => 0
-                                                                                      local.get $x
-                                                                                      i32.eqz
-                                                                                      br_if 0
+    local.get $x
+    i32.eqz
+    if
     ;; 89 |         10 => 1
-                                                                                      local.get $x
-                                                                                      i32.const 10
-                                                                                      i32.eq
-                                                                                      br_if 1
-    ;; 90 |         20 => 2
-                                                                                      local.get $x
-                                                                                      i32.const 20
-                                                                                      i32.eq
-                                                                                      br_if 2
-    ;; 91 |         30 => 3
-                                                                                      local.get $x
-                                                                                      i32.const 30
-                                                                                      i32.eq
-                                                                                      br_if 3
-    ;; 92 |         40 => 4
-                                                                                      local.get $x
-                                                                                      i32.const 40
-                                                                                      i32.eq
-                                                                                      br_if 4
-    ;; 93 |         50 => 5
-                                                                                      local.get $x
-                                                                                      i32.const 50
-                                                                                      i32.eq
-                                                                                      br_if 5
-    ;; 94 |         60 => 6
-                                                                                      local.get $x
-                                                                                      i32.const 60
-                                                                                      i32.eq
-                                                                                      br_if 6
-    ;; 95 |         70 => 7
-                                                                                      local.get $x
-                                                                                      i32.const 70
-                                                                                      i32.eq
-                                                                                      br_if 7
-    ;; 96 |         80 => 8
-                                                                                      local.get $x
-                                                                                      i32.const 80
-                                                                                      i32.eq
-                                                                                      br_if 8
-    ;; 97 |         90 => 9
-                                                                                      local.get $x
-                                                                                      i32.const 90
-                                                                                      i32.eq
-                                                                                      br_if 9
-    ;; 98 |         100 => 10
-                                                                                      local.get $x
-                                                                                      i32.const 100
-                                                                                      i32.eq
-                                                                                      br_if 10
-    ;; 99 |         110 => 11
-                                                                                      local.get $x
-                                                                                      i32.const 110
-                                                                                      i32.eq
-                                                                                      br_if 11
-    ;; 100 |         120 => 12
-                                                                                      local.get $x
-                                                                                      i32.const 120
-                                                                                      i32.eq
-                                                                                      br_if 12
-    ;; 101 |         130 => 13
-                                                                                      local.get $x
-                                                                                      i32.const 130
-                                                                                      i32.eq
-                                                                                      br_if 13
-    ;; 102 |         140 => 14
-                                                                                      local.get $x
-                                                                                      i32.const 140
-                                                                                      i32.eq
-                                                                                      br_if 14
-    ;; 103 |         150 => 15
-                                                                                      local.get $x
-                                                                                      i32.const 150
-                                                                                      i32.eq
-                                                                                      br_if 15
-    ;; 104 |         160 => 16
-                                                                                      local.get $x
-                                                                                      i32.const 160
-                                                                                      i32.eq
-                                                                                      br_if 16
-    ;; 105 |         170 => 17
-                                                                                      local.get $x
-                                                                                      i32.const 170
-                                                                                      i32.eq
-                                                                                      br_if 17
-    ;; 106 |         180 => 18
-                                                                                      local.get $x
-                                                                                      i32.const 180
-                                                                                      i32.eq
-                                                                                      br_if 18
-    ;; 107 |         190 => 19
-                                                                                      local.get $x
-                                                                                      i32.const 190
-                                                                                      i32.eq
-                                                                                      br_if 19
-    ;; 108 |         200 => 20
-                                                                                      local.get $x
-                                                                                      i32.const 200
-                                                                                      i32.eq
-                                                                                      br_if 20
-    ;; 109 |         210 => 21
-                                                                                      local.get $x
-                                                                                      i32.const 210
-                                                                                      i32.eq
-                                                                                      br_if 21
-    ;; 110 |         220 => 22
-                                                                                      local.get $x
-                                                                                      i32.const 220
-                                                                                      i32.eq
-                                                                                      br_if 22
-    ;; 111 |         230 => 23
-                                                                                      local.get $x
-                                                                                      i32.const 230
-                                                                                      i32.eq
-                                                                                      br_if 23
-    ;; 112 |         240 => 24
-                                                                                      local.get $x
-                                                                                      i32.const 240
-                                                                                      i32.eq
-                                                                                      br_if 24
-    ;; 113 |         250 => 25
-                                                                                      local.get $x
-                                                                                      i32.const 250
-                                                                                      i32.eq
-                                                                                      br_if 25
-    ;; 114 |         260 => 26
-                                                                                      local.get $x
-                                                                                      i32.const 260
-                                                                                      i32.eq
-                                                                                      br_if 26
-    ;; 115 |         270 => 27
-                                                                                      local.get $x
-                                                                                      i32.const 270
-                                                                                      i32.eq
-                                                                                      br_if 27
-    ;; 116 |         280 => 28
-                                                                                      local.get $x
-                                                                                      i32.const 280
-                                                                                      i32.eq
-                                                                                      br_if 28
-    ;; 117 |         290 => 29
-                                                                                      local.get $x
-                                                                                      i32.const 290
-                                                                                      i32.eq
-                                                                                      br_if 29
-    ;; 118 |         300 => 30
-                                                                                      local.get $x
-                                                                                      i32.const 300
-                                                                                      i32.eq
-                                                                                      br_if 30
-    ;; 119 |         310 => 31
-                                                                                      local.get $x
-                                                                                      i32.const 310
-                                                                                      i32.eq
-                                                                                      br_if 31
-    ;; 120 |         320 => 32
-                                                                                      local.get $x
-                                                                                      i32.const 320
-                                                                                      i32.eq
-                                                                                      br_if 32
-    ;; 121 |         330 => 33
-                                                                                      local.get $x
-                                                                                      i32.const 330
-                                                                                      i32.eq
-                                                                                      br_if 33
-    ;; 122 |         340 => 34
-                                                                                      local.get $x
-                                                                                      i32.const 340
-                                                                                      i32.eq
-                                                                                      br_if 34
-    ;; 123 |         350 => 35
-                                                                                      local.get $x
-                                                                                      i32.const 350
-                                                                                      i32.eq
-                                                                                      br_if 35
-    ;; 124 |         360 => 36
-                                                                                      local.get $x
-                                                                                      i32.const 360
-                                                                                      i32.eq
-                                                                                      br_if 36
-    ;; 125 |         370 => 37
-                                                                                      local.get $x
-                                                                                      i32.const 370
-                                                                                      i32.eq
-                                                                                      br_if 37
-    ;; 126 |         380 => 38
-                                                                                      local.get $x
-                                                                                      i32.const 380
-                                                                                      i32.eq
-                                                                                      br_if 38
-    ;; 127 |         390 => 39
-                                                                                      local.get $x
-                                                                                      i32.const 390
-                                                                                      i32.eq
-                                                                                      i32.eqz
-                                                                                      br_if 40
-                                                                                      br 39
+    else
+      local.get $x
+      i32.const 10
+      i32.eq
+      if
     ;; 87 |     match x:
-                                                                                    end
-                                                                                    i32.const 0
-                                                                                    return
+        i32.const 1
+        local.set $t0
+    ;; 90 |         20 => 2
+      else
+        local.get $x
+        i32.const 20
+        i32.eq
+        if
+    ;; 87 |     match x:
+          i32.const 2
+          local.set $t0
+    ;; 91 |         30 => 3
+        else
+          local.get $x
+          i32.const 30
+          i32.eq
+          if
+    ;; 87 |     match x:
+            i32.const 3
+            local.set $t0
+    ;; 92 |         40 => 4
+          else
+            local.get $x
+            i32.const 40
+            i32.eq
+            if
+    ;; 87 |     match x:
+              i32.const 4
+              local.set $t0
+    ;; 93 |         50 => 5
+            else
+              local.get $x
+              i32.const 50
+              i32.eq
+              if
+    ;; 87 |     match x:
+                i32.const 5
+                local.set $t0
+    ;; 94 |         60 => 6
+              else
+                local.get $x
+                i32.const 60
+                i32.eq
+                if
+    ;; 87 |     match x:
+                  i32.const 6
+                  local.set $t0
+    ;; 95 |         70 => 7
+                else
+                  local.get $x
+                  i32.const 70
+                  i32.eq
+                  if
+    ;; 87 |     match x:
+                    i32.const 7
+                    local.set $t0
+    ;; 96 |         80 => 8
+                  else
+                    local.get $x
+                    i32.const 80
+                    i32.eq
+                    if
+    ;; 87 |     match x:
+                      i32.const 8
+                      local.set $t0
+    ;; 97 |         90 => 9
+                    else
+                      local.get $x
+                      i32.const 90
+                      i32.eq
+                      if
+    ;; 87 |     match x:
+                        i32.const 9
+                        local.set $t0
+    ;; 98 |         100 => 10
+                      else
+                        local.get $x
+                        i32.const 100
+                        i32.eq
+                        if
+    ;; 87 |     match x:
+                          i32.const 10
+                          local.set $t0
+    ;; 99 |         110 => 11
+                        else
+                          local.get $x
+                          i32.const 110
+                          i32.eq
+                          if
+    ;; 87 |     match x:
+                            i32.const 11
+                            local.set $t0
+    ;; 100 |         120 => 12
+                          else
+                            local.get $x
+                            i32.const 120
+                            i32.eq
+                            if
+    ;; 87 |     match x:
+                              i32.const 12
+                              local.set $t0
+    ;; 101 |         130 => 13
+                            else
+                              local.get $x
+                              i32.const 130
+                              i32.eq
+                              if
+    ;; 87 |     match x:
+                                i32.const 13
+                                local.set $t0
+    ;; 102 |         140 => 14
+                              else
+                                local.get $x
+                                i32.const 140
+                                i32.eq
+                                if
+    ;; 87 |     match x:
+                                  i32.const 14
+                                  local.set $t0
+    ;; 103 |         150 => 15
+                                else
+                                  local.get $x
+                                  i32.const 150
+                                  i32.eq
+                                  if
+    ;; 87 |     match x:
+                                    i32.const 15
+                                    local.set $t0
+    ;; 104 |         160 => 16
+                                  else
+                                    local.get $x
+                                    i32.const 160
+                                    i32.eq
+                                    if
+    ;; 87 |     match x:
+                                      i32.const 16
+                                      local.set $t0
+    ;; 105 |         170 => 17
+                                    else
+                                      local.get $x
+                                      i32.const 170
+                                      i32.eq
+                                      if
+    ;; 87 |     match x:
+                                        i32.const 17
+                                        local.set $t0
+    ;; 106 |         180 => 18
+                                      else
+                                        local.get $x
+                                        i32.const 180
+                                        i32.eq
+                                        if
+    ;; 87 |     match x:
+                                          i32.const 18
+                                          local.set $t0
+    ;; 107 |         190 => 19
+                                        else
+                                          local.get $x
+                                          i32.const 190
+                                          i32.eq
+                                          if
+    ;; 87 |     match x:
+                                            i32.const 19
+                                            local.set $t0
+    ;; 108 |         200 => 20
+                                          else
+                                            local.get $x
+                                            i32.const 200
+                                            i32.eq
+                                            if
+    ;; 87 |     match x:
+                                              i32.const 20
+                                              local.set $t0
+    ;; 109 |         210 => 21
+                                            else
+                                              local.get $x
+                                              i32.const 210
+                                              i32.eq
+                                              if
+    ;; 87 |     match x:
+                                                i32.const 21
+                                                local.set $t0
+    ;; 110 |         220 => 22
+                                              else
+                                                local.get $x
+                                                i32.const 220
+                                                i32.eq
+                                                if
+    ;; 87 |     match x:
+                                                  i32.const 22
+                                                  local.set $t0
+    ;; 111 |         230 => 23
+                                                else
+                                                  local.get $x
+                                                  i32.const 230
+                                                  i32.eq
+                                                  if
+    ;; 87 |     match x:
+                                                    i32.const 23
+                                                    local.set $t0
+    ;; 112 |         240 => 24
+                                                  else
+                                                    local.get $x
+                                                    i32.const 240
+                                                    i32.eq
+                                                    if
+    ;; 87 |     match x:
+                                                      i32.const 24
+                                                      local.set $t0
+    ;; 113 |         250 => 25
+                                                    else
+                                                      local.get $x
+                                                      i32.const 250
+                                                      i32.eq
+                                                      if
+    ;; 87 |     match x:
+                                                        i32.const 25
+                                                        local.set $t0
+    ;; 114 |         260 => 26
+                                                      else
+                                                        local.get $x
+                                                        i32.const 260
+                                                        i32.eq
+                                                        if
+    ;; 87 |     match x:
+                                                          i32.const 26
+                                                          local.set $t0
+    ;; 115 |         270 => 27
+                                                        else
+                                                          local.get $x
+                                                          i32.const 270
+                                                          i32.eq
+                                                          if
+    ;; 87 |     match x:
+                                                            i32.const 27
+                                                            local.set $t0
+    ;; 116 |         280 => 28
+                                                          else
+                                                            local.get $x
+                                                            i32.const 280
+                                                            i32.eq
+                                                            if
+    ;; 87 |     match x:
+                                                              i32.const 28
+                                                              local.set $t0
+    ;; 117 |         290 => 29
+                                                            else
+                                                              local.get $x
+                                                              i32.const 290
+                                                              i32.eq
+                                                              if
+    ;; 87 |     match x:
+                                                                i32.const 29
+                                                                local.set $t0
+    ;; 118 |         300 => 30
+                                                              else
+                                                                local.get $x
+                                                                i32.const 300
+                                                                i32.eq
+                                                                if
+    ;; 87 |     match x:
+                                                                  i32.const 30
+                                                                  local.set $t0
+    ;; 119 |         310 => 31
+                                                                else
+                                                                  local.get $x
+                                                                  i32.const 310
+                                                                  i32.eq
+                                                                  if
+    ;; 87 |     match x:
+                                                                    i32.const 31
+                                                                    local.set $t0
+    ;; 120 |         320 => 32
+                                                                  else
+                                                                    local.get $x
+                                                                    i32.const 320
+                                                                    i32.eq
+                                                                    if
+    ;; 87 |     match x:
+                                                                      i32.const 32
+                                                                      local.set $t0
+    ;; 121 |         330 => 33
+                                                                    else
+                                                                      local.get $x
+                                                                      i32.const 330
+                                                                      i32.eq
+                                                                      if
+    ;; 87 |     match x:
+                                                                        i32.const 33
+                                                                        local.set $t0
+    ;; 122 |         340 => 34
+                                                                      else
+                                                                        local.get $x
+                                                                        i32.const 340
+                                                                        i32.eq
+                                                                        if
+    ;; 87 |     match x:
+                                                                          i32.const 34
+                                                                          local.set $t0
+    ;; 123 |         350 => 35
+                                                                        else
+                                                                          local.get $x
+                                                                          i32.const 350
+                                                                          i32.eq
+                                                                          if
+    ;; 87 |     match x:
+                                                                            i32.const 35
+                                                                            local.set $t0
+    ;; 124 |         360 => 36
+                                                                          else
+                                                                            local.get $x
+                                                                            i32.const 360
+                                                                            i32.eq
+                                                                            if
+    ;; 87 |     match x:
+                                                                              i32.const 36
+                                                                              local.set $t0
+    ;; 125 |         370 => 37
+                                                                            else
+                                                                              local.get $x
+                                                                              i32.const 370
+                                                                              i32.eq
+                                                                              if
+    ;; 87 |     match x:
+                                                                                i32.const 37
+                                                                                local.set $t0
+    ;; 126 |         380 => 38
+                                                                              else
+                                                                                local.get $x
+                                                                                i32.const 380
+                                                                                i32.eq
+                                                                                if
+    ;; 87 |     match x:
+                                                                                  i32.const 38
+                                                                                  local.set $t0
+    ;; 127 |         390 => 39
+                                                                                else
+                                                                                  local.get $x
+                                                                                  i32.const 390
+                                                                                  i32.eq
+                                                                                  if
+    ;; 87 |     match x:
+                                                                                    i32.const 39
+                                                                                    local.set $t0
+                                                                                  else
+                                                                                    i32.const -1
+                                                                                    local.set $t0
                                                                                   end
-                                                                                  i32.const 1
-                                                                                  return
                                                                                 end
-                                                                                i32.const 2
-                                                                                return
                                                                               end
-                                                                              i32.const 3
-                                                                              return
                                                                             end
-                                                                            i32.const 4
-                                                                            return
                                                                           end
-                                                                          i32.const 5
-                                                                          return
                                                                         end
-                                                                        i32.const 6
-                                                                        return
                                                                       end
-                                                                      i32.const 7
-                                                                      return
                                                                     end
-                                                                    i32.const 8
-                                                                    return
                                                                   end
-                                                                  i32.const 9
-                                                                  return
                                                                 end
-                                                                i32.const 10
-                                                                return
                                                               end
-                                                              i32.const 11
-                                                              return
                                                             end
-                                                            i32.const 12
-                                                            return
                                                           end
-                                                          i32.const 13
-                                                          return
                                                         end
-                                                        i32.const 14
-                                                        return
                                                       end
-                                                      i32.const 15
-                                                      return
                                                     end
-                                                    i32.const 16
-                                                    return
                                                   end
-                                                  i32.const 17
-                                                  return
                                                 end
-                                                i32.const 18
-                                                return
                                               end
-                                              i32.const 19
-                                              return
                                             end
-                                            i32.const 20
-                                            return
                                           end
-                                          i32.const 21
-                                          return
                                         end
-                                        i32.const 22
-                                        return
                                       end
-                                      i32.const 23
-                                      return
                                     end
-                                    i32.const 24
-                                    return
                                   end
-                                  i32.const 25
-                                  return
                                 end
-                                i32.const 26
-                                return
                               end
-                              i32.const 27
-                              return
                             end
-                            i32.const 28
-                            return
                           end
-                          i32.const 29
-                          return
                         end
-                        i32.const 30
-                        return
                       end
-                      i32.const 31
-                      return
                     end
-                    i32.const 32
-                    return
                   end
-                  i32.const 33
-                  return
                 end
-                i32.const 34
-                return
               end
-              i32.const 35
-              return
             end
-            i32.const 36
-            return
           end
-          i32.const 37
-          return
         end
-        i32.const 38
-        return
       end
-      i32.const 39
-      return
     end
-    i32.const -1
+    local.get $t0
   )
-  (func $digit (param $b i32) (result i32)
+  (func $digit (param $b i32) (result i32) (local $t0 i32)
     ;; 19 |     if b == 48:
     local.get $b
     i32.const 48
     i32.eq
-    if (result i32)
-      i32.const 0
-    else
+    if
     ;; 21 |     else if b == 49:
+    else
       local.get $b
       i32.const 49
       i32.eq
       if (result i32)
         i32.const 7
-      else
     ;; 23 |     else if b == 50:
+      else
         local.get $b
         i32.const 50
         i32.eq
         if (result i32)
           i32.const 14
-        else
     ;; 25 |     else if b == 51:
+        else
           local.get $b
           i32.const 51
           i32.eq
           if (result i32)
             i32.const 21
-          else
     ;; 27 |     else if b == 52:
+          else
             local.get $b
             i32.const 52
             i32.eq
             if (result i32)
               i32.const 28
-            else
     ;; 29 |     else if b == 53:
+            else
               local.get $b
               i32.const 53
               i32.eq
               if (result i32)
                 i32.const 4
-              else
     ;; 31 |     else if b == 54:
+              else
                 local.get $b
                 i32.const 54
                 i32.eq
                 if (result i32)
                   i32.const 11
-                else
     ;; 33 |     else if b == 55:
+                else
                   local.get $b
                   i32.const 55
                   i32.eq
                   if (result i32)
                     i32.const 18
-                  else
     ;; 35 |     else if b == 56:
+                  else
                     local.get $b
                     i32.const 56
                     i32.eq
                     if (result i32)
                       i32.const 25
-                    else
     ;; 37 |     else if b == 57:
+                    else
                       local.get $b
                       i32.const 57
                       i32.eq
                       if (result i32)
                         i32.const 1
-                      else
     ;; 39 |     else if b == 58:
+                      else
                         local.get $b
                         i32.const 58
                         i32.eq
                         if (result i32)
                           i32.const 8
-                        else
     ;; 41 |     else if b == 59:
+                        else
                           local.get $b
                           i32.const 59
                           i32.eq
                           if (result i32)
                             i32.const 15
-                          else
     ;; 43 |     else if b == 60:
+                          else
                             local.get $b
                             i32.const 60
                             i32.eq
                             if (result i32)
                               i32.const 22
-                            else
     ;; 45 |     else if b == 61:
+                            else
                               local.get $b
                               i32.const 61
                               i32.eq
                               if (result i32)
                                 i32.const 29
-                              else
     ;; 47 |     else if b == 62:
+                              else
                                 local.get $b
                                 i32.const 62
                                 i32.eq
                                 if (result i32)
                                   i32.const 5
-                                else
     ;; 49 |     else if b == 63:
+                                else
                                   local.get $b
                                   i32.const 63
                                   i32.eq
                                   if (result i32)
                                     i32.const 12
-                                  else
     ;; 51 |     else if b == 64:
+                                  else
                                     local.get $b
                                     i32.const 64
                                     i32.eq
                                     if (result i32)
                                       i32.const 19
-                                    else
     ;; 53 |     else if b == 65:
+                                    else
                                       local.get $b
                                       i32.const 65
                                       i32.eq
                                       if (result i32)
                                         i32.const 26
-                                      else
     ;; 55 |     else if b == 66:
+                                      else
                                         local.get $b
                                         i32.const 66
                                         i32.eq
                                         if (result i32)
                                           i32.const 2
-                                        else
     ;; 57 |     else if b == 67:
+                                        else
                                           local.get $b
                                           i32.const 67
                                           i32.eq
                                           if (result i32)
                                             i32.const 9
-                                          else
     ;; 59 |     else if b == 68:
+                                          else
                                             local.get $b
                                             i32.const 68
                                             i32.eq
                                             if (result i32)
                                               i32.const 16
-                                            else
     ;; 61 |     else if b == 69:
+                                            else
                                               local.get $b
                                               i32.const 69
                                               i32.eq
                                               if (result i32)
                                                 i32.const 23
-                                              else
     ;; 63 |     else if b == 70:
+                                              else
                                                 local.get $b
                                                 i32.const 70
                                                 i32.eq
                                                 if (result i32)
                                                   i32.const 30
-                                                else
     ;; 65 |     else if b == 71:
+                                                else
                                                   local.get $b
                                                   i32.const 71
                                                   i32.eq
                                                   if (result i32)
                                                     i32.const 6
-                                                  else
     ;; 67 |     else if b == 72:
+                                                  else
                                                     local.get $b
                                                     i32.const 72
                                                     i32.eq
                                                     if (result i32)
                                                       i32.const 13
-                                                    else
     ;; 69 |     else if b == 73:
+                                                    else
                                                       local.get $b
                                                       i32.const 73
                                                       i32.eq
                                                       if (result i32)
                                                         i32.const 20
-                                                      else
     ;; 71 |     else if b == 74:
+                                                      else
                                                         local.get $b
                                                         i32.const 74
                                                         i32.eq
                                                         if (result i32)
                                                           i32.const 27
-                                                        else
     ;; 73 |     else if b == 75:
+                                                        else
                                                           local.get $b
                                                           i32.const 75
                                                           i32.eq
                                                           if (result i32)
                                                             i32.const 3
-                                                          else
     ;; 75 |     else if b == 76:
+                                                          else
                                                             local.get $b
                                                             i32.const 76
                                                             i32.eq
                                                             if (result i32)
                                                               i32.const 10
-                                                            else
     ;; 77 |     else if b == 77:
+                                                            else
                                                               local.get $b
                                                               i32.const 77
                                                               i32.eq
                                                               if (result i32)
                                                                 i32.const 17
-                                                              else
     ;; 79 |     else if b == 78:
+                                                              else
                                                                 local.get $b
                                                                 i32.const 78
                                                                 i32.eq
                                                                 if (result i32)
                                                                   i32.const 24
-                                                                else
     ;; 81 |     else if b == 79:
-                                                                  local.get $b
-                                                                  i32.const 79
-                                                                  i32.eq
-                                                                  local.set $b
+                                                                else
                                                                   i32.const 0
                                                                   i32.const -1
                                                                   local.get $b
+                                                                  i32.const 79
+                                                                  i32.eq
                                                                   select
-    ;; 79 |     else if b == 78:
-                                                                end
     ;; 77 |     else if b == 77:
-                                                              end
+                                                                end
     ;; 75 |     else if b == 76:
-                                                            end
+                                                              end
     ;; 73 |     else if b == 75:
-                                                          end
+                                                            end
     ;; 71 |     else if b == 74:
-                                                        end
+                                                          end
     ;; 69 |     else if b == 73:
-                                                      end
+                                                        end
     ;; 67 |     else if b == 72:
-                                                    end
+                                                      end
     ;; 65 |     else if b == 71:
-                                                  end
+                                                    end
     ;; 63 |     else if b == 70:
-                                                end
+                                                  end
     ;; 61 |     else if b == 69:
-                                              end
+                                                end
     ;; 59 |     else if b == 68:
-                                            end
+                                              end
     ;; 57 |     else if b == 67:
-                                          end
+                                            end
     ;; 55 |     else if b == 66:
-                                        end
+                                          end
     ;; 53 |     else if b == 65:
-                                      end
+                                        end
     ;; 51 |     else if b == 64:
-                                    end
+                                      end
     ;; 49 |     else if b == 63:
-                                  end
+                                    end
     ;; 47 |     else if b == 62:
-                                end
+                                  end
     ;; 45 |     else if b == 61:
-                              end
+                                end
     ;; 43 |     else if b == 60:
-                            end
+                              end
     ;; 41 |     else if b == 59:
-                          end
+                            end
     ;; 39 |     else if b == 58:
-                        end
+                          end
     ;; 37 |     else if b == 57:
-                      end
+                        end
     ;; 35 |     else if b == 56:
-                    end
+                      end
     ;; 33 |     else if b == 55:
-                  end
+                    end
     ;; 31 |     else if b == 54:
-                end
+                  end
     ;; 29 |     else if b == 53:
-              end
+                end
     ;; 27 |     else if b == 52:
-            end
+              end
     ;; 25 |     else if b == 51:
-          end
+            end
     ;; 23 |     else if b == 50:
-        end
+          end
     ;; 21 |     else if b == 49:
-      end
+        end
     ;; 19 |     if b == 48:
+      end
+      local.set $t0
     end
+    local.get $t0
   )
 )

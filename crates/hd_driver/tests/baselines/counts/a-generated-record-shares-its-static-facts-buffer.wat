@@ -5,8 +5,8 @@
     ;; 34 |     first := Record { value: 1 }.count_facts()
     i32.const 1
     call $"derive Scan for Record.count_facts"
-    ;; 35 |     second := Record { value: 2 }.count_facts()
     i32.const 2
+    ;; 35 |     second := Record { value: 2 }.count_facts()
     call $"derive Scan for Record.count_facts"
     ;; 36 |     first + second
     i32.add

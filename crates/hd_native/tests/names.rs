@@ -54,8 +54,11 @@ fn positions(names: &[&str]) -> Vec<u8> {
     out
 }
 
-/// The symbols that the stage of `functions`, by their names, defines.
-fn symbols(functions: &[(&str, Vec<Instruction<'static>>)]) -> BTreeSet<String> {
+/// The functions of a stage by their names, each of an `i32` and with no result.
+type Functions<'a> = [(&'a str, Vec<Instruction<'static>>)];
+
+/// The stage of `functions` in Rust.
+fn sources(functions: &Functions<'_>) -> translate::Sources {
     let mut module = Module::new();
     let mut types = TypeSection::new();
     types.ty().function([ValType::I32], []);
@@ -94,12 +97,25 @@ fn symbols(functions: &[(&str, Vec<Instruction<'static>>)]) -> BTreeSet<String> 
             name: "hd.positions".into(),
             data: positions(&names).into(),
         });
-    let sources = translate::translate("cases", &module.finish(), 1).expect("a module");
-    let text = sources.parts.iter().flat_map(|part| &part.files);
-    let defined = text.flat_map(|file| file.split("pub unsafe fn ").skip(1));
-    defined
-        .map(|text| text.split('(').next().unwrap_or_default().to_owned())
+    translate::translate("cases", &module.finish(), 1).expect("a module")
+}
+
+/// The definitions in `parts`, each from its symbol on.
+fn defined(parts: &[translate::Functions]) -> Vec<&str> {
+    let text = parts.iter().flat_map(|part| &part.files);
+    text.flat_map(|file| file.split("pub unsafe extern \"C\" fn ").skip(1))
         .collect()
+}
+
+fn symbol(definition: &str) -> String {
+    let symbol = definition.split('(').next();
+    symbol.unwrap_or_default().to_owned()
+}
+
+/// The symbols that the stage of `functions` defines.
+fn symbols(functions: &Functions<'_>) -> BTreeSet<String> {
+    let sources = sources(functions);
+    defined(&sources.parts).into_iter().map(symbol).collect()
 }
 
 #[test]
@@ -138,4 +154,46 @@ fn a_symbol_says_what_a_function_is_and_not_where() {
         ("", body(8, 3)),
     ]);
     assert_eq!(before.intersection(&changed).count(), 4, "{changed:?}");
+}
+
+#[test]
+fn nothing_follows_a_call_of_a_function_that_never_returns() {
+    let fails = [Instruction::LocalGet(0), Instruction::Call(1)];
+    let functions = [
+        (
+            "a.caller",
+            [body(8, 1), fails.to_vec(), vec![Instruction::Unreachable]].concat(),
+        ),
+        (
+            "a.fails",
+            [body(8, 1), vec![Instruction::Unreachable]].concat(),
+        ),
+        // One way out is enough to return.
+        (
+            "a.may",
+            [
+                body(8, 1),
+                vec![
+                    Instruction::Block(BlockType::Empty),
+                    Instruction::LocalGet(0),
+                    Instruction::BrIf(0),
+                    Instruction::Return,
+                    Instruction::End,
+                    Instruction::Unreachable,
+                ],
+            ]
+            .concat(),
+        ),
+    ];
+    let sources = sources(&functions);
+    let found = defined(&sources.parts);
+    let of = |name: &str| {
+        let named = |text: &&&str| text.starts_with(&format!("hd_cases_{name}"));
+        *found.iter().find(named).expect("a function")
+    };
+    let head = |name: &str| of(name).lines().next().unwrap_or_default().to_owned();
+    assert!(head("a_fails").ends_with("-> ! {"), "{}", head("a_fails"));
+    assert!(!head("a_may").contains("->"), "{}", head("a_may"));
+    // It never returns either, by the other's call alone, and needs no trap.
+    assert!(!of("a_caller").contains("trap("), "{}", of("a_caller"));
 }

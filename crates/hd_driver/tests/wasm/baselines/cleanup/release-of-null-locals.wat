@@ -9,18 +9,18 @@
     if (result i32)
     ;; 13 |         box(Node { left: .None, right: .None })
       i32.const 8
-      i32.const -2147450877
+      i32.const 32771
       call $rt:new/class-1
-      local.tee $depth
+      local.tee $t0
       i32.const 0
       i32.store $heap
-      local.get $depth
+      local.get $t0
       i32.const 0
       i32.store $heap offset=4
-      local.get $depth
     ;; 12 |     if depth == 0:
-    else
+      local.get $t0
     ;; 15 |         box(Node { left: .Some(make(depth - 1)), right: .Some(make(depth - 1)) })
+    else
       local.get $depth
       i32.const 1
       i32.sub
@@ -33,7 +33,7 @@
       local.set $depth
     ;; 14 |     else:
       i32.const 8
-      i32.const -2147450877
+      i32.const 32771
       call $rt:new/class-1
       local.tee $t1
     ;; 15 |         box(Node { left: .Some(make(depth - 1)), right: .Some(make(depth - 1)) })
@@ -42,8 +42,8 @@
       local.get $t1
       local.get $depth
       i32.store $heap offset=4
-      local.get $t1
     ;; 12 |     if depth == 0:
+      local.get $t1
     end
   )
 )

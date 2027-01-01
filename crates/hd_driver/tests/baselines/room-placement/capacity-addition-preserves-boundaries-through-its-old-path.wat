@@ -2,21 +2,17 @@
 == @build: std
 (module
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "rt:panic_with" (func $rt:panic_with (param i32 i32 i32 i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 11 |     println(collection_capacity_sum(0, ~usize(0)))
     i32.const 0
-    i32.const 0
     i32.const -1
-    i32.xor
     call $collection_capacity_sum
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
     ;; 12 |     println(collection_capacity_sum(~usize(0), 0))
-    i32.const 0
     i32.const -1
-    i32.xor
     i32.const 0
     call $collection_capacity_sum
     local.get $provider0
@@ -30,26 +26,23 @@
     local.get $provider0.vtable
     call $"println[usize]"
   )
-  (func $collection_capacity_sum (param $t1 i32) (param $t0 i32) (result i32)
+  (func $collection_capacity_sum (param $t0 i32) (param $t1 i32) (result i32)
     ;; (no span)
-    local.get $t0
-    i32.const 0
     i32.const -1
-    i32.xor
-    local.get $t1
+    local.get $t0
     i32.sub
-    i32.gt_u
+    local.get $t1
+    i32.lt_u
     if
       i32.const 296 ;; &"heap-exhausted"
       i32.const 14
       i32.const 345 ;; &"collection capacity does not fit the address space"
       i32.const 50
-      i32.const 1
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic_with
       unreachable
     end
-    local.get $t1
     local.get $t0
+    local.get $t1
     i32.add
   )
   (func $addition (result i32)
@@ -60,21 +53,17 @@
 == @build: std,checked
 (module
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "rt:panic_with" (func $rt:panic_with (param i32 i32 i32 i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 11 |     println(collection_capacity_sum(0, ~usize(0)))
     i32.const 0
-    i32.const 0
     i32.const -1
-    i32.xor
     call $collection_capacity_sum
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
     ;; 12 |     println(collection_capacity_sum(~usize(0), 0))
-    i32.const 0
     i32.const -1
-    i32.xor
     i32.const 0
     call $collection_capacity_sum
     local.get $provider0
@@ -88,26 +77,23 @@
     local.get $provider0.vtable
     call $"println[usize]"
   )
-  (func $collection_capacity_sum (param $t1 i32) (param $t0 i32) (result i32)
+  (func $collection_capacity_sum (param $t0 i32) (param $t1 i32) (result i32)
     ;; (no span)
-    local.get $t0
-    i32.const 0
     i32.const -1
-    i32.xor
-    local.get $t1
+    local.get $t0
     i32.sub
-    i32.gt_u
+    local.get $t1
+    i32.lt_u
     if
       i32.const 296 ;; &"heap-exhausted"
       i32.const 14
       i32.const 573 ;; &"collection capacity does not fit the address space"
       i32.const 50
-      i32.const 1
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic_with
       unreachable
     end
-    local.get $t1
     local.get $t0
+    local.get $t1
     i32.add
   )
   (func $addition (result i32)
@@ -134,21 +120,21 @@
     i32.const 16
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[usize]"
+    call $"println[usize]"
   )
-  (func $collection_capacity_sum (param $t1 i32) (param $t0 i32) (result i32)
+  (func $collection_capacity_sum (param $t0 i32) (param $t1 i32) (result i32)
     ;; (no span)
-    local.get $t0
     i32.const -1
-    local.get $t1
+    local.get $t0
     i32.sub
-    i32.gt_u
+    local.get $t1
+    i32.lt_u
     if
       call $rt:panic
       unreachable
     end
-    local.get $t1
     local.get $t0
+    local.get $t1
     i32.add
   )
   (func $addition (result i32)

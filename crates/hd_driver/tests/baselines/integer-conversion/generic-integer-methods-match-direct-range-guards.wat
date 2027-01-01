@@ -12,29 +12,27 @@
   )
   (func $narrow_hand (param $value i64) (result i32 i32)
     ;; 17 |     if value < -128 || value > 127:
-    block
-      local.get $value
-      i64.const -128
-      i64.lt_s
-      i32.eqz
-      if
-        local.get $value
-        i64.const 127
-        i64.gt_s
-        i32.eqz
-        br_if 1
-      end
-    ;; 18 |         return .Err(TryFromIntError {})
-      i32.const 1
-      i32.const 0
-      return
-    ;; 17 |     if value < -128 || value > 127:
-    end
-    i32.const 0
-    ;; 19 |     .Ok(i8(value))
     local.get $value
-    i32.wrap_i64
-    i32.extend8_s
+    i64.const -128
+    i64.lt_s
+    if
+    else
+      local.get $value
+      i64.const 127
+      i64.le_s
+      if
+    ;; 19 |     .Ok(i8(value))
+        i32.const 0
+        local.get $value
+        i32.wrap_i64
+        i32.extend8_s
+    ;; 17 |     if value < -128 || value > 127:
+        return
+    ;; 18 |         return .Err(TryFromIntError {})
+      end
+    end
+    i32.const 1
+    i32.const 0
   )
   (func $"impl[S < Integer, T < Integer] TryFrom[S] for T.try_from[i64, u64]" (param $t0 i64) (result i32 i64)
     ;; (no span)
@@ -49,9 +47,49 @@
     i32.const 0
     local.get $t0
   )
+  (func $narrow (param $value i64) (result i32 i32) (local $t1 i32) (local $t0 i32)
+    ;; 14 |     i8::try_from(value)
+    block
+      local.get $value
+      i64.const -128
+      i64.lt_s
+      if
+      else
+        local.get $value
+        i64.const 127
+        i64.le_s
+        if
+          local.get $value
+          i32.wrap_i64
+          i32.extend8_s
+          local.set $t0
+          br 2
+        end
+      end
+      i32.const 1
+      local.set $t1
+    end
+    local.get $t1
+    local.get $t0
+  )
   (func $narrowing_value (result i32)
     ;; 33 |     i8::try_from
     i32.const 36 ;; &vtable[std/convert/TryFrom.try_from#adapter]
+  )
+  (func $sign_change (param $value i64) (result i32 i64) (local $t0 i32) (local $t1 i64)
+    ;; 22 |     u64::try_from(value)
+    local.get $value
+    i64.const 0
+    i64.lt_s
+    if
+      i32.const 1
+      local.set $t0
+    else
+      local.get $value
+      local.set $t1
+    end
+    local.get $t0
+    local.get $t1
   )
   (func $widening_value (result i32)
     ;; 30 |     i64::try_from

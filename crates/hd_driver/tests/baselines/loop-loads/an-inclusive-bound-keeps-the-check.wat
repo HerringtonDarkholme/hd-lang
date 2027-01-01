@@ -2,23 +2,21 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $sum_through (param $xs i32) (result i64) (local $s i64) (local $i i32) (local $t0 i32) (local $n i32)
+  (func $sum_through (param $xs i32) (result i64) (local $i i32) (local $n i32) (local $t0 i32) (local $s i64)
     ;; 9 |     n := xs.len()
     local.get $xs
     i32.load $heap offset=8
-    local.tee $t0
-    local.set $n
+    local.tee $n
     ;; 10 |     while i <= n:
+    local.set $t0
     local.get $xs
     i32.load $heap
     local.set $xs
-    block
-      loop
-        local.get $i
-        local.get $n
-        i32.le_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i32.le_u
+      if
     ;; 11 |         s += xs[i]
         local.get $i
         local.get $t0
@@ -42,10 +40,10 @@
         i32.add
         local.set $i
     ;; 10 |     while i <= n:
-        br 0
+        br 1
+    ;; 7 |     let mut s: i64 = 0
       end
     end
-    ;; 13 |     s
     local.get $s
   )
 )

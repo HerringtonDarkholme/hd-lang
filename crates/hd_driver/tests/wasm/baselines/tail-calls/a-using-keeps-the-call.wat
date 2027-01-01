@@ -23,11 +23,10 @@
     end
     local.get $self
     i32.load $heap offset=8
-    local.set $size
+    local.tee $size
     local.get $self
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
       local.get $self
       i32.const 0

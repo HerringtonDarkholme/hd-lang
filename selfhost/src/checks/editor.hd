@@ -1,0 +1,104 @@
+## What a question about a name costs the front stage: how much each run checks again.
+## The answers are for the language server's own tests
+## (`crates/hd_command/tests/command/tests/lsp.hd`).
+use pkg.cases.build.Goal
+use pkg.cases.builds.{Made, Store}
+use pkg.cases.case.Build
+use pkg.checks.bench.{Bench, checkout, job, package}
+use pkg.driver.request.{ASK_COMPLETE, ASK_REFERS, ASK_USES, F_HAS_QUERY}
+use std.format.debug
+use std.testing.{assert, assert_equal}
+use std.text.StringBuilder
+
+pub fn checks() -> List[(string, fn(&dyn Bench) -> void)]:
+    [
+        ("a question after an edit checks only the edited module", edited),
+        ("a completion checks only the module that it is in", completed),
+        ("references index only an edited module", references),
+    ]
+
+# The run that asks `ask` about the first `at` of `file`, where the editor has `open`.
+# It is over the entries that earlier ones of this check wrote.
+fn asked(
+    bench: &dyn Bench,
+    files: &List[(string, string)],
+    ask: u8,
+    file: string,
+    at: string,
+    open: List[string],
+) -> Made:
+    text := files.iter().find(fn(known): known._0 == file).expect("an open file")._1
+    let mut job = job(
+        bench,
+        Goal.Check,
+        &package(files.clone()),
+        Build { `tests`: true },
+        Store.Own("${files.len()}"),
+    )
+        .with(F_HAS_QUERY)
+    job.req.check_roots = if ask == ASK_USES: .None else: .Some(open)
+    job.req.query = .Some((ask, u32(text.find(at).expect("the name")), file))
+    job.made(bench)
+
+fn program(bench: &dyn Bench, name: string) -> string:
+    checkout(bench, "crates/hd_command/tests/command/programs/lsp/$name.hd")
+
+fn edited(bench: &dyn Bench) -> void:
+    numbered := program(bench, "numbered")
+    lib := StringBuilder::new()
+    let mut files = [("src/lib.hd", "")]
+    for i in 0..20:
+        lib.push("use pkg.m$i\n")
+        files.push(("src/m$i.hd", numbered.replace("N", "$i")))
+    files[0] = ("src/lib.hd", lib.build())
+    run := fn(bench: &dyn Bench, files: &List[(string, string)]) -> Made:
+        asked(bench, files, ASK_REFERS, "src/m3.hd", "f3", ["src/lib.hd", "src/m3.hd"])
+    checked := run(bench, &files).front.modules_checked.clone()
+    assert(checked.len() >= 21, debug(checked.clone()))
+    assert_equal(run(bench, &files).front.modules_checked.clone(), [], "nothing changed")
+    # A body edit builds no interface.
+    files[4] = ("src/m3.hd", "${files[4]._1.trim_end()} + 0\n")
+    warm := run(bench, &files)
+    assert_equal(warm.front.modules_checked.clone(), ["app.m3"])
+    assert_equal(warm.front.ifaces_built.clone(), [])
+
+fn completed(bench: &dyn Bench) -> void:
+    files := [("src/lib.hd", program(bench, "lib")), ("src/shapes.hd", program(bench, "shapes"))]
+    run := fn(bench: &dyn Bench) -> Made:
+        asked(bench, &files, ASK_COMPLETE, "src/lib.hd", "area(", ["src/lib.hd"])
+    cold := run(bench)
+    # Its facts are in no entry.
+    warm := run(bench)
+    assert_equal(warm.front.modules_checked.clone(), ["app"])
+    assert_equal(warm.front.ifaces_built.clone(), [])
+    assert(warm.front.editor.is_some())
+    assert(warm.front.editor == cold.front.editor, "another answer")
+
+fn references(bench: &dyn Bench) -> void:
+    user := program(bench, "area_user")
+    for width in [2usize, 20]:
+        let mut files = [
+            ("src/lib.hd", program(bench, "lib")),
+            ("src/shapes.hd", program(bench, "shapes")),
+            [for i in 0..width => ("src/user$i.hd", user)]...,
+        ]
+        run := fn(bench: &dyn Bench, files: &List[(string, string)], name: string) -> (
+            (u32, u32),
+            List[string],
+        ):
+            made := asked(bench, files, ASK_USES, "src/lib.hd", name, [])
+            (bench.looked(made.run, "uses"), made.front.modules_checked.clone())
+        store := Store.Own("${files.len()}")
+        all := u32(width + 2)
+        assert_equal(run(bench, &files, "area(")._0._1, all)
+        entries := [for entry in bench.stored(&store) if entry.kind == "uses" => entry]
+        assert_equal(entries.len(), width + 2)
+        for entry in &entries:
+            assert(bench.entry(&store, "uses", entry.key).len() < 512)
+        # Another name takes each index.
+        assert_equal(run(bench, &files, "total"), ((all, 0), []))
+        # An edit that moves the names alone keeps the key of the check.
+        files[2] = ("src/user0.hd", "\n$user")
+        assert_equal(run(bench, &files, "area(")._0._1, 0)
+        files[2] = ("src/user0.hd", user.replace(" * area(3)", ""))
+        assert_equal(run(bench, &files, "area("), ((all - 1, 1), ["app.user0"]))

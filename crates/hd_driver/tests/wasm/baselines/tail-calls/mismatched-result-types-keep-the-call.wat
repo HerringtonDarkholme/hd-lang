@@ -10,9 +10,8 @@
     ;; 13 |         return n
       local.get $n
       return
-    ;; 12 |     if n > 0:
-    end
     ;; 14 |     stop(n)
+    end
     local.get $n
     call $stop
     unreachable

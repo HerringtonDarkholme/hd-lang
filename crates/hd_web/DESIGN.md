@@ -15,14 +15,10 @@ thread) and [crates/hd_cache/DESIGN.md §5.8](../hd_cache/DESIGN.md)
 unit, `opt-level = "z"` for every crate, `panic = "abort"`, `strip`), linked with
 `--compress-relocations` by `tools/tasks/build-web-compiler.hd`. It depends on
 `hd_driver` with `default-features = false`, so the driver's `threads`
-feature (which enables `Executor::Pool`) and
-rayon stay out of the wasm tree; `hd_command` turns the feature on. The driver's
-default-enabled `fixtures` and `checked-builds` features
-also stay off: the browser does not request stage fixtures, TIR text views,
-or checked (count-audit, ownership-verifying) builds, and its wire results
-do not consume the native host JavaScript generator. Program,
-test, check and REPL compilation still use the same generic compiler code
-and optimization settings. The Wasm retains its checked host contract and
+feature and rayon stay out of the wasm tree; `hd_command` turns the feature on.
+Its stages are in one module, `page.wasm` (`selfhost/src/bin/page_stage.hd`),
+which makes no checked build. Program, test, check and REPL compilation still
+use the same compiler code. The Wasm retains its checked host contract and
 imports; the browser supplies their implementations through its own host.
 
 A type check is not enough on `wasm32-unknown-unknown`: several `std`
@@ -67,8 +63,7 @@ still supplied by the driver.
 
 A `Session` is one worker's state: the playground's files, one
 `MemoryStore` kept across compiles, and at most one REPL session. Each
-compile is one serial driver run (`Executor::Serial`) with `NoClock`, on
-the browser pipeline (`EngineTarget::Browser`, `OptLevel::Dev`).
+compile is one driver run on one thread with `NoClock`, as a dev build.
 
 ```ts
 type Goal = "run" | "check" | "test" | "wat" | "replStart" | "replInput" | "replOutcome" | "replRebuildInput";
@@ -81,7 +76,7 @@ interface CompileResult {
   wasm?: Uint8Array;              // run and test, when there are no errors; test: the programs one after another
   diagnostics: RunDiagnostic[];   // path, code, severity, message, line, column, endLine, endColumn
   programs?: { file: string | null; size: number }[];  // goal "test": the unit-test program, then each tests/ file's
-  tests?: TestCase[];             // goal "test": hd_driver::TestCase, in hd test's report order
+  tests?: TestCase[];             // goal "test": PlannedCase of selfhost/src/driver/done.hd, in hd test's report order
 }
 ```
 
@@ -90,7 +85,7 @@ interface CompileResult {
   `main` compiles as a script, whose top-level statements run as its
   init. One file outside the `src` layout is a single-file program.
   `check` is `Goal::Analyze`, which is `hd check`. `test` builds the
-  programs `hd test` builds (`hd_driver::test_programs`): the unit-test
+  programs `hd test` builds (`selfhost/src/modules/test_programs.hd`): the unit-test
   program, then each integration test file as its own `Goal::Tests`
   build.
 - The worker's `wat` request compiles as `run`, then prints the same
@@ -105,9 +100,9 @@ interface CompileResult {
   Like the compiler exports, they have no unsafe blocks or raw-pointer
   dereferences. JS takes fresh memory views after calls. A failed
   download can be retried; a successful instance is reused.
-- `hd_project::Root::of` maps `src/`, `tests/` and `tasks/` paths, so
+- `Root::of` of `selfhost/src/modules/paths.hd` maps `src/`, `tests/` and `tasks/` paths, so
   playground paths pass through unchanged.
-- Diagnostics use `hd_driver::Output::reports`, the shape the
+- Diagnostics are those of `pkg.driver.done.reports`, the shape the
   CLI's JSON output uses, with end positions.
 - `MemoryStore` never evicts, and no host writes its entries back.
   So the session drains the new-entry list after each call and drops the
@@ -144,9 +139,9 @@ documentation. **Parse**
 compile does, without std or a check: the website asks it of every
 fenced block, to know which are hd.
 
-**REPL goals** drive one REPL session per worker through
-`Session::repl_start`, `repl_input`, `repl_rebuild_input_as` and
-`repl_outcome`. Each request builds or settles one module; JS links it.
+**REPL goals** drive one REPL session per worker
+(`handle_repl_start`, `handle_repl_input` and `handle_repl_outcome` in
+`selfhost/src/lsp/web_session.hd`). Each request builds or settles one module; JS links it.
 
 | Goal byte | Request after the goal byte | Response JSON | Output kind 1 |
 | --- | --- | --- | --- |

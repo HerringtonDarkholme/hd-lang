@@ -28,6 +28,7 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | Vectors, atomics, several results | `vconst`, `vpress`, `vshift`, `atomic`, `results`, `make check-vectors` | the same |
 | Traps | - a mark of the words alone: `crates/hd_engine/tests/traces.rs` | the same |
 | Sums and small products as one `lea` | `lea` | - x86-64's alone |
+| A load as an operand (`foldoperandloads`) | `memop` | - x86-64's alone |
 | One spill slot for joined values (`compact_spill_slots`) | `spill1` | `dynalloc` |
 | Late frames (`sinkvalues`, `lateframe`) | `late`, `deadphi` | `late`, `deadphi` |
 | %rbp for values (`freefp`) | `press` | - x86-64's alone |
@@ -48,16 +49,21 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | hd's heap (`apart` in `alias.c`) | `heap` | `heap` |
 | Constant hoisting | `hoist` | `hoist` |
 | Local CSE after GCM (`localcse`) | - an operand in memory holds the sum that it would join | `move` |
+| What makes one value of two (`joins`) | `join` | `join` |
 | Which way a conditional jump goes (`prefer_cond`) | `loopaddr` | `loopaddr` |
 | Shifted operands, `bic`, `uxtw`, `ubfx`, `neg`, `csel` with zero | - arm64's alone | `shiftalu`, `calldead`, `sink` |
 | Jump threading before SSA (`threadvars`) | `thread` | `thread` |
 | Jump threading after it (`threadjmp`) | `thread2` | `thread2` |
+| Ways to a join with the same values (`joinsame`) | `joinsame` | `joinsame` |
 | Values that are 0 or 1 (`isw1`, `opposite`, `truth`) | `thread`, `truth` | `thread`, `truth` |
 | A load marked `QBE_FREE` goes | - a mark of the words alone: `ops.hd`, whose loads have it, sees a wrong one, not one that stays | the same |
 | Short copies (`movebytes`) | `move` | `move` |
 | A second search for a load's content (`loadopt`) | `again`, `heap`, `slots` | `again` |
+| Stores of what is there already (`storeopt`, `fieldsapart`) | `store` | `store` |
 | Variables on hd's own stack (`slots.c`) | `slots` | `slots` |
 | Moving addresses (`loopaddrs`) | `loopaddr` | `loopaddr` |
+| Ends in place of numbers (`loopends`) | `loopend` | `loopend` |
+| The place of a step (`latesteps`) | `loopend` | - its copy is no instruction in the test |
 | The address of a field (`fieldaddrs`) | `heap` | `heap` |
 | The place of a loop and of its jumps (`looppad`, `jumppad`) | `loopjump` | - x86-64's alone |
 | What a constant jump decides (`livephis`) | `deadphi` | `deadphi` |

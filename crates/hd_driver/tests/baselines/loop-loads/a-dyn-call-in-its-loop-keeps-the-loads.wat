@@ -3,24 +3,23 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $fold (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t2 i64)
+  (func $fold (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $s i64)
     ;; 13 |     for i in 0..xs.len():
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
-    block
-      loop
+    loop
+      local.get $t1
+      local.get $t0
+      i32.lt_u
+      if
         local.get $t1
-        local.get $t0
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $value
+        local.tee $t2
         i32.const 1
         i32.add
         local.set $t1
     ;; 14 |         s = f.step(s, xs[i])
-        local.get $value
+        local.get $t2
         local.get $xs
         i32.load $heap offset=8
         i32.ge_u
@@ -28,26 +27,24 @@
           call $rt:panic
           unreachable
         end
+        local.get $f.0
+        local.get $s
         local.get $xs
         i32.load $heap
-        local.get $value
+        local.get $t2
         i32.const 8
         i32.mul
         i32.add
         i64.load $heap
-        local.set $t2
-        local.get $f.0
-        local.get $s
-        local.get $t2
         local.get $f.1
         i32.load $heap
         call_indirect $table0 (param i32 i64 i64) (result i64)
         local.set $s
     ;; 13 |     for i in 0..xs.len():
-        br 0
+        br 1
+    ;; 12 |     let mut s: i64 = 0
       end
     end
-    ;; 15 |     s
     local.get $s
   )
 )

@@ -697,7 +697,7 @@ impl Stage:
         let mut cache_misses: u32 = 0
         let mut shared_whole = self.whole
         let whole = &mut *shared_whole
-        let mut to_store: List[(Hash128, List[u8], List[u8], List[u32])] = []
+        let mut to_store: List[(Hash128, List[u8], List[u8], List[BlobRef])] = []
         for i in 0..nodes.len():
             let (def, args) = nodes[i]
             entry := sources[i]._1
@@ -919,7 +919,7 @@ impl Stage:
                                 let mut told = writer()
                                 told.hash(hash)
                                 told.raw(&facts)
-                                to_store.push((key, told.bytes, kept, [body_ref.blob]))
+                                to_store.push((key, told.bytes, kept, [body_ref.clone()]))
                             .None => pass
                     .None => pass
                 out.u8(R_MADE_RELEASE)
@@ -987,11 +987,11 @@ impl Stage:
                             let mut told = writer()
                             told.blob(&facts)
                             told.blob(&summary)
-                            let mut blob_ids = [body_ref.blob]
+                            let mut kept_refs = [body_ref.clone()]
                             match &excl_ref:
-                                .Some(ex) => blob_ids.push(ex.blob)
+                                .Some(ex) => kept_refs.push(ex.clone())
                                 .None => pass
-                            to_store.push((key, told.bytes, kept, blob_ids))
+                            to_store.push((key, told.bytes, kept, kept_refs))
                         .None => pass
                 .None => pass
             out.u8(R_MADE_DEV)
@@ -1008,12 +1008,13 @@ impl Stage:
             let mut put = writer()
             put.u8(KIND_OWNED)
             put.len(to_store.len())
-            for (key, told, kept, blobs) in to_store:
+            for (key, told, kept, bodies) in to_store:
                 put.hash(key)
                 put.take_blob(told)
                 put.take_blob(kept)
-                put.len(blobs.len())
-                put.words(&blobs)
+                put.len(bodies.len())
+                for body in &bodies:
+                    write_blob_ref(body, &mut put)
             _ := asker.ask("cache_put", &put.bytes)
         if cache_hits > 0 || cache_misses > 0:
             let mut ccnt = writer()
@@ -1306,12 +1307,12 @@ impl Stage:
                         match v.reads_with_decls(&mut *asker, &own_paths, &named, &raw_reads):
                             .Some(kept) =>
                                 let mut told = writer()
-                                let mut store_blobs: List[u32] = []
+                                let mut store_refs: List[BlobRef] = []
                                 for (_, _, b_idx, excl_idx, summary) in &parsed:
                                     told.blob(summary)
-                                    store_blobs.push(refs[b_idx].blob)
+                                    store_refs.push(refs[b_idx].clone())
                                     match excl_idx:
-                                        .Some(ei) => store_blobs.push(refs[ei].blob)
+                                        .Some(ei) => store_refs.push(refs[ei].clone())
                                         .None => pass
                                 let mut put = writer()
                                 put.u8(KIND_OWNED)
@@ -1319,8 +1320,9 @@ impl Stage:
                                 put.hash(k)
                                 put.take_blob(told.bytes)
                                 put.take_blob(kept)
-                                put.len(store_blobs.len())
-                                put.words(&store_blobs)
+                                put.len(store_refs.len())
+                                for body in &store_refs:
+                                    write_blob_ref(body, &mut put)
                                 _ := asker.ask("cache_put", &put.bytes)
                             .None => pass
                 .None => pass
@@ -1788,8 +1790,8 @@ impl Stage:
         if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 
     # What every row of a body costs, as the inliner prices a copy's: the
-    # sum. A test holds it to the code the body becomes
-    # (`crates/hd_driver/tests/unit/lowered_cost.rs`).
+    # sum. A check holds it to the code the body becomes
+    # (`pkg.checks.owned`).
     fn price(&self, r: &mut Reader) -> List[u8]:
         let (.Some(body), true) = (self.build.read_body(r), r.ok()) else:
             return flagged(FAILED, "the job does not read")

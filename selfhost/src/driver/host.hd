@@ -71,6 +71,7 @@ use pkg.driver.protocol.{
     RT_SPAN_END,
     RT_TASK_BEGIN,
     RT_TASK_END,
+    RT_TRACE_EVENT,
     RT_WORK_ADD,
     RUN_SET_MEM,
     RUN_SET_PARENT,
@@ -296,7 +297,9 @@ impl DriverHost:
         let mut r = reader(self.call(&w.bytes))
         [for _ in 0..slices.len() => r.hash()]
 
-    ## Scans `[n: u32, (prefix: prefix_len, len: u32, payload)*]` in place (`OP_BLOB_SCAN`).
+    ## Reads the table of `[n: u32, (prefix: prefix_len, head_len: u32, len: u32)*,
+    ## head*, rest*]` in place, and no more (`OP_BLOB_SCAN`). Each row of the answer
+    ## is `(prefix, head_off: u32, head_len: u32, off: u32, len: u32)`.
     pub fn blob_scan_batch(&self, specs: &List[(u32, u8)]) -> List[u8]:
         if specs.is_empty():
             return []
@@ -1070,6 +1073,15 @@ impl DriverHost:
     ## Closes the most recently opened span on the calling thread (`RT_SPAN_END`).
     pub fn span_end(&self) -> void:
         self.send(&[OP_RUNTIME, RT_SPAN_END])
+
+    ## Emits an instant trace event in category `cat` (`0=phase, 1=task, 2=made, 3=read`).
+    pub fn trace_event(&self, cat: u8, name: string) -> void:
+        let mut w = writer()
+        w.u8(OP_RUNTIME)
+        w.u8(RT_TRACE_EVENT)
+        w.u8(cat)
+        w.str(name)
+        self.send(&w.bytes)
 
     ## Records `hits` and `misses` for `EntryKind::ALL[kind]`.
     pub fn cache_count(&self, kind: u8, hits: u32, misses: u32) -> void:

@@ -1277,7 +1277,7 @@ one pass over the columns and the calls, O(1) per type by its flags.
 On an elaborated one it checks 19 and 25 too, in O(1) an instruction.
 The check stage runs it on each body it gives (`pkg.check.give`) in debug
 compilers, allocation/count audit builds, or explicit verification
-(`HD_VERIFY=1` in the CLI and CI, `Packages::verify_tir` for embedders), and
+(`HD_VERIFY=1` in the CLI and CI, `F_VERIFY_TIR` of a request), and
 the `opt` stage on each body that the inliner gives (`pkg.program.job`) in a
 build that verifies the ownership passes. Ordinary compilers without debug
 assertions skip these passes. The verifier combines the structural rules with

@@ -270,6 +270,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dlmalloc"
+version = "0.2.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad5208a115eaba24916f7456929832e310a81518c641f93fee4f89aa93aa3675"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -509,6 +520,7 @@ dependencies = [
  "hd_base",
  "hd_stages",
  "hd_testkit",
+ "lz4_flex",
 ]
 
 [[package]]
@@ -591,6 +603,7 @@ dependencies = [
  "cap-fs-ext",
  "cap-primitives",
  "cap-std",
+ "dlmalloc",
  "flate2",
  "getrandom 0.4.3",
  "hd_base",
@@ -672,7 +685,6 @@ version = "0.0.17"
 dependencies = [
  "hd_base",
  "hd_testkit",
- "serde",
 ]
 
 [[package]]
@@ -939,6 +951,12 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "lz4_flex"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c3c60ef283d6bf3869b85affecc9245a1ea7ca0c428df9a4e201c2a8bf06d8c"
 
 [[package]]
 name = "maybe-owned"

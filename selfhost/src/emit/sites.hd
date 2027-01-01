@@ -86,10 +86,6 @@ impl Sites:
         self.taken[at] = box([])
         self.quiet[at] = box([])
 
-    ## Has body `at` make the quiet calls `calls`, as a test says.
-    pub fn know_quiet(&mut self, at: u32, calls: List[u32]) -> void:
-        self.quiet[at] = box(calls)
-
     ## The notes of what bodies `at` read, each once.
     pub fn read_by(&self, at: &List[u32]) -> List[u32]:
         let mut seen: Set[u32] = Set::new()

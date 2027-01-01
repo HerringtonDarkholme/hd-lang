@@ -22,51 +22,48 @@
     end
     local.get $source.0
   )
-  (func $read_const (param $t0 i32) (param $t2 i32) (result i32) (local $t1 i32)
+  (func $read_const (param $c.value.0 i32) (param $c.value.1 i32) (result i32) (local $t0 i32)
     ;; 31 |     read(&c)
-    local.get $t0
-    local.tee $t1
-    local.get $t2
-    local.set $t0
-    local.tee $t2
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t2
-      call $retain
-    end
-    local.get $t2
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t2
-      call $rt:release_ref
-    end
-    local.get $t1
-    local.tee $t2
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t2
-      call $rt:release_ref
-    end
-    local.get $t0
-  )
-  (func $"impl Supplier for Constant.get" (param $self i32) (result i32 i32) (local $t0 i32)
-    ;; 19 |         self.value
-    local.get $self
-    i32.load $heap
-    local.get $self
-    i32.load $heap offset=4
-    local.set $self
+    local.get $c.value.0
     local.tee $t0
+    local.get $c.value.1
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t0
       call $retain
     end
-    local.get $t0
+    local.set $c.value.1
+    local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t0
+      call $rt:release_ref
+    end
+    local.get $c.value.1
+    local.get $c.value.0
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $c.value.0
+      call $rt:release_ref
+    end
+  )
+  (func $"impl Supplier for Constant.get" (param $self i32) (result i32 i32) (local $t0 i32)
+    ;; 19 |         self.value
     local.get $self
+    i32.load $heap
+    local.tee $t0
+    local.get $self
+    i32.load $heap offset=4
+    local.get $t0
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t0
+      call $retain
+    end
   )
 )

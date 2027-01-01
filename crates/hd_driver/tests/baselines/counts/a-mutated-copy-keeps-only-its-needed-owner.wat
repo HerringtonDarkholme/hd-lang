@@ -12,7 +12,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $list_copy (param $t.len i32) (param $t.buffer.capacity i32) (param $t.buffer.ptr i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $list_copy (param $a.buffer.ptr i32) (param $a.buffer.capacity i32) (param $a.len i32) (result i32) (local $t1 i32) (local $size i32) (local $t0 i32)
     ;; 22 |     let mut t = a.clone()
     global.get $stack
     global.get $stack_limit
@@ -32,41 +32,41 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t.len
+    local.get $a.buffer.ptr
     i32.store $heap offset=8
     local.get $t0
-    local.get $t.buffer.capacity
+    local.get $a.buffer.capacity
     i32.store $heap offset=12
     local.get $t0
-    local.get $t.buffer.ptr
+    local.get $a.len
     i32.store $heap offset=16
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $t.len
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    local.get $t.len
+    local.get $t0
+    i32.load $heap offset=16
     call $"impl[T < Clone] List[T] #2.cloned[usize]"
-    local.set $t.len
-    local.set $t.buffer.capacity
-    local.set $t.buffer.ptr
+    local.set $a.buffer.ptr
+    local.set $a.buffer.capacity
+    local.set $a.len
     i32.const 1
     local.set $t1
     ;; 23 |     t.push(3)
-    local.get $t.buffer.capacity
-    local.get $t.len
+    local.get $a.buffer.ptr
+    local.set $size
+    local.get $a.buffer.capacity
+    local.get $a.buffer.ptr
     i32.le_u
     if
       local.get $t0
       i64.const 0
       i64.store $heap offset=24
       local.get $t0
-      local.get $t.buffer.ptr
+      local.get $a.len
       i32.store $heap offset=32
       local.get $t0
-      local.get $t.buffer.capacity
+      local.get $a.buffer.capacity
       i32.store $heap offset=36
       local.get $t0
       i32.const 32
@@ -77,30 +77,32 @@
       i32.load $heap offset=32
       local.get $t0
       i32.load $heap offset=36
-      local.set $t.buffer.capacity
-      local.set $t.buffer.ptr
+      local.set $a.buffer.ptr
+      local.set $a.len
+      local.get $a.buffer.ptr
+      local.set $a.buffer.capacity
       i32.const 1
       local.set $t1
     end
-    local.get $t.buffer.ptr
-    local.get $t.len
+    local.get $a.len
+    local.get $size
     i32.const 4
     i32.mul
     i32.add
     i32.const 3
     i32.store $heap
-    local.get $t.len
+    local.get $size
     i32.const 1
     i32.add
     ;; 24 |     t.len() + a.len()
-    local.set $t.len
+    local.set $size
     ;; 22 |     let mut t = a.clone()
     local.get $t1
     if
-      local.get $t.buffer.capacity
+      local.get $a.buffer.capacity
       if
-        local.get $t.buffer.ptr
-        local.get $t.buffer.capacity
+        local.get $a.len
+        local.get $a.buffer.capacity
         i32.const 4
         i32.mul
         call $free_room
@@ -108,18 +110,18 @@
     else
       local.get $t1
       if
-        local.get $t.buffer.capacity
+        local.get $a.buffer.capacity
         if
-          local.get $t.buffer.ptr
-          local.get $t.buffer.capacity
+          local.get $a.len
+          local.get $a.buffer.capacity
           i32.const 4
           i32.mul
           call $free_room
         end
+    ;; 24 |     t.len() + a.len()
       end
     end
-    ;; 24 |     t.len() + a.len()
-    local.get $t.len
+    local.get $size
     local.get $t0
     i32.load $heap offset=16
     local.get $t0
@@ -134,12 +136,9 @@
     global.set $stack
   )
   (func $take_payload (param $answer.0 i32) (param $answer.1 i32) (result i32 i32)
-    ;; 46 |     match answer:
-    block
     ;; 47 |         .Good(value) => value
-      local.get $answer.0
-      i32.eqz
-      br_if 0
+    local.get $answer.0
+    if (result i32)
       local.get $answer.0
       global.get $heap_floor
       i32.ge_u
@@ -147,13 +146,16 @@
         local.get $answer.0
         call $retain
       end
-      local.get $answer.0
       local.get $answer.1
     ;; 46 |     match answer:
-      return
+    else
+      i32.const 407 ;; &"no answer"
+      local.set $answer.0
+      i32.const 9
     end
-    i32.const 407 ;; &"no answer"
-    i32.const 9
+    local.set $answer.1
+    local.get $answer.0
+    local.get $answer.1
   )
   (func $target (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
     ;; 10 |     let t = a
@@ -164,13 +166,12 @@
       local.get $a.0
       call $retain
     end
+    ;; 11 |     t += "x"
     local.get $a.0
     local.get $a.1
-    ;; 11 |     t += "x"
     i32.const 416 ;; &"x"
     i32.const 1
     call $str_append
-    ;; 12 |     t.len() + a.len() + b.len()
     local.set $a.0
     local.tee $b.0
     global.get $heap_floor
@@ -179,13 +180,14 @@
       local.get $b.0
       call $rt:release_ref
     end
+    ;; 12 |     t.len() + a.len() + b.len()
     local.get $a.0
     local.get $a.1
     i32.add
     local.get $b.1
     i32.add
   )
-  (func $early_list_copy (param $t.len i32) (param $t.buffer.capacity i32) (param $t.buffer.ptr i32) (result i32) (local $t0 i32) (local $t1 i32) (local $n i32)
+  (func $early_list_copy (param $a.buffer.ptr i32) (param $a.buffer.capacity i32) (param $a.len i32) (result i32) (local $t1 i32) (local $n i32) (local $size i32) (local $t0 i32)
     ;; 35 |     let mut t = a.clone()
     global.get $stack
     global.get $stack_limit
@@ -205,26 +207,24 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t.len
+    local.get $a.buffer.ptr
     i32.store $heap offset=8
     local.get $t0
-    local.get $t.buffer.capacity
+    local.get $a.buffer.capacity
     i32.store $heap offset=12
     local.get $t0
-    local.get $t.buffer.ptr
+    local.get $a.len
     i32.store $heap offset=16
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $t.len
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    local.get $t.len
+    local.get $t0
+    i32.load $heap offset=16
     call $"impl[T < Clone] List[T] #2.cloned[usize]"
-    local.set $t.len
-    local.set $t.buffer.capacity
-    local.set $t.buffer.ptr
+    local.set $a.buffer.ptr
+    local.set $a.buffer.capacity
+    local.set $a.len
     ;; 36 |     n := a.len()
     i32.const 1
     local.set $t1
@@ -236,18 +236,20 @@
     call $"impl[T] Drop for Buffer[T].drop[usize]"
     local.set $n
     ;; 37 |     t.push(3)
-    local.get $t.buffer.capacity
-    local.get $t.len
-    i32.le_u
+    local.get $a.buffer.ptr
+    local.set $size
+    local.get $a.buffer.ptr
+    local.get $a.buffer.capacity
+    i32.ge_u
     if
       local.get $t0
       i64.const 0
       i64.store $heap offset=24
       local.get $t0
-      local.get $t.buffer.ptr
+      local.get $a.len
       i32.store $heap offset=32
       local.get $t0
-      local.get $t.buffer.capacity
+      local.get $a.buffer.capacity
       i32.store $heap offset=36
       local.get $t0
       i32.const 32
@@ -258,29 +260,31 @@
       i32.load $heap offset=32
       local.get $t0
       i32.load $heap offset=36
-      local.set $t.buffer.capacity
-      local.set $t.buffer.ptr
+      local.set $a.buffer.ptr
+      local.set $a.len
+      local.get $a.buffer.ptr
+      local.set $a.buffer.capacity
       i32.const 1
       local.set $t1
     end
-    local.get $t.buffer.ptr
-    local.get $t.len
+    local.get $a.len
+    local.get $size
     i32.const 4
     i32.mul
     i32.add
     i32.const 3
     i32.store $heap
-    local.get $t.len
+    local.get $size
     i32.const 1
     i32.add
-    local.set $t.len
+    local.set $a.buffer.ptr
     ;; 35 |     let mut t = a.clone()
     local.get $t1
     if
-      local.get $t.buffer.capacity
+      local.get $a.buffer.capacity
       if
-        local.get $t.buffer.ptr
-        local.get $t.buffer.capacity
+        local.get $a.len
+        local.get $a.buffer.capacity
         i32.const 4
         i32.mul
         call $free_room
@@ -288,19 +292,19 @@
     else
       local.get $t1
       if
-        local.get $t.buffer.capacity
+        local.get $a.buffer.capacity
         if
-          local.get $t.buffer.ptr
-          local.get $t.buffer.capacity
+          local.get $a.len
+          local.get $a.buffer.capacity
           i32.const 4
           i32.mul
           call $free_room
         end
+    ;; 38 |     n + t.len()
       end
     end
-    ;; 38 |     n + t.len()
     local.get $n
-    local.get $t.len
+    local.get $a.buffer.ptr
     i32.add
     ;; 35 |     let mut t = a.clone()
     local.get $t0
@@ -308,41 +312,34 @@
     i32.add
     global.set $stack
   )
-  (func $early_copy (param $a.0 i32) (param $a.1 i32) (result i32) (local $self.0 i32)
-    ;; 28 |     let t = a
+  (func $early_copy (param $a.0 i32) (param $a.1 i32) (result i32) (local $t0 i32)
+    ;; 30 |     t += "x"
     local.get $a.0
     local.get $a.1
-    ;; 30 |     t += "x"
     i32.const 416 ;; &"x"
     i32.const 1
     call $str_append
-    ;; 31 |     n + t.len()
     local.set $a.0
-    local.set $self.0
-    ;; 29 |     n := a.len()
-    local.get $a.1
-    ;; 31 |     n + t.len()
-    local.get $a.0
-    local.get $self.0
+    local.tee $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $self.0
+      local.get $t0
       call $rt:release_ref
     end
+    ;; 31 |     n + t.len()
+    local.get $a.1
+    local.get $a.0
     i32.add
   )
   (func $only_copy (param $a.0 i32) (param $a.1 i32) (result i32)
-    ;; 16 |     let t = a
+    ;; 17 |     t += "x"
     local.get $a.0
     local.get $a.1
-    ;; 17 |     t += "x"
     i32.const 416 ;; &"x"
     i32.const 1
     call $str_append
-    ;; 18 |     t.len()
     local.set $a.0
-    ;; 16 |     let t = a
     local.tee $a.1
     global.get $heap_floor
     i32.ge_u
@@ -350,7 +347,7 @@
       local.get $a.1
       call $rt:release_ref
     end
-    ;; 18 |     t.len()
+    ;; 16 |     let t = a
     local.get $a.0
   )
 )

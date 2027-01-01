@@ -303,10 +303,18 @@ tests:
         (f, [])
 
     it("says what a function's words depend on beside code"):
+        # A function that calls the other one twice, so that it is not moved.
+        twice := fn() -> (Code, List[u32]):
+            let mut f = Code { results: [.I32] }
+            _ := f.block()
+            a := f.add(.Call, .Some(.I32), &[], imm=0)
+            b := f.add(.Call, .Some(.I32), &[], imm=1)
+            _ := f.add(.Return, .None, &[f.add(.Add, .Some(.I32), &[a, b])])
+            (f, [FUNCTION, 1, 0, FUNCTION, 1, 0])
         of := fn(more: usize, choices: u8) -> List[u8]:
-            pair(calls(false), adds(more), choices).answer([ELSE]).unwrap()
+            pair(twice(), adds(more), choices).answer([ELSE]).unwrap()
         # Nothing of a body's code but how it goes to a call of it: in its place for
-        # what it costs, or, from a size on, as the one call of it.
+        # what it costs, or, from a size on, as a call of it.
         small := of(3, 0)
         assert(of(3, 0) == small)
         for more in [4usize, 40]:
@@ -315,6 +323,10 @@ tests:
             assert(other.slice(0, other.len() - 4) == small.slice(0, small.len() - 4))
             assert(other != small)
         assert_equal(of(40, 0), of(41, 0))
+        # Nor of one that is moved to its only call, whatever it costs.
+        moved := fn(more: usize) -> List[u8]:
+            pair(calls(false), adds(more), 0).answer([ELSE]).unwrap()
+        assert_equal(moved(3), moved(40))
         # Code that looks whether it should stop is other code in each function.
         assert(of(3, 1).slice(0, small.len() - 4) != small.slice(0, small.len() - 4))
         # Places of counts go on from one function to the next.

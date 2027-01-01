@@ -53,7 +53,7 @@ states its count. The emitter still reads each read's `ReadMode` and decides
 whether an exit's `Drop` of a local releases anything (`open_exit` in
 `selfhost/src/emit/own.hd`).
 
-The reasons are `crates/hd_driver/src/tir/own/reason.rs`, and the checked build's
+The reasons are `Reason` of `selfhost/src/emit/sym.hd`, and the checked build's
 verifier is `selfhost/src/tir/owned/verify.hd`. Pointer loans are `LoanBegin` and `LoanClose`
 statements the checker places from its lifetime regions: a loan begins right after its
 site (a `Ref`, a `*T` a call lends as `&T` or `&mut T`, or a call whose

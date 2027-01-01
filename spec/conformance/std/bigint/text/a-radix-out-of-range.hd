@@ -1,0 +1,7 @@
+# test: a radix of 37 panics
+# Spec std BigInt: std-bigint.radix.range.
+use std.bigint.n
+
+tests:
+    it("a radix of 37 panics"):
+        _ := 5n.to_radix(37) # panic: explicit-panic

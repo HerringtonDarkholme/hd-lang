@@ -5,7 +5,6 @@
 ##
 ## Cost: O(1) an instruction, and what [`Rt.finish`] says.
 use pkg.emit.code.{ABSOLUTE, Code, new_code}
-use pkg.emit.frame.EXHAUSTED
 use pkg.emit.layout.Leaf
 use pkg.emit.op
 use pkg.emit.op.with
@@ -20,6 +19,9 @@ use pkg.low.stored.closed
 use pkg.low.variant.{class_of, class_ty}
 use pkg.low.wide
 use pkg.low.wasm.{Names, Note, write}
+
+## The panic of a call that finds no room for its frame.
+pub let EXHAUSTED: string = "stack-exhausted: the call stack ran out; check for recursion that never ends"
 
 ## What a function of the runtime is written for.
 @derive(Clone)
@@ -89,7 +91,7 @@ impl Rt:
         let mut b = self.ended()
         if b.program.native && wide.needed(&b.f):
             b.f = wide.run(&b.f, b.reference())
-        slots := b.f.op.contains(&Op.Slot)
+        slots := b.f.has_slot()
         first := b.names.from.len()
         if slots:
             top := b.code.global(.Stack)
@@ -136,6 +138,8 @@ impl Rt:
 
     ## Stops the program for `why` if `on` is not 0.
     pub fn stop_if(&mut self, on: u32, why: string) -> void:
+        if self.whole(on) == .Some(0):
+            return
         let (at, after) = (self.label(), self.label())
         self.branch(on, at, after)
         self.note(self.f.op.len() - 1, SELDOM)

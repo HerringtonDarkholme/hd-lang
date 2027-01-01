@@ -3,11 +3,10 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T < Ord] Heap[T].push[i64]" (func $"impl[T < Ord] Heap[T].push[i64]" (param i32 i64)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
-  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (local $alignment i32) (local $t0 i32)
+  (func $main (local $t0 i32) (local $t1 i64)
     ;; 12 |     let mut heap: Heap[i64] = Heap::new()
     global.get $stack
     global.get $stack_limit
@@ -23,18 +22,11 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 8
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $alignment
+    i32.const 8
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -64,7 +56,13 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $largest
+    call $"impl[T < Ord] Heap[T].pop[i64]"
+    local.set $t1
+    if (result i64)
+      local.get $t1
+    else
+      i64.const 0
+    end
     drop
     ;; 12 |     let mut heap: Heap[i64] = Heap::new()
     local.get $t0
@@ -76,121 +74,89 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T < Ord] Heap[T].pop[i64]" (param $t0 i32) (result i32 i64) (local $t1 i32) (local $t2 i32) (local $t3 i64) (local $t4 i32)
-    block
-      block
+  (func $"impl[T < Ord] Heap[T].pop[i64]" (param $t0 i32) (result i32 i64) (local $t1 i32) (local $t2 i64) (local $t3 i64)
     ;; (no span)
-        local.get $t0
-        i32.load $heap offset=8
-        local.tee $t1
-        i32.eqz
-        br_if 0
-        local.get $t1
-        i32.const 1
-        i32.sub
-        local.set $t2
-        local.get $t0
-        i32.load $heap
-        local.get $t2
-        i32.const 8
-        i32.mul
-        i32.add
-        i64.load $heap
-        local.get $t0
-        local.get $t1
-        i32.const 1
-        i32.sub
-        i32.store $heap offset=8
-        local.set $t3
-        br 1
-      end
-      block
-        i32.const 0
-        i64.const 0
-        return
-      end
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t1
+    i32.eqz
+    if
+      i32.const 0
+      i64.const 0
+      return
     end
+    local.get $t0
+    i32.load $heap
+    local.get $t1
+    i32.const 1
+    i32.sub
+    i32.const 8
+    i32.mul
+    i32.add
+    i64.load $heap
+    local.get $t0
+    local.get $t1
+    i32.const 1
+    i32.sub
+    i32.store $heap offset=8
+    local.set $t2
     local.get $t0
     i32.load $heap offset=8
     i32.eqz
     if
       i32.const 1
-      local.get $t3
+      local.get $t2
       return
     end
     local.get $t0
     i32.load $heap
-    local.set $t1
+    local.tee $t1
     local.get $t0
     i32.load $heap offset=8
-    local.set $t0
-    i32.const 8
-    local.set $t2
-    block
-      block
-        br 1
-      end
-    end
-    i32.const 0
-    if
-      local.get $t2
-      local.get $t4
-      i32.const 8
-      i32.mul
-      call $free_room
-    end
-    i32.const 1
     local.get $t1
     i64.load $heap
-    local.get $t1
-    local.get $t0
-    local.get $t3
+    local.set $t3
+    local.get $t2
     call $"fill_root[i64]"
+    i32.const 1
+    local.get $t3
   )
-  (func $largest (param $heap i32) (result i64) (local $t0 i64)
+  (func $largest (param $heap i32) (result i64) (local $value i64)
     ;; 9 |     heap.pop().unwrap_or(0)
     local.get $heap
     call $"impl[T < Ord] Heap[T].pop[i64]"
-    local.set $t0
-    local.set $heap
-    block
-      local.get $heap
-      i32.eqz
-      br_if 0
-      local.get $t0
-      return
+    local.set $value
+    if (result i64)
+      local.get $value
+    else
+      i64.const 0
     end
-    i64.const 0
   )
   (func $"fill_root[i64]" (param $t2 i32) (param $t1 i32) (param $t4 i64) (local $t3 i32) (local $t0 i32)
     ;; (no span)
     i32.const 1
     local.set $t0
-    block
-      loop
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.get $t1
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $t0
+      i32.const 1
+      i32.add
+      local.get $t1
+      i32.lt_u
+      if
         local.get $t0
         local.get $t2
         local.get $t0
         i32.const 8
         i32.mul
         i32.add
-        local.get $t2
-        local.get $t0
-        i32.const 1
-        i32.add
-        i32.const 8
-        i32.mul
-        i32.add
-        local.set $t0
         i64.load $heap
+        local.get $t2
         local.get $t0
+        i32.const 1
+        i32.add
+        i32.const 8
+        i32.mul
+        i32.add
         i64.load $heap
         i64.lt_s
         i32.add
@@ -207,14 +173,15 @@
         i32.add
         i64.load $heap
         i64.store $heap
+        local.get $t0
+        local.set $t3
         i32.const 2
         local.get $t0
-        local.tee $t3
         i32.mul
         i32.const 1
         i32.add
         local.set $t0
-        br 0
+        br 1
       end
     end
     local.get $t0
@@ -236,11 +203,11 @@
       local.get $t0
       local.set $t3
     end
-    block
-      loop
-        local.get $t3
-        i32.eqz
-        br_if 1
+    local.get $t2
+    local.set $t0
+    loop
+      local.get $t3
+      if
         local.get $t3
         i32.const 1
         i32.sub
@@ -255,26 +222,26 @@
         i64.load $heap
         local.get $t4
         i64.lt_s
-        i32.eqz
-        br_if 1
-        local.get $t2
-        local.get $t3
-        i32.const 8
-        i32.mul
-        i32.add
-        local.get $t2
-        local.get $t1
-        i32.const 8
-        i32.mul
-        i32.add
-        i64.load $heap
-        i64.store $heap
-        local.get $t1
-        local.set $t3
-        br 0
+        if
+          local.get $t2
+          local.get $t3
+          i32.const 8
+          i32.mul
+          i32.add
+          local.get $t2
+          local.get $t1
+          i32.const 8
+          i32.mul
+          i32.add
+          i64.load $heap
+          i64.store $heap
+          local.get $t1
+          local.set $t3
+          br 2
+        end
       end
     end
-    local.get $t2
+    local.get $t0
     local.get $t3
     i32.const 8
     i32.mul

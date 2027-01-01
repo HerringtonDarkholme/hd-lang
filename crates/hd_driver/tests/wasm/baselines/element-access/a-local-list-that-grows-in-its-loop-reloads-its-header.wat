@@ -3,22 +3,21 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $grow (param $n i32) (result i64) (local $alignment i32) (local $xs.buffer.ptr i32) (local $xs.len i32) (local $t2 i32) (local $t1 i32) (local $sum i64) (local $t0 i32) (local $value'1 i32) (local $value'2 i64)
+  (func $grow (param $n i32) (result i64) (local $t2 i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity'2 i32) (local $xs.len i32) (local $t0 i32) (local $t1 i32) (local $xs.buffer.capacity'1 i32) (local $sum i64) (local $value i64)
     ;; ...
     ;; 12 |     for i in 0..n:
-    block
-      loop
+    loop
+      local.get $t0
+      local.get $n
+      i32.lt_u
+      if
         local.get $t0
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $value'1
+        local.tee $xs.buffer.capacity'1
         i32.const 1
         i32.add
         local.set $t0
     ;; 13 |         sum += xs[i]
-        local.get $value'1
+        local.get $xs.buffer.capacity'1
         local.get $xs.len
         i32.ge_u
         if
@@ -27,7 +26,7 @@
         end
         local.get $sum
         local.get $xs.buffer.ptr
-        local.get $value'1
+        local.get $xs.buffer.capacity'1
         i32.const 8
         i32.mul
         i32.add
@@ -35,28 +34,30 @@
         i64.add
         local.tee $sum
     ;; 14 |         xs.push(sum)
-        local.set $value'2
-        local.get $alignment
+        local.set $value
         local.get $xs.len
-        i32.le_u
+        local.get $xs.buffer.capacity'2
+        i32.ge_u
         if
           local.get $t1
           local.get $xs.buffer.ptr
-          i32.store $heap offset=16
+          i32.store $heap offset=24
           local.get $t1
-          local.get $alignment
-          i32.store $heap offset=20
+          local.get $xs.buffer.capacity'2
+          i32.store $heap offset=28
           local.get $t1
-          i32.const 16
+          i32.const 24
           i32.add
           i32.const 0
           call_indirect $table0 (param i32)
           local.get $t1
-          i32.load $heap offset=16
+          i32.load $heap offset=24
           local.get $t1
-          i32.load $heap offset=20
-          local.set $alignment
+          i32.load $heap offset=28
+          local.set $xs.buffer.capacity'1
           local.set $xs.buffer.ptr
+          local.get $xs.buffer.capacity'1
+          local.set $xs.buffer.capacity'2
           i32.const 1
           local.set $t2
         end
@@ -65,14 +66,14 @@
         i32.const 8
         i32.mul
         i32.add
-        local.get $value'2
+        local.get $value
         i64.store $heap
         local.get $xs.len
         i32.const 1
         i32.add
         local.set $xs.len
     ;; 12 |     for i in 0..n:
-        br 0
+        br 1
       end
     end
     ;; ...

@@ -1,0 +1,25 @@
+# @dump: own stdout
+# @build: native
+# A pointer that a closure makes, and that a closure in it captures, counts its
+# loans in the frame of the first one. The function around both has no such count:
+# a count that started there left the closure's at address 0.
+struct Names:
+    all: List[string]
+
+impl Names:
+    fn add(&mut self, name: string) -> usize:
+        self.all.push(name)
+        self.all.len()
+
+fn with(run: fn(*mut Names) -> usize) -> usize:
+    run(box(Names { all: [] }))
+
+pub fn main() -> void $ Console:
+    several := fn(more: List[string]):
+        with(fn(p: *mut Names):
+            let mut names = p
+            let mut add = fn(name: string) -> usize: names.add(name)
+            first := names.add("T")
+            first + [for name in &more => add(*name)].len()
+        )
+    println("${several([])} ${several(["a", "b"])}")

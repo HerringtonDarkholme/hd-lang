@@ -27,10 +27,10 @@
   )
   (func $list_append (param $xs i32) (param $i i32)
     ;; 14 |     xs[i] += "!"
-    local.get $i
     local.get $xs
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic'1
       unreachable
@@ -55,7 +55,7 @@
     local.get $i
     i32.store $heap offset=4
   )
-  (func $map_add (param $m i32) (param $t1 i32) (param $t2 i32) (local $t0 i32)
+  (func $map_add (param $m i32) (param $k.0 i32) (param $k.1 i32) (local $t0 i32)
     ;; 11 |     m[&k] += 1
     global.get $stack
     global.get $stack_limit
@@ -75,10 +75,10 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $k.0
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $k.1
     i32.store $heap offset=12
     local.get $m
     local.get $t0
@@ -86,20 +86,20 @@
     i32.add
     call $"impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, i64]"
     local.tee $m
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $rt:release_ref
-    end
     local.get $m
     i64.load $heap
     i64.const 1
     i64.add
     i64.store $heap
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $m
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $m
+      call $rt:release_ref
+    end
     local.get $t0
     i32.const 16
     i32.add

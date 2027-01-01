@@ -1,0 +1,53 @@
+# @dump: stdout
+# @build: std checked | std release checked
+# A value with no fields has no bytes, and its hook runs once all the same: of a
+# value that is never bound, of a local, of a field, and of one that a call takes.
+use std.meta.inline
+use std.rt.Drop
+
+let gone: usize = 0
+
+struct Empty: pass
+
+impl !Copy for Empty
+
+impl Drop for Empty:
+    fn drop(&mut self) -> void:
+        gone = gone + 1
+
+struct Holder:
+    n: usize
+    empty: Empty
+
+impl !Copy for Holder
+
+fn identity[T](value: T) -> T:
+    value
+
+@inline(.Never)
+fn unbound() -> void:
+    _ := identity(Empty {})
+
+@inline(.Never)
+fn bound() -> usize:
+    _here := Empty {}
+    gone
+
+@inline(.Never)
+fn held(n: usize) -> usize:
+    h := Holder { n, empty: Empty {} }
+    h.n
+
+@inline(.Never)
+fn take(_e: Empty) -> void:
+    pass
+
+pub fn main() -> void $ Console:
+    unbound()
+    println("unbound ${gone}")
+    _ := bound()
+    println("bound ${gone}")
+    _ := held(3)
+    println("held ${gone}")
+    take(Empty {})
+    println("taken ${gone}")

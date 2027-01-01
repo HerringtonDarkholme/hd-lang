@@ -11,7 +11,7 @@ interfaces and does not reach around them:
 
 | Interface | From | What the back half gets |
 | --- | --- | --- |
-| TIR per body (docs/compiler/tir.md §4.13.11) | the checker (`selfhost/src/check`) through `hd_driver::tir` | the one typed IR: desugared, generic bodies with explicit coercions, dispatch, decision trees, cleanup scopes, suspension and hook points; read from the `check` entry |
+| TIR per body (docs/compiler/tir.md §4.13.11) | the checker (`selfhost/src/check`) | the one typed IR: desugared, generic bodies with explicit coercions, dispatch, decision trees, cleanup scopes, suspension and hook points; read from the `check` entry |
 | the module's check result | the checker | init summary, fact records, diagnostics; whether the module has errors |
 | unit interfaces (docs/compiler/resolution.md §4.10) | `selfhost/src/resolve/iface.hd` | signatures, impl tables, templates and hidden items, default and fact expressions, per-item hashes |
 | types and rows | `selfhost/src/types` | the intern pool of each stage |
@@ -20,7 +20,7 @@ interfaces and does not reach around them:
 | test plan | `hd_driver` | test programs and their statically registered cases |
 | cache | `hd_cache` | `CacheStore`, the key rules of crates/hd_cache/DESIGN.md §5.3, entry framing, eviction; the back half writes `link` and, in a dev build, `owned` for std bodies, package bodies and generic instances |
 | threads | `hd_driver::sched` | `par_map`, the batched maps of a task |
-| diagnostics | `hd_base::diag` | the `Diagnostic` record for the back half's own errors, such as instantiation depth |
+| diagnostics | `selfhost/src/resolve/diag.hd` | the `Diag` record for the back half's own errors, such as instantiation depth |
 | determinism | | content order, local counters, no IDs in output or keys |
 
 ## 11. Back-Half Overview
@@ -336,7 +336,7 @@ separate from the profile:
 - The **profile** is observable: checked (debug, test) or wrapping
   (release). It decides overflow and shift checks and the debug-only
   checks ([`cli.profile.test`](../../spec/cli/command-line.md#r-cli.profile.test)).
-- The driver takes the profile as a build input (`Packages::build_profile`,
+- The driver takes the profile as a build input (`F_RELEASE_PROFILE`,
   checked for every goal but a program), and the emitter reads it through
   `ProgramEnv::build_profile`. `prog_key` holds it, so a
   debug and a release build never share code.
@@ -518,7 +518,7 @@ cache lookup. When collection selects it, it maps the intrinsic key plus
 the substituted self and trait arguments to the compiler-generated body
 and continues the same worklist from that body. A body-less method that
 has no registered intrinsic mapping is an internal error
-(`NotImplemented::bug`); it must not silently disappear from the reachable program. A body-less
+(`bug` of `selfhost/src/driver/done.hd`); it must not silently disappear from the reachable program. A body-less
 inherent method of std, such as `f64.sqrt`, collects no instance: its
 call target is the built-in lowering at the impl's self type, which the
 backend emits inline, and the backend reports any self type and method it
@@ -1170,7 +1170,7 @@ The checked/wrapping choice is selected by the build profile for the
 operator forms (`types.arith.checked` vs `types.arith.release`): each
 operation of an elaborated body states it, or that a proof made the check
 needless, with the panics it tests for (docs/compiler/tir.md, invariant 19),
-and `selfhost/src/emit/arith.hd` only picks the instructions. It is selected
+and `selfhost/src/low/lower.hd` only picks the instructions. It is selected
 by the method name for the explicit `checked_*`/`wrapping_*`/
 `saturating_*` forms (identical in every build,
 `types.arith.always`). Cache entries are per profile: debug-checked
@@ -1253,7 +1253,7 @@ fields; method bodies are shared with the direct-call instances.
 The spec has three profiles: debug (checked), release (wrapping) and
 test (always checked), and a separate, unobservable pipeline choice (dev
 or optimized). The driver takes the profile as a build input
-(`Packages::build_profile`) and the pipeline as a target and level
+(`F_RELEASE_PROFILE`) and the pipeline as a target and level
 (docs/compiler/optimizer.md §5); `hd test --release` stays checked and only
 switches pipelines. The profile joins `prog_key`, and the
 pipeline hash joins every key, so debug, release and test entries, and

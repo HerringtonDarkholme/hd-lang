@@ -5,7 +5,6 @@
 ## init of `n` constants, whose stores all go but one.
 use std.collections.Set
 
-use pkg.emit.decide
 use pkg.emit.drive.{block_on_of, closed_before}
 use pkg.emit.emitter.{Em, em_of_body}
 use pkg.emit.request.{Call, CallKind, Inst, Target}
@@ -14,7 +13,7 @@ use pkg.memory.borrows.Convention
 use pkg.memory.lent.Links
 use pkg.memory.passes
 use pkg.program.cost.{Lowered, ONE, Size, Sizes}
-use pkg.tir.body.{Body, CAP_COPY, Callee, ELABORATED, KIND_FN, Place, READ_MOVE}
+use pkg.tir.body.{Body, CAP_COPY, Callee, ELABORATED, KIND_FN, L_PARAM, Place, READ_COPY, READ_MOVE}
 use pkg.tir.init_values.{stored, without}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag
@@ -49,27 +48,35 @@ fn drives(n: usize) -> Body:
             _ := t.call(&Callee.Item(2, EMPTY_LIST), &[cold], &.None, VOID, NONE)
     )
 
-# `n` stores of one literal of `16 * n` bytes.
+# `n` stores of one literal of `16 * n` bytes, and a read of the last.
 fn texts(n: usize) -> Body:
     body(fn(t):
         l := t.local(u32(STRING), NONE, 0, NONE)
         text := t.const_str("0123456789abcdef".repeat(n))
         for _ in 0..n:
             t.set(l, text, NONE)
+        v := t.get(l, READ_MOVE, u32(STRING), NONE)
+        at := t.place(&Place { root: .Value(v), proj: [] })
+        _ := t.emit(tag.DROP, at, NONE, VOID, NONE)
     )
 
-# A switch of `n` cases with gaps.
+# A switch of `n` cases with gaps on a parameter, each of which gives its own number.
 fn cases(n: usize) -> Body:
-    body(fn(t):
-        arm := t.close_block(t.open_block(), NONE, VOID, NONE)
-        let mut words = [for k in 0..2 * n => if k % 2 == 0:
-            t.const_value(u32(I32), u64(3 * k + 1))
-        else:
-            arm]
-        words.push(arm)
-        value := t.const_value(u32(I32), 5)
-        _ := t.emit(tag.SWITCH_INT, value, t.record(&words), VOID, NONE)
-    )
+    let mut t = builder(0, KIND_FN)
+    block := t.open_block()
+    number := u32(I32)
+    value := t.get(t.local(number, NONE, L_PARAM, NONE), READ_COPY, number, NONE)
+    let mut words: List[u32] = []
+    for k in 0..n + 1:
+        arm := t.open_block()
+        made := t.const_value(number, u64(k * k))
+        if k < n:
+            words.push(t.const_value(number, u64(6 * k + 1)))
+        words.push(t.close_block(arm, made, number, NONE))
+    made := t.emit(tag.SWITCH_INT, value, t.record(&words), number, NONE)
+    t.body.sub_root[0] = t.close_block(block, made, number, NONE)
+    t.body.phase = ELABORATED
+    t.body
 
 # A block that `n` breaks leave.
 fn breaks(n: usize) -> Body:
@@ -137,7 +144,8 @@ impl Sizes for Plain:
 
 # The code of the whole body.
 fn emitted(em: &mut Em) -> Result[usize, string]:
-    main := em.instance(Inst::of_body("main", 0, VOID), .None)?.main
+    gives := em.b.ty[usize(em.b.sub_root[0])]
+    main := em.instance(Inst::of_body("main", 0, gives), .None)?.main
     .Ok(
         match &main.packed:
             .Some(code) => code.bytes().len()
@@ -158,15 +166,6 @@ fn driven(em: &mut Em) -> usize:
             .Some(on) => found += 1 + closed_before(em, calls[2 * k], on).len()
             .None => pass
     found
-
-# Each case of `em`'s one switch, as the work list asks for them.
-fn compared(em: &mut Em, n: usize) -> Result[usize, string]:
-    let .Some(at) = em.b.tags.position(fn(t): *t == tag.SWITCH_INT) else:
-        return .Err("no switch")
-    for k in 0..=n:
-        decide.case(em, u32(at), u32(k))?
-        em.work = []
-    .Ok(em.code.f.body.len())
 
 fn priced(b: &Body) -> usize:
     costs := Lowered { sizes: Plain {} }
@@ -210,6 +209,5 @@ pub fn run(shape: string, n: usize, on: bool) -> Result[usize, string]:
         return .Ok(em.b.len())
     match shape:
         "drives" => .Ok(driven(&mut em))
-        "cases" => compared(&mut em, n)
         "breaks" => .Ok(priced(&*em.b))
         _ => emitted(&mut em)

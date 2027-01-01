@@ -3,39 +3,28 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:panic_str" (func $rt:panic_str (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $show (param $p.n i64) (param $p.name.0 i32) (param $p.name.1 i32) (result i32 i32)
     ;; 21 |     p.name
     local.get $p.name.0
     local.get $p.name.1
   )
-  (func $init.init (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i64) (local $t1 i32) (local $t0 i32)
-    block
+  (func $init.init (param $provider0 i32) (param $provider0.vtable i32)
     ;; 29 | println(scoped(Photo { n: 1, name: "a" }))
-      i64.const 1
-      i32.const 451 ;; &"a"
-      i32.const 1
-      local.set $t0
-      local.set $t1
-      local.set $t2
-      local.get $t2
-      local.get $t1
-      local.get $t0
-      call $scoped
-      local.set $t0
-      local.set $t1
-      local.get $t1
-      local.get $t0
-      local.get $provider0
-      local.get $provider0.vtable
-      call $"println[string]"
-    end
+    i64.const 1
+    i32.const 451 ;; &"a"
+    i32.const 1
+    call $scoped
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[string]"
   )
-  (func $scoped (param $t1 i64) (param $t2 i32) (param $t3 i32) (result i32 i32) (local $photo i32) (local $t0 i32)
+  (func $scoped (param $photo.n i64) (param $photo.name.0 i32) (param $photo.name.1 i32) (result i32 i32) (local $t0 i32)
     ;; 25 |     require("positive"):
     global.get $stack
     global.get $stack_limit
@@ -55,89 +44,73 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $photo.n
+    i64.store $heap offset=16
+    local.get $t0
+    local.get $photo.name.0
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $photo.name.1
+    i32.store $heap offset=12
+    ;; 26 |         photo.n > 0
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $photo
-    local.get $t1
-    i64.store $heap offset=8
-    local.get $photo
-    local.get $t2
-    i32.store $heap
-    local.get $photo
-    local.get $t3
-    i32.store $heap offset=4
-    block
-    ;; 26 |         photo.n > 0
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=24
-      local.get $t0
-      i32.const 32
-      i32.add
-      local.tee $t2
-      i32.const 2
-      i32.store $heap
-      local.get $t2
-      local.get $photo
-      i32.store $heap offset=4
+    i32.store $heap offset=36
     ;; 25 |     require("positive"):
-      i32.const 452 ;; &"positive"
-      i32.const 8
-      local.get $t2
-      call $"require[fn() -> bool]"
+    i32.const 452 ;; &"positive"
+    i32.const 8
+    local.get $t0
+    i32.const 32
+    i32.add
+    call $"require[fn() -> bool]"
     ;; 27 |     show(photo)
-      local.get $photo
-      i64.load $heap offset=8
-      local.get $photo
-      i32.load $heap
-      local.get $photo
-      i32.load $heap offset=4
-      local.set $t2
-      local.set $t3
-      local.get $photo
-      i64.const 0
-      i64.store $heap offset=8
-      local.get $photo
-      i32.const 0
-      i32.store $heap
-      local.get $photo
-      i32.const 0
-      i32.store $heap offset=4
-      local.get $photo
-      if
-        local.get $photo
-        i64.load $heap offset=8
-        local.set $t1
-        local.get $photo
-        i32.load $heap
-        local.get $photo
-        i32.load $heap offset=4
-        local.set $photo
-        call $rt:release_ref
-      end
-      i32.const 0
-      local.set $photo
-      local.get $t3
-      local.get $t2
-      call $show
-      local.set $t2
-    ;; 25 |     require("positive"):
-      local.get $photo
-      if
-        local.get $photo
-        i64.load $heap offset=8
-        local.set $t1
-        local.get $photo
-        i32.load $heap
-        local.get $photo
-        i32.load $heap offset=4
-        local.set $t3
-        call $rt:release_ref
-      end
-      local.set $t3
+    local.get $t0
+    i64.load $heap offset=16
+    local.set $photo.n
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $photo.name.0
+    local.get $t0
+    i32.load $heap offset=12
+    local.set $photo.name.1
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=16
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    i32.const 1
+    if
+      local.get $t0
+      i32.load $heap offset=8
+      call $rt:release_ref
     end
-    local.get $t3
-    local.get $t2
+    local.get $photo.n
+    local.get $photo.name.0
+    local.get $photo.name.1
+    call $show
+    local.set $photo.name.0
+    local.set $photo.name.1
+    ;; 25 |     require("positive"):
+    i32.const 0
+    if
+      local.get $t0
+      i32.load $heap offset=8
+      call $rt:release_ref
+    end
+    local.get $photo.name.1
+    local.get $photo.name.0
     local.get $t0
     i32.const 40
     i32.add
@@ -155,8 +128,7 @@
     ;; 18 |         panic(message)
       local.get $message.0
       local.get $message.1
-      i32.const 0
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic_str
       unreachable
     ;; 17 |     if !condition():
     end

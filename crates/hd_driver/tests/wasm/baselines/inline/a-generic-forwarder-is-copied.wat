@@ -2,17 +2,17 @@
 == @build: dev
 (module
   (import "fixture" "forward[&Tally]" (func $"forward[&Tally]" (param i32 i32) (result i64)))
-  (func $use_generic (param $state i32) (result i64) (local $t0 i64) (local $tally i32)
+  (func $use_generic (param $tally i32) (result i64) (local $t0 i32) (local $t1 i64)
     ;; ...
-    block
-      ;; ...
     ;; 29 |     forward(&tally, &mut state)
-      local.get $tally
-      local.get $state
-      call $"forward[&Tally]"
-      local.set $t0
-      ;; ...
-    end
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $t0
+    i32.const 24
+    i32.add
+    call $"forward[&Tally]"
+    local.set $t1
     ;; ...
   )
 )
@@ -24,13 +24,11 @@
     local.get $tally
     i64.load $heap
     local.set $t0
-    block
-      loop
-        local.get $i
-        local.get $t0
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $t0
+      i64.lt_s
+      if
         local.get $state
         local.get $i
         i64.add
@@ -39,9 +37,9 @@
         i64.const 1
         i64.add
         local.set $i
-        br 0
+        br 1
       end
     end
-    local.get $state
+    ;; ...
   )
 )

@@ -1,36 +1,53 @@
-## What `hd test` asks of the compiler, which is still in Rust
-## (`crates/hd_command/src/test_cmd.rs`). Each is a job as
-## [`pkg.command.compile`] has them:
-##
-## | kind | holds | answer |
-## | --- | --- | --- |
-## | `hd` | | the path of the program `hd` |
-## | `test programs` | a package, and how to build what of it ([`put_asked`]) | what each program is ([`Made`]) |
-## | `test keep` | where to keep the programs that were built | nothing |
-## | `test kept` | the same as `test programs`, and where an earlier run kept them | whether they are there |
-## | `test frames` | a test program's number | the sections of the program's [`LineTable`], or why it has none |
-## | `test source` | a listed path | the file as the run compiled it, and where it is |
-##
-## The compiler holds the package that `test programs` built last, or that `test
-## kept` took: the jobs after it are for its programs.
-## [`pkg.command.test_plan`] makes the plan of them, and
-## [`pkg.command.test_run`] runs its cases.
+## What `hd test` asks of the host and compiler (`crates/hd_command/src/test_cmd.rs`,
+## `crates/hd_command/src/asked.rs`). One `"driver"` job says
+## what the test programs are (`CMD_TEST_PROGRAMS`), and one builds each
+## (`CMD_TEST_PROGRAM`). Rust keeps their modules, and makes a line table when a
+## panic needs it.
 ##
 ## Cost: a job's bytes and its answer's, once each way.
 use pkg.command.basis.{Basis, Place, put_place}
-use pkg.command.compile.{Builds, as_written, asked, fault_of, job, put_engine, put_text, read_said}
+use pkg.command.compile.{
+    Builds,
+    DriverProgram,
+    as_written,
+    asked,
+    driver_one,
+    fault_of,
+    job,
+    put_text,
+    read_said,
+}
 use pkg.command.denied.Needs
 use pkg.command.doc_tests.{Doc, DocLine, Read, put_reads, read_reads}
 use pkg.command.engine.Engine
 use pkg.command.loaded.Package
 use pkg.deps.sources.Sources
-use pkg.diag.record.{Report, read_reports, write_reports}
 use pkg.diag.line_table.{LineTable, line_table}
-use pkg.host_abi.sections.{Section, read_section}
+use pkg.diag.record.{Report, read_reports, write_reports}
+use pkg.driver.request.{
+    CHUNK_PAGE,
+    CHUNK_RELINK,
+    CMD_TEST_PROGRAM,
+    CMD_TEST_PROGRAMS,
+    CmdReq,
+    F_APPEND_STD,
+    F_COMPUTE_CLASSES,
+    F_HAS_GRANTS,
+    F_NATIVE_TARGET,
+    F_OPTIMIZED,
+    F_WANTS_POSITIONS,
+    REQ_GOAL_TESTS,
+    SINK_RAW,
+    SINK_TEST_PUSH,
+}
+use pkg.hash.stable.ZERO
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
+use pkg.host_abi.sections.{Section, read_section}
+use pkg.modules.paths.module_path
 use pkg.project.manifest.Grant
 use pkg.types.wire.{Reader, Writer, reader, writer}
+use std.collections.Set
 
 ## What a command line names, and how its test programs are built.
 @derive(Clone)
@@ -49,9 +66,7 @@ pub struct Selection:
 
 ## A package that the command tests.
 pub struct Unit:
-    ## Its program, as the compiler numbered it, which has that number until
-    ## the next one is built.
-    pub number: u64
+    pub driver: DriverProgram = DriverProgram {}
     ## None when nothing is kept of it.
     pub basis: Basis? = .None
     pub root: string
@@ -271,51 +286,179 @@ pub fn put_texts(w: &mut Writer, texts: &List[string]) -> void:
 pub fn hd!() -> Result[string, string] $ Launcher:
     asked!(job("hd"), fn(r): r.str())
 
-## Writes a build of `unit`, as `selection` says. `wanted` is what
-## [`put_wanted`] wrote.
-fn put_asked(w: &mut Writer, unit: &Unit, selection: &Selection, wanted: &List[u8]) -> void:
-    w.u64(unit.number)
-    w.str(unit.root)
-    put_text(w, unit.file)
-    put_text(w, selection.filter)
-    put_flag(w, selection.only.is_some())
-    for files in selection.only.as_ref():
-        put_texts(w, files)
-    put_flag(w, selection.link)
-    put_engine(w, selection.engine)
-    put_flag(w, selection.release)
-    # Only V8 does work per defined function in each case's instance, which a
-    # chunk of a program saves (docs/compiler/engines-and-test-runner.md §19.1).
-    # The native engine's instances cost the same in a program of any size, so there a
-    # chunk would only collect, link and compile the shared code again.
-    put_flag(w, selection.engine == .Node)
-    w.blob(wanted)
-
-## Has the compiler take the programs that an earlier run kept at `place`, which
-## it built as [`put_asked`] says; says whether they are there.
-pub fn taken!(
-    unit: &Unit,
-    selection: &Selection,
-    wanted: &List[u8],
-    place: &Place,
-) -> Result[bool, string] $ Launcher:
+## Has the host take the test programs that an earlier run kept at `place`;
+## says whether they are there.
+pub fn taken!(unit: &Unit, place: &Place) -> Result[bool, string] $ Launcher:
     let mut w = job("test kept")
-    put_asked(&mut w, unit, selection, wanted)
+    w.str(unit.root)
+    set_ids := unit.driver.set_ids()
+    w.len(set_ids.len())
+    for sid in &set_ids:
+        w.u64(*sid)
     put_place(&mut w, place)
     asked!(w, flag)
 
-## Builds the programs that [`put_asked`] says, whose cases run next.
+struct TestSpec:
+    file: string?
+    keep: List[string]
+    module: string?
+    here: bool
+
+fn discover_specs!(unit: &Unit, wanted: &Wanted) -> Result[List[TestSpec], string] $ Launcher:
+    dp := &unit.driver
+    doc_overlays := [for d in &wanted.docs => (d.path, d.text.to_utf8())]
+    let (sets, mut req) = dp.files_req(CMD_TEST_PROGRAMS, &wanted.without, &doc_overlays)
+    req.test_file = unit.file
+    req.docs = [for d in &wanted.docs => d.path]
+    files := [for (file, _) in &req.packages[0].files => file]
+    found := driver_one!(SINK_RAW, &[], false, &sets, &req, fn(r):
+        let specs: List[TestSpec?] = [for _ in 0..r.count() => read_spec(r, &files)]
+        specs.into_iter().collect::[List[TestSpec]?]()
+    )?
+    for specs in found.ok().flatten():
+        if !specs.is_empty():
+            return .Ok(specs)
+    let mut all_files = [for (p, _) in &dp.root_files if !wanted.without.contains(&p) => p]
+    for d in &wanted.docs:
+        all_files.push(d.path)
+    .Ok([TestSpec { file: .None, keep: all_files, module: .None, here: false }])
+
+# None when it names a file that is not among `files`.
+fn read_spec(r: &mut Reader, files: &List[string]) -> TestSpec?:
+    own := r.u32()
+    kept := [for _ in 0..r.count() => files.get(usize(r.u32()))]
+    named := flag(r)
+    module := r.str()
+    here := flag(r)
+    file := if own == 0xFFFF_FFFF: Option.None else: .Some(files.get(usize(own))?)
+    keep := kept.into_iter().collect::[List[string]?]()?
+    .Some(TestSpec { file, keep, module: if named: .Some(module) else: .None, here })
+
+## The modules whose cases `spec` has, none for every module's: its own, or
+## those of the chosen files that are no program of their own.
+fn modules_of(selection: &Selection, spec: &TestSpec, package: string) -> List[string]?:
+    let .Some(only) = &selection.only else:
+        return spec.module.map(fn(m): [m])
+    let keep: Set[string] = match spec.file:
+        .Some(file) => [file].into_iter().collect()
+        .None => spec.keep.iter().copied().collect()
+    .Some([for file in only if keep.contains(file) => module_path(package, *file)])
+
+## Builds the test programs of `unit` that hold what is selected.
+##
+## Cost: one job for what the programs are, and one for each.
 pub fn make!(
     unit: &Unit,
     selection: &Selection,
-    wanted: &List[u8],
+    wanted: &Wanted,
 ) -> Result[Made, string] $ Launcher:
-    let mut w = job("test programs")
-    put_asked(&mut w, unit, selection, wanted)
-    asked!(w, fn(r):
-        files := [for _ in 0..r.count() => hashed(r)]
-        Made { files, programs: [for _ in 0..r.count() => compiled(r)] }
-    )
+    dp := &unit.driver
+    all_specs := discover_specs!(unit, wanted)?
+    let mut selected: List[(TestSpec, List[string]?)] = []
+    for spec in all_specs:
+        modules := modules_of(selection, &spec, dp.pkg_name)
+        if modules.as_ref().is_none_or(fn(ms): !ms.is_empty()):
+            selected.push((spec, modules))
+    if selection.link:
+        let mut bw = job("test begin")
+        bw.str(unit.root)
+        set_ids := dp.set_ids()
+        bw.len(set_ids.len())
+        for sid in &set_ids:
+            bw.u64(*sid)
+        asked!(bw, fn(_r): ())?
+
+    let mut made_files: List[(string, Hash128)] = []
+    let mut file_places: Map[string, usize] = {}
+    let mut programs: List[Compiled] = []
+    nat := selection.engine == .Native
+    features := [nat, nat, nat]
+    # Only V8 does work per defined function in each case's instance, which a
+    # chunk of a program saves (docs/compiler/engines-and-test-runner.md §19.1).
+    let chunks: (u64, u64)? = if selection.engine == .Node:
+        .Some((CHUNK_PAGE, CHUNK_RELINK))
+    else:
+        .None
+    let mut base_flags = dp.base_flags(false) | F_WANTS_POSITIONS | F_COMPUTE_CLASSES | F_APPEND_STD
+    if !dp.single_file:
+        base_flags |= F_HAS_GRANTS
+    if nat:
+        base_flags |= F_NATIVE_TARGET
+    if selection.release:
+        base_flags |= F_OPTIMIZED
+
+    for (spec, modules) in &selected:
+        let keep_set: Set[string] = spec.keep.iter().copied().collect()
+        without := [for (f, _) in &dp.root_files if !keep_set.contains(&f) => f]
+        overlays := [for d in &wanted.docs if keep_set.contains(&d.path) => (
+            d.path,
+            d.text.to_utf8(),
+        )]
+        partial := (
+            !wanted.without.is_empty()
+            || !without.is_empty()
+            || overlays.len() < wanted.docs.len()
+        )
+        sets := dp.set_refs(false, partial, &without, &overlays, true, !dp.single_file)
+        pkgs := dp.pkgs_wire(false, partial, &without, &overlays)
+        req := CmdReq {
+            mode: CMD_TEST_PROGRAM,
+            package: dp.pkg_name,
+            goal_kind: REQ_GOAL_TESTS,
+            test_modules: modules.clone(),
+            test_filter: selection.filter,
+            test_link: selection.link,
+            flags: base_flags,
+            max_workers: 0,
+            features_native: features.clone(),
+            packages: pkgs,
+            test_chunks: chunks,
+            grants: dp.grants(),
+            source_dir: dp.source_dir,
+            test_file: spec.file,
+        }
+        let mut sm = writer()
+        put_flag(&mut sm, selection.link)
+        put_flag(&mut sm, spec.here)
+        sm.str(spec.file.unwrap_or(""))
+        found := driver_one!(SINK_TEST_PUSH, &sm.bytes, false, &sets, &req, read_compiled)?
+        let (raw_files, compiled) = match found:
+            .Ok(found) => found
+            .Err(reports) =>
+                ([], Compiled { reports, toolchain: ZERO, pipeline: ZERO, modules: [nothing()] })
+        let mut mapped: List[usize] = []
+        for (file, hash) in raw_files:
+            at := *file_places.get_or_insert(file, made_files.len())
+            if at == made_files.len():
+                made_files.push((file, hash))
+            mapped.push(at)
+        programs.push(Compiled { ...compiled, file: spec.file, files: mapped })
+    .Ok(Made { files: made_files, programs })
+
+# A program, and its files with the hash of each (`put_compiled` of
+# [`pkg.driver.cmd`]).
+fn read_compiled(r: &mut Reader) -> (List[(string, Hash128)], Compiled):
+    reports := read_reports(r)
+    toolchain := r.hash()
+    pipeline := r.hash()
+    files := [for _ in 0..r.count() => hashed(r)]
+    uses := [for _ in 0..r.count() => places(r)]
+    cases := [for _ in 0..r.count() => planned_case(r)]
+    needs := [for _ in 0..r.count() => named_needs(r)]
+    modules := [for _ in 0..r.count() => module(r)]
+    (files, Compiled { reports, toolchain, pipeline, uses, cases, needs, modules })
+
+fn planned_case(r: &mut Reader) -> Case:
+    Case {
+        program: usize(r.u32()),
+        file: r.str(),
+        name: r.str(),
+        kind: r.str(),
+        line: r.u32(),
+        ignore: text(r),
+        expect_panic: text(r),
+        exports: numbers(r),
+    }
 
 fn hashed(r: &mut Reader) -> (string, Hash128):
     file := r.str()
@@ -393,22 +536,13 @@ fn doc_line(r: &mut Reader) -> DocLine:
 fn places(r: &mut Reader) -> List[usize]:
     [for _ in 0..r.count() => usize(r.u32())]
 
-fn compiled(r: &mut Reader) -> Compiled:
-    file := text(r)
-    reports := read_reports(r)
-    toolchain := r.hash()
-    pipeline := r.hash()
-    files := places(r)
-    uses := [for _ in 0..r.count() => places(r)]
-    cases := [for _ in 0..r.count() => case(r)]
-    needs := [for _ in 0..r.count() => named_needs(r)]
-    modules := [for _ in 0..r.count() => module(r)]
-    Compiled { file, reports, toolchain, pipeline, files, uses, cases, needs, modules }
+fn nothing() -> Program:
+    Program { name: "" }
 
 ## What a module needs of the program that starts it; nothing of one that only
 ## has unit tests, which have no host.
 fn module(r: &mut Reader) -> Program:
-    let mut program = Program { name: "" }
+    let mut program = nothing()
     if flag(r):
         match read_said(r):
             .Ok(said) =>
@@ -457,7 +591,7 @@ fn put_program(w: &mut Writer, program: &Program) -> void:
         w.str(need)
         w.str(file)
 
-pub fn put_case(w: &mut Writer, case: &Case) -> void:
+fn put_case(w: &mut Writer, case: &Case) -> void:
     w.u32(u32(case.program))
     for text in [case.file, case.name, case.kind]:
         w.str(text)
@@ -552,14 +686,4 @@ pub fn table!(program: usize) -> Result[Result[LineTable, string], string] $ Lau
             .None =>
                 let sections: List[Section] = [for _ in 0..r.count() => read_section(r)]
                 line_table(&sections)
-    )
-
-## The source file listed as `path` as the run compiled it, if there is one,
-## and its path on disk.
-pub fn source!(path: string) -> Result[(string?, string), string] $ Launcher:
-    let mut w = job("test source")
-    w.str(path)
-    asked!(w, fn(r):
-        text := text(r)
-        (text, r.str())
     )

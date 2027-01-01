@@ -291,6 +291,8 @@ fn encode(answered: &Answered, out: &mut Encoder<'_>) -> HostResult<()> {
 
 #[cfg(test)]
 mod tests {
+    use hd_testkit::stages::Wanted;
+
     use super::*;
 
     /// The lock files that the engine gives a program: what
@@ -299,61 +301,22 @@ mod tests {
     fn a_program_locks_files() -> Result<(), String> {
         let root = std::env::temp_dir();
         let dir = hd_testkit::Scratch::new(&root.to_string_lossy(), "hd-launcher-native");
-        for (file, text) in [
-            (
-                "src/main.hd",
-                include_str!("../../tests/command/programs/launcher/locks.hd"),
-            ),
-            (
-                "src/host.hd",
-                include_str!("../../../../selfhost/src/host.hd"),
-            ),
-            ("provider.mjs", "export default {};\n"),
-        ] {
-            let path = dir.join(file);
-            std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
-            std::fs::write(path, text).expect("write");
-        }
-        let mut program = crate::disk::test_package(
-            &dir,
-            "locks",
-            &["src/host.hd".to_owned(), "src/main.hd".to_owned()],
-        )?;
-        let provider = |trait_path: &str, line| hd_project::HostProvider {
-            trait_path: trait_path.to_owned(),
-            path: Some("provider.mjs".to_owned()),
-            c: None,
-            malformed: None,
-            line,
-        };
-        program.host_packages[0].declarations = Some(hd_project::HostDeclarations {
-            line: 4,
-            providers: Some(vec![
-                provider("host.Compiler", 5),
-                provider("host.Launcher", 6),
-                provider("host.Page", 7),
-            ]),
+        let wasm = hd_testkit::stages::module(&Wanted {
+            files: &[
+                (
+                    "src/main.hd",
+                    include_str!("../../tests/command/programs/launcher/locks.hd"),
+                ),
+                (
+                    "src/host.hd",
+                    include_str!("../../../../selfhost/src/host.hd"),
+                ),
+            ],
+            // Its image is made of a module for V8, as that of `hd` itself is.
+            build: "release",
+            hosts: &["host.Compiler", "host.Launcher", "host.Page"],
+            ..Wanted::default()
         });
-        program.grants = Some([
-            ["Args", "Clock", "Console", "pkg.host.Launcher"]
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
-            Vec::new(),
-        ]);
-        let engine = crate::engine::EngineKind::Native;
-        let release = hd_driver::BuildProfile::Release;
-        // Its image is made of a Wasm module, as that of `hd` itself is.
-        let pipeline = crate::Pipeline {
-            features: Some(hd_driver::HostTargets::fixed(
-                hd_driver::WasmFeatures::default(),
-            )),
-            ..crate::Pipeline::of(engine, true)
-        };
-        let settings = (release, pipeline);
-        let store = crate::disk_store();
-        let (diags, artifact) = crate::asked::build::artifact(&program, settings, None, &store)?;
-        let wasm = artifact.ok_or_else(|| format!("{diags:?}"))?.wasm;
         let contract = hd_host_abi::schema::from_wasm(&wasm)?.ok_or("no contract")?;
         let image = dir.join("locks.native");
         let bytes = crate::engine::program_image(&wasm, hd_base::hash128(&wasm))?;

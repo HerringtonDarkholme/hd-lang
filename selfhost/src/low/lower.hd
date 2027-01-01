@@ -11,7 +11,7 @@ use pkg.emit.code.EMPTY_STRING
 use pkg.emit.facts.{Facts, statements}
 use pkg.emit.layout.{Cx, Discr, Flat, HEADER, Leaf, Mem, Part, outermost}
 use pkg.emit.literals.Literals
-use pkg.emit.request.{CHECKED, OPTIMIZED, ORIGINS}
+use pkg.emit.request.{CHECKED, MUL_DIVIDE, OPTIMIZED, ORIGINS}
 use pkg.emit.runtime.Runtime
 use pkg.emit.slots.Slots
 use pkg.emit.sym.{Counted, Global, Sym, TypeIdParts, with_parts}
@@ -36,11 +36,13 @@ use pkg.low.once
 use pkg.low.once.Once
 use pkg.low.own
 use pkg.low.provider
+use pkg.low.range.{magic31, operand_range, range}
 use pkg.low.refer.refer
 use pkg.low.suspend
 use pkg.low.suspend.Machine
 use pkg.low.tag_map
 use pkg.low.tail
+use pkg.low.thread
 use pkg.low.text
 use pkg.low.variant
 use pkg.low.vector
@@ -108,6 +110,13 @@ pub enum Word:
     Bits(bits: u64)
     Named(data: u32)
 
+## What a development tool calls a parameter or a variable.
+pub enum Called:
+    ## By a word of the compiler's own.
+    Word(word: string)
+    ## By the body's local of which it is the first number.
+    Local(l: u32)
+
 ## What the walk asks of the program around the body.
 pub trait Program:
     ## What call `i` of `b` reaches.
@@ -153,6 +162,12 @@ pub trait Program:
     ## The same of a call that counts a value of type `t`, or a reference where that is
     ## `NONE`, of which it takes `width` values.
     fn count(&mut self, i: u32, s: Sym, t: u32, width: usize, retain: bool, of: Of?) -> u32
+    ## A tool calls the parameters from `first` on, or else the variables, `what`. Asked
+    ## only for one that sees where code is from.
+    fn called(&mut self, param: bool, first: u32, what: Called) -> void:
+        pass
+    ## The code from here on is of instruction `i`.
+    fn at(&mut self, i: u32) -> void
     ## Has the counts from here on be for the reason `why` (`pkg.tir.count`), or where
     ## that is `NONE` for the one that their instruction says.
     fn because(&mut self, why: u32) -> void
@@ -183,6 +198,8 @@ pub trait Program:
     fn empty_buffer(&mut self) -> u32
     ## Static data that is `bytes`, whose address is a multiple of `align`.
     fn record(&mut self, bytes: List[u8], align: u32) -> u32
+    ## Static data that holds what value `v` is, a literal of constants.
+    fn literal(&mut self, v: u32) -> Result[u32, string]
     ## Type `t` as a program writes it.
     fn printed(&self, t: u32) -> string
     ## The function type whose values have the classes `params` and `results`, as
@@ -253,6 +270,20 @@ pub enum At:
     Globals(of: List[u32])
     Mem(at: u32, off: u32)
 
+# The values from `first` to `last`, which a switch takes to `label`.
+struct Run:
+    first: u64
+    last: u64
+    label: u32
+
+# Where a value is built: `off` bytes past the place of row `start`. With `constant`,
+# all its bytes are known.
+@derive(Clone)
+struct Spot:
+    start: u32
+    off: u32
+    constant: bool
+
 ## The function being made of a body.
 pub struct Lower['a]:
     Build
@@ -283,8 +314,12 @@ pub struct Lower['a]:
     # is loaded where it is used.
     pub tagged: Map[u32, u32] = {}
     slots: Map[u32, u32] = {}
-    # Where the bytes of values that need some of their own are.
+    # Where the bytes of the value are that several blocks give: each writes it there.
     rooms: Map[u32, u32] = {}
+    # Where the body says that values are built (`Body.built`), and the address of each
+    # start of such places that code has asked for.
+    built: Map[u32, Spot] = {}
+    begins: Map[u32, u32] = {}
     # The address of each local that lies in memory, and of those that only name
     # what lies in another one, which a store leaves as it is.
     pub homes: Map[u32, u32] = {}
@@ -313,15 +348,19 @@ pub struct Lower['a]:
     # and each loop's start.
     targets: Set[u32]
     exits: Map[u32, u32] = {}
+    # The instruction whose place in the source the code is at, and what each open
+    # block's code is of, the innermost last.
+    place: u32 = NONE
+    around: List[u32] = []
     heads: Map[u32, u32] = {}
     # The label of each node of the ways out, and of the one end after them.
     pub nodes: List[u32] = []
     pub end: u32 = NONE
     # The labels of the arms of each match whose decision is being written.
     deciding: List[List[u32]] = []
-    # The labels where the program stops, each with its reason and the
-    # instruction that stops it.
-    pub stops: List[(u32, string, u32)] = []
+    # The labels where the program stops, each with its reason, the instruction
+    # that stops it, and the place in the source that a trace names.
+    pub stops: List[(u32, string, u32, u32)] = []
     # The instruction whose code is written, and the type of the value that it counts.
     pub now: u32 = NONE
     pub counted: u32 = NONE
@@ -366,8 +405,9 @@ pub fn new_lower['a](
         targets: b.label_inst.clone().into_iter().collect(),
     }
     l.machine.plan = shape.plan
+    l.place = l.owner()
     if l.program.on(ORIGINS):
-        l.f.here = .Some(b.sub_root[usize(shape.sub)])
+        l.f.here = .Some(l.place)
     l
 
 ## The function of body `b` that `shape` says. A parameter in memory is a reference
@@ -383,19 +423,25 @@ pub fn lower(
     match &shape.frame:
         .Some(fr) => return suspend.body(&mut l, shape, fr)
         .None => pass
+    if shape.sub != 0:
+        l.calls(true, 0, .Word("env"))
     env := if shape.sub != 0: l.param(l.reference()) else: NONE
     let mut given: List[(u32, List[u32])] = []
     for p in &shape.params:
         tys := l.tys(b.local_ty[usize(*p)])?
+        l.calls(true, l.f.params.len(), .Local(*p))
         given.push((*p, [for t in &tys => l.param(if *t == .Ptr: l.reference() else: *t)]))
-    for _ in 0..shape.providers:
+    for k in 0..shape.providers:
+        l.calls_provider(true, l.f.params.len(), k)
         l.hidden.push([for _ in 0..2 => l.param(l.reference())])
     if shape.context:
+        l.calls(true, l.f.params.len(), .Word("ctx"))
         l.hidden.push([l.param(l.reference())])
     if !l.is_block(shape.result)?:
         l.f.results = l.tys(shape.result)?
     else if shape.gives:
-        l.result_at = .Some(l.param(l.reference()))
+        to := l.param(l.reference())
+        l.result_at = .Some(l.address(to))
     else:
         l.own_result = true
         l.f.results = [l.reference()]
@@ -406,6 +452,7 @@ pub fn lower(
     if shape.sub != 0:
         closure.enter(&mut l, env, &mut given)?
     l.open_homes(&given)?
+    l.plan_built()?
     l.clear_locals()?
     loan.open(&mut l)
     closure.plan(&mut l)?
@@ -424,7 +471,9 @@ pub fn lower(
     l.start()?
     l.work_on(b.sub_root[usize(shape.sub)])?
     l.ways_out()?
-    l.finish()
+    let mut f = l.finish()?
+    thread.run(&mut f)
+    .Ok(f)
 
 # Whether an instruction of tag `t` gives what one of its blocks does.
 fn gives_from_blocks(t: u8) -> bool:
@@ -547,6 +596,81 @@ impl['a] Lower['a]:
                 _ => pass
         .Ok(())
 
+    # Reads where the body says that the function builds its values in memory.
+    #
+    # Cost: O(rows).
+    pub fn plan_built(&mut self) -> Result[void, string]:
+        let (first, n) = self.facts.built[usize(self.sub)]
+        b := self.b
+        for k in first..first + n:
+            row := &b.built[usize(k)]
+            # What registers hold is written with what holds it.
+            if !self.is_block(b.ty[usize(row.value)])?:
+                continue
+            let mut at = Spot { start: k, off: 0, constant: row.constant }
+            match row.into:
+                .Part(of, part) =>
+                    whole := self.built.get(&of).copied().ok_or("a part of no place")?
+                    by := ways.part_offset(self.cx(), &*b, usize(of), usize(part))?
+                    at.start = whole.start
+                    at.off = whole.off + by
+                _ => pass
+            self.built[row.value] = at
+        .Ok(())
+
+    # The address of the bytes that value `i`, a `t`, is built in: those that the body
+    # says, or bytes of its own.
+    #
+    # What a place starts at is found where code first asks for it. That is in the
+    # block of the value that has the whole place, or before one of its operands that
+    # blocks give, so it is on every way to what else is built there.
+    pub fn place_of(&mut self, i: u32, t: u32) -> Result[u32, string]:
+        let .Some(spot) = self.built.get(&i).copied() else:
+            return self.slot(t)
+        at := match self.begins.get(&spot.start).copied():
+            .Some(at) => at
+            .None =>
+                row := &self.b.built[usize(spot.start)]
+                at := match row.into:
+                    .Result => self.result_at.ok_or("a result that no caller has memory for")?
+                    .Local(l) =>
+                        match (self.homes.get(&l).copied(), cell.slot_of(self, l)):
+                            (.Some(home), _) => home
+                            (_, .Some(at)) => at
+                            _ => return .Err("a value built in a local with no memory")
+                    _ => self.slot(self.b.ty[usize(row.value)])?
+                self.begins[spot.start] = at
+                at
+        .Ok(self.past(at, spot.off))
+
+    # Whether address `x` is `off` bytes past `y`, by the constants that code added to
+    # one of them. Cost: O(the depth of the types that they are parts of).
+    fn same_place(&self, x: u32, y: u32, off: u32) -> bool:
+        let (from, at) = self.start_of(x)
+        let (to, by) = self.start_of(y)
+        from == to && at == by + u64(off)
+
+    fn start_of(&self, v: u32) -> (u32, u64):
+        let (at, off) = (v, u64(0))
+        while self.f.op[usize(at)] == .Offset:
+            let (from, _) = self.f.operands(usize(at))
+            by := self.f.args[from + 1]
+            if self.f.op[usize(by)] != .Const:
+                break
+            off = off.wrapping_add(self.f.imm[usize(by)])
+            at = self.f.args[from]
+        (at, off)
+
+    # Whether literal `i`, whose place is `to`, is a copy of static data there.
+    fn copied(&mut self, i: u32, to: u32) -> Result[bool, string]:
+        if !self.built.get(&i).map_or(false, fn(s): s.constant):
+            return .Ok(false)
+        name := self.program.literal(i)?
+        from := self.address(self.static_(name))
+        size := self.mem(self.b.ty[usize(i)])?.size
+        _ := self.f.add(.Copy, .None, &[to, from], imm=u64(size))
+        .Ok(true)
+
     # Sets to 0 the variables of each local that an end or a flag reads, which
     # some way there may not have set.
     #
@@ -616,8 +740,11 @@ impl['a] Lower['a]:
         m := self.mem(t)?
         to := self.address(at)
         if m.is_block():
-            there := self.past(to, off)
             from := self.address(vs[0])
+            # It was built there.
+            if self.same_place(from, to, off):
+                return .Ok(())
+            there := self.past(to, off)
             _ := self.f.add(.Copy, .None, &[there, from], imm=u64(m.size))
             return .Ok(())
         for k in outermost(&m.leaves):
@@ -715,12 +842,14 @@ impl['a] Lower['a]:
     # Stops the program for `reason` if `on` is not 0. The checks of one
     # instruction for one reason stop at one place, which a trace names.
     pub fn stop_if(&mut self, on: u32, reason: string) -> void:
+        if self.whole(on) == .Some(0):
+            return
         last := self.stops.last()
         at := match last:
-            .Some((at, why, i)) if why == reason && i == self.now => at
+            .Some((at, why, i, _)) if why == reason && i == self.now => at
             _ =>
                 at := self.label()
-                self.stops.push((at, reason, self.now))
+                self.stops.push((at, reason, self.now, self.place))
                 at
         on_ := self.label()
         self.branch(on, at, on_)
@@ -728,9 +857,10 @@ impl['a] Lower['a]:
         self.place(on_)
 
     pub fn finish(&mut self) -> Result[Func, string]:
-        for (at, reason, i) in &replace(&mut self.stops, []):
+        for (at, reason, _, from) in &replace(&mut self.stops, []):
+            self.at_place(from)
             self.place(at)
-            symbol := self.program.stops(i, reason)
+            symbol := self.program.stops(from, reason)
             _ := self.f.add(.Call, .None, &[], imm=u64(symbol))
             self.stop()
         if self.open:
@@ -769,6 +899,17 @@ impl['a] Lower['a]:
             _ := self.f.var_(*t)
         first
 
+    ## Has a tool call the parameters from `first` on, or else the variables, `what`.
+    pub fn calls(&mut self, param: bool, first: usize, what: Called) -> void:
+        if self.f.here.is_some():
+            self.program.called(param, u32(first), what)
+
+    ## The same of the two that hold provider `k`.
+    pub fn calls_provider(&mut self, param: bool, first: usize, k: usize) -> void:
+        if self.f.here.is_some():
+            self.program.called(param, u32(first), .Word("provider$k"))
+            self.program.called(param, u32(first) + 1, .Word("provider$k.vtable"))
+
     # The variables of local `l`.
     pub fn local(&mut self, l: u32) -> Result[List[u32], string]:
         tys := self.tys(self.b.local_ty[usize(l)])?
@@ -778,6 +919,7 @@ impl['a] Lower['a]:
             .Some(at) => at
             .None =>
                 at := self.some_vars(&tys)
+                self.calls(false, usize(at), .Local(l))
                 self.locals[l] = at
                 at
         .Ok([for k in 0..u32(tys.len()) => first + k])
@@ -858,9 +1000,15 @@ impl['a] Lower['a]:
             return .Ok(())
         if dest == NONE:
             return .Ok(())
+        match self.result_at:
+            .Some(at) if dest == RESULT => return self.write(at, 0, self.result, &self.values(r)?)
+            _ => pass
         tys := self.tys(if dest == RESULT: self.result else: self.b.ty[usize(dest)])?
-        # A block for its effects may end with a value all the same.
+        # A block for its effects may end with a value all the same, and a value of
+        # no bytes may have a hook, which runs only if it is made.
         if tys.is_empty():
+            if dest != RESULT:
+                self.vals[dest] = []
             return .Ok(())
         vs := self.values(r)?
         match self.rooms.get(&dest).copied():
@@ -875,7 +1023,7 @@ impl['a] Lower['a]:
 
     # Has value `i`, which is made, lie where a move may leave a part of it empty.
     fn keep(&mut self, i: u32) -> Result[void, string]:
-        if !self.kept.contains(&i):
+        if !self.kept.contains(&i) || self.built.contains_key(&i):
             return .Ok(())
         let .Some(vs) = self.vals.get(&i).map(fn(vs): vs.clone()) else:
             return .Ok(())
@@ -916,11 +1064,11 @@ impl['a] Lower['a]:
             let .Some(task) = self.work.pop() else:
                 break
             match task:
-                .Place(label) => self.place(label)
+                .Place(label) => self.go_on(label)
                 .Jump(label) => self.jump(label)
                 .Block(blk, dest) =>
                     if self.open:
-                        self.block(blk, dest)
+                        self.block(blk, dest)?
                 .EndBlock(blk, dest) => self.end_block(blk, dest)?
                 .Decided =>
                     _ := self.deciding.pop()
@@ -947,26 +1095,41 @@ impl['a] Lower['a]:
                         self.keep(i)?
         .Ok(())
 
-    fn block(&mut self, blk: u32, dest: u32) -> void:
+    fn block(&mut self, blk: u32, dest: u32) -> Result[void, string]:
         if self.targets.contains(&blk):
             self.exits[blk] = self.label()
+            if self.built.contains_key(&blk):
+                self.in_room(blk)?
         self.work.push(.EndBlock(blk, dest))
+        self.around.push(self.place)
         items := statements(&*self.b, blk)
         for k in 0..items.len():
             self.work.push(.Inst(items[items.len() - 1 - k]))
+        .Ok(())
+
+    # Has each block that gives value `i` write it where it is built.
+    fn in_room(&mut self, i: u32) -> Result[void, string]:
+        room := self.place_of(i, self.b.ty[usize(i)])?
+        self.rooms[i] = room
+        self.vals[i] = [room]
+        .Ok(())
 
     fn end_block(&mut self, blk: u32, dest: u32) -> Result[void, string]:
         tail := self.b.b[usize(blk)]
         exit := self.exits.get(&blk).copied()
+        self.at_place(self.around.pop().unwrap_or(NONE))
         if self.open:
             self.give(if exit.is_some(): blk else: dest, tail)?
         match exit:
             .Some(at) =>
-                self.place(at)
-                if self.open && self.slots.contains_key(&blk):
+                self.go_on(at)
+                if self.open && self.made(blk):
                     self.give(dest, blk)?
             .None => pass
         if dest == RESULT && self.open:
+            if self.result_at.is_some():
+                self.go_out(blk, &[])
+                return .Ok(())
             first := self.slots.get(&RESULT).copied()
             count := self.tys(self.result)?.len()
             if first.is_none() && count > 0:
@@ -1030,12 +1193,14 @@ impl['a] Lower['a]:
         n := self.nodes.len()
         for k in 0..n:
             let (_, blk, next) = self.b.exit_tree[n - 1 - k]
-            self.place(self.nodes[n - 1 - k])
+            self.at_boundary()
+            self.go_on(self.nodes[n - 1 - k])
             if self.open:
                 self.work.push(.Block(blk, NONE))
                 self.run()?
                 self.jump(if next == NONE: self.end else: self.nodes[usize(next)])
-        self.place(self.end)
+        self.at_boundary()
+        self.go_on(self.end)
         if self.open:
             let mut vs: List[u32] = []
             count := self.answers().len()
@@ -1079,11 +1244,26 @@ impl['a] Lower['a]:
     ## The code that follows is instruction `i`'s.
     pub fn at_inst(&mut self, i: u32) -> void:
         self.now = i
+        # One that the source has no place for is what its block is of.
+        placed := self.b.syn.get(usize(i)).unwrap_or(NONE) != NONE && self.b.anchor(i) != NONE
+        self.at_place(if placed: i else: self.around.last().unwrap_or(self.place))
         if self.f.here.is_some():
-            # One that the source has no place for is where the code before it is.
-            if self.b.syn.get(usize(i)).unwrap_or(NONE) != NONE && self.b.anchor(i) != NONE:
-                self.f.here = .Some(i)
             self.program.because(NONE)
+
+    fn at_place(&mut self, i: u32) -> void:
+        self.place = i
+        self.program.at(i)
+        if self.f.here.is_some():
+            self.f.here = .Some(i)
+
+    # The code that follows is of the function's scope, but where a statement has a
+    # place of its own in the source.
+    fn at_boundary(&mut self) -> void:
+        self.at_place(self.owner())
+
+    ## The instruction that states the counts of the function's own boundary.
+    pub fn owner(&self) -> u32:
+        self.b.sub_root[usize(self.sub)]
 
     ## Whether instruction `i` states a count of tag `t` at `at`, of its `part`
     ## numbered `index`: the counts from here on are for its reason.
@@ -1105,12 +1285,12 @@ impl['a] Lower['a]:
             return self.read(i, a)
         if t == tag.STORE:
             return self.store(i, a, w)
+        if t == tag.CALL || t == tag.DEFAULT_CALL:
+            return call.run(self, i)
         # A value that several blocks give has bytes that each of them writes.
-        if self.kept.contains(&i) && gives_from_blocks(t):
+        if gives_from_blocks(t) && (self.kept.contains(&i) || self.built.contains_key(&i)):
             if self.is_block(self.b.ty[at])?:
-                room := self.slot(self.b.ty[at])?
-                self.rooms[i] = room
-                self.vals[i] = [room]
+                self.in_room(i)?
         if t == tag.NEW_STRUCT || t == tag.NEW_TUPLE:
             let mut parts = self.b.record(w)
             if t == tag.NEW_TUPLE && a != NONE:
@@ -1313,8 +1493,6 @@ impl['a] Lower['a]:
         if t == tag.UNREACHABLE:
             self.stop()
             return .Ok(())
-        if t == tag.CALL || t == tag.DEFAULT_CALL:
-            return call.run(self, i)
         if t == tag.CALL_VALUE:
             return call.value(self, i, a)
         if is_await(t):
@@ -1372,11 +1550,13 @@ impl['a] Lower['a]:
                 all.append(&mut *vs)
             self.vals[i] = all
             return .Ok(())
-        to := self.slot(t)?
+        to := self.place_of(i, t)?
+        self.vals[i] = [to]
+        if self.copied(i, to)?:
+            return .Ok(())
         for k in 0..parts.len():
             let (ft, part) = self.field(t, u32(k))?
             self.write(to, part.offset, ft, &given[k])?
-        self.vals[i] = [to]
         .Ok(())
 
     # Enums.
@@ -1385,7 +1565,14 @@ impl['a] Lower['a]:
         let mut given: List[List[u32]] = []
         for r in fields:
             given.push(self.values(*r)?)
-        self.vals[i] = self.variant_of(self.b.ty[usize(i)], v, &given)?
+        t := self.b.ty[usize(i)]
+        if self.is_block(t)?:
+            to := self.place_of(i, t)?
+            self.vals[i] = [to]
+            if !self.copied(i, to)?:
+                self.write_variant(to, t, v, &given)?
+            return .Ok(())
+        self.vals[i] = self.variant_of(t, v, &given)?
         .Ok(())
 
     # Variant `v` of enum `t`, with the values `given` of its payload's fields:
@@ -1399,20 +1586,33 @@ impl['a] Lower['a]:
         flat := self.flat(t)?
         if flat.mem.is_block():
             to := self.slot(t)?
-            fields := self.program.cx().variants(t).ok_or("a payload of no enum")?
-            for f in 0..given.len():
-                ft := fields[usize(v)][f]
-                self.write(to, flat.offsets[usize(v)][f], ft, &given[f])?
-            match &flat.disc:
-                .Cell(d) =>
-                    match d.enc.raw(v):
-                        .Some(raw) =>
-                            n := self.f.number(variant.class_ty(d.leaf.val), u64(raw))
-                            self.write_leaf(to, &d.leaf, n)
-                        .None => pass
-                .One(_) => pass
+            self.write_variant(to, t, v, given)?
             return .Ok([to])
         variant.values(&mut self.f, &*flat, usize(v), given).ok_or("a vector over other values")
+
+    # Writes variant `v` of enum `t` at `to`: the values `given` of its payload's
+    # fields, and what says the variant.
+    fn write_variant(
+        &mut self,
+        to: u32,
+        t: u32,
+        v: u32,
+        given: &List[List[u32]],
+    ) -> Result[void, string]:
+        flat := self.flat(t)?
+        fields := self.program.cx().variants(t).ok_or("a payload of no enum")?
+        for f in 0..given.len():
+            ft := fields[usize(v)][f]
+            self.write(to, flat.offsets[usize(v)][f], ft, &given[f])?
+        match &flat.disc:
+            .Cell(d) =>
+                match d.enc.raw(v):
+                    .Some(raw) =>
+                        n := self.f.number(variant.class_ty(d.leaf.val), u64(raw))
+                        self.write_leaf(to, &d.leaf, n)
+                    .None => pass
+            .One(_) => pass
+        .Ok(())
 
     # Switch `i` on `a`, whose cases are values and blocks in turn, then the
     # block of any other value or none. Several values may name one block, which
@@ -1444,15 +1644,11 @@ impl['a] Lower['a]:
             self.work.push(.Jump(after))
             self.work.push(.Block(block, i))
             self.work.push(.Place(label))
-        to.sort_by_key(fn(c): c._0)
         if !tags:
             v := self.one(a)?
-            # With no other value, a block runs from its first value to the next
-            # block's.
-            if other.is_none():
-                to.dedup_by_key(fn(c): c._1)
-            self.pick(v, &to, 0, to.len(), other, 0, .None)
+            self.pick(v, to, other, .None)
             return .Ok(())
+        to.sort_by_key(fn(c): c._0)
         flat := self.flat(self.b.value_ty(a).unwrap_or(NONE))?
         match &flat.disc:
             .One(k) =>
@@ -1474,7 +1670,7 @@ impl['a] Lower['a]:
                 count := u64(flat.positions.len())
                 if other.is_none() && n > 2:
                     self.at_most(v, count)
-                self.pick(v, &to, 0, n, other, 0, .Some(count))
+                self.pick(v, to, other, .Some(count))
         .Ok(())
 
     # The label of the case that runs `block`, a new one for its first.
@@ -1500,14 +1696,32 @@ impl['a] Lower['a]:
         self.note(self.f.op.len() - 1, NEVER)
         self.place(fits)
 
-    # Goes to the label of `v` among `to[from..end]`, found by halves, or to
-    # `other`; with none, `v` is one of them. The tests so far say that `v` is
-    # `low` or more, and less than `high`, so the last number that it may be
-    # takes no test, as in LLVM's `lowerWorkItem`.
-    pub fn pick(
+    # Goes to the label that `to` has for value `v`, or to `other`; with none, `v` is
+    # one of them. It is less than `high`.
+    #
+    # Cost: O(n log n) for n values, and O(log n) when it runs.
+    pub fn pick(&mut self, v: u32, to: List[(u64, u32)], other: u32?, high: u64?) -> void:
+        let mut to = to
+        to.sort_by_key(fn(c): c._0)
+        # Values that go one way are one run. With no other value, a run goes on up to
+        # the next one's.
+        let mut runs: List[Run] = []
+        for (value, label) in &to:
+            if other == .Some(label):
+                continue
+            match runs.last_mut():
+                .Some(r) if r.label == label && (other.is_none() || r.last + 1 == value) =>
+                    r.last = value
+                _ => runs.push(Run { first: value, last: value, label })
+        self.pick_run(v, &runs, 0, runs.len(), other, 0, high)
+
+    # The same for `runs[from..end]`, by halves. The tests so far say that `v` is `low`
+    # or more, and less than `high`, so the last number that it may be takes no
+    # test, as in LLVM's `lowerWorkItem`.
+    fn pick_run(
         &mut self,
         v: u32,
-        to: &List[(u64, u32)],
+        runs: &List[Run],
         from: usize,
         end: usize,
         other: u32?,
@@ -1523,24 +1737,46 @@ impl['a] Lower['a]:
             return
         ty := self.f.ty[usize(v)].unwrap_or(.I32)
         if end - from == 1:
-            match other:
-                .Some(label) if low != to[from]._0 || high != .Some(low + 1) =>
-                    at := self.f.number(ty, to[from]._0)
-                    on := self.two(.Equal, .I32, v, at)
-                    self.branch(on, to[from]._1, label)
-                _ => self.jump(to[from]._1)
+            r := &runs[from]
+            let .Some(other) = other else:
+                self.jump(r.label)
+                return
+            let most: u64 = if ty == .I64: 0xFFFF_FFFF_FFFF_FFFF else: 0xFFFF_FFFF
+            past := r.last.wrapping_add(1)
+            up := r.first == low
+            down := r.last == most || high == .Some(past)
+            if up && down:
+                self.jump(r.label)
+            else if r.first == r.last:
+                at := self.f.number(ty, r.first)
+                on := self.two(.Equal, .I32, v, at)
+                self.branch(on, r.label, other)
+            else:
+                if !up:
+                    inside := self.label()
+                    self.branch(self.less(v, r.first), other, inside)
+                    self.place(inside)
+                if down:
+                    self.jump(r.label)
+                else:
+                    self.branch(self.less(v, past), r.label, other)
             return
         half := (from + end) / 2
-        # Only 0 is less than 1, and a comparison with it needs no number.
-        zero := to[half]._0 == 1
-        at := self.f.number(ty, if zero: 0 else: to[half]._0)
-        below := self.two(if zero: .Equal else: .LessU, .I32, v, at)
+        at := runs[half].first
+        below := self.less(v, at)
         let (yes, no) = (self.label(), self.label())
         self.branch(below, yes, no)
         self.place(yes)
-        self.pick(v, to, from, half, other, low, .Some(to[half]._0))
+        self.pick_run(v, runs, from, half, other, low, .Some(at))
         self.place(no)
-        self.pick(v, to, half, end, other, to[half]._0, high)
+        self.pick_run(v, runs, half, end, other, at, high)
+
+    # Whether `v` is less than `k`. Only 0 is less than 1, and a comparison with it needs
+    # no number.
+    fn less(&mut self, v: u32, k: u64) -> u32:
+        ty := self.f.ty[usize(v)].unwrap_or(.I32)
+        at := self.f.number(ty, if k == 1: 0 else: k)
+        self.two(if k == 1: .Equal else: .LessU, .I32, v, at)
 
     # Places.
 
@@ -1657,16 +1893,16 @@ impl['a] Lower['a]:
 
     # The `I64` `n` as a `usize`.
     pub fn index(&mut self, n: u32) -> u32:
-        if self.wasm64: n else: self.f.add(.Narrow, .Some(.I32), &[n])
+        if self.wasm64: n else: self.narrow(n)
 
     # The low half of `usize` `n`, an `I32`.
     pub fn low_word(&mut self, n: u32) -> u32:
-        if self.wasm64: self.f.add(.Narrow, .Some(.I32), &[n]) else: n
+        if self.wasm64: self.narrow(n) else: n
 
     # Number of bytes `n`, whose type is `usize`, as an `I64`.
     pub fn wide(&mut self, n: u32) -> u32:
         if self.f.ty[usize(n)] == .Some(.I32):
-            return self.f.add(.WidenU, .Some(.I64), &[n])
+            return self.widen(n, false)
         n
 
     # `x` with nothing above the bits of its type.
@@ -1727,6 +1963,12 @@ impl['a] Lower['a]:
             .Mem(a, off) if in_place =>
                 from := self.address(a)
                 [self.past(from, off)]
+            .Mem(a, off) if block && self.built.contains_key(&i) =>
+                from := self.address(a)
+                there := self.past(from, off)
+                to := self.place_of(i, t)?
+                self.write(to, 0, t, &[there])?
+                [to]
             _ => self.load(&at, t)?
         # What a move leaves in a cell holds no count.
         match (p.root, &at):
@@ -1790,13 +2032,28 @@ impl['a] Lower['a]:
             return .Ok(self.convert(x, &n, &m))
         if p == tag.P_SELECT && ops.len() == 3:
             let (on, x, y) = (self.one(ops[0])?, self.one(ops[1])?, self.one(ops[2])?)
-            ty := self.f.ty[usize(x)]
-            return .Ok(self.f.add(.Select, ty, &[on, x, y]))
+            return .Ok(self.choice(on, x, y))
         if ops.len() != 2:
             return .Err("no lowering yet of ${tag.PRIM_OPS[usize(p)]}")
         x := self.one(ops[0])?
         y := self.one(ops[1])?
         self.binary(word, &n, x, y, self.known(ops[1], &n))
+
+    # `x` if `on`, which is 0 or 1, else `y`. A choice of 1 and 0 is `on` itself, or
+    # what it is not. One that several ways set, as the last of `a or b`, stays a
+    # choice in a native build: each way there has the number that it leads to.
+    fn choice(&mut self, on: u32, x: u32, y: u32) -> u32:
+        ty := self.f.ty[usize(x)].unwrap_or(.I32)
+        if self.program.native() && self.f.op[usize(on)] == .Get:
+            return self.f.add(.Select, .Some(ty), &[on, x, y])
+        let is_on = on
+        match (self.whole(x), self.whole(y)):
+            (.Some(1), .Some(0)) => pass
+            (.Some(0), .Some(1)) =>
+                zero := self.f.number(.I32, 0)
+                is_on = self.two(.Equal, .I32, on, zero)
+            _ => return self.f.add(.Select, .Some(ty), &[on, x, y])
+        if ty == .I64: self.widen(is_on, false) else: is_on
 
     # Operator `word` of numbers `vs` of type `t`.
     pub fn operate(&mut self, word: u32, t: u32, n: &Num, vs: &List[u32]) -> Result[u32, string]:
@@ -1813,13 +2070,10 @@ impl['a] Lower['a]:
                 return self.f.add(.Neg, .Some(n.ty), &[x])
             zero := self.f.number(n.ty, 0)
             return self.exact(.Sub, n, zero, x, word)
-        # A bool's one bit, or every bit of the type.
-        bool_ := match self.program.cx().stripped(t):
-            .Prim(q) => q == pool.BOOL
-            _ => false
-        bits := if bool_:
-            1u64
-        else if n.bits == 64:
+        match self.program.cx().stripped(t):
+            .Prim(q) if q == pool.BOOL => return self.is_zero(x)
+            _ => pass
+        bits := if n.bits == 64:
             0xFFFF_FFFF_FFFF_FFFF
         else if n.signed || n.bits == 32:
             0xFFFF_FFFF
@@ -1998,14 +2252,45 @@ impl['a] Lower['a]:
                     v = self.f.add(.Select, .Some(.I32), &[past, end, v])
             return v
         if from == .I64 && to == .I32:
-            v := self.f.add(.Narrow, .Some(to), &[x])
+            v := self.narrow(x)
             return self.cut(v, m)
         if from == .I32 && to == .I64:
-            return self.f.add(if n.signed: .WidenS else: .WidenU, .Some(to), &[x])
+            return self.widen(x, n.signed)
         # A type that holds all of the other's numbers has them as they are.
         if m.bits > n.bits && (m.signed || !n.signed) || (m.bits == n.bits && m.signed == n.signed):
             return x
         self.cut(x, m)
+
+    # `x op y` where one of them is a constant: the program stops unless the other is
+    # one of the numbers that the type has a result for, which takes one comparison
+    # and no wider sum.
+    fn in_reach(&mut self, op: Op, n: &Num, x: u32, y: u32) -> u32?:
+        let (v, bits, left) = match (self.whole(y), self.whole(x)):
+            (.Some(bits), _) => (x, bits, false)
+            (_, .Some(bits)) => (y, bits, true)
+            _ => return .None
+        # The constant as a number of the type, its sign extended.
+        up := 64 - n.bits
+        c := if n.signed: u64(i64(bits << up) >> up) else: bits << up >> up
+        let (min, max) = range(n.bits, n.signed)
+        let (lo, hi) = operand_range(op, c, left, n.bits, n.signed)
+        word := if n.ty == .I64: u64(0xFFFF_FFFF_FFFF_FFFF) else: 0xFFFF_FFFF
+        less := if n.signed: Op.LessS else: Op.LessU
+        if lo != min || hi != max:
+            over := if lo == min:
+                last := self.f.number(n.ty, hi & word)
+                self.two(less, .I32, last, v)
+            else if hi == max:
+                first := self.f.number(n.ty, lo & word)
+                self.two(less, .I32, v, first)
+            else:
+                # `lo <= v <= hi` as one comparison of `v - lo`.
+                first := self.f.number(n.ty, lo & word)
+                from := self.two(.Sub, n.ty, v, first)
+                room := self.f.number(n.ty, hi.wrapping_sub(lo) & word)
+                self.two(.LessU, .I32, room, from)
+            self.stop_if(over, OVERFLOW_PANIC)
+        .Some(self.two(op, n.ty, x, y))
 
     # `x op y` of integers. Where the type has no such number, `mode` says if
     # the program stops or the low bits count. Below 64 bits a tested sum is made
@@ -2014,6 +2299,9 @@ impl['a] Lower['a]:
         if mode & ON_OVERFLOW == 0:
             r := self.two(op, n.ty, x, y)
             return if mode & WRAPS != 0: self.cut(r, n) else: r
+        match self.in_reach(op, n, x, y):
+            .Some(r) => return r
+            .None => pass
         if n.bits < 32:
             r := self.two(op, .I32, x, y)
             most := self.f.number(.I32, u64(1) << n.bits)
@@ -2027,12 +2315,10 @@ impl['a] Lower['a]:
             self.stop_if(over, OVERFLOW_PANIC)
             return r
         if n.bits == 32:
-            wider := if n.signed: Op.WidenS else: Op.WidenU
-            a := self.f.add(wider, .Some(.I64), &[x])
-            b := self.f.add(wider, .Some(.I64), &[y])
+            let (a, b) = (self.widen(x, n.signed), self.widen(y, n.signed))
             wide := self.two(op, .I64, a, b)
-            r := self.f.add(.Narrow, .Some(.I32), &[wide])
-            again := self.f.add(wider, .Some(.I64), &[r])
+            r := self.narrow(wide)
+            again := self.widen(r, n.signed)
             over := self.two(.Unequal, .I32, again, wide)
             self.stop_if(over, OVERFLOW_PANIC)
             return r
@@ -2081,11 +2367,48 @@ impl['a] Lower['a]:
             b := self.two(.Equal, .I32, y, one)
             both := self.two(.And, .I32, a, b)
             self.stop_if(both, OVERFLOW_PANIC)
+        if !signed:
+            match self.divided(rest, n, x, known.unwrap_or(0), word & NONNEG != 0):
+                .Some(v) => return .Ok(v)
+                .None => pass
         let op: Op = if rest:
             if signed: .RemS else: .RemU
         else:
             if signed: .DivS else: .DivU
         .Ok(self.two(op, n.ty, x, y))
+
+    # `x / by`, or its `rest`, where that takes no division: by a power of two, and
+    # in release of an `x` that is below 2^31, as one that is not negative (`nonneg`)
+    # is, by a product of 64 bits.
+    fn divided(&mut self, rest: bool, n: &Num, x: u32, by: u64, nonneg: bool) -> u32?:
+        if by == 0:
+            return .None
+        if by & (by - 1) == 0:
+            if rest:
+                ones := self.f.number(n.ty, by - 1)
+                return .Some(self.two(.And, n.ty, x, ones))
+            places := self.f.number(.I32, u64(by.trailing_zeros()))
+            return .Some(self.f.add(.ShrU, .Some(n.ty), &[x, places]))
+        # The machine code backend finds the product itself.
+        if (
+            n.bits > 32
+            || (n.bits == 32 && !nonneg)
+            || self.program.native()
+            || !self.program.on(MUL_DIVIDE)
+        ):
+            return .None
+        let (m, s) = magic31(by)?
+        wide := self.f.add(.WidenU, .Some(.I64), &[x])
+        times := self.f.number(.I64, m)
+        product := self.two(.Mul, .I64, wide, times)
+        places := self.f.number(.I32, s)
+        high := self.f.add(.ShrU, .Some(.I64), &[product, places])
+        quotient := self.f.add(.Narrow, .Some(.I32), &[high])
+        if !rest:
+            return .Some(quotient)
+        d := self.f.number(.I32, by)
+        whole := self.two(.Mul, .I32, quotient, d)
+        .Some(self.two(.Sub, .I32, x, whole))
 
 tests:
     use pkg.emit.facts.facts
@@ -2156,6 +2479,9 @@ tests:
         fn count(&mut self, i: u32, s: Sym, t: u32, width: usize, retain: bool, of: Of?) -> u32:
             0
 
+        fn at(&mut self, i: u32) -> void:
+            pass
+
         fn because(&mut self, why: u32) -> void:
             pass
 
@@ -2188,6 +2514,9 @@ tests:
 
         fn record(&mut self, bytes: List[u8], align: u32) -> u32:
             panic("no body here asks for it")
+
+        fn literal(&mut self, v: u32) -> Result[u32, string]:
+            .Err("no literals")
 
         fn signature(&mut self, i: u32, params: List[u8], results: List[u8]) -> u32:
             panic("no body here asks for it")
@@ -2270,6 +2599,10 @@ tests:
         assert_equal(f.verify(), .None)
         (f, program.asked)
 
+    # A parameter of type `t`.
+    fn given(b: &mut TirBuilder, t: u32) -> u32:
+        b.get(b.local(t, NONE, L_PARAM, 0), READ_COPY, t, 0)
+
     it("a string constant is a reference to its bytes and their number"):
         for text in ["", "h\u{e9}llo"]:
             let (f, asked) = lowered(u32(pool.STRING), fn(b): b.const_str(text))
@@ -2280,10 +2613,10 @@ tests:
             n := u64(text.len())
             assert(has_number(&f, n))
 
-    # What `op`s a comparison of a string that a local holds with `text` has.
+    # What `op`s a comparison of a string that a parameter holds with `text` has.
     fn compared(text: string, op: Op) -> usize:
         let (f, _) = lowered(u32(pool.BOOL), fn(b):
-            x := b.const_str("another string that is not short")
+            x := given(b, u32(pool.STRING))
             y := b.const_str(text)
             args := b.record(&[x, y])
             b.emit(tag.INTRINSIC, u32(tag.I_STR_EQ), args, u32(pool.BOOL), 0)
@@ -2312,7 +2645,7 @@ tests:
         for (bits, on) in [(7u64, 7u64), (0xFFFF_FFFF_FFFF_FFFE, 0xFFFF_FFFE)]:
             let (f, _) = lowered(u32(pool.VOID), fn(b):
                 t := u32(pool.I32)
-                of := b.const_value(t, 3)
+                of := given(b, t)
                 block := b.open_block()
                 then := b.close_block(block, NONE, u32(pool.VOID), 0)
                 rest := b.open_block()
@@ -2327,7 +2660,7 @@ tests:
     it("a switch tests no number that its other tests leave alone"):
         let (f, _) = lowered(u32(pool.VOID), fn(b):
             t := u32(pool.I32)
-            of := b.const_value(t, 3)
+            of := given(b, t)
             let mut cases: List[u32] = []
             for k in 0u64..4:
                 block := b.open_block()
@@ -2341,6 +2674,82 @@ tests:
             f.op.iter().filter(fn(o): *o == op).count()
         # Equal to 0, less than 2, and 2 or more than that.
         assert_equal((count(.LessU), count(.Equal)), (1, 2))
+
+    # What a function of one block for each constant that it gives returns for `x`.
+    fn given_for(f: &Func, x: u64) -> u64:
+        let mut v: List[u64] = List::filled(f.op.len(), 0)
+        let mut vars: List[u64] = List::filled(f.vars.len(), 0)
+        let b: usize = 0
+        while true:
+            let to: u32? = .None
+            for i in usize(f.blocks[b])..f.block_end(b):
+                let (from, end) = f.operands(i)
+                a := if end > from: v[usize(f.args[from])] else: 0
+                c := if end > from + 1: v[usize(f.args[from + 1])] else: 0
+                match f.op[i]:
+                    .Param => v[i] = x
+                    .Const => v[i] = f.imm[i]
+                    .Equal =>
+                        v[i] = if a == c: 1 else: 0
+                    .LessU =>
+                        v[i] = if a < c: 1 else: 0
+                    .Set => vars[usize(f.imm[i])] = a
+                    .Get => v[i] = vars[usize(f.imm[i])]
+                    .Jump => to = .Some(f.next[b]._0)
+                    .Branch =>
+                        to = .Some(if a != 0: f.next[b]._0 else: f.next[b]._1)
+                    .Return => return a
+                    _ => panic("no switch has this: $i")
+            b = usize(to.unwrap())
+        0
+
+    it("values that go one way are one run of a switch, up to the ends of the type"):
+        let most: u64 = 0xFFFF_FFFF
+        for (cases, tests_) in [
+            # Between two others, a run is tested at both ends.
+            ([(3u64, 1u32), (4, 1), (5, 1)], 2usize),
+            ([(0, 1), (1, 1), (2, 1)], 1),
+            ([(most - 1, 1), (most, 1)], 1),
+            ([(0, 1), (1, 1), (2, 2), (3, 2), (9, 1)], 4),
+            # Block 0 is the one of any other value.
+            ([(3, 0), (4, 1), (5, 0)], 1),
+        ]:
+            let (f, _) = lowered(u32(pool.I32), fn(b):
+                t := u32(pool.U32)
+                r := u32(pool.I32)
+                of := given(b, t)
+                blocks := [for k in 0u64..3 => b.close_block(
+                    b.open_block(),
+                    b.const_value(r, k),
+                    r,
+                    0,
+                )]
+                let mut row: List[u32] = []
+                for (value, k) in &cases:
+                    row.push(b.const_value(t, value))
+                    row.push(blocks[usize(k)])
+                row.push(blocks[0])
+                b.emit(tag.SWITCH_INT, of, b.record(&row), r, 0)
+            )
+            assert_equal(f.op.iter().filter(fn(o): *o == .Branch).count(), tests_)
+            for x in [0u64, 1, 2, 3, 4, 5, 6, 8, 9, 10, most - 2, most - 1, most]:
+                wanted := [for (value, k) in &cases if value == x => k].first().unwrap_or(0)
+                assert_equal(given_for(&f, x), u64(wanted), "value $x")
+
+    it("a switch may name the greatest number of its type"):
+        let (f, _) = lowered(u32(pool.VOID), fn(b):
+            t := u32(pool.I64)
+            of := given(b, t)
+            let mut cases: List[u32] = []
+            for bits in [u64(0xFFFF_FFFF_FFFF_FFFF), 0, 1]:
+                block := b.open_block()
+                arm := b.close_block(block, NONE, u32(pool.VOID), 0)
+                cases.extend([b.const_value(t, bits), arm])
+            rest := b.open_block()
+            cases.push(b.close_block(rest, NONE, u32(pool.VOID), 0))
+            b.emit(tag.SWITCH_INT, of, b.record(&cases), u32(pool.VOID), 0)
+        )
+        assert(has_number(&f, 0xFFFF_FFFF_FFFF_FFFF))
 
     # A switch on the cell of an enum of four variants. Each value
     # gives its row of `gives`, from one block for each number.
@@ -2409,7 +2818,7 @@ tests:
     fn undecided() -> Func:
         let (f, _) = lowered(u32(pool.VOID), fn(b):
             t := u32(pool.I32)
-            of := b.get(b.local(t, NONE, L_PARAM, 0), READ_COPY, t, 0)
+            of := given(b, t)
             decision := b.open_block()
             chosen := b.open_block()
             _ := b.emit(tag.TO_ARM, 0, NONE, u32(pool.NEVER), 0)

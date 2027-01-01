@@ -39,6 +39,7 @@ std/arena/a-top-level-arena-outlives-a-programs-thread.hd	runtime	accept	std/are
 std/cli/typed-records/cli-positional-after-rest.hd	runtime	panic	std/cli.md#r-std-cli.positional.rest-last
 std/cli/typed-records/cli-short-duplicate.hd	runtime	panic	std/cli.md#r-std-cli.short.duplicates
 std/cli/typed-records/cli-short-positional-conflict.hd	runtime	panic	std/cli.md#r-std-cli.positional.value-short-conflict
+std/collections/list-methods/a-drain-in-a-live-cycle-keeps-its-values-through-collections.hd	runtime	accept	std/collections.md#r-std-collections.list.drain
 std/json/typed-json/json-internal-tagged-newtype-payload-fails-at-its-call.hd	runtime	accept	std/json.md#r-std-json.derive.internal.payload-object-error
 std/json/typed-json/json-internal-tagged-non-object-payload.hd	runtime	accept	std/json.md#r-std-json.derive.internal.payload-object-error
 std/console/custom-providers/println-line-error.hd	runtime	panic	std/console.md#r-std-console.println.error-category
@@ -88,6 +89,8 @@ lang/types/transparent-aliases-and-newtypes/a-newtype-call-with-two-arguments.hd
 lang/names/name-categories/a-struct-called-with-an-unknown-argument.hd	type	reject	lang/03-names-and-scopes.md#r-names.type-as-value
 lang/traits/dynamic-trait-values/host-drive-slot-method-values.hd	runtime	accept	lang/09-traits.md#r-trait.dyn.bound.reference-dispatch
 lang/control-flow/using-bindings/host-drive-slot-shielded-await.hd	runtime	accept	lang/06-control-flow.md#r-flow.using.async.suite-suspends
+std/sync/arc/an-arc-in-a-live-cycle-keeps-its-count-through-collections.hd	runtime	accept	std/sync.md#r-std-sync.arc.clone
+std/thread/a-handle-in-a-live-cycle-stays-joinable-through-collections.hd	runtime	accept	std/thread.md#r-std-thread.join
 std/time/clock/host-driver-turns.hd	runtime	accept	std/time.md#clock
 std/time/duration-nanoseconds.hd	runtime	accept	std/time.md#r-std-time.duration.nanosecond-storage
 std/http/read-once-bodies/http-body-read-once.hd	runtime	accept	std/http.md#read-once-bodies
@@ -8749,6 +8752,18 @@ std/complex/imaginary-suffix/complex-suffix-does-not-infer-f32.hd	type	reject	st
 std/complex/imaginary-suffix/complex-suffix-needs-import.hd	type	reject	std/complex.md#r-std-complex.suffix.explicit
 std/complex/arithmetic/complex-generic-scalar-left-needs-operator-bound.hd	type	reject	std/complex.md#r-std-complex.scalar.concrete
 std/complex/arithmetic/complex-generic-scalar-left-explicit-bound.hd	runtime	accept	std/complex.md#r-std-complex.scalar.concrete
+std/bigint/values/numbers-past-the-built-in-integers.hd	runtime	accept	std/bigint.md#bigint-values
+std/bigint/arithmetic/the-rules-of-a-ring.hd	runtime	accept	std/bigint.md#bigint-arithmetic
+std/bigint/arithmetic/division-of-either-sign.hd	runtime	accept	std/bigint.md#bigint-division
+std/bigint/arithmetic/division-by-zero.hd	runtime	panic	std/bigint.md#r-std-bigint.div.zero
+std/bigint/powers/powers-roots-and-divisors.hd	runtime	accept	std/bigint.md#powers-and-divisors
+std/bigint/powers/a-negative-exponent.hd	runtime	panic	std/bigint.md#r-std-bigint.pow-mod.negative
+std/bigint/powers/a-zero-modulus.hd	runtime	panic	std/bigint.md#r-std-bigint.pow-mod.zero
+std/bigint/powers/a-negative-square-root.hd	runtime	panic	std/bigint.md#r-std-bigint.isqrt.negative
+std/bigint/bits/bits-of-either-sign.hd	runtime	accept	std/bigint.md#bigint-bits
+std/bigint/text/text-in-every-radix.hd	runtime	accept	std/bigint.md#bigint-text
+std/bigint/text/a-radix-out-of-range.hd	runtime	panic	std/bigint.md#r-std-bigint.radix.range
+std/bigint/floats/nearest-floats.hd	runtime	accept	std/bigint.md#bigint-and-floats
 std/testing/property-tests/property-draw-buffer-above-two-gib.hd	runtime	accept	std/testing.md#r-std-testing.runner.buffer
 std/num/widening-multiplication/unsigned-full-product.hd	runtime	accept	std/num.md#r-std-num.widening.product
 std/num/widening-multiplication/usize-full-product-wasm32.hd	runtime	accept	std/num.md#r-std-num.widening.product

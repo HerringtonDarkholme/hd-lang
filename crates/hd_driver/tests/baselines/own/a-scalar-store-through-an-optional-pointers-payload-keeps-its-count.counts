@@ -19,7 +19,7 @@ impl Pool:
         vm.busy = false
         vm.text = ""
 > app/main/impl Pool.give
->   release counted reference (overwritten)
+>   release string (overwritten)
 
 struct Cursor:
     pool: Pool
@@ -34,10 +34,10 @@ impl Cursor:
 >   release *mut app.main.Vm (last use)
             .Some(vm) => self.pool.give(vm)
 >   retain *mut app.main.Vm (second owner)
->   release counted reference (overwritten)
+>   release string (overwritten)
             .None => pass
         self.vm = .None
->   release counted reference (overwritten)
+>   release *mut app.main.Vm? (overwritten)
         self.finished = true
 
 pub fn main() -> void:
@@ -47,5 +47,5 @@ pub fn main() -> void:
 >   release app.main.Vm [text.0] (last use)
     let mut c = Cursor { pool: Pool { idle: vm }, text: "x", vm: .Some(vm), finished: false }
     c.finish()
->   release counted reference (overwritten)
+>   release string (overwritten)
 >   release *mut app.main.Vm? (overwritten)

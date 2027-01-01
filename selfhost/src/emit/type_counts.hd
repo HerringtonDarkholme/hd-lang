@@ -11,8 +11,8 @@
 ## on an explicit stack, from its own parts' facts, so a chain of types
 ## held by value costs its length and no native depth.
 ##
-## Nothing here is Wasm's: a caller writes the count, and the shims that it
-## takes are requests in a list of its own (`pkg.emit.count` for Wasm).
+## `pkg.low.counted` writes the code of a count, and the shims that it takes are
+## requests in a list of the unit's.
 use pkg.emit.layout.{Cx, DROP, Disc, Flat, Leaf}
 use pkg.emit.sym.{Counted, ShimSyms, Skip}
 use pkg.emit.unit.ShimRequest

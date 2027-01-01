@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $group_count (param $regex i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t0 i32)
+  (func $group_count (param $regex i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 7 |     regex.capture_names().len()
     global.get $stack
     global.get $stack_limit
@@ -24,39 +24,34 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $regex
-      call $"impl Regex.capture_names"
-      local.set $regex
-      local.set $t1
-      local.set $t2
-      local.get $t0
-      i64.const 0
-      i64.store $heap
+    local.get $regex
+    call $"impl Regex.capture_names"
+    local.set $regex
+    local.set $t1
+    local.set $t2
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $regex
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T] List[T].len[std.collections.sort.DriftRun]"
+    local.set $regex
+    i32.const 1
+    if
       local.get $t0
       i32.const 8
       i32.add
-      local.tee $t3
-      local.get $t2
-      i32.store $heap
-      local.get $t3
-      local.get $t1
-      i32.store $heap offset=4
-      local.get $t3
-      local.get $regex
-      i32.store $heap offset=8
-      local.get $t3
-      call $"impl[T] List[T].len[std.collections.sort.DriftRun]"
-      local.set $regex
-      i32.const 0
-      local.set $t1
-      local.get $t3
-      if
-        local.get $t3
-        call $"release_value[List[string?]]"
-      end
-      i32.const 0
-      local.set $t3
+      call $"release_value[List[string?]]"
     end
     local.get $regex
     local.get $t0
@@ -74,7 +69,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $group_count (param $regex i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t0 i32)
+  (func $group_count (param $regex i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 7 |     regex.capture_names().len()
     global.get $stack
     global.get $stack_limit
@@ -90,39 +85,34 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $regex
-      call $"impl Regex.capture_names"
-      local.set $regex
-      local.set $t1
-      local.set $t2
-      local.get $t0
-      i64.const 0
-      i64.store $heap
+    local.get $regex
+    call $"impl Regex.capture_names"
+    local.set $regex
+    local.set $t1
+    local.set $t2
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $regex
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T] List[T].len[std.collections.sort.DriftRun]"
+    local.set $regex
+    i32.const 1
+    if
       local.get $t0
       i32.const 8
       i32.add
-      local.tee $t3
-      local.get $t2
-      i32.store $heap
-      local.get $t3
-      local.get $t1
-      i32.store $heap offset=4
-      local.get $t3
-      local.get $regex
-      i32.store $heap offset=8
-      local.get $t3
-      call $"impl[T] List[T].len[std.collections.sort.DriftRun]"
-      local.set $regex
-      i32.const 0
-      local.set $t1
-      local.get $t3
-      if
-        local.get $t3
-        call $"release_value[List[string?]]"
-      end
-      i32.const 0
-      local.set $t3
+      call $"release_value[List[string?]]"
     end
     local.get $regex
     local.get $t0

@@ -11,10 +11,10 @@
 use std.collections.Set
 use std.mem.replace
 use pkg.emit.codec.{Coded, In, new_in, new_out}
-use pkg.emit.unit.{ShimRequest, Unit, next_unit}
+use pkg.emit.unit.{ShimRequest, Unit, next_asks, next_unit}
 use pkg.hash.xxh3.{Hash128, hash_order, xxh3_128}
 use pkg.link.batch.{SHIM, batches}
-use pkg.link.host.{EMIT, GET, Host, KEEP, MADE, PUT, REQUEST}
+use pkg.link.host.{EMIT, ENTRY, GET, Host, KEEP, MADE, PUT, REQUEST}
 use pkg.link.keys.{BodyFacts, Keys}
 use pkg.program.asker.Asker
 use pkg.program.red_green.{R_BODY, Verifier, prefetch, verifier}
@@ -59,13 +59,15 @@ impl Asked:
             .Shim(_) => true
             .Inst(_, _) => false
 
-## The unit of an instance: whether the store had it, the key it has there, and
-## its bytes, among the link's: where they start, and how many there are.
+## The unit of an instance: whether the store had it, the key it has there, its
+## bytes, among the link's: where they start, and how many there are, and the
+## types that they name.
 pub struct Made:
     pub unit: Unit
     pub stored: bool
     pub key: Hash128?
     pub bytes: (usize, usize)
+    pub tys: List[u32]
 
 ## A unit that the store or the emitter gave.
 pub struct Got:
@@ -192,10 +194,20 @@ impl Units:
     # The unit that is the next `len` bytes of `i`, and names `tys`; the
     # reader is after them then. `.None` where they are of another form. The
     # code of an instance's stays stored, unless a tool reads it; a count
-    # shim's, of a few instructions, is read.
-    fn unit(&self, i: &mut In, len: usize, tys: List[u32], shim: bool) -> Got?:
+    # shim's, of a few instructions, is read. With `asks`, only what it asks for
+    # is (`pkg.emit.unit.next_asks`).
+    fn unit(&self, i: &mut In, len: usize, tys: List[u32], shim: bool, asks: bool = false) -> Got?:
         start := i.r.pos()
         i.tys = tys
+        if asks:
+            unit := next_asks(i)
+            inside := i.r.ok() && i.r.pos() <= start + len
+            i.r.seek(start)
+            i.r.skip(len)
+            if !inside:
+                return .None
+            from := self.bytes.len() + start
+            return .Some(Got { unit: unit?, from, len, tys: replace(&mut i.tys, []) })
         let unit = next_unit(i, !self.whole && !shim)
         whole := i.r.ok() && i.r.pos() == start + len
         i.r.seek(start)
@@ -210,12 +222,14 @@ impl Units:
         .Some(Got { unit, from: base + start, len, tys: replace(&mut i.tys, []) })
 
     # What the store holds of each of `asked`, by `keys`, while what it was made
-    # of is unchanged, or `as_was`, whatever changed since.
+    # of is unchanged, or `as_was`, whatever changed since. With `asks`, only what
+    # each unit asks for is read.
     fn stored(
         &mut self,
         asked: &List[Asked],
         keys: &List[Hash128?],
         as_was: bool = false,
+        asks: bool = false,
     ) -> List[Got?]:
         let mut out: List[Got?] = [for _ in 0..asked.len() => .None]
         let mut question = writer()
@@ -262,7 +276,7 @@ impl Units:
             .None => pass
         for (k, insts, types, unit, reads) in hits:
             if as_was || self.is_fresh(&mut i, insts, reads):
-                out[k] = self.entry(&mut i, &asked[k], types, unit)
+                out[k] = self.entry(&mut i, &asked[k], types, unit, asks)
         self.hold(i.r.give())
         out
 
@@ -286,6 +300,7 @@ impl Units:
         of: &Asked,
         types: (usize, usize),
         unit: (usize, usize),
+        asks: bool,
     ) -> Got?:
         i.r.seek(types._0)
         let tys: List[u32]? = if types._1 == 0:
@@ -294,7 +309,7 @@ impl Units:
             self.types(&mut i.r, &self.known(of))
         i.r.seek(unit._0)
         match tys:
-            .Some(tys) => self.unit(i, unit._1, tys, of.is_shim())
+            .Some(tys) => self.unit(i, unit._1, tys, of.is_shim(), asks)
             .None => .None
 
     # The types of a stored unit: the tables that they are rows of, then these.
@@ -520,11 +535,17 @@ impl Units:
             _ => .Err(Refused { why, row, message })
 
     ## The unit of each of `insts`, instances of the link by row, item and type
-    ## arguments, in their order.
-    pub fn instances(&mut self, insts: &List[(u32, u32, u32)]) -> Gives[List[Made]]:
+    ## arguments, in their order. With `asks`, those that the store has are read
+    ## only for what they ask for, and [`Units.read`] reads the rest: a link that
+    ## patches the last one's module reads the units that changed alone.
+    pub fn instances(
+        &mut self,
+        insts: &List[(u32, u32, u32)],
+        asks: bool = false,
+    ) -> Gives[List[Made]]:
         asked := [for (row, _, args) in insts => Asked.Inst(row, args)]
         keys := [for of in &asked => self.key(of)]
-        let mut held = self.stored(&asked, &keys)
+        let mut held = self.stored(&asked, &keys, asks=asks && !self.verify)
         missing := [for k in 0..insts.len() if self.verify || held[k].is_none() => k]
         weights := [for k in &missing => 1 + self.weight(insts[*k]._0)]
         parts := batches(&weights, self.most)
@@ -567,10 +588,35 @@ impl Units:
                             stored: reused[k],
                             key: keys[k],
                             bytes: (got.from, got.len),
+                            tys: got.tys,
                         },
                     )
                 .None => return fault("an instance has no unit")
         .Ok(out)
+
+    ## The units whose bytes are at each of `of`, which name the types beside
+    ## them; `.None` where one is of another form.
+    pub fn read(&mut self, of: &List[((usize, usize), &List[u32])]) -> List[Unit]?:
+        let mut i = new_in(replace(&mut self.bytes, []), [])
+        let mut out: List[Unit] = List::with_capacity(of.len())
+        for ((at, len), tys) in of:
+            i.r.seek(at)
+            match self.unit(&mut i, len, tys.clone(), false):
+                .Some(got) => out.push(got.unit)
+                .None => break
+        self.bytes = i.r.give()
+        if out.len() == of.len(): .Some(out) else: .None
+
+    ## What the store has under `key` of an earlier link of the program.
+    pub fn earlier_link(&self, key: Hash128) -> Reader?:
+        let mut question = writer()
+        question.hash(key)
+        let mut host = self.host
+        let mut r = reader(host.ask(ENTRY, &mut question.bytes))
+        if r.u8() == 0 || r.count() == 0:
+            return .None
+        _ := r.count()
+        if r.ok(): .Some(r) else: .None
 
     ## The hash of what the bytes have at `of`.
     pub fn print(&self, of: (usize, usize)) -> Hash128:
@@ -983,6 +1029,25 @@ tests:
         assert_equal(fake.asked.clone(), [(GET, 6)])
         assert_equal(warm.steps, 0)
 
+    it("a unit of the store may be read for what it asks for, and whole later"):
+        fake := box(Fake { shims: { key(1): [shim(101)] } })
+        let mut first = link(fake, 3, &[1, 2, 3], 2, false)
+        made := first.instances(&insts(3)).unwrap()
+        # The first body is another, whose unit the emitter gives whole.
+        let mut of = link(fake, 3, &[9, 2, 3], 2, false)
+        asks := of.instances(&insts(3), asks=true).unwrap()
+        assert_equal([for m in &asks => m.stored], [false, true, true])
+        assert_equal([for m in &asks => m.unit.codes.len()], [1, 0, 0])
+        let mut warm = link(fake, 3, &[1, 2, 3], 2, false)
+        stored := warm.instances(&insts(3), asks=true).unwrap()
+        assert_equal([for m in &stored => m.unit.shims.len()], [0, 1, 0])
+        whole := warm.read(&[for m in &stored => (m.bytes, &m.tys)]).unwrap()
+        assert_equal([for unit in &whole => code(unit, &warm.bytes)], shown(&made, &first))
+        assert_equal([for unit in &whole => unit.shims.len()], [0, 1, 0])
+        # A place that no unit is at.
+        let none: List[u32] = []
+        assert(warm.read(&[((1, 4), &none)]).is_none())
+
     it("one request is answered here, and its units' bytes are the compiler's too"):
         fake := box(Fake {})
         let mut of = link(fake, 3, &[1, 2], 1, false)
@@ -1008,7 +1073,7 @@ tests:
         let mut old = link(fake, 3, &[1, 2, 3], 2, false)
         made := old.instances(&insts(3)).unwrap()
         before := [for m in &made => (m.key.unwrap(), 0u32, old.print(m.bytes))]
-        let mut of = link(fake, 3, &[1, 2, 9], 2, false)
+        let mut of = link(fake, 3, &[9, 2, 3], 2, false)
         _ := of.instances(&insts(3)).unwrap()
         units := of.earlier(&before).unwrap()
         assert_equal([for unit in &units => code(unit, &of.bytes)], shown(&made, &old))

@@ -1,0 +1,125 @@
+## What a build makes depends neither on the order of its work nor on that of a hash
+## table (`docs/compiler/scheduler.md` §6.5, `docs/compiler/data-structures.md`
+## §3.2); no command chooses either. That the number of threads does not matter is
+## `any_jobs.hd` of the command's tests, whose programs these are.
+use pkg.cases.build.Goal
+use pkg.cases.builds.{Made, Store}
+use pkg.cases.case.Build
+use pkg.checks.bench.{Bench, Entry, Job, checkout, did, job, module, package, program, text, wasm}
+use pkg.driver.request.F_VERIFY_HITS
+use std.format.debug
+use std.testing.{assert, assert_equal}
+
+pub fn checks() -> List[(string, fn(&dyn Bench) -> void)]:
+    [
+        ("a program is the same in every order", programs),
+        ("a report is the same in every order", reports),
+        ("a stored unit is emitted again alike on any number of threads", units),
+    ]
+
+# The order of the files is that in which types and traits get their rows.
+fn any_jobs(
+    bench: &dyn Bench,
+    folder: string,
+    names: List[string],
+    goal: Goal,
+    store: Store,
+) -> Job:
+    files := [for name in names => (
+        name,
+        checkout(bench, "crates/hd_command/tests/command/programs/any_jobs/$folder$name"),
+    )]
+    job(bench, goal, &package(files), Build {}, store)
+
+# Every entry that a build wrote, and the rest of what it makes.
+fn same(bench: &dyn Bench, job: &Job, name: string) -> (List[Entry], List[u8], string):
+    let mut job = job.clone()
+    job.on.store = .Own(name)
+    made := job.tried(bench)
+    let mut entries = bench.stored(&job.on.store)
+    entries.sort_by_key(fn(entry): (entry.kind, entry.key))
+    code := if made.built.module: wasm(bench, &made) else: []
+    (
+        entries,
+        code,
+        [for report in &made.built
+            .reports => ("${debug(&report.code)} ${debug(report.at.file)}:${debug(report.at.line)} ${report.message}")].join(
+            "\n",
+        ),
+    )
+
+# Builds in other orders of tasks and hash tables, with std's entries among those
+# that a build writes, and gives what each makes.
+fn in_every_order(bench: &dyn Bench, first: Job) -> (List[u8], string):
+    let (entries, code, said) = same(bench, &first, "first")
+    for order in 0..6:
+        let mut job = first.clone()
+        match order:
+            order if order < 4 => job.probe().order_seed = .Some([1, 7, 0x5eed, 3][order])
+            order =>
+                job.on.threads = 2
+                job.on.hash_seed = [1, 0x5eed][order - 4]
+        let (others, other, says) = same(bench, &job, "$order")
+        assert_equal(says, said, "order $order")
+        assert(other == code, "order $order: another module")
+        if others != entries:
+            kinds := [for entry in &others if !entries.contains(entry) => entry.kind]
+            panic("order $order: another entry of ${debug(kinds)}")
+    (code, said)
+
+# Generic, derived and row-polymorphic code.
+fn programs(bench: &dyn Bench) -> void:
+    names := [
+        "all.hd",
+        "generics.hd",
+        "records.hd",
+        "rows.hd",
+        "geo/mod.hd",
+        "geo/keys.hd",
+        "geo/records.hd",
+        "geo/shapes.hd",
+    ]
+    let mut job = any_jobs(bench, "", names, .Program, .Shared)
+    job.req.entry = "all"
+    let (code, _) = in_every_order(bench, job)
+    assert(!code.is_empty())
+
+# Two modules that ask one question and get two answers.
+fn reports(bench: &dyn Bench) -> void:
+    names := [
+        "a/main.hd",
+        "b/main.hd",
+        "base/mod.hd",
+        "base/defs.hd",
+        "prod/mod.hd",
+        "prod/defs.hd",
+    ]
+    let (_, said) = in_every_order(bench, any_jobs(bench, "universe/", names, .Check, .Shared))
+    assert(said.contains("unknown-method") && said.contains("b/main.hd"), said)
+    assert_equal(said.matches("unknown-method").count(), 1, said)
+
+# The inliner prices a copy by layouts that it takes from the run's cache, never a
+# link's: on more threads, one that emits a link's units may own a body, and a
+# layout that the pricing put in that link's cache changed what the link emitted for
+# a unit that it had stored. So a run that compares what it takes from the store
+# with what it makes ends well.
+fn units(bench: &dyn Bench) -> void:
+    files := module(text(bench, "stored_unit.hd"))
+    for (at, order) in [(1u32, 8u32), (8, 1)].iter().enumerate():
+        let mut job = program(
+            bench,
+            &files,
+            Build { release: true, checked: true },
+            Store.Own("$at"),
+        )
+            .with(F_VERIFY_HITS)
+        job.on.threads = order._0
+        made := job.made(bench)
+        # Without the linked module, the second build links again.
+        kept := ["check", "graph", "depfiles", "parse", "owned", "decls", "effects", "deep"]
+        bench.copy(&job.on.store, &.Own("again $at"), [kept..., "collected", "unit", "linked"])
+        job.on.store = .Own("again $at")
+        job.on.threads = order._1
+        again := job.made(bench)
+        assert(did(&again).units_reused > 0)
+        assert(wasm(bench, &made) == wasm(bench, &again))

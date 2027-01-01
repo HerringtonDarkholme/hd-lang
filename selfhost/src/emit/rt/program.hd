@@ -6,7 +6,7 @@ use pkg.emit.code.{I32, I64}
 use pkg.emit.runtime.Runtime
 use pkg.emit.sym.{LTy, Sym}
 use pkg.emit.tables.ConstInit
-use pkg.emit.unit.{FrameSpill, StoredBinding}
+use pkg.emit.unit.StoredBinding
 use pkg.hash.xxh3.Hash128
 use pkg.low.runtime.{For, Rt, new_rt}
 
@@ -57,10 +57,8 @@ pub struct Program:
     pub tools: bool = false
     ## A test build counts the polls of the tasks that wait together.
     pub counts_polls: bool = false
-    ## The frame of each suspending instance: its bytes, and what a cold call
-    ## saves in it. An instance in `ready` completes at once.
+    ## The frame of each suspending instance: its bytes. An instance in `ready` completes at once.
     pub frames: Map[Hash128, u32] = Map::new()
-    pub frame_spills: Map[Hash128, FrameSpill] = Map::new()
     pub ready: Set[Hash128] = Set::new()
     pub masks: Masks = Masks {}
     ## The release glues the drain calls directly.

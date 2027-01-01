@@ -3,12 +3,11 @@
   (func $saved_length (param $xs i32) (param $k i32) (result i32) (local $n i32) (local $s i32) (local $t0 i32)
     ;; ...
     ;; 11 |     for _ in 0..k:
-    block
-      loop
-        local.get $t0
-        local.get $k
-        i32.ge_u
-        br_if 1
+    loop
+      local.get $t0
+      local.get $k
+      i32.lt_u
+      if
         local.get $t0
         i32.const 1
         i32.add
@@ -19,7 +18,7 @@
         i32.add
         local.set $s
     ;; 11 |     for _ in 0..k:
-        br 0
+        br 1
       end
     end
     ;; ...

@@ -1,0 +1,345 @@
+## One way into each loop, for a machine whose code nests. A resumed run of a
+## function that waits goes on where it waited, which may be in the middle of a
+## loop. QBE takes such a branch as any other, and Wasm has none.
+##
+## Such a way goes to the loop's start here, with the number of the block that it
+## leads to in a variable. A test at the start sends it on to that block, through
+## the starts of the loops in between. LLVM's `WebAssemblyFixIrreducibleControlFlow`
+## does the same for every way into such a loop. A loop that code also enters at its
+## start keeps that here, so a round of it costs one test.
+##
+## The loops are those of Havlak ("Nesting of Reducible and Irreducible Loops", TOPLAS
+## 1997), by a search that goes the second way of a branch first: a loop starts at the
+## block that the search comes to first, which for a function that waits is where a new
+## run enters it.
+##
+## Cost: O(edges) of the function, and for each way into the middle of loops their
+## number.
+use pkg.low.func.{Func, NO_VALUE}
+
+let NO_BLOCK: usize = 0xFFFF_FFFF
+
+# The loops of a function, by the block that each starts at.
+struct Loops:
+    # The place of each block in the search, and the last one that it leads to first.
+    pre: List[u32]
+    last: List[u32]
+    order: List[u32] = []
+    # The innermost loop around each block, and around each loop.
+    around: List[u32]
+    # The outermost loop that a way leads into the middle of: twice the block that it
+    # leaves, and one more for the second of its two.
+    into: List[u32]
+
+impl Loops:
+    # Whether the search came to `b` from `a` on, or `b` is `a`.
+    fn leads(&self, a: u32, b: u32) -> bool:
+        let (from, at) = (self.pre[usize(a)], self.pre[usize(b)])
+        from <= at && at <= self.last[usize(a)]
+
+fn side(next: &List[(u32, u32)], way: u32) -> u32:
+    let (yes, no) = next[usize(way / 2)]
+    if way % 2 == 0: yes else: no
+
+# Numbers the blocks that code reaches.
+fn search(next: &List[(u32, u32)]) -> Loops:
+    n := next.len()
+    let mut out = Loops {
+        pre: List::filled(n, NO_VALUE),
+        last: List::filled(n, 0),
+        around: List::filled(n, NO_VALUE),
+        into: List::filled(2 * n, NO_VALUE),
+    }
+    # A block, and how many of its ways are taken.
+    let mut work: List[(u32, u32)] = [(0, 0)]
+    out.pre[0] = 0
+    out.order.push(0)
+    while true:
+        let .Some((b, taken)) = work.pop() else:
+            break
+        if taken == 2:
+            out.last[usize(b)] = u32(out.order.len() - 1)
+            continue
+        work.push((b, taken + 1))
+        to := side(next, 2 * b + 1 - taken)
+        if to != NO_VALUE && out.pre[usize(to)] == NO_VALUE:
+            out.pre[usize(to)] = u32(out.order.len())
+            out.order.push(to)
+            work.push((to, 0))
+    out
+
+# Finds the loops from the innermost out, each by a walk back from the ways to its
+# start, which steps over a loop that is known as one block. A way that comes from
+# outside is one into the middle, and leads to the loop's start for the loops around.
+fn loops(next: &List[(u32, u32)]) -> Loops:
+    n := next.len()
+    let mut out = search(next)
+    let mut ways: List[List[u32]] = [for _ in 0..n => []]
+    for b in &out.order:
+        for way in [2 * b, 2 * b + 1]:
+            to := side(next, way)
+            if to != NO_VALUE:
+                ways[usize(to)].push(way)
+    # The outermost known loop, by a path that each search shortens.
+    let mut top: List[u32] = [for b in 0..n => u32(b)]
+    let mut work: List[u32] = []
+    for k in 0..out.order.len():
+        head := out.order[out.order.len() - 1 - k]
+        for way in &ways[usize(head)]:
+            if out.leads(head, way / 2):
+                work.push(way / 2)
+        while true:
+            let .Some(b) = work.pop() else:
+                break
+            let at = b
+            while top[usize(at)] != at:
+                top[usize(at)] = top[usize(top[usize(at)])]
+                at = top[usize(at)]
+            if at == head:
+                continue
+            top[usize(at)] = head
+            out.around[usize(at)] = head
+            for way in ways[usize(at)].clone():
+                from := way / 2
+                if out.leads(at, from):
+                    continue
+                if out.leads(head, from):
+                    work.push(from)
+                else:
+                    out.into[usize(way)] = head
+                    ways[usize(head)].push(way)
+    out
+
+## Gives each loop of `f` one way in.
+pub fn run(f: &mut Func) -> void:
+    l := loops(&f.next)
+    # The outermost loop whose start sends code on to each block.
+    let mut from: List[u32] = List::filled(l.pre.len(), NO_VALUE)
+    for way in 0..l.into.len():
+        head := l.into[way]
+        if head == NO_VALUE:
+            continue
+        to := usize(side(&f.next, u32(way)))
+        if from[to] == NO_VALUE || l.pre[usize(head)] < l.pre[usize(from[to])]:
+            from[to] = head
+    # The blocks that a start sends code on to, each with a number from 1 on and the
+    # block or loop there that is on the way, in the order of the search: those of one
+    # loop follow each other.
+    let mut routes: List[List[(u32, u32)]] = [for _ in 0..l.pre.len() => []]
+    let mut number: List[u32] = List::filled(l.pre.len(), 0)
+    let count: u32 = 0
+    for b in l.order.clone():
+        if from[usize(b)] == NO_VALUE:
+            continue
+        count += 1
+        number[usize(b)] = count
+        let (on, head) = (b, l.around[usize(b)])
+        routes[usize(head)].push((count, on))
+        while head != from[usize(b)]:
+            on = head
+            head = l.around[usize(head)]
+            routes[usize(head)].push((count, on))
+    if count == 0:
+        return
+    # The first new block is after those of the function.
+    old := f.next.clone()
+    n := old.len()
+    goal := f.var_(.I32)
+    let mut start: List[u32] = [for b in 0..n => u32(b)]
+    let next: u32 = u32(n)
+    for b in 0..n:
+        if !routes[b].is_empty():
+            start[b] = next
+            next += 1
+    for b in 0..n:
+        if start[b] == u32(b):
+            continue
+        f.follow_block(b)
+        _ := f.block()
+        v := f.add(.Get, .Some(.I32), &[], imm=u64(goal))
+        f.branch(v, NO_VALUE, u32(b))
+    # The block that a number names is where code comes to with no goal.
+    let mut there: List[u32] = List::filled(n, NO_VALUE)
+    for b in 0..n:
+        if from[b] != NO_VALUE:
+            f.follow_block(b)
+            there[b] = f.block()
+            zero := f.number(.I32, 0)
+            _ := f.add(.Set, .None, &[zero], imm=u64(goal))
+            f.jump(start[b])
+    for b in 0..n:
+        if start[b] == u32(b):
+            continue
+        # The first number of each of the places that code goes on to.
+        let mut to: List[(u32, u32)] = []
+        for (k, on) in &routes[b]:
+            at := if number[usize(on)] == k: there[usize(on)] else: start[usize(on)]
+            if to.last().map(fn(x): x._1) != .Some(at):
+                to.push((k, at))
+        f.follow_block(b)
+        way := parted(f, goal, &to)
+        f.next[usize(start[b])] = (way, u32(b))
+    # The ways themselves, one block for all from outside one loop to one block.
+    let mut sent: List[(u32, u32)] = List::filled(n, (NO_VALUE, NO_VALUE))
+    for way in 0..2 * n:
+        b := way / 2
+        if l.pre[b] == NO_VALUE:
+            continue
+        to := side(&old, u32(way))
+        if to == NO_VALUE:
+            continue
+        head := l.into[way]
+        let at = start[usize(to)]
+        if head != NO_VALUE:
+            let (was, block) = sent[usize(to)]
+            if was == head:
+                at = block
+            else:
+                f.follow_block(b)
+                at = f.block()
+                k := f.number(.I32, u64(number[usize(to)]))
+                _ := f.add(.Set, .None, &[k], imm=u64(goal))
+                f.jump(start[usize(head)])
+                sent[usize(to)] = (head, at)
+        let (yes, no) = f.next[b]
+        f.next[b] = if way % 2 == 0: (at, no) else: (yes, at)
+
+# A block that goes on by halves to the last of the places of `to` whose number is not
+# above that of variable `goal`: `to` has them in order.
+fn parted(f: &mut Func, goal: u32, to: &List[(u32, u32)]) -> u32:
+    if to.len() == 1:
+        return to[0]._1
+    first := f.next.len()
+    # The places that each new block has to part, and which way of which block leads
+    # to it.
+    let mut work: List[(usize, usize, usize, bool)] = [(0, to.len(), NO_BLOCK, false)]
+    while true:
+        let .Some((low, high, over, yes)) = work.pop() else:
+            break
+        let at = to[low]._1
+        if high - low > 1:
+            half := (low + high) / 2
+            at = f.block()
+            v := f.add(.Get, .Some(.I32), &[], imm=u64(goal))
+            most := f.number(.I32, u64(to[half]._0))
+            below := f.add(.LessU, .Some(.I32), &[v, most])
+            f.branch(below, NO_VALUE, NO_VALUE)
+            work.push((half, high, usize(at), false))
+            work.push((low, half, usize(at), true))
+        if over != NO_BLOCK:
+            let (a, b) = f.next[over]
+            f.next[over] = if yes: (at, b) else: (a, at)
+    u32(first)
+
+tests:
+    use pkg.low.func.dominators
+    use std.testing.{assert, assert_equal}
+
+    # A function of blocks that go to `next`, each of which first reads the variable of
+    # its number.
+    fn made(next: &List[(u32, u32)]) -> Func:
+        let mut f = Func {}
+        for b in 0..next.len():
+            _ := f.var_(.I32)
+        for b in 0..next.len():
+            _ := f.block()
+            if b == 0:
+                zero := f.number(.I32, 0)
+                for k in 0..next.len():
+                    _ := f.add(.Set, .None, &[zero], imm=u64(k))
+            v := f.add(.Get, .Some(.I32), &[], imm=u64(b))
+            let (yes, no) = next[b]
+            if yes == NO_VALUE:
+                _ := f.add(.Return, .None, &[])
+            else if no == NO_VALUE:
+                f.jump(yes)
+            else:
+                f.branch(v, yes, no)
+        f
+
+    # The first `steps` of the `old` blocks that `f` comes to where `choices` has the
+    # next bit for each of their branches.
+    fn walk(f: &Func, old: usize, choices: u64, steps: usize) -> List[u32]:
+        let mut out: List[u32] = []
+        let mut vars: List[u64] = List::filled(f.vars.len(), 0)
+        let mut vals: List[u64] = List::filled(f.op.len(), 0)
+        let bits = choices
+        let b: usize = 0
+        while out.len() < steps:
+            if b < old:
+                out.push(u32(b))
+            let on: u64 = 0
+            end := f.block_end(b)
+            for i in usize(f.blocks[b])..end:
+                let (from, _) = f.operands(i)
+                match f.op[i]:
+                    .Const => vals[i] = f.imm[i]
+                    .Get => vals[i] = vars[usize(f.imm[i])]
+                    .Set => vars[usize(f.imm[i])] = vals[usize(f.args[from])]
+                    .LessU =>
+                        let (x, y) = (f.args[from], f.args[from + 1])
+                        vals[i] = if vals[usize(x)] < vals[usize(y)]: 1 else: 0
+                    .Branch if b < old =>
+                        on = bits & 1
+                        bits = bits.rotate_right(1)
+                    .Branch => on = vals[usize(f.args[from])]
+                    _ => pass
+            let (yes, no) = f.next[b]
+            if yes == NO_VALUE:
+                break
+            b = usize(if no == NO_VALUE || on != 0: yes else: no)
+        out
+
+    # Whether every way back leads to a block that is on every way to where it leaves.
+    fn nests(next: &List[(u32, u32)]) -> bool:
+        let (order, idom) = dominators(next)
+        l := search(next)
+        let mut number: List[u32] = List::filled(next.len(), NO_VALUE)
+        for k in 0..order.len():
+            number[usize(order[k])] = u32(k)
+        for b in order.clone():
+            for way in [2 * b, 2 * b + 1]:
+                to := side(next, way)
+                if to == NO_VALUE || !l.leads(to, b):
+                    continue
+                let k = number[usize(b)]
+                while k > number[usize(to)]:
+                    k = idom[usize(k)]
+                if k != number[usize(to)]:
+                    return false
+        true
+
+    it("a way into the middle of a loop goes by its start"):
+        # 0 -> 3, 1; 1 -> 2; 2 -> 3; 3 -> 1, 4: a resumed run enters at 3
+        let mut f = made(&[(3, 1), (2, NO_VALUE), (3, NO_VALUE), (1, 4), (NO_VALUE, NO_VALUE)])
+        assert(!nests(&f.next))
+        run(&mut f)
+        assert_equal((f.verify(), nests(&f.next)), (.None, true))
+        assert_equal(walk(&f, 5, 0b01, 9), [0, 3, 4])
+        assert_equal(walk(&f, 5, 0b010, 9), [0, 1, 2, 3, 1, 2, 3, 4])
+
+    it("a function whose loops each have one way in stays as it is"):
+        let next: List[(u32, u32)] = [(1, NO_VALUE), (2, 3), (1, NO_VALUE), (NO_VALUE, NO_VALUE)]
+        let mut f = made(&next)
+        run(&mut f)
+        assert_equal(f.next, next)
+
+    it("a function runs through the same blocks as before, whatever its loops are"):
+        let seed: u64 = 1
+        for _ in 0..400:
+            n := 3 + usize(seed >> 40) % 9
+            let mut next: List[(u32, u32)] = []
+            for b in 0..n:
+                let mut to: List[u32] = []
+                for _ in 0..2:
+                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+                    to.push(1 + u32(usize(seed >> 33) % (n - 1)))
+                next.push(if b + 1 == n: (NO_VALUE, NO_VALUE) else: (to[0], to[1]))
+            before := made(&next)
+            let mut f = before.clone()
+            run(&mut f)
+            assert_equal((f.verify(), nests(&f.next)), (.None, true))
+            for _ in 0..4:
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+                bits := seed ^ (seed >> 29)
+                assert_equal(walk(&f, n, bits, 40), walk(&before, n, bits, 40))

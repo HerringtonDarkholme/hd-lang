@@ -5,48 +5,42 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $"adapt[i32]" (param $callback i32) (result i32) (local $t0 i32)
     ;; 33 |     callback
-    local.get $callback
-    local.set $t0
     i32.const 8
     i32.const -2147450878
     call $rt:new/class-1
-    local.tee $callback
-    i32.const 13
+    local.tee $t0
+    i32.const 12
     i32.store $heap
-    local.get $callback
     local.get $t0
-    i32.store $heap offset=4
     local.get $callback
+    i32.store $heap offset=4
+    local.get $t0
   )
   (func $"adapt[u32]" (param $callback i32) (result i32) (local $t0 i32)
     ;; 33 |     callback
-    local.get $callback
-    local.set $t0
     i32.const 8
     i32.const -2147450878
     call $rt:new/class-1
-    local.tee $callback
-    i32.const 16
+    local.tee $t0
+    i32.const 14
     i32.store $heap
-    local.get $callback
     local.get $t0
-    i32.store $heap offset=4
     local.get $callback
+    i32.store $heap offset=4
+    local.get $t0
   )
   (func $"adapt[string]" (param $callback i32) (result i32) (local $t0 i32)
     ;; 33 |     callback
-    local.get $callback
-    local.set $t0
     i32.const 8
     i32.const -2147450878
     call $rt:new/class-1
-    local.tee $callback
-    i32.const 17
+    local.tee $t0
+    i32.const 15
     i32.store $heap
-    local.get $callback
     local.get $t0
-    i32.store $heap offset=4
     local.get $callback
+    i32.store $heap offset=4
+    local.get $t0
   )
 )
 == @build: checked
@@ -55,48 +49,42 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $"adapt[i32]" (param $callback i32) (result i32) (local $t0 i32)
     ;; 33 |     callback
-    local.get $callback
-    local.set $t0
     i32.const 8
     i32.const -2147450878
     call $rt:new
-    local.tee $callback
-    i32.const 13
+    local.tee $t0
+    i32.const 12
     i32.store $heap
-    local.get $callback
     local.get $t0
-    i32.store $heap offset=4
     local.get $callback
+    i32.store $heap offset=4
+    local.get $t0
   )
   (func $"adapt[u32]" (param $callback i32) (result i32) (local $t0 i32)
     ;; 33 |     callback
-    local.get $callback
-    local.set $t0
     i32.const 8
     i32.const -2147450878
     call $rt:new
-    local.tee $callback
-    i32.const 15
+    local.tee $t0
+    i32.const 13
     i32.store $heap
-    local.get $callback
     local.get $t0
-    i32.store $heap offset=4
     local.get $callback
+    i32.store $heap offset=4
+    local.get $t0
   )
   (func $"adapt[string]" (param $callback i32) (result i32) (local $t0 i32)
     ;; 33 |     callback
-    local.get $callback
-    local.set $t0
     i32.const 8
     i32.const -2147450878
     call $rt:new
-    local.tee $callback
-    i32.const 16
+    local.tee $t0
+    i32.const 14
     i32.store $heap
-    local.get $callback
     local.get $t0
-    i32.store $heap offset=4
     local.get $callback
+    i32.store $heap offset=4
+    local.get $t0
   )
 )
 == @build: release

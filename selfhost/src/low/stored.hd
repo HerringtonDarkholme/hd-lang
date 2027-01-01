@@ -7,98 +7,7 @@
 ## Cost: two passes over the instructions to write, and one to read.
 use pkg.low.func.{COLD, Func, Op, Ty}
 
-# The number of an operation, its place in `OPS`.
-fn number(op: Op) -> u8:
-    match op:
-        .Param => 0
-        .Const => 1
-        .Symbol => 2
-        .Named => 3
-        .Get => 4
-        .Set => 5
-        .Add => 6
-        .Sub => 7
-        .Mul => 8
-        .DivS => 9
-        .DivU => 10
-        .RemS => 11
-        .RemU => 12
-        .MulHighS => 13
-        .MulHighU => 14
-        .And => 15
-        .Or => 16
-        .Xor => 17
-        .Shl => 18
-        .ShrS => 19
-        .ShrU => 20
-        .Neg => 21
-        .LeadingZeros => 22
-        .TrailingZeros => 23
-        .Ones => 24
-        .TurnLeft => 25
-        .TurnRight => 26
-        .Sqrt => 27
-        .Floor => 28
-        .Ceil => 29
-        .Truncate => 30
-        .Nearest => 31
-        .Abs => 32
-        .CopySign => 33
-        .Equal => 34
-        .Unequal => 35
-        .LessS => 36
-        .LessU => 37
-        .LessEqualS => 38
-        .LessEqualU => 39
-        .Select => 40
-        .Narrow => 41
-        .WidenS => 42
-        .WidenU => 43
-        .SignOf => 44
-        .FloatOfS => 45
-        .FloatOfU => 46
-        .IntOfS => 47
-        .IntOfU => 48
-        .FloatOf => 49
-        .BitsOf => 50
-        .Heap => 51
-        .Slot => 52
-        .RefOf => 53
-        .Offset => 54
-        .LoadS => 55
-        .LoadU => 56
-        .Store => 57
-        .Copy => 58
-        .Move => 59
-        .Fill => 60
-        .AtomicLoad => 61
-        .AtomicStore => 62
-        .AtomicAdd => 63
-        .AtomicSub => 64
-        .AtomicAnd => 65
-        .AtomicOr => 66
-        .AtomicXor => 67
-        .AtomicSwap => 68
-        .AtomicCompare => 69
-        .Call => 70
-        .CallValue => 71
-        .Result => 72
-        .Poll => 73
-        .Jump => 74
-        .Branch => 75
-        .Return => 76
-        .Stop => 77
-        .SetNamed => 78
-        .Fence => 79
-        .Pages => 80
-        .Grow => 81
-        .Vector => 82
-        .AtomicWait => 83
-        .AtomicWake => 84
-        .LoadBit => 85
-        .Exchange => 86
-        .Data => 87
-
+# The operations by their numbers.
 let OPS: List[Op] = [
     Op.Param,
     Op.Const,
@@ -287,7 +196,7 @@ pub fn stored(f: &Func) -> List[u8]:
             second |= if has: IMM else: 0
             second |= if more: MORE else: 0
             second |= (if few: u8(count) else: MANY) << COUNT
-            out.push(number(f.op[i]))
+            out.push(f.op[i].number())
             out.push(second)
             if !few:
                 small(&mut out, u64(count))
@@ -392,7 +301,7 @@ tests:
 
     it("each operation has its own number"):
         for (k, op) in OPS.iter().enumerate():
-            assert_equal(usize(number(*op)), k)
+            assert_equal(usize(op.number()), k)
         for (k, ty) in TYS.iter().enumerate():
             assert_equal(usize(ty_number(*ty)), k)
 

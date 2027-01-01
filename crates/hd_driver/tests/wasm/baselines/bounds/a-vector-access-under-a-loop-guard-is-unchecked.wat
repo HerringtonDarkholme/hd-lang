@@ -3,53 +3,49 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 1))
-  (func $lanes (param $v.0 v128) (param $v.1 v128) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
+  (func $lanes (param $v.0 v128) (param $v.1 v128) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t2 v128)
     ;; 39 |     for k in 0..8:
-    block
-      loop
+    loop
+      local.get $t0
+      i32.const 8
+      i32.lt_u
+      if
         local.get $t0
-        i32.const 8
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $value
+        local.tee $t1
         i32.const 1
         i32.add
         local.set $t0
     ;; 40 |         total += v.lane(k)
-        local.get $total
-        local.get $v.0
-        local.get $value
+        local.get $t1
         i32.const 2
         i32.shl
-        i32.const 0
-        i32.sub
-        local.set $total
-        i32.const 128
-        local.get $total
-        local.get $total
+        local.tee $t1
+        v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
+        local.set $t2
         i32.const 16
-        i32.ge_u
+        i32.sub
+        local.set $t3
+        local.get $total
+        local.get $v.0
+        local.get $t1
+        i32.const 128
+        local.get $t1
+        i32.const 16
+        i32.lt_u
         select
         i8x16.splat
-        v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
+        local.get $t2
         i8x16.add
         i8x16.swizzle
         local.get $v.1
-        local.get $value
-        i32.const 2
-        i32.shl
-        i32.const 16
-        i32.sub
-        local.set $total
+        local.get $t3
         i32.const 128
-        local.get $total
-        local.get $total
+        local.get $t3
         i32.const 16
-        i32.ge_u
+        i32.lt_u
         select
         i8x16.splat
-        v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
+        local.get $t2
         i8x16.add
         i8x16.swizzle
         v128.or
@@ -57,29 +53,27 @@
         i32.add
         local.set $total
     ;; 39 |     for k in 0..8:
-        br 0
+        br 1
+    ;; 38 |     let total: u32 = 0
       end
     end
-    ;; 41 |     total
     local.get $total
   )
   (func $from_start (param $text.0 i32) (param $text.1 i32) (result i32) (local $at i32) (local $lines i32)
     ;; 14 |     while text.len() - at >= 16:
-    block
-      loop
-        local.get $text.1
-        local.get $at
-        i32.sub
-        i32.const 16
-        i32.ge_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $text.1
+      local.get $at
+      i32.sub
+      i32.const 16
+      i32.ge_u
+      if
     ;; 15 |         lines += Simd::[u8, 16]::load_str(text, at).simd_eq(Simd::[u8, 16]::splat(10)).count()
         local.get $lines
         local.get $text.0
         local.get $at
         i32.add
-        v128.load $heap align=1
+        v128.load $heap
         i32.const 10
         i8x16.splat
         i8x16.eq
@@ -95,66 +89,62 @@
         i32.add
         local.set $at
     ;; 14 |     while text.len() - at >= 16:
-        br 0
+        br 1
+    ;; 13 |     let (at, lines) = (0usize, 0usize)
       end
     end
-    ;; 17 |     lines
     local.get $lines
   )
-  (func $unchecked_lanes (param $v.0 v128) (param $v.1 v128) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
+  (func $unchecked_lanes (param $v.0 v128) (param $v.1 v128) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t2 v128)
     ;; 45 |     for k in 0..n:
-    block
-      loop
+    loop
+      local.get $t0
+      local.get $n
+      i32.lt_u
+      if
         local.get $t0
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $value
+        local.tee $t1
         i32.const 1
         i32.add
         local.set $t0
     ;; 46 |         total += v.lane(k)
-        local.get $value
+        local.get $t1
         i32.const 8
         i32.ge_u
         if
           call $rt:panic'1
           unreachable
         end
-        local.get $total
-        local.get $v.0
-        local.get $value
+        local.get $t1
         i32.const 2
         i32.shl
-        i32.const 0
-        i32.sub
-        local.set $total
-        i32.const 128
-        local.get $total
-        local.get $total
+        local.tee $t1
+        v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
+        local.set $t2
         i32.const 16
-        i32.ge_u
+        i32.sub
+        local.set $t3
+        local.get $total
+        local.get $v.0
+        local.get $t1
+        i32.const 128
+        local.get $t1
+        i32.const 16
+        i32.lt_u
         select
         i8x16.splat
-        v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
+        local.get $t2
         i8x16.add
         i8x16.swizzle
         local.get $v.1
-        local.get $value
-        i32.const 2
-        i32.shl
-        i32.const 16
-        i32.sub
-        local.set $total
+        local.get $t3
         i32.const 128
-        local.get $total
-        local.get $total
+        local.get $t3
         i32.const 16
-        i32.ge_u
+        i32.lt_u
         select
         i8x16.splat
-        v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
+        local.get $t2
         i8x16.add
         i8x16.swizzle
         v128.or
@@ -162,10 +152,10 @@
         i32.add
         local.set $total
     ;; 45 |     for k in 0..n:
-        br 0
+        br 1
+    ;; 44 |     let total: u32 = 0
       end
     end
-    ;; 47 |     total
     local.get $total
   )
   (func $from_inside (param $text.0 i32) (param $text.1 i32) (param $from i32) (result i32) (local $lines i32)
@@ -177,24 +167,22 @@
     ;; 22 |         return 0
       i32.const 0
       return
-    ;; 21 |     if from >= size:
+    ;; 23 |     let (at, lines) = (from, 0usize)
     end
     ;; 24 |     while size - at >= 16:
-    block
-      loop
-        local.get $text.1
-        local.get $from
-        i32.sub
-        i32.const 16
-        i32.ge_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $text.1
+      local.get $from
+      i32.sub
+      i32.const 16
+      i32.ge_u
+      if
     ;; 25 |         lines += Simd::[u8, 16]::load_str(text, at).simd_eq(Simd::[u8, 16]::splat(10)).count()
         local.get $lines
         local.get $text.0
         local.get $from
         i32.add
-        v128.load $heap align=1
+        v128.load $heap
         i32.const 10
         i8x16.splat
         i8x16.eq
@@ -210,32 +198,30 @@
         i32.add
         local.set $from
     ;; 24 |     while size - at >= 16:
-        br 0
+        br 1
+    ;; 20 |     size := text.len()
       end
     end
-    ;; 27 |     lines
     local.get $lines
   )
   (func $unchecked_start (param $text.0 i32) (param $text.1 i32) (param $from i32) (result i32) (local $lines i32)
     ;; 32 |     while size - at >= 16:
-    block
-      loop
-        local.get $text.1
-        local.get $from
-        i32.sub
-        i32.const 16
-        i32.ge_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $text.1
+      local.get $from
+      i32.sub
+      i32.const 16
+      i32.ge_u
+      if
     ;; 33 |         lines += Simd::[u8, 16]::load_str(text, at).simd_eq(Simd::[u8, 16]::splat(10)).count()
-        local.get $from
         local.get $text.1
-        i32.gt_u
-        i32.const 16
+        local.get $from
+        i32.lt_u
         local.get $text.1
         local.get $from
         i32.sub
-        i32.gt_u
+        i32.const 16
+        i32.lt_u
         i32.or
         if
           call $rt:panic'2
@@ -245,7 +231,7 @@
         local.get $text.0
         local.get $from
         i32.add
-        v128.load $heap align=1
+        v128.load $heap
         i32.const 10
         i8x16.splat
         i8x16.eq
@@ -261,10 +247,10 @@
         i32.add
         local.set $from
     ;; 32 |     while size - at >= 16:
-        br 0
+        br 1
+    ;; 30 |     size := text.len()
       end
     end
-    ;; 35 |     lines
     local.get $lines
   )
 )

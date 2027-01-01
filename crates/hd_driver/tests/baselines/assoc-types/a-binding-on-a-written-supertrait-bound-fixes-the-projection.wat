@@ -5,34 +5,36 @@
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $c.items.buffer.ptr i32) (local $t0 i32)
     ;; 24 |     let mut c = Cells { items: [1, 2] }
     i32.const 16
     call $alloc
-    local.tee $block
+    local.tee $t0
     i32.const 1
     i32.store $heap
-    local.get $block
+    local.get $t0
     i32.const 0
     i32.store $heap offset=4
-    local.get $block
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $block
+    local.tee $t0
     i32.const 1
     i32.store $heap
-    local.get $block
+    local.get $t0
     i32.const 2
     i32.store $heap offset=4
-    local.get $block
-    local.get $block
+    local.get $t0
+    local.tee $c.items.buffer.ptr
     ;; 25 |     bump(&mut c)
+    local.tee $t0
+    local.get $t0
     i32.load $heap
     i32.const 10
     i32.add
     i32.store $heap
     ;; 26 |     println(c.items[0])
-    local.get $block
+    local.get $c.items.buffer.ptr
     i32.load $heap
     local.get $provider0
     local.get $provider0.vtable
@@ -41,7 +43,7 @@
     i32.const 2
     local.tee $provider0
     if
-      local.get $block
+      local.get $c.items.buffer.ptr
       local.get $provider0
       i32.const 4
       i32.mul
@@ -50,10 +52,10 @@
   )
   (func $"impl Index[usize] for Cells.index" (param $self i32) (param $key i32) (result i32)
     ;; 14 |         &self.items[key]
-    local.get $key
     local.get $self
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $key
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -67,10 +69,10 @@
   )
   (func $"impl IndexMut[usize] for Cells.index_mut" (param $self i32) (param $key i32) (result i32)
     ;; 18 |         &mut self.items[key]
-    local.get $key
     local.get $self
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $key
+    i32.le_u
     if
       call $rt:panic
       unreachable

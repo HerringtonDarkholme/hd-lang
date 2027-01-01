@@ -14,75 +14,73 @@
     i32.const 4
     i32.mul
     local.tee $t0
-    local.tee $t1
+    local.set $t1
+    local.get $t0
     i32.const 264
     i32.ge_u
     if
       call $rt:panic
       unreachable
     end
-    i32.const 736 ;; &"ovmDbk5EFSn8J1fR9TTdwNtilZk8Q5BB/lFjq967xWG3JG46Qk3S4AZJLuoJ0ZIc/h3rHLEppz7ogjX1LrtEhOmccCa0X35BOZHWOYNTOfSchF+LvfkoOx/4l//eBZgP7y8Ri1oKbR9tNn7PJ8sJt09GP2aeX+otdSe6x+vl8Xs9Bzn3ilKS6mv7X7EfjV0IVgMwRvx7a6vwz7wgmvQ2HanjkWFe5hsIZZmFXxSgaECN/9iATXMnMQYGFVbKc6jJYOJ7wIxr"
-    local.get $t1
-    i32.add
-    i32.load8_u $heap
-    local.set $t1
     block
-      local.get $t1
+      i32.const 736 ;; &"ovmDbk5EFSn8J1fR9TTdwNtilZk8Q5BB/lFjq967xWG3JG46Qk3S4AZJLuoJ0ZIc/h3rHLEppz7ogjX1LrtEhOmccCa0X35BOZHWOYNTOfSchF+LvfkoOx/4l//eBZgP7y8Ri1oKbR9tNn7PJ8sJt09GP2aeX+otdSe6x+vl8Xs9Bzn3ilKS6mv7X7EfjV0IVgMwRvx7a6vwz7wgmvQ2HanjkWFe5hsIZZmFXxSgaECN/9iATXMnMQYGFVbKc6jJYOJ7wIxr"
+      local.get $t0
+      i32.add
+      i32.load8_u $heap
+      local.tee $t0
       i32.const 65
       i32.ge_u
       if
-        local.get $t1
+        local.get $t0
         i32.const 90
         i32.le_u
         if
-          local.get $t1
+          local.get $t0
           i32.const 65
           i32.sub
-          local.set $t1
+          local.set $t0
           br 2
         end
       end
-      local.get $t1
+      local.get $t0
       i32.const 97
       i32.ge_u
       if
-        local.get $t1
+        local.get $t0
         i32.const 122
         i32.le_u
         if
-          local.get $t1
+          local.get $t0
           i32.const 71
           i32.sub
-          local.set $t1
+          local.set $t0
           br 2
         end
       end
-      local.get $t1
+      local.get $t0
       i32.const 48
       i32.ge_u
       if
-        local.get $t1
+        local.get $t0
         i32.const 57
         i32.le_u
         if
-          local.get $t1
+          local.get $t0
           i32.const 4
           i32.add
-          local.set $t1
+          local.set $t0
           br 2
         end
       end
-      local.get $t1
-      i32.const 43
-      i32.eq
-      local.set $t1
       i32.const 62
       i32.const 63
-      local.get $t1
+      local.get $t0
+      i32.const 43
+      i32.eq
       select
-      local.set $t1
+      local.set $t0
     end
-    local.get $t0
+    local.get $t1
     i32.const 1
     i32.add
     local.tee $t2
@@ -92,13 +90,12 @@
       call $rt:panic
       unreachable
     end
-    i32.const 736 ;; &"ovmDbk5EFSn8J1fR9TTdwNtilZk8Q5BB/lFjq967xWG3JG46Qk3S4AZJLuoJ0ZIc/h3rHLEppz7ogjX1LrtEhOmccCa0X35BOZHWOYNTOfSchF+LvfkoOx/4l//eBZgP7y8Ri1oKbR9tNn7PJ8sJt09GP2aeX+otdSe6x+vl8Xs9Bzn3ilKS6mv7X7EfjV0IVgMwRvx7a6vwz7wgmvQ2HanjkWFe5hsIZZmFXxSgaECN/9iATXMnMQYGFVbKc6jJYOJ7wIxr"
-    local.get $t2
-    i32.add
-    i32.load8_u $heap
-    local.set $t2
     block
+      i32.const 736 ;; &"ovmDbk5EFSn8J1fR9TTdwNtilZk8Q5BB/lFjq967xWG3JG46Qk3S4AZJLuoJ0ZIc/h3rHLEppz7ogjX1LrtEhOmccCa0X35BOZHWOYNTOfSchF+LvfkoOx/4l//eBZgP7y8Ri1oKbR9tNn7PJ8sJt09GP2aeX+otdSe6x+vl8Xs9Bzn3ilKS6mv7X7EfjV0IVgMwRvx7a6vwz7wgmvQ2HanjkWFe5hsIZZmFXxSgaECN/9iATXMnMQYGFVbKc6jJYOJ7wIxr"
       local.get $t2
+      i32.add
+      i32.load8_u $heap
+      local.tee $t2
       i32.const 65
       i32.ge_u
       if
@@ -143,17 +140,15 @@
           br 2
         end
       end
-      local.get $t2
-      i32.const 43
-      i32.eq
-      local.set $t2
       i32.const 62
       i32.const 63
       local.get $t2
+      i32.const 43
+      i32.eq
       select
       local.set $t2
     end
-    local.get $t0
+    local.get $t1
     i32.const 2
     i32.add
     local.tee $t3
@@ -163,13 +158,12 @@
       call $rt:panic
       unreachable
     end
-    i32.const 736 ;; &"ovmDbk5EFSn8J1fR9TTdwNtilZk8Q5BB/lFjq967xWG3JG46Qk3S4AZJLuoJ0ZIc/h3rHLEppz7ogjX1LrtEhOmccCa0X35BOZHWOYNTOfSchF+LvfkoOx/4l//eBZgP7y8Ri1oKbR9tNn7PJ8sJt09GP2aeX+otdSe6x+vl8Xs9Bzn3ilKS6mv7X7EfjV0IVgMwRvx7a6vwz7wgmvQ2HanjkWFe5hsIZZmFXxSgaECN/9iATXMnMQYGFVbKc6jJYOJ7wIxr"
-    local.get $t3
-    i32.add
-    i32.load8_u $heap
-    local.set $t3
     block
+      i32.const 736 ;; &"ovmDbk5EFSn8J1fR9TTdwNtilZk8Q5BB/lFjq967xWG3JG46Qk3S4AZJLuoJ0ZIc/h3rHLEppz7ogjX1LrtEhOmccCa0X35BOZHWOYNTOfSchF+LvfkoOx/4l//eBZgP7y8Ri1oKbR9tNn7PJ8sJt09GP2aeX+otdSe6x+vl8Xs9Bzn3ilKS6mv7X7EfjV0IVgMwRvx7a6vwz7wgmvQ2HanjkWFe5hsIZZmFXxSgaECN/9iATXMnMQYGFVbKc6jJYOJ7wIxr"
       local.get $t3
+      i32.add
+      i32.load8_u $heap
+      local.tee $t3
       i32.const 65
       i32.ge_u
       if
@@ -214,88 +208,83 @@
           br 2
         end
       end
-      local.get $t3
-      i32.const 43
-      i32.eq
-      local.set $t3
       i32.const 62
       i32.const 63
       local.get $t3
+      i32.const 43
+      i32.eq
       select
       local.set $t3
     end
-    local.get $t0
+    local.get $t1
     i32.const 3
     i32.add
-    local.tee $t0
+    local.tee $t1
     i32.const 264
     i32.ge_u
     if
       call $rt:panic
       unreachable
     end
-    i32.const 736 ;; &"ovmDbk5EFSn8J1fR9TTdwNtilZk8Q5BB/lFjq967xWG3JG46Qk3S4AZJLuoJ0ZIc/h3rHLEppz7ogjX1LrtEhOmccCa0X35BOZHWOYNTOfSchF+LvfkoOx/4l//eBZgP7y8Ri1oKbR9tNn7PJ8sJt09GP2aeX+otdSe6x+vl8Xs9Bzn3ilKS6mv7X7EfjV0IVgMwRvx7a6vwz7wgmvQ2HanjkWFe5hsIZZmFXxSgaECN/9iATXMnMQYGFVbKc6jJYOJ7wIxr"
-    local.get $t0
-    i32.add
-    i32.load8_u $heap
-    local.set $t0
     block
-      local.get $t0
+      i32.const 736 ;; &"ovmDbk5EFSn8J1fR9TTdwNtilZk8Q5BB/lFjq967xWG3JG46Qk3S4AZJLuoJ0ZIc/h3rHLEppz7ogjX1LrtEhOmccCa0X35BOZHWOYNTOfSchF+LvfkoOx/4l//eBZgP7y8Ri1oKbR9tNn7PJ8sJt09GP2aeX+otdSe6x+vl8Xs9Bzn3ilKS6mv7X7EfjV0IVgMwRvx7a6vwz7wgmvQ2HanjkWFe5hsIZZmFXxSgaECN/9iATXMnMQYGFVbKc6jJYOJ7wIxr"
+      local.get $t1
+      i32.add
+      i32.load8_u $heap
+      local.tee $t1
       i32.const 65
       i32.ge_u
       if
-        local.get $t0
+        local.get $t1
         i32.const 90
         i32.le_u
         if
-          local.get $t0
+          local.get $t1
           i32.const 65
           i32.sub
-          local.set $t0
+          local.set $t1
           br 2
         end
       end
-      local.get $t0
+      local.get $t1
       i32.const 97
       i32.ge_u
       if
-        local.get $t0
+        local.get $t1
         i32.const 122
         i32.le_u
         if
-          local.get $t0
+          local.get $t1
           i32.const 71
           i32.sub
-          local.set $t0
+          local.set $t1
           br 2
         end
       end
-      local.get $t0
+      local.get $t1
       i32.const 48
       i32.ge_u
       if
-        local.get $t0
+        local.get $t1
         i32.const 57
         i32.le_u
         if
-          local.get $t0
+          local.get $t1
           i32.const 4
           i32.add
-          local.set $t0
+          local.set $t1
           br 2
         end
       end
-      local.get $t0
-      i32.const 43
-      i32.eq
-      local.set $t0
       i32.const 62
       i32.const 63
-      local.get $t0
+      local.get $t1
+      i32.const 43
+      i32.eq
       select
-      local.set $t0
+      local.set $t1
     end
-    local.get $t1
+    local.get $t0
     i32.const 18
     i32.shl
     local.get $t2
@@ -306,7 +295,7 @@
     i32.const 6
     i32.shl
     i32.or
-    local.get $t0
+    local.get $t1
     i32.or
     f64.convert_i32_u
   )

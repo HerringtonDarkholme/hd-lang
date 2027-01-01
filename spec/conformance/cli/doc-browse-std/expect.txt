@@ -3,6 +3,7 @@
 run: hd doc std
 stdout: std.arena  Arenas: values of any type that live and die together.
 stdout: std.archive  Archive formats: tar streams and zip files.
+stdout: std.bigint  Whole numbers of any size.
 stdout: std.cli  Parse command-line options, flags and positional arguments and show usage.
 stdout: std.cmp  Comparing and ordering values: `std.cmp.Eq`, `std.cmp.PartialOrd`, `std.cmp.Ord` and `std.cmp.Ordering`.
 stdout: std.collections  The collection types: `std.collections.List`, `std.collections.Map`, `std.collections.Set`, `std.collections.Deque`, `std.collections.Heap`, and the views `std.collections.Span` and `std.collections.SpanMut`.

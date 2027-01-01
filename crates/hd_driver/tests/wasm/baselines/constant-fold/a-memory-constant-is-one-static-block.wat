@@ -70,17 +70,19 @@
     local.tee $t0
     global.set $stack
     local.get $t0
+    i32.const 128
+    i32.add
     i32.const 144 ;; &bytes[128]
     i32.const 128
     memory.copy $heap $heap
     local.get $t0
+    local.get $t0
     i32.const 128
     i32.add
-    local.get $t0
     i32.const 128
     memory.copy $heap $heap
     local.get $t0
-    i32.load $heap offset=128
+    i32.load $heap
     local.get $t0
     i32.const 256
     i32.add

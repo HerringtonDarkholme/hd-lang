@@ -103,6 +103,17 @@ it("binds every row of the value table and destroys at the close", timeout=10min
     exits(&moved_ran, 0)
     assert_equal((moved_ran.stdout, moved_ran.stderr), (ran.stdout, ran.stderr))
     rename!(moved_root, at.root).unwrap()
+    # On Linux the runtime without the network can be a static executable, which
+    # opens no library: a program with one is refused it.
+    if $.use(Sys).os().is_ok_and(fn(os): os == "linux"):
+        offline := at.root.join("hd-runtime-offline")
+        write_text!(offline, "not read").unwrap()
+        refused := at.command!(["build", "--release", "--engine", "native"])
+            .env("HD_RUNTIME", "$offline")
+            .run!()
+            .unwrap()
+        exits(&refused, 101)
+        assert(refused.stderr.contains("or a C library"), refused.stderr)
     # A Wasm64 module's addresses, lengths and `usize`s are 64-bit
     # (`cli.target.engines`).
     wide := at.hd!(["run", "--target", "wasm64"])

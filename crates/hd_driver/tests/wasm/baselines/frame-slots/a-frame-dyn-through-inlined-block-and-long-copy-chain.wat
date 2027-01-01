@@ -9,7 +9,7 @@
     local.get $m.0
     local.get $m.1
   )
-  (func $through_block_and_chain (param $x i64) (param $flag i32) (result i64) (local $t0 i32) (local $m.0 i32) (local $m.1 i32)
+  (func $through_block_and_chain (param $x i64) (param $flag i32) (result i64) (local $t1 i32) (local $t0 i32)
     ;; 35 |     let m00: *dyn Meter = box(Gauge { n: x })
     global.get $stack
     global.get $stack_limit
@@ -31,22 +31,27 @@
     local.get $t0
     local.get $x
     i64.store $heap offset=8
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 144 ;; &vtable[_]
     ;; 55 |     m20 := pass_scope(m19, flag)
-    local.set $m.1
-    local.set $m.0
-    block
-      local.get $flag
-      if
-        br 1
-      end
-    end
-    local.get $m.0
-    local.get $m.1
+    local.get $flag
+    if (result i32)
+      local.get $t0
+      i32.const 8
+      i32.add
+      local.set $flag
+      i32.const 144 ;; &vtable[_]
+    else
+      local.get $t0
+      i32.const 8
+      i32.add
+      local.set $flag
+      i32.const 144 ;; &vtable[_]
     ;; 56 |     measure(m20) + measure(m01)
+    end
+    ;; 55 |     m20 := pass_scope(m19, flag)
+    local.set $t1
+    ;; 56 |     measure(m20) + measure(m01)
+    local.get $flag
+    local.get $t1
     call $measure
     local.get $t0
     i32.const 8
@@ -82,7 +87,6 @@
       return
     ;; 30 |     if flag:
     end
-    ;; 32 |     m
     local.get $m.0
     local.get $m.1
   )

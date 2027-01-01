@@ -173,8 +173,9 @@ browser does not provide is refused before it starts.
 
 1. `hd check --tests`, then the test plan: **one test program per
    package**, holding every module's `tests:` cases and every integration
-   test file's (`hd_driver::test_programs`, built by
-   `prepare` in `crates/hd_command/src/test_cmd.rs`), and one program per doc test,
+   test file's (`selfhost/src/modules/test_programs.hd`, the driver modes
+   `CMD_TEST_PROGRAMS` and `CMD_TEST_PROGRAM` that
+   `selfhost/src/command/test_jobs.hd` asks for), and one program per doc test,
    since a compile-fail doc test passes only when its build fails.
    - **Init per module.** The unit-test program exports `hd.test.init(j)`,
      which runs exactly the init groups module `j` reaches, and
@@ -239,7 +240,7 @@ as chunks (4 cores).
   copy of the code its cases share, from the run's cached `owned` bodies,
   at ℓ per shared function. A chunk of k cases that reach
   F functions, of which its first case alone reaches S, costs each case
-  b × F + (c + ℓ × S) / k. `hd_driver::ChunkPrice::MEASURED` holds c / b
+  b × F + (c + ℓ × S) / k. `CHUNK_PAGE` and `CHUNK_RELINK` of `selfhost/src/driver/request.hd` are c / b
   and ℓ / b in function-instances.
 - **The partition** (`selfhost/src/mono/chunks.hd`). The collection of every case
   also chooses the cuts. The reach graph has
@@ -337,8 +338,8 @@ grants, arguments, seed, snapshot paths and temporary directory.
 
 - The property engine, `lib/std/testing/engine.hd`, plans the cases
   ([`std-testing.runner.engine`](../../spec/std/testing.md#r-std-testing.runner.engine)):
-  `hd test` builds it once per toolchain (`hd_driver::engine_wasm`,
-  `Goal::Engine`, kept in the cache) and runs one instance of it per
+  `hd test` builds it once per toolchain (the goal
+  `REQ_GOAL_ENGINE`, kept in the cache) and runs one instance of it per
   worker, outside the test pool (`testing/engine.rs`, `PropertyEngine`
   in `host/cases.ts`). The host drives it a step at a time through
   `TestEngine` (`input`, `answer`): a property's start, then each case's

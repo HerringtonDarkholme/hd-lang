@@ -15,14 +15,14 @@ in each crate's `Cargo.toml`.
 
 | Crate | Role | Design |
 | --- | --- | --- |
-| `hd_base` | IDs, spans, hashes, fuel, build profile, engine target and level; diagnostic codes and records (`diag`); a parsed file's columns, diagnostics and skim (`syntax`); leaf crate | [Core data structures](../docs/compiler/data-structures.md#3-core-data-structures), [diagnostics](../docs/compiler/tir.md#414-diagnostics), [syntax](../docs/compiler/syntax.md#4-front-half-stages) |
-| `hd_project` | A manifest's data, and the modules, units and package graph as data; the packages that the program `hd` loaded (`selfhost/src/project`, `selfhost/src/deps`), as the driver takes them, and std on disk (`deps`) | [Discovery and units](../docs/compiler/resolution.md#47-discovery-module-identity-and-units), [dependencies](../spec/cli/command-line.md#dependencies) |
+| `hd_base` | Hashes, hash tables of a fixed order, sorts, and the codec of the wire forms; leaf crate | [Core data structures](../docs/compiler/data-structures.md#3-core-data-structures) |
+| `hd_project` | The source sets that a run reads: in memory, with unsaved text over another set, and std on disk (`deps`) or in a bundle. `selfhost/src/modules` finds the modules and units in them | [Discovery and units](../docs/compiler/resolution.md#47-discovery-module-identity-and-units), [dependencies](../spec/cli/command-line.md#dependencies) |
 | `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_host/DESIGN.md#17-host-interface-and-embedding) |
 | `hd_cache` | Cache keys, entry framing, memory and disk stores | [Cache](hd_cache/DESIGN.md#5-cache) |
 | `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_host/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
 | `hd_host` | The host of the native engine: its providers, and the runs of programs, tests and stages | [Runtime and host interface](hd_host/DESIGN.md) |
 | `hd_engine` | (the package `hd_native_engine`) hd's own engine for Wasm modules: machine code by the vendored QBE, and the runtime that runs it | [Native Engine](#native-engine) |
-| `hd_driver` | The host of a run, whose steps `selfhost/src/driver` decides: the sources, the bytes and the store (`host`) and the threads (`sched`); and what tests and tools read of a typed body (`tir`) and of the module (`wasm`) | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview), [resolution](../docs/compiler/resolution.md), [TIR](../docs/compiler/tir.md#41311-the-typed-ir-tir), [optimizer](../docs/compiler/optimizer.md), [Wasm](../docs/compiler/wasm.md#23-linear-memory-layout), [scheduler](../docs/compiler/scheduler.md) |
+| `hd_driver` | The host of a run, whose steps `selfhost/src/driver` decides: the sources, the bytes and the store (`host`), the threads (`sched`), and the instances of the stages (`selfhost`) | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview), [resolution](../docs/compiler/resolution.md), [TIR](../docs/compiler/tir.md#41311-the-typed-ir-tir), [optimizer](../docs/compiler/optimizer.md), [Wasm](../docs/compiler/wasm.md#23-linear-memory-layout), [scheduler](../docs/compiler/scheduler.md) |
 | `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_features` | No code: the one set of features every test build asks for | [One Feature Set](#one-feature-set) |
@@ -74,8 +74,7 @@ cargo build --bin hd --features native   # Node and native
 
 An `hd` built without the feature refuses the engine when it reads the name,
 with ``this build of hd has no native engine; rebuild with `--features
-native` ``. It never falls back to Node. `wasmtime` is another name of `native`
-on the command line and in `HD_ENGINE`.
+native` ``. It never falls back to Node.
 
 Every build that runs is tuned for the engine that runs it
 ([optimization pipelines](../docs/compiler/optimizer.md), §5): `hd run`,
@@ -202,9 +201,9 @@ scripts/hd-conformance.sh parse --tree examples/contracts.hd
 ## Tests And Stage Cases
 
 The checked-body TIR verifier runs in debug compilers and allocation/count
-audit builds (`Packages::checked`). Set `HD_VERIFY=1` for native CLI builds
-with debug assertions disabled; CI's conformance job does this. Embedders
-request the same check with `Packages::verify_tir`. The policy is captured
+audit builds (`F_CHECKED` of `selfhost/src/driver/request.hd`). Set `HD_VERIFY=1` for native CLI builds
+with debug assertions disabled; CI's conformance job does this, and
+`F_VERIFY_TIR` asks for the same check. The policy is captured
 once per run and follows forked contexts and generated methods. Explicit
 verification bypasses the whole-result cache and uses distinct module
 check keys, so it cannot reuse an unchecked result.
@@ -292,7 +291,7 @@ again. It links and runs each case again. A run of all cases, one with
 `HD_CONFORMANCE_DETERMINISM` and one with `CI` set start from nothing and keep
 nothing. To start from nothing yourself, set `CI=true` or delete the folder.
 
-The `checked-report` feature also audits dynamic retain/release pairs. Set
+A checked run also audits dynamic retain/release pairs. Set
 `HD_COUNT_AUDIT_REPORT` to a JSONL file while running explicitly selected
 checked conformance cases; reports contain function, source line, reason
 and dynamic pair count. Repeated test snapshots contribute deltas. Only the
@@ -302,9 +301,9 @@ Node host writes them, which conformance runs on. For example:
 mkdir -p target/count-audit
 HD_CACHE=target/count-audit/cache HD_COUNT_AUDIT_REPORT=target/count-audit/cases.jsonl \
 HD_CONFORMANCE_ONLY=lang/references/matching-through-a-reference/projected-view-binding-keeps-owner.hd \
-HD_CONFORMANCE_CHECKED=1 cargo test -q -p hd_driver --features checked-report \
+HD_CONFORMANCE_CHECKED=1 cargo test -q -p hd_driver \
   --test conformance specification_conformance_passes_except_known_failures -- --exact
-HD_CACHE=target/count-audit/cache cargo run -q -p hd_driver --features checked-report \
+HD_CACHE=target/count-audit/cache cargo run -q -p hd_driver \
   --example count_audit -- bench/programs/structure-walk/main.hd > target/count-audit/benches.jsonl
 bash scripts/hd-tools.sh count-audit target/count-audit/cases.jsonl target/count-audit/benches.jsonl
 ```
@@ -393,7 +392,7 @@ the optimizer stage and the code stage. To try an edit of one, run
   front, optimizer and code stages as machine code in process
   (`hd_driver::selfhost::embedded`), as `hd` does. Without the feature they
   run on Node, which takes a tenth longer for the stage cases and 1.6 times as
-  long for a conformance sample (4 cores, 2026-12-26). The images are in
+  long for a conformance sample (4 cores). The images are in
   `target/stages/native`, with the machine code of each function. So the first
   run after an edit of one function takes 3 s more, and the first of all 13 s
   more.
@@ -415,7 +414,8 @@ the scale check and the tests of `HD_WORK`, and by the Windows and macOS jobs.
   compiles them with cargo's own `rustc` (`codegen/compile.rs`). It needs no
   tool beside `rustc`, so `cargo install hd-lang` has it too.
 - **The rules of Wasm hold.** A trap ends the instance with the stage's
-  message, arithmetic wraps, and an address reaches only the instance's own
+  message, by a jump past its frames (`run` in `codegen/rt.rs`), so they need no
+  unwind tables. Arithmetic wraps, and an address reaches only the instance's own
   reservation, as on `hd_engine`. `crates/hd_native/tests/instructions.rs` runs each instruction
   that the translator knows, on Node too, and compares the results; the
   translator refuses a module with any other.
@@ -433,6 +433,9 @@ the scale check and the tests of `HD_WORK`, and by the Windows and macOS jobs.
   holds the part of it that is the stages', and its build script gives it to
   `rustc`, so `cargo install` has it too. A `rustc` that cannot read it builds
   without it.
+- **A release copies less code** than LLVM does by itself with a profile. The
+  flags and their reasons are in `scripts/hd-profile.sh --flags`. `cargo
+  install` takes none of them, as no published crate can set them.
 - **CI's Linux tests have one too**, of an earlier commit. Twice a day, the job
   Stages' profile on `main` counts the branches of the stages alone
   (`scripts/hd-profile.sh --stages`) and keeps the result in the repository's

@@ -9,605 +9,473 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $local (param $text.0 i32) (param $text.1 i32) (param $start'1 i32) (result i32) (local $start'2 i32) (local $t0 i32)
+  (func $local (param $text.0'2 i32) (param $text.1 i32) (param $start i32) (result i32) (local $end i32) (local $text.0'1 i32)
     ;; 8 |     text.slice(start, start + 1) == "a"
-    block
-      local.get $start'1
-      local.get $start'1
-      i32.const -2
-      i32.gt_u
+    local.get $start
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    local.get $start
+    i32.const 1
+    i32.add
+    local.set $text.0'1
+    local.get $text.0'1
+    local.set $end
+    local.get $text.0'1
+    local.get $start
+    i32.lt_u
+    if
+    else
+      local.get $end
+      local.get $text.1
+      i32.le_u
       if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $start'1
-      i32.const 1
-      i32.add
-      local.set $start'1
-      local.set $start'2
-      block
         block
-          local.get $start'2
-          local.get $start'1
-          i32.gt_u
-          i32.eqz
-          if
-            local.get $start'1
-            local.get $text.1
-            i32.gt_u
-            local.set $t0
-          else
-            i32.const 1
-            local.set $t0
+          block
+            local.get $start
+            if
+              local.get $start
+              local.get $text.1
+              i32.lt_u
+              if
+                local.get $text.0'2
+                local.set $text.0'1
+                local.get $text.1
+                local.get $start
+                i32.le_u
+                if
+                  call $rt:panic'2
+                  unreachable
+                end
+                local.get $text.0'1
+                local.get $start
+                i32.add
+                i32.load8_u $heap
+                call $continuation_byte
+                i32.eqz
+                br_if 2
+                br 3
+              end
+            else
+            end
           end
-          local.get $t0
+          local.get $end
+          local.get $text.1
+          i32.lt_u
           if
-            i32.const 1
-            call_indirect $table0 
-            unreachable
-          end
-          local.get $start'2
-          i32.const 0
-          i32.ne
-          if
-            local.get $start'2
             local.get $text.1
-            i32.lt_u
-            local.set $t0
-          else
-            i32.const 0
-            local.set $t0
-          end
-          local.get $t0
-          if
-            local.get $text.0
-            local.get $start'2
-            local.get $text.1
-            i32.ge_u
+            local.get $end
+            i32.le_u
             if
               call $rt:panic'2
               unreachable
             end
-            local.get $start'2
+            local.get $text.0'2
+            local.get $end
             i32.add
             i32.load8_u $heap
             call $continuation_byte
-            local.set $t0
+            local.set $text.0'1
           else
             i32.const 0
-            local.set $t0
+            local.set $text.0'1
           end
-          local.get $t0
+          local.get $text.0'1
           i32.eqz
           if
-            local.get $start'1
+            local.get $start
+            local.get $end
+            i32.gt_u
             local.get $text.1
+            local.get $end
             i32.lt_u
+            i32.or
             if
-              local.get $text.0
-              local.get $start'1
-              local.get $text.1
-              i32.ge_u
-              if
-                call $rt:panic'2
-                unreachable
-              end
-              local.get $start'1
-              i32.add
-              i32.load8_u $heap
-              call $continuation_byte
-              local.set $t0
-            else
-              i32.const 0
-              local.set $t0
+              call $rt:panic'3
+              unreachable
             end
-          else
+            local.get $end
+            local.get $start
+            i32.sub
             i32.const 1
-            local.set $t0
+            i32.eq
+            local.tee $text.1
+            local.get $text.0'2
+            local.get $start
+            i32.add
+            i32.const 16
+            local.get $start
+            local.get $end
+            i32.ne
+            select
+            i32.const 445 ;; &"a"
+            local.get $text.1
+            select
+            i32.load8_u $heap
+            i32.const 97
+            i32.eq
+            i32.and
+            local.set $text.1
+            local.get $text.0'2
+            call $rt:release_ref
+            local.get $text.1
+            return
           end
-          local.get $t0
-          if
-            i32.const 2
-            call_indirect $table0 
-            unreachable
-          end
-          local.get $text.0
-          local.get $start'2
-          local.get $start'1
-          i32.gt_u
-          local.get $start'1
-          local.get $text.1
-          i32.gt_u
-          i32.or
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $start'2
-          i32.add
-          i32.const 16
-          local.get $start'2
-          local.get $start'1
-          i32.ne
-          select
-          local.get $start'1
-          local.get $start'2
-          i32.sub
-          local.set $text.1
-          local.set $start'1
-          br 0
         end
+        i32.const 0
+        call_indirect $table0 
+        unreachable
       end
-      local.get $start'1
-      local.get $text.1
-      i32.const 445 ;; &"a"
-      i32.const 1
-      drop
-      local.set $start'1
-      local.set $text.1
-      local.tee $start'2
-      local.get $text.1
-      i32.const 1
-      i32.eq
-      local.set $text.1
-      local.get $start'1
-      local.get $text.1
-      select
-      local.set $start'2
-      local.get $text.1
-      local.get $start'2
-      i32.load8_u $heap
-      i32.const 97
-      i32.eq
-      i32.and
-      local.set $start'2
-      i32.const 0
-      local.set $start'1
-      i32.const 0
-      local.set $text.1
-      local.get $text.0
-      call $rt:release_ref
     end
-    local.get $start'2
+    i32.const 1
+    call_indirect $table0 
+    unreachable
   )
-  (func $nested (param $text.0 i32) (param $text.1 i32) (param $start'1 i32) (result i32) (local $start'2 i32) (local $end i32) (local $t0 i32)
+  (func $nested (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32) (local $end i32) (local $self.1 i32)
     ;; 14 |     text.slice(start, start + 6).slice(1, 2) == "a"
-    block
-      local.get $start'1
-      local.get $start'1
-      i32.const -7
-      i32.gt_u
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $start'1
-      i32.const 6
-      i32.add
-      local.set $start'1
-      local.set $start'2
-      block
-        block
-          local.get $start'2
-          local.get $start'1
-          i32.gt_u
-          i32.eqz
-          if
-            local.get $start'1
-            local.get $text.1
-            i32.gt_u
-            local.set $end
-          else
-            i32.const 1
-            local.set $end
-          end
-          local.get $end
-          if
-            i32.const 1
-            call_indirect $table0 
-            unreachable
-          end
-          local.get $start'2
-          i32.const 0
-          i32.ne
-          if
-            local.get $start'2
-            local.get $text.1
-            i32.lt_u
-            local.set $end
-          else
-            i32.const 0
-            local.set $end
-          end
-          local.get $end
-          if
-            local.get $text.0
-            local.get $start'2
-            local.get $text.1
-            i32.ge_u
-            if
-              call $rt:panic'2
-              unreachable
-            end
-            local.get $start'2
-            i32.add
-            i32.load8_u $heap
-            call $continuation_byte
-            local.set $end
-          else
-            i32.const 0
-            local.set $end
-          end
-          local.get $end
-          i32.eqz
-          if
-            local.get $start'1
-            local.get $text.1
-            i32.lt_u
-            if
-              local.get $text.0
-              local.get $start'1
-              local.get $text.1
-              i32.ge_u
-              if
-                call $rt:panic'2
-                unreachable
-              end
-              local.get $start'1
-              i32.add
-              i32.load8_u $heap
-              call $continuation_byte
-              local.set $end
-            else
-              i32.const 0
-              local.set $end
-            end
-          else
-            i32.const 1
-            local.set $end
-          end
-          local.get $end
-          if
-            i32.const 2
-            call_indirect $table0 
-            unreachable
-          end
-          local.get $text.0
-          local.get $start'2
-          local.get $start'1
-          i32.gt_u
-          local.get $start'1
-          local.get $text.1
-          i32.gt_u
-          i32.or
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $start'2
-          i32.add
-          i32.const 16
-          local.get $start'2
-          local.get $start'1
-          i32.ne
-          select
-          local.get $start'1
-          local.get $start'2
-          i32.sub
-          local.set $text.1
-          local.set $start'1
-          br 0
-        end
-      end
-      i32.const 1
-      local.set $start'2
-      i32.const 2
-      local.set $end
-      block
-        block
-          block
-            i32.const 2
-            local.get $text.1
-            i32.gt_u
-            local.set $t0
-          end
-          local.get $t0
-          if
-            i32.const 1
-            call_indirect $table0 
-            unreachable
-          end
-          block
-            i32.const 1
-            local.get $text.1
-            i32.lt_u
-            local.set $t0
-          end
-          local.get $t0
-          if
-            local.get $start'1
-            i32.const 1
-            local.tee $t0
-            local.get $text.1
-            i32.ge_u
-            if
-              call $rt:panic'2
-              unreachable
-            end
-            local.get $t0
-            i32.add
-            i32.load8_u $heap
-            call $continuation_byte
-            local.set $t0
-          else
-            i32.const 0
-            local.set $t0
-          end
-          local.get $t0
-          i32.eqz
-          if
-            i32.const 2
-            local.get $text.1
-            i32.lt_u
-            if
-              local.get $start'1
-              i32.const 2
-              local.tee $t0
-              local.get $text.1
-              i32.ge_u
-              if
-                call $rt:panic'2
-                unreachable
-              end
-              local.get $t0
-              i32.add
-              i32.load8_u $heap
-              call $continuation_byte
-              local.set $t0
-            else
-              i32.const 0
-              local.set $t0
-            end
-          else
-            i32.const 1
-            local.set $t0
-          end
-          local.get $t0
-          if
-            i32.const 2
-            call_indirect $table0 
-            unreachable
-          end
-          local.get $start'1
-          i32.const 1
-          local.tee $start'1
-          i32.const 2
-          local.tee $start'2
-          i32.gt_u
-          local.get $start'2
-          local.get $text.1
-          i32.gt_u
-          i32.or
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $start'1
-          i32.add
-          i32.const 16
-          local.get $start'1
-          local.get $start'2
-          i32.ne
-          select
-          local.get $start'2
-          local.get $start'1
-          i32.sub
-          local.set $start'2
-          local.tee $end
-          call $retain
-          br 0
-        end
-      end
-      i32.const 0
-      local.set $start'1
-      i32.const 0
-      local.set $text.1
-      local.get $end
-      local.get $start'2
-      i32.const 445 ;; &"a"
-      i32.const 1
-      drop
-      local.set $start'2
-      local.set $text.1
-      local.tee $start'1
-      local.get $text.1
-      i32.const 1
-      i32.eq
-      local.set $text.1
-      local.get $start'2
-      local.get $text.1
-      select
-      local.set $start'1
-      local.get $text.1
-      local.get $start'1
-      i32.load8_u $heap
-      i32.const 97
-      i32.eq
-      i32.and
-      local.set $text.1
-      local.get $end
-      call $rt:release_ref
-      i32.const 0
-      local.set $end
-      i32.const 0
-      local.set $start'2
-      local.get $text.0
-      call $rt:release_ref
+    local.get $start
+    i32.const -7
+    i32.gt_u
+    if
+      call $rt:panic'1
+      unreachable
     end
-    local.get $text.1
-  )
-  (func $field (param $holder i32) (param $start i32) (result i32) (local $self.0 i32) (local $end i32) (local $t0 i32)
-    ;; 11 |     holder.text.slice(start, start + 1) == "a"
-    block
-      local.get $holder
-      i32.load $heap
-      local.get $holder
-      i32.load $heap offset=4
-      local.set $holder
-      local.set $self.0
-      local.get $start
-      i32.const -2
-      i32.gt_u
+    local.get $start
+    i32.const 6
+    i32.add
+    local.set $self.1
+    local.get $self.1
+    local.set $end
+    local.get $self.1
+    local.get $start
+    i32.lt_u
+    if
+    else
+      local.get $end
+      local.get $text.1
+      i32.le_u
       if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $start
-      i32.const 1
-      i32.add
-      local.set $end
-      block
         block
-          local.get $start
+          block
+            local.get $start
+            if
+              local.get $start
+              local.get $text.1
+              i32.lt_u
+              if
+                local.get $text.0
+                local.set $self.1
+                local.get $text.1
+                local.get $start
+                i32.le_u
+                if
+                  call $rt:panic'2
+                  unreachable
+                end
+                local.get $self.1
+                local.get $start
+                i32.add
+                i32.load8_u $heap
+                call $continuation_byte
+                i32.eqz
+                br_if 2
+                br 3
+              end
+            else
+            end
+          end
           local.get $end
-          i32.gt_u
-          i32.eqz
+          local.get $text.1
+          i32.lt_u
           if
+            local.get $text.1
             local.get $end
-            local.get $holder
-            i32.gt_u
-            local.set $t0
-          else
-            i32.const 1
-            local.set $t0
-          end
-          local.get $t0
-          if
-            i32.const 1
-            call_indirect $table0 
-            unreachable
-          end
-          local.get $start
-          i32.const 0
-          i32.ne
-          if
-            local.get $start
-            local.get $holder
-            i32.lt_u
-            local.set $t0
-          else
-            i32.const 0
-            local.set $t0
-          end
-          local.get $t0
-          if
-            local.get $self.0
-            local.get $start
-            local.get $holder
-            i32.ge_u
+            i32.le_u
             if
               call $rt:panic'2
               unreachable
             end
-            local.get $start
+            local.get $text.0
+            local.get $end
             i32.add
             i32.load8_u $heap
             call $continuation_byte
-            local.set $t0
+            local.set $self.1
           else
             i32.const 0
-            local.set $t0
+            local.set $self.1
           end
-          local.get $t0
+          local.get $self.1
           i32.eqz
           if
+            local.get $start
             local.get $end
-            local.get $holder
+            i32.gt_u
+            local.get $text.1
+            local.get $end
+            i32.lt_u
+            i32.or
+            if
+              call $rt:panic'3
+              unreachable
+            end
+            local.get $end
+            local.get $start
+            i32.sub
+            local.set $text.1
+            local.get $text.0
+            local.get $start
+            i32.add
+            i32.const 16
+            local.get $start
+            local.get $end
+            i32.ne
+            select
+            local.set $start
+            local.get $text.1
+            local.set $self.1
+            local.get $text.1
+            local.set $end
+            local.get $text.1
+            i32.const 2
             i32.lt_u
             if
-              local.get $self.0
+              i32.const 1
+              call_indirect $table0 
+              unreachable
+            end
+            block
               local.get $end
-              local.get $holder
-              i32.ge_u
+              i32.const 1
+              i32.gt_u
               if
-                call $rt:panic'2
-                unreachable
+                local.get $start
+                local.set $text.1
+                local.get $self.1
+                i32.const 1
+                i32.le_u
+                if
+                  call $rt:panic'2
+                  unreachable
+                end
+                local.get $text.1
+                i32.const 1
+                i32.add
+                i32.load8_u $heap
+                call $continuation_byte
+                if
+                  br 2
+                end
+              else
               end
               local.get $end
-              i32.add
-              i32.load8_u $heap
-              call $continuation_byte
-              local.set $t0
-            else
-              i32.const 0
-              local.set $t0
+              i32.const 2
+              i32.gt_u
+              if
+                local.get $self.1
+                i32.const 2
+                i32.le_u
+                if
+                  call $rt:panic'2
+                  unreachable
+                end
+                local.get $start
+                i32.const 2
+                i32.add
+                i32.load8_u $heap
+                call $continuation_byte
+                local.set $text.1
+              else
+                i32.const 0
+                local.set $text.1
+              end
+              local.get $text.1
+              i32.eqz
+              if
+                i32.const 2
+                i32.const 1
+                i32.lt_u
+                local.get $self.1
+                i32.const 2
+                i32.lt_u
+                i32.or
+                if
+                  call $rt:panic'3
+                  unreachable
+                end
+                local.get $start
+                i32.const 1
+                i32.add
+                i32.const 16
+                i32.const 1
+                select
+                local.tee $text.1
+                call $retain
+                i32.const 0
+                local.set $start
+                i32.const 0
+                local.set $self.1
+                i32.const 1
+                local.get $text.1
+                i32.const 445 ;; &"a"
+                i32.const 1
+                select
+                i32.load8_u $heap
+                i32.const 97
+                i32.eq
+                i32.and
+                local.set $start
+                local.get $text.1
+                call $rt:release_ref
+                local.get $text.0
+                call $rt:release_ref
+                local.get $start
+                return
+              end
             end
-          else
-            i32.const 1
-            local.set $t0
-          end
-          local.get $t0
-          if
-            i32.const 2
+            i32.const 0
             call_indirect $table0 
             unreachable
           end
-          local.get $self.0
-          local.get $start
-          local.get $end
-          i32.gt_u
+        end
+        i32.const 0
+        call_indirect $table0 
+        unreachable
+      end
+    end
+    i32.const 1
+    call_indirect $table0 
+    unreachable
+  )
+  (func $field (param $holder i32) (param $start i32) (result i32) (local $self.0'1 i32) (local $end i32) (local $self.0'2 i32)
+    ;; 11 |     holder.text.slice(start, start + 1) == "a"
+    local.get $holder
+    i32.load $heap
+    local.set $self.0'1
+    local.get $holder
+    i32.load $heap offset=4
+    local.set $holder
+    local.get $start
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    local.get $start
+    i32.const 1
+    i32.add
+    local.set $self.0'2
+    local.get $self.0'2
+    local.set $end
+    local.get $self.0'2
+    local.get $start
+    i32.lt_u
+    if
+    else
+      local.get $end
+      local.get $holder
+      i32.le_u
+      if
+        block
+          block
+            local.get $start
+            if
+              local.get $start
+              local.get $holder
+              i32.lt_u
+              if
+                local.get $self.0'1
+                local.set $self.0'2
+                local.get $holder
+                local.get $start
+                i32.le_u
+                if
+                  call $rt:panic'2
+                  unreachable
+                end
+                local.get $self.0'2
+                local.get $start
+                i32.add
+                i32.load8_u $heap
+                call $continuation_byte
+                i32.eqz
+                br_if 2
+                br 3
+              end
+            else
+            end
+          end
           local.get $end
           local.get $holder
-          i32.gt_u
-          i32.or
+          i32.lt_u
           if
-            call $rt:panic'3
-            unreachable
+            local.get $holder
+            local.get $end
+            i32.le_u
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $self.0'1
+            local.get $end
+            i32.add
+            i32.load8_u $heap
+            call $continuation_byte
+            local.set $self.0'2
+          else
+            i32.const 0
+            local.set $self.0'2
           end
-          local.get $start
-          i32.add
-          i32.const 16
-          local.get $start
-          local.get $end
-          i32.ne
-          select
-          local.get $end
-          local.get $start
-          i32.sub
-          local.set $holder
-          local.set $start
-          br 0
+          local.get $self.0'2
+          i32.eqz
+          if
+            local.get $start
+            local.get $end
+            i32.gt_u
+            local.get $holder
+            local.get $end
+            i32.lt_u
+            i32.or
+            if
+              call $rt:panic'3
+              unreachable
+            end
+            local.get $end
+            local.get $start
+            i32.sub
+            i32.const 1
+            i32.eq
+            local.tee $holder
+            local.get $self.0'1
+            local.get $start
+            i32.add
+            i32.const 16
+            local.get $start
+            local.get $end
+            i32.ne
+            select
+            i32.const 445 ;; &"a"
+            local.get $holder
+            select
+            i32.load8_u $heap
+            i32.const 97
+            i32.eq
+            i32.and
+            return
+          end
         end
+        i32.const 0
+        call_indirect $table0 
+        unreachable
       end
-      local.get $start
-      local.get $holder
-      i32.const 445 ;; &"a"
-      i32.const 1
-      drop
-      local.set $start
-      local.set $holder
-      local.tee $self.0
-      local.get $holder
-      i32.const 1
-      i32.eq
-      local.set $holder
-      local.get $start
-      local.get $holder
-      select
-      local.set $self.0
-      local.get $holder
-      local.get $self.0
-      i32.load8_u $heap
-      i32.const 97
-      i32.eq
-      i32.and
-      local.set $self.0
-      i32.const 0
-      local.set $start
-      i32.const 0
-      local.set $holder
     end
-    local.get $self.0
+    i32.const 1
+    call_indirect $table0 
+    unreachable
   )
 )
 == @build: release
@@ -617,327 +485,327 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $local (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32) (local $end i32)
+  (func $local (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32) (local $end'2 i32) (local $end'1 i32)
     ;; 8 |     text.slice(start, start + 1) == "a"
     local.get $start
     i32.const 1
     i32.add
-    local.set $end
-    block
-      local.get $start
-      local.get $end
-      i32.gt_u
-      i32.eqz
+    local.tee $end'1
+    local.set $end'2
+    local.get $end'1
+    local.get $start
+    i32.lt_u
+    if
+    else
+      local.get $end'2
+      local.get $text.1
+      i32.le_u
       if
-        local.get $end
-        local.get $text.1
-        i32.gt_u
-        i32.eqz
-        br_if 1
-      end
-      i32.const 0
-      call_indirect $table0 
-      unreachable
-    end
-    block
-      block
-        local.get $start
-        if
-          local.get $start
-          local.get $text.1
-          i32.lt_u
-          if
+        block
+          block
+            local.get $start
+            if
+              local.get $start
+              local.get $text.1
+              i32.lt_u
+              if
+                local.get $text.0
+                local.get $start
+                i32.add
+                i32.load8_u $heap
+                i32.const 192
+                i32.and
+                i32.const 128
+                i32.ne
+                br_if 2
+                br 3
+              end
+            end
+          end
+          block
+            local.get $end'2
+            local.get $text.1
+            i32.lt_u
+            if
+              local.get $text.0
+              local.get $end'2
+              i32.add
+              i32.load8_u $heap
+              i32.const 192
+              i32.and
+              i32.const 128
+              i32.eq
+              br_if 1
+            end
+            local.get $end'2
+            local.get $start
+            i32.sub
+            i32.const 1
+            i32.eq
+            local.tee $end'1
             local.get $text.0
             local.get $start
             i32.add
+            i32.const 16
+            local.get $start
+            local.get $end'2
+            i32.ne
+            select
+            i32.const 328 ;; &"a"
+            local.get $end'1
+            select
             i32.load8_u $heap
-            i32.const 192
-            i32.and
-            i32.const 128
+            i32.const 97
             i32.eq
-            br_if 2
+            i32.and
+            return
           end
         end
-        local.get $end
-        local.get $text.1
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $text.0
-        local.get $end
-        i32.add
-        i32.load8_u $heap
-        i32.const 192
-        i32.and
-        i32.const 128
-        i32.eq
-        i32.eqz
-        br_if 1
+        i32.const 0
+        call_indirect $table0 
+        unreachable
       end
-      i32.const 1
-      call_indirect $table0 
-      unreachable
     end
-    local.get $text.0
-    local.get $start
-    i32.add
-    i32.const 16
-    local.get $start
-    local.get $end
-    i32.ne
-    select
-    local.get $end
-    local.get $start
-    i32.sub
     i32.const 1
-    i32.eq
-    local.set $text.0
-    i32.const 328 ;; &"a"
-    local.get $text.0
-    select
-    local.set $text.1
-    local.get $text.0
-    local.get $text.1
-    i32.load8_u $heap
-    i32.const 97
-    i32.eq
-    i32.and
+    call_indirect $table0 
+    unreachable
   )
-  (func $nested (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32) (local $end i32)
+  (func $nested (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32) (local $end i32) (local $size i32)
     ;; 14 |     text.slice(start, start + 6).slice(1, 2) == "a"
     local.get $start
     i32.const 6
     i32.add
+    local.tee $size
     local.set $end
-    block
-      local.get $start
+    local.get $size
+    local.get $start
+    i32.lt_u
+    if
+    else
       local.get $end
-      i32.gt_u
-      i32.eqz
+      local.get $text.1
+      i32.le_u
       if
-        local.get $end
-        local.get $text.1
-        i32.gt_u
-        i32.eqz
-        br_if 1
-      end
-      i32.const 0
-      call_indirect $table0 
-      unreachable
-    end
-    block
-      block
-        local.get $start
-        if
-          local.get $start
-          local.get $text.1
-          i32.lt_u
-          if
+        block
+          block
+            local.get $start
+            if
+              local.get $start
+              local.get $text.1
+              i32.lt_u
+              if
+                local.get $text.0
+                local.get $start
+                i32.add
+                i32.load8_u $heap
+                i32.const 192
+                i32.and
+                i32.const 128
+                i32.ne
+                br_if 2
+                br 3
+              end
+            end
+          end
+          block
+            local.get $end
+            local.get $text.1
+            i32.lt_u
+            if
+              local.get $text.0
+              local.get $end
+              i32.add
+              i32.load8_u $heap
+              i32.const 192
+              i32.and
+              i32.const 128
+              i32.eq
+              br_if 1
+            end
+            local.get $end
+            local.get $start
+            i32.sub
+            local.set $size
             local.get $text.0
             local.get $start
             i32.add
-            i32.load8_u $heap
-            i32.const 192
-            i32.and
-            i32.const 128
-            i32.eq
-            br_if 2
+            i32.const 16
+            local.get $start
+            local.get $end
+            i32.ne
+            select
+            local.set $text.0
+            local.get $size
+            i32.const 2
+            i32.lt_u
+            if
+              i32.const 1
+              call_indirect $table0 
+              unreachable
+            end
+            block
+              local.get $size
+              i32.const 1
+              i32.gt_u
+              if
+                local.get $text.0
+                i32.load8_u $heap offset=1
+                i32.const 192
+                i32.and
+                i32.const 128
+                i32.eq
+                br_if 1
+              end
+              block
+                local.get $size
+                i32.const 2
+                i32.gt_u
+                if
+                  local.get $text.0
+                  i32.load8_u $heap offset=2
+                  i32.const 192
+                  i32.and
+                  i32.const 128
+                  i32.eq
+                  br_if 1
+                end
+                local.get $text.0
+                i32.const 1
+                i32.add
+                i32.const 16
+                i32.const 1
+                select
+                local.tee $size
+                global.get $heap_floor
+                i32.ge_u
+                if
+                  local.get $size
+                  call $retain
+                end
+                i32.const 1
+                local.get $size
+                i32.const 328 ;; &"a"
+                i32.const 1
+                select
+                i32.load8_u $heap
+                i32.const 97
+                i32.eq
+                i32.and
+                local.get $size
+                global.get $heap_floor
+                i32.ge_u
+                if
+                  local.get $size
+                  call $rt:release_ref
+                end
+                return
+              end
+            end
+            i32.const 0
+            call_indirect $table0 
+            unreachable
           end
         end
-        local.get $end
-        local.get $text.1
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $text.0
-        local.get $end
-        i32.add
-        i32.load8_u $heap
-        i32.const 192
-        i32.and
-        i32.const 128
-        i32.eq
-        i32.eqz
-        br_if 1
+        i32.const 0
+        call_indirect $table0 
+        unreachable
       end
-      i32.const 1
-      call_indirect $table0 
-      unreachable
-    end
-    local.get $text.0
-    local.get $start
-    i32.add
-    i32.const 16
-    local.get $start
-    local.get $end
-    i32.ne
-    select
-    local.get $end
-    local.get $start
-    i32.sub
-    local.set $text.0
-    local.set $text.1
-    i32.const 2
-    local.get $text.0
-    i32.gt_u
-    if
-      i32.const 0
-      call_indirect $table0 
-      unreachable
-    end
-    block
-      block
-        i32.const 1
-        local.get $text.0
-        i32.lt_u
-        if
-          local.get $text.1
-          i32.load8_u $heap offset=1
-          i32.const 192
-          i32.and
-          i32.const 128
-          i32.eq
-          br_if 1
-        end
-        i32.const 2
-        local.get $text.0
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $text.1
-        i32.load8_u $heap offset=2
-        i32.const 192
-        i32.and
-        i32.const 128
-        i32.eq
-        i32.eqz
-        br_if 1
-      end
-      i32.const 1
-      call_indirect $table0 
-      unreachable
-    end
-    local.get $text.1
-    i32.const 1
-    i32.add
-    i32.const 16
-    i32.const 1
-    select
-    local.tee $text.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $text.0
-      call $retain
     end
     i32.const 1
-    local.get $text.0
-    i32.const 328 ;; &"a"
-    i32.const 1
-    select
-    i32.load8_u $heap
-    i32.const 97
-    i32.eq
-    i32.and
-    local.get $text.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $text.0
-      call $rt:release_ref
-    end
+    call_indirect $table0 
+    unreachable
   )
-  (func $field (param $holder i32) (param $start i32) (result i32) (local $end i32) (local $self.0 i32)
+  (func $field (param $holder i32) (param $start i32) (result i32) (local $self.0 i32) (local $end'2 i32) (local $end'1 i32)
     ;; 11 |     holder.text.slice(start, start + 1) == "a"
+    local.get $start
+    i32.const 1
+    i32.add
+    local.set $end'1
     local.get $holder
     i32.load $heap
+    local.set $self.0
+    local.get $end'1
+    local.set $end'2
     local.get $holder
     i32.load $heap offset=4
     local.set $holder
+    local.get $end'1
     local.get $start
-    i32.const 1
-    i32.add
-    local.set $end
-    local.set $self.0
-    block
-      local.get $start
-      local.get $end
-      i32.gt_u
-      i32.eqz
+    i32.lt_u
+    if
+    else
+      local.get $end'2
+      local.get $holder
+      i32.le_u
       if
-        local.get $end
-        local.get $holder
-        i32.gt_u
-        i32.eqz
-        br_if 1
-      end
-      i32.const 0
-      call_indirect $table0 
-      unreachable
-    end
-    block
-      block
-        local.get $start
-        if
-          local.get $start
-          local.get $holder
-          i32.lt_u
-          if
+        block
+          block
+            local.get $start
+            if
+              local.get $start
+              local.get $holder
+              i32.lt_u
+              if
+                local.get $self.0
+                local.get $start
+                i32.add
+                i32.load8_u $heap
+                i32.const 192
+                i32.and
+                i32.const 128
+                i32.ne
+                br_if 2
+                br 3
+              end
+            end
+          end
+          block
+            local.get $end'2
+            local.get $holder
+            i32.lt_u
+            if
+              local.get $self.0
+              local.get $end'2
+              i32.add
+              i32.load8_u $heap
+              i32.const 192
+              i32.and
+              i32.const 128
+              i32.eq
+              br_if 1
+            end
+            local.get $end'2
+            local.get $start
+            i32.sub
+            i32.const 1
+            i32.eq
+            local.tee $end'1
             local.get $self.0
             local.get $start
             i32.add
+            i32.const 16
+            local.get $start
+            local.get $end'2
+            i32.ne
+            select
+            i32.const 328 ;; &"a"
+            local.get $end'1
+            select
             i32.load8_u $heap
-            i32.const 192
-            i32.and
-            i32.const 128
+            i32.const 97
             i32.eq
-            br_if 2
+            i32.and
+            return
           end
         end
-        local.get $end
-        local.get $holder
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $self.0
-        local.get $end
-        i32.add
-        i32.load8_u $heap
-        i32.const 192
-        i32.and
-        i32.const 128
-        i32.eq
-        i32.eqz
-        br_if 1
+        i32.const 0
+        call_indirect $table0 
+        unreachable
       end
-      i32.const 1
-      call_indirect $table0 
-      unreachable
     end
-    local.get $self.0
-    local.get $start
-    i32.add
-    i32.const 16
-    local.get $start
-    local.get $end
-    i32.ne
-    select
-    local.get $end
-    local.get $start
-    i32.sub
     i32.const 1
-    i32.eq
-    local.set $holder
-    i32.const 328 ;; &"a"
-    local.get $holder
-    select
-    local.set $start
-    local.get $holder
-    local.get $start
-    i32.load8_u $heap
-    i32.const 97
-    i32.eq
-    i32.and
+    call_indirect $table0 
+    unreachable
   )
 )
 == @build: native release
@@ -947,326 +815,326 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $local (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32) (local $end i32)
+  (func $local (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32) (local $end'2 i32) (local $end'1 i32)
     ;; 8 |     text.slice(start, start + 1) == "a"
     local.get $start
     i32.const 1
     i32.add
-    local.set $end
-    block
-      local.get $start
-      local.get $end
-      i32.gt_u
-      i32.eqz
+    local.tee $end'1
+    local.set $end'2
+    local.get $end'1
+    local.get $start
+    i32.lt_u
+    if
+    else
+      local.get $end'2
+      local.get $text.1
+      i32.le_u
       if
-        local.get $end
-        local.get $text.1
-        i32.gt_u
-        i32.eqz
-        br_if 1
-      end
-      i32.const 0
-      call_indirect $table0 
-      unreachable
-    end
-    block
-      block
-        local.get $start
-        if
-          local.get $start
-          local.get $text.1
-          i32.lt_u
-          if
+        block
+          block
+            local.get $start
+            if
+              local.get $start
+              local.get $text.1
+              i32.lt_u
+              if
+                local.get $text.0
+                local.get $start
+                i32.add
+                i32.load8_u $heap
+                i32.const 192
+                i32.and
+                i32.const 128
+                i32.ne
+                br_if 2
+                br 3
+              end
+            end
+          end
+          block
+            local.get $end'2
+            local.get $text.1
+            i32.lt_u
+            if
+              local.get $text.0
+              local.get $end'2
+              i32.add
+              i32.load8_u $heap
+              i32.const 192
+              i32.and
+              i32.const 128
+              i32.eq
+              br_if 1
+            end
+            local.get $end'2
+            local.get $start
+            i32.sub
+            i32.const 1
+            i32.eq
+            local.tee $end'1
             local.get $text.0
             local.get $start
             i32.add
+            i32.const 16
+            local.get $start
+            local.get $end'2
+            i32.ne
+            select
+            i32.const 328 ;; &"a"
+            local.get $end'1
+            select
             i32.load8_u $heap
-            i32.const 192
-            i32.and
-            i32.const 128
+            i32.const 97
             i32.eq
-            br_if 2
+            i32.and
+            return
           end
         end
-        local.get $end
-        local.get $text.1
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $text.0
-        local.get $end
-        i32.add
-        i32.load8_u $heap
-        i32.const 192
-        i32.and
-        i32.const 128
-        i32.eq
-        i32.eqz
-        br_if 1
+        i32.const 0
+        call_indirect $table0 
+        unreachable
       end
-      i32.const 1
-      call_indirect $table0 
-      unreachable
     end
-    local.get $text.0
-    local.get $start
-    i32.add
-    i32.const 16
-    local.get $start
-    local.get $end
-    i32.ne
-    select
-    local.get $end
-    local.get $start
-    i32.sub
     i32.const 1
-    i32.eq
-    local.set $text.0
-    i32.const 328 ;; &"a"
-    local.get $text.0
-    select
-    local.set $text.1
-    local.get $text.0
-    local.get $text.1
-    i32.load8_u $heap
-    i32.const 97
-    i32.eq
-    i32.and
+    call_indirect $table0 
+    unreachable
   )
-  (func $nested (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32) (local $end i32)
+  (func $nested (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32) (local $end i32) (local $size i32)
     ;; 14 |     text.slice(start, start + 6).slice(1, 2) == "a"
     local.get $start
     i32.const 6
     i32.add
+    local.tee $size
     local.set $end
-    block
-      local.get $start
+    local.get $size
+    local.get $start
+    i32.lt_u
+    if
+    else
       local.get $end
-      i32.gt_u
-      i32.eqz
+      local.get $text.1
+      i32.le_u
       if
-        local.get $end
-        local.get $text.1
-        i32.gt_u
-        i32.eqz
-        br_if 1
-      end
-      i32.const 0
-      call_indirect $table0 
-      unreachable
-    end
-    block
-      block
-        local.get $start
-        if
-          local.get $start
-          local.get $text.1
-          i32.lt_u
-          if
+        block
+          block
+            local.get $start
+            if
+              local.get $start
+              local.get $text.1
+              i32.lt_u
+              if
+                local.get $text.0
+                local.get $start
+                i32.add
+                i32.load8_u $heap
+                i32.const 192
+                i32.and
+                i32.const 128
+                i32.ne
+                br_if 2
+                br 3
+              end
+            end
+          end
+          block
+            local.get $end
+            local.get $text.1
+            i32.lt_u
+            if
+              local.get $text.0
+              local.get $end
+              i32.add
+              i32.load8_u $heap
+              i32.const 192
+              i32.and
+              i32.const 128
+              i32.eq
+              br_if 1
+            end
+            local.get $end
+            local.get $start
+            i32.sub
+            local.set $size
             local.get $text.0
             local.get $start
             i32.add
-            i32.load8_u $heap
-            i32.const 192
-            i32.and
-            i32.const 128
-            i32.eq
-            br_if 2
+            i32.const 16
+            local.get $start
+            local.get $end
+            i32.ne
+            select
+            local.set $text.0
+            local.get $size
+            i32.const 2
+            i32.lt_u
+            if
+              i32.const 1
+              call_indirect $table0 
+              unreachable
+            end
+            block
+              local.get $size
+              i32.const 1
+              i32.gt_u
+              if
+                local.get $text.0
+                i32.load8_u $heap offset=1
+                i32.const 192
+                i32.and
+                i32.const 128
+                i32.eq
+                br_if 1
+              end
+              block
+                local.get $size
+                i32.const 2
+                i32.gt_u
+                if
+                  local.get $text.0
+                  i32.load8_u $heap offset=2
+                  i32.const 192
+                  i32.and
+                  i32.const 128
+                  i32.eq
+                  br_if 1
+                end
+                local.get $text.0
+                i32.const 1
+                i32.add
+                i32.const 16
+                i32.const 1
+                select
+                local.tee $size
+                global.get $heap_floor
+                i32.ge_u
+                if
+                  local.get $size
+                  call $retain
+                end
+                i32.const 1
+                local.get $size
+                i32.const 328 ;; &"a"
+                i32.const 1
+                select
+                i32.load8_u $heap
+                i32.const 97
+                i32.eq
+                i32.and
+                local.get $size
+                global.get $heap_floor
+                i32.ge_u
+                if
+                  local.get $size
+                  call $rt:release_ref
+                end
+                return
+              end
+            end
+            i32.const 0
+            call_indirect $table0 
+            unreachable
           end
         end
-        local.get $end
-        local.get $text.1
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $text.0
-        local.get $end
-        i32.add
-        i32.load8_u $heap
-        i32.const 192
-        i32.and
-        i32.const 128
-        i32.eq
-        i32.eqz
-        br_if 1
+        i32.const 0
+        call_indirect $table0 
+        unreachable
       end
-      i32.const 1
-      call_indirect $table0 
-      unreachable
-    end
-    local.get $text.0
-    local.get $start
-    i32.add
-    i32.const 16
-    local.get $start
-    local.get $end
-    i32.ne
-    select
-    local.get $end
-    local.get $start
-    i32.sub
-    local.set $text.0
-    local.set $text.1
-    i32.const 2
-    local.get $text.0
-    i32.gt_u
-    if
-      i32.const 0
-      call_indirect $table0 
-      unreachable
-    end
-    block
-      block
-        i32.const 1
-        local.get $text.0
-        i32.lt_u
-        if
-          local.get $text.1
-          i32.load8_u $heap offset=1
-          i32.const 192
-          i32.and
-          i32.const 128
-          i32.eq
-          br_if 1
-        end
-        i32.const 2
-        local.get $text.0
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $text.1
-        i32.load8_u $heap offset=2
-        i32.const 192
-        i32.and
-        i32.const 128
-        i32.eq
-        i32.eqz
-        br_if 1
-      end
-      i32.const 1
-      call_indirect $table0 
-      unreachable
-    end
-    local.get $text.1
-    i32.const 1
-    i32.add
-    i32.const 16
-    i32.const 1
-    select
-    local.tee $text.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $text.0
-      call $retain
     end
     i32.const 1
-    local.get $text.0
-    i32.const 328 ;; &"a"
-    i32.const 1
-    select
-    i32.load8_u $heap
-    i32.const 97
-    i32.eq
-    i32.and
-    local.get $text.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $text.0
-      call $rt:release_ref
-    end
+    call_indirect $table0 
+    unreachable
   )
-  (func $field (param $holder i32) (param $start i32) (result i32) (local $end i32) (local $self.0 i32)
+  (func $field (param $holder i32) (param $start i32) (result i32) (local $self.0 i32) (local $end'2 i32) (local $end'1 i32)
     ;; 11 |     holder.text.slice(start, start + 1) == "a"
+    local.get $start
+    i32.const 1
+    i32.add
+    local.set $end'1
     local.get $holder
     i32.load $heap
+    local.set $self.0
+    local.get $end'1
+    local.set $end'2
     local.get $holder
     i32.load $heap offset=4
     local.set $holder
+    local.get $end'1
     local.get $start
-    i32.const 1
-    i32.add
-    local.set $end
-    local.set $self.0
-    block
-      local.get $start
-      local.get $end
-      i32.gt_u
-      i32.eqz
+    i32.lt_u
+    if
+    else
+      local.get $end'2
+      local.get $holder
+      i32.le_u
       if
-        local.get $end
-        local.get $holder
-        i32.gt_u
-        i32.eqz
-        br_if 1
-      end
-      i32.const 0
-      call_indirect $table0 
-      unreachable
-    end
-    block
-      block
-        local.get $start
-        if
-          local.get $start
-          local.get $holder
-          i32.lt_u
-          if
+        block
+          block
+            local.get $start
+            if
+              local.get $start
+              local.get $holder
+              i32.lt_u
+              if
+                local.get $self.0
+                local.get $start
+                i32.add
+                i32.load8_u $heap
+                i32.const 192
+                i32.and
+                i32.const 128
+                i32.ne
+                br_if 2
+                br 3
+              end
+            end
+          end
+          block
+            local.get $end'2
+            local.get $holder
+            i32.lt_u
+            if
+              local.get $self.0
+              local.get $end'2
+              i32.add
+              i32.load8_u $heap
+              i32.const 192
+              i32.and
+              i32.const 128
+              i32.eq
+              br_if 1
+            end
+            local.get $end'2
+            local.get $start
+            i32.sub
+            i32.const 1
+            i32.eq
+            local.tee $end'1
             local.get $self.0
             local.get $start
             i32.add
+            i32.const 16
+            local.get $start
+            local.get $end'2
+            i32.ne
+            select
+            i32.const 328 ;; &"a"
+            local.get $end'1
+            select
             i32.load8_u $heap
-            i32.const 192
-            i32.and
-            i32.const 128
+            i32.const 97
             i32.eq
-            br_if 2
+            i32.and
+            return
           end
         end
-        local.get $end
-        local.get $holder
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $self.0
-        local.get $end
-        i32.add
-        i32.load8_u $heap
-        i32.const 192
-        i32.and
-        i32.const 128
-        i32.eq
-        i32.eqz
-        br_if 1
+        i32.const 0
+        call_indirect $table0 
+        unreachable
       end
-      i32.const 1
-      call_indirect $table0 
-      unreachable
     end
-    local.get $self.0
-    local.get $start
-    i32.add
-    i32.const 16
-    local.get $start
-    local.get $end
-    i32.ne
-    select
-    local.get $end
-    local.get $start
-    i32.sub
     i32.const 1
-    i32.eq
-    local.set $holder
-    i32.const 328 ;; &"a"
-    local.get $holder
-    select
-    local.set $start
-    local.get $holder
-    local.get $start
-    i32.load8_u $heap
-    i32.const 97
-    i32.eq
-    i32.and
+    call_indirect $table0 
+    unreachable
   )
 )

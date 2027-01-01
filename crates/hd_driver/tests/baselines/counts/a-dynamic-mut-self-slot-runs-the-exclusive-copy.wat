@@ -4,7 +4,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 10 funcref))
-  (func $"impl Node for Branch.walk" (param $self i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $"impl Node for Branch.walk" (param $self i32) (local $t1 i32) (local $t3 i32) (local $t0 i32) (local $t2 i32)
     ;; 24 |         self.left.walk()
     local.get $self
     i32.load $heap
@@ -15,6 +15,8 @@
     local.get $t0
     select
     local.tee $t0
+    local.set $t1
+    local.get $t0
     if
       local.get $t0
       i32.load $heap
@@ -35,33 +37,35 @@
     end
     local.get $self
     i32.load $heap
+    local.set $t0
     local.get $self
     i32.load $heap offset=4
-    local.set $t1
     local.set $t2
-    local.get $t0
+    local.get $t1
+    local.set $t3
+    local.get $t1
     if
-      local.get $t0
-      local.get $t0
+      local.get $t1
+      local.get $t1
       i32.load $heap
       i32.const 2097152
       i32.add
       i32.store $heap
     end
+    local.get $t0
     local.get $t2
-    local.get $t1
     i32.load $heap
     call_indirect $table0 (param i32)
-    local.get $t0
+    local.get $t3
     if
-      local.get $t0
-      local.get $t0
+      local.get $t3
+      local.get $t3
       i32.load $heap
       i32.const 2097152
       i32.sub
       i32.store $heap
-    end
     ;; 25 |         self.right.walk()
+    end
     local.get $self
     i32.load $heap offset=8
     local.tee $t0
@@ -71,6 +75,8 @@
     local.get $t0
     select
     local.tee $t0
+    local.set $t1
+    local.get $t0
     if
       local.get $t0
       i32.load $heap
@@ -91,31 +97,34 @@
     end
     local.get $self
     i32.load $heap offset=8
+    local.set $t0
     local.get $self
     i32.load $heap offset=12
     local.set $self
-    local.set $t1
-    local.get $t0
+    local.get $t1
+    local.set $t2
+    local.get $t1
     if
-      local.get $t0
-      local.get $t0
+      local.get $t1
+      local.get $t1
       i32.load $heap
       i32.const 2097152
       i32.add
       i32.store $heap
     end
-    local.get $t1
+    local.get $t0
     local.get $self
     i32.load $heap
     call_indirect $table0 (param i32)
-    local.get $t0
+    local.get $t2
     if
-      local.get $t0
-      local.get $t0
+      local.get $t2
+      local.get $t2
       i32.load $heap
       i32.const 2097152
       i32.sub
       i32.store $heap
+    ;; 24 |         self.left.walk()
     end
   )
 )

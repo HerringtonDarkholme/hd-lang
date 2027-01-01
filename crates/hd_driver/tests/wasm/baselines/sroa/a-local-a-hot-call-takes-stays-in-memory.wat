@@ -30,13 +30,11 @@
     i64.const 0
     i64.store $heap offset=16
     ;; 18 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i64.lt_s
+      if
     ;; 19 |         bump(&mut c)
         local.get $t0
         i32.const 8
@@ -55,10 +53,10 @@
         i64.add
         local.set $i
     ;; 18 |     while i < n:
-        br 0
+        br 1
+    ;; 22 |     c.hits + c.misses
       end
     end
-    ;; 22 |     c.hits + c.misses
     local.get $t0
     i64.load $heap offset=8
     local.get $t0

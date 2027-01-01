@@ -73,9 +73,8 @@
     call $"impl[T] Arc[T].downgrade[i32]"
     ;; 20 |     _ := w
     call $rt:release_spilled
-    ;; 19 |     n := (r.f)(1)
-    i32.const 2
     ;; 21 |     n + Arc::weak_count(&T.keep)
+    i32.const 2
     i32.const 28
     call $"impl[T] Arc[T].weak_count[i32]"
     i32.add

@@ -1,0 +1,2 @@
+pub fn add[K < Hash & Eq](counts: &mut Map[K, i64], key: K) -> void:
+    *counts.get_or_insert(key, 0) += 1

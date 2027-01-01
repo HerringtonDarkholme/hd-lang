@@ -4,12 +4,11 @@
     ;; 11 |         for i in 0..k:
     local.get $k
     local.set $env
-    block
-      loop
-        local.get $t0
-        local.get $env
-        i32.ge_s
-        br_if 1
+    loop
+      local.get $t0
+      local.get $env
+      i32.lt_s
+      if
         local.get $t0
         local.tee $x
         i32.const 1
@@ -23,10 +22,10 @@
         i32.add
         local.set $k
     ;; 11 |         for i in 0..k:
-        br 0
+        br 1
+    ;; 9 |     fn tag[T](x: T, k: i32) -> i32:
       end
     end
-    ;; 13 |         t
     local.get $k
   )
   (func $tags (param $k i32) (result i32)

@@ -2,78 +2,69 @@
 (module
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $nested#1 (param $env i32) (param $ctx i32) (result i32)
-    ;; 15 |         fn inner() -> impl Display:
-    i32.const 240 ;; &vtable[nested#2]
     ;; 17 |         inner()
-    local.tee $env
+    i32.const 240 ;; &vtable[nested#2]
     i32.const 0
-    local.get $env
+    i32.const 240 ;; &vtable[nested#2]
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     ;; 14 |     fn outer() -> impl Display:
-    local.get $env
+    i32.const 240 ;; &vtable[nested#2]
     call $rt:release_known
   )
   (func $nested#2 (param $env i32) (param $ctx i32) (result i32)
     ;; 15 |         fn inner() -> impl Display:
     i32.const 9
   )
-  (func $generic (result i32) (local $t0 i32)
+  (func $generic (result i32)
     ;; 23 |     echo(+11)
     i32.const 252 ;; &vtable[generic#1]
-    local.tee $t0
     i32.const 11
     i32.const 0
-    local.get $t0
+    i32.const 252 ;; &vtable[generic#1]
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32) (result i32)
     ;; 21 |     fn echo[T < Display](value: T) -> impl Display:
-    local.get $t0
+    i32.const 252 ;; &vtable[generic#1]
     call $rt:release_known
   )
-  (func $text (result i32 i32) (local $t0 i32)
-    ;; 9 |     fn local() -> impl Display:
-    i32.const 264 ;; &vtable[text#1]
+  (func $text (result i32 i32)
     ;; 11 |     local()
-    local.tee $t0
+    i32.const 264 ;; &vtable[text#1]
     i32.const 0
-    local.get $t0
+    i32.const 264 ;; &vtable[text#1]
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32 i32)
     ;; 9 |     fn local() -> impl Display:
-    local.get $t0
+    i32.const 264 ;; &vtable[text#1]
     call $rt:release_known
   )
-  (func $number (result i32) (local $t0 i32)
-    ;; 4 |     fn local() -> impl Display:
-    i32.const 276 ;; &vtable[number#1]
+  (func $number (result i32)
     ;; 6 |     local()
-    local.tee $t0
+    i32.const 276 ;; &vtable[number#1]
     i32.const 0
-    local.get $t0
+    i32.const 276 ;; &vtable[number#1]
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     ;; 4 |     fn local() -> impl Display:
-    local.get $t0
+    i32.const 276 ;; &vtable[number#1]
     call $rt:release_known
   )
   (func $number#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 4 |     fn local() -> impl Display:
     i32.const 7
   )
-  (func $nested (result i32) (local $t0 i32)
-    ;; 14 |     fn outer() -> impl Display:
-    i32.const 288 ;; &vtable[nested#1]
+  (func $nested (result i32)
     ;; 18 |     outer()
-    local.tee $t0
+    i32.const 288 ;; &vtable[nested#1]
     i32.const 0
-    local.get $t0
+    i32.const 288 ;; &vtable[nested#1]
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     ;; 14 |     fn outer() -> impl Display:
-    local.get $t0
+    i32.const 288 ;; &vtable[nested#1]
     call $rt:release_known
   )
   (func $"generic#1[i32]" (param $env i32) (param $value i32) (param $ctx i32) (result i32)

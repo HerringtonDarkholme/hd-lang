@@ -111,16 +111,23 @@ impl Package:
     pub fn built!(&self, folder: string = "debug") -> List[u8] $ FsRead:
         self.at.bytes!("build/$folder/${self.root}.wasm")
 
-    ## The module that `hd build ARGS` makes of the package on `jobs` threads, and
-    ## how many programs it linked for that.
+    ## The native image that `hd build` left, without the 40 bytes of its end: they
+    ## have the key of its program, which another folder's has another of.
+    pub fn image!(&self, folder: string = "debug") -> List[u8] $ FsRead:
+        all := self.at.bytes!("build/$folder/${self.root}.native")
+        all.slice(0, all.len() - 40)
+
+    ## The module or the image that `hd build ARGS` makes of the package on `jobs`
+    ## threads, and how many programs it linked for that.
     pub fn builds!(
         &self,
         args: List[string] = [],
         jobs: string = "1",
     ) -> (List[u8], usize) $ Env + FsRead + FsWrite + Process:
         folder := if args.contains(&"--release"): "release" else: "debug"
+        image := args.join(" ").contains("--format native")
         let (_, links) = self.links!(["build", args...], jobs)
-        (self.built!(folder), links)
+        (if image: self.image!(folder) else: self.built!(folder), links)
 
     ## What the program of the package prints, once `hd run ARGS` has it, and how
     ## many programs the command linked for that.
@@ -130,8 +137,8 @@ impl Package:
     ) -> (string, usize) $ Env + FsRead + FsWrite + Process:
         self.links!(["run", args...])
 
-    # What a command that succeeds prints, and how many programs it linked.
-    fn links!(
+    ## What a command that succeeds prints, and how many programs it linked.
+    pub fn links!(
         &self,
         args: List[string],
         jobs: string = "1",

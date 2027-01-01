@@ -21,12 +21,10 @@
     local.get $x
     local.get $env
     i32.load $heap offset=4
-    local.get $env
-    i32.load $heap offset=12
-    local.set $env
     i64.load $heap
     i64.add
     local.get $env
+    i32.load $heap offset=12
     i64.extend_i32_u
     i64.add
   )
@@ -39,10 +37,14 @@
   )
   (func $apply'3 (param $f i32) (param $x i64) (result i64)
     ;; 12 |     f(x)
-    local.get $f
     local.get $x
-    i32.const 0
-    return_call $beside_a_copy#2
+    local.get $f
+    i64.load $heap offset=8
+    i64.add
+    local.get $f
+    i32.load $heap offset=20
+    i64.extend_i32_u
+    i64.add
   )
   (func $forward (param $f i32) (param $x i64) (result i64)
     ;; 16 |     apply(f, x) + 1
@@ -57,15 +59,13 @@
     local.get $x
     local.get $env
     i64.load $heap offset=8
-    local.get $env
-    i32.load $heap offset=20
-    local.set $env
     i64.add
     local.get $env
+    i32.load $heap offset=20
     i64.extend_i32_u
     i64.add
   )
-  (func $in_a_loop (param $label.0 i32) (param $label.1 i32) (param $n i64) (result i64) (local $total i64) (local $t0 i32)
+  (func $in_a_loop (param $label.0 i32) (param $label.1 i32) (param $n i64) (result i64) (local $t0 i32) (local $total i64)
     ;; 22 |     let mut total: i64 = 0
     global.get $stack
     global.get $stack_limit
@@ -84,20 +84,17 @@
     local.get $t0
     i64.const 0
     i64.store $heap
-    local.get $t0
     ;; 23 |     let mut i: i64 = 0
+    local.get $t0
     i64.const 0
-    ;; 22 |     let mut total: i64 = 0
     i64.store $heap offset=8
     ;; 24 |     while i < n:
-    block
-      loop
-        local.get $t0
-        i64.load $heap offset=8
-        local.get $n
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $t0
+      i64.load $heap offset=8
+      local.get $n
+      i64.lt_s
+      if
     ;; 25 |         total += apply(fn(x: i64) -> i64: x + i + i64(label.len()), total)
         local.get $t0
         i64.const 0
@@ -132,7 +129,7 @@
         i64.add
         i64.store $heap offset=8
     ;; 24 |     while i < n:
-        br 0
+        br 1
       end
     end
     local.get $label.0
@@ -142,9 +139,8 @@
       local.get $label.0
       call $rt:release_ref
     end
-    ;; 27 |     total
-    local.get $total
     ;; 22 |     let mut total: i64 = 0
+    local.get $total
     local.get $t0
     i32.const 40
     i32.add
@@ -187,11 +183,7 @@
     i32.add
     i64.const 3
     call $apply'3
-    local.get $k
     ;; 30 |     later := fn(x: i64) -> i64: x * i64(label.len())
-    local.get $label.1
-    i64.extend_i32_u
-    i64.mul
     local.get $label.0
     global.get $heap_floor
     i32.ge_u
@@ -199,6 +191,10 @@
       local.get $label.0
       call $rt:release_ref
     end
+    local.get $k
+    local.get $label.1
+    i64.extend_i32_u
+    i64.mul
     ;; (no span)
     i64.add
     local.get $t0

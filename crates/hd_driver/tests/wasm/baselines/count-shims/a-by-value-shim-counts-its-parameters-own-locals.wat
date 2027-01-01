@@ -5,84 +5,85 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_spilled'3" (func $rt:release_spilled'3 (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[i32]" (func $"impl[T] Drop for Buffer[T].drop[i32]" (param i32)))
+  (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $pick (param $x i32) (result i32) (local $r.a.0 i32) (local $r.a.1 i32) (local $r.b.0 i32) (local $r.b.1 i32) (local $r.c.0 i32) (local $r.c.1 i32) (local $r.d.0 i32) (local $r.d.1 i32) (local $r.e.buffer.ptr i32) (local $r.e.buffer.capacity i32) (local $r.e.len i32) (local $r.f.0 i32) (local $r.f.1 i32) (local $r.n i32) (local $o.x.a.0 i32) (local $o.x.a.1 i32) (local $o.x.b.0 i32) (local $o.x.b.1 i32) (local $o.x.c.buffer.ptr i32) (local $o.x.c.buffer.capacity i32) (local $o.x.c.len i32) (local $o.y.0 i32) (local $o.y.1 i32) (local $o.z.a.0 i32) (local $o.z.a.1 i32) (local $o.z.b.0 i32) (local $o.z.b.1 i32) (local $o.z.c.buffer.ptr i32) (local $o.z.c.buffer.capacity i32) (local $o.z.c.len i32) (local $t.a.0 i32) (local $t.b.0 i32) (local $t.c.0 i32) (local $t.d.0 i32) (local $u.0.0 i32) (local $u.0.1 i32) (local $u.1.0 i32) (local $u.1.1 i32) (local $u.2.0 i32) (local $u.2.1 i32) (local $u.3.buffer.ptr i32) (local $u.3.buffer.capacity i32) (local $u.3.len i32) (local $u.4 i32) (local $t0 i32)
     ;; ...
-    block
-      ;; ...
     ;; 71 |     if x > 3:
-      local.get $x
-      i32.const 3
-      i32.gt_s
+    local.get $x
+    i32.const 3
+    i32.gt_s
+    if
+      local.get $r.a.0
+      local.get $r.a.1
+      local.get $r.b.0
+      local.get $r.b.1
+      local.get $r.c.0
+      local.get $r.c.1
+      local.get $r.d.0
+      local.get $r.d.1
+      local.get $r.e.buffer.ptr
+      local.get $r.e.buffer.capacity
+      local.get $r.e.len
+      local.get $r.f.0
+      local.get $r.f.1
+      local.get $r.n
+      call $rt:release_spilled'1
+      local.get $o.x.a.0
+      local.get $o.x.a.1
+      local.get $o.x.b.0
+      local.get $o.x.b.1
+      local.get $o.x.c.buffer.ptr
+      local.get $o.x.c.buffer.capacity
+      local.get $o.x.c.len
+      local.get $o.y.0
+      local.get $o.y.1
+      local.get $o.z.a.0
+      local.get $o.z.a.1
+      local.get $o.z.b.0
+      local.get $o.z.b.1
+      local.get $o.z.c.buffer.ptr
+      local.get $o.z.c.buffer.capacity
+      local.get $o.z.c.len
+      call $rt:release_spilled'2
+      local.get $t.a.0
+      call $rt:release_ref
+      local.get $t.b.0
+      call $rt:release_ref
+      local.get $t.c.0
+      call $rt:release_ref
+      local.get $t.d.0
+      call $rt:release_ref
+      local.get $u.0.0
+      local.get $u.0.1
+      local.get $u.1.0
+      local.get $u.1.1
+      local.get $u.2.0
+      local.get $u.2.1
+      local.get $u.3.buffer.ptr
+      local.get $u.3.buffer.capacity
+      local.get $u.3.len
+      local.get $u.4
+      call $rt:release_spilled'3
+      local.get $t0
+      i32.load $heap offset=8
+      i32.const 1
+      i32.sub
+      i32.const 2
+      i32.lt_u
       if
-        local.get $r.a.0
-        local.get $r.a.1
-        local.get $r.b.0
-        local.get $r.b.1
-        local.get $r.c.0
-        local.get $r.c.1
-        local.get $r.d.0
-        local.get $r.d.1
-        local.get $r.e.buffer.ptr
-        local.get $r.e.buffer.capacity
-        local.get $r.e.len
-        local.get $r.f.0
-        local.get $r.f.1
-        local.get $r.n
-        call $rt:release_spilled'1
-        local.get $o.x.a.0
-        local.get $o.x.a.1
-        local.get $o.x.b.0
-        local.get $o.x.b.1
-        local.get $o.x.c.buffer.ptr
-        local.get $o.x.c.buffer.capacity
-        local.get $o.x.c.len
-        local.get $o.y.0
-        local.get $o.y.1
-        local.get $o.z.a.0
-        local.get $o.z.a.1
-        local.get $o.z.b.0
-        local.get $o.z.b.1
-        local.get $o.z.c.buffer.ptr
-        local.get $o.z.c.buffer.capacity
-        local.get $o.z.c.len
-        call $rt:release_spilled'2
-        local.get $t.a.0
-        call $rt:release_ref
-        local.get $t.b.0
-        call $rt:release_ref
-        local.get $t.c.0
-        call $rt:release_ref
-        local.get $t.d.0
-        call $rt:release_ref
-        local.get $u.0.0
-        local.get $u.0.1
-        local.get $u.1.0
-        local.get $u.1.1
-        local.get $u.2.0
-        local.get $u.2.1
-        local.get $u.3.buffer.ptr
-        local.get $u.3.buffer.capacity
-        local.get $u.3.len
-        local.get $u.4
-        call $rt:release_spilled'3
         local.get $t0
-        i32.load $heap offset=8
-        i32.const 1
-        i32.sub
-        i32.const 2
-        i32.lt_u
-        if
-          local.get $t0
-          i32.const 8
-          i32.add
-          call $"release_value[Shape]"
-        end
+        i32.const 8
+        i32.add
+        call $"release_value[Shape]"
     ;; 72 |         return 0
-        br 1
-    ;; 71 |     if x > 3:
       end
-      ;; ...
+      i32.const 0
+      local.get $t0
+      i32.const 48
+      i32.add
+      global.set $stack
+      return
     end
     ;; ...
   )
@@ -90,22 +91,14 @@
     ;; (no span)
     local.get $t0
     i32.load $heap
-    local.set $t1
-    block
-      block
-        block
-          local.get $t1
-          i32.const 1
-          i32.sub
-          local.tee $t1
-          i32.eqz
-          br_if 0
-          local.get $t1
-          i32.const 1
-          i32.eq
-          br_if 1
-          return
-        end
+    local.tee $t1
+    i32.const 2
+    i32.lt_u
+    if
+      local.get $t1
+      i32.const 1
+      i32.eq
+      if
         local.get $t0
         i32.load $heap offset=16
         call $rt:release_ref
@@ -119,8 +112,8 @@
         i32.const 4
         i32.add
         call $"impl[T] Drop for Buffer[T].drop[i32]"
-        return
       end
+    else
       local.get $t0
       i32.const 4
       i32.add
@@ -128,7 +121,6 @@
       local.get $t0
       i32.load $heap offset=32
       call $rt:release_ref
-      return
     end
   )
   (func $"release_value[Inner]" (param $t0 i32)

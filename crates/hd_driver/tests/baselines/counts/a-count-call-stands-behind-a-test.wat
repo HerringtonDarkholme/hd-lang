@@ -11,7 +11,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $copied (param $ys.1.len i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t3 i32) (local $ys.0.buffer.ptr i32) (local $ys.0.len i32)
+  (func $copied (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $t0 i32)
     ;; 21 |     ys := (xs.clone(), xs)
     global.get $stack
     global.get $stack_limit
@@ -31,13 +31,13 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $ys.1.len
+    local.get $xs.buffer.ptr
     i32.store $heap offset=8
     local.get $t0
-    local.get $t1
+    local.get $xs.buffer.capacity
     i32.store $heap offset=12
     local.get $t0
-    local.get $t2
+    local.get $xs.len
     i32.store $heap offset=16
     local.get $t0
     i32.const 8
@@ -46,17 +46,14 @@
     local.get $t0
     i32.load $heap offset=16
     call $"impl[T < Clone] List[T] #2.cloned[string]"
-    local.set $ys.1.len
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=8
-    local.set $t2
-    local.get $t0
-    i32.load $heap offset=12
-    local.set $t3
-    local.get $ys.1.len
+    local.tee $xs.buffer.ptr
     local.get $t0
     i32.load $heap offset=16
+    local.set $xs.buffer.capacity
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
     local.get $t0
     i32.const 0
     i32.store $heap offset=8
@@ -66,23 +63,11 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.set $ys.1.len
-    local.set $ys.0.len
-    local.set $ys.0.buffer.ptr
     ;; 22 |     ys._0.len() + ys._1.len()
-    local.get $ys.0.len
-    local.get $ys.1.len
-    local.get $ys.0.buffer.ptr
-    ;; 21 |     ys := (xs.clone(), xs)
-    local.get $t1
-    ;; 22 |     ys._0.len() + ys._1.len()
-    local.get $ys.0.len
-    ;; 21 |     ys := (xs.clone(), xs)
-    local.get $t2
-    local.get $t3
-    ;; 22 |     ys._0.len() + ys._1.len()
-    local.get $ys.1.len
+    local.get $xs.buffer.capacity
     call $rt:release_spilled'1
+    local.get $xs.buffer.ptr
+    local.get $xs.buffer.capacity
     i32.add
     ;; 21 |     ys := (xs.clone(), xs)
     local.get $t0
@@ -96,7 +81,7 @@
     local.get $xs.buffer.capacity
     local.get $xs.len
   )
-  (func $ring (param $r i32) (result i32) (local $t0 i32)
+  (func $ring (param $r i32) (result i32) (local $held i32)
     ;; 28 |     let mut held = r
     local.get $r
     if
@@ -109,15 +94,14 @@
         call $retain_known
       end
     end
-    local.get $r
     i32.const 4
     i32.const -2147450879
     call $rt:new/class-1
-    local.tee $t0
+    local.tee $held
     ;; 29 |     held = box(Ring { next: .Some(r) })
     local.get $r
     i32.store $heap
-    local.tee $r
+    local.get $r
     if
       local.get $r
       i32.const 8
@@ -130,19 +114,17 @@
         call $rt:release_known
       end
     end
-    local.get $t0
+    ;; 28 |     let mut held = r
+    local.get $held
   )
   (func $dropped (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $s.0 i32) (param $s.1 i32) (result i32)
-    ;; 16 |     ys := known(xs)
+    ;; 18 |     ys.len() + t.len()
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
-    ;; 18 |     ys.len() + t.len()
     local.get $xs.len
     call $rt:release_spilled'2
     local.get $xs.len
-    ;; 17 |     t := other(s)
     local.get $s.1
-    ;; 18 |     ys.len() + t.len()
     i32.add
   )
   (func $other (param $s.0 i32) (param $s.1 i32) (result i32 i32)

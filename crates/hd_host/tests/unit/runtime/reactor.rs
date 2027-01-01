@@ -406,6 +406,107 @@ mod tests {
         assert_eq!(code, 5);
     }
 
+    /// Input that says which thread reads it, a few bytes at a time.
+    struct Told {
+        rest: &'static [u8],
+        most: usize,
+        by: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
+    }
+
+    impl std::io::Read for Told {
+        fn read(&mut self, _bytes: &mut [u8]) -> std::io::Result<usize> {
+            unreachable!("the reactor reads by chunks")
+        }
+    }
+
+    impl std::io::BufRead for Told {
+        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+            self.by.lock().unwrap().push(std::thread::current().id());
+            Ok(&self.rest[..self.rest.len().min(self.most)])
+        }
+        fn consume(&mut self, amount: usize) {
+            self.rest = &self.rest[amount..];
+        }
+    }
+
+    fn line(r: &mut Reactor, h: i32) -> Option<Vec<u8>> {
+        match r.remove(h).map(|op| op.work) {
+            Some(Work::Read(Some(Ok(line)))) => line,
+            _ => panic!("read {h} has no result"),
+        }
+    }
+
+    /// A wait that only input can end reads it on the program's own thread,
+    /// so a program that answers lines starts no other. With a timer beside
+    /// it, the reader thread reads, and the timer ends the wait.
+    #[test]
+    fn a_wait_for_input_alone_starts_no_thread() {
+        let by = Arc::default();
+        let input = Told {
+            rest: b"one\ntwo\nthree\n",
+            most: 6,
+            by: Arc::clone(&by),
+        };
+        let mut r = Reactor::new(Some(Box::new(input)));
+        for want in ["one", "two"] {
+            let h = r.read_line();
+            assert_eq!(next_due(&mut r), [h]);
+            assert_eq!(line(&mut r, h).as_deref(), Some(want.as_bytes()));
+        }
+        let here = std::thread::current().id();
+        assert!(by.lock().unwrap().iter().all(|by| *by == here));
+        let before = by.lock().unwrap().len();
+
+        // An hour: the line comes first.
+        let timer = r.sleep(3_600_000_000_000);
+        let h = r.read_line();
+        assert_eq!(next_due(&mut r), [h]);
+        assert_eq!(line(&mut r, h).as_deref(), Some(&b"three"[..]));
+        assert!(by.lock().unwrap()[before..].iter().all(|by| *by != here));
+        r.remove(timer);
+
+        // The reader thread has the input from now on.
+        let h = r.read_line();
+        assert_eq!(next_due(&mut r), [h]);
+        assert_eq!(line(&mut r, h), None, "the end");
+    }
+
+    /// However the chunks cut the lines, and with reads of bytes between them.
+    #[test]
+    fn lines_are_whole_over_chunks_of_any_size() {
+        let input = b"a\n\nbcd\r\nlonger than a chunk\r\n\r\nlast\r";
+        let want: [&[u8]; 6] = [b"a", b"", b"bcd", b"longer than a chunk", b"", b"last\r"];
+        for most in 1..=input.len() {
+            let mut r = Reactor::new(Some(Box::new(Told {
+                rest: input,
+                most,
+                by: Arc::default(),
+            })));
+            for want in want {
+                let h = r.read_line();
+                assert_eq!(next_due(&mut r), [h]);
+                assert_eq!(line(&mut r, h).as_deref(), Some(want), "{most} at once");
+            }
+            let h = r.read_line();
+            assert_eq!(next_due(&mut r), [h]);
+            assert_eq!(line(&mut r, h), None, "{most} at once");
+
+            let mut r = Reactor::new(Some(Box::new(Told {
+                rest: input,
+                most,
+                by: Arc::default(),
+            })));
+            let (one, two, next) = (r.read_line(), r.read_bytes(1), r.read_line());
+            let mut done = 0;
+            while done < 3 {
+                done += next_due(&mut r).len();
+            }
+            assert_eq!(line(&mut r, one).as_deref(), Some(&b"a"[..]));
+            assert_eq!(line(&mut r, two).as_deref(), Some(&b"\n"[..]));
+            assert_eq!(line(&mut r, next).as_deref(), Some(&b"bcd"[..]));
+        }
+    }
+
     #[test]
     fn a_closed_input_ends_at_once() {
         let mut r = Reactor::new(None);

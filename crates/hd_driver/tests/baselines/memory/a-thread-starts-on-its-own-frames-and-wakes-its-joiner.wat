@@ -26,11 +26,10 @@
     drop
     local.get $t1
     i32.load $heap offset=8
-    local.set $t2
+    local.tee $t2
     local.get $t1
     i32.load $heap offset=4
-    local.get $t2
-    i32.le_u
+    i32.ge_u
     if
       local.get $t1
       i32.const 3
@@ -57,28 +56,27 @@
     i32.const 20
     i32.add
     i32.load $heap
-    local.get $t0
-    i32.const 48
-    i32.add
-    local.set $t1
-    local.set $t2
-    local.get $t1
-    local.get $t2
+    local.tee $t1
     i32.const 0
-    local.get $t2
+    local.get $t1
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
-    local.get $t2
+    local.set $t2
+    local.get $t1
     if
-      local.get $t2
+      local.get $t1
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t2
+        local.get $t1
         call $rt:release_known
       end
     end
+    local.get $t0
+    i32.const 48
+    i32.add
+    local.get $t2
     i32.store8 $heap
     local.get $t0
     i32.const 28

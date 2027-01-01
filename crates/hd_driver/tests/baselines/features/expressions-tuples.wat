@@ -18,26 +18,24 @@
   )
   (func $rest_collect (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (param $c.0 i32) (param $c.1 i32) (result i32 i32 i32 i32 i32) (local $t0 i32)
     ;; 18 |     (a, b, c)
-    local.get $a.0
     i32.const 24
     call $alloc
-    local.tee $a.0
+    local.tee $t0
     i32.const 1
     i32.store $heap
-    local.get $a.0
+    local.get $t0
     i32.const 0
     i32.store $heap offset=4
-    local.get $a.0
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $a.0
     local.tee $t0
     local.get $b.0
     i32.store $heap
     local.get $t0
     local.get $b.1
     i32.store $heap offset=4
-    local.get $a.0
+    local.get $t0
     i32.const 8
     i32.add
     local.tee $b.0
@@ -46,8 +44,9 @@
     local.get $b.0
     local.get $c.1
     i32.store $heap offset=4
-    local.get $a.1
     local.get $a.0
+    local.get $a.1
+    local.get $t0
     i32.const 2
     i32.const 2
   )
@@ -61,11 +60,11 @@
   )
   (func $take_first (param $t.0.0 i32) (param $t.0.1 i32) (param $t.1.buffer.ptr i32) (param $t.1.buffer.capacity i32) (param $t.1.len i32) (result i32 i32)
     ;; 15 |     t._0
-    local.get $t.0.0
     local.get $t.1.buffer.ptr
     local.get $t.1.buffer.capacity
     local.get $t.1.len
     call $rt:release_spilled'2
+    local.get $t.0.0
     local.get $t.0.1
   )
   (func $nested (param $t.0.0.0 i32) (param $t.0.0.1 i32) (param $t.0.1.0 i32) (param $t.0.1.1 i32) (param $t.1.0 i32) (param $t.1.1 i32) (result i32)

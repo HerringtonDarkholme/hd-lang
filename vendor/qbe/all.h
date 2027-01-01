@@ -435,6 +435,9 @@ struct Alias {
 	int base;
 	int more;    /* what is added to a word that is an object's: an element's
 	              * index times its size, which stays within the heap */
+	uint unit;   /* more, or the base if the heap is not in it, is a
+	              * multiple of that; 0 is nothing but 0 */
+	uchar bits;  /* and below 1<<bits */
 	int64_t offset;
 	union {
 		Sym sym;
@@ -1088,6 +1091,7 @@ int fillloop(Fn *);
 void simpljmp(Fn *);
 int ifgraph(Blk *, Blk **, Blk **, Blk **);
 void simplcfg(Fn *);
+int joinsame(Fn *);
 int threadjmp(Fn *);
 int threadvars(Fn *);
 
@@ -1107,6 +1111,7 @@ int escapes(Ref, Fn *);
 int loadsz(Ins *);
 int storesz(Ins *);
 int loadopt(Fn *, int);
+int storeopt(Fn *);
 
 /* ssa.c */
 void adduse(Tmp *, int, Blk *, ...);
@@ -1147,6 +1152,8 @@ int anylane(Fn *);
 int movebytes(Fn *);
 int fieldaddrs(Fn *);
 int loopaddrs(Fn *);
+int loopends(Fn *);
+int latesteps(Fn *);
 int hdopt(Fn *);
 void splitpaths(Fn *);
 void hdlayout(Fn *);

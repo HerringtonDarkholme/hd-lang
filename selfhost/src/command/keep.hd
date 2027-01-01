@@ -15,12 +15,14 @@ use pkg.types.wire.{reader, writer}
 pub struct Compiler:
     # The compiler, and the hash of its std.
     name: string
-    std: Hash128
+    pub std: Hash128
     ## The program `hd`, which words the reports and makes the plans.
     pub hd: Hash128
     ## Whether results are kept: `HD_VERIFY` asks for the checks of a build,
     ## `HD_WAT` for its text and `HD_PROFILE` for its names.
     pub keeps: bool
+    ## Runtime environment flags (`pkg.driver.request.COMP_*`).
+    pub flags: u8 = 0
 
 ## Which compiler this is.
 pub fn compiler!() -> Result[Compiler, string] $ Launcher:
@@ -28,7 +30,9 @@ pub fn compiler!() -> Result[Compiler, string] $ Launcher:
         name := r.str()
         std := r.hash()
         hd := r.hash()
-        Compiler { name, std, hd, keeps: r.u8() == 1 }
+        keeps := r.u8() == 1
+        flags := r.u8()
+        Compiler { name, std, hd, keeps, flags }
     )
 
 impl Compiler:
@@ -59,9 +63,9 @@ pub fn one!(place: &Place) -> Result[List[u8]?, string] $ Launcher:
 ## A result to keep.
 pub struct Kept:
     pub place: Place
-    ## The number of the program that it is made of. Nothing is kept when one of
-    ## its files changed since it was loaded.
-    pub of: u64? = .None
+    ## The source set handles that it is made of. Nothing is kept when one of
+    ## their files changed since it was loaded.
+    pub of: List[u64] = []
     pub bytes: List[u8]
 
 pub fn keep!(results: &List[Kept]) -> Result[void, string] $ Launcher:
@@ -71,9 +75,9 @@ pub fn keep!(results: &List[Kept]) -> Result[void, string] $ Launcher:
     w.len(results.len())
     for result in results:
         put_place(&mut w, &result.place)
-        w.u8(if result.of.is_some(): 1 else: 0)
-        for number in result.of:
-            w.u64(number)
+        w.len(result.of.len())
+        for number in &result.of:
+            w.u64(*number)
         w.blob(&result.bytes)
     asked!(w, fn(_r): ())
 

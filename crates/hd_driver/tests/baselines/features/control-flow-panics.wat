@@ -4,16 +4,17 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:panic_str" (func $rt:panic_str (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 4 funcref))
-  (func $"impl Disposable for Res.dispose" (param $self'1 i32) (local $self'2 i32) (local $value.0 i32) (local $size i32) (local $t0 i32)
+  (import "fixture" "table0" (table $table0 3 funcref))
+  (func $"impl Disposable for Res.dispose" (param $self'1 i32) (local $value.0 i32) (local $size i32) (local $self'2 i32) (local $self'3 i32)
     ;; 15 |         self.log.push(self.name)
     local.get $self'1
     i32.load $heap offset=8
@@ -30,66 +31,68 @@
     end
     local.get $self'1
     i32.load $heap
+    local.tee $value.0
     local.get $self'1
     i32.load $heap offset=4
     local.set $self'1
-    local.tee $value.0
+    local.tee $self'3
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $value.0
+      local.get $self'3
       call $retain
     end
     local.get $self'2
+    local.set $self'3
+    local.get $self'2
     i32.load $heap offset=8
-    local.set $size
+    local.tee $size
     local.get $self'2
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
-      local.get $self'2
+      local.get $self'3
       i32.const 0
       call_indirect $table0 (param i32)
     end
-    local.get $self'2
+    local.get $self'3
     i32.load $heap
     local.get $size
     i32.const 8
     i32.mul
     i32.add
-    local.tee $t0
+    local.tee $self'2
     local.get $value.0
     i32.store $heap
-    local.get $t0
+    local.get $self'2
     local.get $self'1
     i32.store $heap offset=4
-    local.get $self'2
+    local.get $self'3
     local.get $size
     i32.const 1
     i32.add
     i32.store $heap offset=8
-    local.get $self'2
+    local.get $self'3
     if
-      local.get $self'2
+      local.get $self'3
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $self'2
+        local.get $self'3
         call $rt:release_known
       end
     end
   )
-  (func $must (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $t.1 i32)
+  (func $must (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $t.0 i32)
     ;; 18 |     t := s + "!"
     local.get $s.1
     i32.const 1
     i32.add
-    local.set $t.1
+    local.set $t.0
     local.get $s.0
     local.get $s.1
-    local.get $t.1
+    local.get $t.0
     i32.const 0
     call $text_after
     local.tee $s.0
@@ -97,63 +100,69 @@
     i32.add
     i32.const 33
     i32.store8 $heap
+    local.get $t.0
+    local.set $s.1
     ;; 19 |     if n < 0:
     local.get $n
     i32.const 0
-    i32.lt_s
+    i32.ge_s
     if
-    ;; 20 |         panic("negative: $t")
-      i32.const 10
-      local.get $t.1
-      i32.add
-      local.tee $s.1
-      i32.const 16
-      local.set $n
-      if
-        local.get $s.1
-        i32.const 0
-        call $rt:new
-        local.set $n
-      end
-      local.get $n
-      i32.const 8250
-      i32.store16 $heap offset=8 align=1
-      local.get $n
-      i64.const 7311146993653867886
-      i64.store $heap align=1
-      local.get $n
-      i32.const 10
-      i32.add
-      local.get $s.0
-      local.get $t.1
-      call $rt:memory_copy/0/0
-      local.get $n
-      local.get $s.1
-      i32.const 1
-      call_indirect $table0 (param i32 i32)
-      unreachable
-    ;; 19 |     if n < 0:
-    end
-    ;; 21 |     t.len()
-    local.get $t.1
     ;; 18 |     t := s + "!"
-    local.get $s.0
-    global.get $heap_floor
-    i32.ge_u
-    if
       local.get $s.0
-      call $rt:release_ref
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $s.0
+        call $rt:release_ref
+      end
+    ;; 21 |     t.len()
+      local.get $s.1
+    ;; 18 |     t := s + "!"
+      return
+    ;; 20 |         panic("negative: $t")
     end
+    local.get $s.0
+    local.set $t.0
+    local.get $s.1
+    local.set $s.0
+    i32.const 10
+    local.get $s.0
+    i32.add
+    local.tee $s.1
+    i32.const 16
+    local.set $n
+    if
+      local.get $s.1
+      i32.const 0
+      call $rt:new
+      local.set $n
+    end
+    local.get $n
+    i32.const 8250
+    i32.store16 $heap offset=8 align=1
+    local.get $n
+    i64.const 7311146993653867886
+    i64.store $heap align=1
+    local.get $n
+    i32.const 10
+    i32.add
+    local.get $t.0
+    local.get $s.0
+    call $rt:memory_copy/0/0
+    local.get $n
+    local.get $s.1
+    call $rt:panic_str
+    unreachable
   )
-  (func $guarded (param $log i32) (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $r.name.1 i32)
+  (func $guarded (param $log i32) (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $r.name.0 i32)
     ;; 24 |     using r = Res { name: s + "?", log: log }
     local.get $s.1
     i32.const 1
     i32.add
-    local.set $r.name.1
+    local.set $r.name.0
     local.get $s.0
     local.get $s.1
-    local.get $r.name.1
+    local.get $r.name.0
     i32.const 0
     call $text_after
     local.tee $s.0
@@ -161,6 +170,7 @@
     i32.add
     i32.const 63
     i32.store8 $heap
+    local.get $r.name.0
     ;; 25 |     if n < 0:
     local.get $n
     i32.const 0
@@ -169,7 +179,7 @@
     ;; 26 |         panic("negative")
       call $rt:panic
       unreachable
-    ;; 25 |     if n < 0:
+    ;; 27 |     r.name.len()
     end
     ;; 24 |     using r = Res { name: s + "?", log: log }
     global.get $forbid
@@ -178,7 +188,7 @@
     global.set $forbid
     local.get $log
     local.get $s.0
-    local.get $r.name.1
+    local.get $r.name.0
     call $"impl[T] List[T].push[string]"
     global.get $forbid
     i32.const -1
@@ -186,7 +196,5 @@
     global.set $forbid
     local.get $log
     call $rt:release_known
-    ;; 27 |     r.name.len()
-    local.get $r.name.1
   )
 )

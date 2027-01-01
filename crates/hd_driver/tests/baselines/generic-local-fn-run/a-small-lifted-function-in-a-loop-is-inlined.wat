@@ -2,20 +2,21 @@
 (module
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $sum i32) (local $t0 i32) (local $x i32)
+  (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $t0 i32) (local $sum i32) (local $x i32)
     ;; 11 |     for x in xs:
-    block
-      loop
+    loop
+      local.get $t0
+      local.get $xs.len
+      i32.lt_u
+      if
         local.get $t0
-        local.get $xs.len
-        i32.ge_u
-        br_if 1
-        local.get $xs.buffer.ptr
-        local.get $t0
+        local.set $x
         local.get $t0
         i32.const 1
         i32.add
         local.set $t0
+        local.get $xs.buffer.ptr
+        local.get $x
         i32.const 4
         i32.mul
         i32.add
@@ -23,15 +24,13 @@
         local.set $x
     ;; 13 |         sum += a + b
         local.get $sum
-    ;; 12 |         let (a, b) = twice(x)
         local.get $x
         local.get $x
-    ;; 13 |         sum += a + b
         i32.add
         i32.add
         local.set $sum
     ;; 11 |     for x in xs:
-        br 0
+        br 1
       end
     end
     local.get $xs.buffer.capacity
@@ -42,7 +41,7 @@
       i32.mul
       call $free_room
     end
-    ;; 14 |     sum
+    ;; 8 |     fn twice[T < Copy](x: T) -> (T, T):
     local.get $sum
   )
 )

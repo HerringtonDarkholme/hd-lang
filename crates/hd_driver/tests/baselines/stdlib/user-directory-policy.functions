@@ -246,10 +246,10 @@ std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[s
 std/rt.alloc/release_value#0 [std.host.HostError]
 std/rt.alloc/release_value#0 [std.host.ScriptedSys]
 rt:hd:Console/write_sync
-rt:panic#0
 rt:str
 rt:panic_with
 rt:release_known
+rt:panic#0
 rt:panic#1
 rt:release_ref
 rt:panic#2

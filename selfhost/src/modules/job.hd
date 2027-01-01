@@ -1,14 +1,13 @@
-## The jobs of the `driver` stage (`src/bin/driver_stage.hd`) about the files of one
-## package, which a tool asks before it builds any: `crates/hd_driver/src/lib.rs`
-## is the other side. A build asks the front stage (`pkg.graph.open`).
+## What a tool asks about the files of one package before it builds any
+## (`pkg.driver.cmd`). A build asks the front stage (`pkg.graph.open`).
 ##
 ## A job is one byte that says what it asks, then the package
-## (`pkg.modules.listing`). Its answer ends with the record of the package's
-## skims to write, if any. The stage asks for what it does not know, in words:
-## `skims 0`, for the package's record; and `text` and a place in its list of files, for the text of a file that the
-## record does not have, whose skim it makes.
+## (`pkg.modules.listing`). It asks for what it does not know, in words:
+## `skims 0`, for the index of the package's record of its skims, and
+## `skims 0 SLOT`, for a part of it; and `text` and a place in its list of files,
+## for the text of a file that the record does not have, whose skim it makes.
 use pkg.modules.listing.{read_packages, texts}
-use pkg.modules.skims.{Skims, new_skims, read_skim}
+use pkg.modules.skims.{Skims, asked_skims, new_skims, read_skim}
 use pkg.modules.table.{Table, discover}
 use pkg.modules.test_programs.{Wanted, programs}
 use pkg.syntax.file_skim.file_skim
@@ -23,8 +22,12 @@ pub let TESTS: u8 = 0x65
 ## documentation that includes a file.
 pub let FLAGS: u8 = 0x66
 
-## The answer to `job`. `ask` gives the answer to a request.
-pub fn answer_modules(job: List[u8], ask: fn(string) -> List[u8]) -> List[u8]:
+## The answer to `job`, and the parts of the package's record to write, each with
+## its slot, then the index, with no slot.
+pub fn of_modules(
+    job: List[u8],
+    ask: fn(string) -> List[u8],
+) -> (List[u8], List[(string, List[u8])]):
     let mut r = reader(job)
     what := r.u8()
     let (packages, sets) = read_packages(&mut r)
@@ -55,18 +58,18 @@ pub fn answer_modules(job: List[u8], ask: fn(string) -> List[u8]) -> List[u8]:
             w.len(module.listed)
             for holds in [skim.facts.tests_block, skim.fences, skim.includes]:
                 flag(&mut w, holds)
-    records := skims.written(&t)
-    w.len(records.len())
-    for (_, bytes) in &records:
-        w.blob(bytes)
-    w.bytes
+    records := [for (_, slot, bytes) in skims.written(&t) => (
+        slot.map_or("", fn(slot): "$slot"),
+        bytes,
+    )]
+    (w.bytes, records)
 
 fn flag(w: &mut Writer, on: bool) -> void:
     w.u8(if on: 1 else: 0)
 
 # Has the skims of `modules`.
 fn read(skims: *mut Skims, t: &Table, modules: &List[usize], ask: fn(string) -> List[u8]) -> void:
-    missing := skims.missing(t, modules, fn(p): ask("skims $p"))
+    missing := skims.missing(t, modules, fn(p, slot): ask(asked_skims(p, slot)))
     if missing.is_empty():
         return
     for m in &missing:

@@ -15,108 +15,100 @@
     local.get $cursor
     return_call $"impl Iterator[string] for Lines.next"
   )
-  (func $"impl Iterator[string] for Lines.next" (param $t0 i32) (result i32 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
-    block
+  (func $"impl Iterator[string] for Lines.next" (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32)
     ;; (no span)
-      local.get $t0
-      call $"impl Iterator[string] for Split.next"
-      local.set $t1
-      local.tee $t2
-      if
-      else
-        i32.const 0
-        i32.const 0
-        return
-      end
+    local.get $t0
+    call $"impl Iterator[string] for Split.next"
+    local.set $t1
+    local.tee $t2
+    i32.eqz
+    if
+      i32.const 0
+      i32.const 0
+      return
+    end
+    block
       local.get $t0
       i32.load8_u $heap offset=44
       if
         local.get $t1
-        i32.eqz
-        br_if 1
-        local.get $t2
-        local.get $t1
-        return
-      end
-      i32.const 1
-      local.get $t1
-      i32.le_u
-      if
-        local.get $t1
-        i32.const 1
-        i32.sub
-        local.tee $t3
-        i32.const 1
-        i32.add
-        local.set $t4
-        local.get $t3
-        local.get $t4
-        i32.gt_u
-        local.get $t4
-        local.get $t1
-        i32.gt_u
-        i32.or
         if
-          call $rt:panic
-          unreachable
+          local.get $t2
+          local.get $t1
+          return
         end
-        local.get $t2
-        local.get $t3
-        i32.add
-        i32.const 16
-        local.get $t3
-        local.get $t4
-        i32.ne
-        select
-        local.get $t4
-        local.get $t3
-        i32.sub
-        i32.const 104 ;; &"\r"
+      else
+        local.get $t1
         i32.const 1
-        call $bytes_mismatch
-        i32.const 1
-        i32.eq
+        i32.ge_u
         if
           local.get $t1
           i32.const 1
           i32.sub
-          local.set $t3
-          i32.const 0
+          local.tee $t3
+          i32.const 1
+          i32.add
+          local.set $t4
           local.get $t3
+          local.get $t4
           i32.gt_u
-          local.get $t3
           local.get $t1
-          i32.gt_u
+          local.get $t4
+          i32.lt_u
           i32.or
           if
             call $rt:panic
             unreachable
           end
           local.get $t2
-          i32.const 16
-          i32.const 0
           local.get $t3
+          i32.add
+          i32.const 16
+          local.get $t3
+          local.get $t4
           i32.ne
           select
+          local.get $t4
           local.get $t3
-          i32.const 0
           i32.sub
-          local.set $t3
-          local.tee $t4
-          global.get $heap_floor
-          i32.ge_u
+          i32.const 104 ;; &"\r"
+          i32.const 1
+          call $bytes_mismatch
+          i32.const 1
+          i32.eq
           if
-            local.get $t4
-            call $retain
-          else
-            call $skipped_test
+            local.get $t1
+            i32.const 1
+            i32.sub
+            local.tee $t3
+            local.get $t1
+            i32.gt_u
+            if
+              call $rt:panic
+              unreachable
+            end
+            local.get $t2
+            i32.const 16
+            i32.const 0
+            local.get $t3
+            i32.ne
+            select
+            local.tee $t4
+            global.get $heap_floor
+            i32.ge_u
+            if
+              local.get $t4
+              call $retain
+            else
+              call $skipped_test
+            end
+            br 3
           end
-          br 2
         end
+        local.get $t2
+        local.get $t1
+        return
       end
-      local.get $t2
-      local.get $t1
-      return
     end
     local.get $t2
     global.get $heap_floor
@@ -130,18 +122,16 @@
     local.get $t4
     local.get $t3
   )
-  (func $byte_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)
+  (func $byte_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 11 |     text.split(",")
-    local.get $text.0
-    local.get $text.1
     i32.const 841 ;; &","
     i32.load8_u $heap
-    local.tee $text.0
+    local.tee $t0
+    local.set $t1
     local.get $text.0
-    i64.extend_i32_u
-    i64.const 4294967295
-    i64.and
-    i32.wrap_i64
+    local.get $text.1
+    local.get $t1
+    local.get $t0
     i32.const 0
     i64.const 0
     i32.const 0
@@ -150,7 +140,7 @@
     i32.const 0
     i32.const 0
   )
-  (func $"impl Iterator[string] for Split.next" (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i64) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32)
+  (func $"impl Iterator[string] for Split.next" (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t4 i32) (local $t10 i32) (local $t11 i32) (local $t2 i32) (local $t3 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t5 i64)
     ;; (no span)
     local.get $t0
     i32.load8_u $heap offset=44
@@ -164,151 +154,36 @@
     local.set $t1
     local.get $t0
     i32.load8_u $heap
+    local.set $t2
     local.get $t0
     i32.load $heap
+    local.set $t3
     local.get $t0
     i32.load $heap offset=4
+    local.set $t4
     local.get $t0
     i64.load $heap offset=8
+    local.set $t5
     local.get $t0
     i32.load $heap offset=16
+    local.set $t6
     local.get $t0
     i32.load $heap offset=20
+    local.set $t7
     local.get $t0
     i32.load8_u $heap offset=24
-    local.set $t2
-    local.set $t3
-    local.set $t4
-    local.set $t5
-    local.set $t6
-    local.set $t7
-    local.set $t8
-    block
-      block
-        block
-          block
-            block
-              block
-                local.get $t2
-                i32.const 2
-                i32.sub
-                local.tee $t9
-                i32.eqz
-                br_if 4
-                local.get $t9
-                i32.const 1
-                i32.eq
-                br_if 0
-                br 1
-              end
-              br 2
-            end
-            br 3
-          end
-        end
-        local.get $t0
-        i32.load $heap offset=32
-        local.get $t0
-        i32.load $heap offset=36
-        local.get $t0
-        i32.load $heap offset=40
-        local.tee $t2
-        local.get $t8
-        call $bytes_index
-        local.tee $t3
-        local.get $t1
-        i32.lt_u
-        if
-          local.get $t0
-          i32.load $heap offset=32
-          local.get $t0
-          i32.load $heap offset=36
-          local.set $t1
-          local.get $t2
-          local.get $t3
-          i32.gt_u
-          local.get $t3
-          local.get $t1
-          i32.gt_u
-          i32.or
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $t2
-          i32.add
-          i32.const 16
-          local.get $t2
-          local.get $t3
-          i32.ne
-          select
-          local.get $t3
-          local.get $t2
-          i32.sub
-          local.set $t1
-          local.tee $t2
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t2
-            call $retain
-          else
-            call $skipped_test
-          end
-          local.get $t0
-          local.get $t3
-          i32.const 1
-          i32.add
-          i32.store $heap offset=40
-          local.get $t2
-          local.get $t1
-          return
-        end
-        local.get $t0
-        i32.const 1
-        i32.store8 $heap offset=44
-        local.get $t0
-        i32.load $heap offset=32
-        local.get $t0
-        i32.load $heap offset=36
-        local.set $t2
-        local.get $t0
-        i32.load $heap offset=40
-        local.tee $t0
-        local.get $t1
-        i32.gt_u
-        local.get $t1
-        local.get $t2
-        i32.gt_u
-        i32.or
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $t0
-        i32.add
-        i32.const 16
-        local.get $t0
-        local.get $t1
-        i32.ne
-        select
-        local.get $t1
-        local.get $t0
-        i32.sub
-        local.set $t0
-        local.tee $t1
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $t1
-          call $retain
-        else
-          call $skipped_test
-        end
-        local.get $t1
-        local.get $t0
-        return
-      end
+    local.tee $t8
+    i32.const 2
+    i32.sub
+    local.tee $t9
+    i32.const 2
+    local.get $t9
+    i32.const 1
+    i32.le_u
+    select
+    local.tee $t9
+    i32.eqz
+    if
       local.get $t0
       i32.load $heap offset=40
       local.tee $t2
@@ -324,23 +199,19 @@
       end
       local.get $t0
       i32.load $heap offset=32
-      local.set $t3
-      block
-        local.get $t3
+      local.get $t2
+      i32.add
+      i32.load8_u $heap
+      local.tee $t9
+      i32.const 128
+      i32.lt_u
+      if
         local.get $t2
+        i32.const 1
         i32.add
-        i32.load8_u $heap
-        local.tee $t3
-        i32.const 128
-        i32.lt_u
-        if
-          local.get $t2
-          i32.const 1
-          i32.add
-          local.set $t1
-          br 1
-        end
-        local.get $t3
+        local.set $t1
+      else
+        local.get $t9
         i32.const 224
         i32.lt_u
         if
@@ -348,193 +219,276 @@
           i32.const 2
           i32.add
           local.set $t1
-          br 1
+        else
+          local.get $t9
+          i32.const 240
+          i32.lt_u
+          if
+            local.get $t2
+            i32.const 3
+            i32.add
+            local.set $t1
+          else
+            local.get $t2
+            i32.const 4
+            i32.add
+            local.set $t1
+          end
         end
-        local.get $t3
-        i32.const 240
+      end
+      local.get $t1
+      local.set $t3
+      local.get $t0
+      i32.load $heap offset=32
+      local.get $t1
+      local.get $t2
+      i32.lt_u
+      local.get $t1
+      local.get $t0
+      i32.load $heap offset=36
+      i32.gt_u
+      i32.or
+      if
+        call $rt:panic
+        unreachable
+      end
+      local.get $t2
+      i32.add
+      i32.const 16
+      local.get $t2
+      local.get $t1
+      i32.ne
+      select
+      local.tee $t10
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $t10
+        call $retain
+      else
+        call $skipped_test
+      end
+      local.get $t0
+      local.get $t3
+      i32.store $heap offset=40
+      local.get $t1
+      local.get $t2
+      i32.sub
+      local.set $t11
+    else
+      local.get $t9
+      i32.const 1
+      i32.eq
+      if
+        local.get $t0
+        i32.load $heap offset=32
+        local.get $t0
+        i32.load $heap offset=36
+        local.get $t0
+        i32.load $heap offset=40
+        local.tee $t10
+        local.get $t2
+        call $bytes_index
+        local.tee $t8
+        local.get $t1
         i32.lt_u
         if
-          local.get $t2
-          i32.const 3
+          local.get $t0
+          i32.load $heap offset=32
+          local.get $t10
+          local.get $t8
+          i32.gt_u
+          local.get $t0
+          i32.load $heap offset=36
+          local.get $t8
+          i32.lt_u
+          i32.or
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $t10
           i32.add
-          local.set $t1
-          br 1
+          i32.const 16
+          local.get $t10
+          local.get $t8
+          i32.ne
+          select
+          local.tee $t1
+          global.get $heap_floor
+          i32.ge_u
+          if
+            local.get $t1
+            call $retain
+          else
+            call $skipped_test
+          end
+          local.get $t0
+          local.get $t8
+          i32.const 1
+          i32.add
+          i32.store $heap offset=40
+          local.get $t1
+          local.get $t8
+          local.get $t10
+          i32.sub
+          return
         end
-        local.get $t2
-        i32.const 4
+        local.get $t0
+        i32.const 1
+        i32.store8 $heap offset=44
+        local.get $t0
+        i32.load $heap offset=32
+        local.get $t0
+        i32.load $heap offset=40
+        local.tee $t11
+        local.get $t1
+        i32.gt_u
+        local.get $t0
+        i32.load $heap offset=36
+        local.get $t1
+        i32.lt_u
+        i32.or
+        if
+          call $rt:panic
+          unreachable
+        end
+        local.get $t11
         i32.add
-        local.set $t1
-      end
-      local.get $t0
-      i32.load $heap offset=32
-      local.get $t0
-      i32.load $heap offset=36
-      local.set $t3
-      local.get $t2
-      local.get $t1
-      i32.gt_u
-      local.get $t1
-      local.get $t3
-      i32.gt_u
-      i32.or
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t2
-      i32.add
-      i32.const 16
-      local.get $t2
-      local.get $t1
-      i32.ne
-      select
-      local.get $t1
-      local.get $t2
-      i32.sub
-      local.set $t6
-      local.tee $t7
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t7
-        call $retain
+        i32.const 16
+        local.get $t11
+        local.get $t1
+        i32.ne
+        select
+        local.tee $t10
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t10
+          call $retain
+        else
+          call $skipped_test
+        end
+        local.get $t1
+        local.get $t11
+        i32.sub
+        local.set $t11
       else
-        call $skipped_test
-      end
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=40
-      local.get $t7
-      local.get $t6
-      return
-    end
-    local.get $t0
-    i32.load $heap offset=32
-    local.get $t0
-    i32.load $heap offset=36
-    local.set $t8
-    local.set $t9
-    local.get $t0
-    i32.load $heap offset=40
-    local.tee $t10
-    local.set $t11
-    local.get $t7
-    local.get $t6
-    local.get $t4
-    local.get $t3
-    local.get $t2
-    local.get $t5
-    local.get $t9
-    local.get $t8
-    local.get $t11
-    call $search_from
-    local.set $t2
-    local.set $t3
-    block
-      local.get $t3
-      i32.eqz
-      br_if 0
-      local.get $t0
-      i32.load $heap offset=32
-      local.get $t0
-      i32.load $heap offset=36
-      local.set $t1
-      local.get $t10
-      local.get $t2
-      i32.gt_u
-      local.get $t2
-      local.get $t1
-      i32.gt_u
-      i32.or
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t10
-      i32.add
-      i32.const 16
-      local.get $t10
-      local.get $t2
-      i32.ne
-      select
-      local.get $t2
-      local.get $t10
-      i32.sub
-      local.set $t1
-      local.tee $t3
-      global.get $heap_floor
-      i32.ge_u
-      if
+        local.get $t0
+        i32.load $heap offset=32
+        local.set $t10
+        local.get $t0
+        i32.load $heap offset=36
+        local.set $t11
+        local.get $t0
+        i32.load $heap offset=40
+        local.set $t2
         local.get $t3
-        call $retain
-      else
-        call $skipped_test
+        local.get $t4
+        local.get $t6
+        local.get $t7
+        local.get $t8
+        local.get $t5
+        local.get $t10
+        local.get $t11
+        local.get $t2
+        call $search_from
+        local.set $t11
+        if (result i32)
+          local.get $t0
+          i32.load $heap offset=32
+          local.get $t2
+          local.get $t11
+          i32.gt_u
+          local.get $t0
+          i32.load $heap offset=36
+          local.get $t11
+          i32.lt_u
+          i32.or
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $t2
+          i32.add
+          i32.const 16
+          local.get $t2
+          local.get $t11
+          i32.ne
+          select
+          local.tee $t10
+          global.get $heap_floor
+          i32.ge_u
+          if
+            local.get $t10
+            call $retain
+          else
+            call $skipped_test
+          end
+          local.get $t0
+          local.get $t11
+          local.get $t4
+          i32.add
+          i32.store $heap offset=40
+          local.get $t11
+          local.get $t2
+          i32.sub
+        else
+          local.get $t0
+          i32.const 1
+          i32.store8 $heap offset=44
+          local.get $t0
+          i32.load $heap offset=32
+          local.get $t0
+          i32.load $heap offset=40
+          local.tee $t11
+          local.get $t1
+          i32.gt_u
+          local.get $t0
+          i32.load $heap offset=36
+          local.get $t1
+          i32.lt_u
+          i32.or
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $t11
+          i32.add
+          i32.const 16
+          local.get $t11
+          local.get $t1
+          i32.ne
+          select
+          local.tee $t10
+          global.get $heap_floor
+          i32.ge_u
+          if
+            local.get $t10
+            call $retain
+          else
+            call $skipped_test
+          end
+          local.get $t1
+          local.get $t11
+          i32.sub
+        end
+        local.set $t11
       end
-      local.get $t0
-      local.get $t2
-      local.get $t6
-      i32.add
-      i32.store $heap offset=40
-      local.get $t3
-      local.get $t1
-      return
     end
-    local.get $t0
-    i32.const 1
-    i32.store8 $heap offset=44
-    local.get $t0
-    i32.load $heap offset=32
-    local.get $t0
-    i32.load $heap offset=36
-    local.set $t2
-    local.get $t0
-    i32.load $heap offset=40
-    local.tee $t0
-    local.get $t1
-    i32.gt_u
-    local.get $t1
-    local.get $t2
-    i32.gt_u
-    i32.or
-    if
-      call $rt:panic
-      unreachable
-    end
-    local.get $t0
-    i32.add
-    i32.const 16
-    local.get $t0
-    local.get $t1
-    i32.ne
-    select
-    local.get $t1
-    local.get $t0
-    i32.sub
-    local.set $t0
-    local.tee $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $retain
-    else
-      call $skipped_test
-    end
-    local.get $t1
-    local.get $t0
+    local.get $t10
+    local.get $t11
   )
-  (func $line_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)
+  (func $line_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 14 |     text.lines()
-    local.get $text.0
-    local.get $text.1
     i32.const 453 ;; &"\n"
     i32.load8_u $heap
-    local.tee $text.0
+    local.tee $t0
+    local.set $t1
     local.get $text.0
-    i64.extend_i32_u
-    i64.const 4294967295
-    i64.and
-    i32.wrap_i64
+    local.get $text.1
+    local.get $t1
+    local.get $t0
     i32.const 0
     i64.const 0
     i32.const 0

@@ -336,6 +336,8 @@ tests:
 
 - Widen with `i64(x)`. Narrow with `T::try_from(x)`, a `Result` that needs `std.convert.TryFrom`.
 - Overflow panics. Use `checked_add`, `wrapping_add` or `saturating_add` (also `_sub`, `_mul`) when expected.
+- Whole numbers past 64 bits: `std.bigint.BigInt`, as in `2n.pow(200) % 97` with `use std.bigint.n`. It copies and has the
+  operators of `i64`, with `BigInt::from(x)`, `to_i64()`, `gcd`, `pow_mod`, `isqrt`, `to_radix`, and `parse`.
 - Also on integers: `abs`, `abs_diff`, `pow`, `count_ones`, `to_radix`; on floats: `sqrt`, `floor`, `ceil`,
   `round`, `is_nan`, `to_fixed(digits)`, `to_precision(digits)`. `Integer` and `Float` bound generic numeric code.
 - Float math (`sin` to `mul_add` above) gives musl libm's result bit for bit at both widths, so a program
