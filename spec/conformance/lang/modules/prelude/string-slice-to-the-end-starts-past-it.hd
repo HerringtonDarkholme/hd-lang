@@ -1,0 +1,4 @@
+# test: a string slice without an end whose start is past the end panics
+# Spec 10 String Methods: module.string.slice.default-end, module.string.slice.bad-offset.
+text := "abc"
+part := text.slice(4) # panic: index-out-of-bounds

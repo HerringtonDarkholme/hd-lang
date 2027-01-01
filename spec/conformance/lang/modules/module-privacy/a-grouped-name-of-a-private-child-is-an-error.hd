@@ -1,0 +1,7 @@
+# test: a grouped name of a child module that its parent does not re-export is an error, as the child's single use is
+# Spec 10 Use Forms: module.use.group.child; Module Privacy: module.vis.parent.
+# fixture-package-tree: nested-privacy/src/report.hd
+use pkg.shop.{cart, ledger} # diagnostic: private-module
+
+pub fn owed() -> i32:
+    cart.total() + ledger.balance()

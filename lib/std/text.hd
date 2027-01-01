@@ -457,7 +457,7 @@ impl string:
     # (spec/lang/10-modules.md#r-module.string.slice.bad-offset). The result
     # shares the bytes (spec/lang/10-modules.md#r-module.string.slice.shared).
     ## Returns the part of the string from byte offset `start` up to `end`,
-    ## without copying.
+    ## without copying. Without an `end` it is the rest of the string.
     ##
     ## Takes time at most proportional to the length of the piece. Both offsets
     ## must be on character boundaries.
@@ -472,10 +472,11 @@ impl string:
     ## # Examples
     ##
     ## ```hd
-    ## assert_equal("hello world".slice(6, 11), "world")
+    ## assert_equal("hello world".slice(0, 5), "hello")
+    ## assert_equal("hello world".slice(6), "world")
     ## ```
     @inline
-    pub fn slice(self, start: usize, end: usize) -> string:
+    pub fn slice(self, start: usize, end: usize = self.len()) -> string:
         size := bytes_len(self)
         if start > end || end > size:
             slice_out_of_bounds()

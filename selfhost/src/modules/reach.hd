@@ -24,7 +24,7 @@ pub enum Follow:
     ## The uses it writes, its `tests:` block's too, as one file's program
     ## does (`cli.package.file`). A name in a group may be a module: `pub use
     ## pkg.{tax}` publishes the child `pkg.tax`
-    ## (`module.use.facade.module`), and any other `M.{child}` is resolved,
+    ## (`module.use.facade.child`), and any other `M.{child}` is resolved,
     ## and refused, knowing that `M.child` is a module.
     File
 

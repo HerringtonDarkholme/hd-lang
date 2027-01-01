@@ -62,6 +62,13 @@ pub fn functions(lexed: &Lexed, text: string) -> List[string]:
 ## traits, and the names a `use` brings in. `lexed` holds its tokens. Cost: one
 ## pass over the tokens.
 pub fn top_level_names(lexed: &Lexed, text: string) -> List[string]:
+    brought_in(lexed, text, true)
+
+## Those of [`top_level_names`] that no `use` brings in.
+pub fn declared_names(lexed: &Lexed, text: string) -> List[string]:
+    brought_in(lexed, text, false)
+
+fn brought_in(lexed: &Lexed, text: string, uses: bool) -> List[string]:
     tokens := &lexed.tokens
     # The first token of each top-level declaration: one at the start of a
     # line outside brackets.
@@ -78,7 +85,7 @@ pub fn top_level_names(lexed: &Lexed, text: string) -> List[string]:
     heads.push(tokens.len())
     let mut out: List[string] = []
     for k in 1..heads.len():
-        declaration(Range { lexed, text, end: heads[k] }, heads[k - 1], &mut out)
+        declaration(Range { lexed, text, end: heads[k] }, heads[k - 1], uses, &mut out)
     out
 
 # The tokens up to `end` of a text.
@@ -108,8 +115,8 @@ impl['a] Range['a]:
             out.push(self.word(i))
 
 # Adds the names that the top-level declaration of `of`, from its token
-# `first`, brings in.
-fn declaration(of: Range, first: usize, out: &mut List[string]) -> void:
+# `first`, brings in, a `use` among them with `uses`.
+fn declaration(of: Range, first: usize, uses: bool, out: &mut List[string]) -> void:
     let at = first
     # Past `pub` and annotations such as `@derive(Eq)`.
     while true:
@@ -140,7 +147,7 @@ fn declaration(of: Range, first: usize, out: &mut List[string]) -> void:
         of.name(if of.has(at + 1, KW_MUT): at + 2 else: at + 1, out)
     else if of.named(at) && of.has(at + 1, COLON_EQ):
         of.name(at, out)
-    else if of.has(at, IDENT) && of.word(at) == "use" && of.named(at + 1):
+    else if uses && of.has(at, IDENT) && of.word(at) == "use" && of.named(at + 1):
         for i in at + 1..of.end:
             word := of.word(i)
             path := (
@@ -167,6 +174,8 @@ tests:
         ]
         for (text, names) in &cases:
             assert_equal(top_level_names(&lex(text.to_utf8()), text), names.clone(), reason=text)
+        uses := "use std.list.{most}\npub use pkg.b\nfn own(): pass\n"
+        assert_equal(declared_names(&lex(uses.to_utf8()), uses), ["own"])
 
     it("names what a text reads, in its strings too"):
         text := "f(`type`)\n\"a \$b_1 \\\$é.g \${d:\$w} 5\$ \$\"\n"

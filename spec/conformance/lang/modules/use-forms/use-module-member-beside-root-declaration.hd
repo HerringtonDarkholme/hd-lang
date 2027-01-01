@@ -1,5 +1,5 @@
 # test: a grouped use through a module path is not ambiguous, even when the package root declares a name like the module
-# Spec 10 Use Forms: module.use.grouped, module.use.ambiguous. The tree's
+# Spec 10 Use Forms: module.use.group.declaration, module.use.ambiguous. The tree's
 # src/lib.hd declares words, and src/words.hd is the module words.
 # fixture-package-tree: ambiguous-words/src/report.hd
 use pkg.words.{first_word}

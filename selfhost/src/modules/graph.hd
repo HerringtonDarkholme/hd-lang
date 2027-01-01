@@ -12,7 +12,8 @@
 ##   declares nothing, and its only `pub use` lines publish its own children.
 ##   Such a facade, std's root among them, holds no name the use could also
 ##   mean, and an edge to it would join the user to whatever the facade's own
-##   unit depends on. A written use of a hidden module also depends on the
+##   unit depends on. A name of a group that names a child module is such a use
+##   of it. A written use of a hidden module also depends on the
 ##   facade above its first private prefix, whose exports its exact repair
 ##   reads (`module.vis.parent.fix`).
 ## - The policy edges (`module.cycle.edge`) are the written library uses of
@@ -22,10 +23,12 @@
 ## Cost: linear in the modules, their uses and the segments of the paths they
 ## write, and one walk of Tarjan's algorithm over the units.
 use std.cmp.max
+use std.collections.Set
 use pkg.modules.refs.{Ref, Refs}
 use pkg.modules.table.{Module, Table}
 use pkg.resolve.scc.components
 use pkg.resolve.visible.hidden_prefix
+use pkg.syntax.skim.word_of
 
 ## A policy edge.
 pub struct Edge:
@@ -56,7 +59,7 @@ pub struct Unit:
 
 pub struct Graph:
     ## Per module: whether its parent re-exports it with
-    ## `pub use PARENT.{name}` (`module.use.facade.module`), so it is visible
+    ## `pub use PARENT.{name}` (`module.use.facade.child`), so it is visible
     ## wherever its parent is.
     pub published: List[bool]
     ## Per module: the modules it depends on, in order, itself left out.
@@ -71,10 +74,15 @@ pub struct Graph:
     pub order: List[usize] = []
     ## Edges made and followed, for cost tests.
     pub work: usize = 0
+    # The path of each module whose parent also declares or re-exports its name:
+    # a group of the parent's names means that declaration
+    # (`module.use.group.declaration`).
+    shadowed: Set[string] = Set::new()
 
 ## The graph of `t`'s modules, whose uses are `refs`. `declares` tells, per
-## module, whether its text may declare an item.
-pub fn build(t: &Table, refs: &List[Refs], declares: &List[bool]) -> Graph:
+## module, whether its text may declare an item, and the names it declares
+## (`Facts.declared`).
+pub fn build(t: &Table, refs: &List[Refs], declares: &List[(bool, *List[u32])]) -> Graph:
     let mut g = Graph {
         published: List.filled(t.modules.len(), false),
         deps: [for _ in &t.modules => []],
@@ -87,7 +95,7 @@ pub fn build(t: &Table, refs: &List[Refs], declares: &List[bool]) -> Graph:
     for m in 0..t.modules.len():
         for r in &refs[m].refs:
             g.edges_of(t, m, r, &items)
-            if r.line.is_some() && !r.grouped:
+            if r.line.is_some() && !r.grouped && !r.child:
                 match t.module(r.path):
                     .Some(to) =>
                         package := t.modules[to].package
@@ -119,10 +127,19 @@ fn ordered(modules: &mut List[usize]) -> void:
 impl Graph:
     # Finds the modules their parents re-export, and gives per module whether
     # it may export an item: one it declares, or one it re-exports.
-    fn publish(&mut self, t: &Table, refs: &List[Refs], declares: &List[bool]) -> List[bool]:
-        let mut items = declares.clone()
+    fn publish(
+        &mut self,
+        t: &Table,
+        refs: &List[Refs],
+        declares: &List[(bool, *List[u32])],
+    ) -> List[bool]:
+        let mut items = [for d in declares => d._0]
         for m in 0..t.modules.len():
             path := t.modules[m].path
+            for parent in t.parent(path):
+                word := word_of(path.slice(path.rfind(".").map_or(0, fn(dot): dot + 1), path.len()))
+                if declares[parent]._1.binary_search(&word).is_ok():
+                    self.shadowed.insert(path)
             for r in &refs[m].refs:
                 if !r.public:
                     continue
@@ -133,6 +150,14 @@ impl Graph:
                     match t.module("$path.$name"):
                         .Some(child) => self.published[child] = true
                         .None => items[m] = true
+            for r in &refs[m].refs:
+                if r.public:
+                    for (name, local) in r.names.iter().zip(&r.locals):
+                        # A `pub use` of the module's own child binds no name.
+                        bound := "$path.$local"
+                        own := r.path == path && t.module("$path.$name").is_some()
+                        if !own && t.module(bound).is_some():
+                            self.shadowed.insert(bound)
         items
 
     # Adds the edges that use `r` of module `m` makes.
@@ -140,6 +165,8 @@ impl Graph:
         module := &t.modules[m]
         test := module.role == .Test
         named := t.module(r.path)
+        if r.child && self.shadowed.contains(&r.path):
+            return
         if r.line.is_some():
             # A namespace can clash with an item of its parent, and a hidden
             # path can be repaired by the facade above its hidden prefix.
@@ -160,13 +187,16 @@ impl Graph:
         let mut names: List[string] = []
         if r.grouped:
             # A module's own `pub use M.{child}` publishes the child
-            # (`module.use.facade.module`); it reads nothing of it. Every
-            # other grouped name is a declaration of the group's module
-            # (`module.use.grouped`).
+            # (`module.use.facade.child`); it reads nothing of it. In any
+            # other group a name that only a child has is a `Ref` of its own
+            # (`module.cycle.edge.child`).
             own := r.public && r.path == module.path
             for name in &r.names:
-                if !own || t.module("${r.path}.$name").is_none():
+                child := "${r.path}.$name"
+                if t.module(child).is_none() || (!own && self.shadowed.contains(&child)):
                     names.push(*name)
+            if names.is_empty() && !r.public && !r.names.is_empty():
+                return
         else if named.is_none():
             let .Some(i) = r.path.rfind(".") else:
                 return

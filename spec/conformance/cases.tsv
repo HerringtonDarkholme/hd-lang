@@ -2820,6 +2820,7 @@ lang/modules/dependency-cycles/facade-loop-across-parents.hd	type	accept	lang/10
 lang/modules/dependency-cycles/top-level-modules-use-each-other.hd	type	accept	lang/10-modules.md#r-module.cycle.sibling-group
 lang/modules/dependency-cycles/children-of-one-parent-loop.hd	type	accept	lang/10-modules.md#r-module.cycle.siblings
 lang/modules/dependency-cycles/cousins-loop.hd	type	reject	lang/10-modules.md#r-module.cycle.siblings
+lang/modules/dependency-cycles/grouped-child-module-loop.hd	type	reject	lang/10-modules.md#r-module.cycle.edge.child
 lang/modules/dependency-cycles/parent-and-child-loop.hd	type	accept	lang/10-modules.md#r-module.cycle.sibling-group.siblings
 lang/modules/dependency-cycles/facade-children-use-it.hd	type	accept	lang/10-modules.md#r-module.cycle.edge.no-pub-use
 lang/modules/dependency-cycles/child-uses-parent-facade.hd	type	accept	lang/10-modules.md#r-module.cycle.edge.no-pub-use
@@ -2974,6 +2975,8 @@ lang/modules/prelude/string-slice-compare-inside-scalar.hd	runtime	panic	lang/10
 lang/modules/prelude/string-slice-past-end.hd	runtime	panic	lang/10-modules.md#r-module.string.slice.bad-offset
 lang/modules/prelude/string-slice-compare-past-end.hd	runtime	panic	lang/10-modules.md#r-module.string.slice.bad-offset
 lang/modules/prelude/string-slice-reversed.hd	runtime	panic	lang/10-modules.md#r-module.string.slice.reversed
+lang/modules/prelude/string-slice-to-the-end.hd	runtime	accept	lang/10-modules.md#r-module.string.slice.default-end
+lang/modules/prelude/string-slice-to-the-end-starts-past-it.hd	runtime	panic	lang/10-modules.md#r-module.string.slice.bad-offset
 lang/modules/prelude/string-slice-compare-reversed.hd	runtime	panic	lang/10-modules.md#r-module.string.slice.reversed
 lang/modules/prelude/slicing-a-slice-shares-the-original-bytes.hd	runtime	accept	lang/10-modules.md#r-module.string.slice.shared
 lang/modules/prelude/string-slice-of-a-slice-past-its-end.hd	runtime	panic	lang/10-modules.md#r-module.string.slice.bad-offset
@@ -4496,7 +4499,8 @@ lang/traits/trait-implementations/implementation-declarations/local-impl-second-
 lang/traits/trait-implementations/comparison-traits/hash-unverified-against-eq.hd	type	accept	lang/09-traits.md#r-trait.hash.unverified
 lang/traits/method-resolution/trait-associated-call-infers-self.hd	runtime	accept	lang/09-traits.md#r-trait.assoc-call.trait
 lang/modules/use-forms/use-module-and-root-declaration.hd	type	reject	lang/10-modules.md#r-module.use.ambiguous
-lang/modules/use-forms/use-module-member-beside-root-declaration.hd	runtime	accept	lang/10-modules.md#r-module.use.grouped
+lang/modules/use-forms/use-module-member-beside-root-declaration.hd	runtime	accept	lang/10-modules.md#r-module.use.group.declaration
+lang/modules/use-forms/grouped-child-modules.hd	runtime	accept	lang/10-modules.md#r-module.use.group.child
 lang/modules/public-uses-and-visibility/pub-use-same-declaration.hd	runtime	accept	lang/10-modules.md#r-module.pub-use.identity
 lang/modules/public-uses-and-visibility/pub-use-private-declaration.hd	type	reject	lang/10-modules.md#r-module.pub-use.public-source
 lang/names/function-and-closure-scopes/sibling-method-generic-scopes.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.generic.params.visible
@@ -8013,7 +8017,8 @@ lang/modules/module-privacy/a-module-below-the-parent-uses-a-nested-module.hd	ty
 lang/modules/module-privacy/outside-use-through-the-facade.hd	type	accept	lang/10-modules.md#r-module.vis.parent
 lang/modules/module-privacy/a-directory-without-mod-hides-its-modules.hd	type	reject	lang/10-modules.md#r-module.vis.parent.root
 lang/modules/module-privacy/pub-use-of-another-modules-child-is-an-error.hd	type	reject	lang/10-modules.md#r-module.use.facade.module.own
-lang/modules/module-privacy/a-grouped-name-names-no-child-module.hd	type	reject	lang/10-modules.md#r-module.use.facade.module
+lang/modules/module-privacy/a-grouped-name-names-a-re-exported-child.hd	type	accept	lang/10-modules.md#r-module.use.group.child
+lang/modules/module-privacy/a-grouped-name-of-a-private-child-is-an-error.hd	type	reject	lang/10-modules.md#r-module.use.group.child
 lang/modules/module-privacy/a-std-child-module-outside-its-parent-is-an-error.hd	type	reject	lang/10-modules.md#r-module.vis.parent
 std/collections/uniqlist/the-facade-names-a-child-modules-type.hd	type	accept	std/collections.md#r-std-collections.list.type
 lang/modules/module-privacy/another-package-uses-an-unexported-top-level-module.hd	type	reject	lang/10-modules.md#r-module.vis.parent

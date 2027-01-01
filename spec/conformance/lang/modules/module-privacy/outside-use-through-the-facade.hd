@@ -1,5 +1,5 @@
 # test: code outside the parent reaches a nested module's items through the parent's pub use, and a re-exported child module by its path
-# Spec 10 Module Privacy: module.vis.parent; Use Forms: module.use.facade.module.
+# Spec 10 Module Privacy: module.vis.parent; Use Forms: module.use.facade.child.
 # fixture-package-tree: nested-privacy/src/report.hd
 use pkg.shop.{balance}
 use pkg.shop.cart.{total}

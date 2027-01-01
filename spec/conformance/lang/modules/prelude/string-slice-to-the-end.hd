@@ -1,0 +1,12 @@
+# test: a string slice without an end goes to the end of the string
+# Spec 10 String Methods: module.string.slice.default-end.
+fn rest(text: string, start: usize) -> string:
+    text.slice(start)
+
+tests:
+    use std.testing.assert_equal
+
+    it("keeps the bytes from the start on"):
+        assert_equal(rest("héllo", 3), "llo")
+        assert_equal(rest("héllo", 0), "héllo")
+        assert_equal(rest("héllo", 6), "")

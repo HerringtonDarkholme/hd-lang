@@ -9,6 +9,9 @@ use pkg.modules.reach.{Follow, reach}
 use pkg.modules.refs.{Facts, Ref, Refs, Resolving, UseLine}
 use pkg.modules.spelled.spelled
 use pkg.modules.table.{Package, Table, discover}
+use pkg.syntax.lexer.lex
+use pkg.syntax.names.declared_names
+use pkg.syntax.skim.word_of
 use pkg.resolve.use_roots.{
     ABOVE_ROOT,
     CYCLIC_TEST,
@@ -41,16 +44,21 @@ fn facts(text: string) -> Facts:
             .Some((path, names)) => (path, names.strip_suffix("}").unwrap_or(names))
             .None => (used, "")
         grouped := !names.is_empty()
+        items := [for n in names.split(", ") if grouped => n.split_once(" as ").unwrap_or((n, n))]
         made := UseLine {
             path,
             grouped,
             public,
-            names: if grouped: [for n in names.split(", ") => n] else: []
+            names: [for i in &items => i._0],
+            locals: [for i in &items => i._1],
         }
         if line.starts_with(" "):
             out.test_uses.push(made)
         else:
             out.uses.push(made)
+    let mut declared = [for name in declared_names(&lex(text.to_utf8()), text) => word_of(name)]
+    declared.sort()
+    out.declared = box(declared)
     out
 
 fn source(text: string) -> Source:
@@ -78,7 +86,7 @@ fn graph_of(files: &List[File]) -> Built:
     read := [for text in &texts => facts(*text)]
     let mut resolving = Resolving::new(&t)
     refs := [for m in 0..read.len() => resolving.refs(&t, m, &read[m], false)]
-    g := build(&t, &refs, &[for f in &read => !f.only_uses])
+    g := build(&t, &refs, &[for f in &read => (!f.only_uses, f.declared)])
     found := loops(&t, &g, fn(m): source(texts[m]))
     Built { t, g, found }
 
@@ -324,7 +332,7 @@ it("a unit comes after those it uses, above them"):
     assert_equal(b.order(), ["app.b.y", "app.a.x", "app.app"])
     assert_equal(b.g.units[b.g.unit_of[b.t.module("app.app").unwrap()]].height, 2)
 
-# `module.use.facade.module`
+# `module.use.facade.child`
 it("a module publishes its own children alone"):
     b := graph_of(
         &[
@@ -341,8 +349,8 @@ it("a module publishes its own children alone"):
     assert(b.deps("app.shop").is_empty())
     assert_equal(b.deps("app.report"), ["app.shop"])
     assert(b.policy("app.report").is_empty())
-    assert_equal(b.deps("app.audit"), ["app.shop"])
-    assert_equal(b.policy("app.audit"), ["app.shop"])
+    assert_equal(b.deps("app.audit"), ["app.shop.cart"])
+    assert_equal(b.policy("app.audit"), ["app.shop.cart"])
 
 # `module.cycle.edge`
 it("a facade's own uses make no policy edge"):
@@ -368,7 +376,8 @@ it("a package root used as a namespace takes in its modules"):
     let mut resolving = Resolving::new(&t)
     read := [&used, &used, &exported, &Facts {}, &Facts {}]
     refs := [for m in 0..read.len() => resolving.refs(&t, m, read[m], false)]
-    g := build(&t, &refs, &List.filled(read.len(), false))
+    none := List.filled(read.len(), (false, box([])))
+    g := build(&t, &refs, &none)
     root := t.module("dep").unwrap()
     unit := &g.units[g.unit_of[root]]
     assert(unit.namespace)
@@ -379,7 +388,7 @@ it("a package root used as a namespace takes in its modules"):
     session := Facts { session: ["dep"] }
     let mut implied = [resolving.refs(&t, 0, &session, true)]
     implied.extend([for _ in 1..read.len() => Refs {}])
-    without := build(&t, &implied, &List.filled(read.len(), false))
+    without := build(&t, &implied, &none)
     assert(without.deps[root].is_empty())
 
 it("a use spells the names it brings, and a namespace every name"):
@@ -408,6 +417,42 @@ it("a use spells the names it brings, and a namespace every name"):
     assert_equal(rows(&f.refs), ["app.c *", "app.d.e *", "app.d *"])
     # A module that the graph has no edge to is not read.
     assert(spelled(&t, &f.refs, &[]).is_empty())
+
+# `module.use.group.child`, `module.cycle.edge.child`
+it("a grouped name of a child module depends on the child"):
+    b := graph_of(
+        &[
+            ("src/lib.hd", "fn run"),
+            ("src/a.hd", "use pkg.{b, c as d}"),
+            ("src/b.hd", "fn b"),
+            ("src/c.hd", "fn c"),
+            ("src/e.hd", "use pkg.{b, run}"),
+        ],
+    )
+    # The binding of a name also reads what the group's module exports.
+    assert_equal(b.deps("app.a"), ["app.b", "app.c", "app"])
+    assert_equal(b.policy("app.a"), ["app.b", "app.c"])
+    assert_equal(b.policy("app.e"), ["app.b", "app"])
+
+# `module.use.group.declaration`
+it("a grouped name that the module declares or re-exports is no child's"):
+    b := graph_of(
+        &[
+            ("src/a.hd", "use pkg.shop.{total}"),
+            ("src/b.hd", "use pkg.shop.{cart}"),
+            ("src/c.hd", "use pkg.shop.{tax}"),
+            (
+                "src/shop/mod.hd",
+                "fn total(): pass\npub use pkg.shop.{tax}\npub use pkg.shop.total.{x as cart}",
+            ),
+            ("src/shop/total.hd", "fn x"),
+            ("src/shop/cart.hd", "fn y"),
+            ("src/shop/tax.hd", "fn z"),
+        ],
+    )
+    assert_equal(b.policy("app.a"), ["app.shop"])
+    assert_equal(b.policy("app.b"), ["app.shop"])
+    assert_equal(b.policy("app.c"), ["app.shop.tax"])
 
 # `module.cycle.siblings`
 it("only siblings, and a parent and its children, may loop"):

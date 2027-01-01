@@ -615,15 +615,20 @@ use pkg.user.types
 use pkg.user.types as user_types
 ```
 
-A grouped use names selected public declarations:
+A grouped use names public declarations and child modules of one module:
 
 ```text fragment lang/modules/use-forms/uses.hd
 use pkg.user.types.{User, UserId}
 use dep.billing.types.{UserId as BillingUserId}
 ```
 
+```text filesystem-layout
+# src/api/mod.hd, beside src/api/routes.hd and src/api/store.hd
+use self.{routes, store as storage}  # as use self.routes and use self.store as storage
+```
+
 1. r[module.use.single] A use may name a single public declaration or a module namespace.
-2. r[module.use.grouped] A grouped use names selected public declarations.
+2. r[module.use.group] A grouped use names public declarations and child modules of the module that its path names.
 3. r[module.use.trailing-comma] Grouped uses may have a trailing comma.
 4. r[module.use.no-wildcard] Wildcard uses are not supported. A wildcard use is an error. Error: `syntax-error`.
 5. r[module.use.no-variant] Enum variants are members, not module declarations, and cannot be used directly. Error: `direct-variant-use`.
@@ -635,8 +640,10 @@ use dep.billing.types.{UserId as BillingUserId}
 11. r[module.use.whole-module] Use declarations introduce names for the whole module and are resolved before type checking.
 12. r[module.use.ambiguous] A single use that names both a module and a declaration of its parent module, as `use pkg.words`, is an error. Error: `ambiguous-import`.
 13. r[module.use.missing-module] A use path whose module `std`, `pkg`, or a dependency does not have is an error. So is a `dep` path naming no manifest dependency. Error: `unknown-module`.
-14. r[module.use.facade.module] A module may re-export a child module of its own with `pub use M.{child}`, where `M` is the module itself. In this form a name of a child module names the module, even where `M` also binds a declaration of that name. Any other grouped name names a declaration. The child is then visible wherever `M` is ([Module Privacy](#module-privacy)). Unlike a `pub use` of a declaration, it binds no name in `M`.
+14. r[module.use.facade.child] A module may re-export a child module of its own with `pub use M.{child}`, where `M` is the module itself. In this form a name of a child module names the module, even where `M` also binds a declaration of that name. The child is then visible wherever `M` is ([Module Privacy](#module-privacy)). Unlike a `pub use` of a declaration, it binds no name in `M`.
 15. r[module.use.facade.module.own] A `pub use` that names a child module of another module is an error. Error: `private-module`.
+16. r[module.use.group.declaration] In any other grouped use, a name that the module declares or re-exports names that declaration, even where a child module has the name too.
+17. r[module.use.group.child] A name that only a child module has names that module. It means what the single use of the child's path means, with the same alias, under the same [Module Privacy](#module-privacy). So the group's path need not name a module itself, as in a package without `src/lib.hd`.
 
 ```text illustrative-pseudocode
 # in package pkg: src/words.hd beside a root declaration words
@@ -651,7 +658,7 @@ pub use pkg.shop.{cart}         # valid: shop.cart is visible wherever shop is
 
 # src/report.hd
 use pkg.shop.cart               # valid: shop re-exports cart
-use pkg.shop.{cart}             # error: unknown-import, cart is no declaration
+use pkg.shop.{cart}             # valid: the same use, grouped
 pub use pkg.shop.{cart}         # error: private-module
 ```
 
@@ -663,6 +670,12 @@ use pkg.models.{Secret}           # error: private-import
 use pkg.status.{Status.Queued}    # error: direct-variant-use
 pub use std.testing.assert_equal  # error: syntax-error
 ```
+
+> **Why.** Rust's `use self::{a, b}` and Python's `from . import a, b` name
+> modules and declarations in one list. A file that uses several children of
+> one module then writes its path once. The declaration comes first because
+> the grouped form is how a facade's function is imported beside a child
+> module of the same name.
 
 > **Note.** A qualified name that reaches a declaration through a module
 > name reports these codes too, by
@@ -699,12 +712,13 @@ the same siblings.
 1. r[module.cycle.edge] The **module graph** of a package has an edge from module `M` to a different module `N` when a use in `M` names `N`. A grouped use names `N` directly. A single use names `N` or a declaration it holds. The edge goes to `N` even when `N` only re-exports the name with `pub use`. So `use std.collections.Deque` is an edge to `std.collections`.
 2. r[module.cycle.edge.no-pub-use] A `pub use` line makes no edge.
 3. r[module.cycle.edge.namespace] A use that names a module itself, such as `use pkg.shop`, makes an edge to that module.
-4. r[module.cycle.same-package] Only uses of the package's own modules make edges. Uses of `std` and of dependencies make none.
-5. r[module.cycle.test-code] A use in [test code](#r-module.test.code) makes no edge.
-6. r[module.cycle.sibling-group] The **sibling group** of module `P` is `P` and its child modules, whose paths are `P`'s path and one more segment. The package root module's group holds the top-level modules.
-7. r[module.cycle.sibling-group.siblings] Modules are **siblings** when one sibling group holds them all. A parent is a sibling of its children, and children of one parent are siblings.
-8. r[module.cycle.siblings] Modules that reach each other in the module graph, one strongly connected group, are an error unless one sibling group holds them all. Error: `module-cycle`.
-9. r[module.cycle.package] The dependency graph of packages must be acyclic: a package that depends on itself, directly or through other packages, is an error. Error: `package-cycle`.
+4. r[module.cycle.edge.child] A grouped name that names a child module of `N` makes its edge to that child instead of `N`.
+5. r[module.cycle.same-package] Only uses of the package's own modules make edges. Uses of `std` and of dependencies make none.
+6. r[module.cycle.test-code] A use in [test code](#r-module.test.code) makes no edge.
+7. r[module.cycle.sibling-group] The **sibling group** of module `P` is `P` and its child modules, whose paths are `P`'s path and one more segment. The package root module's group holds the top-level modules.
+8. r[module.cycle.sibling-group.siblings] Modules are **siblings** when one sibling group holds them all. A parent is a sibling of its children, and children of one parent are siblings.
+9. r[module.cycle.siblings] Modules that reach each other in the module graph, one strongly connected group, are an error unless one sibling group holds them all. Error: `module-cycle`.
+10. r[module.cycle.package] The dependency graph of packages must be acyclic: a package that depends on itself, directly or through other packages, is an error. Error: `package-cycle`.
 
 Two modules of different parents that use each other loop:
 
@@ -1299,7 +1313,7 @@ The following built-in methods are normative:
 
 | Receiver | Methods |
 | --- | --- |
-| `string` | `len(&self) -> usize`; `chars(self) -> Chars`; `char_indices(self) -> CharIndices`; `bytes(self) -> Bytes`; `slice(self, start: usize, end: usize) -> string` |
+| `string` | `len(&self) -> usize`; `chars(self) -> Chars`; `char_indices(self) -> CharIndices`; `bytes(self) -> Bytes`; `slice(self, start: usize, end: usize = self.len()) -> string` |
 | `List[T]` | `into_iter(self) -> ListIter[T]` |
 | `Map[K, V]` | `into_iter(self) -> MapEntries[K, V]` |
 | `Display` | `to_string(&self) -> string`; `write(&self, out: &mut StringBuilder) -> void`, whose default pushes `to_string()` |
@@ -1368,9 +1382,10 @@ fn first_word(text: string) -> string:
 5. r[module.string.bytes] `bytes` yields the string's bytes in order, each as a `u8`.
 6. r[module.string.cursors] `chars`, `char_indices`, and `bytes` return new cursor values of the `std.text` types `Chars`, `CharIndices`, and `Bytes`, which implement `Iterator`. Advancing one needs a writable binding, as for any cursor.
 7. r[module.string.slice] `slice(start, end)` returns the bytes from offset `start` up to but not including offset `end`, in constant time.
-8. r[module.string.slice.shared] The result shares the original string's bytes rather than copying them.
-9. r[module.string.slice.bad-offset] An offset that is not a [scalar boundary](04-type-system.md#r-types.string.boundary), inside a scalar's encoding or past the end, is a checked runtime panic. Panic: `index-out-of-bounds`.
-10. r[module.string.slice.reversed] A `start` greater than `end` is a checked runtime panic, even when both are scalar boundaries. Panic: `index-out-of-bounds`.
+8. r[module.string.slice.default-end] `end` defaults to the string's length, so `slice(start)` returns the rest of the string from `start`.
+9. r[module.string.slice.shared] The result shares the original string's bytes rather than copying them.
+10. r[module.string.slice.bad-offset] An offset that is not a [scalar boundary](04-type-system.md#r-types.string.boundary), inside a scalar's encoding or past the end, is a checked runtime panic. Panic: `index-out-of-bounds`.
+11. r[module.string.slice.reversed] A `start` greater than `end` is a checked runtime panic, even when both are scalar boundaries. Panic: `index-out-of-bounds`.
 
 > **Note.** `char_indices` gives the offsets that Go's `range` over a
 > string gives. `text[start..end]` gives the same substring as
@@ -2336,7 +2351,7 @@ use pkg.shop.cart.{total}       # valid: shop re-exports cart
 use pkg.shop.ledger.{balance}   # error: private-module
 ```
 
-1. r[module.vis.parent] A module is visible to its parent and to every module under its parent. Anywhere else it is visible only where its parent re-exports it ([`module.use.facade.module`](#r-module.use.facade.module)) and the parent is itself visible. This holds for every module a path passes through. Error: `private-module`.
+1. r[module.vis.parent] A module is visible to its parent and to every module under its parent. Anywhere else it is visible only where its parent re-exports it ([`module.use.facade.child`](#r-module.use.facade.child)) and the parent is itself visible. This holds for every module a path passes through. Error: `private-module`.
 2. r[module.vis.parent.root] A package root, a test root or a task root is the parent of its top-level modules. A directory without `mod.hd` is a parent with no re-exports.
 3. r[module.vis.parent.fix] When the parent re-exports each declaration that a rejected use names, the diagnostic's fix-it names them through the parent.
 

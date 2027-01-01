@@ -18,7 +18,7 @@ pub use std.rt.checked.{
 use std.rt.alloc.{alloc, block_of, free_block, shared_cycle_counts}
 use std.rt.checked.{CountObserver, observe_counts}
 use std.rt.checked_report.pairs
-# std's runtime tests read the pair table (spec/lang/10-modules.md#r-module.use.facade.module).
+# std's runtime tests read the pair table (spec/lang/10-modules.md#r-module.use.facade.child).
 pub use std.rt.checked_report.{pairs}
 use std.rt.cycle.freeing_cycles
 use std.rt.memory.{

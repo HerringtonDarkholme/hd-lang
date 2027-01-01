@@ -1,0 +1,10 @@
+# test: a grouped name of a child module makes an edge to the child, so cousins that name each other in groups loop
+# Spec 10 Module Graph: module.cycle.edge.child, module.cycle.siblings.
+# fixture-package-tree: cousins/src/shop/cart.hd
+use pkg.{billing} # diagnostic: module-cycle
+
+pub fn total() -> i32:
+    3
+
+pub fn twice() -> i32:
+    billing.bill() * 2

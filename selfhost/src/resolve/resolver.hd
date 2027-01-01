@@ -648,35 +648,76 @@ fn reexported_path(
         return .Some("$parent.${written[0]}")
     .Some(parent)
 
-# A grouped name `g` of `u` names a child module that declares no such
-# name: a `pub use` in that module re-exports the child; anything else is
-# an error.
-fn reexport_child(
+# Binds `local` to `module`, which the use `u` at place `row` names at `span`,
+# or reports what binds it already. `written` is what an alias goes after.
+fn bind_module(
+    scope: &mut ModuleScope,
+    uses: &List[UseDecl],
+    row: u32,
+    module: string,
+    span: Span,
+    local: string,
+    written: (Span, string)?,
+    diags: &mut Diags,
+) -> void:
+    as_module := Binding { kind: MODULE, value: 0xFFFFFFFF }
+    match imported_elsewhere(scope, local, &as_module, .Some(module)):
+        .Some(first) =>
+            report_reimport(uses, first, &uses[usize(row)], span, local, written, diags)
+            return
+        .None => pass
+    idx := u32(scope.modules.len())
+    scope.modules.push(module)
+    scope.bind(local, Binding { kind: MODULE, value: idx }, USE, row)
+
+# The single use of the child module that the name `g` of `u` names
+# (`module.use.group.child`).
+fn child_use(u: &UseDecl, g: &UseName) -> UseDecl:
+    let mut path = u.path.clone()
+    path.push(g.name)
+    UseDecl {
+        public: false,
+        path,
+        group: .None,
+        alias: g.alias,
+        span: g.span,
+        root_error: u.root_error,
+        written_root: u.written_root,
+        written_path: "${u.written_path}.${g.name}",
+        path_span: g.span,
+        doc_test: u.doc_test,
+        broken: false,
+    }
+
+# Binds the name `g` of the use at place `row`, a child module of the group's
+# module, which declares no such name. A `pub use` in that module re-exports
+# the child and binds nothing; one elsewhere is an error.
+fn bind_child(
+    r: &mut Resolver,
+    store: *mut Store,
     importer: string,
     scope: &mut ModuleScope,
-    diags: &mut Diags,
-    u: &UseDecl,
-    g: &UseName,
+    uses: &List[UseDecl],
     row: u32,
+    g: &UseName,
+    diags: &mut Diags,
 ) -> void:
-    local := local_of(g)
+    u := &uses[usize(row)]
     module := u.module()
+    local := local_of(g)
     if !u.public:
-        path := written_prefix(u, u.path.len())
-        diags.error(
-            "unknown-import",
-            g.span,
-            "`$path` declares no `${g.name}`; `${g.name}` is its child module, which `use $path.${g.name}` names",
-        )
+        # A private module above the child is the whole use's error.
+        if hidden_prefix(importer, &u.path, fn(p): r.world.published(p)).is_none():
+            report_private(r, store, importer, &child_use(u, g), diags)
+        let rename: (Span, string)? = if g.alias.is_none(): .Some((g.span, g.name)) else: .None
+        bind_module(scope, uses, row, "$module.${g.name}", g.span, local, rename, diags)
     else if module != importer:
         diags.error(
             "private-module",
             g.span,
             "only `$module` may re-export its child module `${g.name}`; a module re-exports only its own children",
         )
-    else:
-        return
-    bind_poison(scope, local, use_origin(u), row)
+        bind_poison(scope, local, use_origin(u), row)
 
 ## Binds the names of `uses` in `scope`, and reports each use that names
 ## nothing, whose names stay quiet (poisoned).
@@ -703,19 +744,29 @@ fn bind_uses(
         report_private(r, store, importer, u, diags)
         match &u.group:
             .Some(group) =>
+                # A group of child modules needs no module that holds them
+                # (`module.use.group.child`).
+                let holds = true
                 if !r.module_exists(module):
-                    diags.error("unknown-module", u.span, missing_module(r, u, module))
-                    poison_use(scope, u, row)
-                    continue
+                    if u.public || group.any(fn(g): !r.module_exists("$module.${g.name}")):
+                        diags.error("unknown-module", u.span, missing_module(r, u, module))
+                        poison_use(scope, u, row)
+                        continue
+                    holds = false
                 for g in group:
                     child_path := "$module.${g.name}"
                     own := u.public && module == importer && r.module_exists(child_path)
+                    if !holds:
+                        bind_child(r, store, importer, scope, uses, row, g, diags)
+                        continue
                     result := r.export(store, module, g.name)
-                    if (
-                        own
-                        || (failed_with(&result, "unknown-import") && r.module_exists(child_path))
-                    ):
-                        reexport_child(importer, scope, diags, u, g, row)
+                    # A module that declares nothing is none of the build's units.
+                    missing := (
+                        failed_with(&result, "unknown-import")
+                        || failed_with(&result, "unknown-module")
+                    )
+                    if own || (missing && r.module_exists(child_path)):
+                        bind_child(r, store, importer, scope, uses, row, g, diags)
                         continue
                     local := local_of(g)
                     match result:
@@ -769,19 +820,11 @@ fn bind_uses(
                         )
                         bind_poison(scope, local, use_origin(u), row)
                         continue
-                    as_module := Binding { kind: MODULE, value: 0xFFFFFFFF }
-                    match imported_elsewhere(scope, local, &as_module, .Some(module)):
-                        .Some(first) =>
-                            let rename: (Span, string)? = if u.alias.is_none():
-                                .Some((u.path_span, u.written_path))
-                            else:
-                                .None
-                            report_reimport(uses, first, u, u.span, local, rename, diags)
-                            continue
-                        .None => pass
-                    idx := u32(scope.modules.len())
-                    scope.modules.push(module)
-                    scope.bind(local, Binding { kind: MODULE, value: idx }, USE, row)
+                    let rename: (Span, string)? = if u.alias.is_none():
+                        .Some((u.path_span, u.written_path))
+                    else:
+                        .None
+                    bind_module(scope, uses, row, module, u.span, local, rename, diags)
                 else if as_decl.is_some():
                     let .Some(.Found(d, kind)) = as_decl else:
                         continue
@@ -1107,6 +1150,12 @@ pub fn use_paths(unit: &mut UnitIn, store: *mut Store) -> Diags:
             # A single use may name an item, so its module is the parent.
             missing := if u.group.is_some(): path else: home_of(path)
             if missing == path && u.group.is_none() || r.world.holder(missing).is_some():
+                continue
+            children := match &u.group:
+                .Some(group) =>
+                    !u.public && group.all(fn(g): r.world.holder("$path.${g.name}").is_some())
+                .None => false
+            if children:
                 continue
             message := missing_module(&mut r, u, missing)
             diags.error("unknown-module", u.span, message)

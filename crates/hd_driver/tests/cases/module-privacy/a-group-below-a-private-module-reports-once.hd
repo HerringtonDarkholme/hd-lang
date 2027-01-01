@@ -1,5 +1,5 @@
 # @dump: diagnostics
-# @package: grouped-child-module-has-no-declaration-fix
+# @package: group-below-a-private-module-reports-once
 use pkg.api.hidden.{child}
 # @file: api/mod.hd
 pub fn other() -> i32:

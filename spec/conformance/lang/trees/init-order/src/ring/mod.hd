@@ -1,2 +1,2 @@
-# Re-exports the child modules other modules use (module.use.facade.module).
+# Re-exports the child modules other modules use (module.use.facade.child).
 pub use pkg.ring.{one, two}

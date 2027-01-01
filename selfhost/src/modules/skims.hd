@@ -51,8 +51,9 @@ fn use_lines(r: &mut Reader, n: usize) -> List[UseLine]:
         shape := r.u8()
         line.public = shape & 1 != 0
         line.grouped = shape & 2 != 0
-        # A name, and what the line binds it to.
-        line.names = [for _ in 0..r.count() => (r.str(), r.str())._0]
+        for _ in 0..r.count():
+            line.names.push(r.str())
+            line.locals.push(r.str())
     out
 
 fn span(r: &mut Reader) -> (u32, u32)?:
@@ -142,6 +143,8 @@ pub fn read_skim(bytes: List[u8]) -> Skim?:
     private := span(&mut r)
     n := r.count()
     words := r.words(n)
+    names := r.count()
+    declared := box(r.words(names))
     if !r.ok() || !r.at_end():
         return .None
     let main: (u32, u32, bool)? = match public:
@@ -159,7 +162,13 @@ pub fn read_skim(bytes: List[u8]) -> Skim?:
             len,
             told,
             lines,
-            facts: Facts { uses, test_uses, tests_block: bits & 8 != 0, only_uses: bits & 4 != 0 },
+            facts: Facts {
+                uses,
+                test_uses,
+                declared,
+                tests_block: bits & 8 != 0,
+                only_uses: bits & 4 != 0,
+            },
             host: bits & 16 != 0,
             derives: bits & 32 != 0,
             fences: bits & 1 != 0,

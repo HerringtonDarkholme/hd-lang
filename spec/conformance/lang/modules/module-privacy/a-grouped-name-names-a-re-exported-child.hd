@@ -1,0 +1,7 @@
+# test: a grouped name that only a child module has names the module, wherever the module's parent re-exports it
+# Spec 10 Use Forms: module.use.group, module.use.group.child.
+# fixture-package-tree: nested-privacy/src/report.hd
+use pkg.shop.{balance, cart}
+
+pub fn owed() -> i32:
+    cart.total() + balance()

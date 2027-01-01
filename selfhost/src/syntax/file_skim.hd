@@ -12,7 +12,8 @@ use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.syntax.columns.{text as put_text, word}
 use pkg.syntax.docs.{attached_to, include_path, line_text}
 use pkg.syntax.lexer.{DOC, Lexed, NONE, PLAIN, TokenBuf}
-use pkg.syntax.skim.{BodyRange, FUNCTION, HeaderSkeleton, IMPL, TESTS, skim_lexed}
+use pkg.syntax.names.declared_names
+use pkg.syntax.skim.{BodyRange, FUNCTION, HeaderSkeleton, IMPL, TESTS, skim_lexed, word_of}
 use pkg.syntax.token.{AT, BANG, COMMA, IDENT, KW_FN, KW_PUB, L_BRACKET, L_PAREN, R_BRACE, RAW_IDENT}
 
 ## The skim of the file `text`, whose tokens are `lexed`, in the form that
@@ -73,6 +74,11 @@ pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
     span(&mut out, private)
     word(&mut out, u32(skeleton.words.len()))
     for w in &skeleton.words:
+        word(&mut out, *w)
+    let mut declared = [for name in &declared_names(lexed, text) => word_of(*name)]
+    declared.sort()
+    word(&mut out, u32(declared.len()))
+    for w in &declared:
         word(&mut out, *w)
     out
 

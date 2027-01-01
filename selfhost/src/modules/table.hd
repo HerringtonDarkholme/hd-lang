@@ -342,10 +342,13 @@ impl Table:
 
     ## Whether the written use `r` names a module that does not exist. A
     ## single use of a name with no parent does not: only its interface can
-    ## judge it.
+    ## judge it. A group of child modules names them, whether or not a module
+    ## holds them (`module.use.group.child`).
     pub fn names_nothing(&self, r: &Ref) -> bool:
         if r.line.is_none() || self.module(r.path).is_some():
             return false
+        if r.grouped && !r.public:
+            return r.names.any(fn(name): self.module("${r.path}.$name").is_none())
         r.grouped || (r.path.contains(".") && self.parent(r.path).is_none())
 
     ## Per package: the modules right below its root, in path order.

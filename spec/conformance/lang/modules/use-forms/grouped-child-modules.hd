@@ -1,0 +1,15 @@
+# test: a grouped use names child modules of self, super and pkg, each under its alias, and needs no module at the group's path
+# Spec 10 Use Forms: module.use.group, module.use.group.child. The package has
+# no src/lib.hd.
+# fixture-package-tree: self-current/src/user/service.hd
+use pkg.{b}
+use self.{types}
+use super.{types as above}
+
+tests:
+    use std.testing.assert_equal
+
+    it("reaches each child module"):
+        assert_equal(types.origin(), "user.service.types")
+        assert_equal(above.origin(), "user.types")
+        assert_equal(b.origin(), "b")

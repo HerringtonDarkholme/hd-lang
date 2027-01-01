@@ -15,6 +15,9 @@ pub struct Facts:
     ## Whether every line that holds a token is a `use` line, so it declares
     ## no item.
     pub only_uses: bool = false
+    ## What stands for each name that its top level declares
+    ## (`pkg.syntax.skim.word_of`), in order.
+    pub declared: *List[u32] = box([])
     ## The modules it uses with no line of its own: those of a REPL input's
     ## session.
     pub session: List[string] = []
@@ -25,8 +28,9 @@ pub struct UseLine:
     pub path: string
     pub grouped: bool = false
     pub public: bool = false
-    ## The name of each declaration in its group.
+    ## The names of its group, and what the line binds each to.
     pub names: List[string] = []
+    pub locals: List[string] = []
 
 ## One use, its root resolved.
 pub struct Ref:
@@ -36,6 +40,11 @@ pub struct Ref:
     pub grouped: bool = false
     pub public: bool = false
     pub names: List[string] = []
+    pub locals: List[string] = []
+    ## Whether it is a name of a group that is a child module's, which may also
+    ## name a declaration (`module.use.group.declaration`). The group's own
+    ## `Ref` has the name too.
+    pub child: bool = false
     ## Its place in `Facts.uses`; `.None` for an implicit use: a prelude row,
     ## the test runtime, a REPL session's.
     pub line: usize? = .None
@@ -80,7 +89,7 @@ impl Resolving:
                 roots.base = module.base
                 roots.floor = module.floor
                 roots.access = module.access
-                written(roots, facts, &mut out)
+                written(t, roots, facts, &mut out)
             .None => pass
         if implicit:
             self.implied(module.package, module.path, module.role == .Test, facts, &mut out)
@@ -113,29 +122,37 @@ impl Resolving:
             for (row, names) in prelude_rows(path):
                 out.refs.push(Ref { path: row, grouped: true, names, prelude: true })
 
-fn written(roots: &UseRoots, facts: &Facts, out: &mut Refs) -> void:
+fn written(t: &Table, roots: &UseRoots, facts: &Facts, out: &mut Refs) -> void:
     for line in 0..facts.uses.len():
         u := &facts.uses[line]
         if u.path.is_empty():
             continue
         match roots.absolute(&[for s in u.path.split(".") => s]):
-            .Ok(path) =>
-                out.refs.push(
-                    Ref {
-                        path: path.join("."),
-                        grouped: u.grouped,
-                        public: u.public,
-                        names: u.names.clone(),
-                        line: .Some(line),
-                    },
-                )
+            .Ok(path) => refer(t, path.join("."), u, .Some(line), &mut out.refs)
             .Err(_) => out.root_error = true
     # A `tests:` block's uses are test code's, dev dependencies included
     # (`module.test.dev-dependency.in-tests`).
     for u in &facts.test_uses:
         match roots.absolute_in_tests(&[for s in u.path.split(".") => s]):
-            .Ok(path) =>
-                out.test_refs.push(
-                    Ref { path: path.join("."), grouped: u.grouped, names: u.names.clone() },
-                )
+            .Ok(path) => refer(t, path.join("."), u, .None, &mut out.test_refs)
             .Err(_) => pass
+
+# Adds what the use line `u` of the module or item `path` names. A name of a
+# group that is a child module's is a single use of the child too
+# (`module.use.group.child`), except in a `pub use`. Cost: a lookup per name.
+fn refer(t: &Table, path: string, u: &UseLine, line: usize?, out: &mut List[Ref]) -> void:
+    if !u.public:
+        for name in &u.names:
+            child := "$path.$name"
+            if t.module(child).is_some():
+                out.push(Ref { path: child, child: true, line })
+    out.push(
+        Ref {
+            path,
+            grouped: u.grouped,
+            public: u.public,
+            names: u.names.clone(),
+            locals: u.locals.clone(),
+            line,
+        },
+    )

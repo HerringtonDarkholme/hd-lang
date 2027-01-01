@@ -307,7 +307,9 @@ impl Opening:
                 refs := [for m in 0..n => resolving.refs(t, m, &self.facts(m), true)]
                 (refs, List.filled(n, true))
         # A module that the run does not read declares nothing.
-        declares := [for m in 0..n => !self.skims.skim(m).facts.only_uses]
+        declares := [for m in 0..n => self.skims.skim(m)].map(
+            fn(skim): (!skim.facts.only_uses, skim.facts.declared)
+        )
         g := build(t, &refs, &declares)
         tops := t.top_level()
         let mut seen: List[usize] = List.filled(n, 0)

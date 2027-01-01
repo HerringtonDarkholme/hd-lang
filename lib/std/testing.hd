@@ -51,7 +51,7 @@ use std.rt.{Buffer, panic_with, store_u32, store_u64}
 # (spec/lang/10-modules.md#r-module.path.no-std-child-import). Re-exporting
 # the module lets code write `use std.testing.arbitrary`
 # (spec/std/testing.md#r-std-testing.arbitrary.with.module-typed-struct.generic,
-# spec/lang/10-modules.md#r-module.use.facade.module).
+# spec/lang/10-modules.md#r-module.use.facade.child).
 pub use std.testing.{arbitrary}
 pub use std.testing.arbitrary.{With, with}
 use std.process.{Command, ExitCode, Process, ProcessOutput, Termination}
