@@ -106,9 +106,10 @@ impl Program:
     pub fn checked(&self) -> bool:
         self.runtime.checked.is_some()
 
-    ## Whether an object's free reads its class from its descriptor.
+    ## Whether an object's free reads its class from its descriptor. On 64 bits
+    ## std's allocator finds it, and a pending block's link lies over it.
     pub fn frees_by_class(&self) -> bool:
-        self.fixed_allocations && !self.checked()
+        self.fixed_allocations && !self.memory64 && !self.checked()
 
     ## The class of a reference.
     pub fn pointer(&self) -> u8:

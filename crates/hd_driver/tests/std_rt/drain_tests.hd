@@ -1,0 +1,272 @@
+# The hd tests of the release drain (`rt:release_drain`,
+# selfhost/src/emit/rt/object.hd): it frees any structure in the memory that
+# the structure already has, on one thread or on two that drop objects of the
+# same segments. Only std may use a runtime module, so the conformance runner
+# adds this file to std as `std.rt_tests.drain_tests`.
+use std.meta.Send
+use std.rt.Drop
+use std.rt.alloc.alloc
+use std.rt.checked.allocated
+use std.rt.cycle.{marked, marking}
+use std.rt.memory.{Ptr, atomic_add_u64, atomic_load_u64, atomic_store_u64, is_os_memory, pages}
+use std.rt.os_alloc.{
+    OsHooks,
+    default_os_alloc,
+    default_os_free,
+    default_os_notify,
+    default_os_wait_u32,
+    install_hooks,
+}
+use std.testing.{assert, assert_equal}
+use std.thread.{Scope, scope}
+
+BOXES := 1000000
+
+# Words that every thread reaches: how many threads came to a meeting, how many
+# tokens were dropped and their sum, what a collection walked, whether the
+# operating system gives no more memory and how often it was asked then, and
+# what each of two threads made.
+SHARED := shared_words()
+ARRIVED := SHARED
+DROPPED := SHARED + 8
+SUM := SHARED + 16
+WALKED := SHARED + 24
+FULL := SHARED + 32
+REFUSED := SHARED + 40
+
+fn shared_words() -> usize:
+    at := alloc(128)
+    for k in 0..16:
+        atomic_store_u64(at + 8 * k, 0)
+    at
+
+fn limited(bytes: usize, align: usize) -> usize:
+    if atomic_load_u64(FULL) != 0:
+        _ := atomic_add_u64(REFUSED, 1)
+        return 0
+    default_os_alloc(bytes, align)
+
+# Runs `drop` with the heap at its limit: a request for more memory ends the
+# program with `heap-exhausted`. A checked build also counts each block that
+# `drop` asks the allocator for.
+fn at_the_limit(drop: fn() -> void) -> void:
+    if is_os_memory():
+        install_hooks(
+            OsHooks {
+                os_alloc: limited,
+                os_free: default_os_free,
+                os_wait_u32: default_os_wait_u32,
+                os_notify: default_os_notify,
+            },
+        )
+    let (held, blocks) = (pages_held(), allocated())
+    atomic_store_u64(FULL, 1)
+    drop()
+    atomic_store_u64(FULL, 0)
+    assert_equal(allocated(), blocks, reason="a drop asks for no block")
+    assert_equal(atomic_load_u64(REFUSED), 0, reason="a drop maps no memory")
+    assert(pages_held() <= held, "a drop takes no page")
+
+# The pages of a linear memory, which never shrinks; `limited` sees the others.
+fn pages_held() -> usize:
+    if is_os_memory(): 0 else: pages()
+
+# A box that holds another, so that its drop is not a leaf's.
+struct Outer:
+    inner: *usize
+
+struct Link:
+    next: *Link?
+    value: *usize
+
+fn outers(count: usize) -> List[*Outer]:
+    let mut all: List[*Outer] = List::with_capacity(count)
+    for k in 0..count:
+        all.push(box(Outer { inner: box(k) }))
+    all
+
+fn chain(count: usize) -> *Link?:
+    let head: *Link? = .None
+    for k in 0..count:
+        head = .Some(box(Link { next: head, value: box(k) }))
+    head
+
+# Waits until `threads` have come, for the time that the `round`th takes.
+fn meet(round: usize, threads: usize) -> void:
+    _ := atomic_add_u64(ARRIVED, 1)
+    while usize(atomic_load_u64(ARRIVED)) < (round + 1) * threads:
+        pass
+
+struct Token:
+    value: usize
+
+impl !Copy for Token
+
+impl Drop for Token:
+    fn drop(&mut self) -> void:
+        if !marking():
+            _ := atomic_add_u64(DROPPED, 1)
+            _ := atomic_add_u64(SUM, u64(self.value))
+
+# A tree node, whose drop has others to wait for at each level.
+struct Tree:
+    left: *Tree?
+    right: *Tree?
+    token: Token
+
+fn tree(depth: usize, from: usize) -> *Tree?:
+    if depth == 0:
+        return .None
+    half := (1 << (depth - 1)) - 1
+    .Some(
+        box(
+            Tree {
+                left: tree(depth - 1, from),
+                right: tree(depth - 1, from + half),
+                token: Token { value: from + 2 * half },
+            },
+        ),
+    )
+
+# One holder owns a wood whole, so it may cross.
+struct Wood:
+    trees: List[*Tree?]
+
+impl Send for Wood
+
+DEPTH := 6
+TREES := 200
+NODES := TREES * ((1 << DEPTH) - 1)
+ROUNDS := 20
+
+fn wood(first: usize, step: usize) -> Wood:
+    each := (1 << DEPTH) - 1
+    let mut made = Wood { trees: [] }
+    let k: usize = 0
+    while k < TREES:
+        made.trees.push(tree(DEPTH, (first + step * k) * each))
+        k += 1
+    made
+
+# Two woods whose nodes lie side by side, so that each segment of one holds
+# nodes of the other.
+fn mixed() -> (Wood, Wood):
+    each := (1 << DEPTH) - 1
+    let mut one = Wood { trees: [] }
+    let mut other = Wood { trees: [] }
+    for k in 0..TREES:
+        one.trees.push(tree(DEPTH, 2 * k * each))
+        other.trees.push(tree(DEPTH, (2 * k + 1) * each))
+    (one, other)
+
+fn leave(side: usize, made: Wood) -> void:
+    Ptr::[Wood] { address: SHARED + 64 + side * 32 }.write(made)
+
+fn take(side: usize) -> Wood:
+    Ptr::[Wood] { address: SHARED + 64 + side * 32 }.read()
+
+# What `rounds` of two whole woods add up to.
+fn expect_dropped(rounds: usize) -> void:
+    count := u64(2 * NODES)
+    assert_equal(atomic_load_u64(DROPPED), u64(rounds) * count)
+    assert_equal(atomic_load_u64(SUM), u64(rounds) * (count * (count - 1) / 2))
+
+fn start() -> void:
+    for at in [ARRIVED, DROPPED, SUM]:
+        atomic_store_u64(at, 0)
+
+# Drops a wood: nothing else owns its trees.
+fn fell(_wood: Wood) -> void:
+    pass
+
+# Trades woods with the other thread and drops what that one made, while it
+# does the same.
+fn trade(side: usize) -> void:
+    let round: usize = 0
+    while round < ROUNDS:
+        leave(side, wood(side, 2))
+        meet(2 * round, 2)
+        theirs := take(1 - side)
+        meet(2 * round + 1, 2)
+        fell(theirs)
+        round += 1
+
+# Drops the wood left at `side` when the other thread drops its own.
+fn drop_left(side: usize, round: usize) -> void:
+    mine := take(side)
+    meet(round, 2)
+    fell(mine)
+
+# An object on a ring's type, which a reference that comes and goes makes
+# the collector's candidate.
+struct Knot:
+    next: *mut Knot?
+    token: Token
+
+fn candidate(value: usize) -> *mut Knot:
+    made := box(Knot { next: .None, token: Token { value } })
+    other := made
+    _ := other.token.value
+    made
+
+# Its drop leaves more rings than the collector lets be.
+struct Greedy:
+    rings: usize
+
+impl !Copy for Greedy
+
+impl Drop for Greedy:
+    fn drop(&mut self) -> void:
+        if marking():
+            return
+        before := marked()
+        for _ in 0..self.rings:
+            one := box(Knot { next: .None, token: Token { value: 0 } })
+            other := box(Knot { next: .Some(one), token: Token { value: 0 } })
+            one.next = .Some(other)
+        atomic_store_u64(WALKED, u64(marked() - before))
+
+struct Holder:
+    first: *mut Knot
+    greedy: Greedy
+    last: *mut Knot
+
+tests:
+    it("a list of a million boxes that hold boxes drops in a full heap"):
+        let held: (*List[*Outer])? = .Some(box(outers(BOXES)))
+        at_the_limit(fn() -> void: held = .None)
+        assert(held.is_none())
+
+    it("a chain of a million boxes drops in a full heap"):
+        let held = chain(BOXES)
+        at_the_limit(fn() -> void: held = .None)
+        assert(held.is_none())
+
+    it("two threads drop what the other made at once"):
+        start()
+        scope(fn(s: &mut Scope) -> void:
+            _ := s.spawn(fn() -> void: trade(0))
+            _ := s.spawn(fn() -> void: trade(1))
+        )
+        expect_dropped(ROUNDS)
+
+    it("two threads drop objects of the same segments at once"):
+        start()
+        for round in 0..ROUNDS:
+            let (one, other) = mixed()
+            leave(0, one)
+            leave(1, other)
+            scope(fn(s: &mut Scope) -> void:
+                _ := s.spawn(fn() -> void: drop_left(0, round))
+                _ := s.spawn(fn() -> void: drop_left(1, round))
+            )
+        expect_dropped(ROUNDS)
+
+    it("a collection inside a drain passes over the objects that wait in it"):
+        start()
+        rings := 20000
+        holder := fn() -> void:
+            _ := box(Holder { first: candidate(3), greedy: Greedy { rings }, last: candidate(5) })
+        holder()
+        assert(atomic_load_u64(WALKED) > 0, "the hook ran a collection")
+        assert_equal(atomic_load_u64(SUM), 8)

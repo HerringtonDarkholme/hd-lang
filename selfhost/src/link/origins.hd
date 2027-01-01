@@ -190,7 +190,6 @@ fn origin_of(f: &Func, at: u32) -> u32?:
 pub fn is_wrapper(l: &Linker, id: u32) -> bool:
     match &l.m.names[id]:
         .Helper(.ReleaseDrain) => true
-        .Helper(.ReleasePush) => true
         .Helper(.CycleTrace) => true
         .Helper(_) => l.action(id) == .Some(CountAction.Release)
         _ => false

@@ -220,7 +220,7 @@ pub fn teardown(p: &Program) -> Unit:
 ## heap stay; the wake table leaks, as its frames may be gone.
 pub fn entry_reset(p: &Program) -> Unit:
     let mut b = p.build("rt:entry_reset", [], [])
-    let mut words: List[Global] = [
+    let words: List[Global] = [
         .Forbid,
         .Aband,
         .AbSeen,
@@ -231,10 +231,7 @@ pub fn entry_reset(p: &Program) -> Unit:
         .Releasing,
         .Tracing,
     ]
-    let mut addresses: List[Global] = [.Root, .WakeTab, .BlockingWakes, .Waker, .ReleaseHead]
-    if p.memory64:
-        words.push(.ReleaseTop)
-        addresses.push(.ReleaseChunk)
+    let addresses: List[Global] = [.Root, .WakeTab, .BlockingWakes, .Waker, .ReleaseHead]
     for g in &words:
         b.set_global(g.clone(), b.number(0))
     for g in &addresses:

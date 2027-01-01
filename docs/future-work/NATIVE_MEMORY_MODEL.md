@@ -25,7 +25,7 @@ After (native on 64-bit OS pointers):
 ## Open Questions
 
 1. Should debug `hd build` (without `--release`) on `native` write a native artifact (`build/debug/NAME`) or keep writing `build/debug/NAME.wasm`? Recommended: write a native executable/image by default and require `--target wasm32|wasm64` (or `--format wasm`) for `.wasm`.
-2. Should REPL Ctrl-C rollback past `SESSION_CAP` (64 MiB) spill the journal tail to a temp file or keep the existing 64 MiB cap notice? Recommended: keep the existing 64 MiB cap notice (`cli.repl.cap`) for parity with today, switching rollback to pure journal replay.
+2. Does the switch wait for a bound on a REPL's replay after Ctrl-C? [Answer 2](#2-what-bounds-a-replay) gives what it costs: all that the kept inputs computed, and a record that no longer ends at `SESSION_CAP` (64 MiB), where a Wasm session writes a checkpoint (`cli.repl.checkpoint.continue`). Recommended: switch with replay, and add the image that bounds it after.
 
 ## Problems It Solves
 
@@ -55,13 +55,13 @@ After (native on 64-bit OS pointers):
 ### 3. Native 64-bit `low` -> QBE -> `hd_engine`
 - In `selfhost/src/low/`: on `Target::Native`, `Ty.Ptr` is first-class across params, results, vars, `Op.Named`, `Load`, `Store`, and `Call`. `Op.Heap`, `Op.RefOf`, `Op.Exchange`, `Op.Pages`, `Op.Grow`, `Op.Data` are Wasm-only.
 - `Op.Slot` lowers to QBE's native stack (`alloc8`/`alloc16`), removing the shadow stack (`Global.Stack`, `Body.open`/`close`, `Oframe`/`Oslot`). Hardware fiber-stack guard pages catch stack overflow.
-- `qbe/inside.hd` and `Oheap` base arithmetic are skipped on native. Static `EMPTY_STRING` is a zero-header `.rodata` symbol, never integer `16`. Static records and vtable parent pointers emit full 8-byte pointers. `rt:release_drain` uses a 64-bit-safe explicit drop stack instead of `u32(block >> 3)`.
+- `qbe/inside.hd` and `Oheap` base arithmetic are skipped on native. Static `EMPTY_STRING` is a zero-header `.rodata` symbol, never integer `16`. Static records and vtable parent pointers emit full 8-byte pointers. `rt:release_drain` links the blocks that wait through their own dead headers, for each address below 2^48, instead of `u32(block >> 3)` ([answer 3](#3-a-drop-takes-no-memory)).
 - **Compact `VmCtx`**: `r15`/`x28` points to a small per-thread `VmCtx` (few KiB, no `BELOW = 2 GiB`, no `Heap` mmap, no `SharedMemory` `memfd`) holding `STORE` (`ACTIVATION`, `HOST_CALL`, `EPOCH`, `DEADLINE`, `RAN`, `COPY`, `FILL`, `RESULTS`, `REPLY_PTR`, `REPLY_LEN`, `RODATA_BASE`) and instance globals/tables.
 - **Traps without `BELOW`**: ARM64 already uses `udf #(0x100 + code)`. x86-64 emits 2-byte `ud2` and looks up faulting `rip` in a sorted `(pc_offset, trap_code)` table in `Code` (O(log n) only on cold trap).
 - **`.rodata` + load-time 64-bit fixups**: Immutable static data and vtables live in a separate page-aligned mapping patched once on load (`rodata_base + off` / `code_base + off`), then marked `PROT_READ`. Code reads `rodata_base` from `VmCtx`, avoiding macOS `MAP_JIT` ±4 GiB `ADRP` range limits.
 
 ### 4. Host ABI, REPL Sessions & Durable Runs
-- **Zero-copy host boundary**: Guest -> Host passes native `(ptr, len)` directly; Host -> Guest writes into a reusable `host.reply_buf: Vec<u8>` exposed via `REPLY_PTR`/`REPLY_LEN` (removing `hd.x` memory 1 and `c_heap` offset math). C providers (`host/package.rs`) and `Borrowed` spans receive real 64-bit pointers directly.
+- **Zero-copy host boundary**: Guest -> Host passes native `(ptr, len)` directly; Host -> Guest writes into a reusable `host.reply_buf: Vec<u8>` exposed via `REPLY_PTR`/`REPLY_LEN` (removing `hd.x` memory 1 and `c_heap` offset math). C providers (`crates/hd_host/src/host/package.rs`) and `Borrowed` spans receive real 64-bit pointers directly.
 - **Threads**: Share the process VA space with one fresh `VmCtx` + fiber stack per thread; `watch` calls `os_wait_u32`/`os_notify` directly.
 - **Durable runs**: Already 100% pure host-call journal replay; pin `program.native` instead of `program.wasm` and bump `RUNTIME_ABI_REVISION`.
 - **REPL sessions**: 64-bit `hd.session.alloc(usize) -> usize`, 8-byte relocation patching (`SessionInfo` v2), and pure journal-replay rollback on Ctrl-C (deleting linear-memory `MemoryImage` snapshots and `Store` compaction).
@@ -70,13 +70,177 @@ After (native on 64-bit OS pointers):
 
 | Component | Change / Cost |
 | --- | --- |
-| Per-access runtime cost | Drops `heap + extuw(ref)` / `index >> 38` check; `block_of` is O(1) (3 atomic loads, cold path only) |
+| Per-access runtime cost | Drops `heap + extuw(ref)` / `index >> 38` check; `block_of` is O(1), 3 atomic loads, but not cold: each free makes them too ([answer 4](#4-a-block-lookup-is-not-cold-yet)) |
 | Allocator memory overhead | 12 KiB committed for 3-level radix dir on small programs; 0 upfront multi-GiB VA reservation; O(live segments) |
 | Trap lookup (x86-64) | O(log T) binary search on cold trap only; 0 overhead on non-trapping path; saves 2 GiB VA guard |
 | Load-time `.rodata` fixups | O(F) single linear pass over static pointer relocations once at instantiation |
 | Startup & RSS | Eliminates 10 GiB/262 GiB `mmap`, `BELOW` guard, `hd.x` page commit, and `SharedMemory` temp files |
 | Rust / hd code | Adds ~900 lines in `hd_engine`/`std.rt`; deletes `qbe/inside.hd` (420), `SharedMemory` on native, `hd.x` copy paths, `MemoryImage` checkpoints, and unlocks retiring ~25K–35K lines of multi-stage Rust |
 | Wasm size & web compiler | Unchanged (`--target wasm32|wasm64` keeps existing Wasm backend intact; web gzip stays within 2 MB cap) |
+
+| Pointer size | A pointer is 8 bytes, not 4: the largest cost, to be measured ([answer 1](#1-what-8-byte-pointers-cost)) |
+| Drop | No memory and no shared word; on Linux x86-64, 13 to 21% less time than the chunk stack that it replaces ([answer 3](#3-a-drop-takes-no-memory)) |
+| REPL Ctrl-C | The guest's computing of every kept input, once more ([answer 2](#2-what-bounds-a-replay)) |
+
+## Answers To The Review
+
+The five points of the orchestrator's review (#3384, comment 8273470765).
+
+### 1. What 8-Byte Pointers Cost
+
+**Not measured here yet.** The lane that moves native to 64 bits
+(`lane/native-default-64`) times `bench/programs` and CompilerBench and posts
+the numbers on #3384. They go into this table:
+
+| Program | Time, 4-byte | Time, 8-byte | Peak memory, 4-byte | Peak memory, 8-byte |
+| --- | ---: | ---: | ---: | ---: |
+| _to come from #3384_ | | | | |
+
+What grows is each reference in a payload. What does not:
+
+- the 8-byte header, and numbers and bytes in a list, a map or a string;
+- an object whose references fit in the room that its size class leaves. Each
+  block is a multiple of 16 bytes, so a box of two references takes 16 bytes
+  with 4-byte pointers and 32 with 8-byte ones, and a box of one takes 16 with
+  both.
+
+No program lands slower without the owner's yes.
+
+### 2. What Bounds A Replay
+
+**Nothing in the session bounds it today but the work of its inputs.** The
+first input after a Ctrl-C starts a new store and runs every kept input again
+(`rollback_native_linked` in `crates/hd_host/src/session.rs`).
+
+| Part of a kept input | In a replay |
+| --- | --- |
+| A call of the host: `sleep!`, a process, a file, a request | Returns its recorded result at once. Nothing waits, and nothing happens twice |
+| The guest's own computing | Runs again, in full |
+| An input that was stopped or cancelled | Left out |
+
+Measured on Linux x86-64: a session had run `sleep!(s(2))` and a loop of 5.7 s.
+After a Ctrl-C the next input took 5.7 s, and the one after it 0.04 s. So a build
+or a long sleep costs a replay nothing, and a long computation costs all of it.
+
+Three limits that follow, none of them fixed yet:
+
+- **The record has no cap on native.** `SESSION_CAP` (64 MiB) makes a Wasm
+  session write a checkpoint. A native one writes none, and keeps each result
+  that the host gave for as long as it lives.
+- **A replay can't be stopped.** It takes the interrupt away while it runs, so a
+  second Ctrl-C waits for its end.
+- **Each Ctrl-C pays again.** N of them in a session of W seconds of computing
+  cost up to N × W.
+
+**Why not page differences on OS memory?** They would work: a segment stays at its
+address while the session lives, so its old pages can be copied back in place.
+They need the changed pages of each input, which is a write-protect fault for
+each first write, on three operating systems, with a copy of the runtime's
+globals and of the allocator's own state. Replay needs none of this, and a
+session that computes little pays little.
+
+**Recommended:** keep replay, and save an image only when it pays. When the kept
+inputs since the last image have computed for longer than a copy of the live
+segments takes, copy them at the end of an input. A Ctrl-C then costs at most
+about two copies of the live heap, however long the session is. Until that
+exists, a replay should print that it runs, and a second Ctrl-C should end it and
+start an empty session. This is not built, and it is the owner's choice whether
+the switch waits for it.
+
+### 3. A Drop Takes No Memory
+
+The review is right: a dead object's own words hold the link, and there is no
+second structure. This is built in `selfhost/src/emit/rt/object.hd`.
+
+```text
+ block + 0   count        bits 4 to 35 of the next block's address
+ block + 4   descriptor   bits 0 to 15   release glue, kept
+                          bits 16 to 27  bits 36 to 47 of that address
+                          bit 30         in the collector's buffer, kept
+```
+
+- **It fits.** A block starts on 16 bytes, and std's page directory refuses an
+  address of 2^48 or above, so 44 bits are the whole address. This holds for a
+  block in a segment, for a huge block and for another thread's block alike.
+- **The bits are free.** Bits 16 to 21 count loans, and a loan holds a count, so
+  the last count leaves none. Bits 22 to 24 are the cycle collector's, which does
+  not see a dying block. Bits 25 to 29 are the size class, which only a free on
+  32 bits reads. The kind that a checked build reports is part of bits 0 to 15.
+- **No race.** Only the thread that took the last count writes the block's
+  header, and the list's head is that thread's own. Two threads that drop
+  objects of one segment share no word until `free` gives a foreign block back
+  to its owner, as it did before.
+- **A full heap.** A test drops a million boxes of boxes, and a chain of a
+  million, while the operating system refuses every request: no page, no
+  segment and no block. The chunk stack before this ended with
+  `heap-exhausted`.
+- **A collection inside a drop.** The tests found a fault that was there on every
+  target. A `Drop` hook that allocates can start a cycle collection in the middle
+  of a drain. Its trace then released counts for real, and it walked blocks that
+  were already dead: wasm32 read out of bounds. A dying candidate now leaves cycle
+  collection first, as CPython untracks an object before its dealloc, and the
+  collection sets the drain aside until it ends.
+
+| Drop, Linux x86-64, median of 9 runs | Chunk stack | Link in the header | |
+| --- | ---: | ---: | ---: |
+| A list of 1,000,000 boxes of boxes, native | 18.6 ms | 16.2 ms | -13% |
+| A chain of 1,000,000 boxes, native | 18.3 ms | 15.7 ms | -14% |
+| A tree of 1,048,575 nodes, native | 16.4 ms | 12.9 ms | -21% |
+| A tree of 524,287 `*mut` nodes that could be in a cycle, native | 13.1 ms | 10.8 ms | -18% |
+| The same four with `--target wasm64` | | | -20 to -26% |
+
+The list's peak memory falls from 53 to 44 MB, and the others stay level. On
+`wasm32`, whose link was in the count word before too, the four drops are level:
+-8% to +2% over 41 runs, each less than the spread of its runs. Only the fix for
+a collection inside a drop changes that target: a load, a test and a branch for
+each block that waits.
+
+### 4. A Block Lookup Is Not Cold Yet
+
+**The counts are to come from #3384**, from the same lane as the table in
+answer 1: the calls that `str_append`, the cycle collector and a free of a large
+block make over the bench programs.
+
+The code already shows that "cold" is wrong in one place. `free_block` in
+`lib/std/rt/os_alloc.hd` walks the three levels for **each** block that it frees,
+small ones too. It has no need to: the address that it gets is always a block's,
+so its segment is the address with the low 21 bits cleared, as in mimalloc, and a
+tag in the segment's first word can tell a huge block. Only an address that may
+be static or a view needs the directory: `owner_of` in `str_append`, in a string's
+tail and in `retain` and `release` of an address inside a block.
+
+### 5. What Holds A Wrong Address
+
+A fault of the compiler or of `std.rt` can now reach the host's memory. A package
+written in hd can't cause one: bounds and arithmetic are checked as before.
+
+| A wrong address | Checked build | Release build |
+| --- | --- | --- |
+| A count on a freed object, or a second free | Panics `count-audit`: the block holds `POISON` | May corrupt memory |
+| A write to a freed block | Panics when the block leaves the quarantine, or at exit | May corrupt memory |
+| A read of a freed block | Gives `0xdededede…` while the quarantine holds it, which as an address is above 2^48 and traps | Gives old or new data |
+| A count on an address inside a block that should be its start | Panics `count-audit` | May corrupt memory |
+| A free of what is no block's start | Panics `count-audit` | Ignored outside the heap; may corrupt memory inside it |
+| An object never freed, or freed twice by count | Panics at exit | Not seen |
+| A null or unmapped address | Traps | Traps |
+| A write to static data | Traps: the pages are read-only | Traps |
+| A write past a stack | Traps on the guard page | Traps |
+| A write to another **live** block, or to the host's own memory | **Not caught** | **Not caught** |
+
+The last row is what changes. On linear memory such a write stayed in the
+program's own memory, or trapped. Two things narrow it:
+
+- **The same program on Wasm.** The suite also runs on `wasm32` and `wasm64`,
+  from the same `low` and, but for the allocator, the same `std.rt`. A wrong
+  address there can only reach the program's own memory, or trap. Keep
+  these runs in the gate of each change to `low`, `own`, `layout` or `std.rt`.
+- **Not built:** a checked build could ask the page directory about each raw load
+  and store of `std.rt`, and refuse one that is in no block, no static data and no
+  stack. That catches the host's memory, not another live block.
+
+While a dropped object waits in a drain, its count word holds the link, on each
+target. So a checked build does not see a stray count on it in that time. It sees
+it after the free.
 
 ---
 
@@ -87,7 +251,7 @@ After (native on 64-bit OS pointers):
    - *What happens & fix:* `block_of` first checks `ptr < (1 << 48)` (or `57` on LA57) and walks the 3-level radix tree (`root[l1] -> l2 -> l3`). Unmapped, static, stack, and garbage integers hit a `0` entry at L1, L2, or L3 and return `0` without ever dereferencing `ptr`.
 2. **Deep RC drop chain past 32 GiB (`rt:release_drain`).**
    - *Adversarial case:* Dropping a linked list of 1,000,000 nodes allocated at `0x0000_6000_0000_0000` (standard macOS/Linux mmap range).
-   - *What happens & fix:* Today `packed(block)` does `u32(block >> 3)`, truncating the upper 29 bits and corrupting memory on the first drain. Replacing it with a per-thread 256-slot `usize` drop stack spilling to linked 4 KiB OS chunks handles any 64-bit address in O(1) amortized time with zero recursion and keeps object `HEADER` at 8 bytes.
+   - *What happens & fix:* Today `packed(block)` does `u32(block >> 3)`, truncating the upper 29 bits and corrupting memory on the first drain. The dead header holds the whole link instead: `address >> 4` is 44 bits, the count word takes 32 of them and the descriptor the other 12. So a drop is O(1) for each object, with no recursion and no memory, and `HEADER` stays 8 bytes.
 3. **macOS Apple Silicon `MAP_JIT` distance to `.rodata`.**
    - *Adversarial case:* On macOS arm64, `code.image` is mapped with `MAP_JIT` while writable-then-RO `.rodata` is a normal `MAP_ANON` mapping. The kernel routinely places them > 4 GiB apart, so `ADRP` from `code.image` to `.rodata` fails with `"arm64 adrp target out of 4 GiB range"`.
    - *What happens & fix:* Code never uses PC-relative `ADRP` from `code.image` to `.rodata`. Instead, `VmCtx` stores `RODATA_BASE` at a fixed offset from `x28`/`r15`; code loads `RODATA_BASE + offset` (which QBE CSE/LICM hoists out of loops). Pure-byte QBE float constants with no pointers stay in `code.image` as today.
@@ -177,7 +341,7 @@ Design choice: emits a 2-byte `ud2` on x86-64 and decodes the trap code from the
 
 ### Domain Checklist
 - **Compiler internals:** `Target::Native` sets `ptr_bits = 64, linear_memory = false`; toolchain keys separate `"native"` from `"wasm32"`/`"wasm64"`; `Func.verify()` forbids Wasm-only ops on native; no new caps or quadratic passes; rollback via keeping Wasm targets intact until Phase 5 flip.
-- **Runtime and host:** Object `HEADER` stays 8 bytes (`u32` count + `u32` desc); `release_drain` uses 64-bit-safe drop stack; `grant.rs` capability checks stay unchanged; standalone executables (`hd-runtime-min`) use compact `VmCtx` + `.rodata` + OS allocator; panics, signals, stack traces, and cancellation stay identical.
+- **Runtime and host:** Object `HEADER` stays 8 bytes (`u32` count + `u32` desc); `release_drain` links through the dead headers and takes no memory; `grant.rs` capability checks stay unchanged; standalone executables (`hd-runtime-min`) use compact `VmCtx` + `.rodata` + OS allocator; panics, signals, stack traces, and cancellation stay identical.
 - **CLI and tooling:** Native defaults to 64-bit `usize`; `--target wasm32|wasm64` and `[build] target` select Wasm output; `BREAKING.md` logs default `usize` width, `--target`, C provider `size_t` header ABI, and incompatible pre-existing durable runs / `.native` artifacts.
 
 ### Implementation Phases
