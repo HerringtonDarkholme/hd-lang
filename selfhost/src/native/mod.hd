@@ -11,7 +11,8 @@
 ## - `kept.hd`: `compile/kept.rs`.
 ## - `unit.hd`: `Key` and `Place` of `compile/units.rs`.
 ## - `object.hd`: `Object` of `compile/units.rs`, which is read where it is.
-## - `qbe.hd`: `compile/qbe.rs`, and with it all C code that the compiler calls.
+## - `qbe.hd`: `compile/qbe.rs`, and with it all of QBE that the compiler calls.
+## - `sha256.hd`: the crate `sha2`, by a C function beside the engine's.
 ## - `link.hd`: `link`, `named` and `align` of `compile/mod.rs`, and `Module::serialize` and
 ##   the header of `code.rs`.
 ## - `arch.hd`: `apply_relocation`, `PAD` and the patch of a trap of `arch/*.rs`.
@@ -27,4 +28,4 @@
 ## by `wasmparser` before it comes here.
 ##
 ## Only hd's own build may compile this (`module.rt.own-compiler`): `HD_BOOTSTRAP=1 hd check`.
-pub use self.{arch, artifact, compile, kept, link, module, object, pack, qbe, unit}
+pub use self.{arch, artifact, compile, kept, link, module, object, pack, qbe, sha256, unit}

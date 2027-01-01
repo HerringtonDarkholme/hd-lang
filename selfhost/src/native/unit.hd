@@ -7,10 +7,10 @@
 ## stencil and its `FunctionParameters`.
 ##
 ## Cost: a hash of the words, which are some 20 bytes an instruction.
-use std.crypto.sha256.sha256
 use std.ops.Fn
 use pkg.hash.le.{u32_at, u64_at}
 use pkg.native.object.Slice
+use pkg.native.sha256.{hash, swapped}
 use pkg.types.bytes_out.{BytesOut, bytes_out}
 
 ## A hash of 32 bytes, whose order is that of its bytes. A module may be a
@@ -24,12 +24,6 @@ pub struct Key:
 
 pub let NO_KEY: Key = Key { a: 0, b: 0, c: 0, d: 0 }
 pub let KEY_SIZE: usize = 32
-
-# `n` with its bytes in the other order.
-fn swapped(n: u64) -> u64:
-    halves := (n >> 32) | (n << 32)
-    pairs := ((halves >> 16) & 0x0000FFFF0000FFFF) | ((halves & 0x0000FFFF0000FFFF) << 16)
-    ((pairs >> 8) & 0x00FF00FF00FF00FF) | ((pairs & 0x00FF00FF00FF00FF) << 8)
 
 ## The hash whose bytes are in `bytes` from `at` on.
 pub fn key_at(bytes: &List[u8], at: usize) -> Key:
@@ -47,7 +41,8 @@ impl Key:
 
 ## The hash of `bytes`.
 pub fn hash_of(bytes: List[u8]) -> Key:
-    key_at(&sha256(&bytes).bytes, 0)
+    let (a, b, c, d) = hash(&bytes)
+    Key { a, b, c, d }
 
 ## The key of the function whose words are in `from[start..end]`. `engine` stands for
 ## the engine's version and its options.
