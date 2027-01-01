@@ -5,8 +5,8 @@ error: main.hd:26:20: unknown-method: no method `lft` on Pair
 error: main.hd:28:9: unknown-variant: no variant `.Ad` of Two; its variants are `.Ab` and `.Ac`
 error: main.hd:28:16: unknown-name: `ad` is not defined
 error: main.hd:32:13: unknown-method: no method `nope` on i32
-error: main.hd:32:24: unknown-method: no method `MAX` on i32
-error: main.hd:32:35: unknown-method: no method `sin` on i32
-error: main.hd:33:5: unknown-method: no method `min` on usize
+error: main.hd:32:24: unknown-method: no method `LIMIT` on i32
+error: main.hd:32:37: unknown-method: no method `sine` on i32
+error: main.hd:33:5: unknown-method: no method `atan` on usize
 error: main.hd:39:16: unknown-field: no field `yvl` on Solo; did you mean `yval`?
 error: main.hd:40:12: unknown-field: no field `yvl`; did you mean `yval`?

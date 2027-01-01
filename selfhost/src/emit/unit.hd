@@ -585,6 +585,14 @@ impl Site:
             .None => ""
         if self.tail: "$at tail" else: at
 
+## Only what the unit that is next in `i` asks the link for: its count shims and
+## its static objects. The reader is somewhere in the unit then.
+pub fn next_asks(i: &mut In) -> Unit?:
+    if i.r.u32() != VERSION:
+        return .None
+    i.r.skip(4)
+    .Some(Unit { shims: read(i)?, objects: read(i)? })
+
 ## The unit that is next in `i`, which holds that unit's types. With `thin`, its
 ## code stays stored, in `codes`.
 pub fn next_unit(i: &mut In, thin: bool) -> Unit?:

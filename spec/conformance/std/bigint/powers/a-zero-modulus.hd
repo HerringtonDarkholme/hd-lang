@@ -1,0 +1,7 @@
+# test: a zero modulus panics
+# Spec std BigInt: std-bigint.pow-mod.zero.
+use std.bigint.n
+
+tests:
+    it("a zero modulus panics"):
+        _ := 2n.pow_mod(3n, 0n) # panic: integer-division-by-zero
