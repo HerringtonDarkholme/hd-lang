@@ -15,7 +15,6 @@ use std.rt.memory.{
     Ptr,
     copy,
     copy_bytes,
-    fill,
     load_u8,
     load_u32,
     new_string,
@@ -23,6 +22,7 @@ use std.rt.memory.{
     store_u32,
     string_bytes,
     store_u8,
+    text_extended,
 }
 
 ## The byte at offset `index`, which must be below `bytes_len(text)`.
@@ -218,6 +218,8 @@ impl TextBuffer:
                 break
             capacity *= 2
         # spare calls this only when the required size exceeds the old capacity.
+        if self.buffer.extended(capacity):
+            return
         next := Buffer::[u8].new(capacity)
         if self.len > 0:
             # cost: copy only initialized bytes, independent of unused room.
@@ -260,10 +262,18 @@ impl TextRoom:
                 capacity = minimum
                 break
             capacity *= 2
+        held := bytes_len(self.room)
+        address := string_bytes(self.room).address
+        # The count says whether another copy of the serializer has the room.
+        if held > 0 && load_u32(address - 8) == 1 && text_extended(address, held, capacity):
+            room := self.room
+            self.room = ""
+            self.room = string_prefix(room, 0, capacity)
+            return
+        # cost: copy only initialized bytes. Nothing reads the others: they are
+        # past `len`, and `take_text` leaves them out.
         next := new_string(capacity)
-        address := string_bytes(next).address
-        copy_bytes(address, string_bytes(self.room).address, self.len)
-        fill(address + self.len, 0, capacity - self.len)
+        copy_bytes(string_bytes(next).address, address, self.len)
         self.room = next
 
     @inline(.Never)

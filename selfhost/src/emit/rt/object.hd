@@ -28,8 +28,8 @@ use pkg.low.func.NO_VALUE
 ## The allocator's small classes, each block's bytes with its header, from
 ## class 1 on.
 let CLASS_BYTES: List[u32] = [
-    16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 160, 208, 256, 320, 400, 512,
-    640, 800, 1024, 1280, 1600, 2048,
+    12, 16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 160, 208, 256,
+    320, 400, 512, 640, 800, 1024, 1280, 1600, 2048,
 ]
 
 ## The class of a block of `size` bytes, and the class's own size.
@@ -44,7 +44,7 @@ fn small_class(size: u32) -> (u32, u32)?:
 ## record of page `p` is 16 bytes, `16 * p` bytes before the table's base.
 let HEADS: u32 = 16
 ## From here a word per class from the first: its list of ready blocks.
-let READY: u32 = 680
+let READY: u32 = 720
 ## In a record: the page's free list, and its counts, which are the blocks made
 ## so far and, in units of `ALIVE`, the live ones.
 let FREE: u32 = 4
@@ -130,9 +130,11 @@ pub fn new_object(p: &Program, fixed: u32?, indexed: bool) -> Unit:
 
 ## `rt:alloc_class() -> block`: pops the class's ready blocks. Without one it
 ## takes the whole free list of the class's head page as them, each live by the
-## page's count, or makes the page's next block. A head with no room, as a class with no page has, and the
-## page lists stay in std. Nothing is called between reading the tables and
-## changing them.
+## page's count, or makes the page's next block. That one costs more
+## instructions than a ready block of the many that std makes at once, and less
+## time: its address does not wait for a load from the block before it. A head
+## with no room, as a class with no page has, and the page lists stay in std.
+## Nothing is called between reading the tables and changing them.
 pub fn alloc_class(p: &Program, class: u32, bytes: u32) -> Unit:
     let mut b = p.build("rt:alloc_class/$class", [], [I32])
     slow := b.label()
@@ -151,7 +153,7 @@ pub fn alloc_class(p: &Program, class: u32, bytes: u32) -> Unit:
     empty := b.then(b.get(slot))
     b.store(record, FREE, b.number(0))
     b.store(table, ready, b.load(.I32, b.get(slot), 0))
-    b.store(record, COUNTS, b.with(.Add, b.with(.Mul, made, ALIVE + 1), ALIVE))
+    b.store(record, COUNTS, b.with(.Mul, made, ALIVE + 1))
     b.give(&[b.get(slot)])
     b.place(empty)
     b.leave(b.pair(.LessU, b.number(65536 / bytes - 1), made), slow)
@@ -199,9 +201,13 @@ fn push_freed(b: &mut Rt, p: &Program, block: u32, desc: u32) -> u32:
     done := b.label()
     if p.threads:
         return done
-    # A class, and the bit above it clear: one comparison.
-    own := b.with(.And, desc, u64(BUFFERED | CLASS_MASK))
-    other := b.then(b.pair(.LessU, b.with(.Sub, own, 1), b.number(BUFFERED - 1)))
+    # A class, and, where there is a collector, the bit above it clear: one
+    # comparison.
+    other := if p.acyclic:
+        b.then(b.with(.And, desc, u64(CLASS_MASK)))
+    else:
+        own := b.with(.And, desc, u64(BUFFERED | CLASS_MASK))
+        b.then(b.pair(.LessU, b.with(.Sub, own, 1), b.number(BUFFERED - 1)))
     table := b.ask_inst(p.runtime.small_metadata, &[], .I32)
     # 16 bytes a page of 2^16.
     record := b.pair(.Sub, table, b.with(.And, b.with(.ShrU, block, 12), 0xFFFF0))
@@ -209,8 +215,10 @@ fn push_freed(b: &mut Rt, p: &Program, block: u32, desc: u32) -> u32:
     b.store(record, FREE, block)
     counts := b.with(.Sub, b.load(.I32, record, COUNTS), ALIVE)
     b.store(record, COUNTS, counts)
-    # Neither empty nor, by the top bit, full before.
-    b.leave(b.pair(.LessU, b.with(.Sub, counts, ALIVE), b.number(0x7FFF_0000)), done)
+    # The top bit: the page is empty now, or was full before.
+    rare := b.label()
+    b.branch(b.with(.LessS, counts, 0), rare, done)
+    b.place(rare)
     b.inst(p.runtime.small_freed, &[block])
     b.jump(done)
     b.place(other)

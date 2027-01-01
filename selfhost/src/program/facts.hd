@@ -190,6 +190,7 @@ pub let RECEIVER: u32 = 16777216
 pub let VALUE: u32 = 33554432
 pub let NOT_CLONE: u32 = 67108864
 pub let NEVER_INLINE: u32 = 134217728
+pub let EXTENDS: u32 = 268435456
 
 ## What a declaration's own types are: a data type's, over its parameters,
 ## or an impl's head.
@@ -306,6 +307,10 @@ impl ItemFacts:
     ## Whether it makes a fresh allocation.
     pub fn fresh(&self) -> bool:
         self.flags & FRESH != 0
+
+    ## Whether it gives a buffer more room where it is, or leaves it alone.
+    pub fn extends(&self) -> bool:
+        self.flags & EXTENDS != 0
 
     pub fn trait_method(&self) -> bool:
         self.flags & TRAIT_METHOD != 0

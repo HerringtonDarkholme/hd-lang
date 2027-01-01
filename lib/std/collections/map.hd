@@ -160,6 +160,10 @@ impl[K < Eq & Hash, V] Map[K, V]:
         Map::[K, V].with_capacity_seeded(capacity, map_hash_seed())
 
     fn with_capacity_seeded(capacity: usize, seed: u64) -> Map[K, V]:
+        Map::[K, V].allocate_checked(Map::[K, V].rounded(capacity), seed)
+
+    # The capacity of a map that has room for `capacity` entries: a power of two.
+    fn rounded(capacity: usize) -> usize:
         let room: usize = 0
         if capacity > 0:
             room = 8
@@ -168,10 +172,15 @@ impl[K < Eq & Hash, V] Map[K, V]:
                     .Some(next) => room = next
                     .None =>
                         panic_with("heap-exhausted", "map capacity does not fit the address space")
-        Map::[K, V].allocate_checked(room, seed)
+        room
 
     fn allocate_checked(capacity: usize, seed: u64) -> Map[K, V]:
-        # The probe index and slots must fit one buffer, including its header.
+        _ := Map::[K, V].room_for(capacity)
+        Map::[K, V].allocate_seeded(capacity, seed)
+
+    # How many slots the buffer of a map for `capacity` entries has: the probe
+    # index and the slots must fit one buffer, including its header.
+    fn room_for(capacity: usize) -> usize:
         entries := u64(capacity)
         slot_bytes := u64(size_of::[MapSlot[K, V]]())
         if entries > room_bytes():
@@ -179,7 +188,7 @@ impl[K < Eq & Hash, V] Map[K, V]:
         total_slots := entries + (entries * 10 + slot_bytes - 1) / slot_bytes
         if total_slots > room_bytes() / slot_bytes:
             panic_with("heap-exhausted", "map capacity does not fit the heap")
-        Map::[K, V].allocate_seeded(capacity, seed)
+        usize(total_slots)
 
     fn allocate_uninit(capacity: usize, seed: u64) -> Map[K, V]:
         if capacity == 0:
@@ -404,8 +413,10 @@ impl[K < Eq & Hash, V] Map[K, V]:
         minimum := collection_capacity_sum(self.size, additional)
         if additional <= self.entry_capacity - self.used:
             return
-        capacity := if minimum > self.entry_capacity: minimum else: self.entry_capacity
-        self.rehash(Map::[K, V].with_capacity_seeded(capacity, self.seed))
+        if minimum <= self.entry_capacity:
+            self.compact_in_place()
+        else:
+            self.resize(Map::[K, V].rounded(minimum))
 
     ## Keeps the entries for which `keep` is true and removes the rest.
     ##
@@ -633,7 +644,28 @@ impl[K < Eq & Hash, V] Map[K, V]:
         next_capacity := match old_capacity.checked_mul(2):
             .Some(next) => next
             .None => panic_with("heap-exhausted", "map capacity does not fit the address space")
-        self.rehash(Map::[K, V].allocate_checked(next_capacity, self.seed))
+        self.resize(next_capacity)
+
+    # Gives the map room for `capacity` entries, a power of two above what it
+    # has. Where the buffer can grow in place, the entries stay, and only the
+    # index, which follows them, is built again at its new start. So a large map
+    # is not in memory twice, as a hash table in two halves would be.
+    fn resize(&mut self, capacity: usize) -> void:
+        if self.slots.extended(Map::[K, V].room_for(capacity)):
+            self.entry_capacity = capacity
+            self.compact_in_place()
+        else:
+            slots := Buffer::[MapSlot[K, V]].new(Map::[K, V].room_for(capacity))
+            let mut next = Map::[K, V] {
+                slots: slots,
+                entry_capacity: capacity,
+                size: 0,
+                used: 0,
+                first: 0,
+                seed: self.seed,
+            }
+            next.clear_index()
+            self.rehash(next)
 
     # Compacts deleted slots and rebuilds the probe index in place with zero heap allocation.
     fn compact_in_place(&mut self) -> void:

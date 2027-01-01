@@ -9,6 +9,7 @@
 ## resolved by one probe per path segment.
 use pkg.resolve.heads.{BINDING, FN as FN_ITEM, IMPL as IMPL_ITEM}
 use pkg.resolve.item.{
+    ALLOC_EXTEND,
     ALLOC_FREE,
     ALLOC_FRESH,
     ALLOC_NONE,
@@ -455,6 +456,8 @@ pub fn alloc_kind(l: &mut Lower, n: usize) -> u8:
             return ALLOC_FRESH
         if name == "Free":
             return ALLOC_FREE
+        if name == "Extend":
+            return ALLOC_EXTEND
     ALLOC_NONE
 
 ## The key of an `@intrinsic("key")` line; `""` for a bare one.

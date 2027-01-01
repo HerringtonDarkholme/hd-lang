@@ -418,7 +418,7 @@ the page table:
    reference never points into a free page.
 
 The page table is an array in memory 0 whose base and length are allocator
-globals. Upward from its base come 1024 bytes that hold each class's first
+globals. Upward from its base come 256 words (1024 bytes) that hold each class's first
 span with room, its ready blocks (§23.6), and the sizes and reciprocals of
 the classes, and then one entry per heap page, a word. Downward from it comes
 one record of four words (16 bytes) per heap page, which holds a class span's
@@ -429,8 +429,8 @@ outgrows it.
 
 | Entry, top 2 bits | Low 30 bits | Page |
 | --- | --- | --- |
-| `00` | 0 | free: in the page pool, or never allocated |
-| `01` | the size class, 1 to 39; 0 for a static page | the first page of a class span, or static data |
+| `00` | 0; 1 to 3 for a free page that is kept for some blocks (§23.6) | free: in the page pool, or never allocated |
+| `01` | the size class, 1 to 43; 0 for a static page | the first page of a class span, or static data |
 | `10` | the run's page count | the first page of a large run |
 | `11` | the span or run's first page; bit 29 is set for a large run | a later page of a class span or large run |
 
@@ -439,18 +439,27 @@ outgrows it.
 The allocator is hd in `std.rt.alloc`, the refcount study's §6
 `sc` grown into a real allocator:
 
-- **Size classes**, 39 of them, sizes in bytes including the header: 16
-  to 128 in steps of 8, then 160, 208, 256, 320, 400, 512, 640, 800,
-  1024, 1280, 1600, 2048, 2560, 3200, 4096, 5120, 6400, 8192,
-  10240, 12800, 16384, 20480, 25600 and 32768, about 25% apart. Every size is a multiple
-  of 8, so every payload at slot + 8 is 8-aligned. No object stores its
+- **Size classes**, 43 of them, sizes in bytes including the header: 12
+  to 40 in steps of 4, 48 to 128 in steps of 8, then 160, 208, 256, 320,
+  400, 512 and so on to 32768, about 25% apart. A block starts at a multiple
+  of 8 when its class's size is one, and of 4 else. A value aligned to 8 has a
+  size that is a multiple of 8, and so has its block. On Wasm64 every size is
+  rounded up to a multiple of 8. No object stores its
   size: the page table identifies the class.
 - **Spans of one class.** Classes through 2048 bytes use one page;
   medium classes use four pages, keeping unused tail space at or below 12.5%.
   The span's record in the page table (§23.5) holds its class, its free
   list, the next and previous pages of its class's list, and its counts: the
-  live blocks and the blocks made so far in one word. A fresh span is
-  bump-allocated. A freed slot goes on its own span's free list at once.
+  blocks made so far, and the live blocks less one, in one word, so that the
+  sign of the word alone tells a free that the span is empty or was full. A
+  freed slot goes on its own span's free list at once.
+- **New blocks by 4 KiB.** When a small class's head has no free block,
+  `refill` makes all the blocks that start in the same 4 KiB as the next one,
+  and they become the class's ready blocks. The system gives memory by 4 KiB
+  or more, so this touches no page that one block would not.
+  `rt:alloc_class`, the inline allocation of an object of a known size, makes
+  the next block alone instead: its address does not wait for a load from the
+  block before it.
 - **The list of a class** holds its spans with room, and its first one, the
   head, serves every allocation. A head that fills leaves the list, marked
   full, and its next free puts it back behind the head. So a free changes the
@@ -463,6 +472,14 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
   so that its empty spans return to the pool. A span whose last block goes returns to the page pool
   at that free. A small class keeps its head even when it is empty: the
   head's live count is one too high, so that the free needs no test for it.
+- **Lots.** Class spans take their pages from lots of 16 pages, so that
+  they do not cut up the room that large runs could grow into. A free page of
+  a lot says whether it was ever used. A class's second and later spans go on
+  pages that were used before, whose memory the process already has. Its first
+  span goes on a page never used, if there is one, because such a class may
+  need only the first few KiB of it. Lots whose pages are all free go back to
+  the pool when a large run finds no room. Threads that share a heap use no
+  lots.
 - **Large blocks** (over 32 KiB) are runs of whole pages, first fit from
   the pool's runs, coalesced with free neighbors on free; every page of a
   run points at its first (§23.5). Search skips occupied prefixes after
@@ -472,10 +489,19 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
   invalidates the proof, since it frees the old table's pages. When no run
   fits, one that starts in the free pages at the heap's end adds only what it
   lacks.
-- **Growth in place.** `Buffer.grow` of a room over 32 KiB first asks
-  `extended`: the run takes the free pages behind it, and the last run the
-  heap's next ones. A large list that doubles there is not copied, and holds
-  no second run while it grows.
+- **Growth in place.** The growth of a list, a map, a byte buffer or a
+  text over 32 KiB first asks `extended`: the run takes the free pages behind
+  it, and the last run the heap's next ones. So a large list that doubles is
+  not copied, and holds no second run while it grows. A run that cannot grow
+  where it is moves once, to where many free pages follow, or to the heap's
+  end, where up to half of the allowed room stays free for it. That room costs
+  address space only, as nothing touches it: all of it together is at most the
+  heap's used pages and 16 MiB. A heap that can grow no more gives those pages
+  to any block. Threads that share a heap keep no such room.
+- **What the optimizer knows of it.** `extended` has the decorator
+  `@allocator(.Extend)`: it changes no memory that the program can see, and
+  its answer says whether the caller's buffer now has the capacity. So a loop
+  that reads one list and pushes to another keeps its cursors (§23.17).
 - **Threads** (`module.rt.thread.alloc`). The allocator's state is
   runtime storage, so each thread's instance has a heap of its own over
   the pages it grew, with no lock on any path. A registry, made by the

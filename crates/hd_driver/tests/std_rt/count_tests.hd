@@ -14,8 +14,10 @@ use std.testing.assert
 # live candidates, not with the loop. Without the frees the chains alone
 # need about 50 MB.
 # The old bound was 12 total pages with one static page. Keep the same
-# eleven allocator pages, excluding the actual static/shared-stack prefix.
-BOUND := 11
+# eleven allocator pages, excluding the actual static/shared-stack prefix, and
+# the rest of the sixteen that pages for classes come in, which start at a
+# multiple of sixteen and of which nothing touches one before a class has it.
+BOUND := 11 + 30
 
 # Initialize only allocator metadata, without allocating a block. Its first
 # table begins at the real allocator heap start. Capture this before the

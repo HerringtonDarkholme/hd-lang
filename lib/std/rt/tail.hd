@@ -28,7 +28,7 @@
 # its buffer, as that costs less than finding it.
 use std.rt.alloc.{block_bytes, owner_of, retain, small_class_of}
 use std.rt.hint.inline
-use std.rt.memory.{copy, load_u32, load_usize, room, store_u32, store_usize, word}
+use std.rt.memory.{copy, load_u32, load_usize, room, store_u32, store_usize, text_extended, word}
 
 JOINED := 0x10000
 ROOMY := 0x20000
@@ -51,13 +51,23 @@ pub fn text_after(address: usize, len: usize, total: usize, grows: bool) -> usiz
             store_usize(block + 8, end + more)
             store_u32(block, load_u32(block) + 1)
             return address
+        # The room is full, and a large one may take the pages after it.
+        if (
+            end == address + len
+            && len <= ~usize(0) / 4
+            && text_extended(block + 8, 1, address - block - 8 + twice(len, total))
+        ):
+            store_usize(block + 8, end + more)
+            store_usize(block + 8 + word(), block + block_bytes(block))
+            store_u32(block, load_u32(block) + 1)
+            return address
     if kind == 0 && !grown:
         made := room(total, 1, 1)
         store_u32(made - 4, u32(JOINED | (small_class_of(total + 8) << 25)))
         copy(made, address, len)
         return made
     # Twice `len`, unless that is past the address space.
-    size := if more >= len || len > ~usize(0) / 4: total else: 2 * len
+    size := if len > ~usize(0) / 4: total else: twice(len, total)
     head := 2 * word()
     marks := room(size + head, 1, 1)
     made := marks + head
@@ -66,3 +76,8 @@ pub fn text_after(address: usize, len: usize, total: usize, grows: bool) -> usiz
     store_usize(marks + word(), marks - 8 + block_bytes(marks - 8))
     copy(made, address, len)
     made
+
+# The room for a string of `len` bytes that now gets `total`.
+@inline(.Always)
+fn twice(len: usize, total: usize) -> usize:
+    if total - len >= len: total else: 2 * len

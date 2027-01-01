@@ -995,7 +995,7 @@ impl View for At:
                 own := self.list(args)
                 action_of(key, pool.list_len(own) == 1 && pool.list_at(own, 0) == u32(U8))
             .None =>
-                if item.fresh(): .Allocate else: .Other
+                if item.fresh(): .Allocate else if item.extends(): .Extend else: .Other
 
 # Whether a row of `tag` calls something, or waits for it.
 fn runs_code(tag: u8) -> bool:
@@ -1025,6 +1025,7 @@ fn write_summary(s: &Summary, out: &mut List[u32]) -> void:
         .Grow(storage, length) => (14, u64(storage), length)
         .Spare(storage, length) => (15, u64(storage), length)
         .Advance(length) => (16, u64(length), 0)
+        .Extend => (17, 0, 0)
     let (removal, k): (u32, u32) = match s.removal:
         .Never => (0, 0)
         .Always => (1, 0)
@@ -1063,6 +1064,7 @@ fn read_summary(r: &mut Reader) -> Summary:
         14 => .Grow(a, b)
         15 => .Spare(a, b)
         16 => .Advance(a)
+        17 => .Extend
         _ => .Other
     let removal: Removal = match first >> 9:
         1 => .Always

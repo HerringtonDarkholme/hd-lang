@@ -13,10 +13,13 @@ use std.testing.assert
 # garbage dropped before collection and the collector's candidate buffer.
 # Preserve the old limits minus their original one-page static prefix;
 # the actual static/shared-stack prefix is measured before each workload.
-BOUND := 31
+# Pages for classes come by sixteen, from a multiple of sixteen on, and a buffer
+# that grew keeps room behind it: pages of the heap that nothing touched yet.
+LOTS := 30
+BOUND := 31 + LOTS
 # The unique List layout costs one extra page for the plain ring workload.
-RING_BOUND := 32
-KNOT_BOUND := 47
+RING_BOUND := 32 + LOTS
+KNOT_BOUND := 47 + LOTS
 
 fn reuse_start() -> usize:
     assert(block_size(1) > 0)
@@ -299,8 +302,8 @@ tests:
         # Checked frees quarantine blocks, so there the heap does fill up.
         if released() == 0:
             # The rounds drop 4,000 pages, and a walk is due once as much as
-            # is live, under 200 pages, was allocated since the last.
-            assert(found <= 20, "2,000 rounds walked the live objects $found times")
+            # is live, 60 pages or more, was allocated since the last.
+            assert(found <= 67, "2,000 rounds walked the live objects $found times")
 
     it("two hundred thousand dropped recursive closures run in bounded memory"):
         start := reuse_start()

@@ -15,6 +15,7 @@ use pkg.program.facts.{
     Data,
     FACTORY,
     FACT_LOOKUP,
+    EXTENDS,
     FREES,
     FRESH,
     HANDLE,
@@ -43,6 +44,7 @@ use pkg.program.intrinsics.lowering
 use pkg.program.reads.Reads
 use pkg.program.red_green.{R_BODY, row}
 use pkg.resolve.item.{
+    ALLOC_EXTEND,
     ALLOC_FREE,
     ALLOC_FRESH,
     COLD,
@@ -344,6 +346,7 @@ pub fn item_facts(
                     (call.inline == COLD || call.inline == INLINE_NEVER, NEVER_INLINE),
                     (call.alloc == ALLOC_FRESH, FRESH),
                     (call.alloc == ALLOC_FREE, FREES),
+                    (call.alloc == ALLOC_EXTEND, EXTENDS),
                 ],
             )
             match call.intrinsic:

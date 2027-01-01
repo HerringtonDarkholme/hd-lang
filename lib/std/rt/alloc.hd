@@ -3,9 +3,11 @@
 # A runtime module, so only std may use it
 # (spec/lang/10-modules.md#r-module.rt.std-only).
 #
-# Blocks of up to 32 KiB come from 39 size classes. The first 27, of up to
+# Blocks of up to 32 KiB come from 43 size classes. The first 31, of up to
 # 2 KiB, use one-page spans; medium classes use four-page spans. A larger
-# block is a run of whole pages. Every block starts at a multiple of 8.
+# block is a run of whole pages. A block starts at a multiple of 8 when its
+# class's size is one, and else of 4. That is enough: a value of 8 bytes or
+# more has a size that is a multiple of its alignment, and so has its block.
 #
 # The page table stands apart from the pages it describes: a record in its
 # span would put those of all spans in the same few cache sets, and a free
@@ -18,7 +20,11 @@
 #
 #   top 2 bits   the other bits        page
 #   00           0                     free, or not yet the allocator's
-#   01           the class, 1 to 39;   the first page of a class span;
+#                1                     free and never used: a large run before
+#                                      it may grow into it (`take_growing`)
+#                2, 3                  free, for a class span (`take_span`);
+#                                      a page of 3 was never used
+#   01           the class, 1 to 43;   the first page of a class span;
 #                0 for a static page   0: static data, the table, or a
 #                                      page another part of the program grew
 #   10           the run's page count  the first page of a large run
@@ -27,11 +33,12 @@
 # Downward goes a record of four address words per heap page, used for the
 # first page of a class span: its class, its free list, the next and previous
 # pages of its class's list, half a word each, and its counts, a u32: the
-# blocks made so far below the live count in units of LIVE. One word holds
-# both, so a bump is one load and one store. Page 0 is static data, so its
+# blocks made so far below the live blocks less one, in units of LIVE. One
+# word holds both, and its sign says that the span is empty or full. Page 0 is static data, so its
 # record, at the base, is that of no page, which has no room.
 #
-# A freed slot holds the next free slot's address in its first word.
+# A freed slot holds the next free slot's address in its first word. A small
+# class makes its blocks by 4 KiB, as the system gives memory (`refill`).
 #
 # The fixed part holds each class's first page (`heads()`), by its record's
 # address, that of the record of no page for none, each class's size and
@@ -74,16 +81,29 @@ use std.rt.memory.{
 PAGE := 65536
 # The last class whose spans are one page, of blocks of up to SMALL bytes, and
 # the last class.
-SMALL_CLASS := 27
+SMALL_CLASS := 31
 SMALL := 2048
-CLASSES := 39
+CLASSES := 43
+## The most bytes of a block that shares its pages with others of its class.
+pub let LARGE: usize = 32768
 # In a span's counts: one live block, that it is full and in no list, and the
-# bits of the blocks made.
+# bits of the blocks made. A span with no live block has EMPTY more than those
+# it made, one live block less than none, so its top bit is set as FULL sets it:
+# a free asks of both with one look at the sign.
 LIVE := u32(0x10000)
 FULL := u32(0x80000000)
+EMPTY := u32(0xffff0000)
 MADE := u32(0xffff)
 # The fewest used pages that make a heap crowded (`crowded`): 4 MiB.
 FIRST_CROWD := 64
+# How far the free pages that runs keep to grow into may take the heap's end
+# past twice its used pages: 16 MiB, which nothing has touched.
+SPREAD := 256
+# The pages of a lot.
+LOT := 16
+# In the word of a span's class: whether its first page was used before this
+# span, and the next bits for the later ones.
+USED := usize(0x100)
 ## The fewest candidates without counts that make a sweep due (`std.rt.cycle`).
 pub let SWEEP: usize = 64
 
@@ -100,16 +120,16 @@ fn heads() -> usize:
 
 @inline(.Always)
 fn sizes() -> usize:
-    44 * word()
+    48 * word()
 
 @inline(.Always)
 fn reciprocals() -> usize:
-    84 * word()
+    92 * word()
 
 # For each small class, the free blocks that its head has handed over.
 @inline(.Always)
 fn readies() -> usize:
-    170 * word()
+    180 * word()
 
 @inline(.Always)
 fn entries() -> usize:
@@ -125,6 +145,12 @@ fn small() -> usize:
 @inline(.Always)
 fn large_cont() -> usize:
     small() >> 1
+
+# The entry of a free page that the run before it may grow into, and that of a
+# free page of a lot.
+ROOM := usize(1)
+SPARE := usize(2)
+FRESH := usize(3)
 
 @inline(.Always)
 fn low(entry: usize) -> usize:
@@ -147,6 +173,11 @@ fn entry_of(at: usize, page_number: usize) -> usize:
 @inline(.Always)
 fn span_at(at: usize, page_number: usize) -> usize:
     at - record_size() * page_number
+
+# The record of the one-page span that holds `address`.
+@inline(.Always)
+fn small_span(at: usize, address: usize) -> usize:
+    at - ((address / (PAGE / record_size())) & ~(record_size() - 1))
 
 # The first address of the page whose record is at `span`, in the table at `at`.
 @inline(.Always)
@@ -203,6 +234,21 @@ let capacity: usize = 0
 let known: usize = 0
 # No page below this one is free.
 let hint: usize = 0
+# No lot from this page on is free.
+let roof: usize = 0
+# How many SPARE and FRESH pages there are, a page below which there is no SPARE
+# one and one below which there is no FRESH one, and one below which no four of
+# either start at a multiple of 4.
+let spare: usize = 0
+let lowest: usize = 0
+let lowest_fresh: usize = 0
+let lowest_four: usize = 0
+# Whether the next block over 32 KiB is for a buffer that `extended` could not
+# grow, and that may grow again. Threads that share a heap keep its pages
+# close, as none could ask another for its room.
+let growing = false
+# Whether some lot became empty since `lots_dissolved`.
+let emptied = false
 # A failed search proved there is no run of `miss_size` pages before
 # `miss_end`. Larger requests reuse that proof until any page is freed.
 let miss_size: usize = 0
@@ -223,7 +269,7 @@ let crowd_past: usize = 0
 # crowded, since one candidate can hold any amount of garbage.
 let head_start: usize = 0
 
-## Allocates a block of at least `size` bytes and gives its address, which is a multiple of 8; its bytes are not zeroed.
+## Allocates a block of at least `size` bytes and gives its address, which is a multiple of 8 if `size` is one, and of 4 else; its bytes are not zeroed.
 @allocator(.Fresh)
 @inline(.Never)
 pub fn alloc(size: usize) -> usize:
@@ -231,7 +277,7 @@ pub fn alloc(size: usize) -> usize:
     if t == 0:
         init_table()
         t = table
-    if size > 32768:
+    if size > LARGE:
         return alloc_large(size)
     alloc_small(t, class_of(size))
 
@@ -255,7 +301,7 @@ fn alloc_large(size: usize) -> usize:
     count := allocation_pages(size)
     if threaded():
         drain()
-    first := take(count)
+    first := if growing: take_growing(count) else: take(count)
     set(first, 2 * small() + count)
     cont := 3 * small() + large_cont() + first
     let j: usize = 1
@@ -270,6 +316,16 @@ fn alloc_small(t: usize, class: usize) -> usize:
     if ready != 0:
         store_usize(ready_at(t, class), load_usize(ready))
         return ready
+    refill(t, class)
+
+# A block of a class with no ready one, from its head's free list or its next
+# blocks.
+# cost: O(1) a block. A small class makes the blocks that start in the same
+# 4 KiB as its next one, which the system gives whole, all at once, and each is
+# a ready block after the first. So no page is touched for them, and the
+# record once. mimalloc extends a page by up to 4 KiB so.
+@inline(.Never)
+fn refill(t: usize, class: usize) -> usize:
     span := load_usize(head_at(t, class))
     free := load_usize(free_at(span))
     counts := load_u32(counts_at(span))
@@ -278,16 +334,33 @@ fn alloc_small(t: usize, class: usize) -> usize:
         if class <= SMALL_CLASS:
             store_usize(free_at(span), 0)
             store_usize(ready_at(t, class), load_usize(free))
-            store_u32(counts_at(span), made * (LIVE + 1) + LIVE)
+            store_u32(counts_at(span), made * (LIVE + 1))
         else:
             store_usize(free_at(span), load_usize(free))
-            store_u32(counts_at(span), counts + LIVE)
+            store_u32(counts_at(span), counts.wrapping_add(LIVE))
         return free
     bytes := usize(load_u32(t + sizes() + 4 * (class - 1)))
-    if (usize(made) + 1) * bytes > span_pages(class) * PAGE:
+    start := usize(made) * bytes
+    if start + bytes > span_pages(class) * PAGE:
         return alloc_from_next(class)
-    store_u32(counts_at(span), counts + LIVE + 1)
-    page_of(t, span) + usize(made) * bytes
+    first := page_of(t, span) + start
+    let blocks = LIVE + 1
+    if class <= SMALL_CLASS:
+        # Past the last one that starts in these 4 KiB and ends in the span.
+        let end = (start | 4095) + 1
+        if end > PAGE - bytes:
+            end = PAGE - bytes + 1
+        let at = start + bytes
+        if at < end:
+            store_usize(ready_at(t, class), first + bytes)
+            while at + bytes < end:
+                store_usize(first - start + at, first - start + at + bytes)
+                blocks = blocks + LIVE + 1
+                at = at + bytes
+            store_usize(first - start + at, 0)
+            blocks = blocks + LIVE + 1
+    store_u32(counts_at(span), counts.wrapping_add(blocks))
+    first
 
 # Allocates from the class's next span with room, as its head has none, or
 # from a new one.
@@ -308,22 +381,26 @@ fn alloc_from_next(class: usize) -> usize:
         drain()
     if load_usize(head_at(table, class)) == table:
         count := span_pages(class)
-        first := take(count)
-        set(first, small() + class)
-        let j: usize = 1
+        first := take_span(count, span == table)
+        let was_used: usize = 0
+        let j: usize = 0
         while j < count:
+            if entry_of(table, first + j) != FRESH:
+                was_used = was_used + (USED << j)
             set(first + j, 3 * small() + first)
             j = j + 1
+        set(first, small() + class)
         span := span_at(table, first)
-        store_usize(span, class)
+        store_usize(span, was_used + class)
         fill(free_at(span), 0, record_size() - word())
+        store_u32(counts_at(span), EMPTY)
         lead(class, first)
     alloc_small(table, class)
 
 # Makes the span at page `page_number`, whose links are set, its class's head.
 fn lead(class: usize, page_number: usize) -> void:
     span := span_at(table, page_number)
-    store_u32(counts_at(span), load_u32(counts_at(span)) + held(class))
+    store_u32(counts_at(span), load_u32(counts_at(span)).wrapping_add(held(class)))
     set_head(class, span)
 
 # What a head's live count has on top of its blocks. A medium class's has
@@ -353,37 +430,36 @@ pub fn free_block(address: usize) -> void:
         page_number = low_page(entry)
         entry = entry_of(t, page_number)
     if entry.wrapping_sub(small() + 1) < CLASSES:
-        free_in(t, page_number, address)
+        free_in(span_at(t, page_number), address)
     else if entry >= 2 * small() && entry < 3 * small():
         give_back(page_number, low(entry))
 
-# Frees the block at `address` into its span, whose first page is
-# `page_number`. Only a span that is now empty, or was full, takes more.
+# Frees the block at `address` into its span, whose record is at `span`. Only a
+# span that is now empty, or was full, takes more.
 @inline(.Always)
-fn free_in(t: usize, page_number: usize, address: usize) -> void:
-    span := span_at(t, page_number)
+fn free_in(span: usize, address: usize) -> void:
     store_usize(address, load_usize(free_at(span)))
     store_usize(free_at(span), address)
-    counts := load_u32(counts_at(span)) - LIVE
+    counts := load_u32(counts_at(span)).wrapping_sub(LIVE)
     store_u32(counts_at(span), counts)
-    # One comparison for both: no block lives, or the top bit, FULL, is set.
-    if counts.wrapping_sub(LIVE) >= FULL - LIVE:
-        relist(page_number)
+    # No block lives now, or the span was full.
+    if counts >= FULL:
+        relist(span)
 
 ## Settles the small span that holds `address`, a block just freed into it that left it empty, or that it was full before: the slow end of the free that the backend has inline (`rt:free_class`).
 @inline(.Never)
 pub fn freed(address: usize) -> void:
-    relist(address / PAGE)
+    relist(small_span(table, address))
 
-# Returns the span at page `page_number`, now empty, to the pool, or puts it,
-# which was full, back in its class's list.
+# Returns the span whose record is at `span`, now empty, to the pool, or puts
+# it, which was full, back in its class's list.
 @inline(.Never)
-fn relist(page_number: usize) -> void:
+fn relist(span: usize) -> void:
     t := table
-    span := span_at(t, page_number)
-    class := load_usize(span)
+    page_number := page_of(t, span) / PAGE
+    class := load_usize(span) & (USED - 1)
     counts := load_u32(counts_at(span))
-    if counts < LIVE:
+    if counts >= EMPTY:
         next := load_page(next_at(span))
         previous := load_page(previous_at(span))
         if previous != 0:
@@ -392,7 +468,7 @@ fn relist(page_number: usize) -> void:
             set_head(class, if next == 0: t else: span_at(t, next))
         if next != 0:
             store_page(previous_at(span_at(t, next)), previous)
-        give_back(page_number, span_pages(class))
+        give_back_span(page_number, span_pages(class))
         return
     store_u32(counts_at(span), counts & ~FULL)
     head := load_usize(head_at(t, class))
@@ -416,22 +492,22 @@ fn give_back(first: usize, count: usize) -> void:
         set(first + j, 0)
         j = j + 1
     used = if used > count: used - count else: 0
-    lower_hint(first)
+    freed_pages(first, count)
 
 ## Frees the block at `address`, which `alloc` gave for a size that `small_class_of` gives `class`, with no buffered candidate bit; 0 is any other block.
 pub fn free_class(address: usize, class: usize) -> void:
     if class == 0 || threaded():
         free_block(address)
     else:
-        free_in(table, address / PAGE, address)
+        free_in(small_span(table, address), address)
 
-## Frees the block at `address` that `alloc(size)` gave, given that `size`, as C23's `free_sized` does: a block of a small class goes back to its page with no look at what the page is. A `size` of 0 is unknown.
+## Frees the block at `address` that `alloc(size)` gave, given that `size`, as C23's `free_sized` does: a block of a small class goes back to its page with no look at what the page is. A `size` of up to 8 is unknown.
 @inline(.Always)
 pub fn free_sized(address: usize, size: usize) -> void:
-    if size == 0 || size > SMALL || threaded():
+    if size.wrapping_sub(9) > SMALL - 9 || threaded():
         free_block(address)
     else:
-        free_in(table, address / PAGE, address)
+        free_in(small_span(table, address), address)
 
 ## The size class for a block of `size` bytes when its spans are one page (`1..=2048`), or 0.
 pub fn small_class_of(size: usize) -> usize:
@@ -439,17 +515,18 @@ pub fn small_class_of(size: usize) -> usize:
 
 # `.Free` for what it says of writes: a caller sees none but the block's own.
 # cost: O(pages added), with no copy.
-## Makes the block at `block`, which `alloc` gave, hold `size` bytes where it is, and says whether it could: one over 32 KiB takes the free pages after it, and the last one the heap's next. A list that doubles there is never copied, as with glibc's `realloc` of the top chunk.
+## Makes the block at `block`, which `alloc` gave, hold `size` bytes where it is, and says whether it could: one over 32 KiB takes the free pages after it, and the last one the heap's next. A list that doubles there is never copied, as with glibc's `realloc` of the top chunk. If not, the next block of that size goes where it can grow later on.
 @allocator(.Free)
 pub fn extended(block: usize, size: usize) -> bool:
+    growing = size > LARGE && !threaded()
     first := block / PAGE
     entry := if block % PAGE != 0 || first >= known: 0 else: entry_of(table, first)
-    if size <= 32768 || entry < 2 * small() || entry >= 3 * small():
+    if size <= LARGE || entry < 2 * small() || entry >= 3 * small():
         return false
     let have = low(entry)
     count := allocation_pages(size)
     let end = first + have
-    while end < known && end < first + count && entry_of(table, end) == 0:
+    while end < known && end < first + count && entry_of(table, end) <= ROOM:
         end = end + 1
     if end < first + count:
         if end < known || !joins(first + count - end):
@@ -461,7 +538,74 @@ pub fn extended(block: usize, size: usize) -> bool:
     if count > have:
         set(first, 2 * small() + count)
         uses(count - have)
+    growing = false
     true
+
+# A buffer that doubles by copying is in memory twice, and the pages of its old
+# room hold nothing of that size again. So one that moves goes where many free
+# pages follow, or to the heap's end, and there it keeps free pages behind it,
+# where no other block goes: they cost address space, and no memory until the
+# buffer grows into them. All of them together stay within
+# the heap's used pages and SPREAD, and a new one takes half of what is left,
+# so several buffers that grow in turn each find room. They stay
+# kept when their run is freed, as nothing has touched them: other blocks go on
+# pages that were used before, and the next run there has the room. Only a heap
+# that cannot grow gives them to any block (`kept_opened`).
+# glibc has this for one block, the heap's last, and `mremap` for the largest.
+# cost: a look at SPREAD pages, one entry for each page kept, and no more than one
+# growth of the heap.
+# The first of `count` pages for a run that may grow: in the first `SPREAD`
+# pages from `hint`, or at the heap's end.
+fn take_growing(count: usize) -> usize:
+    growing = false
+    wanted := if count < SPREAD / 64: 16 * count else: count + SPREAD / 4
+    let first = hint
+    let run: usize = 0
+    while first + run < known && run < wanted && first < hint + SPREAD:
+        if entry_of(table, first + run) <= ROOM:
+            run = run + 1
+        else:
+            first = first + run + 1
+            run = 0
+    if run == wanted:
+        uses(count)
+        if first == hint:
+            hint = first + count
+        return first
+    most := 2 * used + SPREAD
+    end := known
+    half := if most < end + 2 * count: 0 else: (most - end) / 2
+    room := if half < capacity - known: half else: capacity - known
+    if room < 2 * count:
+        return take(count)
+    added := widened(room)
+    if added != end:
+        return take(count)
+    let j: usize = count
+    while j < room:
+        set(added + j, ROOM)
+        j = j + 1
+    uses(count)
+    if hint == end:
+        hint = known
+    end
+
+# Opens the pages that runs keep to grow into and those of lots to any block,
+# and says whether there were any.
+# cost: one pass over the entries, and only after a growth of the heap failed.
+@inline(.Never)
+fn kept_opened() -> bool:
+    let page_number = known
+    let opened = false
+    while page_number > 0:
+        page_number = page_number - 1
+        entry := entry_of(table, page_number)
+        if entry == ROOM || is_spare(entry):
+            set(page_number, 0)
+            freed_pages(page_number, 1)
+            opened = true
+    spare = 0
+    opened
 
 ## Whether `candidates` are enough for a collection to be due: `SWEEP` of them, or one once the heap was crowded.
 @inline(.Always)
@@ -491,7 +635,7 @@ fn block_of_fast(address: usize) -> usize:
         return if threaded(): foreign_block(address) else: 0
     t := table
     entry := entry_of(t, page_number)
-    # Hot path 1: first page of a class span (1..=39). One subtraction and
+    # Hot path 1: first page of a class span (1..=43). One subtraction and
     # unsigned compare checks kind == 1 && entry != small() and yields class - 1.
     class_idx := entry.wrapping_sub(small() + 1)
     if class_idx < CLASSES:
@@ -510,7 +654,7 @@ fn block_of_fast(address: usize) -> usize:
     # Hot path 3: first page of a large run.
     if entry >= 2 * small() && entry < 3 * small():
         return page_number * PAGE
-    # Medium-span continuation page (classes 28..=39): kept inline so
+    # Medium-span continuation page (classes 32..=43): kept inline so
     # non-threaded `block_of`, `retain`, and `release_acyclic` stay frameless
     # leaf functions with zero nested calls.
     if entry >= 3 * small():
@@ -656,7 +800,7 @@ pub fn block_bytes(block: usize) -> usize:
 
 ## The bytes of the block that `alloc(size)` gives: its size class, or whole pages over 32 KiB.
 pub fn block_size(size: usize) -> usize:
-    if size > 32768:
+    if size > LARGE:
         return allocation_pages(size) * PAGE
     if table == 0:
         init_table()
@@ -669,7 +813,7 @@ fn allocation_pages(size: usize) -> usize:
         panic_with("heap-exhausted", "an allocation does not fit the address space")
     (size + PAGE - 1) / PAGE
 
-# The size class for `size` in `129..=32768`, 16 to 39, in O(1) without
+# The size class for `size` in `129..=32768`, 20 to 43, in O(1) without
 # table lookups (jemalloc/mimalloc bit-scan sizing). Matches `init_classes`.
 @inline(.Always)
 fn class_of_gt128(size: usize) -> usize:
@@ -677,18 +821,24 @@ fn class_of_gt128(size: usize) -> usize:
     base := usize(128) << group
     c0 := base + (base >> 2)
     c1 := (base + (base >> 1) + (base >> 4) + 15) & ~usize(15)
-    16 + 3 * group + (if size > c0: 1 else: 0) + (if size > c1: 1 else: 0)
+    20 + 3 * group + (if size > c0: 1 else: 0) + (if size > c1: 1 else: 0)
 
-# The size class of a block of `size` bytes, 1 to 39.
+# The size class of a block of `size` bytes, 1 to 43. The smallest holds the
+# header and an address, 12 bytes on Wasm32 and 16 on Wasm64, where every size
+# is a multiple of 8: a list of freed blocks links them by an eighth of their
+# address (`rt:release_drain`).
 @inline(.Always)
 fn class_of(size: usize) -> usize:
-    if size <= 16:
-        return 1
+    if size <= 8 + word():
+        return if word() == 8: 2 else: 1
+    if size <= 40:
+        return ((size - 1) >> 2 | (if word() == 8: 1 else: 0)) - 1
     if size <= 128:
-        return (size - 1) >> 3
+        return ((size - 1) >> 3) + 4
     class_of_gt128(size)
 
-# The bytes of each block of size class `class`: 16 to 128 in steps of 8, as
+# The bytes of each block of size class `class`: 12 to 40 in steps of 4
+# and to 128 in steps of 8, as
 # a header is 8 bytes and most payloads a few words, then three steps per
 # doubling, about 25% apart, up to 32 KiB, each a multiple of 16: 160, 208, 256, 320, 400, 512, ..., 1600, 2048, ..., 25600, 32768.
 # Allocation and block_size initialize metadata before class_of; every
@@ -706,10 +856,10 @@ fn init_classes() -> void:
     store_u32(counts_at(table), MADE)
     while class <= CLASSES:
         set_head(class, table)
-        let bytes = 8 * class + 8
-        if class > 15:
-            group := (class - 16) / 3
-            part := (class - 16) % 3
+        let bytes = if class <= 8: 4 * class + 8 else: 8 * class - 24
+        if class > 19:
+            group := (class - 20) / 3
+            part := (class - 20) % 3
             base := 128 << group
             bytes = if part == 0:
                 base * 5 / 4
@@ -750,6 +900,12 @@ fn uses(count: usize) -> void:
     if used >= FIRST_CROWD + crowd_past:
         head_start = SWEEP - 1
 
+# Notes that the `count` pages from `page_number` are free now.
+fn freed_pages(page_number: usize, count: usize) -> void:
+    if page_number + count > roof:
+        roof = page_number + count
+    lower_hint(page_number)
+
 fn lower_hint(page_number: usize) -> void:
     miss_size = 0
     if page_number < hint:
@@ -776,10 +932,185 @@ fn start() -> void:
     claim(at, count, small())
     hint = known
 
+# The first of `count` pages for a class span, which are 1 or 4. They come from
+# a lot: LOT pages from a multiple of LOT, which only spans share. A span that
+# took any free page would stand in the way of the next run that needs the whole
+# hole, and a buffer that grows where it is would soon meet one. So a program
+# that does its work again finds the pages of the last time, in the same place.
+# mimalloc's segments and jemalloc's slabs of extents keep them apart as well.
+# A heap that threads share has no lots: each thread would hold its own.
+# cost: O(1) amortized over the pages that were freed: a walk over the pages
+# before the lowest free ones of a lot, which the next walk skips.
+fn take_span(count: usize, sparse: bool) -> usize:
+    if threaded():
+        return take(count)
+    let first = if sparse && count == 1: fresh_in_lots() else: 0
+    if first == 0:
+        first = in_lots(count)
+    if first == 0 && count == 1:
+        first = fresh_in_lots()
+    if first == 0:
+        first = new_lot()
+        if first == 0:
+            return take(count)
+    uses(count)
+    spare = spare - count
+    first
+
+# The first FRESH page of a lot, or 0.
+fn fresh_in_lots() -> usize:
+    while lowest_fresh < known:
+        lowest_fresh = lowest_fresh + 1
+        if entry_of(table, lowest_fresh - 1) == FRESH:
+            return lowest_fresh - 1
+    0
+
+# The first SPARE page for a `count` of 1, and the first of four free pages of a
+# lot, from a multiple of 4, for one of 4; else 0.
+fn in_lots(count: usize) -> usize:
+    if count == 1:
+        while lowest < known:
+            lowest = lowest + 1
+            if entry_of(table, lowest - 1) == SPARE:
+                return lowest - 1
+        return 0
+    while lowest_four + 4 <= known:
+        lowest_four = lowest_four + 4
+        if all_free(lowest_four - 4, 4):
+            return lowest_four - 4
+    0
+
+# Makes a lot of the last free pages that can be one, or of new ones, and gives
+# its first page; 0 when there is none.
+# cost: O(1) amortized over the pages that were freed, as no lot from `roof` on
+# is free.
+fn new_lot() -> usize:
+    let first = (roof + LOT - 1) / LOT * LOT
+    let found = false
+    let state = SPARE
+    while !found && first >= hint + LOT:
+        first = first - LOT
+        roof = first
+        found = first + LOT <= known && empty(first)
+    if !found:
+        end := known
+        added := widened((LOT - end % LOT) % LOT + LOT)
+        first = (added + LOT - 1) / LOT * LOT
+        # Another part of the program may have grown pages in between.
+        if added != end:
+            return 0
+        roof = first
+        state = FRESH
+    let j: usize = 0
+    while j < LOT:
+        set(first + j, state)
+        j = j + 1
+    spare = spare + LOT
+    spared(first)
+    first
+
+# Notes that the lot's page `first` is free, and maybe some after it.
+fn spared(first: usize) -> void:
+    if first < lowest:
+        lowest = first
+    if first < lowest_fresh:
+        lowest_fresh = first
+    if first < lowest_four:
+        lowest_four = first & ~usize(3)
+
+# Whether each of the `count` pages from `first` is a free one of a lot.
+fn all_free(first: usize, count: usize) -> bool:
+    let j: usize = 0
+    while j < count && is_spare(entry_of(table, first + j)):
+        j = j + 1
+    j == count
+
+@inline(.Always)
+fn is_spare(entry: usize) -> bool:
+    entry == SPARE || entry == FRESH
+
+# Whether the pages of a lot from `first` are all in the pool.
+fn empty(first: usize) -> bool:
+    let j: usize = 0
+    while j < LOT && entry_of(table, first + j) == 0:
+        j = j + 1
+    j == LOT
+
+# Gives the pages of the empty lots to the pool, for a run that no free pages
+# fit, and says whether there were any.
+# cost: one pass over the lots, and only after one became empty.
+fn lots_dissolved() -> bool:
+    if !emptied:
+        return false
+    emptied = false
+    let any = false
+    let first = known / LOT * LOT
+    while first >= LOT:
+        first = first - LOT
+        if all_free(first, LOT):
+            let j: usize = 0
+            while j < LOT:
+                set(first + j, 0)
+                j = j + 1
+            spare = spare - LOT
+            freed_pages(first, LOT)
+            any = true
+    any
+
+# Returns the `count` pages from `first`, a class span's, to its lot. A lot has
+# spans and SPARE pages alone, which is how this knows one: a span may also be on
+# other pages. A lot that is empty now stays one until a run needs it
+# (`lots_dissolved`), as spans go to the lowest lot, and so to pages that were
+# used before.
+# cost: 16 entries, for a span of at least 64 KiB.
+fn give_back_span(first: usize, count: usize) -> void:
+    lot := first / LOT * LOT
+    let spans: usize = 0
+    let j = if threaded() || lot + LOT > known: LOT + 1 else: 0
+    while j < LOT:
+        entry := entry_of(table, lot + j)
+        if is_spare(entry):
+            j = j + 1
+        else if (
+            entry.wrapping_sub(small() + 1) < CLASSES
+            || entry.wrapping_sub(3 * small()) < large_cont()
+        ):
+            spans = spans + 1
+            j = j + 1
+        else:
+            j = LOT + 1
+    if j > LOT:
+        give_back(first, count)
+        return
+    if spans == count:
+        emptied = true
+    # A page is FRESH still if the span's blocks left most of it alone.
+    span := span_at(table, first)
+    word_ := load_usize(span)
+    bytes := usize(load_u32(table + sizes() + 4 * ((word_ & (USED - 1)) - 1)))
+    wrote := usize(load_u32(counts_at(span)) & MADE) * bytes
+    j = 0
+    while j < count:
+        was_used := (word_ & (USED << j)) != 0 || wrote >= j * PAGE + PAGE / 4
+        set(first + j, if was_used: SPARE else: FRESH)
+        j = j + 1
+    used = if used > count: used - count else: 0
+    spare = spare + count
+    spared(first)
+
 # The first of `count` free pages next to each other, first fit; the heap
 # grows when none fit. The caller sets their entries.
 fn take(count: usize) -> usize:
     uses(count)
+    let first = found(count)
+    if first == 0:
+        # The heap cannot grow, but pages that runs kept are open now.
+        first = found(count)
+    first
+
+# `take`'s search, which gives 0 when the heap could not grow and
+# `kept_opened` has made more pages free.
+fn found(count: usize) -> usize:
     let first = hint
     if miss_size != 0 && count >= miss_size && miss_end > first:
         first = miss_end
@@ -796,12 +1127,19 @@ fn take(count: usize) -> usize:
             if hint == page_number:
                 hint = page_number + 1
         page_number = page_number + 1
+    if run < count && lots_dissolved():
+        return found(count)
     if run < count:
         scan_end := known
         miss_size = count
         miss_end = scan_end
         # The free pages at the heap's end are the run's first ones.
-        fresh := if run != 0 && joins(count - run): first else: extend(count)
+        missing := count - run
+        let fresh = extend(missing)
+        if run != 0:
+            fresh = if fresh == scan_end: first else if fresh == 0: 0 else: extend(count)
+        if fresh == 0:
+            return 0
         # A table move invalidates the proof through lower_hint. Otherwise
         # the newly occupied run extends the same failed-search prefix.
         if miss_size != 0:
@@ -822,12 +1160,25 @@ fn joins(count: usize) -> bool:
     extend(count) == end
 
 # Grows the heap by `count` free pages for the allocator and gives the
-# first.
+# first, or 0 when it could not and opened the pages that were kept instead.
 fn extend(count: usize) -> usize:
-    first := grown(count)
+    first := widened(count)
+    if first == 0 && (threaded() || !kept_opened()):
+        panic_with("heap-exhausted", "an allocation does not fit the heap")
+    first
+
+# Grows the heap by `count` free pages for the allocator and gives the first, or
+# 0 when it cannot.
+fn widened(count: usize) -> usize:
+    first := match grow(count):
+        .Some(first) => first
+        .None => 0
+    if first == 0:
+        return 0
     if !threaded() && first + count > capacity:
         move_table(first + count)
     claim(first, count, 0)
+    roof = known
     first
 
 # The pages of a table with entries and records for `needed` pages.
@@ -855,7 +1206,7 @@ fn move_table(need: usize) -> void:
     capacity = wider
     claim(first, count, small())
     claim(old, old_count, 0)
-    lower_hint(old)
+    freed_pages(old, old_count)
 
 # Sets the entries of the `count` pages from `first` to `entry`, and those
 # from the last known page up to `first`, which another part of the program

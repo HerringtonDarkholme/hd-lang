@@ -31,9 +31,13 @@ pub fn cold() -> Cold:
 ## What an allocator entry does to memory: `.Fresh` returns memory no
 ## value reached before the call, `.Free` writes only through the address
 ## its first argument gives. Neither writes anything else a caller sees.
+## `.Extend` is a method of a byte or value buffer that takes a capacity: it
+## gives the buffer that room where it is, with the values it has, or leaves it
+## alone, and says whether it has the room.
 pub enum AllocKind:
     Fresh
     Free
+    Extend
 
 ## The `@allocator` decorator.
 pub fn allocator(kind: AllocKind) -> AllocKind:

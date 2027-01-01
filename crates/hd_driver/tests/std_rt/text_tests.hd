@@ -117,9 +117,9 @@ tests:
     it("str_append grows in place, copies when shared, and handles static and empty"):
         before_unique := unique_checks()
         # Unique string in a 16-byte slot grows in place.
-        let mut s = "a" + "b"
+        let mut s = "abc" + "de"
         first := string_bytes(s).address
-        s += "cdefg"
+        s += "fg"
         assert_equal(s, "abcdefg")
         assert_equal(string_bytes(s).address, first)
         # Shared string allocates a roomy buffer and keeps the original intact.

@@ -131,6 +131,7 @@ pub let COLD: u8 = 4
 pub let ALLOC_NONE: u8 = 0
 pub let ALLOC_FRESH: u8 = 1
 pub let ALLOC_FREE: u8 = 2
+pub let ALLOC_EXTEND: u8 = 3
 
 ## A callable's attributes (`CallAttrs`): `builtin` is a `BuiltinOp` byte.
 @derive(Eq, Clone)

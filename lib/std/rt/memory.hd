@@ -6,7 +6,7 @@
 # (spec/lang/10-modules.md#r-module.rt.std-only).
 use std.core.{Clone, Copy}
 use std.rt.Drop
-use std.rt.alloc.{alloc, extended, free_sized}
+use std.rt.alloc.{LARGE, alloc, extended, free_sized}
 use std.rt.cycle.hold_room
 use std.rt.hint.{allocator, inline}
 
@@ -316,13 +316,24 @@ impl[T] Buffer[T]:
     pub fn at(&self, index: usize) -> Ptr[T]:
         self.ptr.offset(index)
 
+    ## Whether the buffer now has room for `capacity` values, more than it had, where it is: a large room takes the free pages after it. Its values stay, and so does the buffer when it cannot.
+    @allocator(.Extend)
+    pub fn extended(&mut self, capacity: usize) -> bool:
+        size := size_of::[T]()
+        if (
+            u64(capacity) * u64(size) <= u64(LARGE)
+            || !room_extended(self.ptr.address, self.capacity, capacity, size)
+        ):
+            return false
+        self.capacity = capacity
+        true
+
     ## Makes room for `capacity` values: a large room takes the free pages after it, and any other moves its bytes to a new room and frees the old one. A smaller `capacity` has no effect.
     pub fn grow(&mut self, capacity: usize) -> void:
         if capacity <= self.capacity:
             return
         size := size_of::[T]()
-        if room_extended(self.ptr.address, self.capacity, capacity, size):
-            self.capacity = capacity
+        if self.extended(capacity):
             return
         # Capacity is now positive, so only a zero-sized T uses this
         # argument. Keep ignored nonzero alignment operands identical:
@@ -449,9 +460,13 @@ pub fn room(capacity: usize, size: usize, alignment: usize) -> usize:
 @inline(.Never)
 fn room_extended(address: usize, held: usize, wanted: usize, size: usize) -> bool:
     bytes := u64(wanted) * u64(size)
-    if held * size <= 32768 || bytes > room_bytes() || load_u32(address - 8) == 0:
+    if held * size == 0 || bytes > room_bytes() || load_u32(address - 8) == 0:
         return false
     extended(address - 8, usize(bytes) + 8)
+
+## Whether the room of the string at `address`, which has room for `held` bytes, now has room for `wanted` where it is.
+pub fn text_extended(address: usize, held: usize, wanted: usize) -> bool:
+    wanted > LARGE && room_extended(address, held, wanted, 1)
 
 ## Frees an allocated room at `address` of `bytes` bytes, or of a size the caller does not know when `bytes` is 0, leaving null, zero-byte and static rooms alone. A known size frees a small block with no look at what its page is (`std.rt.alloc.free_sized`). While the collector traces its holder, the collector keeps it, or frees it once the holder's references are released (`std.rt.cycle.hold_room`).
 @allocator(.Free)
@@ -466,7 +481,8 @@ pub fn free_room(address: usize, bytes: usize) -> void:
     if load_u32(block) == 0:
         return
     if !hold_room(block):
-        free_sized(block, if bytes == 0: 0 else: bytes + 8)
+        # No room's block has fewer than 9 bytes: 8 of them say that `bytes` is unknown.
+        free_sized(block, bytes + 8)
 
 ## The address of the first of the bytes of `text`, which stay where they are while `text` or a copy of it lives.
 @intrinsic("mem_string_bytes")

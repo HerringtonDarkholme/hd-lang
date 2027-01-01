@@ -84,13 +84,14 @@ CYCLIC := 0x80000000
 BUFFERED := 0x40000000
 
 # What `visit` does with the references that `trace` finds. The stack holds one
-# with a block in the address's low bits, which are zero in each block's.
+# of the first four with a block in the address's two low bits, which are zero
+# in each block's.
 IDLE := 0
 MARK := 1
 SCAN := 2
 RESTORE := 3
 COLLECT := 4
-BLOCK_ALIGNMENT := 8
+BLOCK_ALIGNMENT := 4
 
 # The candidate buffer's first threshold, PHP's fixed buffer size.
 FIRST := 10000

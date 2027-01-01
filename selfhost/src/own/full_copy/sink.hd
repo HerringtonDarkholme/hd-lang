@@ -69,6 +69,9 @@ pub enum Action:
     New(pointer: u32, capacity: u32)
     ## (a, b): exactly `a + b`, or a panic before it overflows.
     CheckedSum
+    ## (buffer, capacity): makes that room in the buffer, with what it holds, and
+    ## says so, or leaves it alone.
+    Extend
     ## (receiver, extra): makes room, and keeps the bytes and the length.
     Grow(storage: u32, length: u32)
     ## (receiver, extra): room to write at its current length.
@@ -97,6 +100,7 @@ impl Action:
             .Grow(storage, length) => (14, u64(storage), u64(length))
             .Spare(storage, length) => (15, u64(storage), u64(length))
             .Advance(length) => (16, u64(length), 0)
+            .Extend => (17, 0, 0)
 
     pub fn write_digest(&self, h: &mut Stable) -> void:
         let (tag, a, b) = self.parts()
@@ -700,8 +704,9 @@ fn growth(f: &Facts, cap: usize, need: usize, held: usize, lp: usize) -> Growth?
     let (row, factor) = grow?
     .Some(Growth { initial: initial?, seed: seed?, grow: row, limit: limit?, factor })
 
-# The new capacity by safe geometric growth, a fresh buffer of it, the old
-# bytes copied there, and the buffer published over the old one.
+# The new capacity by safe geometric growth, and then that room: in the buffer,
+# if it can have it, or in a fresh buffer with the old bytes copied there,
+# published over the old one.
 fn grow(b: &Body, f: &Facts) -> Action?:
     if (
         f.params.len() != 2
@@ -790,13 +795,26 @@ fn grow(b: &Body, f: &Facts) -> Action?:
     ):
         return .None
     moved := moves(b, f, used, storage, pointer, fresh_row)?
+    let kept: Kept? = .None
+    for c in &f.calls:
+        if c.action == .Extend:
+            if kept.is_some() || c.row <= lp || c.row >= fresh_row:
+                return .None
+            kept = .Some(keeps(b, f, c, storage, cap)?)
     for i in 0..b.len():
         tag := b.tags[i]
         if tag == IF:
-            if i != seed_if && i != limit_if && i != loop_if && moved.guard != .Some(i):
+            if (
+                i != seed_if
+                && i != limit_if
+                && i != loop_if
+                && moved.guard != .Some(i)
+                && !kept.is_some_and(fn(k): k.branch == i)
+            ):
                 return .None
         else if tag == RETURN:
-            return .None
+            if !kept.is_some_and(fn(k): k.block == f.topo.blk[i]):
+                return .None
         else if tag == BREAK:
             inside := f.topo.blk[i] == exit_arm || f.topo.blk[i] == limit_arm
             if b.label_inst.get(usize(b.a[i])) != .Some(word(lp)) || !inside:
@@ -804,9 +822,37 @@ fn grow(b: &Body, f: &Facts) -> Action?:
     # The new buffer's store is the one write outside locals.
     if !f.stores.all(fn(s): f.is_local(s.place) || s.row == moved.publish):
         return .None
-    if !f.calls_are(&[sum.row, cap_row, fresh_row, moved.to, moved.from, moved.copy]):
+    let mut rows: List[usize] = [sum.row, cap_row, fresh_row, moved.to, moved.from, moved.copy]
+    match kept:
+        .Some(k) => rows.push(k.row)
+        .None => pass
+    if !f.calls_are(&rows):
         return .None
     .Some(.Grow(storage, length))
+
+# `if storage.extended(cap): return`: its call, its test, and the block that
+# returns.
+struct Kept:
+    row: usize
+    branch: usize
+    block: u32
+
+fn keeps(b: &Body, f: &Facts, c: &Made, storage: u32, cap: usize) -> Kept?:
+    let (buffer, wanted) = pair(&c.args)?
+    for i in 0..b.len():
+        if b.tags[i] != IF || f.condition(b, i) != .Some(f.values[c.row]):
+            continue
+        let (block, no) = arms(b, i)?
+        if (
+            f.field(buffer, 0) == .Some(storage)
+            && wanted == cap
+            && no == NONE
+            && c.row < i
+            && f.all_at_root(b, &[c.row, i])
+            && returns_nothing(b, block)
+        ):
+            return .Some(Kept { row: c.row, branch: i, block })
+    .None
 
 struct Moved:
     to: usize
@@ -1026,6 +1072,12 @@ struct Shape:
     whole: bool = false
     # The new buffer is stored before the copy.
     early: bool = false
+    # The old buffer is asked to take the room first, and for how much: the new
+    # capacity, or only the need.
+    extends: bool = false
+    short: bool = false
+    # Nothing leaves the growth once the old buffer has the room.
+    falls: bool = false
 
 fn grown(s: &Shape) -> Body:
     us := u32(USIZE)
@@ -1068,6 +1120,15 @@ fn grown(s: &Shape) -> Body:
     _ := b.emit(IF, less, sides, VOID, NONE)
     body := b.close_block(turn, NONE, VOID, NONE)
     _ := b.close_loop(label, body, VOID, NONE)
+    if s.extends:
+        old := member(&mut b, l[0], 0, 7)
+        wanted := if s.short: need else: b.get(cap, READ_COPY, us, NONE)
+        kept := call(&mut b, 5, &[old, wanted], u32(BOOL))
+        falls := s.falls
+        when(&mut b, kept, fn(b):
+            if !falls:
+                _ := b.emit(RETURN, NONE, NONE, u32(NEVER), NONE)
+        )
     size := b.get(cap, READ_COPY, us, NONE)
     made := call(&mut b, 2, &[size], 7)
     slot := b.place(&Place { root: .Local(l[0]), proj: [.Deref, .Field(0)] })
@@ -1179,7 +1240,7 @@ tests:
         assert_equal(acting(&spared(1), &[.Capacity(1), .Grow(2, 1), .At(0)]), .Other)
 
     it("growth multiplies safely, ends, and copies the used prefix"):
-        let known: List[Action] = [.CheckedSum, .Capacity(1), .New(0, 1), .At(0), .Copy]
+        let known: List[Action] = [.CheckedSum, .Capacity(1), .New(0, 1), .At(0), .Copy, .Extend]
         for (shape, grows) in [
             (Shape {}, true),
             (Shape { guarded: false }, true),
@@ -1189,6 +1250,9 @@ tests:
             (Shape { seed: 0 }, false),
             (Shape { whole: true }, false),
             (Shape { early: true }, false),
+            (Shape { extends: true }, true),
+            (Shape { extends: true, short: true }, false),
+            (Shape { extends: true, falls: true }, false),
         ]:
             expected := if grows: Action.Grow(0, 1) else: .Other
             assert_equal(acting(&grown(&shape), &known), expected)
