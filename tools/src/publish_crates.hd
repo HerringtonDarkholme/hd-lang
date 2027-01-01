@@ -35,6 +35,7 @@ pub struct Crate:
     pub name: string
     pub version: string
     pub publish: List[string]? = .None
+    pub repository: string? = .None
     pub dependencies: List[Dependency]
 
 @derive(Deserialize)
@@ -210,29 +211,37 @@ pub fn index_path(name: string) -> string:
 struct Version:
     vers: string
 
-fn published!(root: Path, crate: &Crate) -> Result[bool, ToolError] $ Process + Clock + Console:
-    url := "https://index.crates.io/${index_path(crate.name)}"
+# What a GET of `url` answers: its body, or none where there is nothing.
+fn fetched!(root: Path, url: string) -> Result[string?, ToolError] $ Process + Clock + Console:
     output := command!(
         root,
         [
             "curl",
             "--silent",
             "--show-error",
+            "--retry",
+            "3",
+            "--user-agent",
+            "publish-crates",
             "--max-time",
             "30",
             "--write-out",
             "\n%{http_code}",
             url,
         ],
-        seconds=35,
+        seconds=130,
     )?
-    lines := output.trim_end().split("\n").collect::[List[string]]()
-    code := lines[lines.len() - 1]
-    if code == "404":
-        return .Ok(false)
-    if code != "200":
-        return .Err(.Host("$url: HTTP $code"))
-    for line in lines.slice(0, lines.len() - 1):
+    let (body, code) = output.trim_end()
+        .rsplit_once("\n")
+        .ok_or(ToolError.Host("$url: no HTTP status"))?
+    match code:
+        "200" => .Ok(.Some(body))
+        "404" => .Ok(.None)
+        _ => .Err(.Host("$url: HTTP $code"))
+
+fn published!(root: Path, crate: &Crate) -> Result[bool, ToolError] $ Process + Clock + Console:
+    rows := fetched!(root, "https://index.crates.io/${index_path(crate.name)}")?.unwrap_or("")
+    for line in rows.split("\n"):
         if (
             !line.is_empty()
             && decode::[Version](line)
@@ -241,6 +250,28 @@ fn published!(root: Path, crate: &Crate) -> Result[bool, ToolError] $ Process + 
         ):
             return .Ok(true)
     .Ok(false)
+
+@derive(Deserialize)
+struct Entry:
+    repository: string? = .None
+
+@derive(Deserialize)
+struct Answer:
+    crate: Entry
+
+# Why `crate` can't be uploaded, from what crates.io says of its name: another
+# project has the name.
+fn taken(crate: &Crate, answer: string?) -> Result[string?, ToolError]:
+    let .Some(answer) = answer else:
+        return .Ok(.None)
+    there := decode::[Answer](answer).map_err(fn(error): ToolError.Host("$error"))?.crate.repository
+    if there == crate.repository:
+        return .Ok(.None)
+    .Ok(
+        .Some(
+            "crates.io has a crate ${crate.name} of another project (${there.unwrap_or("no repository")}); give ours another package name",
+        ),
+    )
 
 fn install!(
     root: Path,
@@ -468,6 +499,12 @@ pub fn run!(
         .find(fn(crate): crate.name == "hd-lang")
         .ok_or(ToolError.Host("hd-lang is not a publishable crate of the workspace"))?
     println("${crates.len()} crates: ${crates.map(fn(crate): crate.name).join(" ")}")
+    # An upload can't be taken back, so a name that isn't ours ends the run first.
+    for crate in &crates:
+        # cost: one request for each crate that hd publishes.
+        match taken(crate, fetched!(root, "https://crates.io/api/v1/crates/${crate.name}")?)?:
+            .Some(why) => return .Err(.Host(why))
+            .None => pass
     home := work.join("home")
     hd_home := work.join("hd-home")
     cargo_home := work.join("cargo-home")
@@ -636,6 +673,28 @@ tests:
             assert(is_built_of_qbe("vendor/qbe/$file"), file)
         for file in ["vendor/qbe/test/abi8.c", "vendor/qbe/tools/log2.c", "vendor/qbe/doc/il.txt"]:
             assert(!is_built_of_qbe(file), file)
+
+    it("a crate name that another project has on crates.io is an error"):
+        ours := Crate {
+            name: "hd_run",
+            version: "1",
+            repository: .Some("https://github.com/HerringtonDarkholme/hd-lang"),
+            dependencies: [],
+        }
+        assert_equal(taken(&ours, .None).expect("free"), .None)
+        assert_equal(
+            taken(
+                &ours,
+                .Some(
+                    "{\"crate\": {\"name\": \"hd_run\", \"repository\": \"https://github.com/HerringtonDarkholme/hd-lang\"}}",
+                ),
+            )
+                .expect("ours"),
+            .None,
+        )
+        for theirs in ["\"https://github.com/other/project\"", "null"]:
+            why := taken(&ours, .Some("{\"crate\": {\"repository\": $theirs}}")).expect("read")
+            assert(why.unwrap_or("").contains("hd_run of another project"), theirs)
 
     it("a package that crates.io refuses is an error before any upload"):
         assert_equal(too_large("a", LARGEST), .None)

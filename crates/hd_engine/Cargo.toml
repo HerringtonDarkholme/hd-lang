@@ -1,5 +1,6 @@
 [package]
-name = "hd_engine"
+# Another project has the name `hd_engine` on crates.io.
+name = "hd_native_engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,6 +9,9 @@ repository.workspace = true
 # `tools/src/publish_crates.hd` stages `qbe/` and `qbe.files` into the package.
 include = ["/src/**", "/build.rs", "/qbe/**", "/qbe.files"]
 description = "hd's own engine for WebAssembly: a module to machine code with QBE, and the runtime that runs it (hd compiler internals, no stable API; install `hd-lang`)"
+
+[lib]
+name = "hd_engine"
 
 [features]
 testing = []
