@@ -753,8 +753,12 @@ impl Em:
             self.hidden.push(u32(params.len()))
             params.push(address)
         of.results = (*self.classes_of(of.ret)?).clone()
-        # A worker writes a result kept in memory where its caller says.
-        if self.sub == 0 && self.census.gives_there:
+        # A worker writes a result kept in memory where its caller says, and so does
+        # every function over the machine's stack.
+        if (
+            self.sub == 0 && self.census.gives_there
+            || self.link.on(OS_MEMORY) && self.link.cx.is_block(of.ret)
+        ):
             of.there = .Some(u32(params.len()))
             params.push(address)
             of.results = []

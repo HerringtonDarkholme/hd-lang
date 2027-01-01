@@ -963,8 +963,8 @@ pub enum Shaped:
     PackageHandleRelease(module: string)
     Enc(LTy)
     Dec(LTy)
-    PendingCold(results: List[u8])
-    PendingPoll(results: List[u8])
+    PendingCold(results: List[u8], room: u32)
+    PendingPoll(results: List[u8], room: u32)
     Race(part: u8, results: List[u8], counted: Counted, room: u32)
     RaceDrop(results: List[u8], counted: Counted, room: u32)
     All(part: u8, elem: Elem)
@@ -1353,12 +1353,14 @@ impl Coded for Shaped:
             .Dec(x) =>
                 o.w.u8(96)
                 x.put(o)
-            .PendingCold(results) =>
+            .PendingCold(results, room) =>
                 o.w.u8(124)
                 results.put(o)
-            .PendingPoll(results) =>
+                room.put(o)
+            .PendingPoll(results, room) =>
                 o.w.u8(125)
                 results.put(o)
+                room.put(o)
             .Race(part, results, counted, room) =>
                 o.w.u8(135)
                 part.put(o)
@@ -1451,8 +1453,8 @@ fn shaped(kind: u8, i: &mut In) -> Shaped?:
             91 => .PackageHandleRelease(read(i)?)
             95 => .Enc(read(i)?)
             96 => .Dec(read(i)?)
-            124 => .PendingCold(read(i)?)
-            125 => .PendingPoll(read(i)?)
+            124 => .PendingCold(read(i)?, read(i)?)
+            125 => .PendingPoll(read(i)?, read(i)?)
             135 => .Race(read(i)?, read(i)?, read(i)?, read(i)?)
             136 => .RaceDrop(read(i)?, read(i)?, read(i)?)
             137 => .All(read(i)?, read(i)?)

@@ -86,9 +86,18 @@ fn states(l: &mut Lower, why: u32?) -> Result[void, string]:
     .Ok(())
 
 # The types of the values that the body gives, but the frame: one in memory is the
-# reference to it.
+# reference to it, or goes where the caller says ([`there`]).
 fn results(l: &mut Lower) -> Result[List[Ty], string]:
-    if l.is_block(l.result)?: .Ok([l.reference()]) else: l.tys(l.result)
+    if !l.is_block(l.result)?:
+        return l.tys(l.result)
+    .Ok(if l.os_memory: [] else: [l.reference()])
+
+# The last parameter of a function that gives what the body does: where that goes, if
+# the function's caller says it, as `pkg.low.suspend.told` does.
+fn there(l: &mut Lower) -> Result[u32?, string]:
+    if !l.os_memory || !l.is_block(l.result)?:
+        return .Ok(.None)
+    .Ok(.Some(l.param(l.reference())))
 
 # The types that parameter `p` arrives in.
 fn arrives(l: &mut Lower, p: u32) -> Result[List[Ty], string]:
@@ -381,8 +390,15 @@ fn answer(l: &mut Lower, vs: &List[u32]) -> void:
     give(l, &all)
 
 # Runs the body over the frame `at`, whose arguments that holds: its results, and
-# last the frame that it left in, or 0.
-fn run(w: &Beside, l: &mut Lower, at: u32, tys: &List[Ty]) -> Result[List[u32], string]:
+# last the frame that it left in, or 0. They go to `room` if they lie in memory and the
+# caller says where.
+fn run(
+    w: &Beside,
+    l: &mut Lower,
+    at: u32,
+    tys: &List[Ty],
+    room: u32?,
+) -> Result[List[u32], string]:
     let mut args = [at]
     if l.sub != 0:
         args.push(null(l))
@@ -391,6 +407,9 @@ fn run(w: &Beside, l: &mut Lower, at: u32, tys: &List[Ty]) -> Result[List[u32], 
         args.extend(zeros(l, &tys))
     for _ in &w.frame.row:
         args.push(null(l))
+    match room:
+        .Some(to) => args.push(to)
+        .None => pass
     let mut all = tys.clone()
     all.push(l.reference())
     .Ok(l.given(.Part(w.frame.key, .Body), &all, &args))
@@ -400,11 +419,12 @@ pub fn poll(w: &Beside, program: &mut dyn Program) -> Result[Func, string]:
     let mut made = w.lower(program)
     l := &mut made
     at := l.param(l.reference())
+    room := there(l)?
     tys := begin(l, at)?
     if w.ready:
-        complete(w, l, at, &tys)?
+        complete(w, l, at, &tys, room)?
         return made.finish()
-    let mut vs = run(w, l, at, &tys)?
+    let mut vs = run(w, l, at, &tys, room)?
     left := vs.pop().ok_or("a body that gives no frame")?
     mark(l, at, ACTIVE, false)
     done := only_if(l, l.nonzero(left))
@@ -416,7 +436,13 @@ pub fn poll(w: &Beside, program: &mut dyn Program) -> Result[Func, string]:
 
 # Runs a body that completes at once, a plain function of what the frame holds. What
 # it borrows ends here.
-fn complete(w: &Beside, l: &mut Lower, at: u32, tys: &List[Ty]) -> Result[void, string]:
+fn complete(
+    w: &Beside,
+    l: &mut Lower,
+    at: u32,
+    tys: &List[Ty],
+    room: u32?,
+) -> Result[void, string]:
     fr := &w.frame
     ref_ := l.reference()
     # The collector does not enter a frame whose body runs: something that runs inside
@@ -449,8 +475,11 @@ fn complete(w: &Beside, l: &mut Lower, at: u32, tys: &List[Ty]) -> Result[void, 
         given.push(vs)
     for off in &fr.row:
         args.push(load(l, at, ref_, *off))
+    match room:
+        .Some(to) => args.push(to)
+        .None => pass
     let vs = l.given(.Part(fr.key, .Body), tys, &args)
-    if l.is_block(l.result)?:
+    if room.is_none() && l.is_block(l.result)?:
         # The bytes are the body's, which what runs below writes over.
         to := l.slot(l.result)?
         l.write(to, 0, l.result, &vs)?
@@ -491,19 +520,22 @@ pub fn cancel(w: &Beside, program: &mut dyn Program) -> Result[Func, string]:
     ended := only_if(l, goes)
     cold := only_if(l, field(l, at, F_STATE))
     mark(l, at, UNWINDING, true)
-    let mut vs = run(w, l, at, &tys)?
+    block := l.is_block(l.result)?
+    let own: u32? = if block: .Some(l.slot(l.result)?) else: .None
+    room := if l.os_memory: own.map(fn(to): l.referred(to)) else: .None
+    let mut vs = run(w, l, at, &tys, room)?
     left := vs.pop().ok_or("a body that gives no frame")?
     waits := only_if(l, l.is_zero(left))
     mark(l, at, UNWINDING, false)
     t := l.result
     if l.cx().needs_drop(t):
         l.program.because(R_CANCELLED)
-        if l.is_block(l.result)?:
-            to := l.slot(l.result)?
-            l.write(to, 0, l.result, &vs)?
-            count(l, l.result, &.Mem(to, 0), false, false)?
-        else:
-            count(l, l.result, &.Values(vs), false, false)?
+        match own:
+            .Some(to) =>
+                if room.is_none():
+                    l.write(to, 0, l.result, &vs)?
+                count(l, l.result, &.Mem(to, 0), false, false)?
+            .None => count(l, l.result, &.Values(vs), false, false)?
     l.place(waits)
     l.place(cold)
     l.place(ended)
@@ -518,6 +550,7 @@ pub fn held_poll(w: &Beside, program: &mut dyn Program, active: bool) -> Result[
     let mut made = w.lower(program)
     l := &mut made
     at := l.param(l.reference())
+    _ := there(l)?
     tys := results(l)?
     l.f.results = [.I32]
     l.f.results.extend(tys.clone())
@@ -537,6 +570,7 @@ pub fn held_body(w: &Beside, program: &mut dyn Program) -> Result[Func, string]:
         args.extend([for t in &arrives(l, *p)? => l.param(*t)])
     for _ in &w.frame.row:
         args.push(l.param(ref_))
+    _ := there(l)?
     tys := results(l)?
     l.f.results = tys.clone()
     l.f.results.push(ref_)

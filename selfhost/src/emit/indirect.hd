@@ -32,7 +32,8 @@ use pkg.emit.susp.FRAME
 use pkg.emit.sym.{DataAddr, Part as SymPart, Sym}
 use pkg.emit.unit.Func
 use pkg.hash.xxh3.Hash128
-use pkg.low.adapter.in_own_bytes
+use pkg.emit.request.OS_MEMORY
+use pkg.low.adapter.on_to
 use pkg.memory.homes.{GIVEN, IN_ENVIRONMENT, IN_HOME, NAMES_ANOTHER}
 use pkg.memory.ways
 use pkg.tir.body.{PlaceRoot, Proj, READ_IN_PLACE, STORED_IN, is_const}
@@ -588,18 +589,20 @@ pub fn spread(em: &mut Em, r: u32, params: &List[u32], next: usize) -> Result[us
 
 ## Ends the unit of an instance whose worker is written: its own function
 ## calls the worker with a block of its frame for the result, and
-## gives the address of it, which stays whole until another function runs.
+## gives the address of it, which stays whole until another function runs. Over the
+## machine's stack it goes on to the worker, as both write where their caller says.
 pub fn wrap(em: &mut Em) -> Result[void, string]:
     size := memory(em, em.asked.ret)?.size
     worker := Sym.Part(em.key, SymPart.Indirect)
     id := em.code.symbol(worker.clone())
     f := replace(&mut em.code.f, Func { memory64: em.link.cx.wasm64 })
+    through := em.link.on(OS_MEMORY)
     outer := Func {
         name: "${f.name}#leaves",
-        params: f.params.slice(0, f.params.len() - 1),
-        results: [em.code.ptr()],
+        params: if through: f.params.clone() else: f.params.slice(0, f.params.len() - 1),
+        results: if through: [] else: [em.code.ptr()],
         memory64: f.memory64,
     }
     em.code.unit.defines.push((id, f))
-    em.code.f = made(em, outer, fn(b): in_own_bytes(b, worker.clone(), &b.params(), size))
+    em.code.f = made(em, outer, fn(b): on_to(b, worker.clone(), size))
     .Ok(())

@@ -131,6 +131,9 @@ fn shape(em: &mut Em) -> Result[Shape, string]:
         s.providers = of.row.len()
         s.context = of.flags & ROW_PARAMS != 0
         s.gives = em.census.gives_there && !em.susp.on
+    # The bytes of a function on the machine's stack are gone when it returns.
+    if em.link.on(OS_MEMORY):
+        s.gives = true
     if em.susp.on:
         s.plan = em.susp.plan
     .Ok(s)
