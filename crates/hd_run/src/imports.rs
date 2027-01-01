@@ -261,6 +261,10 @@ pub fn sections_of<'a>(
 /// before.
 const CODE_STARTS: &str = "hd.code.starts";
 
+/// The section with how many of C's functions come before the imports
+/// (`selfhost/src/link/write.hd`).
+const C_FUNCTIONS: &str = "hd.c.functions";
+
 /// A section of [`line_sections`]: its id and its body, which is made there
 /// when the module has no such section.
 type LineSection<'a> = (u8, Cow<'a, [u8]>);
@@ -270,7 +274,7 @@ type LineSection<'a> = (u8, Cow<'a, [u8]>);
 ///
 /// cost: a step for each section and each function body.
 pub fn line_sections<'a>(wasm: &'a [u8], named: &[&str]) -> Result<Vec<LineSection<'a>>, String> {
-    let named = [named, &[CODE_STARTS]].concat();
+    let named = [named, &[CODE_STARTS, C_FUNCTIONS]].concat();
     let mut out: Vec<_> = (sections_of(wasm, &[2], &named)?.into_iter())
         .map(|(id, body)| (id, Cow::Borrowed(body)))
         .collect();
@@ -313,7 +317,14 @@ const PROGRAM: &str = "hd.program";
 /// Custom sections that are only needed on a panic trace or profile naming,
 /// never during normal module loading or startup. Placed after startup
 /// sections in native artifacts so startup reads only the first part.
-const COLD_SECTIONS: &[&str] = &[CODE_STARTS, "hd.lines", "hd.positions", "hd.names", "name"];
+const COLD_SECTIONS: &[&str] = &[
+    C_FUNCTIONS,
+    CODE_STARTS,
+    "hd.lines",
+    "hd.positions",
+    "hd.names",
+    "name",
+];
 
 /// The import/export descriptions and custom metadata of `wasm`, split into
 /// `(startup, cold)`. `startup` begins with the Wasm header and holds imports,

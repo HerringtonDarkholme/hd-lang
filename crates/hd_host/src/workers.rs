@@ -365,7 +365,7 @@ pub(crate) fn start_native_thread(
                 network,
             );
             host.workers.spawn = Some(child_spawn);
-            host.workers.rodata = rodata.clone();
+            host.workers.rodata.clone_from(&rodata);
             host.workers.threaded = threaded;
             let run = crate::engine::new_store(&engine, host, epochs)
                 .map_err(|e| format!("{e:?}"))
@@ -433,6 +433,9 @@ pub(crate) fn start_native_thread(
                     std::process::exit(3);
                 }
                 let _ = call(&mut store, 2);
+                // The state word is the fifth of the block
+                // (`thread_start` in `selfhost/src/emit/rt/entry.hd`).
+                let _ = hd_engine::os_notify((block + 4 * size_of::<u64>()) as *const AtomicU32);
             }
         });
     started.is_ok() && rx.recv() == Ok(true)
@@ -475,10 +478,7 @@ pub unsafe fn watch_native(address: usize, seen: u32) -> std::io::Result<Suspens
             loop {
                 #[cfg(feature = "testing")]
                 WATCH_NOTIFIES.fetch_add(1, SeqCst);
-                // SAFETY: caller's contract — `address` is a live, 4-byte-aligned
-                // `AtomicU32` until abort returns, and `left` keeps abort blocked
-                // until the waiter exits.
-                let _ = unsafe { hd_engine::os_notify(address as *const AtomicU32, u32::MAX) };
+                let _ = hd_engine::os_notify(address as *const AtomicU32);
                 let wait = left.recv_timeout(std::time::Duration::from_millis(1));
                 if !matches!(wait, Err(RecvTimeoutError::Timeout)) {
                     break;
@@ -492,7 +492,7 @@ pub unsafe fn watch_native(address: usize, seen: u32) -> std::io::Result<Suspens
         if !stop.load(SeqCst) {
             // SAFETY: caller's contract — `address` stays live until `inside`
             // drops after `os_wait_u32` returns.
-            let _ = unsafe { hd_engine::os_wait_u32(address as *const AtomicU32, seen, None) };
+            let _ = unsafe { hd_engine::os_wait_u32(address as *const AtomicU32, seen) };
         }
         done.complete(Ok(()));
         drop(inside);

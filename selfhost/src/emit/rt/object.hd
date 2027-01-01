@@ -87,13 +87,6 @@ pub fn alloc(p: &Program) -> Unit:
     more := b.with(.Add, size, 7)
     n := b.with(.And, more, ONES - 7)
     b.stop_if(b.pair(.LessU, n, size), "heap-exhausted: an allocation does not fit the heap")
-    if p.os_memory:
-        mapped := b.with(.And, b.with(.Add, n, 0xFFFF), ONES - 0xFFFF)
-        b.stop_if(b.pair(.LessU, mapped, n), "heap-exhausted: an allocation does not fit the heap")
-        given := b.f.add(.OsAlloc, .Some(.I64), &[mapped, b.f.number(.I64, 0x10000)])
-        b.stop_if(b.is_zero(given), "heap-exhausted: an allocation does not fit the heap")
-        b.give(&[given])
-        return b.finish()
     at := b.starts(b.global(.HeapTop, word))
     # It fits when n <= HeapEnd - at.
     end := b.global(.HeapEnd, word)

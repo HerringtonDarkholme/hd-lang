@@ -50,14 +50,12 @@ use std.rt.memory.{
     atomic_load_u32,
     atomic_load_u64,
     atomic_load_usize,
-    atomic_notify,
     atomic_store_u32,
     atomic_store_u64,
     atomic_store_usize,
     atomic_sub_u32,
     atomic_swap_u32,
     atomic_swap_usize,
-    atomic_wait_u32,
     fill,
     grow,
     is_os_memory,
@@ -66,10 +64,6 @@ use std.rt.memory.{
     load_u64,
     load_u8,
     load_usize,
-    os_alloc,
-    os_free,
-    os_notify,
-    os_wait_u32,
     pages,
     store_u16,
     store_u32,
@@ -78,6 +72,7 @@ use std.rt.memory.{
     store_usize,
     word,
 }
+use std.rt.sys.{atomic_notify, atomic_wait_u32, os_alloc, os_free, os_notify, os_wait_u32}
 
 # Segment and page geometry.
 PAGE := 65536
@@ -312,7 +307,7 @@ pub fn default_os_free(ptr: usize, bytes: usize) -> void:
         fb_seg_free = ptr
 
 ## Default `os_wait_u32`: calls the OS intrinsic on native OS memory, or falls
-## back to `std.rt.memory.atomic_wait_u32`.
+## back to `std.rt.sys.atomic_wait_u32`.
 pub fn default_os_wait_u32(addr: usize, expected: u32, timeout_ns: i64) -> u32:
     if is_os_memory():
         return os_wait_u32(addr, expected, timeout_ns)
@@ -321,7 +316,7 @@ pub fn default_os_wait_u32(addr: usize, expected: u32, timeout_ns: i64) -> u32:
     atomic_wait_u32(addr, expected, timeout_ns)
 
 ## Default `os_notify`: calls the OS intrinsic on native OS memory, or falls back
-## to `std.rt.memory.atomic_notify`.
+## to `std.rt.sys.atomic_notify`.
 pub fn default_os_notify(addr: usize, count: u32) -> u32:
     if is_os_memory():
         return os_notify(addr, count)

@@ -47,6 +47,7 @@ pub use std.rt.hash.{FoldHasher, hash_key}
 pub use std.rt.memory.{
     AsSpan,
     Buffer,
+    Kept,
     Ptr,
     Run,
     address_of,
@@ -63,7 +64,6 @@ pub use std.rt.memory.{
     atomic_load_u32,
     atomic_load_u64,
     atomic_load_usize,
-    atomic_notify,
     atomic_or_u32,
     atomic_or_u64,
     atomic_store_u32,
@@ -75,7 +75,6 @@ pub use std.rt.memory.{
     atomic_swap_u32,
     atomic_swap_u64,
     atomic_swap_usize,
-    atomic_wait_u32,
     atomic_xor_u32,
     atomic_xor_u64,
     copy,
@@ -83,6 +82,7 @@ pub use std.rt.memory.{
     fill,
     free_room,
     is_copy,
+    kept,
     load_u16,
     load_u32,
     load_u64,
@@ -104,6 +104,7 @@ pub use std.rt.memory.{
     string_bytes,
     word,
 }
+pub use std.rt.sys.{atomic_notify, atomic_wait_u32}
 pub use std.rt.thread.{
     abandon,
     held_locks_add,
@@ -117,6 +118,7 @@ pub use std.rt.thread.{
     take,
     wait,
 }
+pub use std.rt.sys.{host_scope, process_id, running_time, wall_time}
 pub use std.rt.wait.{WaitCell, idle_hook, wait_cell, wait_signal}
 # The inline and cold decorators, which std.meta re-exports.
 pub use std.rt.hint.{InlineHint, inline, Cold, cold}
@@ -125,7 +127,7 @@ pub use std.rt.hint.{InlineHint, inline, Cold, cold}
 # `wait` name the modules; the functions above keep those names for every
 # other `use std.rt.{...}`. The browser build drops the checked runtime's
 # files, and with them the line that names them (crates/hd_driver/build.rs).
-pub use std.rt.{alloc, bytes, cycle, hash, memory, os_alloc, scan, text, thread, wait}
+pub use std.rt.{alloc, bytes, cycle, file, hash, memory, os_alloc, scan, sys, text, thread, wait}
 pub use std.rt.{checked, checked_report} # not in the browser build
 
 ## The standard library's final-release hook. Release glue calls `drop` before releasing the value's fields.

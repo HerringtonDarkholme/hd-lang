@@ -1,0 +1,11 @@
+# Says on standard error what each write to standard output gives.
+use std.console.Console
+use std.format.debug
+use std.io.Write
+
+pub fn main!() -> void $ Console:
+    c := $.use(Console)
+    a := c.write_sync("x\n")
+    b := c.write_sync("")
+    d := c.stdout().write!("y".to_utf8())
+    c.write_error_sync("${debug(a)} ${debug(b)} ${debug(d)}\n").unwrap()

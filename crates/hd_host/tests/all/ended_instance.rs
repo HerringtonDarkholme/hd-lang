@@ -91,6 +91,7 @@ fn retained_instance_stops_socket_owner(trap: bool) {
         out: Box::new(output.clone()),
         err: Box::new(errors.clone()),
         input: None,
+        process: false,
     };
     let mut instance: Box<dyn Instance> =
         Box::new(engine.instantiate_with(&module, &setup, io).unwrap());

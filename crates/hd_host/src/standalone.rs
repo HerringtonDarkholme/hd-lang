@@ -864,6 +864,7 @@ pub unsafe fn format_panic_frames(
         out: Box::new(std::io::sink()),
         err: Box::new(std::io::sink()),
         input: None,
+        process: false,
     };
     let mut inst = engine
         .instantiate_bound(&module, &setup, io, bindings, crate::Network::NONE)
