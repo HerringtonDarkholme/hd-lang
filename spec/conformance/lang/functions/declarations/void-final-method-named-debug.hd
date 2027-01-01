@@ -1,4 +1,4 @@
-# test: a void function rejects a final call to a user method named debug that returns i32
+# test: a void function drops the value of a final call to a user method named debug
 struct Logger: pass
 
 impl Logger:
@@ -6,7 +6,7 @@ impl Logger:
         value
 
 fn user_call() -> void:
-    Logger {}.debug(+1) # diagnostic: type-mismatch
+    Logger {}.debug(+1)
 
 pub fn main() -> void:
     pass

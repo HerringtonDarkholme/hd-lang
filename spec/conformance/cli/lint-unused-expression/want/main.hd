@@ -3,5 +3,9 @@ fn poly(z: f64) -> f64:
     + 5.0
     t
 
+fn note(z: f64) -> void:
+    poly(z)
+    z * 2.0
+
 pub fn main() -> void $ Console:
     println("${poly(1.0)}")

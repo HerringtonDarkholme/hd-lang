@@ -279,9 +279,8 @@ fn leaves(ck: &Ck, s: usize) -> bool:
     )
 
 ## Notes the expression `e` of a statement, which gives `v` of type `t` that
-## nothing takes. Its instructions start at `from`, and `last` says whether it
-## ends a function that gives nothing.
-pub fn note_discarded(ck: &Ck, e: usize, last: bool, v: (u32, u32), from: usize) -> void:
+## nothing takes. Its instructions start at `from`.
+pub fn note_discarded(ck: &Ck, e: usize, v: (u32, u32), from: usize) -> void:
     if !ck.m.notes.on:
         return
     let (r, t) = v
@@ -306,7 +305,7 @@ pub fn note_discarded(ck: &Ck, e: usize, last: bool, v: (u32, u32), from: usize)
     x.dropped.push(
         Dropped {
             ty: t,
-            valued: !last && t != VOID,
+            valued: t != VOID,
             from,
             to: ck.b.body.len(),
             closes: r != 0xFFFFFFFF && r == ck.closing,
@@ -880,8 +879,8 @@ tests:
                     "fn f(a: i32) -> i32:\n    a + 1\n    -a\n    a / 2\n    g(a)\n    (a, 1)\n    a\nfn g(a: i32) -> i32:\n    pass\n    a\n",
                     ["2 `a + 1` free", "3 `-a` free", "4 `a / 2` free", "6 `(a, 1)` free"],
                 ),
-                # The last of a function that gives nothing is not dropped.
-                ("fn f(a: i32) -> void:\n    a\n", []),
+                # A function that gives nothing drops its last one too.
+                ("fn f(a: i32) -> void:\n    a\n", ["2 `a` free"]),
                 (
                     "fn f(a: i32) -> i32:\n    g := fn() -> i32:\n        a == 1\n        2\n    g()\n",
                     ["3 `a == 1` free"],

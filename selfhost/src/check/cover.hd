@@ -161,17 +161,20 @@ pub fn check_let(
     .Ok(())
 
 ## Reports the pattern `first` of a `for`, at the node `pat`, that may fail
-## (`flow.for.pattern.irrefutable`).
+## (`flow.for.pattern.irrefutable`), and that of a closure's parameter every
+## argument (`fn.closure.param-pattern.irrefutable`); `says` is the message of one
+## that does not.
 pub fn check_for(
     ck: &mut Ck,
     patterns: &List[Pattern],
     first: u32,
     pat: usize,
+    says: string,
 ) -> Result[void, Declined]:
     let .Some(may_fail) = refutable(ck, patterns, first)? else:
         return .Err(PAST_FUEL)
     if may_fail:
-        report(ck, "refutable-let-pattern", pat, "a `for` pattern must match every item")
+        report(ck, "refutable-let-pattern", pat, says)
     .Ok(())
 
 # Whether some value does not match the pattern `p`.

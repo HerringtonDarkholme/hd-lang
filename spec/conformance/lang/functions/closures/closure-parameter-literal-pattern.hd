@@ -1,0 +1,7 @@
+# test: a literal is a pattern that does not match every argument, in a closure parameter too
+# Spec 07 Patterns In Closure Parameters: fn.closure.param-pattern.irrefutable.
+fn on(value: i32, f: fn(i32) -> i32) -> i32:
+    f(value)
+
+fn first() -> i32:
+    on(1, fn(1): 2) # diagnostic: refutable-let-pattern

@@ -185,6 +185,12 @@ lang/traits/dynamic-trait-values/supertrait-calls-a-generic-supertrait-takes-the
 lang/traits/dynamic-trait-values/supertrait-calls-a-two-level-chain-reaches-the-grandparent-method.hd	runtime	accept	lang/09-traits.md#r-trait.dyn.supertrait-methods
 lang/traits/dynamic-trait-values/supertrait-calls-to-string-on-a-dyn-error-reads-the-display-vtable.hd	runtime	accept	lang/09-traits.md#r-trait.dyn.supertrait-methods
 std/time/clock/suspending-closures-a-closure-awaited-once-keeps-its-capture-across-a-wait.hd	runtime	accept	std/time.md#r-std-time.clock.sleep
+lang/functions/closures/closure-parameter-patterns.hd	runtime	accept	lang/07-functions.md#r-fn.closure.param-pattern
+lang/functions/closures/closure-parameter-refutable-pattern.hd	type	reject	lang/07-functions.md#r-fn.closure.param-pattern.irrefutable
+lang/functions/closures/closure-parameter-literal-pattern.hd	type	reject	lang/07-functions.md#r-fn.closure.param-pattern.irrefutable
+lang/functions/closures/closure-parameter-pattern-repeats-a-parameter.hd	type	reject	lang/07-functions.md#r-fn.closure.param-pattern.unique
+lang/functions/closures/closure-parameter-pattern-with-mut.hd	parse	reject	lang/02-grammar.md#r-grammar.closure.param-pattern
+lang/functions/closures/function-parameter-pattern.hd	parse	reject	lang/02-grammar.md#functions
 lang/functions/closures/suspending-closures-a-closure-that-only-creates-another-still-captures-for-it.hd	runtime	accept	lang/07-functions.md#r-fn.capture.locals
 std/time/clock/suspending-closures-a-defer-in-a-closure-runs-when-its-body-completes.hd	runtime	accept	std/time.md#r-std-time.clock.sleep
 std/time/clock/suspending-closures-a-shared-capture-is-written-on-both-sides-of-a-wait.hd	runtime	accept	std/time.md#r-std-time.clock.sleep
@@ -555,9 +561,9 @@ lang/types/variance/variance-unrelated-trait-values-in-a-list-are-a-type-mismatc
 lang/data/enum-declarations/variant-constructors-a-qualified-variant-with-a-payload-is-not-a-function-value.hd	type	reject	lang/08-data-and-enums.md#variant-constructors-as-function-values
 lang/data/enum-declarations/variant-constructors-a-generic-variant-value-without-an-expected-type-cannot-be-inferred.hd	type	reject	lang/08-data-and-enums.md#variant-constructors-as-function-values
 lang/data/enum-declarations/variant-value-the-contextual-shorthand-is-never-a-function-value.hd	type	reject	lang/08-data-and-enums.md#variant-constructors-as-function-values
-lang/functions/declarations/void-final-method-named-debug-is-not-prelude-debug.hd	type	reject	lang/07-functions.md#r-fn.body.void-final
-lang/control-flow/blocks-and-completion/void-final-a-literal-tail-in-a-void-function-is-one-error.hd	type	reject	lang/07-functions.md#r-fn.body.void-final
-lang/control-flow/blocks-and-completion/void-final-a-call-tail-in-a-void-function-is-one-error.hd	type	reject	lang/07-functions.md#r-fn.body.void-final
+lang/functions/declarations/void-final-method-named-debug.hd	type	accept	lang/07-functions.md#r-fn.body.void-drops
+lang/control-flow/blocks-and-completion/void-final-a-void-function-may-end-in-a-literal.hd	type	accept	lang/07-functions.md#r-fn.body.void-drops
+lang/control-flow/blocks-and-completion/void-final-a-void-function-may-end-in-a-call.hd	type	accept	lang/07-functions.md#r-fn.body.void-drops
 lang/types/primitive-types/void-unit-the-unit-value-is-no-other-type.hd	type	reject	lang/04-type-system.md#r-types.void
 lang/traits/method-resolution/waiting-impl-a-call-left-between-instantiations-is-ambiguous.hd	type	reject	lang/09-traits.md#method-resolution
 lang/traits/method-resolution/method-resolution-a-method-on-a-tuple-with-no-matching-impl-is-one-error.hd	type	reject	lang/09-traits.md#r-trait.bound.unsatisfied
@@ -1922,6 +1928,9 @@ lang/requirements/requirement-rows/omitted-requirement-clauses/inferred-rows-a-g
 lang/requirements/requirement-rows/omitted-requirement-clauses/inferred-rows-a-written-row-in-a-recursive-group-is-checked-after-the-solve.hd	type	reject	lang/11-requirements-and-suspension.md#r-req.row.omitted.written
 lang/requirements/requirement-rows/omitted-requirement-clauses/inferred-rows-a-generic-key-with-another-type-argument-is-missing.hd	type	reject	lang/11-requirements-and-suspension.md#r-req.row.omitted.inferred-private
 lang/requirements/requirement-rows/omitted-requirement-clauses/inferred-rows-a-mutually-recursive-private-function-needs-the-key-its-partner-provides.hd	type	reject	lang/11-requirements-and-suspension.md#r-req.row.omitted.cycle
+lang/functions/declarations/void-body-drops-its-last-value.hd	runtime	accept	lang/07-functions.md#r-fn.body.void-drops
+lang/functions/declarations/void-body-ends-in-a-must-use-value.hd	type	reject	lang/06-control-flow.md#r-flow.must-use.void-body
+lang/functions/declarations/void-function-returns-a-value.hd	type	reject	lang/06-control-flow.md#r-flow.return.type
 lang/functions/declarations/private-function-inferred-void.hd	type	accept	lang/07-functions.md#declarations
 lang/functions/declarations/mutual-recursion-one-annotated.hd	type	accept	lang/07-functions.md#declarations
 lang/requirements/requirement-rows/inferred-row-through-private-callers.hd	type	accept	lang/11-requirements-and-suspension.md#requirement-rows

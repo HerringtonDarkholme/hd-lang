@@ -1,0 +1,7 @@
+# test: a closure parameter's pattern must match every argument
+# Spec 07 Patterns In Closure Parameters: fn.closure.param-pattern.irrefutable.
+fn on(value: i32?, f: fn(i32?) -> i32) -> i32:
+    f(value)
+
+fn first() -> i32:
+    on(.Some(1), fn(.Some(x)): x) # diagnostic: refutable-let-pattern

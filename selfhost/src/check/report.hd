@@ -744,20 +744,6 @@ pub fn no_value(ck: &mut Ck, want: u32, n: usize) -> Result[void, Declined]:
     report(ck, "type-mismatch", n, "in result: expected ${shown(ck, to)}, found void")
     .Ok(())
 
-## The last expression `n` of a `void` function has the value `v` of the type
-## `t` (`fn.body.void-final`). That of std's `debug` is one to discard.
-pub fn void_final(ck: &mut Ck, v: u32, t: u32, n: usize) -> Result[void, Declined]:
-    # An error in it may be why its type is not known.
-    if spoiled(ck, t) || (is_unknown(ck, t) && told_within(ck, n)):
-        return .Ok(())
-    if !is_const(v) && ck.b.body.tags[usize(v)] == CALL:
-        match ck.b.body.callee(usize(v)):
-            .Some(.Item(def, _)) if def == ck.names.item("std.format", "debug") => return .Ok(())
-            _ => pass
-    found := told_type(ck, t, n)?
-    report(ck, "type-mismatch", n, "in result: expected void, found ${shown(ck, found)}")
-    .Ok(())
-
 ## `?` at `n` on a value of the type `t` in a function whose result is `ret`,
 ## which do not go together (`expr.try`). An open `ret` is a result that is
 ## not inferred yet.
@@ -1569,12 +1555,11 @@ fn closure(c: bool) -> void:
             assert_equal(said.split_once(" ").map(fn(p): p._1).unwrap_or(said), error, reason=body)
 
     it("shows two types of one name by their rows or paths"):
-        source := "struct P[T]:\n    x: T\n\ntrait A:\n    fn a(&self) -> i32\n\nfn g() -> void \$ A: pass\n\nfn k() -> void: pass\n\nfn h(c: bool, x: P[fn() -> void \$ A], y: P[fn() -> void]) -> void:\n    _x := if c: x else: y\n\nfn f(c: bool) -> i32:\n    let x: i32 = if c: 1\n    x\n\nfn v() -> void: 42\n"
+        source := "struct P[T]:\n    x: T\n\ntrait A:\n    fn a(&self) -> i32\n\nfn g() -> void \$ A: pass\n\nfn k() -> void: pass\n\nfn h(c: bool, x: P[fn() -> void \$ A], y: P[fn() -> void]) -> void:\n    _x := if c: x else: y\n\nfn f(c: bool) -> i32:\n    let x: i32 = if c: 1\n    x\n"
         assert_equal(
             errors(source),
             """12 no-common-type: in result: P[fn() -> () \$ A] and P[fn() -> ()] have no common type; write the type you mean, as in `let x: T = ...`
-15 type-mismatch: an `if` used as a value needs an `else`, for the value when the condition is false
-18 type-mismatch: in result: expected void, found an integer literal""",
+15 type-mismatch: an `if` used as a value needs an `else`, for the value when the condition is false""",
         )
 
     it("reports the operands of an operator"):

@@ -1,0 +1,45 @@
+# test: a closure parameter may be a pattern, which takes its argument apart
+# Spec 07 Patterns In Closure Parameters: fn.closure.param-pattern, fn.closure.param-pattern.one.
+struct Point:
+    x: i32
+    y: i32
+
+struct Name:
+    text: string
+    at: (i32, string)
+
+fn with_pair(f: fn((i32, i32), i32) -> i32) -> i32:
+    f((1, 2), 10)
+
+fn on[T, R](value: T, f: fn(T) -> R) -> R:
+    f(value)
+
+tests:
+    use std.testing.assert_equal
+
+    it("takes a tuple, a struct and a nested pattern"):
+        assert_equal(with_pair(fn((a, b), c): a + b * c), 21)
+        assert_equal(on(Point { x: 3, y: 4 }, fn(Point { x, y }): x * y), 12)
+        assert_equal(
+            on(Name { text: "a", at: (1, "b") }, fn(Name { text, at: (_, b) }): text + b),
+            "ab",
+        )
+
+    it("ignores an argument"):
+        assert_equal(with_pair(fn(_, c): c), 10)
+        assert_equal(on((), fn(()): 5), 5)
+
+    it("takes a written type after the pattern"):
+        less := fn((a, b): (i32, i32)) -> i32: a - b
+        assert_equal(less((5, 2)), 3)
+
+    it("binds references where the argument is one"):
+        pair := ("one", 2)
+        name := on(&pair, fn((text, n)): "$text $n")
+        assert_equal(name, "one 2")
+
+    it("may be captured by a closure in the body"):
+        add := on((1, 2), fn((a, b)):
+            fn() -> i32: a + b
+        )
+        assert_equal(add(), 3)

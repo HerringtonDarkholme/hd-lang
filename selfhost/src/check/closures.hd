@@ -11,6 +11,7 @@ use std.collections.Set
 use std.mem.replace
 use pkg.check.noted.note_param
 use pkg.check.args.{Formals, arguments}
+use pkg.check.binding.parameter_pattern
 use pkg.check.body.{Ck, Declined, Member, Spot, Value}
 use pkg.check.crossing.{close_literal, value_call}
 use pkg.check.callable.apply_call
@@ -44,7 +45,7 @@ use pkg.check.suspend.{await_cold, awaits, cold}
 use pkg.check.writable.{no_callee_place, place_writable}
 use pkg.resolve.item.{FnSig, Generic, Item, STATIC_LIFETIME}
 use pkg.resolve.lower.{row_of, ty as lower_ty}
-use pkg.resolve.src.is_type
+use pkg.resolve.src.{is_pattern, is_type}
 use pkg.resolve.state.{FN_PARAMS, Lower, Unit}
 use pkg.syntax.kind.{
     BLOCK,
@@ -308,6 +309,8 @@ pub fn closure_value(
     let mut locals: List[u32] = []
     let mut types: List[u32] = []
     let mut lifetimes: List[u16] = []
+    # Each parameter that is a pattern: that, and its local.
+    let mut patterns: List[(usize, u32)] = []
     let slots: usize = 0
     records := ck.src.kind(n) == CLOSURE_EXPR && p.upto.is_none() && p.generic.is_none()
     around_params := ck.scopes.len() - 1
@@ -334,6 +337,7 @@ pub fn closure_value(
                     (&formals, spoilt),
                     &mut locals,
                     &mut types,
+                    &mut patterns,
                 )?
                 if !written.is_empty():
                     lifetimes.extend(List::filled(slots - lifetimes.len(), 0u16))
@@ -430,6 +434,9 @@ pub fn closure_value(
     entry := ck.paths.here()
     ck.suspends.push(suspends)
     open := ck.b.open_block()
+    for (pat, l) in &patterns:
+        t := ck.b.body.local_ty[usize(l)]
+        parameter_pattern(ck, pat, l, t)?
     let tail: u32? = .None
     if ck.src.kind(p.body) == BLOCK:
         let (value, _) = ck.block_value(p.body, .Some(ret))?
@@ -617,12 +624,17 @@ fn parameter(
     expected: (&List[u32], bool),
     locals: &mut List[u32],
     types: &mut List[u32],
+    patterns: &mut List[(usize, u32)],
 ) -> Result[List[u16], Declined]:
     let (seen, records) = how
     let (formals, spoilt) = expected
     let t = NONE
     let mut written: List[u16] = []
+    let pattern: usize? = .None
     for c in ck.src.each(p):
+        if is_pattern(ck.src.kind(c)):
+            pattern = .Some(c)
+            continue
         if ck.src.kind(c) == DEFAULT_VALUE && t != NONE:
             continue
         if !is_type(ck.src.kind(c)) || t != NONE:
@@ -656,6 +668,14 @@ fn parameter(
             t = POISON
         else:
             t = formals[locals.len()]
+    for pat in pattern:
+        # No source name is `\$argument`, which the pattern takes apart before
+        # the body.
+        l := ck.b.local(t, ck.names.sym("\$argument"), L_PARAM, ck.syn(p))
+        patterns.push((pat, l))
+        locals.push(l)
+        types.push(t)
+        return .Ok(written)
     let .Some(at) = ck.src.name(p) else:
         return .Err(no_receiver(ck, p))
     name := ck.sym(at)

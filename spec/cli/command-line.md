@@ -1013,17 +1013,18 @@ hd lint --all --allow unused-local-binding
 39. r[cli.lint.nested-step] A call by name of a step function ([`annot.step.recognized`](../lang/14-annotations.md#r-annot.step.recognized)) or of `step_do!`, written in a step's own body, produces `nested-step`. A step's own body is a step function's body or the body argument of a `step_do!` call, closures written in it included. A call through a function value is left to the run-time check of [`std-durable.step-do.nested`](../std/durable.md#r-std-durable.step-do.nested). The finding has no fix-it. Warning: `nested-step`.
 40. r[cli.lint.unused-expression] A non-final expression statement of non-`void` type with no effect, including arithmetic, a literal, a name or a field read, produces `unused-expression`. Warning: `unused-expression`.
 41. r[cli.lint.unused-expression.effects] Calls, including nested calls and overloaded operators, count as having effects for this lint.
-42. r[cli.lint.unused-expression.exclusions] Assignments, `!` waits, explicit `_ :=` discards and final suite values produce no `unused-expression`.
-43. r[cli.lint.unused-expression.hint] The `unused-expression` message recommends wrapping a continued expression in parentheses.
-44. r[cli.lint.deprecated] A name that source writes for a `@deprecated` item ([`annot.lifecycle.targets`](../lang/14-annotations.md#r-annot.lifecycle.targets)) produces `deprecated`. The name may stand in a header or a body: in a type, a trait, a call, a value, or a constructor. Warning: `deprecated`.
-45. r[cli.lint.deprecated.members] A `@deprecated` method, field, variant or variant payload field produces `deprecated` where source names it. That is a call, a function reference, a field read or write, a literal's field, a variant, a named payload argument, or a pattern.
-46. r[cli.lint.deprecated.message] The `deprecated` message names the item, and a member after its type or trait, as `Tool.label`. It ends with the mark's message when the mark has one.
-47. r[cli.lint.deprecated.alias] The name of a `@deprecated` transparent alias produces `deprecated`, and the name of its target type produces none ([`annot.lifecycle.alias`](../lang/14-annotations.md#r-annot.lifecycle.alias)).
-48. r[cli.lint.deprecated.own] A name written inside the marked item itself produces no `deprecated`: in its header, in its body, or in a default it declares.
-49. r[cli.lint.deprecated.import] A name in a `use` declaration produces no `deprecated`.
-50. r[cli.lint.deprecated.experimental] An `@experimental` mark produces no finding.
-51. r[cli.lint.deprecated.site-allow] A site suppression of `deprecated` covers the names written directly in its statement, as [`cli.lint.site-allow`](#r-cli.lint.site-allow) covers calls.
-52. r[cli.lint.deprecated.module] A qualified name that writes the name of a module marked `@deprecated` ([`annot.lifecycle.module`](../lang/14-annotations.md#r-annot.lifecycle.module)) produces `deprecated` at that name, with the module's message. A `use` line naming the module, and an item imported from it and written bare, produce none.
+42. r[cli.lint.unused-expression.void-body] The final expression of a function whose result type is `void` counts as a non-final one, since its value is dropped.
+43. r[cli.lint.unused-expression.exclusions] Assignments, `!` waits, explicit `_ :=` discards and final suite values produce no `unused-expression`.
+44. r[cli.lint.unused-expression.hint] The `unused-expression` message recommends wrapping a continued expression in parentheses.
+45. r[cli.lint.deprecated] A name that source writes for a `@deprecated` item ([`annot.lifecycle.targets`](../lang/14-annotations.md#r-annot.lifecycle.targets)) produces `deprecated`. The name may stand in a header or a body: in a type, a trait, a call, a value, or a constructor. Warning: `deprecated`.
+46. r[cli.lint.deprecated.members] A `@deprecated` method, field, variant or variant payload field produces `deprecated` where source names it. That is a call, a function reference, a field read or write, a literal's field, a variant, a named payload argument, or a pattern.
+47. r[cli.lint.deprecated.message] The `deprecated` message names the item, and a member after its type or trait, as `Tool.label`. It ends with the mark's message when the mark has one.
+48. r[cli.lint.deprecated.alias] The name of a `@deprecated` transparent alias produces `deprecated`, and the name of its target type produces none ([`annot.lifecycle.alias`](../lang/14-annotations.md#r-annot.lifecycle.alias)).
+49. r[cli.lint.deprecated.own] A name written inside the marked item itself produces no `deprecated`: in its header, in its body, or in a default it declares.
+50. r[cli.lint.deprecated.import] A name in a `use` declaration produces no `deprecated`.
+51. r[cli.lint.deprecated.experimental] An `@experimental` mark produces no finding.
+52. r[cli.lint.deprecated.site-allow] A site suppression of `deprecated` covers the names written directly in its statement, as [`cli.lint.site-allow`](#r-cli.lint.site-allow) covers calls.
+53. r[cli.lint.deprecated.module] A qualified name that writes the name of a module marked `@deprecated` ([`annot.lifecycle.module`](../lang/14-annotations.md#r-annot.lifecycle.module)) produces `deprecated` at that name, with the module's message. A `use` line naming the module, and an item imported from it and written bare, produce none.
 
 | Level | Effect |
 | --- | --- |

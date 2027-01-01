@@ -209,7 +209,6 @@ use pkg.check.report.{
     no_propagation,
     no_target,
     no_value,
-    void_final,
     callable,
     report,
     spoiled,
@@ -3103,7 +3102,7 @@ impl Ck:
                         ty = t
                 continue
             opened := self.nesting()
-            out := self.stmt(s, last && !valued && self.fn_body == block)
+            out := self.stmt(s)
             kind := self.src.kind(s)
             # The names that a declaration would have made are unknown.
             declares := kind == LET_STMT || kind == USING_STMT || kind == FN_DECL
@@ -3133,11 +3132,11 @@ impl Ck:
 
     # The statement `s`, whose type is `never` when it cannot complete. What
     # its functions' names left open is decided at its end.
-    pub fn stmt(&mut self, s: usize, void_tail: bool) -> Result[u32, Declined]:
+    pub fn stmt(&mut self, s: usize) -> Result[u32, Declined]:
         names := self.opens.names.len()
         before := self.m.reports.len()
         owed := self.owed.len()
-        out := self.stmt_node(s, void_tail)
+        out := self.stmt_node(s)
         match &out:
             # What declined the statement may be what decides them.
             .Err(why) if why != REPORTED => pass
@@ -3145,7 +3144,7 @@ impl Ck:
             _ => settle_names(self, names, owed, before)
         out
 
-    fn stmt_node(&mut self, s: usize, void_tail: bool) -> Result[u32, Declined]:
+    fn stmt_node(&mut self, s: usize) -> Result[u32, Declined]:
         self.stmt_at = s
         kind := self.src.kind(s)
         if kind == EXPR_STMT:
@@ -3160,7 +3159,7 @@ impl Ck:
             let (v, t0) = self.expr(e, .Some(VOID))?
             self.direct = around
             t := self.shallow(t0)
-            note_discarded(self, e, void_tail, (v, t), from)
+            note_discarded(self, e, (v, t), from)
             if v != NONE && v == self.closing:
                 register(self, v, t, e)?
                 return .Ok(VOID)
@@ -3170,8 +3169,6 @@ impl Ck:
             if self.discards(t):
                 discarded(self, t, .None, e)
                 return .Ok(VOID)
-            if void_tail && t != VOID && t != NEVER:
-                void_final(self, v, t, e)?
             return .Ok(if t == NEVER: NEVER else: VOID)
         kids := self.parts(s)
         if kind == FN_DECL:

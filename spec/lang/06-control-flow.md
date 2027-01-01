@@ -51,7 +51,8 @@ fn demo(flag: bool) -> i32:
    - a module's top-level script.
 6. r[flow.must-use.handled] Such a value must be propagated with `?`, inspected by `match`, returned, stored for later use, or explicitly discarded with `_ := expression` or `let _ = expression`.
 7. r[flow.must-use.underscore] The `_` spelling does not bind a local name.
-8. r[flow.must-use.auto-closing] A statement call of an `@auto_closing` function registers its result by [`flow.auto-closing.statement`](#r-flow.auto-closing.statement), so it discards nothing.
+8. r[flow.must-use.void-body] The final expression of a function whose result type is `void` is discarded as well.
+9. r[flow.must-use.auto-closing] A statement call of an `@auto_closing` function registers its result by [`flow.auto-closing.statement`](#r-flow.auto-closing.statement), so it discards nothing.
 
 ```text mixed lang/control-flow/blocks-and-completion/discarded-result.hd
 struct SaveError:
@@ -1058,7 +1059,7 @@ names are visible.
 4. r[flow.return.outside] `return` outside a named function or closure is a compile-time error. Error: `return-outside-function`.
 5. r[flow.return.script-only] A module script is not an implicit return target.
 6. r[flow.return.fallthrough] Falling through a function body evaluates its final expression as the return value.
-7. r[flow.return.void-fallthrough] A function declared `-> void` may fall through after a statement whose result is `void`.
+7. r[flow.return.void-drops] A function whose result type is `void` may fall through after any statement, and drops the value of a final expression by [`fn.body.void-drops`](07-functions.md#r-fn.body.void-drops).
 8. r[flow.return.callback] Inside a trailing callback block, `return` completes the generated callback, not the function containing the call.
 9. r[flow.return.non-local] hd-lang has no non-local return from a closure.
 

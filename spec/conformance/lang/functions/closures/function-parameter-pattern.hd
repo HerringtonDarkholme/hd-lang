@@ -1,0 +1,4 @@
+# test: a named function's parameter is a name, never a pattern
+# Spec 02 Functions: grammar.closure.param-pattern is for closures alone.
+fn add((a, b): (i32, i32)) -> i32: # diagnostic: syntax-error
+    a + b

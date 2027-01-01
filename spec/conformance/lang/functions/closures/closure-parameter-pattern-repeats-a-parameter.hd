@@ -1,0 +1,7 @@
+# test: a name in a closure parameter's pattern may not be another parameter's name
+# Spec 07 Patterns In Closure Parameters: fn.closure.param-pattern.unique.
+fn with_pair(f: fn((i32, i32), i32) -> i32) -> i32:
+    f((1, 2), 10)
+
+fn first() -> i32:
+    with_pair(fn((a, b), a): a + b) # diagnostic: duplicate-binding

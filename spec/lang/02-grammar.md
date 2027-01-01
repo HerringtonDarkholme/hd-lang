@@ -1753,12 +1753,13 @@ closure_header = "fn", [ "!" ], closure_parameter_clause,
 closure_parameter_clause = "(", [ closure_parameter_list ], ")" ;
 closure_parameter_list = closure_parameter,
                          { ",", closure_parameter }, [ "," ] ;
-closure_parameter = [ "mut" ], identifier, [ ":", type ] ;
+closure_parameter = ( [ "mut" ], identifier | pattern ), [ ":", type ] ;
 ```
 
 1. r[grammar.closure.parameter-types] Omitted closure parameter types require an expected function type.
 2. r[grammar.closure.annotations] A standalone or otherwise ambiguous closure must provide enough annotations to determine its complete function type.
 3. r[grammar.closure.param-mut] A closure parameter may begin with `mut`, as a function parameter may.
+4. r[grammar.closure.param-pattern] A closure parameter may be a [pattern](#patterns) in place of a name, as a `for` loop's is. So `fn((a, b)): a + b` takes one tuple, and `fn(_): 0` ignores its argument. Inside the pattern, `mut` is an error by [`grammar.pattern.mut-let-only`](#r-grammar.pattern.mut-let-only).
 
 See also: [Closure Annotations](07-functions.md#closure-annotations), which says when a closure may infer its result type.
 

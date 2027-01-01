@@ -1,0 +1,10 @@
+# test: the last expression of a function without a result may not drop a must-use value
+# Spec 07 Bodies And Control Paths: fn.body.void-drops; Spec 06 Must-Use Values: flow.must-use.void-body.
+fn first() -> i32?:
+    .Some(1)
+
+fn skip() -> void:
+    first() # diagnostic: discarded-must-use-value
+
+pub fn main() -> void:
+    skip()

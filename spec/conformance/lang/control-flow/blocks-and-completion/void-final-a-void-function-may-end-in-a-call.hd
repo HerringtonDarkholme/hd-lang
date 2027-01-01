@@ -1,0 +1,9 @@
+# test: void final a void function may end in a call that gives a value
+fn g() -> i32:
+    1
+
+fn f() -> void:
+    g()
+
+pub fn main() -> void:
+    pass

@@ -1,9 +1,0 @@
-# test: void final a call tail in a void function is one error
-fn g() -> i32:
-    1
-
-fn f() -> void:
-    g() # diagnostic: type-mismatch
-
-pub fn main() -> void:
-    pass

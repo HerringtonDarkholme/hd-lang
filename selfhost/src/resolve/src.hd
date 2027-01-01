@@ -7,7 +7,7 @@ use pkg.syntax.green.Direct
 use pkg.syntax.lexer.NONE
 use pkg.syntax.parser.{Parse, parse}
 use pkg.syntax.token.{IDENT, KW_PUB, RAW_IDENT}
-use pkg.syntax.kind.{BLOCK, NAMED_TYPE, REQUIREMENT_ROW}
+use pkg.syntax.kind.{BLOCK, NAMED_TYPE, RANGE_PATTERN, REQUIREMENT_ROW, WILDCARD_PATTERN}
 
 ## A byte span of one module's file: the module's index in its unit and
 ## the bytes `lo..hi`.
@@ -338,6 +338,10 @@ impl Src:
 ## type forms, an inferred type and a requirement row.
 pub fn is_type(k: u16) -> bool:
     k >= NAMED_TYPE && k <= REQUIREMENT_ROW
+
+## Whether syntax kind `k` is a pattern.
+pub fn is_pattern(k: u16) -> bool:
+    k >= WILDCARD_PATTERN && k <= RANGE_PATTERN
 
 ## Whether the sorted list `nodes` holds `node`: a binary search.
 fn holds(nodes: &List[usize], node: usize) -> bool:

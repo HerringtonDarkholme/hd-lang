@@ -441,7 +441,7 @@ pub fn iterate(
     bound := ck.pattern(pattern, item, .None, &mut seen)?
     # `flow.for.pattern.irrefutable`: it matches every item.
     if !seen.rejected && !spoiled(ck, item):
-        check_for(ck, &seen.list, bound, pattern)?
+        check_for(ck, &seen.list, bound, pattern, "a `for` pattern must match every item")?
     block := ck.b.open_block()
     entry := ck.paths.here()
     body(ck)?

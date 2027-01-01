@@ -1,0 +1,7 @@
+# test: a return with a value in a function without a result is an error
+# Spec 06 Return: flow.return.type, flow.return.void-drops.
+fn skip() -> void:
+    return 1 # diagnostic: type-mismatch
+
+pub fn main() -> void:
+    skip()

@@ -1,0 +1,5 @@
+# test: mut inside a closure parameter's pattern is an error
+# Spec 02 Closures: grammar.closure.param-pattern; Patterns: grammar.pattern.mut-let-only.
+fn first() -> i32:
+    f := fn((mut a, b): (i32, i32)) -> i32: a + b # diagnostic: syntax-error
+    f((1, 2))

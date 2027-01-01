@@ -2519,10 +2519,14 @@ impl Parser:
                         self.error("syntax-error", "a vararg parameter takes no default")
                     self.default_value(CTX_EXPR)
         else if mode == PARAMS_CLOSURE:
-            # grammar.fn.param-mut
             binding := self.pos()
-            _ := self.eat(KW_MUT)
-            _ := self.expect_name("a closure parameter name")
+            if self.closure_pattern():
+                # grammar.closure.param-pattern
+                _ := self.pattern(false)
+            else:
+                # grammar.fn.param-mut
+                _ := self.eat(KW_MUT)
+                _ := self.expect_name("a closure parameter name")
             if self.eat(COLON):
                 self.ty_binding(binding, false)
         else:
@@ -2539,6 +2543,26 @@ impl Parser:
                     )
                 self.default_value(CTX_EXPR)
         _ := self.complete(marker, PARAMETER)
+
+    # Whether a closure's parameter here is a pattern other than a name.
+    fn closure_pattern(&mut self) -> bool:
+        kind := self.current()
+        next := self.nth(1)
+        (
+            kind == L_PAREN
+            || kind == PLACEHOLDER
+            || kind == DOT
+            || kind == MINUS
+            || kind == NUMBER
+            || kind == STRING
+            || kind == CHAR
+            || kind == KW_TRUE
+            || kind == KW_FALSE
+            || kind == KW_SELF_TYPE
+            || kind == DOT_DOT
+            || kind == DOT_DOT_EQ
+            || (is_name(kind) && (next == L_BRACE || next == L_PAREN || next == DOT))
+        )
 
     # `= expression` of a parameter or field.
     fn default_value(&mut self, ctx: u8) -> void:

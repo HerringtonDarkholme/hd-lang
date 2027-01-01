@@ -11,9 +11,11 @@
 ## scope around it.
 use pkg.check.report.{report, spoiled}
 use pkg.check.body.{Ck, Declined, Patterns}
-use pkg.check.cover.check_let
+use pkg.check.cover.{check_for, check_let}
 use pkg.check.decide.{Arm, Pattern}
-use pkg.tir.body.word
+use pkg.check.naming.check_unbound
+use pkg.syntax.kind.WILDCARD_PATTERN
+use pkg.tir.body.{READ_USE, word}
 use pkg.tir.tag.MATCH
 use pkg.types.few.Few
 use pkg.types.intern.NONE
@@ -81,6 +83,34 @@ pub fn let_pattern(
     _ := ck.b.emit(MATCH, v, made, VOID, ck.syn(at))
     top := ck.scopes.len() - 1
     for (name, l) in names.into_entries():
+        ck.scopes[top].set(name, l)
+    .Ok(())
+
+## Binds the names of the pattern `pat`, a closure's parameter, to the parts of
+## its argument, the local `l` of the type `t`, in the innermost scope
+## (`fn.closure.param-pattern`).
+pub fn parameter_pattern(ck: &mut Ck, pat: usize, l: u32, t: u32) -> Result[void, Declined]:
+    if ck.src.kind(pat) == WILDCARD_PATTERN:
+        return .Ok(())
+    v := ck.b.get(l, READ_USE, t, ck.syn(pat))
+    subject := ck.infer.resolve(&mut ck.names.pool, t)
+    let mut seen = Patterns {}
+    before := ck.m.reports.len()
+    ck.scopes.push(Few::new())
+    first := ck.pattern(pat, t, .None, &mut seen)?
+    names := ck.scopes.pop().unwrap_or(Few::new())
+    if ck.m.reports.len() == before && !spoiled(ck, t):
+        says := "a closure parameter's pattern must match every argument"
+        check_for(ck, &seen.list, first, pat, says)?
+    empty := ck.b.open_block()
+    nothing := ck.b.close_block(empty, NONE, VOID, ck.syn(pat))
+    arms := [Arm { pattern: first, guard: NONE }]
+    choose := ck.decided(seen, arms, (v, subject, false), pat)?
+    made := ck.b.record(&[choose, nothing])
+    _ := ck.b.emit(MATCH, v, made, VOID, ck.syn(pat))
+    top := ck.scopes.len() - 1
+    for (name, l) in names.into_entries():
+        check_unbound(ck, name, pat, "names another parameter")
         ck.scopes[top].set(name, l)
     .Ok(())
 

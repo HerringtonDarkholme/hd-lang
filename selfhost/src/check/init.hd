@@ -478,7 +478,7 @@ fn top_level(ck: &mut Ck, s: usize, start: usize) -> Result[void, Declined]:
         if ck.src.kind(kids[0]) == BINDING_PATTERN && els.is_none():
             return top_binding(ck, s, kids[0], ty, kids[rest], start)
         return top_pattern(ck, s, kids[0], ty, kids[rest], els)
-    _ := ck.stmt(s, false)?
+    _ := ck.stmt(s)?
     .Ok(())
 
 # `let p = e [else: ..]` for a pattern that is more than a name: each name is a

@@ -178,7 +178,8 @@ pub fn template_named(u: *mut Unit, src: *Src, scope: *ModuleScope, heads: &List
             let mut bound: Seen[string] = Seen::new()
             for k in node..src.end(node):
                 if src.kind(k) == BINDING_PATTERN || src.kind(k) == PARAMETER:
-                    match src.first_ident(k):
+                    # A parameter's pattern binds its own names.
+                    match src.name(k):
                         .Some(t) => _ := bound.insert(src.text(t))
                         .None => pass
             for k in node..src.end(node):

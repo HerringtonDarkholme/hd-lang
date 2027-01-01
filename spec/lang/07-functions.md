@@ -93,7 +93,7 @@ fn is_odd(n: i32):
 3. r[fn.body.paths] Every reachable control path must do one of three things. It returns a value assignable to the declared result, falls through with such a final value, or completes abruptly by propagation or panic.
 4. r[fn.body.value-less-fallthrough] A non-`void` function with a reachable value-less fallthrough is an error. Error: `missing-return-value`.
 5. r[fn.body.infinite-loop] A path that enters an [infinite loop](06-control-flow.md#r-flow.while.infinite) that no `break` targets never completes, so it needs no value.
-6. r[fn.body.void-final] A `void` function likewise rejects a non-`void` final expression. Error: `type-mismatch`.
+6. r[fn.body.void-drops] A function or closure whose result type is `void`, written or taken from its context, drops the value of a final expression. An earlier statement's value is dropped the same way, so a final [must-use value](06-control-flow.md#must-use-values) is an error.
 
 ```text mixed lang/functions/declarations/missing-return-value.hd
 fn invalid(flag: bool) -> i32:
@@ -101,8 +101,21 @@ fn invalid(flag: bool) -> i32:
         return 1
 ```
 
-> **Note.** Use `return`, `pass`, or another `void` expression when a
-> preceding value is intentionally ignored.
+```text mixed lang/functions/declarations/void-body-drops-its-last-value.hd|lang/functions/declarations/void-body-ends-in-a-must-use-value.hd
+fn first() -> i32?: .Some(1)
+
+fn note(seen: &mut Map[string, i32]) -> void:
+    seen["a"] = 1
+    seen.len()  # valid: the length is dropped
+
+fn skip() -> void:
+    first()  # error: discarded-must-use-value
+```
+
+> **Why.** A call whose result nobody needs may stand on any line of a body,
+> the last one included, as in Kotlin, Swift and TypeScript. A `return`
+> with a value in a `void` function stays an error, since it says that the
+> value matters.
 
 ### Function Names
 
@@ -953,6 +966,33 @@ fn run() -> i32:
 > ([`fn.type.generic.not-polymorphic`](#r-fn.type.generic.not-polymorphic)).
 > A method reference is instantiated the same way
 > ([`fn.ref.generic.instantiate`](#r-fn.ref.generic.instantiate)).
+
+### Patterns In Closure Parameters
+
+A closure parameter may be a pattern, which takes its argument apart:
+
+```text mixed lang/functions/closures/closure-parameter-patterns.hd|lang/functions/closures/closure-parameter-refutable-pattern.hd
+struct Point:
+    x: i32
+    y: i32
+
+fn sums(pairs: List[(i32, i32)], points: List[Point]) -> List[i32]:
+    _ := pairs.map(fn((a, b)): a + b)
+    points.map(fn(Point { x, y }): x + y)
+
+fn firsts(found: List[i32?]) -> List[i32]:
+    found.map(fn(.Some(x)): x)  # error: refutable-let-pattern
+```
+
+1. r[fn.closure.param-pattern] A parameter pattern matches the argument as a `let` pattern matches an initializer of the parameter's type, under [Let Patterns](06-control-flow.md#let-patterns).
+2. r[fn.closure.param-pattern.irrefutable] The pattern must be irrefutable for that type. Error: `refutable-let-pattern`.
+3. r[fn.closure.param-pattern.one] A pattern is one parameter, whatever it binds, so `fn((a, b)): a` has the type of a function with one tuple parameter.
+4. r[fn.closure.param-pattern.unique] A name that a parameter pattern binds may not be another parameter's name, nor one that another parameter's pattern binds. Error: `duplicate-binding`.
+
+> **Why.** `let`, `for` and comprehensions take a pattern already. Rust,
+> Kotlin, Swift and JavaScript take one in a closure's parameters too. A named
+> function gives each parameter a name that callers may write, so its
+> parameters stay names.
 
 ### Suspending Closures And Clauses
 

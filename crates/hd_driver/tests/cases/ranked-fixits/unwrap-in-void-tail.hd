@@ -1,5 +1,5 @@
 # @dump: diagnostics
-# expected: unwrap is an ordinary value; a string result cannot be the tail of a void function.
+# expected: no diagnostic; a void function drops the string that unwrap gives.
 
 fn plain(value: string?) -> void:
     value.unwrap()

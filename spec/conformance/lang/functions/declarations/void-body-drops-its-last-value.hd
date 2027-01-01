@@ -1,0 +1,59 @@
+# test: a function, a method and a closure without a result drop the value of their last expression
+# Spec 07 Bodies And Control Paths: fn.body.void-drops, flow.return.void-drops.
+struct Counter:
+    n: i32
+
+impl Counter:
+    fn next(&mut self) -> i32:
+        self.n += 1
+        self.n
+
+    fn skip(&mut self) -> void:
+        self.next()
+
+fn twice(counter: &mut Counter) -> void:
+    counter.next()
+    counter.next()
+
+fn choose(counter: &mut Counter, more: bool) -> void:
+    if more:
+        counter.next()
+    else:
+        "none"
+
+fn text(counter: &mut Counter) -> void:
+    match counter.next():
+        0 => "zero"
+        _ => "${counter.next()}"
+
+fn run(task: fn() -> void) -> void:
+    task()
+
+tests:
+    use std.testing.assert_equal
+
+    it("runs the last expression once"):
+        let mut counter = Counter { n: 0 }
+        counter.skip()
+        assert_equal(counter.n, 1)
+        twice(&mut counter)
+        assert_equal(counter.n, 3)
+        choose(&mut counter, true)
+        choose(&mut counter, false)
+        assert_equal(counter.n, 4)
+        text(&mut counter)
+        assert_equal(counter.n, 6)
+
+    it("takes a closure's result type from its context"):
+        let calls = 0
+        let mut bump = fn() -> i32:
+            calls += 1
+            calls
+        run(fn(): bump())
+        run(fn():
+            bump()
+            bump()
+        )
+        let mut written = fn() -> void: bump()
+        written()
+        assert_equal(calls, 4)
