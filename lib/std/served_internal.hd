@@ -37,16 +37,33 @@ use std.http_client_internal.{OwnHttp, own_http}
 use std.http_server_internal.{OwnServer, own_server}
 use std.mem.replace
 use std.meta.Wire
+use std.io.IoError
 use std.net.{Datagram, Net, NetError, TcpListener, TcpStream, UdpSocket}
+use std.ops.defer
+use std.process.{
+    ChildOutput,
+    ChildProcess,
+    ChildStdin,
+    Command,
+    Process,
+    ProcessError,
+    ProcessOutput,
+    Stdio,
+    StdioSource,
+}
 use std.rt.{
+    Held as OpenFile,
     Source,
     WaitCell,
     awaits,
+    close_file,
     end_reactor,
     host_scope,
     next_served,
     read_list,
     reply_served,
+    route,
+    routed,
     unwaiting,
     wait_cell,
     wake,
@@ -83,6 +100,9 @@ enum Held:
     Stream(stream: *mut Stream)
     Listener(listener: *mut dyn TcpListener)
     Socket(socket: *mut Socket)
+    Child(child: *mut dyn ChildProcess)
+    Input(input: *mut dyn ChildStdin)
+    Output(output: *mut Output)
     # Closed, or what a resumed run had open.
     Closed
 
@@ -96,9 +116,15 @@ struct Socket:
     inner: *mut dyn UdpSocket
     kept: Deque[Datagram] = Deque::new()
 
+# A child's output, with the bytes that came so.
+struct Output:
+    inner: *mut dyn ChildOutput
+    kept: List[u8] = []
+
 struct Calls[C]:
     codec: C
     net: *mut dyn Net
+    process: *mut dyn Process
     http: OwnHttp
     server: OwnServer
     # What a byte comes on for new messages.
@@ -118,7 +144,7 @@ struct Calls[C]:
     ended: bool = false
 
 ## Serves the calls that the host gives, until there are no more.
-pub fn serve![C < Codec & 'static](codec: C) -> void $ Net:
+pub fn serve![C < Codec & 'static](codec: C) -> void $ Net + Process:
     # The first message: what rings, and the last handle's number.
     let .Some((bell, last)) = next_served().and_then(fn(m): codec.take::[(i32, i64)](m)) else:
         return
@@ -130,6 +156,7 @@ pub fn serve![C < Codec & 'static](codec: C) -> void $ Net:
         Calls::[C] {
             codec,
             net: $.use(Net),
+            process: $.use(Process),
             http: own_http(host_scope("Http")),
             server: own_server(host_scope("HttpServer"), .None),
             bell,
@@ -142,6 +169,8 @@ pub fn serve![C < Codec & 'static](codec: C) -> void $ Net:
     crew!(calls, CREW)
     bell.then = .None
     bell.close()
+    for queued in &calls.waiting:
+        unused(&*(*queued))
     # What the program left open, which nothing else would end here.
     let open: List[i64] = calls.held.keys().copied().collect()
     for number in open:
@@ -211,11 +240,13 @@ fn hears[C < Codec & 'static](calls: *mut Calls[C]) -> void:
             # longer the program's.
             operation := call.operation
             match calls.running.remove(&operation):
+                # Its worker answers, once it has ended the call.
                 .Some(cell) => wake(cell)
                 .None =>
                     for queued in calls.queued.remove(&operation):
+                        unused(&*queued)
                         queued.operation = 0
-            answers(calls, 0, [])
+                    answers(calls, 0, [])
         else if kind == UNREAD:
             unread(calls, call)
         else:
@@ -236,6 +267,17 @@ fn run![C < Codec & 'static](calls: *mut Calls[C], call: Call) -> void:
             answers(calls, call.operation, bytes)
         else:
             unread(calls, Call { ...call.clone(), bytes })
+    if !wanted:
+        answers(calls, 0, [])
+
+# The calls that start a child, whose numbers are the open files that it is given.
+STARTS := ["run", "output_bytes", "status", "spawn"]
+
+# Closes the files of a call that no worker makes.
+fn unused(call: &Call) -> void:
+    if call.operation != 0 && STARTS.contains(&call.method):
+        for file in &call.numbers:
+            close_file(i32(*file))
 
 fn ended!(cell: *mut WaitCell) -> List[u8]?:
     let woken: Suspend[void] = wait_frame(cell)
@@ -268,6 +310,49 @@ impl[C < Codec & 'static] Calls[C]:
             .Some(.Socket(socket)) => .Ok(socket)
             _ => .Err(.Closed)
 
+    # The child, or .None for one that a resumed run had.
+    fn child(&self, call: &Call) -> (*mut dyn ChildProcess)?:
+        match self.held.get(&call.numbers[0]):
+            .Some(.Child(child)) => .Some(child)
+            _ => .None
+
+    fn input(&self, call: &Call) -> Result[*mut dyn ChildStdin, IoError]:
+        match self.held.get(&call.numbers[0]):
+            .Some(.Input(input)) => .Ok(input)
+            _ => .Err(.Closed)
+
+    fn output(&self, call: &Call) -> Result[*mut Output, IoError]:
+        match self.held.get(&call.numbers[0]):
+            .Some(.Output(output)) => .Ok(output)
+            _ => .Err(.Closed)
+
+    # The command of a call that starts a child, which is given `files`.
+    fn command(&self, call: &Call, files: &List[*mut OpenFile]) -> Command:
+        let command: Command = self.taken(call)
+        # No other call gives its child an input.
+        input := if call.method == "spawn": self.routes(command.input, files) else: .None
+        stdout := self.routes(command.stdout, files)
+        stderr := self.routes(command.stderr, files)
+        Command { ...command, input, stdout, stderr }
+
+    # `to` with the id that a source has here. The host names a file by the system's
+    # number of it, and an end of a child's pipe by its handle.
+    fn routes(&self, to: Stdio?, files: &List[*mut OpenFile]) -> Stdio?:
+        let .Some(.Handle(source)) = to else:
+            return to
+        # ruled out: a source is these two numbers, and so are those below.
+        let (kind, id) = self.codec.take::[(u32, u64)](self.codec.put(&source)).unwrap()
+        found := match (kind, self.held.get(&i64(id))):
+            (0, _) =>
+                files.iter().find(fn(file): i64(file.number) == i64(id)).map(fn(file): route(*file))
+            (1, .Some(.Input(input))) => input.host_handle()
+            (2, .Some(.Output(output))) => output.inner.host_handle()
+            _ => .None
+        # The id of a file that is closed is a stale source's.
+        here := found.unwrap_or_else(fn(): route(OpenFile::new(-1)))
+        let source: StdioSource = self.codec.take(self.codec.put(&(0u32, here))).unwrap()
+        .Some(.Handle(source))
+
     fn taken[T < Wire](&self, call: &Call) -> T:
         # ruled out: the program's own encoder wrote it.
         self.codec.take::[T](call.bytes.clone()).expect("the arguments of a host call")
@@ -276,6 +361,10 @@ impl[C < Codec & 'static] Calls[C]:
 fn kept_stream[C < Codec & 'static](calls: *mut Calls[C], inner: *mut dyn TcpStream) -> u64:
     # Calls that go on at once share it.
     u64(calls.keep(.Stream(box(Stream { inner }))))
+
+fn kept_output[C < Codec & 'static](calls: *mut Calls[C], inner: *mut dyn ChildOutput) -> u64:
+    # Calls that go on at once share it.
+    u64(calls.keep(.Output(box(Output { inner }))))
 
 # The encoded result of a call that may wait. Each takes what it
 # needs of `calls` before one that waits, which would borrow it as long as it does.
@@ -308,8 +397,80 @@ fn made![C < Codec & 'static](calls: *mut Calls[C], call: Call) -> List[u8]?:
                 let request: WireRequest = calls.taken(&call)
                 let mut http = calls.http.clone()
                 codec.put(&http.send!(request))
+            "which" =>
+                process := calls.process
+                codec.put(&process.which!(string::from_utf8_lossy(call.bytes.clone())))
+            name if STARTS.contains(&name) => starts!(calls, &call)
+            name if name.starts_with("Child") => child!(calls, &call)
             _ => served!(calls, &call)
     )
+
+# The same of a call that starts a child.
+fn starts![C < Codec & 'static](calls: *mut Calls[C], call: &Call) -> List[u8]:
+    codec := calls.codec
+    process := calls.process
+    let files: List[*mut OpenFile] = call.numbers.iter()
+        .map(fn(n): OpenFile::new(i32(*n)))
+        .collect()
+    # A child that started has its own of them, and no other call needs them.
+    defer(fn() -> void:
+        for file in &files:
+            file.close()
+    )
+    command := calls.command(call, &files)
+    match call.method:
+        "run" => codec.put(&process.run!(command))
+        "output_bytes" => codec.put(&process.output_bytes!(command))
+        "status" => codec.put(&process.status!(command))
+        _ =>
+            made := process.spawn!(command)
+            codec.put(&made.map(fn(child): u64(calls.keep(.Child(child)))))
+
+# The same of a call of a child or of its pipes.
+fn child![C < Codec & 'static](calls: *mut Calls[C], call: &Call) -> List[u8]:
+    codec := calls.codec
+    match call.method:
+        "ChildProcess.try_wait" =>
+            match calls.child(call):
+                .Some(child) => codec.put(&child.try_wait!())
+                .None => codec.put(&Result::[i32?, ProcessError].Err(lost()))
+        "ChildProcess.wait" =>
+            child := calls.child(call)
+            # The wait ends the handle (r-std-process.child.wait).
+            calls.held[call.numbers[0]] = .Closed
+            match child:
+                .Some(child) => codec.put(&child.wait!())
+                .None => codec.put(&Result::[ProcessOutput, ProcessError].Err(lost()))
+        "ChildStdin.write" => codec.put(&feed!(calls, call))
+        "ChildStdin.flush" => codec.put(&flush!(calls, call))
+        "ChildOutput.read" => codec.put(&take!(calls, call))
+        other => panic("the host sent the unknown call `$other`")
+
+# What the waits for a child fail with that a resumed run had, in the words of each host.
+fn lost() -> ProcessError:
+    .Other("the durable run stopped while the child ran; the child is lost")
+
+fn feed![C < Codec & 'static](calls: *mut Calls[C], call: &Call) -> Result[void, IoError]:
+    input := calls.input(call)?
+    let bytes: List[u8] = calls.taken(call)
+    input.write!(bytes)
+
+fn flush![C < Codec & 'static](calls: *mut Calls[C], call: &Call) -> Result[void, IoError]:
+    input := calls.input(call)?
+    input.flush!()
+
+fn take![C < Codec & 'static](calls: *mut Calls[C], call: &Call) -> Result[List[u8], IoError]:
+    output := calls.output(call)?
+    most := usize(call.numbers[1])
+    if !output.kept.is_empty() && most > 0:
+        return .Ok(first(&mut output.kept, most))
+    inner := output.inner
+    inner.read!(most)
+
+# Takes at most `most` bytes from the front of `kept`.
+fn first(kept: &mut List[u8], most: usize) -> List[u8]:
+    rest := kept.split_off(if most < kept.len(): most else: kept.len())
+    replace(kept, rest)
 
 # The same of a call of the program's server.
 fn served![C < Codec & 'static](calls: *mut Calls[C], call: &Call) -> List[u8]:
@@ -338,8 +499,7 @@ fn read![C < Codec & 'static](calls: *mut Calls[C], call: &Call) -> Result[List[
     stream := calls.stream(call)?
     most := usize(call.numbers[1])
     if !stream.kept.is_empty() && most > 0:
-        rest := stream.kept.split_off(if most < stream.kept.len(): most else: stream.kept.len())
-        return .Ok(replace(&mut stream.kept, rest))
+        return .Ok(first(&mut stream.kept, most))
     inner := stream.inner
     inner.read!(most)
 
@@ -394,12 +554,44 @@ fn at_once[C < Codec & 'static](calls: *mut Calls[C], call: &Call) -> List[u8]:
             let mut server = calls.server.clone()
             server.finish(id, end)
             []
+        "ChildProcess.id" =>
+            codec.put(&calls.child(call).map(fn(child): child.id()).unwrap_or(0))
+        "ChildProcess.kill" =>
+            for child in calls.child(call):
+                child.kill()
+            []
+        "ChildProcess.terminate" =>
+            for child in calls.child(call):
+                child.terminate()
+            []
+        "ChildProcess.take_stdin" =>
+            pipe := calls.child(call).and_then(fn(child): child.take_stdin())
+            codec.put(&pipe.map(fn(inner): u64(calls.keep(.Input(inner)))))
+        "ChildProcess.take_stdout" =>
+            pipe := calls.child(call).and_then(fn(child): child.take_stdout())
+            codec.put(&pipe.map(fn(inner): kept_output(calls, inner)))
+        "ChildProcess.take_stderr" =>
+            pipe := calls.child(call).and_then(fn(child): child.take_stderr())
+            codec.put(&pipe.map(fn(inner): kept_output(calls, inner)))
+        "ChildProcess.release" =>
+            _ := close(calls, number)
+            []
+        "are_open" =>
+            codec.put(&call.numbers.iter().copied().all(fn(n): is_pipe(&calls.held, *n)))
         "open" => codec.put(&counts(&calls.held))
         name if name.ends_with(".close") => codec.put(&close(calls, number))
         name if name.ends_with(".dispose") =>
             _ := close(calls, number)
             []
         other => panic("the host sent the unknown call `$other`")
+
+# Whether `number` is an open end of a child's pipe.
+fn is_pipe(held: &Map[i64, Held], number: i64) -> bool:
+    id := match held.get(&number):
+        .Some(.Input(input)) => input.host_handle()
+        .Some(.Output(output)) => output.inner.host_handle()
+        _ => .None
+    id.and_then(routed).is_some()
 
 # The handles still open, by kind (r-cli.test.leak).
 fn counts(held: &Map[i64, Held]) -> List[(string, u64)]:
@@ -409,7 +601,7 @@ fn counts(held: &Map[i64, Held]) -> List[(string, u64)]:
             .Stream(_) => counts[0] += 1
             .Listener(_) => counts[1] += 1
             .Socket(_) => counts[2] += 1
-            .Closed => pass
+            _ => pass
     [("TcpStream", counts[0]), ("TcpListener", counts[1]), ("UdpSocket", counts[2])]
 
 # Closes a handle, whose calls under way end with `Closed`.
@@ -418,6 +610,13 @@ fn close[C < Codec & 'static](calls: *mut Calls[C], number: i64) -> Result[void,
         .Some(.Stream(stream)) => stream.inner.close()
         .Some(.Listener(listener)) => listener.close()
         .Some(.Socket(socket)) => socket.inner.close()
+        .Some(.Child(child)) => .Ok(child.release())
+        .Some(.Input(input)) => .Ok(input.close())
+        .Some(.Output(output)) =>
+            # A pipe with an id does not close by itself.
+            for file in output.inner.host_handle().and_then(routed):
+                file.close()
+            .Ok(())
         _ => .Err(.Closed)
 
 # What the call took is the next call's, since the program ended it once it was done
@@ -433,6 +632,19 @@ fn unread[C < Codec & 'static](calls: *mut Calls[C], call: Call) -> void:
                         read.append(&mut stream.kept)
                         stream.kept = read
                     _ => pass
+        "ChildOutput.read" =>
+            for output in calls.output(&call).ok():
+                match codec.take::[Result[List[u8], IoError]](call.bytes.clone()):
+                    .Some(.Ok(read)) =>
+                        let mut read = read
+                        read.append(&mut output.kept)
+                        output.kept = read
+                    _ => pass
+        # Nobody has the child, as if the program had let go of it.
+        "spawn" =>
+            match codec.take::[Result[u64, ProcessError]](call.bytes.clone()):
+                .Some(.Ok(number)) => _ := close(calls, i64(number))
+                _ => pass
         "UdpSocket.receive" =>
             for socket in calls.socket(&call).ok():
                 match codec.take::[Result[Datagram, NetError]](call.bytes.clone()):

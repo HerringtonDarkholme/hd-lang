@@ -22,7 +22,7 @@
 //! - `config_len: u64` — length of the encoded [`StandaloneConfig`]
 //! - `frames_offset: u64` — absolute file offset of the optional `frames.native` panic stage (0 if none)
 //! - `frames_len: u64` — length of the optional `frames.native` panic stage (0 if none)
-//! - `serving_offset: u64` — absolute file offset of the optional image that serves the network
+//! - `serving_offset: u64` — absolute file offset of the optional image that serves the calls
 //!   of a program over a Wasm memory (`served.rs`; 0 if none)
 //! - `serving_len: u64` — length of that image (0 if none)
 //! - `magic: [u8; 8]` — `b"HDEXEC03"`
@@ -32,7 +32,7 @@
 //! Mach-O to locate `__HD`), one small `config` read, and one zero-copy `mmap`
 //! of the `.native` image. The optional `frames` panic line-table stage is
 //! never read or mapped unless the guest panics, and the serving image not unless
-//! the program uses the network.
+//! the program uses the network or starts a child.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -242,12 +242,12 @@ pub struct Embedded {
     /// Absolute `(offset, len)` of the optional `frames.native` panic stage
     /// inside `native.file()`, validated at open time and read lazily on panic.
     frames_range: Option<(u64, u64)>,
-    /// The same of the optional image that serves the program's network.
+    /// The same of the optional image that serves the program's system calls.
     serving_range: Option<(u64, u64)>,
 }
 
 impl Embedded {
-    /// The embedded image that serves the program's network, if it has one.
+    /// The embedded image that serves the program's system calls, if it has one.
     ///
     /// cost: the image's tail and startup metadata.
     pub fn serving(&self) -> Result<Option<Native>, String> {
@@ -354,7 +354,7 @@ pub struct Images<'a> {
     pub native: &'a [u8],
     /// What prints the line table of a panic.
     pub frames: &'a [u8],
-    /// What serves the network of a program that may not call the system itself
+    /// What serves the network and the children of a program that may not call the system itself
     /// ([`crate::Network::is_served`]).
     pub serving: &'a [u8],
 }
@@ -525,13 +525,13 @@ pub fn runtime_main(network: crate::Network) -> ExitCode {
     }
 }
 
-/// The image in this executable that serves its network.
+/// The image in this executable that serves its system calls.
 #[cfg(unix)]
 fn own_serving() -> Result<Native, String> {
     let embedded = open_self().map_err(|why| why.to_string())?;
     embedded
         .serving()?
-        .ok_or_else(|| "the executable has no image that serves the network".into())
+        .ok_or_else(|| "the executable has no image that serves system calls".into())
 }
 
 /// Opens the embedded native image and configuration from `exe_path`.

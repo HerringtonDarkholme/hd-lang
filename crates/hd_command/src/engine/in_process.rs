@@ -115,7 +115,7 @@ fn runtime_stub(name: &str) -> Result<std::path::PathBuf, String> {
 }
 
 /// Identity of the standalone packaging inputs (both runtime stubs, the `frames`
-/// panic stage and the program that serves the network) folded into an executable's incremental cache key. Which of the
+/// panic stage and the program that serves system calls) folded into an executable's incremental cache key. Which of the
 /// stubs an executable has follows from its program, which has a key of its own.
 pub(crate) fn standalone_key() -> Result<hd_base::Hash128, String> {
     let mut h = hd_base::StableHasher::new("standalone-stub-v4");
@@ -159,7 +159,7 @@ pub(crate) fn open_standalone_keys(
 /// Packages `native_bytes` with the runtime stub that its imports need, baked grants,
 /// C-provider libraries, precomputed `cli.cap.total.refuse` message, the
 /// lazily-loaded `frames` panic line-table stage image, and the program that serves
-/// its network if it may not call the system itself.
+/// its system calls if it may not call the system itself.
 pub(crate) fn package_standalone(
     native_bytes: &[u8],
     program: String,
@@ -209,7 +209,7 @@ pub(crate) fn package_standalone(
     host::standalone::package_cached(&stub_bytes, &images, &config, Some(&stub_cache))
 }
 
-/// The image that serves the network of an executable with these imports, or
+/// The image that serves the system calls of an executable with these imports, or
 /// nothing if it needs none.
 fn serving_image(imports: &[(String, String)]) -> Result<Vec<u8>, String> {
     #[cfg(unix)]

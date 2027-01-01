@@ -50,6 +50,7 @@
 # (spec/cli/command-line.md#r-cli.test.process).
 use std.encoding.Serialize
 use std.fs.File
+use std.fs_grant_internal.{OsGrant, os_grant}
 use std.format.DebugWriter
 use std.error.Error
 use std.io.{Cursor, IoError, Read, Write}
@@ -1078,22 +1079,24 @@ pub fn run!(command: Command) -> Result[ProcessOutput, ProcessError] $ Process:
 # (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`). The program starts its children
 # itself, on Linux and macOS, each checked against the grant that it runs with
 # (`host_scope`), and waits for them in `std.rt.reactor`. The host still has the calls of
-# a durable run, a replay and a test case, and of a command that it alone can make:
-# one with a file of the host's own (r-std-fs.special-file), one that appends under a
-# limited grant of `FsWrite`, and any on a system that says nothing when a child ends.
+# a run that may not make them itself, and of a command that it alone can make: one with
+# a file of the host's own (r-std-fs.special-file), and any on a system that says nothing
+# when a child ends.
 #
 # Prior art: Go's `os/exec`, whose input and outputs are a task each, and Tokio's
 # `kill_on_drop`. Cost: a call is its system calls and no thread.
 fn os_process[W < Process & 'static](wire: W) -> *mut dyn Process:
     # The provider outlives this call, which the program's entry makes once.
-    match host_scope("Process"):
-        "" => box(wire)
-        scope =>
+    match (host_scope("Process"), os_grant("FsWrite")):
+        ("", _) => box(wire)
+        # The host has both or neither.
+        (_, .None) => box(wire)
+        (scope, .Some(writes)) =>
             let only: List[string]? = .None
             if scope != "*":
                 # Nothing else begins with a zero, so the first is no name.
                 only = .Some(scope.split("\0").skip(1).collect())
-            box(OsProcess { wire: kept(wire), only, appends: host_scope("FsWrite") == "*" })
+            box(OsProcess { wire: kept(wire), only, writes })
 
 # No call holds any of it while it waits (`OWN_HANDLES` of
 # `selfhost/src/host_abi/table.hd`).
@@ -1101,13 +1104,16 @@ struct OsProcess[W]:
     wire: Ptr[Kept[W]]
     # The programs that the grant names, or .None for a grant with no limit.
     only: List[string]?
-    # Whether any file may be written.
-    appends: bool
+    # What it may append to.
+    writes: OsGrant
 
 OS_STALE := "stdio source is closed or already moved"
 
-# The open files of its own that a command gives to its child.
+# What a command gives to its child: the program's own open files, and the files that its
+# outputs are appended to, which its grant covers.
 struct OsGiven:
+    appended_output: rt.Place? = .None
+    appended_errors: rt.Place? = .None
     input: *mut Held? = .None
     output: *mut Held? = .None
     errors: *mut Held? = .None
@@ -1200,9 +1206,10 @@ impl[W < Process] OsProcess[W]:
     fn refused(&self, program: string) -> bool:
         self.only.as_ref().is_some_and(fn(names): !names.contains(&program))
 
-    # Whether nothing refuses `command` before its program is looked up, in the order of
-    # each host's own (`start` of `crates/hd_host/src/process/native.rs`).
-    fn check(&self, command: &Command, to: OsUse) -> Result[void, ProcessError]:
+    # What `command` gives to its child, if nothing refuses it before its program is looked
+    # up, in the order of each host's own (`start` of
+    # `crates/hd_host/src/process/native.rs`). Both grants come before either file is open.
+    fn check(&self, command: &Command, to: OsUse) -> Result[OsGiven, ProcessError]:
         if self.refused(command.program):
             return .Err(.NotGranted)
         if command.program.is_empty():
@@ -1214,23 +1221,32 @@ impl[W < Process] OsProcess[W]:
             there := found.is_ok_and(fn(path): rt.is_directory(&path))
             if string(dir).is_empty() || !there:
                 return .Err(.Other("working directory not found: ${string(dir)}"))
+        appended_output := self.appended(&command.stdout)?
+        appended_errors := self.appended(&command.stderr)?
         if to == .Spawn:
             match &command.input:
                 .Some(.Append(_)) => return .Err(.Other("standard input cannot append to a path"))
                 .Some(.Stdout) => return .Err(.Other("Stdio.Stdout is valid only for stderr"))
                 _ => pass
-        .Ok(())
-
-    # The program's own files that `command` gives to its child, or .None if the host
-    # must make the call.
-    fn given(&self, command: &Command, to: OsUse) -> Result[OsGiven, ProcessError]:
         .Ok(
             OsGiven {
+                appended_output,
+                appended_errors,
                 input: if to == .Spawn: os_held(&command.input)? else: .None,
                 output: os_held(&command.stdout)?,
                 errors: os_held(&command.stderr)?,
             }
         )
+
+    # Where the file is that `to` appends to, if it does.
+    fn appended(&self, to: &(Stdio?)) -> Result[rt.Place?, ProcessError]:
+        match to:
+            .Some(.Append(path)) =>
+                match self.writes.place(path):
+                    .Ok(place) => .Ok(.Some(place))
+                    # ruled out: no other error, as `os_malformed` has seen the path.
+                    .Err(_) => .Err(.OutputNotGranted(string(path)))
+            _ => .Ok(.None)
 
     # Whether the host must start `command`, whose files `given` are the program's own.
     fn is_hosts(&self, command: &Command, given: &OsGiven, to: OsUse) -> bool:
@@ -1245,7 +1261,6 @@ impl[W < Process] OsProcess[W]:
         streams.iter()
             .any(fn(stream):
                 match &stream._0:
-                    .Some(.Append(_)) => !self.appends
                     .Some(.Handle(_)) => stream._1.is_none()
                     _ => false
             )
@@ -1427,8 +1442,15 @@ impl OsStreams:
         self.opened.push(other)
         .Ok((other, OsPipe::of(mine)?))
 
-    # Where a stream goes that is no pipe: `own` is the number that this process's has.
-    fn place(&mut self, to: &(Stdio?), own: i32, held: *mut Held?) -> Result[i32, string]:
+    # Where a stream goes that is no pipe: `own` is the number that this process's has,
+    # and `at` the file that it is appended to.
+    fn place(
+        &mut self,
+        to: &(Stdio?),
+        own: i32,
+        held: *mut Held?,
+        at: &(rt.Place?) = &.None,
+    ) -> Result[i32, string]:
         for file in held:
             if file.source.is_some():
                 waiting(file.number)
@@ -1441,14 +1463,15 @@ impl OsStreams:
                 )
                 self.open(null).map_err(system_text)
             .Some(.Append(path)) =>
-                full := os_from(&.None, string(path)).map_err(system_text)?
-                got := rt.open_file(
-                    &rt.Place::at(rt.c_bytes(&full)),
-                    &rt.Opening { append: true, create: true },
-                )
-                shown := string::from_utf8_lossy(full)
-                self.open(got)
-                    .map_err(fn(error): "cannot open output path $shown: ${system_text(error)}")
+                # ruled out: `check` gives the place of each.
+                let .Some(at) = at else:
+                    return .Err("no place for ${string(path)}")
+                got := rt.open_file(at, &rt.Opening { append: true, create: true })
+                if got < 0:
+                    full := os_from(&.None, string(path)).map_err(system_text)?
+                    shown := string::from_utf8_lossy(full)
+                    return .Err("cannot open output path $shown: ${system_text(got)}")
+                self.open(got).map_err(system_text)
             _ => .Ok(own)
 
 fn os_pipes(to: &(Stdio?), use_: OsUse) -> bool:
@@ -1504,7 +1527,8 @@ fn os_start(
         files._1 = child
         output = .Some(mine)
     else:
-        files._1 = streams.place(&command.stdout, 1, given.output).map_err(why)?
+        files._1 = streams.place(&command.stdout, 1, given.output, &given.appended_output)
+            .map_err(why)?
     if command.stderr == .Some(Stdio.Stdout):
         files._2 = files._1
     else if os_pipes(&command.stderr, to):
@@ -1512,7 +1536,8 @@ fn os_start(
         files._2 = child
         errors = .Some(mine)
     else:
-        files._2 = streams.place(&command.stderr, 2, given.errors).map_err(why)?
+        files._2 = streams.place(&command.stderr, 2, given.errors, &given.appended_errors)
+            .map_err(why)?
 
     changed := command.env_cleared || !command.env.is_empty()
     let mut starting = rt.Starting { path: rt.c_bytes(&path), arguments, files }
@@ -1597,8 +1622,7 @@ impl[W < Process] Process for OsProcess[W]:
         process_id()
 
     fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]:
-        self.check(&command, .Capture)?
-        given := self.given(&command, .Capture)?
+        given := self.check(&command, .Capture)?
         if self.is_hosts(&command, &given, .Capture):
             return os_gave(self.wire.as_mut().value.run!(self.shown(command, &given)), &given)
         got := os_run!(&command, &given)?
@@ -1613,8 +1637,7 @@ impl[W < Process] Process for OsProcess[W]:
         )
 
     fn output_bytes!(&mut self, command: Command) -> Result[ProcessOutputBytes, ProcessError]:
-        self.check(&command, .Capture)?
-        given := self.given(&command, .Capture)?
+        given := self.check(&command, .Capture)?
         if self.is_hosts(&command, &given, .Capture):
             return os_gave(
                 self.wire.as_mut().value.output_bytes!(self.shown(command, &given)),
@@ -1623,8 +1646,7 @@ impl[W < Process] Process for OsProcess[W]:
         os_run!(&command, &given)
 
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]:
-        self.check(&command, .Share)?
-        given := self.given(&command, .Share)?
+        given := self.check(&command, .Share)?
         if self.is_hosts(&command, &given, .Share):
             return os_gave(self.wire.as_mut().value.status!(self.shown(command, &given)), &given)
         child := os_begin(&command, &given, .Share)?
@@ -1656,8 +1678,7 @@ impl[W < Process] Process for OsProcess[W]:
             .Err(error) => .Err(.Other(system_text(error)))
 
     fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]:
-        self.check(&command, .Spawn)?
-        given := self.given(&command, .Spawn)?
+        given := self.check(&command, .Spawn)?
         if self.is_hosts(&command, &given, .Spawn):
             return os_gave(self.wire.as_mut().value.spawn!(self.shown(command, &given)), &given)
         child := os_begin(&command, &given, .Spawn)?

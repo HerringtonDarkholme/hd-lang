@@ -247,9 +247,8 @@ child's pidfd, or on macOS a `kqueue` with its process, says that it ended. The 
 tells the host of each child's start and end (`hd:rt/child`), since only the host
 outlives the program's code: it kills the groups that are left when the program ends
 or an interrupt does (`crates/hd_host/src/process/own.rs`). The host still starts a
-child that has a file of the host's own or appends under a limited grant of `FsWrite`,
-and every child of a system that refuses `pidfd_open`. The HTTP client of Linux and macOS
-is hd over those sockets (`OwnHttp` of `lib/std/http_client_internal.hd`, whose messages
+child that has a file of the host's own, and every child of a system that refuses
+`pidfd_open`. The HTTP client of Linux and macOS is hd over those sockets (`OwnHttp` of `lib/std/http_client_internal.hd`, whose messages
 `lib/std/http1_internal.hd` reads and writes), with TLS by the system's own library
 (`crates/hd_engine/src/os/tls.rs`). It checks each hop's host against the grant before it
 looks the name up. An `Http` that a method of the host returns, such as the HTTP
@@ -270,7 +269,7 @@ the smallest program.
 test case and a Wasm program may not make such a call themselves: what their own heap
 holds decides when the cycle collector runs, so a replay that makes fewer calls would
 drop values at other moments, and Wasm memory has no address for the system. Their
-sockets, HTTP client and HTTP server are hd all the same. The host gives the calls to a
+sockets, child processes, HTTP client and HTTP server are hd all the same. The host gives the calls to a
 second instance (`crates/hd_host/src/served.rs`), a small hd program that is
 `std.remote.serve_calls` alone and runs on a thread of its own, `hd-serve`, with the
 run's grants and its environment. It decodes each call, makes it with the providers above
@@ -284,6 +283,17 @@ the image beside those of the stages (`crates/hd_command/src/engine/served.rs`);
 starts in a millisecond. Each call costs two switches between threads, about 25
 microseconds. The clients that a server's request hands out are the program's own
 (`crates/hd_host/src/request_clients.rs`).
+
+A command may name a file that the host has open. The host checks such a command as that
+program will, since one that is refused takes no file, and lets go of the file: what it
+sends has the system's number of a copy, which is that program's from when it takes the
+message (`process::routing::send`). The pipes of children are that program's own. It
+reaps the children and its host kills what is left, so an interrupt and the end of the
+run find them as in a native run. An `abort` returns once the call has ended there, and
+with it the child that nobody waits for. A test case's children are the host's, since one
+of them may be a program of its package, which runs in this process. A
+process that offers no such program, an embedder or any on Windows, starts children by
+the host's provider.
 
 So the host has no sockets, HTTP client or HTTP server of its own on Linux and macOS:
 `crates/hd_host/src/{net,http,server}`, and ureq, hyper and rustls under them, are for
@@ -455,7 +465,8 @@ the variant index and the path.
   must take the run's `Network` and never name `ALL`; a test looks for
   TLS in the stub. Only Windows has these providers. On Linux and macOS a
   program calls the system itself, and the executable of one over a Wasm
-  memory that imports any of the three carries the serving program (§17.2).
+  memory that imports any of the three, or `Process`, carries the serving program
+  (§17.2).
 - **The runtime without the network is static on Linux.** A release links
   `hd-runtime-min-offline` with musl (`scripts/static-runtime.sh`): a dynamic
   linker, glibc and `libgcc_s` are most of what a small program's start

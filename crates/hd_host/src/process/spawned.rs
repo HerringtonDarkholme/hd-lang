@@ -95,6 +95,15 @@ pub struct Prepared {
     path: std::io::Result<Option<std::path::PathBuf>>,
 }
 
+/// Why no child may have the input of `call`, if that is so.
+pub(super) fn refused_input(call: &Call) -> Option<&'static str> {
+    match call.input {
+        Some(OutputDestination::Append { .. }) => Some("standard input cannot append to a path"),
+        Some(OutputDestination::Stdout) => Some("Stdio.Stdout is valid only for stderr"),
+        _ => None,
+    }
+}
+
 /// `spawn`'s `.start`: the child's handle, or why it did not start.
 pub(crate) fn start(
     finish: bool,
@@ -139,15 +148,10 @@ pub(crate) fn start(
         }
     };
     if !matches!(found, Found::Ready(_))
-        && matches!(call.input, Some(OutputDestination::Append { .. }))
+        && let Some(message) = refused_input(&call)
     {
         return refused(ProcessError::Other {
-            message: "standard input cannot append to a path".into(),
-        });
-    }
-    if !matches!(found, Found::Ready(_)) && matches!(call.input, Some(OutputDestination::Stdout)) {
-        return refused(ProcessError::Other {
-            message: "Stdio.Stdout is valid only for stderr".into(),
+            message: message.into(),
         });
     }
     let modes = [
