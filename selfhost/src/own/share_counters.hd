@@ -127,9 +127,18 @@ pub fn share_counters(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Re
         words[0] = start
         words[1] = word(b.cap_local.len()) - start
         b.b[*i] = push_record(b, &words)
-    # Each counter starts at 0 where the body starts, and is used, so the
-    # passes keep it, right after each access through its pointer, whose
+    # Each counter starts at 0 where the sub-body of its pointer starts: the one
+    # with a closure that captures the pointer from no body around it. It is used,
+    # so the passes keep it, right after each access through its pointer, whose
     # check reads it, and each loan statement through it.
+    let mut home: List[u32] = List::filled(counter.len(), 0)
+    for i in &closures:
+        sub := cache.topo.sub[*i]
+        r := b.record(b.b[*i])
+        for c in usize(r[0])..usize(r[0]) + usize(r[1]):
+            l := b.cap_local[c]
+            if usize(l) < home.len() && !captured_in.contains(&(sub, l)):
+                home[usize(l)] = sub
     zero := CONST_BIT | word(b.consts.len())
     b.consts.push((u32(I64), 0))
     let mut ed = edits()
@@ -137,7 +146,7 @@ pub fn share_counters(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Re
         if counter[p] != NONE:
             _ := ed.insert(
                 Insert {
-                    block: b.sub_root[0],
+                    block: b.sub_root[usize(home[p])],
                     pos: 0,
                     tag: STORE,
                     a: BARE_LOCAL | counter[p],
