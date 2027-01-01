@@ -191,8 +191,8 @@ temporary folder too: its image would else be the one entry of the cache that
 it empties, and Windows removes no file that runs.
 
 A release holds the images too, in `stages/` of the `lib/` beside `hd`, and there `hd`
-makes none: making them was 8.5 of the 9.2 seconds of a first `hd FILE` (4 cores,
-2026-12-26). The release's own `hd` writes `hd-stages.manifest` and the `.native`
+makes none: making them was 8.5 of the 9.2 seconds of a first `hd FILE` (4
+cores). The release's own `hd` writes `hd-stages.manifest` and the `.native`
 images (with no `.wasm` stage files) with `hd --stage-images DIR`,
 and the smoke test of the archive fails when a command made one. An image is for
 a level of processors, not for the machine that made it
@@ -536,7 +536,8 @@ replaces the pinned limit.
   Release builds for `native` instead write standalone executables at
   `build/release/NAME` (`NAME.exe` on Windows) or `files/STEM`, bundling
   `hd-runtime` (or, for a program that imports no `Http`, `HttpServer` or
-  `Net`, the smaller `hd-runtime-offline`), the `.native` image, resolved grants, and the lazy `frames`
+  `Net` and has no C provider, the smaller `hd-runtime-offline`, which a
+  release for Linux has as a static executable), the `.native` image, resolved grants, and the lazy `frames`
   panic formatter; `--format native` writes a bare `.native` image in either
   profile. Matching source, manifest, config, toolchain and engine keys permit
   reuse without recompilation or repacking.

@@ -74,8 +74,7 @@ cargo build --bin hd --features native   # Node and native
 
 An `hd` built without the feature refuses the engine when it reads the name,
 with ``this build of hd has no native engine; rebuild with `--features
-native` ``. It never falls back to Node. `wasmtime` is another name of `native`
-on the command line and in `HD_ENGINE`.
+native` ``. It never falls back to Node.
 
 Every build that runs is tuned for the engine that runs it
 ([optimization pipelines](../docs/compiler/optimizer.md), §5): `hd run`,
@@ -393,7 +392,7 @@ the optimizer stage and the code stage. To try an edit of one, run
   front, optimizer and code stages as machine code in process
   (`hd_driver::selfhost::embedded`), as `hd` does. Without the feature they
   run on Node, which takes a tenth longer for the stage cases and 1.6 times as
-  long for a conformance sample (4 cores, 2026-12-26). The images are in
+  long for a conformance sample (4 cores). The images are in
   `target/stages/native`, with the machine code of each function. So the first
   run after an edit of one function takes 3 s more, and the first of all 13 s
   more.
