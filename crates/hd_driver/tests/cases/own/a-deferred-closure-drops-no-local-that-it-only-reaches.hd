@@ -1,0 +1,21 @@
+# @dump: own
+# expected: what `slot!` gives may point into `job`, so the closure's store through it is
+# a use of `job`, which the closure does not capture: closure sub 1 drops `$1` alone, and
+# `all` itself drops `$0`. A drop in the closure would release storage of the closure's own
+# that nothing ever filled.
+struct Job:
+    name: string
+    body: List[u8]
+
+fn slot!(job: &Job) -> (*mut i32)?:
+    if job.name == "": .None else: .Some(box(3))
+
+# subject
+fn all!(job: Job) -> i32?:
+    held := slot!(&job)?
+    clear := fn() -> void: *held = 0
+    clear()
+    .Some(4)
+
+pub fn main!() -> void:
+    _ := all!(Job { name: "a", body: [1] })
