@@ -13,6 +13,7 @@ pub struct Reader:
 impl Measure for Reader:
     fn measure!(&self, values: List[string]) -> usize $ Clock:
         sleep!(ms(1))
+        # subject: wat
         values.len()
 
 pub fn known!(reader: &Reader, values: List[string]) -> usize $ Clock:
@@ -23,5 +24,7 @@ pub fn dynamic!(reader: *dyn Measure, values: List[string]) -> usize $ Clock:
 
 pub fn main() -> void $ Clock:
     reader := Reader { padding: 0 }
+    # subject: wat
     _ := block_on(known(&reader, ["known"]))
+    # subject: wat
     _ := block_on(dynamic(box(reader), ["dynamic"]))

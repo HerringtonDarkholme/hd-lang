@@ -1,27 +1,36 @@
 # @dump: wat
+# @calls: app/main/below_crossover
+# @calls: app/main/repeated_word_below_crossover
 # expected: short literals, dynamic elements, spreads, counted values and
 # aggregates keep element initialization and its source evaluation order.
 
 fn short() -> List[f64]:
+    # subject
     [1.5, 2.5, 3.5]
 
 fn dynamic(value: i32) -> List[i32]:
+    # subject
     [0, 1, 2, 3, 4, 5, 6, value]
 
 fn spread(values: List[i32]) -> List[i32]:
+    # subject
     [0, values..., 1, 2, 3, 4, 5, 6, 7]
 
 fn counted() -> List[string]:
+    # subject
     ["a", "b", "c", "d", "e", "f", "g", "h"]
 
 fn aggregate() -> List[(i64, i64)]:
+    # subject
     [(1, 2), (3, 4), (5, 6), (7, 8)]
 
 # Measured small-fill regression: keep four direct scalar stores.
 fn short_zero_wide() -> List[u64]:
+    # subject
     [0, 0, 0, 0]
 
 fn short_mixed_wide() -> List[u64]:
+    # subject
     [1, 2, 3, 4]
 
 # 512-byte wide-element copy lost in machine code.

@@ -75,7 +75,7 @@ struct Excerpt:
 ## The functions of `built` that a view of `program` built as `build` shows:
 ## those of the case, and those that a selector names.
 pub fn chosen(program: &Program, build: &Build, built: &Built) -> List[Asked]:
-    names := selected(&program.helpers)
+    names := selected(&headed(program))
     let mut asked: List[Asked] = []
     for (place, f) in built.functions.iter().enumerate():
         if of_case(f, build) || names.has(f):
@@ -90,9 +90,15 @@ fn bodies(f: &Function) -> List[string]:
     end := k.to_utf8().position(fn(b): !digit(*b)).unwrap_or(k.len())
     if end == 0: [item] else: ["$item#${k.slice(0, end)}", item]
 
+# The functions that the header of `program` names.
+fn headed(program: &Program) -> List[string]:
+    let mut all = program.helpers.clone()
+    all.extend(program.calls.clone())
+    all
+
 ## The selectors of `program` that name no function of `built`.
 pub fn missed(program: &Program, built: &Built) -> List[string]:
-    unemitted(&selected(&program.helpers), &built.functions)
+    unemitted(&selected(&headed(program)), &built.functions)
 
 ## Why a case with the selectors `missed` fails: `dev`, its dev build, has no
 ## function for some of them either. None when it has them all, so that the
@@ -132,12 +138,13 @@ fn module(
     asked: &List[Asked],
     codes: List[Code],
 ) -> void:
-    names := selected(&program.helpers)
+    let (names, calls) = (selected(&program.helpers), selected(&program.calls))
     # Each function's excerpt, as words, before anything is named.
     let mut excerpts: List[Excerpt] = []
     for (one, code) in asked.iter().zip(codes):
         f := &built.functions[one.place]
-        rows := focused(program, &code, module, names.has(f))
+        let show: Show = if names.has(f): .Whole else if calls.has(f): .Calls else: .Subject
+        rows := focused(program, &code, module, show)
         if !rows.is_empty():
             excerpts.push(Excerpt { function: f.clone(), code, rows })
     let (mut functions, mut globals) = (Names {}, Names {})
@@ -266,26 +273,38 @@ fn first(words: &List[Word]) -> string:
 fn delimiter(op: string) -> bool:
     op == "block" || op == "loop" || op == "if" || op == "else" || op == "end"
 
+# Whether the instruction `op` calls a function, or does a whole copy or fill as
+# one call would.
+fn calling(op: string) -> bool:
+    ["call", "return_call", "memory.copy", "memory.fill"].any(fn(start): op.starts_with(*start))
+
 let OMITTED: string = ";; ..."
+
+# What an excerpt has of a function.
+@derive(Eq)
+enum Show:
+    Subject
+    ## All of it: a `@helper` names it.
+    Whole
+    ## The instructions that call, copy or fill, and not the ones that make their
+    ## arguments: a `@calls` names it.
+    Calls
 
 # The subject's instructions, every instruction of a subject function with no
 # source position, and only the control delimiters needed to parse the excerpt.
-# Omitted runs are comments, not code. A `whole` function, one that a selector
-# names, keeps every instruction. Empty when it has nothing of the subject.
-fn focused(
-    program: &Program,
-    code: &Code,
-    module: &Header,
-    whole: bool,
-) -> List[(From, List[Word])]:
+# Omitted runs are comments, not code. `show` says so of a function that a
+# selector names. Empty when it has nothing of the subject.
+fn focused(program: &Program, code: &Code, module: &Header, show: Show) -> List[(From, List[Word])]:
     held := by_number([for (at, data) in &code.statics => (at, static_label(data, module))])
     words := code.instructions.map(fn(one): split(one._0, &held, module))
     subject := code.instructions.map(fn(one):
-        one._1.is_some_and(fn(at): program.inside(at._0, at._1))
+        one._1.is_some_and(fn(at):
+            if show == .Calls: calling(one._0) else: program.inside(at._0, at._1)
+        )
     )
-    shows := whole || subject.any(fn(k): *k)
+    shows := show != .Subject || subject.any(fn(k): *k)
     unspanned := [for (k, one) in code.instructions.iter().enumerate() => shows && one._1.is_none(
-    ) && !delimiter(first(&words[k]))]
+    ) && !delimiter(first(&words[k])) && (show != .Calls || calling(first(&words[k])))]
     let mut keep = [for k in 0..words.len() => subject[k] || unspanned[k]]
     # How many instructions before each are kept.
     let mut before: List[usize] = [0]
@@ -914,6 +933,29 @@ tests:
         assert(shown.starts_with("(module\n  ;; @helper gone: inlined or removed by this build\n"))
         assert(shown.contains("  (func \$rt:enc\n    ;; (no span)\n    nop\n  )\n"))
         assert(!shown.contains("(func \$f "))
+
+    it("of a function that `@calls` names, the calls and the blocks around them show"):
+        case := parse("# @dump: wat\n# @calls: enc\nx := 1\n").expect("a case")
+        built := build()
+        asked := chosen(&case.program, &case.builds[0]._1, &built)
+        helper := code(
+            [
+                ("nop", .None),
+                ("if", .None),
+                ("i32.const 1", .None),
+                ("call_indirect (type 1)", .None),
+                ("end", .None),
+                ("drop", .None),
+                (")", .None),
+            ],
+        )
+        shown := wat(&case.program, &built, &[], &asked, printed([code([("", .None)]), helper]))
+        assert(
+            shown.contains(
+                "  (func \$rt:enc\n    ;; ...\n    if\n      ;; ...\n    ;; (no span)\n      call_indirect \$table0 (param i32 i64) (result i32)\n    end\n    ;; ...\n  )\n",
+            ),
+            reason=shown,
+        )
 
     it("a lifted local function has its own body"):
         let mut f = build().functions[0].clone()

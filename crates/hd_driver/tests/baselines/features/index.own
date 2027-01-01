@@ -8,6 +8,8 @@
 # stores.
 
 fn list_read(xs: List[string], i: usize) -> usize:
+    # subject: wat
+    # subject: wat
     xs[i].len()
 > app/main/list_read
 >   local $0 xs: List[string] [param read]
@@ -130,6 +132,7 @@ fn list_write(xs: &mut List[string], i: usize, s: string) -> void:
 >   local $11 index: usize [read]
 >   local $13 self: usize [read]
 >   %0 = Retain %51 Entry local $2 #0 : ()
+    # subject: wat
     xs[i] = s
 >   %1 = Read copy [$1] : usize
 >   %2 = Block - : ()
@@ -988,6 +991,7 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 >   %734 = If %731 [%733 -] : ()
 >   %735 = Release %736 Exit local $0 #2 : ()
 >   %736 = Block %729 : usize
+        # subject: wat
         .Some(v) => v.len()
 >   %713 = Read borrow [$2] : &string
 >   %714 = Read borrow [*%713] : string
@@ -1103,6 +1107,7 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   local $118 hasher: FoldHasher [read assigned mutated]
 >   %0 = Retain %767 Entry local $1 #0 : ()
 >   %1 = Retain %767 Entry local $2 #0 : ()
+    # subject: wat
     m[k] = v
 >   %2 = Read borrow [$0] : &mut Map[string, string]
 >   %3 = Store [$3] %2 : ()
@@ -1869,6 +1874,7 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   summary kept [$1 $2] writes
 
 fn uniq_read(xs: &List[string], i: usize) -> usize:
+    # subject: wat
     match xs.get_ref(i):
 > app/main/uniq_read
 >   local $0 xs: &List[string] [param read]
@@ -1933,6 +1939,7 @@ fn uniq_write(xs: &mut List[string], i: usize, s: string) -> void:
 >   local $5 index: usize [read]
 >   local $7 index: usize [read]
 >   %0 = Retain %42 Entry local $2 #0 : ()
+    # subject: wat
     match xs.get_mut(i):
 >   %1 = Block - : ()
 >   %2 = Read copy [$1] : usize

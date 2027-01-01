@@ -28,6 +28,7 @@ pub fn main!() -> void $ Console:
     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
     side := u32(64)
     name := "thumb"
+    # subject
     a := workers.run!(fn() -> u32: side * 2)
     b := workers.run!(fn() -> string: name)
     println("${a.unwrap_or(0)} ${b.unwrap_or("")}")

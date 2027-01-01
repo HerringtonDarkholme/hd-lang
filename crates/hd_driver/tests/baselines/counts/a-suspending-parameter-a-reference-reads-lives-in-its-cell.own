@@ -22,6 +22,7 @@ fn sized!(u: List[i32]) -> usize $ Clock:
 >   %18 = Block - : ()
 >   %19 = If %16 [%18 -] : ()
 >   %20 = Block - : ()
+    # subject: wat
     u.len()
 >   %8 = Ref local [$0] : &List[i32]
 >   %9 = Call std/collections.list/impl[T] List[T].len[i32] (%8) : usize
@@ -81,6 +82,7 @@ pub fn main!() -> void $ Console + Clock:
 >   %35 = Block - : ()
 >   %36 = Scope %35 [] : ()
 >   %37 = LoanEnd [$2] : ()
+    # subject: wat
     a := sized!(u)
 >   %38 = FlagClear [$0] #5 : ()
 >   %39 = Read move [$0] : List[i32]

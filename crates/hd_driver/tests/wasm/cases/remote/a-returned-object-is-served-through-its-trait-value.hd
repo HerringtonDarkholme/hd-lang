@@ -1,11 +1,14 @@
 # @dump: wat
 # @build: v8 release
-# @helpers: std/remote/serve
+# @calls: std/remote/serve
 # A method that returns a `*mut dyn Counter` has it served (R3): its
 # result's codec boxes a closure over the reference into the home's
 # table, and that closure calls `serve[Counter]`, the dispatcher of the
 # trait value, which tests the interface, switches on the method number
 # and calls through the trait value's table.
+# expected: the codec of `open!` boxes the result for the home's table, and
+# `serve[Counter]` calls `add!` through the trait value's table, under its
+# interface and method tests.
 use std.remote.{CrossError, Home, Remote, Rooted, handle_call}
 
 trait Counter < Remote:

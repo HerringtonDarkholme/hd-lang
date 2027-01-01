@@ -58,6 +58,7 @@ fn later!(key: string) -> usize:
 > app/main/later
 >   release string (cancelled)
 >   release counted reference (last use)
+    # subject: wat
     pending!().len()
 >   release counted reference (last use)
 >   release Suspend[string] (last use)
@@ -66,6 +67,7 @@ fn later!(key: string) -> usize:
 >   release Suspend[string] (cancelled)
 
 fn blocking(key: string) -> usize:
+    # subject: wat
     match block_on(fetch(key)):
 > app/main/blocking
 >   release Suspend[string] (last use)
@@ -74,6 +76,7 @@ fn blocking(key: string) -> usize:
         _ => 0
 
 fn discard(key: string) -> usize:
+    # subject: wat
     _ := fetch(key)
 > app/main/discard
 >   release Suspend[string] (last use)
@@ -87,6 +90,7 @@ fn bound!(s: string) -> usize:
 > app/main/bound
 >   release string (cancelled)
 >   release counted reference (last use)
+        # subject: wat
         tagged()
     pending!()
 >   release counted reference (last use)

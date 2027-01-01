@@ -71,6 +71,7 @@ impl Measure for Reader:
 >   %94 = Block - : ()
 >   %95 = If %89 [%94 -] : ()
 >   %96 = Block - : ()
+        # subject: wat
         values.len()
 >   %69 = Read copy [$1 .len] : usize
 >   %70 = Break L0 %69 : never
@@ -189,6 +190,7 @@ pub fn main() -> void $ Clock:
 >   %2 = Store [$0] %0 : ()
 >   %95 = Box #2 #1 : ()
 >   %194 = Block - : ()
+    # subject: wat
     _ := block_on(known(&reader, ["known"]))
 >   %3 = Ref local frame [$0] : &Reader
 >   %4 = Block - : ()
@@ -276,6 +278,7 @@ pub fn main() -> void $ Clock:
 >   %90 = LoanEnd [%3] : ()
 >   %91 = Call std/task/block_on[usize] (%89) : BlockOn[usize]
 >   %92 = Drop [%89] : ()
+    # subject: wat
     _ := block_on(dynamic(box(reader), ["dynamic"]))
 >   %93 = Read move [$0] : Reader
 >   %94 = Intrinsic Empty [] : ()

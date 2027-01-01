@@ -4,6 +4,8 @@
 # @build: dev | checked | release | release checked
 # Addressable cells force own_frame before an all-Ready exit. Tuple results
 # must be loaded before that frame is freed, on explicit and tail returns.
+# expected: both returns have the tuple in locals, `first` loaded from its
+# place beside the cell, before the end of the function frees the frame.
 use std.meta.inline
 
 # Awaiting a suspending closure is a suspension point, so `read!` and
@@ -44,7 +46,9 @@ fn ready!(early: bool) -> (i32, string):
 >   release counted reference (last use)
     tag := "ready"
     if early:
+        # subject: wat
         return (first + second, tag)
+    # subject: wat
     (first + second + 1, tag)
 
 pub fn main!() -> void $ Console:
@@ -77,6 +81,8 @@ pub fn main!() -> void $ Console:
 # @build: dev | checked | release | release checked
 # Addressable cells force own_frame before an all-Ready exit. Tuple results
 # must be loaded before that frame is freed, on explicit and tail returns.
+# expected: both returns have the tuple in locals, `first` loaded from its
+# place beside the cell, before the end of the function frees the frame.
 use std.meta.inline
 
 # Awaiting a suspending closure is a suspension point, so `read!` and
@@ -117,7 +123,9 @@ fn ready!(early: bool) -> (i32, string):
 >   release counted reference (last use)
     tag := "ready"
     if early:
+        # subject: wat
         return (first + second, tag)
+    # subject: wat
     (first + second + 1, tag)
 
 pub fn main!() -> void $ Console:
@@ -150,6 +158,8 @@ pub fn main!() -> void $ Console:
 # @build: dev | checked | release | release checked
 # Addressable cells force own_frame before an all-Ready exit. Tuple results
 # must be loaded before that frame is freed, on explicit and tail returns.
+# expected: both returns have the tuple in locals, `first` loaded from its
+# place beside the cell, before the end of the function frees the frame.
 use std.meta.inline
 
 # Awaiting a suspending closure is a suspension point, so `read!` and
@@ -190,7 +200,9 @@ fn ready!(early: bool) -> (i32, string):
 >   release counted reference (last use)
     tag := "ready"
     if early:
+        # subject: wat
         return (first + second, tag)
+    # subject: wat
     (first + second + 1, tag)
 
 pub fn main!() -> void $ Console:
@@ -219,6 +231,8 @@ pub fn main!() -> void $ Console:
 # @build: dev | checked | release | release checked
 # Addressable cells force own_frame before an all-Ready exit. Tuple results
 # must be loaded before that frame is freed, on explicit and tail returns.
+# expected: both returns have the tuple in locals, `first` loaded from its
+# place beside the cell, before the end of the function frees the frame.
 use std.meta.inline
 
 # Awaiting a suspending closure is a suspension point, so `read!` and
@@ -259,7 +273,9 @@ fn ready!(early: bool) -> (i32, string):
 >   release counted reference (last use)
     tag := "ready"
     if early:
+        # subject: wat
         return (first + second, tag)
+    # subject: wat
     (first + second + 1, tag)
 
 pub fn main!() -> void $ Console:

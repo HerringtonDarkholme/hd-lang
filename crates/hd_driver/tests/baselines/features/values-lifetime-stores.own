@@ -9,6 +9,7 @@ struct User:
     name: string
 
 fn remember['a](seen: &mut List[&'a User], u: &'a User) -> void:
+    # subject: wat
     seen.push(u)
 > app/main/remember
 >   local $0 seen: &mut List[&User] [param read]
@@ -1038,6 +1039,7 @@ fn total(a: User, b: User) -> usize:
 >   local $155 $temporary_owner: bool [read assigned]
 >   %0 = Retain %990 Entry local $0 #0 : ()
 >   %1 = Retain %990 Entry local $1 #0 : ()
+    # subject: wat
     let mut seen: List[&User] = []
 >   %2 = Box #0 #1 : ()
 >   %3 = Box #1 #0 : ()
@@ -1107,6 +1109,7 @@ fn total(a: User, b: User) -> usize:
 >   %70 = Box #3 #0 : ()
 >   %71 = Store [$3] %68 : ()
 >   %990 = Block %989 : usize
+    # subject: wat
     remember(&mut seen, &a)
 >   %72 = Ref mut local frame [$3] : &mut List[&User]
 >   %73 = Ref local [$0] : &User
@@ -1925,6 +1928,7 @@ fn total(a: User, b: User) -> usize:
 >   %889 = Block - : ()
 >   %890 = Scope %889 [] : ()
 >   %891 = LoanEnd [%107] : ()
+    # subject: wat
     seen[0].name.len() + seen[1].name.len() + by.len()
 >   %892 = Block - : ()
 >   %893 = Block - : ()

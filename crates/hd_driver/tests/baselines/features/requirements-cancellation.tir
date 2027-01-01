@@ -27,6 +27,7 @@ fn stop!(key: string) -> bool:
 >   %1 = Call app/main/fetch[] (%0) : Suspend[string]
 >   %2 = Store [$1] %1 : ()
 >   %16 = Block %15 : bool
+    # subject: wat
     end := job.cancel!()
 >   %3 = Read copy [$1] : Suspend[string]
 >   %4 = Await std/task/impl[T] Suspend[T].cancel[string] (%3) : CleanupEnd
@@ -43,6 +44,7 @@ fn stop!(key: string) -> bool:
 >   %8 = Block 0:bool : bool
 
 fn drop_now(key: string) -> void:
+    # subject: wat
     let mut job = fetch(key)
 > app/main/drop_now
 >   local $0 key: string [param read]
@@ -51,6 +53,7 @@ fn drop_now(key: string) -> void:
 >   %1 = Call app/main/fetch[] (%0) : Suspend[string]
 >   %2 = Store [$1] %1 : ()
 >   %5 = Block - : ()
+    # subject: wat
     job.abandon()
 >   %3 = Read copy [$1] : Suspend[string]
 >   %4 = Call std/task/impl[T] Suspend[T].abandon[string] (%3) : ()

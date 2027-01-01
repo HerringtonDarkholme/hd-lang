@@ -16,6 +16,7 @@ fn fetch!(key: string) -> string:
 >   %2 = Intrinsic StrConcat [%1 "?"] : string
 
 fn construct(key: string) -> usize:
+    # subject: wat
     _ := fetch(key)
 > app/main/construct
 >   local $0 key: string [param read captured]
@@ -53,6 +54,7 @@ fn closure_bang!(key: string) -> usize:
 >   local $0 key: string [param read captured]
 >   %4 = Await app/main/run_twice[] (%3) : usize
 >   %5 = Block %4 : usize
+        # subject: wat
         fetch!(key)
 >   %0 = Read copy [$0] : string
 >   %1 = Await app/main/fetch[] (%0) : string
@@ -72,6 +74,7 @@ fn stored!(key: string) -> usize:
 >   %3 = Closure #1 : closure fn!(string) -> string
 >   %4 = Store [$2] %3 : ()
 >   %12 = Block %11 : usize
+    # subject: wat
     loader!(key).len()
 >   %5 = Read copy [$2] : closure fn!(string) -> string
 >   %6 = Read copy [$0] : string

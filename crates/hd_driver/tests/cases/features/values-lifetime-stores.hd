@@ -8,15 +8,19 @@ struct User:
     name: string
 
 fn remember['a](seen: &mut List[&'a User], u: &'a User) -> void:
+    # subject: wat
     seen.push(u)
 
 fn index['a](by: &mut Map[string, &'a User], u: &'a User) -> void:
     by[u.name] = u
 
 fn total(a: User, b: User) -> usize:
+    # subject: wat
     let mut seen: List[&User] = []
+    # subject: wat
     remember(&mut seen, &a)
     remember(&mut seen, &b)
     let mut by: Map[string, &User] = {}
     index(&mut by, &a)
+    # subject: wat
     seen[0].name.len() + seen[1].name.len() + by.len()

@@ -15,8 +15,10 @@ fn read!(t: &Tally) -> i64:
 fn local!() -> i64:
     run := fn!() -> i64:
         let mut tally = Tally { n: 0 }
+        # subject: wat
         bump!(&mut tally)
         tally.n
+    # subject: wat
     run!()
 
 fn shared!() -> i64:
@@ -28,6 +30,7 @@ fn shared!() -> i64:
 fn copied!() -> i64:
     tally := Tally { n: 0 }
     run := fn!() -> i64: read!(&tally)
+    # subject: wat
     run!()
 
 # A suspension point: awaiting a suspending closure, so a caller of

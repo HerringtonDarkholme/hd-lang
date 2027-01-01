@@ -92,6 +92,7 @@ fn stored!(key: string, keys: List[string]) -> usize:
 >   %86 = Block - : ()
 >   %87 = If %81 [%86 -] : ()
 >   %88 = Block - : ()
+    # subject: wat
     loader!(key, keys)
 >   %39 = Read move [$4] : closure fn!(string, List[string]) -> usize
 >   %40 = Intrinsic Empty [] : ()
@@ -177,6 +178,7 @@ fn cancel(key: string, keys: List[string]) -> void:
 >   %63 = Block - : ()
 >   %64 = If %58 [%63 -] : ()
 >   %65 = Block - : ()
+    # subject: wat
     _ := loader(key, keys)
 >   %34 = Read move [$4] : closure fn!(string, List[string]) -> usize
 >   %35 = Intrinsic Empty [] : ()
@@ -257,12 +259,14 @@ fn live!(key: string, keys: List[string]) -> usize:
 >   %100 = Block - : ()
 >   %101 = If %95 [%100 -] : ()
 >   %102 = Block - : ()
+    # subject: wat
     count := keys.len()
 >   %39 = Read copy [$1 .len] : usize
 >   %40 = Break L1 %39 : never
 >   %41 = Block - : usize
 >   %42 = Scope %41 [] : usize
 >   %43 = Store [$6] %42 : ()
+    # subject: wat
     size := loader!(key, keys)
 >   %44 = Read move [$4] : closure fn!(string, List[string]) -> usize
 >   %45 = Intrinsic Empty [] : ()

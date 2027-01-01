@@ -60,6 +60,7 @@ fn later!(key: string) -> usize:
 >   %1 = Call app/main/fetch[] (%0) : Suspend[string]
 >   %2 = Store [$1] %1 : ()
 >   %8 = Block %7 : usize
+    # subject: wat
     pending!().len()
 >   %3 = Read copy [$1] : Suspend[string]
 >   %4 = AwaitValue %3 : string
@@ -68,6 +69,7 @@ fn later!(key: string) -> usize:
 >   %7 = Call std/text/impl string.len[] (%6) : usize
 
 fn blocking(key: string) -> usize:
+    # subject: wat
     match block_on(fetch(key)):
 > app/main/blocking
 >   local $0 key: string [param read]
@@ -90,6 +92,7 @@ fn blocking(key: string) -> usize:
 >   %6 = Block 0:usize : usize
 
 fn discard(key: string) -> usize:
+    # subject: wat
     _ := fetch(key)
 > app/main/discard
 >   local $0 key: string [param read]
@@ -113,6 +116,7 @@ fn bound!(s: string) -> usize:
 >   %9 = With [Tag %6] %8 : Suspend[usize]
 >   %10 = Store [$1] %9 : ()
 >   %13 = Block %12 : usize
+        # subject: wat
         tagged()
 >   %7 = Call app/main/tagged[] () : Suspend[usize]
 >   %8 = Block %7 : Suspend[usize]

@@ -6,17 +6,22 @@
 # bitmask clears (`i64.and`); at 16 bytes each operation is one
 # instruction; past it each repeats per piece and the bitmasks shift to
 # their places. `u64` lanes compare with their sign bits flipped.
+# expected: each probe is one `add`, one `lt` and one `bitmask` for each 16
+# bytes, and below 16 bytes an `i64.and` clears the dead lanes.
 use std.simd.{IntLane, Simd}
 
 fn probe[T < IntLane, N < const usize](a: Simd[T, N], b: Simd[T, N]) -> u64:
     (a + b).simd_lt(b).to_bitmask()
 
 fn each[T < IntLane](a: T, b: T) -> u64:
+    # subject
     let bits = probe(Simd::[T, 1]::splat(a), Simd::splat(b))
     bits = bits ^ probe(Simd::[T, 2]::splat(a), Simd::splat(b))
     bits = bits ^ probe(Simd::[T, 4]::splat(a), Simd::splat(b))
     bits = bits ^ probe(Simd::[T, 8]::splat(a), Simd::splat(b))
+    # subject
     bits = bits ^ probe(Simd::[T, 16]::splat(a), Simd::splat(b))
+    # subject
     bits = bits ^ probe(Simd::[T, 32]::splat(a), Simd::splat(b))
     bits ^ probe(Simd::[T, 64]::splat(a), Simd::splat(b))
 

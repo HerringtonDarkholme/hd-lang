@@ -29,19 +29,23 @@ fn tagged!() -> usize $ Tag:
 
 fn later!(key: string) -> usize:
     let mut pending = fetch(key)
+    # subject: wat
     pending!().len()
 
 fn blocking(key: string) -> usize:
+    # subject: wat
     match block_on(fetch(key)):
         .Completed(v) => v.len()
         _ => 0
 
 fn discard(key: string) -> usize:
+    # subject: wat
     _ := fetch(key)
     0
 
 fn bound!(s: string) -> usize:
     let mut pending: Suspend[usize] = $.with(Tag=Named { label: s }):
+        # subject: wat
         tagged()
     pending!()
 

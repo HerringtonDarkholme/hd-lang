@@ -12,13 +12,16 @@ fn fetch!(key: string) -> string:
 
 fn stop!(key: string) -> bool:
     let mut job = fetch(key)
+    # subject: wat
     end := job.cancel!()
     match end:
         .Finished => true
         .Abandoned => false
 
 fn drop_now(key: string) -> void:
+    # subject: wat
     let mut job = fetch(key)
+    # subject: wat
     job.abandon()
 
 # Keep the frame path live: the stored closure can wait.

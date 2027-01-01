@@ -815,6 +815,7 @@ fn lookup(m: &Map[string, string], k: string) -> usize:
 >   %736 = Match %717 [%735 %726 %727] : usize
 >   %737 = Drop [%717] : ()
 >   %738 = Block %736 : usize
+        # subject: wat
         .Some(v) => v.len()
 >   %720 = Read borrow [$2] : &string
 >   %721 = Read borrow [*%720] : string
@@ -1797,6 +1798,7 @@ fn group(m: &mut Map[string, List[string]], k: string, v: string) -> void:
 >   local $138 $load: Ptr[MapSlot[string, List[string]]] [read assigned]
 >   %0 = Retain %902 Entry local $1 #0 : ()
 >   %1 = Retain %902 Entry local $2 #0 : ()
+    # subject: wat
     m.get_or_insert(k, []).push(v)
 >   %2 = Read borrow [$0] : &mut Map[string, List[string]]
 >   %3 = Block - : ()
@@ -2681,6 +2683,7 @@ fn group(m: &mut Map[string, List[string]], k: string, v: string) -> void:
 >   summary kept [$1 $2] writes
 
 fn has(m: &Map[string, string], k: string) -> bool:
+    # subject: wat
     m.contains_key(&k)
 > app/main/has
 >   local $0 m: &Map[string, string] [param read]

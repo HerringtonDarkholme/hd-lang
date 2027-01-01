@@ -10,6 +10,7 @@ fn ready!(value: string) -> string:
 
 fn sequential!(left: string, right: string) -> string:
     let (a, b) = join!(ready(left), ready(right))
+    # subject: wat
     let (c, d) = join!(ready(a), ready(b))
     a + c + d
 

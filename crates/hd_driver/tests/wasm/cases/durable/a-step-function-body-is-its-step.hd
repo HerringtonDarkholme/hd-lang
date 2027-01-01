@@ -1,6 +1,7 @@
 # @dump: wat
 # @build: dev | release
-# @helpers: app/main/charge app/main/checkout
+# @calls: app/main/charge
+# @calls: app/main/checkout
 # An `@step` function's body is checked as `step_do!(NAME): BODY`
 # (`annot.step.body`): `charge` calls `step_do` with its name, the
 # constant `app.main.charge`, and the lifted body, a closure of the tuple of
@@ -9,13 +10,17 @@
 # (a-trailing-block-for-a-crossing-parameter-is-lifted). Its caller,
 # `checkout`, calls `charge` as any function: the definition changed,
 # not its calls, so a call through a function value runs the step too.
+# expected: `charge` calls `step_do` with the name `app.main.charge` and a
+# closure, and `checkout` calls `charge` alone.
 use std.durable.step
 
+# subject
 @step
 fn charge!(cents: i64) -> i64:
     cents + 1
 
 fn checkout!() -> i64:
+    # subject
     charge!(1999)
 
 pub fn main!() -> void $ Console:

@@ -47,11 +47,13 @@ fn local!() -> i64:
 > app/main/local
 >   release counted reference (last use)
         let mut tally = Tally { n: 0 }
+        # subject: wat
         bump!(&mut tally)
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
         tally.n
+    # subject: wat
     run!()
 >   release counted reference (last use)
 >   retain counted reference (stored)
@@ -107,6 +109,7 @@ fn copied!() -> i64:
 >   release counted reference (last use)
 > app/main/copied
 >   retain counted reference (stored)
+    # subject: wat
     run!()
 >   release counted reference (last use)
 >   retain counted reference (stored)

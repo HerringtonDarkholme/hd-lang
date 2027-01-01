@@ -3,6 +3,7 @@
 # expected: each cold closure states one capture packet, including recursive self; concrete generic scalar fields need no count.
 fn make(value: string) -> fn!(usize) -> string:
     read := fn!(n: usize) -> string:
+        # subject: wat
         if n == 0: value else: read!(n - 1)
     read
 
@@ -10,6 +11,7 @@ fn generic[T < 'static & Copy](value: T) -> fn!() -> T:
     fn!() -> T: value
 
 pub fn main!() -> void $ Console:
+    # subject: wat
     read := make("kept")
     println(read!(3))
     text := generic("text")

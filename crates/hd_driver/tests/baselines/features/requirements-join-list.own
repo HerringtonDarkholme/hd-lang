@@ -255,6 +255,7 @@ fn all!(keys: List[string]) -> usize:
 >   %269 = Block - : ()
 >   %270 = If %264 [%269 -] : ()
 >   %271 = Block - : ()
+    # subject: wat
     results := join!(tasks...)
 >   %184 = Read move [$5] : List[Suspend[string]]
 >   %185 = Intrinsic Empty [] : ()
@@ -263,6 +264,7 @@ fn all!(keys: List[string]) -> usize:
 >   %189 = Store [$6] %186 : ()
     let mut n = 0
 >   %190 = Store [$7] 0:usize : ()
+    # subject: wat
     for r in &results:
 >   %191 = Ref local [$6] : &List[string]
 >   %192 = Store [$14] %191 : ()

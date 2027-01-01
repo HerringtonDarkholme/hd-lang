@@ -26,6 +26,7 @@ fn stop!(key: string) -> bool:
 > app/main/stop
 >   release string (cancelled)
 >   release counted reference (last use)
+    # subject: wat
     end := job.cancel!()
 > app/main/stop
 >   release counted reference (last use)
@@ -35,9 +36,11 @@ fn stop!(key: string) -> bool:
         .Abandoned => false
 
 fn drop_now(key: string) -> void:
+    # subject: wat
     let mut job = fetch(key)
 > app/main/drop_now
 >   release Suspend[string] (last use)
+    # subject: wat
     job.abandon()
 
 # Keep the frame path live: the stored closure can wait.

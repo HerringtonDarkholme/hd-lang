@@ -17,6 +17,7 @@ enum Choice:
 fn stopped[T](value: T?) -> T:
     match value:
         .Some(found) => found
+        # subject: wat
         .None => panic_with("integer-overflow", "typed range failure")
 
 fn scalar(value: i64?) -> i64:

@@ -8,9 +8,12 @@ use std.time.{Clock, ms, sleep}
 fn same[T](a: &T, b: &T) -> bool:
     a is b
 
+# subject: wat
 fn take![T < 'static](value: T) -> T $ Clock:
+    # subject: wat
     _ := same(&value, &value)
     sleep!(ms(1))
+    # subject: wat
     value
 
 @cold

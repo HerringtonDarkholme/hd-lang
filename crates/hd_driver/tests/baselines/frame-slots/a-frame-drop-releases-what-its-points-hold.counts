@@ -31,6 +31,7 @@ fn pause!() -> string $ Clock:
     "x"
 
 fn holds!() -> usize $ Clock:
+    # subject: wat
     total(text(1), pause!())
 > app/main/holds
 >   retain counted reference (stored)
@@ -54,6 +55,7 @@ fn gone!() -> usize $ Clock:
 >   release counted reference (last use)
 > app/main/gone
 >   retain counted reference (stored)
+    # subject: wat
     sleep!(ms(1))
 >   release counted reference (last use)
 >   release counted reference (last use)

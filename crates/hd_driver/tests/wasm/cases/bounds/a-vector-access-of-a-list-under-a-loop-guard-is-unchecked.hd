@@ -4,12 +4,14 @@
 # bounds check: from 0 in `sum`, whatever is stored into another list in
 # `doubled`, under the second half of a test in `packed`, at a new row on each
 # trip of `rows`, and under a second loop in `twice`.
+# expected: no access of a list in the five loops has a bounds check.
 use std.meta.inline
 use std.simd.Simd
 
 @inline(.Never)
 fn sum(items: &List[u32]) -> u32:
     let (at, total) = (0usize, Simd::[u32, 4]::splat(0))
+    # subject
     while items.len() - at >= 4:
         total += Simd::[u32, 4]::load(items, at)
         at += 4
@@ -21,7 +23,9 @@ fn doubled(items: &List[u32]) -> List[u32]:
     size := out.len()
     let at: usize = 0
     while size - at >= 4:
+        # subject
         v := Simd::[u32, 4]::load(&out, at)
+        # subject
         (v + v).store(&mut out, at)
         at += 4
     out
@@ -30,6 +34,7 @@ fn doubled(items: &List[u32]) -> List[u32]:
 fn packed(from: &List[u8], to: &mut List[u8]) -> usize:
     let (a, b) = (0usize, 0usize)
     while from.len() - a >= 16 && to.len() - b >= 16:
+        # subject
         Simd::[u8, 16]::load(from, a).store(to, b)
         a += 16
         b += 12
@@ -42,6 +47,7 @@ fn rows(all: &List[List[u32]]) -> u32:
         size := row.len()
         let at: usize = 0
         while size - at >= 8:
+            # subject
             total += Simd::[u32, 8]::load(row, at).reduce_sum()
             at += 8
     total
@@ -53,6 +59,7 @@ fn twice(items: &List[u32]) -> u32:
     let total: u32 = 0
     while size - at >= 16:
         total += Simd::[u32, 4]::load(items, at).reduce_sum()
+        # subject
         total += Simd::[u32, 4]::load(items, at + 12).reduce_sum()
         at += 16
     while size - at >= 4:

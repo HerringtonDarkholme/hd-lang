@@ -77,6 +77,7 @@ fn local!() -> i64:
         let mut tally = Tally { n: 0 }
 >   %5 = NewStruct [0:i64] : Tally
 >   %7 = Store [$1] %5 : ()
+        # subject: wat
         bump!(&mut tally)
 >   %8 = Ref mut local [$1] : &mut Tally
 >   %9 = Await app/main/bump[] (%8) : ()
@@ -87,6 +88,7 @@ fn local!() -> i64:
         tally.n
 >   %12 = Read copy [$1 .n] : i64
 >   %13 = Drop [$1] : ()
+    # subject: wat
     run!()
 >   %17 = Read move [$0] : closure fn!() -> i64
 >   %18 = Intrinsic Empty [] : ()
@@ -189,6 +191,7 @@ fn copied!() -> i64:
 >   %39 = Block - : ()
 >   %40 = If %37 [%39 -] : ()
 >   %41 = Block - : ()
+    # subject: wat
     run!()
 >   %18 = Read move [$1] : closure fn!() -> i64
 >   %19 = Intrinsic Empty [] : ()

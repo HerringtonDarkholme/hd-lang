@@ -14,7 +14,9 @@ fn step!(x: i32) -> i32 $ Clock:
 fn three!(x: i32) -> i32 $ Clock:
     let mut v = x
     v = step!(v)
+    # subject
     v = step!(v)
+    # subject
     v = step!(v)
     v
 

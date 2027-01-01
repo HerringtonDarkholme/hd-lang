@@ -16,6 +16,7 @@ fn same[T](a: &T, b: &T) -> bool:
 >   %2 = Is %0 %1 : bool
 >   %3 = Block %2 : bool
 
+# subject: wat
 fn take![T < 'static](value: T) -> T $ Clock:
 > std/rt_tests.stage_case/take
 >   local $0 value: T [param read captured]
@@ -24,6 +25,7 @@ fn take![T < 'static](value: T) -> T $ Clock:
 >   %5 = Retain %23 Cold referent $0 #8 : ()
 >   %6 = Release %23 FrameDrop referent $0 #2 : ()
 >   %7 = Release %23 Exit referent $0 #8 : ()
+    # subject: wat
     _ := same(&value, &value)
 >   %2 = Retain %23 Cold row #0 : ()
 >   %3 = Retain %23 Materialize row #0 : ()
@@ -46,6 +48,7 @@ fn take![T < 'static](value: T) -> T $ Clock:
 >   %16 = Call std/time/ms[] (1:i64) : Duration
 >   %17 = Await std/time/sleep[] (%16) : ()
 >   %18 = Release %17 Operation child #2 : ()
+    # subject: wat
     value
 >   %19 = FlagClear [$0] #1 : ()
 >   %20 = Read move [$0] : T

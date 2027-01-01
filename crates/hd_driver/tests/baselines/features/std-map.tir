@@ -22,6 +22,7 @@ fn lookup(m: &Map[string, string], k: string) -> usize:
 >   %20 = Match %2 [%19 %7 %9] : usize
 >   %21 = LoanClose %3 : ()
 >   %22 = Block %20 : usize
+        # subject: wat
         .Some(v) => v.len()
 >   %4 = Read copy [$2] : &string
 >   %5 = Call std/text/impl string.len[] (%4) : usize
@@ -49,6 +50,7 @@ fn put(m: &mut Map[string, string], k: string, v: string) -> void:
 >   %4 = Block - : ()
 
 fn group(m: &mut Map[string, List[string]], k: string, v: string) -> void:
+    # subject: wat
     m.get_or_insert(k, []).push(v)
 > app/main/group
 >   local $0 m: &mut Map[string, List[string]] [param read]
@@ -68,6 +70,7 @@ fn group(m: &mut Map[string, List[string]], k: string, v: string) -> void:
 >   %10 = Block - : ()
 
 fn has(m: &Map[string, string], k: string) -> bool:
+    # subject: wat
     m.contains_key(&k)
 > app/main/has
 >   local $0 m: &Map[string, string] [param read]

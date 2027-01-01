@@ -19,6 +19,7 @@
 ## | `@c-host: TRAIT[=LIBRARY]...` | those that it binds to a C provider |
 ## | `@helpers: NAME...` | functions that the `wat` and `low` views print whole: a runtime name without `rt:` and `#k`, or an item's path |
 ## | `@helper: PATH` | one of them, whose path holds spaces |
+## | `@calls: PATH` | a function that the `wat` view prints the calls, copies and fills of, with the blocks around them |
 ## | `@repl: N` | the case is input `N` of a REPL session |
 ## | `@input: K` | begins an earlier input, numbered 1 up |
 ## | `@fuel: N` | the steps of fuel for each body, for a case that runs out |
@@ -27,8 +28,9 @@
 ##
 ## Comments below the header may name the subject, the parts of the case that
 ## its views show: `#   ^^^^` under each, or `# subject` above it. One that
-## names views, `# subject: wat low`, is for those alone. A view that no
-## comment is for shows the whole file, its rows below their source lines.
+## names views, `# subject: wat low` or `#   ^^^^ wat`, is for those alone. A
+## view that no comment is for shows the whole file, its rows below their source
+## lines.
 use pkg.conformance.headers.profile_traits
 use pkg.project.manifest.{HostDeclarations, HostProvider}
 use std.encoding.Serialize
@@ -106,6 +108,8 @@ pub struct Program:
     ## The host traits of the runtime profile.
     pub profile: List[string]? = .None
     pub helpers: List[string] = []
+    ## The functions whose calls alone the `wat` view prints.
+    pub calls: List[string] = []
     ## The host traits that the package's manifest declares.
     pub host: HostDeclarations? = .None
     pub repl: u32? = .None
@@ -267,6 +271,7 @@ impl Reading:
                 self.program.profile = .Some(traits)
             "helpers" => self.program.helpers.extend(words(value))
             "helper" => self.program.helpers.push(value)
+            "calls" => self.program.calls.push(value)
             "host" => self.hosts.extend(words(value))
             "c-host" => self.c_hosts.extend(words(value))
             "entry" => self.program.entries.extend(words(value))
@@ -420,6 +425,10 @@ impl Reading:
             )
         if program.main != "main.hd" && self.names.contains_key(&(0, program.main)):
             return .Err("`@main` names a module the case also declares with `@file`")
+        if !program.calls.is_empty() && !self.dumps.contains(&"wat"):
+            return .Err("`@calls` is for the `wat` view")
+        if program.calls.any(fn(name): program.helpers.contains(name)):
+            return .Err("a function is a `@helper` or has its `@calls` shown, not both")
         if program.filter.is_some() && !self.shows_only(&["tests"]):
             return .Err("a `@filter` case shows only the `tests` view")
         fueled := self.dumps.all(fn(d): d == "tir" || PACKAGE_VIEWS.contains(d))
@@ -473,9 +482,16 @@ fn marks(text: string) -> Result[List[Mark], string]:
                     return .Err("`# subject: $view`, which is no view")
             let (lo, hi) = below(&lines, k + 1)?
             found.push(Mark { lo, hi, views })
-        carets := start.strip_prefix("#").unwrap_or("")
+        noted := start.strip_prefix("#").unwrap_or("").trim_end()
+        named := noted.to_utf8().position(fn(b): *b != 0x20 && *b != 0x5E).unwrap_or(noted.len())
+        carets := noted.slice(0, named)
+        views := words(noted.slice(named, noted.len()))
         marks := carets.trim()
-        if marks.is_empty() || !marks.bytes().all(fn(b): b == 0x5E):
+        if (
+            marks.is_empty()
+            || !marks.bytes().all(fn(b): b == 0x5E)
+            || !views.all(fn(view): VIEWS.contains(view))
+        ):
             continue
         hash := line.len() - start.len()
         # Under a subject at the line's first byte the first caret is the `#`.
@@ -491,7 +507,7 @@ fn marks(text: string) -> Result[List[Mark], string]:
         # Carets past the end of the line stop at it.
         end := code.len()
         lo := from + (if first < end: first else: end)
-        found.push(Mark { lo, hi: from + (if last < end: last else: end) })
+        found.push(Mark { lo, hi: from + (if last < end: last else: end), views })
     .Ok(found)
 
 # The bytes of the first statement from line `from` on, with its body and its
@@ -618,6 +634,8 @@ tests:
             "# @dump: tir\n# @build: dev\n# @build: release\n",
             "# @dump: tir\n# @target: wasm16\n",
             "# @dump: tests\nx := 1\n# @filter: name\n",
+            "# @dump: own\n# @calls: f\n",
+            "# @dump: wat\n# @calls: f\n# @helper: f\n",
             "# @dump: tests diagnostics\n# @filter: name\n",
             "# @dump: diagnostics fixed\n# @build: std\n",
             "# @dump: low\n",
@@ -681,6 +699,8 @@ tests:
         assert(found.program.seen_by("own").inside(53, 59))
         of_wat := found.program.seen_by("wat")
         assert(of_wat.marked && of_wat.inside(46, 52) && !of_wat.inside(53, 59))
+        carets := case("# @dump: own wat\nx := 1\n#    ^ wat\n# ^^ of it\n").program
+        assert_equal(carets.marks.clone(), [Mark { lo: 22, hi: 23, views: ["wat"] }])
         # One for every view adds to it.
         both := case("# @dump: own wat\n# subject: wat\nx := 1\n# subject\ny := 2\n").program
         assert_equal(both.seen_by("own").subject.len(), 1)

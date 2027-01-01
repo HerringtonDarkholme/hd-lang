@@ -17,6 +17,7 @@ fn label!(s: string) -> string:
 >   %2 = Intrinsic StrConcat [%1 "!"] : string
 
 fn one!(s: string) -> usize:
+    # subject: wat
     label!(s).len()
 > app/main/one
 >   local $0 s: string [param read]
@@ -48,6 +49,7 @@ fn both!(a: string, b: string) -> usize:
 >   %11 = Block - : never
 >   %12 = Match %4 [%11 %5] : ()
 >   %18 = Block %17 : usize
+    # subject: wat
     x.len() + y.len()
 >   %13 = Ref local [$2] : &string
 >   %14 = Call std/text/impl string.len[] (%13) : usize
@@ -56,6 +58,7 @@ fn both!(a: string, b: string) -> usize:
 >   %17 = Prim Add [%14 %16] : usize
 
 fn either!(a: string, b: string) -> usize:
+    # subject: wat
     race!(label(a), label(b)).len()
 > app/main/either
 >   local $0 a: string [param read]

@@ -9,6 +9,7 @@ trait Tag:
 
 @inline(.Never)
 fn forward[$ R](callback: fn() -> i32 $ R) -> i32 $ R:
+    # subject: wat
     callback()
 > app/main/forward
 >   local $0 callback: fn() -> i32 [param read]
@@ -45,6 +46,7 @@ fn later![$ R](callback: fn() -> i32 $ R) -> i32 $ R:
 >   %23 = Block - : ()
 >   %24 = If %21 [%23 -] : ()
 >   %25 = Block - : ()
+    # subject: wat
     callback()
 >   %11 = Read move [$0] : fn() -> i32
 >   %12 = Intrinsic Empty [] : ()
@@ -58,6 +60,7 @@ fn later![$ R](callback: fn() -> i32 $ R) -> i32 $ R:
 >   cancel %17 releases [%4 %21]
 
 fn ordinary(callback: fn() -> i32 $ Tag) -> i32 $ Tag:
+    # subject: wat
     forward(callback)
 > app/main/ordinary
 >   local $0 callback: fn() -> i32 [param read]
@@ -78,6 +81,7 @@ fn cold(callback: fn() -> i32 $ Tag) -> Suspend[i32] $ Tag:
 > app/main/cold
 >   local $0 callback: fn() -> i32 [param read]
 >   %0 = Retain %6 Entry local $0 #0 : ()
+    # subject: wat
     later(callback)
 >   %1 = Read move [$0] : fn() -> i32
 >   %2 = Intrinsic Empty [] : ()
@@ -117,6 +121,7 @@ fn awaited!(callback: fn() -> i32 $ Tag) -> i32 $ Tag:
 >   cancel %12 releases [%4 %15]
 
 fn empty(callback: fn() -> i32) -> i32:
+    # subject: wat
     forward(callback)
 > app/main/empty
 >   local $0 callback: fn() -> i32 [param read]

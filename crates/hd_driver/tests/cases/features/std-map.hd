@@ -8,6 +8,7 @@
 # call, with no copy of the list.
 fn lookup(m: &Map[string, string], k: string) -> usize:
     match m.get(&k):
+        # subject: wat
         .Some(v) => v.len()
         .None => 0
 
@@ -15,7 +16,9 @@ fn put(m: &mut Map[string, string], k: string, v: string) -> void:
     m[k] = v
 
 fn group(m: &mut Map[string, List[string]], k: string, v: string) -> void:
+    # subject: wat
     m.get_or_insert(k, []).push(v)
 
 fn has(m: &Map[string, string], k: string) -> bool:
+    # subject: wat
     m.contains_key(&k)

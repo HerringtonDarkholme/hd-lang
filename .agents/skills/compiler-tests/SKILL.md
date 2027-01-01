@@ -68,6 +68,9 @@ fn place(bodies: &mut List[Body], i: usize, x: f64) -> void:
     remain imports unless separately selected; `# @helper:` takes one
     item path with spaces, as a method's
     (`std/collections.list/impl[T < Eq] List[T].contains`);
+  - `# @calls: PATH` prints only the calls of a function (and its `memory.copy`
+    and `memory.fill`) with the blocks around them in `wat`, for a case about what a helper calls and under which test.
+    Prefer it to `@helper`, whose whole body changes with every emitter step;
   - `# @file: other.hd` starts an additional virtual module; following
     lines belong to it until the next `@file`. The first module defaults
     to `main.hd`; dumps and subject markers select that module only.
@@ -93,7 +96,7 @@ fn place(bodies: &mut List[Body], i: usize, x: f64) -> void:
 - **The subject**: a caret line `#^^^` under the code it marks, or a
   `# subject` line before a statement (it covers the lines indented deeper
   after it). Each mark counts, and `# subject: wat` is one for that view
-  alone (`# subject: wat counts` for two). A view that no mark is for dumps
+  alone (`# subject: wat counts` for two, `#^^^ wat` with carets). A view that no mark is for dumps
   the whole file, each source line followed by the output it produced.
   Mark the subject of every `wat` view: a helper that only sets the case up
   (a `pause!`, a `main`) is not what it is about.

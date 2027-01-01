@@ -835,6 +835,7 @@ fn lookup[T < Copy](values: Map[string, T], key: string) -> T?:
 >   summary kept [$1] borrows [$0]
 
 fn text(values: Map[string, string], key: string) -> string?:
+    # subject: wat
     lookup(values, key)
 > app/main/text
 >   local $0 values: Map[string, string] [param read]

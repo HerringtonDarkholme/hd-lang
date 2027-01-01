@@ -1,15 +1,18 @@
 # @dump: stdout wat
 # @build: release | release checked
 # @helper: std/collections.list/impl[T] List[T] #2.map
-# @helper: std/collections.list/impl[T] List[T] #2.take
-# @helper: std/collections.list/impl[T] List[T] #2.reversed
-# @helper: std/collections.list/impl[T] List[T] #2.chunks
-# @helper: std/collections.list/impl[T] List[T] #2.zip
-# @helper: std/collections.list/impl[T] List[T] #2.sorted_by_key
-# @helper: std/collections.list/impl[T] List[T] #2.windows
-# @helper: std/collections.map/impl[K, V] Map[K, V].entries
-# @helper: std/collections.list/impl[T] List[T] #2.slice
+# @calls: std/collections.list/impl[T] List[T] #2.take
+# @calls: std/collections.list/impl[T] List[T] #2.reversed
+# @calls: std/collections.list/impl[T] List[T] #2.chunks
+# @calls: std/collections.list/impl[T] List[T] #2.zip
+# @calls: std/collections.list/impl[T] List[T] #2.sorted_by_key
+# @calls: std/collections.list/impl[T] List[T] #2.windows
+# @calls: std/collections.map/impl[K, V] Map[K, V].entries
+# @calls: std/collections.list/impl[T] List[T] #2.slice
 # Exact reservations preserve values, copies, slices and callback order.
+# expected: each list gets the room of its known length once. Better: no test
+# of the room in the loops of `map`, `reversed` and `zip`, which never grow
+# the list.
 use std.collections.Span
 use std.meta.inline
 

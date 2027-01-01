@@ -8,11 +8,14 @@
 # check, which release clears. The reads at the last index and at
 # `at + 2` run at the boundary; the read past it, which no test guards,
 # panics in every build.
+# expected: in release `byte := bytes[at]` has no bounds check, and
+# `bytes[at]` after the loop of `past` has one in every build.
 fn decode(text: &string) -> List[u8]:
     bytes := text.to_utf8()
     let mut out: List[u8] = []
     let at = 0
     while at < bytes.len():
+        # subject
         byte := bytes[at]
         if byte == 37 && at + 2 < bytes.len():
             out.push(bytes[at + 1] + bytes[at + 2])
@@ -27,6 +30,7 @@ fn past(text: &string) -> u8:
     let at = 0
     while at < bytes.len():
         at += 1
+    # subject
     bytes[at]
 
 pub fn main() -> void $ Console:

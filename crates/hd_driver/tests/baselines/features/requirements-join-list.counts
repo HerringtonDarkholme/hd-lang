@@ -29,10 +29,12 @@ fn all!(keys: List[string]) -> usize:
 > app/main/all
 >   release List[string] (cancelled)
 >   release counted reference (last use)
+    # subject: wat
     results := join!(tasks...)
 >   release counted reference (last use)
 >   release counted reference (last use)
     let mut n = 0
+    # subject: wat
     for r in &results:
 >   release counted reference (last use)
         n += r.len()

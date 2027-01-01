@@ -21,9 +21,11 @@ fn pause!() -> string $ Clock:
     "x"
 
 fn holds!() -> usize $ Clock:
+    # subject: wat
     total(text(1), pause!())
 
 fn gone!() -> usize $ Clock:
     n := text(1).len()
+    # subject: wat
     sleep!(ms(1))
     n

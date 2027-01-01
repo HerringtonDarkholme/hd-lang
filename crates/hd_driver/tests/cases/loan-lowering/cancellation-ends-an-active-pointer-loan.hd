@@ -1,5 +1,8 @@
 # @dump: stdout wat counts
 # @build: dev | release
+# expected: `held!` begins its loan at `p.first()` and keeps the frame's count
+# of it over the wait; its `cancel` and `drop` functions and the normal way
+# out each end it once.
 use std.meta.inline
 
 struct Slots:
@@ -23,8 +26,10 @@ use std.time.{Clock, Duration, sleep}
 
 fn held!(p: *mut Slots, alias: *mut Slots) -> string $ Clock:
     value := p.first()
+    # subject: wat
     maybe_change(alias, false)
     sleep!(Duration::milliseconds(500))
+    # subject: wat
     *value
 
 fn quick!() -> string $ Clock:

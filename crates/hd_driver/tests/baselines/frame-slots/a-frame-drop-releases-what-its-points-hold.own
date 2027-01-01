@@ -241,6 +241,7 @@ fn pause!() -> string $ Clock:
     "x"
 
 fn holds!() -> usize $ Clock:
+    # subject: wat
     total(text(1), pause!())
 > app/main/holds
 >   %0 = Retain %12 Cold row #0 : ()
@@ -279,6 +280,7 @@ fn gone!() -> usize $ Clock:
 >   %11 = Drop [$0] : ()
 >   %12 = Store [$1] %10 : ()
 >   %71 = Block %70 : usize
+    # subject: wat
     sleep!(ms(1))
 >   %13 = Block - : ()
 >   %14 = Block - : ()

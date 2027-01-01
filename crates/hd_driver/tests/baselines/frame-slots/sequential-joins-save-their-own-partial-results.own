@@ -71,6 +71,7 @@ fn sequential!(left: string, right: string) -> string:
 >   %73 = Block - : ()
 >   %74 = If %71 [%73 -] : ()
 >   %75 = Block - : ()
+    # subject: wat
     let (c, d) = join!(ready(a), ready(b))
 >   %25 = Read copy [$2] : string
 >   %26 = Retain %25 Value #0 : ()

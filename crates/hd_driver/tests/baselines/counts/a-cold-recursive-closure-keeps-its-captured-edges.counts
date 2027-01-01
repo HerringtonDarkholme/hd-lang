@@ -21,6 +21,7 @@ fn make(value: string) -> fn!(usize) -> string:
 >   retain counted reference (stored)
 >   retain counted reference (stored)
 >   retain string (stored)
+        # subject: wat
         if n == 0: value else: read!(n - 1)
 >   release counted reference (last use)
 >   release Suspend[string] (last use)
@@ -50,6 +51,7 @@ fn generic[T < 'static & Copy](value: T) -> fn!() -> T:
 >   retain counted reference (stored)
 
 pub fn main!() -> void $ Console:
+    # subject: wat
     read := make("kept")
 > app/main/main
 >   retain counted reference (stored)

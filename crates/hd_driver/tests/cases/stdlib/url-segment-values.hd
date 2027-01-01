@@ -1,9 +1,11 @@
 # @dump: functions wat stdout
-# @helper: std/url/impl Url.push_segment
-# @helper: std/url/impl Url.path_segments
-# @helper: std/url_internal/url_encode_component
-# @helper: std/url_internal/url_decode_component
+# @calls: std/url/impl Url.push_segment
+# @calls: std/url/impl Url.path_segments
+# @calls: std/url_internal/url_encode_component
+# @calls: std/url_internal/url_decode_component
 # @build: checked program | release checked program
+# expected: `push_segment` encodes the segment once and appends its bytes to
+# the path; `path_segments` decodes each segment once.
 use std.url.{Url, encode_component, decode_component}
 
 pub fn main() -> void $ Console:
@@ -11,6 +13,7 @@ pub fn main() -> void $ Console:
     println(text)
     println(decode_component(text).expect("encoded component"))
     let mut url = Url::parse("https://host/a/").expect("URL")
+    # subject: wat
     url.push_segment("a/b")
     println(url.to_string())
     println(url.path_segments().join("|"))

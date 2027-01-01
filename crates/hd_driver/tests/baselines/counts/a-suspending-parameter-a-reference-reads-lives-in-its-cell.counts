@@ -19,6 +19,7 @@ fn sized!(u: List[i32]) -> usize $ Clock:
 >   release counted reference (last use)
 > std/rt_tests.stage_case/sized
 >   retain counted reference (stored)
+    # subject: wat
     u.len()
 
 pub fn main!() -> void $ Console + Clock:
@@ -36,6 +37,7 @@ pub fn main!() -> void $ Console + Clock:
 >   retain counted reference (stored)
 >   retain counted reference (stored)
     u.push(1)
+    # subject: wat
     a := sized!(u)
 >   release counted reference (last use)
 >   release counted reference (last use)

@@ -2,6 +2,9 @@
 == @build: dev
 # @dump: stdout wat counts
 # @build: dev | release
+# expected: `held!` begins its loan at `p.first()`, saves the loan in its
+# frame over the wait, and ends it once after it copied `*value`, or in `drop`
+# and `cancel`.
 use std.meta.inline
 
 struct Slots:
@@ -40,11 +43,13 @@ fn held!(p: *mut Slots, alias: *mut Slots) -> string $ Clock:
 >   release string (cancelled)
 > app/main/held
 >   retain counted reference (stored)
+    # subject: wat
     maybe_change(alias, false)
     sleep!(Duration::milliseconds(1))
 >   release counted reference (last use)
 >   release *mut app.main.Slots (last use)
 >   release counted reference (last use)
+    # subject: wat
     *value
 >   retain string (stored)
 
@@ -76,6 +81,9 @@ pub fn main!() -> void $ Console + Clock:
 == @build: release
 # @dump: stdout wat counts
 # @build: dev | release
+# expected: `held!` begins its loan at `p.first()`, saves the loan in its
+# frame over the wait, and ends it once after it copied `*value`, or in `drop`
+# and `cancel`.
 use std.meta.inline
 
 struct Slots:
@@ -112,12 +120,14 @@ fn held!(p: *mut Slots, alias: *mut Slots) -> string $ Clock:
 >   release string (cancelled)
 > app/main/held
 >   retain counted reference (stored)
+    # subject: wat
     maybe_change(alias, false)
 >   release *mut app.main.Slots (last use)
     sleep!(Duration::milliseconds(1))
 >   release counted reference (last use)
 >   release *mut app.main.Slots (last use)
 >   release counted reference (last use)
+    # subject: wat
     *value
 >   retain string (stored)
 

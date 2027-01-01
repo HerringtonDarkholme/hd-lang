@@ -9,6 +9,7 @@ fn fetch!(key: string) -> string:
     key + "?"
 
 fn construct(key: string) -> usize:
+    # subject: wat
     _ := fetch(key)
     key.len()
 
@@ -17,10 +18,12 @@ fn run_twice!(body: fn!() -> string) -> usize:
 
 fn closure_bang!(key: string) -> usize:
     run_twice!():
+        # subject: wat
         fetch!(key)
 
 fn stored!(key: string) -> usize:
     loader := fn!(k: string) -> string: fetch!(k)
+    # subject: wat
     loader!(key).len()
 
 # A suspension point: awaiting a suspending closure, so a caller of

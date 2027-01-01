@@ -7,6 +7,8 @@
 # shared reference to an element behind the lent address reads only, so
 # the verifier's external-write scan skips shared references, as the
 # lending decision does.
+# expected: `indexed` and `twice` take no count of their list; `after_call`,
+# whose call may write, reads it only after the call.
 use std.meta.inline
 
 struct View[T, 'a]:
@@ -203,6 +205,7 @@ impl[T] Walks[T] for List[T]:
 
 @inline(.Never)
 fn indexed(values: List[i32]) -> usize?:
+    # subject: wat
     let mut cursor = values.walk().enumerate()
 > app/main/indexed
 >   local $0 values: List[i32] [param read captured]
@@ -373,6 +376,7 @@ fn twice(xs: List[string]) -> usize:
 >   %1 = Store [$1] 0:usize : ()
 >   %30 = Box #2 #0 : ()
 >   %111 = Block %110 : usize
+    # subject: wat
     for x in xs.walk():
 >   %2 = Ref local frame [$0] : &List[string]
 >   %3 = Store [$10] %2 : ()
@@ -486,6 +490,7 @@ fn twice(xs: List[string]) -> usize:
 # could change under a lent address.
 @inline(.Never)
 fn after_call(values: List[i32], f: fn() -> void) -> i32:
+    # subject: wat
     f()
 > app/main/after_call
 >   local $0 values: List[i32] [param read captured]
@@ -510,6 +515,7 @@ fn after_call(values: List[i32], f: fn() -> void) -> i32:
 >   %104 = If %101 [%103 -] : ()
 >   %105 = Release %106 Exit local $1 #2 : ()
 >   %106 = Block %94 : i32
+    # subject: wat
     let mut cursor = values.walk()
 >   %3 = Ref local frame [$0] : &List[i32]
 >   %4 = Store [$9] %3 : ()
@@ -691,6 +697,8 @@ pub fn main() -> void $ Console:
 # shared reference to an element behind the lent address reads only, so
 # the verifier's external-write scan skips shared references, as the
 # lending decision does.
+# expected: `indexed` and `twice` take no count of their list; `after_call`,
+# whose call may write, reads it only after the call.
 use std.meta.inline
 
 struct View[T, 'a]:
@@ -938,6 +946,7 @@ impl[T] Walks[T] for List[T]:
 
 @inline(.Never)
 fn indexed(values: List[i32]) -> usize?:
+    # subject: wat
     let mut cursor = values.walk().enumerate()
 > app/main/indexed
 >   local $0 values: List[i32] [param read captured]
@@ -1145,6 +1154,7 @@ fn twice(xs: List[string]) -> usize:
 >   %132 = If %129 [%131 -] : ()
 >   %133 = Release %134 Exit local $0 #2 : ()
 >   %134 = Block %128 : usize
+    # subject: wat
     for x in xs.walk():
 >   %2 = Ref local frame [$0] : &List[string]
 >   %3 = Store [$18] %2 : ()
@@ -1282,6 +1292,7 @@ fn twice(xs: List[string]) -> usize:
 # could change under a lent address.
 @inline(.Never)
 fn after_call(values: List[i32], f: fn() -> void) -> i32:
+    # subject: wat
     f()
 > app/main/after_call
 >   local $0 values: List[i32] [param read captured]
@@ -1307,6 +1318,7 @@ fn after_call(values: List[i32], f: fn() -> void) -> i32:
 >   %122 = If %119 [%121 -] : ()
 >   %123 = Release %124 Exit local $1 #2 : ()
 >   %124 = Block %115 : i32
+    # subject: wat
     let mut cursor = values.walk()
 >   %3 = Ref local frame [$0] : &List[i32]
 >   %4 = Store [$16] %3 : ()
@@ -2050,6 +2062,8 @@ pub fn main() -> void $ Console:
 # shared reference to an element behind the lent address reads only, so
 # the verifier's external-write scan skips shared references, as the
 # lending decision does.
+# expected: `indexed` and `twice` take no count of their list; `after_call`,
+# whose call may write, reads it only after the call.
 use std.meta.inline
 
 struct View[T, 'a]:
@@ -2297,6 +2311,7 @@ impl[T] Walks[T] for List[T]:
 
 @inline(.Never)
 fn indexed(values: List[i32]) -> usize?:
+    # subject: wat
     let mut cursor = values.walk().enumerate()
 > app/main/indexed
 >   local $0 values: List[i32] [param read captured]
@@ -2504,6 +2519,7 @@ fn twice(xs: List[string]) -> usize:
 >   %132 = If %129 [%131 -] : ()
 >   %133 = Release %134 Exit local $0 #2 : ()
 >   %134 = Block %128 : usize
+    # subject: wat
     for x in xs.walk():
 >   %2 = Ref local frame [$0] : &List[string]
 >   %3 = Store [$18] %2 : ()
@@ -2641,6 +2657,7 @@ fn twice(xs: List[string]) -> usize:
 # could change under a lent address.
 @inline(.Never)
 fn after_call(values: List[i32], f: fn() -> void) -> i32:
+    # subject: wat
     f()
 > app/main/after_call
 >   local $0 values: List[i32] [param read captured]
@@ -2666,6 +2683,7 @@ fn after_call(values: List[i32], f: fn() -> void) -> i32:
 >   %122 = If %119 [%121 -] : ()
 >   %123 = Release %124 Exit local $1 #2 : ()
 >   %124 = Block %115 : i32
+    # subject: wat
     let mut cursor = values.walk()
 >   %3 = Ref local frame [$0] : &List[i32]
 >   %4 = Store [$16] %3 : ()

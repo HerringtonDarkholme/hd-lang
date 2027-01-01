@@ -35,6 +35,7 @@ fn make(value: string) -> fn!(usize) -> string:
 >   %49 = Block - : ()
 >   %50 = If %47 [%49 -] : ()
 >   %51 = Block - : ()
+        # subject: wat
         if n == 0: value else: read!(n - 1)
 >   %8 = Read copy [$1] : usize
 >   %9 = Prim Eq [%8 0:usize] : bool
@@ -91,6 +92,7 @@ fn generic[T < 'static & Copy](value: T) -> fn!() -> T:
 >   cancel %8 releases [%4 %13]
 
 pub fn main!() -> void $ Console:
+    # subject: wat
     read := make("kept")
 > app/main/main
 >   local $0 read: fn!(usize) -> string [:= read assigned]

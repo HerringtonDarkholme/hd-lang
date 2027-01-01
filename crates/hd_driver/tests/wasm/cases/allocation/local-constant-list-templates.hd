@@ -1,5 +1,7 @@
 # @dump: wat
 # @build: release
+# @calls: app/main/wide
+# @calls: app/main/flags
 # expected: 2048-byte locals use one payload copy/fill into fresh storage.
 # The encoder's scalar bit patterns are checked by the stdout matrix.
 
@@ -167,6 +169,7 @@ fn flags() -> List[bool]:
 fn nested() -> List[Outer]:
     [
         Outer(Word(0)),
+        #^^^^^^^^^^^^^^
         Outer(Word(1)),
         Outer(Word(2)),
         Outer(Word(3)),

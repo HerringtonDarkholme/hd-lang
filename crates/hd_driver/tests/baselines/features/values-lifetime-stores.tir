@@ -9,6 +9,7 @@ struct User:
     name: string
 
 fn remember['a](seen: &mut List[&'a User], u: &'a User) -> void:
+    # subject: wat
     seen.push(u)
 > app/main/remember
 >   local $0 seen: &mut List[&User] [param read]
@@ -30,6 +31,7 @@ fn index['a](by: &mut Map[string, &'a User], u: &'a User) -> void:
 >   %4 = Block - : ()
 
 fn total(a: User, b: User) -> usize:
+    # subject: wat
     let mut seen: List[&User] = []
 > app/main/total
 >   local $0 a: User [param read captured]
@@ -43,6 +45,7 @@ fn total(a: User, b: User) -> usize:
 >   %2 = Read move [$2] : List[&User]
 >   %3 = Store [$3] %2 : ()
 >   %37 = Block %36 : usize
+    # subject: wat
     remember(&mut seen, &a)
 >   %4 = Ref mut local [$3] : &mut List[&User]
 >   %5 = Ref local [$0] : &User
@@ -60,6 +63,7 @@ fn total(a: User, b: User) -> usize:
 >   %14 = Ref mut local [$5] : &mut Map[string, &User]
 >   %15 = Ref local [$0] : &User
 >   %16 = Call app/main/index[] (%14, %15) : ()
+    # subject: wat
     seen[0].name.len() + seen[1].name.len() + by.len()
 >   %17 = Ref local [$3] : &List[&User]
 >   %18 = Call std/ops/Index.index for List[&User] [usize] via Impl (%17, 0:usize) : &(&User)

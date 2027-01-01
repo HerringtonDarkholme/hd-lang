@@ -44,6 +44,7 @@ fn generic![T < 'static](a: T, b: T) -> (T, T):
 >   %7 = Retain %21 Cold referent $1 #8 : ()
 >   %8 = Release %21 FrameDrop referent $1 #2 : ()
 >   %9 = Release %21 Exit referent $1 #8 : ()
+    # subject: wat
     join!(ready(a), ready(b))
 >   %10 = Read move [$0] : T
 >   %11 = Intrinsic Empty [] : ()

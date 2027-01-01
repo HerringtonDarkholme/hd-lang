@@ -3,12 +3,16 @@
 # Tests of a string against keys of one length share one comparison of the
 # length and the two loads that cover the five bytes, as `if`s and as a match,
 # at 4 keys and at 16 (#3386).
+# expected: `early4`, `decide4`, `early16` and `decide16` each compare the
+# length once and load the five bytes by two loads, before the first key.
 use std.meta.cold
 
 @cold
 fn early4(key: string) -> i64:
+    # subject
     if key == "key00":
         return 0
+    # subject
     if key == "key01":
         return 1
     if key == "key02":
@@ -19,6 +23,7 @@ fn early4(key: string) -> i64:
 
 @cold
 fn decide4(key: string) -> i64:
+    # subject
     match key:
         "key00" => 0
         "key01" => 1
@@ -28,6 +33,7 @@ fn decide4(key: string) -> i64:
 
 @cold
 fn early16(key: string) -> i64:
+    # subject
     if key == "key00":
         return 0
     if key == "key01":
@@ -58,12 +64,14 @@ fn early16(key: string) -> i64:
         return 13
     if key == "key14":
         return 14
+    # subject
     if key == "key15":
         return 15
     -1
 
 @cold
 fn decide16(key: string) -> i64:
+    # subject
     match key:
         "key00" => 0
         "key01" => 1

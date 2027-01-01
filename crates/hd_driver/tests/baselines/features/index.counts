@@ -8,6 +8,8 @@
 # stores.
 
 fn list_read(xs: List[string], i: usize) -> usize:
+    # subject: wat
+    # subject: wat
     xs[i].len()
 > app/main/list_read
 >   release List[string] (last use)
@@ -19,6 +21,7 @@ fn list_take(xs: List[string], i: usize) -> string:
 >   release List[string] (last use)
 
 fn list_write(xs: &mut List[string], i: usize, s: string) -> void:
+    # subject: wat
     xs[i] = s
 > app/main/list_write
 >   release string (last use)
@@ -27,22 +30,26 @@ fn map_read(m: Map[string, string], k: string) -> usize:
     match m.get(&k):
 > app/main/map_read
 >   release Map[string, string] (last use)
+        # subject: wat
         .Some(v) => v.len()
 >   release string (last use)
         .None => 0
 
 fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
+    # subject: wat
     m[k] = v
 > app/main/map_write
 >   release (usize, string?) [1.0] (last use)
 >   release string (last use)
 
 fn uniq_read(xs: &List[string], i: usize) -> usize:
+    # subject: wat
     match xs.get_ref(i):
         .Some(s) => s.len()
         .None => 0
 
 fn uniq_write(xs: &mut List[string], i: usize, s: string) -> void:
+    # subject: wat
     match xs.get_mut(i):
         .Some(r) => *r = s
 > app/main/uniq_write

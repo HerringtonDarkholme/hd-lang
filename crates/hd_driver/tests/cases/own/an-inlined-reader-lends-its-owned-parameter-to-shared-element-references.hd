@@ -5,6 +5,8 @@
 # shared reference to an element behind the lent address reads only, so
 # the verifier's external-write scan skips shared references, as the
 # lending decision does.
+# expected: `indexed` and `twice` take no count of their list; `after_call`,
+# whose call may write, reads it only after the call.
 use std.meta.inline
 
 struct View[T, 'a]:
@@ -49,6 +51,7 @@ impl[T] Walks[T] for List[T]:
 
 @inline(.Never)
 fn indexed(values: List[i32]) -> usize?:
+    # subject: wat
     let mut cursor = values.walk().enumerate()
     match cursor.next():
         .Some(pair) => .Some(pair._0)
@@ -57,6 +60,7 @@ fn indexed(values: List[i32]) -> usize?:
 @inline(.Never)
 fn twice(xs: List[string]) -> usize:
     let n: usize = 0
+    # subject: wat
     for x in xs.walk():
         n += x.len() * 2
     n
@@ -65,7 +69,9 @@ fn twice(xs: List[string]) -> usize:
 # could change under a lent address.
 @inline(.Never)
 fn after_call(values: List[i32], f: fn() -> void) -> i32:
+    # subject: wat
     f()
+    # subject: wat
     let mut cursor = values.walk()
     match cursor.next():
         .Some(x) => *x

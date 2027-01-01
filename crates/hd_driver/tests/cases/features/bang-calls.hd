@@ -10,13 +10,16 @@ fn label!(s: string) -> string:
     s + "!"
 
 fn one!(s: string) -> usize:
+    # subject: wat
     label!(s).len()
 
 fn both!(a: string, b: string) -> usize:
     let (x, y) = join!(label(a), label(b))
+    # subject: wat
     x.len() + y.len()
 
 fn either!(a: string, b: string) -> usize:
+    # subject: wat
     race!(label(a), label(b)).len()
 
 # A suspension point: awaiting a suspending closure, so a caller of

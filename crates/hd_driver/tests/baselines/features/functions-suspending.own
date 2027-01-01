@@ -31,6 +31,7 @@ fn fetch!(key: string) -> string:
 >   cancel %9 releases [%4 %13]
 
 fn construct(key: string) -> usize:
+    # subject: wat
     _ := fetch(key)
 > app/main/construct
 >   local $0 key: string [param read]
@@ -114,6 +115,7 @@ fn closure_bang!(key: string) -> usize:
 >   %17 = Release %16 Operation child #2 : ()
 >   %18 = Drop [$0] : ()
 >   %19 = Block %16 : usize
+        # subject: wat
         fetch!(key)
 >   %2 = Retain %13 Cold row #0 : ()
 >   %3 = Retain %13 Materialize row #0 : ()
@@ -169,6 +171,7 @@ fn stored!(key: string) -> usize:
 >   %49 = Block - : ()
 >   %50 = If %47 [%49 -] : ()
 >   %51 = Block - : ()
+    # subject: wat
     loader!(key).len()
 >   %16 = Read move [$2] : closure fn!(string) -> string
 >   %17 = Intrinsic Empty [] : ()

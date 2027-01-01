@@ -37,6 +37,7 @@ fn stopped[T](value: T?) -> T:
 >   %10 = Store [$1] %8 : ()
 >   %12 = Block - : never
 >   %15 = SwitchTag %1 [#1 %12 %14] : never
+        # subject: wat
         .None => panic_with("integer-overflow", "typed range failure")
 >   %6 = Call std/rt.bytes/panic_with[] ("integer-overflow", "typed range failure") : never
 >   %7 = Block - : never
@@ -215,6 +216,7 @@ fn stopped[T](value: T?) -> T:
 >   %10 = Store [$1] %8 : ()
 >   %12 = Block - : never
 >   %15 = SwitchTag %1 [#1 %12 %14] : never
+        # subject: wat
         .None => panic_with("integer-overflow", "typed range failure")
 >   %6 = Call std/rt.bytes/panic_with[] ("integer-overflow", "typed range failure") : never
 >   %7 = Block - : never
@@ -393,6 +395,7 @@ fn stopped[T](value: T?) -> T:
 >   %10 = Store [$1] %8 : ()
 >   %12 = Block - : never
 >   %15 = SwitchTag %1 [#1 %12 %14] : never
+        # subject: wat
         .None => panic_with("integer-overflow", "typed range failure")
 >   %6 = Call std/rt.bytes/panic_with[] ("integer-overflow", "typed range failure") : never
 >   %7 = Block - : never

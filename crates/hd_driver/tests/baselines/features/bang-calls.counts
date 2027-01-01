@@ -21,6 +21,7 @@ fn label!(s: string) -> string:
     s + "!"
 
 fn one!(s: string) -> usize:
+    # subject: wat
     label!(s).len()
 > app/main/one
 >   release counted reference (last use)
@@ -45,11 +46,13 @@ fn both!(a: string, b: string) -> usize:
 > app/main/both
 >   release string (cancelled)
 >   release string (cancelled)
+    # subject: wat
     x.len() + y.len()
 >   release string (last use)
 >   release string (last use)
 
 fn either!(a: string, b: string) -> usize:
+    # subject: wat
     race!(label(a), label(b)).len()
 > app/main/either
 >   release counted reference (last use)

@@ -7,6 +7,7 @@
 use std.collections.Span
 
 fn compact(items: &mut List[string]) -> void:
+    # subject: wat
     items.dedup_by_key(fn(item): item.len())
 > app/main/compact
 >   local $0 items: &mut List[string] [param read]
@@ -24,6 +25,7 @@ fn compact(items: &mut List[string]) -> void:
 >   exit sub 1 drops [$1]
 
 fn search(items: &List[usize], value: usize) -> Result[usize, usize]:
+    # subject: wat
     items.binary_search_by_key(&value, fn(item): *item)
 > app/main/search
 >   local $0 items: &List[usize] [param read]
@@ -89,6 +91,7 @@ fn replace(items: &mut List[string]) -> string:
 >   %42 = LoanEnd [$3] : ()
 >   %43 = Drop [$2] : ()
 >   %44 = Block "empty" : string
+        #          ^^^^^^^^^^^^^^^^^^^^^^^^^^^ wat
         return removed
 >   %19 = Read move [$4] : string
 >   %20 = Intrinsic Empty [] : ()
@@ -122,6 +125,7 @@ fn listed['a](part: Span[string, 'a]) -> List[string]:
 >   %6 = Box #13 #0 : ()
 >   %17 = Box #3 #0 : ()
 >   %124 = Block %122 : List[string]
+    # subject: wat
     for item in part.iter():
 >   %4 = Read move [$0] : Span[string]
 >   %5 = Intrinsic Empty [] : ()
@@ -370,6 +374,7 @@ pub fn main() -> void $ Console:
 use std.collections.Span
 
 fn compact(items: &mut List[string]) -> void:
+    # subject: wat
     items.dedup_by_key(fn(item): item.len())
 > app/main/compact
 >   local $0 items: &mut List[string] [param read]
@@ -387,6 +392,7 @@ fn compact(items: &mut List[string]) -> void:
 >   exit sub 1 drops [$1]
 
 fn search(items: &List[usize], value: usize) -> Result[usize, usize]:
+    # subject: wat
     items.binary_search_by_key(&value, fn(item): *item)
 > app/main/search
 >   local $0 items: &List[usize] [param read]
@@ -452,6 +458,7 @@ fn replace(items: &mut List[string]) -> string:
 >   %42 = LoanEnd [$3] : ()
 >   %43 = Drop [$2] : ()
 >   %44 = Block "empty" : string
+        #          ^^^^^^^^^^^^^^^^^^^^^^^^^^^ wat
         return removed
 >   %19 = Read move [$4] : string
 >   %20 = Intrinsic Empty [] : ()
@@ -485,6 +492,7 @@ fn listed['a](part: Span[string, 'a]) -> List[string]:
 >   %6 = Box #13 #0 : ()
 >   %17 = Box #3 #0 : ()
 >   %124 = Block %122 : List[string]
+    # subject: wat
     for item in part.iter():
 >   %4 = Read move [$0] : Span[string]
 >   %5 = Intrinsic Empty [] : ()
@@ -733,6 +741,7 @@ pub fn main() -> void $ Console:
 use std.collections.Span
 
 fn compact(items: &mut List[string]) -> void:
+    # subject: wat
     items.dedup_by_key(fn(item): item.len())
 > app/main/compact
 >   local $0 items: &mut List[string] [param read]
@@ -756,6 +765,7 @@ fn compact(items: &mut List[string]) -> void:
 >   summary kept [] writes
 
 fn search(items: &List[usize], value: usize) -> Result[usize, usize]:
+    # subject: wat
     items.binary_search_by_key(&value, fn(item): *item)
 > app/main/search
 >   local $0 items: &List[usize] [param read]
@@ -897,6 +907,7 @@ fn replace(items: &mut List[string]) -> string:
 >   %119 = LoanClose %88 : ()
 >   %120 = Drop [$2] : ()
 >   %121 = Block "empty" : string
+        #          ^^^^^^^^^^^^^^^^^^^^^^^^^^^ wat
         return removed
 >   %98 = Read move [$4] : string
 >   %99 = Intrinsic Empty [] : ()
@@ -995,6 +1006,7 @@ fn listed['a](part: Span[string, 'a]) -> List[string]:
 >   %61 = Store [$2] %60 : ()
 >   %62 = FlagSet [$2 .buffer] #37 : ()
 >   %228 = Block %225 : List[string]
+    # subject: wat
     for item in part.iter():
 >   %63 = Read move [$0] : Span[string]
 >   %64 = Intrinsic Empty [] : ()

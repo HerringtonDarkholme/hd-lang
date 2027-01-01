@@ -2,6 +2,9 @@
 # @build: std checked | std release checked
 # Borrow the receiver through a field, forward it twice, and read a
 # different box of the same type. Only the receiver owns its loan.
+# expected: only the receiver's box begins a mutable loan (one add of 2097152
+# to its header), after the last one ended; the argument `self.other` begins
+# none.
 use std.meta.inline
 use std.rt.Drop
 
@@ -33,6 +36,8 @@ impl !Copy for WriteOnDrop
 impl Drop for WriteOnDrop:
     fn drop(&mut self) -> void:
         self.values.put("other", 9, self.other)
+        #                           ^^^^^^^^^^
+        #^^^^^^^^^^
 
 pub fn main() -> void $ Console:
     let initial: Map[string, i64] = { "present": 3 }

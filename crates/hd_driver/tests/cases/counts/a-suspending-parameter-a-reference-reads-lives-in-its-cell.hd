@@ -5,10 +5,12 @@ use std.time.{Clock, ms, sleep}
 
 fn sized!(u: List[i32]) -> usize $ Clock:
     sleep!(ms(1))
+    # subject: wat
     u.len()
 
 pub fn main!() -> void $ Console + Clock:
     let mut u = List::[i32].new()
     u.push(1)
+    # subject: wat
     a := sized!(u)
     println("$a")

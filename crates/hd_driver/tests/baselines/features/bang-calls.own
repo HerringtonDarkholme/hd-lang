@@ -37,6 +37,7 @@ fn one!(s: string) -> usize:
 >   local $1 $ref: string [read assigned mutated]
 >   %0 = Retain %14 Cold local $0 #0 : ()
 >   %1 = Retain %14 Entry local $0 #0 : ()
+    # subject: wat
     label!(s).len()
 >   %2 = Release %14 FrameDrop child #2 : ()
 >   %3 = Read move [$0] : string
@@ -102,6 +103,7 @@ fn both!(a: string, b: string) -> usize:
 >   %49 = Block - : ()
 >   %50 = If %47 [%49 -] : ()
 >   %51 = Block - : ()
+    # subject: wat
     x.len() + y.len()
 >   %25 = Read borrow [$2] : string
 >   %26 = Call std/core/bytes_len[] (%25) : usize
@@ -136,6 +138,7 @@ fn either!(a: string, b: string) -> usize:
 >   %1 = Retain %126 Entry local $0 #0 : ()
 >   %2 = Retain %126 Cold local $1 #0 : ()
 >   %3 = Retain %126 Entry local $1 #0 : ()
+    # subject: wat
     race!(label(a), label(b)).len()
 >   %4 = Release %126 FrameDrop child #2 : ()
 >   %5 = Read move [$0] : string

@@ -131,13 +131,13 @@ dump to it and the lines indented deeper after it (including an `else` at
 its own depth). A caret comment `#^^^^` below code selects columns of the
 code line above it, from the `#` when a caret follows it directly, or else
 from the first caret. A case may have several marks, and the subject is all
-of them. `# subject: wat counts` marks for the views that it names and no
-other: the `own` view of the same case shows what its own marks name, or the
-whole file if it has none. So a case keeps its broad `tir` or `counts`
-baseline beside a `wat` of the one statement that it is about. Marked cases
-produce only the excerpt, preserving the small exact views. Markers are
-ordinary hd comments; cases can be checked and formatted with `hd check` and
-`hd fmt`.
+of them. `# subject: wat counts`, or `#^^^^ wat` with carets, marks for the
+views that it names and no other: the `own` view of the same case shows what
+its own marks name, or the whole file if it has none. So a case keeps its
+broad `tir` or `counts` baseline beside a `wat` of the one statement that it
+is about. Marked cases produce only the excerpt, preserving the small exact
+views. Markers are ordinary hd comments; cases can be checked and formatted
+with `hd check` and `hd fmt`.
 
 For a multi-module case, `# @file: other.hd` starts an additional virtual
 module; subsequent lines belong to that module until the next `@file`.

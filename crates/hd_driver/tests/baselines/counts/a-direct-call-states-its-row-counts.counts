@@ -9,6 +9,7 @@ trait Tag:
 
 @inline(.Never)
 fn forward[$ R](callback: fn() -> i32 $ R) -> i32 $ R:
+    # subject: wat
     callback()
 
 fn later![$ R](callback: fn() -> i32 $ R) -> i32 $ R:
@@ -26,15 +27,18 @@ fn later![$ R](callback: fn() -> i32 $ R) -> i32 $ R:
 >   release counted reference (last use)
 > app/main/later
 >   retain counted reference (stored)
+    # subject: wat
     callback()
 
 fn ordinary(callback: fn() -> i32 $ Tag) -> i32 $ Tag:
+    # subject: wat
     forward(callback)
 > app/main/ordinary
 >   retain counted reference (stored)
 >   release counted reference (last use)
 
 fn cold(callback: fn() -> i32 $ Tag) -> Suspend[i32] $ Tag:
+    # subject: wat
     later(callback)
 > app/main/cold
 >   retain counted reference (stored)
@@ -57,6 +61,7 @@ fn awaited!(callback: fn() -> i32 $ Tag) -> i32 $ Tag:
 >   retain counted reference (stored)
 
 fn empty(callback: fn() -> i32) -> i32:
+    # subject: wat
     forward(callback)
 
 # A suspension point: awaiting a suspending closure, so a caller of

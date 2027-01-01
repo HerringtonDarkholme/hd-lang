@@ -1,7 +1,10 @@
 # @dump: wat
 # @build: checked program | release checked program
 # @helper: hd:Process/which.poll
+# expected: `poll` starts the request once with the name's bytes, and once
+# woken calls `finish` once.
 use std.process.{Process, which}
 
 pub fn main!() -> void $ Process:
     _ := which!("hd")
+    #           ^^^^

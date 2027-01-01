@@ -32,6 +32,7 @@ impl Measure for Reader:
 > app/main/impl Measure for Reader.measure
 >   retain counted reference (by design)
 >   retain counted reference (stored)
+        # subject: wat
         values.len()
 
 pub fn known!(reader: &Reader, values: List[string]) -> usize $ Clock:
@@ -76,6 +77,8 @@ pub fn main() -> void $ Clock:
     reader := Reader { padding: 0 }
 > app/main/main
 >   release Suspend[usize] (last use)
+    # subject: wat
     _ := block_on(known(&reader, ["known"]))
 >   release Suspend[usize] (last use)
+    # subject: wat
     _ := block_on(dynamic(box(reader), ["dynamic"]))

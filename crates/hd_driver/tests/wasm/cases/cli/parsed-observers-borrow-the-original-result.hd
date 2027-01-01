@@ -1,8 +1,11 @@
 # @dump: wat
 # @build: release
-# @helper: std/cli/impl Parsed.flag
-# @helper: std/cli/impl Parsed.value
+# @calls: std/cli/impl Parsed.flag
+# @calls: std/cli/impl Parsed.value
 # Both observers borrow the original result; neither clones the Parsed maps.
+# expected: `flag` and `value` look the name up in the maps of the caller's
+# result. No call clones a map or a list; only the text that `value` returns
+# is copied.
 use std.cli.Parsed
 
 fn flag(parsed: &Parsed, name: string) -> bool:

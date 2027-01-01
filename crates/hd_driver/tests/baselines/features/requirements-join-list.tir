@@ -61,12 +61,14 @@ fn all!(keys: List[string]) -> usize:
 >   %31 = Read move [$1] : List[Suspend[string]]
 >   %32 = Store [$5] %31 : ()
 >   %75 = Block %74 : usize
+    # subject: wat
     results := join!(tasks...)
 >   %33 = Read move [$5] : List[Suspend[string]]
 >   %34 = Await std/task/all_list[string] (%33) : List[string]
 >   %35 = Store [$6] %34 : ()
     let mut n = 0
 >   %36 = Store [$7] 0:usize : ()
+    # subject: wat
     for r in &results:
 >   %37 = Ref local [$6] : &List[string]
 >   %38 = Call std/iter/Iterable.into_iter for &List[string] [&string] via Impl (%37) : ListIter[string]

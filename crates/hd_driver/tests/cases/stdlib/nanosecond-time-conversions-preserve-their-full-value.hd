@@ -10,9 +10,11 @@ use std.time.{Duration, Timestamp}
 use std.text.Parse
 
 pub fn moved(point: Timestamp, delay: Duration) -> Timestamp:
+    # subject
     point.checked_add(delay).unwrap().checked_sub(delay).unwrap()
 
 pub fn parsed(text: string) -> i64:
+    # subject
     Duration::parse(text).unwrap().as_nanos()
 
 pub fn main() -> void:

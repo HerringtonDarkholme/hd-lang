@@ -100,6 +100,7 @@ fn later!(key: string) -> usize:
 >   %26 = Block - : ()
 >   %27 = If %24 [%26 -] : ()
 >   %28 = Block - : ()
+    # subject: wat
     pending!().len()
 >   %7 = Read move [$1] : Suspend[string]
 >   %8 = Intrinsic Empty [] : ()
@@ -124,6 +125,7 @@ fn blocking(key: string) -> usize:
 >   local $0 key: string [param read]
 >   local $1 v: string [read assigned]
 >   %0 = Retain %23 Entry local $0 #0 : ()
+    # subject: wat
     match block_on(fetch(key)):
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
@@ -154,6 +156,7 @@ fn discard(key: string) -> usize:
 > app/main/discard
 >   local $0 key: string [param read]
 >   %0 = Retain %5 Entry local $0 #0 : ()
+    # subject: wat
     _ := fetch(key)
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
@@ -203,6 +206,7 @@ fn bound!(s: string) -> usize:
 >   %40 = Block - : ()
 >   %41 = If %38 [%40 -] : ()
 >   %42 = Block - : ()
+        # subject: wat
         tagged()
 >   %23 = Call app/main/tagged[] () : Suspend[usize]
 >   %24 = Block %23 : Suspend[usize]
