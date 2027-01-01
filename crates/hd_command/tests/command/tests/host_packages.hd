@@ -12,6 +12,7 @@ use pkg.{checkout, exits, native, program}
 use std.fs.{FsRead, FsWrite, canonicalize, read_text}
 use std.host.Env
 use std.process.Process
+use std.testing.{TestRunner, it_each}
 use std.time.minutes
 
 # The lines of the bindings `text` that hold one of `words`, without what the
@@ -141,7 +142,7 @@ it("names a trait by the package that owns it, and its version", timeout=3minute
 # takes the instructions that every engine has, and `native` for C. A module that
 # `hd build` leaves is for any engine, and has the bytes of the first. Nothing is checked
 # again but for another provider, and nothing linked for a program that is stored.
-it("chooses the instructions by the engine of the provider", timeout=3minutes):
+fn chosen!(engine: string) -> void $ Env + FsRead + FsWrite + Process + TestRunner:
     native()
     cases := checkout!().join("spec/conformance/cli/widening-product-portable-host")
     given := package!(
@@ -171,7 +172,11 @@ it("chooses the instructions by the engine of the provider", timeout=3minutes):
         given.at.write!([("hd.toml", "$before\"main.Server\" = $provider\n")])
         seen := Kept::after!(given.at.cache)
         trace := given.at.root.join("trace.json")
-        ran := given.at.command!([command]).env("HD_TRACE", trace.to_string()).run!().expect("hd")
+        ran := given.at.command!([command])
+            .env("HD_TRACE", trace.to_string())
+            .env("HD_ENGINE", engine)
+            .run!()
+            .expect("hd")
         # There is no such library.
         exits(&ran, if portable_code: 0 else: 101)
         checked := !given.kept!(seen.clone(), CHECK).is_empty()
@@ -186,15 +191,24 @@ it("chooses the instructions by the engine of the provider", timeout=3minutes):
             each_op(module, fn(_k, op): own = own || op.code == 0xFC16)
             assert_equal(own, !portable_code, "$command with $provider")
         assert_equal(!modules.is_empty(), links, "$command with $provider")
-        # One link gives the program for each engine.
+        # `hd run` links for its own engine, and `hd build` for every engine, which is
+        # one program where Node is the command's.
         did := names!(trace)
+        again := command == "build" && engine == "native"
         made := did.filter(fn(name): name == "link: program").len()
         missed := did.filter(fn(name): name.starts_with("count miss")).join(", ")
-        assert_equal(made, if checks: 1 else: 0, "$command with $provider: $missed")
+        assert_equal(made, if checks || again: 1 else: 0, "$command with $provider: $missed")
         if portable.is_empty():
             portable = modules
         else if portable_code:
             assert(modules.all(fn(module): portable.contains(module)), "$command has another")
+
+it_each(
+    "chooses the instructions by the engine of the provider",
+    ["node", "native"],
+    timeout=3minutes,
+    body=fn!(engine: string): chosen!(engine)
+)
 
 it("reports a trait that the manifest lists no more"):
     given := package!(
