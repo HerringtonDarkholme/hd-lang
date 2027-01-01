@@ -6,7 +6,6 @@ pub use self.{
     found,
     given,
     hosts,
-    parts,
     keys,
     open,
     owners,

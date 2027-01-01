@@ -38,7 +38,7 @@ use pkg.graph.given.{
     TESTS,
 }
 use pkg.graph.keys.{Keys, new_keys}
-use pkg.graph.parts.{Part, beside}
+use pkg.modules.parts.{Part, beside}
 use pkg.graph.program.program_key
 use pkg.graph.reach.{Scope, scope, units_read}
 use pkg.graph.rows.{

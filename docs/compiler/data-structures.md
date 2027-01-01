@@ -778,7 +778,7 @@ The keys are recomputed from the skims, not stored.
 The rows that a source set keeps of its checks and interfaces are `depfiles`
 entries too: an index, and the parts that hold the rows' bytes, so a run after
 an edit writes the rows that it made and not the others
-(`selfhost/src/graph/rows.hd`, `parts.hd`).
+(`selfhost/src/graph/rows.hd`, `selfhost/src/modules/parts.hd`).
 
 #### 3.20.4 Entry Sections By Kind
 

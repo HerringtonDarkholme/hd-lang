@@ -21,9 +21,8 @@
 ## Cost: a row's bytes are written once for each doubling of what is written
 ## after them, and once more for as many bytes as went. At most half of what
 ## the parts hold is of rows that are gone.
-use pkg.hash.xxh3.Hash128
-use pkg.resolve.iface.{finish, tagged}
-use pkg.types.wire.{Reader, Writer}
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.types.wire.{Reader, Writer, writer}
 
 ## How many bytes of a part are before its rows: its hash.
 pub let HEAD: usize = 16
@@ -44,10 +43,11 @@ pub fn beside(record: Hash128, k: Hash128) -> Hash128:
 
 ## The key of the part of a record in `slot`.
 pub fn part_key(record: Hash128, slot: u32) -> Hash128:
-    let mut k = tagged("part")
+    let mut k = writer()
+    k.str("part")
     k.hash(record)
     k.u32(slot)
-    beside(record, finish(&k))
+    beside(record, xxh3_128(&k.bytes))
 
 pub fn write_parts(w: &mut Writer, parts: &List[Part]) -> void:
     w.len(parts.len())

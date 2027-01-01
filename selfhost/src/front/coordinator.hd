@@ -104,7 +104,7 @@ use pkg.graph.about.begun
 use pkg.graph.given.Kept
 use pkg.graph.hosts.owners
 use pkg.graph.open.{Opened, opening}
-use pkg.graph.parts.{HEAD, Part, part_key, part_of}
+use pkg.modules.parts.{HEAD, Part, part_key, part_of}
 use pkg.graph.project.{
     ASKS_ANNOTATE,
     ASKS_COMPLETION,
@@ -1096,9 +1096,10 @@ pub fn run_coordinator(
     # Phase 4: Skim records and post-loop stages (all in-process!).
     let mut depfiles_hit: u8 = 0
     if !stopped:
-        for (pkg, bytes) in opened.skims.written(&opened.table):
+        for (pkg, slot, bytes) in opened.skims.written(&opened.table):
             for id in set_ids.get(pkg).and_then(fn(x): x):
-                host.cache_put_place_inline(skim_key(toolchain, id), &bytes)
+                name := slot.map_or("", fn(slot): "$slot")
+                host.cache_put_place_inline(skim_key(toolchain, id, name), &bytes)
         if opened.table.packages[0].name != "std":
             std_pkg := opened.table.packages.len() - 1
             depfiles_hit = match opened.skims.found(&opened.table, std_pkg):
@@ -1638,10 +1639,12 @@ fn spread_kept_blobs(r: &mut Reader) -> List[u32]:
         out[i] = r.u32()
     out
 
-fn skim_key(toolchain: Hash128, id: Hash128) -> Hash128:
+# The place of the record of a source set's skims, or of its part in `slot`, as
+# `tool_answer` of `crates/hd_driver/src/lib.rs` has it.
+fn skim_key(toolchain: Hash128, id: Hash128, slot: string) -> Hash128:
     let mut k = tagged("depfiles")
     k.hash(toolchain)
-    k.str("src:${id.hex()}")
+    k.str("src:${id.hex()}$slot")
     finish(&k)
 
 fn answer_open(
@@ -1654,11 +1657,12 @@ fn answer_open(
     let (what, of) = asked.split_once(" ").unwrap_or((asked, ""))
     match what:
         "skims" =>
-            let .Some(p) = of.parse::[usize]().ok() else:
+            let (package, slot) = of.split_once(" ").unwrap_or((of, ""))
+            let .Some(p) = package.parse::[usize]().ok() else:
                 return []
             let .Some(id) = set_ids.get(p).and_then(fn(x): x) else:
                 return []
-            host.cache_get_place_inline(skim_key(toolchain, id)).unwrap_or([])
+            host.cache_get_place_inline(skim_key(toolchain, id, slot)).unwrap_or([])
         "text" =>
             let .Some(m) = of.parse::[usize]().ok() else:
                 return []

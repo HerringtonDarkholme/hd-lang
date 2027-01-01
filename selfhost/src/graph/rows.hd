@@ -7,7 +7,7 @@
 ## no interface. A record is an index, which this
 ## program reads and writes, and the bytes of its rows, which it never sees:
 ## the index says where each row's bytes are in the record's parts
-## ([`pkg.graph.parts`]). So a run decides what it takes
+## ([`pkg.modules.parts`]). So a run decides what it takes
 ## from its keys alone, and only what it takes is read.
 ##
 ## Precedent: git's pack index; rustc keeps its dependency graph apart from
@@ -15,7 +15,7 @@
 ##
 ## Cost: one read of a set's index, one probe per module and unit, and for a
 ## changed set one write of its index and of the rows that are new.
-use pkg.graph.parts.{Part, laid, part_of, read_parts, write_parts}
+use pkg.modules.parts.{Part, laid, part_of, read_parts, write_parts}
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.iface.{finish, tagged}
 use pkg.types.wire.{Writer, reader, writer}

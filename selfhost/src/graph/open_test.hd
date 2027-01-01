@@ -35,8 +35,8 @@ pub struct World:
     pub settings: Settings = Settings {}
     ## The files whose parse stops.
     pub broken: Set[string] = Set::new()
-    ## Per package, its record.
-    pub records: *mut Map[usize, List[u8]] = box({})
+    ## Per package, the index of its record, and its parts by their slots.
+    pub records: *mut Map[(usize, u32?), List[u8]] = box({})
     ## The files that the last run had parsed, in its order, a step after
     ## another.
     pub parsed: *mut List[List[string]] = box([])
@@ -95,7 +95,8 @@ impl World:
             match words[0]:
                 "skims" =>
                     package := words[1].parse::[usize]().expect("a package")
-                    return records.get(&package).map_or([], fn(bytes): bytes.clone())
+                    slot := words.get(2).and_then(fn(slot): slot.parse::[u32]().ok())
+                    return records.get(&(package, slot)).map_or([], fn(bytes): bytes.clone())
                 "binds" =>
                     inputs := binds.get(&words[1]).map_or([], fn(inputs): inputs.clone())
                     w.len(inputs.len())
@@ -117,8 +118,8 @@ impl World:
             given = [for (p, k) in &files => self.parse(p, k)]
             self.parsed.push([for (p, k) in &files => self.packages[p].texts[k]._0])
         let opened = run.opened()
-        for (package, bytes) in opened.skims.written(&opened.table):
-            self.records[package] = bytes
+        for (package, slot, bytes) in opened.skims.written(&opened.table):
+            self.records[(package, slot)] = bytes
         opened
 
     fn parse(&self, package: usize, at: usize) -> List[u8]?:
@@ -158,13 +159,13 @@ it("a run parses the files that no record has, and writes only what changed"):
     files.packages[0].texts[1]._1 = "pub fn till() -> void: pass\n"
     opened = files.open()
     assert_equal(&*files.parsed, &[["src/shop.hd"]])
-    assert_equal([for (p, _) in opened.skims.written(&opened.table) => p], [0])
+    assert_equal([for (p, _, _) in opened.skims.written(&opened.table) => p], [0, 0])
     # A file that is gone leaves the record.
-    before := files.records[&0].len()
+    before := files.records[&(0, Option.None)].len()
     _ := files.packages[0].texts.pop()
     _ := files.open()
     assert_equal(&*files.parsed, &[])
-    assert(files.records[&0].len() < before)
+    assert(files.records[&(0, Option.None)].len() < before)
 
 it("a file whose parse stopped has no row, so that a later run asks again"):
     let mut files = world(app())
@@ -183,7 +184,7 @@ it("a file whose parse stopped has no row, so that a later run asks again"):
 it("a record that does not read is one that is not there"):
     files := world(app())
     _ := files.open()
-    files.records[1] = [9, 0, 0, 0, 1]
+    files.records[(1, Option.None)] = [9, 0, 0, 0, 1]
     _ := files.open()
     assert_equal(&*files.parsed, &[["src/lib.hd"]])
     _ := files.open()
@@ -211,10 +212,10 @@ it("an input of a session lists and parses only what it reaches"):
     assert(!parsed.contains(&"src/main.hd"))
     assert(parsed.contains(&"src/shop.hd"))
     # The rows of the inputs that it does not list stay in the record.
-    all := files.records[&0].len()
+    all := files.records[&(0, Option.None)].len()
     files.settings = Settings { input: .Some(1) }
     _ := files.open()
-    assert(files.records[&0].len() > all)
+    assert(files.records[&(0, Option.None)].len() > all)
     files.settings = Settings { input: .Some(3), binds: { "b": [2] } }
     _ := files.open()
     assert_equal(&*files.parsed, &[])

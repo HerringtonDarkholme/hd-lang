@@ -16,7 +16,7 @@ use pkg.graph.given.{
     TESTS,
     Unit,
 }
-use pkg.graph.parts.Part
+use pkg.modules.parts.Part
 use pkg.graph.program.{Building, program_key}
 use pkg.graph.rows.Bytes
 use pkg.modules.spelled.Spelled

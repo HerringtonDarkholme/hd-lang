@@ -2224,9 +2224,12 @@ fn tool_answer<T>(
         dev_requires: Vec::new(),
     }];
     let files = listing(&alone);
-    let key = sources
-        .identity()
-        .map(|id| hd_cache::depfiles_key(tc, &format!("src:{:032x}", id.0)));
+    // The place of the index of the set's record, or of its part in `slot`.
+    let place = |slot: &str| {
+        let id = sources.identity()?;
+        let key = hd_cache::depfiles_key(tc, &format!("src:{:032x}{slot}", id.0));
+        Some(CachePlace::new(tc, key, false))
+    };
     let mut job = Writer::default();
     job.u8(what);
     write_packages(&mut job, &alone, &files);
@@ -2234,8 +2237,8 @@ fn tool_answer<T>(
     let ans = hd_base::syntax::modules(&job.bytes, &mut |asked| {
         let asked = String::from_utf8_lossy(asked);
         match asked.split_once(' ').unwrap_or((&asked, "")) {
-            ("skims", _) => key
-                .and_then(|k| CachePlace::new(tc, k, false).read(store))
+            ("skims", of) => place(of.split_once(' ').map_or("", |(_, slot)| slot))
+                .and_then(|place| place.read(store))
                 .unwrap_or_default(),
             (_, of) => of
                 .parse()
@@ -2246,13 +2249,13 @@ fn tool_answer<T>(
     })?;
     let mut r = Reader::new(&ans);
     let found = read(&mut r, &files[0]);
-    let rows: Vec<&[u8]> = (0..r.count()).map(|_| r.blob()).collect();
+    let records: Vec<(&str, &[u8])> = (0..r.count()).map(|_| (r.str(), r.blob())).collect();
     let found = found
         .filter(|_| r.ok() && r.at_end())
         .ok_or_else(|| "the package of a run does not read".to_owned())?;
-    if let Some(key) = key {
-        for rows in rows {
-            CachePlace::new(tc, key, false).write(store, rows);
+    for (slot, bytes) in records {
+        if let Some(place) = place(slot) {
+            place.write(store, bytes);
         }
     }
     Ok(found)
