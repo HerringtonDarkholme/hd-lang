@@ -371,12 +371,6 @@ pub fn call_value(f: &mut Func, index: Arg, of: *Signature, tail: bool) -> void:
     if !f.env.module.tables[0].typed:
         return call_at(f, index, 0, of, tail)
     wide := f.one(I64, ops.EXTUW, index)
-    if f.env.module.os_memory:
-        first := f.field(f.env.layout.tables[0])
-        more := f.two(I64, ops.SHL, wide, .Const(4))
-        entry := f.two(I64, ops.ADD, first, more)
-        callee := f.load(I64, ops.LOAD, entry)
-        return made(f, callee, of, tail)
     more := f.two(I64, ops.SHL, wide, .Const(i64(TYPED_ENTRY.trailing_zeros())))
     # The heap comes last: where the table starts would be a value that a loop
     # keeps in a register, though a load on x86-64 adds it for nothing.

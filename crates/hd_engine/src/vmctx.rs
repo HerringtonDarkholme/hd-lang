@@ -21,6 +21,8 @@
 //! vmctx + 88    RECORDS      (*mut u64, profile counters or 0)
 //! vmctx + 1024  RESULTS      (16 KiB multi-value spill area)
 //! vmctx + 17408 SLOTS        (globals, tables, imported functions: 16 B each)
+//! vmctx + n     ENTRIES      (the functions that typed code calls by number:
+//!                             8 B each, from a multiple of 4096)
 //! ```
 //!
 //! Prior art: V8's `IsolateData` (rooted in `kRootRegister`) and Wasmtime's
@@ -53,6 +55,10 @@ pub const RESULTS_SIZE: usize = crate::layout::RESULTS_SIZE.cast_unsigned() as u
 pub const SLOTS_OFFSET: usize = RESULTS + RESULTS_SIZE;
 /// Stride in bytes of each per-module slot (16 bytes for `v128` / pair alignment).
 pub const SLOT_STRIDE: usize = 16;
+/// The bytes of a function that typed code calls by number.
+pub const TYPED_ENTRY: usize = crate::layout::TYPED_ENTRY.cast_unsigned() as usize;
+/// What the place of the first of those is a multiple of.
+pub const ENTRIES_ALIGN: usize = 4096;
 /// Cache-line alignment of the `VmCtx` allocation.
 pub const ALIGN: usize = 64;
 
@@ -83,19 +89,39 @@ pub struct VmCtxLayout {
     pub tables_count: usize,
     pub functions_offset: usize,
     pub functions_count: usize,
+    /// The code addresses of the table that only typed code calls through
+    /// (`Meta::typed`), eight bytes each.
+    pub entries_offset: usize,
     pub total_size: usize,
 }
 
 impl VmCtxLayout {
     /// Computes the compact slot layout for a module with the given counts.
     ///
+    /// The `typed` functions that code calls by number are in the context
+    /// itself, so that a call loads the address in one instruction, as V8 loads
+    /// a builtin from `IsolateData`. They start at a multiple of 4096, which
+    /// arm64 adds in one instruction and which an edit seldom moves.
+    ///
     /// Cost: O(1).
     #[must_use]
-    pub fn new(globals: usize, tables: usize, imported_funcs: usize) -> Option<VmCtxLayout> {
+    pub fn new(
+        globals: usize,
+        tables: usize,
+        imported_funcs: usize,
+        typed: Option<usize>,
+    ) -> Option<VmCtxLayout> {
         let globals_offset = SLOTS_OFFSET;
         let tables_offset = globals_offset.checked_add(globals.checked_mul(SLOT_STRIDE)?)?;
         let functions_offset = tables_offset.checked_add(tables.checked_mul(SLOT_STRIDE)?)?;
         let raw_end = functions_offset.checked_add(imported_funcs.checked_mul(SLOT_STRIDE)?)?;
+        let (entries_offset, raw_end) = match typed {
+            Some(count) => {
+                let from = raw_end.checked_next_multiple_of(ENTRIES_ALIGN)?;
+                (from, from.checked_add(count.checked_mul(TYPED_ENTRY)?)?)
+            }
+            None => (raw_end, raw_end),
+        };
         let total_size = raw_end.checked_next_multiple_of(ALIGN)?;
         isize::try_from(total_size).is_ok().then_some(VmCtxLayout {
             globals_offset,
@@ -104,6 +130,7 @@ impl VmCtxLayout {
             tables_count: tables,
             functions_offset,
             functions_count: imported_funcs,
+            entries_offset,
             total_size,
         })
     }
@@ -241,12 +268,15 @@ mod tests {
 
     #[test]
     fn vmctx_is_compact_aligned_and_zeroed() -> Result<()> {
-        let layout = VmCtxLayout::new(4, 2, 3).expect("valid layout");
+        let layout = VmCtxLayout::new(4, 2, 3, None).expect("valid layout");
         assert_eq!(layout.globals_offset, SLOTS_OFFSET);
         assert_eq!(layout.global_offset(3), SLOTS_OFFSET + 48);
         assert_eq!(layout.tables_offset, SLOTS_OFFSET + 64);
         assert_eq!(layout.functions_offset, SLOTS_OFFSET + 96);
         assert!(layout.total_size() < 64 << 10, "VmCtx must stay compact");
+        let typed = VmCtxLayout::new(4, 1, 3, Some(5)).expect("valid layout");
+        assert_eq!(typed.entries_offset, 5 * ENTRIES_ALIGN);
+        assert_eq!(typed.total_size(), 5 * ENTRIES_ALIGN + ALIGN);
 
         let ctx = VmCtx::for_layout(&layout)?;
         assert_eq!((ctx.as_ptr() as usize) % ALIGN, 0);

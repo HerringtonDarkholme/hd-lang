@@ -80,6 +80,8 @@ pub let MISALIGNED: i64 = 6
 ## The bytes of an entry of a table that only typed code calls through: the
 ## function's address.
 pub let TYPED_ENTRY: i64 = 8
+## What the place of the first of those is a multiple of in a `VmCtx`.
+let ENTRIES_ALIGN: i64 = 4096
 
 ## The offsets of an instance's part, each from the heap's address.
 pub struct Layout:
@@ -114,6 +116,9 @@ pub fn vmctx_layout_of(module: &Module) -> Layout:
     for _ in 0..module.imported_functions:
         functions.push(at)
         at += VMCTX_STRIDE
+    # Last, so that what is before does not move with the number of functions.
+    if module.tables.len() == 1 && module.tables[0].typed:
+        tables = [(at + ENTRIES_ALIGN - 1) & -ENTRIES_ALIGN]
     Layout { globals, memories: [], tables, functions, start: VMCTX_START }
 
 ## The layout of `module`, whose part of the heap ends at `end`. The globals
@@ -181,8 +186,8 @@ tests:
     use pkg.qbe.wasm.bytes_of
 
     # The layout of a program with one table of so many functions and these flags.
-    fn with_table(length: u32, flags: u32) -> Layout:
-        let mut of = making()
+    fn with_table(length: u32, flags: u32, os_memory: bool = false) -> Layout:
+        let mut of = making(os_memory=os_memory)
         of.row(TABLES, &[BOUNDED | flags, length, 0, length, 0])
         layout_of(&read_module(&mut bytes_of(of.done())), 0)
 
@@ -193,6 +198,10 @@ tests:
         for (length, pages) in [(0u32, 0i64), (3, 1), (512, 1), (513, 2)]:
             typed := with_table(length, TYPED)
             assert_equal((typed.tables, typed.start), ([STORE - 4096 * pages], -16))
+
+    it("has them above the slots of a context for OS memory"):
+        assert_equal(with_table(3, 0, os_memory=true).tables, [VMCTX_SLOTS])
+        assert_equal(with_table(3, TYPED, os_memory=true).tables, [5 * ENTRIES_ALIGN])
 
     it("keeps results in registers until they are used up"):
         assert(result_places(&[]).is_empty())

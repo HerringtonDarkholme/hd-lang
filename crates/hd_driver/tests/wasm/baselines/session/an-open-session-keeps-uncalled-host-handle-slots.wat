@@ -76,7 +76,7 @@
           local.set $t4
         else
           global.get $std/rt.os_alloc/H_FREED_LISTS_OFF
-          i32.const 400
+          i32.const 1280
           i32.store $heap
         end
         block

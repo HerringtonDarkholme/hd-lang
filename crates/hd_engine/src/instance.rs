@@ -645,9 +645,12 @@ impl Instance {
                 tables.push(table.table);
             }
         }
-        for ty in inner.meta.tables.iter().skip(tables.len()) {
-            core.tables.push(TableData::new(ty)?);
-            tables.push(u32::try_from(core.tables.len() - 1)?);
+        // The one that only typed code calls through is in the `VmCtx`.
+        if inner.meta.typed.is_none() {
+            for ty in inner.meta.tables.iter().skip(tables.len()) {
+                core.tables.push(TableData::new(ty)?);
+                tables.push(u32::try_from(core.tables.len() - 1)?);
+            }
         }
 
         // Instantiate `.rodata` (or reuse the parent thread's shared mapping),
@@ -720,6 +723,14 @@ impl Instance {
             let Some((table, offset)) = &element.active else {
                 continue;
             };
+            if inner.meta.typed.is_some() {
+                let vmctx = &core.vmctxs[vmctx_idx as usize];
+                for (k, (func, _)) in element.items.iter().flatten().enumerate() {
+                    let place = vmctx_layout.entries_offset + vmctx::TYPED_ENTRY * k;
+                    vmctx.set(place, core.code_of(index, *func));
+                }
+                continue;
+            }
             let offset = match eval_constant(
                 &core.instances[index as usize].globals,
                 offset,

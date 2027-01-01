@@ -88,13 +88,54 @@ The five points of the orchestrator's review (#3384, comment 8273470765).
 
 ### 1. What 8-Byte Pointers Cost
 
-**Not measured here yet.** The lane that moves native to 64 bits
-(`lane/native-default-64`) times `bench/programs` and CompilerBench and posts
-the numbers on #3384. They go into this table:
+**Over the 103 programs of `bench/programs`, time stays the same and peak memory
+falls by 4%** (geometric means: 0.996 and 0.959). Medians of 7 alternating
+release runs on Linux x86-64 against `2a32057ec8`, which kept a native program in
+32-bit linear memory. `hello` takes 3.8 ms on both and 18.8 MiB for 19.8 MiB.
+These programs take over 3% more time or memory:
 
-| Program | Time, 4-byte | Time, 8-byte | Peak memory, 4-byte | Peak memory, 8-byte |
-| --- | ---: | ---: | ---: | ---: |
-| _to come from #3384_ | | | | |
+| Program | Time, 4-byte | Time, 8-byte | Change | Peak memory, 4-byte | Peak memory, 8-byte |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `list-mut-string` | 12.0 ms | 17.5 ms | +46.5% | 19.1 MiB | 18.3 MiB |
+| `list-pop-string` | 13.9 ms | 19.2 ms | +38.1% | 45.1 MiB | 51.1 MiB |
+| `list-push-string` | 13.4 ms | 18.0 ms | +33.9% | 45.3 MiB | 51.0 MiB |
+| `list-sort-string` | 21.4 ms | 27.2 ms | +27.2% | 19.1 MiB | 18.3 MiB |
+| `expr-eval` | 119.8 ms | 145.1 ms | +21.1% | 19.1 MiB | 18.2 MiB |
+| `map-keys-i32` | 14.3 ms | 17.1 ms | +19.8% | 19.1 MiB | 18.3 MiB |
+| `list-filter-string` | 17.9 ms | 21.4 ms | +19.6% | 19.1 MiB | 18.3 MiB |
+| `awfy-havlak` | 59.8 ms | 70.0 ms | +17.0% | 19.2 MiB | 22.8 MiB |
+| `binary-trees` | 233.7 ms | 272.7 ms | +16.7% | 22.0 MiB | 30.0 MiB |
+| `map-get-short-keys` | 78.6 ms | 91.0 ms | +15.7% | 19.1 MiB | 18.4 MiB |
+| `string-slice-compare` | 25.3 ms | 29.0 ms | +14.4% | 19.1 MiB | 18.4 MiB |
+| `string-split` | 28.7 ms | 32.6 ms | +13.8% | 19.2 MiB | 18.4 MiB |
+| `map-get-key-i32` | 22.7 ms | 25.3 ms | +11.8% | 19.1 MiB | 18.3 MiB |
+| `list-get-string` | 9.7 ms | 10.7 ms | +10.6% | 19.1 MiB | 18.3 MiB |
+| `string-format-int` | 32.1 ms | 35.4 ms | +10.5% | 19.1 MiB | 18.4 MiB |
+| `list-filter-i32` | 10.1 ms | 11.2 ms | +10.4% | 19.1 MiB | 18.3 MiB |
+| `map-keys-string` | 19.3 ms | 21.3 ms | +10.4% | 19.1 MiB | 18.3 MiB |
+| `map-get-varied-keys-i32` | 64.9 ms | 71.2 ms | +9.7% | 19.1 MiB | 18.3 MiB |
+| `resources` | 41.7 ms | 45.6 ms | +9.3% | 19.1 MiB | 18.3 MiB |
+| `task-pipeline` | 40.8 ms | 44.1 ms | +8.0% | 19.1 MiB | 18.3 MiB |
+| `json` | 101.7 ms | 109.4 ms | +7.6% | 68.6 MiB | 69.2 MiB |
+| `readonly-comparison` | 29.6 ms | 31.5 ms | +6.5% | 19.1 MiB | 18.3 MiB |
+| `string-concat-literal` | 204.0 ms | 214.0 ms | +4.9% | 19.1 MiB | 18.3 MiB |
+| `list-for-value-i32` | 9.2 ms | 9.6 ms | +4.6% | 19.1 MiB | 18.3 MiB |
+| `list-contains-string` | 54.5 ms | 56.8 ms | +4.2% | 19.2 MiB | 18.4 MiB |
+| `list-for-borrow-i32` | 9.1 ms | 9.4 ms | +4.0% | 19.1 MiB | 18.3 MiB |
+| `list-for-value-string` | 5.9 ms | 6.1 ms | +3.8% | 19.1 MiB | 18.3 MiB |
+| `shared-loans` | 23.9 ms | 24.8 ms | +3.8% | 19.1 MiB | 18.4 MiB |
+| `langarena-life` | 136.3 ms | 141.4 ms | +3.8% | 19.1 MiB | 18.4 MiB |
+| `list-for-borrow-string` | 5.9 ms | 6.1 ms | +3.7% | 19.2 MiB | 18.3 MiB |
+| `list-sort-i32` | 9.7 ms | 10.1 ms | +3.7% | 19.1 MiB | 18.2 MiB |
+| `empty` | 3.8 ms | 3.9 ms | +3.5% | 19.1 MiB | 18.2 MiB |
+| `merkletrees` | 85.6 ms | 87.1 ms | +1.7% | 19.4 MiB | 21.0 MiB |
+| `sieve` | 143.9 ms | 144.4 ms | +0.4% | 48.1 MiB | 49.9 MiB |
+| `list-stdlib-sort` | 43.0 ms | 29.0 ms | -32.5% | 22.1 MiB | 22.8 MiB |
+
+Most of them move, sort or chase what doubled: a string is 16 bytes in a list for
+8, and a tree's node has two references of 8. The same lane built for
+`--target wasm32` runs them about as fast as the base does, so this is the width
+itself.
 
 What grows is each reference in a payload. What does not:
 
@@ -204,9 +245,24 @@ each block that waits.
 
 ### 4. A Block Lookup Is Not Cold Yet
 
-**The counts are to come from #3384**, from the same lane as the table in
-answer 1: the calls that `str_append`, the cycle collector and a free of a large
-block make over the bench programs.
+**Programs that build text or count views make millions of lookups, and a free or
+the cycle collector next to none.** Calls over a whole run of some bench programs,
+counted in `std.rt.os_alloc`:
+
+| Program | `str_append`, tails and `release` under the collector (`owner_of`) | `retain` and `release` inside a block | The collector's walk and new frames (`block_of`) | Read from the root | Frees of a large block |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `string-add-build` | 66,015 | 17 | 0 | 2 | 5 |
+| `string-concat-literal` | 0 | 5,000,000 | 0 | 1 | 0 |
+| `log-stats` | 0 | 9,000,139 | 0 | 34 | 9 |
+| `map-get-short-keys` | 0 | 10,003,000 | 0 | 1,001 | 1 |
+| `json` | 1,530,024 | 1,020,003 | 0 | 3 | 21 |
+| `regex-scan` | 246,789 | 246,652 | 0 | 8 | 16 |
+| `awfy-havlak` | 4 | 0 | 55,414 | 3 | 616 |
+| `task-pipeline` | 506,244 | 675,001 | 168,751 | 168,756 | 0 |
+| `binary-trees` | 1 | 0 | 0 | 1 | 0 |
+
+`task-pipeline` reads from the root once a message, for an address in a region
+that holds no heap, such as null: the cache keeps no leaf for one.
 
 A free needs no lookup: the address that it gets is always a block's, so its low
 21 bits say where its segment or its huge mapping starts, as in mimalloc, and

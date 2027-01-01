@@ -70,6 +70,7 @@ fn native_parts(meta: &Meta, rest: &[u8]) -> Result<(Option<VmCtxLayout>, Rodata
         meta.globals.len(),
         meta.tables.len(),
         meta.imported_funcs as usize,
+        meta.typed.map(|count| count as usize),
     )
     .ok_or_else(|| Error::msg("native module VmCtx layout overflow"))?;
     let bytes = Program::of(rest)?
@@ -563,6 +564,7 @@ impl Module {
             meta.globals.len(),
             meta.tables.len(),
             meta.imported_funcs as usize,
+            None,
         )
         .ok_or_else(|| Error::msg("native module VmCtx layout overflow"))?;
 

@@ -273,7 +273,7 @@ impl Meta {
                 items: part(&items, item, of)?.to_vec(),
             });
         }
-        if !m.native_mem && tables.iter().any(|row| row[0] & TYPED != 0) {
+        if tables.iter().any(|row| row[0] & TYPED != 0) {
             m.typed = Some(m.typed_table().ok_or_else(|| {
                 bad("a table that no call looks into is not the program's own and full")
             })?);
