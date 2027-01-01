@@ -592,11 +592,11 @@ issue-backed exceptions; there is no per-backend rollout pass list.
 - **Typed memory.** spec/lang/10-modules.md "Typed Memory": `Ptr[T]` is
   a plain struct of one address, and a `T` at it is laid out as a list
   element of `T` is (`layout::mem`). `size_of` is that layout's size and
-  `offset` one multiply and add (`Em::ptr`). `read` and `write` reach the
+  `offset` one multiply and add. `read` and `write` reach the
   emitter as a `Read` and a `Store` of the place `[ptr %p]`: a read loads the leaves, and a `move` keeps the
   count they held; a store writes its value as an element store does
-  (`store_src`) and releases nothing. `as_ref` and
-  `as_mut` are the pointer's address (`Em::ptr_ref`), a short loan's
+  and releases nothing. `as_ref` and
+  `as_mut` are the pointer's address, a short loan's
   origin when its holders allow (§23.20). A `Buffer[T]` is an ordinary
   struct of an address and a capacity, hd over these (`std.rt.memory`):
   its room starts with an 8-byte header reserved for a bytes-to-string
@@ -884,7 +884,8 @@ there (`Of.Place`), whose parts may have some. A heap object's release glue
   (the place's count, and zeros left in what it read) or borrows (no
   count) as its mode says. A `Drop` releases a value or a local and
   zeroes it, so a later drop of it releases nothing. A value moves into
-  the one use that consumes it (`Body::takes`, `take` in `pkg.emit.own`), which zeroes it once read (`Em::settle`). A `Store`
+  the one use that consumes it (`Body::takes`), and that takes no code (`selfhost/src/low/own.hd`).
+  A `Store`
   takes its new value (moved in, or counted) before it releases the old
   one.
 - **One exit.** A function that holds a counted value runs its body in a
@@ -907,9 +908,9 @@ there (`Of.Place`), whose parts may have some. A heap object's release glue
   `Release` of each value it holds, then the cleanup suites around the
   point and a cancelled `Return`) in its cancellation branch.
 - **Moves of parts, taking references, borrows.** A `move` read of a
-  part takes the part laid out in its root's locals (`Em::part_slots`:
-  struct, tuple and newtype fields and enum payload fields), whose locals
-  a `Drop` of that part releases and zeroes too (`Em::own_drop`). A
+  part takes the part laid out in its root's locals
+  (struct, tuple and newtype fields and enum payload fields), whose locals
+  a `Drop` of that part releases and zeroes too (`selfhost/src/low/own.hd`). A
   part at no such place at this instance, such as an open value's part,
   is read as a copy; the move pass then keeps the
   root's whole `Drop`, which releases it. A `Ref` that takes its local's
@@ -950,15 +951,14 @@ there (`Of.Place`), whose parts may have some. A heap object's release glue
     value. A drop with more left is one call of the whole value's glue,
     the taken parts being zero.
   - *A lent reference* (`REF_LENT`, `[*$p .f]` into what a lent
-    parameter refers to) joins `Em::loans`: it takes no count where the
+    parameter refers to) takes no count where the
     referent is physical.
 - **Places rooted at the local** (docs/compiler/tir-v2.md, "Places";
   docs/compiler/tir.md, "Places rooted at the local"). The checker names a place from its local through every step
   (`Read [*$0 [%5] .x]`, `Store [$0 [%1]] v`, `Read [*$0 .grid [%1] [%2]]`),
   not each base read into a value first. A place rooted at a local with
   an element or a variant
-  among its steps, or a dereference after its first step
-  (`Em::rooted_at`), goes through one walk
+  among its steps, or a dereference after its first step, goes through one walk
   (`selfhost/src/emit/place.hd`) from the local's value. A place rooted at a top-level
   binding takes it too when it has a step other than a field, or is read
   through fields, starting at the binding's static slot or at its Wasm
@@ -978,7 +978,7 @@ there (`Of.Place`), whose parts may have some. A heap object's release glue
   dereference's referent, then the fields after it, as a `Ref` of that
   head lowers. A place that ends with a
   dereference of a reference followed by fields only reads, writes or
-  addresses the referent as `[*%r .x]` does (`Em::read_part`). So `bodies[i].x` loads one
+  addresses the referent as `[*%r .x]` does. So `bodies[i].x` loads one
   field (§23.31's "Read the selected field" is the meaning of the place).
 - **Bounded memory.** `crates/hd_driver/tests/std_rt/count_tests.hd`
   repeatedly builds strings, chains of nodes and enum payloads, checking
@@ -1028,7 +1028,7 @@ link asks for their vtables in one job (`selfhost/src/tables/slots.hd`, §23.8).
 
 - **Function values.** The address of a closure object whose offset 0
   holds the code instance's function-table slot; a capture-free value is
-  the code's one static object (`fn_object` of `emit/code.hd`), count 0. A code
+  the code's one static object (`function_value` of `low/lower.hd`), count 0. A code
   instance takes the object first, then its parameters, then the
   providers of its type's row in key order, so a call of a value pushes
   them, loads the code at offset 0 and makes one `call_indirect`, or a direct
@@ -1127,7 +1127,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
     `xs.contains(&NONE)` made each read of `NONE` a load;
   - a local in a structure handle's body (kind `Handle`), which runs once
     per instance, lives in a static cell: a zero count word, then the
-    value, which the program never releases (`Em::static_cell`), so a
+    value, which the program never releases (`static_cell` of `low/lower.hd`), so a
     `Field`, `Variant`, `Members` or `Key` value is one static address;
   - a place through a reference is that address plus the path's offset;
   - a list element is its address in the buffer (below).
@@ -1199,7 +1199,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   body's in its cold constructor); a shared capture's arrives in the
   environment. The local's row names the kind (heap, frame slot or
   static, as `memory/by_value.hd` leaves it), so every use reads the local with no
-  test (`Em::cell_of`), and the declaration only fills the payload. A
+  test (`cell_of` of `low/lower.hd`), and the declaration only fills the payload. A
   `Box` in a loop ends the last round's box, or the value in a slot, when
   its declaration overwrites it. When a return, break, continue or await
   may run between the `Box` and the declaration (a match binding's other
@@ -1464,7 +1464,7 @@ counted frames in memory 0 (`selfhost/src/low/suspend.hd`, `emit/rt/task.hd`).
   once itself (`selfhost/src/mono/whole.hd`, the greatest fixed point over
   the bang-call edges; `pkg.mono.whole.Whole.ready`). A bang call of one is
   no suspension point: the caller calls its body's fresh path with frame
-  0 and drops the 0 it hands back (`Em::await_ready`), so a caller whose
+  0 and drops the 0 it hands back, so a caller whose
   points are all such calls has no state and no frame either. Its other
   parts stay for a cold call or a cold vtable slot, and unreferenced
   they are dropped. rustc 1.97 builds a coroutine for an `async fn`
@@ -1900,15 +1900,14 @@ in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
   decoder hands its fresh string's count to the codec.
 - **Moves.** The move pass moves a value's count into its one consumer
   and a local's into its last read (docs/compiler/tir-v2.md, "Move",
-  rules 1 to 4). The emitter zeroes a moved place once its consumer has
-  read it (`Em::settle`), so the one exit, which releases the exit set,
-  releases it as nothing. Construction consumes its parts: a part that moves gives its count, any other
+  rules 1 to 4). That takes no code, but for a part moved out of a cell, whose
+  place gets zeros, so that the cell's release finds nothing there. Construction consumes its parts: a part that moves gives its count, any other
   takes one.
 - **Borrows.** The borrow pass lends a read where the place's own count
   keeps the value alive over the read's span: an immutable read, a loop
   element of the checker's private snapshot, a reference parameter's
   read (§23.31) and a local's read over its span (§23.36). A borrowed
-  read takes no count, and its drops release nothing (`Em::loans`).
+  read takes no count, and its drops release nothing.
   Parameter and capture loan queries share one lazy immutable-body local-use
   census across collected sub-bodies and specializations; a transient body
   grouping assigns stable instance-indexed cells before emission. Synthesized
@@ -2077,7 +2076,7 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
   Outside a collection a release reads the global and never calls
   `visit`. Frame glue walks the saved ownership slots:
   moved and dead places are zeroed before a point saves its locals to the
-  frame's save area (`susp::save_area`), and each `join!`
+  frame's save area (`selfhost/src/low/frame.hd`), and each `join!`
   result is guarded by its done bit. `EXITED` skips released body slots;
   providers and the child retain their separate ownership. The suspension
   plan selects the resume state; these saved zeros encode that state's
@@ -2471,8 +2470,7 @@ call, so a read with no call that may write in its span takes no count
 is below.
 
 - **Read the selected field.** A place reads only its field:
-  `Read [*$0 .x]` and `Read [*$0 [%i] .x]` load that field's leaves
-  (`Em::read_part`).
+  `Read [*$0 .x]` and `Read [*$0 [%i] .x]` load that field's leaves.
 - **Exclusive copies** (exclusive mode). In release, a body whose read
   through a `&T` or `&mut T` parameter would borrow across a call that
   may write, were nothing else able to reach the referent for the call,

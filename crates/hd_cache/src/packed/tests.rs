@@ -242,6 +242,64 @@ fn a_command_keeps_the_programs_of_two_links() {
     assert_eq!([0, 1, 2, 3].map(there), [false, false, true, true]);
 }
 
+/// A program of 100 KB, in which nothing repeats, whose last bytes say `edit`.
+/// The rest is the same in all below 100, and in all from there on.
+fn program(edit: usize) -> Vec<u8> {
+    let words = (0..6_000)
+        .map(|n| n + edit / 100 * 6_000)
+        .chain([1_000_000 + edit])
+        .map(key);
+    let body: Vec<u8> = words.flat_map(|word| word.0.to_le_bytes()).collect();
+    encode_entry(
+        EntryKind::Link,
+        1,
+        key(edit),
+        Hash128(7),
+        0,
+        &[(1, 1, &body)],
+    )
+}
+
+/// A program takes the bytes that it does not share with the last one, and a
+/// command that lets go of its old programs leaves those of another command,
+/// whose bytes are mostly the same.
+#[test]
+fn a_command_keeps_the_parts_of_another_ones_program() {
+    let dir = scratch("a_command_keeps_the_parts_of_another_ones_program");
+    let by = |command: u128| {
+        Store::new(Settings {
+            record: Some(Hash128(command)),
+            ..settings(&dir)
+        })
+    };
+    let size = || -> u64 {
+        // cost: the packs of one test's store.
+        let packs = std::fs::read_dir(dir.join("obj/pack-v3")).expect("packs");
+        let packs = packs.filter_map(|file| file.expect("a file").metadata().ok());
+        packs
+            .filter(std::fs::Metadata::is_file)
+            .map(|file| file.len())
+            .sum()
+    };
+    by(1).put(EntryKind::Link, &key(0), &program(0));
+    let first = size();
+    by(2).put(EntryKind::Link, &key(1), &program(1));
+    let second = size();
+    assert!(first > 96_000 && second - first > 96_000);
+    for edit in 2..7 {
+        by(1).put(EntryKind::Link, &key(edit), &program(edit));
+    }
+    assert!(size() - second < 5 * 40_000, "{} after {second}", size());
+    // Now the first command has another program.
+    for edit in 100..103 {
+        by(1).put(EntryKind::Link, &key(edit), &program(edit));
+    }
+    for (edit, there) in [(1, true), (6, false), (101, true), (102, true)] {
+        let read = by(3).get(EntryKind::Link, &key(edit));
+        assert_eq!(read, there.then(|| program(edit).into()), "{edit}");
+    }
+}
+
 /// The third build of a compiler lets go of what the first one made, but not of
 /// the entries of a stage that all three share, though the first one wrote them.
 #[test]

@@ -69,7 +69,7 @@ impl Spans {
             // A derived instance has no line: its nodes are of its template's
             // file.
             if line.is_some()
-                && let Some(own) = stored_body_nodes(bytes)
+                && let Some(own) = stored_body_nodes(&bytes)
             {
                 nodes.entry(path).or_insert(own);
             }
