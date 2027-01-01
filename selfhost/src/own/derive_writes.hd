@@ -8,6 +8,7 @@ use pkg.own.derive_source.Walker
 use pkg.own.room_origins.{derefs, silent_ends}
 use pkg.tir.body.{
     Body,
+    L_PARAM,
     PROJ_DEREF,
     PROJ_FIELD,
     PROJ_KIND,
@@ -27,6 +28,9 @@ pub enum Dropped:
     Nothing
     Value(v: u32)
     Local(l: u32)
+    ## All of a binding or a cursor, which a `Store` fills anew: no write for
+    ## what was loaded from it, if it owns nothing.
+    Filled(l: u32)
 
 ## One write at one place: its steps below the key, `steps[start..start +
 ## len]`, the last that goes behind a reference (`cut`, or `NONE`), and
@@ -47,8 +51,12 @@ pub struct Effect:
     pub memory: bool = false
     ## A `Store` to a field of a value that holds no counted leaf.
     pub trivial: bool = false
-    ## A call that may write.
+    ## Whose room it writes an item of, and nothing else that holds a count.
+    pub room: RoomStore = .No
+    ## A call that may write; and one that writes only to frame locals it is
+    ## given the address of.
     pub may: bool = false
+    pub confined: bool = false
     ## The value its place is rooted at.
     pub through: u32 = NONE
     ## The callee that a `CallValue` reads and cannot change.
@@ -98,6 +106,61 @@ pub fn trivial_store(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
     match b.value_ty(b.b[i]):
         .Some(ty) => !cx.counted(ty)
         .None => false
+
+## What a `Store` through a raw pointer may change that holds a count.
+@derive(Eq)
+pub enum RoomStore:
+    ## Anything.
+    No
+    ## An item of a buffer's room: no field of a counted object.
+    Some
+    ## An item of the room of a buffer in this frame, or nothing: no field
+    ## of a counted object, and nothing that the caller lent a reference to.
+    Own
+
+## What `Store` `i` may change. An address made from a buffer's room pointer
+## reaches that room's items alone, and the storage that holds the buffer is
+## its one owner (`module.rt.buffer.not-copyable`). `rooms` are the body's
+## `element_room_reads`.
+pub fn room_store(b: &Body, cx: *dyn OwnCx, rooms: &List[u32], i: usize) -> RoomStore:
+    if b.tags[i] != STORE:
+        return .No
+    p := view(b, b.a[i])
+    let .Ptr(v) = p.root else:
+        return .No
+    if !p.whole():
+        return .No
+    match b.value_ty(b.b[i]):
+        .Some(ty) if !cx.counted(ty) => return .Own
+        _ => pass
+    read := rooms.get(usize(v)).unwrap_or(NONE)
+    if read == NONE:
+        return .No
+    from := view(b, b.a[usize(read)])
+    match from.local():
+        .Some(l) if derefs(b, &from) == 0 && b.local_flags[usize(l)] & L_PARAM == 0 => .Own
+        _ => .Some
+
+## Whether all that `Call` `i` writes is storage of this frame that an
+## argument is the address of, so no object.
+pub fn confined(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+    if b.tags[i] != CALL:
+        return false
+    # The arguments that are such an address, asked first: few calls have one.
+    let own: u64 = 0
+    args := b.call_args(i)
+    for k in 0..args.len():
+        v := args[k]
+        if k < 64 && !is_const(v) && b.tags[usize(v)] == REF:
+            p := view(b, b.a[usize(v)])
+            if p.local().is_some() && derefs(b, &p) == 0:
+                own |= 1u64 << u64(k)
+    if own == 0:
+        return false
+    let .Some(c) = b.callee(i) else:
+        return false
+    writes := cx.call_writes(&c)
+    !writes.external && writes.handles == 0 && writes.parameters & ~own == 0
 
 ## Whether `i` is a `move` read that empties its place: a value with no
 ## counted leaf is copied by either mode.
@@ -189,6 +252,7 @@ pub fn index_writes(
             e.may = match b.callee(i):
                 .Some(c) => cx.may_write(&c)
                 .None => true
+            e.confined = e.may && confined(b, cx, i)
         else if tag == INTRINSIC:
             e.may = b.a[i] == I_ITEM
         else:
@@ -228,11 +292,17 @@ pub fn index_writes(
                     e.memory = true
                     e.reach = true
             e.trivial = trivial_store(b, cx, i)
+            e.room = room_store(b, cx, &f.room_reads, i)
             if f.excl && deep == 1:
                 e.writer = exclusive_writer(b, f, &p)
             if lends_mut || tag == STORE:
                 _ := w.follow(b, f, b.a[i], false, .Write)
-                out.links(w, w.links.len(), .Nothing)
+                let filled: Dropped = .Nothing
+                match p.local():
+                    .Some(l) if tag == STORE && p.whole() && f.l[usize(l)].filled() =>
+                        filled = .Filled(l)
+                    _ => pass
+                out.links(w, w.links.len(), filled)
             else:
                 _ := w.follow(b, f, b.a[i], false, .First)
                 out.links(w, if w.links.is_empty(): 0 else: 1, whole)

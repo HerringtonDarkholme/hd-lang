@@ -66,7 +66,12 @@ character of a byte, so a `for` over a text's characters tests none;
 `pkg.opt.three_way` makes a comparison whose `Ordering` is only tested the
 comparisons that the tests ask for (LLVM's fold of `llvm.scmp` with a tested
 result), so the `a < b` of generic code, a call of `partial_cmp` and a test
-for `.Less`, is the machine's `a < b` for every later step; and
+for `.Less`, is the machine's `a < b` for every later step.
+`known_variant` (`pkg.opt.known_variant`) folds each tag test, comparison and
+bounds check that a dominating test decides. It runs on an instance and also on
+the copy of a callee that the inliner prices, as LLVM prices a callee its
+function passes have already simplified: a small method that tests its index
+before each read pays for no check. Then
 `pkg.opt.prove.loop_loads` (in the optimizer stage, after the ownership passes) hoists a load through
 a reference out of a loop whose writes cannot reach it: any write leaves
 what a `&T` parameter refers to alone, and `pkg.opt.prove.writes` tells

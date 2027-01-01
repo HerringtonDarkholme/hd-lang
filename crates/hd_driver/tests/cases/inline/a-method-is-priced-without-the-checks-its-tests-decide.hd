@@ -1,0 +1,39 @@
+# @dump: own
+# @build: release
+# A copy of a callee loses the bounds checks that its own tests decide
+# before it is priced, as LLVM prices a callee that its function passes have
+# already simplified.
+# expected: `words` holds the loop of `skip` at each of its two sites and
+# calls no `skip`: neither read of `text` keeps a check. `loose` does not
+# test the index first, so its check stays.
+use std.cli.{Args, args}
+
+struct Reader:
+    text: List[char]
+    at: usize
+
+impl Reader:
+    fn skip(&mut self) -> char:
+        while self.at < self.text.len() && self.text[self.at] == ' ':
+            self.at += 1
+        if self.at < self.text.len(): self.text[self.at] else: '\0'
+
+    fn loose(&self, k: usize) -> char:
+        self.text[self.at + k]
+
+fn words(r: &mut Reader) -> usize:
+    let n: usize = 0
+    while r.skip() != '\0':
+        n += 1
+        while r.skip() != '\0' && r.loose(0) != ' ':
+            r.at += 1
+    n
+
+pub fn main() -> void $ Args + Console:
+    let mut text: List[char] = []
+    for a in args():
+        for c in a.chars():
+            text.push(c)
+        text.push(' ')
+    let mut r = Reader { text, at: 0 }
+    println("{words(&mut r)}")

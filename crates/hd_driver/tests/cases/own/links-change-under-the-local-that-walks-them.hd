@@ -1,0 +1,201 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked | native release
+# A local that walks a structure owns nothing only while no write may reach a
+# link of it (docs/compiler/ownership.md, "Cursors"). Each function here frees
+# what it walks: by a store, a call, a closure, or the end of its root. A
+# checked build poisons what is freed, so a missing count prints garbage.
+use std.meta.inline
+
+struct Node:
+    name: string
+    next: (*mut Node)?
+
+struct Owner:
+    head: (*mut Node)?
+    spare: *mut Node
+
+@inline(.Never)
+fn say(s: string) -> void $ Console:
+    println(s)
+
+@inline(.Never)
+fn chain(tag: string, n: i64) -> (*mut Node)?:
+    let head: (*mut Node)? = .None
+    for i in 0..n:
+        head = .Some(box(Node { name: "$tag number ${n - i}", next: head }))
+    head
+
+@inline(.Never)
+fn unlink(at: *mut Node) -> void:
+    at.next = .None
+
+@inline(.Never)
+fn clear(o: &mut Owner) -> void:
+    o.head = .None
+
+@inline(.Never)
+fn junk(n: i64) -> usize:
+    let mut xs: List[string] = []
+    for i in 0..n:
+        xs.push("junk value $i")
+    xs.len()
+
+# Frees each link once it is walked.
+fn eats(list: (*mut Node)?) -> void $ Console:
+    let at = list
+    while true:
+        let .Some(n) = at else:
+            break
+        at = n.next
+        n.next = .None
+        _ := junk(3)
+        match &at:
+            .Some(m) => say("eats ${m.name}")
+            .None => say("eats end")
+
+# A call frees what the cursor names.
+fn called(list: *mut Node) -> void $ Console:
+    let at = list
+    for _ in 0..3:
+        let .Some(n) = at.next else:
+            break
+        at = n
+        unlink(list)
+        _ := junk(3)
+        say("called ${at.name}")
+
+# The root goes while the cursor is further on.
+fn cleared(o: &mut Owner) -> void $ Console:
+    let at = o.head
+    for k in 0..3:
+        let .Some(n) = at else:
+            break
+        at = n.next
+        if k == 1:
+            o.head = .None
+            _ := junk(5)
+        match at:
+            .Some(m) => say("cleared ${m.name}")
+            .None => say("cleared end")
+
+fn cleared_by_call(o: &mut Owner) -> void $ Console:
+    let at = o.head
+    for k in 0..3:
+        let .Some(n) = at else:
+            break
+        at = n.next
+        if k == 1:
+            clear(o)
+            _ := junk(5)
+        match at:
+            .Some(m) => say("by call ${m.name}")
+            .None => say("by call end")
+
+# The root is a local that is filled anew.
+fn refilled() -> void $ Console:
+    let list = chain("first", 4)
+    let at = list
+    let k: i64 = 0
+    while k < 6:
+        k += 1
+        let .Some(n) = at else:
+            break
+        if k == 2:
+            list = chain("second", 2)
+            _ := junk(5)
+        say("refilled ${n.name}")
+        at = n.next
+    match list:
+        .Some(n) => say("then ${n.name}")
+        .None => say("none")
+
+# The one before, and the one after, kept past a change.
+fn trails(list: *mut Node) -> void $ Console:
+    let prev = list
+    let at = list
+    while true:
+        let .Some(n) = at.next else:
+            break
+        prev = at
+        at = n
+        prev.next = .None
+        _ := junk(3)
+        say("trails ${prev.name} ${at.name}")
+    say("last ${prev.name} ${at.name}")
+
+# The root of each round lives for that round.
+fn rounds() -> string:
+    let kept = "none"
+    let held: (*mut Node)? = .None
+    for i in 0..3:
+        list := chain("round $i", 3)
+        let at = list
+        while true:
+            let .Some(n) = at else:
+                break
+            if n.next.is_none():
+                held = at
+                kept = n.name
+            at = n.next
+    _ := junk(5)
+    match held:
+        .Some(n) => "$kept ${n.name}"
+        .None => kept
+
+# A name read through the cursor is used after it moves on.
+fn lags(list: (*mut Node)?) -> string:
+    let at = list
+    let out = ""
+    while true:
+        let .Some(n) = at else:
+            break
+        name := n.name
+        next := n.next
+        at = next
+        match at:
+            .Some(m) => out = out + name + ">" + m.name + ";"
+            .None => out = out + name
+    out
+
+# A closure changes the list.
+fn by_closure(list: *mut Node) -> void $ Console:
+    cut := fn(): list.next = .None
+    let at = list
+    for _ in 0..3:
+        let .Some(n) = at.next else:
+            break
+        at = n
+        cut()
+        _ := junk(3)
+        say("closure ${at.name}")
+
+fn swaps(a: *mut Node, b: *mut Node) -> void $ Console:
+    let x = a
+    let y = b
+    for _ in 0..3:
+        t := x
+        x = y
+        y = t
+        a.next = .Some(y)
+        say("swaps ${x.name} ${y.name}")
+    a.next = .None
+
+pub fn main() -> void $ Console:
+    eats(chain("eats", 4))
+    match chain("called", 4):
+        .Some(n) => called(n)
+        .None => pass
+    let mut o = Owner { head: chain("cleared", 5), spare: box(Node { name: "spare", next: .None }) }
+    cleared(&mut o)
+    o.head = chain("by call", 5)
+    cleared_by_call(&mut o)
+    refilled()
+    match chain("trails", 4):
+        .Some(n) => trails(n)
+        .None => pass
+    say(rounds())
+    say(lags(chain("lags", 3)))
+    match chain("closure", 4):
+        .Some(n) => by_closure(n)
+        .None => pass
+    swaps(box(Node { name: "a", next: .None }), box(Node { name: "b", next: .None }))
