@@ -49,7 +49,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    i32.const 464 ;; &vtable[]
+    i32.const 472 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -59,7 +59,7 @@
     call $rt:new/class-1
     local.tee $t1
     ;; 44 |     println(read(boxed))
-    i32.const 464 ;; &vtable[]
+    i32.const 472 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -70,7 +70,7 @@
     call $rt:new/class-1
     local.tee $t2
     ;; 46 |     println(read(mutable))
-    i32.const 464 ;; &vtable[]
+    i32.const 472 ;; &vtable[]
     call $read
     local.set $t3
     local.get $t2
@@ -80,15 +80,15 @@
     local.get $provider0.vtable
     call $"println[i32]"
     ;; 48 |     println(reader(boxed))
-    i32.const 484 ;; &vtable[read#adapter]
+    i32.const 492 ;; &vtable[read#adapter]
     local.get $t1
-    i32.const 464 ;; &vtable[]
+    i32.const 472 ;; &vtable[]
     i32.const 0
-    i32.const 484 ;; &vtable[read#adapter]
+    i32.const 492 ;; &vtable[read#adapter]
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32 i32) (result i32)
     local.set $t3
-    i32.const 484 ;; &vtable[read#adapter]
+    i32.const 492 ;; &vtable[read#adapter]
     call $rt:release_known
     local.get $t3
     local.get $provider0
@@ -99,7 +99,7 @@
     local.get $t1
     i32.store $heap offset=12
     local.get $t0
-    i32.const 464 ;; &vtable[]
+    i32.const 472 ;; &vtable[]
     i32.store $heap offset=16
     local.get $t0
     local.get $t0
@@ -265,7 +265,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    i32.const 900 ;; &vtable[]
+    i32.const 908 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -275,7 +275,7 @@
     call $rt:new
     local.tee $t1
     ;; 44 |     println(read(boxed))
-    i32.const 900 ;; &vtable[]
+    i32.const 908 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -286,7 +286,7 @@
     call $rt:new
     local.tee $t2
     ;; 46 |     println(read(mutable))
-    i32.const 900 ;; &vtable[]
+    i32.const 908 ;; &vtable[]
     call $read
     local.set $t3
     local.get $t2
@@ -296,15 +296,15 @@
     local.get $provider0.vtable
     call $"println[i32]"
     ;; 48 |     println(reader(boxed))
-    i32.const 920 ;; &vtable[read#adapter]
+    i32.const 928 ;; &vtable[read#adapter]
     local.get $t1
-    i32.const 900 ;; &vtable[]
+    i32.const 908 ;; &vtable[]
     i32.const 0
-    i32.const 920 ;; &vtable[read#adapter]
+    i32.const 928 ;; &vtable[read#adapter]
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32 i32) (result i32)
     local.set $t3
-    i32.const 920 ;; &vtable[read#adapter]
+    i32.const 928 ;; &vtable[read#adapter]
     call $rt:release_known
     local.get $t3
     local.get $provider0
@@ -315,7 +315,7 @@
     local.get $t1
     i32.store $heap offset=12
     local.get $t0
-    i32.const 900 ;; &vtable[]
+    i32.const 908 ;; &vtable[]
     i32.store $heap offset=16
     local.get $t0
     local.get $t0
@@ -453,7 +453,7 @@
     call $rt:new/class-1
     local.tee $t0
     ;; 44 |     println(read(boxed))
-    i32.const 420 ;; &vtable[]
+    i32.const 428 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -464,7 +464,7 @@
     call $rt:new/class-1
     local.tee $t1
     ;; 46 |     println(read(mutable))
-    i32.const 420 ;; &vtable[]
+    i32.const 428 ;; &vtable[]
     call $read
     local.get $t1
     if
@@ -482,14 +482,14 @@
     call $"println[i32]"
     ;; 48 |     println(reader(boxed))
     local.get $t0
-    i32.const 420 ;; &vtable[]
+    i32.const 428 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
     ;; 42 |     println(read(&S {}))
     local.get $t0
-    i32.const 420 ;; &vtable[]
+    i32.const 428 ;; &vtable[]
     call $read
     local.get $t0
     if
@@ -559,7 +559,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 900 ;; &vtable[]
+    i32.const 908 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -570,7 +570,7 @@
     call $rt:new
     local.tee $t1
     ;; 44 |     println(read(boxed))
-    i32.const 900 ;; &vtable[]
+    i32.const 908 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -581,7 +581,7 @@
     call $rt:new
     local.tee $t2
     ;; 46 |     println(read(mutable))
-    i32.const 900 ;; &vtable[]
+    i32.const 908 ;; &vtable[]
     call $read
     local.get $t2
     if
@@ -603,14 +603,14 @@
     call $"println[i32]"
     ;; 48 |     println(reader(boxed))
     local.get $t1
-    i32.const 900 ;; &vtable[]
+    i32.const 908 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
     ;; 42 |     println(read(&S {}))
     local.get $t1
-    i32.const 900 ;; &vtable[]
+    i32.const 908 ;; &vtable[]
     call $read
     local.get $t1
     if

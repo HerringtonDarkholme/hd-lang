@@ -21,7 +21,6 @@ use pkg.driver.request.{
     F_VERIFY_OWN,
     F_VERIFY_TIR,
     F_WANTS_POSITIONS,
-    F_WASM64,
     HostPkgWire,
     PkgWire,
     Probe,
@@ -29,6 +28,7 @@ use pkg.driver.request.{
     REQ_GOAL_PROGRAM,
     REQ_GOAL_SCENARIO,
     REQ_GOAL_TESTS,
+    target_flags,
 }
 use pkg.front.done.FrontWant
 use pkg.resolve.src.Span
@@ -48,7 +48,7 @@ fn request(build: &Build, threads: usize, audit: bool, again: bool) -> (Drive, C
         | flag(audit, F_VERIFY_HITS)
         | flag(build.engine == "native", F_NATIVE_TARGET)
         | flag(build.optimized, F_OPTIMIZED)
-        | flag(build.target == "wasm64", F_WASM64)
+        | target_flags(build.target)
         | (if in_std: F_STD_AS_ROOT else: F_APPEND_STD)
     )
     native := build.engine == "native"
@@ -74,11 +74,7 @@ fn request(build: &Build, threads: usize, audit: bool, again: bool) -> (Drive, C
             probe.hold = held.as_ref().map(fn(held): (held.name, held.active))
     req.probe = .Some(probe)
 
-    let mut on = Drive {
-        threads: u32(threads),
-        timed: build.timings,
-        wasm64: build.target == "wasm64",
-    }
+    let mut on = Drive { threads: u32(threads), timed: build.timings, wasm_target: build.target }
     if in_std:
         on.std = build.files.clone()
         on.leaf = .Some(build.primary)

@@ -63,7 +63,7 @@
           local.get $t2
           local.get $t3
           i32.add
-          i32.const 16
+          i32.const 24 ;; &""
           local.get $t3
           local.get $t4
           i32.ne
@@ -71,7 +71,7 @@
           local.get $t4
           local.get $t3
           i32.sub
-          i32.const 104 ;; &"\r"
+          i32.const 151 ;; &"\r"
           i32.const 1
           call $bytes_mismatch
           i32.const 1
@@ -88,7 +88,7 @@
               unreachable
             end
             local.get $t2
-            i32.const 16
+            i32.const 24 ;; &""
             i32.const 0
             local.get $t3
             i32.ne
@@ -124,7 +124,7 @@
   )
   (func $byte_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 11 |     text.split(",")
-    i32.const 841 ;; &","
+    i32.const 850 ;; &","
     i32.load8_u $heap
     local.tee $t0
     local.set $t1
@@ -254,7 +254,7 @@
       end
       local.get $t2
       i32.add
-      i32.const 16
+      i32.const 24 ;; &""
       local.get $t2
       local.get $t1
       i32.ne
@@ -309,7 +309,7 @@
           end
           local.get $t10
           i32.add
-          i32.const 16
+          i32.const 24 ;; &""
           local.get $t10
           local.get $t8
           i32.ne
@@ -355,7 +355,7 @@
         end
         local.get $t11
         i32.add
-        i32.const 16
+        i32.const 24 ;; &""
         local.get $t11
         local.get $t1
         i32.ne
@@ -411,7 +411,7 @@
           end
           local.get $t2
           i32.add
-          i32.const 16
+          i32.const 24 ;; &""
           local.get $t2
           local.get $t11
           i32.ne
@@ -455,7 +455,7 @@
           end
           local.get $t11
           i32.add
-          i32.const 16
+          i32.const 24 ;; &""
           local.get $t11
           local.get $t1
           i32.ne
@@ -481,7 +481,7 @@
   )
   (func $line_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 14 |     text.lines()
-    i32.const 453 ;; &"\n"
+    i32.const 462 ;; &"\n"
     i32.load8_u $heap
     local.tee $t0
     local.set $t1

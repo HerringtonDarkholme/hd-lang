@@ -2,4 +2,4 @@
 # and the package does not build.
 run: hd check
 exit: 101
-stderr: error: hd.toml:5:1: invalid-manifest: `[build] target` is the string "wasm32" or "wasm64"
+stderr: error: hd.toml:5:1: invalid-manifest: `[build] target` is the string "native", "wasm32", or "wasm64"

@@ -55,14 +55,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 24 ;; &""
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 24 ;; &""
     i32.sub
     local.tee $t0
     global.set $stack
@@ -131,11 +131,11 @@
     i32.load $heap offset=4
     i32.load8_u $heap
     if (result i32)
-      i32.const 518 ;; &"true"
+      i32.const 527 ;; &"true"
       local.set $t1
       i32.const 4
     else
-      i32.const 522 ;; &"false"
+      i32.const 531 ;; &"false"
       local.set $t1
       i32.const 5
     end
@@ -153,11 +153,11 @@
     i32.load $heap
     i32.load8_u $heap
     if (result i32)
-      i32.const 518 ;; &"true"
+      i32.const 527 ;; &"true"
       local.set $offset'2
       i32.const 4
     else
-      i32.const 522 ;; &"false"
+      i32.const 531 ;; &"false"
       local.set $offset'2
       i32.const 5
     end
@@ -179,12 +179,12 @@
     i32.const 1
     call $rt:release_spilled
     if
-      i32.const 518 ;; &"true"
+      i32.const 527 ;; &"true"
       local.set $result.1'1
       i32.const 4
       local.set $t2
     else
-      i32.const 522 ;; &"false"
+      i32.const 531 ;; &"false"
       local.set $result.1'1
       i32.const 5
       local.set $t2
@@ -203,7 +203,7 @@
     local.get $t2
     i32.add
     local.tee $result.1'2
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t3
     if
       local.get $result.1'2
@@ -324,23 +324,23 @@
     local.set $before_store
     ;; 44 |     println("$before_swap $before_store")
     if (result i32)
-      i32.const 518 ;; &"true"
+      i32.const 527 ;; &"true"
       local.set $self
       i32.const 4
     else
-      i32.const 522 ;; &"false"
+      i32.const 531 ;; &"false"
       local.set $self
       i32.const 5
     end
     local.set $offset'1
     local.get $before_store
     if
-      i32.const 518 ;; &"true"
+      i32.const 527 ;; &"true"
       local.set $grid.cells.buffer.ptr
       i32.const 4
       local.set $t1
     else
-      i32.const 522 ;; &"false"
+      i32.const 531 ;; &"false"
       local.set $grid.cells.buffer.ptr
       i32.const 5
       local.set $t1
@@ -353,7 +353,7 @@
     local.get $t1
     i32.add
     local.tee $result.1'1
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t2
     if
       local.get $result.1'1
@@ -394,7 +394,7 @@
       end
     end
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     global.set $stack
   )

@@ -13,7 +13,7 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   local $8 key: string [read captured]
 >   local $11 gmask: usize [:= read assigned]
 >   local $12 base: usize [:= read assigned]
->   local $13 hash: usize [:= read assigned]
+>   local $13 hash: u32 [:= read assigned]
 >   local $14 pattern: u64 [:= read assigned]
 >   local $15 g: usize [read assigned mutated]
 >   local $16 at: usize [:= read assigned]
@@ -21,7 +21,7 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   local $18 v: u64 [:= read assigned]
 >   local $19 m: u64 [read assigned mutated]
 >   local $20 entry: usize [:= read assigned]
->   local $21 found_hash: usize [read assigned]
+>   local $21 found_hash: u32 [read assigned]
 >   local $22 found: &mut string [read assigned]
 >   local $25 j: usize [:= read assigned]
 >   local $26 entry: usize [:= read assigned]
@@ -627,15 +627,15 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   %528 = Block - : u32
 >   %529 = Scope %528 [] : u32
 >   %530 = LoanEnd [$40] : ()
->   %531 = Prim Conv [%529] : usize
->   %532 = Store [$13] %531 : ()
->   %533 = Read copy [$13] : usize
->   %534 = Prim BitAnd [%533 127:usize] : usize
->   %535 = Prim Conv [%534] : u64
->   %536 = Prim Mul wraps [%535 72340172838076673:u64] : u64
->   %537 = Store [$14] %536 : ()
->   %538 = Read copy [$13] : usize
->   %539 = Prim Shr proven [%538 7:u32] : usize
+>   %531 = Store [$13] %529 : ()
+>   %532 = Read copy [$13] : u32
+>   %533 = Prim BitAnd [%532 127:u32] : u32
+>   %534 = Prim Conv [%533] : u64
+>   %535 = Prim Mul wraps [%534 72340172838076673:u64] : u64
+>   %536 = Store [$14] %535 : ()
+>   %537 = Read copy [$13] : u32
+>   %538 = Prim Shr proven [%537 7:u32] : u32
+>   %539 = Prim Conv [%538] : usize
 >   %540 = Read copy [$11] : usize
 >   %541 = Prim BitAnd [%539 %540] : usize
 >   %542 = Store [$15] %541 : ()
@@ -684,8 +684,8 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   %585 = Scope %584 [] : Ptr[MapSlot[string, i32]]
 >   %586 = Call std/rt.memory/impl[T] Ptr[T].as_mut[MapSlot[string, i32]] (%585) : &mut MapSlot[string, i32]
 >   %587 = Block - : ()
->   %588 = Read copy [$21] : usize
->   %589 = Read copy [$13] : usize
+>   %588 = Read copy [$21] : u32
+>   %589 = Read copy [$13] : u32
 >   %590 = Prim Eq [%588 %589] : bool
 >   %591 = Read borrow [$22] : &mut string
 >   %592 = Coerce %591 [Weaken -] : &string
@@ -749,7 +749,7 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   %664 = Block - : never
 >   %665 = Ref mut local [*%586 as #1 .1] : &mut string
 >   %666 = Block - : ()
->   %667 = Read copy [*%586 as #1 .0] : usize
+>   %667 = Read copy [*%586 as #1 .0] : u32
 >   %668 = Store [$21] %667 : ()
 >   %669 = Store [$22] %665 : ()
 >   %670 = Block - : ()
@@ -792,7 +792,7 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   %709 = Break L3 %708 : never
 >   %710 = Block - : Ptr[MapSlot[string, i32]]
 >   %711 = Scope %710 [] : Ptr[MapSlot[string, i32]]
->   %712 = Read copy [$13] : usize
+>   %712 = Read copy [$13] : u32
 >   %713 = Read move [$8] : string
 >   %714 = Intrinsic Empty [] : ()
 >   %715 = Block - : ()
@@ -805,8 +805,8 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   %722 = Read copy [$16] : usize
 >   %723 = Read copy [$25] : usize
 >   %724 = Prim Add wraps [%722 %723] : usize
->   %725 = Read copy [$13] : usize
->   %726 = Prim BitAnd [%725 127:usize] : usize
+>   %725 = Read copy [$13] : u32
+>   %726 = Prim BitAnd [%725 127:u32] : u32
 >   %727 = Prim Conv [%726] : u8
 >   %728 = Call std/rt.memory/store_u8[] (%724, %727) : ()
 >   %729 = Read copy [$16] : usize
@@ -889,7 +889,7 @@ fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
 >   local $8 key: usize [read captured]
 >   local $11 gmask: usize [:= read assigned]
 >   local $12 base: usize [:= read assigned]
->   local $13 hash: usize [:= read assigned]
+>   local $13 hash: u32 [:= read assigned]
 >   local $14 pattern: u64 [:= read assigned]
 >   local $15 g: usize [read assigned mutated]
 >   local $16 at: usize [:= read assigned]
@@ -897,7 +897,7 @@ fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
 >   local $18 v: u64 [:= read assigned]
 >   local $19 m: u64 [read assigned mutated]
 >   local $20 entry: usize [:= read assigned]
->   local $21 found_hash: usize [read assigned]
+>   local $21 found_hash: u32 [read assigned]
 >   local $22 found: &mut usize [read assigned]
 >   local $25 j: usize [:= read assigned]
 >   local $26 entry: usize [:= read assigned]
@@ -1116,15 +1116,15 @@ fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
 >   %277 = Break L13 %276 : never
 >   %278 = Block - : u32
 >   %279 = Scope %278 [] : u32
->   %280 = Prim Conv [%279] : usize
->   %281 = Store [$13] %280 : ()
->   %282 = Read copy [$13] : usize
->   %283 = Prim BitAnd [%282 127:usize] : usize
->   %284 = Prim Conv [%283] : u64
->   %285 = Prim Mul wraps [%284 72340172838076673:u64] : u64
->   %286 = Store [$14] %285 : ()
->   %287 = Read copy [$13] : usize
->   %288 = Prim Shr proven [%287 7:u32] : usize
+>   %280 = Store [$13] %279 : ()
+>   %281 = Read copy [$13] : u32
+>   %282 = Prim BitAnd [%281 127:u32] : u32
+>   %283 = Prim Conv [%282] : u64
+>   %284 = Prim Mul wraps [%283 72340172838076673:u64] : u64
+>   %285 = Store [$14] %284 : ()
+>   %286 = Read copy [$13] : u32
+>   %287 = Prim Shr proven [%286 7:u32] : u32
+>   %288 = Prim Conv [%287] : usize
 >   %289 = Read copy [$11] : usize
 >   %290 = Prim BitAnd [%288 %289] : usize
 >   %291 = Store [$15] %290 : ()
@@ -1173,8 +1173,8 @@ fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
 >   %334 = Scope %333 [] : Ptr[MapSlot[usize, i32]]
 >   %335 = Call std/rt.memory/impl[T] Ptr[T].as_mut[MapSlot[usize, i32]] (%334) : &mut MapSlot[usize, i32]
 >   %336 = Block - : ()
->   %337 = Read copy [$21] : usize
->   %338 = Read copy [$13] : usize
+>   %337 = Read copy [$21] : u32
+>   %338 = Read copy [$13] : u32
 >   %339 = Prim Eq [%337 %338] : bool
 >   %340 = Read borrow [$22] : &mut usize
 >   %341 = Coerce %340 [Weaken -] : &usize
@@ -1211,7 +1211,7 @@ fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
 >   %386 = Block - : never
 >   %387 = Ref mut local [*%335 as #1 .1] : &mut usize
 >   %388 = Block - : ()
->   %389 = Read copy [*%335 as #1 .0] : usize
+>   %389 = Read copy [*%335 as #1 .0] : u32
 >   %390 = Store [$21] %389 : ()
 >   %391 = Store [$22] %387 : ()
 >   %392 = Block - : ()
@@ -1254,7 +1254,7 @@ fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
 >   %431 = Break L3 %430 : never
 >   %432 = Block - : Ptr[MapSlot[usize, i32]]
 >   %433 = Scope %432 [] : Ptr[MapSlot[usize, i32]]
->   %434 = Read copy [$13] : usize
+>   %434 = Read copy [$13] : u32
 >   %435 = Read copy [$8] : usize
 >   %436 = Block - : ()
 >   %437 = NewVariant #1 [%434 %435 0:i32] : MapSlot[usize, i32]
@@ -1265,8 +1265,8 @@ fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
 >   %442 = Read copy [$16] : usize
 >   %443 = Read copy [$25] : usize
 >   %444 = Prim Add wraps [%442 %443] : usize
->   %445 = Read copy [$13] : usize
->   %446 = Prim BitAnd [%445 127:usize] : usize
+>   %445 = Read copy [$13] : u32
+>   %446 = Prim BitAnd [%445 127:u32] : u32
 >   %447 = Prim Conv [%446] : u8
 >   %448 = Call std/rt.memory/store_u8[] (%444, %447) : ()
 >   %449 = Read copy [$16] : usize

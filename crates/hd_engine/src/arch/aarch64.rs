@@ -224,7 +224,25 @@ pub unsafe extern "C" fn call_host(heap: *mut u8, number: u64, buffer: *mut u128
     )
 }
 
-/// Goes on with the code that left by [`call_host`].
+/// Native-pointer compiled code's call of the host's function `number`: reads
+/// `ACTIVATION` at offset 0 of `vmctx` (`x0`) and leaves until [`resume`].
+///
+/// # Safety
+/// Only native-pointer compiled code calls it, with its `VmCtx` base address.
+#[unsafe(naked)]
+pub unsafe extern "C" fn call_host_native(vmctx: *mut u8, number: u64, buffer: *mut u128) {
+    naked_asm!(
+        "ldr x0, [x0]",
+        save_regs!(),
+        "mov x9, sp",
+        "str x9, [x0, #8]",
+        "str x1, [x0, #16]",
+        "str x2, [x0, #24]",
+        leave!("1"),
+    )
+}
+
+/// Goes on with the code that left by [`call_host`] or [`call_host_native`].
 ///
 /// # Safety
 /// `activation` is of such code, and its host function has answered.

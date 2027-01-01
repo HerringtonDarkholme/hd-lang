@@ -526,7 +526,6 @@ std/io/read_exact#0 [std.fs.File]
 std/io/read_exact#0.poll
 std/io/read_exact#0.drop
 std/io/read_exact#0.cancel
-std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]

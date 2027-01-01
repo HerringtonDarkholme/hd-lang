@@ -7,7 +7,6 @@
 ##
 ## Cost: O(parts) a concatenation, O(1) anything else, plus the steps of a place
 ## that an append takes the count of.
-use pkg.emit.code.EMPTY_STRING
 use pkg.emit.literals.some_bytes
 use pkg.emit.sym.{Helper, Sym}
 use pkg.low.count.count
@@ -23,7 +22,7 @@ use pkg.types.intern.NONE
 use pkg.types.pool.STRING
 
 fn empty_text(l: &mut Lower) -> u32:
-    l.f.number(l.reference(), u64(EMPTY_STRING))
+    l.static_(l.program.empty_string())
 
 # The address and the length of string `r`.
 fn view(l: &mut Lower, r: u32) -> Result[(u32, u32), string]:

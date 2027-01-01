@@ -32,7 +32,7 @@
       call $retain_known
     end
     local.get $self
-    i32.const 744 ;; &"child"
+    i32.const 756 ;; &"child"
     i32.const 5
     call $"impl[T] T?.expect[*Node]"
     local.tee $self
@@ -87,7 +87,7 @@
       call $rt:retain_known
     end
     local.get $self
-    i32.const 1180 ;; &"child"
+    i32.const 1188 ;; &"child"
     i32.const 5
     call $"impl[T] T?.expect[*Node]"
     local.tee $self

@@ -14,7 +14,7 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   local $8 key: string [read captured]
 >   local $11 gmask: usize [:= read assigned]
 >   local $12 base: usize [:= read assigned]
->   local $13 hash: usize [:= read assigned]
+>   local $13 hash: u32 [:= read assigned]
 >   local $14 pattern: u64 [:= read assigned]
 >   local $15 g: usize [read assigned mutated]
 >   local $16 at: usize [:= read assigned]
@@ -22,7 +22,7 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   local $18 v: u64 [:= read assigned]
 >   local $19 m: u64 [read assigned mutated]
 >   local $20 entry: usize [:= read assigned]
->   local $21 found_hash: usize [read assigned]
+>   local $21 found_hash: u32 [read assigned]
 >   local $22 found: &mut string [read assigned]
 >   local $23 current: &mut string [read assigned]
 >   local $25 j: usize [:= read assigned]
@@ -107,7 +107,7 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   local $128 key: &string [read]
 >   local $129 gmask: usize [:= read assigned]
 >   local $130 base: usize [:= read assigned]
->   local $131 hash: usize [:= read assigned]
+>   local $131 hash: u32 [:= read assigned]
 >   local $132 pattern: u64 [:= read assigned]
 >   local $133 g: usize [read assigned mutated]
 >   local $134 at: usize [:= read assigned]
@@ -115,7 +115,7 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   local $136 v: u64 [:= read assigned]
 >   local $137 m: u64 [read assigned mutated]
 >   local $138 entry: usize [:= read assigned]
->   local $139 found_hash: usize [read assigned]
+>   local $139 found_hash: u32 [read assigned]
 >   local $140 found: &string [read assigned]
 >   local $147 index: usize [read]
 >   local $148 value: &string [read captured]
@@ -710,15 +710,15 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %520 = Break L54 %519 : never
 >   %521 = Block - : u32
 >   %522 = Scope %521 [] : u32
->   %523 = Prim Conv [%522] : usize
->   %524 = Store [$131] %523 : ()
->   %525 = Read copy [$131] : usize
->   %526 = Prim BitAnd [%525 127:usize] : usize
->   %527 = Prim Conv [%526] : u64
->   %528 = Prim Mul wraps [%527 72340172838076673:u64] : u64
->   %529 = Store [$132] %528 : ()
->   %530 = Read copy [$131] : usize
->   %531 = Prim Shr proven [%530 7:u32] : usize
+>   %523 = Store [$131] %522 : ()
+>   %524 = Read copy [$131] : u32
+>   %525 = Prim BitAnd [%524 127:u32] : u32
+>   %526 = Prim Conv [%525] : u64
+>   %527 = Prim Mul wraps [%526 72340172838076673:u64] : u64
+>   %528 = Store [$132] %527 : ()
+>   %529 = Read copy [$131] : u32
+>   %530 = Prim Shr proven [%529 7:u32] : u32
+>   %531 = Prim Conv [%530] : usize
 >   %532 = Read copy [$129] : usize
 >   %533 = Prim BitAnd [%531 %532] : usize
 >   %534 = Store [$133] %533 : ()
@@ -767,8 +767,8 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %577 = Scope %576 [] : Ptr[MapSlot[string, string]]
 >   %578 = Call std/rt.memory/impl[T] Ptr[T].as_ref[MapSlot[string, string]] (%577) : &MapSlot[string, string]
 >   %579 = Block - : ()
->   %580 = Read copy [$139] : usize
->   %581 = Read copy [$131] : usize
+>   %580 = Read copy [$139] : u32
+>   %581 = Read copy [$131] : u32
 >   %582 = Prim Eq [%580 %581] : bool
 >   %583 = Read borrow [$140] : &string
 >   %584 = Block - : ()
@@ -814,7 +814,7 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %624 = Read borrow [*%578] : MapSlot[string, string]
 >   %626 = Block - : never
 >   %627 = Ref local [*%578 as #1 .1] : &string
->   %628 = Read copy [*%578 as #1 .0] : usize
+>   %628 = Read copy [*%578 as #1 .0] : u32
 >   %629 = Store [$139] %628 : ()
 >   %630 = Store [$140] %627 : ()
 >   %633 = SwitchTag %624 [#0 %626 %632] : never
@@ -1445,15 +1445,15 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %1265 = Block - : u32
 >   %1266 = Scope %1265 [] : u32
 >   %1267 = LoanEnd [$40] : ()
->   %1268 = Prim Conv [%1266] : usize
->   %1269 = Store [$13] %1268 : ()
->   %1270 = Read copy [$13] : usize
->   %1271 = Prim BitAnd [%1270 127:usize] : usize
->   %1272 = Prim Conv [%1271] : u64
->   %1273 = Prim Mul wraps [%1272 72340172838076673:u64] : u64
->   %1274 = Store [$14] %1273 : ()
->   %1275 = Read copy [$13] : usize
->   %1276 = Prim Shr proven [%1275 7:u32] : usize
+>   %1268 = Store [$13] %1266 : ()
+>   %1269 = Read copy [$13] : u32
+>   %1270 = Prim BitAnd [%1269 127:u32] : u32
+>   %1271 = Prim Conv [%1270] : u64
+>   %1272 = Prim Mul wraps [%1271 72340172838076673:u64] : u64
+>   %1273 = Store [$14] %1272 : ()
+>   %1274 = Read copy [$13] : u32
+>   %1275 = Prim Shr proven [%1274 7:u32] : u32
+>   %1276 = Prim Conv [%1275] : usize
 >   %1277 = Read copy [$11] : usize
 >   %1278 = Prim BitAnd [%1276 %1277] : usize
 >   %1279 = Store [$15] %1278 : ()
@@ -1500,8 +1500,8 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %1320 = Scope %1319 [] : Ptr[MapSlot[string, string]]
 >   %1321 = Call std/rt.memory/impl[T] Ptr[T].as_mut[MapSlot[string, string]] (%1320) : &mut MapSlot[string, string]
 >   %1322 = Block - : ()
->   %1323 = Read copy [$21] : usize
->   %1324 = Read copy [$13] : usize
+>   %1323 = Read copy [$21] : u32
+>   %1324 = Read copy [$13] : u32
 >   %1325 = Prim Eq [%1323 %1324] : bool
 >   %1326 = Read borrow [$22] : &mut string
 >   %1327 = Coerce %1326 [Weaken -] : &string
@@ -1579,7 +1579,7 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %1403 = Block - : never
 >   %1404 = Ref mut local [*%1321 as #1 .1] : &mut string
 >   %1405 = Ref mut local [*%1321 as #1 .2] : &mut string
->   %1406 = Read copy [*%1321 as #1 .0] : usize
+>   %1406 = Read copy [*%1321 as #1 .0] : u32
 >   %1407 = Store [$21] %1406 : ()
 >   %1408 = Store [$22] %1404 : ()
 >   %1409 = Store [$23] %1405 : ()
@@ -1622,7 +1622,7 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %1448 = Break L2 %1447 : never
 >   %1449 = Block - : Ptr[MapSlot[string, string]]
 >   %1450 = Scope %1449 [] : Ptr[MapSlot[string, string]]
->   %1451 = Read copy [$13] : usize
+>   %1451 = Read copy [$13] : u32
 >   %1452 = Read move [$8] : string
 >   %1453 = Intrinsic Empty [] : ()
 >   %1454 = Read move [$2] : string
@@ -1636,8 +1636,8 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %1462 = Read copy [$16] : usize
 >   %1463 = Read copy [$25] : usize
 >   %1464 = Prim Add wraps [%1462 %1463] : usize
->   %1465 = Read copy [$13] : usize
->   %1466 = Prim BitAnd [%1465 127:usize] : usize
+>   %1465 = Read copy [$13] : u32
+>   %1466 = Prim BitAnd [%1465 127:u32] : u32
 >   %1467 = Prim Conv [%1466] : u8
 >   %1468 = Call std/rt.memory/store_u8[] (%1464, %1467) : ()
 >   %1469 = Read copy [$16] : usize

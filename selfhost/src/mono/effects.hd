@@ -85,22 +85,34 @@ pub struct Scanner:
 
 ## `threads` is whether a thread can start. Cost: one guard analysis, one
 ## counting sort, and one topology of a body with closures.
-pub fn scanner[F < FnMut(u32) -> bool](b: &Body, threads: bool, mut is_guard: F) -> Scanner:
+pub fn scanner[F < FnMut(u32) -> bool](
+    b: &Body,
+    threads: bool,
+    mut is_guard: F,
+    os_memory: bool = false,
+    is_os_guard: (fn(u32) -> bool)? = .None,
+) -> Scanner:
     let mut asked: List[(u32, bool)] = []
     found := guards(b, fn(i, d):
         answer := is_guard(d)
         asked.push((u32(i), answer))
         answer
     )
-    dead := found.dead(b, threads)
+    let mut dead = found.dead(b, threads)
+    guarded := !threads && dead.contains(&true)
+    match is_os_guard:
+        .Some(is_os) =>
+            os_found := guards(b, fn(_i, d): is_os(d))
+            os_dead := os_found.dead(b, os_memory)
+            if !os_dead.is_empty():
+                if dead.is_empty():
+                    dead = os_dead
+                else:
+                    for k in 0..dead.len():
+                        dead[k] = dead[k] || os_dead[k]
+        .None => pass
     subs := subs_of(b)
-    Scanner {
-        asked,
-        guarded: !threads && dead.contains(&true),
-        dead,
-        rows: buckets(b.sub_root.len(), &subs),
-        subs,
-    }
+    Scanner { asked, guarded, dead, rows: buckets(b.sub_root.len(), &subs), subs }
 
 impl Scanner:
     ## The requests of sub-body `own`, or with `.None` of every

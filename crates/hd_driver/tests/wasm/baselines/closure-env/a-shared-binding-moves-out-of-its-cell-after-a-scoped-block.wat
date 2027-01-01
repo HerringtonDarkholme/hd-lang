@@ -17,7 +17,7 @@
   (func $init.init (param $provider0 i32) (param $provider0.vtable i32)
     ;; 29 | println(scoped(Photo { n: 1, name: "a" }))
     i64.const 1
-    i32.const 451 ;; &"a"
+    i32.const 460 ;; &"a"
     i32.const 1
     call $scoped
     local.get $provider0
@@ -65,7 +65,7 @@
     i32.add
     i32.store $heap offset=36
     ;; 25 |     require("positive"):
-    i32.const 452 ;; &"positive"
+    i32.const 461 ;; &"positive"
     i32.const 8
     local.get $t0
     i32.const 32

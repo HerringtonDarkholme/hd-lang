@@ -125,7 +125,7 @@
         local.get $t5
         i32.load $heap offset=80
         local.get $t5
-        i32.const 16 ;; &""
+        i32.const 904 ;; &""
         i32.store $heap offset=80
         local.get $t5
         i32.const 0
@@ -322,7 +322,7 @@
       local.get $t4
       local.get $t3
       i32.add
-      i32.const 16
+      i32.const 904 ;; &""
       local.get $t3
       local.get $t0
       i32.ne

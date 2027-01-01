@@ -715,6 +715,9 @@ impl ProgramEnv for Asked:
     fn drops(&self, t: u32) -> bool:
         self.build.ty(t).drops()
 
+    fn os_memory(&self) -> bool:
+        self.build.settings.os_memory
+
     fn path_hash(&self, def: u32) -> Hash128:
         self.build.paths.hash(def)
 

@@ -79,7 +79,7 @@
       call $rt:panic'1
       unreachable
     end
-    i32.const 16
+    i32.const 24
     local.set $t3
     local.get $t2
     if

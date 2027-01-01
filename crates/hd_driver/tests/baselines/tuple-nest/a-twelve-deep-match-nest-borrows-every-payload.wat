@@ -24,104 +24,104 @@
     local.tee $t0
     global.set $stack
     ;; 34 |     println(inner((t, (t, (t, (t, (t, (t, (t, (t, (t, (t, (t, (t, t))))))))))))))
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     call $retain
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     call $retain
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     call $retain
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     call $retain
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     call $retain
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     call $retain
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     call $retain
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     call $retain
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     call $retain
     local.get $t0
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     i32.store $heap offset=32
     local.get $t0
     i32.const 1
     i32.store $heap offset=36
     local.get $t0
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     i32.store $heap offset=40
     local.get $t0
     i32.const 1
     i32.store $heap offset=44
     local.get $t0
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     i32.store $heap offset=48
     local.get $t0
     i32.const 1
     i32.store $heap offset=52
     local.get $t0
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     i32.store $heap offset=56
     local.get $t0
     i32.const 1
     i32.store $heap offset=60
     local.get $t0
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     i32.store $heap offset=64
     local.get $t0
     i32.const 1
     i32.store $heap offset=68
     local.get $t0
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     i32.store $heap offset=72
     local.get $t0
     i32.const 1
     i32.store $heap offset=76
     local.get $t0
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     i32.store $heap offset=80
     local.get $t0
     i32.const 1
     i32.store $heap offset=84
     local.get $t0
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     i32.store $heap offset=88
     local.get $t0
     i32.const 1
     i32.store $heap offset=92
     local.get $t0
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     i32.store $heap offset=96
     local.get $t0
     i32.const 1
     i32.store $heap offset=100
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     call $retain
     local.get $t0
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     i32.store $heap offset=24
     local.get $t0
     i32.const 1
     i32.store $heap offset=28
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     call $retain
     local.get $t0
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
     i32.store $heap offset=20
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     call $retain
     local.get $t0
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
     i32.store $heap offset=12
     local.get $t0
-    i32.const 451 ;; &"s"
+    i32.const 460 ;; &"s"
     i32.store $heap
     local.get $t0
     i32.const 1

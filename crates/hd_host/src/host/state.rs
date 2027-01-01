@@ -88,6 +88,19 @@ impl HostIo {
 /// this many bytes is queued for the writer, though the program has not waited.
 pub(crate) const HELD_OUTPUT_BOUND: usize = 64 * 1024;
 
+/// How a [`Host`] accesses guest memory and delivers host replies.
+#[derive(Clone, Copy, Debug, Default)]
+pub enum GuestMemory {
+    /// Wasm linear memory (`hd.x` exchange buffer and `hd.heap` linear heap).
+    #[default]
+    Linear,
+    /// Direct 64-bit process virtual addresses backed by a compact
+    /// [`hd_engine::VmCtx`]. Guest arguments arrive as `(ptr, len)` pointers;
+    /// host replies are written into `Host::reply_buf` and published to
+    /// `VmCtx` (`REPLY_PTR` / `REPLY_LEN`).
+    Native(hd_engine::Instance),
+}
+
 /// The per-instance host state of the store.
 pub struct Host {
     // Drop the reactor first: it cancels pending output before the writer joins.
@@ -96,6 +109,13 @@ pub struct Host {
     /// Standard output not yet written.
     pub(crate) out: Vec<u8>,
     pub memory: Option<Memory>,
+    /// Whether this host addresses Wasm linear memory or direct 64-bit OS
+    /// pointers backed by a native [`hd_engine::VmCtx`].
+    pub guest_memory: GuestMemory,
+    /// Reusable host->guest reply buffer for [`GuestMemory::Native`] mode:
+    /// `put_bytes` writes here and publishes `(ptr, len)` into `VmCtx`
+    /// (`REPLY_PTR` / `REPLY_LEN`), removing `hd.x` growth and page caps.
+    pub(crate) reply_buf: Vec<u8>,
     /// The labels of the facts bodies running, innermost last
     /// (`hd:rt` `fact`): a panic report names the innermost.
     pub(crate) facts: Vec<String>,
@@ -296,6 +316,8 @@ impl Host {
             output: super::output::Output::new(io.out, io.err),
             out: Vec::new(),
             memory: None,
+            guest_memory: GuestMemory::Linear,
+            reply_buf: Vec::new(),
             facts: Vec::new(),
             reported: false,
             panic: None,
@@ -365,6 +387,37 @@ impl Host {
         )
     }
 
+    /// Switches this host to direct 64-bit native-pointer mode backed by
+    /// `instance`'s compact [`hd_engine::VmCtx`].
+    pub fn attach_native(&mut self, instance: hd_engine::Instance) {
+        self.guest_memory = GuestMemory::Native(instance);
+        self.memory = None;
+        self.c_heap = None;
+    }
+
+    /// Whether this host accesses guest memory via direct 64-bit OS pointers.
+    #[must_use]
+    pub fn is_native_memory(&self) -> bool {
+        matches!(self.guest_memory, GuestMemory::Native(_))
+    }
+
+    /// Whether this instance (or a sibling thread sharing its address space)
+    /// has spawned native OS threads, requiring atomic byte loads/stores.
+    #[must_use]
+    pub fn is_multithreaded(&self) -> bool {
+        self.workers
+            .threaded
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// The latest host->guest reply bytes published in [`GuestMemory::Native`]
+    /// mode.
+    #[cfg(feature = "testing")]
+    #[must_use]
+    pub fn reply_bytes(&self) -> &[u8] {
+        &self.reply_buf
+    }
+
     /// Readies this host for a new store, as a session's rebuild makes one:
     /// the store's memory and heap are new, nothing is pending, and the
     /// journal starts again as `journal`. The streams, standard input and open
@@ -372,6 +425,9 @@ impl Host {
     pub(crate) fn restart(&mut self, journal: hd_run::journal::Recorder) {
         self.flush();
         self.memory = None;
+        self.c_heap = None;
+        self.guest_memory = GuestMemory::Linear;
+        self.reply_buf.clear();
         self.facts.clear();
         self.reported = false;
         self.panic = None;

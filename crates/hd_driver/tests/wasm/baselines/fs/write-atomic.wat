@@ -626,7 +626,7 @@
                             local.get $frame
                             if
                               local.get $t1
-                              i32.const 24
+                              i32.const 24 ;; &""
                               i32.add
                               local.set $t2
                               local.get $frame
@@ -839,7 +839,7 @@
                             i32.const 7
                             i32.add
                             local.tee $t16
-                            i32.const 16 ;; &".hd-tmp"
+                            i32.const 24 ;; &""
                             local.set $t14
                             if
                               local.get $t16
@@ -1229,7 +1229,7 @@
                 local.get $t1
                 local.get $t1
                 i32.load $heap offset=12
-                i32.const 24
+                i32.const 24 ;; &""
                 i32.or
                 i32.store $heap offset=12
               end
@@ -1382,7 +1382,7 @@
             i32.eqz
             if
               local.get $t1
-              i32.const 24
+              i32.const 24 ;; &""
               i32.add
               local.get $t2
               i32.const 72

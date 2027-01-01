@@ -97,6 +97,11 @@ let OPS: List[Op] = [
     Op.LoadBit,
     Op.Exchange,
     Op.Data,
+    Op.PtrOf,
+    Op.OsAlloc,
+    Op.OsFree,
+    Op.ReplyPtr,
+    Op.ReplyLen,
 ]
 
 let TYS: List[Ty] = [.I32, .I64, .F32, .F64, .V128, .Ptr]
@@ -142,6 +147,9 @@ fn cost(op: Op) -> u32:
         .Set => 0
         .Heap => 0
         .Exchange => 0
+        .PtrOf => 0
+        .ReplyPtr => 0
+        .ReplyLen => 0
         # An access adds what it is given.
         .WidenU => 0
         .Offset => 0
@@ -156,6 +164,8 @@ fn cost(op: Op) -> u32:
         .Fill => 3
         .Grow => 3
         .Data => 3
+        .OsAlloc => 3
+        .OsFree => 3
         # The program's stack may move.
         .Slot => 2
         _ => 1

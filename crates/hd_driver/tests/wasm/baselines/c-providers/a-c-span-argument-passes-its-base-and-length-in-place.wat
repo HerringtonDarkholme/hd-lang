@@ -11,8 +11,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] Drop for List[T].drop[i32]" (func $"impl[T] Drop for List[T].drop[i32]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
+  (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
   (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
@@ -23,7 +22,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t11 i32) (local $t13 i32) (local $t14 i32) (local $t17 i32) (local $t18 i32) (local $t7 i64) (local $t10 i64) (local $t12 i64) (local $t1 i32) (local $t6 i32) (local $t8 i64) (local $t9 i64) (local $t15 i32) (local $t16 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t11 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t7 i64) (local $t10 i64) (local $t12 i64) (local $t1 i32) (local $t6 i32) (local $t8 i64) (local $t9 i64) (local $t17 i32)
     ;; 16 |     disk := $.use(Disk)
     global.get $stack
     global.get $stack_limit
@@ -240,11 +239,11 @@
     local.tee $t1
     i32.load8_u $heap
     if (result i32)
-      i32.const 187 ;; &"true"
+      i32.const 196 ;; &"true"
       local.set $t1
       i32.const 4
     else
-      i32.const 191 ;; &"false"
+      i32.const 200 ;; &"false"
       local.set $t1
       i32.const 5
     end
@@ -350,66 +349,31 @@
       unreachable
     end
     local.get $t14
-    local.set $t1
-    i32.const 0
-    local.set $t6
-    i32.const 0
-    local.set $t15
-    i32.const 16
-    local.set $t16
-    local.get $t1
-    if
-      local.get $t1
-      local.tee $t6
-      i32.const 0
-      local.set $t15
-      i32.const -9
-      i32.gt_u
-      if
-        call $rt:panic'3
-        unreachable
-      end
-      local.get $t6
-      i32.const 8
-      i32.add
-      call $alloc
-      local.tee $t6
-      i32.const 1
-      i32.store $heap
-      local.get $t6
-      local.get $t15
-      i32.store $heap offset=4
-      local.get $t6
-      i32.const 8
-      i32.add
-      local.set $t16
-    end
-    local.get $t16
-    local.get $t1
+    call $"impl StringBuilder.value_new"
     local.set $t14
-    local.tee $t17
+    local.tee $t15
     call $retain
-    local.get $t17
+    local.get $t15
     local.get $t14
     drop
     local.tee $t1
     call $rt:release_ref
     local.get $t1
-    local.tee $t18
+    local.tee $t16
     i32.const 0
     local.get $t7
     local.get $t3
     local.set $t1
     local.set $t8
     local.set $t6
-    local.tee $t15
+    local.tee $t17
     i64.extend_i32_u
     local.get $t6
     i64.extend_i32_u
     i64.add
     local.tee $t9
     i32.wrap_i64
-    local.tee $t15
+    local.tee $t17
     i64.extend_i32_u
     local.get $t9
     i64.ne
@@ -418,39 +382,39 @@
       unreachable
     end
     local.get $t8
-    local.get $t15
+    local.get $t17
     local.get $t1
     call $write_signed_sized
-    local.get $t18
+    local.get $t16
     local.get $t5
-    i32.const 560 ;; &" "
+    i32.const 572 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
-    local.get $t18
+    local.get $t16
     local.get $t11
     local.get $provider1.vtable
     local.get $t2
     call $"impl StringBuilder.room_text"
-    local.get $t18
+    local.get $t16
     local.get $t4
-    i32.const 560 ;; &" "
+    i32.const 572 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
-    local.get $t18
+    local.get $t16
     local.get $t13
     local.get $t10
     local.get $provider1
     local.set $t1
     local.set $t8
     local.set $t6
-    local.tee $t15
+    local.tee $t17
     i64.extend_i32_u
     local.get $t6
     i64.extend_i32_u
     i64.add
     local.tee $t9
     i32.wrap_i64
-    local.tee $t15
+    local.tee $t17
     i64.extend_i32_u
     local.get $t9
     i64.ne
@@ -459,10 +423,10 @@
       unreachable
     end
     local.get $t8
-    local.get $t15
+    local.get $t17
     local.get $t1
     call $write_unsigned_sized
-    local.get $t17
+    local.get $t15
     local.get $t14
     local.get $provider0
     local.get $provider0.vtable

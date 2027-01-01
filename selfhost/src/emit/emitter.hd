@@ -43,6 +43,7 @@ use pkg.emit.request.{
     OPEN_WORLD,
     OPTIMIZED,
     ORIGINS,
+    OS_MEMORY,
     ROW_PARAMS,
     Target,
     WASM64,
@@ -536,8 +537,12 @@ impl Em:
         if self.sub != 0 || inst.flags & ROW_PARAMS != 0:
             params.push(address)
         let mut results = (*self.classes_of(of.ret)?).clone()
-        # A worker writes a result kept in memory where its caller says.
-        if self.sub == 0 && self.makes.gives_there:
+        # A worker writes a result kept in memory where its caller says, and so does
+        # every function over the machine's stack.
+        if (
+            self.sub == 0 && self.makes.gives_there
+            || self.link.on(OS_MEMORY) && self.link.cx.is_block(of.ret)
+        ):
             params.push(address)
             results = []
         if of.suspending:

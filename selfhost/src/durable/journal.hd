@@ -18,8 +18,9 @@
 ##
 ## The `Header` row's checks start as any CRC-32. Every later row's go on from
 ## that of the run's id (the run's seed), so a frame copied from another run
-## never passes. The index is the row's position. A payload is guest bytes,
-## which a 32-bit memory bounds, so its length takes 4 bytes.
+## never passes. The index is the row's 64-bit position. Format 1 stores each
+## row's payload length in 4 little-endian bytes, capping a single row payload
+## at 4 GiB - 1 (`u32::MAX`) while file offsets and row indices are 64-bit.
 ##
 ## # Durability
 ##
@@ -73,6 +74,9 @@ let CHECK: usize = 4
 let MAGIC_0: u8 = 0x68
 let MAGIC_1: u8 = 0x4A
 
+# Format 1's 4-byte length field caps one row's payload at 4 GiB - 1 bytes.
+let MAX_PAYLOAD_LEN: u64 = 0xFFFFFFFF
+
 # How much of the file a read asks for at once, unless a row is wider: wide
 # enough that the calls cost less than the checks. A tuning constant.
 let WINDOW: u64 = 1 << 18
@@ -91,8 +95,8 @@ fn frame(row: &Event, index: u64, seed: u32) -> Result[List[u8], string]:
     body.u32(0)
     row.encode(&mut body)
     size := body.bytes.len() - 4
-    if u64(size) > 0xFFFFFFFF:
-        return .Err("a row's payload is larger than a 32-bit memory")
+    if u64(size) > MAX_PAYLOAD_LEN:
+        return .Err("a row's payload exceeds the journal format 1 per-row limit (4 GiB - 1 bytes)")
     let mut out = Writer::new()
     out.byte(MAGIC_0)
     out.byte(MAGIC_1)
@@ -144,7 +148,8 @@ impl Window:
 
     # Offset of `at..at + count` within `self.bytes`, or none if not loaded.
     fn in_window(&self, at: u64, count: u64) -> usize?:
-        if at >= self.start && at + count <= self.start + u64(self.bytes.len()):
+        loaded := self.start + u64(self.bytes.len())
+        if at >= self.start && at <= loaded && count <= loaded - at:
             .Some(usize(at - self.start))
         else:
             .None
@@ -913,3 +918,20 @@ tests:
         _ := j.append(&.StepEnd(step, 0, .Returned([]))).unwrap()
         b := j.intent(send, MAIN, [1]).unwrap()
         _ := j.append(&.Pending(b, 4)).unwrap()
+
+    it("frames and reads 64-bit poll counts and high 64-bit row indices cleanly"):
+        let (j, disk) = started()
+        let mut j = j
+        let high_poll: u64 = 0x0000_0005_0000_0007
+        _ := j.append(&.Wake(MAIN, high_poll, [3])).unwrap()
+        _ := j.append(&.Cancel(MAIN, high_poll + 1)).unwrap()
+        found := read(disk.bytes(path())).unwrap()
+        assert_equal(&found.rows[1], &.Wake(MAIN, high_poll, [3]))
+        assert_equal(&found.rows[2], &.Cancel(MAIN, high_poll + 1))
+        # Direct 64-bit row index round-trip in `frame` and `Window.head_in`.
+        let high_index: u64 = 0x0000_0002_0000_0009
+        framed := frame(&.Cancel(MAIN, high_poll), high_index, seed(id())).unwrap()
+        w := Window { len: u64(framed.len()), bytes: framed, start: 0 }
+        head := w.head_in(0, seed(id())).unwrap()
+        assert_equal(head.index, high_index)
+        assert_equal(head.kind, Event.Cancel(MAIN, high_poll).kind())

@@ -152,7 +152,7 @@
               local.get $ready
               if
     ;; 25 |         item := Item { name: "x" }
-                i32.const 666 ;; &"x"
+                i32.const 679 ;; &"x"
                 local.set $item.name.0
                 i32.const 1
                 local.set $provider0

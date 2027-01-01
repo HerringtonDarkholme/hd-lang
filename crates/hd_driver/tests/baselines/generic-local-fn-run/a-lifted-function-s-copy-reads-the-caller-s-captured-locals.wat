@@ -36,9 +36,9 @@
     i32.const 3
     i32.const 3
     i32.const 10
-    i32.const 405 ;; &"t"
+    i32.const 414 ;; &"t"
     i32.const 1
-    i32.const 406 ;; &"l"
+    i32.const 415 ;; &"l"
     i32.const 1
     call $total
     local.set $t.1
@@ -89,7 +89,7 @@
     local.get $t.1
     i32.add
     local.tee $t.1
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $destination
     if
       local.get $t.1

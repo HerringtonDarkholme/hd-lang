@@ -605,12 +605,12 @@
               local.get $cents
               i64.store $heap
               local.get $t2
-              i32.const 3332 ;; &vtable[charge#1]
+              i32.const 3348 ;; &vtable[charge#1]
               i32.store $heap offset=8
-              i32.const 3332 ;; &vtable[charge#1]
+              i32.const 3348 ;; &vtable[charge#1]
               call $retain_known
               i64.const 0
-              i32.const 3332 ;; &vtable[charge#1]
+              i32.const 3348 ;; &vtable[charge#1]
               call $"crossing_number[fn!((i64)) -> i64]"
               local.set $t7
               i32.const 24
@@ -620,7 +620,7 @@
               i32.const 19
               i32.store $heap
               local.get $t3
-              i32.const 3332 ;; &vtable[charge#1]
+              i32.const 3348 ;; &vtable[charge#1]
               i32.store $heap offset=4
               local.get $t3
               local.get $cents
@@ -637,7 +637,7 @@
               i32.const 0
               local.set $t6
               i32.const 0
-              i32.const 3408 ;; &"app.main.charge"
+              i32.const 3424 ;; &"app.main.charge"
               i32.const 15
               local.get $t3
               i32.const 0
@@ -1565,7 +1565,7 @@
               local.get $frame
               if
                 local.get $t1
-                i32.const 24
+                i32.const 24 ;; &""
                 i32.add
                 local.set $t2
                 local.get $frame
@@ -1661,7 +1661,7 @@
             local.get $t1
             local.get $t1
             i32.load $heap offset=12
-            i32.const 24
+            i32.const 24 ;; &""
             i32.or
             i32.store $heap offset=12
           end
@@ -1713,7 +1713,7 @@
         i32.eqz
         if
           local.get $t1
-          i32.const 24
+          i32.const 24 ;; &""
           i32.add
           local.tee $t6
           local.get $t2
@@ -1784,7 +1784,7 @@
       i32.add
       local.tee $frame
       local.tee $provider0
-      i32.const 16
+      i32.const 24 ;; &""
       local.set $provider0.vtable
       if
         local.get $provider0
@@ -2110,10 +2110,10 @@
               local.get $cents
               i64.store $heap
               local.get $t2
-              i32.const 1488 ;; &vtable[charge#1]
+              i32.const 1504 ;; &vtable[charge#1]
               i32.store $heap offset=8
               i64.const 0
-              i32.const 1488 ;; &vtable[charge#1]
+              i32.const 1504 ;; &vtable[charge#1]
               call $"crossing_number[fn!((i64)) -> i64]"
               local.set $t6
               i32.const 24
@@ -2123,7 +2123,7 @@
               i32.const 17
               i32.store $heap
               local.get $t3
-              i32.const 1488 ;; &vtable[charge#1]
+              i32.const 1504 ;; &vtable[charge#1]
               i32.store $heap offset=4
               local.get $t3
               local.get $cents
@@ -2136,7 +2136,7 @@
               i32.store $heap offset=8
     ;; 14 | @step
               i32.const 0
-              i32.const 1552 ;; &"app.main.charge"
+              i32.const 1568 ;; &"app.main.charge"
               i32.const 15
               local.get $t3
               i32.const 0

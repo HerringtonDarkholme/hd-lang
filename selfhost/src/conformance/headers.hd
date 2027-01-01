@@ -4,7 +4,7 @@ use std.convert.TryFrom
 use std.text.StringBuilder
 
 ## The targets that a `# fixture-target:` header may name.
-pub let TARGETS: List[string] = ["wasm32", "wasm64"]
+pub let TARGETS: List[string] = ["native", "wasm32", "wasm64"]
 
 ## The scenario that runs the entry with its hook instead of replacing the
 ## steps of the execution (README "Runtime Scenarios").

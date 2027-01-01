@@ -10,7 +10,7 @@
   (import "fixture" "table0" (table $table0 11 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 18 |     println(middle(fn() -> i32: +7))
-    i32.const 460 ;; &vtable[main#1]
+    i32.const 468 ;; &vtable[main#1]
     call $middle
     local.get $provider0
     local.get $provider0.vtable
@@ -114,7 +114,7 @@
   (import "fixture" "table0" (table $table0 10 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 18 |     println(middle(fn() -> i32: +7))
-    i32.const 896 ;; &vtable[main#1]
+    i32.const 904 ;; &vtable[main#1]
     call $middle
     local.get $provider0
     local.get $provider0.vtable
@@ -263,7 +263,7 @@
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 18 |     println(middle(fn() -> i32: +7))
-    i32.const 416 ;; &vtable[main#1]
+    i32.const 424 ;; &vtable[main#1]
     call $middle'1
     local.get $provider0
     local.get $provider0.vtable
@@ -555,7 +555,7 @@
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 18 |     println(middle(fn() -> i32: +7))
-    i32.const 896 ;; &vtable[main#1]
+    i32.const 904 ;; &vtable[main#1]
     call $middle'1
     local.get $provider0
     local.get $provider0.vtable

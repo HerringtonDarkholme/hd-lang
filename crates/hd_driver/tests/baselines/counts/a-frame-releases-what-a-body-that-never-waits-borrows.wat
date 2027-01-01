@@ -119,7 +119,7 @@
             i32.const 1
             call $rt:new/class-1
             local.tee $t3
-            i32.const 499 ;; &"n"
+            i32.const 512 ;; &"n"
             i32.store $heap
             local.get $t3
             i32.const 1
@@ -695,7 +695,7 @@
     local.get $n
     i32.load $heap
     local.get $n
-    i32.const 579 ;; &"m"
+    i32.const 592 ;; &"m"
     i32.store $heap
     local.get $n
     i32.const 1

@@ -25,6 +25,7 @@
 ##
 ## Cost: two jobs for each input, its build and its run.
 use pkg.command.compile.{
+    Builds,
     DriverProgram,
     Subject,
     answer,
@@ -54,10 +55,10 @@ use pkg.driver.request.{
     F_HAS_SESSION,
     F_NATIVE_TARGET,
     F_SESSION_LINKED,
-    F_WASM64,
     F_WANTS_POSITIONS,
     REQ_GOAL_REPL_INPUT,
     encode_cmd_req,
+    target_byte,
 }
 use pkg.host.Launcher
 use pkg.lsp.repl.{End, Found, Ran, Session}
@@ -103,7 +104,7 @@ pub fn open_session!(
 ] $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
     means := Means::given()
     comp := compiler!()?
-    let (program, reports) = scope!(directory, &means)?
+    let (program, reports) = scope!(directory, engine, &means)?
     if reports.iter().any(fn(r): r.is_error()):
         return .Ok((reports, .None))
     let mut w = job("session")
@@ -117,16 +118,24 @@ pub fn open_session!(
     )
     .Ok((reports, .Some(shell)))
 
+# The target of a session's builds, where its package names none.
+fn target_for(engine: Engine) -> string:
+    if engine.in_process(): "native" else: "wasm32"
+
 # The package around `directory`, whose `src/lib.hd`, modules and dependencies a
 # session there uses (`cli.repl.package.*`), and what it reports. There is none
 # outside any package, and at a workspace's root (`cli.repl.outside`,
-# `cli.workspace.repl`).
-fn scope!(directory: string, means: &Means) -> Result[(Subject?, List[Report]), string]:
+# `cli.workspace.repl`). Its target is that of any build for `engine`.
+fn scope!(
+    directory: string,
+    engine: Engine,
+    means: &Means,
+) -> Result[(Subject?, List[Report]), string]:
     found := $.with(FsRead=means.read):
         targets!(directory, &[])?
     match found.package:
         .Some(root) =>
-            package := means.load!(root)?
+            package := means.load!(root, &Builds { default: target_for(engine) })?
             .Ok((.Some(package.subject()), package.program.problems))
         .None => .Ok((.None, []))
 
@@ -175,7 +184,7 @@ impl Shell:
             .None =>
                 DriverProgram {
                     pkg_name: "repl",
-                    target: "wasm32",
+                    target: target_for(self.engine),
                     compiler_flags: self.compiler.flags,
                 }
 
@@ -268,7 +277,7 @@ impl Session for Shell:
         }
         let mut w = self.job("build")
         w.u8(if afresh: 1 else: 0)
-        w.u8(if req.flags & F_WASM64 != 0: 1 else: 0)
+        w.u8(target_byte(req.flags))
         w.blob(&encode_cmd_req(&req))
         built := self.asked!(w, fn(r): answer(r, read_reports))
         match built:
@@ -329,7 +338,7 @@ impl Session for Shell:
         full
 
     fn load!(&mut self) -> Result[(string, bool), string]:
-        let (program, reports) = scope!(self.directory, &self.means)?
+        let (program, reports) = scope!(self.directory, self.engine, &self.means)?
         stops := reports.iter().any(fn(r): r.is_error())
         # An error leaves the session as it was.
         if !stops:
@@ -384,7 +393,7 @@ impl Session for Shell:
         let mut w = self.job("ask")
         w.str(file)
         w.str(line)
-        w.u8(if req.flags & F_WASM64 != 0: 1 else: 0)
+        w.u8(target_byte(req.flags))
         w.blob(&encode_cmd_req(&req))
         answer := self.asked!(w, fn(r): answer(r, read_editor))?
         .Ok(answer.map_or([], fn(found): found._0))

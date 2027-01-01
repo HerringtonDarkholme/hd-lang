@@ -61,7 +61,7 @@
       end
     ;; 43 |         panic("bad")
     end
-    i32.const 289 ;; &"bad"
+    i32.const 305 ;; &"bad"
     i32.const 3
     call $rt:panic_str
     unreachable
@@ -82,8 +82,8 @@
     f64.const 0x1p-1
     global.set $binding
     local.get $t0
-    i32.const 295 ;; &"span"
-    i32.const 299 ;; &"x"
+    i32.const 311 ;; &"span"
+    i32.const 315 ;; &"x"
     local.get $t0
     select
     i32.load8_u $heap
@@ -105,16 +105,16 @@
   )
   (func $name (result i32 i32)
     ;; 32 |     SOME.unwrap_or(NAME)
-    i32.const 292 ;; &"abc"
+    i32.const 308 ;; &"abc"
     if
-      i32.const 292 ;; &"abc"
+      i32.const 308 ;; &"abc"
       call $retain
     end
-    i32.const 295 ;; &"span"
+    i32.const 311 ;; &"span"
     call $retain
-    i32.const 292 ;; &"abc"
+    i32.const 308 ;; &"abc"
     i32.const 3
-    i32.const 295 ;; &"span"
+    i32.const 311 ;; &"span"
     i32.const 4
     call $"impl[T] T?.unwrap_or[string]"
   )
@@ -179,8 +179,8 @@
     f64.const 0x1p-1
     global.set $binding
     i32.const 0
-    i32.const 249 ;; &"span"
-    i32.const 253 ;; &"x"
+    i32.const 260 ;; &"span"
+    i32.const 264 ;; &"x"
     i32.const 0
     select
     i32.load8_u $heap
@@ -195,7 +195,7 @@
   )
   (func $name (result i32 i32)
     ;; 32 |     SOME.unwrap_or(NAME)
-    i32.const 246 ;; &"abc"
+    i32.const 257 ;; &"abc"
     i32.const 3
   )
 )

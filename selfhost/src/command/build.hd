@@ -542,7 +542,7 @@ tests:
             "--release --engine native",
             [
                 "sets jobs=0 /work",
-                "driver module 0 entry=main release native own image exe there=/work/build/release/shop",
+                "driver module 0 entry=main target=native release native own image exe there=/work/build/release/shop",
                 "executable 7 /work/build/release/shop shop limits: consent:",
             ],
         ),
@@ -558,7 +558,7 @@ tests:
             "--engine native --format native",
             [
                 "sets jobs=0 /work",
-                "driver module 0 entry=main native own image there=/work/build/debug/shop.native",
+                "driver module 0 entry=main target=native native own image there=/work/build/debug/shop.native",
                 "native 7 /work/build/debug/shop.native",
             ],
         ),
@@ -566,7 +566,7 @@ tests:
             "--release --engine native --format native",
             [
                 "sets jobs=0 /work",
-                "driver module 0 entry=main release native own image there=/work/build/release/shop.native",
+                "driver module 0 entry=main target=native release native own image there=/work/build/release/shop.native",
                 "native 7 /work/build/release/shop.native",
             ],
         ),
@@ -582,7 +582,7 @@ tests:
             "--release --engine native src/a.hd",
             [
                 "sets jobs=0 /work",
-                "driver module 0 entry=a release native own image exe there=/work/build/release/files/a",
+                "driver module 0 entry=a target=native release native own image exe there=/work/build/release/files/a",
                 "executable 7 /work/build/release/files/a a limits: consent:",
             ],
         ),

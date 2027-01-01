@@ -196,6 +196,8 @@ fn constant_intrinsic[C < RowCost](
 ) -> Hashed?:
     result := p.passes.subst(pool, key.def, key.args, p.env.result(key.def)?)
     bits := match name:
+        "mem_is_os" =>
+            if p.env.os_memory(): 1u64 else: 0
         "int_min" => integer_bound(result, true, p.env.usize_bits())?
         "int_max" => integer_bound(result, false, p.env.usize_bits())?
         "is_copy" =>

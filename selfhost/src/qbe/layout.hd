@@ -13,23 +13,40 @@ use pkg.qbe.il.{F32, F64, I32, I64, V128}
 pub let REACH_64: i64 = 38
 pub let PAST_64: u64 = 1 << 32
 
-# The store's part.
-let STORE: i64 = -0x10000
+# The store's part (relative offsets inside both `STORE` below linear memory
+# and positive-offset `VmCtx` for native OS-memory modules).
+pub let STORE: i64 = -0x10000
+pub let REL_HOST_CALL: i64 = 8
+pub let REL_EPOCH: i64 = 16
+pub let REL_DEADLINE: i64 = 24
+pub let REL_RAN: i64 = 32
+pub let REL_REPLY_PTR: i64 = 40
+pub let REL_REPLY_LEN: i64 = 48
+pub let REL_RODATA_BASE: i64 = 56
+pub let REL_COPY: i64 = 64
+pub let REL_FILL: i64 = 72
+pub let REL_RESULTS: i64 = 1024
+
+## Compact positive-offset `VmCtx` constants (`crates/hd_engine/src/vmctx.rs`).
+let VMCTX_START: i64 = 80
+let VMCTX_SLOTS: i64 = 17408
+let VMCTX_STRIDE: i64 = 16
+
 ## The code that calls a host function.
-pub let HOST_CALL: i64 = STORE + 8
+pub let HOST_CALL: i64 = STORE + REL_HOST_CALL
 ## The address of the engine's epoch, and the epoch at which code stops.
-pub let EPOCH: i64 = STORE + 16
-pub let DEADLINE: i64 = STORE + 24
+pub let EPOCH: i64 = STORE + REL_EPOCH
+pub let DEADLINE: i64 = STORE + REL_DEADLINE
 ## How many instructions code that counts them ran.
-pub let RAN: i64 = STORE + 32
+pub let RAN: i64 = STORE + REL_RAN
 ## The results of a function that no register holds, each at 16 bytes'
 ## alignment if it is a vector and at 8 if not.
-pub let RESULTS: i64 = STORE + 1024
+pub let RESULTS: i64 = STORE + REL_RESULTS
 
 ## The addresses of the engine's functions that code calls as those of C, on
 ## its own stack: `memmove` and `memset`.
-pub let COPY: i64 = STORE + 64
-pub let FILL: i64 = STORE + 72
+pub let COPY: i64 = STORE + REL_COPY
+pub let FILL: i64 = STORE + REL_FILL
 
 ## What code asks of the engine by the way it calls a host function: the number
 ## is `REQUEST` and one of these.
@@ -40,8 +57,12 @@ pub let MEMORY_INIT: u32 = 2
 pub let DATA_DROP: u32 = 3
 pub let WAIT: u32 = 4
 pub let NOTIFY: u32 = 5
+pub let OS_ALLOC: u32 = 6
+pub let OS_FREE: u32 = 7
+pub let OS_WAIT: u32 = 8
+pub let OS_NOTIFY: u32 = 9
 ## How many arguments each has.
-pub let REQUESTS: List[u32] = [0, 3, 6, 2, 5, 4]
+pub let REQUESTS: List[u32] = [0, 3, 6, 2, 5, 4, 2, 2, 3, 2]
 
 ## A write at `TRAPS + 16 * code` stops the program with that trap. The place
 ## is in the heap's guard, so this is one instruction of a cold block, which
@@ -59,6 +80,8 @@ pub let MISALIGNED: i64 = 6
 ## The bytes of an entry of a table that only typed code calls through: the
 ## function's address.
 pub let TYPED_ENTRY: i64 = 8
+## What the place of the first of those is a multiple of in a `VmCtx`.
+let ENTRIES_ALIGN: i64 = 4096
 
 ## The offsets of an instance's part, each from the heap's address.
 pub struct Layout:
@@ -76,10 +99,41 @@ pub struct Layout:
     ## code which records how often it runs counts up, eight bytes each
     ## (`pkg.qbe.module.Module.counts`).
     pub start: i64
+    ## The address of the module's static data, if its memory is the system's.
+    pub rodata: i64
+
+## The compact positive-offset `VmCtx` layout of a native OS-memory `module`
+## (`crates/hd_engine/src/vmctx.rs::VmCtxLayout`). One that shares the context of
+## another has its part at `from`, and else that is 0.
+fn vmctx_layout_of(module: &Module, from: i64) -> Layout:
+    let (start, rodata, slots) = if from == 0:
+        (VMCTX_START, REL_RODATA_BASE, VMCTX_SLOTS)
+    else:
+        (from, from + VMCTX_STRIDE, from + 2 * VMCTX_STRIDE)
+    let mut at = slots
+    let mut globals: List[i64] = []
+    for _ in 0..module.globals.len():
+        globals.push(at)
+        at += VMCTX_STRIDE
+    let mut tables: List[i64] = []
+    for _ in 0..module.tables.len():
+        tables.push(at)
+        at += VMCTX_STRIDE
+    let mut functions: List[i64] = []
+    for _ in 0..module.imported_functions:
+        functions.push(at)
+        at += VMCTX_STRIDE
+    # Last, so that what is before does not move with the number of functions.
+    if module.tables.len() == 1 && module.tables[0].typed:
+        tables = [(at + ENTRIES_ALIGN - 1) & -ENTRIES_ALIGN]
+    Layout { globals, memories: [], tables, functions, start, rodata }
 
 ## The layout of `module`, whose part of the heap ends at `end`. The globals
-## are the nearest to it.
+## are the nearest to it. For one whose memory is the system's `end` is where its
+## part of a context starts that it shares, or 0.
 pub fn layout_of(module: &Module, end: i64) -> Layout:
+    if module.os_memory:
+        return vmctx_layout_of(module, end)
     let at = end
     let mut globals: List[i64] = []
     for k in 0..module.globals.len():
@@ -106,7 +160,7 @@ pub fn layout_of(module: &Module, end: i64) -> Layout:
     if typed:
         length := i64(module.tables[0].fixed.unwrap_or(0))
         tables.push((min(start, STORE) - TYPED_ENTRY * length) & -4096)
-    Layout { globals, memories, tables, functions, start }
+    Layout { globals, memories, tables, functions, start, rodata: 0 }
 
 ## Where each result after a function's first is from [`RESULTS`], or none for
 ## one in a register. QBE has registers for 9 integers, and 15 that take the
@@ -140,10 +194,10 @@ tests:
     use pkg.qbe.wasm.bytes_of
 
     # The layout of a program with one table of so many functions and these flags.
-    fn with_table(length: u32, flags: u32) -> Layout:
-        let mut of = making()
+    fn with_table(length: u32, flags: u32, os_memory: bool = false, end: i64 = 0) -> Layout:
+        let mut of = making(os_memory=os_memory)
         of.row(TABLES, &[BOUNDED | flags, length, 0, length, 0])
-        layout_of(&read_module(&mut bytes_of(of.done())), 0)
+        layout_of(&read_module(&mut bytes_of(of.done())), end)
 
     it("has the functions that typed code calls by number below all else"):
         checks := with_table(3, 0)
@@ -152,6 +206,17 @@ tests:
         for (length, pages) in [(0u32, 0i64), (3, 1), (512, 1), (513, 2)]:
             typed := with_table(length, TYPED)
             assert_equal((typed.tables, typed.start), ([STORE - 4096 * pages], -16))
+
+    it("has them above the slots of a context for OS memory"):
+        assert_equal(with_table(3, 0, os_memory=true).tables, [VMCTX_SLOTS])
+        assert_equal(with_table(3, TYPED, os_memory=true).tables, [5 * ENTRIES_ALIGN])
+
+    it("has a part of its own in a context that it shares"):
+        layout := with_table(3, 0, os_memory=true, end=1 << 28)
+        assert_equal(
+            (layout.start, layout.rodata, layout.tables),
+            (1 << 28, (1 << 28) + 16, [(1 << 28) + 32]),
+        )
 
     it("keeps results in registers until they are used up"):
         assert(result_places(&[]).is_empty())

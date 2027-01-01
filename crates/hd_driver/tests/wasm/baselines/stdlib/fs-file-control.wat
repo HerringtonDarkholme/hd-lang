@@ -50,7 +50,7 @@
       if
         i32.const 3
         local.set $t3
-        i32.const 1134 ;; &"file was not opened for writing"
+        i32.const 1150 ;; &"file was not opened for writing"
         local.set $t2
         i32.const 31
         local.set $t1
@@ -89,7 +89,7 @@
         end
         i32.const 3
         local.set $t3
-        i32.const 1472 ;; &"file length exceeds the target address space"
+        i32.const 1488 ;; &"file length exceeds the target address space"
         local.set $t2
         i32.const 44
         local.set $t1

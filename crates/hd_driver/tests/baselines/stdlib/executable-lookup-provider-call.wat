@@ -129,7 +129,7 @@
               i32.const 0
               local.set $t6
               i32.const 0
-              i32.const 1224 ;; &"hd"
+              i32.const 1236 ;; &"hd"
               i32.const 2
               local.get $provider0
               local.get $provider0.vtable
@@ -739,7 +739,7 @@
               local.get $provider0.vtable
               i32.store $heap offset=4
               i32.const 0
-              i32.const 1176 ;; &"hd"
+              i32.const 1184 ;; &"hd"
               i32.const 2
               local.get $provider0
               local.get $provider0.vtable

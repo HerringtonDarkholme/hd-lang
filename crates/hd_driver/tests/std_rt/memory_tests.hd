@@ -6,6 +6,7 @@
 use std.testing.assert
 use std.format.Display
 use std.rt.bytes.{unsigned_width, signed_width, write_unsigned_sized, write_signed_sized, bytes_at}
+use std.rt.alloc.alloc
 use std.rt.memory.{
     Buffer,
     atomic_add_u64,
@@ -25,6 +26,7 @@ use std.rt.memory.{
     copy_bytes,
     fill,
     grow,
+    is_os_memory,
     load_u8,
     load_u16,
     load_u32,
@@ -34,6 +36,7 @@ use std.rt.memory.{
     store_u16,
     store_u32,
     store_u64,
+    word,
 }
 
 # Sentinel bytes catch a fixed-width padding store or a digit past the room.
@@ -67,7 +70,12 @@ fn exact_signed(value: i64) -> void:
 
 # The address of a page this case grows the heap by, which no other part of
 # the program uses (module.rt.memory.grow.owner).
+# Over the OS's memory, which has no end to grow, a cleared block.
 fn fresh_page() -> usize:
+    if is_os_memory():
+        at := alloc(65536)
+        fill(at, 0, 65536)
+        return at
     match grow(1):
         .Some(before) => before * 65536
         .None => panic("the heap cannot grow by one page")
@@ -93,6 +101,8 @@ tests:
     use std.testing.{assert, it}
 
     it("grow adds pages and gives the size before them"):
+        if is_os_memory():
+            return
         before := pages()
         grown := grow(2)
         after := pages()
@@ -106,10 +116,13 @@ tests:
         assert(after_zero == after, "grow(0) adds nothing")
 
     it("a grow past the largest heap is refused and changes nothing"):
+        # 2^48 pages are more than any address has, and 2^16 more than 32 bits.
+        if is_os_memory():
+            return
         before := pages()
-        refused := grow(65536)
+        refused := grow(if word() == 8: 1 << 48 else: 65536)
         after := pages()
-        assert(refused == .None, "no heap holds 65,537 pages")
+        assert(refused == .None, "no heap holds so many pages")
         assert(after == before, "a refused grow keeps the size")
 
     it("grown pages read as zero"):
@@ -192,7 +205,7 @@ tests:
             check_byte_copy(at, 7, 19, count)
             check_byte_copy(at, 19, 7, count)
         # A short copy right at the heap end must not read a wider word.
-        end := pages() * 65536
+        end := if is_os_memory(): at + 65536 else: pages() * 65536
         store_u64(at + 7, 0x0807060504030201)
         for count in [1, 2, 4, 8]:
             copy_bytes(end - count, at + 7, count)
@@ -217,7 +230,9 @@ tests:
         exact_signed(-1)
         exact_signed(0)
 
-    it("each atomic bit operation and each 8-byte atomic returns the bytes before and writes its result"):
+    it(
+        "each atomic bit operation and each 8-byte atomic returns the bytes before and writes its result",
+    ):
         at := fresh_page()
         store_u32(at, 0x0ff0)
         b0 := atomic_swap_u32(at, 0xf00f)
@@ -225,7 +240,10 @@ tests:
         b2 := atomic_or_u32(at, 0x0f00)
         b3 := atomic_xor_u32(at, 0xffffffff)
         last := load_u32(at)
-        assert(b0 == 0x0ff0 && b1 == 0xf00f && b2 == 0x000f && b3 == 0x0f0f, "u32 ops give the value before")
+        assert(
+            b0 == 0x0ff0 && b1 == 0xf00f && b2 == 0x000f && b3 == 0x0f0f,
+            "u32 ops give the value before",
+        )
         assert(last == 0xfffff0f0, "u32 ops write their result")
         wide := at + 8
         atomic_store_u64(wide, 0xffffffff)
@@ -239,7 +257,20 @@ tests:
         w7 := atomic_or_u64(wide, 1)
         w8 := atomic_xor_u64(wide, 0xffffffffffffffff)
         assert(w0 == 0xffffffff && w1 == 0x100000000, "an add carries into the high half")
-        assert(w2 == 0x100000000 && w3 == 0xfffffffe && w4 == 7, "a compare-exchange writes only on a match")
-        assert(w5 == 7 && w6 == 0xff00ff00ff00ff00 && w7 == 0x0f000f000f000f00, "u64 ops give the value before")
-        assert(w8 == 0x0f000f000f000f01 && load_u64(wide) == 0xf0fff0fff0fff0fe, "u64 ops write their result")
-        assert(atomic_sub_u64(wide, 0xf0fff0fff0fff0ff) == 0xf0fff0fff0fff0fe && load_u64(wide) == 0xffffffffffffffff, "a subtract wraps")
+        assert(
+            w2 == 0x100000000 && w3 == 0xfffffffe && w4 == 7,
+            "a compare-exchange writes only on a match",
+        )
+        assert(
+            w5 == 7 && w6 == 0xff00ff00ff00ff00 && w7 == 0x0f000f000f000f00,
+            "u64 ops give the value before",
+        )
+        assert(
+            w8 == 0x0f000f000f000f01 && load_u64(wide) == 0xf0fff0fff0fff0fe,
+            "u64 ops write their result",
+        )
+        assert(
+            atomic_sub_u64(wide, 0xf0fff0fff0fff0ff) == 0xf0fff0fff0fff0fe
+            && load_u64(wide) == 0xffffffffffffffff,
+            "a subtract wraps",
+        )

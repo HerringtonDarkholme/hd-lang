@@ -104,9 +104,9 @@
             local.get $t3
             local.get $provider0.vtable
             i32.store $heap offset=8
-            i32.const 16 ;; &""
+            i32.const 520 ;; &""
             local.set $repeated.0'2
-            i32.const 512 ;; &"x"
+            i32.const 521 ;; &"x"
             local.set $run.0
             i32.const 1
             local.set $run.1

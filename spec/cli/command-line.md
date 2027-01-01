@@ -34,7 +34,7 @@ says which program a command starts. Its diagnostic codes are in the
 | --- | --- |
 | `hd` | opens the [REPL](#repl), or runs [standard input](#r-cli.stdin.program) when it is not a terminal |
 | `hd --repl [--engine NAME] FILE` | runs a [REPL session](#session-scripts) whose inputs are the lines of FILE, with no terminal |
-| `hd [--release] [--engine NAME] [--target NAME] FILE` | runs FILE as a [single file](#single-files), in the [build profile](#build-profiles) its flag selects, on the [engine](#engines) NAME, for the [Wasm target](#wasm-targets) NAME |
+| `hd [--release] [--engine NAME] [--target NAME] FILE` | runs FILE as a [single file](#single-files), in the [build profile](#build-profiles) its flag selects, on the [engine](#engines) NAME, for the [build target](#wasm-targets) NAME |
 | `hd [--engine NAME] FILE.wasm` | runs a [prebuilt module](#prebuilt-modules) that `hd build` wrote |
 | `hd run [--release] [--engine NAME] [--target NAME]`, `hd run [--release] [--engine NAME] [--target NAME] NAME` | runs an [executable or a task](#running-a-package) of the package, in the [build profile](#build-profiles) its flag selects |
 | `hd --durable FILE`, `hd run --durable [NAME]`, `hd resume [ID]`, `hd resume --list`, `hd resume --cancel ID` | start, resume, list or cancel a [durable run](#durable-runs) |
@@ -1137,13 +1137,15 @@ hd run --engine no-such-name  # a usage error: exits 101 and runs no program
 
 ### Wasm Targets
 
-A **Wasm target** is the linear memory a program is built for, by
+A **build target** selects the address and memory model of a build, by
 [`types.usize.targets`](../lang/04-type-system.md#r-types.usize.targets).
-It sets the width of `usize` and the most heap a program may use:
+Native builds default to 64-bit OS virtual memory (`native`).
+Explicit **Wasm targets** (`wasm32` and `wasm64`) select Wasm linear-memory output:
 
 ```sh
-hd run                  # wasm32: a 32-bit usize, at most 4 GiB of heap
-hd run --target wasm64  # wasm64: a 64-bit usize, a 64-bit heap
+hd run                  # native: 64-bit usize, direct OS virtual memory
+hd run --target wasm32  # wasm32: 32-bit usize, at most 4 GiB linear memory
+hd run --target wasm64  # wasm64: 64-bit usize, 64-bit linear memory
 hd build --target wasm9 # a usage error: exits 101 and builds nothing
 ```
 
@@ -1152,18 +1154,17 @@ hd build --target wasm9 # a usage error: exits 101 and builds nothing
 target = "wasm64"   # the package builds for wasm64 unless --target names another
 ```
 
-1. r[cli.target.flag.commands] `hd FILE`, `hd run`, `hd build`, `hd install`, `hd check`, and `hd test` take `--target NAME`, where NAME is `wasm32` or `wasm64`.
-2. r[cli.target.manifest] The root package's `[build] target` key names a Wasm target in the same way. A dependency's `[build]` table selects nothing.
-3. r[cli.target.select] A command that takes `--target` builds for the target that the flag names. Without the flag, it builds for the root package's `[build] target`. Without both, it builds for `wasm32`.
+1. r[cli.target.flag.commands] `hd FILE`, `hd run`, `hd build`, `hd install`, `hd check`, and `hd test` take `--target NAME`, where NAME is `native`, `wasm32`, or `wasm64`.
+2. r[cli.target.manifest] The root package's `[build] target` key names a build target (`"native"`, `"wasm32"`, or `"wasm64"`). A dependency's `[build]` table selects nothing.
+3. r[cli.target.select] A command that takes `--target` builds for the target that the flag names. Without the flag, it builds for the root package's `[build] target`. Without both, the `native` engine builds for `native` and Wasm-only engines build for `wasm32`.
 4. r[cli.target.unknown] Any other NAME is a usage error, by [`cli.exit.hd-failure`](#r-cli.exit.hd-failure), and the command builds and runs nothing.
-5. r[cli.target.manifest.invalid] A `[build] target` that is not the string `wasm32` or `wasm64` is an error at its line. Error: `invalid-manifest`.
+5. r[cli.target.manifest.invalid] A `[build] target` that is not `"native"`, `"wasm32"`, or `"wasm64"` is an error at its line. Error: `invalid-manifest`.
 6. r[cli.target.module] A module that `hd build` wrote keeps its target. `hd FILE.wasm` and `hd FILE.native` run it on its own target and take no `--target`.
-7. r[cli.target.engines] Every engine runs both targets, by [`cli.engine.same-behavior`](#r-cli.engine.same-behavior). Only what [`cli.profile.pipeline.limits`](#r-cli.profile.pipeline.limits) lists, and the width of `usize`, differ between them.
+7. r[cli.target.engines] The `native` engine runs `native`, `wasm32`, and `wasm64`. Wasm-only engines such as `node` run `wasm32` and `wasm64` and refuse `native`. Only [`cli.profile.pipeline.limits`](#r-cli.profile.pipeline.limits) and the width of `usize` differ across targets that an engine runs, by [`cli.engine.same-behavior`](#r-cli.engine.same-behavior).
 
-> **Why.** Rust (`wasm64-unknown-unknown`) and Emscripten (`-sMEMORY64`)
-> make the address width a build target and keep it out of source. hd does
-> the same. One program builds for either target, and only `usize`'s width
-> tells them apart.
+> **Why.** Native builds use direct 64-bit OS pointers without linear-memory
+> ceilings or arena overhead. Explicit `--target wasm32` and `--target wasm64`
+> keep address width and Wasm output out of source, as Rust and Emscripten do.
 
 ### Code Generation
 
@@ -1177,8 +1178,9 @@ hd build --release
 1. r[cli.codegen.single] Every command that builds a program uses the implementation's one code generator.
 2. r[cli.codegen.no-option] Commands take no code-generator selection option; such an option is a usage error by [`cli.exit.hd-failure`](#r-cli.exit.hd-failure).
 
-> **Note.** This implementation stores values in linear memory and frees
-> counted objects through reference counting and cycle collection.
+> **Note.** This implementation stores values in direct 64-bit OS virtual
+> memory on `native`, or in Wasm linear memory on `wasm32` and `wasm64`.
+> It frees counted objects through reference counting and cycle collection.
 
 ### Debug Output
 
@@ -2212,7 +2214,9 @@ hd> while true: pass
 > [`cli.repl.panic.binding`](#r-cli.repl.panic.binding),
 > [`cli.repl.panic.declarations`](#r-cli.repl.panic.declarations), and
 > [`cli.repl.panic.mutations`](#r-cli.repl.panic.mutations) apply: the
-> input adds nothing, and its earlier changes and host calls remain.
+> input adds nothing, and its earlier changes and host calls remain. On
+> `native`, interrupting an input rolls back its partial in-memory
+> mutations by replaying prior inputs from the host-call journal.
 
 ### Commands
 
@@ -2244,10 +2248,11 @@ hd> :reload
 6. r[cli.repl.checkpoint.effects] Creating or restoring a checkpoint repeats no host call.
 7. r[cli.repl.checkpoint.history] The REPL retains the recorded host results needed to rebuild checkpointed inputs by [`cli.repl.rebuild.prefix`](#r-cli.repl.rebuild.prefix).
 
-> **Note.** A browser session is rebuilt after a Stop of a busy input,
-> and a session is rebuilt after its package's files change. A page reload
-> starts a fresh browser session. A stopped input stopped at an arbitrary point that no record
-> marks, so running it again could differ or never end.
+> **Note.** Native sessions run on 64-bit OS memory with 64-bit `usize`.
+> On interruption, a native session drops its OS segments and replays its
+> recorded journal. A browser session rebuilds after Stop, and any session
+> rebuilds after its package's files change. A stopped input has no record
+> mark, so replaying it could differ or never end.
 
 ### Session Scripts
 
@@ -2744,7 +2749,7 @@ version = "1.0.0"   # error: unknown-manifest-key, since a tag is the version
 | Table | Keys with a meaning |
 | --- | --- |
 | `[package]` | `name`, `hd`, `repository` |
-| `[build]` | `target`, by [Wasm Targets](#wasm-targets) |
+| `[build]` | `target` (`"native"`, `"wasm32"`, or `"wasm64"`), by [Wasm Targets](#wasm-targets) |
 | `[[doc.link]]` | `name`, `url` |
 | `[source]` | `root` |
 | `[host]` | package-relative host trait paths mapped to provider files |

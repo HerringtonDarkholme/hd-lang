@@ -1,7 +1,8 @@
 ## A durable run's directory (`docs/compiler/durable-runs.md`, "The Run
 ## Directory"): `.hd/runs/ID/`, published before the run's first host call. It
 ## holds:
-## - `program.wasm`, the exact bytes that run;
+## - `program.wasm` (or `program.native` for direct 64-bit native runs), the
+##   exact bytes that run;
 ## - `run.json`, the run's pinned identity and configuration ([`Config`]);
 ## - `journal`, append-only (`pkg.durable.journal`);
 ## - `lock`, which the process that runs it holds exclusively, with its id.
@@ -47,6 +48,37 @@ use pkg.host_abi.table.RUNTIME_ABI_REVISION
 # The format number of `run.json`.
 let CONFIG_FORMAT: u64 = 1
 
+## The pinned program artifact file inside a durable run's directory.
+@derive(Eq, Debug)
+pub enum Artifact:
+    ## A Wasm module (`program.wasm`), for Wasm / Node durable runs.
+    Wasm
+    ## A direct 64-bit native OS-memory artifact (`program.native`).
+    Native
+
+pub let ARTIFACT_WASM: string = "program.wasm"
+pub let ARTIFACT_NATIVE: string = "program.native"
+
+impl Artifact:
+    ## The artifact's filename inside `.hd/runs/ID/`.
+    pub fn file(&self) -> string:
+        match self:
+            .Wasm => ARTIFACT_WASM
+            .Native => ARTIFACT_NATIVE
+
+    ## The ABI label used in identity refusal diagnostics.
+    pub fn abi_label(&self) -> string:
+        match self:
+            .Wasm => "Wasm ABI (`program.wasm`)"
+            .Native => "native OS-memory ABI (`program.native`)"
+
+    ## Parses a pinned artifact filename from `run.json`.
+    pub fn from_file(name: string) -> Artifact?:
+        match name:
+            "program.wasm" => .Some(.Wasm)
+            "program.native" => .Some(.Native)
+            _ => .None
+
 ## A run's pinned configuration, as `run.json` holds it. A resume runs with it,
 ## whatever its own flags and working directory.
 @derive(Eq, Debug, Clone)
@@ -58,6 +90,9 @@ pub struct Config:
     pub providers: List[string]
     ## The program's name, as the host reports it.
     pub program: string
+    ## The pinned program artifact in the run directory (`program.wasm` or
+    ## `program.native`).
+    pub artifact: Artifact = .Wasm
     ## The runtime profile's name.
     pub profile: string
     ## The name of the engine that it runs on.
@@ -163,10 +198,14 @@ fn config_text(id: Hash128, program: Hash128, config: &Config) -> string:
         )],
     )
     consent := object([for (key, consents) in &config.consent => (key, Json.Bool(consents))])
-    value := object(
+    let mut fields: List[(string, Json)] = [
+        ("abi", number(u64(config.abi))),
+        ("args", texts(&config.args)),
+    ]
+    if config.artifact != .Wasm:
+        fields.push(("artifact", text(config.artifact.file())))
+    fields.extend(
         [
-            ("abi", number(u64(config.abi))),
-            ("args", texts(&config.args)),
             ("cwd", text(config.cwd)),
             ("engine", text(config.engine)),
             ("entry", maybe(config.entry)),
@@ -183,6 +222,7 @@ fn config_text(id: Hash128, program: Hash128, config: &Config) -> string:
             ("time_limit_ms", config.time_limit_ms.map(number).unwrap_or(.Null)),
         ],
     )
+    value := object(fields)
     "${value.pretty()}\n"
 
 # What `run.json` holds.
@@ -225,11 +265,15 @@ fn pinned(value: &Json) -> Pinned?:
     for (key, consents) in fields:
         consent.push((key, consents.as_bool()?))
     limit := value.get("time_limit_ms")?
+    artifact := match value.get("artifact"):
+        .Some(name) => Artifact::from_file(name.as_text()?)?
+        .None => Artifact.Wasm
     config := Config {
         journal: number_of(value, "journal")?,
         abi: u32::try_from(number_of(value, "abi")?).ok()?,
         providers: texts_of(&value.get("providers")?)?,
         program: text_of(value, "program")?,
+        artifact,
         profile: text_of(value, "profile")?,
         # The first durable runs were all on what hd 0.0.16 calls `wasmtime`, and
         # did not say so.
@@ -266,6 +310,20 @@ fn check_format(pinned: &Config) -> Result[void, string]:
     if pinned.abi != RUNTIME_ABI_REVISION:
         return .Err(
             "the run needs host ABI ${pinned.abi}; this hd serves ABI $RUNTIME_ABI_REVISION",
+        )
+    if pinned.artifact == .Native && pinned.engine != "native":
+        return .Err(
+            "the run pins `program.native`, which runs only on the `native` engine (not `${pinned.engine}`)",
+        )
+    .Ok(())
+
+## Whether `pinned` matches the artifact/ABI (`program.wasm` vs
+## `program.native`) that this resume serves (`cli.resume.refused.identity`).
+pub fn check_artifact(pinned: &Config, expected: Artifact) -> Result[void, string]:
+    if pinned.artifact != expected:
+        return .Err(
+            "the run pins `${pinned.artifact.file()}` (${pinned.artifact.abi_label()}); "
+            + "this resume serves ${expected.abi_label()}",
         )
     .Ok(())
 
@@ -309,7 +367,7 @@ pub fn publish(
             parents.push(if parent.is_empty(): "." else: parent)
     temp := join(runs, ".tmp-${id.hex()}")
     machine.make_dir(temp).map_err(io)?
-    machine.write_program(join(temp, "program.wasm")).map_err(io)?
+    machine.write_program(join(temp, config.artifact.file())).map_err(io)?
     machine.write(join(temp, "run.json"), &config_text(id, program, config).to_utf8()).map_err(io)?
     machine.write(join(temp, "lock"), &[]).map_err(io)?
     # Every file closes before the rename: Windows refuses to rename a directory
@@ -342,11 +400,30 @@ pub struct Opened:
 ## locked, cancelled, damaged or needs another hd is refused, and nothing in it
 ## changes.
 pub fn open(machine: *mut dyn Machine, root: string, id: Hash128) -> Result[Opened, Refused]:
+    open_checked(machine, root, id, .None)
+
+## Opens the run `id` under `root` for `expected`, refusing before reading the
+## program bytes when the run pins the other artifact/ABI
+## (`cli.resume.refused.identity`).
+pub fn open_for(
+    machine: *mut dyn Machine,
+    root: string,
+    id: Hash128,
+    expected: Artifact,
+) -> Result[Opened, Refused]:
+    open_checked(machine, root, id, .Some(expected))
+
+fn open_checked(
+    machine: *mut dyn Machine,
+    root: string,
+    id: Hash128,
+    expected: Artifact?,
+) -> Result[Opened, Refused]:
     dir := join(runs_of(root), id.hex())
     if !machine.exists(dir):
         return .Err(.Missing)
     held := lock(machine, dir)?
-    config := (match checked(machine, dir, id):
+    config := (match checked(machine, dir, id, expected):
         .Ok(config) => config
         .Err(why) =>
             machine.close(held)
@@ -354,7 +431,12 @@ pub fn open(machine: *mut dyn Machine, root: string, id: Hash128) -> Result[Open
     )
     .Ok(Opened { machine, dir, id, lock: held, config })
 
-fn checked(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[Config, Refused]:
+fn checked(
+    machine: *mut dyn Machine,
+    dir: string,
+    id: Hash128,
+    expected: Artifact?,
+) -> Result[Config, Refused]:
     value := json_of(machine.read(join(dir, "run.json")).map_err(io)?)
     if value.as_ref().is_some_and(is_cancelled):
         return .Err(.Cancelled)
@@ -363,9 +445,12 @@ fn checked(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[Config
     if pins.id != id:
         return .Err(.Corrupt("`run.json` names run ${pins.id.hex()}, not ${id.hex()}"))
     check_format(&pins.config).map_err(fn(why): Refused.Mismatch(why))?
-    program := machine.read_program(join(dir, "program.wasm")).map_err(io)?
+    for want in expected:
+        check_artifact(&pins.config, want).map_err(fn(why): Refused.Mismatch(why))?
+    artifact := pins.config.artifact.file()
+    program := machine.read_program(join(dir, artifact)).map_err(io)?
     if program != pins.program:
-        return .Err(.Mismatch("`program.wasm` is not the program `run.json` pins"))
+        return .Err(.Mismatch("`$artifact` is not the program `run.json` pins"))
     .Ok(pins.config)
 
 impl Opened:
@@ -406,7 +491,8 @@ impl Opened:
 pub fn config_of!(disk: *mut dyn RunDisk, root: string, id: Hash128) -> (Config, string)?:
     dir := join(runs_of(root), id.hex())
     config := pinned(&json_of(disk.read!(join(dir, "run.json")).ok()?)?).map(fn(pins): pins.config)?
-    .Some((config, join(dir, "program.wasm")))
+    artifact := config.artifact.file()
+    .Some((config, join(dir, artifact)))
 
 # Takes the lock of the run directory `dir` on a suspending [`RunDisk`].
 fn lock_disk!(disk: *mut dyn RunDisk, dir: string) -> Result[u32, Refused]:
@@ -920,3 +1006,109 @@ tests:
         )
         # The list gave back each lock that it took.
         _ := go_on_from(later, 1).unwrap()
+
+    it("publishes, validates, resumes and isolates `program.native` runs"):
+        native_bytes := "HDNATIV2 native 64-bit program image".to_utf8()
+        native_cfg := Config { ...config(), artifact: .Native, engine: "native" }
+        disk := box(model())
+        disk.program = native_bytes.clone()
+        _ := publish(disk, "/srv", id(), xxh3_128(&native_bytes), &native_cfg, &now()).unwrap()
+        later := after_crash(disk)
+
+        # `run.json` records `"artifact": "program.native"`, keeps `"program"`
+        # as the display name, and writes `program.native` (not `program.wasm`).
+        text := string::from_utf8(later.bytes(file("run.json"))).unwrap()
+        assert(text.contains("  \"artifact\": \"program.native\",\n"), text)
+        assert(text.contains("  \"program\": \"resize.hd\",\n"), text)
+        assert(text.contains("  \"program_hash\": \"${xxh3_128(&native_bytes).hex()}\",\n"), text)
+        assert(later.exists(file("program.native")))
+        assert(!later.exists(file("program.wasm")))
+        assert_equal(
+            config_of!(later.disk(), "/srv", id()),
+            .Some((native_cfg.clone(), file("program.native"))),
+        )
+        assert_equal(list!(later.disk(), "/srv").unwrap()[0].status, .Stopped)
+
+        # Opening under the native OS-memory ABI verifies the hash and resumes.
+        later.program = []
+        opened := open_for(later, "/srv", id(), .Native).unwrap()
+        assert_equal(&opened.config, &native_cfg)
+        assert_equal(&later.program, &native_bytes)
+        _ := opened.go_on(.Ok(["pkg.Thumbs@1"]), &now()).unwrap()
+
+        # Resuming a `program.native` run under the Wasm ABI is refused cleanly
+        # before loading the program, and releases the lock.
+        after_resume := after_crash(later)
+        after_resume.program = []
+        assert_equal(
+            open_for(after_resume, "/srv", id(), .Wasm).err(),
+            .Some(
+                .Mismatch(
+                    "the run pins `program.native` (native OS-memory ABI (`program.native`)); "
+                    + "this resume serves Wasm ABI (`program.wasm`)",
+                ),
+            ),
+        )
+        assert_equal(&after_resume.program, &[])
+
+        # Tampered `program.native` bytes fail hash validation.
+        after_resume.set(file("program.native"), "HDNATIV2 tampered".to_utf8())
+        assert_equal(
+            open_for(after_resume, "/srv", id(), .Native).err(),
+            .Some(.Mismatch("`program.native` is not the program `run.json` pins")),
+        )
+        after_resume.set(file("program.native"), native_bytes)
+
+        # Resuming a `program.wasm` run under the native OS-memory ABI is
+        # refused cleanly too.
+        wasm_disk := stopped()
+        wasm_disk.program = []
+        assert_equal(
+            open_for(wasm_disk, "/srv", id(), .Native).err(),
+            .Some(
+                .Mismatch(
+                    "the run pins `program.wasm` (Wasm ABI (`program.wasm`)); "
+                    + "this resume serves native OS-memory ABI (`program.native`)",
+                ),
+            ),
+        )
+        assert_equal(&wasm_disk.program, &[])
+
+        # Explicit `"artifact": "program.wasm"` parses identically to omitted;
+        # an invalid/path-traversal artifact is rejected as corrupt.
+        wasm_text := string::from_utf8(wasm_disk.bytes(file("run.json"))).unwrap()
+        explicit := wasm_text.replace(
+            "  \"cwd\": \"/srv\",\n",
+            "  \"artifact\": \"program.wasm\",\n  \"cwd\": \"/srv\",\n",
+        )
+        assert_equal(
+            json_of(explicit.to_utf8()).and_then(fn(v): pinned(&v)).map(fn(p): p.config),
+            .Some(config()),
+        )
+        evil := wasm_text.replace(
+            "  \"cwd\": \"/srv\",\n",
+            "  \"artifact\": \"../escape\",\n  \"cwd\": \"/srv\",\n",
+        )
+        assert_equal(json_of(evil.to_utf8()).and_then(fn(v): pinned(&v)).is_none(), true)
+
+        # A `program.native` run pinned to a non-native engine is incompatible.
+        bad_engine := box(model())
+        bad_engine.program = "HDNATIV2".to_utf8()
+        bad_cfg := Config { ...config(), artifact: .Native, engine: "wasmtime" }
+        _ := publish(bad_engine, "/srv", id(), xxh3_128(&bad_engine.program), &bad_cfg, &now())
+            .unwrap()
+        bad_later := after_crash(bad_engine)
+        assert_equal(
+            open_for(bad_later, "/srv", id(), .Native).err(),
+            .Some(
+                .Mismatch(
+                    "the run pins `program.native`, which runs only on the `native` engine (not `wasmtime`)",
+                ),
+            ),
+        )
+        assert_equal(
+            list!(bad_later.disk(), "/srv").unwrap()[0].status,
+            .Incompatible(
+                "the run pins `program.native`, which runs only on the `native` engine (not `wasmtime`)",
+            ),
+        )

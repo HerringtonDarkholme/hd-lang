@@ -62,8 +62,8 @@
     i32.store $heap offset=28
     local.get $provider0
     call $retain
-    i32.const 504 ;; &vtable[inferred#1]
-    i32.const 516 ;; &vtable[logged#adapter]
+    i32.const 512 ;; &vtable[inferred#1]
+    i32.const 524 ;; &vtable[logged#adapter]
     i32.const 15
     local.get $t0
     call $"invoke[fn(i32) -> i32 $ Console, i32, i32, {open row}]"

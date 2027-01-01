@@ -416,7 +416,7 @@
     local.get $t5
     call $"impl[T < Debug] Debug for List[T].debug[u32]"
     local.get $t5
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
     local.set $t4
@@ -506,7 +506,7 @@
           local.get $t1
           i32.store $heap offset=28
           local.get $t0
-          i32.const 24
+          i32.const 24 ;; &""
           i32.add
           i32.const 2
           call_indirect $table0 (param i32)
@@ -672,7 +672,7 @@
     local.get $t4
     call $"impl[T < Debug] Debug for List[T].debug[u8]"
     local.get $t4
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
     local.set $t5
@@ -768,7 +768,7 @@
     i32.const 1
     i32.store $heap offset=8
     local.get $t5
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     local.tee $t7
     local.get $t1

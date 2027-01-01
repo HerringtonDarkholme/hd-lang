@@ -170,7 +170,7 @@
           call $rt:panic'2
           unreachable
         end
-        i32.const 727 ;; &"x"
+        i32.const 736 ;; &"x"
         i32.const 1
         i32.const 40
         local.get $self.end
@@ -290,7 +290,7 @@
     local.get $t0
     local.get $p
     i32.store $heap offset=16
-    i32.const 732 ;; &"z"
+    i32.const 741 ;; &"z"
     i32.const 1
     i32.const 40
     call $"impl string.repeat"
@@ -445,7 +445,7 @@
     end
     local.get $p
     call $"impl Slots.get_ref"
-    i32.const 742 ;; &"slot"
+    i32.const 751 ;; &"slot"
     i32.const 4
     call $"impl[T] T?.expect[&string]"
     local.set $r
@@ -557,7 +557,7 @@
     end
     local.get $p
     call $"impl Slots.get_ref"
-    i32.const 742 ;; &"slot"
+    i32.const 751 ;; &"slot"
     i32.const 4
     call $"impl[T] T?.expect[&string]"
     call $fwd

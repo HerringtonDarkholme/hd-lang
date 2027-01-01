@@ -56,12 +56,15 @@ fn word(l: &mut Lower, table: u32, off: u32) -> u32:
     at := l.address(table)
     l.f.add(.LoadU, .Some(.I32), &[at], imm=u64(off), size=4)
 
-# The vtable that `steps` lead to from `table`: each is where one lies in the last.
+# The vtable that `steps` lead to from `table`: each is a target-word address
+# word in the last vtable.
 fn walk(l: &mut Lower, table: u32, steps: &List[u32]) -> u32:
+    ty := l.reference()
+    size := if ty == .I64: 8u8 else: 4
     let table = table
     for off in steps:
-        next := word(l, table, *off)
-        table = if l.reference() == .I64: l.wide(next) else: next
+        at := l.address(table)
+        table = l.f.add(.LoadU, .Some(ty), &[at], imm=u64(*off), size=size)
     table
 
 ## What a call of slot `slot` past `steps` from vtable `table` goes to, with the

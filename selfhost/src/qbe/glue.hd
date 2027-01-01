@@ -7,7 +7,7 @@
 use pkg.qbe.ops
 use pkg.qbe.func.{Func, Value}
 use pkg.qbe.il.{Arg, I32, I64}
-use pkg.qbe.layout.{HOST_CALL, REQUEST, REQUESTS}
+use pkg.qbe.layout.{REL_HOST_CALL, REQUEST, REQUESTS}
 use std.cmp.max
 
 let SLOT: i64 = 16
@@ -21,7 +21,7 @@ fn slot(f: &mut Func, buffer: Arg, k: usize) -> Arg:
 
 # Leaves for the engine, which answers in `buffer`.
 fn ask(f: &mut Func, number: Arg, buffer: Arg) -> void:
-    callee := f.field(HOST_CALL)
+    callee := f.field(f.store_off(REL_HOST_CALL))
     f.il.call(.None, callee, &[(I64, f.heap), (I64, number), (I64, buffer)])
 
 ## Writes all of it.

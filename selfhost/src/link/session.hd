@@ -6,6 +6,9 @@
 ## data, whose address the global `hd:session` `data` gives it when it runs: so
 ## its code adds that to each static address.
 ##
+## On the system's memory there is no heap to share and no address to add: each
+## module has its own data, as any program has (`crates/hd_engine/src/vmctx.rs`).
+##
 ## Cost: linear in the module, and in what the earlier ones export.
 use std.collections.Set
 

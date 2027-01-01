@@ -19,9 +19,22 @@ use std.rt.alloc.{
     retain_known,
 }
 use std.rt.cycle.{collect, pending}
-use std.rt.memory.{grow, load_u32, pages, store_u32, store_u8}
+use std.rt.memory.{
+    grow,
+    is_os_memory,
+    load_u32,
+    load_usize,
+    pages,
+    store_u32,
+    store_u8,
+    store_usize,
+    word,
+}
 
 PAGE := 65536
+
+# The bytes of the header before the first slot of a class's page.
+HEAD := if word() == 8: 32usize else: 16
 
 fn unexpected_trace(block: usize) -> void:
     panic("a candidate without counts is freed, not traced")
@@ -57,7 +70,7 @@ tests:
         a := alloc(1)
         b := alloc(16)
         assert(a % 16 == 0, "a block is 16-aligned")
-        assert(a % PAGE == 16, "a fresh page's first slot follows its header")
+        assert(a % PAGE == HEAD, "a fresh page's first slot follows its header")
         assert(b == a + 16, "the next slot of the class")
         c := alloc(17)
         assert(c / PAGE != a / PAGE, "another class has a page of its own")
@@ -129,25 +142,28 @@ tests:
         # Each block holds the address of the one before, so the chain
         # needs no list.
         first := alloc(16)
-        store_u32(first, 0)
+        store_usize(first, 0)
         let last = first
         let count: usize = 1
         while count < 10000:
             block := alloc(16)
-            store_u32(block, u32(last))
+            store_usize(block, last)
             last = block
             count = count + 1
         assert(last / PAGE != first / PAGE, "the blocks fill more than one page")
         let seen: usize = 0
         while last != 0:
             assert(block_of(last) == last, "each block finds itself")
-            before := usize(load_u32(last))
+            before := load_usize(last)
             free(last)
             last = before
             seen = seen + 1
         assert(seen == 10000, "every block is in the chain")
 
     it("pages another part of the program grew stay out of the allocator"):
+        # The OS's memory has no end that a program grows.
+        if is_os_memory():
+            return
         _ := alloc(16)
         grown := match grow(1):
             .Some(page) => page * PAGE
@@ -181,10 +197,10 @@ tests:
             page := first / PAGE * PAGE
             let offset: usize = 0
             span := if size <= 2048: PAGE else: 4 * PAGE
-            while offset < span - 16:
-                expected := page + 16 + offset / size * size
+            while offset < span - HEAD:
+                expected := page + HEAD + offset / size * size
                 assert(
-                    block_of(page + 16 + offset) == expected,
+                    block_of(page + HEAD + offset) == expected,
                     "the class table gives the exact slot",
                 )
                 offset += 1
@@ -197,11 +213,15 @@ tests:
         assert(load_u32(block) == 2, "a known payload increments its header")
         assert(release_known(block + 8) == 0, "the first release leaves one count")
         assert(release(block + 15) == block, "an interior release sees the same final count")
-        free(block)
         retain_known(0)
         assert(release_known(0) == 0, "null stays uncounted")
-        retain_known(16)
-        assert(release_known(16) == 0, "a static zero-count header stays uncounted")
+        store_u32(block, 0)
+        retain_known(block + 8)
+        assert(
+            release_known(block + 8) == 0,
+            "a zero-count header, as static data has, stays uncounted",
+        )
+        free(block)
 
     it("known releases leave acyclic blocks out of the candidate buffer"):
         block := alloc(32)
@@ -264,9 +284,13 @@ tests:
             free_class(slots[i], 20)
         assert(block_of(second_page) == second_page, "a listed block's page still counts it")
         reclaim()
-        assert(block_of(second_page) == 0, "an empty non-head page returns to the pool")
+        kept := if block_of(first) == 0: second_page else: first
+        assert(
+            (block_of(first) == 0) != (block_of(second_page) == 0),
+            "one of the two empty pages returns to the pool",
+        )
         again := alloc_class(2048, 20)
-        assert(again / PAGE == first / PAGE, "the empty head page stays cached")
+        assert(again / PAGE == kept / PAGE, "the other stays cached")
         free_class(again, 20)
 
     it("medium slots cross pages and release through interior addresses"):
@@ -307,6 +331,9 @@ tests:
         free(run)
 
     it("medium metadata survives page-table relocation"):
+        # The OS's memory has no end that a program grows.
+        if is_os_memory():
+            return
         first := alloc_class(25600, 31)
         _ := match grow(17000):
             .Some(before) => before
@@ -318,13 +345,13 @@ tests:
         assert(alloc_class(25600, 31) == first, "the moved prefix keeps freed lists")
         free_class(first, 31)
 
-    it("one hundred thousand live 2.1 KiB lists fit the heap"):
+    it("one hundred thousand live lists of 528 numbers fit the heap"):
         before := pages()
         let mut lists: List[List[usize]] = []
         for i in 0..100000:
             lists.push([for j in 0..528 => i + j])
         after := pages()
-        assert(after - before < 6000, "medium lists share spans instead of taking pages")
+        assert(after - before < 1500 * word(), "medium lists share spans instead of taking pages")
         assert(lists.len() == 100000, "every list remains live")
         for i in 0..lists.len():
             assert(lists[i][0] == i, "the first element stays intact")

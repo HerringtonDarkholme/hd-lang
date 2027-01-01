@@ -88,7 +88,7 @@
     if
       local.get $actual'2
       i32.const 1
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.const 0
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -106,7 +106,7 @@
     if
       local.get $actual'2
       i32.const 1
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.const 0
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -123,7 +123,7 @@
     if
       local.get $actual'2
       i32.const 124
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.const 0
       i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)

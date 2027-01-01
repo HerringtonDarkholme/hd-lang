@@ -22,7 +22,6 @@ use pkg.driver.request.{
     F_NATIVE_TARGET,
     F_OPTIMIZED,
     F_RELEASE_PROFILE,
-    F_WASM64,
     REQ_GOAL_CHECK_TESTS,
     REQ_GOAL_PROGRAM,
     REQ_GOAL_REPL_INPUT,
@@ -30,6 +29,7 @@ use pkg.driver.request.{
     SET_MEM,
     SET_REGISTERED,
     SET_STD,
+    target_name,
 }
 use pkg.graph.owners.{Bound, Owning, known_by, write_owners}
 use pkg.hash.xxh3.Hash128
@@ -493,7 +493,7 @@ fn engine(r: &mut Reader) -> string:
 
 # The target of a job, unless it is the usual one.
 fn wide(target: string) -> string:
-    if target == "wasm64": " target=wasm64" else: ""
+    if target == "wasm64" || target == "native": " target=$target" else: ""
 
 # The answer to `found` when the cache has `held`, by their keys.
 fn found(r: &mut Reader, held: &Map[Hash128, List[u8]]) -> List[u8]:
@@ -702,6 +702,8 @@ impl Compiler:
                     _ := text(&mut sr)
                     extra += flag(&mut sr, "json")
                 libs := libraries(&mut r)
+                if !r.at_end():
+                    _ := r.u8()
                 w.u8(self.refusal._0)
                 if self.refusal._0 == 2:
                     w.str(self.refusal._1)
@@ -740,7 +742,7 @@ impl Compiler:
             checked := (cmd.flags & F_RELEASE_PROFILE) == 0
             profile := if !release: "" else if checked: " release checked" else: " release"
             eng := if (cmd.flags & F_NATIVE_TARGET) != 0: " native" else: " node"
-            target := wide(if (cmd.flags & F_WASM64) != 0: "wasm64" else: "wasm32")
+            target := wide(target_name(cmd.flags))
             f0 := cmd.features_native[0]
             f1 := cmd.features_native[1]
             f2 := cmd.features_native[2]
@@ -796,8 +798,7 @@ impl Compiler:
                 names_seen.push(cmd.pkg_name)
                 seen := sets.first().clone().unwrap_or(SeenSet {})
                 let mut desc = " ${seen.id}(${seen.without.join(",")})"
-                if (cmd.flags & F_WASM64) != 0:
-                    desc += " target=wasm64"
+                desc += wide(target_name(cmd.flags))
                 for (p, t) in &seen.overlays:
                     if p.starts_with("tests/\$doc"):
                         desc += " $p"
@@ -918,3 +919,14 @@ fn exec(setup: &mut Reader, r: &mut Reader) -> (string, bool):
         durable = " durable=$root${shown(package, "of")}:$entry"
     said := " $module $name(${args.join(",")})$how$provided$here$durable$lim$limit$ends"
     (said, durable != "")
+
+tests:
+    use pkg.driver.request.target_flags
+    use std.testing.it_each
+
+    it_each(
+        "a job says its target, unless it is the usual one",
+        [("native", " target=native"), ("wasm64", " target=wasm64"), ("wasm32", ""), ("", "")],
+        body=fn!(row: (string, string)):
+            assert_equal(wide(target_name(target_flags(row._0))), row._1)
+    )

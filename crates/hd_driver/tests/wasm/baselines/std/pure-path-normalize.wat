@@ -38,14 +38,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48 ;; &"\\"
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 48 ;; &"\\"
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
@@ -122,7 +122,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 48 ;; &"\\"
+    i32.const 64 ;; &"\\"
     i32.const 1
     call $"impl[T < Display] List[T].join[string]"
     local.set $t4
@@ -163,7 +163,7 @@
           end
         end
         local.get $t1
-        i32.const 16 ;; &""
+        i32.const 24 ;; &""
         i32.const 0
         local.get $t7
         i32.ne
@@ -191,9 +191,9 @@
         else
           local.get $t5
           local.get $t7
-          i32.const 49 ;; &"/"
+          i32.const 65 ;; &"/"
           i32.const 1
-          i32.const 48 ;; &"\\"
+          i32.const 64 ;; &"\\"
           i32.const 1
           i32.const 0
           i32.const 0
@@ -205,12 +205,12 @@
         end
         local.get $t8
         if
-          i32.const 48 ;; &"\\"
+          i32.const 64 ;; &"\\"
           local.set $t9
           i32.const 1
           local.set $t10
         else
-          i32.const 16 ;; &""
+          i32.const 24 ;; &""
           local.set $t9
         end
         block
@@ -249,7 +249,7 @@
                 local.get $t3
                 call $rt:release_ref
               end
-              i32.const 50 ;; &"."
+              i32.const 66 ;; &"."
               local.set $t3
               i32.const 1
               local.set $t4
@@ -298,7 +298,7 @@
             local.get $t10
             call $relative_text
             local.get $t0
-            i32.const 48 ;; &"\\"
+            i32.const 48
             i32.add
             global.set $stack
             return
@@ -315,11 +315,11 @@
               unreachable
             end
             local.get $t2
-            i32.const 16 ;; &""
+            i32.const 24 ;; &""
             i32.const 1
             select
             i32.const 4
-            i32.const 51 ;; &"\\??\\"
+            i32.const 67 ;; &"\\??\\"
             i32.const 4
             call $bytes_mismatch
             i32.const 4
@@ -350,7 +350,7 @@
               local.get $t3
               local.get $t1
               local.get $t0
-              i32.const 48 ;; &"\\"
+              i32.const 48
               i32.add
               global.set $stack
               return
@@ -360,7 +360,7 @@
         local.get $t2
         local.get $t10
         local.get $t0
-        i32.const 48 ;; &"\\"
+        i32.const 48
         i32.add
         global.set $stack
         return
@@ -375,14 +375,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24 ;; &empty-buffer
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 24 ;; &empty-buffer
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -418,7 +418,7 @@
         i32.eq
         local.tee $t1
         local.get $t3
-        i32.const 50 ;; &"."
+        i32.const 66 ;; &"."
         local.get $t1
         select
         i32.load8_u $heap
@@ -440,7 +440,7 @@
         i32.eq
         local.tee $t1
         local.get $t3
-        i32.const 72 ;; &".."
+        i32.const 88 ;; &".."
         local.get $t1
         select
         i32.load16_u $heap
@@ -458,7 +458,7 @@
             i32.eq
             local.tee $t6
             local.get $t2
-            i32.const 72 ;; &".."
+            i32.const 88 ;; &".."
             local.get $t6
             select
             i32.load16_u $heap
@@ -472,7 +472,7 @@
               i32.eq
               local.tee $t6
               local.get $t2
-              i32.const 50 ;; &"."
+              i32.const 66 ;; &"."
               local.get $t6
               select
               i32.load8_u $heap
@@ -577,7 +577,7 @@
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t0
-    i32.const 24 ;; &empty-buffer
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -609,11 +609,11 @@
         unreachable
       end
       local.get $t2
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.const 1
       select
       i32.const 1
-      i32.const 49 ;; &"/"
+      i32.const 65 ;; &"/"
       i32.const 1
       call $bytes_mismatch
       i32.const 1
@@ -636,7 +636,7 @@
     i32.store $heap offset=16
     local.get $t0
     local.get $t2
-    i32.const 49 ;; &"/"
+    i32.const 65 ;; &"/"
     i32.load8_u $heap
     local.set $t2
     local.get $t0
@@ -691,7 +691,7 @@
           i32.eq
           local.tee $t2
           local.get $t4
-          i32.const 50 ;; &"."
+          i32.const 66 ;; &"."
           local.get $t2
           select
           i32.load8_u $heap
@@ -705,7 +705,7 @@
             i32.eq
             local.tee $t2
             local.get $t4
-            i32.const 72 ;; &".."
+            i32.const 88 ;; &".."
             local.get $t2
             select
             i32.load16_u $heap
@@ -725,7 +725,7 @@
                 i32.eq
                 local.tee $t2
                 local.get $t1
-                i32.const 72 ;; &".."
+                i32.const 88 ;; &".."
                 local.get $t2
                 select
                 i32.load16_u $heap
@@ -860,7 +860,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 49 ;; &"/"
+    i32.const 65 ;; &"/"
     i32.const 1
     call $"impl[T < Display] List[T].join[string]"
     local.set $t2
@@ -895,7 +895,7 @@
       local.get $t2
       i32.eqz
       if (result i32)
-        i32.const 50 ;; &"."
+        i32.const 66 ;; &"."
         local.set $t4
         i32.const 1
       else
@@ -967,14 +967,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48 ;; &"\\"
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 48 ;; &"\\"
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1051,7 +1051,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 48 ;; &"\\"
+    i32.const 64 ;; &"\\"
     i32.const 1
     call $"impl[T < Display] List[T].join[string]"
     local.set $t4
@@ -1092,7 +1092,7 @@
           end
         end
         local.get $t1
-        i32.const 16 ;; &""
+        i32.const 24 ;; &""
         i32.const 0
         local.get $t7
         i32.ne
@@ -1120,9 +1120,9 @@
         else
           local.get $t5
           local.get $t7
-          i32.const 49 ;; &"/"
+          i32.const 65 ;; &"/"
           i32.const 1
-          i32.const 48 ;; &"\\"
+          i32.const 64 ;; &"\\"
           i32.const 1
           i32.const 0
           i32.const 0
@@ -1134,12 +1134,12 @@
         end
         local.get $t8
         if
-          i32.const 48 ;; &"\\"
+          i32.const 64 ;; &"\\"
           local.set $t9
           i32.const 1
           local.set $t10
         else
-          i32.const 16 ;; &""
+          i32.const 24 ;; &""
           local.set $t9
         end
         block
@@ -1178,7 +1178,7 @@
                 local.get $t3
                 call $rt:release_ref
               end
-              i32.const 50 ;; &"."
+              i32.const 66 ;; &"."
               local.set $t3
               i32.const 1
               local.set $t4
@@ -1227,7 +1227,7 @@
             local.get $t10
             call $relative_text
             local.get $t0
-            i32.const 48 ;; &"\\"
+            i32.const 48
             i32.add
             global.set $stack
             return
@@ -1244,11 +1244,11 @@
               unreachable
             end
             local.get $t2
-            i32.const 16 ;; &""
+            i32.const 24 ;; &""
             i32.const 1
             select
             i32.const 4
-            i32.const 51 ;; &"\\??\\"
+            i32.const 67 ;; &"\\??\\"
             i32.const 4
             call $bytes_mismatch
             i32.const 4
@@ -1279,7 +1279,7 @@
               local.get $t3
               local.get $t1
               local.get $t0
-              i32.const 48 ;; &"\\"
+              i32.const 48
               i32.add
               global.set $stack
               return
@@ -1289,7 +1289,7 @@
         local.get $t2
         local.get $t10
         local.get $t0
-        i32.const 48 ;; &"\\"
+        i32.const 48
         i32.add
         global.set $stack
         return
@@ -1304,14 +1304,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24 ;; &empty-buffer
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 24 ;; &empty-buffer
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1347,7 +1347,7 @@
         i32.eq
         local.tee $t1
         local.get $t3
-        i32.const 50 ;; &"."
+        i32.const 66 ;; &"."
         local.get $t1
         select
         i32.load8_u $heap
@@ -1369,7 +1369,7 @@
         i32.eq
         local.tee $t1
         local.get $t3
-        i32.const 72 ;; &".."
+        i32.const 88 ;; &".."
         local.get $t1
         select
         i32.load16_u $heap
@@ -1387,7 +1387,7 @@
             i32.eq
             local.tee $t6
             local.get $t2
-            i32.const 72 ;; &".."
+            i32.const 88 ;; &".."
             local.get $t6
             select
             i32.load16_u $heap
@@ -1401,7 +1401,7 @@
               i32.eq
               local.tee $t6
               local.get $t2
-              i32.const 50 ;; &"."
+              i32.const 66 ;; &"."
               local.get $t6
               select
               i32.load8_u $heap
@@ -1506,7 +1506,7 @@
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t0
-    i32.const 24 ;; &empty-buffer
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -1538,11 +1538,11 @@
         unreachable
       end
       local.get $t2
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.const 1
       select
       i32.const 1
-      i32.const 49 ;; &"/"
+      i32.const 65 ;; &"/"
       i32.const 1
       call $bytes_mismatch
       i32.const 1
@@ -1565,7 +1565,7 @@
     i32.store $heap offset=16
     local.get $t0
     local.get $t2
-    i32.const 49 ;; &"/"
+    i32.const 65 ;; &"/"
     i32.load8_u $heap
     local.set $t2
     local.get $t0
@@ -1620,7 +1620,7 @@
           i32.eq
           local.tee $t2
           local.get $t4
-          i32.const 50 ;; &"."
+          i32.const 66 ;; &"."
           local.get $t2
           select
           i32.load8_u $heap
@@ -1634,7 +1634,7 @@
             i32.eq
             local.tee $t2
             local.get $t4
-            i32.const 72 ;; &".."
+            i32.const 88 ;; &".."
             local.get $t2
             select
             i32.load16_u $heap
@@ -1654,7 +1654,7 @@
                 i32.eq
                 local.tee $t2
                 local.get $t1
-                i32.const 72 ;; &".."
+                i32.const 88 ;; &".."
                 local.get $t2
                 select
                 i32.load16_u $heap
@@ -1789,7 +1789,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 49 ;; &"/"
+    i32.const 65 ;; &"/"
     i32.const 1
     call $"impl[T < Display] List[T].join[string]"
     local.set $t2
@@ -1824,7 +1824,7 @@
       local.get $t2
       i32.eqz
       if (result i32)
-        i32.const 50 ;; &"."
+        i32.const 66 ;; &"."
         local.set $t4
         i32.const 1
       else

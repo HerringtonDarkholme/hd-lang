@@ -98,8 +98,10 @@ pub fn runs(
         "task_cleanup_frame" => (.CleanupCold, [(0, 0)])
         "task_wait_frame" => (.WaitCold, [(0, 0)])
         "task_pending_frame" =>
-            results := em.classes_of(inner(&em.link.cx, em.ty_of(i))?)?
-            (with_parts(.PendingCold((*results).clone())), [])
+            t := inner(&em.link.cx, em.ty_of(i))?
+            results := em.classes_of(t)?
+            room := result_room(em, t)?
+            (with_parts(.PendingCold((*results).clone(), room)), [])
         "task_wait_cell" => (.WaitCell, [])
         "task_idle_hook" => (.IdleHook, [(0, 0)])
         "task_wait_signal" => (.WaitSignal, [(0, 0)])

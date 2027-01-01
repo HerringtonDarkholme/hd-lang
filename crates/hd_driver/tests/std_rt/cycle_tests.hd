@@ -5,7 +5,7 @@
 # file to std as `std.rt_tests.cycle_tests`, as it does count_tests.hd.
 use std.rt.alloc.{alloc, block_size, crowded, free_block, metadata}
 use std.rt.cycle.{adopt, collect, detach, due, keep, marked, opaque, pending, suspect}
-use std.rt.memory.{load_u32, pages, store_u32}
+use std.rt.memory.{load_u32, load_usize, pages, store_u32, store_usize, word}
 use std.rt.checked.{live, released}
 use std.testing.assert
 
@@ -156,12 +156,12 @@ fn free_transferred(block: usize) -> void:
 # the fake trace callback sees only these raw one-count probe blocks.
 fn transfer_candidates(width: usize) -> void:
     saved := detach()
-    addresses := alloc(4 * width)
+    addresses := alloc(word() * width)
     for i in 0..width:
         block := alloc(16)
         store_u32(block, 1)
         store_u32(block + 4, 0x80000001)
-        store_u32(addresses + 4 * i, u32(block))
+        store_usize(addresses + word() * i, block)
         suspect(block)
     let visits: usize = 0
     for _ in 0..20:
@@ -172,7 +172,7 @@ fn transfer_candidates(width: usize) -> void:
     assert(visits == 20 * width, "one entry visit per transferred candidate")
     collect(trace_probe, unexpected_release, unexpected_free)
     for i in 0..width:
-        free_block(usize(load_u32(addresses + 4 * i)))
+        free_block(load_usize(addresses + word() * i))
     free_block(addresses)
     _ := adopt(saved)
 

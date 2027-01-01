@@ -63,6 +63,8 @@ pub let RETURNED_LOANS: u32 = 1024
 ## Development tools ask for each instruction's place in the source and for
 ## the names of counts and locals.
 pub let ORIGINS: u32 = 2048
+## Direct 64-bit OS pointers (`Target::Native`, no Wasm linear memory).
+pub let OS_MEMORY: u32 = 4096
 
 ## The bits of an instance's or a callee's flags word.
 pub let ADAPTER: u32 = 1
@@ -739,7 +741,11 @@ impl Starting:
         for k in inits:
             init := &self.bound.inits[*k]
             for (key, ty, bits, _) in &init.values:
-                if self.addressed.contains_key(&key) && !self.placed(&key):
+                if (
+                    self.addressed.contains_key(&key)
+                    && !self.placed(&key)
+                    && (bits != 0 || (self.reruns && !init.runtime))
+                ):
                     inst.consts.push((key, ty, bits))
             for v in program.several(init)?:
                 if self.constants.contains_key(&v.key):

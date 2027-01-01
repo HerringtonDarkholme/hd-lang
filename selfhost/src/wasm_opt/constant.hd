@@ -162,19 +162,30 @@ impl Coded for VTable:
 
 impl VTable:
     # The word at `offset` as the instruction that pushes it.
-    fn word(&self, offset: u64) -> Ins?:
-        if offset % 4 != 0:
-            return .None
-        let at = offset / 4
-        if at < u64(self.slots.len()):
-            id := self.slots[at]
+    fn word(&self, offset: u64, wide: bool) -> Ins?:
+        slots_end := 4 * u64(self.slots.len())
+        if offset < slots_end:
+            if offset % 4 != 0:
+                return .None
+            id := self.slots[usize(offset / 4)]
             return if id == NONE: .None else: .Some(.TableSlot(id))
-        at -= u64(self.slots.len())
-        if at < u64(self.parents.len()):
-            return .Some(.VTable(u64(self.parents[at])))
-        at -= u64(self.parents.len())
+        let drives_start = slots_end
+        if !self.parents.is_empty():
+            pw := if wide: 8u64 else: 4
+            p0 := if wide: (slots_end + 7) & ~7 else: slots_end
+            parents_end := p0 + pw * u64(self.parents.len())
+            if offset < p0:
+                return .None
+            if offset < parents_end:
+                if (offset - p0) % pw != 0:
+                    return .None
+                return .Some(.VTable(u64(self.parents[usize((offset - p0) / pw)])))
+            drives_start = parents_end
+        if offset < drives_start || (offset - drives_start) % 4 != 0:
+            return .None
+        at := (offset - drives_start) / 4
         if at < u64(self.drives.len()):
-            id := self.drives[at]
+            id := self.drives[usize(at)]
             if id == NONE: .None else: .Some(.TableSlot(id))
         else:
             .None
@@ -459,21 +470,19 @@ fn folded(out: &List[Ins], i: &Ins, vtables: &List[VTable], wide: bool) -> (usiz
         # A load from immutable static data at a constant address is the word
         # stored there: a closure object's code, a vtable's slot or parent.
         .VTable(k) =>
-            if c != op.I32_LOAD || word2_memory(i) != 0:
+            if word2_memory(i) != 0:
                 return .None
-            made := stored(vtables, k, word(i))?
-            # A parent's address is an `i64` of a 64-bit heap, once the
-            # loaded word is extended.
-            if wide && code(&made) == VTABLE:
-                return .None
-            return .Some((1, [made]))
+            if c == op.I32_LOAD:
+                made := stored(vtables, k, word(i), wide)?
+                # On 64-bit, a parent pointer is an 8-byte word loaded with I64_LOAD.
+                if wide && code(&made) == VTABLE:
+                    return .None
+                return .Some((1, [made]))
+            if wide && c == op.I64_LOAD:
+                made := stored(vtables, k, word(i), wide)?
+                return if code(&made) == VTABLE: .Some((1, [made])) else: .None
+            return .None
         _ => pass
-    if wide && c == op.I64_EXTEND_I32_U && code(last) == op.I32_LOAD && n > 1:
-        match out[n - 2]:
-            .VTable(k) if word2_memory(last) == 0 =>
-                made := stored(vtables, k, word(last))?
-                return if code(&made) == VTABLE: .Some((2, [made])) else: .None
-            _ => pass
     match evaluate(c, out).or(evaluate_static(c, out)):
         .Some((n, made)) => return .Some((n, [made]))
         .None => pass
@@ -492,9 +501,9 @@ fn word2_memory(i: &Ins) -> u64:
         .Op(o) => o.b >> 32
         _ => 0
 
-fn stored(vtables: &List[VTable], k: u64, offset: u64) -> Ins?:
+fn stored(vtables: &List[VTable], k: u64, offset: u64, wide: bool) -> Ins?:
     at := usize(k)
-    if at < vtables.len(): vtables[at].word(offset) else: .None
+    if at < vtables.len(): vtables[at].word(offset, wide) else: .None
 
 # Whether the literal that a local's write at `wrote` gave holds at a read at
 # `at`: the write's frame, which ends at `end`, is open, and no loop opened
@@ -904,16 +913,17 @@ tests:
     it("a word of a vtable folds, a parent's address in the heap's own class"):
         vtables := [VTable { slots: [7], parents: [1], drives: [8] }, VTable { slots: [9] }]
         load := fn(offset: u64) -> Ins: .Op(Op { code: op.I32_LOAD, a: offset, b: 2, simd: 0 })
+        load64 := fn(offset: u64) -> Ins: .Op(Op { code: op.I64_LOAD, a: offset, b: 3, simd: 0 })
         run_on := fn(body: List[Ins], memory64: bool) -> List[Ins]:
             let mut f = Func { memory64, body }
             _ := run(&mut f, &vtables)
             f.body
         assert(run_on([.VTable(0), load(0)], false) == [.TableSlot(7)])
         assert(run_on([.VTable(0), load(4), load(0)], false) == [.TableSlot(9)])
-        assert(run_on([.VTable(0), load(8)], true) == [.TableSlot(8)])
-        parent := [Ins.VTable(0), load(4), ins(op.I64_EXTEND_I32_U), load(0)]
-        assert(run_on(parent, true) == [.TableSlot(9)])
-        assert(run_on([.VTable(0), load(4)], true) == [.VTable(0), load(4)])
+        # On 64-bit: slot 0 at 0 (4 bytes), padding 4..8, parent 0 at 8 (8 bytes), drive 0 at 16.
+        assert(run_on([.VTable(0), load(16)], true) == [.TableSlot(8)])
+        assert(run_on([.VTable(0), load64(8), load(0)], true) == [.TableSlot(9)])
+        assert(run_on([.VTable(0), load(8)], true) == [.VTable(0), load(8)])
         assert(run_on([.VTable(0), load(12)], false) == [.VTable(0), load(12)])
         # A folded vtable slot immediately before CallIndirect becomes a direct Call,
         # while a pre-existing TableSlot (e.g. @cold / panic) stays CallIndirect.

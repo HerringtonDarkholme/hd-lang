@@ -163,14 +163,22 @@ fn constant(f: &Func, at: usize, n: u32, data: &Data) -> List[(Piece, Ins)]?:
     .Some(out)
 
 fn constant_piece(read: &Read, offset: u32, width: u32, memory64: bool) -> Ins?:
+    pw := if memory64: 8i64 else: 4
     from := i64(offset)
     to := from + i64(width)
-    if !read.pointers.any(fn(p): p._0 < to && p._0 + 4 > from):
+    if !read.pointers.any(fn(p): p._0 < to && p._0 + pw > from):
         bits := number(read, offset, width)
         return .Some(if width == 8: i64c(bits) else: i32c(u32(bits)))
+    if memory64:
+        if width == 8:
+            for (p, target) in &read.pointers:
+                if p == from:
+                    return .Some(.Static(target))
+            return .None
+        return .None
     if width == 8:
         .Some(.Static64((address_word(read, offset)?, address_word(read, offset + 4)?)))
-    else if width == 4 && !memory64:
+    else if width == 4:
         .Some(.Static(address_word(read, offset)?))
     else:
         .None

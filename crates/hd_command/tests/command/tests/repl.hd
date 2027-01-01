@@ -526,6 +526,38 @@ it("stops an input on Ctrl-C and goes on"):
     _ := hd.enter!("+5")
     assert_equal(hd.finish!(), "5 : i32\n")
 
+# A `native` session has the memory of a `native` program: 64 bits for `usize`, a
+# table that each input adds its functions to, and data of each input's own. A
+# stop undoes its input by a replay, also once a rebuild made one module of the
+# first inputs.
+it("keeps an input's values, functions and text in the system's memory"):
+    unix("`script` makes a Unix terminal")
+    native()
+    let mut hd = terminal!(&outside!("memory"))
+    _ := hd.enter!("usize(4294967295) + 5")
+    let shown = hd.enter!("let mut names = [\"one\", \"two\"]")
+    assert_equal(shown, "4294967300 : usize\n")
+    _ := hd.enter!("let twice = fn(n: i32) -> i32: n * 2")
+    _ := hd.enter!("names.push(\"three\${twice(+4)}\")")
+    _ := hd.enter!("names")
+    shown = hd.enter!(":reload")
+    assert_equal(shown, "[\"one\", \"two\", \"three8\"] : List[string]\n")
+    shown = hd.enter!("names.push(\"four\")")
+    assert_equal(shown, "reloaded: 5 inputs replayed\n")
+    _ := hd.enter!("fn spin() -> void:")
+    _ := hd.enter!("names.clear()", prompt="...     ")
+    _ := hd.enter!("println(\"on\")", prompt="...     ")
+    _ := hd.enter!("while true: pass", prompt="...     ")
+    _ := hd.enter!("", prompt="...     ")
+    _ := hd.enter!("spin()")
+    _ := hd.until!("on\n")
+    hd.press!("\u{3}")
+    _ := hd.enter!("twice(+5)")
+    shown = hd.enter!("names")
+    assert_equal(shown, "10 : i32\n")
+    shown = hd.finish!()
+    assert_equal(shown, "[\"one\", \"two\", \"three8\", \"four\"] : List[string]\n")
+
 # Tab offers the names that an input at the prompt may say, and after a dot the
 # receiver's, also where brackets are still open (`grammar.recovery.unclosed`).
 it("completes the names of the session at Tab"):

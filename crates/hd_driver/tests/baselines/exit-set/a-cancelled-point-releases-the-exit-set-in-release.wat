@@ -422,14 +422,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 24 ;; &""
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 24 ;; &""
     i32.sub
     local.tee $t0
     global.set $stack
@@ -443,7 +443,7 @@
               local.get $frame
               if
                 local.get $t1
-                i32.const 24
+                i32.const 24 ;; &""
                 i32.add
                 local.set $t2
                 local.get $frame
@@ -517,7 +517,7 @@
               local.get $t2
               local.get $provider0.vtable
               i32.store $heap offset=20
-              i32.const 664 ;; &"x"
+              i32.const 672 ;; &"x"
               i32.const 1
               local.get $provider1
               local.get $provider1.vtable
@@ -597,7 +597,7 @@
             local.get $t1
             local.get $t1
             i32.load $heap offset=12
-            i32.const 24
+            i32.const 24 ;; &""
             i32.or
             i32.store $heap offset=12
           end
@@ -658,7 +658,7 @@
         i32.eqz
         if
           local.get $t1
-          i32.const 24
+          i32.const 24 ;; &""
           i32.add
           local.tee $t7
           local.get $t2
@@ -699,7 +699,7 @@
         i32.store $heap offset=12
         local.get $t1
         local.get $t0
-        i32.const 24
+        i32.const 24 ;; &""
         i32.add
         global.set $stack
         return
@@ -724,7 +724,7 @@
       call $unsigned_width
       local.tee $t3
       local.tee $frame
-      i32.const 16
+      i32.const 24 ;; &""
       local.set $provider0
       if
         local.get $frame
@@ -803,7 +803,7 @@
       i32.store $heap offset=12
       local.get $t1
       local.get $t0
-      i32.const 24
+      i32.const 24 ;; &""
       i32.add
       global.set $stack
       return
@@ -827,7 +827,7 @@
     end
     i32.const 0
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     global.set $stack
   )

@@ -86,7 +86,7 @@
   )
   (func $second (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 48 |     "second-" + "y".repeat(40)
-    i32.const 611 ;; &"y"
+    i32.const 620 ;; &"y"
     i32.const 1
     i32.const 40
     call $"impl string.repeat"
@@ -220,13 +220,13 @@
     i32.eqz
     if
     ;; 85 |         panic("the reference read another value than its original")
-      i32.const 619 ;; &"the reference read another value than its original"
+      i32.const 628 ;; &"the reference read another value than its original"
       i32.const 50
       call $rt:panic_str
       unreachable
     ;; 86 |     println("ok")
     end
-    i32.const 669 ;; &"ok"
+    i32.const 678 ;; &"ok"
     i32.const 2
     local.get $provider0
     local.get $provider0.vtable
@@ -394,7 +394,7 @@
           call $rt:panic'2
           unreachable
         end
-        i32.const 671 ;; &"j"
+        i32.const 680 ;; &"j"
         i32.const 1
         i32.const 44
         local.get $value
@@ -496,7 +496,7 @@
   )
   (func $fresh (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 51 |     "w-" + "x".repeat(40)
-    i32.const 672 ;; &"x"
+    i32.const 681 ;; &"x"
     i32.const 1
     i32.const 40
     call $"impl string.repeat"
@@ -612,7 +612,7 @@
     i32.add
     i32.const 1
     call $"impl Slots.get_ref"
-    i32.const 675 ;; &"slot"
+    i32.const 684 ;; &"slot"
     i32.const 4
     call $"impl[T] T?.expect[&string]"
     call $hold_ref
@@ -824,7 +824,7 @@
   )
   (func $orig (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 45 |     "orig-" + "z".repeat(40)
-    i32.const 679 ;; &"z"
+    i32.const 688 ;; &"z"
     i32.const 1
     i32.const 40
     call $"impl string.repeat"

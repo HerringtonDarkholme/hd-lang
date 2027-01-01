@@ -29,7 +29,7 @@
       return
     ;; 15 |         .Some(_) => panic("unexpected reference")
     end
-    i32.const 838 ;; &"unexpected reference"
+    i32.const 847 ;; &"unexpected reference"
     i32.const 20
     call $rt:panic_str
     unreachable
@@ -73,7 +73,7 @@
       return
     ;; 15 |         .Some(_) => panic("unexpected reference")
     end
-    i32.const 281 ;; &"unexpected reference"
+    i32.const 297 ;; &"unexpected reference"
     i32.const 20
     call $rt:panic_str
     unreachable

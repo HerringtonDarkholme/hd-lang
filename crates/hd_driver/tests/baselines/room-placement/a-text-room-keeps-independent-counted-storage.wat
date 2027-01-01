@@ -28,7 +28,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 16 ;; &""
+    i32.const 296 ;; &""
     i32.const 0
     i32.const 0
     local.set $t1
@@ -50,7 +50,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    i32.const 328 ;; &"value="
+    i32.const 344 ;; &"value="
     i32.const 6
     call $"impl TextSink for TextRoom.append_text"
     ;; 10 |     let mut second = first
@@ -167,7 +167,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 16 ;; &""
+    i32.const 296 ;; &""
     i32.const 0
     i32.const 0
     local.set $t1
@@ -189,7 +189,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    i32.const 328 ;; &"value="
+    i32.const 344 ;; &"value="
     i32.const 6
     call $"impl TextSink for TextRoom.append_text"
     ;; 10 |     let mut second = first
@@ -312,7 +312,7 @@
     i64.const 0
     i64.store $heap offset=24
     local.get $t0
-    i32.const 16 ;; &""
+    i32.const 528 ;; &""
     i32.store $heap offset=32
     local.get $t0
     i32.const 0
@@ -324,7 +324,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    i32.const 599 ;; &"value="
+    i32.const 649 ;; &"value="
     i32.const 6
     call $"impl TextSink for TextRoom.append_text"
     ;; 10 |     let mut second = first

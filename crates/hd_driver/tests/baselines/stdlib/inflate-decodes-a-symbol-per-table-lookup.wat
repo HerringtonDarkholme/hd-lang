@@ -21,14 +21,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 24 ;; &""
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 24 ;; &""
     i32.sub
     local.tee $t0
     global.set $stack
@@ -173,7 +173,7 @@
       call $"println[usize]"
     ;; 16 |     let stream: List[u8] = [
       local.get $t0
-      i32.const 24
+      i32.const 24 ;; &""
       i32.add
       global.set $stack
       return
@@ -200,7 +200,7 @@
     local.get $result.1
     i32.add
     local.tee $result.1
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t0
     if
       local.get $result.1
@@ -209,7 +209,7 @@
       local.set $t0
     end
     local.get $t0
-    i32.const 1236 ;; &"called `Result::unwrap()` on an `Err` value: "
+    i32.const 1248 ;; &"called `Result::unwrap()` on an `Err` value: "
     i32.const 45
     memory.copy $heap $heap
     local.get $t0

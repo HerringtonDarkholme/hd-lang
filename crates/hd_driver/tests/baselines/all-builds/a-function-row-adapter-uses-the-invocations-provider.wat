@@ -16,7 +16,7 @@
     i32.const 6
     i32.store $heap
     local.get $callback
-    i32.const 512 ;; &vtable[original#adapter]
+    i32.const 520 ;; &vtable[original#adapter]
     i32.store $heap offset=4
     i32.const 4
     i32.const 0
@@ -30,7 +30,7 @@
     call $retain_known
     local.get $callback
     local.get $t0
-    i32.const 500 ;; &vtable[]
+    i32.const 508 ;; &vtable[]
     call $invoke
     local.get $provider0
     local.get $provider0.vtable
@@ -49,7 +49,7 @@
     ;; 33 |         println(invoke(callback))
     local.get $callback
     local.get $t0
-    i32.const 500 ;; &vtable[]
+    i32.const 508 ;; &vtable[]
     call $invoke
     local.get $provider0
     local.get $provider0.vtable
@@ -76,7 +76,7 @@
     i32.const 6
     i32.store $heap
     local.get $callback
-    i32.const 948 ;; &vtable[original#adapter]
+    i32.const 956 ;; &vtable[original#adapter]
     i32.store $heap offset=4
     i32.const 4
     i32.const 0
@@ -90,7 +90,7 @@
     call $rt:retain_known
     local.get $callback
     local.get $t0
-    i32.const 936 ;; &vtable[]
+    i32.const 944 ;; &vtable[]
     call $invoke
     local.get $provider0
     local.get $provider0.vtable
@@ -109,7 +109,7 @@
     ;; 33 |         println(invoke(callback))
     local.get $callback
     local.get $t0
-    i32.const 936 ;; &vtable[]
+    i32.const 944 ;; &vtable[]
     call $invoke
     local.get $provider0
     local.get $provider0.vtable
@@ -140,7 +140,7 @@
     i32.const 5
     i32.store $heap
     local.get $callback
-    i32.const 392 ;; &vtable[original#adapter]
+    i32.const 400 ;; &vtable[original#adapter]
     i32.store $heap offset=4
     i32.const 4
     i32.const 0
@@ -160,7 +160,7 @@
     local.get $t0
     i32.store $heap offset=24
     local.get $t1
-    i32.const 380 ;; &vtable[]
+    i32.const 388 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t0
     global.get $heap_floor
@@ -217,7 +217,7 @@
     local.get $t0
     i32.store $heap offset=24
     local.get $t1
-    i32.const 380 ;; &vtable[]
+    i32.const 388 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t0
     global.get $heap_floor
@@ -292,7 +292,7 @@
     i32.const 5
     i32.store $heap
     local.get $callback
-    i32.const 872 ;; &vtable[original#adapter]
+    i32.const 880 ;; &vtable[original#adapter]
     i32.store $heap offset=4
     i32.const 4
     i32.const 0
@@ -312,7 +312,7 @@
     local.get $t0
     i32.store $heap offset=24
     local.get $t1
-    i32.const 860 ;; &vtable[]
+    i32.const 868 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t0
     global.get $heap_floor
@@ -377,7 +377,7 @@
     local.get $t0
     i32.store $heap offset=24
     local.get $t1
-    i32.const 860 ;; &vtable[]
+    i32.const 868 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t0
     global.get $heap_floor

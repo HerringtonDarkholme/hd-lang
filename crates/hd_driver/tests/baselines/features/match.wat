@@ -89,7 +89,7 @@
     ;; 18 |     match s:
         local.set $t0
       else
-        i32.const 16 ;; &""
+        i32.const 24 ;; &""
         local.set $s.1
       end
     end

@@ -94,6 +94,7 @@ pub fn helper(h: &Helper, p: &Program) -> Unit:
         .ReleaseRef => object.release_ref(p, false)
         .ReleaseKnown => object.release_ref(p, true)
         .ReleaseDrain => object.release_drain(p)
+        .FarLink => object.far_link(p)
         .CtxFind => context.ctx_find(p)
         .CtxNew => context.ctx_new(p)
         .StepForeign => context.step_foreign(p)
@@ -229,8 +230,8 @@ fn shaped(h: &Shaped, p: &Program) -> Unit:
             )
         .Drive(blocking, cold, params, results, room) =>
             task.drive(p, blocking, cold, params, results, room)
-        .PendingCold(results) => task.pending_cold(p, results)
-        .PendingPoll(results) => task.pending_poll(p, results)
+        .PendingCold(results, room) => task.pending_cold(p, results, room)
+        .PendingPoll(results, room) => task.pending_poll(p, results, room)
         .All(part, elem) => combine.all(p, part, elem)
         .Race(part, results, counted, room) => combine.race(p, part, results, &counted, room)
         .RaceDrop(results, counted, room) => combine.race_drop(p, results, &counted, room)

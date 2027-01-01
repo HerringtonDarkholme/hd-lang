@@ -172,7 +172,7 @@
     local.get $width'3
     i32.add
     local.tee $result.1'1
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $destination'1
     if
       local.get $result.1'1
@@ -497,7 +497,7 @@
     local.get $width'3
     i32.add
     local.tee $result.1'2
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $destination'2
     if
       local.get $result.1'2

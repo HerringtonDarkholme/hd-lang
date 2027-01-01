@@ -19,7 +19,7 @@ fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64
 >   local $11 overwrite: bool [read]
 >   local $12 gmask: usize [:= read assigned]
 >   local $13 base: usize [:= read assigned]
->   local $14 hash: usize [:= read assigned]
+>   local $14 hash: u32 [:= read assigned]
 >   local $15 pattern: u64 [:= read assigned]
 >   local $16 g: usize [read assigned mutated]
 >   local $17 at: usize [:= read assigned]
@@ -27,7 +27,7 @@ fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64
 >   local $19 v: u64 [:= read assigned]
 >   local $20 m: u64 [read assigned mutated]
 >   local $21 entry: usize [:= read assigned]
->   local $22 found_hash: usize [read assigned]
+>   local $22 found_hash: u32 [read assigned]
 >   local $23 found: &mut string [read assigned]
 >   local $24 current: &mut List[i64] [read assigned]
 >   local $26 j: usize [:= read assigned]
@@ -61,7 +61,7 @@ fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64
 >   local $57 overwrite: bool [read]
 >   local $58 gmask: usize [:= read assigned]
 >   local $59 base: usize [:= read assigned]
->   local $60 hash: usize [:= read assigned]
+>   local $60 hash: u32 [:= read assigned]
 >   local $61 pattern: u64 [:= read assigned]
 >   local $62 g: usize [read assigned mutated]
 >   local $63 at: usize [:= read assigned]
@@ -69,7 +69,7 @@ fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64
 >   local $65 v: u64 [:= read assigned]
 >   local $66 m: u64 [read assigned mutated]
 >   local $67 entry: usize [:= read assigned]
->   local $68 found_hash: usize [read assigned]
+>   local $68 found_hash: u32 [read assigned]
 >   local $69 found: &mut string [read assigned]
 >   local $70 current: &mut List[i64] [read assigned]
 >   local $72 j: usize [:= read assigned]
@@ -240,15 +240,15 @@ fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64
 >   %138 = Block - : u32
 >   %139 = Scope %138 [] : u32
 >   %140 = Drop [$78] : ()
->   %141 = Prim Conv [%139] : usize
->   %142 = Store [$60] %141 : ()
->   %143 = Read copy [$60] : usize
->   %144 = Prim BitAnd [%143 127:usize] : usize
->   %145 = Prim Conv [%144] : u64
->   %146 = Prim Mul overflow [%145 72340172838076673:u64] : u64
->   %147 = Store [$61] %146 : ()
->   %148 = Read copy [$60] : usize
->   %149 = Prim Shr proven [%148 7:u32] : usize
+>   %141 = Store [$60] %139 : ()
+>   %142 = Read copy [$60] : u32
+>   %143 = Prim BitAnd [%142 127:u32] : u32
+>   %144 = Prim Conv [%143] : u64
+>   %145 = Prim Mul overflow [%144 72340172838076673:u64] : u64
+>   %146 = Store [$61] %145 : ()
+>   %147 = Read copy [$60] : u32
+>   %148 = Prim Shr proven [%147 7:u32] : u32
+>   %149 = Prim Conv [%148] : usize
 >   %150 = Read copy [$58] : usize
 >   %151 = Prim BitAnd [%149 %150] : usize
 >   %152 = Store [$62] %151 : ()
@@ -290,8 +290,8 @@ fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64
 >   %188 = LoanEnd [%185] : ()
 >   %189 = Call std/rt.memory/impl[T] Ptr[T].as_mut[MapSlot[string, List[i64]]] (%187) : &mut MapSlot[string, List[i64]]
 >   %190 = Block - : ()
->   %191 = Read copy [$68] : usize
->   %192 = Read copy [$60] : usize
+>   %191 = Read copy [$68] : u32
+>   %192 = Read copy [$60] : u32
 >   %193 = Prim Eq [%191 %192] : bool
 >   %194 = Read borrow [$69] : &mut string
 >   %195 = Coerce %194 [Weaken -] : &string
@@ -349,7 +349,7 @@ fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64
 >   %248 = Block - : never
 >   %249 = Ref mut local [*%189 as #1 .1] : &mut string
 >   %250 = Ref mut local [*%189 as #1 .2] : &mut List[i64]
->   %251 = Read copy [*%189 as #1 .0] : usize
+>   %251 = Read copy [*%189 as #1 .0] : u32
 >   %252 = Store [$68] %251 : ()
 >   %253 = Store [$69] %249 : ()
 >   %254 = Store [$70] %250 : ()
@@ -387,7 +387,7 @@ fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64
 >   %288 = Read copy [$73] : usize
 >   %289 = Call std/rt.memory/impl[T] Buffer[T].at[MapSlot[string, List[i64]]] (%287, %288) : Ptr[MapSlot[string, List[i64]]]
 >   %290 = LoanEnd [%287] : ()
->   %291 = Read copy [$60] : usize
+>   %291 = Read copy [$60] : u32
 >   %292 = Read move [$55] : string
 >   %293 = Intrinsic Empty [] : ()
 >   %294 = Read move [$3] : List[i64]
@@ -402,8 +402,8 @@ fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64
 >   %303 = Read copy [$63] : usize
 >   %304 = Read copy [$72] : usize
 >   %305 = Prim Add overflow [%303 %304] : usize
->   %306 = Read copy [$60] : usize
->   %307 = Prim BitAnd [%306 127:usize] : usize
+>   %306 = Read copy [$60] : u32
+>   %307 = Prim BitAnd [%306 127:u32] : u32
 >   %308 = Prim Conv [%307] : u8
 >   %309 = Call std/rt.memory/store_u8[] (%305, %308) : ()
 >   %310 = Read copy [$63] : usize
@@ -595,15 +595,15 @@ fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64
 >   %494 = Block - : u32
 >   %495 = Scope %494 [] : u32
 >   %496 = Drop [$32] : ()
->   %497 = Prim Conv [%495] : usize
->   %498 = Store [$14] %497 : ()
->   %499 = Read copy [$14] : usize
->   %500 = Prim BitAnd [%499 127:usize] : usize
->   %501 = Prim Conv [%500] : u64
->   %502 = Prim Mul overflow [%501 72340172838076673:u64] : u64
->   %503 = Store [$15] %502 : ()
->   %504 = Read copy [$14] : usize
->   %505 = Prim Shr proven [%504 7:u32] : usize
+>   %497 = Store [$14] %495 : ()
+>   %498 = Read copy [$14] : u32
+>   %499 = Prim BitAnd [%498 127:u32] : u32
+>   %500 = Prim Conv [%499] : u64
+>   %501 = Prim Mul overflow [%500 72340172838076673:u64] : u64
+>   %502 = Store [$15] %501 : ()
+>   %503 = Read copy [$14] : u32
+>   %504 = Prim Shr proven [%503 7:u32] : u32
+>   %505 = Prim Conv [%504] : usize
 >   %506 = Read copy [$12] : usize
 >   %507 = Prim BitAnd [%505 %506] : usize
 >   %508 = Store [$16] %507 : ()
@@ -645,8 +645,8 @@ fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64
 >   %544 = LoanEnd [%541] : ()
 >   %545 = Call std/rt.memory/impl[T] Ptr[T].as_mut[MapSlot[string, List[i64]]] (%543) : &mut MapSlot[string, List[i64]]
 >   %546 = Block - : ()
->   %547 = Read copy [$22] : usize
->   %548 = Read copy [$14] : usize
+>   %547 = Read copy [$22] : u32
+>   %548 = Read copy [$14] : u32
 >   %549 = Prim Eq [%547 %548] : bool
 >   %550 = Read borrow [$23] : &mut string
 >   %551 = Coerce %550 [Weaken -] : &string
@@ -704,7 +704,7 @@ fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64
 >   %604 = Block - : never
 >   %605 = Ref mut local [*%545 as #1 .1] : &mut string
 >   %606 = Ref mut local [*%545 as #1 .2] : &mut List[i64]
->   %607 = Read copy [*%545 as #1 .0] : usize
+>   %607 = Read copy [*%545 as #1 .0] : u32
 >   %608 = Store [$22] %607 : ()
 >   %609 = Store [$23] %605 : ()
 >   %610 = Store [$24] %606 : ()
@@ -742,7 +742,7 @@ fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64
 >   %644 = Read copy [$27] : usize
 >   %645 = Call std/rt.memory/impl[T] Buffer[T].at[MapSlot[string, List[i64]]] (%643, %644) : Ptr[MapSlot[string, List[i64]]]
 >   %646 = LoanEnd [%643] : ()
->   %647 = Read copy [$14] : usize
+>   %647 = Read copy [$14] : u32
 >   %648 = Read move [$9] : string
 >   %649 = Intrinsic Empty [] : ()
 >   %650 = Read move [$7] : List[i64]
@@ -757,8 +757,8 @@ fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64
 >   %659 = Read copy [$17] : usize
 >   %660 = Read copy [$26] : usize
 >   %661 = Prim Add overflow [%659 %660] : usize
->   %662 = Read copy [$14] : usize
->   %663 = Prim BitAnd [%662 127:usize] : usize
+>   %662 = Read copy [$14] : u32
+>   %663 = Prim BitAnd [%662 127:u32] : u32
 >   %664 = Prim Conv [%663] : u8
 >   %665 = Call std/rt.memory/store_u8[] (%661, %664) : ()
 >   %666 = Read copy [$17] : usize

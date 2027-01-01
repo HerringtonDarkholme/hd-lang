@@ -415,8 +415,15 @@ impl Cx:
             .Some(hit) => return *hit
             .None => pass
         env := self.env
+        os_mem := env.os_memory()
         found := box(
-            scanner(b.body, self.out.threads, fn(d): env.intrinsic(d) == .Some("threads_reachable"))
+            scanner(
+                b.body,
+                self.out.threads,
+                fn(d): env.intrinsic(d) == .Some("threads_reachable"),
+                os_mem,
+                .Some(fn(d): env.intrinsic(d) == .Some("mem_is_os"))
+            )
         )
         self.scanners[key] = found
         found

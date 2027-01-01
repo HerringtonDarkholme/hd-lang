@@ -69,7 +69,7 @@
     local.get $t0
     call $retain
     local.get $t0
-    i32.const 976 ;; &vtable[rt:handle_slot]
+    i32.const 984 ;; &vtable[rt:handle_slot]
     call $"host_provider[Console]"
     local.set $t1
     local.set $t2

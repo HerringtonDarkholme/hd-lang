@@ -46,7 +46,7 @@
     i32.const 8
     i32.add
     local.tee $t0
-    i32.const 342 ;; &"<"
+    i32.const 353 ;; &"<"
     i32.store $heap
     local.get $t0
     i32.const 1
@@ -55,7 +55,7 @@
     i32.const 8
     i32.add
     local.tee $t1
-    i32.const 343 ;; &">"
+    i32.const 354 ;; &">"
     i32.store $heap
     local.get $t1
     i32.const 1
@@ -100,7 +100,7 @@
     i32.const 8
     i32.add
     local.tee $t0
-    i32.const 344 ;; &"select * from users where id = "
+    i32.const 355 ;; &"select * from users where id = "
     i32.store $heap
     local.get $t0
     i32.const 31
@@ -109,12 +109,12 @@
     i32.const 8
     i32.add
     local.tee $t1
-    i32.const 16 ;; &""
+    i32.const 352 ;; &""
     i32.store $heap
     local.get $t1
     i32.const 0
     i32.store $heap offset=4
-    i32.const 16 ;; &""
+    i32.const 16
     call $alloc
     local.tee $t1
     i32.const 1
@@ -161,7 +161,7 @@
     local.get $width
     i32.add
     local.tee $result.1
-    i32.const 16
+    i32.const 352 ;; &""
     local.set $t0
     if
       local.get $result.1

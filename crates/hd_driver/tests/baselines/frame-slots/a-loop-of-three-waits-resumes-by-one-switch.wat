@@ -233,7 +233,7 @@
                           call $rt:release_ref
     ;; 13 |         println("a")
                         end
-                        i32.const 700 ;; &"a"
+                        i32.const 712 ;; &"a"
                         i32.const 1
                         local.get $t2
                         i32.load $heap offset=20
@@ -263,7 +263,7 @@
                         call $rt:release_ref
     ;; 15 |         println("b")
                       end
-                      i32.const 701 ;; &"b"
+                      i32.const 713 ;; &"b"
                       i32.const 1
                       local.get $t2
                       i32.load $heap offset=20

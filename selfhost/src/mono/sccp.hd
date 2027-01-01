@@ -63,7 +63,9 @@ use pkg.tir.tag.{
     P_LT,
     P_MUL,
     P_NE,
+    P_NEG,
     P_NOT,
+    P_SELECT,
     READ,
     REF,
     SCOPE,
@@ -478,12 +480,27 @@ impl Values:
             let .Some(.Scalar(bits)) = self.word(b, x) else:
                 return .None
             if op == P_NOT:
-                return if b.ty[i] == u32(BOOL): .Some(.Scalar(if bits == 0: 1 else: 0)) else: .None
+                if b.ty[i] == u32(BOOL):
+                    return .Some(.Scalar(if bits == 0: 1 else: 0))
+                if !facts.arithmetic:
+                    return .None
+                p := primitive(b.ty[i])?
+                return .Some(.Scalar(arithmetic(P_NOT, p, 0, bits, facts.usize_bits)?))
+            if op == P_NEG:
+                if !facts.arithmetic:
+                    return .None
+                p := primitive(b.ty[i])?
+                return .Some(.Scalar(arithmetic(P_NEG, p, 0, bits, facts.usize_bits)?))
             if op != P_CONV:
                 return .None
             from := primitive(b.value_ty(x).unwrap_or(POISON))?
             to := primitive(b.ty[i])?
             return .Some(.Scalar(convert(from, to, bits, facts.usize_bits)?))
+        if op == P_SELECT && n == 3:
+            return match self.word(b, b.extra[at]):
+                .Some(.Scalar(bits)) =>
+                    self.word(b, b.extra[at + (if bits != 0: 1 else: 2)])
+                _ => .None
         if n != 2:
             return .None
         p := primitive(b.value_ty(b.extra[at]).unwrap_or(POISON))?
@@ -804,6 +821,7 @@ fn total_primitive(op: u32) -> bool:
         || op == P_LE
         || op == P_GT
         || op == P_GE
+        || op == P_SELECT
     )
 
 # Which arms the decisions seen so far rule out: the executable-edge half

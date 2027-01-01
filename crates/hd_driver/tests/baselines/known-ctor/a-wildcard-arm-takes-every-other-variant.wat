@@ -40,7 +40,7 @@
         call $unsigned_width
         local.tee $at
         local.tee $result.1
-        i32.const 16
+        i32.const 24 ;; &""
         local.set $result.0
         if
           local.get $result.1
@@ -100,7 +100,7 @@
     local.get $n
     i32.eqz
     if
-      i32.const 329 ;; &"hello"
+      i32.const 338 ;; &"hello"
       local.set $t0
       i32.const 5
       local.set $n
@@ -111,11 +111,11 @@
       if (result i32)
         i32.const 1
         local.set $t1
-        i32.const 334 ;; &"hi"
+        i32.const 343 ;; &"hi"
         local.set $t0
         i32.const 2
         local.set $t2
-        i32.const 336 ;; &"there"
+        i32.const 345 ;; &"there"
         local.set $t3
         i32.const 5
       else

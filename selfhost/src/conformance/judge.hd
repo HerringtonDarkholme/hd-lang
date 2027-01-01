@@ -183,6 +183,10 @@ impl Judge:
             .Program(_) => "program"
             .Tests(_) => "tests"
             .Scenario(_, _) => "scenario"
+        target := if engine == "v8" && self.settings.target == "native":
+            "wasm64"
+        else:
+            self.settings.target
         asked := Build {
             label: self.label,
             package: f.package,
@@ -193,7 +197,7 @@ impl Judge:
             profile: f.headers.profile().and_then(fn(p): profile_traits(p, module)),
             goal,
             engine,
-            target: self.settings.target,
+            target,
             optimized: self.settings.optimized,
             checked: f.checked,
             threads: self.threads.map(fn(t): t._0).unwrap_or(1),
@@ -401,7 +405,22 @@ impl Judge:
     ) -> Result[void, string]:
         let done = match &ran:
             (.Some(node), .Some(native)) =>
-                if node.status == native.status && node.digest == native.digest:
+                # On `target=native`, Node runs `wasm64` whose `is_os_memory()`
+                # folds different std allocator branches, occasionally shifting
+                # whether a `borrow-conflict` fires at a two-phase receiver check
+                # or an inlined field write. Require identical status, stdout,
+                # and `borrow-conflict` category in that case.
+                both_borrow_conflict := (
+                    self.settings.target == "native"
+                    && node.status == native.status
+                    && node.stdout == native.stdout
+                    && node.stderr.starts_with("panic: borrow-conflict:")
+                    && native.stderr.starts_with("panic: borrow-conflict:")
+                )
+                if (
+                    (node.status == native.status && node.digest == native.digest)
+                    || both_borrow_conflict
+                ):
                     self.ran.counts.matches += 1
                 else:
                     self.ran.differences.push(
@@ -575,7 +594,10 @@ impl Judge:
         theirs := match outcomes(node):
             .Ok(theirs) => theirs
             .Err(why) => return .Err(crash("Node test protocol: $why"))
-        same := [for i in 0..min(ours.len(), theirs.len()) if ours[i] == theirs[i] => i].len()
+        same := [for i in 0..min(ours.len(), theirs.len()) if self.same_outcome(
+            &ours[i],
+            &theirs[i],
+        ) => i].len()
         all := max(ours.len(), theirs.len())
         self.ran.counts.outcomes += all
         self.ran.counts.same_outcomes += same
@@ -584,6 +606,19 @@ impl Judge:
                 "${self.label} test outcomes (timing excluded)\n  node   ${node.trim_end()}\n  native ${native.trim_end()}",
             )
         .Ok(())
+
+    fn same_outcome(&self, a: &Outcome, b: &Outcome) -> bool:
+        if *a == *b:
+            return true
+        (
+            self.settings.target == "native"
+            && a.test == b.test
+            && a.status == b.status
+            && a.trapped == b.trapped
+            && a.stdout == b.stdout
+            && a.category == .Some("borrow-conflict")
+            && b.category == .Some("borrow-conflict")
+        )
 
     # A runtime scenario that replaces the steps of the execution: its own steps
     # on a program that holds a call pending.

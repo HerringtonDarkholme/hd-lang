@@ -26,49 +26,49 @@
   (import "fixture" "table0" (table $table0 13 funcref))
   (func $"nested[usize]" (param $x i32) (result i32)
     ;; 29 |     a(a(x))
-    i32.const 460 ;; &vtable[nested#1]
+    i32.const 468 ;; &vtable[nested#1]
     local.get $x
     i32.const 0
-    i32.const 460 ;; &vtable[nested#1]
+    i32.const 468 ;; &vtable[nested#1]
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32) (result i32)
     local.set $x
-    i32.const 460 ;; &vtable[nested#1]
+    i32.const 468 ;; &vtable[nested#1]
     call $rt:release_known
-    i32.const 460 ;; &vtable[nested#1]
+    i32.const 468 ;; &vtable[nested#1]
     local.get $x
     i32.const 0
-    i32.const 460 ;; &vtable[nested#1]
+    i32.const 468 ;; &vtable[nested#1]
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32) (result i32)
     local.set $x
     ;; 25 |     fn a[S](s: S) -> S:
-    i32.const 460 ;; &vtable[nested#1]
+    i32.const 468 ;; &vtable[nested#1]
     call $rt:release_known
     local.get $x
   )
   (func $countdown (param $n i32) (result i32) (local $t0 i32) (local $t1 i64)
     ;; 34 |     down(n, "x") + down(n, 1)
-    i32.const 472 ;; &vtable[countdown#1]
+    i32.const 480 ;; &vtable[countdown#1]
     local.get $n
-    i32.const 548 ;; &"x"
+    i32.const 556 ;; &"x"
     i32.const 1
     i32.const 0
-    i32.const 472 ;; &vtable[countdown#1]
+    i32.const 480 ;; &vtable[countdown#1]
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32)
     local.set $t0
-    i32.const 472 ;; &vtable[countdown#1]
+    i32.const 480 ;; &vtable[countdown#1]
     call $rt:release_known
-    i32.const 484 ;; &vtable[countdown#1]
+    i32.const 492 ;; &vtable[countdown#1]
     local.get $n
     i32.const 1
     i32.const 0
-    i32.const 484 ;; &vtable[countdown#1]
+    i32.const 492 ;; &vtable[countdown#1]
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32 i32) (result i32)
     local.set $n
-    i32.const 484 ;; &vtable[countdown#1]
+    i32.const 492 ;; &vtable[countdown#1]
     call $rt:release_known
     local.get $t0
     i64.extend_i32_s
@@ -169,7 +169,7 @@
     local.get $captured.1
     i32.store $heap offset=8
     local.get $s.1'2
-    i32.const 549 ;; &"s"
+    i32.const 557 ;; &"s"
     i32.const 1
     i32.const 0
     local.get $s.1'2
@@ -247,7 +247,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 550 ;; &"c"
+    i32.const 558 ;; &"c"
     i32.const 1
     call $generic
     local.set $s.1
@@ -262,7 +262,7 @@
     local.get $t1
     i32.store $heap offset=24
     ;; 65 |     let (t, k) = outer("o")
-    i32.const 551 ;; &"o"
+    i32.const 559 ;; &"o"
     i32.const 1
     call $"outer[string]"
     local.set $t1
@@ -572,7 +572,7 @@
     call $"impl StringBuilder.room_first"
     local.get $t32
     local.get $t15
-    i32.const 552 ;; &" "
+    i32.const 560 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t32
@@ -582,7 +582,7 @@
     call $"impl StringBuilder.room_signed"
     local.get $t32
     local.get $t20
-    i32.const 552 ;; &" "
+    i32.const 560 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t32
@@ -592,7 +592,7 @@
     call $"impl StringBuilder.room_text"
     local.get $t32
     local.get $s.1
-    i32.const 552 ;; &" "
+    i32.const 560 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t32
@@ -602,7 +602,7 @@
     call $"impl StringBuilder.room_text"
     local.get $t32
     local.get $t.1
-    i32.const 552 ;; &" "
+    i32.const 560 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t32
@@ -612,7 +612,7 @@
     call $"impl StringBuilder.room_signed"
     local.get $t32
     local.get $t24
-    i32.const 552 ;; &" "
+    i32.const 560 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t32
@@ -622,7 +622,7 @@
     call $"impl StringBuilder.room_unsigned"
     local.get $t32
     local.get $t26
-    i32.const 552 ;; &" "
+    i32.const 560 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t32
@@ -632,7 +632,7 @@
     call $"impl StringBuilder.room_signed"
     local.get $t32
     local.get $t28
-    i32.const 552 ;; &" "
+    i32.const 560 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t32
@@ -642,7 +642,7 @@
     call $"impl StringBuilder.room_signed"
     local.get $t32
     local.get $t30
-    i32.const 552 ;; &" "
+    i32.const 560 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t32
@@ -679,15 +679,15 @@
   )
   (func $bounded (result i32)
     ;; 49 |     total(Sq { side: 2 }, Sq { side: 3 })
-    i32.const 496 ;; &vtable[bounded#1]
+    i32.const 504 ;; &vtable[bounded#1]
     i32.const 2
     i32.const 3
     i32.const 0
-    i32.const 496 ;; &vtable[bounded#1]
+    i32.const 504 ;; &vtable[bounded#1]
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32 i32) (result i32)
     ;; 47 |     fn total[S < Area](a: S, b: S) -> i32:
-    i32.const 496 ;; &vtable[bounded#1]
+    i32.const 504 ;; &vtable[bounded#1]
     call $rt:release_known
   )
   (func $"Named.shout#1[Sq, string]" (param $env i32) (param $s.0 i32) (param $s.1 i32) (param $ctx i32) (result i32 i32 i32 i32)
@@ -716,17 +716,17 @@
         call $rt:panic'1
         unreachable
       end
-      i32.const 484 ;; &vtable[countdown#1]
+      i32.const 492 ;; &vtable[countdown#1]
       local.get $k
       i32.const 1
       i32.sub
       local.get $s
       i32.const 0
-      i32.const 484 ;; &vtable[countdown#1]
+      i32.const 492 ;; &vtable[countdown#1]
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32) (result i32)
       local.set $t0
-      i32.const 484 ;; &vtable[countdown#1]
+      i32.const 492 ;; &vtable[countdown#1]
       call $rt:release_known
       local.get $t0
       i32.const 2147483646
@@ -775,34 +775,34 @@
   )
   (func $"outer[string]" (param $x.0 i32) (param $x.1 i32) (result i32 i32 i32) (local $k i32) (local $b i32) (local $t.1 i32) (local $t.0 i32)
     ;; 20 |     let (t, k) = wrap(4, x)
-    i32.const 508 ;; &vtable[outer#1]
+    i32.const 516 ;; &vtable[outer#1]
     i32.const 4
     local.get $x.0
     local.get $x.1
     i32.const 0
-    i32.const 508 ;; &vtable[outer#1]
+    i32.const 516 ;; &vtable[outer#1]
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32 i32 i32)
     local.set $b
     local.set $t.1
     local.set $t.0
-    i32.const 508 ;; &vtable[outer#1]
+    i32.const 516 ;; &vtable[outer#1]
     call $rt:release_known
     local.get $b
     local.set $k
     ;; 21 |     let (_, b) = wrap(true, x)
-    i32.const 520 ;; &vtable[outer#1]
+    i32.const 528 ;; &vtable[outer#1]
     i32.const 1
     local.get $x.0
     local.get $x.1
     i32.const 0
-    i32.const 520 ;; &vtable[outer#1]
+    i32.const 528 ;; &vtable[outer#1]
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32 i32 i32)
     local.set $b
     drop
     local.set $x.1
-    i32.const 520 ;; &vtable[outer#1]
+    i32.const 528 ;; &vtable[outer#1]
     call $rt:release_known
     local.get $x.1
     call $rt:release_ref
@@ -833,18 +833,18 @@
         call $rt:panic'1
         unreachable
       end
-      i32.const 472 ;; &vtable[countdown#1]
+      i32.const 480 ;; &vtable[countdown#1]
       local.get $k
       i32.const 1
       i32.sub
       local.get $s.0
       local.get $s.1
       i32.const 0
-      i32.const 472 ;; &vtable[countdown#1]
+      i32.const 480 ;; &vtable[countdown#1]
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32)
       local.set $t0
-      i32.const 472 ;; &vtable[countdown#1]
+      i32.const 480 ;; &vtable[countdown#1]
       call $rt:release_known
       local.get $t0
       i32.const 2147483646
@@ -863,24 +863,24 @@
   )
   (func $"nested#1[usize, usize]" (param $env i32) (param $s i32) (param $ctx i32) (result i32)
     ;; 28 |         b(b(s))
-    i32.const 532 ;; &vtable[nested#2]
+    i32.const 540 ;; &vtable[nested#2]
     local.get $s
     i32.const 0
-    i32.const 532 ;; &vtable[nested#2]
+    i32.const 540 ;; &vtable[nested#2]
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32) (result i32)
     local.set $env
-    i32.const 532 ;; &vtable[nested#2]
+    i32.const 540 ;; &vtable[nested#2]
     call $rt:release_known
-    i32.const 532 ;; &vtable[nested#2]
+    i32.const 540 ;; &vtable[nested#2]
     local.get $env
     i32.const 0
-    i32.const 532 ;; &vtable[nested#2]
+    i32.const 540 ;; &vtable[nested#2]
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32) (result i32)
     local.set $env
     ;; 25 |     fn a[S](s: S) -> S:
-    i32.const 532 ;; &vtable[nested#2]
+    i32.const 540 ;; &vtable[nested#2]
     call $rt:release_known
     local.get $env
   )
@@ -888,15 +888,15 @@
     ;; 56 |         let (a, b) = twice(self.name())
     local.get $self
     drop
-    i32.const 553 ;; &"sq"
+    i32.const 561 ;; &"sq"
     i32.const 2
     local.set $self
     local.set $t0
-    i32.const 544 ;; &vtable[Named.shout#1]
+    i32.const 552 ;; &vtable[Named.shout#1]
     local.get $t0
     local.get $self
     i32.const 0
-    i32.const 544 ;; &vtable[Named.shout#1]
+    i32.const 552 ;; &vtable[Named.shout#1]
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32 i32) (result i32 i32 i32 i32)
     local.set $self
@@ -905,7 +905,7 @@
     local.set $a.0
     local.get $t0
     call $rt:release_ref
-    i32.const 544 ;; &vtable[Named.shout#1]
+    i32.const 552 ;; &vtable[Named.shout#1]
     call $rt:release_known
     ;; 57 |         a + b
     local.get $a.1
@@ -965,7 +965,7 @@
   )
   (func $"impl Named for Sq.name" (param $self i32) (result i32 i32)
     ;; 61 |         "sq"
-    i32.const 553 ;; &"sq"
+    i32.const 561 ;; &"sq"
     i32.const 2
   )
 )

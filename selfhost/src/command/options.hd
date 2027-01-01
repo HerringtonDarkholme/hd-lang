@@ -79,6 +79,27 @@ pub fn options(command: Command, list: List[string]) -> Result[Options, string] 
                 name := if runs: "run" else: "build"
                 return .Err("`hd $name` has no option `$word`")
             _ => rest.push(word)
+    engine := chosen(flags.engine)?
+    is_native_build := match command:
+        .Build =>
+            (
+                engine.engine.in_process()
+                && ((release && build_format == .Default) || build_format == .Native)
+            )
+        .Run => engine.engine.in_process()
+        .File => engine.engine.in_process()
+    if flags.target == .Some("native"):
+        if !engine.engine.in_process():
+            return .Err(
+                "`--target native` needs the native engine; add `--engine native`, or pass `--target wasm32` or `--target wasm64`",
+            )
+        if command == .Build && build_format == .Wasm:
+            return .Err("`--format wasm` needs a Wasm target (`wasm32` or `wasm64`), not `native`")
+        if command == .Build && !is_native_build:
+            return .Err(
+                "`--target native` writes a native artifact; pass `--release` or `--format native`, or pass `--target wasm32` or `--target wasm64` for portable `.wasm`",
+            )
+    default := if is_native_build: "native" else: "wasm32"
     .Ok(
         Options {
             words: rest,
@@ -88,8 +109,13 @@ pub fn options(command: Command, list: List[string]) -> Result[Options, string] 
             durable,
             json: flags.json,
             packages: flags.packages,
-            engine: chosen(flags.engine)?,
-            builds: Builds { target: flags.target, jobs: flags.jobs },
+            engine,
+            builds: Builds {
+                target: flags.target,
+                jobs: flags.jobs,
+                default,
+                named_engine: engine.named,
+            },
             caps: flags.caps,
             time_limit: flags.time_limit,
             profile: flags.profile,

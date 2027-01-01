@@ -9,12 +9,13 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 
+use hd_base::SliceSort as _;
 #[cfg(feature = "compiler")]
 use sha2::{Digest as _, Sha256};
 
 #[cfg(feature = "compiler")]
 use crate::CodeStore;
-use crate::compile::meta::{Extern, Meta};
+use crate::compile::meta::{Extern, Import, Meta};
 use crate::compile::program::Program;
 #[cfg(feature = "compiler")]
 use crate::compile::units::Units;
@@ -23,7 +24,9 @@ use crate::compile::{self, Code, Compiled};
 use crate::compile::{FRAMED, INLINED, NO_LOC, SITE_WORDS};
 use crate::layout::{Layout, is_beside};
 use crate::os::{Map, page_size};
-use crate::types::{ExportType, ExternType, ImportType};
+use crate::rodata::Rodata;
+use crate::types::{ExportType, ExternType, FuncType, GlobalType, ImportType, TableType, Val};
+use crate::vmctx::VmCtxLayout;
 use crate::{Engine, Error, Result};
 
 /// A compiled module.
@@ -44,21 +47,102 @@ pub(crate) struct Inner {
     /// The tables that say what code is where, as an image has them.
     numbers: Bytes,
     /// Where each table starts in those, in words, and where the last ends.
-    tables: [usize; 7],
+    tables: [usize; 8],
     /// How often each part of the code ran, if it records that.
     records: Option<Map>,
+    /// Compact `VmCtx` layout when this module uses native OS pointers instead
+    /// of Wasm linear memory (`None` for linear-memory Wasm modules).
+    pub vmctx_layout: Option<VmCtxLayout>,
+    /// Immutable `.rodata` bytes and load-time 64-bit pointer fixups.
+    pub rodata: Rodata,
+    /// Byte offset where writable static slots begin inside `.rodata`, or 0 if
+    /// all `.rodata` pages are read-only.
+    pub rodata_rw_offset: usize,
+    /// Initial values for defined globals in a native-pointer module.
+    pub native_globals: Box<[Val]>,
+}
+
+fn native_parts(
+    meta: &Meta,
+    end: i64,
+    rest: &[u8],
+) -> Result<(Option<VmCtxLayout>, Rodata, usize)> {
+    if !meta.native_mem {
+        return Ok((None, Rodata::default(), 0));
+    }
+    let (globals, tables) = (meta.globals.len(), meta.tables.len());
+    let functions = meta.imported_funcs as usize;
+    let vmctx_layout = if is_beside(end) {
+        VmCtxLayout::beside(usize::try_from(end)?, globals, tables, functions)
+    } else {
+        let typed = meta.typed.map(|count| count as usize);
+        VmCtxLayout::new(globals, tables, functions, typed)
+    }
+    .ok_or_else(|| Error::msg("native module VmCtx layout overflow"))?;
+    let bytes = Program::of(rest)?
+        .part(crate::compile::program::BYTES)?
+        .into();
+    let rodata = Rodata {
+        bytes,
+        fixups: meta.rodata_fixups.clone(),
+    };
+    Ok((Some(vmctx_layout), rodata, meta.rodata_rw_offset))
+}
+
+/// Export target in a [`NativeModuleSpec`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeExport {
+    /// Index in [`NativeModuleSpec::known`] (imports first, then defined).
+    Func(u32),
+    Table(u32),
+    Global(u32),
+}
+
+/// Pre-linked native-pointer module specification (no Wasm linear memory, no
+/// `BELOW = 2 GiB` guard reservation).
+#[derive(Clone, Debug, Default)]
+pub struct NativeModuleSpec {
+    /// Machine code bytes (executable text plus any inline constants).
+    pub image: Vec<u8>,
+    /// Byte length of executable code inside `image` (`<= image.len()`).
+    pub text: u32,
+    /// Byte offset of each function in `image` (imports first, then defined).
+    pub funcs: Vec<u32>,
+    /// Byte offset of each host-callable entry stub (one per defined function
+    /// in `known`).
+    pub entries: Vec<u32>,
+    /// `(pc_offset, trap_code)` entries for PC-indexed hardware trap decoding
+    /// (`ud2` on x86-64). Sorted by `pc_offset` on load.
+    pub traps: Box<[(u32, u8)]>,
+    /// Immutable `.rodata` bytes and load-time 64-bit pointer fixups.
+    pub rodata: Rodata,
+    /// Host-visible function signatures `(func_idx, FuncType)`: imported
+    /// functions `0..imported_funcs` first, then host-callable defined ones.
+    pub known: Vec<(u32, FuncType)>,
+    /// Module imports `(module_name, field_name, extern_type)` in order.
+    pub imports: Vec<(String, String, ExternType)>,
+    /// Defined tables (in addition to imported tables).
+    pub tables: Vec<TableType>,
+    /// Defined globals `(ty, initial_value)` (in addition to imported globals).
+    pub globals: Vec<(GlobalType, Val)>,
+    /// Named exports.
+    pub exports: Vec<(String, NativeExport)>,
+    /// Optional start function (index in `known`).
+    pub start: Option<u32>,
 }
 
 /// The tables of a module: where each function's code is, that of each entry,
-/// what has a cold part, the locations, what is in place of a call, and
-/// the frames. They stay in the image's mapping, as Wasmtime's and Go's
-/// `pclntab` do, so a run that never stops reads no page of them.
+/// what has a cold part, the locations, what is in place of a call, the frames,
+/// and the PC-indexed trap table. They stay in the image's mapping, as
+/// Wasmtime's and Go's `pclntab` do, so a run that never stops reads no page
+/// of them.
 const FUNCS: usize = 0;
 const ENTRIES: usize = 1;
 const COLDS: usize = 2;
 const LOCS: usize = 3;
 const SITES: usize = 4;
 const FRAMES: usize = 5;
+const TRAPS: usize = 6;
 
 /// A row of a table: numbers of four bytes, of which the first is a place in
 /// the code, or a location.
@@ -77,7 +161,7 @@ fn last_at<const N: usize>(rows: &[Row<N>], place: u32) -> Option<[u32; N]> {
 }
 
 /// Where tables of so many rows start, in words, and where the last ends.
-fn table_starts([funcs, entries, colds, locs, sites, frames]: [usize; 6]) -> [usize; 7] {
+fn table_starts([funcs, entries, colds, locs, sites, frames, traps]: [usize; 7]) -> [usize; 8] {
     let words = [
         funcs,
         entries,
@@ -85,8 +169,9 @@ fn table_starts([funcs, entries, colds, locs, sites, frames]: [usize; 6]) -> [us
         2 * locs,
         SITE_WORDS * sites,
         2 * frames,
+        2 * traps,
     ];
-    let mut out = [0; 7];
+    let mut out = [0; 8];
     for (k, words) in words.into_iter().enumerate() {
         out[k + 1] = out[k] + words;
     }
@@ -177,12 +262,13 @@ struct Header {
     image: u64,
     text: u64,
     frames: u64,
+    traps: u64,
 }
 
-const HEADER: usize = 13 * 8;
+const HEADER: usize = 14 * 8;
 
 impl Header {
-    fn words(&self) -> [u64; 13] {
+    fn words(&self) -> [u64; 14] {
         [
             self.magic,
             self.compatibility,
@@ -197,6 +283,7 @@ impl Header {
             self.image,
             self.text,
             self.frames,
+            self.traps,
         ]
     }
 
@@ -220,6 +307,7 @@ impl Header {
             image: word(10)?,
             text: word(11)?,
             frames: word(12)?,
+            traps: word(13)?,
         })
     }
 
@@ -232,7 +320,8 @@ impl Header {
             .checked_add(self.colds.checked_mul(2)?)?
             .checked_add(self.locs.checked_mul(2)?)?
             .checked_add(self.sites.checked_mul(SITE_WORDS as u64)?)?
-            .checked_add(self.frames.checked_mul(2)?)?;
+            .checked_add(self.frames.checked_mul(2)?)?
+            .checked_add(self.traps.checked_mul(2)?)?;
         let rest = usize::try_from(numbers.checked_mul(4)?)
             .ok()?
             .checked_add(HEADER)?;
@@ -311,8 +400,10 @@ impl Module {
                     locs,
                     sites,
                     frames,
+                    mut traps,
                 },
         } = made;
+        traps.sort_stable_by_key(|&(offset, _)| offset);
         let map = Map::from_bytes(&image)?;
         let tables = table_starts([
             funcs.len(),
@@ -321,16 +412,19 @@ impl Module {
             locs.len(),
             sites.len(),
             frames.len(),
+            traps.len(),
         ]);
-        let mut numbers = Vec::with_capacity(tables[6] * 4);
+        let mut numbers = Vec::with_capacity(tables[7] * 4);
         numbers.extend(
             (funcs.iter().chain(&entries).copied())
                 .chain(colds.iter().flat_map(|cold| [cold.offset, cold.func]))
                 .chain(locs.iter().flat_map(|loc| [loc.offset, loc.wasm]))
                 .chain(sites.iter().flat_map(|site| site.words()))
                 .chain(frames.iter().flat_map(|f| [f.offset, f.size]))
+                .chain(traps.iter().flat_map(|&(off, code)| [off, u32::from(code)]))
                 .flat_map(u32::to_le_bytes),
         );
+        let (vmctx_layout, rodata, rodata_rw_offset) = native_parts(&meta, layout.end, &rest)?;
         let inner = Inner {
             engine: engine.clone(),
             meta,
@@ -342,12 +436,199 @@ impl Module {
             numbers: Bytes::Own(numbers.into()),
             tables,
             records: None,
+            vmctx_layout,
+            rodata,
+            rodata_rw_offset,
+            native_globals: Box::default(),
         };
         Module::register(inner)
     }
 }
 
 impl Module {
+    /// Constructs a native-pointer module from pre-linked machine code,
+    /// function/entry offsets, sorted PC-indexed traps, and immutable `.rodata`
+    /// with 64-bit load-time pointer fixups.
+    ///
+    /// Instantiating this module allocates a compact [`crate::VmCtx`] and a
+    /// read-only `.rodata` mapping — never a linear-memory `Heap` or `BELOW`
+    /// guard reservation.
+    ///
+    /// # Safety
+    /// `spec.image` must contain valid executable machine code for the host
+    /// architecture matching the declared signatures and calling convention.
+    pub unsafe fn from_native(engine: &Engine, mut spec: NativeModuleSpec) -> Result<Module> {
+        let text = spec.text as usize;
+        if text > spec.image.len() {
+            return Err(Error::msg("native module text exceeds image length"));
+        }
+        if spec.funcs.iter().any(|&off| off as usize > text)
+            || spec.entries.iter().any(|&off| off as usize > text)
+        {
+            return Err(Error::msg("native module code offset exceeds text length"));
+        }
+        let mut meta = Meta {
+            functions: u32::try_from(spec.funcs.len())?,
+            ..Meta::default()
+        };
+        let mut imported_funcs = 0u32;
+        let mut imported_tables = 0u32;
+        let mut imported_globals = 0u32;
+        for (module, name, ty) in spec.imports {
+            let place = match ty {
+                ExternType::Func(_) => {
+                    let idx = imported_funcs;
+                    imported_funcs += 1;
+                    Extern::Func(idx)
+                }
+                ExternType::Table(table_ty) => {
+                    let idx = imported_tables;
+                    imported_tables += 1;
+                    meta.tables.push(table_ty);
+                    Extern::Table(idx)
+                }
+                ExternType::Global(global_ty) => {
+                    let idx = imported_globals;
+                    imported_globals += 1;
+                    meta.globals.push(global_ty);
+                    Extern::Global(idx)
+                }
+                ExternType::Memory(_) => {
+                    return Err(Error::msg(
+                        "native-pointer module cannot import a Wasm linear memory",
+                    ));
+                }
+            };
+            meta.imports.push(Import {
+                module,
+                name,
+                ty: place,
+            });
+        }
+        meta.imported_funcs = imported_funcs;
+        meta.imported_tables = imported_tables;
+        meta.imported_globals = imported_globals;
+        meta.known = spec.known;
+        if meta.known.len() < imported_funcs as usize {
+            return Err(Error::msg(
+                "native module `known` table is shorter than imported_funcs",
+            ));
+        }
+        let defined_known = meta.known.len() - imported_funcs as usize;
+        if spec.entries.len() != defined_known {
+            return Err(Error::msg(
+                "native module `entries` length does not match defined `known` functions",
+            ));
+        }
+        for &(func, _) in &meta.known {
+            if func >= meta.functions {
+                return Err(Error::msg("native module `known` function out of range"));
+            }
+        }
+        meta.tables.extend(spec.tables);
+        let mut native_globals = Vec::with_capacity(spec.globals.len());
+        for (ty, init) in spec.globals {
+            if init.ty() != *ty.content() {
+                return Err(Error::msg(
+                    "native module global initial value has mismatched type",
+                ));
+            }
+            meta.globals.push(ty);
+            native_globals.push(init);
+        }
+        for (name, export) in spec.exports {
+            let place = match export {
+                NativeExport::Func(known) => {
+                    if known as usize >= meta.known.len() {
+                        return Err(Error::msg("native export function index out of range"));
+                    }
+                    Extern::Func(known)
+                }
+                NativeExport::Table(t) => {
+                    if t as usize >= meta.tables.len() {
+                        return Err(Error::msg("native export table index out of range"));
+                    }
+                    Extern::Table(t)
+                }
+                NativeExport::Global(g) => {
+                    if g as usize >= meta.globals.len() {
+                        return Err(Error::msg("native export global index out of range"));
+                    }
+                    Extern::Global(g)
+                }
+            };
+            meta.exports.push((name, place));
+        }
+        if let Some(start) = spec.start
+            && start as usize >= meta.known.len()
+        {
+            return Err(Error::msg("native module start function out of range"));
+        }
+        meta.start = spec.start;
+
+        let vmctx_layout = VmCtxLayout::new(
+            meta.globals.len(),
+            meta.tables.len(),
+            meta.imported_funcs as usize,
+            None,
+        )
+        .ok_or_else(|| Error::msg("native module VmCtx layout overflow"))?;
+
+        spec.traps.sort_stable_by_key(|&(offset, _)| offset);
+        let map = Map::from_bytes(&spec.image)?;
+        let tables = table_starts([
+            spec.funcs.len(),
+            spec.entries.len(),
+            0,
+            0,
+            0,
+            0,
+            spec.traps.len(),
+        ]);
+        let mut numbers = Vec::with_capacity(tables[7] * 4);
+        numbers.extend(
+            spec.funcs
+                .iter()
+                .chain(&spec.entries)
+                .copied()
+                .chain(
+                    spec.traps
+                        .iter()
+                        .flat_map(|&(off, code)| [off, u32::from(code)]),
+                )
+                .flat_map(u32::to_le_bytes),
+        );
+        let inner = Inner {
+            engine: engine.clone(),
+            meta,
+            layout: Layout::default(),
+            rest: Bytes::Own(Box::default()),
+            map,
+            code: 0..text,
+            end: spec.image.len(),
+            numbers: Bytes::Own(numbers.into()),
+            tables,
+            records: None,
+            vmctx_layout: Some(vmctx_layout),
+            rodata: spec.rodata,
+            rodata_rw_offset: 0,
+            native_globals: native_globals.into_boxed_slice(),
+        };
+        Module::register(inner)
+    }
+
+    /// Returns the compact [`VmCtxLayout`] if this is a native-pointer module.
+    #[must_use]
+    pub fn vmctx_layout(&self) -> Option<&VmCtxLayout> {
+        self.0.vmctx_layout.as_ref()
+    }
+
+    /// Whether this module uses direct 64-bit native OS pointers rather than
+    /// Wasm linear memory.
+    #[must_use]
+    pub fn is_native_mem(&self) -> bool {
+        self.0.vmctx_layout.is_some()
+    }
     /// Makes the code run and known.
     fn register(mut inner: Inner) -> Result<Module> {
         if let Some(dir) = &inner.engine.0.config.records {
@@ -372,6 +653,11 @@ impl Module {
     #[cfg(feature = "compiler")]
     pub fn serialize(&self) -> Result<Vec<u8>> {
         let inner = &*self.0;
+        if inner.vmctx_layout.is_some() && inner.rest().is_empty() {
+            return Err(Error::msg(
+                "synthetic native-pointer module serialization is not supported",
+            ));
+        }
         let count = |n: usize| n as u64;
         let header = Header {
             magic: MAGIC,
@@ -387,6 +673,7 @@ impl Module {
             image: count(inner.end - inner.code.start),
             text: count(inner.code.len()),
             frames: count(inner.rows::<2>(FRAMES).len()),
+            traps: count(inner.traps().len()),
         };
         let starts = header
             .places()
@@ -486,6 +773,7 @@ impl Module {
                 header.locs,
                 header.sites,
                 header.frames,
+                header.traps,
             ]
             .map(|rows| rows as usize),
         );
@@ -499,6 +787,8 @@ impl Module {
         let rest = rest..rest + header.rest as usize;
         let meta = Meta::read(Program::of(&bytes[rest.clone()])?)?;
         let layout = Layout::new(&meta, places, part_end).ok_or_else(|| refuse("cut"))?;
+        let (vmctx_layout, rodata, rodata_rw_offset) =
+            native_parts(&meta, part_end, &bytes[rest.clone()])?;
         let inner = Inner {
             engine: engine.clone(),
             meta,
@@ -510,6 +800,10 @@ impl Module {
             numbers: Bytes::Mapped(numbers),
             tables,
             records: None,
+            vmctx_layout,
+            rodata,
+            rodata_rw_offset,
+            native_globals: Box::default(),
         };
         Module::register(inner)
     }
@@ -623,9 +917,42 @@ impl Inner {
         self.rows(COLDS)
     }
 
+    /// Sorted `(pc_offset, trap_code)` rows for PC-indexed hardware trap
+    /// decoding (`ud2` on x86-64).
+    pub fn traps(&self) -> &[Row<2>] {
+        self.rows(TRAPS)
+    }
+
+    /// Base address of executable machine code for this module.
+    pub fn code_base(&self) -> usize {
+        self.address(0) as usize
+    }
+
+    /// Byte length of executable machine code for this module.
+    pub fn code_len(&self) -> usize {
+        self.code.len()
+    }
+
+    /// Decodes a PC-indexed hardware trap at `pc` in O(log traps).
+    pub fn trap_at(&self, pc: usize) -> Option<u64> {
+        let offset = u32::try_from(pc.checked_sub(self.code_base())?).ok()?;
+        crate::trap::lookup_trap_rows(self.traps(), offset)
+    }
+
     /// The code of a function, or of an import's way to the host.
     pub fn function(&self, func: u32) -> *const u8 {
         self.address(u32::from_le_bytes(self.funcs()[func as usize]) as usize)
+    }
+
+    /// Bounds-checked live 64-bit code address of function `func` (for `.rodata`
+    /// load-time fixups).
+    pub fn function_addr(&self, func: u32) -> Result<u64> {
+        let slot = self.funcs().get(func as usize).ok_or_else(|| {
+            Error::msg(format!(
+                "rodata fixup references out-of-range function {func}"
+            ))
+        })?;
+        Ok(self.address(u32::from_le_bytes(*slot) as usize) as u64)
     }
 
     /// The code by which the host calls the function at the place `known`, no
@@ -697,5 +1024,54 @@ impl Drop for Inner {
             .write()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&end);
+    }
+}
+
+#[cfg(all(test, feature = "compiler"))]
+mod tests {
+    use super::*;
+    use crate::Trap;
+
+    #[test]
+    fn trap_table_persists_across_hdengin8_serialize_roundtrip() -> Result<()> {
+        let engine = Engine::default();
+        let wasm = [
+            0x00, 0x61, 0x73, 0x6d, // \0asm
+            0x01, 0x00, 0x00, 0x00, // version 1
+            0x01, 0x04, 0x01, 0x60, 0x00, 0x00, // type () -> ()
+            0x03, 0x02, 0x01, 0x00, // func 0: type 0
+            0x07, 0x05, 0x01, 0x01, b'f', 0x00, 0x00, // export "f"
+            0x0a, 0x04, 0x01, 0x02, 0x00, 0x0b, // code: end
+        ];
+        let mut compiled = compile::compile(&wasm, engine.0.config.options, None)?;
+        // Attach an unsorted trap table; `of_code` must sort and persist it.
+        compiled.code.traps = Box::from([
+            (12, Trap::NullReference as u8),
+            (4, Trap::IntegerDivisionByZero as u8),
+            (8, Trap::IntegerOverflow as u8),
+        ]);
+        let module = Module::of_code(&engine, compiled)?;
+        let bytes = module.serialize()?;
+        assert_eq!(&bytes[0..8], b"hdengin8");
+
+        // SAFETY: `bytes` was just produced by `Module::serialize` for `engine`.
+        let loaded = unsafe { Module::deserialize(&engine, &bytes)? };
+        let base = loaded.0.code_base();
+        assert_eq!(loaded.0.traps().len(), 3);
+        assert_eq!(
+            loaded.0.trap_at(base + 4),
+            Some(Trap::IntegerDivisionByZero as u64)
+        );
+        assert_eq!(
+            loaded.0.trap_at(base + 8),
+            Some(Trap::IntegerOverflow as u64)
+        );
+        assert_eq!(
+            loaded.0.trap_at(base + 12),
+            Some(Trap::NullReference as u64)
+        );
+        assert_eq!(loaded.0.trap_at(base + 6), None);
+        assert_eq!(loaded.0.trap_at(base.wrapping_sub(4)), None);
+        Ok(())
     }
 }

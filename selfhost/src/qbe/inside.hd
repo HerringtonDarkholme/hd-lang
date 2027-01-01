@@ -69,18 +69,31 @@ fn sets(f: &Func) -> Sets:
     s
 
 ## The references of `f` whose addresses are asked for, and that a sum inside the heap
-## reaches.
-pub fn places(f: &Func) -> Places:
+## reaches. On 64-bit (`wide`), references are already 64-bit so 32-bit promotion is
+## skipped and only `far` distances for `.RefOf`/`.Offset` are tracked.
+pub fn places(f: &Func, wide: bool = false) -> Places:
     let mut out = Places {
         values: List::filled(f.op.len(), false),
         vars: List::filled(f.vars.len(), NO_VALUE),
         alone: List::filled(f.vars.len(), false),
-        read: List::filled(f.op.len(), false),
+        read: List::filled(f.op.len(), wide),
         kept: List::filled(f.vars.len(), false),
         far: List::filled(f.op.len(), false),
         count: 0,
         steps: 0,
     }
+    if wide:
+        let mut i = f.op.len()
+        while i > 0:
+            i -= 1
+            let (from, _) = f.operands(i)
+            match f.op[i]:
+                .RefOf => out.far[usize(f.args[from])] = true
+                .Offset =>
+                    at := usize(f.args[from])
+                    out.far[at] = out.far[at] || out.far[i]
+                _ => pass
+        return out
     if f.known.iter().any(fn(k): *k & INSIDE != 0):
         addresses(f, &mut out)
     reads(f, &mut out)
@@ -418,3 +431,18 @@ tests:
         let (few, many) = (steps(100), steps(400))
         assert_equal(steps(700) - many, many - few)
         assert(many <= 8 * 400, "$many steps")
+
+    it("skips 32-bit promotion on 64-bit while keeping RefOf distance tracking"):
+        let mut f = Func { params: [.I64], results: [.I64] }
+        _ := f.block()
+        base := f.add(.Param, .Some(.I64), &[])
+        heap := f.add(.Heap, .Some(.Ptr), &[])
+        at := f.add(.Offset, .Some(.Ptr), &[heap, base])
+        ref_ := f.add(.RefOf, .Some(.I64), &[at])
+        _ := f.add(.Return, .None, &[ref_])
+        assert_equal(f.verify(), .None)
+        p := places(&f, true)
+        assert_equal(p.count, 0)
+        assert(!p.values.contains(&true))
+        assert(p.read.all(fn(r): *r))
+        assert(p.far[usize(at)] && p.far[usize(heap)])

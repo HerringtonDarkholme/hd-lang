@@ -48,7 +48,7 @@ pub struct Wanted:
     pub label: string
     ## Whether the module has the lines of its panics, as one that a host runs does.
     pub positions: bool
-    pub wasm64: bool
+    pub wasm_target: string
 
 ## What a build did, by name.
 @derive(Serialize)
@@ -75,7 +75,7 @@ pub fn built(driver: &dyn Driver, of: Wanted) -> Result[(u32, List[string], u32,
     goal := match of.goal:
         .Check => Goal.Check
         _ => Goal.Program
-    let mut on = Drive { wasm64: of.wasm64 }
+    let mut on = Drive { wasm_target: of.wasm_target }
     let mut req = request(driver, &goal, &build, &program, &mut on)?
     # What it takes from the store is as it was.
     req.flags -= req.flags & F_VERIFY_HITS

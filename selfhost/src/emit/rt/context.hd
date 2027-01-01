@@ -7,7 +7,7 @@
 ## Cost: a scan is linear in the context's entries, which are the keys of a
 ## row; an adapter is one pass over them, each looked up in a balanced tree
 ## of the keys it supplies.
-use pkg.emit.code.{EMPTY_STRING, I32, I64}
+use pkg.emit.code.{I32, I64}
 use pkg.emit.layout.Leaf
 use pkg.emit.rt.count.count
 use pkg.emit.rt.program.{LIST_ELEMS, LIST_LEN, Program}
@@ -54,11 +54,11 @@ fn advance(b: &mut Rt, p: &Program, at: u32) -> void:
     b.set(at, b.past(b.get(at), entry_bytes(p)))
 
 ## The vtable that `path`, a supertrait's, leads to from the one `table`: the
-## parent's reference is a 4-byte word at each step's offset.
+## parent's reference is an address word at each step's offset.
 fn widened(b: &mut Rt, table: u32, path: &List[u32]) -> u32:
     let at = table
     for off in path:
-        at = b.widen(b.load(.I32, at, *off))
+        at = b.load(b.reference(), at, *off)
     at
 
 ## One count more on a provider's data, which may be null.
@@ -136,7 +136,7 @@ enum Task:
 ## lie in the new buffer past its length, where no drop or trace looks. The
 ## code is linear in the keys and their paths.
 pub fn row_adapter(p: &Program, row: &RowAdapter) -> Unit:
-    let mut b = p.build("rt:row_adapter", row.params.clone(), row.results.clone())
+    let mut b = p.build_to("rt:row_adapter", row.params.clone(), row.results.clone(), row.room)
     word := b.reference()
     incoming := b.param(row.params.len() - 1)
     wanted := u32(row.entries.len())
@@ -224,8 +224,10 @@ pub fn row_adapter(p: &Program, row: &RowAdapter) -> Unit:
     args.extend([for k in 1..row.params.len() - 1 => b.param(k)])
     args.push(out)
     results := match &row.code:
-        .Some(code) => b.call(.Inst(code), &args, &types(&row.results))
-        .None => b.call_at(b.load(.I32, inner, 0), &args, &types(&row.results))
+        .Some(code) => b.call_to(.Inst(code), &args, &types(&row.results), row.room)
+        .None =>
+            to := b.load(.I32, inner, 0)
+            b.call_at_to(to, &args, &types(&row.results), row.room)
     given := b.hold(results, row.room)
     b.run(.ReleaseRef, &[out])
     b.give(&given)
@@ -407,5 +409,5 @@ pub fn step_foreign(p: &Program) -> Unit:
     advance(&mut b, p, at)
     b.jump(again)
     b.place(none)
-    b.give(&[b.size(u64(EMPTY_STRING)), b.size(0)])
+    b.give(&b.string_(&""))
     b.finish()

@@ -49,7 +49,7 @@
     local.tee $t0
     global.set $stack
     local.get $t0
-    i32.const 452 ;; &bytes[68]
+    i32.const 460 ;; &bytes[68]
     i32.const 68
     memory.copy $heap $heap
     ;; 36 |     println("${outer(Outer { inner: i, v: +100 })}")

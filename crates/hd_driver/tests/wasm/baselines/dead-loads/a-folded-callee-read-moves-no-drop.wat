@@ -59,23 +59,23 @@
   )
   (func $init.init
     ;; 14 | T := Table { f: fn(x: usize) -> usize: x + 1, keep: Arc::new(7) }
-    i32.const 24 ;; &T
+    i32.const 36 ;; &T
     i32.const 7
     call $"impl[T] Arc[T].new[i32]"
-    i32.const 24 ;; &T
-    i32.const 848 ;; &vtable[init.init#1]
+    i32.const 36 ;; &T
+    i32.const 860 ;; &vtable[init.init#1]
     i32.store $heap
     i32.store $heap offset=4
   )
   (func $through_local (result i32)
     ;; 18 |     w := Arc::downgrade(&T.keep)
-    i32.const 28
+    i32.const 40
     call $"impl[T] Arc[T].downgrade[i32]"
     ;; 20 |     _ := w
     call $rt:release_spilled
     ;; 21 |     n + Arc::weak_count(&T.keep)
     i32.const 2
-    i32.const 28
+    i32.const 40
     call $"impl[T] Arc[T].weak_count[i32]"
     i32.add
   )

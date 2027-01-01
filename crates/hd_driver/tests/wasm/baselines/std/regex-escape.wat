@@ -333,7 +333,7 @@
         call $is_meta_character
         if
           local.get $t1
-          i32.const 598 ;; &"\\"
+          i32.const 607 ;; &"\\"
           i32.const 1
           call $"impl StringBuilder.push"
         end

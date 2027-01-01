@@ -22,14 +22,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16 ;; &""
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16 ;; &""
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
@@ -37,7 +37,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -46,7 +46,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 716 ;; &"kept"
+    i32.const 724 ;; &"kept"
     i32.const 4
     local.set $t1
     local.set $t2
@@ -82,7 +82,7 @@
     ;; 27 |     let mut sink = Sink { text: "" }
     call $rt:release_known
     local.get $t0
-    i32.const 16 ;; &""
+    i32.const 16
     i32.add
     global.set $stack
   )
@@ -674,7 +674,7 @@
             local.get $frame
             local.get $frame
             i32.load $heap offset=12
-            i32.const 24
+            i32.const 24 ;; &""
             i32.or
             i32.store $heap offset=12
           end
@@ -765,14 +765,14 @@
       i32.add
       local.tee $t0
     ;; 18 |     let mut sink = Sink { text: "" }
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.store $heap
       local.get $t0
       i32.const 0
       i32.store $heap offset=4
     ;; 19 |     sink() = "helper"
       local.get $t0
-      i32.const 720 ;; &"helper"
+      i32.const 728 ;; &"helper"
       i32.const 6
       local.set $t6
       local.set $t7

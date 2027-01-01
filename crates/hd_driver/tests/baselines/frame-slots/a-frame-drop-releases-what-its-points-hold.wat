@@ -656,7 +656,7 @@
           call $rt:release_ref
         end
       end
-      i32.const 516 ;; &"x"
+      i32.const 529 ;; &"x"
       local.set $t7
       i32.const 1
       local.set $t8
@@ -859,7 +859,7 @@
     local.get $n
     i32.add
     local.tee $result.1
-    i32.const 16
+    i32.const 528 ;; &""
     local.set $t0
     if
       local.get $result.1

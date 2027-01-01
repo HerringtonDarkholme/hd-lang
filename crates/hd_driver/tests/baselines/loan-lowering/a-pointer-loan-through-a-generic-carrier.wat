@@ -49,7 +49,7 @@
       end
       local.get $alias
       local.set $change
-      i32.const 710 ;; &"alias"
+      i32.const 719 ;; &"alias"
       local.set $value.0'1
       i32.const 5
       local.set $value.1
@@ -138,7 +138,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 715 ;; &"held"
+    i32.const 724 ;; &"held"
     i32.const 4
     call $"push_in_room[string]"
     local.get $t0
@@ -215,7 +215,7 @@
     end
     local.get $p
     local.set $self
-    i32.const 719 ;; &"after"
+    i32.const 728 ;; &"after"
     local.set $value.0'2
     i32.const 5
     local.set $value.1
@@ -452,7 +452,7 @@
       i32.mul
       i32.add
       local.tee $t0
-      i32.const 652 ;; &"alias"
+      i32.const 661 ;; &"alias"
       i32.store $heap
       local.get $t0
       i32.const 5
@@ -479,7 +479,7 @@
     i32.const 8
     i32.add
     local.tee $size
-    i32.const 657 ;; &"held"
+    i32.const 666 ;; &"held"
     i32.store $heap
     local.get $size
     i32.const 4
@@ -571,7 +571,7 @@
     i32.mul
     i32.add
     local.tee $t0
-    i32.const 661 ;; &"after"
+    i32.const 670 ;; &"after"
     i32.store $heap
     local.get $t0
     i32.const 5

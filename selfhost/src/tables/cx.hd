@@ -379,7 +379,11 @@ impl Cx:
             self.table_families[idx].push(family)
         for s in 0..table.slots.len():
             self.note_slot(family, u32(s), &table.slots[s])
-        drive_base := u32(table.slots.len() + table.parents.len())
+        wide := self.build.settings.wasm64
+        drive_base := if wide && !table.parents.is_empty():
+            u32(((table.slots.len() + 1) & ~1) + 2 * table.parents.len())
+        else:
+            u32(table.slots.len() + table.parents.len())
         for d in 0..table.drives.len():
             self.note_slot(family, drive_base + u32(d), &table.drives[d])
 

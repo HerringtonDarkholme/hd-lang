@@ -130,7 +130,7 @@
       call $free_room
     end
     ;; 14 |     println("{sum}")
-    i32.const 544 ;; &"{sum}"
+    i32.const 552 ;; &"{sum}"
     i32.const 5
     local.get $provider0
     local.get $provider0.vtable

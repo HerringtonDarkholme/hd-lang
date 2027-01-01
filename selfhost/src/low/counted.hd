@@ -76,10 +76,15 @@ pub fn address[C < Counts](c: &mut C, v: u32, known: bool, retain: bool) -> void
     if known:
         in_header(c, v, retain, after)
     else:
-        # A count is of an address in the heap alone.
-        floor := c.holds(.HeapFloor, c.build().reference())
+        # A count is of an address in the heap alone. The system may give memory on
+        # both sides of the static data, so a place in that is asked for there.
+        ty := c.build().reference()
+        floor := c.holds(.HeapFloor, ty)
+        let at = c.build().referred(v)
+        if c.build().os_memory:
+            start := c.holds(.StaticData, ty)
+            at = c.build().pair(.Sub, at, start)
         b := c.build()
-        at := b.referred(v)
         go := b.label()
         b.branch(b.pair(.LessU, at, floor), after, go)
         b.place(go)

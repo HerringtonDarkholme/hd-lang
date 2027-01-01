@@ -197,7 +197,7 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 >   local $11 key: &string [read]
 >   local $12 gmask: usize [:= read assigned]
 >   local $13 base: usize [:= read assigned]
->   local $14 hash: usize [:= read assigned]
+>   local $14 hash: u32 [:= read assigned]
 >   local $15 pattern: u64 [:= read assigned]
 >   local $16 g: usize [read assigned mutated]
 >   local $17 at: usize [:= read assigned]
@@ -205,7 +205,7 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 >   local $19 v: u64 [:= read assigned]
 >   local $20 m: u64 [read assigned mutated]
 >   local $21 entry: usize [:= read assigned]
->   local $22 found_hash: usize [read assigned]
+>   local $22 found_hash: u32 [read assigned]
 >   local $23 found: &string [read assigned]
 >   local $30 index: usize [read]
 >   local $31 value: &string [read captured]
@@ -796,15 +796,15 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 >   %518 = Break L24 %517 : never
 >   %519 = Block - : u32
 >   %520 = Scope %519 [] : u32
->   %521 = Prim Conv [%520] : usize
->   %522 = Store [$14] %521 : ()
->   %523 = Read copy [$14] : usize
->   %524 = Prim BitAnd [%523 127:usize] : usize
->   %525 = Prim Conv [%524] : u64
->   %526 = Prim Mul wraps [%525 72340172838076673:u64] : u64
->   %527 = Store [$15] %526 : ()
->   %528 = Read copy [$14] : usize
->   %529 = Prim Shr proven [%528 7:u32] : usize
+>   %521 = Store [$14] %520 : ()
+>   %522 = Read copy [$14] : u32
+>   %523 = Prim BitAnd [%522 127:u32] : u32
+>   %524 = Prim Conv [%523] : u64
+>   %525 = Prim Mul wraps [%524 72340172838076673:u64] : u64
+>   %526 = Store [$15] %525 : ()
+>   %527 = Read copy [$14] : u32
+>   %528 = Prim Shr proven [%527 7:u32] : u32
+>   %529 = Prim Conv [%528] : usize
 >   %530 = Read copy [$12] : usize
 >   %531 = Prim BitAnd [%529 %530] : usize
 >   %532 = Store [$16] %531 : ()
@@ -851,8 +851,8 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 >   %573 = Scope %572 [] : Ptr[MapSlot[string, string]]
 >   %574 = Call std/rt.memory/impl[T] Ptr[T].as_ref[MapSlot[string, string]] (%573) : &MapSlot[string, string]
 >   %575 = Block - : ()
->   %576 = Read copy [$22] : usize
->   %577 = Read copy [$14] : usize
+>   %576 = Read copy [$22] : u32
+>   %577 = Read copy [$14] : u32
 >   %578 = Prim Eq [%576 %577] : bool
 >   %579 = Read borrow [$23] : &string
 >   %580 = Block - : ()
@@ -898,7 +898,7 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 >   %620 = Read borrow [*%574] : MapSlot[string, string]
 >   %622 = Block - : never
 >   %623 = Ref local [*%574 as #1 .1] : &string
->   %624 = Read copy [*%574 as #1 .0] : usize
+>   %624 = Read copy [*%574 as #1 .0] : u32
 >   %625 = Store [$22] %624 : ()
 >   %626 = Store [$23] %623 : ()
 >   %629 = SwitchTag %620 [#0 %622 %628] : never
@@ -1016,7 +1016,7 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   local $7 key: string [read captured]
 >   local $10 gmask: usize [:= read assigned]
 >   local $11 base: usize [:= read assigned]
->   local $12 hash: usize [:= read assigned]
+>   local $12 hash: u32 [:= read assigned]
 >   local $13 pattern: u64 [:= read assigned]
 >   local $14 g: usize [read assigned mutated]
 >   local $15 at: usize [:= read assigned]
@@ -1024,7 +1024,7 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   local $17 v: u64 [:= read assigned]
 >   local $18 m: u64 [read assigned mutated]
 >   local $19 entry: usize [:= read assigned]
->   local $20 found_hash: usize [read assigned]
+>   local $20 found_hash: u32 [read assigned]
 >   local $21 found: &mut string [read assigned]
 >   local $22 current: &mut string [read assigned]
 >   local $24 j: usize [:= read assigned]
@@ -1631,15 +1631,15 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   %526 = Block - : u32
 >   %527 = Scope %526 [] : u32
 >   %528 = LoanEnd [$39] : ()
->   %529 = Prim Conv [%527] : usize
->   %530 = Store [$12] %529 : ()
->   %531 = Read copy [$12] : usize
->   %532 = Prim BitAnd [%531 127:usize] : usize
->   %533 = Prim Conv [%532] : u64
->   %534 = Prim Mul wraps [%533 72340172838076673:u64] : u64
->   %535 = Store [$13] %534 : ()
->   %536 = Read copy [$12] : usize
->   %537 = Prim Shr proven [%536 7:u32] : usize
+>   %529 = Store [$12] %527 : ()
+>   %530 = Read copy [$12] : u32
+>   %531 = Prim BitAnd [%530 127:u32] : u32
+>   %532 = Prim Conv [%531] : u64
+>   %533 = Prim Mul wraps [%532 72340172838076673:u64] : u64
+>   %534 = Store [$13] %533 : ()
+>   %535 = Read copy [$12] : u32
+>   %536 = Prim Shr proven [%535 7:u32] : u32
+>   %537 = Prim Conv [%536] : usize
 >   %538 = Read copy [$10] : usize
 >   %539 = Prim BitAnd [%537 %538] : usize
 >   %540 = Store [$14] %539 : ()
@@ -1686,8 +1686,8 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   %581 = Scope %580 [] : Ptr[MapSlot[string, string]]
 >   %582 = Call std/rt.memory/impl[T] Ptr[T].as_mut[MapSlot[string, string]] (%581) : &mut MapSlot[string, string]
 >   %583 = Block - : ()
->   %584 = Read copy [$20] : usize
->   %585 = Read copy [$12] : usize
+>   %584 = Read copy [$20] : u32
+>   %585 = Read copy [$12] : u32
 >   %586 = Prim Eq [%584 %585] : bool
 >   %587 = Read borrow [$21] : &mut string
 >   %588 = Coerce %587 [Weaken -] : &string
@@ -1765,7 +1765,7 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   %664 = Block - : never
 >   %665 = Ref mut local [*%582 as #1 .1] : &mut string
 >   %666 = Ref mut local [*%582 as #1 .2] : &mut string
->   %667 = Read copy [*%582 as #1 .0] : usize
+>   %667 = Read copy [*%582 as #1 .0] : u32
 >   %668 = Store [$20] %667 : ()
 >   %669 = Store [$21] %665 : ()
 >   %670 = Store [$22] %666 : ()
@@ -1808,7 +1808,7 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   %709 = Break L2 %708 : never
 >   %710 = Block - : Ptr[MapSlot[string, string]]
 >   %711 = Scope %710 [] : Ptr[MapSlot[string, string]]
->   %712 = Read copy [$12] : usize
+>   %712 = Read copy [$12] : u32
 >   %713 = Read move [$7] : string
 >   %714 = Intrinsic Empty [] : ()
 >   %715 = Read move [$2] : string
@@ -1822,8 +1822,8 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   %723 = Read copy [$15] : usize
 >   %724 = Read copy [$24] : usize
 >   %725 = Prim Add wraps [%723 %724] : usize
->   %726 = Read copy [$12] : usize
->   %727 = Prim BitAnd [%726 127:usize] : usize
+>   %726 = Read copy [$12] : u32
+>   %727 = Prim BitAnd [%726 127:u32] : u32
 >   %728 = Prim Conv [%727] : u8
 >   %729 = Call std/rt.memory/store_u8[] (%725, %728) : ()
 >   %730 = Read copy [$15] : usize

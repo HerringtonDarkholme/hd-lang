@@ -116,7 +116,7 @@
     i32.const 1
     i32.add
     local.tee $result.1
-    i32.const 16
+    i32.const 320 ;; &""
     local.set $t0
     if
       local.get $result.1
@@ -167,7 +167,7 @@
     i32.const 1
     i32.add
     local.tee $result.1
-    i32.const 16
+    i32.const 320 ;; &""
     local.set $t0
     if
       local.get $result.1
@@ -214,7 +214,7 @@
     i32.const 1
     i32.add
     local.tee $result.1
-    i32.const 16
+    i32.const 320 ;; &""
     local.set $t0
     if
       local.get $result.1
@@ -248,7 +248,7 @@
     i32.const 1
     i32.add
     local.tee $result.1
-    i32.const 16
+    i32.const 320 ;; &""
     local.set $t0
     if
       local.get $result.1

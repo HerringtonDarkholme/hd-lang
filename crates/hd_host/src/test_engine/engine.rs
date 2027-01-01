@@ -142,7 +142,9 @@ impl TestEngine {
         } else {
             let mut linker = Linker::new(&self.0.engine);
             define_test(&mut linker, &module.0.module, kind)?;
-            let heap = module.0.module.imports().any(|i| i.ty().memory().is_some());
+            let heap = module.0.module.imports().any(|i| {
+                i.ty().memory().is_some() || (i.module() == "hd:rt" && i.name() == "thread_spawn")
+            });
             let pre = if heap {
                 Pre::Heap(linker, Arc::clone(&module.0.module), kind)
             } else {

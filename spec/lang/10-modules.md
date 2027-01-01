@@ -1839,12 +1839,12 @@ pub fn atomic_notify(address: usize, count: u32) -> u32
 ```
 
 1. r[module.rt.memory.decl] Each function of the block is an ordinary hd declaration marked `@intrinsic`, and the compiler supplies only its body, as for [`dbg_printer`](#r-module.dbg.printer.declaration).
-2. r[module.rt.memory.heap] The **heap** is an array of bytes in one program instance, at the `usize` addresses from 0. Its size is a whole number of pages of 65,536 bytes, and it never shrinks.
+2. r[module.rt.memory.heap] The **heap** is the addressable memory of a program instance. On the native target, it consists of aligned OS virtual-memory segments addressed by 64-bit OS pointers, with no 4 GiB linear-memory ceiling. On a Wasm target, it is a contiguous linear-memory byte array from address 0, sized in 65,536-byte pages that never shrink.
 3. r[module.rt.memory.pages] `pages()` returns the heap's size in pages.
 4. r[module.rt.memory.grow] `grow(count)` adds `count` pages at the heap's end and returns `.Some(before)`, where `before` is the heap's size in pages before the call. Every added byte is 0.
 5. r[module.rt.memory.grow.none] When the heap cannot grow by `count` pages, `grow(count)` returns `.None` and the heap keeps its size.
-6. r[module.rt.memory.pages.wasm32] On the Wasm32 target, by [`types.usize.targets`](04-type-system.md#r-types.usize.targets), a heap never holds more than 65,536 pages, 4 GiB.
-7. r[module.rt.memory.pages.wasm64] On the Wasm64 target a heap never holds more than 2^48 pages, the most a 64-bit Wasm memory has. Its host may set a lower limit.
+6. r[module.rt.memory.pages.wasm32] On the Wasm32 target, by [`types.usize.targets`](04-type-system.md#r-types.usize.targets), a linear-memory heap holds at most 65,536 pages, 4 GiB.
+7. r[module.rt.memory.pages.wasm64] On the Wasm64 target, a linear-memory heap holds at most 2^48 pages, the Wasm memory64 limit. On the native target, aligned OS segments grow up to the OS virtual-memory limit. The host may set a lower limit on either target.
 8. r[module.rt.memory.grow.owner] The pages that a `grow` call adds belong to its caller. No other part of the program reads or writes them.
 9. r[module.rt.memory.load] `load_u8`, `load_u16`, `load_u32`, and `load_u64` return the 1, 2, 4, or 8 bytes from `address` as an unsigned integer, least significant byte first.
 10. r[module.rt.memory.store] `store_u8`, `store_u16`, `store_u32`, and `store_u64` write the bytes of `value` from `address`, least significant byte first.
@@ -1868,10 +1868,11 @@ pub fn atomic_notify(address: usize, count: u32) -> u32
 > of a live `&T`, and a load through it gives the same value across calls.
 > Rust treats `&T` as `noalias`, with `UnsafeCell` the only exception.
 
-> **Note.** The heap is the memory of a linear-memory implementation. The
-> bytes below the size the heap starts with hold what the implementation
-> places there, such as static data. Thus std code reads and writes only the
-> pages it grew.
+> **Note.** On Wasm targets (`--target wasm32` or `--target wasm64`),
+> the heap is Wasm linear memory. Bytes below the initial size hold
+> compiler-placed static data, so std writes only pages it grew. On the
+> native target, std requests and releases aligned OS virtual-memory
+> segments directly, and static data lives in read-only OS mappings.
 
 ### Thread Intrinsics
 
@@ -1891,7 +1892,7 @@ pub fn release(thread: usize) -> void
 pub fn held_locks_add(delta: i32) -> void
 ```
 
-1. r[module.rt.thread.heap] A program that may start a thread has one heap, which every thread reads and writes. Each thread runs its own program instance. Its top-level bindings are on that heap, so every thread sees the values the first thread's inits gave them. The storage of the runtime modules is each instance's own, as [`fn.crossing.global.runtime`](07-functions.md#r-fn.crossing.global.runtime) states. A program whose reachable code never starts a thread keeps a heap of its own, and its build is the same as without this rule.
+1. r[module.rt.thread.heap] A program that may start a thread shares one heap across every thread, while each thread runs its own program instance. On the native target, threads share the process virtual address space directly. On a Wasm target, threads share one linear memory; a program that starts no thread keeps a private linear memory. Top-level bindings live in the shared heap, while runtime-module storage stays per-instance ([`fn.crossing.global.runtime`](07-functions.md#r-fn.crossing.global.runtime)).
 2. r[module.rt.thread.spawn] `new_block[T]()` returns a thread's block, with two owners, its caller and its thread, for work that returns a `T`. `std.thread` moves a `Send` closure into it and asks the host for a thread whose instance runs `run[T](block)`. That instance's runtime modules run their inits first, then the closure, which gives its value to the block.
 
    Then the thread ends, in one step that also ends its owner, and its heap retires. Its frames take a region of 1 MiB of the heap. When the host starts no threads, `run_here[T](block)` runs the closure on the calling thread, which then is a thread that ended.
@@ -2039,7 +2040,7 @@ top-level code may do.
 1. r[module.init.script] A **script** is an entry module whose top-level executable statements are the entry behavior and which has no `main` declaration.
 2. r[module.init.entry-module.selected] An **entry module** is the module that a program starts from. That is a module that the toolchain selects in a package, or the file of a single-file program.
 3. r[module.init.entry.statements-before-main] An entry module with `main` runs requirement-free top-level initialization before `main`; it is not a script.
-4. r[module.init.program-instance] A **program instance** is one instantiated Wasm module graph together with its module storage, provider bindings, and execution state.
+4. r[module.init.program-instance] A **program instance** is one instantiated program (native image or Wasm module graph) together with its module storage, provider bindings, and execution state.
 
 ```hd complete
 pub fn main() -> void:

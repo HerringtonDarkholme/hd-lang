@@ -51,12 +51,14 @@ pub struct DynPaths:
     pub work: usize = 0
 
 ## The paths from trait value `root`; `slots` gives how many slots a
-## trait's table keeps in this program.
+## trait's table keeps in this program. On 64-bit (`wide`), parent pointers are
+## 8-byte aligned 8-byte addresses after the 4-byte method slots.
 pub fn dyn_paths[F < FnMut(u32) -> usize](
     pool: *mut Pool,
     env: *dyn ProgramEnv,
     root: u32,
     mut slots: F,
+    wide: bool = false,
 ) -> DynPaths:
     let mut out = DynPaths {}
     let mut stack: List[(u32, u32, u32)] = [(root, NONE, 0)]
@@ -82,10 +84,12 @@ pub fn dyn_paths[F < FnMut(u32) -> usize](
         # The rightmost first, so declared parents are visited leftmost
         # first. A trait's methods and parents come from one source file,
         # so an offset fits a `u32`.
+        base := if wide: (own * 4 + 7) & ~7 else: own * 4
+        stride := if wide: 8usize else: 4
         let k = supers.len()
         while k > 0:
             k -= 1
-            stack.push((supers[k], index, word((own + k) * 4)))
+            stack.push((supers[k], index, word(base + k * stride)))
     out
 
 impl DynPaths:
@@ -257,6 +261,10 @@ tests:
         # Through the first parent, not the direct edge.
         assert_equal(paths.exact_path(values[2]), .Some([8, 8]))
         assert_equal(paths.exact_path(1), .None)
+        # On 64-bit, 1 slot (4 bytes) pads to offset 8, and parents step by 8 bytes.
+        let mut wide_paths = dyn_paths(pool, env, values[0], fn(_d: u32) -> usize: 1, wide=true)
+        assert_equal(wide_paths.exact_path(values[1]), .Some([8]))
+        assert_equal(wide_paths.exact_path(values[2]), .Some([8, 8]))
 
     it("a ladder of shared supertraits costs its edges, not its paths"):
         for n in [100u32, 1000]:

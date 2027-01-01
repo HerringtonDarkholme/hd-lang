@@ -164,9 +164,9 @@
     i32.const 0
     i32.le_u
     if
-      i32.const 65 ;; &"index-out-of-bounds"
+      i32.const 74 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 84 ;; &"list index out of bounds"
+      i32.const 93 ;; &"list index out of bounds"
       i32.const 24
       call $rt:panic_with
       unreachable
@@ -213,7 +213,7 @@
     call $"impl StringBuilder.value_at"
     local.tee $key
     i32.const 0
-    i32.const 431 ;; &"j"
+    i32.const 440 ;; &"j"
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $key

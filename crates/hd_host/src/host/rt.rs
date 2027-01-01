@@ -22,7 +22,7 @@ pub(super) fn rt(
 ) -> hd_engine::Result<Ret> {
     Ok(match import {
         Rt::Stderr => {
-            let t = text(caller, usize_arg(params, 0)?)?;
+            let t = text(caller, params, 0)?;
             caller.data_mut().guest_err(&t);
             Ret::void()
         }
@@ -30,13 +30,15 @@ pub(super) fn rt(
             caller.data_mut().begin_panic();
             Ret::void()
         }
-        // A facts body starts, with its label in the buffer, or ends (-1).
+        // A facts body starts, with its label in the buffer (or `(ptr, len)` in
+        // native-pointer mode), or ends (-1).
         Rt::Fact => {
             // The sentinel is a signed -1; a label's length is unsigned.
-            if int_arg(params, 0)? == -1 {
+            let len_at = usize::from(caller.data().is_native_memory());
+            if int_arg(params, len_at)? == -1 {
                 caller.data_mut().facts.pop();
             } else {
-                let label = text(caller, usize_arg(params, 0)?)?;
+                let label = text(caller, params, 0)?;
                 caller.data_mut().facts.push(label);
             }
             Ret::void()
@@ -44,7 +46,7 @@ pub(super) fn rt(
         // Held with `Console`'s output, so a later `stderr` write puts it
         // first.
         Rt::Stdout => {
-            let t = text(caller, usize_arg(params, 0)?)?;
+            let t = text(caller, params, 0)?;
             let host = caller.data_mut();
             host.out.extend_from_slice(t.as_bytes());
             host.flush_over_bound();
@@ -81,24 +83,57 @@ pub(super) fn rt(
         Rt::ThreadSpawn => {
             let block = usize_arg(params, 0)?;
             let host = caller.data();
-            let started = (host.workers.spawn.as_ref())
-                .zip(host.workers.heap.clone())
-                .is_some_and(|(spawn, heap)| crate::workers::start_thread(spawn, heap, block));
+            let started = if host.is_native_memory() {
+                host.workers
+                    .threaded
+                    .store(true, std::sync::atomic::Ordering::Release);
+                host.workers.spawn.as_ref().is_some_and(|spawn| {
+                    crate::workers::start_native_thread(
+                        spawn,
+                        std::sync::Arc::clone(&host.workers.threaded),
+                        host.workers.rodata.clone(),
+                        block,
+                    )
+                })
+            } else {
+                (host.workers.spawn.as_ref())
+                    .zip(host.workers.heap.clone())
+                    .is_some_and(|(spawn, heap)| crate::workers::start_thread(spawn, heap, block))
+            };
             Ret::int(i64::from(started))
         }
         // A task's wait for a thread's end (`module.rt.thread.running`):
-        // always pending, on its waiter thread (`workers::watch`).
+        // always pending, on its waiter thread (`workers::watch` or
+        // `workers::watch_native`).
         Rt::ThreadWatch { finish: false } => {
             // `seen` is a word's bits, which an i32 carries as they are.
             let seen = i32::try_from(int_arg(params, 1)?)
                 .unwrap_or_default()
                 .cast_unsigned();
-            let address = u64::try_from(usize_arg(params, 0)?).unwrap_or(u64::MAX);
+            let address = usize_arg(params, 0)?;
             let host = caller.data_mut();
-            let heap = (host.workers.heap.clone())
-                .ok_or_else(|| Stop::Internal("a thread's wait with no shared heap".into()))?;
-            let call = crate::workers::watch(heap, address, seen)
-                .map_err(|e| Stop::Internal(format!("no thread waits for a thread: {e}")))?;
+            let call = if host.is_native_memory() {
+                if address == 0
+                    || !address.is_multiple_of(align_of::<std::sync::atomic::AtomicU32>())
+                {
+                    return Err(Stop::Contract(
+                        "a thread's watch address is null or misaligned".into(),
+                    )
+                    .into());
+                }
+                #[allow(unsafe_code)]
+                // SAFETY: `address` is non-null, 4-byte aligned, and points to
+                // a live guest thread block `AtomicU32` owned by the task until
+                // the watch completes or its abort returns.
+                unsafe { crate::workers::watch_native(address, seen) }
+                    .map_err(|e| Stop::Internal(format!("no thread waits for a thread: {e}")))?
+            } else {
+                let heap = (host.workers.heap.clone())
+                    .ok_or_else(|| Stop::Internal("a thread's wait with no shared heap".into()))?;
+                let addr = u64::try_from(address).unwrap_or(u64::MAX);
+                crate::workers::watch(heap, addr, seen)
+                    .map_err(|e| Stop::Internal(format!("no thread waits for a thread: {e}")))?
+            };
             let h = (host.reactor.native(call, WATCH))
                 .ok_or_else(|| Stop::Internal("a thread's wait ended before it began".into()))?;
             Ret::pair(1, h)
@@ -149,7 +184,7 @@ pub(super) fn prim(
 ) -> hd_engine::Result<Ret> {
     Ok(match import {
         Prim::Lower | Prim::Upper => {
-            let t = text(caller, usize_arg(params, 0)?)?;
+            let t = text(caller, params, 0)?;
             // Unicode Default Case Conversion with full mappings
             // (std-text.string.lower): `ß` gives `SS`, and the final sigma
             // goes by its context.
@@ -158,12 +193,18 @@ pub(super) fn prim(
             } else {
                 t.to_uppercase()
             };
-            Ret::value(&s)
+            // On OS memory the reply is the string's own bytes, whose length
+            // the context says; in the exchange buffer its length is before it.
+            if caller.data().is_native_memory() {
+                Ret::bytes(s.into_bytes())
+            } else {
+                Ret::value(&s)
+            }
         }
         // `std.testing.snapshot`'s hook: the failing call's text, which
         // holds its site, goes to the case's state in an update run.
         Prim::SnapshotUpdate => {
-            let t = text(caller, usize_arg(params, 0)?)?;
+            let t = text(caller, params, 0)?;
             #[cfg(feature = "compiler")]
             let recorded = caller
                 .data()

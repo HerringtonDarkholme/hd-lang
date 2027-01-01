@@ -2883,6 +2883,142 @@ splitpaths(Fn *fn)
 				*i = (Ins){.op = Onop};
 }
 
+/* Is x below 2^63 by how it is made? */
+static int
+belowsign(Ref x, Fn *fn)
+{
+	Con *c;
+	Ins *i;
+	int k;
+
+	if (rtype(x) != RTmp || !(i = fn->tmp[x.val].def))
+		return 0;
+	if (i->op == Oextuw || i->op == Oextub || i->op == Oextuh)
+		return 1;
+	for (k=0; k<2; k++)
+		if (rtype(i->arg[k]) == RCon) {
+			c = &fn->con[i->arg[k].val];
+			if (c->type == CBits)
+			if ((i->op == Oand && c->bits.i >= 0)
+			|| (i->op == Oshr && k == 1 && (c->bits.i & 63)))
+				return 1;
+		}
+	return 0;
+}
+
+/* x86-64 converts a signed l alone. An unsigned one below 2^63 is the same, and
+ * nearly all are: a branch takes the others to where half of the number, its last
+ * bit kept for the rounding, is converted and doubled. LLVM and GCC do the same
+ * where the branch is not worth a vector's lane. Linear: each block is split at
+ * its conversions in one pass, and the phis after it are changed once. */
+void
+unsignedfp(Fn *fn)
+{
+	Blk *b, *home, *big, *fit, *rest, *s;
+	Ref neg, one, half, odd, d0, d1, d2;
+	Ins *i, *end, *from;
+	uint k, a, n;
+	Phi *p;
+
+	n = 0;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Oultof) {
+				if (belowsign(i->arg[0], fn))
+					i->op = Osltof;
+				else
+					n++;
+			}
+	if (!n)
+		return;
+	for (b=fn->start; b; b=rest->link) {
+		home = rest = b;
+		from = b->ins;
+		end = &b->ins[b->nins];
+		for (i=from; i<end; i++) {
+			if (i->op != Oultof)
+				continue;
+			b = rest;
+			rest = jumpblk(b, 0, fn);
+			rest->loop = b->loop;
+			rest->cold = b->cold;
+			rest->weight = b->weight;
+			rest->jmp = b->jmp;
+			rest->s1 = b->s1;
+			rest->s2 = b->s2;
+			rest->jtbl = b->jtbl;
+			rest->njtbl = b->njtbl;
+			b->jtbl = 0;
+			b->njtbl = 0;
+			big = jumpblk(b, rest, fn);
+			fit = jumpblk(b, rest, fn);
+			big->loop = fit->loop = b->loop;
+			fit->cold = b->cold;
+			fit->weight = b->weight;
+			big->cold = 1;
+			big->weight = 0;
+			neg = newtmp("utof", Kw, fn);
+			one = newtmp("utof", Kl, fn);
+			half = newtmp("utof", Kl, fn);
+			odd = newtmp("utof", Kl, fn);
+			d0 = newtmp("utof", i->cls, fn);
+			d1 = newtmp("utof", i->cls, fn);
+			d2 = newtmp("utof", i->cls, fn);
+			addins(&fit->ins, &fit->nins, &(Ins){
+				.op = Osltof, .cls = i->cls, .to = d0, .arg = {i->arg[0]}});
+			addins(&big->ins, &big->nins, &(Ins){
+				.op = Oand, .cls = Kl, .to = one,
+				.arg = {i->arg[0], getcon(1, fn)}});
+			addins(&big->ins, &big->nins, &(Ins){
+				.op = Oshr, .cls = Kl, .to = half,
+				.arg = {i->arg[0], getcon(1, fn)}});
+			addins(&big->ins, &big->nins, &(Ins){
+				.op = Oor, .cls = Kl, .to = odd, .arg = {half, one}});
+			addins(&big->ins, &big->nins, &(Ins){
+				.op = Osltof, .cls = i->cls, .to = d1, .arg = {odd}});
+			addins(&big->ins, &big->nins, &(Ins){
+				.op = Oadd, .cls = i->cls, .to = d2, .arg = {d1, d1}});
+			p = alloc(sizeof *p);
+			p->to = i->to;
+			p->cls = i->cls;
+			p->arg = vnew(0, sizeof p->arg[0], PFn);
+			p->blk = vnew(0, sizeof p->blk[0], PFn);
+			addphiarg(p, fit, d0);
+			addphiarg(p, big, d2);
+			rest->phi = p;
+			/* what is before it stays, or goes to the last piece */
+			n = i - from;
+			b->ins = vnew(n + 1, sizeof b->ins[0], PFn);
+			memcpy(b->ins, from, n * sizeof from[0]);
+			b->ins[n] = (Ins){
+				.op = Ocsltl, .cls = Kw, .to = neg,
+				.arg = {i->arg[0], getcon(0, fn)}};
+			b->nins = n + 1;
+			b->jmp.type = Jjnz;
+			b->jmp.arg = neg;
+			b->s1 = big;
+			b->s2 = fit;
+			from = i + 1;
+		}
+		if (rest == home)
+			continue;
+		n = end - from;
+		rest->ins = vnew(n, sizeof rest->ins[0], PFn);
+		memcpy(rest->ins, from, n * sizeof from[0]);
+		rest->nins = n;
+		for (k=0; k<rest->njtbl+2; k++) {
+			s = k == 0 ? rest->s1 : k == 1 ? rest->s2 : rest->jtbl[k-2];
+			if (s)
+				for (p=s->phi; p; p=p->link)
+					for (a=0; a<p->narg; a++)
+						if (p->blk[a] == home)
+							p->blk[a] = rest;
+		}
+	}
+	fillcfg(fn);
+	filluse(fn);
+}
+
 /* the nearest block that dominates two; an id is above those of the
  * dominators */
 static Blk *

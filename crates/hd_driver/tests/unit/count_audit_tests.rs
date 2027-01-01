@@ -20,7 +20,7 @@ fn built(source: &str, build: &str, wasm64: bool) -> Vec<u8> {
         files: &[("main.hd", source)],
         build,
         report: true,
-        wasm64,
+        wasm_target: if wasm64 { "wasm64" } else { "wasm32" },
         ..Wanted::default()
     })
 }

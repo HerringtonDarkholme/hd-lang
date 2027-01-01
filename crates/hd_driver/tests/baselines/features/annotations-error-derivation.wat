@@ -42,7 +42,7 @@
       local.get $self
       i32.add
       local.tee $self
-      i32.const 16
+      i32.const 400 ;; &""
       local.set $t1
       if
         local.get $self
@@ -77,7 +77,7 @@
       i32.const 1
       i32.eq
       if (result i32)
-        i32.const 400 ;; &"bad config"
+        i32.const 413 ;; &"bad config"
         local.set $t1
         i32.const 10
     ;; 40 |         @from
@@ -130,7 +130,7 @@
     local.get $self
     i32.add
     local.tee $result.1
-    i32.const 16
+    i32.const 400 ;; &""
     local.set $t0
     if
       local.get $result.1
@@ -334,7 +334,7 @@
       local.get $self
       i32.add
       local.tee $self
-      i32.const 16
+      i32.const 400 ;; &""
       local.set $t1
       if
         local.get $self
@@ -366,7 +366,7 @@
       end
       local.get $self
     else
-      i32.const 438 ;; &"Busy"
+      i32.const 451 ;; &"Busy"
       local.set $t1
       i32.const 4
     ;; 19 | @error

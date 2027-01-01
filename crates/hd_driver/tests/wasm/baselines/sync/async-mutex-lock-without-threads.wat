@@ -931,7 +931,7 @@
       call $unsigned_width
       local.tee $frame
       local.tee $provider0
-      i32.const 16
+      i32.const 48 ;; &""
       local.set $provider0.vtable
       if
         local.get $provider0
@@ -954,7 +954,7 @@
         i32.wrap_i64
         i32.const 255
         i32.and
-        i32.const 48
+        i32.const 48 ;; &""
         i32.add
         i32.store8 $heap
         local.get $remaining

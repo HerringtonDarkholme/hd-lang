@@ -81,7 +81,7 @@ pub use cancel::HostInterrupt;
 pub use code_cache::{CodeCache, CodeCacheStats, code_cache_stats, install_code_cache};
 pub use engine::{EngineConfig, Module, NativeEngine, thread_stack};
 pub(crate) use engine::{engine_config, new_store};
-pub use host::{HostIo, Wrapped};
+pub use host::{GuestMemory, HostIo, Wrapped};
 pub use instance::NativeInstance;
 pub use network::Network;
 pub use profiles::RuntimeProfile;
@@ -91,7 +91,7 @@ pub use run::{Captured, Sample, run_captured, run_captured_with_profile, run_was
 pub use run::{RunOptions, run_native};
 pub use runtime::io::io_started;
 #[cfg(feature = "compiler")]
-pub use session::{NativeSession, Ran, Stopper};
+pub use session::{NativeSession, Ran, SessionInfo, Stopper};
 #[cfg(feature = "compiler")]
 pub use stage::{Resident, SendBindings, Stage};
 #[cfg(feature = "compiler")]

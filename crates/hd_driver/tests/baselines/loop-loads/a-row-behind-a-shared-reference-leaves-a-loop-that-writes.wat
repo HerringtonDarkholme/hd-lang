@@ -225,7 +225,7 @@
     i32.add
     local.tee $width
     local.tee $result.1
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $destination
     if
       local.get $result.1

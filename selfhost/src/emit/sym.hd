@@ -815,6 +815,7 @@ pub enum Helper:
     Str
     ReleaseRef
     ReleaseDrain
+    FarLink
     RetainKnown
     ReleaseKnown
     CtxFind
@@ -961,8 +962,8 @@ pub enum Shaped:
     PackageHandleRelease(module: string)
     Enc(LTy)
     Dec(LTy)
-    PendingCold(results: List[u8])
-    PendingPoll(results: List[u8])
+    PendingCold(results: List[u8], room: u32)
+    PendingPoll(results: List[u8], room: u32)
     Race(part: u8, results: List[u8], counted: Counted, room: u32)
     RaceDrop(results: List[u8], counted: Counted, room: u32)
     All(part: u8, elem: Elem)
@@ -1010,6 +1011,7 @@ impl Coded for Helper:
             .Str => o.w.u8(33)
             .ReleaseRef => o.w.u8(34)
             .ReleaseDrain => o.w.u8(35)
+            .FarLink => o.w.u8(146)
             .RetainKnown => o.w.u8(36)
             .ReleaseKnown => o.w.u8(37)
             .CtxFind => o.w.u8(45)
@@ -1096,6 +1098,7 @@ impl Coded for Helper:
             33 => .Some(.Str)
             34 => .Some(.ReleaseRef)
             35 => .Some(.ReleaseDrain)
+            146 => .Some(.FarLink)
             36 => .Some(.RetainKnown)
             37 => .Some(.ReleaseKnown)
             45 => .Some(.CtxFind)
@@ -1345,12 +1348,14 @@ impl Coded for Shaped:
             .Dec(x) =>
                 o.w.u8(96)
                 x.put(o)
-            .PendingCold(results) =>
+            .PendingCold(results, room) =>
                 o.w.u8(124)
                 results.put(o)
-            .PendingPoll(results) =>
+                room.put(o)
+            .PendingPoll(results, room) =>
                 o.w.u8(125)
                 results.put(o)
+                room.put(o)
             .Race(part, results, counted, room) =>
                 o.w.u8(135)
                 part.put(o)
@@ -1443,8 +1448,8 @@ fn shaped(kind: u8, i: &mut In) -> Shaped?:
             91 => .PackageHandleRelease(read(i)?)
             95 => .Enc(read(i)?)
             96 => .Dec(read(i)?)
-            124 => .PendingCold(read(i)?)
-            125 => .PendingPoll(read(i)?)
+            124 => .PendingCold(read(i)?, read(i)?)
+            125 => .PendingPoll(read(i)?, read(i)?)
             135 => .Race(read(i)?, read(i)?, read(i)?, read(i)?)
             136 => .RaceDrop(read(i)?, read(i)?, read(i)?)
             137 => .All(read(i)?, read(i)?)
@@ -1632,8 +1637,14 @@ pub enum Global:
     PathDialect
     HeldLocks
     StepRoots
+    ## No address below it is a counted object's. Over OS memory, which has no such
+    ## address, how many bytes from [`Global.StaticData`] on are static data.
     HeapFloor
+    ## Over OS memory, the address of the module's static data.
+    StaticData
     LoanResult
+    ExchangePtr
+    ExchangeCap
 
 impl Coded for Global:
     fn put(&self, o: &mut Out) -> void:
@@ -1675,7 +1686,10 @@ impl Coded for Global:
             .HeldLocks => o.w.u8(35)
             .StepRoots => o.w.u8(36)
             .HeapFloor => o.w.u8(37)
+            .StaticData => o.w.u8(43)
             .LoanResult => o.w.u8(38)
+            .ExchangePtr => o.w.u8(41)
+            .ExchangeCap => o.w.u8(42)
 
     fn get(i: &mut In) -> Global?:
         match i.r.u8():
@@ -1710,7 +1724,10 @@ impl Coded for Global:
             35 => .Some(.HeldLocks)
             36 => .Some(.StepRoots)
             37 => .Some(.HeapFloor)
+            43 => .Some(.StaticData)
             38 => .Some(.LoanResult)
+            41 => .Some(.ExchangePtr)
+            42 => .Some(.ExchangeCap)
             _ => .None
 
 impl Sym:

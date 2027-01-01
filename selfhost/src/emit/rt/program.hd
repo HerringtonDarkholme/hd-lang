@@ -39,6 +39,8 @@ pub struct Program:
     pub memory64: bool = false
     ## The functions are for the native backend, in the low-level IR.
     pub native: bool = false
+    ## Direct 64-bit OS pointers (`Target::Native`).
+    pub os_memory: bool = false
     ## No object takes part in cycle collection.
     pub acyclic: bool = false
     ## Something reachable starts a thread.
@@ -93,10 +95,23 @@ impl Program:
             For {
                 memory64: self.memory64,
                 native: self.native,
+                os_memory: self.os_memory,
                 in_place: self.native && self.optimized && !self.checked(),
                 retains: self.runtime.retain,
             },
         )
+
+    ## A new function of the runtime, whose last result takes `room` bytes if it is
+    ## kept by address, else 0: its caller may say where they go ([`Rt.by_caller`]).
+    pub fn build_to(&self, name: string, params: List[u8], results: List[u8], room: u32) -> Rt:
+        if room == 0 || !self.os_memory:
+            return self.build(name, params, results)
+        let (mut params, mut results) = (params, results)
+        params.push(self.pointer())
+        _ := results.pop()
+        let mut b = self.build(name, params, results)
+        b.goes_there(room)
+        b
 
     pub fn checked(&self) -> bool:
         self.runtime.checked.is_some()

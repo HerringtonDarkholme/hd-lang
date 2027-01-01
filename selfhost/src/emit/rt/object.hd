@@ -2,9 +2,11 @@
 ## collector's hooks (`docs/compiler/wasm.md` 23.4, 23.28, 23.43).
 ##
 ## The last release does not recurse: a block whose count ends joins a list
-## linked through its count word, which one loop drains, as Lean's and
+## linked through its own header, which one loop drains, as Lean's and
 ## Koka's runtimes do. So a structure of any depth takes a bounded native
-## stack.
+## stack, and a drop takes no memory on any target. Only the thread that took
+## the last count writes the header, so two that drop objects of one segment
+## share no word.
 ##
 ## Cost: each function is O(1) code, but the drain's, linear in the at most
 ## 8 recursive glues and masks it names.
@@ -39,12 +41,39 @@ fn small_class(size: u32) -> (u32, u32)?:
             return .Some((u32(k) + 1, CLASS_BYTES[k]))
     .None
 
-## The offset of the freed lists in std's allocator metadata, a word per
-## class. Only Wasm32 reads it inline ([`new_helper`]).
-let FREED: u32 = 640
+## The freed lists in std's allocator metadata (`std.rt.alloc`, and a thread's
+## heap of `std.rt.os_alloc`) start at this address word, one word per class;
+## the classes' span lists start at word 0. A span's header is its free list, its
+## next and previous spans, a word each, then the count of its live blocks and
+## its bump offset in units of 16 bytes, 2 bytes each.
+let FREED: u32 = 160
 
 ## The largest 64-bit address; an address of 32 bits takes its low half.
 let ONES: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+## A pending block names the next one in its own header, whose count is dead: on
+## 32 bits in the count word. On 64 bits the count word holds bits 4 to 34 of the
+## next block's address, as a block starts on 16 bytes, over `NEAR`, which says
+## that both lie in the same 32 GiB. So a drop writes one word of each block, and
+## its class stays for its free. For one further off, `far_link` puts bits 35 to 47
+## in the descriptor, over the class, as all that std's page directory holds is
+## below 2^48 (`std.rt.os_alloc.VA_LIMIT`); then std's own free finds the class.
+##
+## A `Drop` hook in the drain may allocate, and so run a collection. That starts
+## from the candidates and passes over one that no longer says that it takes
+## part, so a candidate in the drain does not (`untrack`), as CPython untracks an
+## object before its dealloc. No other block there can be reached. So the colors
+## and a frame's mark are free for a far link, as are the loans, which hold a
+## count. A candidate stays in the buffer: its free asks `std.rt.cycle.keep`.
+let NEAR: u32 = 1
+let REGION_BITS: u32 = 35
+let IN_REGION: u64 = 0x7_FFFF_FFFF
+let LINKED: u32 = GLUE | BUFFERED
+
+## The end of that list, which is no block's address, over the region of the
+## drain's first block on 64 bits, so that what is linked to it is near. A link to
+## it is not 0, as a collection frees a candidate whose count word is.
+let LIST_END: u64 = 16
 
 ## `rt:alloc(size) -> address`: a bump allocation up to `HeapEnd`, the end
 ## of the pages it owns. One that does not fit starts on pages it grows for
@@ -58,6 +87,13 @@ pub fn alloc(p: &Program) -> Unit:
     more := b.with(.Add, size, 7)
     n := b.with(.And, more, ONES - 7)
     b.stop_if(b.pair(.LessU, n, size), "heap-exhausted: an allocation does not fit the heap")
+    if p.os_memory:
+        mapped := b.with(.And, b.with(.Add, n, 0xFFFF), ONES - 0xFFFF)
+        b.stop_if(b.pair(.LessU, mapped, n), "heap-exhausted: an allocation does not fit the heap")
+        given := b.f.add(.OsAlloc, .Some(.I64), &[mapped, b.f.number(.I64, 0x10000)])
+        b.stop_if(b.is_zero(given), "heap-exhausted: an allocation does not fit the heap")
+        b.give(&[given])
+        return b.finish()
     at := b.starts(b.global(.HeapTop, word))
     # It fits when n <= HeapEnd - at.
     end := b.global(.HeapEnd, word)
@@ -78,15 +114,14 @@ pub fn alloc(p: &Program) -> Unit:
     b.finish()
 
 ## The helper that makes an object, of a payload size known to be `fixed`.
-## Wasm64 takes std's `alloc`, as the inline class path reads std's tables
-## as 4-byte words. A cycle-capable one in a program with threads has a slot
-## for the collector's candidate.
+## A cycle-capable one in a program with threads has a slot for the collector's
+## candidate.
 pub fn new_helper(p: &Program, fixed: u32?, cyclic: bool) -> Helper:
     slot := p.threads && cyclic
     match fixed:
-        .Some(size) if !p.memory64 =>
+        .Some(size) =>
             if slot: Helper.NewFixedCycle(size) else: Helper.NewFixed(size)
-        _ =>
+        .None =>
             if slot: Helper.NewCycle else: Helper.New
 
 ## `rt:new(size, descriptor) -> payload`: a block from std with a count of 1
@@ -125,43 +160,45 @@ pub fn new_object(p: &Program, fixed: u32?, indexed: bool) -> Unit:
 ## missing page and the page lists stay in std. Nothing is called between
 ## reading the tables and changing them.
 pub fn alloc_class(p: &Program, class: u32, bytes: u32) -> Unit:
-    let mut b = p.build("rt:alloc_class/$class", [], [I32])
-    freed := FREED + class * 4
+    let mut b = p.build("rt:alloc_class/$class", [], [p.pointer()])
+    let (ptr, word) = (b.reference(), p.word())
+    let (own, freed) = (class * word, (FREED + class) * word)
+    let (live, bumped) = (3 * word, 3 * word + 2)
     let (slow, have) = (b.label(), b.label())
-    table := b.ask_inst(p.runtime.small_metadata, &[], .I32)
+    table := b.ask_inst(p.runtime.small_metadata, &[], ptr)
     b.leave(b.is_zero(table), slow)
     # A block on the freed list, which its page still counts.
-    last := b.load(.I32, table, freed)
-    none := b.then(last)
-    b.store(table, freed, b.load(.I32, last, 0))
+    last := b.load(ptr, table, freed)
+    none := b.then(b.nonzero(last))
+    b.store(table, freed, b.load(ptr, last, 0))
     b.give(&[last])
     b.place(none)
-    page := b.load(.I32, table, class * 4)
+    page := b.load(ptr, table, own)
     b.leave(b.is_zero(page), slow)
-    bump := b.with(.Shl, b.load_small(.I32, page, 14, 2), 4)
-    slot := b.starts(b.load(.I32, page, 0))
-    empty := b.then(b.get(slot))
+    bump := b.with(.Shl, b.load_small(.I32, page, bumped, 2), 4)
+    slot := b.starts(b.load(ptr, page, 0))
+    empty := b.then(b.nonzero(b.get(slot)))
     # Pop the free list unless that leaves the page full.
-    next := b.load(.I32, b.get(slot), 0)
+    next := b.load(ptr, b.get(slot), 0)
     more := b.with(.LessEqualU, bump, u64(65536 - bytes))
-    b.leave(b.is_zero(b.pair(.Or, next, more)), slow)
+    b.leave(b.is_zero(b.pair(.Or, b.nonzero(next), more)), slow)
     b.store(page, 0, next)
     b.jump(have)
     # Bump unless that leaves the page full.
     b.place(empty)
     most := b.number(65536 - 2 * bytes)
     b.leave(b.pair(.LessU, most, bump), slow)
-    b.store_small(page, 14, b.with(.ShrU, b.with(.Add, bump, u64(bytes)), 4), 2)
-    b.set(slot, b.pair(.Add, page, bump))
+    b.store_small(page, bumped, b.with(.ShrU, b.with(.Add, bump, u64(bytes)), 4), 2)
+    b.set(slot, b.pair(.Add, page, b.widen(bump)))
     b.place(have)
-    b.store_small(page, 12, b.with(.Add, b.load_small(.I32, page, 12, 2), 1), 2)
+    b.store_small(page, live, b.with(.Add, b.load_small(.I32, page, live, 2), 1), 2)
     b.give(&[b.get(slot)])
     # A collection becomes due only as candidates gain blocks nothing frees,
     # so their class's pages fill and reach this path.
     b.place(slow)
     collect_if_due(&mut b, p)
-    asked := [b.number(bytes), b.number(class)]
-    b.give(&[b.ask_inst(p.runtime.small_alloc, &asked, .I32)])
+    asked := [b.size(u64(bytes)), b.size(u64(class))]
+    b.give(&[b.ask_inst(p.runtime.small_alloc, &asked, ptr)])
     b.finish()
 
 ## Runs a collection when one is due.
@@ -179,7 +216,7 @@ fn class_of(b: &mut Rt, desc: u32) -> u32:
 
 ## `rt:free_class(block)`.
 pub fn free_class(p: &Program) -> Unit:
-    let mut b = p.build("rt:free_class", [I32], [])
+    let mut b = p.build("rt:free_class", [p.pointer()], [])
     block := b.param(0)
     desc := b.load(.I32, block, 4)
     b.run(.FreeClassLoaded, &[block, desc, class_of(&mut b, desc)])
@@ -187,7 +224,7 @@ pub fn free_class(p: &Program) -> Unit:
 
 ## `rt:free_class_loaded(block, descriptor, class)`.
 pub fn free_class_loaded(p: &Program) -> Unit:
-    let mut b = p.build("rt:free_class_loaded", [I32, I32, I32], [])
+    let mut b = p.build("rt:free_class_loaded", [p.pointer(), I32, I32], [])
     let (block, desc, class) = (b.param(0), b.param(1), b.param(2))
     done := push_freed(&mut b, p, block, desc, class)
     b.inst(p.runtime.free, &[block])
@@ -204,13 +241,13 @@ fn push_freed(b: &mut Rt, p: &Program, block: u32, desc: u32, class: u32) -> u32
     if p.threads:
         # A thread's instance has no table before its first allocation:
         # `free` gives it its heap first.
-        table := b.ask_inst(p.runtime.small_metadata, &[], .I32)
+        table := b.ask_inst(p.runtime.small_metadata, &[], b.reference())
         small = b.pair(.And, small, b.with(.Unequal, table, 0))
     other := b.then(small)
-    table := b.ask_inst(p.runtime.small_metadata, &[], .I32)
-    list := b.pair(.Add, table, b.with(.Shl, class, 2))
-    b.store(block, 0, b.load(.I32, list, FREED))
-    b.store(list, FREED, block)
+    table := b.ask_inst(p.runtime.small_metadata, &[], b.reference())
+    list := b.pair(.Add, table, b.widen(b.with(.Shl, class, if p.memory64: 3 else: 2)))
+    b.store(block, 0, b.load(b.reference(), list, FREED * p.word()))
+    b.store(list, FREED * p.word(), block)
     b.jump(done)
     b.place(other)
     done
@@ -237,7 +274,8 @@ pub fn free_loaded(b: &mut Rt, p: &Program, block: u32, desc: u32) -> void:
         b.inst(p.runtime.free, &[block])
 
 ## `rt:collect()`: std's `collect` with the three hooks, each a capture-free
-## function value.
+## function value. A drain that runs waits for it: what it traces releases
+## nothing, and what it releases drains on its own.
 pub fn collect(p: &Program) -> Unit:
     let mut b = p.build("rt:collect", [], [])
     if !p.acyclic:
@@ -247,7 +285,12 @@ pub fn collect(p: &Program) -> Unit:
         hooks := [for h in [Helper.CycleTrace, Helper.CycleRelease, Helper.CycleFree] => b.function(
             .Helper(h),
         )]
+        releasing := b.global(.Releasing, .I32)
+        head := b.global(.ReleaseHead, b.reference())
+        b.set_global(.Releasing, b.number(0))
         b.inst(p.runtime.collect, &hooks)
+        b.set_global(.ReleaseHead, head)
+        b.set_global(.Releasing, releasing)
     b.finish()
 
 ## `rt:cycle_trace(env, block, ctx)`: the object's release glue, run while
@@ -262,8 +305,8 @@ pub fn cycle_trace(p: &Program) -> Unit:
     if p.masks.traced:
         other := b.then(b.with(.And, glue, u64(MASKED)))
         bits := open_bits(&mut b, glue)
-        at := load_bit(&mut b, block, &bits)
-        null := b.then(at)
+        at := load_bit(&mut b, p, block, &bits)
+        null := b.then(b.nonzero(at))
         b.run(.ReleaseKnown, &[at])
         b.place(null)
         close_bits(&mut b, &bits)
@@ -315,10 +358,10 @@ fn close_bits(b: &mut Rt, bits: &Bits) -> void:
     b.place(done)
 
 # The reference in the payload word that the lowest of `bits` names.
-fn load_bit(b: &mut Rt, block: u32, bits: &Bits) -> u32:
+fn load_bit(b: &mut Rt, p: &Program, block: u32, bits: &Bits) -> u32:
     lowest := b.one(.TrailingZeros, b.get(bits.left))
-    at := b.pair(.Add, block, b.with(.Shl, lowest, 2))
-    b.load(.I32, at, HEADER)
+    at := b.pair(.Add, block, b.widen(b.with(.Shl, lowest, if p.memory64: 3 else: 2)))
+    b.load(b.reference(), at, HEADER)
 
 ## Takes one count of what reference `value` names, any address or a payload's
 ## start (`known`), and gives the block when that was the last; else goes to
@@ -372,7 +415,7 @@ pub fn release_ref(p: &Program, known: bool) -> Unit:
     let (value, done) = (b.param(0), b.label())
     block := take_last_count(&mut b, p, value, known, done)
     outer := b.then(b.global(.Releasing, .I32))
-    link_pending(&mut b, block)
+    link_pending(&mut b, p, block)
     b.jump(done)
     b.place(outer)
     desc := b.load(.I32, block, 4)
@@ -395,8 +438,13 @@ pub fn release_ref(p: &Program, known: bool) -> Unit:
 pub fn release_drain(p: &Program) -> Unit:
     ptr := if p.memory64: I64 else: I32
     let mut b = p.build("rt:release_drain", [ptr], [])
+    first := b.param(0)
     b.set_global(.Releasing, b.number(1))
-    pending := b.starts(b.param(0))
+    region := b.with(.And, first, ~IN_REGION)
+    b.set_global(.ReleaseHead, if p.memory64: b.with(.Or, region, LIST_END) else: b.size(LIST_END))
+    if !p.acyclic:
+        untrack(&mut b, first)
+    pending := b.starts(first)
     let (again, free) = (b.label(), b.label())
     b.place(again)
     block := b.get(pending)
@@ -406,7 +454,7 @@ pub fn release_drain(p: &Program) -> Unit:
         other := b.then(b.with(.Equal, slot, u64(*mask)))
         let rest = mask & (MASKED - 1)
         while rest != 0:
-            at := b.load(.I32, block, HEADER + 4 * rest.trailing_zeros())
+            at := b.load(b.reference(), block, HEADER + p.word() * rest.trailing_zeros())
             release_masked(&mut b, p, at)
             rest &= rest - 1
         b.jump(free)
@@ -415,7 +463,7 @@ pub fn release_drain(p: &Program) -> Unit:
     if p.masks.walked:
         other := b.then(b.with(.And, slot, u64(MASKED)))
         bits := open_bits(&mut b, slot)
-        at := load_bit(&mut b, block, &bits)
+        at := load_bit(&mut b, p, block, &bits)
         release_masked(&mut b, p, at)
         close_bits(&mut b, &bits)
         b.jump(free)
@@ -432,9 +480,9 @@ pub fn release_drain(p: &Program) -> Unit:
     else:
         free_loaded(&mut b, p, block, desc)
     next := b.global(.ReleaseHead, b.reference())
-    end := b.then(b.nonzero(next))
-    link := b.load(.I32, next, 0)
-    b.set_global(.ReleaseHead, unpacked(&mut b, link))
+    at := if p.memory64: b.with(.And, next, IN_REGION) else: next
+    end := b.then(b.with(.Unequal, at, LIST_END))
+    b.set_global(.ReleaseHead, take_link(&mut b, p, next))
     b.set(pending, next)
     b.jump(again)
     b.place(end)
@@ -446,7 +494,7 @@ pub fn release_drain(p: &Program) -> Unit:
 fn release_masked(b: &mut Rt, p: &Program, at: u32) -> void:
     done := b.label()
     match count_known(b, p, at, false, done):
-        .Some(block) => link_pending(b, block)
+        .Some(block) => link_pending(b, p, block)
         .None => pass
     b.place(done)
 
@@ -473,20 +521,62 @@ pub fn count_known(b: &mut Rt, p: &Program, at: u32, leaf: bool, done: u32) -> u
     b.leave(b.is_zero(count), done)
     .Some(block)
 
-## Puts the block at the head of the pending list, linked through its count word.
-fn link_pending(b: &mut Rt, block: u32) -> void:
+## Puts the block at the head of the pending list, which its header then names.
+##
+## Cost: O(1), with no call and no memory.
+fn link_pending(b: &mut Rt, p: &Program, block: u32) -> void:
     head := b.global(.ReleaseHead, b.reference())
-    b.store(block, 0, packed(b, head))
+    if !p.acyclic:
+        untrack(b, block)
+    if !p.memory64:
+        b.store(block, 0, head)
+    else:
+        # Bits 4 to 34 above `NEAR`, as the low 32 bits of `head >> 3` are them
+        # above a 0.
+        low := b.narrow(b.with(.ShrU, head, 3))
+        b.store(block, 0, b.with(.Or, low, u64(NEAR)))
+        far := b.then(b.nonzero(b.with(.ShrU, b.pair(.Xor, head, block), u64(REGION_BITS))))
+        b.cold(.FarLink, &[block, head])
+        b.place(far)
     b.set_global(.ReleaseHead, block)
 
-## A block's address as a count word's link. On Wasm64 the link is the
-## address over 8, as HotSpot's compressed references shift an 8-aligned
-## one: it reaches 32 GiB, past what any engine's memory grows to.
-fn packed(b: &mut Rt, block: u32) -> u32:
-    if b.reference() == .I32: block else: b.narrow(b.with(.ShrU, block, 3))
+## `rt:far_link(block, next)`: links `block` to a block in another 32 GiB.
+pub fn far_link(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut b = p.build("rt:far_link", [ptr, ptr], [])
+    let (block, next) = (b.param(0), b.param(1))
+    b.store(block, 0, b.narrow(b.with(.ShrU, next, 3)))
+    high := b.with(.Shl, b.narrow(b.with(.ShrU, next, u64(REGION_BITS))), 16)
+    kept := b.with(.And, b.load(.I32, block, 4), u64(LINKED))
+    b.store(block, 4, b.pair(.Or, kept, high))
+    b.finish()
 
-fn unpacked(b: &mut Rt, link: u32) -> u32:
-    if b.reference() == .I32: link else: b.with(.Shl, b.widen(link), 3)
+## Takes a dying candidate out of cycle collection. It writes no other block: a
+## store for each made the drop of a tree on wasm32 1.5 times as long.
+fn untrack(b: &mut Rt, block: u32) -> void:
+    desc := b.load(.I32, block, 4)
+    buffered := b.then(b.with(.And, desc, u64(BUFFERED)))
+    b.store(block, 4, b.with(.And, desc, u64(~CYCLIC)))
+    b.place(buffered)
+
+## The block after `block` in the pending list, which `block` leaves. A
+## checked build asks each free for a count that is not a freed block's, which a
+## link of 64 bits can look like.
+fn take_link(b: &mut Rt, p: &Program, block: u32) -> u32:
+    word := b.load(.I32, block, 0)
+    if !p.memory64:
+        return word
+    if p.checked():
+        b.store(block, 0, b.number(1))
+    low := b.with(.Shl, b.widen(b.with(.And, word, u64(~NEAR))), 3)
+    region := b.starts(b.with(.And, block, ~IN_REGION))
+    far := b.then(b.is_zero(b.with(.And, word, u64(NEAR))))
+    desc := b.load(.I32, block, 4)
+    b.store(block, 4, b.with(.And, desc, u64(LINKED)))
+    high := b.with(.And, b.with(.ShrU, desc, 16), 0x1FFF)
+    b.set(region, b.with(.Shl, b.widen(high), u64(REGION_BITS)))
+    b.place(far)
+    b.pair(.Or, b.get(region), low)
 
 ## Runs the glue at `slot` of the table over the payload: one of `glues` by a
 ## direct call, any other through the table.
@@ -516,24 +606,24 @@ pub fn descriptor(b: &mut Rt, p: &Program, glue: Sym?, cyclic: bool, kind: u8) -
 ## payload's start or null. A string's address, which may point into its
 ## block, a sum that needs its tag, a `Drop` hook and a word past the mask
 ## keep the glue. This is Pion's drop mask (`PION_FLAG_DROP_MASK`).
-## Cost: O(the parts).
-pub fn drop_mask(leaves: &List[Leaf], parts: &List[(u32, Counted)]) -> u32?:
+## An address takes `word` bytes. Cost: O(the parts).
+pub fn drop_mask(leaves: &List[Leaf], parts: &List[(u32, Counted)], word: u32) -> u32?:
     let mask: u32 = 0
     for (first, counted) in parts:
         match counted:
             .Shims(s) if !s.hooked && s.skip.is_none() =>
                 for c in s.small.as_ref()?:
-                    mask |= mask_bit(leaves, first, c)?
-            _ => mask |= mask_bit(leaves, first, &counted)?
+                    mask |= mask_bit(leaves, first, c, word)?
+            _ => mask |= mask_bit(leaves, first, &counted, word)?
     if mask == 0: .None else: .Some(MASKED | mask)
 
-fn mask_bit(leaves: &List[Leaf], first: u32, counted: &Counted) -> u32?:
+fn mask_bit(leaves: &List[Leaf], first: u32, counted: &Counted, word: u32) -> u32?:
     index := match counted:
         .Address(index, true) => index
         .Optional(index, true) => index
         _ => return .None
     leaf := leaves.get_ref(usize(first + index))?
-    word := leaf.offset / 4
-    if leaf.val != I32 || leaf.offset % 4 != 0 || word >= MASK_WORDS:
+    bit := leaf.offset / word
+    if leaf.bytes != word || leaf.offset % word != 0 || bit >= MASK_WORDS:
         return .None
-    .Some(1u32 << word)
+    .Some(1u32 << bit)

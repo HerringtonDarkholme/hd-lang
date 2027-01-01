@@ -97,7 +97,7 @@
             local.get $text.1
             local.get $start
             i32.add
-            i32.const 16
+            i32.const 288 ;; &""
             local.get $start
             local.get $end
             i32.ne

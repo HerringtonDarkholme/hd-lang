@@ -9,6 +9,7 @@
 //! one thread and one instance per run; per send, one copy of the frame
 //! and one of the reply each way.
 
+use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Arc, mpsc};
 
 use hd_engine::{Caller, Val};
@@ -17,7 +18,7 @@ use tokio::sync::oneshot;
 use crate::abi::{CrossError, HostMethod, Id};
 use crate::codec::{Enc, encode};
 use crate::host::offload::{finished, not_completed, pending};
-use crate::host::{Host, HostIo, Ret, bytes, usize_arg};
+use crate::host::{Host, HostIo, Ret, bytes};
 use crate::native::Suspension;
 use crate::runtime::reactor::Done;
 
@@ -40,6 +41,7 @@ impl Spawn {
 }
 
 /// What a worker is made of: the parent's engine and module.
+#[derive(Clone)]
 pub(crate) struct Spawn {
     pub(crate) config: crate::engine::EngineConfig,
     pub(crate) engine: Arc<hd_engine::Engine>,
@@ -60,15 +62,22 @@ pub(crate) struct Spawn {
 pub(crate) struct State {
     pub(crate) spawn: Option<Spawn>,
     /// The heap a program that starts threads shares with them
-    /// (`module.rt.thread.heap`).
+    /// (`module.rt.thread.heap`); unused (`None`) in native-pointer mode.
     pub(crate) heap: Option<hd_engine::SharedMemory>,
+    /// Shared `.rodata` mapping (including its writable static tail) shared
+    /// across all threads of a native-pointer instance.
+    pub(crate) rodata: Option<Arc<hd_engine::MappedRodata>>,
+    /// Shared across native-pointer threads sharing the process address space;
+    /// set once `thread_spawn` starts a native OS thread so host reads/writes
+    /// switch to relaxed `AtomicU8` accesses.
+    pub(crate) threaded: Arc<AtomicBool>,
     link: Option<mpsc::Sender<Job>>,
     pub(crate) port: Option<Port>,
 }
 
 /// The `List[u8]` argument, as its codec wrote it.
 fn frame(caller: &mut Caller<'_, Host>, params: &[Val]) -> hd_engine::Result<Vec<u8>> {
-    let encoded = bytes(caller, usize_arg(params, 0)?)?;
+    let encoded = bytes(caller, params, 0)?;
     Ok(crate::codec::Dec::new(&encoded).bytes()?.to_vec())
 }
 
@@ -204,6 +213,7 @@ fn start(spawn: &Spawn) -> Option<mpsc::Sender<Job>> {
 /// caller waits for that. Cost: one thread and one instance per thread.
 pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: usize) -> bool {
     let (tx, rx) = mpsc::channel();
+    let child_spawn = spawn.clone();
     let (engine, module, package) = (
         Arc::clone(&spawn.engine),
         Arc::clone(&spawn.module),
@@ -226,6 +236,7 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: 
                 None,
                 network,
             );
+            host.workers.spawn = Some(child_spawn);
             host.workers.heap = Some(heap);
             let run = crate::engine::new_store(&engine, host, epochs)
                 .map_err(|e| format!("{e:?}"))
@@ -313,9 +324,181 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: 
     started.is_ok() && rx.recv() == Ok(true)
 }
 
+/// Starts a native-pointer thread of a program (`module.rt.thread.spawn`)
+/// sharing the process's 64-bit virtual address space with **zero**
+/// `SharedMemory` and no `hd:rt` `heap` import.
+///
+/// Each OS thread instantiates `spawn.module` via `hd_engine`'s
+/// `Instance::make_native` (fresh compact per-thread `VmCtx` + fiber stack),
+/// attaches `Host` in [`crate::host::GuestMemory::Native`] mode, and passes
+/// the real 64-bit `block` pointer directly to `hd.thread(block, stopped)`.
+///
+/// Cost: one OS thread and one compact `VmCtx` per thread.
+pub(crate) fn start_native_thread(
+    spawn: &Spawn,
+    threaded: Arc<AtomicBool>,
+    rodata: Option<Arc<hd_engine::MappedRodata>>,
+    block: usize,
+) -> bool {
+    let (tx, rx) = mpsc::channel();
+    let child_spawn = spawn.clone();
+    let (engine, module, package) = (
+        Arc::clone(&spawn.engine),
+        Arc::clone(&spawn.module),
+        spawn.package.clone(),
+    );
+    #[cfg(feature = "compiler")]
+    let test = spawn.test;
+    let (profile, network) = (spawn.profile, spawn.network);
+    let epochs = spawn.config.epochs;
+    let started = std::thread::Builder::new()
+        .name("hd-thread".into())
+        .stack_size(crate::engine::thread_stack(&spawn.config))
+        // cost: one OS thread per program thread_spawn call
+        .spawn(move || {
+            let mut host = Host::new(
+                HostIo::process(),
+                Vec::new(),
+                String::new(),
+                hd_run::Grants::default(),
+                None,
+                network,
+            );
+            host.workers.spawn = Some(child_spawn);
+            host.workers.rodata = rodata.clone();
+            host.workers.threaded = threaded;
+            let run = crate::engine::new_store(&engine, host, epochs)
+                .map_err(|e| format!("{e:?}"))
+                .and_then(|mut store| {
+                    if let Some(rodata) = rodata {
+                        store.set_shared_rodata(rodata);
+                    }
+                    let mut linker = hd_engine::Linker::new(&engine);
+                    #[cfg(feature = "compiler")]
+                    let is_test = if let Some(kind) = test {
+                        crate::host::define_test(&mut linker, &module, kind)?;
+                        true
+                    } else {
+                        false
+                    };
+                    #[cfg(not(feature = "compiler"))]
+                    let is_test = false;
+                    if !is_test {
+                        let mut defined = hd_base::HashSet::default();
+                        crate::host::package::define_absent(
+                            &mut linker,
+                            &module,
+                            package.as_deref(),
+                            &mut defined,
+                        )?;
+                        crate::host::define(&mut linker, &module, profile, &mut defined)?;
+                    }
+                    // No `SharedMemory`, no `link_heap`: `module` uses
+                    // `Instance::make_native` with a fresh compact `VmCtx`.
+                    let instance = linker
+                        .instantiate(&mut store, &module)
+                        .map_err(|e| format!("{e:#}"))?;
+                    if instance.vmctx_ptr(&store).is_none() {
+                        return Err(
+                            "start_native_thread requires a native-pointer module with VmCtx"
+                                .to_owned(),
+                        );
+                    }
+                    store.data_mut().attach_native(instance);
+                    let start = instance
+                        .get_func(&mut store, "hd.thread")
+                        .ok_or_else(|| "the module exports no `hd.thread`".to_owned())?;
+                    let held = instance.get_global(&mut store, "hd.held_locks");
+                    Ok((store, start, held))
+                });
+            let (mut store, start, held) = match run {
+                Ok(run) => run,
+                Err(error) => {
+                    eprintln!("hd: a native thread's instance did not start: {error}");
+                    let _ = tx.send(false);
+                    return;
+                }
+            };
+            let _ = tx.send(true);
+            let block_val =
+                hd_engine::Val::I64(u64::try_from(block).unwrap_or_default().cast_signed());
+            let call = |store: &mut hd_engine::Store<_>, stopped: i32| {
+                start.call(store, &[block_val, hd_engine::Val::I32(stopped)], &mut [])
+            };
+            if let Err(error) = call(&mut store, 0) {
+                if held.is_some_and(|g| g.get(&mut store).i32().is_some_and(|n| n > 0)) {
+                    let host = store.data_mut();
+                    crate::instance::report_stop(host, &error);
+                    host.finish_run(true);
+                    std::process::exit(3);
+                }
+                let _ = call(&mut store, 2);
+            }
+        });
+    started.is_ok() && rx.recv() == Ok(true)
+}
+
 /// The notifies that cancelled watches sent.
 #[cfg(feature = "testing")]
 pub static WATCH_NOTIFIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A task's wait for a native-pointer thread to end (`module.rt.thread.running`):
+/// calls [`hd_engine::os_wait_u32`] and [`hd_engine::os_notify`] directly on
+/// `address as *const AtomicU32` with **zero** `SharedMemory`.
+///
+/// The abort hook wakes the waiter via `os_notify` and blocks until the waiter
+/// exits `os_wait_u32`, guaranteeing the waiter never touches `address` after
+/// abort returns.
+///
+/// # Safety
+/// `address` must point to a live, 4-byte-aligned [`AtomicU32`] that remains
+/// valid until either the suspension completes or its abort returns.
+///
+/// Cost: one OS waiter thread asleep in `os_wait_u32`; abort sends one
+/// `os_notify` (plus at most one per ms if racing waiter entry).
+#[allow(unsafe_code)]
+pub unsafe fn watch_native(address: usize, seen: u32) -> std::io::Result<Suspension> {
+    use std::sync::atomic::Ordering::SeqCst;
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    if address == 0 || !address.is_multiple_of(align_of::<AtomicU32>()) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "watch_native address is null or misaligned",
+        ));
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let (inside, left) = channel::<()>();
+    let (call, done) = crate::native::pending::<()>({
+        let stop = Arc::clone(&stop);
+        move || {
+            stop.store(true, SeqCst);
+            loop {
+                #[cfg(feature = "testing")]
+                WATCH_NOTIFIES.fetch_add(1, SeqCst);
+                // SAFETY: caller's contract — `address` is a live, 4-byte-aligned
+                // `AtomicU32` until abort returns, and `left` keeps abort blocked
+                // until the waiter exits.
+                let _ = unsafe { hd_engine::os_notify(address as *const AtomicU32, u32::MAX) };
+                let wait = left.recv_timeout(std::time::Duration::from_millis(1));
+                if !matches!(wait, Err(RecvTimeoutError::Timeout)) {
+                    break;
+                }
+            }
+        }
+    });
+    let waiter = std::thread::Builder::new().name("hd-watch".into());
+    // cost: one OS thread per pending wait for a native thread's end
+    waiter.spawn(move || {
+        if !stop.load(SeqCst) {
+            // SAFETY: caller's contract — `address` stays live until `inside`
+            // drops after `os_wait_u32` returns.
+            let _ = unsafe { hd_engine::os_wait_u32(address as *const AtomicU32, seen, None) };
+        }
+        done.complete(Ok(()));
+        drop(inside);
+    })?;
+    Ok(Suspension::new(call, |(), _| Ok(Vec::new())))
+}
 
 /// A task's wait for a thread of the program to end
 /// (`module.rt.thread.running`): a pending call that one waiter thread

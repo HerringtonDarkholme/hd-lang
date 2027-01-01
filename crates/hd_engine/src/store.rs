@@ -8,9 +8,11 @@ use crate::call::HostFunc;
 use crate::code::Module;
 use crate::layout;
 use crate::memory::Heap;
-use crate::os::{Map, copy_fn, fill_fn, page_size, prepare_traps};
-use crate::switch::{Activation, call_host};
+use crate::os::{Map, Segments, copy_fn, fill_fn, page_size, prepare_traps};
+use crate::rodata::MappedRodata;
+use crate::switch::{Activation, call_host, call_host_native};
 use crate::types::{GlobalType, TableType};
+use crate::vmctx::{self, VmCtx};
 use crate::{Engine, Func, Result, Trap};
 
 /// What an epoch's callback says to go on with.
@@ -57,6 +59,13 @@ pub(crate) struct Core {
     /// What the host gave, of which the heaps say how much code used.
     pub fuel: u64,
     stack: Option<Map>,
+    /// Compact VM contexts for native-pointer instances (no `Heap`/`BELOW`).
+    pub vmctxs: Vec<VmCtx>,
+    /// Optional shared `.rodata` mapping passed from a parent instance to a
+    /// spawned thread's store so all threads share one writable static tail.
+    pub shared_rodata: Option<Arc<MappedRodata>>,
+    /// The memory that the program has from the system.
+    pub segments: Arc<Segments>,
     /// Last, as the code of the instances and what they hold are in them.
     pub heaps: Vec<Heap>,
 }
@@ -67,11 +76,22 @@ unsafe impl Send for Core {}
 // SAFETY: a shared reference to it changes nothing.
 unsafe impl Sync for Core {}
 
+/// Where an instance keeps its runtime context (`r15`/`x28`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ContextBacking {
+    /// Linear-memory Wasm instance (`core.heaps[index]`).
+    Heap(u32),
+    /// Native-pointer instance (`core.vmctxs[index]`, zero `Heap` reservation).
+    VmCtx(u32),
+}
+
 pub(crate) struct InstanceData {
     pub module: Module,
-    /// The heap that holds the instance's part, which its code has the
-    /// address of.
-    pub heap: u32,
+    /// Where the instance keeps its context slots (`r15`/`x28`).
+    pub backing: ContextBacking,
+    /// Read-only `.rodata` mapping (with optional RW static tail) for
+    /// native-pointer instances (`None` for linear-memory Wasm instances).
+    pub rodata: Option<Arc<MappedRodata>>,
     pub memories: Vec<u32>,
     pub tables: Vec<u32>,
     pub globals: Vec<GlobalData>,
@@ -93,6 +113,9 @@ pub(crate) struct TableData {
     /// The most entries, whose room the table has from the start.
     room: u32,
     map: Map,
+    /// The context of the instance that made it (`Core::vmctxs`), which each
+    /// other one that has it shares.
+    pub context: Option<u32>,
 }
 
 /// What a table has of a function, as compiled code reads it.
@@ -124,6 +147,7 @@ impl TableData {
             length: u32::try_from(ty.minimum())?,
             room: u32::try_from(room)?,
             map,
+            context: None,
         })
     }
 
@@ -191,11 +215,19 @@ impl Core {
                 host_stack_base: 0,
                 host_stack_limit: 0,
                 host_dealloc_stack: 0,
+                code_base: 0,
+                code_len: 0,
+                traps_ptr: std::ptr::null(),
+                traps_len: 0,
+                native_mem: 0,
             }),
             top: 0,
             deadline: 0,
             fuel: 0,
             stack: None,
+            vmctxs: Vec::new(),
+            shared_rodata: None,
+            segments: Arc::default(),
             heaps: Vec::new(),
         }
     }
@@ -233,11 +265,36 @@ impl Core {
         Ok(u32::try_from(self.heaps.len() - 1)?)
     }
 
+    /// Takes a compact [`VmCtx`] for a native-pointer instance and writes the
+    /// store's runtime slots into it (no `Heap` or `BELOW` reservation).
+    pub fn add_vmctx(&mut self, vmctx: VmCtx) -> Result<u32> {
+        vmctx.set(
+            vmctx::ACTIVATION,
+            std::ptr::from_mut(&mut *self.activation) as u64,
+        );
+        vmctx.set(vmctx::HOST_CALL, call_host_native as *const () as u64);
+        vmctx.set(
+            vmctx::EPOCH,
+            std::ptr::from_ref(&self.engine.0.epoch) as u64,
+        );
+        vmctx.set(vmctx::DEADLINE, self.deadline);
+        vmctx.set(vmctx::RAN, 0);
+        vmctx.set(vmctx::REPLY_PTR, 0);
+        vmctx.set(vmctx::REPLY_LEN, 0);
+        vmctx.set(vmctx::COPY, copy_fn());
+        vmctx.set(vmctx::FILL, fill_fn());
+        self.vmctxs.push(vmctx);
+        Ok(u32::try_from(self.vmctxs.len() - 1)?)
+    }
+
     pub fn set_deadline(&mut self, delta: u64) {
         let now = self.engine.0.epoch.load(Ordering::Relaxed);
         self.deadline = now.saturating_add(delta);
         for heap in &self.heaps {
             heap.set(layout::DEADLINE, self.deadline);
+        }
+        for vmctx in &self.vmctxs {
+            vmctx.set(vmctx::DEADLINE, self.deadline);
         }
     }
 
@@ -246,8 +303,13 @@ impl Core {
     fn fuel(&self) -> Result<u64> {
         self.counts()?;
         // SAFETY: the field is of an open part, and no code runs.
-        let ran = |heap: &Heap| unsafe { heap.field(layout::RAN).read() };
-        Ok(self.fuel.saturating_sub(self.heaps.iter().map(ran).sum()))
+        let heap_ran: u64 = self
+            .heaps
+            .iter()
+            .map(|heap| unsafe { heap.field(layout::RAN).read() })
+            .sum();
+        let vmctx_ran: u64 = self.vmctxs.iter().map(|vmctx| vmctx.get(vmctx::RAN)).sum();
+        Ok(self.fuel.saturating_sub(heap_ran.saturating_add(vmctx_ran)))
     }
 
     fn set_fuel(&mut self, fuel: u64) -> Result<()> {
@@ -255,6 +317,9 @@ impl Core {
         self.fuel = fuel;
         for heap in &self.heaps {
             heap.set(layout::RAN, 0);
+        }
+        for vmctx in &self.vmctxs {
+            vmctx.set(vmctx::RAN, 0);
         }
         Ok(())
     }
@@ -272,10 +337,22 @@ impl Core {
         for instance in &self.instances {
             for (k, own) in instance.tables.iter().enumerate() {
                 if *own == table {
-                    let place = instance.module.0.layout.table(k);
-                    let heap = &self.heaps[instance.heap as usize];
-                    heap.set(place, data.address());
-                    heap.set(place + 8, data.length.into());
+                    match instance.backing {
+                        ContextBacking::Heap(heap_idx) => {
+                            let place = instance.module.0.layout.table(k);
+                            let heap = &self.heaps[heap_idx as usize];
+                            heap.set(place, data.address());
+                            heap.set(place + 8, data.length.into());
+                        }
+                        ContextBacking::VmCtx(vmctx_idx) => {
+                            if let Some(layout) = &instance.module.0.vmctx_layout {
+                                let place = layout.table_offset(k);
+                                let vmctx = &self.vmctxs[vmctx_idx as usize];
+                                vmctx.set(place, data.address());
+                                vmctx.set(place + 8, data.length.into());
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -289,9 +366,20 @@ impl Core {
         if func >= module.meta.imported_funcs {
             return module.function(func) as u64;
         }
-        let place = module.layout.function(func as usize);
-        // SAFETY: the field is of the instance's part.
-        unsafe { self.heaps[data.heap as usize].field(place).read() }
+        match data.backing {
+            ContextBacking::Heap(heap_idx) => {
+                let place = module.layout.function(func as usize);
+                // SAFETY: the field is of the instance's part.
+                unsafe { self.heaps[heap_idx as usize].field(place).read() }
+            }
+            ContextBacking::VmCtx(vmctx_idx) => {
+                let layout = module
+                    .vmctx_layout
+                    .as_ref()
+                    .expect("VmCtx backing has a VmCtxLayout");
+                self.vmctxs[vmctx_idx as usize].get(layout.function_offset(func as usize))
+            }
+        }
     }
 
     /// What a table has for a function that the outside knows.
@@ -389,6 +477,14 @@ impl<T: 'static> Store<T> {
     pub fn get_fuel(&self) -> Result<u64> {
         self.as_context().get_fuel()
     }
+
+    /// Shares an existing `.rodata` mapping (including its writable static
+    /// tail) and the memory that the program has from the system with native-pointer instances created in this store, so spawned
+    /// program threads see the same static variables as the parent thread.
+    pub fn set_shared_rodata(&mut self, rodata: Arc<MappedRodata>) {
+        self.0.core.segments = Arc::clone(&rodata.segments);
+        self.0.core.shared_rodata = Some(rodata);
+    }
 }
 
 impl<T: 'static + std::fmt::Debug> std::fmt::Debug for Store<T> {
@@ -483,6 +579,16 @@ impl<T: 'static> Caller<'_, T> {
 
     pub fn get_fuel(&self) -> Result<u64> {
         self.store.0.core.fuel()
+    }
+
+    /// Writes the host reply buffer `(ptr, len)` into the calling native-pointer
+    /// instance's [`VmCtx`] (`REPLY_PTR` / `REPLY_LEN`).
+    pub fn set_reply(&mut self, ptr: *mut u8, len: u64) -> Result<()> {
+        crate::Instance {
+            store: self.store.0.core.id,
+            index: self.instance,
+        }
+        .set_reply(&mut *self, ptr, len)
     }
 }
 

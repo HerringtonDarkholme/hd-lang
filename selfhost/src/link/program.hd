@@ -19,6 +19,7 @@ use pkg.emit.request.{
     OPEN_WORLD,
     OPTIMIZED,
     ORIGINS,
+    OS_MEMORY,
     PROMOTE_ARGS,
     RELEASE,
     WASM64,
@@ -100,6 +101,7 @@ impl Job:
         let mut out: u32 = 0
         for (on, bit) in [
             (self.settings.wasm64, WASM64),
+            (self.settings.os_memory, OS_MEMORY),
             (self.settings.release, RELEASE),
             (self.has(F_EMIT_OPTIMIZED), OPTIMIZED),
             (self.has(F_ARG_PROMOTE), PROMOTE_ARGS),
@@ -388,6 +390,7 @@ fn prepared(
     previous := replace(&mut job.previous, .None)
     input := Input {
         memory64: job.settings.wasm64,
+        os_memory: job.settings.os_memory,
         native: job.on(NATIVE),
         optimized: job.has(F_EMIT_OPTIMIZED),
         reenters: job.has(F_REENTER),
@@ -491,7 +494,12 @@ impl Job:
     # numbers in the code of one that is not optimized are spaced
     # (`pkg.link.spread`), and a tool, an audit and a session ask for more.
     fn keeps(&self) -> bool:
-        self.on(STORES) && !self.has(F_EMIT_OPTIMIZED) && !self.on(OPEN | TOOLS | AUDITS | INPUT)
+        (
+            self.on(STORES)
+            && !self.settings.os_memory
+            && !self.has(F_EMIT_OPTIMIZED)
+            && !self.on(OPEN | TOOLS | AUDITS | INPUT)
+        )
 
     # Where the store keeps what an earlier link of the program made that is
     # `of`.

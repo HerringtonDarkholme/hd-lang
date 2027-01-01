@@ -31,6 +31,7 @@ use pkg.emit.request.{
     NO_INLINE,
     OPTIMIZED,
     ORIGINS,
+    OS_MEMORY,
     READY,
     ROW_PARAMS,
     SUSPENDS,
@@ -43,7 +44,7 @@ use pkg.emit.unit
 use pkg.emit.unit.{Address, Count, CountAction, CountOrigin, Func, Ins, Of, Piece, Site}
 use pkg.hash.xxh3.Hash128
 use pkg.link.wide.{counts, lowered as passed}
-use pkg.low.adapter.in_own_bytes
+use pkg.low.adapter.on_to
 use pkg.low.beside
 use pkg.low.beside.Beside
 use pkg.low.entries
@@ -132,6 +133,9 @@ fn shape(em: &mut Em) -> Result[Shape, string]:
         s.providers = of.row.len()
         s.context = of.flags & ROW_PARAMS != 0
         s.gives = em.makes.gives_there && !em.framed
+    # The bytes of a function on the machine's stack are gone when it returns.
+    if em.link.on(OS_MEMORY):
+        s.gives = true
     if em.framed:
         s.plan = em.plan
     .Ok(s)
@@ -230,6 +234,7 @@ pub fn made(em: &mut Em, f: Func, write: fn(&mut Rt) -> void) -> Func:
     program := For {
         memory64: em.link.cx.wasm64,
         native: machine,
+        os_memory: em.link.on(OS_MEMORY),
         in_place: machine && em.link.on(OPTIMIZED) && !em.link.on(CHECKED),
         retains: em.link.runtime.retain,
     }
@@ -271,20 +276,22 @@ fn written(names: Names, name: string, f: low.Func) -> Func:
 
 ## Ends the unit of an instance whose worker is written: its own function
 ## calls the worker with a block of its frame for the result, and
-## gives the address of it, which stays whole until another function runs.
+## gives the address of it, which stays whole until another function runs. Over the
+## machine's stack it goes on to the worker, as both write where their caller says.
 pub fn wrap(em: &mut Em) -> Result[void, string]:
     size := place.memory(em, em.asked.ret)?.size
     worker := Sym.Part(em.key, Part.Indirect)
     id := em.code.symbol(worker.clone())
     f := replace(&mut em.code.f, Func { memory64: em.link.cx.wasm64 })
+    through := em.link.on(OS_MEMORY)
     outer := Func {
         name: "${f.name}#leaves",
-        params: f.params.slice(0, f.params.len() - 1),
-        results: [em.code.ptr()],
+        params: if through: f.params.clone() else: f.params.slice(0, f.params.len() - 1),
+        results: if through: [] else: [em.code.ptr()],
         memory64: f.memory64,
     }
     em.code.unit.defines.push((id, f))
-    em.code.f = made(em, outer, fn(b): in_own_bytes(b, worker.clone(), &b.params(), size))
+    em.code.f = made(em, outer, fn(b): on_to(b, worker.clone(), size))
     .Ok(())
 
 # Whether a type of the body is a local reference to what holds one, or holds one
@@ -373,9 +380,12 @@ impl['a] Names['a]:
     # Stores `whole`, a function for the machine, as the one being written.
     fn keep(&mut self, whole: low.Func) -> void:
         let reference: low.Ty = if self.em.link.cx.wasm64: .I64 else: .I32
-        f := if wide.needed(&whole): wide.run(&whole, reference) else: whole
+        f := if wide.needed(&whole):
+            wide.run(&whole, reference, self.em.link.on(OS_MEMORY))
+        else:
+            whole
         let stack: u64 = 0
-        if f.has_slot():
+        if f.has_slot() && !self.em.link.on(OS_MEMORY):
             stack = u64(self.names.from.len()) + 1
             self.stack()
         if self.em.link.on(ORIGINS):
@@ -533,6 +543,8 @@ impl['a] Program for Names['a]:
             .Intrinsic(key, targs) =>
                 if key == "threads_reachable":
                     return .Ok(.Number(if self.em.link.on(THREADS): 1 else: 0))
+                if key == "mem_is_os":
+                    return .Ok(.Number(if self.em.link.on(OS_MEMORY): 1 else: 0))
                 return .Ok(.Intrinsic(key.clone(), targs.clone()))
             .Builtin(t, which, reads, _) =>
                 return match which:
@@ -626,7 +638,7 @@ impl['a] Program for Names['a]:
             cell := onces.global(em, &results, k)
             values.push(em.code.global(cell))
         done := values.pop().ok_or("no variable")?
-        .Ok(.Kept(values, done, onces.note()))
+        .Ok(.Kept(values, done, onces.note(em.link.on(OS_MEMORY))))
 
     fn starts(&mut self) -> Result[List[Start], string]:
         let mut out: List[Start] = []
@@ -669,7 +681,7 @@ impl['a] Program for Names['a]:
         .Ok((self.call(i, .Helper(h)), parts))
 
     fn known(&mut self, v: u32) -> bool?:
-        self.em.guards.value(v, self.em.link.on(THREADS))
+        self.em.guards.value_both(v, self.em.link.on(THREADS), self.em.link.on(OS_MEMORY))
 
     fn stops(&mut self, i: u32, why: string) -> u32:
         self.em.anchor_at(i)
@@ -774,6 +786,10 @@ impl['a] Program for Names['a]:
 
     fn empty_buffer(&mut self) -> u32:
         at := self.em.code.empty_data(HEADER)
+        self.address(at)
+
+    fn empty_string(&mut self) -> u32:
+        at := self.em.code.empty_string_data()
         self.address(at)
 
     fn printed(&self, t: u32) -> string:

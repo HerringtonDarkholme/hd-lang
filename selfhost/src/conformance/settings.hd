@@ -94,7 +94,7 @@ pub struct Settings:
     pub engines: Engines
     pub optimized: bool
     pub checked: bool
-    ## `wasm32` or `wasm64`.
+    ## `native`, `wasm32`, or `wasm64`.
     pub target: string
     ## The parts of `HD_CONFORMANCE_ONLY`, one of which a case's path or rule
     ## holds.
@@ -132,9 +132,14 @@ impl Settings:
             "dev" => false
             "optimized" => true
             other => return .Err("unknown HD_CONFORMANCE_PIPELINE: $other")
-        target := given.set("TARGET").unwrap_or("wasm32")
+        default_target := if engines == .Node: "wasm32" else: "native"
+        target := given.set("TARGET").unwrap_or(default_target)
         if !TARGETS.contains(&target):
             return .Err("unknown HD_CONFORMANCE_TARGET: $target")
+        if engines == .Node && target == "native":
+            return .Err(
+                "HD_CONFORMANCE_TARGET=native requires HD_CONFORMANCE_ENGINE=native or native-only",
+            )
         tier := given.set("TIER")
         if tier.is_some_and(fn(t): t != "lang" && t != "std"):
             return .Err("HD_CONFORMANCE_TIER must be lang or std")

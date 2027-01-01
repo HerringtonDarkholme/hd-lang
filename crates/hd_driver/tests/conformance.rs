@@ -20,7 +20,7 @@
 //! | `HD_CONFORMANCE_ENGINE` | `node`, the default; `native`, which runs each program on both engines, fails when they differ, and judges by `native`; `native-only`. Each engine runs a build made for it (`docs/compiler/optimizer.md` §5, Q3). Both need `--features native` |
 //! | `HD_CONFORMANCE_PIPELINE` | `dev`, the default, or `optimized` |
 //! | `HD_CONFORMANCE_CHECKED=1` | builds with the checked runtime (`docs/compiler/wasm.md` §23.24): a leak, a double free or a count change on a freed block panics `count-audit` |
-//! | `HD_CONFORMANCE_TARGET` | `wasm32`, the default, or `wasm64`, for the cases whose `# fixture-target:` allows it |
+//! | `HD_CONFORMANCE_TARGET` | `native` on `native`/`native-only` (default), `wasm32` on `node` (default), or explicit `wasm32`/`wasm64`/`native`, for the cases whose `# fixture-target:` allows it |
 //! | `HD_CONFORMANCE_PHASE=runtime` | takes only the cases that run. The others only check, so one mode of CI has them |
 //! | `HD_CONFORMANCE_TIER` | `lang` or `std`: takes only that tier's runtime cases, and reports their times |
 //! | `HD_CONFORMANCE_SHARD=k/n` | takes the `k`th of `n` parts of those cases. CI's two are measured (`data/conformance-shards.tsv`) |
