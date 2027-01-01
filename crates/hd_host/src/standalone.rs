@@ -659,12 +659,13 @@ pub fn package_cached(
 
 /// The name, without `.exe`, of the runtime stub for a program with these
 /// imports, which opens a C library or not: the one without the network's
-/// providers, less than half the size, if the program needs neither. On Linux
-/// that one is a static executable in a release, which can open no library.
+/// providers, less than half the size, if the program imports none of them. On
+/// Linux that one is a static executable in a release, which opens no library.
 #[cfg(feature = "compiler")]
 #[must_use]
 pub fn runtime_name(imports: &[(String, String)], opens_library: bool) -> &'static str {
-    if opens_library || crate::Network::is_used(imports) {
+    let opens = opens_library && cfg!(target_os = "linux");
+    if opens || crate::Network::is_used(imports) {
         RUNTIME
     } else {
         RUNTIME_OFFLINE
