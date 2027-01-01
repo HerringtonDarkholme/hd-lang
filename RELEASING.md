@@ -53,7 +53,9 @@ Packaging runs the repository tools on the release commit's own hd, with
 native runners. The targets are Linux x86_64 and aarch64, macOS aarch64,
 and Windows x86_64 MSVC. One more Linux job goes first: it runs an `hd`
 that counts its branches on `selfhost`, and the four builds use that profile
-(`scripts/hd-profile.sh`), as do the published crates. Each runner packs its binary,
+(`scripts/hd-profile.sh`), as do the published crates. On Linux the runtime
+of standalone programs without the network is linked with musl
+(`scripts/static-runtime.sh`). Each runner packs its binary,
 `.node-version`, the complete plain `lib/std` tree with its generated
 `hd-std.manifest`, and in `lib/stages` the machine code of the compiler's own
 programs that the binary does not hold as its own code, which that binary
