@@ -87,16 +87,8 @@
             local.get $t5
             local.get $t3
             i64.lt_s
-            local.set $t6
-            block
-              block
-                block
-                  local.get $t6
-                  br_if 0
-                  br 1
-                end
-                br 1
-              end
+            if
+            else
               local.get $t5
               local.set $t3
             end
@@ -139,7 +131,7 @@
     local.get $xs.len
     return_call $"Iterator.min[std.collections.list.ListIntoIter[i64], i64]"
   )
-  (func $"Iterator.max[std.collections.list.ListIntoIter[i64], i64]" (param $t2 i32) (param $t4 i32) (param $t0 i32) (param $t1 i32) (result i32 i64) (local $t3 i64) (local $t5 i64) (local $t6 i32)
+  (func $"Iterator.max[std.collections.list.ListIntoIter[i64], i64]" (param $t2 i32) (param $t4 i32) (param $t0 i32) (param $t1 i32) (result i32 i64) (local $t3 i64) (local $t5 i64)
     block
       block
     ;; (no span)
@@ -195,16 +187,8 @@
             local.tee $t5
             local.get $t3
             i64.lt_s
-            local.set $t6
-            block
-              block
-                block
-                  local.get $t6
-                  br_if 0
-                  br 1
-                end
-                br 1
-              end
+            if
+            else
               local.get $t5
               local.set $t3
             end
@@ -225,7 +209,7 @@
     i32.const 1
     local.get $t3
   )
-  (func $"Iterator.min[std.collections.list.ListIntoIter[i64], i64]" (param $t2 i32) (param $t4 i32) (param $t0 i32) (param $t1 i32) (result i32 i64) (local $t3 i64) (local $t5 i64) (local $t6 i32)
+  (func $"Iterator.min[std.collections.list.ListIntoIter[i64], i64]" (param $t2 i32) (param $t4 i32) (param $t0 i32) (param $t1 i32) (result i32 i64) (local $t3 i64) (local $t5 i64)
     block
       block
     ;; (no span)
@@ -280,20 +264,11 @@
             i64.load $heap
             local.tee $t5
             local.get $t3
+            local.get $t5
+            local.get $t3
             i64.lt_s
-            local.set $t6
-            block
-              block
-                block
-                  local.get $t6
-                  br_if 0
-                  br 1
-                end
-                local.get $t5
-                local.set $t3
-                br 1
-              end
-            end
+            select
+            local.set $t3
             br 1
           end
         end

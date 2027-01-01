@@ -3071,25 +3071,33 @@ pub struct Chars:
     at: usize
     end: usize
 
+# The character that starts at `start` with `lead`, which is no ASCII one, and
+# where the next one starts.
 @inline(.Never)
-fn next_non_ascii(text: string, start: usize, lead: u8) -> (usize, u32):
+fn next_non_ascii(text: string, start: usize, lead: u8) -> (usize, char):
+    let next = start + 2
+    let point: u32 = 0
     if lead < 224:
-        point := ((u32(lead) - 192) << 6) | (u32(bytes_at(text, start + 1)) - 128)
-        return (start + 2, point)
-    if lead < 240:
-        point := (
+        point = ((u32(lead) - 192) << 6) | (u32(bytes_at(text, start + 1)) - 128)
+    else if lead < 240:
+        next = start + 3
+        point = (
             ((u32(lead) - 224) << 12)
             | ((u32(bytes_at(text, start + 1)) - 128) << 6)
             | (u32(bytes_at(text, start + 2)) - 128)
         )
-        return (start + 3, point)
-    point := (
-        ((u32(lead) - 240) << 18)
-        | ((u32(bytes_at(text, start + 1)) - 128) << 12)
-        | ((u32(bytes_at(text, start + 2)) - 128) << 6)
-        | (u32(bytes_at(text, start + 3)) - 128)
-    )
-    (start + 4, point)
+    else:
+        next = start + 4
+        point = (
+            ((u32(lead) - 240) << 18)
+            | ((u32(bytes_at(text, start + 1)) - 128) << 12)
+            | ((u32(bytes_at(text, start + 2)) - 128) << 6)
+            | (u32(bytes_at(text, start + 3)) - 128)
+        )
+    # Ruled out: a string is valid UTF-8.
+    let .Some(scalar) = char_from_scalar(point) else:
+        panic("invalid UTF-8 in a string")
+    (next, scalar)
 
 impl Iterator[char] for Chars:
     fn size_hint(&self) -> (usize, usize?):
@@ -3104,9 +3112,9 @@ impl Iterator[char] for Chars:
         if lead < 128:
             self.at += 1
             return char_from_scalar(u32(lead))
-        let (next_at, point) = next_non_ascii(self.text, self.at, lead)
+        let (next_at, scalar) = next_non_ascii(self.text, self.at, lead)
         self.at = next_at
-        char_from_scalar(point)
+        .Some(scalar)
 
 ## The cursor of a string's [`string.char_indices`]: `(byte offset, character)` pairs in order.
 pub struct CharIndices:
@@ -3130,11 +3138,9 @@ impl Iterator[(usize, char)] for CharIndices:
             return match char_from_scalar(u32(lead)):
                 .Some(scalar) => .Some((start, scalar))
                 .None => .None
-        let (next_at, point) = next_non_ascii(self.text, start, lead)
+        let (next_at, scalar) = next_non_ascii(self.text, start, lead)
         self.at = next_at
-        match char_from_scalar(point):
-            .Some(scalar) => .Some((start, scalar))
-            .None => .None
+        .Some((start, scalar))
 
 ## The cursor of a string's [`string.bytes`]: its bytes in order.
 pub struct Bytes:

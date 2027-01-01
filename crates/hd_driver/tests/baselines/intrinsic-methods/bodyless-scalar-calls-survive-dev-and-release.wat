@@ -71,15 +71,23 @@
       i32.const 0
       local.set $t3
     ;; 13 |         .Greater => right
+      i32.const 1
       local.get $t1
       local.get $t2
       i64.gt_s
+      i32.add
+      local.get $t1
+      local.get $t2
+      i64.lt_s
+      i32.sub
       local.set $t3
       block
         block
           block
     ;; 12 |     match left.cmp(&right):
             local.get $t3
+            i32.const 2
+            i32.eq
             br_if 0
             br 1
     ;; (no span)
@@ -600,19 +608,12 @@
     local.get $right
     i64.gt_s
     local.set $t0
-    block
-      block
-    ;; 12 |     match left.cmp(&right):
-        local.get $t0
-        br_if 0
-        br 1
-      end
     ;; 14 |         _ => left
-      local.get $right
+    local.get $right
     ;; (no span)
-      return
-    end
     local.get $left
+    local.get $t0
+    select
   )
   (func $main (local $actual i64) (local $nan f64) (local $block i32) (local $t0 i32)
     ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
@@ -822,49 +823,36 @@
     i32.add
     global.set $stack
   )
-  (func $"min_partial[f64]" (param $left f64) (param $right f64) (result i32 f64) (local $t0 i32)
+  (func $"min_partial[f64]" (param $left f64) (param $right f64) (result i32 f64) (local $t0 f64)
+    ;; 18 |     match left.partial_cmp(&right):
+    local.get $left
     ;; 19 |         .Some(.Greater) => .Some(right)
-    i32.const 1
-    local.get $left
-    local.get $right
-    f64.gt
-    i32.add
-    local.get $left
-    local.get $right
-    f64.lt
-    i32.sub
-    i32.const 3
-    local.get $left
     local.get $left
     f64.eq
     local.get $right
     local.get $right
     f64.eq
     i32.and
-    select
-    local.set $t0
-    block
-      block
-        block
-    ;; 18 |     match left.partial_cmp(&right):
-          local.get $t0
-          br_table 1 1 0 2 1
-        end
-    ;; (no span)
-        i32.const 1
-    ;; 19 |         .Some(.Greater) => .Some(right)
+    if (result i32)
+      local.get $left
+      local.get $right
+      f64.gt
+      if (result i32)
         local.get $right
     ;; (no span)
-        return
-      end
-      i32.const 1
+        local.set $t0
+        i32.const 1
+      else
     ;; 20 |         .Some(_) => .Some(left)
-      local.get $left
+        local.get $left
     ;; (no span)
-      return
+        local.set $t0
+        i32.const 1
+      end
+    else
+      i32.const 0
     end
-    i32.const 0
-    f64.const 0x0p+0
+    local.get $t0
   )
   (func $scalar_sort (param $values i32)
     ;; 30 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
