@@ -443,7 +443,9 @@ pub fn room(capacity: usize, size: usize, alignment: usize) -> usize:
 
 # Whether the room at `address`, for `held` values of `size` bytes, now has
 # room for `wanted` where it is. Only a room of pages of its own may: any
-# other is one of its class's blocks.
+# other is one of its class's blocks. `.Free` for what it says of writes, as
+# `extended` has it.
+@allocator(.Free)
 @inline(.Never)
 fn room_extended(address: usize, held: usize, wanted: usize, size: usize) -> bool:
     bytes := u64(wanted) * u64(size)

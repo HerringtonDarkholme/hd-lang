@@ -562,6 +562,7 @@ std/io/Read.read_to_end#0.poll
 std/io/Read.read_to_end#0.cancel
 std/io/Read.read_to_end#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
+std/rt.memory/room_extended#0
 std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]

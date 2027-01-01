@@ -36,6 +36,7 @@ std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.FrameKind]
 std/encoding.json/write_quoted#0
 std/text/impl StringBuilder.push#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [List[usize]]
+std/rt.memory/room_extended#0
 std/rt.alloc/retain#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/int_text_internal/write_decimal_large#0

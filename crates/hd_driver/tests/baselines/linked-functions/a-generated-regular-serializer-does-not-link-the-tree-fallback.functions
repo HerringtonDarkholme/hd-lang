@@ -55,6 +55,7 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.FrameKind]
 std/encoding.json/write_quoted#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [app.main.Row]
+std/rt.memory/room_extended#0
 std/rt.alloc/retain#0
 app/main/Row.structure handle 0 1#2
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]

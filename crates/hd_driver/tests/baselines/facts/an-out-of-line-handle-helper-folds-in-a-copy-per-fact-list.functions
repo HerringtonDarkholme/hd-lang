@@ -20,6 +20,7 @@ std/rt.alloc/release#0
 app/main/marked#0 [app.main.Marked, i64]
 app/main/main#0
 std/rt.alloc/move_table#0
+std/rt.memory/room_extended#0
 std/rt.cycle/sweep#0
 app/main/Marked.structure handle 0 0#0
 std/rt.alloc/free#0

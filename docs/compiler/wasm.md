@@ -419,8 +419,8 @@ the page table:
 
 The page table is one record of four words (16 bytes) per heap page, an
 array in memory 0 whose base and length are allocator globals, after 1024
-bytes that hold each class's first span with room and the sizes and
-reciprocals of the classes. A record's first word is the page's entry. The
+bytes that hold each class's first span with room, its ready blocks (§23.6),
+and the sizes and reciprocals of the classes. A record's first word is the page's entry. The
 other three are a class span's state (§23.6), so a page itself holds blocks
 alone. It starts at one page (4,032 records, 252 MiB of heap) and moves to a
 larger run when the heap outgrows it.
@@ -447,14 +447,18 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
   medium classes use four pages, keeping unused tail space at or below 12.5%.
   The span's record in the page table (§23.5) holds its entry, its free
   list, the next and previous pages of its class's list, and its counts: the
-  live blocks and the bump offset in one word. A fresh span is
+  live blocks and the blocks made so far in one word. A fresh span is
   bump-allocated. A freed slot goes on its own span's free list at once.
 - **The list of a class** holds its spans with room, and its first one, the
   head, serves every allocation. A head that fills leaves the list, marked
-  full, and its next free puts it back behind the head. So an allocation or a
-  free changes the block and one record, and the blocks of a page are given
-  out together, whatever the order they were freed in, as with mimalloc's
-  free list per page. A span whose last block goes returns to the page pool
+  full, and its next free puts it back behind the head. So a free changes the
+  block and one record, and the blocks of a page are given out together,
+  whatever the order they were freed in, as with mimalloc's free list per
+  page. The head of a small class hands over its whole free list at once, as
+  the class's ready blocks, which its live count includes from there. So an
+  allocation pops one and leaves the record alone, and blocks freed meanwhile
+  gather in the record for the next time. A medium class has no ready blocks,
+  so that its empty spans return to the pool. A span whose last block goes returns to the page pool
   at that free. A small class keeps its head even when it is empty: the
   head's live count is one too high, so that the free needs no test for it.
 - **Large blocks** (over 32 KiB) are runs of whole pages, first fit from

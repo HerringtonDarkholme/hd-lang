@@ -530,6 +530,7 @@ std/collections.deque/impl[T] Deque[T].pop_front#0 [std.net.ScriptedConnection]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, List[string]]
 std/rt.loan/remove#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
+std/rt.memory/room_extended#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_checked#0 [string, List[string]]
 std/rt.alloc/retain#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]

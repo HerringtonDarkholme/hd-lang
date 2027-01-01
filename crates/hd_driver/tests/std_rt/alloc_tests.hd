@@ -288,6 +288,27 @@ tests:
         assert(block_of(slots[99]) == slots[99], "a full page's blocks still resolve")
         assert(pages() <= before + 1, "a page is added once none has room")
 
+    it("a head's free blocks are handed over at once, and no page that holds one is given back"):
+        # A page's worth of blocks of 1,600 bytes, and the next page's first.
+        slots := [for i in 0..41 => alloc(1600)]
+        assert(slots[0] / PAGE != slots[40] / PAGE, "40 fill a page")
+        for i in 0..40:
+            free(slots[i])
+        assert(block_of(slots[0]) == 0, "a page with none alive goes back")
+        # The head is the second page. Two of its three are handed over.
+        second := alloc(1600)
+        third := alloc(1600)
+        free(slots[40])
+        free(second)
+        assert(alloc(1600) == second, "the last freed comes first")
+        free(third)
+        free(second)
+        assert(block_of(slots[40]) == slots[40], "the head stays with a block handed over")
+        assert(alloc(1600) == slots[40], "what was handed over goes before the later ones")
+        let mut later = [alloc(1600), alloc(1600)]
+        later.sort()
+        assert(later[0] == second && later[1] == third, "then these, and no new one")
+
     it("a large run grows where it is, into free pages and the heap's end"):
         first := alloc(2 * PAGE)
         next := alloc(PAGE)

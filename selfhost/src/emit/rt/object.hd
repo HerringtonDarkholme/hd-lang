@@ -44,8 +44,10 @@ fn small_class(size: u32) -> (u32, u32)?:
 ## from `RECORDS` a record of 16 bytes per page.
 let HEADS: u32 = 16
 let RECORDS: u32 = 1024
-## In a record: the page's free list, and its counts, which are the bump offset
-## in units of 8 bytes and, in units of `ALIVE`, the live blocks.
+## From here a word per class from the first: its list of ready blocks.
+let READY: u32 = 680
+## In a record: the page's free list, and its counts, which are the blocks made
+## so far and, in units of `ALIVE`, the live ones.
 let FREE: u32 = 4
 let COUNTS: u32 = 12
 let ALIVE: u64 = 0x10000
@@ -127,8 +129,9 @@ pub fn new_object(p: &Program, fixed: u32?, indexed: bool) -> Unit:
     b.give(&[b.past(block, HEADER)])
     b.finish()
 
-## `rt:alloc_class() -> block`: pops the free list of the class's head page, or
-## bumps in the page. A head with no room, as a class with no page has, and the
+## `rt:alloc_class() -> block`: pops the class's ready blocks. Without one it
+## takes the whole free list of the class's head page as them, each live by the
+## page's count, or makes the page's next block. A head with no room, as a class with no page has, and the
 ## page lists stay in std. Nothing is called between reading the tables and
 ## changing them.
 pub fn alloc_class(p: &Program, class: u32, bytes: u32) -> Unit:
@@ -136,19 +139,26 @@ pub fn alloc_class(p: &Program, class: u32, bytes: u32) -> Unit:
     slow := b.label()
     table := b.ask_inst(p.runtime.small_metadata, &[], .I32)
     b.leave(b.is_zero(table), slow)
+    ready := READY + (class - 1) * 4
+    next := b.starts(b.load(.I32, table, ready))
+    none := b.then(b.get(next))
+    b.store(table, ready, b.load(.I32, b.get(next), 0))
+    b.give(&[b.get(next)])
+    b.place(none)
     record := b.load(.I32, table, HEADS + class * 4)
+    counts := b.load(.I32, record, COUNTS)
+    made := b.with(.And, counts, ALIVE - 1)
     slot := b.starts(b.load(.I32, record, FREE))
     empty := b.then(b.get(slot))
-    b.store(record, FREE, b.load(.I32, b.get(slot), 0))
-    b.store(record, COUNTS, b.with(.Add, b.load(.I32, record, COUNTS), ALIVE))
+    b.store(record, FREE, b.number(0))
+    b.store(table, ready, b.load(.I32, b.get(slot), 0))
+    b.store(record, COUNTS, b.with(.Add, b.with(.Mul, made, ALIVE + 1), ALIVE))
     b.give(&[b.get(slot)])
     b.place(empty)
-    counts := b.load(.I32, record, COUNTS)
-    bump := b.with(.And, counts, ALIVE - 1)
-    b.leave(b.pair(.LessU, b.number((65536 - bytes) / 8), bump), slow)
-    b.store(record, COUNTS, b.with(.Add, counts, ALIVE + u64(bytes / 8)))
+    b.leave(b.pair(.LessU, b.number(65536 / bytes - 1), made), slow)
+    b.store(record, COUNTS, b.with(.Add, counts, ALIVE + 1))
     page := b.with(.Shl, b.with(.Sub, b.pair(.Sub, record, table), u64(RECORDS)), 12)
-    b.give(&[b.pair(.Add, page, b.with(.Shl, bump, 3))])
+    b.give(&[b.pair(.Add, page, b.with(.Mul, made, u64(bytes)))])
     # A collection becomes due only as candidates gain blocks nothing frees,
     # so their class's pages fill and reach this path.
     b.place(slow)

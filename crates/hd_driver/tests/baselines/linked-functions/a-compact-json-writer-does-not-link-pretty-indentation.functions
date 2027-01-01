@@ -554,8 +554,8 @@ rt:cycle_release
 rt:cycle_free
 rt:alloc_class/5
 rt:entry_poll
-rt:alloc_class/8
-rt:alloc_class/12
+rt:alloc_class/9
+rt:alloc_class/13
 rt:alloc_class/4
 rt:free_class_loaded
 rt:memory_copy/0/0
@@ -647,6 +647,7 @@ std/float_text_internal/exact_decimal#0
 std/float_text_internal/pow10#0
 std/encoding.json/impl Parser.value#0
 std/collections.list/grow_one#0 [std.encoding.json.Json]
+std/rt.memory/room_extended#0
 std/rt.alloc/retain#0
 app/main/Row.structure handle 0 1#2
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]

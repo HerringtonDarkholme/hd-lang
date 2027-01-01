@@ -190,6 +190,7 @@ std/io/error Display for IoError.to_string#0
 std/rt.alloc/small_class_of#0
 std/rt.alloc/move_table#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
+std/rt.memory/room_extended#0
 std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]

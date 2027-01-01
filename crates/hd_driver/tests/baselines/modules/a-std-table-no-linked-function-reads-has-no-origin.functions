@@ -252,6 +252,7 @@ std/float_text_internal/pow10#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/encoding.json/impl Parser.value#0
 std/collections.list/grow_one#0 [std.encoding.json.Json]
+std/rt.memory/room_extended#0
 std/rt.alloc/retain#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/float_text_internal/display#0

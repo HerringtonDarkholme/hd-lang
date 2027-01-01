@@ -491,8 +491,8 @@ rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
 rt:alloc_class/5
-rt:alloc_class/8
-rt:alloc_class/12
+rt:alloc_class/9
+rt:alloc_class/13
 rt:alloc_class/4
 rt:entry_poll
 rt:free_class_loaded

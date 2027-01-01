@@ -397,6 +397,7 @@ std/fs/impl MemoryFs.link_target#0
 std/core/copy_clone#0 [string]
 std/fs/impl Read for MemoryFile.read#0
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [u64, *std.fs.StoredFile]
+std/rt.memory/room_extended#0
 std/rt.alloc/retain#0
 std/fs/impl MemoryFs.take_record#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[string, u64]]

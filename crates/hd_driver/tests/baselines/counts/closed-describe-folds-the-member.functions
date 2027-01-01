@@ -18,6 +18,7 @@ std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/format/impl Debug for usize.debug#0
 std/format/impl DebugWriter.write#0
+std/rt.memory/room_extended#0
 std/rt.alloc/retain#0
 std/rt.alloc/claim#0
 std/rt.alloc/extended#0

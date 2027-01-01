@@ -76,6 +76,7 @@ std/meta/impl Facts.find#0 [std.encoding.serde.EnumTagging]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [List[usize]]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].member#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/encoding.serde/variant_name#0
+std/rt.memory/room_extended#0
 std/rt.alloc/retain#0
 app/main/Shape.structure handle 1 0#1
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]

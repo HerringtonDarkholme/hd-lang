@@ -516,6 +516,7 @@ std/task/impl[T < Copy & 'static] Receiver[T].recv#0.cancel
 std/task/impl[T < Copy & 'static] Receiver[T].recv#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [i32?]
 std/collections.list/impl[T] Drop for List[T].drop#0 [Suspend[i32]]
+std/rt.memory/room_extended#0
 app/main/consumer#0
 app/main/consumer#0.poll
 app/main/consumer#0.drop
