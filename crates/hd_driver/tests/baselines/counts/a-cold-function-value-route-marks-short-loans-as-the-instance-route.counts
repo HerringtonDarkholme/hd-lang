@@ -17,12 +17,12 @@ fn lookup_direct!(values: *Map[string, string], key: string) -> usize:
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release *Map[string, string] (last use)
+>   release counted reference (last use)
 > app/main/lookup_direct
 >   release *Map[string, string] (cancelled)
 >   release counted reference (cancelled)
 >   release counted reference (last use)
     match values.get(&key):
->   release counted reference (last use)
         .Some(value) => value.len()
         .None => 0
 
@@ -35,12 +35,12 @@ fn lookup_viewed!(values: *Map[string, string], key: string) -> usize:
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release *Map[string, string] (last use)
+>   release counted reference (last use)
 > app/main/lookup_viewed
 >   release *Map[string, string] (cancelled)
 >   release counted reference (cancelled)
 >   release counted reference (last use)
     match values.get(&key):
->   release counted reference (last use)
         .Some(value) => value.len()
         .None => 0
 

@@ -30,17 +30,17 @@ fn phrase_len(s: HttpStatus) -> usize:
 >   %8 = Ref local [*%7] : &string
 >   %9 = LoanBegin %8 #0 : ()
 >   %10 = Store [$1] %8 : ()
->   %11 = Drop [%7] : ()
->   %12 = Read borrow [*$1] : string
->   %13 = Call std/core/bytes_len[] (%12) : usize
->   %14 = Break L0 %13 : never
->   %15 = Block - : usize
->   %16 = Scope %15 [] : usize
->   %17 = LoanClose %2 : ()
->   %18 = LoanClose %5 : ()
->   %19 = LoanClose %9 : ()
->   %20 = Drop [$1] : ()
->   %21 = Block %16 : usize
+>   %11 = Read borrow [*$1] : string
+>   %12 = Call std/core/bytes_len[] (%11) : usize
+>   %13 = Break L0 %12 : never
+>   %14 = Block - : usize
+>   %15 = Scope %14 [] : usize
+>   %16 = LoanClose %2 : ()
+>   %17 = LoanClose %5 : ()
+>   %18 = LoanClose %9 : ()
+>   %19 = Drop [$1] : ()
+>   %20 = Drop [%7] : ()
+>   %21 = Block %15 : usize
 >   summary kept []
 
 pub fn main() -> void $ Console:
@@ -59,17 +59,17 @@ pub fn main() -> void $ Console:
 >   %10 = Ref local [*%9] : &string
 >   %11 = LoanBegin %10 #0 : ()
 >   %12 = Store [$1] %10 : ()
->   %13 = Drop [%9] : ()
->   %14 = Read borrow [*$1] : string
->   %15 = Call std/core/bytes_len[] (%14) : usize
->   %16 = Break L0 %15 : never
->   %17 = Block - : usize
->   %18 = Scope %17 [] : usize
->   %19 = Drop [$1] : ()
->   %20 = Block - : ()
->   %21 = LoanClose %7 : ()
->   %22 = LoanClose %11 : ()
->   %23 = Break L1 %18 : never
+>   %13 = Read borrow [*$1] : string
+>   %14 = Call std/core/bytes_len[] (%13) : usize
+>   %15 = Break L0 %14 : never
+>   %16 = Block - : usize
+>   %17 = Scope %16 [] : usize
+>   %18 = Drop [$1] : ()
+>   %19 = Block - : ()
+>   %20 = LoanClose %7 : ()
+>   %21 = LoanClose %11 : ()
+>   %22 = Drop [%9] : ()
+>   %23 = Break L1 %17 : never
 >   %24 = Block - : usize
 >   %25 = Scope %24 [] : usize
 >   %26 = Call std/console/println[usize] (%25) tail : ()

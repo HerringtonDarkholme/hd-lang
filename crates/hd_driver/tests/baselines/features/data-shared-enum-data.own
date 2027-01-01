@@ -43,18 +43,18 @@ fn phrase_len(s: HttpStatus) -> usize:
 >   %11 = Ref local [*%10] : &string
 >   %12 = LoanBegin %11 #0 : ()
 >   %13 = Store [$1] %11 : ()
->   %14 = Drop [%10] : ()
->   %15 = Read borrow [*$1] : string
->   %16 = Call std/core/bytes_len[] (%15) : usize
->   %17 = Break L0 %16 : never
->   %18 = Block - : usize
->   %19 = Scope %18 [] : usize
->   %20 = LoanClose %2 : ()
->   %21 = LoanClose %5 : ()
->   %22 = LoanClose %8 : ()
->   %23 = LoanClose %12 : ()
->   %24 = Drop [$1] : ()
->   %25 = Block %19 : usize
+>   %14 = Read borrow [*$1] : string
+>   %15 = Call std/core/bytes_len[] (%14) : usize
+>   %16 = Break L0 %15 : never
+>   %17 = Block - : usize
+>   %18 = Scope %17 [] : usize
+>   %19 = LoanClose %2 : ()
+>   %20 = LoanClose %5 : ()
+>   %21 = LoanClose %8 : ()
+>   %22 = LoanClose %12 : ()
+>   %23 = Drop [$1] : ()
+>   %24 = Drop [%10] : ()
+>   %25 = Block %18 : usize
 >   summary kept []
 
 fn phrase_of(s: HttpStatus) -> string:

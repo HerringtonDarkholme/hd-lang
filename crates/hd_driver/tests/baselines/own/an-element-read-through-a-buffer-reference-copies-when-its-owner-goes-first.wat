@@ -72,9 +72,6 @@
     i32.store $heap offset=16
     ;; 19 |     println(xs[1].n)
     local.get $t0
-    i32.const 8
-    i32.add
-    local.get $t0
     i32.load $heap offset=16
     i32.const 1
     i32.le_u
@@ -82,7 +79,8 @@
       call $rt:panic'2
       unreachable
     end
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     i32.load $heap offset=4
     local.tee $item'1
     if
