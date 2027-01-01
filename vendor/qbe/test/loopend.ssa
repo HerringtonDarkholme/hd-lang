@@ -1,0 +1,157 @@
+# a loop that goes over a list until a number of elements is 0 compares the
+# address with its end
+
+# over two lists, until the shorter one ends
+export
+function w $both(w %a, w %b, w %n, w %m) {
+@start
+	%h =l heap
+	%ae =l extuw %a
+	%p0 =l add %h, %ae
+	%be =l extuw %b
+	%q0 =l add %h, %be
+	jmp @loop
+@loop
+	%p =l phi @start %p0, @next %p1
+	%q =l phi @start %q0, @next %q1
+	%i =w phi @start %n, @next %i1
+	%j =w phi @start %m, @next %j1
+	%s =w phi @start 0, @next %s1
+	jnz %i, @more, @done
+@more
+	jnz %j, @next, @done
+@next
+	%p1 =l add %p, 4
+	%i1 =w sub %i, 1
+	%q1 =l add %q, 4
+	%j1 =w sub %j, 1
+	%x =w loadw %p
+	%y =w loadw %q
+	%z =w mul %x, %y
+	%s1 =w add %s, %z
+	jmp @loop
+@done
+	ret %s
+}
+
+# down a list of 12 bytes each, from a number that is known
+export
+function w $down(w %a) {
+@start
+	%h =l heap
+	%ae =l extuw %a
+	%p0 =l add %h, %ae
+	jmp @loop
+@loop
+	%p =l phi @start %p0, @next %p1
+	%i =w phi @start 5, @next %i1
+	%s =w phi @start 1, @next %s1
+	jnz %i, @next, @done
+@next
+	%x =w loadw %p
+	%s0 =w mul %s, 3
+	%s1 =w add %s0, %x
+	%p1 =l sub %p, 12
+	%i1 =w add %i, -1
+	jmp @loop
+@done
+	ret %s
+}
+
+# the number that is left is the result, and a jump that stays in the loop tests
+# the other one
+export
+function w $left(w %a, w %n) {
+@start
+	%h =l heap
+	%ae =l extuw %a
+	%p0 =l add %h, %ae
+	jmp @loop
+@loop
+	%p =l phi @start %p0, @next %p1
+	%i =w phi @start %n, @next %i1
+	%j =w phi @start 2, @next %j1
+	%s =w phi @start 0, @next %s1
+	jnz %i, @more, @done
+@more
+	%x =w loadw %p
+	jnz %x, @odd, @done
+@odd
+	jnz %j, @next, @once
+@once
+	%y =w mul %x, 100
+	jmp @next
+@next
+	%x1 =w phi @odd %x, @once %y
+	%s1 =w add %s, %x1
+	%p1 =l add %p, 4
+	%i1 =w sub %i, 1
+	%j1 =w sub %j, 1
+	jmp @loop
+@done
+	%r0 =w mul %i, 10000
+	%r =w add %r0, %s
+	ret %r
+}
+
+# >>> driver
+# #include <assert.h>
+# #if defined __x86_64__ || defined __aarch64__
+# extern unsigned both(unsigned, unsigned, unsigned, unsigned);
+# extern unsigned down(unsigned), left(unsigned, unsigned);
+# static unsigned m[64];
+# static unsigned run(void *f, unsigned a, unsigned b, unsigned c, unsigned d) {
+# #ifdef __x86_64__
+# 	unsigned r;
+# 	__asm__ volatile("push %%r15\n\tmov %6, %%r15\n\tcall *%5\n\tpop %%r15"
+# 		: "=a"(r), "+D"(a), "+S"(b), "+d"(c), "+c"(d)
+# 		: "a"(f), "b"(m)
+# 		: "r8", "r9", "r10", "r11", "memory", "cc");
+# 	return r;
+# #else
+# 	register unsigned long x0 __asm__("x0") = a, x1 __asm__("x1") = b;
+# 	register unsigned long x2 __asm__("x2") = c, x3 __asm__("x3") = d;
+# 	register void *x8 __asm__("x8") = f, *x9 __asm__("x9") = m;
+# 	__asm__ volatile("mov x28, x9\n\tblr x8"
+# 		: "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3), "+r"(x8), "+r"(x9) :
+# 		: "x4", "x5", "x6", "x7", "x10", "x11", "x12", "x13", "x14",
+# 		"x15", "x16", "x17", "x28", "x30", "memory", "cc");
+# 	return x0;
+# #endif
+# }
+# int main(void) {
+# 	unsigned i, j, k, s;
+# 	for (i=0; i<64; i++)
+# 		m[i] = i*i + 3;
+# 	for (i=0; i<6; i++)
+# 		for (j=0; j<6; j++) {
+# 			for (k=s=0; k<i && k<j; k++)
+# 				s += m[4 + k] * m[20 + k];
+# 			assert(run(both, 16, 80, i, j) == s);
+# 		}
+# 	for (i=0, s=1; i<5; i++)
+# 		s = s*3 + m[40 - 3*i];
+# 	assert(run(down, 160, 0, 0, 0) == s);
+# 	m[10] = 1, m[11] = 2, m[12] = 3, m[13] = 4, m[14] = 0;
+# 	assert(run(left, 40, 0, 0, 0) == 0);
+# 	assert(run(left, 40, 1, 0, 0) == 1);
+# 	assert(run(left, 40, 4, 0, 0) == 1 + 2 + 300 + 4);
+# 	assert(run(left, 40, 9, 0, 0) == 50307);
+# 	return 0;
+# }
+# #else
+# int main(void) { return 0; }
+# #endif
+# <<<
+# >>> code amd64
+# both 0 ^(add|sub) .*(0x1|0xffffffff),%e
+# both 1 ^imul .*\(%r
+# both 0 ^mov .*%r.*,%r.*
+# down 0 ^(add|sub) .*(0x1|0xffffffff),%e
+# left 2 ^(add|sub) .*(0x1|0xffffffff),%
+# <<<
+# >>> code arm64
+# both 0 #0x1$
+# down 0 #0x1$
+# left 2 #0x1$
+# <<<

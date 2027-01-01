@@ -493,6 +493,79 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 	return r;
 }
 
+static Ref
+original(Ref r)
+{
+	Ins *i;
+
+	while (rtype(r) == RTmp && (i = curf->tmp[r.val].def)
+	&& i->op == Ocopy && curf->tmp[r.val].cls == i->cls)
+		r = i->arg[0];
+	return r;
+}
+
+/* Is what the store i writes there already? */
+static int
+idle(Blk *b, Ins *i)
+{
+	uint n, t;
+	int sz, d;
+	Ins *ld;
+	Slice sl;
+	Loc l;
+	Ref r, o;
+
+	sz = storesz(i);
+	/* most are no value of their own place, and need no search */
+	o = original(i->arg[0]);
+	if (rtype(o) != RTmp || !(ld = curf->tmp[o.val].def)
+	|| !isload(ld->op) || loadsz(ld) != sz
+	|| alias(ld->arg[0], 0, sz, i->arg[1], sz, &d, curf) != MustAlias
+	|| d != 0)
+		return 0;
+	sl = (Slice){i->arg[1], 0, sz, argcls(i, 0)};
+	l = (Loc){LNoLoad, i-b->ins, b};
+	n = nlog;
+	t = curf->ntmp;
+	rebase(&sl);
+	steps = MaxSteps;
+	r = def(sl, MASK(sz), b, i, &l);
+	/* a content put together is another value */
+	nlog = n;
+	curf->ntmp = t;
+	return !req(r, R) && req(original(r), o);
+}
+
+/* A store of what its place holds does nothing: a structure that is read from a
+ * list, and written back with one field changed, is a store of that field.
+ * LLVM's DeadStoreElimination does the same (storeIsNoop).  Like loadopt(),
+ * this looks at MaxSteps instructions at most, before each store of what was
+ * loaded from its place.
+ * require rpo use dom alias, breaks use */
+int
+storeopt(Fn *fn)
+{
+	Blk *b;
+	Ins *i;
+	int hit;
+
+	curf = fn;
+	merges = 0;
+	ilog = vnew(0, sizeof ilog[0], PHeap);
+	nlog = 0;
+	phis = alloc(fn->nblk * sizeof phis[0]);
+	heaps = alloc(fn->ntmp * sizeof heaps[0]);
+	hit = 0;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (isstore(i->op) && idle(b, i)) {
+				hit = 1;
+				*i = (Ins){.op = Onop};
+			}
+	vfree(ilog);
+	return hit;
+}
+
 static int
 icmp(const void *pa, const void *pb)
 {
