@@ -11,10 +11,11 @@
 //! Prior art: Wasmtime's stack switching proposal and its fibers switch the
 //! same registers. Lua's `lua_yieldk` leaves C the same way.
 
-pub use crate::arch::{call_host, enter, leave_trapped, resume};
+pub use crate::arch::{call_host, call_host_native, enter, leave_trapped, resume};
 
 /// What compiled code and its host tell each other. Compiled code finds it by
-/// `layout::ACTIVATION`, and the OS trap handler by `crate::os`.
+/// `layout::ACTIVATION` (or `vmctx::ACTIVATION` in native-pointer mode), and
+/// the OS trap handler by `crate::os`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Activation {
@@ -40,6 +41,16 @@ pub struct Activation {
     pub host_stack_base: usize,
     pub host_stack_limit: usize,
     pub host_dealloc_stack: usize,
+    /// Active module's code range and sorted trap-table rows for lock-free,
+    /// async-signal-safe PC-indexed trap decoding on x86-64 `SIGILL` /
+    /// `EXCEPTION_ILLEGAL_INSTRUCTION`.
+    pub code_base: usize,
+    pub code_len: usize,
+    pub traps_ptr: *const [[u8; 4]; 2],
+    pub traps_len: usize,
+    /// Non-zero when the active instance runs in native-pointer (`VmCtx`) mode
+    /// with no `BELOW = 2 GiB` linear-memory guard region.
+    pub native_mem: u8,
 }
 
 /// How compiled code left.

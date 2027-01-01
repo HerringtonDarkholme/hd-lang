@@ -26,10 +26,12 @@ use windows_sys::Win32::System::Diagnostics::Debug::{
     EXCEPTION_POINTERS, FlushInstructionCache,
 };
 use windows_sys::Win32::System::Memory::{
-    CreateFileMappingW, FILE_MAP_READ, FILE_MAP_WRITE, MEM_COMMIT, MEM_PRESERVE_PLACEHOLDER,
-    MEM_RELEASE, MEM_REPLACE_PLACEHOLDER, MEM_RESERVE, MEM_RESERVE_PLACEHOLDER,
-    MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, MapViewOfFile3, PAGE_EXECUTE_READ, PAGE_GUARD,
-    PAGE_NOACCESS, PAGE_PROTECTION_FLAGS, PAGE_READWRITE, SEC_RESERVE, UnmapViewOfFile,
+    CreateFileMappingW, FILE_MAP_READ, FILE_MAP_WRITE, MEM_ADDRESS_REQUIREMENTS, MEM_COMMIT,
+    MEM_EXTENDED_PARAMETER, MEM_EXTENDED_PARAMETER_0, MEM_EXTENDED_PARAMETER_1,
+    MEM_PRESERVE_PLACEHOLDER, MEM_RELEASE, MEM_REPLACE_PLACEHOLDER, MEM_RESERVE,
+    MEM_RESERVE_PLACEHOLDER, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, MapViewOfFile3,
+    MemExtendedParameterAddressRequirements, PAGE_EXECUTE_READ, PAGE_GUARD, PAGE_NOACCESS,
+    PAGE_PROTECTION_FLAGS, PAGE_READONLY, PAGE_READWRITE, SEC_RESERVE, UnmapViewOfFile,
     VirtualAlloc, VirtualAlloc2, VirtualFree, VirtualProtect,
 };
 use windows_sys::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
@@ -201,6 +203,7 @@ impl Map {
             return Ok(());
         }
         let flags = match how {
+            Protect::ReadOnly => PAGE_READONLY,
             Protect::ReadWrite => PAGE_READWRITE,
             Protect::ReadExec => PAGE_EXECUTE_READ,
         };
@@ -471,6 +474,66 @@ impl Drop for Map {
             }
         }
     }
+}
+
+/// Allocates `bytes` of zero-initialized read-write virtual memory aligned to
+/// `align` via `VirtualAlloc2` with `MEM_ADDRESS_REQUIREMENTS` (zero slack).
+/// Returns null on invalid arguments or OOM.
+///
+/// Cost: O(1) — single `VirtualAlloc2` syscall.
+#[must_use]
+pub fn os_alloc(bytes: usize, align: usize) -> *mut u8 {
+    let page = page_size();
+    if !super::valid_os_alloc_args(bytes, align, page) {
+        return null_mut();
+    }
+    // `MEM_ADDRESS_REQUIREMENTS::Alignment` must be 0 (system 64 KiB allocation
+    // granularity, which satisfies any `align <= 64 KiB`) or a power-of-2
+    // multiple of the system allocation granularity.
+    let mut req = MEM_ADDRESS_REQUIREMENTS {
+        LowestStartingAddress: null_mut(),
+        HighestEndingAddress: null_mut(),
+        Alignment: if align <= alloc_granularity() {
+            0
+        } else {
+            align
+        },
+    };
+    let mut param = MEM_EXTENDED_PARAMETER {
+        Anonymous1: MEM_EXTENDED_PARAMETER_0 {
+            _bitfield: u64::from(MemExtendedParameterAddressRequirements.cast_unsigned()),
+        },
+        Anonymous2: MEM_EXTENDED_PARAMETER_1 {
+            Pointer: (&raw mut req).cast(),
+        },
+    };
+    // SAFETY: `param` references live `req` for the duration of `VirtualAlloc2`.
+    let ptr = unsafe {
+        VirtualAlloc2(
+            GetCurrentProcess(),
+            null(),
+            bytes,
+            MEM_RESERVE | MEM_COMMIT,
+            PAGE_READWRITE,
+            &raw mut param,
+            1,
+        )
+    };
+    ptr.cast()
+}
+
+/// Releases a segment returned by [`os_alloc`]. No-op if `ptr` is null.
+///
+/// # Safety
+/// `ptr` must be null or a live pointer returned by `os_alloc(bytes, _)` that
+/// is no longer accessed by any thread.
+pub unsafe fn os_free(ptr: *mut u8, bytes: usize) {
+    let _ = bytes;
+    if ptr.is_null() {
+        return;
+    }
+    // SAFETY: caller guarantees `ptr` is a live `os_alloc` allocation.
+    unsafe { VirtualFree(ptr.cast(), 0, MEM_RELEASE) };
 }
 
 // ---------------------------------------------------------------------------
@@ -858,7 +921,7 @@ unsafe extern "system" fn handle(info: *mut EXCEPTION_POINTERS) -> i32 {
                 };
                 fault(address, ctx.R15 as usize, activation)
             }
-            EXCEPTION_ILLEGAL_INSTRUCTION => crate::Trap::UnreachableCodeReached as u64,
+            EXCEPTION_ILLEGAL_INSTRUCTION => crate::arch::decode_trap_sigill(rip, activation),
             EXCEPTION_INT_DIVIDE_BY_ZERO if crate::arch::divides_by_zero(rip, |n| gpr(ctx, n)) => {
                 crate::Trap::IntegerDivisionByZero as u64
             }

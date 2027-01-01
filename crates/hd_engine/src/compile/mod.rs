@@ -63,6 +63,9 @@ pub struct Code {
     pub sites: Vec<Site>,
     /// Of all code, in the order of the offsets.
     pub frames: Vec<Frame>,
+    /// Sorted `(pc_offset, trap_code)` entries for PC-indexed hardware trap
+    /// decoding (`ud2` on x86-64).
+    pub traps: Box<[(u32, u8)]>,
 }
 
 /// How far the return address is from the stack pointer in the code from
