@@ -16,12 +16,13 @@
 ## Cost: what the bodies' facts hold (`check.late`), one pass over a body for
 ## each of its crossing closures, and two solves for a binding.
 use std.collections.Set
-use pkg.check.body.{Checked, Module}
+use pkg.check.body.{Checked, INPUT, Module}
 use pkg.check.init.INIT
 use pkg.check.joined.{CONSTANT, Does, Flow, MUTABLE, OWN, SHORT, UNSHARED, WRITTEN, write_flow}
 use pkg.check.late.{Facts, add_facts}
 use pkg.check.part.FUNCTION
 use pkg.check.remote.public_result
+use pkg.check.written_out.{bound_value, shared, written_out}
 use pkg.resolve.known.runtime_module
 use pkg.resolve.names.Names
 use pkg.resolve.src.Span
@@ -204,8 +205,6 @@ fn bindings(m: *Module, bodies: &List[Checked]) -> (List[Binding], List[Set[u32]
             flags += CONSTANT
         if runtime_module(m.path):
             flags += OWN
-        else if !shared(m, ty):
-            flags += UNSHARED
         out.push(Binding { def, ty, stmt, flags })
     let mut written: Seen[u32] = Seen::new()
     for (k, (_, _, f)) in gathered.stmts.iter().enumerate():
@@ -215,18 +214,21 @@ fn bindings(m: *Module, bodies: &List[Checked]) -> (List[Binding], List[Set[u32]
     for (_, f) in &gathered.bodies:
         for d in &f.writes:
             _ := written.insert(*d)
-    for x in &mut out:
-        if written.contains(&x.def):
-            x.flags += WRITTEN
     names := m.u.names
+    is_fixed := fn(name: string) -> bool:
+        !m.mutable_tops.contains(&name) && !written.contains(&names.item(m.path, name))
+    for x in &mut out:
+        # A later input of a session may set what a `let` of this one binds.
+        if written.contains(&x.def) || (m.start == INPUT && x.flags & SHORT == 0):
+            x.flags += WRITTEN
+        if x.flags & OWN == 0 && !shared(m, x.ty):
+            let known = false
+            for value in bound_value(m, gathered.stmts[x.stmt]._1):
+                known = written_out(m, value, x.ty, &is_fixed)
+            if !known:
+                x.flags += UNSHARED
     out.sort_by_key(fn(x): (x.stmt, names.path(x.def)))
     (out, own)
-
-# Whether threads may share a binding of the type `t`: it is `Send` and
-# `Sync`.
-fn shared(m: *Module, t: u32) -> bool:
-    known := &m.u.names.known
-    [known.send, known.sync].all(fn(of: &u32): *of == NONE || m.bounds.choice(t, *of).is_some())
 
 # What `f` says of the package `package`, each once and without the bindings
 # `own`.
@@ -367,7 +369,7 @@ tests:
         read := summary_of(m, &bodies)
         line := fn(at: &Span) -> usize: source.slice(0, usize(at.lo)).split("\n").count()
         # `Send` is not declared here.
-        let mut out = [for b in &read.bindings => "bind ${names.path(b.def)} ${b.stmt} ${b.flags - UNSHARED}"]
+        let mut out = [for b in &read.bindings => "bind ${names.path(b.def)} ${b.stmt} ${b.flags & ~UNSHARED}"]
         flow := read_flow(&mut reader(read.flow.clone()))
         for (k, (_, does)) in flow.stmts.iter().enumerate():
             out.push("stmt ${line(&read.stmts[k])} ${part(&flow, does)}")
@@ -432,3 +434,35 @@ tests:
             [for line in summary(source) if line.contains("app/job") => line],
             ["bind app/job 0 1", "body app/g app/job |  | "],
         )
+
+    it("finds which values are written out (fn.crossing.global.written)"):
+        # Nothing is `Send` here, so each value is text or made of it.
+        let mut source = "enum E:\n    Plain\n    Named(string)\n\nstruct S:\n    a: string\n    b: string = \"\"\n\nfn f() -> string: \"\"\n\nlet set = \"a\"\n\nfn g() -> void:\n    set = \"b\"\n\nlet mut grown = (\"a\", \"b\")\n"
+        values := [
+            (true, "string", "\"a\""),
+            (true, "string", "(x0)"),
+            (true, "(string, (string, string))", "(\"a\", (\"b\", x0))"),
+            (true, "S", "S { a: \"a\", b: x0 }"),
+            (true, "(E, E)", "(.Plain, .Named(\"a\"))"),
+            (true, "E", "E.Plain"),
+            (true, "E", "E.Named(x0)"),
+            (false, "string", "f()"),
+            (false, "string", "set"),
+            (false, "(string, string)", "grown"),
+            (false, "(string, string)", "(\"a\", f())"),
+            (false, "string", "x2._0"),
+            (false, "S", "S { a: \"a\" }"),
+            (false, "E", "E.Named(f())"),
+        ]
+        for (k, (_, ty, value)) in values.iter().enumerate():
+            source += "let x$k: $ty = $value\n"
+        let (m, bodies) = module_after([], source)
+        for c in &bodies:
+            for d in &c.refusal.rows:
+                panic("${d.code} ${d.message}")
+        let mut found: Map[string, bool] = {}
+        read := summary_of(m, &bodies)
+        for b in &read.bindings:
+            found[m.u.names.path(b.def)] = b.flags & UNSHARED == 0
+        for (k, (written, _, value)) in values.iter().enumerate():
+            assert_equal(found.get(&"app/x$k").copied(), .Some(written), reason=value)

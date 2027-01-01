@@ -1,0 +1,232 @@
+## The entries of a compile cache, in the memory of the process, for all the
+## threads of its runs: `OP_CACHE_*` of [`pkg.driver.protocol`].
+##
+## An entry holds the key of the compiler that made it, and one that another
+## compiler made is no hit, so that a change of one stage leaves what the stages
+## before it made.
+##
+## Cost: a request takes the lock once. An entry's bytes are those of the blobs
+## that it came from, uncopied, unless they are a part of something larger.
+use std.sync.{Arc, Mutex}
+use pkg.driver.protocol.{
+    CACHE_COUNT,
+    CACHE_INLINE,
+    CACHE_INLINE_MASK,
+    CACHE_RAW,
+    MIXED_BLOB,
+    MIXED_INLINE,
+    MIXED_SLICE,
+    PUT_BATCH,
+    PUT_FREE_BLOBS,
+    PUT_FROM_BLOBS,
+    PUT_KEEP_BLOBS,
+    PUT_MIXED,
+}
+use pkg.driver.run.Toolchains
+use pkg.hash.xxh3.Hash128
+use pkg.types.wire.{Reader, writer}
+use pkg.unified.blobs.{BlobArena, BlobSlice, write_sections}
+
+## How many kinds of entry there are (`pkg.cache.key.Kind`).
+pub let KINDS: u8 = 16
+
+@derive(Clone)
+struct Held:
+    toolchain: Hash128
+    sections: Arc[List[BlobSlice]]
+
+## Which compiler's key covers entries of `kind`.
+pub fn toolchain_for_kind(tc: &Toolchains, kind: u8) -> Result[Hash128, string]:
+    match kind:
+        # Iface, Check, Graph, Depfiles, Parse, Lint, Uses, and the raw ones.
+        _ if [0u8, 1, 2, 3, 6, 7, 10, CACHE_RAW].contains(&kind) => .Ok(tc.front)
+        # Owned, Decls, Effects, Deep, Collected.
+        _ if [8u8, 11, 12, 14, 15].contains(&kind) => .Ok(tc.bodies)
+        # Clpack, Link, Unit, Linked.
+        _ if kind < KINDS => .Ok(tc.program)
+        _ => .Err("an unknown cache entry kind $kind")
+
+pub struct MemoryCache:
+    entries: Mutex[Map[(u8, Hash128), Held]]
+    counts: Mutex[List[(usize, usize)]]
+
+# A section of an entry that a request puts.
+enum Put:
+    Own(BlobSlice)
+    Blob(u32)
+    Cut(u32, usize, usize)
+
+fn in_mask(mask: u16, at: usize) -> bool:
+    at < 16 && ((mask >> u16(at)) & 1) != 0
+
+# An entry outlives its run, so it holds no buffer that is mostly not its own.
+fn kept(slice: BlobSlice) -> BlobSlice:
+    if slice.is_empty() || slice.is_whole(): slice else: BlobSlice::from_list(slice.to_list())
+
+impl MemoryCache:
+    pub fn new() -> MemoryCache:
+        MemoryCache {
+            entries: Mutex::new({}),
+            counts: Mutex::new(List::filled(usize(KINDS), (0usize, 0usize))),
+        }
+
+    pub fn len(&self) -> usize:
+        self.entries.lock(fn(entries): entries.len())
+
+    ## The hits and the misses of each kind, so far.
+    pub fn counts(&self) -> List[(usize, usize)]:
+        self.counts.lock(fn(counts): counts.clone())
+
+    pub fn record_counts(&self, kind: u8, hits: usize, misses: usize) -> void:
+        self.counts.lock(fn(counts):
+            let (h, m) = counts[usize(kind)]
+            counts[usize(kind)] = (h + hits, m + misses)
+        )
+
+    pub fn op_get(
+        &self,
+        tc: &Toolchains,
+        blobs: &BlobArena,
+        r: &mut Reader,
+    ) -> Result[List[u8], string]:
+        kind := r.u8()
+        flags := r.u8()
+        mask := u16(r.u8()) | (u16(r.u8()) << 8)
+        keys := [for _ in 0..r.count() => r.hash()]
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_CACHE_GET request")
+        want := toolchain_for_kind(tc, kind)?
+        found := self.entries.lock(fn(entries):
+            [for key in &keys => entries.get(&(kind, *key))
+                .filter(fn(e): e.toolchain == want)
+                .map(fn(e): e.sections.clone())]
+        )
+        if flags & CACHE_COUNT != 0 && kind != CACHE_RAW:
+            hits := found.iter().filter(fn(e): e.is_some()).count()
+            self.record_counts(kind, hits, found.len() - hits)
+        inline := flags & CACHE_INLINE != 0
+        masked := flags & CACHE_INLINE_MASK != 0
+        # The sections that the answer names by a number.
+        let mut named: List[BlobSlice] = []
+        let size = found.len() + 4
+        for entry in &found:
+            for sections in entry.as_ref():
+                size += 4
+                for (i, s) in sections.get().iter().enumerate():
+                    size += 8 + (if inline || masked && in_mask(mask, i): s.len else: 0)
+                    if masked && in_mask(mask, i) == inline:
+                        named.push(s.clone())
+        ids := blobs.push_all(named)
+        let n: usize = 0
+        let mut w = writer()
+        w.bytes.reserve(size)
+        for entry in &found:
+            let .Some(sections) = entry else:
+                w.u8(0)
+                continue
+            w.u8(1)
+            if !inline && !masked:
+                write_sections(&mut w, blobs, sections.get(), mask)
+                continue
+            w.len(sections.get().len())
+            for (i, s) in sections.get().iter().enumerate():
+                if !inline && !in_mask(mask, i):
+                    w.u32(ids[n])
+                    n += 1
+                w.u32(u32(s.len))
+                if inline || in_mask(mask, i):
+                    s.write_into(&mut w)
+        if inline && masked:
+            for id in &ids:
+                w.u32(*id)
+            w.len(ids.len())
+        .Ok(w.bytes)
+
+    ## Serves `OP_CACHE_PUT`. A run that has to `stop` leaves no entry.
+    pub fn op_put(
+        &self,
+        tc: &Toolchains,
+        blobs: &BlobArena,
+        stop: bool,
+        r: &mut Reader,
+    ) -> Result[List[u8], string]:
+        kind := r.u8()
+        flags := r.u8()
+        toolchain := toolchain_for_kind(tc, kind)?
+        batch := flags & PUT_BATCH != 0
+        mixed := batch && flags & PUT_MIXED != 0
+        named := flags & PUT_FROM_BLOBS != 0
+        let mut entries: List[(Hash128, List[Put])] = []
+        for _ in 0..(if batch: r.count() else: 1):
+            key := r.hash()
+            let mut sections: List[Put] = []
+            for _ in 0..r.count():
+                tag := if mixed: r.u8() else: (if named: MIXED_BLOB else: MIXED_INLINE)
+                if tag == MIXED_INLINE:
+                    sections.push(.Own(BlobSlice::from_list(r.blob())))
+                else if tag == MIXED_BLOB:
+                    sections.push(.Blob(r.u32()))
+                else if tag == MIXED_SLICE:
+                    sections.push(.Cut(r.u32(), usize(r.u32()), usize(r.u32())))
+                else:
+                    return .Err("an unknown OP_CACHE_PUT section tag $tag")
+            if kind == CACHE_RAW:
+                sections.truncate(1)
+                if sections.is_empty():
+                    sections.push(.Own(BlobSlice::empty()))
+            entries.push((key, sections))
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_CACHE_PUT request")
+        let mut ids: List[u32] = []
+        for (_, sections) in &entries:
+            for s in sections:
+                match s:
+                    .Own(_) => pass
+                    .Blob(id) => ids.push(id)
+                    .Cut(id, _, _) => ids.push(id)
+        held := blobs.get_all(&ids)?
+        let n: usize = 0
+        let mut made: List[(Hash128, Arc[List[BlobSlice]])] = List::with_capacity(entries.len())
+        for (key, sections) in &entries:
+            let mut out: List[BlobSlice] = List::with_capacity(sections.len())
+            for s in sections:
+                match s:
+                    .Own(slice) => out.push(slice.clone())
+                    .Blob(_) =>
+                        out.push(kept(held[n].clone()))
+                        n += 1
+                    .Cut(id, off, len) =>
+                        let .Some(slice) = held[n].sub(off, len) else:
+                            return .Err(
+                                "out-of-range slice $off..+$len for blob $id in OP_CACHE_PUT",
+                            )
+                        out.push(kept(slice))
+                        n += 1
+            made.push((key, Arc::new(out)))
+        if !stop:
+            self.entries.lock(fn(entries):
+                for (key, sections) in &made:
+                    _ := entries.insert((kind, key), Held { toolchain, sections: sections.clone() })
+            )
+        if flags & PUT_FREE_BLOBS != 0:
+            ids.sort()
+            ids.dedup()
+            blobs.free(&ids)?
+        if batch || named || kind == CACHE_RAW || flags & PUT_KEEP_BLOBS == 0:
+            return .Ok([])
+        out := blobs.push_all(made[0]._1.get().clone())
+        let mut w = writer()
+        w.len(out.len())
+        for id in &out:
+            w.u32(*id)
+        .Ok(w.bytes)
+
+    ## Serves `OP_CACHE_ABANDON`. Nothing waits for an entry of this cache.
+    pub fn op_abandon(&self, r: &mut Reader) -> Result[List[u8], string]:
+        kind := r.u8()
+        _ := r.hash()
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_CACHE_ABANDON request")
+        if kind >= KINDS:
+            return .Err("an unknown cache entry kind $kind")
+        .Ok([])

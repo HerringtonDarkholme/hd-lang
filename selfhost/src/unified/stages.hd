@@ -1,0 +1,290 @@
+## The compiler's stages as one thread of `pkg.unified` runs them: each job of
+## [`pkg.driver.slots`] is a call.
+##
+## Cost: a job's request and its answer are one list each, which nobody copies.
+use std.mem.take
+use pkg.driver.host.DriverHost
+use pkg.driver.protocol.READ_ALL
+use pkg.driver.cmd.run_cmd
+use pkg.driver.slots.{SLOT_CODE, SLOT_DRIVER, SLOT_FRONT, SLOT_OPT, SLOT_TIR_VIEW}
+use pkg.emit.emitter
+use pkg.front.stage.{Front, new_front}
+use pkg.hash.xxh3.Hash128
+use pkg.host.Compiler
+use pkg.unified.board.Config
+use pkg.link.host.link_chunk
+use pkg.lint.run.analyze as lint_analyze
+use pkg.program.asker.Host as ProgramHost
+use pkg.program.job.{Stage as OptStage, new_stage as new_opt_stage}
+use pkg.program.protocol.{CODE_LINK, CODE_PART, CODE_TRACE, CODE_UNITS}
+use pkg.resolve.item.{Field, decode_into}
+use pkg.tir.render.{TYPE_BYTES, render_kept}
+use pkg.tir.wire.read_shared
+use pkg.types.intern.{ITEM, MODULE, NONE, PACKAGE, Paths}
+use pkg.types.pool.new_pool
+use pkg.types.show.within
+use pkg.types.wire.{DeepRows, deep, learn_rows, reader}
+use pkg.wasm_opt.parts.{Worker as WasmOptWorker, new_worker as new_wasm_opt_worker}
+
+## How many slots there are.
+pub let SLOTS: usize = 5
+
+## How a stage asks the thread that it runs on: each answer is kept until the
+## stage reads it.
+pub struct FrameBridge:
+    serve: fn(&List[u8]) -> List[u8]
+    last: List[u8] = []
+    # The columns that a front job gives.
+    given: List[u8] = []
+
+pub fn new_bridge(serve: fn(&List[u8]) -> List[u8]) -> *mut FrameBridge:
+    box(FrameBridge { serve })
+
+impl Compiler for FrameBridge:
+    fn ask(&mut self, request: &List[u8]) -> usize:
+        self.last = (self.serve)(request)
+        self.last.len()
+
+    fn answer(&mut self, into: &mut List[u8]) -> void:
+        # `into` has room for as many bytes as `ask` said.
+        *into = take(&mut self.last)
+
+    fn bytes(&mut self, tag: u32, column: &List[u8]) -> void:
+        if tag == 1:
+            self.given = column.clone()
+
+struct FrontSlot:
+    bridge: *mut FrameBridge
+    front: *mut Front
+
+struct OptSlot:
+    bridge: *mut FrameBridge
+    stage: *mut OptStage
+
+struct CodeSlot:
+    bridge: *mut FrameBridge
+    worker: *mut WasmOptWorker
+    units_asker: *mut ProgramHost
+
+## The stages that one thread has ready: a job takes one that no other job of the
+## thread is in, and gives it back.
+pub struct LocalStages:
+    serve: fn(&List[u8]) -> List[u8]
+    # Of which change of the board's configurations these are.
+    pub turn: u32 = 0
+    configs: List[Config]
+    front_pool: List[FrontSlot] = []
+    opt_pool: List[OptSlot] = []
+    code_pool: List[CodeSlot] = []
+
+pub fn new_local_stages(serve: fn(&List[u8]) -> List[u8]) -> *mut LocalStages:
+    box(LocalStages { serve, configs: List::filled(SLOTS, Config {}) })
+
+fn pop_u32_tail(job: &mut List[u8]) -> u32:
+    b3 := job.pop().unwrap_or(0)
+    b2 := job.pop().unwrap_or(0)
+    b1 := job.pop().unwrap_or(0)
+    b0 := job.pop().unwrap_or(0)
+    u32(b0) | (u32(b1) << 8) | (u32(b2) << 16) | (u32(b3) << 24)
+
+impl LocalStages:
+    ## Drops the stages whose slot was configured anew, or ended, since `turn`.
+    pub fn follow(&mut self, now: (u32, List[Config])) -> void:
+        let (turn, configs) = now
+        for slot in 0..SLOTS:
+            if configs[slot].turn == self.configs[slot].turn:
+                continue
+            if slot == usize(SLOT_FRONT):
+                self.front_pool = []
+            else if slot == usize(SLOT_OPT):
+                self.opt_pool = []
+            else if slot == usize(SLOT_CODE):
+                self.code_pool = []
+        self.turn = turn
+        self.configs = configs
+
+    ## Runs one job on a stage of `slot`.
+    pub fn call(*mut self, slot: u8, payload: List[u8]) -> Result[List[u8], string]:
+        if slot == SLOT_DRIVER:
+            return .Ok(run_cmd(new_bridge(self.serve), payload))
+        if slot == SLOT_FRONT:
+            inst := self.front_pool.pop()
+                .unwrap_or_else(fn():
+                    bridge := new_bridge(self.serve)
+                    FrontSlot {
+                        bridge,
+                        front: box(new_front(bridge, .Some(fn(m): lint_analyze(m))))
+                    }
+                )
+            inst.front.run(payload)
+            ans := take(&mut inst.bridge.given)
+            self.front_pool.push(inst)
+            return .Ok(ans)
+        if slot == SLOT_OPT:
+            let .Some(init) = self.configs[usize(SLOT_OPT)].init.clone() else:
+                return .Err("stage slot $slot is not configured")
+            inst := self.opt_pool.pop()
+                .unwrap_or_else(fn():
+                    bridge := new_bridge(self.serve)
+                    host := box(ProgramHost { compiler: bridge })
+                    OptSlot { bridge, stage: box(new_opt_stage(host, init.to_list())) }
+                )
+            ans := inst.stage.run(payload)
+            self.opt_pool.push(inst)
+            return .Ok(ans)
+        if slot == SLOT_CODE:
+            inst := self.code_pool.pop()
+                .unwrap_or_else(fn():
+                    bridge := new_bridge(self.serve)
+                    CodeSlot {
+                        bridge,
+                        worker: box(new_wasm_opt_worker()),
+                        units_asker: box(ProgramHost { compiler: bridge }),
+                    }
+                )
+            ans := run_code_job(&inst, payload)
+            self.code_pool.push(inst)
+            return .Ok(ans)
+        if slot == SLOT_TIR_VIEW:
+            host := DriverHost { compiler: new_bridge(self.serve) }
+            return .Ok(render_tir_view(&host, payload).to_utf8())
+        .Err("stage slot $slot is not configured")
+
+fn run_code_job(inst: &CodeSlot, mut job: List[u8]) -> List[u8]:
+    let .Some(raw_tag) = job.pop() else:
+        return []
+    asked := raw_tag & ~CODE_TRACE
+    if asked == CODE_LINK:
+        chunk_id := pop_u32_tail(&mut job)
+        return link_chunk(inst.bridge, chunk_id, job)
+    if asked == CODE_UNITS:
+        chunk_id := pop_u32_tail(&mut job)
+        let mut asker = inst.units_asker
+        asker.set_link_chunk(chunk_id)
+        return emitter.answer(job, asker)
+    if asked == CODE_PART:
+        let mut worker = inst.worker
+        return worker.run(job)
+    []
+
+# ---- In-process `tir_view` stage (`SLOT_TIR_VIEW`) ----
+
+struct ViewDeepRows:
+    take_fn: fn(Hash128) -> List[u8]
+
+impl DeepRows for ViewDeepRows:
+    fn take(&mut self, hash: Hash128) -> List[u8]:
+        (self.take_fn)(hash)
+
+## Renders one checked/owned TIR body directly in-process (mirrors
+## `selfhost/src/bin/tir_view_stage.hd`).
+pub fn render_tir_view(host: &DriverHost, job: List[u8]) -> string:
+    let mut r = reader(job)
+    ns_deep := r.u8()
+    kind_deep := r.u8()
+    let mut sec_by_mod: Map[Hash128, u32] = {}
+    for _ in 0..r.count():
+        mh := r.hash()
+        bid := r.u32()
+        sec_by_mod[mh] = bid
+    body_blob := r.u32()
+    body_off := usize(r.u32())
+    body_len := r.u32()
+    has_deep_prefix := r.u8() != 0
+    kept := [for _ in 0..r.count() => (r.u32(), r.u32())]
+    if !r.ok():
+        return "no view of this body: malformed request\n"
+    raw_body := if body_len == READ_ALL:
+        host.blob_read(body_blob)
+    else:
+        host.blob_read_slice(body_blob, body_off, usize(body_len))
+    body_bytes := if has_deep_prefix:
+        raw_body
+    else:
+        let mut prefixed: List[u8] = [0u8, 0, 0, 0]
+        prefixed.extend(raw_body)
+        prefixed
+    host_copy := *host
+    let sec_cache: *mut Map[Hash128, List[u8]] = box({})
+    get_sec := fn(mh: Hash128) -> List[u8]:
+        match sec_cache.get(&mh):
+            .Some(b) => return b.clone()
+            .None => pass
+        let bytes = match sec_by_mod.get(&mh).copied():
+            .Some(bid) if bid != 0 => host_copy.blob_read(bid)
+            _ => []
+        sec_cache[mh] = bytes.clone()
+        bytes
+    get_deep := fn(h: Hash128) -> List[u8]:
+        if ns_deep == 0xFF:
+            return []
+        let mut hr = reader(host_copy.hkv_get(ns_deep, &[h]))
+        if !hr.at_end() && hr.u8() != 0:
+            return hr.blob()
+        match host_copy.cache_get_inline(kind_deep, h, false, count=false):
+            .Some(secs) if !secs.is_empty() => secs[0].clone()
+            _ => []
+    let mut pool = new_pool()
+    let mut paths = Paths::new()
+    let mut head = reader(body_bytes)
+    rows := box(deep(box(ViewDeepRows { take_fn: get_deep })))
+    learn_rows(rows, &mut head)
+    let .Some(body) = read_shared(head.raw(head.left()), rows, &mut pool, &mut paths) else:
+        return "no view of this body: body does not read\n"
+    std_root := paths.intern(NONE, PACKAGE, "std")
+    core := paths.intern(std_root, MODULE, "core")
+    option := paths.intern(core, ITEM, "Option")
+    let known: *mut Map[(u32, u32), (string, u32)?] = box({})
+    let mut declared: Map[u32, List[Field]] = {}
+    let from: u32 = 0
+    while true:
+        params := pool.params_from(from)
+            .filter(fn(param): paths.param_name(param._0, param._1).is_none())
+        from = pool.item_count()
+        let wanted: *mut List[(u32, u32)] = box([])
+        let mut types = within(&mut pool, &paths, option, TYPE_BYTES)
+        field := fn(t: u32, k: u32) -> (string, u32)?:
+            match known.get(&(t, k)):
+                .Some(f) => *f
+                .None =>
+                    wanted.push((t, k))
+                    .None
+        text := render_kept(&body, &mut types, field, &kept)
+        let mut new_keys: List[(u32, u32)] = []
+        for key in &*wanted:
+            if !known.contains_key(key):
+                known[*key] = .None
+                new_keys.push(*key)
+        let mut defs: List[u32] = []
+        for (t, _) in &new_keys:
+            for (def, _) in pool.adt(t):
+                if !declared.contains_key(&def):
+                    declared[def] = []
+                    defs.push(def)
+        for (owner, _) in &params:
+            if !declared.contains_key(&owner):
+                declared[owner] = []
+                defs.push(owner)
+        if new_keys.is_empty() && defs.is_empty():
+            return text
+        for def in &defs:
+            mod_node := paths.def_module(*def)
+            if mod_node == NONE:
+                continue
+            section := get_sec(paths.hash(mod_node))
+            if section.is_empty():
+                continue
+            let mut decoded = decode_into(&mut pool, &mut paths, section)
+                .expect("a section of items reads")
+            for item in decoded.records.item(*def):
+                match item.data:
+                    .Struct(fields, _) => declared[*def] = fields
+                    _ => pass
+        for (t, k) in &new_keys:
+            let .Some((def, args)) = pool.adt(t) else:
+                continue
+            for f in declared.get(&def).and_then(fn(fields): fields.get(usize(k))):
+                args := pool.list_items(args)
+                known[(t, k)] = .Some(
+                    (paths.symbols.resolve(f.name), pool.subst_owner(f.ty, def, &args)),
+                )

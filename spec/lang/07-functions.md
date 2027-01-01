@@ -1254,9 +1254,16 @@ the closure. The mode is never written:
 ### Only The Literal Crosses
 
 1. r[fn.crossing.fn-value] A function value that is not the crossing closure itself is neither `Send` nor `Wire`. A crossing closure that captures one, or a struct, list or `&T` that holds one, is an error. Error: `unsatisfied-trait-bound`.
-2. r[fn.crossing.global] Every top-level binding that a crossing closure reaches, directly or through a callee, must be immutable. Error: `crossing-top-level-binding`.
-3. r[fn.crossing.global.send] For the marker `Send`, every such binding must also be `Send` and [`Sync`](10-modules.md#r-module.marker.sync), since every thread reads it at once. Error: `crossing-top-level-binding`.
-4. r[fn.crossing.global.runtime] The storage of the [runtime modules](10-modules.md#r-module.rt.modules) is not such a binding: it is the instance's own, not the program's.
+2. r[fn.crossing.global] Every top-level binding that a crossing closure reaches, directly or through a callee, must keep its first value. Error: `crossing-top-level-binding`.
+3. r[fn.crossing.global.kept] A binding keeps its first value when it is bound with `:=`, or with a `let` without `mut` that no code assigns.
+4. r[fn.crossing.global.send] For the marker `Send`, the type of every such binding must also be `Send` and [`Sync`](10-modules.md#r-module.marker.sync), since every thread reads it at once. Error: `crossing-top-level-binding`.
+5. r[fn.crossing.global.written] [`fn.crossing.global.send`](#r-fn.crossing.global.send) does not apply to a binding whose value is **written out**. Each of these is written out:
+   - a value whose type is `Send` and `Sync`
+   - a string literal without a prefix or an interpolation
+   - the name of a binding of the same module that keeps its first value and whose value is written out
+   - a tuple, list, map, enum variant or optional made only of written-out values
+   - a struct literal of written-out values, when the type of each field that it leaves to a default is `Send` and `Sync`
+6. r[fn.crossing.global.runtime] The storage of the [runtime modules](10-modules.md#r-module.rt.modules) is not such a binding: it is the instance's own, not the program's.
 
 ```text mixed lang/functions/crossing-closures/crossing-argument-not-literal.hd|lang/functions/crossing-closures/crossing-capture-not-wire.hd|lang/functions/crossing-closures/crossing-capture-assigned.hd|lang/functions/crossing-closures/crossing-reaches-mutable-top-level.hd
 use std.meta.{Send, Wire}
@@ -1268,6 +1275,9 @@ fn spawn[T < Send](code: fn() -> T + Send) -> T:
     code()
 
 let total = +0
+
+fn add() -> void:
+    total += 1
 
 fn demo(xs: *mut List[i32]) -> i32:
     let count = +0
@@ -1288,7 +1298,11 @@ fn demo(xs: *mut List[i32]) -> i32:
 > **Note.** Module storage is per instance
 > ([`module.init.program-instance`](10-modules.md#r-module.init.program-instance)).
 > A `let` top-level counter would change only one domain's copy, which
-> is why a reached binding must be immutable.
+> is why a reached binding must keep its first value.
+
+> **Note.** A `string` is not `Sync`, because two threads that copy one
+> would race on its buffer's count. A literal's bytes are static data and
+> have no count, so threads may share a table that is written out.
 
 ## Multiple Inline Closures
 

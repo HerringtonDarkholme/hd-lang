@@ -1,0 +1,399 @@
+## The work that the threads of a run share: batches, which whoever is free
+## takes from, and pools, whose jobs each go to one worker because it keeps what
+## the jobs before left.
+##
+## The thread that makes a batch works at it until no item is left, and only then
+## waits, so that batches inside batches end whatever the other threads do.
+## Prior art: Rayon's and Cilk's joins, whose caller helps.
+##
+## Cost: an item takes its batch's lock to start and to end. A worker with no
+## work waits on a condition of its own, so a job wakes one thread and a batch no
+## more than it has items for.
+use std.mem.take
+use std.sync.{Arc, Condvar, Mutex}
+use pkg.driver.protocol.{JOB_BLOB, JOB_HOLES, JOB_RAW, READ_ALL, READ_LEN_PREFIXED}
+use pkg.types.wire.{Reader, writer}
+use pkg.unified.blobs.{BlobArena, BlobSlice}
+use pkg.unified.kv.KvBoard
+use pkg.unified.sources.Sources
+
+## What the jobs of one run see.
+pub struct Run:
+    pub blobs: BlobArena
+    pub kv: KvBoard
+    pub sources: Sources
+
+pub fn new_run(sources: Sources) -> Arc[Run]:
+    Arc::new(Run { blobs: BlobArena::new(), kv: KvBoard::new(), sources })
+
+pub struct BlobHole:
+    at: usize
+    off: usize
+    len: u32
+
+## What a stage is asked: bytes, or bytes that blobs go into.
+@derive(Clone)
+pub enum JobSpec:
+    Raw(BlobSlice)
+    Blob(u32)
+    Holes(base: BlobSlice, ids: List[u32], holes: List[BlobHole])
+
+pub fn read_job_spec(r: &mut Reader) -> Result[JobSpec, string]:
+    tag := r.u8()
+    if tag == JOB_RAW:
+        return .Ok(.Raw(BlobSlice::from_list(r.blob())))
+    if tag == JOB_BLOB:
+        return .Ok(.Blob(r.u32()))
+    if tag == JOB_HOLES:
+        base := BlobSlice::from_list(r.blob())
+        count := r.count()
+        let mut ids: List[u32] = List::with_capacity(count)
+        let mut holes: List[BlobHole] = List::with_capacity(count)
+        for _ in 0..count:
+            at := usize(r.u32())
+            ids.push(r.u32())
+            holes.push(BlobHole { at, off: usize(r.u32()), len: r.u32() })
+        return .Ok(.Holes(base, ids, holes))
+    .Err("an unknown JobSpec tag $tag")
+
+impl JobSpec:
+    pub fn bytes(&self, blobs: &BlobArena) -> Result[List[u8], string]:
+        match self:
+            .Raw(slice) => .Ok(slice.to_list())
+            .Blob(id) => blobs.read(id)
+            .Holes(base, ids, holes) => filled(base, &blobs.get_all(ids)?, holes)
+
+fn filled(
+    base: &BlobSlice,
+    held: &List[BlobSlice],
+    holes: &List[BlobHole],
+) -> Result[List[u8], string]:
+    let size = base.len
+    let before: usize = 0
+    let mut pieces: List[(usize, BlobSlice, bool)] = List::with_capacity(holes.len())
+    for (h, blob) in holes.iter().zip(held):
+        if h.at < before || h.at > base.len:
+            return .Err("invalid hole offset ${h.at} in JobSpec")
+        before = h.at
+        prefixed := h.len == READ_LEN_PREFIXED
+        rest := h.off <= blob.len && (prefixed || h.len == READ_ALL)
+        len := if rest: blob.len - h.off else: usize(h.len)
+        let .Some(piece) = blob.sub(h.off, len) else:
+            return .Err("out-of-range hole slice ${h.off}..+${h.len} in JobSpec")
+        size += piece.len + (if prefixed: 4 else: 0)
+        pieces.push((h.at, piece, prefixed))
+    let mut w = writer()
+    w.bytes.reserve(size)
+    let done: usize = 0
+    for (at, piece, prefixed) in &pieces:
+        w.raw_span(base.bytes.get(), done, at)
+        if prefixed:
+            w.u32(u32(piece.len))
+        piece.write_into(&mut w)
+        done = at
+    w.raw_span(base.bytes.get(), done, base.len)
+    .Ok(w.bytes)
+
+## A job of a stage, in the run that it is a part of.
+@derive(Clone)
+pub struct Job:
+    pub run: Arc[Run]
+    pub slot: u8
+    ## Whether it is a coordinator, which may start jobs itself.
+    pub coord: bool
+    pub depth: u8
+    pub spec: JobSpec
+
+struct Items:
+    specs: List[JobSpec]
+    next: usize = 0
+    left: usize
+    answers: List[BlobSlice?]
+
+## Jobs that differ in what they are asked only.
+pub struct Batch:
+    run: Arc[Run]
+    slot: u8
+    coord: bool
+    depth: u8
+    items: Mutex[Items]
+    done: Condvar
+
+pub fn batch(like: Job, specs: List[JobSpec]) -> Arc[Batch]:
+    n := specs.len()
+    Arc::new(
+        Batch {
+            run: like.run,
+            slot: like.slot,
+            coord: like.coord,
+            depth: like.depth,
+            items: Mutex::new(Items { specs, left: n, answers: List::filled(n, .None) }),
+            done: Condvar::new(),
+        },
+    )
+
+impl Batch:
+    ## The next item that nobody took.
+    pub fn take(&self) -> (usize, Job)?:
+        let (at, spec) = self.items.lock(fn(items):
+            at := items.next
+            spec := items.specs.get(at)?
+            items.next = at + 1
+            .Some((at, spec))
+        )?
+        .Some(
+            (
+                at,
+                Job {
+                    run: self.run.clone(),
+                    slot: self.slot,
+                    coord: self.coord,
+                    depth: self.depth,
+                    spec,
+                },
+            ),
+        )
+
+    fn is_taken(&self) -> bool:
+        self.items.lock(fn(items): items.next >= items.specs.len())
+
+    ## Ends item `at`, with no answer where its run stopped.
+    pub fn end(&self, at: usize, answer: List[u8]?) -> void:
+        answer := answer.map(fn(bytes): BlobSlice::from_list(bytes))
+        last := self.items.lock(fn(items):
+            items.answers[at] = answer.clone()
+            items.left -= 1
+            items.left == 0
+        )
+        if last:
+            self.done.notify_all()
+
+    ## Waits for the items that others took, and gives the answers in order, or
+    ## none where one is missing.
+    pub fn answers(&self) -> List[BlobSlice]?:
+        found := self.done.wait_while(
+            &self.items,
+            fn(items): items.left > 0,
+            fn(items): take(&mut items.answers)
+        )
+        let mut out: List[BlobSlice] = List::with_capacity(found.len())
+        for answer in found:
+            out.push(answer?)
+        .Some(out)
+
+struct Ended:
+    running: usize = 0
+    stopped: bool = false
+    answers: List[(u32, BlobSlice)] = []
+
+## The workers that a coordinator sends its jobs to by their number.
+pub struct Pool:
+    job: Job
+    workers: List[usize]
+    ended: Mutex[Ended]
+    some: Condvar
+
+impl Pool:
+    ## Ends the job `key`, with no answer where its run stopped.
+    pub fn end(&self, key: u32, answer: List[u8]?) -> void:
+        answer := answer.map(fn(bytes): BlobSlice::from_list(bytes))
+        self.ended.lock(fn(ended):
+            ended.running -= 1
+            match &answer:
+                .Some(slice) => ended.answers.push((key, slice.clone()))
+                .None => ended.stopped = true
+        )
+        self.some.notify_all()
+
+    ## Waits for an answer, and writes those that there are; none once a job has
+    ## stopped.
+    pub fn wait(&self) -> List[u8]:
+        answers := self.some.wait_while(
+            &self.ended,
+            fn(ended): ended.answers.is_empty() && !ended.stopped,
+            fn(ended):
+                (if ended.stopped: [] else: take(&mut ended.answers))
+        )
+        let mut w = writer()
+        for (key, slice) in &answers:
+            w.u32(key)
+            w.u32(u32(slice.len))
+            slice.write_into(&mut w)
+        w.bytes
+
+## What a worker does next.
+pub enum Next:
+    Sent(Arc[Pool], u32, Job)
+    Item(Arc[Batch], usize, Job)
+    ## The stages of some slots are others now.
+    Changed
+    Closed
+
+## The stages that a slot has: which configuration of it they are of, and what it
+## says.
+@derive(Clone)
+pub struct Config:
+    pub turn: u32 = 0
+    pub init: BlobSlice? = .None
+
+struct State:
+    sent: List[(Arc[Pool], u32, Job)?]
+    pooled: List[bool]
+    waiting: List[bool]
+    batches: List[Arc[Batch]] = []
+    configs: List[Config]
+    turn: u32 = 0
+    closed: bool = false
+
+pub struct Board:
+    state: Mutex[State]
+    wake: List[Condvar]
+
+impl Board:
+    pub fn new(workers: usize, slots: usize) -> Board:
+        Board {
+            state: Mutex::new(
+                State {
+                    sent: List::filled(workers, .None),
+                    pooled: List::filled(workers, false),
+                    waiting: List::filled(workers, false),
+                    configs: List::filled(slots, Config {}),
+                },
+            ),
+            wake: [for _ in 0..workers => Condvar::new()],
+        }
+
+    ## Waits for work for the worker `w`, whose stages are of the
+    ## configurations up to `turn`.
+    pub fn next(&self, w: usize, turn: u32) -> Next:
+        self.wake[w].wait_while(
+            &self.state,
+            fn(state):
+                # Whoever took the last item leaves the batch to be found here.
+                while state.batches.last_ref().is_some_and(fn(b): b.get().is_taken()):
+                    _ := state.batches.pop()
+                idle := (
+                    state.sent[w].is_none()
+                    && state.batches.is_empty()
+                    && state.turn == turn
+                    && !state.closed
+                )
+                state.waiting[w] = idle
+                idle
+            , fn(state):
+                for (pool, key, job) in take(&mut state.sent[w]):
+                    return Next.Sent(pool, key, job)
+                if state.turn != turn:
+                    return Next.Changed
+                while true:
+                    let .Some(b) = state.batches.last() else:
+                        break
+                    for (at, job) in b.get().take():
+                        return Next.Item(b, at, job)
+                    _ := state.batches.pop()
+                if state.closed: Next.Closed else: Next.Changed
+        )
+
+    # Wakes up to `n` of the workers that wait, whom it marks.
+    fn rouse(state: &mut State, n: usize) -> List[usize]:
+        let mut out: List[usize] = []
+        for w in 0..state.waiting.len():
+            if out.len() == n:
+                break
+            if state.waiting[w]:
+                state.waiting[w] = false
+                out.push(w)
+        out
+
+    ## Lets the workers that wait take items of `batch`, which its maker takes
+    ## one of too.
+    pub fn share(&self, batch: &Arc[Batch], items: usize) -> void:
+        if self.wake.is_empty() || items < 2:
+            return
+        mine := batch.clone()
+        roused := self.state.lock(fn(state):
+            state.batches.push(mine.clone())
+            Board::rouse(state, items - 1)
+        )
+        for w in roused:
+            self.wake[w].notify_one()
+
+    ## A pool of up to `want` workers that are in no other, for jobs like `job`.
+    pub fn pool(&self, want: usize, job: Job) -> Arc[Pool]?:
+        workers := self.state.lock(fn(state):
+            let mut out: List[usize] = []
+            for w in 0..state.pooled.len():
+                if out.len() < want && !state.pooled[w]:
+                    out.push(w)
+            # One worker and a coordinator that waits are no faster than it.
+            if out.len() < 2:
+                return []
+            for w in &out:
+                state.pooled[*w] = true
+            out
+        )
+        if workers.is_empty():
+            return .None
+        .Some(Arc::new(Pool { job, workers, ended: Mutex::new(Ended {}), some: Condvar::new() }))
+
+    ## Sends `spec` to worker `at` of `pool`, which has no job of it now.
+    pub fn send(
+        &self,
+        pool: &Arc[Pool],
+        at: usize,
+        key: u32,
+        spec: JobSpec,
+    ) -> Result[void, string]:
+        let .Some(w) = pool.get().workers.get(at) else:
+            return .Err("an out-of-range worker index $at in OP_POOL_SEND")
+        pool.get().ended.lock(fn(ended): ended.running += 1)
+        let mut job = pool.get().job.clone()
+        job.spec = spec
+        mine := pool.clone()
+        sent := self.state.lock(fn(state):
+            if state.sent[w].is_some():
+                return false
+            state.waiting[w] = false
+            state.sent[w] = .Some((mine.clone(), key, job.clone()))
+            true
+        )
+        if !sent:
+            return .Err("a second job for worker $at in OP_POOL_SEND")
+        self.wake[w].notify_one()
+        .Ok(pass)
+
+    ## Ends `pool` once its jobs have.
+    pub fn end_pool(&self, pool: &Arc[Pool]) -> void:
+        pool.get()
+            .some
+            .wait_while(&pool.get().ended, fn(ended): ended.running > 0, fn(_ended): pass)
+        workers := pool.get().workers.clone()
+        self.state.lock(fn(state):
+            for w in &workers:
+                state.pooled[*w] = false
+        )
+
+    pub fn workers(pool: &Arc[Pool]) -> usize:
+        pool.get().workers.len()
+
+    ## Ends the stages that `slot` has, in every thread; with `init`, the next
+    ## ones start from that.
+    pub fn configure(&self, slot: u8, init: BlobSlice?) -> void:
+        roused := self.state.lock(fn(state):
+            state.turn += 1
+            state.configs[usize(slot)].turn = state.turn
+            if init.is_some():
+                state.configs[usize(slot)].init = init.clone()
+            Board::rouse(state, state.waiting.len())
+        )
+        for w in roused:
+            self.wake[w].notify_one()
+
+    pub fn configs(&self) -> (u32, List[Config]):
+        self.state.lock(fn(state): (state.turn, state.configs.clone()))
+
+    ## Lets the workers end.
+    pub fn close(&self) -> void:
+        self.state.lock(fn(state): state.closed = true)
+        for c in &self.wake:
+            c.notify_one()
