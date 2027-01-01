@@ -129,6 +129,16 @@ pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
             out.str(&hd.to_string_lossy());
             out.bytes
         })),
+        // What the program `hd` has to say of the cache as it ends.
+        "cache failed" => {
+            let why = r.str();
+            crate::warn_cache_write(&crate::cache_dir(), &why);
+            Dispatch::Now(whole(&r).map(|()| Vec::new()))
+        }
+        "cache collect" => {
+            crate::spawn_collection(&crate::cache_dir());
+            Dispatch::Now(whole(&r).map(|()| Vec::new()))
+        }
         "paths" => Dispatch::Now(build::paths(&mut r)),
         "prebuilt" => build::dispatch_prebuilt(&mut r),
         "exec" => run::dispatch_exec(&mut r),

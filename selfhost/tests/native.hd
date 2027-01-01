@@ -14,6 +14,7 @@ use pkg.driver.request.{
     PkgWire,
     REQ_GOAL_PROGRAM,
     encode_cmd_req,
+    target_byte,
     target_flags,
 }
 use pkg.hash.xxh3.Hash128
@@ -76,10 +77,10 @@ fn module(std: &Arc[Std], target: string, text: string) -> Arc[List[u8]]:
         ],
     }
     let (reply, shared) = run(
-        Asked {
+        &Asked {
             std: std.clone(),
             sets: [set, std.get().set.clone()],
-            target,
+            target: target_byte(req.flags),
             threads: 4,
             job: encode_cmd_req(&req),
         },
