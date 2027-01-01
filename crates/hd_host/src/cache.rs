@@ -41,7 +41,7 @@ use crate::EngineConfig;
 #[cfg(feature = "compiler")]
 #[derive(Default)]
 pub(crate) struct ModuleCache {
-    modules: Mutex<CacheState>,
+    modules: OnceLock<Mutex<CacheState>>,
 }
 
 /// Fits in the suite's noise: the suite compiles about a thousand
@@ -95,15 +95,18 @@ impl ModuleCache {
         wasm: &[u8],
         build: impl FnOnce() -> hd_engine::Result<hd_engine::Module>,
     ) -> hd_engine::Result<Arc<hd_engine::Module>> {
+        let modules = self
+            .modules
+            .get_or_init(|| Mutex::new(CacheState::default()));
         {
-            let mut state = self.modules.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut state = modules.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(hit) = state.map.get(wasm).map(Arc::clone) {
                 Self::touch(&mut state.order, wasm);
                 return Ok(hit);
             }
         }
         let compiled = Arc::new(build()?);
-        let mut state = self.modules.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = modules.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(hit) = state.map.get(wasm).map(Arc::clone) {
             Self::touch(&mut state.order, wasm);
             return Ok(hit);
@@ -142,8 +145,41 @@ fn on_demand_engines() -> &'static Mutex<HashMap<EngineConfig, Arc<Shared>>> {
     ON_DEMAND.get_or_init(|| Mutex::new(HashMap::default()))
 }
 
+fn build_shared(config: &EngineConfig) -> Result<Arc<Shared>, String> {
+    let engine = hd_engine::Engine::new(&crate::engine_config(*config));
+    let engine = Arc::new(engine.map_err(|e| format!("{e:#}"))?);
+    Ok(Arc::new(Shared {
+        #[cfg(feature = "compiler")]
+        cache: ModuleCache::default(),
+        engine,
+    }))
+}
+
 /// The shared on-demand engine for `config`, creating it on first use.
+///
+/// The four standard configurations (`(epochs, metered)` with default stack,
+/// one compilation thread, and no profiler) use a direct 4-slot `OnceLock`
+/// array so precompiled loads pay zero `HashMap` or `Mutex` overhead; other
+/// configurations share the same `Shared` representation in `ON_DEMAND`.
 pub(crate) fn ondemand(config: &EngineConfig) -> Result<Arc<Shared>, String> {
+    if config.profiler.is_none()
+        && config.compilation_jobs == 1
+        && !config.linked
+        && config.max_wasm_stack == EngineConfig::default().max_wasm_stack
+    {
+        static FAST: [OnceLock<Result<Arc<Shared>, String>>; 4] = [
+            OnceLock::new(),
+            OnceLock::new(),
+            OnceLock::new(),
+            OnceLock::new(),
+        ];
+        let slot = (usize::from(config.epochs) << 1) | usize::from(config.metered);
+        return FAST[slot]
+            .get_or_init(|| build_shared(config))
+            .as_ref()
+            .map(Arc::clone)
+            .map_err(Clone::clone);
+    }
     if let Some(shared) = on_demand_engines()
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -151,19 +187,13 @@ pub(crate) fn ondemand(config: &EngineConfig) -> Result<Arc<Shared>, String> {
     {
         return Ok(Arc::clone(shared));
     }
-    let engine = hd_engine::Engine::new(&crate::engine_config(*config));
-    let engine = Arc::new(engine.map_err(|e| e.to_string())?);
+    let shared = build_shared(config)?;
     let mut engines = on_demand_engines()
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    if let Some(shared) = engines.get(config) {
-        return Ok(Arc::clone(shared));
+    if let Some(existing) = engines.get(config) {
+        return Ok(Arc::clone(existing));
     }
-    let shared = Arc::new(Shared {
-        #[cfg(feature = "compiler")]
-        cache: ModuleCache::default(),
-        engine,
-    });
     engines.insert(*config, Arc::clone(&shared));
     Ok(shared)
 }

@@ -27,6 +27,7 @@ const TAIL: usize = 40;
 pub struct Native {
     file: File,
     pub metadata: Vec<u8>,
+    pub summary: crate::imports::StartupSummary,
     pub key: Hash128,
     base_offset: u64,
     image_len: u64,
@@ -74,11 +75,11 @@ impl Native {
     pub fn open_range(mut file: File, base_offset: u64, len: u64) -> Result<Self, String> {
         let (meta_start, key, startup_len, cold_len) = read_tail_in(&mut file, base_offset, len)?;
         let metadata = read_range(&mut file, meta_start, startup_len)?;
-        crate::module_imports(&metadata)?;
-        crate::module_exports(&metadata)?;
+        let summary = crate::imports::validate_startup_metadata(&metadata)?;
         Ok(Self {
             file,
             metadata,
+            summary,
             key,
             base_offset,
             image_len: len,
