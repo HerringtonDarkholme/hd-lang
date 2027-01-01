@@ -108,6 +108,8 @@ struct Module<'a> {
     sources: BTreeMap<u32, &'a str>,
     /// The symbols of those with a body, by their place (`names.rs`).
     symbols: Vec<String>,
+    /// The functions that never return ([`endless`]).
+    endless: BTreeSet<u32>,
 }
 
 pub type Result<T, E = String> = std::result::Result<T, E>;
@@ -242,7 +244,8 @@ fn rust(ty: ValType) -> Result<&'static str> {
     })
 }
 
-/// The Rust type of a function's results.
+/// The Rust type of a function's results. Two are [`Two`](super::rt), with a
+/// register for each in C's calls, where a pair of `u32` has one for both.
 fn results(types: &[ValType]) -> Result<String> {
     let names = types
         .iter()
@@ -251,7 +254,26 @@ fn results(types: &[ValType]) -> Result<String> {
     Ok(match names.as_slice() {
         [] => String::new(),
         [one] => format!(" -> {one}"),
+        [a, b] => format!(" -> Two<{}, {}>", wide(a), wide(b)),
         many => format!(" -> ({})", many.join(", ")),
+    })
+}
+
+/// The type that one of two results has in [`Two`](super::rt).
+fn wide(ty: &str) -> &str {
+    if ty == "u32" { "u64" } else { ty }
+}
+
+/// The value of a function with the results `values`, of types `types`.
+fn given(values: &[String], types: &[ValType]) -> Result<String> {
+    Ok(match (values, types) {
+        ([], _) => String::new(),
+        ([one], _) => one.clone(),
+        ([a, b], [left, right]) => {
+            let (left, right) = (wide(rust(*left)?), wide(rust(*right)?));
+            format!("Two({a} as {left}, {b} as {right})")
+        }
+        (many, _) => format!("({})", many.join(", ")),
     })
 }
 
@@ -282,7 +304,11 @@ impl Module<'_> {
             let _ = write!(out, ", {mutable}l{index}: {}", rust(*param)?);
         }
         out.push(')');
-        out.push_str(&results(ty.results())?);
+        if self.endless.contains(&function) {
+            out.push_str(" -> !");
+        } else {
+            out.push_str(&results(ty.results())?);
+        }
         Ok(out)
     }
 }
@@ -341,6 +367,11 @@ struct Frame {
     /// The operands below it.
     height: usize,
 }
+
+/// The context's first part, which a stop needs.
+const BASE: &str = "c(heap).cast()";
+/// That after the operands of a helper that may stop.
+const OR_STOP: &str = ", c(heap).cast()";
 
 /// One function's text.
 struct Writer<'a> {
@@ -446,64 +477,59 @@ impl Writer<'_> {
 
     /// The branch to the block `depth` out, which takes its results from the
     /// top of the stack and leaves them there.
-    fn branch(&self, depth: u32) -> String {
+    fn branch(&self, depth: u32) -> Result<String> {
         let frame = &self.frames[self.frames.len() - 1 - depth as usize];
         if frame.kind == Kind::Loop {
-            return format!("continue 'b{};", frame.label);
+            return Ok(format!("continue 'b{};", frame.label));
         }
         let given = &self.stack[self.stack.len() - frame.results.len()..];
         if frame.kind == Kind::Function {
             let values: Vec<String> = given.iter().map(Value::number).collect();
-            return match values.as_slice() {
-                [] => "return;".to_owned(),
-                [one] => format!("return {one};"),
-                many => format!("return ({});", many.join(", ")),
-            };
+            return Ok(format!("return {};", self::given(&values, &frame.results)?));
         }
         let mut out = String::new();
         for (index, value) in given.iter().enumerate() {
             let _ = write!(out, "r{}_{index} = {}; ", frame.label, value.number());
         }
         let _ = write!(out, "break 'b{};", frame.label);
-        out
+        Ok(out)
     }
 
-    fn leave(&mut self, depth: u32) {
-        let text = self.branch(depth);
+    fn leave(&mut self, depth: u32) -> Result<()> {
+        let text = self.branch(depth)?;
         line!(self, "{text}");
         self.dead = Some(0);
+        Ok(())
     }
 
     /// Gives the innermost block its results, where control reaches its end.
-    fn fall(&mut self) {
+    fn fall(&mut self) -> Result<()> {
         if self.dead.is_some() {
-            return;
+            return Ok(());
         }
         let Some(frame) = self.frames.last() else {
-            return;
+            return Ok(());
         };
         let given = &self.stack[self.stack.len() - frame.results.len()..];
         let values: Vec<String> = given.iter().map(Value::number).collect();
         if frame.kind == Kind::Function {
-            match values.as_slice() {
-                [] => {}
-                [one] => line!(self, "{one}"),
-                many => line!(self, "({})", many.join(", ")),
-            }
-            return;
+            let value = self::given(&values, &frame.results)?;
+            line!(self, "{value}");
+            return Ok(());
         }
         let label = frame.label;
         for (index, value) in values.iter().enumerate() {
             line!(self, "r{label}_{index} = {value};");
         }
+        Ok(())
     }
 
-    fn close(&mut self) {
+    fn close(&mut self) -> Result<()> {
         let falls = self.dead.is_none();
-        self.fall();
+        self.fall()?;
         self.dead = None;
         let Some(frame) = self.frames.pop() else {
-            return;
+            return Ok(());
         };
         match frame.kind {
             Kind::Function | Kind::Block => self.out.push_str("}\n"),
@@ -512,13 +538,14 @@ impl Writer<'_> {
             Kind::Loop => self.out.push_str("}\n"),
         }
         if frame.kind == Kind::Function {
-            return;
+            return Ok(());
         }
         self.stack.truncate(frame.height);
         for (index, ty) in frame.results.iter().enumerate() {
             self.stack
                 .push(Value::fixed(*ty, format!("r{}_{index}", frame.label)));
         }
+        Ok(())
     }
 
     /// The address of a load or a store.
@@ -635,7 +662,14 @@ impl Writer<'_> {
             many => {
                 let names: Vec<u32> = many.iter().map(|_| self.number()).collect();
                 let bound: Vec<String> = names.iter().map(|n| format!("v{n}")).collect();
-                line!(self, "let ({}) = {call};", bound.join(", "));
+                if let [a, b] = many {
+                    line!(self, "let Two({}) = {call};", bound.join(", "));
+                    for (name, ty) in bound.iter().zip([a, b]) {
+                        line!(self, "let {name} = {name} as {};", rust(*ty)?);
+                    }
+                } else {
+                    line!(self, "let ({}) = {call};", bound.join(", "));
+                }
                 for (ty, name) in many.iter().zip(bound) {
                     self.stack.push(Value::fixed(*ty, name));
                 }
@@ -648,9 +682,16 @@ impl Writer<'_> {
         let module = self.module;
         let ty = module.signature(function);
         if let Some(import) = module.imports.get(function as usize) {
-            return self.invoke(&format!("import_{import}"), "c(heap).cast()", ty);
+            return self.invoke(&format!("import_{import}"), BASE, ty);
         }
         self.calls.insert(function);
+        if module.endless.contains(&function) {
+            let arguments = self.arguments(ty.params().len())?;
+            let given = [vec!["heap".to_owned()], arguments].concat().join(", ");
+            line!(self, "{}({given})", module.name(function));
+            self.dead = Some(0);
+            return Ok(());
+        }
         self.invoke(module.name(function), "heap", ty)
     }
 
@@ -662,8 +703,11 @@ impl Writer<'_> {
         for param in ty.params() {
             let _ = write!(params, ", {}", rust(*param)?);
         }
-        let pointer = format!("unsafe fn({params}){}", results(ty.results())?);
-        let found = format!("slot(&hd_{}_table, {slot}, {canonical})", module.stage);
+        let pointer = format!("unsafe extern \"C\" fn({params}){}", results(ty.results())?);
+        let found = format!(
+            "slot(&hd_{}_table, {slot}, {canonical}, {BASE})",
+            module.stage
+        );
         self.invoke(
             &format!("transmute::<*const (), {pointer}>({found})"),
             "heap",
@@ -673,9 +717,9 @@ impl Writer<'_> {
 
     /// A call whose result is the function's. Its frame stays until the
     /// callee returns: Rust promises no tail call.
-    fn returned(&mut self) {
+    fn returned(&mut self) -> Result<()> {
         let outermost = u32::try_from(self.frames.len() - 1).unwrap_or(u32::MAX);
-        self.leave(outermost);
+        self.leave(outermost)
     }
 
     /// Whether the operator at hand cannot run, and only its blocks count.
@@ -709,8 +753,7 @@ impl Writer<'_> {
         match *operator {
             Operator::Nop => {}
             Operator::Unreachable => {
-                self.out
-                    .push_str("trap(\"it came to an `unreachable`\");\n");
+                line!(self, "trap({BASE}, \"it came to an `unreachable`\");");
                 self.dead = Some(0);
             }
             Operator::Block { blockty } => {
@@ -727,17 +770,17 @@ impl Writer<'_> {
                 line!(self, "'b{label}: {{ if {condition} {{");
             }
             Operator::Else => {
-                self.fall();
+                self.fall()?;
                 self.dead = None;
                 let height = self.frames.last().map_or(0, |frame| frame.height);
                 self.stack.truncate(height);
                 self.out.push_str("} else {\n");
             }
-            Operator::End => self.close(),
-            Operator::Br { relative_depth } => self.leave(relative_depth),
+            Operator::End => self.close()?,
+            Operator::Br { relative_depth } => self.leave(relative_depth)?,
             Operator::BrIf { relative_depth } => {
                 let condition = self.pop()?.truth();
-                let branch = self.branch(relative_depth);
+                let branch = self.branch(relative_depth)?;
                 line!(self, "if {condition} {{ {branch} }}");
             }
             Operator::BrTable { ref targets } => {
@@ -751,18 +794,20 @@ impl Writer<'_> {
                 }
                 line!(self, "match {index} {{");
                 for (target, cases) in arms {
-                    let branch = self.branch(target);
+                    let branch = self.branch(target)?;
                     line!(self, "{} => {{ {branch} }}", cases.join(" | "));
                 }
-                let branch = self.branch(targets.default());
+                let branch = self.branch(targets.default())?;
                 line!(self, "_ => {{ {branch} }}\n}}");
                 self.dead = Some(0);
             }
-            Operator::Return => self.returned(),
+            Operator::Return => self.returned()?,
             Operator::Call { function_index } => self.call(function_index)?,
             Operator::ReturnCall { function_index } => {
                 self.call(function_index)?;
-                self.returned();
+                if self.dead.is_none() {
+                    self.returned()?;
+                }
             }
             Operator::CallIndirect {
                 type_index,
@@ -775,7 +820,7 @@ impl Writer<'_> {
                 table_index: 0,
             } => {
                 self.call_indirect(type_index)?;
-                self.returned();
+                self.returned()?;
             }
             Operator::Drop => {
                 self.pop()?;
@@ -850,14 +895,14 @@ impl Writer<'_> {
             Operator::I64And => self.binary(I64, "&")?,
             Operator::I64Or => self.binary(I64, "|")?,
             Operator::I64Xor => self.binary(I64, "^")?,
-            Operator::I32DivU => self.helper(I32, "div_u32", 2, "")?,
-            Operator::I32RemU => self.helper(I32, "rem_u32", 2, "")?,
-            Operator::I32DivS => self.helper(I32, "div_i32", 2, "")?,
-            Operator::I32RemS => self.helper(I32, "rem_i32", 2, "")?,
-            Operator::I64DivU => self.helper(I64, "div_u64", 2, "")?,
-            Operator::I64RemU => self.helper(I64, "rem_u64", 2, "")?,
-            Operator::I64DivS => self.helper(I64, "div_i64", 2, "")?,
-            Operator::I64RemS => self.helper(I64, "rem_i64", 2, "")?,
+            Operator::I32DivU => self.helper(I32, "div_u32", 2, OR_STOP)?,
+            Operator::I32RemU => self.helper(I32, "rem_u32", 2, OR_STOP)?,
+            Operator::I32DivS => self.helper(I32, "div_i32", 2, OR_STOP)?,
+            Operator::I32RemS => self.helper(I32, "rem_i32", 2, OR_STOP)?,
+            Operator::I64DivU => self.helper(I64, "div_u64", 2, OR_STOP)?,
+            Operator::I64RemU => self.helper(I64, "rem_u64", 2, OR_STOP)?,
+            Operator::I64DivS => self.helper(I64, "div_i64", 2, OR_STOP)?,
+            Operator::I64RemS => self.helper(I64, "rem_i64", 2, OR_STOP)?,
             Operator::I32Shl => self.shift(I32, "", " << ", "")?,
             Operator::I32ShrU => self.shift(I32, "", " >> ", "")?,
             Operator::I32ShrS => self.shift(I32, "(", " as i32 >> ", ") as u32")?,
@@ -1247,6 +1292,73 @@ fn memory(index: u32) -> &'static str {
     }
 }
 
+/// The functions of `m` that never return, such as the reports of a panic:
+/// no end, `return` or tail call of theirs is reached. `rustc` then knows that
+/// nothing follows a call of one, which it cannot find out about another
+/// crate's function. Each such call had a second call behind it, for the
+/// `unreachable` that hd's compiler writes there, and that `unreachable` is why
+/// one pass finds them all.
+///
+/// One in the table is left out, as its callers expect its results' type.
+///
+/// cost: one pass over the bodies.
+fn endless(m: &Module<'_>) -> Result<BTreeSet<u32>> {
+    let called: BTreeSet<u32> = m.elements.iter().flat_map(|e| e.1.clone()).collect();
+    let entries: BTreeSet<u32> = m.entries.values().copied().collect();
+    let mut found = BTreeSet::new();
+    for (function, body) in (0..).skip(m.imports.len()).zip(&m.bodies) {
+        if !called.contains(&function) && !entries.contains(&function) && !ends(body)? {
+            found.insert(function);
+        }
+    }
+    Ok(found)
+}
+
+/// Whether control may leave `body` other than by a trap.
+fn ends(body: &FunctionBody<'_>) -> Result<bool> {
+    // How many blocks are open, the body's own too, and since how many of them
+    // the code cannot run.
+    let (mut open, mut dead) = (1u32, None);
+    let mut operators = body.get_operators_reader().map_err(bad)?;
+    while !operators.eof() {
+        let operator = operators.read().map_err(bad)?;
+        match operator {
+            Operator::Block { .. } | Operator::Loop { .. } | Operator::If { .. } => open += 1,
+            Operator::Else if dead == Some(open) => dead = None,
+            Operator::End => {
+                if open == 1 {
+                    return Ok(dead.is_none());
+                }
+                if dead == Some(open) {
+                    dead = None;
+                }
+                open -= 1;
+            }
+            _ if dead.is_some() => {}
+            Operator::Unreachable => dead = Some(open),
+            Operator::Return
+            | Operator::ReturnCall { .. }
+            | Operator::ReturnCallIndirect { .. } => return Ok(true),
+            Operator::Br { relative_depth } | Operator::BrIf { relative_depth }
+                if relative_depth + 1 == open =>
+            {
+                return Ok(true);
+            }
+            Operator::BrTable { ref targets } => {
+                for target in targets.targets().chain([Ok(targets.default())]) {
+                    if target.map_err(bad)? + 1 == open {
+                        return Ok(true);
+                    }
+                }
+                dead = Some(open);
+            }
+            Operator::Br { .. } => dead = Some(open),
+            _ => {}
+        }
+    }
+    Ok(true)
+}
+
 /// Writes `function`, whose body is `body`, and gives what it calls.
 fn function(
     m: &Module<'_>,
@@ -1256,7 +1368,11 @@ fn function(
 ) -> Result<BTreeSet<u32>> {
     let ty = m.signature(function);
     let mut locals = ty.params().to_vec();
-    let _ = writeln!(out, "pub unsafe {} {{", m.declaration(function, "mut ")?);
+    let _ = writeln!(
+        out,
+        "pub unsafe extern \"C\" {} {{",
+        m.declaration(function, "mut ")?
+    );
     for group in body.get_locals_reader().map_err(bad)? {
         let (count, ty) = group.map_err(bad)?;
         let zero = match ty {
@@ -1295,7 +1411,7 @@ fn function(
 
 /// Declares `functions`, which another crate defines.
 fn externs(m: &Module<'_>, functions: impl IntoIterator<Item = u32>) -> Result<String> {
-    let mut out = String::from("unsafe extern \"Rust\" {\n");
+    let mut out = String::from("unsafe extern \"C\" {\n");
     for function in functions {
         let _ = writeln!(out, "pub {};", m.declaration(function, "")?);
     }
@@ -1308,9 +1424,15 @@ fn externs(m: &Module<'_>, functions: impl IntoIterator<Item = u32>) -> Result<S
 /// with them.
 const SMALL: usize = 100;
 
-/// Translates `wasm`, the module of `stage`, into `count` parts.
+/// Translates `wasm`, the module of `stage`, into `count` parts, and others for
+/// the functions whose symbols are in `seldom`.
 ///
-/// cost: one pass over the module.
+/// `rustc` finds a part's copy of a small function in a profile by the part's
+/// name too. So a function that seldom runs leaves its part, and no other
+/// moves to another one.
+///
+/// cost: one pass over the module, and the small functions once for each part
+/// of `cold`.
 pub fn translate(stage: &str, wasm: &[u8], count: usize) -> Result<Sources> {
     let mut m = read(wasm)?;
     m.stage = stage;
@@ -1320,6 +1442,7 @@ pub fn translate(stage: &str, wasm: &[u8], count: usize) -> Result<Sources> {
         .collect();
     let signatures = m.functions[first..].iter().map(|ty| &m.types[*ty as usize]);
     m.symbols = names::symbols(stage, &sources, signatures.zip(&m.bodies))?;
+    m.endless = endless(&m)?;
     let numbered = |at: usize| u32::try_from(first + at).map_err(bad);
     let mut small_ones = Functions::new();
     let (mut small, mut calls, mut total) = (BTreeSet::new(), BTreeSet::new(), 0);
@@ -1375,7 +1498,7 @@ fn globals(m: &Module<'_>) -> Result<String> {
         let _ = writeln!(starts, "(*c(heap)).g{index} = {};", global.start);
     }
     Ok(format!(
-        "{context}}}\n{CONTEXT}{starts}}}\nunsafe extern \"Rust\" {{ pub static hd_{}_table: [Slot; {}]; }}\n",
+        "{context}}}\n{CONTEXT}{starts}}}\nunsafe extern \"C\" {{ pub static hd_{}_table: [Slot; {}]; }}\n",
         m.stage, m.slots
     ))
 }
@@ -1417,8 +1540,8 @@ fn root(m: &Module<'_>, small: &BTreeSet<u32>) -> Result<String> {
     let _ = writeln!(
         out,
         "pub static STAGE: Stage = Stage {{ name: {:?}, context: size_of::<C>(), \
-         pages: {:?}, data: &[{}], start, init: {}, \
-         poll: {} }};",
+         pages: {:?}, data: &[{}], start, init, poll }};\n\
+         entry!(init, |heap, _| {{ {}(heap); 0 }});\nentry!(poll, |heap, task| {}(heap, task));",
         m.stage,
         m.pages,
         data.join(", "),
