@@ -1,6 +1,21 @@
 ## The compiler in one process: what a request of [`pkg.driver.request`] asks is
 ## answered by calls of the compiler's stages, on as many threads as it is given.
-pub use self.{blobs, board, cache, clerk, desk, host, inside, kv, sources, stages, works}
+pub use self.{
+    blobs,
+    board,
+    cache,
+    clerk,
+    desk,
+    host,
+    inside,
+    kv,
+    later,
+    library,
+    package_sources,
+    sources,
+    stages,
+    works,
+}
 
 use std.sync.Arc
 use pkg.cache.keys.toolchain_key
@@ -9,6 +24,7 @@ use pkg.hash.xxh3.Hash128
 use pkg.types.wire.writer
 use pkg.unified.blobs.BlobSlice
 use pkg.unified.cache.Cache
+use pkg.unified.desk.Desk
 use pkg.unified.host.{Shared, new_shared, run_job}
 use pkg.unified.sources.{SourceSet, Sources}
 
@@ -56,12 +72,19 @@ pub struct Asked:
     pub job: List[u8]
 
 ## Runs a request with `compiler`, the hash of this compiler, in its entries'
-## keys. What it gives holds the blobs that the answer names.
-pub fn run(asked: &Asked, compiler: string, cache: Arc[Cache]) -> (List[u8], Arc[Shared]):
+## keys. What it gives holds the blobs that the answer names. Texts of its sets
+## that nobody has read are asked for at `desk`.
+pub fn run(
+    asked: &Asked,
+    compiler: string,
+    cache: Arc[Cache],
+    desk: Arc[Desk]? = .None,
+) -> (List[u8], Arc[Shared]):
     std := asked.std.get()
     key := toolchain_key(compiler, TARGETS[usize(asked.target)], "a1=bounded;std=${std.hash.hex()}")
     toolchains := Toolchains { front: key, bodies: key, program: key }
-    shared := new_shared(toolchains, cache, Sources::new(asked.sets.clone()), asked.threads)
+    sources := Sources::new(asked.sets.clone(), desk=desk)
+    shared := new_shared(toolchains, cache, sources, asked.threads)
     let mut w = writer()
     w.u32(shared.get().root.get().blobs.push_owned(std.wire.clone()))
     w.u8(if std.set.get().identity.is_some(): 1 else: 0)

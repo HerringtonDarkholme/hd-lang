@@ -29,11 +29,11 @@ use pkg.command.cache.cap
 use pkg.command.places.{cache_root, here}
 use pkg.diag.record.Report
 use pkg.driver.cmd.failure
-use pkg.driver.request.{SET_MEM, SET_REGISTERED, SET_STD, SINK_RAW}
+use pkg.disk.std_tree.Place
+use pkg.driver.request.{SINK_RAW, read_set_refs}
 use pkg.hash.stable.stable
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.host.{Launcher, LockFile}
-use pkg.modules.paths.{Role, role_of}
 use pkg.types.wire.{Reader, Writer, cursor_of, reader, writer}
 use pkg.unified.{Asked, Std, TARGETS, run, std_of}
 use pkg.unified.blobs.BlobSlice
@@ -41,7 +41,8 @@ use pkg.unified.cache.Cache
 use pkg.unified.clerk.serve
 use pkg.unified.desk.Desk
 use pkg.unified.host.Shared
-use pkg.unified.sources.{SourceFile, SourceSet, load_std_sources, overlay, source_bytes, source_set}
+use pkg.unified.library.library
+use pkg.unified.package_sources.{Package, Packages}
 use pkg.unified.works.{After, Works, run_all}
 
 # `std.rt.entry`, which std's tree has not.
@@ -91,8 +92,8 @@ pub struct Inside:
     jobs: usize = 0
     about: (*About)? = .None
     std: Arc[Std]? = .None
-    # The source sets that the command registered, by their numbers.
-    sets: List[Arc[SourceSet]] = []
+    # The sources that the command registered.
+    packages: Packages = Packages::new()
     run: (*mut Run)? = .None
     # The toolchains of the entries that the command used.
     made: Set[Hash128] = Set::new()
@@ -189,10 +190,9 @@ impl Inside:
         for std in self.std.as_ref():
             return .Ok(std.clone())
         let mut r = reader(self.outer.compile!(text_job("std", ""))?)
-        root := r.str()
-        let (_, _) = (r.str(), r.str())
+        place := Place { root: r.str(), manifest: r.str(), remedy: r.str() }
         hash := r.hash()
-        set := load_std_sources!(Path(root), RT_ENTRY)?
+        set := library!(&place, hash, self.outer.version(), RT_ENTRY)?
         std := Arc::new(std_of(set, hash))
         self.std = .Some(std.clone())
         .Ok(std)
@@ -232,62 +232,22 @@ impl Inside:
     fn register_sets!(*mut self, r: &mut Reader) -> Result[List[u8], string]? $ Disk:
         self.take_jobs(r)
         for _ in 0..r.count():
-            let (directory, source) = (r.str(), r.str())
+            let (directory, source_directory) = (r.str(), r.str())
             paths := [for _ in 0..r.count() => r.str()]
             if r.u8() == 1:
-                for _ in 0..r.count():
-                    _ := r.hash()
-            let mut h = stable("disk-sources")
-            h.str(directory)
-            h.str(source)
-            let mut files: List[SourceFile] = []
-            for path in paths:
-                place := if path.starts_with("src/"):
-                    "$source/${path.strip_prefix("src/").unwrap_or(path)}"
-                else:
-                    path
-                text := $.use(FsRead).read_bytes!(Path(directory).join(place)).unwrap_or([])
-                files.push(source_bytes(path, text))
-            let mut set = source_set(files, .Some(h.finish()))
-            manifest := Path(directory).join("hd.toml")
-            set.beside = [
-                source_bytes("hd.toml", $.use(FsRead).read_bytes!(manifest).unwrap_or([])),
-            ]
-            self.sets.push(Arc::new(set))
+                _ := r.count()
+                files := [for path in paths => (path, r.hash())]
+                _ := self.packages.add(Package { directory, source_directory, files })
+            else:
+                _ := self.packages.add_read!(directory, source_directory, paths)
         .None
 
     fn register_single!(*mut self, r: &mut Reader) -> Result[List[u8], string]? $ Disk:
         self.take_jobs(r)
         let path: string? = if r.u8() == 1: .Some(r.str()) else: .None
-        bytes := r.blob()
-        name := path.and_then(fn(p): Path(p).file_name()).unwrap_or("main.hd")
-        let mut h = stable(if path.is_some(): "disk-file" else: "disk-stdin")
-        for path in path:
-            h.str(path)
-        self.sets.push(Arc::new(source_set([source_bytes(name, bytes)], .Some(h.finish()))))
-        .None
-
-    fn read_sets!(*mut self, r: &mut Reader) -> Result[List[Arc[SourceSet]], string] $ FsRead:
-        let mut sets: List[Arc[SourceSet]] = []
-        for _ in 0..r.count():
-            tag := r.u8()
-            if tag == SET_STD:
-                sets.push(self.std!()?.get().set.clone())
-            else if tag == SET_MEM:
-                files := [for _ in 0..r.count() => source_bytes(r.str(), r.blob())]
-                sets.push(Arc::new(source_set(files)))
-            else if tag == SET_REGISTERED:
-                at := usize(r.u64())
-                library_only := r.u8() == 1
-                _ := r.u8()
-                without := [for _ in 0..r.count() => r.str()].into_iter().collect::[Set[string]]()
-                over := [for _ in 0..r.count() => (r.str(), r.blob())]
-                let .Some(base) = self.sets.get(at) else:
-                    return .Err("there is no source set $at")
-                sets.push(changed(&base, library_only, &without, over))
-            else:
-                return .Err("unknown source set tag $tag")
-        .Ok(sets)
+        match self.packages.single!(path, r.blob()):
+            .Ok(_) => .None
+            .Err(why) => .Some(.Err(why))
 
     # A run as `put_run` of [`pkg.command.compile`] writes it, and whether it is
     # one of an editor.
@@ -298,11 +258,13 @@ impl Inside:
     ) -> Result[(bool, Asked), string] $ FsRead:
         target := r.u8()
         recent := r.u8() == 1
-        sets := self.read_sets!(r)?
+        refs := read_set_refs(r)?
         job := r.blob()
         if usize(target) >= TARGETS.len():
             return .Err("a run for an unknown target")
-        .Ok((recent, Asked { std: self.std!()?, sets, target, threads, job }))
+        std := self.std!()?
+        sets := self.packages.resolved(&refs, &std.get().set)?
+        .Ok((recent, Asked { std, sets, target, threads, job }))
 
     # None for a run whose modules the host keeps, which makes it itself.
     fn driver!(*mut self, r: &mut Reader) -> Result[List[u8], string]? $ Disk:
@@ -359,7 +321,8 @@ impl Inside:
             for run in runs:
                 asking += run._1.threads
         answers := [for _ in &works => Mutex::new([])]
-        runs := Arc::new(Runs { works, name: name.to_utf8(), cache: self.desk(recent)._1, answers })
+        let (desk, cache) = self.desk(recent)
+        runs := Arc::new(Runs { works, name: name.to_utf8(), cache, desk, answers })
         self.serve!(Arc::new(Task.Runs(runs.clone(), after, threads)), asking, recent)?
         let mut all: List[List[u8]] = []
         for answers in &runs.get().answers:
@@ -425,14 +388,18 @@ impl Inside:
                 slice.write_into(&mut w)
         .Ok(w.bytes)
 
-    # Keeps each result.
+    # Keeps each result, unless a source that it was made of changed since the
+    # command found it, or std is not what its manifest says.
     fn keep!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
+        std := self.std.as_ref().and_then(fn(std): std.get().set.get().later())
+        whole_std := std.and_then(fn(later): later.get().wrong()).is_none()
         let mut kept: List[(At, BlobSlice)] = []
         for _ in 0..r.count():
             at := read_place(r)
-            for _ in 0..r.count():
-                _ := r.u64()
-            kept.push((at, BlobSlice::from_list(r.blob())))
+            sets := [for _ in 0..r.count() => usize(r.u64())]
+            bytes := BlobSlice::from_list(r.blob())
+            if whole_std && self.packages.changed(&sets)?.is_none():
+                kept.push((at, bytes))
         whole(r)?
         self.serve!(Arc::new(Task.Put(kept)), 1)?
         .Ok([])
@@ -472,6 +439,7 @@ struct Runs:
     # The compiler's.
     name: List[u8]
     cache: Arc[Cache]
+    desk: Arc[Desk]
     answers: List[Mutex[List[List[u8]]]]
 
 impl Works for Runs:
@@ -480,46 +448,25 @@ impl Works for Runs:
         for (signals, asked) in &self.works[at]:
             if signals:
                 ready()
-            let (reply, shared) = run(asked, name, self.cache.clone())
+            let (reply, shared) = run(
+                asked,
+                name,
+                self.cache.clone(),
+                desk=.Some(self.desk.clone()),
+            )
             answer := said(reply, &shared)
             self.answers[at].lock(fn(answers): answers.push(answer.clone()))
 
 # The answer of a run, or why it has none.
 fn said(reply: List[u8], shared: &Arc[Shared]) -> List[u8]:
+    for wrong in shared.get().root.get().sources.wrong():
+        return failure(&[Report { code: wrong.code(), message: wrong.why() }])
     let (stage, what) = match shared.get().stopped():
         .Some(why) => (why.stage(), why.what())
         .None if reply.is_empty() => ("driver", "it gives no answer")
         .None => return reply
     message := "internal-error: the compiler hit a bug in stage $stage ($what); please report it"
     failure(&[Report { code: "unsupported", message }])
-
-# `base` as a request has it: its library alone, without some files, and with
-# others in their place. A file that is no source is no part of a set.
-fn changed(
-    base: &Arc[SourceSet],
-    library_only: bool,
-    without: &Set[string],
-    over: List[(string, List[u8])],
-) -> Arc[SourceSet]:
-    if !library_only && without.is_empty() && over.is_empty():
-        return base.clone()
-    let mut set = base.get().clone()
-    if library_only:
-        set.files.retain(fn(f): role_of(f.name()) == Role.Lib)
-    if !without.is_empty():
-        set.files.retain(fn(f): !without.contains(&f.name()))
-    let mut files: List[SourceFile] = []
-    for (path, bytes) in over:
-        if path.ends_with(".hd") || path.starts_with("repl#"):
-            files.push(source_bytes(path, bytes))
-        else:
-            # The last text of a path is the first that a run finds.
-            set.beside.insert(0, source_bytes(path, bytes))
-    let mut out = overlay(&set, files)
-    # It is the same set to the runs after this one.
-    out.identity = set.identity
-    out.beside = set.beside.clone()
-    Arc::new(out)
 
 fn read_place(r: &mut Reader) -> At:
     let (toolchain, hash) = (r.hash(), r.hash())
@@ -572,20 +519,3 @@ impl Launcher for Inside:
         self.outer.lock_file!(path)
     fn existing_lock_file!(&mut self, path: string) -> Result[(*mut dyn LockFile)?, string]:
         self.outer.existing_lock_file!(path)
-
-tests:
-    use std.testing.assert_equal
-
-    it("keeps the name of a changed set, and the files that no list names"):
-        let mut set = source_set(
-            [source_bytes("src/a.hd", [1]), source_bytes("tests/b.hd", [2])],
-            .Some(stable("set").finish()),
-        )
-        set.beside = [source_bytes("hd.toml", [3])]
-        base := Arc::new(set)
-        over := [("hd.toml", [4u8]), ("src/c.hd", [5u8])]
-        out := changed(&base, true, &["src/a.hd"].into_iter().collect(), over)
-        assert_equal([for f in &out.get().files => f.name()], ["src/c.hd"])
-        assert_equal(out.get().identity, base.get().identity)
-        beside := [for f in &out.get().beside => f.text.get().clone()]
-        assert_equal(beside, [[4], [3]])

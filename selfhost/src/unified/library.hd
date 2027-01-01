@@ -1,0 +1,205 @@
+## Std as a run has it: the files of the installed tree, which its manifest lists
+## with the hash and the skim of each ([`pkg.disk.std_tree`]), and the entry of a
+## program, which the compiler supplies.
+##
+## Cost: one read of the manifest, and a step for each file that it lists. Its
+## skims stay where they are in it, and no source is read before a stage asks for
+## its text ([`pkg.unified.package_sources.read`]).
+use pkg.disk.std_tree.{Place, manifest_at, place}
+use pkg.hash.xxh3.Hash128
+use pkg.syntax.file_skim.file_skim
+use pkg.syntax.lexer.lex
+use pkg.unified.blobs.BlobSlice
+use pkg.unified.later.{Later, Whose}
+use pkg.unified.sources.{RT_ENTRY_PATH, SourceFile, SourceSet, later_file, listed_set, source_file}
+use std.fs.FsRead
+use std.host.{Env, env}
+use std.path.Path
+use std.sync.Arc
+
+## Where this build of `hd` may have std.
+pub struct Build:
+    ## The path of the program, when it is a release's.
+    pub program: string? = .None
+    ## The tree that `cargo install` wrote.
+    pub cargo: string? = .None
+    ## The checkout's, for a build that is in one.
+    pub checkout: Place? = .None
+
+## Where std is: `HD_STD`, then what `build` says ([`pkg.disk.std_tree.place`]).
+pub fn found!(build: &Build) -> Result[Place, string] $ Env + FsRead:
+    let beside: string? = .None
+    for program in build.program:
+        directory := Path(program).parent().ok_or("cannot locate hd installation directory")?
+        beside = .Some("${directory.join("lib/std")}")
+    chosen := env("HD_STD").filter(fn(d): !d.is_empty())
+    place!(chosen, beside, build.cargo)
+        .or(build.checkout.clone())
+        .ok_or("install a complete hd release or set HD_STD")
+
+## The std at `place`, whose identity has to be `expected`, that of the one which
+## the compiler of version `version` was built with. `entry` is the text of
+## `std.rt.entry`.
+##
+## The set has no name across runs, as the identity is in the keys of all that is
+## made of it.
+pub fn library!(
+    place: &Place,
+    expected: Hash128,
+    version: string,
+    entry: string,
+) -> Result[SourceSet, string] $ FsRead:
+    manifest := manifest_at!(place, expected, version)?
+    of := Arc::new(
+        Later::new(place.root, .Std, [for f in &manifest.files => (f.path, Option.Some(f.stamp))]),
+    )
+    let mut sources: List[SourceFile] = List::with_capacity(manifest.files.len() + 1)
+    let mut documents: List[SourceFile] = []
+    let mut own: SourceFile? = .Some(entry_file(entry))
+    for (at, f) in manifest.files.iter().enumerate():
+        if f.path >= RT_ENTRY_PATH:
+            # The compiler's counts, whatever the tree has there.
+            for file in own.take():
+                sources.push(file)
+            if f.path == RT_ENTRY_PATH:
+                continue
+        if f.is_document():
+            documents.push(later_file(f.path, f.stamp, &of, at))
+            continue
+        let (start, len) = f.skim_range()
+        skim := BlobSlice { bytes: manifest.bytes.clone(), start, len }
+        sources.push(later_file(f.path, f.stamp, &of, at, skim=.Some(skim)))
+    for file in own:
+        sources.push(file)
+    .Ok(listed_set(sources, .None, aside=documents))
+
+fn entry_file(text: string) -> SourceFile:
+    let mut file = source_file(RT_ENTRY_PATH, text)
+    file.skim = .Some(BlobSlice::from_list(file_skim(&lex(text.to_utf8()), text)))
+    file
+
+tests:
+    use pkg.deps.testing.Counted
+    use pkg.syntax.std_manifest.{File, MANIFEST, archive, identity}
+    use pkg.unified.package_sources.read
+    use pkg.unified.later.Wanted
+    use pkg.unified.sources.Sources
+    use pkg.unified.testing.{bind, meta, text}
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, write_bytes, write_text}
+    use std.host.ScriptedEnv
+    use std.testing.it_each
+
+    fn manifest_of(more: List[File] = []) -> List[u8]:
+        let mut files = [
+            File { path: "a.hd", text: "contents", skim: [1, 2] },
+            File { path: "b.hd", text: "missing", skim: [3] },
+            File { path: "guide.md", text: "A guide.", skim: [] },
+        ]
+        files.extend(more)
+        files.push(File { path: "z.hd", text: "last", skim: [4, 5, 6] })
+        archive(MANIFEST, "native-std-manifest", &files)
+
+    # An installation that lacks the file `b.hd`, and is asked for what it holds.
+    fn installed!(manifest: List[u8]) -> *mut Counted:
+        files := MemoryFs::new()
+        $.with(FsWrite=files):
+            create_dir_all!(Path("/std")).unwrap()
+            write_bytes!(Path("/std/hd-std.manifest"), manifest).unwrap()
+            write_text!(Path("/std/a.hd"), "contents").unwrap()
+            write_text!(Path("/std/guide.md"), "A guide.").unwrap()
+            write_text!(Path("/std/z.hd"), "last").unwrap()
+        box(Counted { files })
+
+    fn at() -> Place:
+        Place { root: "/std", manifest: "/std/hd-std.manifest", remedy: "reinstall" }
+
+    fn opened!(manifest: List[u8]) -> (Arc[SourceSet], *mut Counted):
+        files := installed!(manifest.clone())
+        expected := identity(&manifest).unwrap()._0
+        $.with(FsRead=files):
+            set := library!(&at(), expected, "0.0.2", "fn entry() -> void: pass\n")
+            (Arc::new(set.expect("a tree")), files)
+
+    it("has the sources of the manifest and the compiler's entry, and reads none"):
+        let (set, files) = opened!(manifest_of())
+        names := [for f in &set.get().files => f.name()]
+        assert_equal(names, ["a.hd", "b.hd", RT_ENTRY_PATH, "z.hd"])
+        assert(set.get().identity.is_none())
+        sources := Sources::new([set])
+        bind(&sources, &[(0, 3), (0, 0), (0, 2)])
+        unread := fn(_wanted: List[Wanted]) -> void: panic("a skim asks for no text")
+        skims := meta(&sources, &[0, 1, 2], unread)
+        assert_equal(skims[0].clone(), .Some([4, 5, 6]))
+        assert_equal(skims[1].clone(), .Some([1, 2]))
+        assert(skims[2].as_ref().is_some_and(fn(s): s.len() > 40))
+        # One look for the directory and the read of the manifest.
+        assert_equal(files.asked.len(), 2)
+
+    it("the compiler's entry counts, whatever the tree has in its place"):
+        more := [File { path: RT_ENTRY_PATH, text: "theirs", skim: [9] }]
+        let (set, _) = opened!(manifest_of(more=more))
+        names := [for f in &set.get().files => f.name()]
+        assert_equal(names, ["a.hd", "b.hd", RT_ENTRY_PATH, "z.hd"])
+        held := text(&Sources::new([set]), RT_ENTRY_PATH, fn(_w): panic("it is here"))
+        assert_equal(held, .Ok("fn entry() -> void: pass\n"))
+
+    it("reads a source or a document once, when it is asked for"):
+        let (set, files) = opened!(manifest_of())
+        sources := Sources::new([set])
+        before := files.asked.len()
+        $.with(FsRead=files):
+            for (path, want) in [("a.hd", "contents"), ("guide.md", "A guide.")]:
+                wanted := box::[List[Wanted]]([])
+                _ := text(&sources, path, fn(w): wanted.extend(w))
+                read!(wanted.clone())
+                assert_equal(text(&sources, path, fn(_w): panic("it was read")), .Ok(want))
+        assert_equal(files.asked.len() - before, 2)
+        assert(sources.wrong().is_none())
+
+    it_each("a file is what the manifest says", [
+        ("b.hd", "", "cannot read std source /std/b.hd: "),
+        (
+            "a.hd",
+            "CONTENTS",
+            "std module a.hd (/std/a.hd) does not match its manifest: expected digest 7871e9eb9c8a0df724a34f6b82b4fa53, found digest ",
+        ),
+        (
+            "a.hd",
+            "longer than that",
+            "; reinstall the release, or rebuild `hd_command` and repackage std",
+        ),
+    ], body=fn!(row: (string, string, string)):
+        let (set, files) = opened!(manifest_of())
+        if !row._1.is_empty():
+            $.with(FsWrite=files.files):
+                write_text!(Path("/std/${row._0}"), row._1).unwrap()
+        sources := Sources::new([set])
+        wanted := box::[List[Wanted]]([])
+        _ := text(&sources, row._0, fn(w): wanted.extend(w))
+        $.with(FsRead=files):
+            read!(wanted.clone())
+        assert(text(&sources, row._0, fn(_w): panic("it was read")).is_err())
+        wrong := sources.wrong().expect("a reason")
+        assert_equal(wrong.code(), "invalid-manifest")
+        assert(wrong.why().contains(row._2), reason=wrong.why())
+    )
+
+    it("a tree of another hd is an error before any file is read"):
+        $.with(FsRead=installed!(manifest_of())):
+            why := library!(&at(), Hash128 { lo: 1, hi: 0 }, "0.0.2", "").err().unwrap()
+            assert(why.contains("and this compiler is hd 0.0.2"), reason=why)
+
+    it_each("std is where HD_STD says, or where the build has it", [
+        ("/x", "/std/bin/hd", "/x"),
+        ("", "/opt/hd", "/opt/lib/std"),
+        ("-", "/opt/hd", "/opt/lib/std"),
+        ("-", "-", "/checkout"),
+    ], body=fn!(row: (string, string, string)):
+        let variables: Map[string, string] = if row._0 == "-": {} else: { "HD_STD": row._0 }
+        build := Build {
+            program: if row._1 == "-": .None else: .Some(row._1),
+            checkout: .Some(Place { ...at(), root: "/checkout" }),
+        }
+        $.with(Env=ScriptedEnv::new(variables), FsRead=MemoryFs::new()):
+            assert_equal(found!(&build).unwrap().root, row._2)
+    )

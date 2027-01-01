@@ -16,6 +16,7 @@ use pkg.disk.stamp.change_stamp
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use pkg.hash.stable.{ZERO, stable}
+use pkg.syntax.std_manifest.bytes_stamp
 use pkg.types.wire.{Writer, reader, writer}
 use std.encoding.json.encode
 use std.fs.{FsRead, read_bytes}
@@ -89,9 +90,7 @@ fn rows(bytes: List[u8]) -> Map[string, Row]:
 
 ## The hash of a file that holds `bytes` (`hd_project::content_stamp`).
 pub fn content_hash(bytes: &List[u8]) -> Hash128:
-    let mut h = stable("source-content-stamp")
-    h.bytes(bytes, 0, bytes.len())
-    h.finish()
+    bytes_stamp(bytes)
 
 fn file_hash!(path: Path) -> Result[Hash128, string] $ FsRead:
     read_bytes!(path).map(fn(bytes): content_hash(&bytes)).map_err(fn(e): "$e")
