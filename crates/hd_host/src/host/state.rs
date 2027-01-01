@@ -455,13 +455,9 @@ impl Host {
 
     /// The category and message of the panic reported, if one was, and
     /// forgets it.
-    /// The category and message of the panic reported, if one was, and
-    /// forgets it.
-    pub(crate) fn take_panic_parts(&mut self) -> Option<(String, String)> {
+    pub(crate) fn take_panic(&mut self) -> Option<hd_run::case::PanicInfo> {
         let report = self.panic.take()?;
-        let line = report.trim_end_matches(['\r', '\n']);
-        let (category, message) = line.split_once(": ").map_or(("", line), |(c, m)| (c, m));
-        Some((category.to_owned(), message.to_owned()))
+        Some(hd_run::case::PanicInfo::from_report(&report))
     }
 
     pub(crate) fn report_timeout(&mut self, millis: i64) {

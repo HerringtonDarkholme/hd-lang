@@ -517,10 +517,10 @@ impl NativeInstance {
         }
         let end = if stopped {
             RunEnd::Cancelled
-        } else if let Some((category, message)) = host.take_panic_parts() {
+        } else if let Some(info) = host.take_panic() {
             RunEnd::Panic {
-                category,
-                message,
+                category: info.category,
+                message: info.message,
                 frames,
                 reported: true,
             }

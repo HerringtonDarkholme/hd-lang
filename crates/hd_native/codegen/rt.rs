@@ -385,6 +385,32 @@ lanewise! {
     i16x8_mul, u16s, of_u16s, |a, b| a.wrapping_mul(b);
     i64x2_add, u64s, of_u64s, |a, b| a.wrapping_add(b);
     i64x2_mul, u64s, of_u64s, |a, b| a.wrapping_mul(b);
+    i8x16_add_sat_u, |v: V| v.0, V, |a, b| a.saturating_add(b);
+    i8x16_add_sat_s, |v: V| v.0, V, |a, b| (a as i8).saturating_add(b as i8) as u8;
+    i8x16_sub_sat_s, |v: V| v.0, V, |a, b| (a as i8).saturating_sub(b as i8) as u8;
+    i8x16_min_u, |v: V| v.0, V, |a, b| a.min(b);
+    i8x16_min_s, |v: V| v.0, V, |a, b| (a as i8).min(b as i8) as u8;
+    i8x16_max_u, |v: V| v.0, V, |a, b| a.max(b);
+    i8x16_max_s, |v: V| v.0, V, |a, b| (a as i8).max(b as i8) as u8;
+    i16x8_add, u16s, of_u16s, |a, b| a.wrapping_add(b);
+    i16x8_sub, u16s, of_u16s, |a, b| a.wrapping_sub(b);
+    i16x8_add_sat_u, u16s, of_u16s, |a, b| a.saturating_add(b);
+    i16x8_add_sat_s, u16s, of_u16s, |a, b| (a as i16).saturating_add(b as i16) as u16;
+    i16x8_sub_sat_u, u16s, of_u16s, |a, b| a.saturating_sub(b);
+    i16x8_sub_sat_s, u16s, of_u16s, |a, b| (a as i16).saturating_sub(b as i16) as u16;
+    i16x8_min_u, u16s, of_u16s, |a, b| a.min(b);
+    i16x8_min_s, u16s, of_u16s, |a, b| (a as i16).min(b as i16) as u16;
+    i16x8_max_u, u16s, of_u16s, |a, b| a.max(b);
+    i16x8_max_s, u16s, of_u16s, |a, b| (a as i16).max(b as i16) as u16;
+    i32x4_add, u32s, of_u32s, |a, b| a.wrapping_add(b);
+    i32x4_sub, u32s, of_u32s, |a, b| a.wrapping_sub(b);
+    i32x4_mul, u32s, of_u32s, |a, b| a.wrapping_mul(b);
+    i32x4_min_u, u32s, of_u32s, |a, b| a.min(b);
+    i32x4_min_s, u32s, of_u32s, |a, b| (a as i32).min(b as i32) as u32;
+    i32x4_max_u, u32s, of_u32s, |a, b| a.max(b);
+    i32x4_max_s, u32s, of_u32s, |a, b| (a as i32).max(b as i32) as u32;
+    i64x2_sub, u64s, of_u64s, |a, b| a.wrapping_sub(b);
+    and_not, u64s, of_u64s, |a, b| a & !b;
     and, u64s, of_u64s, |a, b| a & b;
     or, u64s, of_u64s, |a, b| a | b;
     xor, u64s, of_u64s, |a, b| a ^ b;
@@ -502,6 +528,295 @@ pub fn i8x16_bitmask(a: V) -> u32 {
     // SAFETY: every x86-64 processor has SSE2, and the two types have one
     // layout.
     unsafe { _mm_movemask_epi8(std::mem::transmute::<V, __m128i>(a)) as u32 }
+}
+
+/// The same of 2-byte lanes, by the same multiplication with four powers of 2
+/// at steps of 15.
+#[inline(always)]
+pub fn i16x8_bitmask(a: V) -> u32 {
+    let half = |lanes: u64| {
+        (((lanes >> 15) & 0x0001_0001_0001_0001).wrapping_mul(0x1000_2000_4000_8000) >> 60) as u32
+    };
+    let [low, high] = u64s(a);
+    half(low) | half(high) << 4
+}
+
+#[inline(always)]
+pub fn i32x4_bitmask(a: V) -> u32 {
+    let [a, b, c, d] = u32s(a);
+    a >> 31 | b >> 31 << 1 | c >> 31 << 2 | d >> 31 << 3
+}
+
+#[inline(always)]
+pub fn i64x2_bitmask(a: V) -> u32 {
+    let [a, b] = u64s(a);
+    (a >> 63 | b >> 63 << 1) as u32
+}
+
+#[inline(always)]
+pub fn i8x16_lane_u(a: V, lane: usize) -> u32 {
+    u32::from(a.0[lane])
+}
+
+#[inline(always)]
+pub fn i8x16_lane_s(a: V, lane: usize) -> u32 {
+    i32::from(a.0[lane] as i8) as u32
+}
+
+#[inline(always)]
+pub fn i16x8_lane_u(a: V, lane: usize) -> u32 {
+    u32::from(u16s(a)[lane])
+}
+
+#[inline(always)]
+pub fn i16x8_lane_s(a: V, lane: usize) -> u32 {
+    i32::from(u16s(a)[lane] as i16) as u32
+}
+
+#[inline(always)]
+pub fn i8x16_with(a: V, by: u32, lane: usize) -> V {
+    let mut lanes = a.0;
+    lanes[lane] = by as u8;
+    V(lanes)
+}
+
+#[inline(always)]
+pub fn i16x8_with(a: V, by: u32, lane: usize) -> V {
+    let mut lanes = u16s(a);
+    lanes[lane] = by as u16;
+    of_u16s(lanes)
+}
+
+#[inline(always)]
+pub fn i32x4_with(a: V, by: u32, lane: usize) -> V {
+    let mut lanes = u32s(a);
+    lanes[lane] = by;
+    of_u32s(lanes)
+}
+
+#[inline(always)]
+pub fn i64x2_with(a: V, by: u64, lane: usize) -> V {
+    let mut lanes = u64s(a);
+    lanes[lane] = by;
+    of_u64s(lanes)
+}
+
+#[inline(always)]
+pub fn i16x8_all(a: V) -> u32 {
+    u32::from(u16s(a).iter().all(|lane| *lane != 0))
+}
+
+#[inline(always)]
+pub fn i64x2_all(a: V) -> u32 {
+    u32::from(u64s(a).iter().all(|lane| *lane != 0))
+}
+
+#[inline(always)]
+pub fn i8x16_neg(a: V) -> V {
+    V(a.0.map(u8::wrapping_neg))
+}
+
+#[inline(always)]
+pub fn i8x16_abs(a: V) -> V {
+    V(a.0.map(|lane| (lane as i8).unsigned_abs()))
+}
+
+#[inline(always)]
+pub fn i8x16_shl(a: V, by: u32) -> V {
+    V(a.0.map(|lane| lane << (by & 7)))
+}
+
+#[inline(always)]
+pub fn i8x16_shr_s(a: V, by: u32) -> V {
+    V(a.0.map(|lane| ((lane as i8) >> (by & 7)) as u8))
+}
+
+#[inline(always)]
+pub fn i16x8_neg(a: V) -> V {
+    of_u16s(u16s(a).map(u16::wrapping_neg))
+}
+
+#[inline(always)]
+pub fn i16x8_abs(a: V) -> V {
+    of_u16s(u16s(a).map(|lane| (lane as i16).unsigned_abs()))
+}
+
+#[inline(always)]
+pub fn i16x8_shr_s(a: V, by: u32) -> V {
+    of_u16s(u16s(a).map(|lane| ((lane as i16) >> (by & 15)) as u16))
+}
+
+#[inline(always)]
+pub fn i32x4_neg(a: V) -> V {
+    of_u32s(u32s(a).map(u32::wrapping_neg))
+}
+
+#[inline(always)]
+pub fn i32x4_abs(a: V) -> V {
+    of_u32s(u32s(a).map(|lane| (lane as i32).unsigned_abs()))
+}
+
+#[inline(always)]
+pub fn i32x4_shl(a: V, by: u32) -> V {
+    of_u32s(u32s(a).map(|lane| lane << (by & 31)))
+}
+
+#[inline(always)]
+pub fn i32x4_shr_s(a: V, by: u32) -> V {
+    of_u32s(u32s(a).map(|lane| ((lane as i32) >> (by & 31)) as u32))
+}
+
+#[inline(always)]
+pub fn i64x2_neg(a: V) -> V {
+    of_u64s(u64s(a).map(u64::wrapping_neg))
+}
+
+#[inline(always)]
+pub fn i64x2_abs(a: V) -> V {
+    of_u64s(u64s(a).map(|lane| (lane as i64).unsigned_abs()))
+}
+
+#[inline(always)]
+pub fn i64x2_shl(a: V, by: u32) -> V {
+    of_u64s(u64s(a).map(|lane| lane << (by & 63)))
+}
+
+#[inline(always)]
+pub fn i64x2_shr_s(a: V, by: u32) -> V {
+    of_u64s(u64s(a).map(|lane| ((lane as i64) >> (by & 63)) as u64))
+}
+
+#[inline(always)]
+pub fn not(a: V) -> V {
+    of_u64s(u64s(a).map(|lane| !lane))
+}
+
+#[inline(always)]
+pub fn i16x8_extend_low_s(a: V) -> V {
+    let lanes = a.0;
+    of_u16s(std::array::from_fn(|at| lanes[at] as i8 as i16 as u16))
+}
+
+#[inline(always)]
+pub fn i16x8_extend_low_u(a: V) -> V {
+    let lanes = a.0;
+    of_u16s(std::array::from_fn(|at| u16::from(lanes[at])))
+}
+
+#[inline(always)]
+pub fn i16x8_extend_high_s(a: V) -> V {
+    let lanes = a.0;
+    of_u16s(std::array::from_fn(|at| lanes[at + 8] as i8 as i16 as u16))
+}
+
+#[inline(always)]
+pub fn i16x8_extend_high_u(a: V) -> V {
+    let lanes = a.0;
+    of_u16s(std::array::from_fn(|at| u16::from(lanes[at + 8])))
+}
+
+#[inline(always)]
+pub fn i16x8_pairs_s(a: V) -> V {
+    let lanes = a.0;
+    of_u16s(std::array::from_fn(|at| (i16::from(lanes[2 * at] as i8) + i16::from(lanes[2 * at + 1] as i8)) as u16))
+}
+
+#[inline(always)]
+pub fn i16x8_pairs_u(a: V) -> V {
+    let lanes = a.0;
+    of_u16s(std::array::from_fn(|at| u16::from(lanes[2 * at]) + u16::from(lanes[2 * at + 1])))
+}
+
+#[inline(always)]
+pub fn i32x4_extend_low_s(a: V) -> V {
+    let lanes = u16s(a);
+    of_u32s(std::array::from_fn(|at| lanes[at] as i16 as i32 as u32))
+}
+
+#[inline(always)]
+pub fn i32x4_extend_low_u(a: V) -> V {
+    let lanes = u16s(a);
+    of_u32s(std::array::from_fn(|at| u32::from(lanes[at])))
+}
+
+#[inline(always)]
+pub fn i32x4_extend_high_s(a: V) -> V {
+    let lanes = u16s(a);
+    of_u32s(std::array::from_fn(|at| lanes[at + 4] as i16 as i32 as u32))
+}
+
+#[inline(always)]
+pub fn i32x4_extend_high_u(a: V) -> V {
+    let lanes = u16s(a);
+    of_u32s(std::array::from_fn(|at| u32::from(lanes[at + 4])))
+}
+
+#[inline(always)]
+pub fn i32x4_pairs_s(a: V) -> V {
+    let lanes = u16s(a);
+    of_u32s(std::array::from_fn(|at| (i32::from(lanes[2 * at] as i16) + i32::from(lanes[2 * at + 1] as i16)) as u32))
+}
+
+#[inline(always)]
+pub fn i32x4_pairs_u(a: V) -> V {
+    let lanes = u16s(a);
+    of_u32s(std::array::from_fn(|at| u32::from(lanes[2 * at]) + u32::from(lanes[2 * at + 1])))
+}
+
+#[inline(always)]
+pub fn i64x2_extend_low_s(a: V) -> V {
+    let lanes = u32s(a);
+    of_u64s(std::array::from_fn(|at| lanes[at] as i32 as i64 as u64))
+}
+
+#[inline(always)]
+pub fn i64x2_extend_low_u(a: V) -> V {
+    let lanes = u32s(a);
+    of_u64s(std::array::from_fn(|at| u64::from(lanes[at])))
+}
+
+#[inline(always)]
+pub fn i64x2_extend_high_s(a: V) -> V {
+    let lanes = u32s(a);
+    of_u64s(std::array::from_fn(|at| lanes[at + 2] as i32 as i64 as u64))
+}
+
+#[inline(always)]
+pub fn i64x2_extend_high_u(a: V) -> V {
+    let lanes = u32s(a);
+    of_u64s(std::array::from_fn(|at| u64::from(lanes[at + 2])))
+}
+
+/// The lanes of `a`, then those of `b`, each the nearest `i8`.
+#[inline(always)]
+pub fn i8x16_narrow_s(a: V, b: V) -> V {
+    let (a, b) = (u16s(a), u16s(b));
+    let near = |lane: u16| (lane as i16).clamp(i16::from(i8::MIN), i16::from(i8::MAX)) as i8 as u8;
+    V(std::array::from_fn(|at| near(if at < 8 { a[at] } else { b[at - 8] })))
+}
+
+/// The lanes of `a`, then those of `b`, each the nearest `u8`.
+#[inline(always)]
+pub fn i8x16_narrow_u(a: V, b: V) -> V {
+    let (a, b) = (u16s(a), u16s(b));
+    let near = |lane: u16| (lane as i16).clamp(i16::from(u8::MIN), i16::from(u8::MAX)) as u8;
+    V(std::array::from_fn(|at| near(if at < 8 { a[at] } else { b[at - 8] })))
+}
+
+/// The lanes of `a`, then those of `b`, each the nearest `i16`.
+#[inline(always)]
+pub fn i16x8_narrow_s(a: V, b: V) -> V {
+    let (a, b) = (u32s(a), u32s(b));
+    let near = |lane: u32| (lane as i32).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16 as u16;
+    of_u16s(std::array::from_fn(|at| near(if at < 4 { a[at] } else { b[at - 4] })))
+}
+
+/// The lanes of `a`, then those of `b`, each the nearest `u16`.
+#[inline(always)]
+pub fn i16x8_narrow_u(a: V, b: V) -> V {
+    let (a, b) = (u32s(a), u32s(b));
+    let near = |lane: u32| (lane as i32).clamp(i32::from(u16::MIN), i32::from(u16::MAX)) as u16;
+    of_u16s(std::array::from_fn(|at| near(if at < 4 { a[at] } else { b[at - 4] })))
 }
 
 #[inline(always)]
