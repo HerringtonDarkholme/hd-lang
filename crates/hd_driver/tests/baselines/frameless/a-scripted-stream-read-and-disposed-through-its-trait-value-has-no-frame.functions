@@ -34,6 +34,7 @@ std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/console/line_of#0
+std/collections.deque/doubled#0
 std/collections.list/grow_one#0 [string]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.net.ScriptedConnection?]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_mut#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
@@ -236,6 +237,7 @@ std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/rt.alloc/returned#0
 std/console/line_of#0
 std/text/impl StringBuilder.room_unsigned#0
+std/collections.deque/doubled#0
 std/collections.list/grow_one#0 [string]
 std/rt.checked/quarantine_budget#0
 std/collections.map/impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]

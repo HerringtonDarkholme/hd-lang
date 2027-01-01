@@ -1,0 +1,4 @@
+# test: clamp panics when its low bound is greater than its high bound
+# Spec std/num Integer Minimum, Maximum And Clamp: std-num.integer.clamp.order.
+pub fn main() -> void:
+    _ := 5.clamp(9, 1) # panic: explicit-panic

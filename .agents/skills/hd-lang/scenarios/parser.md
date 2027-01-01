@@ -136,7 +136,7 @@ fn eval(e: &Expr) -> Result[i64, LispError]:
             if values.is_empty():
                 return .Err(.NoArguments(op))
             let acc = values[0]
-            for v in values.slice(1, values.len()):
+            for v in values.slice(1):
                 acc = match op:
                     "+" => acc + v
                     "*" => acc * v

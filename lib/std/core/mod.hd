@@ -2,7 +2,7 @@
 
 use std.collections.{List, Map}
 use std.rt.TextSink
-use std.num.Num
+use std.num.{Integer, Num}
 use std.ops.Tuple
 use std.meta.inline
 use std.meta.{Structure, UnionType, Walker, Source, Variant, Field, Members, Key}
@@ -139,6 +139,23 @@ impl Eq for char:
 impl Eq for bool:
     @intrinsic
     fn eq(&self, other: &bool) -> bool
+
+# In the module that `bool`'s methods belong to (trait.own.module.inherent.home).
+impl bool:
+    ## Returns 1 for `true` and 0 for `false`, as the integer type that the
+    ## place expects.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let count: u32 = 4
+    ## odd := count % 2 == 1
+    ## assert_equal(count / 2 + odd.to_int(), 2)
+    ## assert_equal(true.to_int::[u8](), 1)
+    ## ```
+    @inline
+    pub fn to_int[N < Integer](self) -> N:
+        if self: N(1usize) else: N(0usize)
 
 # Strings are hd over their bytes, not intrinsics, and order by byte
 # (#r-expr.ord.std.string-bytes).

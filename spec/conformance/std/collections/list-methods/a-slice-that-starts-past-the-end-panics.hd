@@ -1,0 +1,4 @@
+# test: a list slice with no end panics when it starts past the end of the list
+# Spec std/collections List Slices: std-collections.list.slice.bounds, std-collections.list.slice.default-end.
+pub fn main() -> void:
+    _ := [1, 2].slice(3) # panic: index-out-of-bounds

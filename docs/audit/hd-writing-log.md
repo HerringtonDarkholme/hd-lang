@@ -3138,3 +3138,8 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2027-01-01 | bigint and csv packages (#3384) | library | `println(json.encode(&rows))`. | `unsatisfied-trait-bound`: Result[string, JsonWriteError] does not implement Display | Yes | `.unwrap()`. | Opus 5.6 |
 | 2027-01-01 | bigint and csv packages (#3384) | library | `let .Some(line) = read_line!() else: …`. | `.Some` is no variant of a Result | Yes | `let .Ok(.Some(line)) = …`. | Opus 5.6 |
 | 2027-01-01 | bigint and csv packages (#3384) | logic | Took a place `end - size` before a check that the number reaches that far. | `integer-overflow` in a property test | Yes | Skip a power that is longer than the number. | Opus 5.6 |
+| 2027-01-01 | std additions (#3384) | modules | `impl bool` in `std.num`. | `nonlocal-impl` | Yes | The methods of `bool` go in `std.core`. | Opus 5.6 |
+| 2027-01-01 | std additions (#3384) | types | `self.insert(item)` as the last line of a `-> void` function. | `type-mismatch`: expected void, found bool | Yes | `_ := self.insert(item)`. | Opus 5.6 |
+| 2027-01-01 | std additions (#3384) | modules | `Rev[RangeIter[T], T]` in `std.ops` with no import. | `unknown-type`: `Rev` | Yes | `use std.iter.Rev`. | Opus 5.6 |
+| 2027-01-01 | std additions (#3384) | ownership | `assert_equal(words.slice(0), words)`, then `words` again. | `use-of-moved-value`: `words` was moved before this use | Yes | `assert_equal(&words.slice(0), &words)`. | Opus 5.6 |
+| 2027-01-01 | std additions (#3384) | domains | A range loop and `checked_mul` in code that a `Deque` literal may run. | `crossing-top-level-binding` at a closure in another module of std's tests; the binding and the path to it are not named | No | Plain `usize` operators and a `while`. | Opus 5.6 |
