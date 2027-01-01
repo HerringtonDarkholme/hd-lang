@@ -298,6 +298,10 @@ fn entry(l: &mut Linker, input: &Input) -> Result[List[u32], string]:
             .Part(key, _) if kept.contains(&key) && l.m.funcs[id].is_some() =>
                 l.retained.push(u32(id))
             _ => pass
+    # A later module of a session imports it, and the engine asks the first's.
+    match &l.p.runtime.on_trap:
+        .Some(on_trap) if !l.extends => l.exports.push(("hd.trap", l.name(&.Inst(on_trap))))
+        _ => pass
     match &input.session:
         .Some(epoch) =>
             # A session keeps them even when its first input uses fewer than a

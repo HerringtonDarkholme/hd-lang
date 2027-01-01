@@ -1,12 +1,18 @@
-//! Why a program stopped, plus PC-indexed trap tables for hardware trap
-//! decoding (`ud2` on x86-64).
+//! Why a program stopped.
 //!
-//! Prior art: Wasmtime/Cranelift's `TrapTable` — a sorted `(pc_offset, trap)`
-//! slice queried with O(log n) binary search only on the cold trap path.
+//! A fault leaves the code with the words that `os/trap.c` noted. What they mean is
+//! decided here, outside of the signal handler: for a native program by std's
+//! `on_trap` (`lib/std/rt/trap.hd`), which looks the instruction up in the module's
+//! table of traps, as Wasmtime's `lookup_trap_code` does.
+#![allow(unsafe_code)]
 
 use std::fmt;
 
-use hd_base::SliceSort as _;
+use crate::code::module_at;
+use crate::compile::meta::Extern;
+use crate::layout::{REQUEST, Request, TRAPS};
+use crate::store::{ContextBacking, Core};
+use crate::switch::{Activation, CALLS, Fault, RETURNED, enter, resume};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -31,13 +37,6 @@ pub enum Trap {
     ArrayOutOfBounds,
     AllocationTooLarge,
 }
-
-/// Sentinel placed in `Activation::trap` by an x86-64 `SIGILL` /
-/// `EXCEPTION_ILLEGAL_INSTRUCTION` handler when `rip` lies outside the
-/// activation's cached module code range (for example, a direct cross-module
-/// call on a shared heap), deferring `module_at(rip)` lookup until execution
-/// leaves signal context.
-pub(crate) const TRAP_LOOKUP_SIGILL: u64 = u64::MAX;
 
 const _: () = {
     assert!(Trap::IndirectCallToNull as u64 == 0);
@@ -86,126 +85,125 @@ impl Trap {
     }
 }
 
-/// Sorted `(pc_offset, trap_code)` table for PC-indexed hardware trap decoding.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TrapTable(Box<[(u32, u8)]>);
+/// What the system said of a fault: `os/trap.c` and `lib/std/rt/trap.hd` have the
+/// same numbers. Another, 2, is of an access of memory.
+const ILLEGAL: u64 = 0;
+pub(crate) const DIVIDE: u64 = 1;
+const STACK: u64 = 3;
 
-impl TrapTable {
-    /// Builds a sorted trap table from `(pc_offset, trap_code)` pairs.
+/// The function of a native program, std's, that says which trap a fault is.
+const ON_TRAP: &str = "hd.trap";
+
+/// The part of a store's stack that [`ON_TRAP`] runs on, above the one of the
+/// program, which may be full and which a backtrace reads.
+pub(crate) const ROOM: usize = 16 << 10;
+
+impl Core {
+    /// Which trap the code left by that [`crate::switch::enter`] ran with `context`.
     ///
-    /// Cost: O(n log n) sort (linear when already sorted).
-    #[must_use]
-    pub fn new(mut entries: Vec<(u32, u8)>) -> TrapTable {
-        entries.sort_stable_by_key(|&(offset, _)| offset);
-        TrapTable(entries.into_boxed_slice())
+    /// Cost: O(log n) in the traps of the module that stopped, and the instances of
+    /// the store to find [`ON_TRAP`].
+    pub(crate) fn trapped(&mut self, context: *const u8) -> Trap {
+        let asked = self.instances.iter().find_map(|data| {
+            let ContextBacking::VmCtx(own) = data.backing else {
+                return None;
+            };
+            match data.module.export(ON_TRAP)? {
+                Extern::Func(known) => Some((data.module.clone(), known, own)),
+                _ => None,
+            }
+        });
+        let code = match asked {
+            Some((module, known, own)) => {
+                let (entry, callee) = module.0.entry(known);
+                let context = self.vmctxs[own as usize].as_ptr();
+                self.ask(entry, callee, context)
+            }
+            None => {
+                // SAFETY: the fault is of this store's code, which it keeps.
+                unsafe { in_linear_memory(&self.activation, context as usize) }
+            }
+        };
+        Trap::from_code(code).unwrap_or(Trap::MemoryOutOfBounds)
     }
 
-    /// Wraps an already-sorted boxed slice of `(pc_offset, trap_code)` pairs.
-    #[must_use]
-    pub fn from_sorted(entries: Box<[(u32, u8)]>) -> TrapTable {
-        debug_assert!(
-            entries.windows(2).all(|w| w[0].0 <= w[1].0),
-            "TrapTable entries must be sorted by pc_offset"
-        );
-        TrapTable(entries)
-    }
-
-    /// Looks up the raw trap code at `pc_offset` in O(log n).
-    #[must_use]
-    pub fn lookup_code(&self, pc_offset: u32) -> Option<u8> {
-        lookup_trap_code(&self.0, pc_offset)
-    }
-
-    /// Looks up the [`Trap`] at `pc_offset` in O(log n).
-    #[must_use]
-    pub fn lookup(&self, pc_offset: u32) -> Option<Trap> {
-        self.lookup_code(pc_offset)
-            .and_then(|code| Trap::from_code(u64::from(code)))
-    }
-
-    /// Decodes a `SIGILL` / `ud2` at `pc_offset`, falling back to
-    /// [`Trap::UnreachableCodeReached`] when `pc_offset` is absent.
-    #[must_use]
-    pub fn decode_or_unreachable(&self, pc_offset: u32) -> Trap {
-        self.lookup(pc_offset)
-            .unwrap_or(Trap::UnreachableCodeReached)
-    }
-
-    /// The underlying sorted `(pc_offset, trap_code)` entries.
-    #[must_use]
-    pub fn entries(&self) -> &[(u32, u8)] {
-        &self.0
-    }
-
-    /// Consumes the table and returns the sorted boxed slice.
-    #[must_use]
-    pub fn into_boxed_slice(self) -> Box<[(u32, u8)]> {
-        self.0
-    }
-
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-}
-
-/// Binary-searches a sorted `(pc_offset, trap_code)` slice for an exact match.
-///
-/// Cost: O(log n), zero allocations.
-#[must_use]
-pub fn lookup_trap_code(traps: &[(u32, u8)], pc_offset: u32) -> Option<u8> {
-    let idx = traps
-        .binary_search_by_key(&pc_offset, |&(off, _)| off)
-        .ok()?;
-    Some(traps[idx].1)
-}
-
-/// Binary-searches a mapped image's sorted `[[u8; 4]; 2]` trap-table rows
-/// (`[pc_offset_le, trap_code_le]`) for an exact match.
-///
-/// Lock-free, allocation-free, and async-signal-safe.
-/// Cost: O(log n).
-pub(crate) fn lookup_trap_rows(rows: &[[[u8; 4]; 2]], pc_offset: u32) -> Option<u64> {
-    let idx = rows
-        .binary_search_by_key(&pc_offset, |row| u32::from_le_bytes(row[0]))
-        .ok()?;
-    Some(u64::from(u32::from_le_bytes(rows[idx][1])))
-}
-
-/// Lock-free, async-signal-safe PC-indexed trap lookup against an active
-/// module's code range and mapped trap-table rows.
-///
-/// Returns:
-/// - the matched trap code when `pc` is within `[code_base .. code_base + code_len)`
-///   and found in `rows`;
-/// - `Trap::UnreachableCodeReached as u64` when `pc` is within that range and
-///   not listed in `rows`;
-/// - [`TRAP_LOOKUP_SIGILL`] when `pc` is outside `[code_base .. code_base + code_len)`
-///   (deferring cross-module registry lookup until outside signal context).
-#[allow(
-    dead_code,
-    reason = "called by x86-64 SIGILL/VEH trap handler and unit tests"
-)]
-pub(crate) fn decode_pc_trap(
-    pc: usize,
-    code_base: usize,
-    code_len: usize,
-    rows: &[[[u8; 4]; 2]],
-) -> u64 {
-    if code_len > 0 && pc >= code_base && pc - code_base < code_len {
-        if let Ok(offset) = u32::try_from(pc - code_base)
-            && let Some(code) = lookup_trap_rows(rows, offset)
-        {
-            return code;
+    /// Runs std's `on_trap` on the fault of the activation, whose code does not go on.
+    fn ask(&mut self, entry: *const u8, callee: *const u8, context: *mut u8) -> u64 {
+        let Activation {
+            low, high, fault, ..
+        } = &*self.activation;
+        let (low, high) = (*low, *high);
+        let Fault {
+            kind, address, pc, ..
+        } = *fault;
+        let module = module_at(pc);
+        let (offset, traps) = module.as_ref().map_or((0, &[][..]), |module| {
+            (pc - module.0.code_base(), module.0.traps())
+        });
+        let words = [
+            kind as usize,
+            address,
+            low,
+            high,
+            offset,
+            traps.as_ptr() as usize,
+            traps.len(),
+        ];
+        let mut buffer = words.map(|word| word as u128);
+        let activation = &raw mut *self.activation;
+        // SAFETY: the function is std's, of an instance of this store. The stack is
+        // above the program's, for this alone.
+        unsafe {
+            (*activation).low = high;
+            (*activation).high = high + ROOM;
+            let mut left = enter(
+                activation,
+                high + ROOM,
+                entry,
+                callee,
+                buffer.as_mut_ptr(),
+                context,
+            );
+            // It calls no host function: this is the program's deadline, which passed
+            // and which the program does not go on to meet.
+            while left == CALLS && (*activation).number == REQUEST + Request::Epoch as u64 {
+                (*activation).buffer.write(0);
+                left = resume(activation);
+            }
+            (*activation).low = low;
+            (*activation).high = high;
+            debug_assert_eq!(left, RETURNED, "std's `on_trap` stopped");
+            if left == RETURNED {
+                buffer[0] as u64
+            } else {
+                Trap::UnreachableCodeReached as u64
+            }
         }
-        return Trap::UnreachableCodeReached as u64;
     }
-    TRAP_LOOKUP_SIGILL
+}
+
+/// The trap of a fault in code for a linear memory at `heap`. Its compiler is no
+/// hd program, and its code names the trap: by the address that it writes to
+/// (`layout::TRAPS`), or by the instruction.
+///
+/// # Safety
+/// The code that stopped is still mapped.
+unsafe fn in_linear_memory(activation: &Activation, heap: usize) -> u64 {
+    let fault = &activation.fault;
+    match fault.kind {
+        // SAFETY: the caller's promise.
+        ILLEGAL | DIVIDE => return unsafe { crate::arch::named_trap(fault) },
+        STACK => return Trap::StackOverflow as u64,
+        _ => {}
+    }
+    let from = fault.address.wrapping_sub(heap).cast_signed() as i64 - TRAPS;
+    if (0..256 * 16).contains(&from) {
+        return from.cast_unsigned() / 16;
+    }
+    if (activation.low..activation.high).contains(&fault.address) {
+        return Trap::StackOverflow as u64;
+    }
+    Trap::MemoryOutOfBounds as u64
 }
 
 impl fmt::Display for Trap {
@@ -264,104 +262,5 @@ mod tests {
         }
         assert_eq!(Trap::from_code(all.len() as u64), None);
         assert_eq!(Trap::from_code(u64::MAX), None);
-    }
-
-    #[test]
-    fn trap_table_sorts_and_decodes_exact_and_miss() {
-        let table = TrapTable::new(vec![
-            (64, Trap::NullReference as u8),
-            (0, Trap::IntegerDivisionByZero as u8),
-            (128, Trap::ArrayOutOfBounds as u8),
-            (16, Trap::IntegerOverflow as u8),
-            (32, Trap::MemoryOutOfBounds as u8),
-        ]);
-        // Sorted invariant.
-        assert!(table.entries().windows(2).all(|w| w[0].0 < w[1].0));
-        assert_eq!(table.len(), 5);
-        assert!(!table.is_empty());
-
-        // Exact matches at boundaries and interior.
-        assert_eq!(table.lookup(0), Some(Trap::IntegerDivisionByZero));
-        assert_eq!(table.lookup(16), Some(Trap::IntegerOverflow));
-        assert_eq!(table.lookup(32), Some(Trap::MemoryOutOfBounds));
-        assert_eq!(table.lookup(64), Some(Trap::NullReference));
-        assert_eq!(table.lookup(128), Some(Trap::ArrayOutOfBounds));
-
-        // Misses fall back to UnreachableCodeReached.
-        for miss in [1, 15, 17, 31, 63, 65, 127, 129, u32::MAX] {
-            assert_eq!(table.lookup(miss), None);
-            assert_eq!(
-                table.decode_or_unreachable(miss),
-                Trap::UnreachableCodeReached
-            );
-        }
-
-        // Empty table always misses to UnreachableCodeReached.
-        let empty = TrapTable::default();
-        assert!(empty.is_empty());
-        assert_eq!(empty.lookup(0), None);
-        assert_eq!(empty.decode_or_unreachable(0), Trap::UnreachableCodeReached);
-    }
-
-    #[test]
-    fn decode_pc_trap_simulates_x86_64_ud2_sigill_lookup() {
-        // Synthetic x86-64 code buffer containing `ud2` (0x0F, 0x0B) at offsets
-        // 4 (registered: IntegerDivisionByZero), 12 (unregistered), and 20
-        // (registered: AllocationTooLarge).
-        let mut code = [0x90u8; 32];
-        code[4..6].copy_from_slice(&[0x0F, 0x0B]);
-        code[12..14].copy_from_slice(&[0x0F, 0x0B]);
-        code[20..22].copy_from_slice(&[0x0F, 0x0B]);
-
-        let rows: [[[u8; 4]; 2]; 2] = [
-            [
-                4u32.to_le_bytes(),
-                (Trap::IntegerDivisionByZero as u32).to_le_bytes(),
-            ],
-            [
-                20u32.to_le_bytes(),
-                (Trap::AllocationTooLarge as u32).to_le_bytes(),
-            ],
-        ];
-        let base = code.as_ptr() as usize;
-        let len = code.len();
-
-        // Registered `ud2` sites decode to their exact trap code.
-        assert_eq!(
-            decode_pc_trap(base + 4, base, len, &rows),
-            Trap::IntegerDivisionByZero as u64
-        );
-        assert_eq!(
-            decode_pc_trap(base + 20, base, len, &rows),
-            Trap::AllocationTooLarge as u64
-        );
-        // Unregistered `ud2` inside active module falls back to UnreachableCodeReached.
-        assert_eq!(
-            decode_pc_trap(base + 12, base, len, &rows),
-            Trap::UnreachableCodeReached as u64
-        );
-        // Fault outside active module defers to registry lookup outside signal context.
-        assert_eq!(
-            decode_pc_trap(base + len, base, len, &rows),
-            TRAP_LOOKUP_SIGILL
-        );
-        assert_eq!(
-            decode_pc_trap(base.wrapping_sub(4), base, len, &rows),
-            TRAP_LOOKUP_SIGILL
-        );
-    }
-
-    #[test]
-    fn trap_table_handles_ten_thousand_entries() {
-        let entries: Vec<(u32, u8)> = (0..10_000u32)
-            .rev()
-            .map(|i| (i * 8, (i % 17) as u8))
-            .collect();
-        let table = TrapTable::new(entries);
-        assert_eq!(table.len(), 10_000);
-        for i in [0u32, 1, 500, 4999, 9998, 9999] {
-            assert_eq!(table.lookup_code(i * 8), Some((i % 17) as u8));
-            assert_eq!(table.lookup_code(i * 8 + 4), None);
-        }
     }
 }

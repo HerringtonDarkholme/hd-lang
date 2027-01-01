@@ -560,12 +560,6 @@ mod builder {
                     let pc_off = loc.offset + at;
                     let trap_code = (raw - TRAP_LOC) as u8;
                     traps.push((pc_off, trap_code));
-                    #[cfg(target_arch = "aarch64")]
-                    if let Some(slot) = code.image.get_mut(pc_off as usize..pc_off as usize + 4)
-                        && *slot == 0x0108u32.to_le_bytes()
-                    {
-                        slot.copy_from_slice(&(0x0100u32 + u32::from(trap_code)).to_le_bytes());
-                    }
                     continue;
                 }
                 code.locs.push(Loc {

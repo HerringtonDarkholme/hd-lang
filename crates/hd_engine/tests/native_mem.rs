@@ -1,7 +1,7 @@
 //! Tests for Phase 2 native OS-memory primitives in `hd_engine`:
 //! 1. Multi-threaded `os_wait_u32` + `os_notify` on heap-allocated `AtomicU32`
 //!    (mismatch, wake-all, error handling).
-//! 2. `TrapTable` binary search, `ud2` / `udf` hardware trap decoding, and image round-trip.
+//! 2. Faults, which std's `on_trap` (`lib/std/rt/trap.hd`) gives their trap.
 //! 3. Compact `VmCtx` + `Rodata` 64-bit pointer fixups + hardware-enforced
 //!    `Protect::ReadOnly` execution with ZERO `Heap`.
 #![allow(unsafe_code)]
@@ -15,7 +15,7 @@ use std::time::Duration;
 use hd_engine::vmctx;
 use hd_engine::{
     Engine, Fixup, FixupTarget, FuncType, GlobalType, Instance, Module, Mutability, NativeExport,
-    NativeModuleSpec, Rodata, Store, Trap, TrapTable, Val, ValType, os_notify, os_wait_u32,
+    NativeModuleSpec, Rodata, Store, Trap, Val, ValType, os_notify, os_wait_u32,
 };
 
 // ---------------------------------------------------------------------------
@@ -62,25 +62,8 @@ fn os_notify_wakes_every_waiter() {
 }
 
 // ---------------------------------------------------------------------------
-// 2. `TrapTable` & `Rodata` standalone tests
+// 2. `Rodata` standalone tests
 // ---------------------------------------------------------------------------
-
-#[test]
-fn trap_table_binary_search_public_api() {
-    let table = TrapTable::new(vec![
-        (200, Trap::MemoryOutOfBounds as u8),
-        (10, Trap::IntegerDivisionByZero as u8),
-        (80, Trap::IntegerOverflow as u8),
-    ]);
-    assert_eq!(table.lookup(10), Some(Trap::IntegerDivisionByZero));
-    assert_eq!(table.lookup(80), Some(Trap::IntegerOverflow));
-    assert_eq!(table.lookup(200), Some(Trap::MemoryOutOfBounds));
-    assert_eq!(table.lookup(99), None);
-    assert_eq!(
-        table.decode_or_unreachable(99),
-        Trap::UnreachableCodeReached
-    );
-}
 
 #[test]
 fn rodata_patches_sixty_four_bit_fixups_and_rejects_oob() {
@@ -196,17 +179,21 @@ fn build_native_test_code() -> (Vec<u8>, [u32; 5], Vec<(u32, u8)>) {
         ],
     );
     // 2: trap_div_zero() -> ()
-    // Executes `udf #(0x100 + Trap::IntegerDivisionByZero)`.
-    let f_trap_div = emit(
-        &mut code,
-        &[0x0000_0100 + Trap::IntegerDivisionByZero as u32],
-    );
-    // 3, 4: nothing, in place of what only the x86-64 code has.
+    let f_trap_div = emit(&mut code, &[0x0000_0108]); // udf
+    // 3: trap_unregistered() -> ()
+    let f_trap_unreg = emit(&mut code, &[0x0000_0108]); // udf
+    // 4: noop() -> ()
     let f_ret = emit(&mut code, &[0xD65F_03C0]);
     (
         code,
-        [f_read_rodata, f_write_rodata, f_trap_div, f_ret, f_ret],
-        Vec::new(),
+        [
+            f_read_rodata,
+            f_write_rodata,
+            f_trap_div,
+            f_trap_unreg,
+            f_ret,
+        ],
+        vec![(f_trap_div, Trap::IntegerDivisionByZero as u8)],
     )
 }
 
@@ -266,7 +253,7 @@ fn build_native_test_code() -> (Vec<u8>, [u32; 5], Vec<(u32, u8)>) {
 
 #[test]
 fn native_vmctx_rodata_readonly_traps_and_requests_end_to_end() {
-    let engine = Engine::default();
+    let engine = linked_engine();
     let (code, offsets, traps) = build_native_test_code();
     let mut rodata_bytes = vec![0u8; 40];
     let sentinel: u64 = 0xDEAD_BEEF_CAFE_BABE;
@@ -324,7 +311,20 @@ fn native_vmctx_rodata_readonly_traps_and_requests_end_to_end() {
     let module = unsafe { Module::from_native(&engine, spec) }.expect("native module");
     assert!(module.vmctx_layout().is_some());
 
-    let mut store = Store::new(&engine, ());
+    let mut store = Store::new(&engine, NativeCapture::default());
+    // A program in the store has the `on_trap` that the engine asks.
+    let program = Module::new(
+        &engine,
+        compile_hd_native(
+            "pub fn main() -> void:\n    pass\n",
+            hd_driver::BuildProfile::Release,
+            hd_driver::OptLevel::Optimized,
+        ),
+    )
+    .expect("a program");
+    capturing(&engine)
+        .instantiate(&mut store, &program)
+        .expect("the program's instance");
     let instance = Instance::new(&mut store, &module, &[]).expect("native instantiate");
 
     // 1. Verify compact VmCtx, Reply slots, Global slot, and Rodata base.
@@ -362,7 +362,7 @@ fn native_vmctx_rodata_readonly_traps_and_requests_end_to_end() {
         .expect_err("write to Protect::ReadOnly rodata must trap");
     assert_eq!(err.downcast_ref::<Trap>(), Some(&Trap::MemoryOutOfBounds));
 
-    // 4. Execute live hardware trap (`udf` on ARM64, `ud2` + `TrapTable` on x86-64).
+    // 4. Execute a live `ud2` or `udf` that the module's table of traps has.
     let trap_div = instance
         .get_typed_func::<(), ()>(&mut store, "trap_div_zero")
         .expect("trap_div_zero");
@@ -372,17 +372,17 @@ fn native_vmctx_rodata_readonly_traps_and_requests_end_to_end() {
         Some(&Trap::IntegerDivisionByZero)
     );
 
-    #[cfg(target_arch = "x86_64")]
-    {
-        let trap_unreg = instance
-            .get_typed_func::<(), ()>(&mut store, "fn3")
-            .expect("unregistered ud2");
-        let err = trap_unreg.call(&mut store, ()).expect_err("must trap");
-        assert_eq!(
-            err.downcast_ref::<Trap>(),
-            Some(&Trap::UnreachableCodeReached)
-        );
-    }
+    // 5. And one that it has not.
+    let trap_unreg = instance
+        .get_typed_func::<(), ()>(&mut store, "fn3")
+        .expect("trap_unregistered");
+    let err = trap_unreg.call(&mut store, ()).expect_err("must trap");
+    assert_eq!(
+        err.downcast_ref::<Trap>(),
+        Some(&Trap::UnreachableCodeReached)
+    );
+    // The store runs on.
+    assert_eq!(read_rodata.call(&mut store, ()).expect("call"), sentinel);
 }
 
 // ---------------------------------------------------------------------------
@@ -396,6 +396,12 @@ struct NativeCapture {
     stderr: Vec<u8>,
     reply: Vec<u8>,
     panicked: bool,
+}
+
+fn linked_engine() -> Engine {
+    let mut config = hd_engine::Config::new();
+    config.linked(true);
+    Engine::new(&config).expect("linked native engine")
 }
 
 fn compile_hd_native(
@@ -444,6 +450,36 @@ fn run_compiled_native(
         "native module must not export Wasm linear memories"
     );
 
+    let linker = capturing(engine);
+    let mut store = Store::new(engine, NativeCapture::default());
+    let instance = linker
+        .instantiate(&mut store, module)
+        .expect("native instantiate");
+    assert!(instance.vmctx_ptr(&store).is_some(), "instance uses VmCtx");
+    assert!(
+        instance.rodata_base(&store).is_some(),
+        "instance maps .rodata"
+    );
+
+    let result = (|| -> Result<(), hd_engine::Error> {
+        if let Some(init) = instance.get_func(&mut store, "hd.init") {
+            let init = init.typed::<(), ()>(&store)?;
+            init.call(&mut store, ())?;
+        }
+        let poll = instance.get_typed_func::<i32, i32>(&mut store, "hd.poll")?;
+        let status = poll.call(&mut store, 0)?;
+        assert_eq!(status, 0, "hd.poll should complete synchronously");
+        if let Some(teardown) = instance.get_func(&mut store, "hd.teardown") {
+            let teardown = teardown.typed::<(), ()>(&store)?;
+            teardown.call(&mut store, ())?;
+        }
+        Ok(())
+    })();
+    (store.into_data(), result)
+}
+
+/// The host functions of a program that prints.
+fn capturing(engine: &Engine) -> hd_engine::Linker<NativeCapture> {
     let mut linker: hd_engine::Linker<NativeCapture> = hd_engine::Linker::new(engine);
     let str_io_ty = FuncType::new(engine, [ValType::I64, ValType::I64], []);
     for (module_name, fn_name) in [
@@ -507,32 +543,7 @@ fn run_compiled_native(
             },
         )
         .expect("panic import");
-
-    let mut store = Store::new(engine, NativeCapture::default());
-    let instance = linker
-        .instantiate(&mut store, module)
-        .expect("native instantiate");
-    assert!(instance.vmctx_ptr(&store).is_some(), "instance uses VmCtx");
-    assert!(
-        instance.rodata_base(&store).is_some(),
-        "instance maps .rodata"
-    );
-
-    let result = (|| -> Result<(), hd_engine::Error> {
-        if let Some(init) = instance.get_func(&mut store, "hd.init") {
-            let init = init.typed::<(), ()>(&store)?;
-            init.call(&mut store, ())?;
-        }
-        let poll = instance.get_typed_func::<i32, i32>(&mut store, "hd.poll")?;
-        let status = poll.call(&mut store, 0)?;
-        assert_eq!(status, 0, "hd.poll should complete synchronously");
-        if let Some(teardown) = instance.get_func(&mut store, "hd.teardown") {
-            let teardown = teardown.typed::<(), ()>(&store)?;
-            teardown.call(&mut store, ())?;
-        }
-        Ok(())
-    })();
-    (store.into_data(), result)
+    linker
 }
 
 #[test]
@@ -626,9 +637,7 @@ pub fn main() -> void $ Console:
     println("v=$visits sum=$sum huge=$huge_last score=$total_score slot=$slot_sum names=$names tags=$tags")
 "#;
 
-    let mut config = hd_engine::Config::new();
-    config.linked(true);
-    let engine = Engine::new(&config).expect("linked native engine");
+    let engine = linked_engine();
 
     for (profile, level) in [
         (hd_driver::BuildProfile::Checked, hd_driver::OptLevel::Dev),
@@ -675,9 +684,7 @@ fn compiled_hd_program_traps_cleanly_on_native_vmctx() {
 pub fn main() -> void $ Console:
     panic("native boom")
 "#;
-    let mut config = hd_engine::Config::new();
-    config.linked(true);
-    let engine = Engine::new(&config).expect("linked native engine");
+    let engine = linked_engine();
     let wasm = compile_hd_native(
         source,
         hd_driver::BuildProfile::Checked,
@@ -698,4 +705,40 @@ pub fn main() -> void $ Console:
         "stderr: {}",
         String::from_utf8_lossy(&cap.stderr)
     );
+}
+
+#[test]
+fn a_native_program_whose_stack_is_full_stops_each_time() {
+    let source = r#"
+fn deep(n: i64) -> i64:
+    if n == 0: 0 else: 1 + deep(n + 1)
+
+pub fn main() -> void $ Console:
+    println("${deep(1)}")
+"#;
+    let engine = linked_engine();
+    let wasm = compile_hd_native(
+        source,
+        hd_driver::BuildProfile::Checked,
+        hd_driver::OptLevel::Dev,
+    );
+    let module = Module::new(&engine, &wasm).expect("compile hdp2");
+    let mut store = Store::new(&engine, NativeCapture::default());
+    let instance = capturing(&engine)
+        .instantiate(&mut store, &module)
+        .expect("native instantiate");
+    let poll = instance
+        .get_typed_func::<i32, i32>(&mut store, "hd.poll")
+        .expect("hd.poll");
+    for _ in 0..3 {
+        let err = poll.call(&mut store, 0).expect_err("the stack ends");
+        assert_eq!(err.downcast_ref::<Trap>(), Some(&Trap::StackOverflow));
+        // The frames are those of the stack that was full, which the reading of the
+        // fault did not write over.
+        let trace = err.downcast_ref::<hd_engine::WasmBacktrace>();
+        let frames = trace.expect("a trace").frames();
+        assert!(frames.len() > 2, "{} frames", frames.len());
+        let func = frames[1].func_index();
+        assert!(frames[1..4].iter().all(|frame| frame.func_index() == func));
+    }
 }

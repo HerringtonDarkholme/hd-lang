@@ -998,7 +998,9 @@ thread (`selfhost/src/link/program.hd`), and links them into one module.
 - **Cleanup.** The link-time Wasm cleanup runs over every function
   (`selfhost/src/link/link.hd`; docs/compiler/tiering.md §2.2).
 - **Exports**: `hd.init`, `hd.poll`, `hd.wake`, the exchange buffer, and
-  test entries (docs/compiler/wasm.md §15.4). A package's unit-test
+  test entries (docs/compiler/wasm.md §15.4). A program on the system's memory
+  also exports `hd.trap`, std's `std.rt.trap.on_trap`, which says which trap
+  a fault was (`crates/hd_engine/src/trap.rs`). A package's unit-test
   program exports one init function per module with tests instead of one
   `hd.init`; each runs exactly the init groups its module reaches, in
   the module cycles' order (docs/compiler/engines-and-test-runner.md §19.1).
