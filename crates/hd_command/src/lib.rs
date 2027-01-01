@@ -36,6 +36,18 @@ mod jobs_tests {
             assert_eq!(load, None);
         }
     }
+
+    #[test]
+    fn what_has_ended_keeps_no_core_busy() {
+        let others = super::running_others;
+        assert_eq!(others("2.17 2.50 1.98 1/169 16045\n"), Some(0.0));
+        assert_eq!(others("0.20 0.10 0.05 9/412 7\n"), Some(8.0));
+        assert_eq!(others("0.20 0.10 0.05 0/412 7\n"), Some(0.0));
+        assert_eq!(others("0.20 0.10"), None);
+        assert_eq!(others(""), None);
+        let (busy, load) = (super::busy_cores(), super::load_average());
+        assert_eq!(busy.is_some(), load.is_some());
+    }
 }
 #[cfg(any(unix, windows))]
 mod process_job;
@@ -115,6 +127,11 @@ static PUBLISHING: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> =
 /// ([`publish_last`]).
 static LAST: std::sync::Mutex<Vec<packed::Store>> = std::sync::Mutex::new(Vec::new());
 
+/// What is to be kept in the store of the builds ([`keep_later`]).
+static LATER: std::sync::Mutex<Vec<Keep>> = std::sync::Mutex::new(Vec::new());
+
+type Keep = Box<dyn FnOnce(&packed::Store) + Send>;
+
 pub(crate) fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
@@ -146,11 +163,15 @@ pub(crate) fn with_host<T>(
 /// the store before them; a killed run loses only entries not yet
 /// published. Where no thread starts, the store publishes here.
 fn publish_behind(store: packed::Store) {
+    behind(move || drop(store));
+}
+
+fn behind(publish: impl FnOnce() + Send + 'static) {
     if let Ok(thread) = std::thread::Builder::new()
         .name("publish".to_owned())
         // cost: one thread per build that runs a program; it writes the
         // entries this build made, no more.
-        .spawn(move || drop(store))
+        .spawn(publish)
     {
         lock(&PUBLISHING).push(thread);
     }
@@ -163,31 +184,65 @@ fn publish_last(store: packed::Store) {
     lock(&LAST).push(store);
 }
 
+/// Has `keep` put entries in the command's store once something reads it or it
+/// is published, which for a command that runs a program is beside that.
+pub(crate) fn keep_later(keep: impl FnOnce(&packed::Store) + Send + 'static) {
+    lock(&LATER).push(Box::new(keep));
+}
+
+/// The stores of [`publish_last`] with what [`keep_later`] has for them.
+struct Waiting {
+    stores: Vec<packed::Store>,
+    keeps: Vec<Keep>,
+}
+
+impl Waiting {
+    fn take() -> Waiting {
+        Waiting {
+            stores: std::mem::take(&mut *lock(&LAST)),
+            keeps: std::mem::take(&mut *lock(&LATER)),
+        }
+    }
+
+    /// The last of the stores, with all that is to be kept, if there is one or
+    /// something to keep. Dropping the others publishes them.
+    fn store(mut self) -> Option<packed::Store> {
+        let last = self.stores.pop();
+        if self.keeps.is_empty() {
+            return last;
+        }
+        let store = last.unwrap_or_else(disk_store);
+        self.keeps.into_iter().for_each(|keep| keep(&store));
+        Some(store)
+    }
+}
+
 /// The store of the command, which its jobs hand on to each other through
 /// [`publish_last`]: each reads what those before it made, before it is
 /// published. A command opens the cache once, unless what it made reached the
 /// disk beside the user's program ([`publish_beside`]).
 fn last_store() -> packed::Store {
-    let last = lock(&LAST).pop();
-    last.unwrap_or_else(|| {
+    Waiting::take().store().unwrap_or_else(|| {
         // What a job before made, this one reads from the disk.
         join_publishing();
         disk_store()
     })
 }
 
-/// Publishes what [`publish_last`] holds while the user's program runs.
+/// Publishes what [`publish_last`] and [`keep_later`] hold while the user's
+/// program or its tests run.
 fn publish_beside() {
-    let last = std::mem::take(&mut *lock(&LAST));
-    last.into_iter().for_each(publish_behind);
+    let waiting = Waiting::take();
+    if !(waiting.stores.is_empty() && waiting.keeps.is_empty()) {
+        behind(move || drop(waiting.store()));
+    }
 }
 
-/// Publishes what [`publish_last`] holds, and waits for every
+/// Publishes what [`publish_last`] and [`keep_later`] hold, and waits for every
 /// [`publish_behind`] thread: before the process exits, and before another
 /// build reads the store.
 fn join_publishing() {
-    let last = std::mem::take(&mut *lock(&LAST));
-    drop(last);
+    drop(Waiting::take().store());
     let threads = std::mem::take(&mut *lock(&PUBLISHING));
     for thread in threads {
         if let Err(panic) = thread.join() {
@@ -453,21 +508,46 @@ pub(crate) fn default_jobs() -> usize {
         .and_then(|v| v.parse::<usize>().ok())
         .filter(|n| *n >= 1)
         .unwrap_or_else(|| {
+            // Read once: later this command's own threads run too.
+            static BUSY: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
             let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-            free_cores(u32::try_from(cores).unwrap_or(u32::MAX), load_average())
+            let busy = *BUSY.get_or_init(busy_cores);
+            free_cores(u32::try_from(cores).unwrap_or(u32::MAX), busy)
         })
 }
 
-/// `cli.jobs.default`: the cores less the 1-minute load average, rounded,
-/// at least 1 and at most 8, so N concurrent `hd` processes do not each
-/// start a pool on every core (#1802 draft 67). With no load average, as
-/// on Windows, every core, at most 8.
-fn free_cores(cores: u32, load: Option<f64>) -> usize {
-    let busy = load.unwrap_or(0.0);
+/// `cli.jobs.default`: the cores less the busy ones, rounded, at least 1 and
+/// at most 8, so N concurrent `hd` processes do not each start a pool on every
+/// core (#1802 draft 67). Where the system says nothing, as Windows, every core,
+/// at most 8.
+fn free_cores(cores: u32, busy: Option<f64>) -> usize {
+    let busy = busy.unwrap_or(0.0);
     (0..cores)
         .filter(|&k| f64::from(k) + 0.5 > busy)
         .count()
         .clamp(1, 8)
+}
+
+/// How many cores other processes keep busy: the 1-minute load average, or on
+/// Linux the threads that run or wait for a core now, where those are fewer.
+///
+/// The average still holds what ended up to some minutes ago, so a command right
+/// after another of `hd` took half of the cores of an idle machine. The count
+/// alone would leave out a build that waits for a file in this very moment.
+///
+/// cost: one read of a file that the kernel writes on the spot.
+fn busy_cores() -> Option<f64> {
+    let load = load_average()?;
+    let running = std::fs::read_to_string("/proc/loadavg");
+    let others = running.ok().and_then(|line| running_others(&line));
+    Some(others.map_or(load, |others| load.min(others)))
+}
+
+/// The other running threads that `/proc/loadavg` counts, as `proc(5)` has it:
+/// before the slash of its fourth field, with the one that reads it.
+fn running_others(line: &str) -> Option<f64> {
+    let (running, _) = line.split_whitespace().nth(3)?.split_once('/')?;
+    Some(f64::from(running.parse::<u32>().ok()?.saturating_sub(1)))
 }
 
 /// The system's 1-minute load average, as `uptime` shows it.

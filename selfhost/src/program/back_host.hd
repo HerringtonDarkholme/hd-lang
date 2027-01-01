@@ -3308,8 +3308,13 @@ impl BackHost:
 
     # Fetches and caches per-module tuple-template member plans directly from
     # `SLOT_FRONT` (`goal plans <unit> 0 <mod>`), deduplicated across workers
-    # via `OP_CLAIM(NS_TUPLE_PLANS, mod_idx)` (zero `OP_EXT`).
+    # via `OP_CLAIM(NS_TUPLE_PLANS, mod_idx)` (zero `OP_EXT`). The store keeps
+    # those of a module of std under `req`'s first hash, which covers std; that
+    # is `ZERO` in a build that stores nothing of std's. `req` says next whether
+    # what is stored is made again and compared.
     fn handle_plans(&mut self, req: &List[u8], c: &mut Cursor) -> List[u8]:
+        shared := c.hash(req)
+        audits := c.u8(req) != 0
         n := c.count(req)
         let mut raw_pairs: List[(Hash128, Hash128)] = List::with_capacity(n)
         let mut mod_hashes: List[Hash128] = List::with_capacity(n)
@@ -3324,7 +3329,11 @@ impl BackHost:
             let .Some(mm) = self.mod_meta_cache.get(&mh).and_then(fn(x): x.clone()) else:
                 w.u8(0)
                 continue
-            self.ensure_mod_plans(mm.mod_idx, mm.unit)
+            let key: Hash128? = if shared != ZERO && mm.flags & 1 != 0:
+                .Some(plans_key(shared, mh))
+            else:
+                .None
+            self.ensure_mod_plans(mm.mod_idx, mm.unit, key, audits)
             match self.plans_cache.get(&mm.mod_idx).and_then(fn(pm): pm.get(&th)):
                 .Some(plan) =>
                     w.u8(1)
@@ -3332,24 +3341,51 @@ impl BackHost:
                 .None => w.u8(0)
         w.bytes
 
-    fn ensure_mod_plans(&mut self, mod_idx: u32, unit_idx: u32) -> void:
+    fn ensure_mod_plans(
+        &mut self,
+        mod_idx: u32,
+        unit_idx: u32,
+        key: Hash128?,
+        audits: bool,
+    ) -> void:
         if self.plans_cache.contains_key(&mod_idx):
             return
         bytes := match self.host.claim(NS_TUPLE_PLANS, mod_idx):
             .Some(hit) => hit
             .None =>
-                job := "goal plans $unit_idx 0 $mod_idx".to_utf8()
-                let .Some(ans) = self.host.stage_call_leaf(SLOT_FRONT, &job) else:
-                    return
-                let .Some(encoded) = repack_plans(&ans) else:
-                    self.host.abort(
-                        "Body",
-                        "the front stage failed on the bodies: its answer does not read",
-                    )
+                let .Some(encoded) = self.stored_plans(mod_idx, unit_idx, key, audits) else:
                     return
                 self.host.claim_finish(NS_TUPLE_PLANS, mod_idx, &encoded)
                 encoded
         self.plans_cache[mod_idx] = decode_plans_map(bytes)
+
+    # The plans of a module's templates: the store's under `key`, or what the
+    # front stage finds, which checks the templates again.
+    fn stored_plans(&self, mod_idx: u32, unit_idx: u32, key: Hash128?, audits: bool) -> List[u8]?:
+        let kept: List[u8]? = .None
+        match key:
+            .Some(key) =>
+                match self.host.cache_get_inline(KIND_DECLS, key, owe=false):
+                    .Some(sections) if sections.len() == 1 => kept = .Some(sections[0].clone())
+                    _ => pass
+            .None => pass
+        if kept.is_some() && !(verifies() && audits):
+            return kept
+        job := "goal plans $unit_idx 0 $mod_idx".to_utf8()
+        ans := self.host.stage_call_leaf(SLOT_FRONT, &job)?
+        let .Some(encoded) = repack_plans(&ans) else:
+            self.host.abort(
+                "Body",
+                "the front stage failed on the bodies: its answer does not read",
+            )
+            return .None
+        match (&kept, key):
+            (.Some(kept), _) =>
+                if *kept != encoded:
+                    self.host.abort("Body", "the stored plans of a template differ from its own")
+            (.None, .Some(key)) => _ := self.host.cache_put_inline(KIND_DECLS, key, &[&encoded])
+            _ => pass
+        .Some(encoded)
 
     # Renders an owned body, one that the view shows (`Coordinator.shows`),
     # directly via `SLOT_TIR_VIEW` and appends the
@@ -3394,6 +3430,13 @@ impl BackHost:
         rec.len(syn.len())
         rec.words(&syn)
         self.host.kv_append(NS_OWN_TEXT, &rec.bytes)
+
+# What the store keeps the plans of the templates of std's module `path` under.
+fn plans_key(shared: Hash128, path: Hash128) -> Hash128:
+    let mut h = stable("tuple-plans-v1")
+    h.hash(shared)
+    h.hash(path)
+    h.finish()
 
 # Decodes `front_stage`'s `goal plans` reply (path table + `(def_row, blob)*`)
 # into a flat `(template_hash, plan_blob)*` table for `NS_TUPLE_PLANS`.
@@ -3446,6 +3489,8 @@ tests:
     use std.testing.{assert, assert_equal}
     use pkg.driver.protocol.{
         CLAIM_WON,
+        OP_CACHE_GET,
+        OP_CACHE_PUT,
         OP_CLAIM,
         OP_CLAIM_FINISH,
         OP_RUNTIME,
@@ -3522,6 +3567,8 @@ tests:
         reply_buf: List[u8] = []
         aborts: List[(string, string)] = []
         finished_claims: usize = 0
+        store: Map[Hash128, List[u8]] = {}
+        calls: usize = 0
 
     impl Compiler for PlansMockCompiler:
         fn ask(&mut self, request: &List[u8]) -> usize:
@@ -3532,7 +3579,27 @@ tests:
             if op == OP_CLAIM:
                 self.reply_buf = [CLAIM_WON]
                 return 1
+            if op == OP_CACHE_GET:
+                let mut r = reader(request.slice(5, request.len()))
+                let mut ans = writer()
+                for _ in 0..r.count():
+                    match self.store.get(&r.hash()):
+                        .Some(held) =>
+                            ans.u8(1)
+                            ans.len(1)
+                            ans.blob(held)
+                        .None => ans.u8(0)
+                self.reply_buf = ans.bytes
+                return self.reply_buf.len()
+            if op == OP_CACHE_PUT:
+                let mut r = reader(request.slice(3, request.len()))
+                key := r.hash()
+                assert_equal(r.count(), 1)
+                self.store[key] = r.blob()
+                self.reply_buf = []
+                return 0
             if op == OP_STAGE_CALL:
+                self.calls += 1
                 let mut ans: List[u8] = [1u8]
                 ans.extend(self.reply.clone())
                 self.reply_buf = ans
@@ -3605,6 +3672,26 @@ tests:
         trailing.push(0xAA)
         assert(repack_plans(&trailing).is_none())
 
+    it("keeps the plans of std's templates, and makes them again only to compare"):
+        mock := box(PlansMockCompiler { reply: valid_plans_reply() })
+        asked := fn(key: Hash128?, audits: bool):
+            let mut bh = new_back_host(DriverHost { compiler: mock })
+            bh.ensure_mod_plans(3, 1, key, audits)
+            assert_equal(bh.plans_cache.len(), 1)
+            mock.calls
+        key := plans_key(Hash128 { lo: 1, hi: 2 }, Hash128 { lo: 3, hi: 4 })
+        assert(key != plans_key(Hash128 { lo: 1, hi: 3 }, Hash128 { lo: 3, hi: 4 }))
+        assert(key != plans_key(Hash128 { lo: 1, hi: 2 }, Hash128 { lo: 3, hi: 5 }))
+        # With no key the store is left alone.
+        assert_equal([asked(.None, false), asked(.None, false)], [1, 2])
+        assert_equal(mock.store.len(), 0)
+        assert_equal([asked(.Some(key), false), asked(.Some(key), false)], [3, 3])
+        assert_equal(mock.store.len(), 1)
+        # An audit finds the same, and then stored bytes that are not what it makes.
+        assert_equal((asked(.Some(key), true), mock.aborts.len()), (4, 0))
+        mock.store[key] = [0, 0, 0, 0]
+        assert_equal((asked(.Some(key), true), mock.aborts.len()), (5, 1))
+
     it("aborts the build when goal plans returns an unreadable answer"):
         # Unknown parent index triggers `host.abort("Body", ...)` and never finishes the claim.
         let mut bad_parent = writer()
@@ -3618,7 +3705,7 @@ tests:
         for bad_reply in [[], [1u8, 0, 0, 0], bad_parent.bytes]:
             let mock = box(PlansMockCompiler { reply: bad_reply })
             let mut bh = new_back_host(DriverHost { compiler: mock })
-            bh.ensure_mod_plans(3, 1)
+            bh.ensure_mod_plans(3, 1, .None, false)
             assert_equal(mock.aborts.len(), 1)
             assert_equal(mock.aborts[0]._0, "Body")
             assert(mock.aborts[0]._1.contains("its answer does not read"))
