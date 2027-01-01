@@ -34,7 +34,7 @@
 use std.meta.Send
 use std.ops.FnMut
 use std.rt.{Drop}
-use std.rt.{panic_with}
+use std.rt.{marking, panic_with}
 use std.rt.{abandon, new_block, release, run, run_here, running, share, state_of, take, wait}
 
 ## The threads of one [`scope`] call.
@@ -168,8 +168,9 @@ impl[T < Send] Handle[T]:
 impl[T < Send] Drop for Handle[T]:
     # A handle that took its value leaves none to drop here.
     fn drop(&mut self) -> void:
-        abandon::[T](self.thread)
-        release(self.thread)
+        if !marking():
+            abandon::[T](self.thread)
+            release(self.thread)
 
 @intrinsic("thread_spawn")
 # Writes `run` into `block`'s third word and moves `code` into its sixth,
