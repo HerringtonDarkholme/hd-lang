@@ -8,7 +8,7 @@ Native hd programs call the operating system from hd. Four small surfaces are al
 
 1. `@extern("c")`: a declaration in `std.rt` that is a C function. User code cannot write it.
 2. A TLS shim in C, over the system's own TLS library. hd never has its own cryptography.
-3. A trap shim in C, which turns a signal or a Windows exception into one call of hd.
+3. A trap shim in C, which notes a signal or a Windows exception and leaves the program. hd then says which trap it was.
 4. A stack switch in assembly, for the JIT and the REPL. A standalone program needs none.
 
 Files, sockets, processes, HTTP and the event loop above them are ordinary hd, and their Rust is deleted.
@@ -30,17 +30,18 @@ A call is a load of the address and an indirect call, on the program's own stack
 
 ## Questions
 
-The owner gave each answer on 2027-01-01. Only question 5 is asked again.
+The owner gave each answer on 2027-01-01. Question 5 is asked again, and question 10 is new.
 
 1. Accept `@extern("c")` as a std-only decorator? **Yes.** No ordinary hd can reach a C function, so no library can replace it. It adds one decorator and one low instruction.
 2. Accept `host_scope(capability) -> string`, which tells std whether anything limits a capability and gives a limited grant's entries? **Yes.** Std can then skip the host without skipping a grant, a journal or a replay. It replaces `host_ambient`, which said only yes or no.
 3. May std check grants inside the program's own process, once the Rust providers go? **Yes for hd code.** The type system keeps user code away from `std.rt`. A package with C providers must then count as holding every grant, as its C code can already do anything ([appendix A](#capability-enforcement)).
 4. Which TLS library? **The system's own, everywhere:** OpenSSL on Linux, Secure Transport on macOS, Schannel on Windows. The runtime stays small and the system patches it. On macOS hd then cannot reach a server that speaks only TLS 1.3, and on Linux HTTPS needs `libssl` installed ([appendix A](#tls)). The trusted roots are the system's too.
 5. Five functions over a socket, or seven over buffers? **Asked again; recommended: the five.** The owner accepted seven, for two faults that the brief's five seemed to have. The five that are built do not have them: a read or a write steps the handshake and says what failed.
-6. May the trap shim pass the address of a register block as its fourth word? **Yes.** Division by zero, the stack check and the backtrace need more than `pc`.
+6. May the trap shim pass the registers, and not four words alone? **Yes.** The built one notes them in the record of the running program. hd gets seven words, with the stack's bounds and the table of traps.
 7. What gives `hd FILE.wasm` and `--target wasm32` files and sockets on the native engine? **Run them on Node.** Otherwise the Rust providers must stay for them.
 8. How does a static musl runtime find C functions? **A linked table of name and address.** `dlsym` finds nothing there.
 9. Is 300 to 500 KB the target for a program without TLS? **Yes, and TLS adds little to it.** The library is the system's, and the shim is about 11 KB.
+10. May the compiler know `std.rt.trap.on_trap` by name, and export it from each native program as `hd.trap`? **Asked; recommended: yes.** The engine must find this one function in every native program. User code cannot name it, and a program for Wasm has neither the function nor the export.
 
 ## Problems it solves
 
@@ -85,7 +86,7 @@ User code cannot call `host_scope`, and std gives the entries to no one.
 typedef struct hd_tls hd_tls;
 hd_tls *hd_tls_connect(intptr_t socket, const uint8_t *host, size_t host_len,
         const uint8_t *alpn, size_t alpn_len, const uint8_t *ca, size_t ca_len);
-        /* and a client's certificate and key, which the owner chose to add */
+        /* then a client's certificate and key, each with its length */
 hd_tls *hd_tls_accept(intptr_t socket, const uint8_t *cert, size_t cert_len,
         const uint8_t *key, size_t key_len);
 int64_t hd_tls_read(hd_tls *, uint8_t *to, size_t len);
@@ -95,15 +96,23 @@ void hd_tls_close(hd_tls *);
 
 A result above 0 is bytes, and 0 is the end. Below 0 there is a code: wait to read, wait to write, or one fault with a name, such as an expired certificate.
 
-**Traps.** The shim saves the registers in a block on the signal stack and calls one hd function:
+**Traps.** The handler in C notes the kind of fault, the address, the instruction, the stack pointer and the registers. It then makes the thread go on at the way out of the program. **No hd runs inside a signal handler.** After that the engine calls one hd function, on a small stack of its own:
 
 ```text
-fn on_trap(kind: u32, fault_address: usize, pc: usize, block: usize) -> u32:
+# lib/std/rt/trap.hd; the link exports it as `hd.trap`
+pub fn on_trap(
+    kind: u32,
+    address: usize,
+    low: usize,
+    high: usize,
+    offset: u32,
+    rows: usize,
+    count: usize,
+) -> u32:
     panic("the body is hd")
 ```
 
-The result is 0 to pass the signal on, or 1 to resume. hd writes `resume_pc`, `resume_sp` and the trap code into the block. The search of the trap table, the guard check and the backtrace are hd.
-This is the one function that C calls in hd. It needs a second, smaller hook: an hd function with the C convention. Phase C4 brings it, and it is asked for then.
+It gives the number of the trap. An instruction that stops has a row in the program's table, found by binary search. A fault of memory within `low` to `high`, the stack and its guard, is a full stack; any other is out of bounds.
 
 **The stack switch.** `hd_ctx_switch(from, to)` stays assembly: about 35 lines on arm64, 45 on x86-64 and 60 on Windows. A standalone program suspends by stackless coroutines and has none.
 
@@ -115,7 +124,7 @@ This is the one function that C calls in hd. It needs a second, smaller hook: an
 | Files | 2,814 | 1,096 lines and the path walk (879 with tests) built, Windows to come |
 | Processes, sockets, event loop | 4,532 | about 3,500 lines of hd (estimate) |
 | HTTP client and server | 2,609, with `ureq`, `hyper` and `tokio` | 720 lines of hd built, about 1,100 to come (estimate); about 2,050 of C built for three systems, where the brief had 150 to 250 |
-| Traps and OS layer of the engine | 1,635 | about 150 lines of C, 600 of hd (estimate) |
+| Traps, stacks and OS layer of the engine | 608 lines net, of 3,565 in all | 205 lines of C, `on_trap`, 235 bytes in each native program |
 | One C call | a host request: 33 ns | 3 ns (a wait that returns at once) |
 | Program start | | address lookup, about 5 µs in all |
 | Wasm output and web compiler | | none: programs for Wasm do not change; the web compiler gains only the signature check |
@@ -144,12 +153,13 @@ Removing HTTP and TLS alone leaves 2.24 MB. Under 500 KB also needs Rust's stand
 
 ### Signals
 
-- **Nothing on the handler's path may allocate, lock, count a reference or suspend.** `on_trap` reads tables and integers by address only. A stage test of its `low` must find no allocation and no release in it.
-- **The stack may be the fault.** The handler runs on an alternate stack of at least 64 KiB, as now. `on_trap` must have no stack check of its own.
-- **A fault inside `on_trap`** would enter it again without end, since today's handler sets `SA_NODEFER`. The shim keeps one flag for the thread and lets the second fault kill the process.
-- **A fault outside hd code** belongs to another handler. `on_trap` returns 0 if `sp` is outside the running program's stack, and the shim calls the handler that was there before.
-- **Division by zero and overflow** raise the same `SIGFPE` on x86-64. Today's handler decodes the instruction and reads its operand's register. With only `pc`, hd could not tell them apart, hence question 6.
-- **Windows** has no signal stack. The vectored handler runs on the faulting stack, which needs the guard room that the engine reserves today.
+- **hd in a handler** could not allocate, lock, count a reference or suspend, and the compiler would have to prove it. So the handler is C alone, and hd runs after it.
+- **The program stopped anywhere**, in its allocator too. So `on_trap` still allocates nothing, calls no host and reads no binding that changes.
+- **The stack may be the fault.** The handler has an alternate stack, and `on_trap` has 16 KiB of its own.
+- **A fault outside hd code** belongs to another handler. The shim passes it on if the stack pointer is not on a running program's stack.
+- **Division by zero and overflow** raise the same `SIGFPE` on x86-64. hd tests each divisor itself, so only C can raise it.
+- **Windows** has no signal stack. The vectored handler runs on the faulting stack, in the guard room that the engine reserves.
+- **Modules on a linear memory** come from no hd compiler. A small decoder in Rust stays for them.
 
 ### TLS
 
@@ -160,7 +170,7 @@ Removing HTTP and TLS alone leaves 2.24 MB. Under 500 KB also needs Rust's stand
 | a handshake that never ends | `connect` in one call would block the thread and the other tasks | `connect` sends nothing; a write of no bytes steps the handshake, and hd's timer ends it |
 | an expired or wrong certificate | a null pointer cannot say why, but std reports the reason | the first read or write gives its code |
 | no ALPN match | the client must see what was chosen | the handshake gives the place of the chosen protocol |
-| a client certificate and extra roots | std has both: `tls(roots=…, identity=…)` | roots are an argument; the certificate is being added |
+| a client certificate and extra roots | std has both: `tls(roots=…, identity=…)` | both are arguments |
 | the peer closes TCP without `close_notify` | a truncated body looks complete | its own code, not 0. HTTP accepts it only where a length proves the body whole |
 | macOS | Secure Transport [cannot use TLS 1.3](https://support.apple.com/guide/security/sec100a75d12), and [curl removed it in 8.15](https://github.com/curl/curl/blob/master/docs/DEPRECATE.md). Network.framework owns its connection and takes no socket | accepted by the owner: TLS 1.2 there. Today's rustls has 1.3, so this is a loss that the release notes must name |
 | Windows 10 | Schannel has TLS 1.3 [only from Windows 11](https://learn.microsoft.com/en-us/windows/win32/secauthn/protocols-in-tls-ssl--schannel-ssp-) | TLS 1.2 there, likewise |
@@ -229,7 +239,7 @@ func sigtrampgo(sig uint32, info *siginfo, ctx unsafe.Pointer) {
 	// …
 ```
 
-hd takes the split, and that the whole context is passed, not a few words. `nowritebarrierrec` is checked by Go's compiler through all callees. hd's test of `on_trap` is the same check.
+hd takes the split, and goes one step further. For a fault Go's handler makes the thread go on in `sigpanic`, outside the handler. hd does so for every trap, and needs no check like `nowritebarrierrec`, which Go's compiler follows through all callees.
 
 **Zig, `std.c` and `std.posix`.** Any code may declare C functions. `std.posix` turns `errno` into an error set beside the call ([source](https://github.com/ziglang/zig/blob/0.14.1/lib/std/posix.zig)).
 
@@ -346,7 +356,11 @@ The times without a limit are those of `e84f5af9`:
 | write 64 MB, read it 5 times | 100, 293 | 53, 114 |
 | 50,000 small reads, writes | 27.0, 31.0 | 12.3, 13.6 |
 
-**`lane/hd-http-native-tls`** (`2d8ce177`) has the five TLS functions of phase C3, over OpenSSL 1.1.1 to 4, Schannel and Secure Transport. Its author's 11 tests against rustls pass on Linux x86-64. On Windows 10 of 11 pass, under Wine only. The macOS part was never built with Apple's SDK or run. Nothing uses them yet.
+**`lane/hd-proc-net-reactor`** (`69c78647`) has sockets, limited grants of `Net`, sleeping and child processes in hd for native programs.
+
+**`lane/hd-http-native-tls`** (`bb6a9ffa`) has the five TLS functions of phase C3, over OpenSSL 1.1.1 to 4, Schannel and Secure Transport. Its author's 12 tests against rustls pass on Linux x86-64. On Windows 11 of 12 pass, under Wine only. The macOS part was never built with Apple's SDK or run. Nothing uses them yet.
+
+**`lane/hd-trap-shim`** (`897e1928`) has phase C4. One C file of 205 lines takes the place of three handlers in Rust, and one stack switch that of five assembly routines. `os`, `arch`, `switch` and `trap` have 2,957 lines of Rust left, as mapping, futexes and the unwinder must work without hd code. A trap takes 9.8 µs, as before. Its author ran the engine's tests on Linux x86-64, on arm64 under QEMU and on Windows under Wine. macOS was compiled only.
 
 **`lane/std-sandbox-http1`** has the path walk, `lib/std/fs_sandbox_internal.hd`, as plain hd that main's compiler builds. 13 test cases pass in the three profiles. It also has `lib/std/http1_internal.hd`, the HTTP/1.1 parser and encoder: 720 lines and 13 test cases, each message read whole, byte by byte and cut at every place. It takes 0.46 µs for a request of 5 lines (optimized Wasm, Node 26, Linux x86-64). The path walk is in use on `lane/hd-fs-sys`; nothing uses the parser yet.
 
@@ -378,7 +392,7 @@ Each Rust provider is deleted in the commit that replaces it. Each step is one t
 | B | `lane/native-std-sys` | C calls, memory, waits, clocks | built, static musl too; then arm64, macOS, Windows |
 | C1 | `lane/hd-fs-sys` | limited grants and trees are built; then special files, records and replay, Windows | `cap-std` and `hd_host/src/fs` are gone, and the three link-race tests pass |
 | C2 | `lane/hd-proc-net-reactor` | `epoll`, `kqueue`, IOCP; sockets; names; processes | `process`, `net` and `runtime` are gone |
-| C3 | `lane/hd-http-native-tls` | HTTP/1.1 in hd, the TLS shim | `ureq`, `hyper` and `tokio` are gone; smuggling and split-input cases pass |
-| C4 | `lane/hd-trap-shim` | the trap shim, `on_trap`, the C convention for it | every trap case passes on each system |
+| C3 | `lane/hd-http-native-tls` | HTTP/1.1 in hd, the TLS shim (both built, not joined) | `ureq`, `hyper` and `tokio` are gone; smuggling and split-input cases pass |
+| C4 | `lane/hd-trap-shim` | the trap shim, `on_trap`, `hd.trap` | built; then question 10, and every trap case on a real arm64, macOS and Windows |
 
 C1 and C2 need B. C3 needs C2, but its parser needs nothing and is on `lane/std-sandbox-http1`.
