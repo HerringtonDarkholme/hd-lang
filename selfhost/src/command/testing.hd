@@ -368,7 +368,7 @@ fn names(r: &mut Reader) -> List[string]:
 
 ## Parsed `SetRef` metadata for tests.
 pub struct SeenSet:
-    id: u64 = 0
+    pub id: u64 = 0
     pub without: List[string] = []
     pub overlays: List[(string, string)] = []
 
@@ -420,7 +420,6 @@ pub struct SeenCmd:
 fn read_seen_cmd(bytes: List[u8]) -> SeenCmd:
     let mut r = reader(bytes)
     mode := r.u8()
-    _ := r.hash()
     pkg_name := r.str()
     goal_kind := r.u8()
     let mut entry = ""

@@ -586,9 +586,10 @@ tests:
     use pkg.command.denied.Needs
     use pkg.command.machine.FakeLauncher
     use pkg.command.test_jobs.{Planned, Program, Record, Tested as Before}
-    use pkg.command.testing.{put_sections, taken}
+    use pkg.command.testing.{put_sections, read_seen_run, taken}
     use pkg.deps.testing.FakeMachine
     use pkg.diag.record.write_reports
+    use pkg.driver.request.{F_NATIVE_TARGET, F_OPTIMIZED, F_RELEASE_PROFILE}
     use pkg.types.wire.{Reader, Writer, reader, writer}
     use std.console.MemoryConsole
     use std.fs.{MemoryFs, create_dir_all, write_text}
@@ -752,30 +753,16 @@ tests:
                         put_ended(&mut w, 0, .Some((0, 1)), .None, snapshot)
                     w.u8(0)
                 "driver" =>
-                    _ := (r.u8(), r.blob(), r.hash(), r.u32(), r.u8())
-                    let mut root_id: u64 = 0
-                    for i in 0..r.count():
-                        if r.u8() == 0:
-                            id := r.u64()
-                            if i == 0:
-                                root_id = id
-                            _ := (r.u8(), r.u8())
-                            for _ in 0..r.count():
-                                _ := r.str()
-                            for _ in 0..r.count():
-                                _ := (r.str(), r.blob())
-                    let mut cr = reader(r.blob())
-                    _ := (cr.u8(), cr.hash(), cr.hash(), cr.str(), cr.u8())
-                    entry := cr.str()
-                    flags := cr.u32()
-                    _ := cr.u32()
-                    checked := if (flags & (1 << 7)) == 0: 1 else: 0
-                    opt := if (flags & (1 << 26)) != 0: 1 else: 0
-                    nat := if (flags & (1 << 25)) != 0: 1 else: 0
-                    units.push("$root_id $entry $checked $opt $nat")
-                    # A module without a need.
-                    write_reports(&mut w, &[])
+                    _ := (r.u8(), r.blob())
+                    let (sets, cmd) = read_seen_run(&mut r)
+                    root_id := sets.first().map_or(0u64, fn(set): set.id)
+                    checked := if cmd.flags & F_RELEASE_PROFILE == 0: 1 else: 0
+                    opt := if cmd.flags & F_OPTIMIZED != 0: 1 else: 0
+                    nat := if cmd.flags & F_NATIVE_TARGET != 0: 1 else: 0
+                    units.push("$root_id ${cmd.entry} $checked $opt $nat")
+                    # A module without a need, and not an image.
                     w.u8(1)
+                    write_reports(&mut w, &[])
                     w.u8(0)
                     put_sections(&mut w, &[])
                     # Neither its text, C tables, nor an executable's settings.
