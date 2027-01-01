@@ -296,7 +296,9 @@ impl DriverHost:
         let mut r = reader(self.call(&w.bytes))
         [for _ in 0..slices.len() => r.hash()]
 
-    ## Scans `[n: u32, (prefix: prefix_len, len: u32, payload)*]` in place (`OP_BLOB_SCAN`).
+    ## Reads the table of `[n: u32, (prefix: prefix_len, head_len: u32, len: u32)*,
+    ## head*, rest*]` in place, and no more (`OP_BLOB_SCAN`). Each row of the answer
+    ## is `(prefix, head_off: u32, head_len: u32, off: u32, len: u32)`.
     pub fn blob_scan_batch(&self, specs: &List[(u32, u8)]) -> List[u8]:
         if specs.is_empty():
             return []

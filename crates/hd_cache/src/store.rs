@@ -4,6 +4,8 @@
 //! hd program, `selfhost/src/cache/`.
 
 use hd_base::{Hash128, HashMap};
+use std::borrow::Cow;
+use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 /// Entry kinds (§5.2). A kind's discriminant is written into its entries,
@@ -300,7 +302,183 @@ pub struct SectionEntry {
     pub offset: u64,
 }
 
-fn checksum(bytes: &[u8]) -> u64 {
+/// The flag of a section that is packed: its payload is its plain length, where
+/// each of its blocks ends after that, if it has more than one, and the blocks.
+/// A block ([`SectionEntry::blocks`]) is compressed by LZ4; one as long as its
+/// plain bytes is these. Lengths and ends are `u32`.
+const PACKED: u16 = 1;
+
+/// How many plain bytes a block has. A reader of a part of a section unpacks
+/// the blocks that the part is in, and most ask the start, where a section has
+/// its table, so the first ones are shorter.
+const BLOCK: usize = 32 << 10;
+const FIRST: usize = 4 << 10;
+/// The first block of `BLOCK` bytes. Those before it are `FIRST` bytes long
+/// together with what is before them, twice, and so on.
+const FULL: usize = (BLOCK / FIRST).ilog2() as usize + 1;
+
+/// A section shorter than this stays plain.
+#[cfg(feature = "disk")]
+const SHORT: usize = 128;
+
+/// LZ4 gives at most so many bytes for one.
+const MOST: usize = 255;
+
+fn number(bytes: &[u8], at: usize) -> Option<usize> {
+    let bytes = bytes.get(at..)?.first_chunk()?;
+    Some(u32::from_le_bytes(*bytes) as usize)
+}
+
+impl SectionEntry {
+    /// Whether the payload is not the plain bytes.
+    #[must_use]
+    pub const fn is_packed(&self) -> bool {
+        self.flags & PACKED != 0
+    }
+
+    /// How long the plain section of `payload` is, without a look at the rest;
+    /// none when that many bytes cannot come of it.
+    #[must_use]
+    pub fn plain_len(&self, payload: &[u8]) -> Option<usize> {
+        if !self.is_packed() {
+            return Some(payload.len());
+        }
+        let len = number(payload, 0)?;
+        (len / MOST < payload.len()).then_some(len)
+    }
+
+    /// The plain bytes that each block of a packed section `len` long has.
+    pub fn blocks(len: usize) -> impl ExactSizeIterator<Item = Range<usize>> {
+        let start = |n: usize| match n {
+            0 => 0,
+            1..FULL => FIRST << (n - 1),
+            _ => (n - FULL + 1) * BLOCK,
+        };
+        let count = if len == 0 {
+            0
+        } else {
+            Self::block_of(len - 1) + 1
+        };
+        (0..count).map(move |n| start(n)..len.min(start(n + 1)))
+    }
+
+    /// The block that byte `at` of a packed section is in.
+    #[must_use]
+    pub const fn block_of(at: usize) -> usize {
+        if at < BLOCK {
+            (at / FIRST + 1).next_power_of_two().ilog2() as usize
+        } else {
+            FULL - 1 + at / BLOCK
+        }
+    }
+
+    /// Block `n` of the packed section `payload`: its plain bytes if it is as
+    /// long as they are. None for one that is damaged.
+    #[must_use]
+    pub fn block(payload: &[u8], n: usize) -> Option<&[u8]> {
+        let count = Self::blocks(number(payload, 0)?).len();
+        if count < 2 {
+            payload.get(4..)
+        } else {
+            let start = if n == 0 { 0 } else { number(payload, n * 4)? };
+            let end = number(payload, 4 + n * 4)?;
+            payload.get(4 + count * 4..)?.get(start..end)
+        }
+    }
+
+    /// Writes the plain bytes of block `n` of the packed section `payload`,
+    /// whose length is that of `to`. None for one that is damaged.
+    pub fn unpack_block(payload: &[u8], n: usize, to: &mut [u8]) -> Option<()> {
+        let packed = Self::block(payload, n)?;
+        if packed.len() == to.len() {
+            to.copy_from_slice(packed);
+            return Some(());
+        }
+        (unpack(packed, to) == Some(to.len())).then_some(())
+    }
+
+    /// The plain bytes of the section; none for one that is damaged. cost: its
+    /// bytes, if it is packed.
+    #[must_use]
+    pub fn plain<'a>(&self, payload: &'a [u8]) -> Option<Cow<'a, [u8]>> {
+        if !self.is_packed() {
+            return Some(payload.into());
+        }
+        let mut plain = vec![0; self.plain_len(payload)?];
+        for (n, at) in Self::blocks(plain.len()).enumerate() {
+            Self::unpack_block(payload, n, &mut plain[at])?;
+        }
+        Some(plain.into())
+    }
+}
+
+#[cfg(feature = "disk")]
+fn unpack(packed: &[u8], plain: &mut [u8]) -> Option<usize> {
+    lz4_flex::block::decompress_into(packed, plain).ok()
+}
+
+/// A store that only memory has takes no packed section.
+#[cfg(not(feature = "disk"))]
+fn unpack(_: &[u8], _: &mut [u8]) -> Option<usize> {
+    None
+}
+
+/// Puts the payload of section `n` at the end of `out`, and gives its flags.
+#[cfg(feature = "disk")]
+fn put_payload(out: &mut Vec<u8>, bytes: &[u8], kind: EntryKind, n: usize) -> u16 {
+    use lz4_flex::block::{compress_into, get_maximum_output_size};
+    let at = out.len();
+    if packs(kind, n) && bytes.len() >= SHORT {
+        let number = |n: usize| u32::try_from(n).expect("section").to_le_bytes();
+        out.extend_from_slice(&number(bytes.len()));
+        let blocks = SectionEntry::blocks(bytes.len());
+        let count = blocks.len();
+        let ends = if count < 2 { 0 } else { count * 4 };
+        let first = at + 4 + ends;
+        out.resize(first, 0);
+        for (n, block) in blocks.map(|at| &bytes[at]).enumerate() {
+            let start = out.len();
+            out.resize(start + get_maximum_output_size(block.len()), 0);
+            let len = compress_into(block, &mut out[start..]).expect("it has room");
+            out.truncate(start + len);
+            // One that hardly gets shorter is not worth what a reader pays.
+            if len * 3 >= block.len() * 2 {
+                out.truncate(start);
+                out.extend_from_slice(block);
+            }
+            if ends > 0 {
+                let end = number(out.len() - first);
+                out[at + 4 + n * 4..][..4].copy_from_slice(&end);
+            }
+        }
+        if out.len() - at < bytes.len() {
+            return PACKED;
+        }
+        out.truncate(at);
+    }
+    out.extend_from_slice(bytes);
+    0
+}
+
+#[cfg(not(feature = "disk"))]
+fn put_payload(out: &mut Vec<u8>, bytes: &[u8], _: EntryKind, _: usize) -> u16 {
+    out.extend_from_slice(bytes);
+    0
+}
+
+/// Whether section `n` of an entry of `kind` may be packed: the functions of a
+/// module as the check leaves them, which are the most of the cache and of
+/// which an edit reads few. What it reads of the whole program stays plain, as
+/// the items of each module (section 2 of `check`) and what the back end was
+/// told of each function (`owned`): packed too, those take an edit 5 ms more
+/// of 100. The units of a link are short and many, so that packing them takes
+/// a clean build 1% longer for 2% of the cache.
+#[cfg(feature = "disk")]
+const fn packs(kind: EntryKind, n: usize) -> bool {
+    matches!(kind, EntryKind::Check) && n != 2
+}
+
+pub(crate) fn checksum(bytes: &[u8]) -> u64 {
     let h = hd_base::hash128(bytes).0;
     u64::try_from(h & u128::from(u64::MAX)).expect("low half")
 }
@@ -309,7 +487,15 @@ fn checksum(bytes: &[u8]) -> u64 {
 /// a reader allocate. The disk store leaves a larger entry out.
 pub const MAX_ENTRY: usize = 64 * 1024 * 1024;
 
-/// Frames sections into one entry: header, section table, payloads.
+/// Frames sections into one entry: header, section table, payloads. The
+/// functions of a module are packed by LZ4, block by block, where that makes
+/// them a third shorter and the entries may go to a disk. A reader
+/// unpacks only the blocks that it looks at ([`SectionEntry::block`]).
+/// `RocksDB` and Turbopack keep their blocks so. zstd would make them a
+/// third shorter still, and takes three times as long to write and eight to
+/// read.
+///
+/// cost: a pass over the bytes, and one over what it makes of them.
 #[must_use]
 pub fn encode_entry(
     kind: EntryKind,
@@ -319,9 +505,9 @@ pub fn encode_entry(
     flags: u32,
     sections: &[(u16, u32, &[u8])],
 ) -> Vec<u8> {
-    // Cost: each section's bytes are copied once, into the entry (#2630):
-    // the table and payload are written in place, sized up front, and the
-    // header's length and checksum are filled in after the body.
+    // The table and the payloads are written in place, sized up front, and the
+    // table and the header's length and checksum are filled in after them
+    // (#2630).
     let table_len = sections.len() * SECTION_LEN;
     let payload_len: usize = sections.iter().map(|s| 4 + s.2.len()).sum();
     let mut out = Vec::with_capacity(HEADER_LEN + table_len + payload_len);
@@ -339,17 +525,18 @@ pub fn encode_entry(
     );
     out.extend_from_slice(&flags.to_le_bytes());
     debug_assert_eq!(out.len(), HEADER_LEN);
-    let mut offset = HEADER_LEN + table_len;
-    for &(skind, rows, bytes) in sections {
-        out.extend_from_slice(&skind.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&rows.to_le_bytes());
-        out.extend_from_slice(&(offset as u64).to_le_bytes());
-        offset += 4 + bytes.len();
-    }
-    for &(_, _, bytes) in sections {
-        out.extend_from_slice(&u32::try_from(bytes.len()).expect("section").to_le_bytes());
-        out.extend_from_slice(bytes);
+    out.resize(HEADER_LEN + table_len, 0);
+    for (i, &(skind, rows, bytes)) in sections.iter().enumerate() {
+        let offset = out.len();
+        out.extend_from_slice(&[0; 4]);
+        let flags = put_payload(&mut out, bytes, kind, i);
+        let len = u32::try_from(out.len() - offset - 4).expect("section");
+        out[offset..offset + 4].copy_from_slice(&len.to_le_bytes());
+        let row = &mut out[HEADER_LEN + i * SECTION_LEN..][..SECTION_LEN];
+        row[..2].copy_from_slice(&skind.to_le_bytes());
+        row[2..4].copy_from_slice(&flags.to_le_bytes());
+        row[4..8].copy_from_slice(&rows.to_le_bytes());
+        row[8..].copy_from_slice(&(offset as u64).to_le_bytes());
     }
     let body = &out[HEADER_LEN..];
     let (len, sum) = (body.len() as u64, checksum(body));
@@ -418,7 +605,8 @@ pub fn entry_toolchain(bytes: &[u8]) -> Option<Hash128> {
     decode_header(bytes).ok().map(|header| header.toolchain)
 }
 
-/// Splits an entry, which its store gave whole ([`CacheStore`]).
+/// Splits an entry, which its store gave whole ([`CacheStore`]). The payload of
+/// a section may be packed ([`SectionEntry::plain`]).
 /// cost: one step for each section; it reads no payload.
 pub fn decode_entry(bytes: &[u8]) -> Result<(EntryHeader, Sections<'_>), EntryError> {
     let h = decode_header(bytes)?;
@@ -446,7 +634,10 @@ pub fn decode_entry(bytes: &[u8]) -> Result<(EntryHeader, Sections<'_>), EntryEr
 
 #[cfg(test)]
 mod tests {
-    use super::{CacheStore, EntryKind, MemoryStore, Recent, decode_entry, encode_entry, is_whole};
+    use super::{
+        CacheStore, EntryKind, MemoryStore, Recent, SectionEntry, decode_entry, encode_entry,
+        is_whole,
+    };
     use hd_base::Hash128;
 
     #[test]
@@ -472,6 +663,50 @@ mod tests {
         }
         assert!(!is_whole(&e[..e.len() - 1]) && !is_whole(&e[..9]) && !is_whole(b""));
         assert!(decode_entry(&e[..e.len() - 1]).is_err());
+    }
+
+    /// A section reads back whether it was packed or not, whole and by the
+    /// block, and a length that its bytes cannot fill is refused before any room
+    /// is made.
+    #[cfg(feature = "disk")]
+    #[test]
+    fn a_section_is_packed_where_that_is_shorter() {
+        let noise: Vec<u8> = (0..6_000u64)
+            .flat_map(|n| hd_base::hash128(&n.to_le_bytes()).0.to_le_bytes())
+            .collect();
+        let long = [&noise[..50_000], &vec![5; 50_000]].concat();
+        let bodies = [&[][..], &[5; 100], &noise, &[5; 10_000], &long];
+        let sections = bodies.map(|body| (1, 2, body));
+        let (key, tc) = (Hash128(9), Hash128(3));
+        let entry = encode_entry(EntryKind::Check, 1, key, tc, 7, &sections);
+        assert!(is_whole(&entry) && entry.len() < noise.len() + 51_000);
+        let (_, read) = decode_entry(&entry).expect("decodes");
+        for ((row, payload), body) in read.iter().zip(bodies) {
+            assert_eq!(row.plain_len(payload), Some(body.len()));
+            assert_eq!(row.plain(payload).as_deref(), Some(body));
+        }
+        let packed = |read: &[(SectionEntry, &[u8])]| -> Vec<bool> {
+            read.iter().map(|section| section.0.is_packed()).collect()
+        };
+        assert_eq!(packed(&read), [false, false, false, true, true]);
+        for (n, at) in SectionEntry::blocks(long.len()).enumerate() {
+            let mut block = vec![0; at.len()];
+            SectionEntry::unpack_block(read[4].1, n, &mut block).expect("a block");
+            assert_eq!(block, long[at]);
+        }
+        for (row, payload) in [read[3], read[4]] {
+            for len in [9_000u32, 20_000, 99_999, u32::MAX] {
+                let mut bad = payload.to_vec();
+                bad[..4].copy_from_slice(&len.to_le_bytes());
+                assert!(row.plain(&bad).is_none(), "{len}");
+            }
+            assert!(row.plain(&payload[..3]).is_none());
+            assert!(row.plain(&payload[..payload.len() - 1]).is_none());
+        }
+        // What every edit reads of the whole program stays plain.
+        let module = encode_entry(EntryKind::Check, 1, key, tc, 7, &[sections[3]; 4]);
+        let (_, read) = decode_entry(&module).expect("decodes");
+        assert_eq!(packed(&read), [true, true, false, true]);
     }
 
     #[test]

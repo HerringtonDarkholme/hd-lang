@@ -31,7 +31,7 @@ says.
 | `graph` | empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | a set's last `UnitIface` or `HeaderCheck` | `UnitGraph` |
 | `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per directory of packages, what each file holds; per job of a command, its answer (§5.5), but for a program, which is a `link` entry; per job about a build's modules, its answer and the hash of each read (`hd_driver::modules`) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
 | `link` | the program's Wasm, keyed by `prog_key`; the module that a build writes or a test runs, made from it, under the run key of §5.5; the REPL prelude with its session exports | `Link`; `hd build`, `hd run`, `hd test` | D2, the REPL; the same commands |
-| `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A std generic instance whose arguments name only std declarations (every nested type, closure capture, trait binding and row) is keyed as a std body plus its canonical arguments, so programs share it, as rustc shares upstream monomorphizations. A dev build's package body and any other generic instance add the root package's key and settings; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, and the non-std declarations the body, those bodies and the owned form name, with the instance's type arguments, each by its deep hash (`selfhost/src/program/declared.hd`), checked on load, so an added function no body names keeps every entry. A body the compiler writes in a dev build (`selfhost/src/program/stored.hd`) is keyed by the body as written, its canonical type arguments and the same settings, and lists the same reads. A release component's and inlined body's entry records the same declarations as `Decl` reads. An entry of a whole body also holds what collection's scans of it, one per sub-body, asked for (`docs/compiler/back-half.md` §13.2), and a dev build's what the walk of the program reads of it | `Collect`, after the passes on a miss | `Collect`, before running them |
+| `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A std generic instance whose arguments name only std declarations (every nested type, closure capture, trait binding and row) is keyed as a std body plus its canonical arguments, so programs share it, as rustc shares upstream monomorphizations. A dev build's package body and any other generic instance add the root package's key and settings; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, and the non-std declarations the body, those bodies and the owned form name, with the instance's type arguments, each by its deep hash (`selfhost/src/program/declared.hd`), checked on load, so an added function no body names keeps every entry. A body the compiler writes in a dev build (`selfhost/src/program/stored.hd`) is keyed by the body as written, its canonical type arguments and the same settings, and lists the same reads. A release component's and inlined body's entry records the same declarations as `Decl` reads. An entry of a whole body also holds what collection's scans of it, one per sub-body, asked for (`docs/compiler/back-half.md` §13.2), and a dev build's what the walk of the program reads of it, with what the back end was told of the body apart from its code, so a build reads the code of the bodies that it links again | `Collect`, after the passes on a miss | `Collect`, before running them |
 | `decls` | the deep hash of each declaration of a program, by its path hash (`selfhost/src/program/declared.hd`), which `owned` and `unit` entries hold. Keyed by the bytes of its modules' items, so an edit in a body keeps it | the first ownership walk of a build | the same |
 | `effects` | in a release build, what a call of one instance does as the inliner reads it, the digest of what each callee does, and what was read of the program (`selfhost/src/program/effects.hd`). Keyed as the instance's owned form is, so an edit that leaves what a body does leaves its callers' entries | the search that finds a summary, when it ends | the same |
 | `unit` | one instance's emitted unit in a dev link, before the link's finish (`docs/compiler/wasm.md` §23.41), in sections: each other instance its emission read with that instance's content hash then, checked on load; the type tables of its types; the unit. Keyed by the run (toolchain, pipeline, profile and settings), the link's program-wide facts, the instance key and the instance's content, which holds the deep hash of each non-std declaration its body, type arguments, call targets and loan rows name (`selfhost/src/program/declared.hd`), so an added function no unit reaches keeps every key | `Link`, after emitting a unit | `Link`, before emitting it |
@@ -426,6 +426,30 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   that dies first leaves the pack to the collection. Cost: one lease, one
   rename and one commit per large entry, one page read per `depfiles` row
   written, and one `stat` and unlink per entry replaced.
+- **A program is kept in parts.** Each build stores the program that it wrote
+  and the state that the next one patches, and an edit changes little of
+  either. So a `link` or `linked` entry of 4 KiB or more is cut where its
+  bytes say so, every 12 KiB on average and 32 KiB at most
+  (`crates/hd_cache/src/parts.rs`). Each part is a `link` entry whose key is
+  made from its bytes and the name of the command's run record, so a command
+  keeps equal parts once and lets go of none that another command needs. The entry itself keeps
+  its header, its length and sum, and the keys of its parts. A lost or damaged
+  part makes the whole a miss, and the next build puts it again. Five edits of
+  one number in the arena program added 7.3 MB and add 0.6 MB. restic and Borg
+  cut files by content too. Cost: one pass over a program's bytes as it is
+  put, one index lookup per part, and, as it is read, one hash of the whole and
+  one file read for each run of parts that lie side by side.
+- **The functions of a module are compressed.** All sections of a `check`
+  entry but its items are packed with LZ4 as they are put, in blocks of 32 KiB,
+  the first of 4, 4, 8 and 16 KiB, so a reader of one body unpacks the blocks
+  that it lies in and no more. A block stays plain unless that saves a third,
+  and so does a section that gets no shorter. This halves the kind that takes
+  most room. What every edit reads of the whole program stays plain: packing
+  the items and the `owned` entries too takes another 8 MB of 42 away and
+  makes an edit 5 ms of 100 slower. The short entries of `unit` would save 2%
+  for 1% of a clean build. RocksDB and Turbopack compress by the block for the
+  same reason. Cost: about 15 ms of processor time in a clean build of the
+  arena program, over all threads.
 - **One pack per crowded run.** Beside other runs a store publishes each
   claimed entry as it is put, so packs per batch would leave a pack per
   entry. Instead a

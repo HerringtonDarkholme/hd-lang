@@ -12,19 +12,21 @@ use hd_base::{Hash128, StableHasher};
 mod loose;
 #[cfg(feature = "disk")]
 pub mod packed;
+#[cfg(feature = "disk")]
+mod parts;
 pub mod store;
 #[cfg(feature = "disk")]
 pub use loose::{LockFile, LooseStore};
 pub use store::{
-    CacheStore, EntryKind, MAX_ENTRY, MemoryStore, Recent, RecentRun, decode_entry, encode_entry,
-    entry_toolchain, is_whole,
+    CacheStore, EntryKind, MAX_ENTRY, MemoryStore, Recent, RecentRun, SectionEntry, decode_entry,
+    encode_entry, entry_toolchain, is_whole,
 };
 
 /// The entry layout version (`docs/compiler/data-structures.md` §3.20): part of every
 /// toolchain key, so a layout change misses instead of misreading. It is the
 /// number in `selfhost/src/cache/keys.hd`, which a published crate does not have
 /// (`the_layout_has_one_number`).
-pub const LAYOUT_VERSION: u16 = 88;
+pub const LAYOUT_VERSION: u16 = 89;
 
 /// `toolchain_key`: the compiler, the target, the entry layout, the hash
 /// function and any option that changes what a stage writes.

@@ -24,6 +24,7 @@
 ##   and `cache_get(KIND_OWNED)` uses zero-copy `OP_BLOB_SPLIT` so dev `summary`
 ##   and release `scans` bytes never cross the Wasm boundary.
 use std.collections.Set
+use std.mem.replace
 use std.ops.FnMut
 
 use pkg.driver.host.{DriverHost, Peeked}
@@ -85,7 +86,6 @@ use pkg.tir.wire.{
     NAMES_DEEP,
     read_index_deep_roots,
     read_index_paths,
-    tir_hash as wire_tir_hash,
 }
 use pkg.types.bytes_out.byte_slice
 use pkg.types.intern.NONE
@@ -159,6 +159,45 @@ fn body_outline_span(bytes: &List[u8], start: usize, len: usize) -> (u8, u32)?:
 # Reads `(kind, inst_len)` from a wire body's header without decoding columns.
 pub fn body_outline(bytes: &List[u8]) -> (u8, u32)?:
     body_outline_span(bytes, 0, bytes.len())
+
+# What a build asks of a stored body that it does not compile, which its
+# `owned` entry has beside it: an edit asks that of each body of the program,
+# and reads the bytes of few.
+struct BodyGist:
+    kind: u8
+    inst_len: u32
+    tir_hash: Hash128
+    # The deep types that it names, `.None` when its index does not read.
+    deep_roots: List[Hash128]? = .None
+
+fn write_gist(gist: &BodyGist, deep_roots: List[Hash128]?, w: &mut Writer) -> void:
+    w.u8(gist.kind)
+    w.u32(gist.inst_len)
+    w.hash(gist.tir_hash)
+    match deep_roots:
+        .Some(roots) =>
+            w.u8(1)
+            w.len(roots.len())
+            for root in &roots:
+                w.hash(*root)
+        .None => w.u8(0)
+
+# The gists of `count` bodies, and none at all when `bytes` are not these.
+fn read_gists(bytes: List[u8], count: usize) -> List[BodyGist]:
+    let mut r = reader(bytes)
+    let mut gists: List[BodyGist] = List::with_capacity(count)
+    for _ in 0..count:
+        kind := r.u8()
+        inst_len := r.u32()
+        tir_hash := r.hash()
+        let deep_roots: List[Hash128]? = if r.u8() == 0:
+            .None
+        else:
+            .Some([for _ in 0..r.count() => r.hash()])
+        if !r.ok() || kind >= NUM_BODY_KINDS:
+            return []
+        gists.push(BodyGist { kind, inst_len, tir_hash, deep_roots })
+    if r.at_end(): gists else: []
 
 ## Per-module facts extracted lazily once per module from its `check` flow
 ## section (`selfhost/src/check/kept.hd`), then published per `def_hash` into
@@ -733,16 +772,21 @@ impl ProgramTable:
 struct BodyLoc:
     mod_idx: u32
     blob_id: u32
+    # Its bytes up to its index, and its index (`selfhost/src/check/kept.hd`).
     off: u32
     len: u32
+    index_off: u32
+    index_len: u32
     # `NONE` for normal bodies (`wire: Some(...)`); index into `init_steps` for split steps (`wire: None`).
     step_idx: u32
     # bit 0: is_std, bit 1: is_fetched
     mod_flags: u8
     flow_blob: u32
+    # The hash of what it holds but its syntax nodes (`pkg.tir.wire.tir_hash`).
+    tir_hash: Hash128
 
 fn encode_body_loc_blob(loc: &BodyLoc, w: &mut Writer) -> void:
-    w.u32(25)
+    w.u32(49)
     w.u32(loc.mod_idx)
     w.u32(loc.blob_id)
     w.u32(loc.off)
@@ -750,9 +794,12 @@ fn encode_body_loc_blob(loc: &BodyLoc, w: &mut Writer) -> void:
     w.u32(loc.step_idx)
     w.u8(loc.mod_flags)
     w.u32(loc.flow_blob)
+    w.u32(loc.index_off)
+    w.u32(loc.index_len)
+    w.hash(loc.tir_hash)
 
 fn decode_body_loc(bytes: &List[u8]) -> BodyLoc?:
-    if bytes.len() != 25:
+    if bytes.len() != 49:
         return .None
     .Some(
         BodyLoc {
@@ -763,6 +810,9 @@ fn decode_body_loc(bytes: &List[u8]) -> BodyLoc?:
             step_idx: u32_at(bytes, 16),
             mod_flags: bytes[20],
             flow_blob: u32_at(bytes, 21),
+            index_off: u32_at(bytes, 25),
+            index_len: u32_at(bytes, 29),
+            tir_hash: Hash128 { lo: u64_at(bytes, 33), hi: u64_at(bytes, 41) },
         },
     )
 
@@ -902,7 +952,6 @@ pub struct BackHost:
     mod_body_cache: Map[Hash128, BodyLoc?] = {}
     const_digests: Map[u32, Hash128] = {}
     def_facts_cache: Map[Hash128, DefFacts] = {}
-    tir_hashes: Map[Hash128, Hash128] = {}
     body_decls: Map[Hash128, Hash128?] = {}
     decl_cache: Map[Hash128, Hash128?] = {}
     entry_roots: (*Set[Hash128])? = .None
@@ -1050,7 +1099,7 @@ impl BackHost:
         for (m_idx, info) in p.modules.iter().enumerate():
             if info.has_check && !info.first_use && info.bodies_blob != 0:
                 scan_mods.push(u32(m_idx))
-                specs.push((info.bodies_blob, 17u8))
+                specs.push((info.bodies_blob, 33u8))
         let mut map: Map[Hash128, BodyLoc] = {}
         if !specs.is_empty():
             raw := self.host.blob_scan_batch(&specs)
@@ -1064,6 +1113,9 @@ impl BackHost:
                 for _ in 0..r.count():
                     item := r.hash()
                     of := r.u8()
+                    tir_hash := r.hash()
+                    index_off := r.u32()
+                    index_len := r.u32()
                     off := r.u32()
                     blen := r.u32()
                     if runs_in(of, p.release_profile):
@@ -1072,6 +1124,9 @@ impl BackHost:
                             blob_id: info.bodies_blob,
                             off,
                             len: blen,
+                            index_off,
+                            index_len,
+                            tir_hash,
                             step_idx: NONE,
                             mod_flags,
                             flow_blob: info.flow_blob,
@@ -1084,15 +1139,7 @@ impl BackHost:
         for (s_idx, step) in p.init_steps.iter().enumerate():
             match map.get(&step.init_hash):
                 .Some(whole) if whole.step_idx == NONE =>
-                    map[step.run_hash] = BodyLoc {
-                        mod_idx: whole.mod_idx,
-                        blob_id: whole.blob_id,
-                        off: whole.off,
-                        len: whole.len,
-                        step_idx: u32(s_idx),
-                        mod_flags: whole.mod_flags,
-                        flow_blob: whole.flow_blob,
-                    }
+                    map[step.run_hash] = BodyLoc { ...whole.clone(), step_idx: u32(s_idx) }
                 _ => pass
         if !map.is_empty():
             let mut pw = writer()
@@ -1128,7 +1175,7 @@ impl BackHost:
                 self.host.claim_finish(NS_MOD_BODIES, mod_idx, &[1u8])
                 _ := self.mod_bodies_ready.insert(mod_idx)
                 return
-            raw := self.host.blob_scan_batch(&[(bodies_blob, 17u8)])
+            raw := self.host.blob_scan_batch(&[(bodies_blob, 33u8)])
             let mut r = reader(raw)
             if r.at_end() || r.u8() == 0:
                 self.host.abort("Collect", "a module's check entry did not decode")
@@ -1138,6 +1185,9 @@ impl BackHost:
                 for _ in 0..r.count():
                     item := r.hash()
                     of := r.u8()
+                    tir_hash := r.hash()
+                    index_off := r.u32()
+                    index_len := r.u32()
                     off := r.u32()
                     blen := r.u32()
                     if runs_in(of, m.release_profile):
@@ -1146,6 +1196,9 @@ impl BackHost:
                             blob_id: bodies_blob,
                             off,
                             len: blen,
+                            index_off,
+                            index_len,
+                            tir_hash,
                             step_idx: NONE,
                             mod_flags,
                             flow_blob,
@@ -1235,6 +1288,15 @@ impl BackHost:
                     _ => pass
             out.push(self.global_body_cache.get(&def_h).and_then(fn(x): x.clone()))
         out
+
+    # The bytes of a body as its stage wrote them.
+    fn bytes_of(&self, loc: &BodyLoc) -> List[u8]:
+        self.host.blob_read_slices(
+            &[
+                (loc.blob_id, usize(loc.off), usize(loc.len)),
+                (loc.blob_id, usize(loc.index_off), usize(loc.index_len)),
+            ],
+        )
 
     fn body_entry(&mut self, def_hash: Hash128, mod_hash: Hash128) -> BodyLoc?:
         res := self.resolve_body_entries(&[(def_hash, mod_hash)])
@@ -1349,39 +1411,6 @@ impl BackHost:
         match self.entry_roots:
             .Some(set) => set.contains(&def_hash)
             .None => false
-
-    # Computes `tir_hash` for uncached `locs` in two batched RPCs (4-byte header
-    # slice read + in-place `OP_BLOB_HASH`) with zero body instruction copy.
-    fn batch_tir_hashes(&mut self, items: &List[(Hash128, BodyLoc)]) -> void:
-        let mut missing: List[(Hash128, BodyLoc)] = []
-        let mut seen: Set[Hash128] = Set::new()
-        for (h, loc) in items:
-            if loc.step_idx == NONE && !self.tir_hashes.contains_key(&h) && seen.insert(h):
-                missing.push((h, loc.clone()))
-        if missing.is_empty():
-            return
-        let mut cov_slices: List[(u32, usize, usize)] = List::with_capacity(missing.len())
-        for (_, loc) in &missing:
-            if usize(loc.len) >= 4:
-                cov_slices.push((loc.blob_id, usize(loc.off), 4))
-        cov_raw := self.host.blob_read_slices(&cov_slices)
-        let mut cpos: usize = 0
-        let mut hash_slices: List[(u32, usize, usize)] = List::with_capacity(missing.len())
-        for (_, loc) in &missing:
-            blen := usize(loc.len)
-            boff := usize(loc.off)
-            if blen >= 4 && cpos + 4 <= cov_raw.len():
-                covered := usize(u32_at(&cov_raw, cpos))
-                cpos += 4
-                if BODY_HEADER + covered <= blen:
-                    hash_slices.push((loc.blob_id, boff + BODY_HEADER, covered))
-                else:
-                    hash_slices.push((loc.blob_id, boff, blen))
-            else:
-                hash_slices.push((loc.blob_id, boff, blen))
-        hashes := self.host.blob_hash_batch(&hash_slices)
-        for ((id, _), th) in missing.into_iter().zip(hashes):
-            self.tir_hashes[id] = th
 
     fn count_decoded(&mut self, def_hash: Hash128, mod_idx: u32) -> void:
         if self.decoded_bodies.insert(def_hash):
@@ -1722,7 +1751,7 @@ impl BackHost:
         rel_scans_blob: bool,
     ) -> List[u8]:
         split_told := dev_summary_blob || rel_scans_blob
-        inline_mask := if split_told: u16(0x0002) else: u16(0x0003)
+        inline_mask := if split_told: u16(0x0006) else: u16(0x0007)
         raw := self.host.cache_get_masked(
             KIND_OWNED,
             keys,
@@ -1731,18 +1760,20 @@ impl BackHost:
             count=counted_par,
         )
         let mut cr = reader(raw)
-        # Parsed raw entries: `.Some((told_inline, told_id, told_len, reads, body_id_lens))` or `.None`.
+        # Parsed raw entries: `.Some((told_inline, told_id, told_len, reads, body_ids, gists))`,
+        # where the gists are empty for an entry that is none, or `.None`.
         let mut entries: List[
-            (List[u8], u32, usize, List[u8], List[(u32, usize)])?,
+            (List[u8], u32, usize, List[u8], List[u32], List[BodyGist])?,
         ] = List::with_capacity(keys.len())
-        let mut all_bodies: List[(u32, usize)] = []
+        # The deep types that each body of `entries` names, in order.
+        let mut all_roots: List[List[Hash128]?] = []
         let mut to_free: List[u32] = []
         for _ in keys:
             if cr.at_end() || cr.u8() == 0:
                 entries.push(.None)
                 continue
             sc := cr.count()
-            if sc < 2:
+            if sc < 3:
                 for i in 0..sc:
                     if i < 16 && ((inline_mask >> u16(i)) & 1) != 0:
                         cr.skip_blob()
@@ -1760,106 +1791,17 @@ impl BackHost:
             else:
                 (cr.blob(), 0u32, 0usize)
             reads := cr.blob()
-            let mut bodies: List[(u32, usize)] = List::with_capacity(sc - 2)
-            for _ in 2..sc:
-                bid := cr.u32()
-                blen := usize(cr.u32())
-                bodies.push((bid, blen))
-                all_bodies.push((bid, blen))
-            entries.push(.Some((told_inline, told_id, told_len, reads, bodies)))
+            let mut gists = read_gists(cr.blob(), sc - 3)
+            let mut bodies: List[u32] = List::with_capacity(sc - 3)
+            for _ in 3..sc:
+                bodies.push(cr.u32())
+                _ := cr.u32()
+            for gist in &mut gists:
+                all_roots.push(replace(&mut gist.deep_roots, .None))
+            entries.push(.Some((told_inline, told_id, told_len, reads, bodies, gists)))
 
-        # 1. Batch-inspect every hit body across all keys: read only the 16-byte
-        #    header and 20-byte block head (zero `Tables` copy!). Only bodies with
-        #    `NAMES_DEEP` set read their precomputed deep-root trailer.
-        let mut head_slices: List[(u32, usize, usize)] = []
-        for (bid, blen) in &all_bodies:
-            if bid != 0 && blen >= BODY_HEADER:
-                head_slices.push((bid, 0, BODY_HEADER))
-        head_raw := self.host.blob_read_slices(&head_slices)
-        let mut hpos: usize = 0
-        let mut block_slices: List[(u32, usize, usize)] = []
-        let mut hash_slices: List[(u32, usize, usize)] = []
-        let mut valid_head: List[bool] = List::with_capacity(all_bodies.len())
-        let mut index_ranges: List[(u32, usize, usize)] = List::with_capacity(all_bodies.len())
-        let block_head_len: usize = AT_LEN + 4
-        for (bid, blen) in &all_bodies:
-            if bid == 0 || blen < BODY_HEADER || hpos + BODY_HEADER > head_raw.len():
-                valid_head.push(false)
-                index_ranges.push((0, 0, 0))
-                continue
-            cov := usize(u32_at(&head_raw, hpos))
-            bat := usize(u32_at(&head_raw, hpos + 4))
-            iat := usize(u32_at(&head_raw, hpos + 8))
-            ilen := usize(u32_at(&head_raw, hpos + 12))
-            hpos += BODY_HEADER
-            if (
-                bat <= blen
-                && BODY_HEADER + bat + block_head_len <= blen
-                && iat <= blen
-                && BODY_HEADER + iat <= blen
-                && ilen <= blen - (BODY_HEADER + iat)
-                && BODY_HEADER + iat + ilen == blen
-            ):
-                valid_head.push(true)
-                index_ranges.push((bid, BODY_HEADER + iat, ilen))
-                block_slices.push((bid, BODY_HEADER + bat, block_head_len))
-                if BODY_HEADER + cov <= blen:
-                    hash_slices.push((bid, BODY_HEADER, cov))
-                else:
-                    hash_slices.push((bid, 0, blen))
-            else:
-                valid_head.push(false)
-                index_ranges.push((0, 0, 0))
-
-        block_raw := self.host.blob_read_slices(&block_slices)
-        hashes := self.host.blob_hash_batch(&hash_slices)
-        let mut bpos: usize = 0
-        let mut hash_i: usize = 0
-        let mut deep_body_idx: List[usize] = []
-        let mut deep_slices: List[(u32, usize, usize)] = []
-        let mut deep_lens: List[usize] = []
-        let mut body_info: List[(u8, u32, Hash128)?] = List::with_capacity(all_bodies.len())
-        let mut body_deep_ok = List::filled(all_bodies.len(), false)
-        for (i, ok_h) in valid_head.iter().enumerate():
-            if !*ok_h:
-                body_info.push(.None)
-                continue
-            if bpos + block_head_len > block_raw.len():
-                body_info.push(.None)
-                hash_i += 1
-                continue
-            kind := block_raw[bpos + AT_KIND]
-            names_deep := block_raw[bpos + INSTANCE_AT] & NAMES_DEEP != 0
-            inst_len := u32_at(&block_raw, bpos + AT_LEN)
-            bpos += block_head_len
-            th := hashes[hash_i]
-            hash_i += 1
-            if kind < NUM_BODY_KINDS:
-                body_info.push(.Some((kind, inst_len, th)))
-                if names_deep:
-                    let (bid, ioff, ilen) = index_ranges[i]
-                    deep_body_idx.push(i)
-                    deep_slices.push((bid, ioff, ilen))
-                    deep_lens.push(ilen)
-                else:
-                    body_deep_ok[i] = true
-            else:
-                body_info.push(.None)
-
-        if !deep_body_idx.is_empty():
-            deep_raw := self.host.blob_read_slices(&deep_slices)
-            let mut dpos: usize = 0
-            let mut per_body: List[List[Hash128]?] = List::with_capacity(deep_body_idx.len())
-            for ilen in &deep_lens:
-                if dpos + *ilen <= deep_raw.len():
-                    let mut dc = cursor(dpos, dpos + *ilen)
-                    per_body.push(read_index_deep_roots(&deep_raw, &mut dc))
-                    dpos += *ilen
-                else:
-                    per_body.push(.None)
-            deep_oks := self.has_deep_roots_batch(&per_body)
-            for (k, b_idx) in deep_body_idx.iter().enumerate():
-                body_deep_ok[*b_idx] = deep_oks[k]
+        # 1. Which of the bodies still have a row for each deep type they name.
+        deep_oks := self.has_deep_roots_batch(&all_roots)
 
         # 2. Zero-copy split `told` via `OP_BLOB_SPLIT` for dev summary / release scans.
         # dev_parsed[e_idx] = .Some((facts_read_idx?, has_copy, summary_blob_id))
@@ -1877,7 +1819,7 @@ impl BackHost:
             dev_parsed = List::filled(entries.len(), .None)
             for (e_idx, entry) in entries.iter().enumerate():
                 match entry:
-                    .Some((_, tid, tlen, _, _)) =>
+                    .Some((_, tid, tlen, _, _, _)) =>
                         if tid != 0:
                             split_specs.push((tid, 0, tlen, u16(0x0002)))
                             split_eidx.push(e_idx)
@@ -1917,7 +1859,7 @@ impl BackHost:
             rel_parsed = List::filled(entries.len(), .None)
             for (e_idx, entry) in entries.iter().enumerate():
                 match entry:
-                    .Some((_, tid, tlen, _, _)) =>
+                    .Some((_, tid, tlen, _, _, _)) =>
                         if tid == 0:
                             rel_parsed[e_idx] = .Some([])
                         else:
@@ -1981,20 +1923,15 @@ impl BackHost:
         let mut w = writer()
         let mut b_cursor: usize = 0
         for (e_idx, entry) in entries.into_iter().enumerate():
-            let .Some((told_inline, _, _, reads, bodies)) = entry else:
+            let .Some((told_inline, _, _, reads, bodies, gists)) = entry else:
                 w.u8(0)
                 continue
             b_start := b_cursor
-            b_cursor += bodies.len()
-            let mut all_valid = true
-            for k in 0..bodies.len():
-                if body_info[b_start + k].is_none():
-                    all_valid = false
-                    break
-            if !all_valid:
-                for (bid, _) in &bodies:
-                    if bid != 0:
-                        to_free.push(bid)
+            b_cursor += gists.len()
+            if gists.len() != bodies.len():
+                for bid in &bodies:
+                    if *bid != 0:
+                        to_free.push(*bid)
                 if dev_summary_blob:
                     match &dev_parsed[e_idx]:
                         .Some((_, _, sum_id)) if sum_id != 0 => to_free.push(sum_id)
@@ -2010,9 +1947,9 @@ impl BackHost:
                 continue
             if dev_summary_blob:
                 let .Some((f_idx, has_copy, sum_id)) = &dev_parsed[e_idx] else:
-                    for (bid, _) in &bodies:
-                        if bid != 0:
-                            to_free.push(bid)
+                    for bid in &bodies:
+                        if *bid != 0:
+                            to_free.push(*bid)
                     w.u8(0)
                     continue
                 w.u8(1)
@@ -2027,9 +1964,9 @@ impl BackHost:
                 w.blob(&reads)
             else if rel_scans_blob:
                 let .Some(members) = &rel_parsed[e_idx] else:
-                    for (bid, _) in &bodies:
-                        if bid != 0:
-                            to_free.push(bid)
+                    for bid in &bodies:
+                        if *bid != 0:
+                            to_free.push(*bid)
                     w.u8(0)
                     continue
                 let mut compact = writer()
@@ -2052,19 +1989,52 @@ impl BackHost:
                 w.blob(&told_inline)
                 w.blob(&reads)
             w.len(bodies.len())
-            for (k, (bid, _)) in bodies.iter().enumerate():
-                let .Some((bkind, inst_len, th)) = body_info[b_start + k] else:
-                    continue
-                w.u32(bid)
-                w.hash(th)
-                w.u8(bkind)
-                w.u32(inst_len)
-                w.u8(if body_deep_ok[b_start + k]: 1 else: 0)
+            for (k, (bid, gist)) in bodies.iter().zip(&gists).enumerate():
+                w.u32(*bid)
+                w.hash(gist.tir_hash)
+                w.u8(gist.kind)
+                w.u32(gist.inst_len)
+                w.u8(if deep_oks[b_start + k]: 1 else: 0)
         if !to_free.is_empty():
             to_free.sort()
             to_free.dedup()
             self.host.blob_free(&to_free)
         w.bytes
+
+    # The deep types that each of the bodies `ids` names, `.None` for one whose
+    # index does not read.
+    #
+    # cost: three batched reads: each header, each block's head, and the index of
+    # each body that names any.
+    fn deep_roots_of(&self, ids: &List[u32]) -> List[List[Hash128]?]:
+        heads := self.host.blob_read_slices(&[for id in ids => (*id, 0usize, BODY_HEADER)])
+        if heads.len() != ids.len() * BODY_HEADER:
+            return List::filled(ids.len(), .None)
+        at := fn(i: usize, field: usize) -> usize: usize(u32_at(&heads, i * BODY_HEADER + field))
+        marks := self.host.blob_read_slices(
+            &[for (i, id) in ids.iter().enumerate() => (
+                *id,
+                BODY_HEADER + at(i, 4) + INSTANCE_AT,
+                1usize,
+            )],
+        )
+        if marks.len() != ids.len():
+            return List::filled(ids.len(), .None)
+        named := [for i in 0..ids.len() if marks[i] & NAMES_DEEP != 0 => i]
+        index := self.host.blob_read_slices(
+            &[for i in &named => (ids[*i], BODY_HEADER + at(*i, 8), at(*i, 12))],
+        )
+        let mut out: List[List[Hash128]?] = List::filled(ids.len(), .Some([]))
+        let mut start: usize = 0
+        for i in named:
+            end := start + at(i, 12)
+            out[i] = if end <= index.len():
+                let mut c = cursor(start, end)
+                read_index_deep_roots(&index, &mut c)
+            else:
+                .None
+            start = end
+        out
 
     # Reads `cache_put` payload directly from `req` via `Cursor` (zero clone,
     # zero intermediate section buffers).
@@ -2074,25 +2044,48 @@ impl BackHost:
         if count == 0:
             return []
         if kind == KIND_OWNED:
+            # Of each entry its key, where what it told and read are, and its
+            # bodies.
+            let mut put: List[
+                (Hash128, (usize, usize), (usize, usize), List[(u32, BodyGist)]),
+            ] = List::with_capacity(count)
+            let mut ids: List[u32] = []
+            for _ in 0..count:
+                key := c.hash(req)
+                told := c.blob_span(req)
+                reads := c.blob_span(req)
+                let mut bodies: List[(u32, BodyGist)] = []
+                for _ in 0..c.count(req):
+                    bid := c.u32(req)
+                    tir_hash := c.hash(req)
+                    kind := c.u8(req)
+                    inst_len := c.u32(req)
+                    ids.push(bid)
+                    bodies.push((bid, BodyGist { kind, inst_len, tir_hash }))
+                put.push((key, told, reads, bodies))
+            if !c.ok() || !c.at_end():
+                return []
+            let mut roots = self.deep_roots_of(&ids).into_iter()
             let mut batch = writer()
             batch.len(count)
-            for _ in 0..count:
-                batch.hash(c.hash(req))
-                let (t_at, t_len) = c.blob_span(req)
-                let (r_at, r_len) = c.blob_span(req)
-                b_count := c.count(req)
-                batch.len(2 + b_count)
+            for (key, (t_at, t_len), (r_at, r_len), bodies) in put:
+                batch.hash(key)
+                batch.len(3 + bodies.len())
                 batch.u8(0)
                 batch.len(t_len)
                 batch.raw_span(req, t_at, t_at + t_len)
                 batch.u8(0)
                 batch.len(r_len)
                 batch.raw_span(req, r_at, r_at + r_len)
-                for _ in 0..b_count:
+                let mut gists = writer()
+                for (_, gist) in &bodies:
+                    write_gist(gist, roots.next().and_then(fn(x): x), &mut gists)
+                batch.u8(0)
+                batch.take_blob(gists.bytes)
+                for (bid, _) in &bodies:
                     batch.u8(1)
-                    batch.u32(c.u32(req))
-            if c.ok() && c.at_end():
-                self.host.cache_put_batch(KIND_OWNED, PUT_MIXED, &batch.bytes)
+                    batch.u32(bid)
+            self.host.cache_put_batch(KIND_OWNED, PUT_MIXED, &batch.bytes)
             return []
         if kind == KIND_EFFECTS || kind == KIND_COLLECTED || kind == KIND_DECLS:
             let mut batch = writer()
@@ -2135,16 +2128,11 @@ impl BackHost:
         if !need_decls.is_empty():
             self.resolve_decls(&need_decls)
 
-        let mut need_tir: List[(Hash128, BodyLoc)] = []
         let mut need_bdecls: List[Hash128] = []
         let mut bdecls_seen: Set[Hash128] = Set::new()
         let mut need_fact_defs: List[Hash128] = []
         for (kind, id) in &reqs:
-            if kind == R_BODY:
-                match self.global_body_cache.get(&id):
-                    .Some(.Some(loc)) if loc.step_idx == NONE => need_tir.push((id, loc.clone()))
-                    _ => pass
-            else if kind == R_BODY_DECLS:
+            if kind == R_BODY_DECLS:
                 if !self.body_decls.contains_key(&id) && bdecls_seen.insert(id):
                     match self.global_body_cache.get(&id):
                         .Some(.Some(loc)) if loc.step_idx == NONE => need_bdecls.push(id)
@@ -2167,8 +2155,6 @@ impl BackHost:
                         need_fact_defs.push(id)
                     _ => pass
 
-        if !need_tir.is_empty():
-            self.batch_tir_hashes(&need_tir)
         if !need_bdecls.is_empty():
             self.batch_body_decls(&need_bdecls)
         if !need_fact_defs.is_empty():
@@ -2189,8 +2175,8 @@ impl BackHost:
                         w.hash(optional_hash(ret))
                     _ => w.u8(0)
             else if kind == R_BODY:
-                let has = match self.global_body_cache.get(&id):
-                    .Some(.Some(loc)) if loc.step_idx == NONE => self.tir_hashes.get(&id).copied()
+                let has: Hash128? = match self.global_body_cache.get(&id):
+                    .Some(.Some(loc)) if loc.step_idx == NONE => .Some(loc.tir_hash)
                     _ => .None
                 match has:
                     .Some(th) =>
@@ -2251,8 +2237,8 @@ impl BackHost:
         w.bytes
 
     # Computes `body-declarations-v1` digests for uncached `ids` in batches:
-    # checks `NS_BODY_DECLS` first, reads only the tables slice `[8..8+block_at]`
-    # of still-missing bodies in two batched `OP_BLOB_GATHER(PIECE_SLICE)` calls,
+    # checks `NS_BODY_DECLS` first, reads only the index of each still-missing
+    # body in one batched `OP_BLOB_GATHER(PIECE_SLICE)` call,
     # and resolves only the referenced path hashes in ONE `OP_HKV_GET(NS_DECLS)`.
     fn batch_body_decls(&mut self, ids: &List[Hash128]) -> void:
         let mut hr = reader(self.host.hkv_get(NS_BODY_DECLS, ids))
@@ -2272,31 +2258,12 @@ impl BackHost:
                     _ => pass
         if miss.is_empty():
             return
-        # Reads only `(index_at, index_len)` at `[8..16]` and then the precomputed
-        # sorted unique path hashes in `[16+index_at..+index_len]` (zero `Tables`
+        # Reads only the precomputed sorted unique path hashes (zero `Tables`
         # parsing, zero name hashing, zero sorting).
-        let mut head_slices: List[(u32, usize, usize)] = []
-        for (_, loc) in &miss:
-            if usize(loc.len) >= BODY_HEADER:
-                head_slices.push((loc.blob_id, usize(loc.off) + 8, 8))
-        heads := self.host.blob_read_slices(&head_slices)
-        let mut hpos: usize = 0
-        let mut idx_slices: List[(u32, usize, usize)] = []
-        let mut idx_lens: List[usize] = List::with_capacity(miss.len())
-        for (_, loc) in &miss:
-            blen := usize(loc.len)
-            if blen < BODY_HEADER || hpos + 8 > heads.len():
-                idx_lens.push(0)
-            else:
-                iat := usize(u32_at(&heads, hpos))
-                ilen := usize(u32_at(&heads, hpos + 4))
-                hpos += 8
-                if iat <= blen && BODY_HEADER + iat <= blen && ilen <= blen - (BODY_HEADER + iat):
-                    idx_lens.push(ilen)
-                    idx_slices.push((loc.blob_id, usize(loc.off) + BODY_HEADER + iat, ilen))
-                else:
-                    idx_lens.push(0)
-        idx_raw := self.host.blob_read_slices(&idx_slices)
+        idx_lens := [for (_, loc) in &miss => usize(loc.index_len)]
+        idx_raw := self.host.blob_read_slices(
+            &[for (_, loc) in &miss => (loc.blob_id, usize(loc.index_off), usize(loc.index_len))],
+        )
         let mut tpos: usize = 0
         let mut parsed_paths: List[List[Hash128]?] = List::with_capacity(miss.len())
         let mut all_paths: List[Hash128] = []
@@ -2352,13 +2319,6 @@ impl BackHost:
         for _ in 0..n:
             pairs.push((c.hash(req), c.hash(req)))
         locs := self.resolve_body_entries(&pairs)
-        let mut need_tir: List[(Hash128, BodyLoc)] = []
-        for ((def_h, _), loc) in pairs.iter().zip(&locs):
-            match loc:
-                .Some(l) if l.step_idx == NONE => need_tir.push((def_h, l.clone()))
-                _ => pass
-        if !need_tir.is_empty():
-            self.batch_tir_hashes(&need_tir)
         let mut w = writer()
         for ((def_h, _), loc_opt) in pairs.into_iter().zip(locs):
             entry := self.is_entry_root(def_h)
@@ -2366,9 +2326,6 @@ impl BackHost:
                 w.u8(if entry: 4u8 else: 0u8)
                 continue
             if loc.step_idx != NONE:
-                w.u8(if entry: 4u8 else: 0u8)
-                continue
-            let .Some(th) = self.tir_hashes.get(&def_h).copied() else:
                 w.u8(if entry: 4u8 else: 0u8)
                 continue
             is_std := loc.mod_flags & 1 != 0
@@ -2385,9 +2342,9 @@ impl BackHost:
                 | (if views: 16u8 else: 0u8)
             )
             w.u8(bits)
-            w.hash(th)
+            w.hash(loc.tir_hash)
             if views:
-                raw := self.host.blob_read_slice(loc.blob_id, usize(loc.off), usize(loc.len))
+                raw := self.bytes_of(&loc)
                 let mut shown = stable("shown-body")
                 shown.bytes(&raw, 0, raw.len())
                 w.hash(shown.finish())
@@ -2402,19 +2359,10 @@ impl BackHost:
         let .Some(l) = loc else:
             w.u8(if record: 2u8 else: 0u8)
             return w.bytes
-        bytes := self.host.blob_read_slice(l.blob_id, usize(l.off), usize(l.len))
+        bytes := self.bytes_of(&l)
         self.count_decoded(def_h, l.mod_idx)
         w.u8(1u8 | (if record: 2u8 else: 0u8))
-        th := if l.step_idx == NONE:
-            match self.tir_hashes.get(&def_h).copied():
-                .Some(h) => h
-                .None =>
-                    h := wire_tir_hash(&bytes)
-                    self.tir_hashes[def_h] = h
-                    h
-        else:
-            wire_tir_hash(&bytes)
-        w.hash(th)
+        w.hash(l.tir_hash)
         foreign := l.mod_flags & 2 != 0
         bits := (
             (if foreign: 1u8 else: 0u8)
@@ -2471,7 +2419,7 @@ impl BackHost:
                 w.u8(bits)
                 match loc:
                     .Some(l) =>
-                        bytes := self.host.blob_read_slice(l.blob_id, usize(l.off), usize(l.len))
+                        bytes := self.bytes_of(&l)
                         self.count_decoded(def_h, l.mod_idx)
                         w.take_blob(bytes)
                     .None => pass
@@ -2551,8 +2499,7 @@ impl BackHost:
                 .Some(loc) =>
                     has_init = true
                     if loc.step_idx == NONE:
-                        self.batch_tir_hashes(&[(ih, loc)])
-                        init_hash = self.tir_hashes.get(&ih).copied()
+                        init_hash = .Some(loc.tir_hash)
                 .None => pass
         let mut w = writer()
         w.u8(
@@ -3214,7 +3161,7 @@ impl BackHost:
             let mut w = writer()
             match loc:
                 .Some(l) =>
-                    w.take_blob(self.host.blob_read_slice(l.blob_id, usize(l.off), usize(l.len)))
+                    w.take_blob(self.bytes_of(&l))
                 .None => w.len(0)
             return w.bytes
         if kind == "guards":
@@ -3415,6 +3362,8 @@ impl BackHost:
         tv.u32(blob_id)
         tv.u32(0)
         tv.u32(READ_ALL)
+        tv.u32(0)
+        tv.u32(0)
         tv.u8(0)
         tv.len(kept.len())
         for (call_i, val_i) in &kept:

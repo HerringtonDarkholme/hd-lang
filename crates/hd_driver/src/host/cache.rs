@@ -139,9 +139,16 @@ pub(crate) fn op_get<'s>(
         flags & op::CACHE_PARALLEL != 0,
     );
     let fetch = |key: &Hash128| {
-        store
-            .get(kind, key)
-            .and_then(|b| crate::cache_sections(&b, *key, toolchain))
+        let bytes = store.get(kind, key)?;
+        let sections = crate::cache_sections(&bytes, *key, toolchain)?;
+        // Those that the answer has are unpacked here, where several threads
+        // are at it.
+        for (i, section) in sections.iter().enumerate() {
+            if inline || inline_mask && i < 16 && ((mask >> i) & 1 != 0) {
+                section.backing();
+            }
+        }
+        Some(sections)
     };
     let results: Vec<Option<Vec<CacheSection>>> = if parallel && keys.len() > 1 {
         crate::sched::par_map(&keys, fetch)
