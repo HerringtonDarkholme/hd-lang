@@ -1,0 +1,443 @@
+## A Wasm module that the compiler linked, in Wasm's text format
+## ([WebAssembly core, 6](https://webassembly.github.io/spec/core/text/index.html)):
+## the playground's WAT view. The text is the one that the Rust crate
+## `wasmprinter` gives with its folded instructions, but for two things: a float
+## is a decimal, and a custom section, which has no text of its own, is a comment.
+##
+## A module of another compiler may have what this knows no text for, such as an
+## exception's tag: that is an error.
+##
+## Cost: one pass over the sections, and two over each body ([`pkg.wat.function`]).
+pub use self.{function, names, text}
+
+use std.text.StringBuilder
+use pkg.qbe.wasm.{Bytes, bytes_of}
+use pkg.wat.function.{Names, instructions, line, value_type, values}
+use pkg.wat.text.{identifier, string_of}
+
+let HEAD: List[u8] = [0, 0x61, 0x73, 0x6D, 1, 0, 0, 0]
+
+struct Module:
+    out: *mut StringBuilder
+    r: Bytes
+    names: Names = Names {}
+    # How many functions, tables, memories and globals it has so far.
+    counts: List[usize] = [0, 0, 0, 0]
+    # How many of the functions are imports, and how many bodies are written.
+    imported: usize = 0
+    bodies: usize = 0
+
+## The text of the module `wasm`, or what it has that has none.
+pub fn wat(wasm: List[u8]) -> Result[string, string]:
+    if wasm.len() < HEAD.len() || wasm.slice(0, HEAD.len()) != HEAD:
+        return .Err("these bytes are no Wasm module")
+    let mut module = Module { out: StringBuilder::new(), r: bytes_of(wasm) }
+    module.name_functions()
+    module.out.push("(module")
+    module.r.at = HEAD.len()
+    while module.r.at < module.r.bytes.len():
+        id := module.r.u8()
+        size := module.r.index()
+        end := module.r.at + size
+        module.section(id, end)?
+        module.r.at = end
+    module.out.push(if module.r.bytes.len() == HEAD.len(): ")\n" else: "\n)\n")
+    .Ok(module.out.build())
+
+impl Module:
+    # Names each function by the section `name`, which comes last, and those
+    # without one by number. Two of one name differ in their numbers, since a name
+    # in the text is of one function.
+    fn name_functions(&mut self) -> void:
+        let mut taken: Map[string, usize] = {}
+        self.r.at = HEAD.len()
+        while self.r.at < self.r.bytes.len():
+            id := self.r.u8()
+            size := self.r.index()
+            end := self.r.at + size
+            if id == 0 && self.r.name() == "name".to_utf8():
+                while self.r.at < end:
+                    part := self.r.u8()
+                    part_size := self.r.index()
+                    part_end := self.r.at + part_size
+                    # The names of functions, by number.
+                    if part == 1:
+                        for _ in 0..self.r.index():
+                            at := self.r.index()
+                            name := string::from_utf8_lossy(self.r.name())
+                            while self.names.named.len() <= at:
+                                self.names.named.push("${self.names.named.len()}")
+                            own := if taken.insert(name, at).is_some(): "$name $at" else: name
+                            self.names.named[at] = identifier(&own)
+                    self.r.at = part_end
+            self.r.at = end
+
+    fn section(&mut self, id: u8, end: usize) -> Result[void, string]:
+        match id:
+            0 =>
+                name := self.r.name()
+                if name != "name".to_utf8():
+                    line(self.out, 1)
+                    self.out.push(";; ${end - self.r.at} bytes of ")
+                    string_of(self.out, &name, 0, name.len())
+            8 =>
+                line(self.out, 1)
+                self.out.push("(start ${self.names.named[self.r.index()]})")
+            12 => pass
+            1..=11 =>
+                for at in 0..self.r.index():
+                    if id != 3:
+                        line(self.out, 1)
+                    self.item(id, at)?
+            _ => return .Err("the section $id has no text here")
+        .Ok(())
+
+    # One of what the section `id` has, the one with the number `at` there.
+    fn item(&mut self, id: u8, at: usize) -> Result[void, string]:
+        match id:
+            1 => self.signature(at)?
+            2 => self.import()?
+            3 => self.function()
+            4 =>
+                self.out.push("(table ${self.count(1)}")
+                self.table()
+                self.out.push(")")
+            5 =>
+                self.out.push("(memory ${self.count(2)}")
+                self.limits()
+                self.out.push(")")
+            6 =>
+                self.out.push("(global ${self.count(3)}")
+                self.variable()
+                self.constant()?
+                self.out.push(")")
+            7 => self.export()
+            9 => self.element(at)?
+            10 => self.body()?
+            _ => self.data(at)?
+        .Ok(())
+
+    # The number of the next one of `kind`, as a comment.
+    fn count(&mut self, kind: usize) -> string:
+        self.counts[kind] += 1
+        "(;${self.counts[kind] - 1};)"
+
+    fn signature(&mut self, at: usize) -> Result[void, string]:
+        form := self.r.u8()
+        if form != 0x60:
+            return .Err("the type $at is none of a function")
+        params := self.r.name()
+        results := self.r.name()
+        self.names.types.push((params, results))
+        self.out.push("(type (;$at;) (func")
+        self.names.signature(self.out, at)
+        self.out.push("))")
+        .Ok(())
+
+    # The type of the next function.
+    fn function(&mut self) -> void:
+        ty := self.r.number()
+        at := self.names.functions.len()
+        self.names.functions.push(u32(ty))
+        if self.names.named.len() <= at:
+            self.names.named.push("$at")
+
+    # What starts the text of the function `at`: its name if it has one, its
+    # number and its type.
+    fn head(&self, at: usize) -> void:
+        name := self.names.named[at]
+        if name.starts_with("\$"):
+            self.out.push(" $name")
+        ty := usize(self.names.functions[at])
+        self.out.push(" (;$at;) (type $ty)")
+        self.names.signature(self.out, ty)
+
+    fn import(&mut self) -> Result[void, string]:
+        self.out.push("(import ")
+        self.name()
+        self.out.push(" ")
+        self.name()
+        match self.r.u8():
+            0 =>
+                self.function()
+                self.out.push(" (func")
+                self.head(self.imported)
+                self.imported += 1
+            1 =>
+                self.out.push(" (table ${self.count(1)}")
+                self.table()
+            2 =>
+                self.out.push(" (memory ${self.count(2)}")
+                self.limits()
+            3 =>
+                self.out.push(" (global ${self.count(3)}")
+                self.variable()
+            kind => return .Err("an import of the kind $kind has no text here")
+        self.out.push("))")
+        .Ok(())
+
+    fn name(&mut self) -> void:
+        name := self.r.name()
+        string_of(self.out, &name, 0, name.len())
+
+    fn table(&mut self) -> void:
+        ty := self.r.u8()
+        self.limits()
+        self.out.push(" ${value_type(ty)}")
+
+    fn limits(&mut self) -> void:
+        flags := self.r.u8()
+        if flags & 4 != 0:
+            self.out.push(" i64")
+        self.out.push(" ${self.r.number()}")
+        if flags & 1 != 0:
+            self.out.push(" ${self.r.number()}")
+        if flags & 2 != 0:
+            self.out.push(" shared")
+
+    fn variable(&mut self) -> void:
+        ty := value_type(self.r.u8())
+        self.out.push(if self.r.u8() == 1: " (mut $ty)" else: " $ty")
+
+    fn constant(&mut self) -> Result[void, string]:
+        instructions(self.out, &mut self.r, &self.names, 1, .None)
+
+    fn export(&mut self) -> void:
+        self.out.push("(export ")
+        self.name()
+        kind := self.r.u8()
+        at := self.r.index()
+        self.out.push(
+            match kind:
+                0 => " (func ${self.names.named[at]}))"
+                1 => " (table $at))"
+                2 => " (memory $at))"
+                _ => " (global $at))"
+        )
+
+    fn element(&mut self, at: usize) -> Result[void, string]:
+        flags := self.r.number()
+        self.out.push("(elem (;$at;)")
+        if flags & 1 == 0:
+            if flags & 2 != 0:
+                self.out.push(" (table ${self.r.number()})")
+            self.offset()?
+        else if flags & 2 != 0:
+            self.out.push(" declare")
+        if flags & 4 == 0:
+            if flags & 3 != 0:
+                _ := self.r.u8()
+            self.out.push(" func")
+            for _ in 0..self.r.index():
+                self.out.push(" ${self.names.named[self.r.index()]}")
+        else:
+            self.out.push(" ${value_type(if flags & 3 != 0: self.r.u8() else: 0x70)}")
+            for _ in 0..self.r.index():
+                self.out.push(" (item")
+                self.constant()?
+                self.out.push(")")
+        self.out.push(")")
+        .Ok(())
+
+    # Where an active segment starts.
+    fn offset(&mut self) -> Result[void, string]:
+        self.out.push(" (offset")
+        self.constant()?
+        self.out.push(")")
+        .Ok(())
+
+    fn data(&mut self, at: usize) -> Result[void, string]:
+        flags := self.r.number()
+        self.out.push("(data (;$at;)")
+        if flags & 2 != 0:
+            self.out.push(" (memory ${self.r.number()})")
+        if flags & 1 == 0:
+            self.offset()?
+        self.out.push(" ")
+        size := self.r.index()
+        string_of(self.out, &self.r.bytes, self.r.at, self.r.at + size)
+        self.r.at += size
+        self.out.push(")")
+        .Ok(())
+
+    fn body(&mut self) -> Result[void, string]:
+        size := self.r.index()
+        end := self.r.at + size
+        at := self.imported + self.bodies
+        self.bodies += 1
+        self.out.push("(func")
+        self.head(at)
+        let declared = false
+        for _ in 0..self.r.index():
+            count := self.r.index()
+            ty := value_type(self.r.u8())
+            if !declared:
+                line(self.out, 2)
+                self.out.push("(local")
+                declared = true
+            for _ in 0..count:
+                self.out.push(" $ty")
+        if declared:
+            self.out.push(")")
+        gives := self.names.types[usize(self.names.functions[at])]._1.len()
+        instructions(self.out, &mut self.r, &self.names, gives, .Some(2))?
+        line(self.out, 1)
+        self.out.push(")")
+        self.r.at = end
+        .Ok(())
+
+tests:
+    use std.testing.assert_equal
+
+    # A module of `sections`, each its number and its bytes.
+    fn module(sections: List[(u8, List[u8])]) -> List[u8]:
+        let mut wasm = HEAD.clone()
+        for (id, bytes) in sections:
+            wasm.extend([id, u8(bytes.len())])
+            wasm.extend(bytes)
+        wasm
+
+    # A module of one function without parameters, whose locals and code are `body`.
+    fn body_of(results: List[u8], body: List[u8]) -> string:
+        let mut ty: List[u8] = [1, 0x60, 0, u8(results.len())]
+        ty.extend(results)
+        text := wat(
+            module([(1, ty), (3, [1, 0]), (5, [1, 0, 1]), (10, [[1, u8(body.len())]..., body...])]),
+        )
+            .unwrap()
+        lines := text.lines().collect::[List[string]]()
+        "\n${lines.slice(4, lines.len() - 2).join("\n")}\n"
+
+    it("writes what each section has"):
+        text := wat(
+            module(
+                [
+                    # (func (param i32) (result i64)), (func)
+                    (1, [2, 0x60, 1, 0x7F, 1, 0x7E, 0x60, 0, 0]),
+                    (2, [2, 1, 0x6D, 1, 0x66, 0, 1, 1, 0x6D, 1, 0x67, 3, 0x7F, 1]),
+                    (3, [2, 0, 1]),
+                    (4, [1, 0x70, 1, 3, 9]),
+                    (5, [2, 0, 1, 7, 1, 2]),
+                    # (i32.add (i32.const -2) (global.get 0))
+                    (6, [1, 0x7F, 0, 0x41, 0x7E, 0x23, 0, 0x6A, 0x0B]),
+                    (7, [2, 1, 0x66, 0, 1, 1, 0x6D, 2, 1]),
+                    (8, [2]),
+                    (9, [2, 0, 0x41, 1, 0x0B, 1, 1, 5, 0x70, 2, 0xD0, 0x70, 0x0B, 0xD2, 1, 0x0B]),
+                    (12, [2]),
+                    (10, [2, 4, 0, 0x42, 5, 0x0B, 2, 0, 0x0B]),
+                    (11, [2, 2, 1, 0x41, 7, 0x0B, 3, 0x61, 0x22, 0, 1, 1, 0xC3]),
+                    (0, [3, 0x68, 0x2E, 0x78, 1, 2]),
+                    # The import is `m/f`, and the others are both `a b`.
+                    (
+                        0,
+                        [
+                            4, 0x6E, 0x61, 0x6D, 0x65, 1, 16, 3, 0, 3, 0x6D, 0x2F, 0x66, 1, 3, 0x61,
+                            0x20, 0x62, 2, 3, 0x61, 0x20, 0x62,
+                        ],
+                    ),
+                ],
+            ),
+        )
+        assert_equal(
+            "\n${text.unwrap()}",
+            """
+(module
+  (type (;0;) (func (param i32) (result i64)))
+  (type (;1;) (func))
+  (import "m" "f" (func \$m/f (;0;) (type 1)))
+  (import "m" "g" (global (;0;) (mut i32)))
+  (table (;0;) 3 9 funcref)
+  (memory (;0;) 1)
+  (memory (;1;) i64 1 2 shared)
+  (global (;1;) i32 (i32.add (i32.const -2) (global.get 0)))
+  (export "f" (func \$"a b"))
+  (export "m" (memory 1))
+  (start \$"a b 2")
+  (elem (;0;) (offset (i32.const 1)) func \$"a b")
+  (elem (;1;) funcref (item (ref.null func)) (item (ref.func \$"a b")))
+  (func \$"a b" (;1;) (type 0) (param i32) (result i64)
+    (i64.const 5)
+  )
+  (func \$"a b 2" (;2;) (type 1)
+  )
+  (data (;0;) (memory 1) (offset (i32.const 7)) "a\\"\\00")
+  (data (;1;) "\\c3")
+  ;; 2 bytes of "h.x"
+)
+""",
+        )
+
+    it("puts the operands of an instruction inside it"):
+        # (if (result i32) (i32.eqz (local.get 0)) (then 1) (else (i32.load offset=4 align=1 ..)))
+        assert_equal(
+            body_of(
+                [0x7F],
+                [
+                    1, 2, 0x7F, 0x20, 0, 0x45, 0x04, 0x7F, 0x41, 1, 0x05, 0x20, 1, 0x28, 0, 4, 0x0B,
+                    0x0B,
+                ],
+            ),
+            """
+    (local i32 i32)
+    (if (result i32) ;; label = @1
+      (i32.eqz
+        (local.get 0))
+      (then
+        (i32.const 1))
+      (else
+        (i32.load offset=4 align=1
+          (local.get 1))))
+""",
+        )
+
+    it("says which block a branch leaves, and takes no operand from outside a block"):
+        # (i32.const 1) (loop (block (br_table 0 1 2 (i32.const 9))) (br 0) (drop)) (drop)
+        assert_equal(
+            body_of(
+                [],
+                [
+                    0, 0x41, 1, 0x03, 0x40, 0x02, 0x40, 0x41, 9, 0x0E, 2, 0, 1, 2, 0x0B, 0x0C, 0,
+                    0x1A, 0x0B, 0x1A, 0x0B,
+                ],
+            ),
+            """
+    (i32.const 1)
+    (loop ;; label = @1
+      (block ;; label = @2
+        (br_table 0 (;@2;) 1 (;@1;) 2 (;@0;)
+          (i32.const 9)))
+      (br 0 (;@1;))
+      (drop))
+    (drop)
+""",
+        )
+
+    it("writes the constants and the vectors"):
+        assert_equal(
+            body_of(
+                [],
+                [
+                    0, 0x43, 0, 0, 0xC0, 0xBF, 0x1A, 0x44, 0, 0, 0, 0, 0, 0, 0xF0, 0x7F, 0x1A, 0x44,
+                    1, 0, 0, 0, 0, 0, 0xF8, 0xFF, 0x1A, 0xFD, 12, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0,
+                    0, 4, 0, 0, 0xFF, 0xFD, 0x1B, 3, 0x1A, 0x0B,
+                ],
+            ),
+            """
+    (drop
+      (f32.const -1.5))
+    (drop
+      (f64.const inf))
+    (drop
+      (f64.const -nan:0x8000000000001))
+    (drop
+      (i32x4.extract_lane 3
+        (v128.const i32x4 0x00000001 0x00000002 0x00000003 0xff000004)))
+""",
+        )
+
+    it("refuses what it has no text for"):
+        assert_equal(wat([1]), .Err("these bytes are no Wasm module"))
+        assert_equal(wat(module([(13, [0])])), .Err("the section 13 has no text here"))
+        # throw 0
+        refused := wat(module([(1, [1, 0x60, 0, 0]), (3, [1, 0]), (10, [1, 4, 0, 8, 0, 0x0B])]))
+        assert_equal(refused, .Err("the instruction before byte 24 has no name here"))

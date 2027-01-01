@@ -140,7 +140,9 @@ try {
             .getEntriesByType("resource")
             .map((entry) => new URL(entry.name).pathname)
             .filter((path) =>
-              /\/(?:repl\.(?:css|js)|worker\.js|hd_web\.wasm|hd-std-.*\.bundle)$/.test(path),
+              /\/(?:repl\.(?:css|js)|worker\.js|hd-compiler-.*\.wasm\.zst|hd-std-.*\.bundle)$/.test(
+                path,
+              ),
             ),
         );
       assert.deepEqual(await resources(), []);

@@ -508,7 +508,6 @@ dependencies = [
 name = "hd_base"
 version = "0.0.17"
 dependencies = [
- "hashbrown",
  "xxhash-rust",
 ]
 
@@ -747,26 +746,6 @@ dependencies = [
  "hd_stages",
  "serde",
  "serde_json",
- "wasmprinter",
-]
-
-[[package]]
-name = "hd_wat"
-version = "0.0.0"
-dependencies = [
- "wasmprinter",
-]
-
-[[package]]
-name = "hd_web"
-version = "0.0.0"
-dependencies = [
- "hd_base",
- "hd_cache",
- "hd_driver",
- "hd_project",
- "hd_run",
- "hd_stages",
  "wasmprinter",
 ]
 

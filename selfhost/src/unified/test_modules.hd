@@ -1,0 +1,461 @@
+## The test modules of `hd test` ([`pkg.command.test_jobs`]): what its `test`
+## jobs ask, but for those that run a program.
+##
+## One package is open at a time. A `begin` or a `kept` job opens it, each build
+## adds its modules, and the cases run in them by their numbers. What the cache
+## keeps of them has what each was built of too, so a panic's lines are made at
+## the first panic of a program, here and after a later run read it back: the
+## same run again, which finds all but the lines in the cache.
+##
+## Cost: a job's bytes. A module's bytes are shared with the run or the cache
+## that gave them, and copied once to be kept. Each run of the driver is kept
+## once for all modules that it made.
+use std.ops.FnMut
+use std.sync.Arc
+use pkg.command.basis.{Place, read_place}
+use pkg.driver.request.{SET_MEM, SET_REGISTERED, SET_STD}
+use pkg.types.bytes_out.bytes_out
+use pkg.types.wire.{Cursor, Reader, cursor, cursor_of, reader, writer}
+use pkg.unified.artifact.{put_lines, put_said}
+use pkg.unified.blobs.{BlobArena, BlobSlice}
+use pkg.unified.host.Shared
+
+## A run of the driver, as a job asks it.
+pub struct AskedRun:
+    ## [`pkg.driver.request.target_byte`].
+    pub target: u8
+    ## Its source sets, as `put_set_refs` of [`pkg.driver.request`] writes them.
+    pub sets: Arc[List[u8]]
+    ## Its `CmdReq`.
+    pub job: Arc[List[u8]]
+
+## One module of a test program: the unit tests or a part of them, a file of
+## integration tests, or a doc test.
+pub struct Built:
+    ## None for a program that has an error.
+    pub wasm: BlobSlice? = .None
+    ## Whether it holds integration tests or a doc test, which run in the
+    ## package's directory and with no standard input (`cli.test.env.cwd`,
+    ## `cli.test.env.stdin`).
+    pub here: bool
+    ## The file of the integration tests or of the doc test; empty for unit
+    ## tests.
+    pub file: string
+    ## The classes of its frames, which the origin of a property's failure reads
+    ## (`std-testing.prop.origin`).
+    pub classes: string = ""
+    # The run that made it, by its place in [`Package.runs`], and which of the
+    # modules of that it is.
+    run: u32
+    part: u32
+    # The answer about its lines, once a panic asked for it.
+    lines: List[u8]? = .None
+
+## A package whose tests run.
+pub struct Package:
+    pub root: string
+    # Its source sets in this command.
+    sets: List[u64]
+    pub built: List[Built] = []
+    # Each run that made modules of it; a source set is its place in `sets`.
+    runs: List[AskedRun] = []
+
+## What the cache is to keep of a package, once the cases ran.
+pub struct Keeping:
+    pub place: Place
+    built: List[Built]
+    runs: List[AskedRun]
+
+## The tests of a command.
+pub struct TestModules:
+    package: Package? = .None
+
+# Before what the cache keeps.
+let FORM: u32 = 0x8000_0002
+
+# The lines of a module that has none: no sections.
+let NO_LINES: List[u8] = [0, 0, 0, 0]
+
+let MALFORMED: string = "a malformed job for the compiler"
+let NOT_OPEN: string = "internal: no test package is open"
+let NOT_BUILT: string = "internal: no package is built"
+
+impl TestModules:
+    pub fn new() -> TestModules:
+        TestModules {}
+
+    ## The package whose cases run.
+    pub fn package(&self) -> Result[&Package, string]:
+        self.package.as_ref().ok_or(NOT_BUILT)
+
+    ## `test begin`: opens a package, which has no modules yet.
+    pub fn begin(&mut self, r: &mut Reader) -> Result[List[u8], string]:
+        opened := opened(r)
+        whole(r)?
+        self.package = .Some(opened)
+        .Ok([])
+
+    ## The answer to `run`, one of a `SINK_TEST_PUSH` with `meta`, which gave
+    ## `reply` and `blobs`: takes its modules, and gives the rest of the reply
+    ## and what each module that has a host says of itself. A reply without
+    ## modules stays as it is, and counts as one that has none.
+    pub fn push(
+        &mut self,
+        meta: List[u8],
+        run: &AskedRun,
+        reply: List[u8],
+        blobs: &BlobArena,
+    ) -> Result[List[u8], string]:
+        let mut m = reader(meta)
+        link := m.u8() == 1
+        here := m.u8() == 1
+        file := m.str()
+        whole(&m)?
+        let mut r = reader(reply)
+        made := r.u8() == 1
+        let mut modules: List[(BlobSlice?, string)] = []
+        for _ in 0..(if made: r.count() else: 0):
+            wasm := r.u32()
+            _ := r.u32()
+            modules.push((if wasm != 0: .Some(blobs.get(wasm)?) else: .None, r.str()))
+        if !r.ok():
+            return .Err("the compiler gave a malformed answer")
+        let mut w = writer()
+        if made:
+            w.u8(1)
+            w.raw(&r.rest())
+            w.len(modules.len())
+            for (wasm, _) in &modules:
+                hosted := wasm.as_ref().filter(fn(_wasm): link && here)
+                w.u8(if hosted.is_some(): 1 else: 0)
+                for wasm in hosted:
+                    put_said(&mut w, wasm)
+        else:
+            w.raw(r.bytes_ref())
+            modules.push((.None, ""))
+        if link:
+            let .Some(package) = self.package.as_mut() else:
+                return .Err(NOT_OPEN)
+            sets := Arc::new(renumbered(run.sets.get(), &places_of(&package.sets))?)
+            package.runs.push(AskedRun { ...run.clone(), sets })
+            at := u32(package.runs.len() - 1)
+            for (part, (wasm, classes)) in modules.into_iter().enumerate():
+                package.built.push(Built { wasm, here, file, classes, run: at, part: u32(part) })
+        .Ok(w.bytes)
+
+    ## `test kept`: opens a package with the modules that `read` has at the
+    ## job's place, if it has them, and says whether.
+    pub fn kept[R < FnMut(&Place) -> BlobSlice?](
+        &mut self,
+        r: &mut Reader,
+        mut read: R,
+    ) -> Result[List[u8], string]:
+        let mut opened = opened(r)
+        place := read_place(r)
+        whole(r)?
+        for bytes in read(&place):
+            for (built, runs) in read_kept(&bytes):
+                opened.built = built
+                opened.runs = runs
+                self.package = .Some(opened)
+                return .Ok([1u8])
+        .Ok([0u8])
+
+    ## `test keep`: what the cache is to keep of the open package, and where.
+    ## None when a source set `changed` since it was read, as then the modules
+    ## are not of what the place says.
+    pub fn keep[C < FnMut(u64) -> bool](
+        &self,
+        r: &mut Reader,
+        mut changed: C,
+    ) -> Result[Keeping?, string]:
+        place := read_place(r)
+        whole(r)?
+        package := self.package()?
+        if package.sets.any(fn(set): changed(*set)):
+            return .Ok(.None)
+        .Ok(.Some(Keeping { place, built: package.built.clone(), runs: package.runs.clone() }))
+
+    ## `test classes`: the classes of the frames of each module.
+    pub fn classes(&self, r: &Reader) -> Result[List[u8], string]:
+        package := self.package()?
+        whole(r)?
+        let mut w = writer()
+        w.len(package.built.len())
+        for built in &package.built:
+            w.str(built.classes)
+        .Ok(w.bytes)
+
+    ## The run whose answer [`TestModules.frames`] needs for the module `at`: the
+    ## one that made it, once more with the lines of all its modules. None when
+    ## they are known, and for a module that is not there.
+    pub fn lacks(&self, at: usize) -> Result[AskedRun?, string]:
+        package := self.package()?
+        let .Some(built) = package.built.get_ref(at) else:
+            return .Ok(.None)
+        if built.wasm.is_none() || built.lines.is_some():
+            return .Ok(.None)
+        kept := &package.runs[usize(built.run)]
+        sets := Arc::new(renumbered(kept.sets.get(), &package.sets_by_place())?)
+        .Ok(.Some(AskedRun { ...kept.clone(), sets }))
+
+    ## `test frames`: what names the frames of a panic in the module `at`
+    ## ([`pkg.diag.line_table`]), or why nothing does. `again` is what the run of
+    ## [`TestModules.lacks`] gave. A module that is not as the kept one, after an
+    ## edit, has no lines.
+    pub fn frames(
+        &mut self,
+        at: usize,
+        again: Result[(List[u8], Arc[Shared]), string]?,
+    ) -> Result[List[u8], string]:
+        let .Some(package) = self.package.as_mut() else:
+            return .Err(NOT_BUILT)
+        for known in package.built.get_ref(at).and_then(fn(built): built.lines.clone()):
+            return .Ok(known)
+        let mut w = writer()
+        told := match again:
+            .Some(.Ok((reply, shared))) => package.lines(at, reply, &shared)
+            .Some(.Err(why)) => .Err(why)
+            .None => .Ok(NO_LINES.clone())
+        match told:
+            .Ok(lines) =>
+                w.u8(0)
+                w.raw(&lines)
+            .Err(why) =>
+                w.u8(1)
+                w.str(why)
+        if at < package.built.len():
+            package.built[at].lines = .Some(w.bytes.clone())
+        .Ok(w.bytes)
+
+impl Package:
+    # The sections that name the frames of the module `at`.
+    fn lines(&self, at: usize, reply: List[u8], shared: &Arc[Shared]) -> Result[List[u8], string]:
+        let .Some(built) = self.built.get_ref(at) else:
+            return .Ok(NO_LINES.clone())
+        let .Some(wasm) = built.wasm.as_ref() else:
+            return .Ok(NO_LINES.clone())
+        blobs := &shared.get().root.get().blobs
+        let mut r = reader(reply)
+        count := if r.u8() == 1: r.count() else: 0
+        for part in 0..count:
+            let (module, lines) = (r.u32(), r.u32())
+            _ := r.str()
+            if part != usize(built.part):
+                continue
+            if !r.ok() || module == 0 || !blobs.get(module)?.eq_slice(wasm):
+                break
+            let mut w = writer()
+            put_lines(&mut w, wasm, &blobs.get(lines)?)?
+            return .Ok(w.bytes)
+        .Ok(NO_LINES.clone())
+
+    fn sets_by_place(&self) -> Map[u64, u64]:
+        {for (at, set) in self.sets.iter().enumerate() => u64(at): *set}
+
+# Each set's place. Of two places of one set, the first counts.
+fn places_of(sets: &List[u64]) -> Map[u64, u64]:
+    let mut places: Map[u64, u64] = {}
+    for (at, set) in sets.iter().enumerate():
+        _ := places.get_or_insert(*set, u64(at))
+    places
+
+fn opened(r: &mut Reader) -> Package:
+    root := r.str()
+    Package { root, sets: [for _ in 0..r.count() => r.u64()] }
+
+fn whole(r: &Reader) -> Result[void, string]:
+    if r.ok() && r.at_end(): .Ok(()) else: .Err(MALFORMED)
+
+# The source sets `sets` of a run, each registered one with the number that `by`
+# has for it. The cache keeps places among a package's sets, since the numbers
+# of a command mean nothing to another.
+fn renumbered(sets: &List[u8], by: &Map[u64, u64]) -> Result[List[u8], string]:
+    let mut out = sets.clone()
+    let mut c = cursor_of(sets)
+    for _ in 0..c.count(sets):
+        tag := c.u8(sets)
+        if tag == SET_REGISTERED:
+            at := c.pos()
+            set := c.u64(sets)
+            if !c.ok():
+                break
+            let .Some(number) = by.get(&set).copied() else:
+                return .Err("set $set is not in the test package")
+            for k in 0..8usize:
+                out[at + k] = u8(number >> (8 * u32(k)) & 0xFF)
+            # Whether it is only the library, and whether files are left out.
+            c.skip(2)
+            for _ in 0..c.count(sets):
+                c.skip_blob(sets)
+            skip_files(&mut c, sets)
+        else if tag == SET_MEM:
+            skip_files(&mut c, sets)
+        else if tag != SET_STD:
+            return .Err("unknown source set tag $tag")
+    if !c.ok() || !c.at_end():
+        return .Err(MALFORMED)
+    .Ok(out)
+
+fn skip_files(c: &mut Cursor, sets: &List[u8]) -> void:
+    for _ in 0..c.count(sets):
+        c.skip_blob(sets)
+        c.skip_blob(sets)
+
+impl Keeping:
+    ## The value of the cache, which [`TestModules.kept`] reads.
+    ##
+    ## Cost: one copy of the modules.
+    pub fn bytes(&self) -> List[u8]:
+        let size: usize = 16
+        for run in &self.runs:
+            size += 16 + run.sets.get().len() + run.job.get().len()
+        for built in &self.built:
+            size += 32 + built.wasm.as_ref().map_or(0, fn(wasm): wasm.len)
+        let mut w = bytes_out(size)
+        w.u32(FORM)
+        w.len(self.runs.len())
+        for run in &self.runs:
+            w.u8(run.target)
+            w.blob(run.sets.get())
+            w.blob(run.job.get())
+        w.len(self.built.len())
+        for built in &self.built:
+            w.u8(if built.wasm.is_some(): 1 else: 0)
+            for wasm in built.wasm.as_ref():
+                w.u32(u32(wasm.len))
+                w.bytes(wasm.bytes.get(), wasm.start, wasm.start + wasm.len)
+            w.u8(if built.here: 1 else: 0)
+            w.str(built.file)
+            w.str(built.classes)
+            w.u32(built.run)
+            w.u32(built.part)
+        w.done()
+
+# The modules and the runs that `bytes` has. The modules share its buffer.
+fn read_kept(bytes: &BlobSlice) -> (List[Built], List[AskedRun])?:
+    held := bytes.bytes.get()
+    let mut c = cursor(bytes.start, bytes.start + bytes.len)
+    if c.u32(held) != FORM:
+        return .None
+    runs := [for _ in 0..c.count(held) => AskedRun {
+        target: c.u8(held),
+        sets: Arc::new(c.blob(held)),
+        job: Arc::new(c.blob(held)),
+    }]
+    let mut built: List[Built] = []
+    for _ in 0..c.count(held):
+        let wasm: BlobSlice? = .None
+        if c.u8(held) == 1:
+            let (from, size) = c.blob_span(held)
+            if size > 0:
+                wasm = bytes.sub(from - bytes.start, size)
+        one := Built {
+            wasm,
+            here: c.u8(held) == 1,
+            file: c.str(held),
+            classes: c.str(held),
+            run: c.u32(held),
+            part: c.u32(held),
+        }
+        if usize(one.run) >= runs.len():
+            return .None
+        built.push(one)
+    if c.ok() && c.at_end(): .Some((built, runs)) else: .None
+
+tests:
+    use pkg.driver.request.{RegSet, SetRef, put_set_refs}
+
+    fn sets(id: u64) -> List[u8]:
+        let mut w = writer()
+        set := RegSet { id, without: ["tests/a.hd"], overlays: [("src/b.hd", [1u8, 2])] }
+        put_set_refs(
+            &mut w,
+            &[SetRef.Registered(set), .Std, .Mem([("c.hd", [3u8])]), .Registered(RegSet { id })],
+        )
+        w.bytes
+
+    fn asked(id: u64) -> AskedRun:
+        AskedRun { target: 2, sets: Arc::new(sets(id)), job: Arc::new([7]) }
+
+    fn begun(sets: List[u64]) -> TestModules:
+        let mut w = writer()
+        w.str("/shop")
+        w.len(sets.len())
+        for set in sets:
+            w.u64(set)
+        let mut out = TestModules::new()
+        assert_equal(out.begin(&mut reader(w.bytes)), .Ok([]))
+        out
+
+    # The meta of a push: whether it links, whether the program runs in the
+    # package's directory, and no file.
+    fn meta(link: bool, here: bool) -> List[u8]:
+        [if link: 1 else: 0, if here: 1 else: 0, 0, 0, 0, 0]
+
+    it("a source set has its place for the next command, and its number in this"):
+        there := renumbered(&sets(70_000), &places_of(&[5, 70_000, 70_000])).unwrap()
+        assert(there == sets(1))
+        assert(
+            renumbered(&there, &{ 1: u64(0x0102_0304_0506_0708) }).unwrap()
+            == sets(0x0102_0304_0506_0708),
+        )
+        assert_equal(
+            renumbered(&sets(9), &places_of(&[5])),
+            .Err("set 9 is not in the test package"),
+        )
+        assert_equal(renumbered(&[1, 0, 0, 0, 9], &{}), .Err("unknown source set tag 9"))
+        whole := sets(0)
+        for n in 0..whole.len():
+            assert(renumbered(&whole.slice(0, n), &{ 0: 0 }).is_err(), reason="$n")
+
+    it("a program with an error is one module without code"):
+        blobs := BlobArena::new()
+        let mut first = begun([3])
+        assert_equal(first.push(meta(true, true), &asked(3), [0, 8, 8], &blobs), .Ok([0u8, 8, 8]))
+        built := &first.package().unwrap().built
+        assert_equal((built.len(), built[0].wasm.is_some()), (1, false))
+        # It has no lines, and no run is asked for them.
+        assert(first.lacks(0).unwrap().is_none())
+        assert_equal(first.frames(0, .None), .Ok([0u8, 0, 0, 0, 0]))
+
+    it("a listing takes no modules"):
+        let mut r = writer()
+        r.u8(1)
+        r.len(1)
+        r.u32(0)
+        r.u32(0)
+        r.str("")
+        r.raw(&[42])
+        # Even when no package is open.
+        answer := TestModules::new()
+            .push(meta(false, true), &asked(3), r.bytes.clone(), &BlobArena::new())
+        assert_equal(answer, .Ok([1u8, 42, 1, 0, 0, 0, 0]))
+        linked := TestModules::new().push(meta(true, true), &asked(3), r.bytes, &BlobArena::new())
+        assert_equal(linked, .Err(NOT_OPEN))
+
+    it("only a module that runs in the package's directory says what it needs"):
+        blobs := BlobArena::new()
+        wasm := blobs.push_owned([0, 0x61, 0x73, 0x6D, 1, 0, 0, 0])
+        let mut r = writer()
+        r.u8(1)
+        r.len(1)
+        r.u32(wasm)
+        r.u32(0)
+        r.str("main")
+        let mut first = begun([3])
+        unit := first.push(meta(true, false), &asked(3), r.bytes.clone(), &blobs)
+        assert_equal(unit, .Ok([1u8, 1, 0, 0, 0, 0]))
+        here := first.push(meta(true, true), &asked(3), r.bytes, &blobs)
+        assert_equal(here, .Ok([1u8, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0]))
+        assert_equal(
+            first.package().unwrap().built.map(fn(b): (b.run, b.classes)),
+            [(0, "main"), (1, "main")],
+        )
+
+    it("nothing is asked of a package that is not open"):
+        let mut none = TestModules::new()
+        assert_equal(none.classes(&reader([])), .Err(NOT_BUILT))
+        assert(none.lacks(0).is_err())
+        assert_equal(none.frames(0, .None), .Err(NOT_BUILT))
+        assert_equal(none.begin(&mut reader([1])), .Err(MALFORMED))

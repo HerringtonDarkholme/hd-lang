@@ -1,6 +1,21 @@
 ## The compiler in one process: what a request of [`pkg.driver.request`] asks is
 ## answered by calls of the compiler's stages, on as many threads as it is given.
-pub use self.{blobs, board, cache, clerk, desk, host, inside, kv, sources, stages, works}
+pub use self.{
+    artifact,
+    blobs,
+    board,
+    cache,
+    clerk,
+    desk,
+    host,
+    inside,
+    kv,
+    sources,
+    stages,
+    test_modules,
+    wat,
+    works,
+}
 
 use std.sync.Arc
 use pkg.cache.keys.toolchain_key
@@ -21,7 +36,7 @@ pub let TARGETS: List[string] = ["wasm32", "wasm64", "native"]
 pub struct Std:
     pub set: Arc[SourceSet]
     pub hash: Hash128
-    wire: List[u8]
+    pub wire: List[u8]
 
 pub fn std_of(set: SourceSet, hash: Hash128) -> Std:
     let mut w = writer()

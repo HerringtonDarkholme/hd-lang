@@ -252,7 +252,7 @@ different things). `Output` reports the target and level a build used.
 | `hd run`, `hd FILE`, standard input, `hd test`, `hd build` | the run's engine (`--engine`, else `HD_ENGINE`, else the build's default): Node builds for `V8`, `native` for `Native`. `hd build --engine native` without the feature is refused with `hd run`'s message | `--release` |
 | `hd FILE.wasm` | none: runs a prebuilt module | none |
 | REPL | the session's engine: `Native` for the terminal REPL; for `hd --repl`, the selected engine's target | dev |
-| playground, web compiler (`hd_web`) | `Browser` | dev |
+| the playground's compiler | `Browser` | dev |
 | `hd check`, `hd doc` | never emitted | none |
 | conformance | per engine: Node builds for `V8`, `native` for `Native`; compare mode builds each runnable program once per target | `HD_CONFORMANCE_PIPELINE` |
 

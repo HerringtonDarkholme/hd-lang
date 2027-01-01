@@ -56,7 +56,7 @@ case "${1:-}" in
       echo target/release/lib/std
       echo target/stages/hd-stages.manifest
       printf '%s\n' target/stages/*.wasm
-      bash scripts/hd-tools.sh std-assets artifacts target/ci-build.json
+      bash scripts/hd-tools.sh std-assets artifact target/ci-build.json
     } > target/ci-files.txt
     touch "$ready"
     unset HD_STD

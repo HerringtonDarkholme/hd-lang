@@ -176,7 +176,7 @@ pub fn store_std_index(host: &DriverHost, std_hash: Hash128, index: *ImportIndex
 ## Driver used by worker instances and post-front single-job queries.
 pub struct WorkerDriver:
     pub host: *mut DriverHost
-    ## The longest chain a file's parser takes (`PAGE_CHAIN_LINKS` in `hd_web`).
+    ## The longest chain a file's parser takes (`PAGE_CHAIN_LINKS` in a page).
     pub chain_limit: u32 = MAX_CHAIN_LINKS
     pub files: Files
     index: (*ImportIndex)? = .None

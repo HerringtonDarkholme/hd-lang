@@ -5,10 +5,9 @@
 
 import {
   GOAL,
-  compileRequest,
   encodePosition,
   encodeResolve,
-  type CompilerExports,
+  type Compiler,
   type WireCompletion,
 } from "./compiler-wire.ts";
 import type { Project } from "./project.ts";
@@ -45,21 +44,20 @@ export type PositionMessage =
 
 /** What a resolve request answers: no build, no files. */
 export async function resolved(
-  compiler: Promise<CompilerExports>,
+  compiler: Promise<Compiler>,
   { id, key }: ResolveRequest,
 ): Promise<PositionMessage> {
-  const { json } = compileRequest(await compiler, encodeResolve(key));
+  const { json } = (await compiler).compile(encodeResolve(key));
   return { kind: "resolve", id, markdown: json.documentation ?? null };
 }
 
 /** What `request` answers; a refused request answers null or no items. */
 export async function answer(
-  compiler: Promise<CompilerExports>,
+  compiler: Promise<Compiler>,
   { kind, id, project, file, line, character }: PositionRequest,
 ): Promise<PositionMessage> {
   const goal = kind === "hover" ? GOAL.hover : GOAL.complete;
-  const { json } = compileRequest(
-    await compiler,
+  const { json } = (await compiler).compile(
     encodePosition(goal, project.files, file, { line, character }),
   );
   return kind === "hover"

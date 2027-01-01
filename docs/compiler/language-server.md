@@ -92,8 +92,7 @@ shows its last name's hover. Neither takes an input number.
 
 ## 4. The Playground
 
-The page's one compiler module answers the editor's jobs too
-(`src/bin/page_stage.hd`, `TEXTS` jobs ending in `0x77` routed to
-`selfhost/src/lsp/web_session.hd`). Each hover, completion, or resolve runs in
-one coordinator hop over `DriverHost`. The wire's goals 8 to 10 carry them
-([hd_web](../../crates/hd_web/DESIGN.md)).
+The page's compiler answers the editor's jobs too
+(`selfhost/src/lsp/web_session.hd`). Each hover, completion, or resolve is one
+run over the same entries as a check. The wire's goals 8 to 10 carry them
+([design](../../website/playground/DESIGN.md)).

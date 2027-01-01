@@ -12,12 +12,10 @@ links = "hd_stages"
 description = "The compiler stages written in hd, as WebAssembly modules (hd compiler internals, no stable API; install `hd-lang`)"
 
 [features]
-# The runner on a Node process, with the host it runs. The browser has none.
+# The runner on a Node process, with the host it runs.
 node = ["dep:hd_run", "dep:libc", "dep:nix", "dep:rustix", "dep:process-wrap", "dep:windows-sys"]
 # The syntax stage as a test process's parser (`src/testing.rs`).
 testing = ["node"]
-# The page's stages in the form its compiler holds (`packed`).
-page = []
 
 [dependencies]
 hd_base = { workspace = true }

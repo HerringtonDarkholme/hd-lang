@@ -1,5 +1,5 @@
 // The test runner's case loop, shared by `hd test` on Node (test.ts) and
-// the playground (website/playground/src/rust-runner.ts). It uses
+// the playground (website/playground/src/project-runner.ts). It uses
 // web-standard APIs only; the caller hands it what touches the platform.
 // The test program is compiled once; each case runs in its own fresh
 // instance (module.testing.instance); a property reuses it while bodies

@@ -7,7 +7,8 @@
 # `scripts/build-stages.sh` runs it from the checkout. The files are those
 # below `lib/std`, in the order of their paths, and the compiler's entry
 # (`rt_entry.hd`). OUT holds the manifest, whose version is empty since the
-# compiler's build names itself, the bundle, and the entry's skim, each after
+# compiler's build names itself, the bundle, which has the entry too, and the
+# entry's skim, each after
 # its length in bytes, a little-endian `u32`.
 #
 # Cost: one read, one lex and two skims of each source, and each text hashed
@@ -26,6 +27,8 @@ use pkg.syntax.std_manifest.{BUNDLE, File, MANIFEST, archive}
 
 let ROOT: string = "lib/std/"
 let ENTRY: string = "crates/hd_driver/src/rt_entry.hd"
+# Where the compiler has its entry among std's files.
+let ENTRY_PATH: string = "rt/entry/mod.hd"
 # The checked runtime, whose re-exports std marks as native.
 let NATIVE: List[string] = ["rt/checked/mod.hd", "rt/checked_report/mod.hd"]
 
@@ -69,12 +72,14 @@ fn files_of(texts: List[(string, string)]) -> Result[List[u8], string]:
         skim := file_skim(&lexed, text)
         if path == ENTRY:
             entry = skim
+            browser.push(File { path: ENTRY_PATH, text: browser_text(&lexed, text), skim: [] })
             continue
         below := path.strip_prefix(ROOT).ok_or("$path is no file of std")?
         include_lines(&lexed, path, text, &mut wanted)?
         if !NATIVE.contains(&below):
             browser.push(File { path: below, text: browser_text(&lexed, text), skim: [] })
         files.push(File { path: below, text: text, skim })
+    browser.sort_by_key(fn(file): file.path)
     # The documents take their places among the sources.
     let mut all: List[File] = []
     let mut sources = files.into_iter()
@@ -146,8 +151,8 @@ tests:
         assert_equal(found[0].slice(24, 32), [0, 0, 0, 0, 2, 0, 0, 0])
         assert(text[0].contains("a.hd") && text[0].contains("guide.md"))
         assert(!text[0].contains("other.md") && !text[0].contains("pub fn"))
-        assert_equal(found[1].slice(24, 28), [1, 0, 0, 0])
-        assert(text[1].ends_with("\npub fn a() -> i32: 1\n"))
+        assert_equal(found[1].slice(24, 28), [2, 0, 0, 0])
+        assert(text[1].ends_with("\npub fn a() -> i32: 1\nfn f() -> i32: 1\n"))
 
     it("changes a manifest's identity with a document"):
         identity := fn(guide: string) -> List[u8]:

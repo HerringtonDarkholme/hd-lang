@@ -1,0 +1,39 @@
+## The names and the strings of Wasm's text format
+## ([WebAssembly core, 6.3](https://webassembly.github.io/spec/core/text/values.html)).
+##
+## Cost: O(what it writes).
+use std.text.StringBuilder
+
+# Whether an identifier may have each byte as it is.
+let PLAIN: List[bool] = [for b in 0u8..=255 => b >= 0x21 && b <= 0x7E && !"\"(),;[]{}".to_utf8()
+    .contains(&b)]
+# What a string has for each byte: an escape of two digits, but for the text of
+# ASCII.
+let BYTES: List[string] = [for b in 0u8..=255 => byte(b)]
+
+fn byte(b: u8) -> string:
+    if b < 0x20 || b > 0x7E:
+        return "\\${b:02x}"
+    text := string::from_utf8_lossy([b])
+    if b == 0x22 || b == 0x5C: "\\$text" else: text
+
+## The bytes from `from` to `to` of `bytes`, as a string.
+pub fn string_of(out: *mut StringBuilder, bytes: &List[u8], from: usize, to: usize) -> void:
+    out.push("\"")
+    for at in from..to:
+        out.push(BYTES[usize(bytes[at])])
+    out.push("\"")
+
+## The identifier whose name is `name`: in quotes if a plain one cannot have all
+## of its characters.
+pub fn identifier(name: &string) -> string:
+    bytes := name.to_utf8()
+    if !bytes.is_empty() && bytes.all(fn(b): PLAIN[usize(*b)]):
+        return "\$$name"
+    out := StringBuilder::new()
+    out.push("\$\"")
+    for c in name.chars():
+        code := c.to_u32()
+        out.push(if code < 0x80: BYTES[usize(code)] else: "$c")
+    out.push("\"")
+    out.build()

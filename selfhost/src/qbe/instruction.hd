@@ -8,7 +8,7 @@
 use pkg.qbe.wasm.Bytes
 
 # The first numbers of the instructions after a prefix.
-let MORE: u32 = 0x100
+pub let MORE: u32 = 0x100
 pub let VECTOR: u32 = 0x200
 pub let ATOMIC: u32 = 0x400
 

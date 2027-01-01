@@ -33,13 +33,12 @@ import { createWebSession, type Session } from "../../../host/web.ts";
 import {
   OUTCOME,
   STATUS,
-  compileRequest,
   encodeReplInput,
   encodeReplRebuildInput,
   encodeReplOutcome,
   encodeReplStart,
   type Compiled,
-  type CompilerExports,
+  type Compiler,
   type WireDiagnostic,
 } from "./compiler-wire.ts";
 
@@ -157,7 +156,7 @@ function outcomeOf(ran: InputOutcome | null): number {
 }
 
 /** The REPL of one worker over the compiler wasm `compiler`; `post` sends to the page. */
-export function createReplHost(compiler: Promise<CompilerExports>, post: ReplPost) {
+export function createReplHost(loading: Promise<Compiler>, post: ReplPost) {
   let session: Session | null = null;
   // The text of each input the session keeps, by number.
   let texts = new Map<number, string>();
@@ -176,8 +175,8 @@ export function createReplHost(compiler: Promise<CompilerExports>, post: ReplPos
     const journal = "journal" in value ? value.journal : null;
     post({ kind: "repl", id, answer: value }, journal ? [journal.buffer as ArrayBuffer] : []);
   };
-  const outcome = (exports: CompilerExports, input: number, value: number): void => {
-    compileRequest(exports, encodeReplOutcome(input, value));
+  const outcome = (compiler: Compiler, input: number, value: number): void => {
+    compiler.compile(encodeReplOutcome(input, value));
   };
   const message = (error: unknown): string =>
     error instanceof Error ? error.message : String(error);
@@ -188,8 +187,8 @@ export function createReplHost(compiler: Promise<CompilerExports>, post: ReplPos
       session = null;
       return { type: "started", ok: false, diagnostics, error, journal: null };
     };
-    const exports = await compiler;
-    const started = compileRequest(exports, encodeReplStart(files));
+    const compiler = await loading;
+    const started = compiler.compile(encodeReplStart(files));
     if (started.status === STATUS.malformed) {
       return failed([], started.json.error ?? "refused");
     }
@@ -226,7 +225,7 @@ export function createReplHost(compiler: Promise<CompilerExports>, post: ReplPos
       }
       const live = result.live;
       const value = outcomeOf(live);
-      outcome(exports, number, value);
+      outcome(compiler, number, value);
       if (live?.end.kind === "cancelled" || live?.end.kind === "stopped") {
         sink.err(
           `note: repl#${number} was ${live.end.kind}, so the next rebuild skips it; its changes are not restored\n`,
@@ -246,8 +245,8 @@ export function createReplHost(compiler: Promise<CompilerExports>, post: ReplPos
     if (!session) {
       return ran({ error: "no session: start one first" });
     }
-    const exports = await compiler;
-    const compiled = compileRequest(exports, encodeReplInput(source, number));
+    const compiler = await loading;
+    const compiled = compiler.compile(encodeReplInput(source, number));
     if (compiled.status === STATUS.malformed) {
       return ran({ error: compiled.json.error ?? "refused" });
     }
@@ -260,7 +259,7 @@ export function createReplHost(compiler: Promise<CompilerExports>, post: ReplPos
     try {
       result = await session.run(compiled.wasm, [...texts, [number, source]], number);
     } catch (error) {
-      outcome(exports, number, OUTCOME.dropped);
+      outcome(compiler, number, OUTCOME.dropped);
       return ran({ diagnostics, error: runError(number, message(error)) });
     }
     return completed(result);
@@ -293,22 +292,20 @@ export function createReplHost(compiler: Promise<CompilerExports>, post: ReplPos
         error: "the session's record of host calls is full, so it cannot be rebuilt",
       });
     }
-    const exports = await compiler;
+    const compiler = await loading;
     const record = recorded(journal);
     // Starts the compiler's session again and builds `inputs` in order,
     // reporting each one's outcome as its journal row says: the last one's
     // program, the inputs that built, and the first that did not with its
     // diagnostics.
     const build = (inputs: readonly { number: number; end: End | null }[]) => {
-      compileRequest(exports, encodeReplStart(files));
+      compiler.compile(encodeReplStart(files));
       let wasm: Uint8Array | null = null;
       const built = new Map<number, string>();
       for (const i of inputs) {
         const source = given.get(i.number);
         const compiled =
-          source === undefined
-            ? null
-            : compileRequest(exports, encodeReplRebuildInput(source, i.number));
+          source === undefined ? null : compiler.compile(encodeReplRebuildInput(source, i.number));
         if (
           source === undefined ||
           compiled === null ||
@@ -320,11 +317,11 @@ export function createReplHost(compiler: Promise<CompilerExports>, post: ReplPos
         wasm = compiled.wasm;
         built.set(i.number, source);
         const joined = i.end?.kind === "exit" && i.end.status === 0;
-        outcome(exports, i.number, joined ? OUTCOME.joined : OUTCOME.failed);
+        outcome(compiler, i.number, joined ? OUTCOME.joined : OUTCOME.failed);
       }
       return { wasm, built, cut: null, diagnostics: [] as string[] };
     };
-    const started = compileRequest(exports, encodeReplStart(files));
+    const started = compiler.compile(encodeReplStart(files));
     if (started.status !== STATUS.ok) {
       return done({
         diagnostics: lines(started),
