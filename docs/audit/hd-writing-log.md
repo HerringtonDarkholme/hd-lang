@@ -3115,3 +3115,23 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2027-01-01 | sorts and the heap (#3384) | syntax | `sorted: usize := if ...`. | `missing-let`: a binding with a type annotation must begin with 'let' | Yes | `let sorted: usize = if ...`. | Opus 5.6 |
 | 2027-01-01 | sorts and the heap (#3384) | ownership | `next(&mut state)` of a `let state`. | `not-writable`: `&mut` needs a writable place, but `state` is not `let mut` | Yes | `let mut state`. | Opus 5.6 |
 | 2027-01-01 | sorts and the heap (#3384) | names | A module's `let` read above the place where it is bound. | `binding-not-yet-visible`: `popped` is bound further down the module | Yes | The `let` first. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | syntax | `SIZE: usize := 40` at the top of a module and in a function. | `missing-let` | Yes | `let SIZE: usize = 40`. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | syntax | `fn(_, x): …` as a closure. | `syntax-error`: expected a closure parameter name, found '_' | Yes | A name for both. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | syntax | `0xFFn`, a hex literal with a number suffix. | `syntax-error` | partly | `BigInt::from(0xFF)`: hex literals take no suffix. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | syntax | `pub fn main!() -> void $ Console & ConsoleInput`. | `syntax-error`: expected ':' or a line ending after the function signature, found '&' | partly | `$ Console + ConsoleInput`; the message does not name `+`. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | methods | `(0..n).rev()`. | `unknown-method` | Yes | `(0..n).into_iter().rev()`. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | methods | `out.extend(xs.iter().copied())`. | `unsatisfied-trait-bound`: no `Iterable` | partly | `extend` takes the list itself. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | conversion | `u32(x)` with `x: &u64`. | `not-callable` | No | `u32(*x)`. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | ownership | `&a * &b` with an operator whose type holds a `List`. | `move-out-of-place` | partly | Made the type `Copy`, with its list in a `box`; an operator can't borrow its operands. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | ownership | A closure in `map` that reads a `&` parameter of the function. | `local-reference-escapes` | Yes | A `for` comprehension. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | names | `self.digits` for the module beside this one, and `use pkg.{digits, text}`. | `unknown-module`, `unknown-import` | partly | `use pkg.digits.{…}`. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | names | `use dep.bigint.BigInt` in the package's own `tests/`. | `unknown-module` | No | `use pkg.BigInt`. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | names | `std.text.Parse` written out in a bound. | `unknown-name`: `std` | partly | `use std.text.Parse`. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | names | `f64::INFINITY`. | `unknown-method`: no method `INFINITY` on f64 | No | Used `1e9`; the message does not say where the constant is. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | traits | `BigInt::from(1)` without the import of `From`. | `unknown-method` | Yes | `use std.convert.From`; later an associated function of the type's own. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | traits | `impl[N < Integer] Mul[N] for BigInt` beside `impl Mul for BigInt`. | overlapping implementations | Yes | An implementation for `i64` alone. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | traits | `impl Num for BigInt`, for `List.sum()`. | `sealed-trait-implementation` | Yes | `Sum` and `Product`, which an iterator's `sum()` takes. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | traits | `impl TryFrom[BigInt] for i64`. | overlapping with std's implementation for all types | partly | A method `to_i64()`. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | library | `println(json.encode(&rows))`. | `unsatisfied-trait-bound`: Result[string, JsonWriteError] does not implement Display | Yes | `.unwrap()`. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | library | `let .Some(line) = read_line!() else: …`. | `.Some` is no variant of a Result | Yes | `let .Ok(.Some(line)) = …`. | Opus 5.6 |
+| 2027-01-01 | bigint and csv packages (#3384) | logic | Took a place `end - size` before a check that the number reaches that far. | `integer-overflow` in a property test | Yes | Skip a power that is longer than the number. | Opus 5.6 |
