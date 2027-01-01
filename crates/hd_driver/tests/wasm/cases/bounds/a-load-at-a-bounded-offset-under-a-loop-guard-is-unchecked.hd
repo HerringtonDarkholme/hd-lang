@@ -1,15 +1,15 @@
 # @dump: wat
 # @build: release
-# In `guarded`, the four loads at `at + k`, `at + j`, `next + k` and
-# `next + j`, `next` being `at + 16`, have no bounds check: the test
-# around the loop gives `k < 32` and `j < 32`, so each load ends by
-# `at + 63`, and the loop test proves `at + 64 <= text.len()`. Each twin
-# keeps its check: in `unguarded`, the test of `k` does not hold where
-# the loop runs, and `mutated` changes `k` in the loop, past the bound
-# its test gave.
+# expected: In `guarded`, the four loads at `at + k`, `at + j`, `next + k` and
+# `next + j`, `next` being `at + 16`, have no bounds check: the test around
+# the loop gives `k < 32` and `j < 32`, so each load ends by `at + 63`, and
+# the loop test proves `at + 64 <= text.len()`. Each twin keeps its check: in
+# `unguarded`, the test of `k` does not hold where the loop runs, and
+# `mutated` changes `k` in the loop, past the bound its test gave.
 use std.simd.Mask
 use std.simd.Simd
 
+# subject
 fn guarded(text: string, k: usize, j: usize) -> usize:
     let (at, hits) = (0usize, 0usize)
     if k < 32 && j < 32:
@@ -20,14 +20,17 @@ fn guarded(text: string, k: usize, j: usize) -> usize:
             at += 32
     hits
 
+# subject
 fn pair(text: string, at: usize) -> Mask[u8, 16]:
     Simd::[u8, 16]::load_str(text, at).simd_eq(Simd::[u8, 16]::splat(10))
 
+# subject
 fn unguarded(text: string, k: usize) -> usize:
     let (at, hits) = (0usize, 0usize)
     if k < 32:
         hits = 1
     while text.len() - at >= 64:
+        # subject
         hits += pair(text, at + k).count()
         at += 16
     hits

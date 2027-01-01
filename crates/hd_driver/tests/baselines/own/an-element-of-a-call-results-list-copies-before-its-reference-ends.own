@@ -6,6 +6,8 @@
 # the element read's source cannot reach through the call, so the
 # reference's end stays a change of it: the element read keeps a count
 # (`Read copy`, `Retain`) across the map's `Drop` before `.n` (#3206).
+# expected: the element read counts the item, the map is dropped, and then
+# `.n` is read.
 struct Item:
     n: i32
 
@@ -221,6 +223,7 @@ pub fn main() -> void $ Console:
 >   %198 = Ref take mut [$5] : *mut Map[string, List[*mut Item]]
 >   %199 = Store [$6] %198 : ()
 >   %251 = Block - : ()
+    # subject: wat
     println(m[&"b"][0].n)
 >   %200 = Read borrow [$6] : *mut Map[string, List[*mut Item]]
 >   %201 = LoanBegin %200 #0 : ()

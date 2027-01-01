@@ -6,11 +6,14 @@
 # them in unit order (#2063, #2713). main uses c and b, c uses a, and the names
 # sort a < b < c: the ready order (`module.init.cycle.ready-order`) is a,
 # b, c, main, not the depth-first a, c, b, main.
+# expected: the walk marks each unit with a byte, from the last unit down,
+# then runs the marked ones up: `a`, `b`, `c`, `main`.
 use pkg.c.{c}
 use pkg.b.{b}
 use pkg.log.{record, recorded}
 use std.testing.assert_equal
 
+# subject: wat
 record("main")
 
 tests:

@@ -3,7 +3,10 @@
 # receiver: before the probe hashes the key, `insert` tests the map's
 # borrow state and panics `borrow-conflict` when a loan holds it, here the
 # element reference `main` passes while `alias` reaches the same map.
+# expected: `insert` tests the borrow state of the map before it calls
+# `get_or_insert`.
 fn insert(stock: *mut Map[string, i32], apples: &mut i32) -> void:
+    # subject
     _ := stock.get_or_insert("pear", 1)
     *apples += 1
 

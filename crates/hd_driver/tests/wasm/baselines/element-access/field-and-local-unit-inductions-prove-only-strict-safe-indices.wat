@@ -2,31 +2,13 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $signed_negative_start (param $items i32) (result i32) (local $index'1 i32) (local $total i32) (local $t0 i32) (local $index'2 i32)
-    ;; 30 |     let index: i32 = -1
-    i32.const -1
-    local.set $index'1
-    ;; 32 |     while index < i32(items.len()):
-    local.get $items
-    i32.load $heap offset=8
-    local.set $t0
-    local.get $items
-    i32.load $heap
-    local.set $items
+  (func $signed_negative_start (param $items i32) (result i32) (local $total i32) (local $t0 i32) (local $index i32)
+    ;; ...
     loop
-      local.get $index'1
-      local.get $t0
-      i32.lt_s
+      ;; ...
       if
-    ;; 33 |         current := index
-        local.get $index'1
-        local.tee $index'2
-    ;; 34 |         index = index + 1
-        local.get $index'1
-        i32.const 1
-        i32.add
-        local.set $index'1
-    ;; 35 |         total += items[usize(current)]
+        ;; ...
+    ;; 39 |         total += items[usize(current)]
         local.get $t0
         i32.ge_u
         if
@@ -35,92 +17,27 @@
         end
         local.get $total
         local.get $items
-        local.get $index'2
+        local.get $index
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
         i32.add
         local.set $total
-    ;; 32 |     while index < i32(items.len()):
-        br 1
-    ;; 30 |     let index: i32 = -1
+        ;; ...
       end
     end
-    local.get $total
+    ;; ...
   )
-  (func $field_strict (param $items i32) (result i32) (local $state i32) (local $total i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 v128) (local $t4 v128)
-    ;; 14 |     while state.index < items.len():
-    local.get $items
-    i32.load $heap offset=8
-    local.tee $t0
-    local.set $t1
-    local.get $items
-    i32.load $heap
-    local.tee $items
-    local.set $t2
-    local.get $t0
-    i32.const 4
-    i32.ge_u
-    if
-      v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
-      local.set $t3
-      loop
-        local.get $items
-        local.get $state
-        i32.const 4
-        i32.mul
-        i32.add
-        v128.load $heap
-        local.set $t4
-        local.get $state
-        i32.const 4
-        i32.add
-        local.set $state
-        local.get $t3
-        local.get $t4
-        i32x4.add
-        local.set $t3
-        local.get $t0
-        i32.const 4
-        i32.sub
-        local.tee $t0
-        i32.const 4
-        i32.ge_u
-        br_if 0
-      end
-      local.get $t3
-      local.get $t3
-      v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
-      i8x16.swizzle
-      i32x4.add
-      local.set $t4
-      i32.const 0
-      local.get $t4
-      local.get $t4
-      v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
-      i8x16.swizzle
-      i32x4.add
-      i32x4.extract_lane 0
-      i32.add
-      local.set $total
-    end
+  (func $field_strict (param $items i32) (result i32) (local $total i32) (local $t0 i32)
+    ;; ...
     loop
-      local.get $state
-      local.get $t1
-      i32.lt_u
+      ;; ...
       if
-    ;; 15 |         index := state.index
-        local.get $state
-        local.set $items
-    ;; 16 |         state.index = state.index + 1
-        local.get $state
-        i32.const 1
-        i32.add
-        local.set $state
-    ;; 17 |         total += items[index]
+        ;; ...
+    ;; 19 |         total += items[index]
         local.get $total
-        local.get $t2
+        local.get $t0
         local.get $items
         i32.const 4
         i32.mul
@@ -128,35 +45,18 @@
         i32.load $heap
         i32.add
         local.set $total
-    ;; 14 |     while state.index < items.len():
-        br 1
-    ;; 12 |     let mut state = Counter { index: 0 }
+        ;; ...
       end
     end
-    local.get $total
+    ;; ...
   )
-  (func $inclusive_maximum (param $items i32) (result i32) (local $index'1 i32) (local $total i32) (local $t0 i32) (local $index'2 i32)
-    ;; 41 |     while index <= i32::max_value():
-    local.get $items
-    i32.load $heap offset=8
-    local.set $t0
-    local.get $items
-    i32.load $heap
-    local.set $items
+  (func $inclusive_maximum (param $items i32) (result i32) (local $total i32) (local $t0 i32) (local $index i32)
+    ;; ...
     loop
-      local.get $index'1
-      i32.const 2147483647
-      i32.le_s
+      ;; ...
       if
-    ;; 42 |         current := index
-        local.get $index'1
-        local.tee $index'2
-    ;; 43 |         index = index + 1
-        local.get $index'1
-        i32.const 1
-        i32.add
-        local.set $index'1
-    ;; 44 |         total += items[usize(current)]
+        ;; ...
+    ;; 49 |         total += items[usize(current)]
         local.get $t0
         i32.ge_u
         if
@@ -165,96 +65,27 @@
         end
         local.get $total
         local.get $items
-        local.get $index'2
+        local.get $index
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
         i32.add
         local.set $total
-    ;; 41 |     while index <= i32::max_value():
-        br 1
-    ;; 39 |     let index: i32 = 0
+        ;; ...
       end
     end
-    local.get $total
+    ;; ...
   )
-  (func $local_strict (param $items i32) (result i32) (local $index i32) (local $total i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 v128) (local $t4 v128) (local $t5 v128)
-    ;; 23 |     while index < items.len():
-    local.get $items
-    i32.load $heap offset=8
-    local.tee $t0
-    local.set $t1
-    local.get $items
-    i32.load $heap
-    local.tee $items
-    local.set $t2
-    local.get $t0
-    i32.const 4
-    i32.ge_u
-    if
-      v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
-      local.set $t3
-      v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
-      local.set $t4
-      loop
-        local.get $t4
-        local.get $items
-        local.get $index
-        i32.const 4
-        i32.mul
-        i32.add
-        v128.load $heap
-        i32x4.sub
-        local.set $t5
-        local.get $index
-        i32.const 4
-        i32.add
-        local.set $index
-        local.get $t3
-        local.get $t5
-        i32x4.add
-        local.set $t3
-        local.get $t0
-        i32.const 4
-        i32.sub
-        local.tee $t0
-        i32.const 4
-        i32.ge_u
-        br_if 0
-      end
-      local.get $t3
-      local.get $t3
-      v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
-      i8x16.swizzle
-      i32x4.add
-      local.set $t5
-      i32.const 0
-      local.get $t5
-      local.get $t5
-      v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
-      i8x16.swizzle
-      i32x4.add
-      i32x4.extract_lane 0
-      i32.add
-      local.set $total
-    end
+  (func $local_strict (param $items i32) (result i32) (local $total i32) (local $t0 i32)
+    ;; ...
     loop
-      local.get $index
-      local.get $t1
-      i32.lt_u
+      ;; ...
       if
-    ;; 24 |         current := index
-        local.get $index
-        local.set $items
-    ;; 25 |         index = index + 1
-        local.get $index
-        i32.const 1
-        i32.add
-        local.set $index
-    ;; 26 |         total -= items[current]
+        ;; ...
+    ;; 29 |         total -= items[current]
         local.get $total
-        local.get $t2
+        local.get $t0
         local.get $items
         i32.const 4
         i32.mul
@@ -262,11 +93,9 @@
         i32.load $heap
         i32.sub
         local.set $total
-    ;; 23 |     while index < items.len():
-        br 1
-    ;; 21 |     let index: usize = 0
+        ;; ...
       end
     end
-    local.get $total
+    ;; ...
   )
 )

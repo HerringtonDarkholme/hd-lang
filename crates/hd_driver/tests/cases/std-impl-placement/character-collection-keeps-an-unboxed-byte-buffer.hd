@@ -3,4 +3,5 @@
 # @helper: std/iter/impl FromIterator[char] for string.from_iter
 # expected: collecting characters owns its byte buffer without boxing a StringBuilder.
 fn rebuild(text: string) -> string:
+    # subject: wat
     text.chars().collect()

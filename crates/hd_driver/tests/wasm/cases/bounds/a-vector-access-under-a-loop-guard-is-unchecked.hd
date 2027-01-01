@@ -1,17 +1,17 @@
 # @dump: wat
 # @build: release
-# A `load_str` whose loop test proves `at + 16 <= text.len()` has no
-# bounds check: in `from_start`, `at` starts at 0, and in `from_inside`,
-# at `from` after a test that `from < size`; every step adds at most the
-# 16 the test proved. `lane(k)` in a `0..8` loop over 8 lanes has none
-# either. Each `unchecked_` twin keeps its check: a start past the end
-# makes `size - at` wrap in a release build, and `0..n` may pass the
-# lanes.
+# expected: A `load_str` whose loop test proves `at + 16 <= text.len()` has no
+# bounds check: in `from_start`, `at` starts at 0, and in `from_inside`, at
+# `from` after a test that `from < size`; every step adds at most the 16 the
+# test proved. `lane(k)` in a `0..8` loop over 8 lanes has none either. Each
+# `unchecked_` twin keeps its check: a start past the end makes `size - at`
+# wrap in a release build, and `0..n` may pass the lanes.
 use std.simd.Simd
 
 fn from_start(text: string) -> usize:
     let (at, lines) = (0usize, 0usize)
     while text.len() - at >= 16:
+        # subject
         lines += Simd::[u8, 16]::load_str(text, at).simd_eq(Simd::[u8, 16]::splat(10)).count()
         at += 16
     lines
@@ -22,6 +22,7 @@ fn from_inside(text: string, from: usize) -> usize:
         return 0
     let (at, lines) = (from, 0usize)
     while size - at >= 16:
+        # subject
         lines += Simd::[u8, 16]::load_str(text, at).simd_eq(Simd::[u8, 16]::splat(10)).count()
         at += 16
     lines
@@ -30,6 +31,7 @@ fn unchecked_start(text: string, from: usize) -> usize:
     size := text.len()
     let (at, lines) = (from, 0usize)
     while size - at >= 16:
+        # subject
         lines += Simd::[u8, 16]::load_str(text, at).simd_eq(Simd::[u8, 16]::splat(10)).count()
         at += 16
     lines
@@ -37,11 +39,13 @@ fn unchecked_start(text: string, from: usize) -> usize:
 fn lanes(v: Simd[u32, 8]) -> u32:
     let total: u32 = 0
     for k in 0..8:
+        # subject
         total += v.lane(k)
     total
 
 fn unchecked_lanes(v: Simd[u32, 8], n: usize) -> u32:
     let total: u32 = 0
     for k in 0..n:
+        # subject
         total += v.lane(k)
     total

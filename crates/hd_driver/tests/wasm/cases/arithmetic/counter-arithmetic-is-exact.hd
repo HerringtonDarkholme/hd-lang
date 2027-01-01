@@ -6,12 +6,14 @@
 # `i32.mul` or `i32.add`. `unbounded` keeps its test on `i * 31`, since `n`
 # may pass `u32::MAX / 31`, but not on its counter's `+ 1`, which stays
 # below `n`.
+# subject
 pub fn scaled() -> usize:
     let mut h: usize = 0
     for i in 0..1000:
         h = h ^ (i * 31)
     h
 
+# subject
 pub fn triangle() -> usize:
     let mut h: usize = 0
     for i in 0..2800:
@@ -19,6 +21,7 @@ pub fn triangle() -> usize:
             h = h ^ ((i + j) * (i + j + 1) / 2)
     h
 
+# subject
 pub fn unbounded(n: usize) -> usize:
     let mut h: usize = 0
     for i in 0..n:

@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: release
-# Reusing a generic collection declaration at finitely nested arguments
-# does not make the object that stores those values cycle-capable.
+# expected: Reusing a generic collection declaration at finitely nested
+# arguments does not make the object that stores those values cycle-capable.
 
 struct Nested:
     lists: List[List[i32]]

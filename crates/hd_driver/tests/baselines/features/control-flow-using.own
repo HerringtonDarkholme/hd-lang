@@ -84,6 +84,7 @@ fn two(log: *mut List[string], a: string, b: string) -> usize:
 >   %0 = Retain %58 Entry local $0 #0 : ()
 >   %1 = Retain %58 Entry local $1 #0 : ()
 >   %2 = Retain %58 Entry local $2 #0 : ()
+    # subject: wat
     using first = Res { name: a, log: log }
 >   %3 = Read move [$1] : string
 >   %4 = Intrinsic Empty [] : ()
@@ -107,6 +108,7 @@ fn two(log: *mut List[string], a: string, b: string) -> usize:
 >   %56 = Block %29 : usize
 >   %57 = Scope %56 [] : usize
 >   %58 = Block %57 : usize
+    # subject: wat
     using second = Res { name: b, log: log }
 >   %9 = Read move [$2] : string
 >   %10 = Intrinsic Empty [] : ()
@@ -187,6 +189,7 @@ fn per_round(log: *mut List[string], xs: List[string]) -> void:
 >   %90 = Drop [$2] : ()
 >   %91 = Drop [$0] : ()
 >   %92 = Block - : ()
+        # subject: wat
         using r = Res { name: x, log: log }
 >   %14 = Read move [$4] : string
 >   %15 = Intrinsic Empty [] : ()
@@ -254,6 +257,7 @@ fn per_round(log: *mut List[string], xs: List[string]) -> void:
         pass
 
 fn by_ref(r: &mut Res) -> usize:
+    # subject: wat
     using held = r
 > app/main/by_ref
 >   local $0 r: &mut Res [param read]

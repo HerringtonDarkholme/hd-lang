@@ -18,7 +18,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $files i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
-    ;; 9 |     files := MemoryFs::new()
+    ;; 10 |     files := MemoryFs::new()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -35,7 +35,7 @@
     global.set $stack
     call $"impl MemoryFs.new"
     local.tee $files
-    ;; 10 |     println(files.write_text!(Path("missing/f"), "value").is_err())
+    ;; 11 |     println(files.write_text!(Path("missing/f"), "value").is_err())
     i32.const 4152 ;; &"missing/f"
     i32.const 9
     i32.const 4161 ;; &"value"
@@ -46,11 +46,11 @@
     local.set $t3
     local.get $files
     call $rt:release_known
-    ;; 9 |     files := MemoryFs::new()
+    ;; 10 |     files := MemoryFs::new()
     local.get $t0
     i64.const 0
     i64.store $heap
-    ;; 10 |     println(files.write_text!(Path("missing/f"), "value").is_err())
+    ;; 11 |     println(files.write_text!(Path("missing/f"), "value").is_err())
     local.get $t0
     local.get $t3
     i32.store $heap offset=8
@@ -85,14 +85,14 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[bool]"
-    ;; 9 |     files := MemoryFs::new()
+    ;; 10 |     files := MemoryFs::new()
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
   (func $main.poll (param $t0 i32) (result i32) (local $t1 i32)
-    ;; 9 |     files := MemoryFs::new()
+    ;; 10 |     files := MemoryFs::new()
     local.get $t0
     call $rt:poll_check
     if
@@ -144,7 +144,7 @@
     i32.const 1
   )
   (func $main.drop (param $t0 i32)
-    ;; 9 |     files := MemoryFs::new()
+    ;; 10 |     files := MemoryFs::new()
     local.get $t0
     i32.load $heap offset=12
     i32.const 64
@@ -164,7 +164,7 @@
     end
   )
   (func $main'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
-    ;; 9 |     files := MemoryFs::new()
+    ;; 10 |     files := MemoryFs::new()
     call $rt:frame
     local.tee $t0
     local.get $t1

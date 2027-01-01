@@ -9,6 +9,8 @@ fn fill(n: usize) -> List[f64]:
     let mut xs = List::[f64].with_capacity(n)
     for i in 0..n:
         xs.push(0.0)
+    # subject
     for i in 0..n:
+        # subject
         xs[i] = 1.0
     xs

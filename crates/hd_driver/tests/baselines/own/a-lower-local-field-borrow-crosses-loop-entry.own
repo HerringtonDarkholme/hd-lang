@@ -48,6 +48,7 @@ fn fill(mut bag: Bag, other: Bag, n: usize) -> usize:
 >   %128 = Block - : never
 >   %130 = Block - : never
 >   %131 = If %126 [%128 %130] : never
+            # subject: wat
             for _ in 0..n:
 >   %13 = Read copy [$2] : usize
 >   %14 = NewStruct [0:usize %13 0:bool] : Range[usize]

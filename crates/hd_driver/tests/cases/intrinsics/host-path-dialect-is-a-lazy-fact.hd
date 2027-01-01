@@ -1,6 +1,8 @@
 # @dump: wat
 # @helper: path_is_windows
 # @build: std checked program | std release checked program
+# expected: each `path_is_windows()` reads the host's answer through the
+# runtime, and the answer is the same in every call.
 use std.rt.path_is_windows
 use std.meta.inline
 use std.process.ExitCode
@@ -10,6 +12,7 @@ fn dialect() -> bool:
     path_is_windows()
 
 pub fn main() -> ExitCode:
+    # subject
     expected := dialect()
     let same = true
     for _ in 0..1000:

@@ -15,5 +15,6 @@ fn sums(rows: List[List[i32]]) -> List[i32]:
         sum
     let mut out: List[i32] = []
     for r in rows:
+        # subject
         out.push(total(r))
     out

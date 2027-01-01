@@ -1,5 +1,8 @@
 # @dump: stdout wat
 # @build: dev | checked | release | release checked
+# expected: `main` passes `finish` its struct and, after it, the row's
+# provider: a call that hands a wide argument over by address still forwards
+# each parameter that follows.
 struct Options:
     indent: i64? = .None
     color: bool = false

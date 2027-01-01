@@ -1,18 +1,20 @@
 # @dump: wat
 # @build: release
-# Every loop here keeps its check on each trip. `square` indexes by `i * i`,
-# and `huge` by a product that may wrap. `grow` pushes, and `shrink` pops, so
-# the length changes in the loop. `before` reads `xs[i - 1]`, which wraps at
-# `i = 0`.
+# expected: Every loop here keeps its check on each trip. `square` indexes by
+# `i * i`, and `huge` by a product that may wrap. `grow` pushes, and `shrink`
+# pops, so the length changes in the loop. `before` reads `xs[i - 1]`, which
+# wraps at `i = 0`.
 fn square(xs: &List[i64], n: usize) -> i64:
     let s: i64 = 0
     for i in 0..n:
+        # subject
         s += xs[i * i]
     s
 
 fn grow(xs: &mut List[i64], n: usize) -> i64:
     let s: i64 = 0
     for i in 0..n:
+        # subject
         s += xs[i]
         xs.push(s)
     s
@@ -20,18 +22,21 @@ fn grow(xs: &mut List[i64], n: usize) -> i64:
 fn huge(xs: &List[i64], n: usize) -> i64:
     let s: i64 = 0
     for i in 0..n:
+        # subject
         s += xs[i * 2000000000]
     s
 
 fn before(xs: &List[i64], n: usize) -> i64:
     let s: i64 = 0
     for i in 0..n:
+        # subject
         s += xs[i - 1]
     s
 
 fn shrink(xs: &mut List[i64], n: usize) -> i64:
     let s: i64 = 0
     for i in 0..n:
+        # subject
         s += xs[i]
         _ := xs.pop()
     s

@@ -13,17 +13,20 @@ fn collect(item: string, into: &mut List[string] = &mut []) -> usize:
     into.len()
 
 fn with_default(s: string) -> usize:
+    # subject: wat
     collect(s)
 > app/main/with_default
 >   (no span) release List[string]? (last use)
 
 fn with_given(s: string, out: &mut List[string]) -> usize:
+    # subject: wat
     collect(s, out)
 
 fn labeled(name: string, suffix: string = "!") -> string:
     name + suffix
 
 fn use_label(s: string) -> string:
+    # subject: wat
     labeled(s)
 
 fn reference_default['a](
@@ -36,6 +39,7 @@ fn reference_default['a](
     if fresh: into else: source
 
 fn returned_default(source: &mut List[string], fresh: bool) -> usize:
+    # subject: wat
     into := reference_default(source, fresh)
 > app/main/returned_default
 >   release List[string]? (last use)

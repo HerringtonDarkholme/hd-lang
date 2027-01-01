@@ -138,7 +138,7 @@
     global.set $stack
   )
   (func $rebuild (param $text.0 i32) (param $text.1 i32) (result i32 i32)
-    ;; 6 |     text.chars().collect()
+    ;; 7 |     text.chars().collect()
     local.get $text.0
     local.get $text.1
     i32.const 0
@@ -285,7 +285,7 @@
     global.set $stack
   )
   (func $rebuild (param $text.0 i32) (param $text.1 i32) (result i32 i32)
-    ;; 6 |     text.chars().collect()
+    ;; 7 |     text.chars().collect()
     local.get $text.0
     local.get $text.1
     i32.const 0

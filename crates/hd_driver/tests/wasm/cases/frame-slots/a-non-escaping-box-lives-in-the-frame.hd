@@ -1,9 +1,10 @@
 # @dump: wat
 # @build: v8 release
-# A non-escaping `box(e)` keeps its cell in the caller's shadow stack
-# frame (rule 8): zero count word, no `rt:new`, and no `rt:release_known`,
-# whether passed to a non-escaping helper, carried in a local struct,
-# allocated per loop iteration, or captured by a non-escaping closure.
+# expected: A non-escaping `box(e)` keeps its cell in the caller's shadow
+# stack frame (rule 8): zero count word, no `rt:new`, and no
+# `rt:release_known`, whether passed to a non-escaping helper, carried in a
+# local struct, allocated per loop iteration, or captured by a non-escaping
+# closure.
 use std.meta.inline
 
 struct Counter:

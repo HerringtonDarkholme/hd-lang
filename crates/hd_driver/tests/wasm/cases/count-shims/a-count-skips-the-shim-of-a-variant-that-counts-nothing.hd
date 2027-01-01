@@ -1,12 +1,12 @@
 # @dump: wat
 # @build: release
 # @helpers: std/rt.alloc/release_value
-# A count of a sum tests its discriminant cell before it calls the type's
-# shim, and skips the call for a variant whose payload counts nothing
-# (`rt::Skip`): `Result[i64, string]`'s `Ok`, one compare; `Item`'s
-# `Pc` and `V(.Null)` or `V(.Int(_))`, through `V`'s test of the `Value`
-# it holds. `string?` is its address under a null test, with no shim.
-# `Both`, whose every variant counts, calls its shim with no test.
+# expected: A count of a sum tests its discriminant cell before it calls the
+# type's shim, and skips the call for a variant whose payload counts nothing
+# (`rt::Skip`): `Result[i64, string]`'s `Ok`, one compare; `Item`'s `Pc` and
+# `V(.Null)` or `V(.Int(_))`, through `V`'s test of the `Value` it holds.
+# `string?` is its address under a null test, with no shim. `Both`, whose
+# every variant counts, calls its shim with no test.
 enum Value:
     Null
     Int(i: i64)

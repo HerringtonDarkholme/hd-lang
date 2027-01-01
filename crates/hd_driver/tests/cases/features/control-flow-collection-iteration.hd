@@ -6,17 +6,20 @@
 fn by_value(m: Map[string, string]) -> usize:
     let n: usize = 0
     for (k, v) in m:
+        # subject: wat
         n += k.len() + v.len()
     n
 
 fn by_ref(m: &Map[string, string]) -> usize:
     let n: usize = 0
     for (_, v) in m:
+        # subject: wat
         n += v.len()
     n
 
 fn keys(m: Map[string, string]) -> List[string]:
     let mut out: List[string] = []
     for (k, _) in m:
+        # subject: wat
         out.push(k)
     out

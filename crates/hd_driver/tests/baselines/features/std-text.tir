@@ -9,6 +9,7 @@
 use std.text.StringBuilder
 
 fn build(parts: &List[string]) -> string:
+    # subject: wat
     sb := StringBuilder::new()
 > app/main/build
 >   local $0 parts: &List[string] [param read]
@@ -42,6 +43,7 @@ fn build(parts: &List[string]) -> string:
 >   %42 = Block - : ()
 >   %43 = Loop %42 - : ()
 >   %44 = LoanClose %4 : ()
+        # subject: wat
         sb.push(*p)
 >   %11 = Read copy [$1] : *mut StringBuilder
 >   %12 = LoanBegin %11 #0 : ()
@@ -50,6 +52,7 @@ fn build(parts: &List[string]) -> string:
 >   %15 = LoanBegin %11 #2 : ()
 >   %16 = Call std/text/impl StringBuilder.push[] (%11, %13) : ()
 >   %17 = LoanClose %12 : ()
+        # subject: wat
         sb.push(",")
 >   %18 = Read copy [$1] : *mut StringBuilder
 >   %19 = LoanBegin %18 #0 : ()
@@ -73,6 +76,7 @@ fn fields(line: string) -> usize:
 >   local $4 f: string [read assigned captured]
 >   %0 = Store [$1] 0:usize : ()
 >   %28 = Block %27 : usize
+    # subject: wat
     for f in line.split(","):
 >   %1 = Read copy [$0] : string
 >   %2 = Call std/text/impl string.split[] (%1, ",") : Split
@@ -90,6 +94,7 @@ fn fields(line: string) -> usize:
 >   %24 = Match %7 [%23 %13 %15] : ()
 >   %25 = Block - : ()
 >   %26 = Loop %25 - : ()
+        # subject: wat
         n += f.len()
 >   %8 = Read copy [$1] : usize
 >   %9 = Ref local [$4] : &string

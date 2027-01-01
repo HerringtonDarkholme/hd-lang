@@ -3,7 +3,7 @@
 (module
   (import "fixture" "impl[T < Lane, N < const usize] Simd[T, N].shuffle_dyn[u16, 8]" (func $"impl[T < Lane, N < const usize] Simd[T, N].shuffle_dyn[u16, 8]" (param v128 v128 v128) (result v128)))
   (func $turned (param $a v128) (param $b v128) (param $c.0 v128) (param $c.1 v128) (param $c.2 v128) (param $c.3 v128) (result v128 v128 v128 v128 v128 v128)
-    ;; 16 |     (a.reverse(), b.reverse(), c.reverse())
+    ;; 19 |     (a.reverse(), b.reverse(), c.reverse())
     local.get $a
     local.get $a
     i8x16.shuffle 14 15 12 13 10 11 8 9 6 7 4 5 2 3 0 1
@@ -24,14 +24,14 @@
     i8x16.shuffle 12 13 14 15 8 9 10 11 4 5 6 7 0 1 2 3
   )
   (func $shuffled (param $a v128) (param $b v128) (param $at v128) (result v128)
-    ;; 43 |     a.shuffle_dyn(b, at)
+    ;; 46 |     a.shuffle_dyn(b, at)
     local.get $a
     local.get $b
     local.get $at
     call $"impl[T < Lane, N < const usize] Simd[T, N].shuffle_dyn[u16, 8]"
   )
   (func $zipped (param $a v128) (param $b v128) (param $c v128) (param $d v128) (result v128 v128 v128 v128)
-    ;; 24 |     (a.interleave(b), c.interleave(d))
+    ;; 27 |     (a.interleave(b), c.interleave(d))
     local.get $a
     local.get $b
     i8x16.shuffle 0 16 1 17 2 18 3 19 4 20 5 21 6 22 7 23
@@ -46,7 +46,7 @@
     i8x16.shuffle 2 3 18 19 4 5 20 21 6 7 22 23 8 9 24 25
   )
   (func $looked (param $table v128) (param $at.0 v128) (param $at.1 v128) (result v128 v128)
-    ;; 30 |     lookup16(table, at)
+    ;; 33 |     lookup16(table, at)
     local.get $table
     local.get $at.0
     i8x16.swizzle
@@ -55,7 +55,7 @@
     i8x16.swizzle
   )
   (func $swizzled (param $a v128) (param $b v128) (param $c.0 v128) (param $c.1 v128) (param $at v128) (param $short v128) (param $long.0 v128) (param $long.1 v128) (result v128 v128 v128 v128)
-    ;; 40 |     (a.swizzle_dyn(at), b.swizzle_dyn(short), c.swizzle_dyn(long))
+    ;; 43 |     (a.swizzle_dyn(at), b.swizzle_dyn(short), c.swizzle_dyn(long))
     local.get $a
     local.get $at
     i8x16.swizzle
@@ -86,7 +86,7 @@
     v128.or
   )
   (func $wide_zip (param $a.0 v128) (param $a.1 v128) (param $b.0 v128) (param $b.1 v128) (result v128 v128 v128 v128)
-    ;; 27 |     a.interleave(b)
+    ;; 30 |     a.interleave(b)
     local.get $a.0
     local.get $b.0
     i8x16.shuffle 0 1 2 3 4 5 6 7 16 17 18 19 20 21 22 23
@@ -104,7 +104,7 @@
 == @build: release
 (module
   (func $turned (param $a v128) (param $b v128) (param $c.0 v128) (param $c.1 v128) (param $c.2 v128) (param $c.3 v128) (result v128 v128 v128 v128 v128 v128)
-    ;; 16 |     (a.reverse(), b.reverse(), c.reverse())
+    ;; 19 |     (a.reverse(), b.reverse(), c.reverse())
     local.get $a
     local.get $a
     i8x16.shuffle 14 15 12 13 10 11 8 9 6 7 4 5 2 3 0 1
@@ -125,7 +125,7 @@
     i8x16.shuffle 12 13 14 15 8 9 10 11 4 5 6 7 0 1 2 3
   )
   (func $shuffled (param $a v128) (param $b v128) (param $at v128) (result v128) (local $t0 v128) (local $t1 v128)
-    ;; 43 |     a.shuffle_dyn(b, at)
+    ;; 46 |     a.shuffle_dyn(b, at)
     local.get $at
     i32.const 8
     i8x16.splat
@@ -167,7 +167,7 @@
     v128.bitselect
   )
   (func $zipped (param $a v128) (param $b v128) (param $c v128) (param $d v128) (result v128 v128 v128 v128)
-    ;; 24 |     (a.interleave(b), c.interleave(d))
+    ;; 27 |     (a.interleave(b), c.interleave(d))
     local.get $a
     local.get $b
     i8x16.shuffle 0 16 1 17 2 18 3 19 4 20 5 21 6 22 7 23
@@ -182,7 +182,7 @@
     i8x16.shuffle 2 3 18 19 4 5 20 21 6 7 22 23 8 9 24 25
   )
   (func $looked (param $table v128) (param $at.0 v128) (param $at.1 v128) (result v128 v128)
-    ;; 30 |     lookup16(table, at)
+    ;; 33 |     lookup16(table, at)
     local.get $table
     local.get $at.0
     i8x16.swizzle
@@ -191,7 +191,7 @@
     i8x16.swizzle
   )
   (func $swizzled (param $a v128) (param $b v128) (param $c.0 v128) (param $c.1 v128) (param $at v128) (param $short v128) (param $long.0 v128) (param $long.1 v128) (result v128 v128 v128 v128)
-    ;; 40 |     (a.swizzle_dyn(at), b.swizzle_dyn(short), c.swizzle_dyn(long))
+    ;; 43 |     (a.swizzle_dyn(at), b.swizzle_dyn(short), c.swizzle_dyn(long))
     local.get $a
     local.get $at
     i8x16.swizzle
@@ -222,7 +222,7 @@
     v128.or
   )
   (func $wide_zip (param $a.0 v128) (param $a.1 v128) (param $b.0 v128) (param $b.1 v128) (result v128 v128 v128 v128)
-    ;; 27 |     a.interleave(b)
+    ;; 30 |     a.interleave(b)
     local.get $a.0
     local.get $b.0
     i8x16.shuffle 0 1 2 3 4 5 6 7 16 17 18 19 20 21 22 23

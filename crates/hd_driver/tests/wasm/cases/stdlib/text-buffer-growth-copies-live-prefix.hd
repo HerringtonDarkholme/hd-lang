@@ -9,6 +9,7 @@ use std.text.StringBuilder
 pub fn grow_text() -> string:
     out := StringBuilder::with_capacity(64)
     out.push("header:")
+    # subject
     out.reserve(128)
     out.push("tail")
     out.build()
@@ -16,5 +17,6 @@ pub fn grow_text() -> string:
 pub fn grow_raw() -> u8:
     let mut room = Buffer::[u8].new(64)
     room.at(63).write(91)
+    # subject
     room.grow(128)
     room.at(63).read()

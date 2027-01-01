@@ -7,6 +7,8 @@
 # that never runs), a `for` over a range, and `next()` matched by hand
 # with a `None` arm that breaks. The inlined `total` gives the pass a
 # reference to forward, so it looks for spills at all.
+# expected: in each of the three forms `c` stays in its frame slot, and no
+# field is copied around the call.
 use std.meta.inline
 
 struct Counter:

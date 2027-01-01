@@ -9,6 +9,7 @@
 use std.text.StringBuilder
 
 fn build(parts: &List[string]) -> string:
+    # subject: wat
     sb := StringBuilder::new()
 > app/main/build
 >   local $0 parts: &List[string] [param read]
@@ -164,6 +165,7 @@ fn build(parts: &List[string]) -> string:
 >   %283 = Block - : ()
 >   %284 = Loop %283 - : ()
 >   %285 = Drop [$2] : ()
+        # subject: wat
         sb.push(*p)
 >   %105 = Read borrow [$1] : *mut StringBuilder
 >   %106 = LoanBegin %105 #0 : ()
@@ -249,6 +251,7 @@ fn build(parts: &List[string]) -> string:
 >   %186 = Scope %185 [] : ()
 >   %187 = LoanClose %106 : ()
 >   %188 = Drop [$8] : ()
+        # subject: wat
         sb.push(",")
 >   %189 = Read borrow [$1] : *mut StringBuilder
 >   %190 = LoanBegin %189 #0 : ()
@@ -356,6 +359,7 @@ fn fields(line: string) -> usize:
 >   %1 = Store [$1] 0:usize : ()
 >   %34 = Box #2 #0 : ()
 >   %66 = Block %65 : usize
+    # subject: wat
     for f in line.split(","):
 >   %2 = Block - : ()
 >   %3 = Read move [$0] : string
@@ -406,6 +410,7 @@ fn fields(line: string) -> usize:
 >   %62 = Loop %61 - : ()
 >   %63 = LoanEnd [$3] : ()
 >   %64 = Drop [$2] : ()
+        # subject: wat
         n += f.len()
 >   %40 = Read copy [$1] : usize
 >   %41 = Read borrow [$4] : string

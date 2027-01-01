@@ -23,6 +23,7 @@ fn make3() -> D3:
 fn make4() -> D4:
     (make3(), make3())
 
+# subject
 fn show() -> string:
     let v = make4()
     "${v._0._0._0._0._0}"

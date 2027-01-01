@@ -15,6 +15,7 @@ fn fill(mut bag: Bag, other: Bag, n: usize) -> usize:
         _ => pass
     match bag.label:
         "keep" =>
+            # subject: wat
             for _ in 0..n:
                 bag.items.push(1)
         _ => pass

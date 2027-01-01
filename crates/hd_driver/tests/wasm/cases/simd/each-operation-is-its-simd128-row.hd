@@ -1,14 +1,14 @@
 # @dump: wat
 # @build: release
-# SIMD stage 4 (SIMD record at git d07db5771, "What A Target Lacks"): the
-# Wasm column of the probe table. An operation SIMD128 has is its one
-# instruction: `+`, shifts with a count taken modulo the lane width,
-# unsigned compares below 64 bits, `simd_min`, `saturating_add`,
-# `lookup16`, `count` (`bitmask`, `popcnt`), `cast_mask`. The rest are the
-# legalizer's sequences: a `u64` compare flips the sign bits, an 8-bit
-# multiply is two 16-bit ones, a narrowing cast keeps the low bits before
-# its unsigned pack, a `u32` swizzle makes byte indices, and division
-# divides each live lane as a scalar.
+# SIMD stage 4 (SIMD record at git d07db5771, "What A Target Lacks"): the Wasm
+# column of the probe table.
+# expected: An operation SIMD128 has is its one instruction: `+`, shifts with
+# a count taken modulo the lane width, unsigned compares below 64 bits,
+# `simd_min`, `saturating_add`, `lookup16`, `count` (`bitmask`, `popcnt`),
+# `cast_mask`. The rest are the legalizer's sequences: a `u64` compare flips
+# the sign bits, an 8-bit multiply is two 16-bit ones, a narrowing cast keeps
+# the low bits before its unsigned pack, a `u32` swizzle makes byte indices,
+# and division divides each live lane as a scalar.
 use std.simd.{Mask, Simd, lookup16}
 
 fn add_u8(a: Simd[u8, 16], b: Simd[u8, 16]) -> Simd[u8, 16]:

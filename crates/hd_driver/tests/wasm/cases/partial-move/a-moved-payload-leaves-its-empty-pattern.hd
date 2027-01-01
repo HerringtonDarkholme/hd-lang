@@ -1,14 +1,14 @@
 # @dump: wat
-# A move out of a part leaves the layout's empty pattern
-# (`place_part(..).empty_pattern(..)`): zeros in the part's values, then
-# a repair of each enum cell on the way that would read 0 as another
-# variant. Each function reaches one case: `first` moves the string whose
-# address is `Two.Both`'s niche (a repair, counted by `Both`), `second`
-# the other string (no repair: the niche keeps its value),
-# `from_speaker` a trait value whose vtable is `Speaker.Talks`'s niche
-# (a repair `Talks` does not count), and `take_name` a newtype's one
-# field and a struct field. The optimizer drops the zero and repair
-# stores here, since nothing reads the rest after the move.
+# expected: A move out of a part leaves the layout's empty pattern
+# (`place_part(..).empty_pattern(..)`): zeros in the part's values, then a
+# repair of each enum cell on the way that would read 0 as another variant.
+# Each function reaches one case: `first` moves the string whose address is
+# `Two.Both`'s niche (a repair, counted by `Both`), `second` the other string
+# (no repair: the niche keeps its value), `from_speaker` a trait value whose
+# vtable is `Speaker.Talks`'s niche (a repair `Talks` does not count), and
+# `take_name` a newtype's one field and a struct field. The optimizer drops
+# the zero and repair stores here, since nothing reads the rest after the
+# move.
 enum Two:
     Both(string, string)
     Neither

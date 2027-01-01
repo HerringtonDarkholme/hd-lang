@@ -3,6 +3,9 @@
 # @dump: wat counts own
 # @build: dev | checked | release | release checked
 # Both return forms copy the projection as one Memory value (#2189).
+# expected: `implicit` and `explicit` copy the half of `x` by one
+# `memory.copy`; `moved` and `copied` move or count each string; `borrowed`
+# copies addresses and counts nothing.
 type D0 = (i32, i32)
 type D1 = (D0, D0)
 type D2 = (D1, D1)
@@ -121,6 +124,9 @@ fn borrowed['a](x: B2['a]) -> B1['a]:
 # @dump: wat counts own
 # @build: dev | checked | release | release checked
 # Both return forms copy the projection as one Memory value (#2189).
+# expected: `implicit` and `explicit` copy the half of `x` by one
+# `memory.copy`; `moved` and `copied` move or count each string; `borrowed`
+# copies addresses and counts nothing.
 type D0 = (i32, i32)
 type D1 = (D0, D0)
 type D2 = (D1, D1)
@@ -239,6 +245,9 @@ fn borrowed['a](x: B2['a]) -> B1['a]:
 # @dump: wat counts own
 # @build: dev | checked | release | release checked
 # Both return forms copy the projection as one Memory value (#2189).
+# expected: `implicit` and `explicit` copy the half of `x` by one
+# `memory.copy`; `moved` and `copied` move or count each string; `borrowed`
+# copies addresses and counts nothing.
 type D0 = (i32, i32)
 type D1 = (D0, D0)
 type D2 = (D1, D1)
@@ -362,6 +371,9 @@ fn borrowed['a](x: B2['a]) -> B1['a]:
 # @dump: wat counts own
 # @build: dev | checked | release | release checked
 # Both return forms copy the projection as one Memory value (#2189).
+# expected: `implicit` and `explicit` copy the half of `x` by one
+# `memory.copy`; `moved` and `copied` move or count each string; `borrowed`
+# copies addresses and counts nothing.
 type D0 = (i32, i32)
 type D1 = (D0, D0)
 type D2 = (D1, D1)

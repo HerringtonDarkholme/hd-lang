@@ -2,143 +2,12 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "release_value[(string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, string))))))))))))]" (func $"release_value[(string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, string))))))))))))]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
-    ;; 33 |     t := "s"
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 104
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 104
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    ;; 34 |     println(inner((t, (t, (t, (t, (t, (t, (t, (t, (t, (t, (t, (t, t))))))))))))))
-    i32.const 451 ;; &"s"
-    call $retain
-    i32.const 451 ;; &"s"
-    call $retain
-    i32.const 451 ;; &"s"
-    call $retain
-    i32.const 451 ;; &"s"
-    call $retain
-    i32.const 451 ;; &"s"
-    call $retain
-    i32.const 451 ;; &"s"
-    call $retain
-    i32.const 451 ;; &"s"
-    call $retain
-    i32.const 451 ;; &"s"
-    call $retain
-    i32.const 451 ;; &"s"
-    call $retain
-    local.get $t0
-    i32.const 451 ;; &"s"
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 451 ;; &"s"
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t0
-    i32.const 451 ;; &"s"
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 451 ;; &"s"
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 451 ;; &"s"
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 451 ;; &"s"
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t0
-    i32.const 451 ;; &"s"
-    i32.store $heap offset=80
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=84
-    local.get $t0
-    i32.const 451 ;; &"s"
-    i32.store $heap offset=88
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=92
-    local.get $t0
-    i32.const 451 ;; &"s"
-    i32.store $heap offset=96
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=100
-    i32.const 451 ;; &"s"
-    call $retain
-    local.get $t0
-    i32.const 451 ;; &"s"
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    i32.const 451 ;; &"s"
-    call $retain
-    local.get $t0
-    i32.const 451 ;; &"s"
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    i32.const 451 ;; &"s"
-    call $retain
-    local.get $t0
-    i32.const 451 ;; &"s"
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 451 ;; &"s"
-    i32.store $heap
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=4
-    local.get $t0
-    call $inner
-    local.get $provider0
-    local.get $provider0.vtable
-    call $"println[string]"
-    ;; 33 |     t := "s"
-    local.get $t0
-    i32.const 104
-    i32.add
-    global.set $stack
-  )
   (func $inner (param $r0 i32) (result i32 i32) (local $r5.1.1.1.1.1.1.1.0 i32) (local $r5.1.1.1.1.1.1.1.1 i32) (local $t0 i32)
-    ;; 6 |     match r0:
+    ;; 7 |     match r0:
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -153,7 +22,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    ;; 7 |         (a0, r1) =>
+    ;; 8 |         (a0, r1) =>
     local.get $t0
     i32.const 240
     i32.add
@@ -162,7 +31,7 @@
     i32.add
     i32.const 96
     memory.copy $heap $heap
-    ;; 9 |                 (a1, r2) =>
+    ;; 10 |                 (a1, r2) =>
     local.get $t0
     i32.const 152
     i32.add
@@ -171,7 +40,7 @@
     i32.add
     i32.const 88
     memory.copy $heap $heap
-    ;; 11 |                         (a2, r3) =>
+    ;; 12 |                         (a2, r3) =>
     local.get $t0
     i32.const 72
     i32.add
@@ -180,24 +49,24 @@
     i32.add
     i32.const 80
     memory.copy $heap $heap
-    ;; 13 |                                 (a3, r4) =>
+    ;; 14 |                                 (a3, r4) =>
     local.get $t0
     local.get $t0
     i32.const 80
     i32.add
     i32.const 72
     memory.copy $heap $heap
-    ;; 15 |                                         (a4, r5) =>
+    ;; 16 |                                         (a4, r5) =>
     local.get $t0
     i32.load $heap offset=64
     local.set $r5.1.1.1.1.1.1.1.0
     local.get $t0
     i32.load $heap offset=68
     local.set $r5.1.1.1.1.1.1.1.1
-    ;; 30 |                                                                                                     z
+    ;; 31 |                                                                                                     z
     local.get $r5.1.1.1.1.1.1.1.0
     call $retain
-    ;; 6 |     match r0:
+    ;; 7 |     match r0:
     i32.const 1
     if
       local.get $r0

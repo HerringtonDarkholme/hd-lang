@@ -10,6 +10,9 @@
 # `lift` instance is left. Neighbours keep the call: `label`'s closure
 # captures a `string`, which counts, and `tally`'s closure changes its
 # capture `seen`.
+# expected: the loops of `each[scale#closure1]` and `keep[odd#closure1]`, and
+# `once` and `lifted`, hold the closure's code; `lengths` and the `each` of
+# `tally` call theirs.
 use std.ops.{Fn, FnMut}
 use std.meta.inline
 

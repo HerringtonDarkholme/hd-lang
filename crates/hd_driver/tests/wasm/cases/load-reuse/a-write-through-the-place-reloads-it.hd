@@ -1,12 +1,12 @@
 # @dump: wat
 # @build: v8 release
-# A load reloads after a possible write through its place or alias.
-# `*_alias` lends the field, `*_ptr` may reach the same object, and
-# `*_mut` passes the referent to a writer. Direct, method, inlined and
-# loop forms preserve the barrier instead of reusing the earlier value.
-# Under `&T`, `through` reads `c.inner` once, but reloads its field after
-# `bump_ptr`: the pointer is frozen, not the object it points at.
-# Counted pointer values are outside the borrowed-parameter guarantee.
+# expected: A load reloads after a possible write through its place or alias.
+# `*_alias` lends the field, `*_ptr` may reach the same object, and `*_mut`
+# passes the referent to a writer. Direct, method, inlined and loop forms
+# preserve the barrier instead of reusing the earlier value. Under `&T`,
+# `through` reads `c.inner` once, but reloads its field after `bump_ptr`: the
+# pointer is frozen, not the object it points at. Counted pointer values are
+# outside the borrowed-parameter guarantee.
 use std.meta.inline
 
 struct Pair:

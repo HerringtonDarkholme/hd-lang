@@ -3,6 +3,8 @@
 # #2374: the buffer pointer is read before the loop even when the list
 # is empty and the loop runs no iteration; the read is of the live
 # list's header, never of an element, so it cannot trap.
+# expected: `fold` loads the list's buffer address once, before the loop, and
+# no element before the loop's test.
 use std.meta.inline
 
 @inline(.Never)
@@ -12,6 +14,7 @@ fn mix(s: i64, x: i64) -> i64:
 @inline(.Never)
 fn fold(xs: &List[i64]) -> i64:
     let mut s: i64 = 7
+    # subject: wat
     for i in 0..xs.len():
         s = mix(s, xs[i])
     s

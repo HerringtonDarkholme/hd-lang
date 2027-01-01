@@ -1,12 +1,12 @@
 # @dump: wat
-# A struct over 16 values holding a string passes to its callee's worker
-# as one address when the callee owns it (#2031, step 4). `outer` moves
-# `t.inner` on to `inner_sum`'s worker as its address plus offset and
-# sets that field's move flag; its drop releases `t.w` inline and calls
-# `Inner`'s release witness only while the flag is clear. `inner_sum`
-# reads `t.a` and `t.q` alone and releases `t.s` at exit. `mk` writes
-# its result, string included, into `main`'s block, which `main` loads
-# for the `Outer` literal and stores in a block around the call.
+# expected: A struct over 16 values holding a string passes to its callee's
+# worker as one address when the callee owns it (#2031, step 4). `outer` moves
+# `t.inner` on to `inner_sum`'s worker as its address plus offset and sets
+# that field's move flag; its drop releases `t.w` inline and calls `Inner`'s
+# release witness only while the flag is clear. `inner_sum` reads `t.a` and
+# `t.q` alone and releases `t.s` at exit. `mk` writes its result, string
+# included, into `main`'s block, which `main` loads for the `Outer` literal
+# and stores in a block around the call.
 struct Inner:
     a: i32
     b: i32

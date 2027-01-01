@@ -16,11 +16,14 @@ struct T1: pass
 
 @inline(.Never)
 fn waste(f: Facts, x: usize) -> usize:
+    # subject
     if f.find::[Missing]().is_some(): x + 1 else: x
 
 pub fn main() -> void $ Console + Args:
     x := args().len()
     let total: usize = 0
+    # subject
     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T0 {})]) }, x)
+    # subject
     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T1 {})]) }, x)
     println(total)

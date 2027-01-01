@@ -3,9 +3,10 @@
 # @dump: own wat
 # @build: dev | release
 # @helpers: app/main/add
-# `+=` on an element takes its address once from `index_mut`, which checks
-# the index, then reads and stores through that address: the store keeps
-# no bounds check of its own.
+# expected: `+=` on an element takes its address once from `index_mut`, which
+# checks the index, then reads and stores through that address: the store
+# keeps no bounds check of its own.
+# subject: wat
 fn add(cells: List[i32], at: usize, amount: i32) -> List[i32]:
     let mut cells = cells
 > app/main/add
@@ -66,9 +67,10 @@ pub fn main() -> void $ Console:
 # @dump: own wat
 # @build: dev | release
 # @helpers: app/main/add
-# `+=` on an element takes its address once from `index_mut`, which checks
-# the index, then reads and stores through that address: the store keeps
-# no bounds check of its own.
+# expected: `+=` on an element takes its address once from `index_mut`, which
+# checks the index, then reads and stores through that address: the store
+# keeps no bounds check of its own.
+# subject: wat
 fn add(cells: List[i32], at: usize, amount: i32) -> List[i32]:
     let mut cells = cells
 > app/main/add

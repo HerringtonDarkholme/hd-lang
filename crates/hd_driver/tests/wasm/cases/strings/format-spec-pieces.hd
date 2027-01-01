@@ -4,6 +4,9 @@
 # one measured allocation (`value_new`): an integer measured by
 # `int_len` and padded by `pad_len` and one `room_fill`; a float's one
 # `fixed_text` host string; a string's `char_prefix` view.
+# expected: each piece is measured, then written into the one allocation of
+# the string: the integer after its padding, the float as the host's text, and
+# the string as its first three characters.
 fn padded(n: i32) -> string:
     "${n:>8}"
 

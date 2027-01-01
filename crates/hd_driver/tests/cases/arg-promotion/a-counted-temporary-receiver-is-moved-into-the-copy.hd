@@ -1,12 +1,12 @@
 # @dump: wat counts
 # @build: v8 release
-# Release (§23.40, #1151): `make(n).size()` lends a temporary. Its `Ref`
-# takes the temporary's count (`ref_word::TAKES`), and the `Ref`'s own
-# `Drop` follows the call, so the call runs the promoted copy: `total`
-# moves the string's two words out of the temporary into the call, with
-# no cell, and releases them after `size'1` returns, not before. `named`
-# lends `w` from its frame, `param` its by-value parameter, and `nums`
-# a temporary holding a list, each with no frame slot or count.
+# expected: Release (§23.40, #1151): `make(n).size()` lends a temporary. Its
+# `Ref` takes the temporary's count (`ref_word::TAKES`), and the `Ref`'s own
+# `Drop` follows the call, so the call runs the promoted copy: `total` moves
+# the string's two words out of the temporary into the call, with no cell, and
+# releases them after `size'1` returns, not before. `named` lends `w` from its
+# frame, `param` its by-value parameter, and `nums` a temporary holding a
+# list, each with no frame slot or count.
 use std.meta.inline
 
 struct Wrap:
@@ -20,13 +20,16 @@ impl Wrap:
     fn size(&self) -> usize:
         (self.name.len() + 1) * (self.name.len() + 2) * (self.name.len() + 3) / (self.name.len() + 4)
 
+# subject: wat
 fn total(n: i32) -> usize:
     make(n).size()
 
+# subject: wat
 fn named(n: i32) -> usize:
     let w = make(n)
     w.size()
 
+# subject: wat
 fn param(w: Wrap) -> usize:
     w.size()
 
@@ -38,5 +41,6 @@ impl Nums:
     fn count(&self) -> usize:
         self.xs.len() + 1
 
+# subject: wat
 fn nums(n: i64) -> usize:
     Nums { xs: [n, n] }.count()

@@ -4,6 +4,8 @@
 # change keeps the address path. `escaping` passes its `&mut` to `fill`
 # after the reserve, so its list keeps a 16-byte frame slot, and both
 # `List.reserve` and `fill` take that address.
+# expected: `escaping` keeps `xs` in its frame, and `reserve` and `fill` take
+# that address.
 
 use std.meta.inline
 
@@ -14,9 +16,12 @@ fn fill(items: &mut List[usize], count: usize) -> void:
 
 @inline(.Never)
 fn escaping(count: usize) -> List[usize]:
+    # subject: wat
     let mut xs: List[usize] = [count]
     let r = &mut xs
+    # subject: wat
     r.reserve(count)
+    # subject: wat
     fill(r, count)
     xs
 

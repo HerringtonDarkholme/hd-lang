@@ -2,8 +2,8 @@
 # @build: std checked | std release checked
 # @helper: std/collections.list/impl[T] Drop for List[T].drop
 # @helper: std/collections.map/impl[K, V] Drop for Map[K, V].drop
-# Copy collection elements have no own hooks; boxed referents still drop once.
-# Rules: module.rt.drop.not-copy, module.rt.drop.glue.
+# expected: Copy collection elements have no own hooks; boxed referents still
+# drop once. Rules: module.rt.drop.not-copy, module.rt.drop.glue.
 use std.rt.Drop
 
 # subject

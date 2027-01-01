@@ -6,6 +6,8 @@
 # `+=` on an element takes its address once from `index_mut`, which checks
 # the index, then reads and stores through that address: the store keeps
 # no bounds check of its own.
+# expected: `add` tests `position` against the list's length once, before its
+# load and its store.
 struct Tape:
     position: usize = 0
 > app/main/Tape.position
@@ -25,6 +27,7 @@ struct Tape:
 >   storage sub 0: $0 slot
 
 fn add(tape: &mut Tape, amount: i32) -> void:
+    # subject: wat
     tape.cells[tape.position] += amount
 > app/main/add
 >   local $0 tape: &mut Tape [param read]
@@ -70,6 +73,8 @@ pub fn main() -> void $ Console:
 # `+=` on an element takes its address once from `index_mut`, which checks
 # the index, then reads and stores through that address: the store keeps
 # no bounds check of its own.
+# expected: `add` tests `position` against the list's length once, before its
+# load and its store.
 struct Tape:
     position: usize = 0
 > app/main/Tape.position
@@ -164,6 +169,7 @@ struct Tape:
 >   summary kept []
 
 fn add(tape: &mut Tape, amount: i32) -> void:
+    # subject: wat
     tape.cells[tape.position] += amount
 > app/main/add
 >   local $0 tape: &mut Tape [param read]

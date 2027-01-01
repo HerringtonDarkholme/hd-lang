@@ -21,10 +21,12 @@ impl Disposable for Res:
 >   release *mut List[string] (last use)
 
 fn two(log: *mut List[string], a: string, b: string) -> usize:
+    # subject: wat
     using first = Res { name: a, log: log }
 > app/main/two
 >   retain *mut List[string] (stored)
 >   release app.main.Res [name.0, log] (last use)
+    # subject: wat
     using second = Res { name: b, log: log }
 >   release app.main.Res [name.0, log] (last use)
     first.name.len() + second.name.len()
@@ -34,12 +36,14 @@ fn per_round(log: *mut List[string], xs: List[string]) -> void:
 > app/main/per_round
 >   release std.collections.list.ListIntoIter[string] (last use)
 >   release *mut List[string] (last use)
+        # subject: wat
         using r = Res { name: x, log: log }
 >   retain *mut List[string] (conservative: copy read)
 >   release app.main.Res [name.0, log] (last use)
         pass
 
 fn by_ref(r: &mut Res) -> usize:
+    # subject: wat
     using held = r
 > app/main/by_ref
 >   retain *mut List[string] (second owner)

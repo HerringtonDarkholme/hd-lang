@@ -2,6 +2,8 @@
 # The result of `make20` and of `make40` is written into its caller's frame,
 # so a caller that reads one field of it is the same code at both widths: no
 # load and store for each field.
+# expected: `borrowed20` and `borrowed40` are the same code but for the size
+# of the frame.
 struct Big20:
     f0: i32
     f1: i32
@@ -48,6 +50,7 @@ fn make20(x: i32) -> Big20:
         f19: x,
     }
 
+# subject
 fn borrowed20(x: i32) -> string:
     let value = make20(x)
     "${value.f0}"
@@ -138,6 +141,7 @@ fn make40(x: i32) -> Big40:
         f39: x,
     }
 
+# subject
 fn borrowed40(x: i32) -> string:
     let value = make40(x)
     "${value.f0}"

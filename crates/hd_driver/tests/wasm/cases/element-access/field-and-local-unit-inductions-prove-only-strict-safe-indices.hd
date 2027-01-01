@@ -1,7 +1,8 @@
 # @dump: wat
 # @build: v8 release
-# The two strict unit inductions prove each element access in bounds.
-# A signed negative start and an inclusive maximum retain their checks.
+# expected: The two strict unit inductions prove each element access in
+# bounds. A signed negative start and an inclusive maximum retain their
+# checks.
 
 use std.num.Integer
 
@@ -14,6 +15,7 @@ fn field_strict(items: &List[i32]) -> i32:
     while state.index < items.len():
         index := state.index
         state.index = state.index + 1
+        # subject
         total += items[index]
     total
 
@@ -23,6 +25,7 @@ fn local_strict(items: &List[i32]) -> i32:
     while index < items.len():
         current := index
         index = index + 1
+        # subject
         total -= items[current]
     total
 
@@ -32,6 +35,7 @@ fn signed_negative_start(items: &List[i32]) -> i32:
     while index < i32(items.len()):
         current := index
         index = index + 1
+        # subject
         total += items[usize(current)]
     total
 
@@ -41,5 +45,6 @@ fn inclusive_maximum(items: &List[i32]) -> i32:
     while index <= i32::max_value():
         current := index
         index = index + 1
+        # subject
         total += items[usize(current)]
     total

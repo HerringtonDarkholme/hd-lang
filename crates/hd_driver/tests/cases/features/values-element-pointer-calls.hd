@@ -1,8 +1,9 @@
 # @dump: tir own counts wat
 # @build: v8 release
-# Feature: a loop over a list behind a reference that passes each element
-# on to a call that may write (spec/lang/06-control-flow.md flow.for.ref; bench plugins walk).
-# The `&` loop takes no count of the list or its buffer, and
+# Feature: a loop over a list behind a reference that passes each element on
+# to a call that may write (spec/lang/06-control-flow.md flow.for.ref; bench
+# plugins walk).
+# expected: The `&` loop takes no count of the list or its buffer, and
 # `walk(*child, sink)` lends the child with no count. `keep` stores the
 # pointer it takes, so `save`'s call retains each child.
 pub struct Node:
@@ -12,6 +13,7 @@ pub struct Node:
 trait Sink:
     fn emit(&mut self, value: i64) -> void
 
+# subject: wat
 fn walk(node: &Node, sink: &mut dyn Sink) -> void:
     sink.emit(node.value)
     for child in &node.children:
@@ -27,9 +29,11 @@ impl Sink for Total:
 pub struct Keeper:
     pub saved: List[*Node]
 
+# subject: wat
 fn keep(n: *Node, k: &mut Keeper) -> void:
     k.saved.push(n)
 
+# subject: wat
 fn save(node: &Node, k: &mut Keeper) -> void:
     for e in &node.children:
         keep(*e, k)

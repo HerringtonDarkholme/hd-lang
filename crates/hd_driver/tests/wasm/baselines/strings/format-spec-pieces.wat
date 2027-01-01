@@ -17,7 +17,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $fixed (param $x f64) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 11 |     "${x:.2}"
+    ;; 14 |     "${x:.2}"
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -57,7 +57,7 @@
     global.set $stack
   )
   (func $cut (param $s.0 i32) (param $s.1 i32) (result i32 i32)
-    ;; 14 |     "${s:.3}"
+    ;; 17 |     "${s:.3}"
     local.get $s.0
     local.get $s.1
     i32.const 3
@@ -73,7 +73,7 @@
     local.get $s.0
   )
   (func $padded (param $n i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t1 i64) (local $t4 i64)
-    ;; 8 |     "${n:>8}"
+    ;; 11 |     "${n:>8}"
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -162,20 +162,20 @@
   (import "fixture" "write_fill" (func $write_fill (param i32 i32 i32)))
   (import "fixture" "write_spec_digits" (func $write_spec_digits (param i32 i64 i32 i32 i32 i32)))
   (func $fixed (param $x f64) (result i32 i32)
-    ;; 11 |     "${x:.2}"
+    ;; 14 |     "${x:.2}"
     local.get $x
     i32.const 2
     call $fixed_text
   )
   (func $cut (param $s.0 i32) (param $s.1 i32) (result i32 i32)
-    ;; 14 |     "${s:.3}"
+    ;; 17 |     "${s:.3}"
     local.get $s.0
     local.get $s.1
     i32.const 3
     call $"impl StringBuilder #2.char_prefix"
   )
   (func $padded (param $n i32) (result i32 i32) (local $chars i32) (local $offset i32) (local $at i32) (local $sign i32) (local $value'2 i64) (local $value'1 i64)
-    ;; 8 |     "${n:>8}"
+    ;; 11 |     "${n:>8}"
     local.get $n
     i64.extend_i32_s
     local.tee $value'1

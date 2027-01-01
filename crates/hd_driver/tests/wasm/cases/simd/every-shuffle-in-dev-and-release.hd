@@ -6,6 +6,9 @@
 # of each source piece by the indices less its first lane, `or`-ed, an
 # index past a narrower vector's lanes raised past 15 first; `shuffle_dyn`
 # is hd over two of them and a select.
+# expected: `reverse` and `interleave` are one or two `i8x16.shuffle` a piece,
+# `lookup16` one `i8x16.swizzle` a piece, and `swizzle_dyn` one for each
+# source piece; both builds have the same.
 use std.simd.{Simd, lookup16}
 
 fn turned(

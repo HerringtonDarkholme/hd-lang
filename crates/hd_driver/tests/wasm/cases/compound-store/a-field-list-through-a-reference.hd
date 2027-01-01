@@ -4,11 +4,14 @@
 # `+=` on an element takes its address once from `index_mut`, which checks
 # the index, then reads and stores through that address: the store keeps
 # no bounds check of its own.
+# expected: `add` tests `position` against the list's length once, before its
+# load and its store.
 struct Tape:
     position: usize = 0
     cells: List[i32] = [0]
 
 fn add(tape: &mut Tape, amount: i32) -> void:
+    # subject: wat
     tape.cells[tape.position] += amount
 
 pub fn main() -> void $ Console:

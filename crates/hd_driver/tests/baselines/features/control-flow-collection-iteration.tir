@@ -35,6 +35,7 @@ fn by_value(m: Map[string, string]) -> usize:
 >   %30 = Match %7 [%29 %16 %18] : ()
 >   %31 = Block - : ()
 >   %32 = Loop %31 - : ()
+        # subject: wat
         n += k.len() + v.len()
 >   %8 = Read copy [$1] : usize
 >   %9 = Ref local [$4] : &string
@@ -81,6 +82,7 @@ fn by_ref(m: &Map[string, string]) -> usize:
 >   %36 = Block - : ()
 >   %37 = Loop %36 - : ()
 >   %38 = LoanClose %3 : ()
+        # subject: wat
         n += v.len()
 >   %10 = Read copy [$1] : usize
 >   %11 = Read copy [$4] : &string
@@ -123,6 +125,7 @@ fn keys(m: Map[string, string]) -> List[string]:
 >   %26 = Match %10 [%25 %14 %16] : ()
 >   %27 = Block - : ()
 >   %28 = Loop %27 - : ()
+        # subject: wat
         out.push(k)
 >   %11 = Ref mut local [$2] : &mut List[string]
 >   %12 = Read copy [$5] : string

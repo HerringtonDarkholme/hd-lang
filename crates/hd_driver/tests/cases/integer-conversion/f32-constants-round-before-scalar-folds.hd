@@ -2,23 +2,29 @@
 # @build: dev | release | release checked
 # expected: f32 operands round before matching, comparing, promoting or truncating;
 # all builds print 7, true, false, false, 16777216 and 2.
+# subject: wat
 fn pick(value: f32) -> i32:
     match value:
         -0.1 => 7
         _ => 9
 
+# subject: wat
 fn same(value: f32) -> bool:
     value == 1.0
 
+# subject: wat
 fn different(value: f32) -> bool:
     value != 1.0
 
+# subject: wat
 fn greater(value: f32) -> bool:
     value > 1.0
 
+# subject: wat
 fn promoted(value: f32) -> i64:
     i64(f64(value))
 
+# subject: wat
 fn truncated(value: f32) -> i64:
     i64(value)
 

@@ -1,10 +1,10 @@
 # @dump: wat
 # @build: v8 release
-# A capturing closure passed for a `fn` parameter that its callee only
-# calls, or hands on to another such parameter, keeps its environment in
-# the caller's frame (#2918): a zero count word, the code's table slot and
-# the captures stored with no count, and no allocation or retain, also
-# when another closure copies the same captured local.
+# expected: A capturing closure passed for a `fn` parameter that its callee
+# only calls, or hands on to another such parameter, keeps its environment in
+# the caller's frame (#2918): a zero count word, the code's table slot and the
+# captures stored with no count, and no allocation or retain, also when
+# another closure copies the same captured local.
 use std.meta.inline
 
 @inline(.Never)

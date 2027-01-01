@@ -16,15 +16,19 @@ impl Disposable for Res:
         self.log.push(self.name)
 
 fn two(log: *mut List[string], a: string, b: string) -> usize:
+    # subject: wat
     using first = Res { name: a, log: log }
+    # subject: wat
     using second = Res { name: b, log: log }
     first.name.len() + second.name.len()
 
 fn per_round(log: *mut List[string], xs: List[string]) -> void:
     for x in xs:
+        # subject: wat
         using r = Res { name: x, log: log }
         pass
 
 fn by_ref(r: &mut Res) -> usize:
+    # subject: wat
     using held = r
     held.name.len()

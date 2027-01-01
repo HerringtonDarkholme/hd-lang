@@ -10,12 +10,14 @@ fn by_value(m: Map[string, string]) -> usize:
 > app/main/by_value
 >   release (string, string)? (last use)
 >   release std.collections.map.MapIntoIter[string, string] (last use)
+        # subject: wat
         n += k.len() + v.len()
     n
 
 fn by_ref(m: &Map[string, string]) -> usize:
     let n: usize = 0
     for (_, v) in m:
+        # subject: wat
         n += v.len()
     n
 
@@ -25,6 +27,7 @@ fn keys(m: Map[string, string]) -> List[string]:
 > app/main/keys
 >   release (string, string)? (last use)
 >   release std.collections.map.MapIntoIter[string, string] (last use)
+        # subject: wat
         out.push(k)
 >   retain string (stored)
     out

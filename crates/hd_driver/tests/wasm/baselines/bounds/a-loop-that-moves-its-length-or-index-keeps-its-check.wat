@@ -2,106 +2,25 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 3 funcref))
-  (func $before (param $xs i32) (param $n i32) (result i64) (local $t5 i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $s i64) (local $t4 v128)
-    ;; 28 |     for i in 0..n:
-    local.get $xs
-    i32.load $heap offset=8
-    local.tee $t0
-    local.set $t1
-    local.get $xs
-    i32.load $heap
-    local.tee $xs
-    local.set $t2
-    local.get $n
-    i32.const 0
-    local.get $n
-    i32.const 0
-    i32.gt_u
-    select
-    local.tee $t3
-    i32.const 2
-    i32.ge_u
-    if
-      local.get $t0
-      i32.const -1
-      local.get $t0
-      i32.const -1
-      i32.gt_u
-      select
-      i32.const -1
-      i32.sub
-      local.tee $t0
-      i32.const 2
-      i32.ge_u
-      if
-        local.get $t0
-        local.get $t3
-        local.get $t3
-        local.get $t0
-        i32.gt_u
-        select
-        local.set $t0
-        v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
-        local.set $t4
-        loop
-          local.get $t4
-          local.get $xs
-          local.get $t5
-          i32.const 1
-          i32.sub
-          i32.const 8
-          i32.mul
-          i32.add
-          v128.load $heap
-          local.get $t5
-          i32.const 2
-          i32.add
-          local.set $t5
-          i64x2.add
-          local.set $t4
-          local.get $t0
-          i32.const 2
-          i32.sub
-          local.tee $t0
-          i32.const 2
-          i32.ge_u
-          br_if 0
-        end
-        i64.const 0
-        local.get $t4
-        local.get $t4
-        v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
-        i8x16.swizzle
-        i64x2.add
-        i64x2.extract_lane 0
-        i64.add
-        local.set $s
-      end
-    end
+  (func $before (param $xs i32) (param $n i32) (result i64) (local $t0 i32) (local $t1 i32) (local $s i64)
+    ;; ...
     loop
-      local.get $t5
-      local.get $n
-      i32.lt_u
+      ;; ...
       if
-        local.get $t5
-        local.tee $xs
-        i32.const 1
-        i32.add
-        local.set $t5
-    ;; 29 |         s += xs[i - 1]
+        ;; ...
+    ;; 33 |         s += xs[i - 1]
         local.get $xs
         i32.const 1
         i32.sub
         local.tee $xs
-        local.get $t1
+        local.get $t0
         i32.ge_u
         if
           call $rt:panic
           unreachable
         end
         local.get $s
-        local.get $t2
+        local.get $t1
         local.get $xs
         i32.const 8
         i32.mul
@@ -109,29 +28,18 @@
         i64.load $heap
         i64.add
         local.set $s
-    ;; 28 |     for i in 0..n:
-        br 1
-    ;; 27 |     let s: i64 = 0
+        ;; ...
       end
     end
-    local.get $s
+    ;; ...
   )
-  (func $shrink (param $xs i32) (param $n i32) (result i64) (local $t1 i32) (local $t0 i32) (local $size i32) (local $s i64)
-    ;; 34 |     for i in 0..n:
-    local.get $xs
-    i32.load $heap
-    local.set $t0
+  (func $shrink (param $xs i32) (param $n i32) (result i64) (local $t0 i32) (local $size i32) (local $s i64)
+    ;; ...
     loop
-      local.get $t1
-      local.get $n
-      i32.lt_u
+      ;; ...
       if
-        local.get $t1
-        local.tee $size
-        i32.const 1
-        i32.add
-        local.set $t1
-    ;; 35 |         s += xs[i]
+        ;; ...
+    ;; 40 |         s += xs[i]
         local.get $size
         local.get $xs
         i32.load $heap offset=8
@@ -149,42 +57,18 @@
         i64.load $heap
         i64.add
         local.set $s
-    ;; 36 |         _ := xs.pop()
-        local.get $xs
-        i32.load $heap offset=8
-        local.tee $size
-        i32.eqz
-        br_if 1
-        local.get $xs
-        local.get $size
-        i32.const 1
-        i32.sub
-        i32.store $heap offset=8
-        br 1
-    ;; 33 |     let s: i64 = 0
+        ;; ...
       end
     end
-    local.get $s
+    ;; ...
   )
-  (func $square (param $xs i32) (param $n i32) (result i64) (local $t1 i32) (local $t0 i32) (local $key i32) (local $s i64)
-    ;; 9 |     for i in 0..n:
-    local.get $xs
-    i32.load $heap offset=8
-    local.set $t0
-    local.get $xs
-    i32.load $heap
-    local.set $xs
+  (func $square (param $xs i32) (param $n i32) (result i64) (local $t0 i32) (local $key i32) (local $s i64)
+    ;; ...
     loop
-      local.get $t1
-      local.get $n
-      i32.lt_u
+      ;; ...
       if
-        local.get $t1
-        local.tee $key
-        i32.const 1
-        i32.add
-        local.set $t1
-    ;; 10 |         s += xs[i * i]
+        ;; ...
+    ;; 11 |         s += xs[i * i]
         local.get $key
         local.get $key
         i32.mul
@@ -204,32 +88,18 @@
         i64.load $heap
         i64.add
         local.set $s
-    ;; 9 |     for i in 0..n:
-        br 1
-    ;; 8 |     let s: i64 = 0
+        ;; ...
       end
     end
-    local.get $s
+    ;; ...
   )
-  (func $huge (param $xs i32) (param $n i32) (result i64) (local $t1 i32) (local $t0 i32) (local $key i32) (local $s i64)
-    ;; 22 |     for i in 0..n:
-    local.get $xs
-    i32.load $heap offset=8
-    local.set $t0
-    local.get $xs
-    i32.load $heap
-    local.set $xs
+  (func $huge (param $xs i32) (param $n i32) (result i64) (local $t0 i32) (local $key i32) (local $s i64)
+    ;; ...
     loop
-      local.get $t1
-      local.get $n
-      i32.lt_u
+      ;; ...
       if
-        local.get $t1
-        local.tee $key
-        i32.const 1
-        i32.add
-        local.set $t1
-    ;; 23 |         s += xs[i * 2000000000]
+        ;; ...
+    ;; 26 |         s += xs[i * 2000000000]
         local.get $key
         i32.const 2000000000
         i32.mul
@@ -249,26 +119,17 @@
         i64.load $heap
         i64.add
         local.set $s
-    ;; 22 |     for i in 0..n:
-        br 1
-    ;; 21 |     let s: i64 = 0
+        ;; ...
       end
     end
-    local.get $s
+    ;; ...
   )
-  (func $grow (param $xs i32) (param $n i32) (result i64) (local $t0 i32) (local $size i32) (local $s i64) (local $value i64)
-    ;; 15 |     for i in 0..n:
+  (func $grow (param $xs i32) (param $n i32) (result i64) (local $size i32) (local $s i64)
     loop
-      local.get $t0
-      local.get $n
-      i32.lt_u
+      ;; ...
       if
-        local.get $t0
-        local.tee $size
-        i32.const 1
-        i32.add
-        local.set $t0
-    ;; 16 |         s += xs[i]
+        ;; ...
+    ;; 18 |         s += xs[i]
         local.get $size
         local.get $xs
         i32.load $heap offset=8
@@ -287,37 +148,9 @@
         i64.load $heap
         i64.add
         local.tee $s
-    ;; 17 |         xs.push(s)
-        local.set $value
-        local.get $xs
-        i32.load $heap offset=8
-        local.tee $size
-        local.get $xs
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          local.get $xs
-          i32.const 0
-          call_indirect $table0 (param i32)
-        end
-        local.get $xs
-        i32.load $heap
-        local.get $size
-        i32.const 8
-        i32.mul
-        i32.add
-        local.get $value
-        i64.store $heap
-        local.get $xs
-        local.get $size
-        i32.const 1
-        i32.add
-        i32.store $heap offset=8
-    ;; 15 |     for i in 0..n:
-        br 1
-    ;; 14 |     let s: i64 = 0
+        ;; ...
       end
     end
-    local.get $s
+    ;; ...
   )
 )

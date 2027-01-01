@@ -2,6 +2,8 @@
 # @build: release
 # @helper: std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get
 # Borrow the non-Copy key and stored list; no key Clone implementation is required.
+# expected: `get` compares the key through its reference and gives the address
+# of the stored list: nothing is copied, counted or cloned.
 
 @derive(Eq, Hash)
 struct Key:

@@ -1,7 +1,8 @@
 # @dump: own wat
-# #2402: each payload is rooted at the binding of the match above it; its
-# source folds in what that binding holds while the binding borrows, one
-# step per level, so every payload borrows and only the result copies.
+# expected: #2402: each payload is rooted at the binding of the match above
+# it; its source folds in what that binding holds while the binding borrows,
+# one step per level, so every payload borrows and only the result copies.
+# subject: wat
 fn inner(r0: (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, string))))))))))))) -> string:
     match r0:
         (a0, r1) =>

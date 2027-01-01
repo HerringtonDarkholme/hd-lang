@@ -2,71 +2,8 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $mutated (param $text.0 i32) (param $text.1 i32) (param $from i32) (result i32) (local $at'1 i32) (local $hits i32) (local $at'2 i32)
-    ;; 37 |     if k < 32:
-    local.get $from
-    i32.const 32
-    i32.lt_u
-    if
-    ;; 38 |         while text.len() - at >= 64:
-      loop
-        local.get $text.1
-        local.get $at'1
-        i32.sub
-        i32.const 64
-        i32.ge_u
-        if
-    ;; 39 |             hits += pair(text, at + k).count()
-          local.get $at'1
-          local.get $from
-          i32.add
-          local.tee $at'2
-          local.get $text.1
-          i32.gt_u
-          local.get $text.1
-          local.get $at'2
-          i32.sub
-          i32.const 16
-          i32.lt_u
-          i32.or
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $hits
-          local.get $text.0
-          local.get $at'2
-          i32.add
-          v128.load $heap
-          i32.const 10
-          i8x16.splat
-          i8x16.eq
-          i8x16.bitmask
-          i64.extend_i32_u
-          i64.popcnt
-          i32.wrap_i64
-          i32.add
-          local.set $hits
-    ;; 40 |             at += 16
-          local.get $at'1
-          i32.const 16
-          i32.add
-          local.set $at'1
-    ;; 41 |             k += 16
-          local.get $from
-          i32.const 16
-          i32.add
-          local.set $from
-    ;; 38 |         while text.len() - at >= 64:
-          br 1
-    ;; 36 |     let (at, hits, k) = (0usize, 0usize, from)
-        end
-      end
-    end
-    local.get $hits
-  )
   (func $pair (param $text.0 i32) (param $text.1 i32) (param $at i32) (result v128)
-    ;; 24 |     Simd::[u8, 16]::load_str(text, at).simd_eq(Simd::[u8, 16]::splat(10))
+    ;; 25 |     Simd::[u8, 16]::load_str(text, at).simd_eq(Simd::[u8, 16]::splat(10))
     local.get $text.1
     local.get $at
     i32.lt_u
@@ -89,15 +26,15 @@
     i8x16.eq
   )
   (func $unguarded (param $text.0 i32) (param $text.1 i32) (param $k i32) (result i32) (local $at'1 i32) (local $hits i32) (local $at'2 i32)
-    ;; 28 |     if k < 32:
+    ;; 30 |     if k < 32:
     local.get $k
     i32.const 32
     i32.lt_u
     if
-    ;; 29 |         hits = 1
+    ;; 31 |         hits = 1
       i32.const 1
       local.set $hits
-    ;; 30 |     while text.len() - at >= 64:
+    ;; 32 |     while text.len() - at >= 64:
     end
     loop
       local.get $text.1
@@ -106,7 +43,7 @@
       i32.const 64
       i32.ge_u
       if
-    ;; 31 |         hits += pair(text, at + k).count()
+    ;; 34 |         hits += pair(text, at + k).count()
         local.get $at'1
         local.get $k
         i32.add
@@ -137,14 +74,14 @@
         i32.wrap_i64
         i32.add
         local.set $hits
-    ;; 32 |         at += 16
+    ;; 35 |         at += 16
         local.get $at'1
         i32.const 16
         i32.add
         local.set $at'1
-    ;; 30 |     while text.len() - at >= 64:
+    ;; 32 |     while text.len() - at >= 64:
         br 1
-    ;; 27 |     let (at, hits) = (0usize, 0usize)
+    ;; 29 |     let (at, hits) = (0usize, 0usize)
       end
     end
     local.get $hits

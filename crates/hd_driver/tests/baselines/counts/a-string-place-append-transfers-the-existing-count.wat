@@ -10,7 +10,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $run_with (param $f i32) (param $suffix.0 i32) (param $suffix.1 i32)
-    ;; 13 |     f(suffix)
+    ;; 12 |     f(suffix)
     local.get $f
     local.get $suffix.0
     local.get $suffix.1
@@ -20,7 +20,7 @@
     call_indirect $table0 (param i32 i32 i32 i32)
   )
   (func $through_reference (param $text i32) (param $suffix.0 i32) (param $suffix.1 i32)
-    ;; 16 |     *text += suffix
+    ;; 15 |     *text += suffix
     local.get $text
     local.get $text
     i32.load $heap
@@ -36,7 +36,7 @@
     i32.store $heap offset=4
   )
   (func $rhs_writes (param $text i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t2 i32)
-    ;; 29 |     *text += replace(text)
+    ;; 28 |     *text += replace(text)
     local.get $text
     i32.load $heap
     local.tee $t0
@@ -103,7 +103,7 @@
     end
   )
   (func $replace (param $text i32) (result i32 i32)
-    ;; 25 |     *text = "replacement"
+    ;; 24 |     *text = "replacement"
     local.get $text
     i32.load $heap
     local.get $text
@@ -123,7 +123,7 @@
     i32.const 1
   )
   (func $through_cell#1 (param $env i32) (param $suffix.0 i32) (param $suffix.1 i32) (param $ctx i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 20 |     let mut append = fn(suffix: string) -> void: current += suffix
+    ;; 19 |     let mut append = fn(suffix: string) -> void: current += suffix
     local.get $env
     i32.load $heap offset=4
     local.tee $env
@@ -183,7 +183,7 @@
     end
   )
   (func $through_cell (param $text.0 i32) (param $text.1 i32) (result i32 i32) (local $t0 i32)
-    ;; 19 |     let mut current = text
+    ;; 18 |     let mut current = text
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -207,7 +207,7 @@
     local.get $t0
     local.get $text.1
     i32.store $heap offset=12
-    ;; 21 |     run_with(append, "!")
+    ;; 20 |     run_with(append, "!")
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
@@ -225,7 +225,7 @@
     i32.const 352 ;; &"!"
     i32.const 1
     call $run_with
-    ;; 22 |     current
+    ;; 21 |     current
     local.get $t0
     i32.load $heap offset=8
     local.tee $text.0
@@ -238,7 +238,7 @@
       local.get $text.0
       call $retain
     end
-    ;; 19 |     let mut current = text
+    ;; 18 |     let mut current = text
     local.get $t0
     i32.load $heap offset=8
     local.tee $text.0

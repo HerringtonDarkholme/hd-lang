@@ -8,4 +8,6 @@
 pub fn main() -> void $ Console:
     text := "AbC_09"
     println(text.lower())
+    #       ^^^^^^^^^^^^
     println(text.upper())
+    #       ^^^^^^^^^^^^

@@ -30,6 +30,7 @@ fn collect(item: string, into: &mut List[string] = &mut []) -> usize:
 >   %5 = Call std/collections.list/impl[T] List[T].len[string] (%4) : usize
 
 fn with_default(s: string) -> usize:
+    # subject: wat
     collect(s)
 > app/main/with_default
 >   local $0 s: string [param read]
@@ -41,6 +42,7 @@ fn with_default(s: string) -> usize:
 >   %5 = Block %3 : usize
 
 fn with_given(s: string, out: &mut List[string]) -> usize:
+    # subject: wat
     collect(s, out)
 > app/main/with_given
 >   local $0 s: string [param read]
@@ -63,6 +65,7 @@ fn labeled(name: string, suffix: string = "!") -> string:
 >   %3 = Block %2 : string
 
 fn use_label(s: string) -> string:
+    # subject: wat
     labeled(s)
 > app/main/use_label
 >   local $0 s: string [param read]
@@ -99,6 +102,7 @@ fn reference_default['a](
 >   %6 = Block %5 : &mut List[string]
 
 fn returned_default(source: &mut List[string], fresh: bool) -> usize:
+    # subject: wat
     into := reference_default(source, fresh)
 > app/main/returned_default
 >   local $0 source: &mut List[string] [param read]
