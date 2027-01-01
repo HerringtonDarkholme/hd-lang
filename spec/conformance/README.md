@@ -184,7 +184,7 @@ names the call site ([`fn.caller.frames`](../lang/07-functions.md#r-fn.caller.fr
 | `# fixture-package-role: ROLE`              | header      | Selects the synthetic multi-package environment. See [Package Roles](#package-roles). |
 | `# fixture-test-layout: LAYOUT`             | header      | Places the fixture as a test module or an integration test module. See [Test Layouts](#test-layouts). |
 | `# fixture-package-tree: TREE/PATH`         | header      | Places the fixture in a package of several files. See [Package Trees](#package-trees). |
-| `# fixture-target: TARGET`                  | header      | Runs the case only on target `TARGET`, which is `wasm32` or `wasm64`. See [Fixture Targets](#fixture-targets). |
+| `# fixture-target: TARGET`                  | header      | Runs the case only on target `TARGET`, which is `native`, `wasm32`, or `wasm64`. See [Fixture Targets](#fixture-targets). |
 | `# expect-stdout: TEXT`                     | header      | One line of the entry point's exact standard output, in order. Valid only in a `runtime` `accept` case. See [Standard Output](#standard-output). |
 | `# expect-empty-stdout: true`               | header      | Running the fixture as a single file exits 0 and writes nothing to standard output. Valid only in a `runtime` `accept` case. See [Standard Output](#standard-output). |
 
@@ -648,7 +648,8 @@ A case whose result depends on the target names the one target it holds
 on with `# fixture-target: TARGET`. Such a case tests the width of `usize`
 ([`types.usize.width`](../lang/04-type-system.md#r-types.usize.width)), a
 value that fits one width only, or how much memory a program can take.
-`TARGET` is `wasm32` or `wasm64`, the [Wasm targets](../lang/04-type-system.md#r-types.usize.targets)
+`TARGET` is `native`, `wasm32`, or `wasm64`, the
+[build targets](../lang/04-type-system.md#r-types.usize.targets)
 the specification defines.
 
 The runner knows the target of the implementation under test. It runs a

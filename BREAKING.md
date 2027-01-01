@@ -29,6 +29,31 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Native builds on the `native` engine now default to the `native` target
+  (direct 64-bit OS virtual memory and 64-bit `usize`) instead of `wasm32`
+  (`types.usize.width`, `types.usize.targets`, `cli.target.select`, #3384).
+  This lifts the 4 GiB linear-memory heap ceiling and changes `usize` range,
+  overflow, casts, and literal limits on native from `u32` to `u64`. Code that
+  relies on 32-bit `usize` or targets Wasm linear memory must pass
+  `--target wasm32` (or set `[build] target = "wasm32"` in `hd.toml`), or use
+  explicit `u32` where 32-bit width is required.
+- Native C host providers (`hd build`, `native/include/<pkg>.h`) now receive
+  direct 64-bit OS pointers and use 64-bit `size_t` / `uint64_t` for `usize`
+  on the default `native` target (#3384). To migrate, regenerate the C header
+  with `hd build`, update any provider code assuming 32-bit `usize`, and
+  recompile native provider libraries.
+- Native REPL sessions now run on 64-bit OS memory with 64-bit `usize`, and
+  roll back interrupted inputs (Ctrl-C) by replaying prior inputs from the
+  host-call journal on fresh OS segments (`cli.repl.rebuild`, #3384). Sessions
+  that previously observed 32-bit `usize` values or retained partial in-memory
+  mutations from an interrupted input now see 64-bit `usize` and clean
+  pre-input state.
+- Pre-existing `.hd/runs/<id>/` durable runs recorded under the Wasm
+  linear-memory ABI, as well as pre-existing `.native` images and executables
+  installed by `hd install`, are incompatible with the 64-bit OS-memory ABI
+  (#3384). To migrate, cancel or discard old durable runs, rebuild `.native`
+  and standalone artifacts with `hd build`, and reinstall installed commands
+  with `hd install`.
 - `--engine wasmtime` and `HD_ENGINE=wasmtime` are errors, as v0.0.17 said
   (`cli.engine.native.rules`, #3384). To migrate, write `native`, or leave the
   flag out.
