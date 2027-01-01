@@ -6,6 +6,7 @@
 ## with and without.
 ##
 ## Cost: linear in the code, plus a sort of what each function names.
+use std.cmp.max
 use std.collections.Set
 
 use pkg.emit.sym.{Global, Sym}
@@ -69,12 +70,14 @@ pub fn of(
         for (offset, at) in places:
             instructions.push((offset, source_origin(f, origin_of(f, at))))
         instructions.push((size, f.origin_root))
-    let mut locals: List[string?] = List::filled(f.params.len() + f.locals.len(), .None)
-    match &f.local_names:
-        .Some(names) =>
-            for (at, name) in names:
-                locals[at] = .Some(name.clone())
-        .None => pass
+    let named: &List[(u32, string)] = f.local_names.as_ref().unwrap_or(&[])
+    # The variables of one in the low-level IR are in its code alone.
+    let count = f.params.len() + f.locals.len()
+    for (at, _) in named:
+        count = max(count, usize(at) + 1)
+    let mut locals: List[string?] = List::filled(count, .None)
+    for (at, name) in named:
+        locals[at] = .Some(name.clone())
     # The `end` is the function's own from the start.
     let mut before = f.origins_before_opt.clone()
     before.push(f.origin_root)
