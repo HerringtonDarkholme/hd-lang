@@ -15,9 +15,9 @@ fn bound() -> void:
 fn bound_underscore() -> void:
     _pending := work()
 
-# A value statement where `void` is required:
-fn value_statement() -> void:
-    +1
+# A value returned where `void` is required:
+fn value_returned() -> void:
+    return +1
 
 # `let mut` on a primitive at module level:
 let mut count = +0
